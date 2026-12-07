@@ -56,12 +56,13 @@ impl ServerIdentity {
         ResetKey::derive(&self.secret)
     }
 
-    /// TLS for the server: TLS 1.3, its identity, no client key, the ALPN `alpn` alone, and no
-    /// packet session ticket, so every client checks the identity.
+    /// TLS for the server: TLS 1.3, its identity, no client key, the ALPN `alpn` alone, no packet
+    /// session ticket, so every client checks the identity, and its own order of suites, so a
+    /// client that offers ChaCha20-Poly1305 seals with it.
     pub(crate) fn tls_config(&self, alpn: &[u8]) -> Arc<rustls::ServerConfig> {
         let builder = rustls::ServerConfig::builder_with_provider(tls_provider::get())
             .with_protocol_versions(&[&TLS13])
-            .expect("ring offers TLS 1.3")
+            .expect("aws-lc-rs offers TLS 1.3")
             .with_no_client_auth();
         let mut config = match &self.presented {
             Presented::RawKey(signer) => builder.with_cert_resolver(Arc::new(
@@ -73,6 +74,7 @@ impl ServerIdentity {
         };
         config.alpn_protocols = vec![alpn.to_vec()];
         config.send_tls13_tickets = 0;
+        config.ignore_client_order = true;
         config.session_storage = Arc::new(NoServerSessionStorage {});
         Arc::new(config)
     }

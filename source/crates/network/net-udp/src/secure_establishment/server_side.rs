@@ -14,7 +14,8 @@ use campfire_net_packets::{
     ConnectionId, Datagram, Establish, Established, Establishing, MIN_RESET_LEN, Outbound,
     PathCheck, Protection, ReadCost, ServerEstablish,
 };
-use rustls::quic::{Connection, KeyChange, Keys, ServerConnection, Version};
+use rustls::AlertDescription;
+use rustls::quic::{Connection, KeyChange, Keys, ServerConnection, Space, Version};
 
 use crate::address_token::{NEXT_LIFETIME, RETRY_LIFETIME, TokenKey, TokenKind};
 use crate::admission::{AddressKey, Admission};
@@ -27,6 +28,7 @@ use crate::reset_key::ResetKey;
 use crate::rustls_seal::RustlsSeal;
 use crate::secure_establishment::binding;
 use crate::secure_establishment::resend_timer::ResendTimer;
+use crate::tls_provider;
 use crate::transport_params::{self, ServerParams, TOKENS};
 use crate::used_tokens::UsedTokens;
 
@@ -415,7 +417,11 @@ impl Establish for ServerSide {
                 if plain.is_empty() {
                     return ReadCost::Light;
                 }
-                if pending.tls.read_hs(&plain).is_err() {
+                if pending
+                    .tls
+                    .read_hs_in_space(&plain, Space::Handshake)
+                    .is_err()
+                {
                     if let Some(pending) = self.drop_pending(key) {
                         pending.fail(out);
                     }
@@ -552,12 +558,16 @@ impl Pending {
         if plain.is_empty() {
             return HelloStep::Waiting;
         }
-        if self.tls.read_hs(&plain).is_err() {
+        if self.tls.read_hs_in_space(&plain, Space::Initial).is_err() {
             self.fail(out);
             return HelloStep::Failed;
         }
         match self.tls.quic_transport_parameters() {
             None => HelloStep::Waiting,
+            Some(_) if !tls_provider::seals(self.tls.negotiated_cipher_suite()) => {
+                self.send_alert(u8::from(AlertDescription::HandshakeFailure), out);
+                HelloStep::Failed
+            }
             Some(params) if transport_params::is_client(params) => {
                 self.phase = ServerPhase::Flight(self.write_flight());
                 self.resend(out);
@@ -631,7 +641,11 @@ impl Pending {
 
     /// Sends the alert TLS raised; the handshake goes with no entity to tell.
     fn fail(&self, out: &mut Establishing) {
-        let alert = self.tls.alert().map_or(80, u8::from);
+        self.send_alert(self.tls.alert().map_or(80, u8::from), out);
+    }
+
+    /// Sends `alert`, which ends the handshake.
+    fn send_alert(&self, alert: u8, out: &mut Establishing) {
         out.outbound.push(Outbound {
             to: self.from,
             from_ip: self.local,

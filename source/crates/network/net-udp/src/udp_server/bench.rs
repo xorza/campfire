@@ -234,8 +234,8 @@ impl ServerLoad {
         let longest = self.timed_pass();
         debug_assert_eq!(
             self.counts(LinkDirection::ServerToClient, |counts| counts.sent) - sent,
-            2 * u64::try_from(self.clients.len()).unwrap(),
-            "the pass sends each client the server's flight, in two datagrams"
+            3 * u64::try_from(self.clients.len()).unwrap(),
+            "the pass sends each client the server's flight, in three datagrams"
         );
         longest
     }

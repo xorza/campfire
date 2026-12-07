@@ -29,7 +29,7 @@ bytes = { workspace = true, features = ["std"] }
 campfire-measure = { workspace = true, optional = true }
 criterion = { workspace = true, features = ["cargo_bench_support"], optional = true }
 ring = { workspace = true, features = ["alloc", "dev_urandom_fallback"] }
-rustls = { workspace = true, features = ["ring", "std"] }
+rustls = { workspace = true, features = ["aws_lc_rs", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 webpki-roots.workspace = true
 zeroize = { workspace = true, features = ["alloc"] }

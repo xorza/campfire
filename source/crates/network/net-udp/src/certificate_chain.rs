@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use rustls::crypto::ring;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::sign::CertifiedKey;
 
 use crate::certificate_error::CertificateError;
+use crate::tls_provider;
 
 /// A server's certificate chain and its private key, which a client of
 /// [`ServerTrust::web_pki`](crate::server_trust::ServerTrust::web_pki) checks for its name.
@@ -31,8 +31,7 @@ impl CertificateChain {
             return Err(CertificateError::Empty);
         }
         let key = PrivateKeyDer::try_from(private_key).map_err(|_| CertificateError::KeyFormat)?;
-        let provider = ring::default_provider();
-        CertifiedKey::from_der(certificates, key, &provider)
+        CertifiedKey::from_der(certificates, key, &tls_provider::get())
             .map(|certified| Self(Arc::new(certified)))
             .map_err(CertificateError::Key)
     }

@@ -274,7 +274,7 @@ Each rule has a check that fails when it breaks, as a rule only review holds dri
 - **One promise on every OS.** OS-specific code lives only in the `platform` crate behind one interface; a promise one OS cannot keep is narrowed for every OS. It is a crate of its own below `store`, as the port map and the binaries' stop take its sockets and signals and no file. Refused: a module of `store`, which made the port map depend on the file layer.
 - **User-only files.** Mode 0600 or 0700 on Unix; on Windows a protected DACL for the user, a file checked as OpenSSH for Windows checks a key.
 - **Durable names.** A rename then a directory sync on Unix, `MoveFileExW` with write-through on Windows, never retried.
-- **One source of OS random bytes.** `getrandom`, which `protocol`'s `Entropy` and the network stack's `Random` read, and a seeded `Random` seeds every draw of a test's run; `clippy.toml` bans `ring`'s `SystemRandom`. Refused: a source in `store`, which `protocol` does not require (The sim reads no file and logs nothing); `ring`'s source beside `getrandom`, two ways to one OS call.
+- **One source of OS random bytes.** `getrandom`, which `protocol`'s `Entropy` and the network stack's `Random` read, and a seeded `Random` seeds every draw of a test's run; `clippy.toml` bans `ring`'s `SystemRandom`; TLS draws its own through its provider, `aws-lc-rs`. Refused: a source in `store`, which `protocol` does not require (The sim reads no file and logs nothing); `ring`'s source beside `getrandom`, two ways to one OS call.
 - **Stop signals.** The first `SIGINT`, `SIGTERM` or `SIGHUP`, or console event on Windows, raises a flag the app reads; a second ends the process with code 130.
 - **Unsafe only where an outside API asks.** Win32 through Microsoft's `windows` crate, `libc` on Unix, Bevy's `SystemParam` for the network stack's synced local timeline, Bevy's `BundleWriter` for a kind's spawn of its parts and the restore's entities, each spawned whole by component id, `polling`'s registration of a socket with its poller, and `GlobalAlloc` for a test's counting allocator, each block saying why it is sound; the one other is math's wide division ([Determinism core](07-determinism-core.md)). The workspace's `unsafe_code` lint holds it: each file that writes `unsafe` expects the lint at its head, with its reason. Refused: a scan of the sources for `unsafe`, which the compiler's lint makes twice.
 
@@ -579,7 +579,7 @@ Exact versions are pinned; each release tag pins its toolchain and `Cargo.lock`,
 | UDP sockets | `quinn-udp`, `polling` | The OS's batched UDP calls with no async runtime ([The stack's UDP](11-net-stack/udp.md)) |
 | Stop signals | `signal-hook` | A handler that does only what POSIX allows |
 | Port mapping | `ureq`, `xmltree`, `netdev` | UPnP-IGD's SOAP calls and descriptions, and the default gateway for PCP and NAT-PMP ([Port mapping](11-net-stack/port-map.md)) |
-| TLS | `rustls` over `ring` | TLS 1.3 alone, a raw pinned Ed25519 key |
+| TLS | `rustls` over `aws-lc-rs`, `ring` | TLS 1.3 alone, a raw pinned Ed25519 key, a post-quantum key exchange ([The stack's UDP](11-net-stack/udp.md#handshake)); `ring` for the stack's HMACs, HKDF and raw key |
 | Errors, `Display` | `thiserror`, `derive_more` | |
 | Command lines | `clap` | |
 | Nostr | `nostr`, `nostr-sdk`, `nostr-connect` | Still alpha |

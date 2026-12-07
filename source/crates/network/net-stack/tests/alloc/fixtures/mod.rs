@@ -30,15 +30,15 @@ const AUDIT: AllocAudit = AllocAudit::new(WARMUP).frames(FRAMES);
 /// a function of a crate built with its line tables by its short name alone.
 const LINK: [Allowed; 3] = [
     Allowed {
-        site: CallSite::File("bevy_replicon-0.45.2/src/server/replication_messages/mutations.rs"),
+        site: CallSite::File("bevy_replicon-0.45.11/src/server/replication_messages/mutations.rs"),
         why: "bevy_replicon's server mutation message",
     },
     Allowed {
-        site: CallSite::File("bevy_replicon-0.45.2/src/client.rs"),
+        site: CallSite::File("bevy_replicon-0.45.11/src/client.rs"),
         why: "the client's acknowledgement as a `Vec`",
     },
     Allowed {
-        site: CallSite::File("bevy_replicon-0.45.2/src/shared/backend/client_messages.rs"),
+        site: CallSite::File("bevy_replicon-0.45.11/src/shared/backend/client_messages.rs"),
         why: "the client's acknowledgement as `Bytes`",
     },
 ];

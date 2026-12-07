@@ -15,7 +15,7 @@ use campfire_net_packets::{
 };
 use campfire_net_payload::UnlinkReason;
 use rustls::pki_types::ServerName;
-use rustls::quic::{ClientConnection, Connection, KeyChange, Keys, Version};
+use rustls::quic::{ClientConnection, Connection, KeyChange, Keys, Space, Version};
 
 use crate::address_token::TOKEN_LEN;
 use crate::alert;
@@ -158,7 +158,7 @@ impl ClientSide {
                 attempt.phase = ClientPhase::Answered;
                 let mut plain = Vec::new();
                 attempt.initial.push(offset, &data, &mut plain);
-                attempt.read(&plain, out)
+                attempt.read(&plain, Space::Initial, out)
             }
             HandshakePacket::Handshake {
                 id,
@@ -176,7 +176,7 @@ impl ClientSide {
                 attempt.phase = ClientPhase::Answered;
                 let mut plain = Vec::new();
                 attempt.handshake.push(offset, &data, &mut plain);
-                attempt.read(&plain, out)
+                attempt.read(&plain, Space::Handshake, out)
             }
             _ => Outcome::Waiting,
         };
@@ -332,13 +332,13 @@ impl Attempt {
         }
     }
 
-    /// Feeds the server's handshake data to TLS and takes what TLS writes: the handshake keys,
-    /// then the client's end and the 1-RTT keys, which complete the handshake.
-    fn read(&mut self, plain: &[u8], out: &mut Establishing) -> Outcome {
+    /// Feeds the server's handshake data, received in `space`, to TLS and takes what TLS writes:
+    /// the handshake keys, then the client's end and the 1-RTT keys, which complete the handshake.
+    fn read(&mut self, plain: &[u8], space: Space, out: &mut Establishing) -> Outcome {
         if plain.is_empty() {
             return Outcome::Waiting;
         }
-        if self.tls.read_hs(plain).is_err() {
+        if self.tls.read_hs_in_space(plain, space).is_err() {
             return self.fail(out);
         }
         loop {

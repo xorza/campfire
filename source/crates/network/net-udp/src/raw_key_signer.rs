@@ -3,7 +3,6 @@ use std::sync::Arc;
 use campfire_common::Secret;
 use campfire_net_core::TlsKey;
 use ring::signature::{Ed25519KeyPair, KeyPair};
-use rustls::crypto::ring as provider;
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
 use rustls::sign::{CertifiedKey, SigningKey};
 use zeroize::Zeroizing;
@@ -11,6 +10,7 @@ use zeroize::Zeroizing;
 use crate::derived_secret::DerivedSecret;
 use crate::server_secret::ServerSecret;
 use crate::spki::Spki;
+use crate::tls_provider;
 
 /// A one-key PKCS#8 v1 `PrivateKeyInfo` of Ed25519 before its 32-byte seed ([RFC 8410] §7).
 ///
@@ -45,8 +45,7 @@ impl RawKeySigner {
                 .expect("an Ed25519 public key is 32 bytes"),
         );
         let pkcs8 = Self::pkcs8(seed);
-        let signing = provider::sign::any_eddsa_type(&PrivatePkcs8KeyDer::from(&pkcs8[..]))
-            .expect("ring loads its own Ed25519 encoding");
+        let signing = tls_provider::ed25519_key(&PrivatePkcs8KeyDer::from(&pkcs8[..]));
         Self { signing, public }
     }
 

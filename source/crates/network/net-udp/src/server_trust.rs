@@ -91,7 +91,7 @@ impl ServerTrust {
     fn builder() -> ConfigBuilder<rustls::ClientConfig, WantsVerifier> {
         rustls::ClientConfig::builder_with_provider(tls_provider::get())
             .with_protocol_versions(&[&TLS13])
-            .expect("ring offers TLS 1.3")
+            .expect("aws-lc-rs offers TLS 1.3")
     }
 
     fn finish(mut config: rustls::ClientConfig, alpn: &[u8]) -> Arc<rustls::ClientConfig> {

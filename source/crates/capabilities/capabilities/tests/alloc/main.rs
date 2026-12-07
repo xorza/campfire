@@ -47,7 +47,7 @@ const BEVY: [Allowed; 2] = [RESPAWN_REMOVAL; 2];
 
 /// One respawn's removal of `Dead` and `Respawn`, as `BEVY` names it.
 const RESPAWN_REMOVAL: Allowed = Allowed {
-    site: CallSite::File("bevy_ecs-0.20.0/src/world/entity_access/world_mut.rs"),
+    site: CallSite::File("bevy_ecs-0.20.1/src/world/entity_access/world_mut.rs"),
     why: "the components a respawn's removal of `Dead` and `Respawn` takes",
 };
 

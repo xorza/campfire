@@ -1,5 +1,5 @@
 use rustls::Side;
-use rustls::crypto::ring::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256;
+use rustls::crypto::aws_lc_rs::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256;
 use rustls::quic::{Keys, Version};
 
 use super::*;
