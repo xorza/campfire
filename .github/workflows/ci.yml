@@ -36,8 +36,10 @@ jobs:
         os: [ubuntu-26.04, windows-2025, macos-26]
     runs-on: ${{ matrix.os }}
     # A branch's run restores master's cache, which only master's runs save: Windows then builds
-    # the branch's tests for about 55 minutes, and its gate passed 90 in each of three runs.
-    timeout-minutes: ${{ matrix.os == 'windows-2025' && 150 || 90 }}
+    # the branch's tests for about 55 minutes, and its gate passed 90 in each of three runs. A
+    # cache unused for 7 days is gone, and a job that times out saves none: macOS's gate with no
+    # cache ended its tests at 72 minutes and passed 90 in the LAN check's build.
+    timeout-minutes: ${{ matrix.os == 'ubuntu-26.04' && 90 || 150 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
