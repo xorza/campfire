@@ -3,7 +3,7 @@ use std::panic;
 
 use crate::bans::{PROXIES, foreign_names};
 use crate::cfg_condition::CfgCondition;
-use crate::manifest::{CargoManifest, CrateKind, WorkspaceManifest};
+use crate::manifest::{CargoConfig, CargoManifest, CrateKind, WorkspaceManifest};
 use crate::parsed_code::ParsedCode;
 use crate::source_file::{SourceFile, names_crate};
 use crate::workspace::{
@@ -854,6 +854,25 @@ pub(crate) fn the_default_members_are_the_build_that_ships(workspace: &Workspace
     assert!(unifying.contains("campfire-harness"));
 }
 
+pub(crate) fn the_benches_alias_names_each_crate_with_a_bench(workspace: &Workspace) {
+    // The `benches` alias selects exactly the crates with a `[[bench]]`, so a case builds with the
+    // same features whichever cases run (02-engine-core.md, One selection for every run).
+    let config = CargoConfig::parse(&read(source().join(".cargo/config.toml").to_str().unwrap()));
+    let benched = crates_with_a_bench(workspace.crates());
+    assert_eq!(config.packages_of("benches"), benched);
+    assert!(benched.contains(&"campfire-sim"));
+}
+
+/// The names of the crates of `crates` with a `[[bench]]`, sorted.
+fn crates_with_a_bench(crates: &[Crate]) -> Vec<&str> {
+    let mut names: Vec<&str> = (crates.iter())
+        .filter(|krate| !krate.manifest.bench_names().is_empty())
+        .map(|krate| krate.name.as_str())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
 pub(crate) fn each_optional_dependency_is_named_by_dep_and_has_no_implicit_feature(
     workspace: &Workspace,
 ) {
@@ -983,6 +1002,22 @@ fn a_crate_unifies_internals_by_a_required_dependency() {
         WorkspaceManifest::parse(listed).default_members(),
         ["crates/a", "checks/b"]
     );
+}
+
+#[test]
+fn the_benches_alias_is_held_to_the_crates_with_a_bench() {
+    let sample = [
+        Crate::sample("b", "[package]\nname = \"b\"\n\n[[bench]]\nname = \"b\"\n"),
+        Crate::sample("a", "[package]\nname = \"a\"\n\n[[bench]]\nname = \"a\"\n"),
+        Crate::sample("c", "[package]\nname = \"c\"\n"),
+    ];
+    assert_eq!(crates_with_a_bench(&sample), ["a", "b"]);
+    // An alias that leaves `a` out and names `c`, which holds no bench, selects other crates.
+    let config = CargoConfig::parse(
+        "[alias]\nbenches = [\"bench\", \"-p\", \"c\", \"-p\", \"b\", \"--bench\", \"*\"]\n",
+    );
+    assert_eq!(config.packages_of("benches"), ["b", "c"]);
+    assert_ne!(config.packages_of("benches"), crates_with_a_bench(&sample));
 }
 
 #[test]

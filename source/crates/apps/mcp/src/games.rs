@@ -18,7 +18,7 @@ use crate::game_process::{GameProcess, StartedGame};
 use crate::process_exit::ProcessExit;
 
 /// The games this server started, each by its handle, and where their builds are: the
-/// workspace's source directory, which the driver builds in, and its target directory
+/// workspace's source directory, which its builds run in, and its target directory
 /// (02-engine-core.md, The MCP server never builds itself).
 #[derive(Debug)]
 pub(crate) struct Games {
@@ -73,7 +73,7 @@ impl Games {
         }
     }
 
-    /// Builds the games in `profile` through the driver, its output into the log, then starts
+    /// Builds the games in `profile` through cargo, its output into the log, then starts
     /// `kind` with `args` and its console; refuses a game of another console's fingerprint.
     pub(crate) async fn start(
         &self,
@@ -157,16 +157,16 @@ impl Games {
         }
     }
 
-    /// Builds both games in `profile` through the driver's command, its output into the log; a
+    /// Builds both games in `profile` through its cargo alias, its output into the log; a
     /// build that fails fails with its last lines.
     async fn build(&self, profile: BuildProfile) -> Result<(), GameFailure> {
         let output = Command::new("cargo")
-            .args(["drive", "run", profile.command()])
+            .arg(profile.command())
             .current_dir(&self.source)
             .stdin(Stdio::null())
             .output()
             .await
-            .map_err(GameFailure::Driver)?;
+            .map_err(GameFailure::Cargo)?;
         let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
         text.push_str(&String::from_utf8_lossy(&output.stderr));
         for line in text.lines() {

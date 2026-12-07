@@ -3,8 +3,8 @@
 //! key, then a local match; it passes when each process, log and verified session log is as the
 //! match played.
 //!
-//! Run it with `cargo drive run lan`, which builds it and the processes it starts in one build,
-//! beside it, and gives it the run root `target/drive/lan-check`; each run's logs and session log
+//! Run it with `cargo xtask lan`, which builds it and the processes it starts in one build,
+//! beside it, and gives it the run root `target/lan-check`; each run's logs and session log
 //! go into a new directory below the run root, named for the run's start, which keeps the newest
 //! `KEPT_RUNS`. `campfire-lan-check verify <run directory>` verifies the session log of a run,
 //! perhaps from another machine, with the verifier beside the check, and compares the server's

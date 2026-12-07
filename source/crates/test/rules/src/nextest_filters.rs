@@ -13,14 +13,16 @@ use crate::workspace::{Workspace, source};
 /// The most bytes the nextest configuration holds: far past the workspace's.
 const NEXTEST_LEN: usize = 1 << 16;
 
-/// The nextest configuration, its overrides' filters alone.
+/// The nextest configuration, its profiles' default filters and its overrides' filters alone.
 #[derive(Debug, Deserialize)]
 struct NextestConfig {
     profile: BTreeMap<String, NextestProfile>,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 struct NextestProfile {
+    default_filter: Option<String>,
     #[serde(default)]
     overrides: Vec<NextestOverride>,
 }
@@ -30,10 +32,14 @@ struct NextestOverride {
     filter: String,
 }
 
-/// A term of a filter, of the forms the configuration writes, joined by `&`.
+/// A term of a filter, of the forms the configuration writes, joined by `&`, the terms of each
+/// side of a `|` apart.
 #[derive(Debug, PartialEq, Eq)]
 enum FilterTerm<'a> {
+    /// A package, by its name, exact with `=` or a part of it.
     Package(&'a str),
+    /// A test binary, which the names of its package hold no word of.
+    Binary,
     /// A test's path, exact, a regular expression or a part of it: the words it names.
     Test(Vec<&'a str>),
 }
@@ -50,7 +56,9 @@ impl<'a> FilterTerm<'a> {
                     .strip_prefix("package(")
                     .and_then(|t| t.strip_suffix(')'))
                 {
-                    Self::Package(name)
+                    Self::Package(name.strip_prefix('=').unwrap_or(name))
+                } else if term.starts_with("binary(") && term.ends_with(')') {
+                    Self::Binary
                 } else if let Some(pattern) =
                     term.strip_prefix("test(").and_then(|t| t.strip_suffix(')'))
                 {
@@ -81,13 +89,42 @@ fn path_names(code: &str, names: &mut BTreeSet<String>) {
 }
 
 /// The words of `filter` no name of the packages it names holds, each package's names by
-/// `names`; every package's for a filter that names none.
+/// `names`; every package's for a filter that names none. Each side of a `|` outside every
+/// parenthesis, its own parentheses taken off, is a filter of its own.
 fn unmatched<'a>(filter: &'a str, names: &BTreeMap<String, BTreeSet<String>>) -> Vec<&'a str> {
+    let mut sides = Vec::new();
+    let (mut depth, mut start) = (0_usize, 0);
+    for (at, c) in filter.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            '|' if depth == 0 => {
+                sides.push(&filter[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    sides.push(&filter[start..]);
+    let sides = sides
+        .into_iter()
+        .map(str::trim)
+        .map(|side| (side.strip_prefix('(').and_then(|s| s.strip_suffix(')'))).unwrap_or(side));
+    sides
+        .flat_map(|side| unmatched_terms(side, names))
+        .collect()
+}
+
+/// The words of `filter`, terms joined by `&`, no name of the packages it names holds.
+fn unmatched_terms<'a>(
+    filter: &'a str,
+    names: &BTreeMap<String, BTreeSet<String>>,
+) -> Vec<&'a str> {
     let terms = FilterTerm::of(filter);
     let packages: Vec<&str> = (terms.iter())
         .filter_map(|term| match term {
             FilterTerm::Package(name) => Some(*name),
-            FilterTerm::Test(_) => None,
+            FilterTerm::Binary | FilterTerm::Test(_) => None,
         })
         .collect();
     let mut found: Vec<&str> = (packages.iter().copied())
@@ -126,8 +163,14 @@ pub(crate) fn each_nextest_filter_names_a_test(workspace: &Workspace) {
         }
     }
     let filters: Vec<&str> = (config.profile.values())
-        .flat_map(|profile| &profile.overrides)
-        .map(|over| over.filter.as_str())
+        .flat_map(|profile| {
+            let overrides = profile.overrides.iter().map(|over| over.filter.as_str());
+            profile
+                .default_filter
+                .as_deref()
+                .into_iter()
+                .chain(overrides)
+        })
         .collect();
     assert!(filters.len() > 5, "{filters:?}");
     let found: Vec<String> = filters
@@ -164,5 +207,16 @@ fn a_filter_word_no_name_holds_is_found() {
     assert_eq!(
         FilterTerm::of("package(p) & test(=a::b)"),
         [FilterTerm::Package("p"), FilterTerm::Test(vec!["a", "b"])]
+    );
+    // Each side of a union is checked apart, an exact package by its name, a binary by nothing.
+    assert!(
+        found("(package(=campfire-a) & binary(=tests) & test(=runner)) | test(=scripted_match)")
+            .is_empty()
+    );
+    // A `|` inside a term's parentheses, a regular expression's, splits nothing.
+    assert_eq!(found("test(/(^|::)scripted_match|resume/)"), ["resume"]);
+    assert_eq!(
+        found("(package(=campfire-a) & test(=runner)) | (package(=campfire-a) & test(=resume))"),
+        ["resume"]
     );
 }

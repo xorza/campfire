@@ -3,3 +3,53 @@
 # speed, not results.
 [target.'cfg(target_arch = "x86_64")']
 rustflags = ["-C", "target-cpu=x86-64-v3"]
+
+# A command cargo runs alone is an alias; a command of several steps a task of `cargo xtask`, in
+# `checks/xtask` (02-engine-core.md, An alias for one cargo command, a task for a sequence). An
+# alias that runs a program ends at `--`, so its arguments are the program's.
+[alias]
+xtask = ["run", "--quiet", "--package", "campfire-xtask", "--"]
+# The client and the dedicated server, to play.
+client = ["run", "--profile", "release-dev", "-p", "campfire-client", "--"]
+server = ["run", "--profile", "release-dev", "-p", "campfire-server", "--"]
+# The Zero Hour check, which needs `GENERALSZH_DATA` (02-engine-core.md, The Zero Hour check runs
+# the asserts).
+zero-hour = ["run", "--profile", "checks", "-p", "campfire-zero-hour-check", "--"]
+# A bug report's replay by the verifier; cargo's own `report` takes that name (02-engine-core.md, No
+# alias takes a built-in's name).
+replay = ["run", "--profile", "checks", "-p", "campfire-verifier", "--bin", "campfire-verifier", "--", "report"]
+# The MCP server, which Claude Code starts from the repository's `.mcp.json`, and the games its
+# `game_start` builds, fast or with the dev profile's asserts (02-engine-core.md, The MCP server
+# never builds itself).
+mcp = ["build", "--profile", "release-dev", "-p", "campfire-mcp"]
+games = ["build", "--profile", "release-dev", "-p", "campfire-client", "-p", "campfire-server"]
+games-dev = ["build", "-p", "campfire-client", "-p", "campfire-server"]
+# The LAN check and the processes it starts, in one build of the four in the dev profile
+# (02-engine-core.md, The LAN check builds in the dev profile).
+lan-build = ["build", "--bins", "-p", "campfire-lan-check", "-p", "campfire-server", "-p", "campfire-client", "-p", "campfire-verifier"]
+# The benches of exactly the crates with a `[[bench]]`, which a rule of `rules` holds
+# (02-engine-core.md, One selection for every run); criterion's arguments follow.
+benches = [
+    "bench",
+    "-p", "campfire-capabilities",
+    "-p", "campfire-client",
+    "-p", "campfire-geometry",
+    "-p", "campfire-harness",
+    "-p", "campfire-math",
+    "-p", "campfire-navigation",
+    "-p", "campfire-net-bytes",
+    "-p", "campfire-net-channels",
+    "-p", "campfire-net-emulator",
+    "-p", "campfire-net-harness",
+    "-p", "campfire-net-interpolation",
+    "-p", "campfire-net-messages",
+    "-p", "campfire-net-replication",
+    "-p", "campfire-net-udp",
+    "-p", "campfire-protocol",
+    "-p", "campfire-script",
+    "-p", "campfire-sim",
+    "-p", "campfire-vision",
+    "-p", "campfire-zero-hour-check",
+    "--bench", "*",
+    "--",
+]

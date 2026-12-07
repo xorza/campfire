@@ -20,8 +20,8 @@ pub(crate) enum GameFailure {
     Build { status: ProcessExit, tail: String },
     #[error("the game's binary does not start")]
     Spawn(#[source] io::Error),
-    #[error("the driver, `cargo drive`, does not start to build the games")]
-    Driver(#[source] io::Error),
+    #[error("cargo does not start to build the games")]
+    Cargo(#[source] io::Error),
     #[error(
         "the game's console is of other types, fingerprint {game}, and this server's {server}: \
          build both again, and restart this server (/mcp) when its own build is the older"

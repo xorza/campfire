@@ -111,7 +111,7 @@ How the stack is tested over an emulated network; the clocks are in [Time](time.
 - **Bytes are golden tests, not benches.** A byte count on the deterministic stepper is exact, so
   replication costs are asserted to the byte. Refused: a criterion `Measurement`
   of bytes, whose zero variance turns its plots off and whose number nothing compares.
-- **A test runs in 1 s or less.** `cargo drive test` runs cargo-nextest for its per-test timing,
+- **A test runs in 1 s or less.** `cargo xtask test` runs cargo-nextest for its per-test timing,
   and `.config/nextest.toml` names a test past 1 s, so a slow test shows in the run instead of
   slowing it. The swarm and the canary run their seeds in parallel through `threads`' `Parallel`,
   a seed on one thread at a time, which a log check scoped to its run allows, and each reserves
@@ -133,9 +133,9 @@ How the stack is tested over an emulated network; the clocks are in [Time](time.
 - **Every gate builds the code a feature gates off.** The `ship` lint, at default features, lints
   the stack without its `emulator` and `udp` features, which the lint of every feature turns on. Refused: a
   rustdoc lane, as 02 decides (02-engine-core.md, No docs lane).
-- **No lane measures coverage,** as every lane of `cargo drive` shares one build's flags and cache,
+- **No lane measures coverage,** as every lane of `cargo xtask` shares one build's flags,
   and coverage needs its own. Refused: a lane over `cargo-llvm-cov`, a tool to install; a lane that
-  sets its own `RUSTFLAGS`, against the driver's one shape for each cargo command.
+  sets its own `RUSTFLAGS`, against the one shape of each lane.
 - **A test has the std `#[test]` and no subscriber,** as the audits and benches run, and a test that
   reads logs holds `campfire-log`'s check, scoped to its run, as the scenarios do, which a warning
   fails as an error does. A test name states the behaviour it checks. Refused: `test-log`, a

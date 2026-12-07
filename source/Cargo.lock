@@ -3919,6 +3919,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "campfire-xtask"
+version = "0.1.0"
+dependencies = [
+ "campfire-codec",
+ "campfire-common",
+ "campfire-platform",
+ "campfire-store",
+ "clap",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "campfire-zero-hour-check"
 version = "0.1.0"
 dependencies = [

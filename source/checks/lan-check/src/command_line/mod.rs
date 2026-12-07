@@ -41,7 +41,7 @@ enum Command {
     Verify {
         /// The run's directory
         dir: PathBuf,
-        /// The verifier to run; by default, the one beside the check, which `cargo drive run lan`
+        /// The verifier to run; by default, the one beside the check, which `cargo xtask lan`
         /// builds with it
         #[arg(long)]
         verifier: Option<PathBuf>,

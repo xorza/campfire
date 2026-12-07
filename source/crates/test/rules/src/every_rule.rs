@@ -30,7 +30,7 @@ macro_rules! rules {
     };
 }
 
-const RULES: [Rule; 52] = rules![
+const RULES: [Rule; 53] = rules![
     bans::each_banned_call_goes_through_its_proxy_alone,
     bans::a_crates_clippy_toml_is_the_workspaces_with_its_own_entries,
     bans::no_tick_reads_removals_that_age_with_the_app,
@@ -63,6 +63,7 @@ const RULES: [Rule; 52] = rules![
     manifests::a_dev_dependency_is_named_by_its_crates_code,
     manifests::a_dev_dependency_turns_on_internals_that_gate_code,
     manifests::the_default_members_are_the_build_that_ships,
+    manifests::the_benches_alias_names_each_crate_with_a_bench,
     manifests::each_optional_dependency_is_named_by_dep_and_has_no_implicit_feature,
     manifests::an_optional_dependency_is_named_by_library_code,
     nextest_filters::each_nextest_filter_names_a_test,

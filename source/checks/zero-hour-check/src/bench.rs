@@ -148,7 +148,7 @@ pub fn run(c: &mut Criterion) {
 fn skipped() {
     eprintln!(
         "integration/zero_hour_*: no import of Zero Hour in ~/{}, so no case runs; \
-         `cargo drive run zero-hour` writes one",
+         `cargo zero-hour` writes one",
         CommandLine::HOME_PACKAGES
     );
 }

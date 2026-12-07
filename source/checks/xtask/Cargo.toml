@@ -1,0 +1,32 @@
+[package]
+name = "campfire-xtask"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.campfire]
+kind = "check"
+
+[dependencies]
+campfire-codec.workspace = true
+campfire-common.workspace = true
+campfire-platform.workspace = true
+campfire-store.workspace = true
+
+clap = { workspace = true, features = [
+    "derive",
+    "error-context",
+    "help",
+    "std",
+    "suggestions",
+    "usage",
+] }
+serde = { workspace = true, features = ["derive", "std"] }
+thiserror = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+campfire-store = { workspace = true, features = ["internals"] }
+
+[lints]
+workspace = true

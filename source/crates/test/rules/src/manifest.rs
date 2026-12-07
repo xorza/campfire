@@ -271,6 +271,31 @@ impl CargoManifest {
     }
 }
 
+/// The workspace's `.cargo/config.toml`: its aliases, each as the list of words cargo runs.
+#[derive(Debug, Deserialize)]
+pub(crate) struct CargoConfig {
+    #[serde(default)]
+    alias: BTreeMap<String, Vec<String>>,
+}
+
+impl CargoConfig {
+    /// The configuration `text` holds.
+    pub(crate) fn parse(text: &str) -> Self {
+        Toml::parse(text).unwrap_or_else(|error| panic!("the cargo configuration reads: {error}"))
+    }
+
+    /// The packages the alias `name` selects by `-p`, sorted.
+    pub(crate) fn packages_of(&self, name: &str) -> Vec<&str> {
+        let words = (self.alias.get(name)).unwrap_or_else(|| panic!("no alias `{name}`"));
+        let mut packages: Vec<&str> = (words.windows(2))
+            .filter(|pair| pair[0] == "-p")
+            .map(|pair| pair[1].as_str())
+            .collect();
+        packages.sort_unstable();
+        packages
+    }
+}
+
 /// The workspace's own `Cargo.toml`: the members its commands build when they name none.
 #[derive(Debug, Deserialize)]
 pub(crate) struct WorkspaceManifest {

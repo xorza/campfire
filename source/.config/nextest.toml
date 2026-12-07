@@ -1,6 +1,12 @@
 [profile.default]
 # A run lists every failure, so one fix pass takes them all: a stuck test still ends at its bound.
 fail-fast = false
+# A run prints its failures and its slow tests alone, and a failure's output at its end, so an
+# agent reads the run whole (02-engine-core.md, The output is the record).
+status-level = "fail"
+final-status-level = "slow"
+failure-output = "final"
+success-output = "never"
 # SLOW names a test past 1 s, the bound of AGENTS.md; in a full run the tests share the cores, so
 # the bound holds for a test alone, `--test-threads 1`. One that runs 30 s is stuck in a loop or a
 # wait, and nextest ends it, as libtest can end no test: a full run on shared cores took a test of
@@ -88,3 +94,10 @@ priority = 100
 filter = 'package(campfire-test-packages) & test(/every_flaw_of_/)'
 threads-required = "num-cpus"
 priority = 100
+
+# The tests that check the files the workspace writes from its own code, each package's index and
+# the script API's reference, each of which writes its file under `CAMPFIRE_BLESS`: `cargo xtask
+# test` runs this profile first, so the tests that load a package read its index as its files hold
+# it (02-engine-core.md, The generated files come first).
+[profile.generate]
+default-filter = "(package(=campfire-package-disk) & test(=package_dir::tests::every_workspace_package_holds_the_index_of_its_files)) | (package(=campfire-capabilities) & binary(=tests) & test(=scripts::script_api::the_reference_is_what_the_registry_writes))"

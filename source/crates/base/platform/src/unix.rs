@@ -15,6 +15,7 @@ use libc::{SIGHUP, SIGINT, SIGTERM, c_int};
 use signal_hook::flag;
 use socket2::Socket;
 
+use crate::debug_split::{BuildVar, MoveBy, SplitMove};
 use crate::stop_signals::StopSignals;
 
 /// The Unix side of the platform layer: a mode given as a file or directory is made keeps it its
@@ -36,6 +37,79 @@ const STOP: [c_int; 3] = [SIGINT, SIGTERM, SIGHUP];
 const ROOT: u32 = 0;
 
 impl Native {
+    /// Linux and the other Unix systems keep the debug info in the binary, which `objcopy` then
+    /// moves out: Cargo's packed split keeps skeleton DWARF in the binary, so a strip of it
+    /// orphans the `.dwp`.
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) const DEBUG_BUILD_VARS: &[BuildVar] = &[];
+    /// Cargo packs each binary's debug info into a `.dSYM` beside it.
+    #[cfg(target_os = "macos")]
+    pub(crate) const DEBUG_BUILD_VARS: &[BuildVar] = &[BuildVar {
+        name: "CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO",
+        value: "packed",
+    }];
+
+    /// `objcopy --only-keep-debug` into `<name>.debug`, then `--strip-debug` with a GNU debug
+    /// link to that file, as GDB and the distributions' debuginfo packages read it.
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn debug_moves(name: &str, built: &Path, out: &Path) -> Vec<SplitMove> {
+        let debug = out.join(format!("{name}.debug"));
+        let mut link = std::ffi::OsString::from("--add-gnu-debuglink=");
+        link.push(&debug);
+        vec![
+            SplitMove {
+                makes: "debug",
+                by: MoveBy::Tool {
+                    program: "objcopy",
+                    args: vec!["--only-keep-debug".into(), built.into(), debug.into()],
+                },
+            },
+            SplitMove {
+                makes: "strip",
+                by: MoveBy::Tool {
+                    program: "objcopy",
+                    args: vec![
+                        "--strip-debug".into(),
+                        link,
+                        built.into(),
+                        out.join(name).into(),
+                    ],
+                },
+            },
+        ]
+    }
+
+    /// `strip -S` of the binary into `out`, and its `.dSYM` copied beside it by `ditto`, which
+    /// copies a bundle whole.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn debug_moves(name: &str, built: &Path, out: &Path) -> Vec<SplitMove> {
+        let bundle = format!("{name}.dSYM");
+        vec![
+            SplitMove {
+                makes: "strip",
+                by: MoveBy::Tool {
+                    program: "strip",
+                    args: vec![
+                        "-S".into(),
+                        "-o".into(),
+                        out.join(name).into(),
+                        built.into(),
+                    ],
+                },
+            },
+            SplitMove {
+                makes: "debug",
+                by: MoveBy::Tool {
+                    program: "ditto",
+                    args: vec![
+                        built.with_file_name(&bundle).into(),
+                        out.join(&bundle).into(),
+                    ],
+                },
+            },
+        ]
+    }
+
     pub(crate) fn share_port(socket: &Socket) -> io::Result<()> {
         socket.set_reuse_address(true)?;
         socket.set_reuse_port(true)
@@ -219,9 +293,59 @@ pub(crate) mod internals {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use libc::SIGUSR2;
 
+    use crate::debug_split::{MoveBy, SplitMove};
     use crate::os::Native;
+
+    #[test]
+    fn a_release_binary_gives_its_debug_info_to_the_file_its_os_reads() {
+        let moves = Native::debug_moves("app", Path::new("t/release/app"), Path::new("p"));
+        let tool = |makes, program, args: &[&str]| SplitMove {
+            makes,
+            by: MoveBy::Tool {
+                program,
+                args: args.iter().map(Into::into).collect(),
+            },
+        };
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert!(Native::DEBUG_BUILD_VARS.is_empty());
+            assert_eq!(
+                moves,
+                [
+                    tool(
+                        "debug",
+                        "objcopy",
+                        &["--only-keep-debug", "t/release/app", "p/app.debug"]
+                    ),
+                    tool(
+                        "strip",
+                        "objcopy",
+                        &[
+                            "--strip-debug",
+                            "--add-gnu-debuglink=p/app.debug",
+                            "t/release/app",
+                            "p/app"
+                        ]
+                    ),
+                ]
+            );
+        }
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(Native::DEBUG_BUILD_VARS.len(), 1);
+            assert_eq!(
+                moves,
+                [
+                    tool("strip", "strip", &["-S", "-o", "p/app", "t/release/app"]),
+                    tool("debug", "ditto", &["t/release/app.dSYM", "p/app.dSYM"]),
+                ]
+            );
+        }
+    }
 
     #[test]
     fn an_ignored_signal_is_read_as_ignored() {

@@ -40,6 +40,7 @@ use windows::Win32::System::SystemServices::{
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::{BOOL, Error, HSTRING, Owned, PWSTR};
 
+use crate::debug_split::{BuildVar, MoveBy, SplitMove};
 use crate::stop_signals::StopSignals;
 
 /// The Windows side of the platform layer: a security descriptor given as a file or directory is
@@ -78,6 +79,32 @@ const SHARE: FILE_SHARE_MODE =
 const LONG: usize = 248;
 
 impl Native {
+    /// The MSVC linker writes each binary's PDB beside it already.
+    pub(crate) const DEBUG_BUILD_VARS: &[BuildVar] = &[];
+
+    /// The binary and its PDB, which Cargo names after the crate, `-` taken for `_`, copied to
+    /// `out`.
+    pub(crate) fn debug_moves(name: &str, built: &Path, out: &Path) -> Vec<SplitMove> {
+        let pdb = format!("{}.pdb", name.replace('-', "_"));
+        let binary = built.file_name().expect("a binary's path names a file");
+        vec![
+            SplitMove {
+                makes: "binary",
+                by: MoveBy::Copy {
+                    from: built.to_owned(),
+                    to: out.join(binary),
+                },
+            },
+            SplitMove {
+                makes: "debug",
+                by: MoveBy::Copy {
+                    from: built.with_file_name(&pdb),
+                    to: out.join(&pdb),
+                },
+            },
+        ]
+    }
+
     pub(crate) fn share_port(socket: &Socket) -> io::Result<()> {
         socket.set_reuse_address(true)
     }
@@ -570,5 +597,32 @@ pub(crate) mod internals {
             let _descriptor = unsafe { Owned::new(HLOCAL(descriptor.0)) };
             Self::exposed(owner, dacl)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use crate::debug_split::{MoveBy, SplitMove};
+    use crate::os::Native;
+
+    #[test]
+    fn a_release_binary_and_its_pdb_are_copied_beside_each_other() {
+        assert!(Native::DEBUG_BUILD_VARS.is_empty());
+        let copy = |makes, from: &str, to: &str| SplitMove {
+            makes,
+            by: MoveBy::Copy {
+                from: from.into(),
+                to: to.into(),
+            },
+        };
+        assert_eq!(
+            Native::debug_moves("my-app", Path::new(r"t\release\my-app.exe"), Path::new("p")),
+            [
+                copy("binary", r"t\release\my-app.exe", r"p\my-app.exe"),
+                copy("debug", r"t\release\my_app.pdb", r"p\my_app.pdb"),
+            ]
+        );
     }
 }

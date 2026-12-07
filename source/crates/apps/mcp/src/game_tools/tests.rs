@@ -34,9 +34,8 @@ enum Revision {
     Stateless,
 }
 
-/// The workspace's target directory, where the build of the tests put the binaries, as the
-/// driver's build leaves `CARGO_TARGET_DIR` to its default; the tests' own binaries may lie in a
-/// build directory apart.
+/// The workspace's target directory, where the build of the tests put the binaries, as no build of
+/// the workspace names another; the tests' own binaries may lie in a build directory apart.
 fn target() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../target")
 }
@@ -349,39 +348,14 @@ struct McpServer {
     command: String,
 }
 
-/// The driver's command that builds the MCP server, as the workspace's manifest names it.
+/// The workspace's `.cargo/config.toml`: its aliases, each as the words cargo runs.
 #[derive(Debug, serde::Deserialize)]
-struct Manifest {
-    workspace: Workspace,
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct Workspace {
-    metadata: WorkspaceMetadata,
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct WorkspaceMetadata {
-    drive: Drive,
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct Drive {
-    commands: BTreeMap<String, DriveCommand>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct DriveCommand {
-    steps: Vec<DriveStep>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct DriveStep {
-    build: Option<String>,
+struct CargoConfig {
+    alias: BTreeMap<String, Vec<String>>,
 }
 
 #[test]
-fn the_projects_mcp_file_names_the_server_the_driver_builds() {
+fn the_projects_mcp_file_names_the_server_its_alias_builds() {
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let mcp = InputFile::read_text(&source.join("../.mcp.json"), 1 << 16).unwrap();
     let mcp: McpFile = Json::parse(&mcp).unwrap();
@@ -391,11 +365,20 @@ fn the_projects_mcp_file_names_the_server_the_driver_builds() {
         mcp.mcp_servers["campfire"].command,
         "${CLAUDE_PROJECT_DIR:-.}/source/target/release-dev/campfire-mcp"
     );
-    let manifest = InputFile::read_text(&source.join("Cargo.toml"), 1 << 20).unwrap();
-    let manifest: Manifest = campfire_codec::Toml::parse(&manifest).unwrap();
-    let commands = &manifest.workspace.metadata.drive.commands;
-    let build = |name: &str| commands[name].steps[0].build.clone().unwrap();
+    let config = InputFile::read_text(&source.join(".cargo/config.toml"), 1 << 16).unwrap();
+    let config: CargoConfig = campfire_codec::Toml::parse(&config).unwrap();
+    let build = |name: &str| config.alias[name].join(" ");
     assert_eq!(build("mcp"), "build --profile release-dev -p campfire-mcp");
+    // Both games build in one build, so they share every unit.
+    for profile in [BuildProfile::Fast, BuildProfile::Checked] {
+        let words = &config.alias[profile.command()];
+        assert_eq!(words[0], "build");
+        let built: Vec<&str> = (words.windows(2))
+            .filter(|pair| pair[0] == "-p")
+            .map(|pair| pair[1].as_str())
+            .collect();
+        assert_eq!(built, ["campfire-client", "campfire-server"]);
+    }
     // The games it starts build in the profiles whose directories it reads.
     assert_eq!(
         GameKind::Client.binary(Path::new("t"), BuildProfile::Fast),

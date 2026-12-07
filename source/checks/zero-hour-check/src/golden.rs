@@ -111,7 +111,7 @@ impl Golden {
 
     /// What the file says first: what it is, and how it is written again.
     const HEADER: &'static str = "# What the Zero Hour check measured, which it pins: \
-                                  `CAMPFIRE_BLESS=1 cargo drive run zero-hour` writes it \
+                                  `CAMPFIRE_BLESS=1 cargo zero-hour` writes it \
                                   again.\n\n";
 
     /// The file beside the check's manifest.

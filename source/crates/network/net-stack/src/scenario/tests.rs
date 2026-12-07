@@ -47,7 +47,7 @@ fn broken_seed(seed: u64) -> Option<String> {
     (!outcome.failures.is_empty()).then(|| {
         format!(
             "seed {seed}, {} {:?} clients, {:?}:\n  {}\n  replay: \
-             CAMPFIRE_SWARM_SEED={seed} cargo drive test swarm",
+             CAMPFIRE_SWARM_SEED={seed} cargo xtask test swarm",
             scenario.clients,
             scenario.kind,
             scenario.faults,

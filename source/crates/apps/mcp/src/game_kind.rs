@@ -39,7 +39,7 @@ impl GameKind {
 }
 
 impl BuildProfile {
-    /// The driver's command that builds both games in it.
+    /// The cargo alias that builds both games in it.
     pub(crate) const fn command(self) -> &'static str {
         match self {
             Self::Fast => "games",

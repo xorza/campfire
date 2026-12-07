@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use crate::error::CheckError;
 
-/// The executables the check runs: those beside its own, which `cargo drive run lan` builds with it
-/// in one build.
+/// The executables the check runs: those beside its own, which `cargo xtask lan` builds with it in
+/// one build.
 #[derive(Debug)]
 pub(crate) struct Binaries {
     pub(crate) server: PathBuf,
@@ -14,8 +14,8 @@ pub(crate) struct Binaries {
 }
 
 impl Binaries {
-    /// The server's, client's and verifier's binaries, each its package's name, which the `lan`
-    /// command of the workspace's drive table builds with the check: one it left out would be an
+    /// The server's, client's and verifier's binaries, each its package's name, which the
+    /// `lan-build` alias of `.cargo/config.toml` builds with the check: one it left out would be an
     /// old build.
     const NAMES: [&str; 3] = ["campfire-server", "campfire-client", "campfire-verifier"];
 

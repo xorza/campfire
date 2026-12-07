@@ -15,6 +15,7 @@
     )
 )]
 
+mod debug_split;
 mod dual_stack;
 mod durable_name;
 #[cfg(feature = "internals")]
@@ -30,6 +31,7 @@ mod user_only;
 #[cfg_attr(windows, path = "windows.rs")]
 mod os;
 
+pub use crate::debug_split::{BuildVar, DebugSplit, MoveBy, SplitMove};
 pub use crate::dual_stack::DualStack;
 pub use crate::durable_name::DurableName;
 pub use crate::no_follow::NoFollow;
