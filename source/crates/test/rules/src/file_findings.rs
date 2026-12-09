@@ -8,18 +8,19 @@ use crate::capabilities::roles::{RoleHolder, RoleHolders};
 use crate::capabilities::sets::SetNames;
 use crate::cfg_condition::CfgCondition;
 use crate::cycles::starts_at_super;
-use crate::errors::source_messages;
+use crate::errors::{ErrorFindings, error_findings};
 use crate::manifests::{internals_conditions, internals_roots};
+use crate::named_crates::NamedCrates;
 use crate::parsed_code::ParsedCode;
 use crate::platform::os_names;
-use crate::re_exports::{foreign_re_exports, inner_re_exports};
+use crate::re_exports::{crate_firsts, foreign_re_exports, inner_re_exports, root_re_exports};
 use crate::source_file::SourceFile;
 use crate::source_files::{gate_breaches, imports_in_order};
 use crate::suffixes::{SuffixNames, misnamed, open_data};
 use crate::test_modules::{FatModule, fat_test_modules, test_gated_internals};
 use crate::trait_defaults::{TraitDefaults, defaults};
 use crate::type_names::declared;
-use crate::world::{WorldFirst, world_first};
+use crate::world::{TraitName, WorldFirst, crate_trait_names, declared_traits, world_first};
 
 /// What each rule that lexes or parses a source finds in one file, each the rule's own part of
 /// the file, read in one pass on one thread, which lexes and parses each view of the file's code
@@ -30,10 +31,14 @@ pub(crate) struct FileFindings {
     pub(crate) imports_in_order: bool,
     pub(crate) gate_breaches: Vec<usize>,
     pub(crate) declared: BTreeSet<String>,
-    pub(crate) error_sources: Vec<usize>,
+    pub(crate) errors: ErrorFindings,
     pub(crate) world_first: Vec<WorldFirst>,
+    pub(crate) traits: Vec<TraitName>,
+    pub(crate) crate_trait_names: Vec<TraitName>,
     pub(crate) foreign_re_exports: Vec<usize>,
     pub(crate) inner_re_exports: Vec<usize>,
+    pub(crate) root_re_exports: BTreeSet<String>,
+    pub(crate) crate_firsts: BTreeSet<String>,
     pub(crate) part_names: Vec<String>,
     pub(crate) role_holders: Vec<RoleHolder>,
     pub(crate) lookups: Vec<String>,
@@ -52,6 +57,7 @@ pub(crate) struct FileFindings {
     pub(crate) os_names: Vec<usize>,
     pub(crate) internals_conditions: Vec<CfgCondition>,
     pub(crate) internals_roots: BTreeSet<String>,
+    pub(crate) named: NamedCrates,
 }
 
 impl FileFindings {
@@ -65,10 +71,14 @@ impl FileFindings {
             imports_in_order: imports_in_order(text),
             gate_breaches: gate_breaches(text),
             declared: declared(path, text),
-            error_sources: source_messages(file, text),
+            errors: error_findings(file, text),
             world_first: world_first(file, text),
+            traits: declared_traits(text),
+            crate_trait_names: crate_trait_names(text),
             foreign_re_exports: foreign_re_exports(text),
             inner_re_exports: inner_re_exports(path, text),
+            root_re_exports: root_re_exports(path, text),
+            crate_firsts: production.map_or_else(BTreeSet::new, crate_firsts),
             part_names: declared_parts(file, text),
             role_holders: of_view(path, production, RoleHolders::of),
             lookups: of_view(path, production, lookups),
@@ -89,6 +99,7 @@ impl FileFindings {
             os_names: os_names(text),
             internals_conditions: internals_conditions(text),
             internals_roots: internals_roots(text),
+            named: NamedCrates::of(text, production, library.as_ref()),
         }
     }
 }

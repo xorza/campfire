@@ -4,8 +4,9 @@ use std::panic;
 use crate::bans::{PROXIES, foreign_names};
 use crate::cfg_condition::CfgCondition;
 use crate::manifest::{CargoConfig, CargoManifest, CrateKind, WorkspaceManifest};
+use crate::named_crates::NamedCrates;
 use crate::parsed_code::ParsedCode;
-use crate::source_file::{SourceFile, names_crate};
+use crate::source_file::SourceFile;
 use crate::workspace::{
     Crate, DevEdges, Workspace, holder, read, required_closure, sim_closure, test_build,
 };
@@ -91,7 +92,7 @@ pub(crate) fn only_common_names_the_crate_of_its_derives(workspace: &Workspace) 
         .filter(|file| {
             let allowed = ["crates/base/common/", "crates/test/rules/"];
             let allowed = allowed.iter().any(|dir| file.path.starts_with(dir));
-            !allowed && names_crate(file.code(), COMMON_DERIVE)
+            !allowed && NamedCrates::names(&file.findings().named.code, COMMON_DERIVE)
         })
         .map(|file| file.path.clone())
         .collect();
@@ -695,41 +696,51 @@ fn the_internals_rule_names_each_crate_that_breaks_it() {
     );
 }
 
-/// The required dependencies of `manifest` that `production`, its crate's production code, names
-/// nowhere: a dependency that only code a gate holds uses is optional, and `internals` turns it on.
-fn unnamed_dependencies<'a>(manifest: &'a CargoManifest, production: &str) -> Vec<&'a str> {
+/// The required dependencies of `manifest` that `production`, the crates its crate's production
+/// code names, holds none of: a dependency that only code a gate holds uses is optional, and
+/// `internals` turns it on.
+fn unnamed_dependencies<'a>(
+    manifest: &'a CargoManifest,
+    production: &BTreeSet<String>,
+) -> Vec<&'a str> {
     manifest
         .required()
-        .filter(|name| !names_crate(production, name))
+        .filter(|name| !NamedCrates::names(production, name))
         .collect()
 }
 
-/// The optional dependencies of `manifest` that `library`, its crate's library code, names
-/// nowhere: one that only its tests name is a dev-dependency.
-fn tests_only_optional<'a>(manifest: &'a CargoManifest, library: &str) -> Vec<&'a str> {
+/// The optional dependencies of `manifest` that `library`, the crates its crate's library code
+/// names, holds none of: one that only its tests name is a dev-dependency.
+fn tests_only_optional<'a>(
+    manifest: &'a CargoManifest,
+    library: &BTreeSet<String>,
+) -> Vec<&'a str> {
     manifest
         .dependencies()
         .filter(|(_, dependency)| dependency.optional)
         .map(|(name, _)| name)
-        .filter(|name| !names_crate(library, name))
+        .filter(|name| !NamedCrates::names(library, name))
         .collect()
 }
 
-/// The dev-dependencies of `manifest` that `code`, all its crate's code, names nowhere, the crate
-/// itself aside, which a crate lists to turn its own `internals` on.
-fn unnamed_dev_dependencies<'a>(manifest: &'a CargoManifest, code: &str) -> Vec<&'a str> {
+/// The dev-dependencies of `manifest` that `code`, the crates all its crate's code names, holds
+/// none of, the crate itself aside, which a crate lists to turn its own `internals` on.
+fn unnamed_dev_dependencies<'a>(
+    manifest: &'a CargoManifest,
+    code: &BTreeSet<String>,
+) -> Vec<&'a str> {
     manifest
         .dev_dependencies()
         .map(|(name, _)| name)
-        .filter(|name| *name != manifest.name() && !names_crate(code, name))
+        .filter(|name| *name != manifest.name() && !NamedCrates::names(code, name))
         .collect()
 }
 
 pub(crate) fn a_dev_dependency_is_named_by_its_crates_code(workspace: &Workspace) {
-    let code = workspace.code_by_crate(|file| Some(file.code()));
-    let found: Vec<String> = (workspace.crates().iter().zip(&code))
-        .flat_map(|(krate, code)| {
-            unnamed_dev_dependencies(&krate.manifest, code)
+    let named = workspace.named_by_crate();
+    let found: Vec<String> = (workspace.crates().iter().zip(&named))
+        .flat_map(|(krate, named)| {
+            unnamed_dev_dependencies(&krate.manifest, &named.code)
                 .into_iter()
                 .map(|name| format!("{} {name}", krate.name))
         })
@@ -748,8 +759,11 @@ fn an_unnamed_dev_dependency_is_found_and_the_crates_own_is_not() {
         "src/a.rs",
         "/// Uses `b::f`.\n#[cfg(test)]\nmod tests {\n    use c_d::G;\n}\n",
     );
-    assert_eq!(unnamed_dev_dependencies(&manifest, file.code()), ["b"]);
-    assert_eq!(unnamed_dev_dependencies(&manifest, "use b::X;"), ["c-d"]);
+    let named = &file.findings().named;
+    assert_eq!(unnamed_dev_dependencies(&manifest, &named.code), ["b"]);
+    let other = SourceFile::new("src/b.rs", "use b::X;\nconst S: &str = \"c_d::Y\";\n");
+    let named = &other.findings().named;
+    assert_eq!(unnamed_dev_dependencies(&manifest, &named.code), ["c-d"]);
 }
 
 pub(crate) fn a_required_dependency_is_named_by_production_code(workspace: &Workspace) {
@@ -757,13 +771,11 @@ pub(crate) fn a_required_dependency_is_named_by_production_code(workspace: &Work
     let mut found = Vec::new();
     // A test crate's library is all test code, its `bench.rs` files among it, so its library is
     // what names its dependencies.
-    let production = workspace.code_by_crate(SourceFile::production);
-    let library = workspace.code_by_crate(SourceFile::library);
-    for ((krate, production), library) in crates.iter().zip(&production).zip(&library) {
+    for (krate, named) in crates.iter().zip(&workspace.named_by_crate()) {
         let named = if krate.manifest.kind() == Some(CrateKind::Test) {
-            library
+            &named.library
         } else {
-            production
+            &named.production
         };
         for name in unnamed_dependencies(&krate.manifest, named) {
             found.push(format!("{} {name}", krate.name));
@@ -779,17 +791,23 @@ fn an_unnamed_dependency_is_found_where_no_code_names_it() {
     let manifest = CargoManifest::parse(
         "[package]\nname = \"a\"\n\n[dependencies]\nb.workspace = true\nc-d = { workspace = true }\ne = { workspace = true, optional = true }\n",
     );
-    assert_eq!(unnamed_dependencies(&manifest, ""), ["b", "c-d"]);
+    let production = |text: &str| {
+        let file = SourceFile::new("src/a.rs", text);
+        unnamed_dependencies(&manifest, &file.findings().named.production)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<String>>()
+    };
+    assert_eq!(production(""), ["b", "c-d"]);
     assert_eq!(
-        unnamed_dependencies(&manifest, "use b::X; c_d::f();"),
-        Vec::<&str>::new()
+        production("use b::X;\nfn f() {\n    c_d::f();\n}\n"),
+        Vec::<String>::new()
     );
-    let commented = SourceFile::new(
-        "src/a.rs",
-        "/// Calls `b::f`.\nfn f() {\n    // c_d::g();\n}\n",
-    );
+    // A comment's, a string's and a test's name are none.
     assert_eq!(
-        unnamed_dependencies(&manifest, commented.production().unwrap()),
+        production(
+            "/// Calls `b::f`.\nfn f() {\n    // c_d::g();\n    g(\"b::f\");\n}\n#[cfg(test)]\nfn t() {\n    c_d::g();\n}\n"
+        ),
         ["b", "c-d"]
     );
 }
@@ -931,11 +949,8 @@ pub(crate) fn each_optional_dependency_is_named_by_dep_and_has_no_implicit_featu
 pub(crate) fn an_optional_dependency_is_named_by_library_code(workspace: &Workspace) {
     let crates = workspace.crates();
     let mut found = Vec::new();
-    for (krate, library) in crates
-        .iter()
-        .zip(workspace.code_by_crate(SourceFile::library))
-    {
-        for name in tests_only_optional(&krate.manifest, &library) {
+    for (krate, named) in crates.iter().zip(&workspace.named_by_crate()) {
+        for name in tests_only_optional(&krate.manifest, &named.library) {
             found.push(format!("{} {name}", krate.name));
         }
     }
@@ -1071,7 +1086,7 @@ fn an_optional_dependency_only_a_test_names_is_found() {
     );
     let library = |path: &str, text: &str| {
         let file = SourceFile::new(path, text);
-        file.library().unwrap_or_default().to_owned()
+        file.findings().named.library.clone()
     };
     let gated = "#[cfg(feature = \"internals\")]\nfn f() {\n    c_d::f();\n}\n";
     assert_eq!(

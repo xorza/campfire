@@ -7320,56 +7320,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 38: Rules that read syntax
-
-Area: The rules tests, the checks and the workspace. Removes: R4, R8.
-
-Files: `test/rules/src/errors.rs`, `bans.rs`, `world.rs`, `cycles.rs`, `re_exports.rs`, `named_crates.rs`,
-`source_file.rs`, `file_findings.rs`, `manifests.rs`, `test_homes.rs`, `source/checks/zero-hour-check/src/lib.rs`
-Needs: Batch 37 (Rules the manifests keep)
-Each rule a rename, an alias or a name in another crate slips past reads the tokens the crate already holds.
-- [ ] `test/rules/src/errors.rs:25-41, 119-134`. **Bug.** `writes_alone` sees an error only under the name `error`.
-  Three lines write one alone under `problem`: `apps/client/src/view/unit_models/mod.rs:526, 572` and
-  `source/checks/zero-hour-check/src/lib.rs:79`. Target: `ErrorBindings`; `unreported` tests each line with `error`
-  and the names of the bindings whose `lines` hold it; the three lines write `ErrorReport::of(&problem)`, and a
-  binding that is no error and is written takes an entry of `ALONE` with its reason. Test: samples `Err(problem) =>
-  error!(%problem, "x")` and `.map_err(|cause| warn!(error = %cause, "x"))` each give one line;
-  `Err(at) => at` gives none.
-- [ ] `test/rules/src/bans.rs:216, 605`. **(suspected)** `misplaced_exemptions` returns early on a file without the
-  word `clippy` and reads two groups, so `#[allow(warnings)]` would silence a ban unseen. First: put
-  `#[allow(warnings)]` over a banned call in a crate that is no proxy and run `cargo xtask check`; if clippy stays
-  quiet the gap is real, and the line is taken out. Target: `GROUPS` gains `warnings`, and the prefilter tests for
-  `allow(` or `expect(`. Test: `"#![allow(warnings)]\nfn f() {}"` at a path that is no proxy's root gives one
-  finding.
-- [ ] `test/rules/src/bans.rs:1090-1113`. **(suspected)** The wall-clock rule matches `Instant::now` as path text, so
-  `use std::time::Instant as Clock; Clock::now()` passes; no crate of the sim or the capabilities names either type
-  today. First: that sample, which gives none. Target: `WALL_CLOCK` is `["Instant", "SystemTime", "UNIX_EPOCH",
-  "Real", "Virtual"]`, each matched as a whole segment of any path, an import's included. Test: the sample gives
-  `["Instant"]`; `Duration::from_secs(1)` gives none.
-- [ ] `test/rules/src/world.rs:117-141`. A free function that takes the world first passes when any file of any
-  crate holds its bare name as a value, a local variable included. Target: `named_as_value` runs over the files of
-  the function's crate and of each crate whose manifest depends on it. Test: two sample crates with no dependency
-  between them, `a` declaring `pub fn step(world: &World)` and `b` holding `[x, step]`: `a.rs:1 step` is found;
-  with `b` depending on `a` it is not.
-- [ ] `test/rules/src/world.rs:147-178, 232-265`. `refused_traits` and `foreign_crate_traits` read lines of raw
-  text, so each rule exempts `world.rs` by its path and `pub unsafe trait` is not read. Target: both read
-  `FileFindings::traits` and `crate_trait_names`; the two `own` exemptions go. Test: `pub unsafe trait
-  UnitsWorldTest {}` is found at line 1; a trait named in a string or a comment is not.
-- [ ] `test/rules/src/source_file.rs:292-300`, `workspace.rs:371-382`, `manifests.rs:94, 660-718, 895`,
-  `test_homes.rs:10-16`. `names_crate` is a substring match that `"campfire_x::"` in a string satisfies, and
-  `code_by_crate` concatenates a view of the whole workspace four times, estimated 60 MB in passing. Target:
-  `NamedCrates` and `Workspace::named_by_crate`; `names_crate` and `code_by_crate` go. Test: `use a_b::C;
-  let s = "c_d::E"; e_f::g();` names `a_b` and `e_f`, not `c_d`; `other::a_b::C` does not name `a_b`.
-- [ ] `test/rules/src/cycles.rs:139-146`, `re_exports.rs:8-69`. The cycle rule counts an edge only through
-  `crate::<module>`, so a sibling's item named by the root's re-export makes none; no file does so today. Target:
-  `PubUse` keeps each leaf name; a rule `no_module_names_a_sibling_by_the_roots_re_export`: no production path of a
-  file other than the root starts `crate::<leaf>` for a leaf the root re-exports from a module of its crate. Test:
-  root `pub use crate::a::A;` and `b.rs` with `use crate::A;` gives `b.rs`; `use crate::a::A;` gives none.
-- [ ] `test/rules/src/source_file.rs:230, 238`, `bans.rs:1077-1079`. `findings` and `analysis` each lex the file's
-  text, and the float-ban rule reads each crate's `src/lib.rs` from disk though the sources hold it. Target:
-  `findings` builds one `ParsedCode` and fills `analysis` from it; the float ban takes the root from
-  `workspace.sources_of(krate)`.
-
 ## Batch 39: Distance in math
 
 Area: The deterministic core and the test harness. Removes: R2, R4.
@@ -10266,6 +10216,20 @@ Moves and renames alone, last so no other batch edits a file that moves.
   equal sets would fail the run that made them true.
 - **Batch 37, the one bound.** Built: `NEXTEST_LEN` of `test/rules/src/nextest_filters.rs` goes too, a fourth
   constant of the same bound the item did not list.
+- **Batch 38, error bindings.** Built: `ErrorBinding` is one name with the lines its binding reaches, a match's arm,
+  the `if` or `while` of its `let`, the block of a `let` with an `else`, or the closure; the target kept the names
+  of a whole function body. Why: the port mapper binds `pmp` in a closure and writes a report under that name later
+  in the same body, which a body's names would find, and each such line would need an entry of `ALONE`.
+- **Batch 38, the exemptions' prefilter.** Built: a file is parsed when it holds `clippy` or `warnings`; the target
+  tested for `allow(` or `expect(`. Why: `.expect(` stands in most files, so that test would skip almost none.
+- **Batch 38, the traits a file names.** Built: one `TraitName` of a line and a name serves the declared traits
+  and each `<Module>WorldCrate` named; the target had `DeclaredTrait` and a tuple.
+- **Batch 38, the root's re-export.** Built: a `NamedPath` keeps the `$` of a macro's variable, so `$crate::Item`
+  is no path of its file's crate, and a name that is a module of the root's too is read as the module. Why: the
+  exported macros of `capabilities/core/script/src/scripts/script_arg.rs` name `$crate::ScriptArg` and seven more,
+  which the calling crate resolves and which can go through the root alone.
+- **Batch 38, one lex a file.** Half done before the batch: `SourceFile::findings` already built one `ParsedCode`
+  and filled the analysis from it; the float ban's root now comes from the sources.
 
 ## Declined
 

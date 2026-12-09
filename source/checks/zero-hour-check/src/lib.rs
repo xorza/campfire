@@ -75,8 +75,8 @@ pub fn run() -> ExitCode {
     };
     let selection = match line.selection() {
         Ok(selection) => selection,
-        Err(problem) => {
-            error!(%problem, "the line's probes");
+        Err(error) => {
+            error!(error = %ErrorReport::of(&error), "the line's probes");
             return ExitCode::from(ExitStatus::Usage);
         }
     };

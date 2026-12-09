@@ -14,7 +14,7 @@ use crate::allowlist::Allowlist;
 use crate::named_path::NamedPath;
 use crate::parsed_code::ParsedCode;
 use crate::source_file::SourceFile;
-use crate::workspace::{ClippyFiles, FILE_LEN, Workspace, read, sim_closure, source};
+use crate::workspace::{ClippyFiles, FILE_LEN, Workspace, sim_closure, source};
 
 /// A proxy crate: the one crate that makes the calls of its group of `clippy.toml`'s bans, through
 /// an `expect` of the lints at its crate root alone, and gives every other crate what it needs
@@ -210,9 +210,10 @@ const DESPAWN_METHODS: [&str; 19] = [
     "bevy_ecs::world::World::try_despawn_no_free",
 ];
 
-/// The lints of the bans, and the groups that hold them.
+/// The lints of the bans, and the groups that hold them: clippy's two, and rustc's of every
+/// lint that warns, which an `allow` or an `expect` of turns off with the rest.
 const LINTS: [&str; 2] = ["clippy::disallowed_methods", "clippy::disallowed_types"];
-const GROUPS: [&str; 2] = ["clippy::style", "clippy::all"];
+const GROUPS: [&str; 3] = ["clippy::style", "clippy::all", "warnings"];
 
 /// Every proxy crate, each the owner of one group of the bans.
 pub(crate) const PROXIES: [Proxy; 7] = [
@@ -599,9 +600,9 @@ pub(crate) fn misplaced_exemptions(path: &str, text: &ParsedCode<'_>) -> Vec<usi
             }
         }
     }
-    // Each lint and group it reads is clippy's, so a file that names no lint of clippy's holds
-    // none, and its parse is skipped.
-    if !text.code.contains("clippy") {
+    // Each lint and group it reads is clippy's or `warnings`, so a file that holds neither word
+    // holds none, and its parse is skipped.
+    if !text.code.contains("clippy") && !text.code.contains(GROUPS[2]) {
         return Vec::new();
     }
     let paths = text.paths();
@@ -986,6 +987,26 @@ fn the_ban_checks_fail_on_what_breaks_them() {
             format!("#[expect({}ow_attributes)]\nfn f() {{}}\n", GROUPS[1]),
             vec![],
         ),
+        // The group of every lint that warns, by either level, in a file that names no lint of
+        // clippy's; the word outside an attribute is none.
+        (
+            "crates/x/src/a.rs",
+            format!("#![allow({})]\nfn f() {{}}\n", GROUPS[2]),
+            vec![1],
+        ),
+        (
+            "crates/x/src/a.rs",
+            format!(
+                "fn f() {{}}\n#[expect({}, reason = \"r\")]\nfn g() {{}}\n",
+                GROUPS[2]
+            ),
+            vec![2],
+        ),
+        (
+            "crates/x/src/a.rs",
+            format!("/// Fails on {}.\nfn f() {{}}\n", GROUPS[2]),
+            vec![],
+        ),
         // A level that does not turn a lint off.
         (
             "crates/x/src/a.rs",
@@ -1123,9 +1144,9 @@ pub(crate) fn each_crate_a_match_runs_on_bans_floats(workspace: &Workspace) {
         if krate.manifest.is_proc_macro() {
             continue;
         }
-        let root = source().join(&krate.path).join("src/lib.rs");
-        let text = read(root.to_str().unwrap());
-        if !text.lines().any(|line| line == FLOAT_BAN) {
+        let root = format!("{}/src/lib.rs", krate.path);
+        let root = (workspace.sources_of(krate)).find(|file| file.path == root);
+        if !root.is_some_and(|root| root.text.lines().any(|line| line == FLOAT_BAN)) {
             missing.push(krate.name.clone());
         }
     }
@@ -1133,32 +1154,25 @@ pub(crate) fn each_crate_a_match_runs_on_bans_floats(workspace: &Workspace) {
     assert_eq!(checked, reached.len());
 }
 
-/// The calls, the constant and Bevy's clocks of `Time<_>` that read the wall clock, which no crate
+/// The types, the constant and Bevy's clocks of `Time<_>` that read the wall clock, which no crate
 /// a match runs on names (02-engine-core.md, Determinism rules): a match runs the same on a server,
-/// a client and a verifier only on its ticks.
-const WALL_CLOCK: [&str; 5] = [
-    "Instant::now",
-    "SystemTime::now",
-    "UNIX_EPOCH",
-    "Real",
-    "Virtual",
-];
+/// a client and a verifier only on its ticks. The type and not its `now`, as an import under
+/// another name reads the clock by a path that holds neither.
+const WALL_CLOCK: [&str; 5] = ["Instant", "SystemTime", "UNIX_EPOCH", "Real", "Virtual"];
 
 /// The one module of a match's crates that reads the wall clock: the stage probes, which time each
 /// stage of a real tick from outside the state (02-engine-core.md, Stage probes keep the hashes).
 const WALL_CLOCK_READERS: [&str; 1] = ["crates/sim/sim/src/sim_update/stage_clock/"];
 
-/// The wall clock reads `code` names, of `WALL_CLOCK`, each a path or a path's last segments.
+/// The wall clock reads `code` names, of `WALL_CLOCK`, each a whole segment of a path, an
+/// import's among them.
 pub(crate) fn wall_clock_reads(code: &ParsedCode<'_>) -> Vec<&'static str> {
     if !WALL_CLOCK.iter().any(|read| code.code.contains(read)) {
         return Vec::new();
     }
     let paths = code.paths();
     let names = |read: &&&str| {
-        let tail = format!("::{read}");
-        paths
-            .iter()
-            .any(|path| path.text == **read || path.text.ends_with(&tail))
+        (paths.iter()).any(|path| path.text.split("::").any(|segment| segment == **read))
     };
     WALL_CLOCK.iter().filter(names).copied().collect()
 }
@@ -1191,14 +1205,27 @@ fn a_wall_clock_read_is_found_by_the_paths_code_names() {
     // own is not, nor a string's mention.
     assert_eq!(
         wall_clock_reads("let t = Instant::now(); let r: Res<Time<Real>>;"),
-        ["Instant::now", "Real"]
+        ["Instant", "Real"]
     );
     assert_eq!(
         wall_clock_reads("let t = std::time::SystemTime::now();"),
-        ["SystemTime::now"]
+        ["SystemTime"]
+    );
+    // A type imported under another name is found at its import, in a group too.
+    assert_eq!(
+        wall_clock_reads("use std::time::Instant as Clock;\nfn f() { Clock::now(); }"),
+        ["Instant"]
+    );
+    assert_eq!(
+        wall_clock_reads("use std::time::{Duration, UNIX_EPOCH};"),
+        ["UNIX_EPOCH"]
     );
     assert!(wall_clock_reads("let t = clock.now(); let f: Res<Time<Fixed>>;").is_empty());
     assert!(wall_clock_reads("let s = \"Instant::now\";").is_empty());
+    // A segment that only holds a clock's name, and a duration, read none.
+    assert!(
+        wall_clock_reads("let t = Duration::from_secs(1); let i = SimInstant::Realm;").is_empty()
+    );
 }
 
 #[test]

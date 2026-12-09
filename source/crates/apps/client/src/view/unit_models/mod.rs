@@ -29,7 +29,7 @@ use bevy::transform::components::Transform;
 use bevy::world_serialization::WorldInstanceReady;
 use campfire_client_files::{AnimationExtras, ClientObject, MaterialExtras};
 use campfire_combat::TurretAim;
-use campfire_common::DeclaredName;
+use campfire_common::{DeclaredName, ErrorReport};
 use campfire_declarations::ById;
 use campfire_math::Num;
 use campfire_names::MatchNames;
@@ -523,7 +523,9 @@ impl ExtrasHandler {
     fn extras_of(material: &Material<'_>) -> Option<MaterialExtras> {
         let value = material.extension_value(MaterialExtras::EXTENSION)?;
         MaterialExtras::deserialize(value)
-            .map_err(|problem| error!(error = %problem, "a material's extras do not read"))
+            .map_err(
+                |error| error!(error = %ErrorReport::of(&error), "a material's extras do not read"),
+            )
             .ok()
     }
 
@@ -568,8 +570,8 @@ impl GltfExtensionHandler for ExtrasHandler {
         };
         let extras = match AnimationExtras::deserialize(value) {
             Ok(extras) => extras,
-            Err(problem) => {
-                error!(error = %problem, "an animation's extras do not read");
+            Err(error) => {
+                error!(error = %ErrorReport::of(&error), "an animation's extras do not read");
                 return;
             }
         };

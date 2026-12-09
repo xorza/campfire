@@ -7,6 +7,7 @@ use campfire_store::{DirEntries, DirEntry, EntryKind, InputFile};
 use campfire_threads::Parallel;
 
 use crate::manifest::{CargoConfig, CargoDependency, CargoManifest, WorkspaceManifest};
+use crate::named_crates::NamedCrates;
 use crate::source_file::SourceFile;
 use crate::source_files::SourceFiles;
 
@@ -437,19 +438,18 @@ impl Workspace {
         holder(&self.crates, path).map(|at| &self.crates[at])
     }
 
-    /// The code `view` keeps of each of its crates, in their order: each source's that no crate
-    /// nested in its directory holds.
-    pub(crate) fn code_by_crate(&self, view: fn(&SourceFile) -> Option<&str>) -> Vec<String> {
-        let mut code = vec![String::new(); self.crates.len()];
+    /// The crates the code of each of its crates names, in their order: those of each source
+    /// that no crate nested in its directory holds.
+    pub(crate) fn named_by_crate(&self) -> Vec<NamedCrates> {
+        let mut named: Vec<NamedCrates> = (self.crates.iter())
+            .map(|_| NamedCrates::default())
+            .collect();
         for file in self.sources() {
-            let Some(at) = holder(&self.crates, &file.path) else {
-                continue;
-            };
-            if let Some(kept) = view(file) {
-                code[at].push_str(kept);
+            if let Some(at) = holder(&self.crates, &file.path) {
+                named[at].extend([&file.findings().named]);
             }
         }
-        code
+        named
     }
 }
 
