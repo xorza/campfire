@@ -216,7 +216,7 @@ impl KindSection for AttackData {
                 &[
                     PipelineField::Cost,
                     PipelineField::WindupMs,
-                    PipelineField::PassiveModifier,
+                    PipelineField::Passive,
                     PipelineField::Delivery,
                     PipelineField::Params,
                     PipelineField::OnHit,

@@ -12,13 +12,10 @@ use campfire_players::ResourceAmount;
 use campfire_script::DataTable;
 use campfire_sim::MatchRate;
 use campfire_units::PoolCost;
-use campfire_values::{
-    Distance, FilterData, Number, PackagePath, Param, Rank, Ranked, Scalar, TagFilterData, TextId,
-    TimeTooLarge,
-};
+use campfire_values::{Distance, FilterData, Number, Param, Rank, Ranked, Scalar, TimeTooLarge};
 use serde::de::Error;
-use serde::{Deserialize, Serialize};
 
+use crate::action_keys::{ActionKeys, Toggle};
 use crate::action_kind::ActionKind;
 use crate::action_range::ActionRange;
 use crate::cooldown_holder::CooldownHolder;
@@ -78,192 +75,6 @@ impl PartialEq for ActionData {
 }
 
 impl Eq for ActionData {}
-
-/// The keys of an action's table that the pipeline reads, every kind's, but its kind's name,
-/// which its section gives, its delivery and its lists, which read with the release's readers. A
-/// tool writes an action through them, beside its kind's section (03-game-scripting.md, A section
-/// has a partial form).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ActionKeys {
-    /// The message of the name players see, which an avatar's or a loadout's action needs.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<TextId>,
-    /// The script, if the action needs one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub script: Option<PackagePath>,
-    pub targeting: Targeting,
-    /// The tags its unit must pass for it to start, for its passive to hold, and for an attack to
-    /// be chosen as a weapon; it keeps its slot whatever they are (04-capabilities/actions.md, An
-    /// action may need tags).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub when: Option<TagFilterData>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub range: Option<Ranked<RangeField>>,
-    /// The meters nearer than which it takes no target (04-capabilities/actions.md, An action may
-    /// keep a minimum range).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub min_range: Option<Ranked<Number>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cooldown_ms: Option<Ranked<Number>>,
-    /// In each pool of the caster it names, and each resource of the caster's player.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub cost: BTreeMap<DeclaredName, Ranked<Number>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub windup_ms: Option<Ranked<Number>>,
-    /// A target beyond range is moved in, instead of the caster walking.
-    #[serde(default, skip_serializing_if = "is_off")]
-    pub clamp_to_range: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub toggle: Option<Toggle>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub channel: Option<ChannelData>,
-    /// The modifier held while the toggle is on or the channel runs.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hold: Option<DeclaredName>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub charges: Option<ChargesData>,
-    /// A charged cast.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub charging: Option<ChargeUpData>,
-    /// The modifier held while the action has a rank.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub passive_modifier: Option<DeclaredName>,
-    /// The passive modifier is held only while the action is off cooldown.
-    #[serde(default, skip_serializing_if = "is_off")]
-    pub passive_while_ready: bool,
-    /// Who keeps its cooldown, its unit by default.
-    #[serde(default, skip_serializing_if = "CooldownHolder::is_unit")]
-    pub cooldown_holder: CooldownHolder,
-    /// Values for the script, as `ctx.params` reads them.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub params: BTreeMap<DeclaredName, Param>,
-}
-
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde's test of a field to skip takes it by reference"
-)]
-const fn is_off(flag: &bool) -> bool {
-    !*flag
-}
-
-impl ActionKeys {
-    /// The keys of an action that targets as `targeting`, and gives no other key.
-    pub const fn new(targeting: Targeting) -> Self {
-        Self {
-            name: None,
-            script: None,
-            targeting,
-            when: None,
-            range: None,
-            min_range: None,
-            cooldown_ms: None,
-            cost: BTreeMap::new(),
-            windup_ms: None,
-            clamp_to_range: false,
-            toggle: None,
-            channel: None,
-            hold: None,
-            charges: None,
-            charging: None,
-            passive_modifier: None,
-            passive_while_ready: false,
-            cooldown_holder: CooldownHolder::Unit,
-            params: BTreeMap::new(),
-        }
-    }
-
-    /// The table of the action of these keys, `section`, the fields of its kind's own, and its
-    /// `delivery`, as `ActionData::read` takes them apart.
-    pub fn table_delivering<K: KindSection + Serialize, D: DeliverySection + Serialize>(
-        &self,
-        section: &K,
-        delivery: &D,
-    ) -> TomlTable {
-        let mut table = self.table(section);
-        table.insert(ActionData::DELIVERY.to_owned(), TomlValue::of(delivery));
-        table
-    }
-
-    /// The table of the action of these keys and `section`, the fields of its kind's own, side
-    /// by side, as `ActionData::read` takes them apart.
-    pub fn table<K: KindSection + Serialize>(&self, section: &K) -> TomlTable {
-        let mut table: TomlTable = TomlValue::of(self).read().expect("the keys write a table");
-        if section.kind() != ActionKind::default() {
-            table.insert(ActionData::KIND.to_owned(), TomlValue::of(&section.kind()));
-        }
-        let fields: TomlTable = TomlValue::of(section)
-            .read()
-            .expect("a kind's section writes a table");
-        for (key, value) in fields.into_entries() {
-            debug_assert!(
-                !table.holds(&key),
-                "`{key}` is the pipeline's or the kind's"
-            );
-            table.insert(key, value);
-        }
-        table
-    }
-}
-
-/// A toggle's cost, in each pool of the caster it names.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum Toggle {
-    CostPerAttack(BTreeMap<DeclaredName, Ranked<Number>>),
-    CostPerSecond(BTreeMap<DeclaredName, Ranked<Number>>),
-}
-
-/// A channel, which starts after `on_resolve` and calls `on_channel_tick` every `tick_ms`, for
-/// `duration_ms`, or with none until an order, a stop, its unit's death or a tag ends it; with
-/// `damage_interrupts`, damage of more than 0 to its unit cuts it. Its cast's windup spreads by
-/// `windup_spread` each way, a fraction below 1 drawn as the cast starts; an order that cuts it
-/// waits `wind_down_ms`, and the last given then runs; each tick pays its unit's owner `pays`
-/// (04-capabilities/actions.md, A channel with no end).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChannelData {
-    #[serde(default)]
-    pub duration_ms: Option<Ranked<Number>>,
-    pub tick_ms: Ranked<Number>,
-    #[serde(default)]
-    pub damage_interrupts: bool,
-    #[serde(default)]
-    pub windup_spread: Option<Ranked<Number>>,
-    #[serde(default)]
-    pub wind_down_ms: Option<Ranked<Number>>,
-    #[serde(default)]
-    pub pays: Option<ChannelPaysData>,
-}
-
-/// What each tick of a channel pays its unit's owner: `amount` of `resource`, by the unit's level
-/// on `track`, from level 1, the last for each level past them; with no track, one amount.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChannelPaysData {
-    pub resource: DeclaredName,
-    #[serde(default)]
-    pub track: Option<DeclaredName>,
-    pub amount: Vec<u32>,
-}
-
-/// An action's `charges`: the uses it stores, at most `max`, each coming back `recharge_ms`
-/// after it is spent.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChargesData {
-    pub max: Ranked<Number>,
-    pub recharge_ms: Ranked<Number>,
-}
-
-/// An action's `charge`: a cast that charges from its start, in place of its windup, and
-/// resolves when its order is given again or at `max_ms`, whichever is first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChargeUpData {
-    pub max_ms: Ranked<Number>,
-}
 
 impl ActionData {
     /// The table of an action's fields, which the pipeline and each kind's module give.
@@ -630,20 +441,12 @@ impl ActionData {
     /// effect lists apply.
     pub fn modifiers(&self) -> impl Iterator<Item = &DeclaredName> + '_ {
         let effects = self.effects().filter_map(|effect| effect.does.modifier());
-        [self.keys.hold.as_ref(), self.keys.passive_modifier.as_ref()]
+        let passive = self.keys.passive.as_ref().map(|passive| &passive.modifier);
+        [self.keys.hold.as_ref(), passive]
             .into_iter()
             .flatten()
             .chain(effects)
     }
-
-    /// The keys of its effect lists.
-    pub const LISTS: [&'static str; 3] = ["on_resolve", "on_hit", "on_end"];
-
-    /// The key of its delivery, whose form its module reads.
-    pub const DELIVERY: &'static str = "delivery";
-
-    /// The key of its kind's name, which picks the reader of its section.
-    pub const KIND: &'static str = "kind";
 
     /// Its effect lists, each with the hook it runs before: `on_resolve`, `on_hit`, `on_end`.
     pub const fn effect_lists(&self) -> [(ListHook, &[EffectData]); 3] {
@@ -672,13 +475,6 @@ impl ActionData {
         found.into_iter()
     }
 
-    /// The keys of an action's table that the pipeline reads, every kind's, its lists among
-    /// them; its kind's section reads the rest.
-    pub fn pipeline_keys() -> impl Iterator<Item = &'static str> {
-        let keys = StructFields::of::<ActionKeys>().iter().copied();
-        keys.chain(Self::LISTS).chain([Self::DELIVERY, Self::KIND])
-    }
-
     /// The action `table` gives: its lists each read with the release's `readers`, the keys of
     /// the pipeline, and the rest of its table as the section of its kind, which the module that
     /// registers the kind reads; an error for a kind no module registers.
@@ -688,11 +484,11 @@ impl ActionData {
                 .take_value(key)
                 .map_or(Ok(Vec::new()), |list| EffectData::read_list(list, readers))
         };
-        let [on_resolve, on_hit, on_end] = Self::LISTS.map(&mut list);
-        let delivery = table.take_value(Self::DELIVERY);
+        let [on_resolve, on_hit, on_end] = ActionKeys::LISTS.map(&mut list);
+        let delivery = table.take_value(ActionKeys::DELIVERY);
         let delivery = delivery.map(|delivery| Self::read_delivery(delivery, readers));
         let kind = table
-            .take_value(Self::KIND)
+            .take_value(ActionKeys::KIND)
             .map(TomlValue::read)
             .transpose()?;
         let kind: ActionKind = kind.unwrap_or_default();
@@ -766,8 +562,7 @@ impl ActionData {
             PipelineField::Hold => keys.hold.is_some(),
             PipelineField::Charges => keys.charges.is_some(),
             PipelineField::Charging => keys.charging.is_some(),
-            PipelineField::PassiveModifier => keys.passive_modifier.is_some(),
-            PipelineField::PassiveWhileReady => keys.passive_while_ready,
+            PipelineField::Passive => keys.passive.is_some(),
             PipelineField::CooldownHolder => keys.cooldown_holder == CooldownHolder::Player,
             PipelineField::Delivery => self.delivery.is_some(),
             PipelineField::Params => !keys.params.is_empty(),
@@ -815,7 +610,8 @@ impl ActionData {
 pub(crate) mod internals {
     use std::sync::Arc;
 
-    use crate::action_data::{ActionData, ActionKeys};
+    use crate::action_data::ActionData;
+    use crate::action_keys::ActionKeys;
     use crate::kind_section::KindSection;
     use crate::targeting::Targeting;
 
@@ -836,101 +632,4 @@ pub(crate) mod internals {
 }
 
 #[cfg(test)]
-mod tests {
-    use campfire_codec::Toml;
-
-    use super::*;
-    use crate::kind_section::tests::TestKind;
-    use std::num::NonZeroU32;
-
-    use campfire_units::PoolId;
-    use campfire_values::ResourceId;
-
-    use crate::kind_takes::KindTakes;
-    use campfire_common::NamedEnum;
-
-    fn read(text: &str) -> Result<ActionData, TomlError> {
-        ActionData::read(Toml::parse(text)?, &TestKind::readers())
-    }
-
-    #[test]
-    fn a_table_reads_its_pipeline_keys_and_gives_the_rest_to_its_kind() {
-        assert_eq!(
-            read(r#"targeting = "none""#),
-            Ok(ActionData::of(Targeting::None, TestKind::default()))
-        );
-        let read_most = read("targeting = \"point\"\ncooldown_ms = 5\nmost = [1, 2]").unwrap();
-        assert_eq!(
-            read_most.keys.cooldown_ms,
-            Some(Ranked::One(Number::Value(Scalar::Int(5))))
-        );
-        let most = Ranked::PerRank(vec![
-            Number::Value(Scalar::Int(1)),
-            Number::Value(Scalar::Int(2)),
-        ]);
-        assert_eq!(read_most.section::<TestKind>().unwrap().most, Some(most));
-        // The kind reads what the pipeline does not, so it refuses a key neither takes.
-        let unknown = read("targeting = \"none\"\nfastest = 1").unwrap_err();
-        assert!(unknown.to_string().contains("fastest"), "{unknown}");
-        // `train` has no section in the crate's readers.
-        let unrun = read("targeting = \"none\"\nkind = \"train\"").unwrap_err();
-        assert!(
-            unrun.to_string().contains("no action of the kind `train`"),
-            "{unrun}"
-        );
-        // The kind's numbers count its ranks.
-        assert!(read_most.check_ranks(2) && !read_most.check_ranks(1));
-    }
-
-    #[test]
-    fn the_pipeline_fields_are_the_keys_of_every_kind_but_the_name_the_targeting_and_the_when() {
-        // The keys' fields but the name, the targeting and the `when`, every action's, and the
-        // delivery and the lists, which read apart: one field each, in the keys' order.
-        let mut keys: Vec<&str> = StructFields::of::<ActionKeys>()
-            .iter()
-            .copied()
-            .filter(|&key| key != "name" && key != "targeting" && key != "when")
-            .collect();
-        keys.push(ActionData::DELIVERY);
-        keys.extend(ActionData::LISTS);
-        let mut fields = PipelineField::NAMES.to_vec();
-        keys.sort_unstable();
-        fields.sort_unstable();
-        assert_eq!(fields, keys);
-        // A kind takes a minimum range with any range, and a hold while ready with its passive.
-        let takes = KindTakes::NONE.with(Takes::Must, &[PipelineField::Range]);
-        assert_eq!(takes.of(PipelineField::MinRange), Takes::May);
-        assert_eq!(takes.of(PipelineField::PassiveWhileReady), Takes::Never);
-        assert!(takes.metered() && !KindTakes::ANY.metered());
-        let passive = KindTakes::NONE.with(Takes::May, &[PipelineField::PassiveModifier]);
-        assert_eq!(passive.of(PipelineField::PassiveWhileReady), Takes::May);
-        assert_eq!(passive.of(PipelineField::MinRange), Takes::Never);
-    }
-
-    #[test]
-    fn each_rank_holds_the_run_of_its_own_resource_costs() {
-        // Costs in name order: gems 3 at both ranks, gold 50 then 75, and mana, a pool's, apart.
-        let text = "targeting = \"none\"\ncost = { gold = [50, 75], gems = 3, mana = 10 }";
-        let data = ActionData::read(Toml::parse(text).unwrap(), &TestKind::readers()).unwrap();
-        let [gems, gold] = [0, 1].map(ResourceId::new);
-        let target = |name: &DeclaredName| match name.as_str() {
-            "gems" => Some(CostTarget::Resource(gems)),
-            "gold" => Some(CostTarget::Resource(gold)),
-            "mana" => PoolId::new(0).map(CostTarget::Pool),
-            _ => None,
-        };
-        let rate = MatchRate::new(NonZeroU32::new(30).unwrap());
-        let loaded = data.load_ranks(2, rate, target).unwrap();
-        let cost = |resource, amount| ResourceAmount { resource, amount };
-        let runs: Vec<&[ResourceAmount]> = (loaded.values.iter())
-            .map(|values| &loaded.resource_costs[values.resource_cost.range()])
-            .collect();
-        assert_eq!(
-            runs,
-            [
-                &[cost(gems, 3), cost(gold, 50)][..],
-                &[cost(gems, 3), cost(gold, 75)][..],
-            ]
-        );
-    }
-}
+mod tests;

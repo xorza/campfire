@@ -7,9 +7,9 @@ use bevy_ecs::system::{Res, SystemState};
 use campfire_abilities::internals::MANA;
 use campfire_abilities::*;
 use campfire_actions::{
-    ActionBook, ActionData, ActionError, ActionField, ActionProblem, ActionSlots, ActionTarget,
-    Actions, RangeField, SlotKindBook, SlotKindData, SlotKinds, SlotRanks, TargetTest, Targeting,
-    Targets,
+    ActionBook, ActionData, ActionError, ActionField, ActionPassiveData, ActionProblem,
+    ActionSlots, ActionTarget, Actions, RangeField, SlotKindBook, SlotKindData, SlotKinds,
+    SlotRanks, TargetTest, Targeting, Targets,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Directive, Match, Order};
@@ -219,7 +219,10 @@ fn a_learn_order_spends_a_point_on_the_next_rank_its_level_allows() {
     };
     Stats::load_modifier(&mut game, PackageIndex::MODE, "guard", &guard, None);
     let mut data = lash_out();
-    data.keys.passive_modifier = Some(DeclaredName::new("guard").unwrap());
+    data.keys.passive = Some(ActionPassiveData {
+        modifier: DeclaredName::new("guard").unwrap(),
+        while_ready: false,
+    });
     let lash_out = Abilities::load(&mut game, "lash_out", &data, LASH_OUT);
     let levels = [1, 1, 3, 3, 5].map(|level| NeededLevel::new(level).unwrap());
     let ranks = SlotRanks::new(NonZeroU8::new(5).unwrap(), Some(levels.to_vec())).unwrap();

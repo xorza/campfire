@@ -2,6 +2,7 @@ use campfire_declarations::ListedSet;
 use campfire_script::{ApiBuilder, ApiVersion, Status};
 
 use crate::action_data::ActionData;
+use crate::action_keys::ActionKeys;
 use crate::listed_effect::ListedEffects;
 use crate::listed_effect::effect_data::EffectData;
 use crate::planned_effect::PlannedEffect;
@@ -16,7 +17,7 @@ impl ActionsApi {
         api.fields(
             ActionData::TABLE,
             ApiVersion::FIRST,
-            ActionData::pipeline_keys(),
+            ActionKeys::pipeline_keys(),
         )
         .key(
             ListedEffects::TABLE,

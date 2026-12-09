@@ -218,7 +218,10 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
     // `withering_touch`, and Lash Out `lash_out_guard`.
     Flaw::of(
         HUSK,
-        Edit::Set("actions.lash_out.passive_modifier", r#""withering_touch""#),
+        Edit::Set(
+            "actions.lash_out.passive",
+            r#"{ modifier = "withering_touch" }"#,
+        ),
         "hero-husk",
         |problem| {
             shared_passive(
@@ -231,7 +234,10 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
     ),
     Flaw::of(
         HUSK,
-        Edit::Set("actions.dread.passive_modifier", r#""lash_out_guard""#),
+        Edit::Set(
+            "actions.dread.passive",
+            r#"{ modifier = "lash_out_guard" }"#,
+        ),
         "hero-husk",
         |problem| shared_passive(problem, "lash_out_guard", action_place("dread"), "lash_out"),
     ),
@@ -242,8 +248,8 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
         also: &[(
             MODE_DATA,
             Edit::Set(
-                "actions.tower_attack.passive_modifier",
-                r#""warden_blessing""#,
+                "actions.tower_attack.passive",
+                r#"{ modifier = "warden_blessing" }"#,
             ),
         )],
         package: MODE,
@@ -258,10 +264,10 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
     },
     Flaw {
         file: "moba/spells/data/loadout.toml",
-        edit: Edit::Set("actions.blink.passive_modifier", r#""haste""#),
+        edit: Edit::Set("actions.blink.passive", r#"{ modifier = "haste" }"#),
         also: &[(
             "moba/spells/data/loadout.toml",
-            Edit::Set("actions.haste.passive_modifier", r#""haste""#),
+            Edit::Set("actions.haste.passive", r#"{ modifier = "haste" }"#),
         )],
         package: "player-spells",
         refused: |problem| shared_passive(problem, "haste", action_place("blink"), "haste"),

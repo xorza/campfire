@@ -7319,38 +7319,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 32: Action data that says what it means
-
-Area: Actions and value types. Removes: R3, R4, R8.
-
-Files: `capabilities/core/actions/src/action_keys.rs`, `capabilities/core/actions/src/action_data/mod.rs`,
-`capabilities/core/actions/src/action_data/tests.rs`, `capabilities/core/actions/src/action_parts.rs`,
-`capabilities/core/actions/src/pipeline_field.rs`, `capabilities/core/actions/src/kind_takes.rs`,
-`capabilities/core/actions/src/error.rs`, `capabilities/core/actions/src/slot_kinds.rs`,
-`capabilities/core/actions/src/action_ranks.rs`, `capabilities/combat/src/attack_data.rs`, the three kinds' data of
-`capabilities/production/src/`, the four files of `capabilities/stats/src/` that name the keys, the five avatar files
-under `source/packages/test/moba/heroes/`, `test/test-packages/tests/mode_package/action.rs`
-Needs: nothing
-A package's author is told what is wrong; apart from the state, so it stands alone.
-- [ ] `capabilities/core/actions/src/action_data.rs:131-134`, `capabilities/core/actions/src/action_parts.rs:39-44`.
-  **Bug.** `passive_while_ready = true` with no `passive_modifier` loads and does nothing: the flag is read only inside
-  the modifier's `map`, and no rule checks the pair. Target: `ActionPassiveData`, `PipelineField::Passive`; the kinds
-  that took `PassiveModifier` take `Passive`; the reference is generated again. Test: in
-  `test/test-packages/tests/mode_package/action.rs`, `passive = { while_ready = true }` fails its read with the missing
-  field `modifier`, `passive_while_ready = true` with the unknown field, and `passive = { modifier = "m", while_ready =
-  true }` loads `Passive { while_ready: true, .. }`.
-- [ ] `capabilities/core/actions/src/error.rs:38-40`, `capabilities/core/actions/src/action_parts.rs:63-66`. **Bug.** A
-  delivery whose unit type has no aim reports "lacks the projectile section" whatever its form; areas fill the aims for
-  their own types (`capabilities/areas/src/area_books.rs:21-27`). Target: `ActionProblem::NoDeliveryAim`; the doc of
-  `ActionNames` speaks of delivery types. Test: same file, an action whose area delivery names a type with no `[area]`
-  gives `NoDeliveryAim { unit_type, capability: Capability::Areas }`, and its text names that capability.
-- [ ] `capabilities/core/actions/src/action_data.rs:82-280,812-936`. One file of 936 lines holds seven types and a test
-  mod of 125. Target: the three files LAYOUT gives for them. Test: none, a move.
-- [ ] `capabilities/core/actions/src/slot_kinds.rs:68-71`, `capabilities/core/actions/src/action_ranks.rs:90-93`.
-  `slotted_ranks` gives `BTreeMap<&str, u8>` from `DeclaredName` keys, and its one caller parses each back with an
-  `expect`. Target: it gives `BTreeMap<&'u DeclaredName, u8>` and the caller clones the name. Test: none, the load's
-  tests cover it.
-
 ## Batch 33: A hold joins by its own operation
 
 Area: Stats, items and abilities. Removes: R4, R2, R8.
@@ -10435,6 +10403,14 @@ Moves and renames alone, last so no other batch edits a file that moves.
   fingerprint alone: the rules package's is pinned by its index in the workspace, which the same test compares.
 - **Batch 31, the repeats' bound moved the old case.** Built: a triangle of 2¹⁶ + 1 repeats along one axis, which
   the bound of an axis let through, is refused, as the product bounds it at 2¹⁶.
+- **Batch 32, the table's other keys are `ActionKeys`'.** Built: `LISTS`, `DELIVERY`, `KIND` and `pipeline_keys` moved
+  from `ActionData` to `ActionKeys`, whose `table` writes two of them: left on `ActionData`, `action_keys.rs` and
+  `action_data/` would import each other.
+- **Batch 32, the missing aim is tested at the load, not in a package.** Built: `ActionProblem::NoDeliveryAim` and its
+  text, shown by the load fixture in `capabilities/tests/areas.rs`. No package reaches it: a delivery's type is of
+  its own package, and each delivering module's rule, `NotArea` or `NotProjectile`, refuses it before the books
+  build. The passive's two read failures are flaws of `mode_package/action.rs`, and its reads a test of
+  `action_data/tests.rs`.
 
 ## Declined
 
@@ -10605,3 +10581,9 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **The loss enum's change raises the import's version.** `ImportLoss::Bones` stands beside `States`, so a stamp
   of the Zero Hour check written before decodes otherwise; `ZeroHour::OUTPUT_VERSION` is 102, and the check ran on a
   fresh import with its golden file unmoved.
+- **A delivery's type is checked by its module, and the actions' check stands under it.** `NotArea` and
+  `NotProjectile` stay, each of its module, and `NoDeliveryAim` names the capability for a module that gives no aim to
+  a type its rule admits. Refused: the actions' check as the one rule, tried and reverted: `DeliveryAims` holds an
+  aim by type whatever module gave it, so an area delivery of a projectile type loaded
+  (`mode_package/data.rs`, the flaw of `fire_lance`); an `expect` in its place, which turns a module's missing rule
+  into a crash on a package's data.

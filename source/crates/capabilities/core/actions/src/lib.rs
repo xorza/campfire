@@ -27,6 +27,7 @@ mod action;
 mod action_book;
 mod action_call;
 mod action_data;
+mod action_keys;
 mod action_kind;
 mod action_load;
 mod action_names;
@@ -94,8 +95,9 @@ mod type_slots_data;
 pub use crate::action::{Action, Aim, Passive};
 pub use crate::action_book::{ActionBook, PackageAction};
 pub use crate::action_call::{ActionCall, ResolvedCast, StartedOrder};
-pub use crate::action_data::{
-    ActionData, ActionKeys, ChannelData, ChannelPaysData, ChargeUpData, ChargesData, Toggle,
+pub use crate::action_data::ActionData;
+pub use crate::action_keys::{
+    ActionKeys, ActionPassiveData, ChannelData, ChannelPaysData, ChargeUpData, ChargesData, Toggle,
 };
 pub use crate::action_kind::ActionKind;
 pub use crate::action_load::ActionLoad;

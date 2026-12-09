@@ -35,9 +35,12 @@ pub enum ActionProblem {
     /// A minimum range at a rank whose range is global or no farther.
     #[error("its minimum range lies within its range of meters")]
     MinRange,
-    /// The projectile type its delivery names lacks its `projectile` section.
-    #[error("unit type {0} lacks the projectile section its delivery needs")]
-    Section(DeclaredName),
+    /// The unit type its delivery names lacks the section a delivery of `capability` launches by.
+    #[error("unit type {unit_type} lacks the section a delivery of {} needs", .capability.name())]
+    NoDeliveryAim {
+        unit_type: DeclaredName,
+        capability: Capability,
+    },
     /// A number or a duration of an effect of its list `list` breaks `rule`.
     #[error("its {list:?} list: {rule}")]
     Effect { list: ListHook, rule: EffectRule },

@@ -266,6 +266,27 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
             )
         },
     ),
+    // A passive is one table that names its modifier, so its hold only while ready does not
+    // stand without one, and the two keys it was are no keys of an action
+    // (04-capabilities/actions.md, An action's passive is one table).
+    Flaw::of(
+        HUSK,
+        Edit::Set("actions.lash_out.passive", "{ while_ready = true }"),
+        "hero-husk",
+        |problem| read_fails(problem, "data/avatar.toml", "missing field `modifier`"),
+    ),
+    Flaw::of(
+        HUSK,
+        Edit::Set("actions.dread.passive_while_ready", "true"),
+        "hero-husk",
+        |problem| {
+            read_fails(
+                problem,
+                "data/avatar.toml",
+                "unknown field `passive_while_ready`",
+            )
+        },
+    ),
     Flaw::of(
         HUSK,
         Edit::Set("actions.lash_out.cost.mana", "-35"),
@@ -555,7 +576,7 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
         MODE_DATA,
         Edit::Replace(
             "[actions.melee_creep_attack]",
-            "[modifiers.surge]\nstats = { attack_damage = { param = \"surge\" } }\n\n[modifiers.vamp]\nstats = { spell_vamp = { param = \"vamp\" } }\n[modifiers.vamp.params]\nvamp = { base = 0, attack_damage = \"1\" }\n\n[actions.surge]\ntargeting = \"none\"\npassive_modifier = \"surge\"\n[actions.surge.params]\nsurge = { base = 0, spell_vamp = \"10\" }\n\n[actions.melee_creep_attack]",
+            "[modifiers.surge]\nstats = { attack_damage = { param = \"surge\" } }\n\n[modifiers.vamp]\nstats = { spell_vamp = { param = \"vamp\" } }\n[modifiers.vamp.params]\nvamp = { base = 0, attack_damage = \"1\" }\n\n[actions.surge]\ntargeting = \"none\"\npassive = { modifier = \"surge\" }\n[actions.surge.params]\nsurge = { base = 0, spell_vamp = \"10\" }\n\n[actions.melee_creep_attack]",
         ),
         MODE,
         |problem| stat_loop(problem, ["attack_damage", "spell_vamp"]),

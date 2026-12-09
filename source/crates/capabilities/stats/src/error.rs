@@ -193,8 +193,8 @@ pub enum AppliedError {
     /// An aura radius or a shield is below zero, as its own param or one an action gives it.
     #[error(transparent)]
     Sign(#[from] ModifierProblem),
-    /// It is the passive of two owners of its package, unit types by `passive` and actions by
-    /// `passive_modifier`, which would share its hold: of the place of the error and `first`.
+    /// It is the passive of two owners of its package, unit types or actions, each by its
+    /// `passive`, which would share its hold: of the place of the error and `first`.
     #[error("modifier {modifier} is also the passive of {first}")]
     SharedPassive {
         modifier: DeclaredName,

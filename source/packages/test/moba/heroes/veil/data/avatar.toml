@@ -87,7 +87,7 @@ script = "scripts/night_step.rhai"
 targeting = "enemies"
 range = "8.0"
 charges = { max = 3, recharge_ms = [25000, 20000, 15000] }
-passive_modifier = "night_step_essence"
+passive = { modifier = "night_step_essence" }
 
 [actions.night_step.params]
 speed = "22"

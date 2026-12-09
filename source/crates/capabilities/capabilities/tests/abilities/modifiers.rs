@@ -6,8 +6,8 @@ use bevy_ecs::world::Mut;
 use campfire_abilities::internals::MANA;
 use campfire_abilities::*;
 use campfire_actions::{
-    ActionData, ActionKeys, ActionRange, ActionSlots, ActionTarget, Actions, Cooldowns, EffectTo,
-    ListedEffect, RangeField, SlotKind, SlotTimes, Targeting, TimedSlots,
+    ActionData, ActionKeys, ActionPassiveData, ActionRange, ActionSlots, ActionTarget, Actions,
+    Cooldowns, EffectTo, ListedEffect, RangeField, SlotKind, SlotTimes, Targeting, TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
@@ -56,8 +56,10 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     };
     Stats::load_modifier(&mut game, PackageIndex::MODE, "guard", &guard, None);
     let mut data = lash_out();
-    data.keys.passive_modifier = Some(DeclaredName::new("guard").unwrap());
-    data.keys.passive_while_ready = true;
+    data.keys.passive = Some(ActionPassiveData {
+        modifier: DeclaredName::new("guard").unwrap(),
+        while_ready: true,
+    });
     let action = Abilities::load(&mut game, "lash_out", &data, LASH_OUT);
     let caster = Abilities::caster(&mut game, action, 0);
     let entity = game.unit_entity(caster);
@@ -125,7 +127,10 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
         Num::int(2),
     ))));
     claws.section = Arc::new(stat_attack());
-    claws.keys.passive_modifier = Some(DeclaredName::new("ward").unwrap());
+    claws.keys.passive = Some(ActionPassiveData {
+        modifier: DeclaredName::new("ward").unwrap(),
+        while_ready: false,
+    });
     let claws = Actions::load(&mut game, PackageIndex::MODE, "claws", &claws, None, 1).unwrap();
     let slots = TimedSlots::new(ActionSlots::new([(claws, SlotKind::new(0), Rank::new(1))]));
     let beast = Spawn::named(&game, "combatant", (0, 0, 0))
@@ -161,8 +166,10 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     }
     let waiting = |name: &str, modifier: &str| {
         let mut data = lash_out();
-        data.keys.passive_modifier = Some(DeclaredName::new(modifier).unwrap());
-        data.keys.passive_while_ready = true;
+        data.keys.passive = Some(ActionPassiveData {
+            modifier: DeclaredName::new(modifier).unwrap(),
+            while_ready: true,
+        });
         (name.to_owned(), data)
     };
     let [first, second] = [waiting("lash_out", "guard"), waiting("bulwark", "ward")]
@@ -715,7 +722,10 @@ fn an_interval_runs_nothing_while_its_carrier_is_dead_and_comes_back_by_its_poli
         };
         let mut game = abilities_match_with_modifiers(log, &[("pulse", pulse)]);
         let mut data = lash_out();
-        data.keys.passive_modifier = Some(DeclaredName::new("pulse").unwrap());
+        data.keys.passive = Some(ActionPassiveData {
+            modifier: DeclaredName::new("pulse").unwrap(),
+            while_ready: false,
+        });
         let action = Abilities::load(&mut game, "lash_out", &data, LASH_OUT);
         let caster = Abilities::caster(&mut game, action, 1);
         let entity = game.unit_entity(caster);

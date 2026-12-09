@@ -6,8 +6,8 @@ use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 
 use campfire_actions::{
-    ActionData, DeliverySections, EffectData, KindSections, ListedEffects, PlannedEffect,
-    SlotKindData,
+    ActionData, ActionKeys, DeliverySections, EffectData, KindSections, ListedEffects,
+    PlannedEffect, SlotKindData,
 };
 use campfire_areas::{AreaData, AreaDeliveryData, AreaInsideData};
 use campfire_capabilities::Release;
@@ -568,7 +568,7 @@ fn the_data_fields_are_the_schemas() {
     unit_type.sort_unstable();
     // An action's pipeline keys and its lists are every kind's, and the rest its kind's own,
     // each field once.
-    let mut action: Vec<&str> = ActionData::pipeline_keys().collect();
+    let mut action: Vec<&str> = ActionKeys::pipeline_keys().collect();
     let kinds = [
         StructFields::of::<AttackData>(),
         StructFields::of::<TrainData>(),

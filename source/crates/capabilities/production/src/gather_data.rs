@@ -48,7 +48,7 @@ impl KindSection for GatherData {
                 Takes::Must,
                 &[PipelineField::Range, PipelineField::WindupMs],
             )
-            .with(Takes::May, &[PipelineField::PassiveModifier])
+            .with(Takes::May, &[PipelineField::Passive])
     }
 
     fn numbers(&self) -> Vec<&Ranked<Number>> {

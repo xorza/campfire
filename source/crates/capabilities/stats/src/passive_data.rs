@@ -21,8 +21,7 @@ impl Section for PassiveData {
 
 impl PassiveData {
     /// The rule of the passives: a modifier is the passive of one holder of its package at most,
-    /// of its unit types by `passive` and its actions by `passive_modifier`, as two would share
-    /// its hold.
+    /// of its unit types and its actions, each by its `passive`, as two would share its hold.
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         for (package, source) in cx.packages() {
             let types = cx.types().iter().filter(|unit| unit.package == package);
@@ -37,7 +36,7 @@ impl PassiveData {
                     table: ActionsData::KEY,
                     name: id.clone(),
                 };
-                Some((at, action.keys.passive_modifier.as_ref()?))
+                Some((at, &action.keys.passive.as_ref()?.modifier))
             });
             let mut held: BTreeMap<&DeclaredName, BookPlace> = BTreeMap::new();
             for (holder, modifier) in types.chain(actions) {

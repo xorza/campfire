@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use campfire_abilities::*;
-use campfire_actions::{ActionData, ActionKeys, ActionTarget, LaunchId, Targeting};
+use campfire_actions::{
+    ActionData, ActionError, ActionKeys, ActionProblem, ActionTarget, Actions, LaunchId, Targeting,
+};
 use campfire_areas::*;
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
@@ -297,6 +299,26 @@ fn an_area_reaches_the_bodies_within_its_radius_once_at_its_delay_and_ends() {
                 }
             }
         "#;
+        // A delivery's type has the section its capability launches by, whose module gives its
+        // aim: an area delivery of `combatant`, a type of no area, makes no action.
+        let stray = ActionData {
+            delivery: Some(Arc::new(AreaDeliveryData {
+                area: DeclaredName::new("combatant").unwrap(),
+            })),
+            ..shot.clone()
+        };
+        let lacks = ActionProblem::NoDeliveryAim {
+            unit_type: DeclaredName::new("combatant").unwrap(),
+            capability: Capability::Areas,
+        };
+        assert_eq!(
+            lacks.to_string(),
+            "unit type combatant lacks the section a delivery of areas needs"
+        );
+        assert_eq!(
+            Actions::load(&mut game, PackageIndex::MODE, "stray", &stray, None, 1),
+            Err(ActionError::Problem(lacks))
+        );
         let action = Abilities::load(&mut game, "shot", &shot, source);
         let caster = Abilities::caster(&mut game, action, 1);
         // The area lands on (4, 0, 0), of radius 2: a body of no radius 2 m away is inside it and

@@ -36,10 +36,10 @@ impl ActionParts {
         rate: MatchRate,
         names: &ActionNames<'_>,
     ) -> Result<Self, ActionError> {
-        let passive = data.keys.passive_modifier.as_ref().map(|name| {
+        let passive = data.keys.passive.as_ref().map(|passive| {
             Ok::<_, UnknownName>(Passive {
-                modifier: names.named::<ModifierId>((package, name.as_str()))?,
-                while_ready: data.keys.passive_while_ready,
+                modifier: names.named::<ModifierId>((package, passive.modifier.as_str()))?,
+                while_ready: passive.while_ready,
             })
         });
         let passive = passive.transpose()?;
@@ -61,12 +61,16 @@ impl ActionParts {
         let delivery = data.delivery.as_ref().map(|delivery| {
             let name = delivery.unit_type();
             let unit_type = names.type_named(package, name)?;
+            let capability = delivery.capability();
             let aim = names
                 .aim(unit_type)
-                .ok_or_else(|| ActionProblem::Section(name.clone()))?;
+                .ok_or_else(|| ActionProblem::NoDeliveryAim {
+                    unit_type: name.clone(),
+                    capability,
+                })?;
             Ok::<_, ActionError>(Delivery {
                 unit_type,
-                capability: delivery.capability(),
+                capability,
                 fan: delivery.fan(),
                 aim,
             })

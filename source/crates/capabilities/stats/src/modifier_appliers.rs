@@ -41,7 +41,7 @@ impl Fact for ModifierAppliers {}
 
 impl ModifierAppliers {
     /// What the actions and the modifiers of every package apply: an action's `hold`,
-    /// `passive_modifier` and effect lists, and its script, with that action; a type that stands
+    /// `passive` and effect lists, and its script, with that action; a type that stands
     /// its `passive` and its `upgrades`, and the mode's script, with none; an aura's modifier, and
     /// a modifier's script, each way of that modifier.
     pub(crate) fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {

@@ -160,7 +160,7 @@ fn a_weapon_of_when_fires_while_its_holders_tags_pass_it_and_its_slots_stay() {
     };
     let data = format!(
         "\n[modifiers.plating]\ntags = [\"plated\"]\n\n[actions.focus]\ntargeting = \"none\"\n\
-         cooldown_ms = 1000\nwhen = \"all:plated\"\npassive_modifier = \"steady\"\n\n\
+         cooldown_ms = 1000\nwhen = \"all:plated\"\npassive = {{ modifier = \"steady\" }}\n\n\
          [modifiers.steady]\n{}{}",
         weapon("heavy", 25, "all:plated"),
         weapon("light", 10, "all:!plated"),
