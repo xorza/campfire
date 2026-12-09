@@ -111,7 +111,7 @@ fn a_triangle_is_split_where_its_coordinates_cross_a_repeat_each_part_on_the_cop
     let mut refused = RoadDecals::default();
     let mark = refused.mark();
     assert_eq!(
-        refused.add(&across(65_538.0), place),
+        refused.add(&across(65_537.0), place),
         Err(RoadDropCause::Repeats)
     );
     assert_eq!(
@@ -119,10 +119,36 @@ fn a_triangle_is_split_where_its_coordinates_cross_a_repeat_each_part_on_the_cop
         Err(RoadDropCause::Repeats)
     );
     assert_eq!(refused.mark(), mark);
-    assert_eq!(refused.add(&across(65_537.0), place), Ok(()));
+    assert_eq!(refused.add(&across(65_536.0), place), Ok(()));
     assert_ne!(refused.mark(), mark);
     refused.truncate(mark);
     assert_eq!(refused.mark(), mark);
+    // The bound is of the repeats a triangle is clipped to, those along `u` times those along
+    // `v`: a triangle under the diagonal of 256 by 256 repeats is clipped to 2¹⁶, of which the
+    // 256 × 255 ÷ 2 = 32,640 below the diagonal each give a square of two triangles and the 256
+    // on it one, 65,536 triangles of 32,640 × 4 + 256 × 3 = 131,328 corners; one of 301 by 301,
+    // 90,601 repeats, is refused.
+    let under = |repeats: f32| {
+        mesh(
+            &[
+                ([0.0, 0.0, 0.0], [0.0, 0.0]),
+                ([repeats, 0.0, 0.0], [repeats, 0.0]),
+                ([repeats, repeats, 0.0], [repeats, repeats]),
+            ],
+            &[[0, 1, 2]],
+        )
+    };
+    assert_eq!(refused.add(&under(256.0), place), Ok(()));
+    let laid = DecalsMark {
+        vertices: 131_328,
+        triangles: 65_536,
+    };
+    assert_eq!(refused.mark(), laid);
+    assert_eq!(
+        refused.add(&under(301.0), place),
+        Err(RoadDropCause::Repeats)
+    );
+    assert_eq!(refused.mark(), laid);
     let decals = decals.into_decals();
     let uvs: Vec<[f32; 2]> = vertices(&decals).into_iter().map(|(_, uv)| uv).collect();
     assert_eq!(uvs, [[100.0, 200.0], [100.0, 232.0], [132.0, 232.0]]);

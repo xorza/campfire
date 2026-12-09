@@ -20,10 +20,11 @@ use crate::zero_hour::airfield_bones::{AirfieldBones, PlaceBones};
 use crate::zero_hour::animation_drop_cause::AnimationDropCause;
 use crate::zero_hour::animation_import::AnimationEnds;
 use crate::zero_hour::barrel_recoil::BarrelRecoil;
+use crate::zero_hour::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::carried_look::{CarriedLook, CarriedParts};
 use crate::zero_hour::draw_sets::DrawSets;
-use crate::zero_hour::dropped::Dropped;
-use crate::zero_hour::error::{ModelError, NameClash, NameError, ZeroHourError};
+use crate::zero_hour::dropped::{Dropped, Losses};
+use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::object_ini::draw_module::{
     DrawKind, DrawModule, DrawnState, HideShow, StateLook,
@@ -48,6 +49,7 @@ use crate::zero_hour::model_converter::Converter;
 use crate::zero_hour::model_converter::SkippedModel;
 use crate::zero_hour::model_converter::WrittenModel;
 use crate::zero_hour::model_nodes::{HostNode, ModelBarrel, NodeChanges};
+use crate::zero_hour::part_error::PartError;
 use crate::zero_hour::portable_structure;
 use crate::zero_hour::state_drop_cause::StateDropCause;
 use crate::zero_hour::upgrade_tag;
@@ -75,6 +77,7 @@ pub(crate) struct ModelWriter<'i> {
     animations: BTreeMap<String, Option<AnimationEnds>>,
     conditions: BTreeMap<DeclaredName, ConditionTest>,
     dropped_states: Vec<DroppedStates>,
+    dropped_bones: Losses<BoneDropCause>,
 }
 
 /// The looks of an import's `client/units.toml`, which later stages complete before the import
@@ -95,7 +98,7 @@ pub(crate) struct ImportedLooks {
 /// track its treads lay, when its model names their bones, its helipad, its `HeliPark01` bone's
 /// point on the ground, the game's axes, when its model names it, an airfield's places and
 /// runways, and its dock, its `DockAction` bone's point, when its model names it.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct ModelRest {
     bones: ModelBones,
     track_width: Option<f32>,
@@ -118,12 +121,13 @@ const MOST_FIRE_POINTS: usize = 40;
 const TREAD_WIDTH: f32 = 4.0;
 
 /// What the models and the animations of an import lacked and converted: the models the package
-/// lacks, the animations it drops, and each model and animation converted, by its file, which the
-/// import writes once a look draws it.
+/// lacks, the states, the bones and the animations it drops, and each model and animation
+/// converted, by its file, which the import writes once a look draws it.
 #[derive(Debug)]
 pub(crate) struct ModelReport {
     pub(crate) skipped: Vec<SkippedModel>,
     pub(crate) dropped_states: Vec<DroppedStates>,
+    pub(crate) dropped_bones: Vec<Dropped<BoneDropCause>>,
     pub(crate) dropped_animations: Vec<Dropped<AnimationDropCause>>,
     pub(crate) models: BTreeMap<PackagePath, ConvertedModel>,
     pub(crate) animations: BTreeMap<PackagePath, Vec<u8>>,
@@ -143,6 +147,7 @@ impl<'i> ModelWriter<'i> {
             animations: BTreeMap::new(),
             conditions: BTreeMap::new(),
             dropped_states: Vec::new(),
+            dropped_bones: Losses::new(),
         }
     }
 
@@ -159,6 +164,7 @@ impl<'i> ModelWriter<'i> {
         ModelReport {
             skipped: self.converter.skipped,
             dropped_states: self.dropped_states,
+            dropped_bones: self.dropped_bones.into_iter().collect(),
             dropped_animations: self.converter.dropped_animations,
             models: self.converter.models,
             animations: self.converter.animations,
@@ -230,25 +236,18 @@ impl ModelWriter<'_> {
         for object in ini.objects() {
             let scale = object.scale();
             let draws = object.draws();
-            let own = match self.unit_draws(object, flags) {
+            // A fault of one object's own drops its look, or what it reads of its bones, alone
+            // (09-zero-hour.md, A fault of one object drops its part).
+            let mut own = match self.unit_draws(object, flags) {
                 Ok(own) => own,
-                // A number of one object's states the engine cannot hold drops its look alone
-                // (09-zero-hour.md, A fault of one object drops its part).
-                Err(ZeroHourError::StateNumber) => {
-                    let states = object
-                        .draws()
-                        .iter()
-                        .map(|draw| draw.states().count())
-                        .sum();
-                    self.drop_states(object, StateDropCause::Number, states);
-                    None
+                Err(PartError::Dropped(cause)) => {
+                    self.drop_look(object, cause);
+                    continue;
                 }
-                Err(error) => return Err(error),
+                Err(PartError::Stopped(error)) => return Err(error),
             };
-            let Some(mut own) = own else {
-                continue;
-            };
-            let carried = self.carried_models(rules, object)?;
+            let carried = self.carried_models(rules, object);
+            let carried = self.bones_or_none(object, carried)?;
             if let Some(first) = own.first_mut() {
                 for (model, _) in &carried {
                     first.add_model(model);
@@ -261,13 +260,14 @@ impl ModelWriter<'_> {
             unit_look.turret_pitch = self.node(draws, |draw| draw.turret_pitch.as_deref())?;
             // A type of build variations is its first variation's, its bones too.
             let boned = rules.variations.fielded(ini, object);
+            let rest = self.bones(boned.draws(), boned.scale(), object.build().parking);
             let ModelRest {
                 bones: of_model,
                 track_width,
                 helipad,
                 airfield,
                 dock,
-            } = self.bones(boned.draws(), boned.scale(), object.build().parking)?;
+            } = self.bones_or_none(object, rest)?;
             let garrisoned = boned
                 .contain()
                 .filter(|contain| contain.class == ContainClass::Garrison && contain.enclosing)
@@ -346,12 +346,12 @@ impl ModelWriter<'_> {
     /// barrels' flashes among it (02-engine-core.md, A model may be drawn at another's bone);
     /// each with what of its look waits for the slots its structure's weapons take
     /// (02-engine-core.md, A carried model's barrels are its carrier's). None of a model the
-    /// package lacks.
+    /// package lacks; dropped for a barrel past the engine's bound.
     fn carried_models(
         &mut self,
         rules: &ZeroHourRules,
         object: &IniObject,
-    ) -> Result<Vec<(ClientModel, CarriedLook)>, ZeroHourError> {
+    ) -> Result<Vec<(ClientModel, CarriedLook)>, PartError<BoneDropCause>> {
         let mut models = Vec::new();
         for module in object.upgrades() {
             let Some(structure) = portable_structure::structure(rules, module) else {
@@ -420,13 +420,14 @@ impl ModelWriter<'_> {
     /// carrier's unit's frame at its scale: those of the structure's default state's model as its
     /// first animation places it, at the bone as the carrier's default model rests, at the
     /// structure's scale (02-engine-core.md, A carried model's barrels are its carrier's);
-    /// none of a model the package lacks, or of a bone the carrier's model lacks.
+    /// none of a model the package lacks, or of a bone the carrier's model lacks; dropped for a
+    /// barrel past the engine's bound.
     fn carried_launches(
         &mut self,
         object: &IniObject,
         draw: &DrawModule,
         structure: &IniObject,
-    ) -> Result<[Vec<BarrelData>; 3], ZeroHourError> {
+    ) -> Result<[Vec<BarrelData>; 3], PartError<BoneDropCause>> {
         let mut launches: [Vec<BarrelData>; 3] = Default::default();
         let Some(bone) = draw.container_bone.as_deref() else {
             return Ok(launches);
@@ -452,7 +453,7 @@ impl ModelWriter<'_> {
         };
         for (of_slot, weapon) in launches.iter_mut().zip(&default.drawn.look.weapons) {
             for barrel in nodes.launches_on(weapon, &pristine, host) {
-                of_slot.push(barrel_data(barrel, object.scale(), model)?);
+                of_slot.push(barrel_data(barrel, object.scale())?);
             }
         }
         Ok(launches)
@@ -504,7 +505,7 @@ impl ModelWriter<'_> {
     }
 
     /// The look of `variation`, a build variation of the object of `parent`: its draws and its
-    /// turret's node, or `parent`'s own for one whose models the package lacks.
+    /// turret's node, or `parent`'s own for one whose look drops, its states counted.
     fn variation_look(
         &mut self,
         variation: &IniObject,
@@ -512,7 +513,15 @@ impl ModelWriter<'_> {
         flags: &LookFlags,
     ) -> Result<LookVariation, ZeroHourError> {
         let draws = variation.draws();
-        let look = match self.unit_draws(variation, flags)? {
+        let own = match self.unit_draws(variation, flags) {
+            Ok(own) => Some(own),
+            Err(PartError::Dropped(cause)) => {
+                self.drop_look(variation, cause);
+                None
+            }
+            Err(PartError::Stopped(error)) => return Err(error),
+        };
+        let look = match own {
             Some(own) => LookVariation {
                 draws: own,
                 turret: self.node(draws, |draw| draw.turret.as_deref())?,
@@ -535,53 +544,48 @@ impl ModelWriter<'_> {
     /// height at its scale, as `W3DModelDraw::adjustTransformMtx` sinks its scaled model by
     /// `getMaxHeightAbovePosition` (04-capabilities/production.md, A building rises with its site).
     /// A module none of whose states draws a model is dropped. Draws of no model are empty when no
-    /// model they name draws anything, and none when the package lacks one a default names, so the
-    /// client shows its loss.
+    /// model they name draws anything. The look drops, which the client shows as the engine's
+    /// shape, when the package lacks a model a default names, and when a state holds a stride, a
+    /// speed or a rise the engine does not hold.
     fn unit_draws(
         &mut self,
         object: &IniObject,
         flags: &LookFlags,
-    ) -> Result<Option<Vec<LookDraw>>, ZeroHourError> {
+    ) -> Result<Vec<LookDraw>, PartError<StateDropCause>> {
         let (draws, scale) = (object.draws(), object.scale());
         let height = object.geometry().height() * scale.get();
         let upgrades = SubObjectsUpgrade::of(object);
         let rise = |animation: &IniAnimation| {
             let rises = animation.flags.holds(AnimationFlag::AdjustHeight);
             let rise = rises.then(|| game_float::to_num(height));
-            rise.transpose().map_err(|_| ZeroHourError::StateNumber)
+            rise.transpose().map_err(|_| StateDropCause::Number)
         };
         // A look of no default model the package holds, but one it lacks, is none: it converts
         // none of its states' animations.
-        let mut skipped = false;
-        let mut drawn = false;
+        let module = |draw: &DrawModule| ModuleModels {
+            scale,
+            upgrades: &upgrades,
+            rounds_shown: draw.rounds_shown,
+            recoil: BarrelRecoil::of(draw.recoil),
+        };
+        let mut defaults = Vec::with_capacity(draws.len());
         for draw in draws {
             let default = draw
                 .states()
                 .next()
                 .expect("a module has its default state");
-            let module = ModuleModels {
-                scale,
-                upgrades: &upgrades,
-                rounds_shown: draw.rounds_shown,
-                recoil: BarrelRecoil::of(draw.recoil),
-            };
-            let looked = self.look_models([default.drawn], module)?;
-            skipped |= looked.skipped;
-            drawn |= !looked.models.is_empty();
+            defaults.push(self.look_models([default.drawn], module(draw))?);
         }
+        let skipped = defaults.iter().any(|looked| looked.skipped);
+        let drawn = defaults.iter().any(|looked| !looked.models.is_empty());
         if skipped && !drawn {
-            let states = draws.iter().map(|draw| draw.states().count()).sum();
-            self.drop_states(object, StateDropCause::Missing, states);
-            return Ok(None);
+            return Err(PartError::Dropped(StateDropCause::Missing));
         }
         let mut look_draws = Vec::new();
-        for draw in draws {
-            let module = ModuleModels {
-                scale,
-                upgrades: &upgrades,
-                rounds_shown: draw.rounds_shown,
-                recoil: BarrelRecoil::of(draw.recoil),
-            };
+        for (draw, default) in draws.iter().zip(defaults) {
+            let module = module(draw);
+            // The default state's models are looked up once, above.
+            let mut default = Some(default);
             // A state of no set left is never drawn, so its models and its animation convert not,
             // nor a wait for its key or a transition of it.
             let DrawSets {
@@ -591,16 +595,21 @@ impl ModelWriter<'_> {
             let mut keys = DrawKeys::default();
             let mut kept = Vec::new();
             for (state, sets) in draw.states().zip(state_sets) {
+                let looked = default.take();
                 if !sets.is_empty() {
                     let key = state.animation.key.as_deref().map(|key| keys.key(key));
-                    kept.push((state, sets, key.transpose()?));
+                    kept.push((state, sets, key.transpose()?, looked));
                 }
             }
-            let kept_keys: Vec<DeclaredName> =
-                kept.iter().filter_map(|(_, _, key)| key.clone()).collect();
+            let kept_keys: Vec<DeclaredName> = (kept.iter())
+                .filter_map(|(_, _, key, _)| key.clone())
+                .collect();
             let mut states = Vec::with_capacity(kept.len());
-            for (state, sets, key) in kept {
-                let looked = self.look_models([state.drawn], module)?;
+            for (state, sets, key, looked) in kept {
+                let looked = match looked {
+                    Some(looked) => looked,
+                    None => self.look_models([state.drawn], module)?,
+                };
                 let animation = state.animation;
                 let waits_for = (animation.waits_for.as_deref())
                     .map(|key| keys.key(key))
@@ -658,18 +667,19 @@ impl ModelWriter<'_> {
                     .with_marked(marked),
             );
         }
-        Ok(Some(look_draws))
+        Ok(look_draws)
     }
 
     /// The animation of a state of `animation`, of each clip that converts, as `W3DModelDraw`
     /// plays it (02-engine-core.md, A state plays its animation by its mode); none for a state of
     /// no clip that converts. Its start is the first of its flags `adjustAnimation` reads, a
-    /// random frame, the first, then the last.
+    /// random frame, the first, then the last. Dropped for a stride or a speed no number holds, or
+    /// a speed range not above 0 and in order.
     fn state_animation(
         &mut self,
         animation: &IniAnimation,
-    ) -> Result<Option<StateAnimation>, ZeroHourError> {
-        let number = |value: f32| game_float::to_num(value).map_err(|_| ZeroHourError::StateNumber);
+    ) -> Result<Option<StateAnimation>, PartError<StateDropCause>> {
+        let number = |value: f32| game_float::to_num(value).map_err(|_| StateDropCause::Number);
         let mut clips = Vec::with_capacity(animation.clips.len());
         for clip in &animation.clips {
             if !self.animation(&clip.name)? {
@@ -705,8 +715,7 @@ impl ModelWriter<'_> {
         .filter(|&(_, &flag)| flags.holds(flag))
         .fold(0, |groups, (bit, _)| groups | (1 << bit));
         let [least, most] = animation.speed;
-        let speed =
-            SpeedRange::new(number(least)?, number(most)?).ok_or(ZeroHourError::StateNumber)?;
+        let speed = SpeedRange::new(number(least)?, number(most)?).ok_or(StateDropCause::Number)?;
         let play = StatePlay {
             idle: animation.idle(),
             start,
@@ -739,6 +748,30 @@ impl ModelWriter<'_> {
             Entry::Vacant(new) => new.insert(self.converter.animation(name)?),
         };
         Ok(ends.as_ref())
+    }
+
+    /// Reports every state of `object`, whose look the import drops for `cause`.
+    fn drop_look(&mut self, object: &IniObject, cause: StateDropCause) {
+        let draws = object.draws();
+        let states = draws.iter().map(|draw| draw.states().count()).sum();
+        self.drop_states(object, cause, states);
+    }
+
+    /// What `part` gives of the bones of `object`, or none of it, counted, for one a bone of
+    /// its own drops (09-zero-hour.md, A fault of one object drops its part).
+    fn bones_or_none<T: Default>(
+        &mut self,
+        object: &IniObject,
+        part: Result<T, PartError<BoneDropCause>>,
+    ) -> Result<T, ZeroHourError> {
+        match part {
+            Ok(part) => Ok(part),
+            Err(PartError::Dropped(cause)) => {
+                self.dropped_bones.drop(&object.name, cause);
+                Ok(T::default())
+            }
+            Err(PartError::Stopped(error)) => Err(error),
+        }
     }
 
     /// Reports `states` of `object` the import drops for `cause`.
@@ -790,41 +823,33 @@ impl ModelWriter<'_> {
     /// `W3DModelDraw` family, its default state's model as its first animation places it, its
     /// turret's and its pitch's pivots, each weapon slot's barrels of its launch bones, and its
     /// track's width, the span of its `TREADFX01` and `TREADFX02` bones and one tread's, as
-    /// `computeTrackSpacing` measures it; none of a model the package lacks. An error for a bone
+    /// `computeTrackSpacing` measures it; none of a model the package lacks. Dropped for a bone
     /// past the engine's bound.
     fn bones(
         &mut self,
         draws: &[DrawModule],
         scale: ModelScale,
         parking: Option<IniParking>,
-    ) -> Result<ModelRest, ZeroHourError> {
-        let none = ModelRest {
-            bones: ModelBones::default(),
-            track_width: None,
-            helipad: None,
-            airfield: None,
-            dock: None,
-        };
+    ) -> Result<ModelRest, PartError<BoneDropCause>> {
         let Some(AtRest {
             draw,
             model,
             pristine,
         }) = self.at_rest(draws)?
         else {
-            return Ok(none);
+            return Ok(ModelRest::default());
         };
         let WrittenModel::Nodes { nodes, .. } = self.model(model)? else {
-            return Ok(none);
+            return Ok(ModelRest::default());
         };
-        let point = |at: Vec3| unit_offset(at * scale.get(), model);
         let pivot = |bone: Option<&String>| {
             let at = bone.and_then(|bone| nodes.pivot_point(bone, &pristine));
-            at.map(point).transpose()
+            at.map(|at| unit_offset(at * scale.get())).transpose()
         };
         let mut barrels: [Vec<BarrelData>; 3] = Default::default();
         for (of_slot, weapon) in barrels.iter_mut().zip(&draw.look.weapons) {
             for barrel in nodes.launches(weapon, &pristine) {
-                of_slot.push(barrel_data(barrel, scale, model)?);
+                of_slot.push(barrel_data(barrel, scale)?);
             }
         }
         let track_width =
@@ -1119,36 +1144,24 @@ impl DrawKeys {
     }
 }
 
-/// The error of a point of the model `model` past the engine's bound.
-fn beyond(model: &str) -> ZeroHourError {
-    ZeroHourError::Model {
-        model: model.to_owned(),
-        error: ModelError::Bound,
-    }
-}
-
-/// `values` in the engine's numbers, of the model `model`; an error for one past its bound.
-fn numbers(values: Vec3, model: &str) -> Result<[Num; 3], ZeroHourError> {
-    let number = |value: f32| game_float::to_num(value).map_err(|_| beyond(model));
+/// `values` in the engine's numbers; a bone past its bound for one no number holds.
+fn numbers(values: Vec3) -> Result<[Num; 3], BoneDropCause> {
+    let number = |value: f32| game_float::to_num(value).map_err(|_| BoneDropCause::Bound);
     let [x, y, z] = values.to_array().map(number);
     Ok([x?, y?, z?])
 }
 
-/// The point `at` of a unit's frame, in the game's units, of the model `model`; an error for a
-/// point past the engine's bound.
-fn unit_offset(at: Vec3, model: &str) -> Result<UnitOffset, ZeroHourError> {
-    UnitOffset::new(numbers(at, model)?).ok_or_else(|| beyond(model))
+/// The point `at` of a unit's frame, in the game's units; a bone past the engine's bound for one
+/// its frame does not hold.
+fn unit_offset(at: Vec3) -> Result<UnitOffset, BoneDropCause> {
+    UnitOffset::new(numbers(at)?).ok_or(BoneDropCause::Bound)
 }
 
-/// `barrel` of the model `model`, of its unit's frame at `scale`; an error for a point past the
-/// engine's bound.
-fn barrel_data(
-    barrel: ModelBarrel,
-    scale: ModelScale,
-    model: &str,
-) -> Result<BarrelData, ZeroHourError> {
-    let at = unit_offset(barrel.at * scale.get(), model)?;
-    BarrelData::new(at, numbers(barrel.way, model)?).ok_or_else(|| beyond(model))
+/// `barrel` of its unit's frame at `scale`; a bone past the engine's bound for a point its frame
+/// does not hold, or a way that is no direction.
+fn barrel_data(barrel: ModelBarrel, scale: ModelScale) -> Result<BarrelData, BoneDropCause> {
+    let at = unit_offset(barrel.at * scale.get())?;
+    BarrelData::new(at, numbers(barrel.way)?).ok_or(BoneDropCause::Bound)
 }
 
 #[cfg(test)]

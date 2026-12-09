@@ -11,6 +11,7 @@ mod zero_hour;
 pub use crate::texture::error::TextureError;
 pub use crate::zero_hour::animation_drop_cause::AnimationDropCause;
 pub use crate::zero_hour::archive_path::ArchivePath;
+pub use crate::zero_hour::bone_drop_cause::BoneDropCause;
 pub use crate::zero_hour::button_drop_cause::ButtonDropCause;
 pub use crate::zero_hour::contain_drop_cause::ContainDropCause;
 pub use crate::zero_hour::dropped::Dropped;

@@ -4,6 +4,7 @@ use campfire_common::MapName;
 use serde::{Deserialize, Serialize};
 
 use crate::zero_hour::animation_drop_cause::AnimationDropCause;
+use crate::zero_hour::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::contain_drop_cause::ContainDropCause;
 use crate::zero_hour::dropped::Dropped;
@@ -72,6 +73,9 @@ pub enum ImportLoss {
     /// The condition states of an object's draw module, or of its whole look, the import does not
     /// convert (09-zero-hour.md, A look's draws are its draw modules).
     States(DroppedStates),
+    /// What a unit type reads of its model's bones, or the models it carries, by its object's
+    /// name, the import does not convert (09-zero-hour.md, A fault of one object drops its part).
+    Bones(Dropped<BoneDropCause>),
     /// A particle system, a part of one, or a nugget of an effect list, by the system's or the
     /// list's name, the import does not convert (09-zero-hour.md, Particles and effects).
     Effect(Dropped<EffectDropCause>),
@@ -171,6 +175,7 @@ impl Display for ImportLoss {
                 "a look's condition states are not imported: {} ({:?}), {} states",
                 states.object, states.cause, states.states
             ),
+            Self::Bones(bones) => write!(f, "an object's bones are not imported: {bones}"),
             Self::Effect(effect) => write!(f, "an effect is not imported: {effect}"),
             Self::Panel(button) => write!(f, "a panel's button is not shown whole: {button}"),
             Self::Power(button) => write!(f, "a special power is not a cast: {button}"),

@@ -26,6 +26,15 @@ pub(crate) struct Losses<C> {
     seen: BTreeSet<Dropped<C>>,
 }
 
+impl<C> Losses<C> {
+    pub(crate) const fn new() -> Self {
+        Self {
+            dropped: Vec::new(),
+            seen: BTreeSet::new(),
+        }
+    }
+}
+
 impl<C: Ord + Clone> Losses<C> {
     /// Drops the part `name` for `cause`, unless it dropped it for that cause before.
     pub(crate) fn drop(&mut self, name: &str, cause: C) {
@@ -42,10 +51,7 @@ impl<C: Ord + Clone> Losses<C> {
 
 impl<C> Default for Losses<C> {
     fn default() -> Self {
-        Self {
-            dropped: Vec::new(),
-            seen: BTreeSet::new(),
-        }
+        Self::new()
     }
 }
 

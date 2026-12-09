@@ -70,7 +70,7 @@ use crate::zero_hour::type_name::TypeName;
 use crate::zero_hour::unit_types::{ImportedTypes, TypeModifiers, WrittenUnits};
 use crate::zero_hour::upgrade_import::{UpgradeImport, UpgradeSources};
 use crate::zero_hour::veterancy_import::VeterancyImport;
-use crate::zero_hour::wreck_import::WreckImport;
+use crate::zero_hour::wreck_import::{WreckImport, WreckSources};
 use crate::zero_hour::zero_hour_rules::ZeroHourRules;
 
 /// The player template of the neutral player, whose color the neutral team takes.
@@ -336,16 +336,16 @@ impl<'r> GameWrite<'r> {
         let mut names = ImportNames::default();
         let flags = LookFlags::of(&game.game_data, &game.names, &game.objects)?;
         let mut looks = models.units(game, &mut names, &flags)?;
-        let wrecks = WreckImport::new(
-            &game.objects,
-            &game.creation_lists,
-            &game.locomotors,
-            game.game_data.gravity,
-        )?;
-        let mut effect_losses = wrecks.name(
-            &mut |model: &str| Ok(matches!(models.model(model)?, WrittenModel::Nodes { .. })),
-            &mut looks.units,
-        )?;
+        let sources = WreckSources {
+            objects: &game.objects,
+            lists: &game.creation_lists,
+            locomotors: &game.locomotors,
+            gravity: game.game_data.gravity,
+        };
+        let mut written =
+            |model: &str| Ok(matches!(models.model(model)?, WrittenModel::Nodes { .. }));
+        let wrecks = WreckImport::new(sources, &mut written)?;
+        let mut effect_losses = wrecks.name(&mut looks.units)?;
         effect_losses.extend(ChassisImport::name(
             &game.objects,
             &game.locomotors,
@@ -354,6 +354,7 @@ impl<'r> GameWrite<'r> {
         let ModelReport {
             skipped,
             dropped_states,
+            dropped_bones,
             dropped_animations,
             models: converted_models,
             animations: converted_animations,
@@ -366,6 +367,8 @@ impl<'r> GameWrite<'r> {
         self.losses.extend(animations.map(ImportLoss::Animation));
         self.losses
             .extend(dropped_states.into_iter().map(ImportLoss::States));
+        self.losses
+            .extend(dropped_bones.into_iter().map(ImportLoss::Bones));
         Ok(Looked {
             looks,
             names,

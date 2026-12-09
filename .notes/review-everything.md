@@ -7319,50 +7319,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 31: A fault of one object is a drop cause
-
-Area: The importer's conversion. Removes: R1, R2, R6, R8.
-
-Files: `apps/import/src/zero_hour/model_writer.rs`, `apps/import/src/zero_hour/error.rs`,
-`apps/import/src/zero_hour/bone_drop_cause.rs`, `apps/import/src/zero_hour/import_loss.rs`,
-`apps/import/src/zero_hour/tests.rs`, `apps/import/src/zero_hour/wreck_import/mod.rs`,
-`apps/import/src/zero_hour/road_decals/mod.rs`, `apps/import/src/zero_hour/road_decals/tests.rs`,
-`docs/design/09-zero-hour.md`
-Needs: nothing
-It keeps one bad object of a mod from stopping the import, and comes first with the pin the later batches rest on.
-- [ ] `apps/import/src/zero_hour/tests.rs:218-233`. The test imports the fixture twice on one machine; nothing
-  pins the bytes across OSes or a `libm` release. Target: the decision *The fixture import's fingerprint is
-  pinned*. Test: after the two imports, `PinnedFile` (`base/store/src/pinned_file.rs`) at
-  `apps/import/src/zero_hour/fixture.fingerprint` holds the fingerprints of `game` and of the rules package.
-- [ ] `apps/import/src/zero_hour/model_writer.rs:280`, `:515`, `:233-247`. **Bug.** `units` catches
-  `ZeroHourError::StateNumber` for an object's own draws, and `variation_look` lets it pass with `?`, so a stride,
-  speed or rise of one build variation that no `Num` holds (`:551`, `:672`, `:709`) ends the import with an error
-  that names no object. Target: `UnitDraws`; `variation_look` takes the parent's look on `Dropped`, as on
-  `NoModel`. Test: an object of two variations, the second with a state whose stride no `Num` holds: the import is
-  `Ok`, the second variation's draws equal the parent's, and the losses hold one `States` of that variation's
-  name, `StateDropCause::Number` and its state count; the same for an object's own state, the first test of
-  `Number`.
-- [ ] `apps/import/src/zero_hour/model_writer.rs:270`, `:455`, `:819-827`, `:1123-1142`. **Bug.** A pivot or a
-  barrel times its object's `Scale` past `UnitOffset`'s bound raises `ModelError::Bound`, which `units` passes
-  on. Target: `bones` and `carried_models` return the inner `BoneDropCause`; the object keeps its look, and its
-  bones or carried models are dropped as `ImportLoss::Bones`. Test: an object whose turret bone, times its
-  `Scale`, passes `UnitOffset`'s bound: the import is `Ok`, the type has a look and no bones, the losses hold
-  `Bones` of its name and `Bound`.
-- [ ] `apps/import/src/zero_hour/wreck_import/mod.rs:92-130`, `apps/import/src/zero_hour/error.rs:137`, `:222`.
-  `Wreck { name }` and `StateNumber` are variants of the public error that exist to be caught and turned into a
-  drop, and `written` and `converted` pass through six functions as `&mut` parameters. Target: `throw` and what
-  it calls return the inner `EffectDropCause`; both variants are deleted; the two values are fields. Test: the
-  case of a wreck's number keeps its expected loss, `Effect` of the object's name and `Number`.
-- [ ] `apps/import/src/zero_hour/model_writer.rs:568`, `:603`. The default state's `look_models` is built twice,
-  once to test for a model and once among the kept states. Target: built once in `unit_draws`. No new test.
-- [ ] `apps/import/src/zero_hour/road_decals/mod.rs:49`, `:100-110`. **(suspected)** `MOST_REPEATS` bounds each
-  axis of a triangle's span, and the loop runs their product, up to 2³² clips for a road type of a tiny
-  `RoadWidth` and a large `RoadWidthInTexture`. First step, the test: a triangle whose texture spans 301 by 301
-  repeats is accepted today and clips 90,601 times. Target: `(span.x + 1.0) * (span.y + 1.0) <= MOST_REPEATS`.
-  Test: 256 by 256 repeats give `Ok` and 65,536 fans; 301 by 301 give `Err(RoadDropCause::Repeats)`.
-- [ ] `docs/design/09-zero-hour.md`. *A fault of one object drops its part* lists no bone. Target: a bone times
-  its object's scale joins its examples.
-
 ## Batch 32: Action data that says what it means
 
 Area: Actions and value types. Removes: R3, R4, R8.
@@ -10465,6 +10421,20 @@ Moves and renames alone, last so no other batch edits a file that moves.
   type's end and trail part of the way, the install's `GC_Chem_StingerMissile` is fired two ways, and its name
   with a weapon's passes the bytes a name holds, which stopped the import. Weapons that fire an object alike
   share its type, also among other ways.
+- **Batch 31, a part's fault is a `PartError`.** Built: `PartError<C> { Dropped(C), Stopped(ZeroHourError) }` in
+  `zero_hour/part_error.rs`, the error of `unit_draws`, `state_animation`, `bones`, `carried_models`, `throw` and
+  what they call, in place of `Result<Result<T, C>, ZeroHourError>`: `?` carries both cases through the part's own
+  functions, and no `ZeroHourError` is made of one, so the function that owns the part still must match it.
+- **Batch 31, no `UnitDraws`.** Built: `unit_draws` gives its draws or `PartError::Dropped`, of `Missing` for a look
+  of no model the package holds as of `Number`, and `drop_look` counts either for the object or the variation.
+- **Batch 31, the wreck import's sources and its gravity.** Built: `WreckImport::new(WreckSources, written)`, its
+  five values past the four a signature takes; `ZeroHourError::Gravity` for the game data's gravity, the one case
+  of `Wreck { name }` that stopped the import by design; and a number of `GenericDebris` drops its sink, counted,
+  where it stopped the import. `throw` gives `Thrown { wrecks, fall }`, the two fields of a `DeathLook` it makes.
+- **Batch 31, the fixture's pin is the game package's.** Built: `fixture.fingerprint` holds the imported package's
+  fingerprint alone: the rules package's is pinned by its index in the workspace, which the same test compares.
+- **Batch 31, the repeats' bound moved the old case.** Built: a triangle of 2¹⁶ + 1 repeats along one axis, which
+  the bound of an axis let through, is refused, as the product bounds it at 2¹⁶.
 
 ## Declined
 
@@ -10621,3 +10591,17 @@ Moves and renames alone, last so no other batch edits a file that moves.
   also holds what the earlier batches moved with no run of the check: 170 retaliating types for 165, the Helix
   and the combat Chinook, whose `ChinookAIUpdate` marks an AI since *read an object's module class once*, and the
   bots' match, which ends at tick 21984.
+- **A part's fault and a stopping error travel as one error enum.** `PartError<C>` takes any error that converts
+  into `ZeroHourError` as `Stopped`, and each drop cause as `Dropped`, by `From`. Refused: the nested
+  `Result<Result<T, C>, ZeroHourError>` of the proposal, as sled's author recommends for a fault its caller must
+  handle ([Error Handling in a Correctness-Critical Rust Project](https://sled.rs/errors.html)), which makes each of
+  some thirty number conversions inside a part a `match`; it is kept in spirit, as `PartError` converts into no
+  `ZeroHourError`, so the compiler stops a `?` at the function that owns the part.
+- **A bone past the frame drops all its type reads of its model.** `ImportLoss::Bones` of `BoneDropCause::Bound`
+  drops the turret's pivots, the barrels, the track's width and production's points together, and a carrier's
+  carried models together: a scale that takes one bone past 2048 leaves no bone of the model a place a unit
+  uses. Refused: dropping the turret's and the weapons' bones alone, which keeps a helipad or a runway of the same
+  scale.
+- **The loss enum's change raises the import's version.** `ImportLoss::Bones` stands beside `States`, so a stamp
+  of the Zero Hour check written before decodes otherwise; `ZeroHour::OUTPUT_VERSION` is 102, and the check ran on a
+  fresh import with its golden file unmoved.

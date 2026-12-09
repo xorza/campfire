@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 use std::f32::consts::PI;
+use std::fmt::{self, Debug, Formatter};
 
 use campfire_client_files::{
-    ClientUnit, DeathFall, DeathLook, DeathWrecks, FallStage, GroundDeath, SelfSpin, Spiral, Wreck,
+    ClientUnit, DeathFall, DeathWrecks, FallStage, GroundDeath, SelfSpin, Spiral, Wreck,
     WreckLaunch, WreckList, WreckSink,
 };
 use campfire_common::DeclaredName;
@@ -18,17 +19,18 @@ use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::creation_list_ini::{Creation, CreationListIni, CreationNugget};
 use crate::zero_hour::format::ini::locomotor_ini::LocomotorIni;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
+use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_fall::{FallKind, IniFall};
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::game_path;
 use crate::zero_hour::game_time;
+use crate::zero_hour::part_error::PartError;
 use crate::zero_hour::type_name::TypeName;
 
 /// The wrecks of the install's deaths, as each look names them (02-engine-core.md, A death names
 /// its wrecks by phase; 02-engine-core.md, An aircraft's death falls as a wreck): the hulks and the
 /// debris of the creation lists each phase of a slow death names, and an aircraft's fall with its
 /// own; each model a wreck draws converted as a look's; and what it leaves, counted.
-#[derive(Debug)]
 pub(crate) struct WreckImport<'a> {
     objects: &'a ObjectIni,
     lists: &'a CreationListIni,
@@ -38,101 +40,122 @@ pub(crate) struct WreckImport<'a> {
     /// How high above the ground a jet dies on it, as `Thing::isSignificantlyAboveTerrain`
     /// tells: 9 frames squared of the game's gravity.
     ground_height: Num,
+    /// Writes a model as a look's, and gives whether it draws.
+    written: &'a mut dyn FnMut(&str) -> Result<bool, ZeroHourError>,
+    /// Each creation list converted, by its name.
+    converted: BTreeMap<String, WreckList>,
     losses: Losses<EffectDropCause>,
 }
 
-/// What a creation list makes of its nuggets: its wrecks and its nuggets' losses, by the list's
-/// name.
-#[derive(Debug, Default)]
-struct Converted {
-    lists: BTreeMap<String, WreckList>,
+/// What a wreck import reads of an install: its objects, its creation lists, the locomotors its
+/// aircraft fly by, and the game's gravity in world units a second squared.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WreckSources<'a> {
+    pub(crate) objects: &'a ObjectIni,
+    pub(crate) lists: &'a CreationListIni,
+    pub(crate) locomotors: &'a LocomotorIni,
+    pub(crate) gravity: f32,
+}
+
+/// What an object's death throws: the wrecks of each of its phases, and its fall.
+#[derive(Debug)]
+struct Thrown {
+    wrecks: DeathWrecks,
+    fall: Option<DeathFall>,
 }
 
 /// The game's object a `CreateDebris` makes, whose slow death a resting piece takes.
 const DEBRIS: &str = "GenericDebris";
 
+impl Debug for WreckImport<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WreckImport")
+            .field("debris", &self.debris)
+            .field("ground_height", &self.ground_height)
+            .field("converted", &self.converted)
+            .field("losses", &self.losses)
+            .finish_non_exhaustive()
+    }
+}
+
 impl<'a> WreckImport<'a> {
-    /// The import of the deaths of `objects`, of the creation lists `lists`, whose aircraft fly by
-    /// `locomotors`, under the game's `gravity` in world units a second squared.
+    /// The import of the deaths of `sources`, each model of a wreck as `written` writes it as a
+    /// look's, which gives whether it draws. A number of the generic debris the engine does not
+    /// hold drops its sink, counted, so a piece of debris rests where it lands; an error for a
+    /// gravity the engine does not hold, the mode's own (09-zero-hour.md, A fault of one object
+    /// drops its part).
     pub(crate) fn new(
-        objects: &'a ObjectIni,
-        lists: &'a CreationListIni,
-        locomotors: &'a LocomotorIni,
-        gravity: f32,
+        sources: WreckSources<'a>,
+        written: &'a mut dyn FnMut(&str) -> Result<bool, ZeroHourError>,
     ) -> Result<Self, ZeroHourError> {
+        let WreckSources {
+            objects,
+            lists,
+            locomotors,
+            gravity,
+        } = sources;
+        let mut losses = Losses::default();
         let generic = objects.named(DEBRIS).and_then(IniObject::slow_death);
-        let debris = match generic {
-            Some(death) => WreckSink {
-                life: None,
-                delay: Self::seconds(DEBRIS, death.sink_delay_ms)?,
-                rate: Self::num(DEBRIS, death.sink_rate)?,
-                gone: Self::seconds(DEBRIS, death.delay_ms)?,
-            },
-            None => WreckSink {
+        let debris = Self::sink(None, generic).unwrap_or_else(|cause| {
+            losses.drop(DEBRIS, cause);
+            WreckSink {
                 life: None,
                 delay: Num::ZERO,
                 rate: Num::ZERO,
                 gone: Num::ZERO,
-            },
-        };
+            }
+        });
         let frame = gravity / (game_frames::PER_SECOND * game_frames::PER_SECOND);
         Ok(Self {
             objects,
             lists,
             locomotors,
             debris,
-            ground_height: Self::num("GameData", -9.0 * frame)?,
-            losses: Losses::default(),
+            ground_height: Self::num(-9.0 * frame).map_err(|_| ZeroHourError::Gravity)?,
+            written,
+            converted: BTreeMap::new(),
+            losses,
         })
     }
 
-    /// Names in `looks` the wrecks each phase of each object's death throws, and its fall, each
-    /// model as `written` writes it, which gives whether it draws; what it leaves, counted, given
-    /// back.
+    /// Names in `looks` the wrecks each phase of each object's death throws, and its fall; what
+    /// it leaves, counted, given back.
     pub(crate) fn name(
         mut self,
-        written: &mut dyn FnMut(&str) -> Result<bool, ZeroHourError>,
         looks: &mut BTreeMap<DeclaredName, ClientUnit>,
     ) -> Result<Vec<Dropped<EffectDropCause>>, ZeroHourError> {
-        let mut converted = Converted::default();
         for object in self.objects.objects() {
             let Some(look) = looks.get_mut(TypeName::of(object)?.declared()) else {
                 continue;
             };
-            let mut death = look.death.clone();
-            match self.throw(object, &mut death, written, &mut converted) {
-                Ok(()) => look.death = death,
+            match self.throw(object) {
+                Ok(Thrown { wrecks, fall }) => {
+                    look.death.wrecks = wrecks;
+                    look.death.fall = fall;
+                }
                 // A number of one object's wrecks the engine cannot hold drops its wrecks and its
                 // fall alone (09-zero-hour.md, A fault of one object drops its part).
-                Err(ZeroHourError::Wreck { .. }) => {
-                    self.losses.drop(&object.name, EffectDropCause::Number);
-                }
-                Err(error) => return Err(error),
+                Err(PartError::Dropped(cause)) => self.losses.drop(&object.name, cause),
+                Err(PartError::Stopped(error)) => return Err(error),
             }
         }
         Ok(self.losses.into_iter().collect())
     }
 
-    /// Writes into `death` the wrecks each phase of `object`'s death throws, and its fall.
-    fn throw(
-        &mut self,
-        object: &IniObject,
-        death: &mut DeathLook,
-        written: &mut dyn FnMut(&str) -> Result<bool, ZeroHourError>,
-        converted: &mut Converted,
-    ) -> Result<(), ZeroHourError> {
+    /// The wrecks each phase of `object`'s death throws, and its fall.
+    fn throw(&mut self, object: &IniObject) -> Result<Thrown, PartError<EffectDropCause>> {
         let mut wrecks = DeathWrecks::NONE;
         if let Some(phases) = object.slow_death().map(|death| &death.phases) {
             let [start, middle, end] = phases.each_ref().map(|phase| &phase.objects);
-            wrecks.start = self.lists(&object.name, start, written, converted)?;
-            wrecks.middle = self.lists(&object.name, middle, written, converted)?;
-            wrecks.end = self.lists(&object.name, end, written, converted)?;
+            wrecks.start = self.lists(&object.name, start)?;
+            wrecks.middle = self.lists(&object.name, middle)?;
+            wrecks.end = self.lists(&object.name, end)?;
         }
-        if let Some(fall) = object.fall() {
-            death.fall = Some(self.fall(object, fall, written, converted)?);
-        }
-        death.wrecks = wrecks;
-        Ok(())
+        let fall = object.fall().map(|fall| self.fall(object, fall));
+        Ok(Thrown {
+            wrecks,
+            fall: fall.transpose()?,
+        })
     }
 
     /// The fall of `fall`, of `object`, its stages' wrecks alone, their effects named after; a
@@ -141,19 +164,18 @@ impl<'a> WreckImport<'a> {
         &mut self,
         object: &IniObject,
         fall: &IniFall,
-        written: &mut dyn FnMut(&str) -> Result<bool, ZeroHourError>,
-        converted: &mut Converted,
-    ) -> Result<DeathFall, ZeroHourError> {
+    ) -> Result<DeathFall, PartError<EffectDropCause>> {
         let name = object.name.as_str();
         if fall.left.effect.is_some() || fall.left.objects.is_some() {
             self.losses.drop(name, EffectDropCause::FallMoment);
         }
         let height = self.ground_height;
-        let mut stage = |objects: &Option<String>| -> Result<FallStage, ZeroHourError> {
+        let mut stage = |objects: &Option<String>| {
             let objects: Vec<String> = objects.iter().cloned().collect();
-            Ok(FallStage {
+            let wrecks = self.lists(name, &objects)?;
+            Ok::<_, PartError<EffectDropCause>>(FallStage {
                 effects: Vec::new(),
-                wrecks: self.lists(name, &objects, written, converted)?,
+                wrecks,
             })
         };
         let start = stage(&fall.start.objects)?;
@@ -171,12 +193,12 @@ impl<'a> WreckImport<'a> {
             FallKind::Helicopter => Some(self.spiral(object, fall)?),
         };
         Ok(DeathFall {
-            gravity: Self::num(name, fall.gravity)?,
-            roll: Self::num(name, fall.roll * game_frames::PER_SECOND)?,
+            gravity: Self::num(fall.gravity)?,
+            roll: Self::num(fall.roll * game_frames::PER_SECOND)?,
             spiral,
             start,
             hit,
-            blow_up_after: Self::num(name, fall.blow_up_ms / 1000.0)?,
+            blow_up_after: Self::num(fall.blow_up_ms / 1000.0)?,
             blow_up,
             ground,
         })
@@ -190,8 +212,7 @@ impl<'a> WreckImport<'a> {
     /// in seconds; its fade a frame, the effects' step; and its hover's brake, the least of the
     /// locomotor's `Braking` and the death's `MaxBraking`, and its `AccelerationDamaged`, as a
     /// dead unit's body is past every damage state, none of no locomotor that hovers.
-    fn spiral(&self, object: &IniObject, fall: &IniFall) -> Result<Spiral, ZeroHourError> {
-        let name = object.name.as_str();
+    fn spiral(&self, object: &IniObject, fall: &IniFall) -> Result<Spiral, EffectDropCause> {
         let hover = object
             .locomotors()
             .iter()
@@ -203,18 +224,18 @@ impl<'a> WreckImport<'a> {
                 hover.acceleration_damaged(),
             )
         });
-        let radians = |degrees: f32| Self::num(name, degrees.to_radians());
+        let radians = |degrees: f32| Self::num(degrees.to_radians());
         Ok(Spiral {
-            push: Self::num(name, fall.speed * game_frames::PER_SECOND / object.mass())?,
+            push: Self::num(fall.speed * game_frames::PER_SECOND / object.mass())?,
             turn: radians(fall.turn)?,
-            fade: Self::num(name, fall.damping)?,
-            braking: Self::num(name, braking)?,
-            acceleration: Self::num(name, acceleration)?,
+            fade: Self::num(fall.damping)?,
+            braking: Self::num(braking)?,
+            acceleration: Self::num(acceleration)?,
             spin: SelfSpin {
                 least: radians(fall.spin[0])?,
                 most: radians(fall.spin[1])?,
                 change: radians(fall.spin_change)?,
-                every: Self::seconds(name, fall.spin_delay_ms)?,
+                every: Self::seconds(fall.spin_delay_ms)?,
             },
         })
     }
@@ -225,23 +246,21 @@ impl<'a> WreckImport<'a> {
         &mut self,
         name: &str,
         names: &[String],
-        written: &mut dyn FnMut(&str) -> Result<bool, ZeroHourError>,
-        converted: &mut Converted,
-    ) -> Result<Vec<WreckList>, ZeroHourError> {
+    ) -> Result<Vec<WreckList>, PartError<EffectDropCause>> {
         let mut lists = Vec::new();
         for list in names {
             if list.eq_ignore_ascii_case("none") {
                 continue;
             }
-            if !converted.lists.contains_key(list) {
+            if !self.converted.contains_key(list) {
                 let Some(nuggets) = self.lists.lists().get(list) else {
                     self.losses.drop(name, EffectDropCause::NoCreationList);
                     continue;
                 };
-                let wrecks = self.list(list, nuggets, written)?;
-                converted.lists.insert(list.clone(), wrecks);
+                let wrecks = self.list(list, nuggets)?;
+                self.converted.insert(list.clone(), wrecks);
             }
-            let wrecks = &converted.lists[list];
+            let wrecks = &self.converted[list];
             if !wrecks.is_empty() {
                 lists.push(wrecks.clone());
             }
@@ -255,8 +274,7 @@ impl<'a> WreckImport<'a> {
         &mut self,
         name: &str,
         nuggets: &[CreationNugget],
-        written: &mut dyn FnMut(&str) -> Result<bool, ZeroHourError>,
-    ) -> Result<WreckList, ZeroHourError> {
+    ) -> Result<WreckList, PartError<EffectDropCause>> {
         let mut wrecks = Vec::new();
         for nugget in nuggets {
             match nugget {
@@ -265,7 +283,7 @@ impl<'a> WreckImport<'a> {
                         .names
                         .iter()
                         .map(|model| model.to_ascii_lowercase());
-                    let drawn = self.models(name, names, written)?;
+                    let drawn = self.models(name, names)?;
                     let sink = self.debris;
                     if let Some(wreck) = self.wreck(name, creation, drawn, creation.mass, sink)? {
                         wrecks.push(wreck);
@@ -279,8 +297,10 @@ impl<'a> WreckImport<'a> {
                             continue;
                         };
                         let model = hulk.draws().iter().find_map(|draw| draw.model.clone());
-                        let drawn = self.models(name, model.into_iter(), written)?;
-                        let sink = self.hulk_sink(hulk)?;
+                        let drawn = self.models(name, model.into_iter())?;
+                        let [least, most] = hulk.lifetime_ms().unwrap_or_default();
+                        let life = Self::seconds(f32::midpoint(least, most))?;
+                        let sink = Self::sink(Some(life), hulk.slow_death())?;
                         if let Some(wreck) = self.wreck(name, creation, drawn, hulk.mass(), sink)? {
                             wrecks.push(wreck);
                         }
@@ -292,16 +312,14 @@ impl<'a> WreckImport<'a> {
         Ok(WreckList(wrecks))
     }
 
-    /// How the hulk `hulk` ends: after the mean of its lifetime, by its own slow death's sink.
-    fn hulk_sink(&self, hulk: &IniObject) -> Result<WreckSink, ZeroHourError> {
-        let name = &hulk.name;
-        let [least, most] = hulk.lifetime_ms().unwrap_or_default();
-        let death = hulk.slow_death();
+    /// How a wreck that lives `life` ends by the slow death `death`, a hulk's own or the generic
+    /// debris's: its sink's delay, its rate, and when it is gone, each 0 of no slow death.
+    fn sink(life: Option<Num>, death: Option<&IniDeath>) -> Result<WreckSink, EffectDropCause> {
         Ok(WreckSink {
-            life: Some(Self::seconds(name, f32::midpoint(least, most))?),
-            delay: Self::seconds(name, death.map_or(0.0, |death| death.sink_delay_ms))?,
-            rate: Self::num(name, death.map_or(0.0, |death| death.sink_rate))?,
-            gone: Self::seconds(name, death.map_or(0.0, |death| death.delay_ms))?,
+            life,
+            delay: Self::seconds(death.map_or(0.0, |death| death.sink_delay_ms))?,
+            rate: Self::num(death.map_or(0.0, |death| death.sink_rate))?,
+            gone: Self::seconds(death.map_or(0.0, |death| death.delay_ms))?,
         })
     }
 
@@ -311,11 +329,10 @@ impl<'a> WreckImport<'a> {
         &mut self,
         name: &str,
         names: impl Iterator<Item = String>,
-        written: &mut dyn FnMut(&str) -> Result<bool, ZeroHourError>,
     ) -> Result<Vec<PackagePath>, ZeroHourError> {
         let mut drawn = Vec::new();
         for model in names {
-            if written(&model)? {
+            if (self.written)(&model)? {
                 drawn.push(game_path::model(&model)?);
             } else {
                 self.losses.drop(name, EffectDropCause::WreckModel);
@@ -333,7 +350,7 @@ impl<'a> WreckImport<'a> {
         models: Vec<PackagePath>,
         mass: f32,
         sink: WreckSink,
-    ) -> Result<Option<Wreck>, ZeroHourError> {
+    ) -> Result<Option<Wreck>, EffectDropCause> {
         if models.is_empty() {
             return Ok(None);
         }
@@ -344,12 +361,8 @@ impl<'a> WreckImport<'a> {
         let intensity = creation.intensity;
         // A force over the mass is one logic frame's change of velocity
         // (`PhysicsBehavior::applyForce`), in world units a frame.
-        let speed = |force: f32| {
-            Self::num(
-                name,
-                force / mass.max(f32::MIN_POSITIVE) * game_frames::PER_SECOND,
-            )
-        };
+        let speed =
+            |force: f32| Self::num(force / mass.max(f32::MIN_POSITIVE) * game_frames::PER_SECOND);
         let launch = if disposition.send_it_flying {
             WreckLaunch::Fling {
                 across: speed(4.0 * intensity)?,
@@ -364,8 +377,8 @@ impl<'a> WreckImport<'a> {
             WreckLaunch::Force {
                 speed: [speed(creation.force[0])?, speed(creation.force[1])?],
                 pitch: [
-                    Self::num(name, creation.pitch[0].to_radians())?,
-                    Self::num(name, creation.pitch[1].to_radians())?,
+                    Self::num(creation.pitch[0].to_radians())?,
+                    Self::num(creation.pitch[1].to_radians())?,
                 ],
             }
         } else if disposition.send_it_out {
@@ -388,32 +401,27 @@ impl<'a> WreckImport<'a> {
             count: u8::try_from(creation.count.clamp(0, i32::from(u8::MAX)))
                 .expect("a count clamped"),
             offset: [
-                Self::num(name, offset[0])?,
-                Self::num(name, offset[1])?,
-                Self::num(name, offset[2])?,
+                Self::num(offset[0])?,
+                Self::num(offset[1])?,
+                Self::num(offset[2])?,
             ],
             launch,
-            spin: Self::num(name, spin)?,
+            spin: Self::num(spin)?,
             sink,
         }))
     }
 
-    /// The seconds of the game's frames that `ms` of the wreck of `name` take, as the sim's death
-    /// delay of the same time counts them (09-zero-hour.md, Thirty frames a second, the original's
-    /// times), so a wreck sinks and its unit goes on one frame; an error for a time the game takes
-    /// no frames of.
-    fn seconds(name: &str, ms: f32) -> Result<Num, ZeroHourError> {
-        let frames = game_time::of_duration(ms).map_err(|_| ZeroHourError::Wreck {
-            name: name.to_owned(),
-        })?;
-        Self::num(name, frames as f32 / 1000.0)
+    /// The seconds of the game's frames that `ms` of a wreck take, as the sim's death delay of the
+    /// same time counts them (09-zero-hour.md, Thirty frames a second, the original's times), so a
+    /// wreck sinks and its unit goes on one frame; dropped for a time the game takes no frames of.
+    fn seconds(ms: f32) -> Result<Num, EffectDropCause> {
+        let frames = game_time::of_duration(ms).map_err(|_| EffectDropCause::Number)?;
+        Self::num(frames as f32 / 1000.0)
     }
 
-    /// `value` of the wreck of `name` as a number; an error for one not finite or past a number.
-    fn num(name: &str, value: f32) -> Result<Num, ZeroHourError> {
-        game_float::to_num(value).map_err(|_| ZeroHourError::Wreck {
-            name: name.to_owned(),
-        })
+    /// `value` of a wreck as a number; dropped for one not finite or past a number.
+    fn num(value: f32) -> Result<Num, EffectDropCause> {
+        game_float::to_num(value).map_err(|_| EffectDropCause::Number)
     }
 }
 

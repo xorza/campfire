@@ -27,6 +27,7 @@ pub(crate) mod area_write;
 pub(crate) mod art_paths;
 pub(crate) mod axes;
 pub(crate) mod barrel_recoil;
+pub(crate) mod bone_drop_cause;
 pub(crate) mod button_drop_cause;
 pub(crate) mod camera_import;
 pub(crate) mod carried_look;
@@ -67,6 +68,7 @@ pub(crate) mod mover_import;
 pub(crate) mod object_flight;
 pub(crate) mod panel_drop_cause;
 pub(crate) mod panel_import;
+pub(crate) mod part_error;
 pub(crate) mod pivot_nodes;
 mod portable_structure;
 pub(crate) mod power_drop_cause;
@@ -186,7 +188,7 @@ impl ZeroHour {
     /// The version of what `write` writes from an install: raised with each change of its output,
     /// as a check keeps an import of the same install and version and writes nothing
     /// (09-zero-hour.md, A check keeps an unchanged import).
-    pub const OUTPUT_VERSION: u32 = 101;
+    pub const OUTPUT_VERSION: u32 = 102;
 
     /// Writes the rules package into the new directory `dir`; its fingerprint, which is
     /// `rules_fingerprint`'s.

@@ -1,3 +1,5 @@
+use campfire_client_files::DeathLook;
+
 use super::*;
 use crate::zero_hour::format::ini::object_ini::ObjectFiles;
 
@@ -142,9 +144,15 @@ fn a_death_throws_its_lists_hulks_and_debris_and_an_aircraft_falls() {
     let mut written = |model: &str| Ok(model != "gxbroken");
     let mut locomotors = LocomotorIni::default();
     locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
-    let losses = WreckImport::new(&objects, &lists, &locomotors, -64.0)
+    let sources = WreckSources {
+        objects: &objects,
+        lists: &lists,
+        locomotors: &locomotors,
+        gravity: -64.0,
+    };
+    let losses = WreckImport::new(sources, &mut written)
         .unwrap()
-        .name(&mut written, &mut looks)
+        .name(&mut looks)
         .unwrap();
 
     // The hulk: flung by 4 × 0.1 across and 3 × 0.1 up, from 33 % of it, over its mass of 100, a
@@ -295,4 +303,100 @@ fn a_death_throws_its_lists_hulks_and_debris_and_an_aircraft_falls() {
     assert_eq!(causes("Tank"), [EffectDropCause::NoCreationList]);
     assert_eq!(causes("Jet"), [EffectDropCause::FallMoment]);
     assert_eq!(causes("Heli"), [EffectDropCause::FallMoment]);
+}
+
+#[test]
+fn a_number_the_engine_does_not_hold_drops_its_objects_wrecks_alone() {
+    // A number holds below 2³⁹ = 549755813888. The wild tank's debris is forced by 2³⁹ over a
+    // mass of 1, the tank's by 100 to 150 over 50, and the generic debris sinks 2³⁹ a second.
+    const OBJECTS: &str = "Object Wild
+  Behavior = SlowDeathBehavior S
+    OCL = MIDPOINT OCL_Turret
+    OCL = FINAL OCL_Wild
+  End
+End
+Object Tank
+  Behavior = SlowDeathBehavior S
+    OCL = FINAL OCL_Turret
+  End
+End
+Object GenericDebris
+  Behavior = SlowDeathBehavior S
+    SinkDelay = 1000
+    SinkRate = 549755813888
+    DestructionDelay = 2000
+  End
+End
+";
+    const LISTS: &str = "ObjectCreationList OCL_Wild
+  CreateDebris
+    ModelNames = AVTurret
+    Mass = 1.0
+    Disposition = RANDOM_FORCE
+    MinForceMagnitude = 549755813888
+    MaxForceMagnitude = 549755813888
+  End
+End
+ObjectCreationList OCL_Turret
+  CreateDebris
+    ModelNames = AVTurret
+    Mass = 50.0
+    Disposition = RANDOM_FORCE
+    MinForceMagnitude = 100
+    MaxForceMagnitude = 150
+  End
+End
+";
+    let mut files = ObjectFiles::default();
+    files.read(OBJECTS.as_bytes()).unwrap();
+    let objects = files.finish();
+    let mut lists = CreationListIni::default();
+    lists.read(LISTS.as_bytes()).unwrap();
+    let locomotors = LocomotorIni::default();
+    let name = |text: &str| DeclaredName::new(text).unwrap();
+    let mut looks: BTreeMap<DeclaredName, ClientUnit> = ["wild", "tank"]
+        .map(|look| (name(look), ClientUnit::new(Vec::new())))
+        .into();
+    let mut written = |_: &str| Ok(true);
+    let sources = WreckSources {
+        objects: &objects,
+        lists: &lists,
+        locomotors: &locomotors,
+        gravity: -64.0,
+    };
+    let losses = WreckImport::new(sources, &mut written)
+        .unwrap()
+        .name(&mut looks)
+        .unwrap();
+    // The generic debris's sink and the wild tank's wrecks drop, each counted once; the wild
+    // tank keeps no wreck of the list that converts either, and the tank's debris rests where it
+    // lands.
+    let dropped = |name: &str| Dropped {
+        name: name.to_owned(),
+        cause: EffectDropCause::Number,
+    };
+    assert_eq!(losses, [dropped("GenericDebris"), dropped("Wild")]);
+    assert_eq!(looks[&name("wild")].death, DeathLook::default());
+    let still = WreckSink {
+        life: None,
+        delay: Num::ZERO,
+        rate: Num::ZERO,
+        gone: Num::ZERO,
+    };
+    let tank = &looks[&name("tank")].death.wrecks;
+    let sinks: Vec<WreckSink> = (tank.end.iter())
+        .flat_map(|list| list.0.iter().map(|wreck| wreck.sink))
+        .collect();
+    assert_eq!(sinks, [still]);
+    assert_eq!((tank.start.len(), tank.middle.len()), (0, 0));
+
+    // A gravity whose 9 frames squared no number holds is the mode's own, and stops the import:
+    // 9 ÷ 900 of 2⁴⁶ is 2³⁹ and a little, and of 2⁴⁵ half of it.
+    let gravity = |gravity: f32| {
+        let mut written = |_: &str| Ok(true);
+        WreckImport::new(WreckSources { gravity, ..sources }, &mut written).map(|_| ())
+    };
+    let past = -(2.0_f32.powi(46));
+    assert!(matches!(gravity(past), Err(ZeroHourError::Gravity)));
+    assert!(matches!(gravity(past / 2.0), Ok(())));
 }

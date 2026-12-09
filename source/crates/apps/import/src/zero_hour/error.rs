@@ -131,10 +131,6 @@ pub enum ZeroHourError {
     /// A science, by its name, needs a rank past the last.
     #[error("science {0} needs a rank past the last")]
     ScienceRank(String),
-    /// A state holds a number the engine does not hold: a stride, a speed or a rise that is not
-    /// finite, or a speed range not above 0 and in order; its object's look drops.
-    #[error("a state holds a stride, a speed or a rise the engine does not hold")]
-    StateNumber,
     /// A draw module's state names a condition flag that is no declared name.
     #[error("a draw module names the condition flag {0}, which is no name")]
     ConditionFlag(String),
@@ -215,11 +211,9 @@ pub enum ZeroHourError {
     },
     #[error(transparent)]
     NoPackagePath(#[from] NoPackagePath),
-    /// A number of the wreck of an object or a creation list of this name is not finite, or past
-    /// what a number holds: the generic debris's or the game data's fails the import, and one
-    /// object's drops its wrecks.
-    #[error("a number of the wreck of {name} is not finite, or past what a number holds")]
-    Wreck { name: String },
+    /// The game data's gravity is no number the engine holds.
+    #[error("the game data's gravity is no number the engine holds")]
+    Gravity,
     /// The game's `Multiplayer.ini` gives no team colors the engine takes.
     #[error("the game's team colors are none the engine takes")]
     TeamColors(#[from] TeamColorsError),
@@ -382,10 +376,6 @@ pub enum ModelError {
     /// A mesh it draws has no triangle.
     #[error("mesh {0} has no triangle")]
     Empty(String),
-    /// A bone a unit's turret or weapon reads lies past the bound of the engine's frame of a
-    /// unit.
-    #[error("a bone of a turret or a weapon lies past the engine's bound")]
-    Bound,
     /// Two nodes have one name, so a default look cannot hide one of them alone.
     #[error("two nodes are named {0}")]
     NodeName(String),

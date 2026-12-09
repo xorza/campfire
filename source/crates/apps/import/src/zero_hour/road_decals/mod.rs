@@ -42,10 +42,10 @@ struct Bound {
 }
 
 impl RoadDecals {
-    /// The most repeats of its texture a piece's triangle spans along either axis, and the
-    /// farthest from 0 its coordinates lie, in repeats: the game's roads, 8 to 35 wide on maps of
-    /// a few thousand units, span a few hundred, and a coordinate past 2²⁰ steps by whole repeats
-    /// no more exactly in an `f32`.
+    /// The most repeats of its texture a piece's triangle spans, those along one axis times those
+    /// along the other, each of which it is clipped to, and the farthest from 0 its coordinates
+    /// lie, in repeats: the game's roads, 8 to 35 wide on maps of a few thousand units, span a few
+    /// hundred, and a coordinate past 2²⁰ steps by whole repeats no more exactly in an `f32`.
     const MOST_REPEATS: f32 = 65_536.0;
     const FARTHEST: f32 = 1_048_576.0;
 
@@ -96,8 +96,8 @@ impl RoadDecals {
             let last = (high.ceil() - 1.0).max(first);
             let near = |at: Vec2| at.abs().max_element() <= Self::FARTHEST;
             let finite = corners.iter().all(|corner| corner.uv.is_finite());
-            let span = last - first;
-            if !(finite && near(first) && near(last) && span.max_element() <= Self::MOST_REPEATS) {
+            let span = last - first + Vec2::ONE;
+            if !(finite && near(first) && near(last) && span.x * span.y <= Self::MOST_REPEATS) {
                 return Err(RoadDropCause::Repeats);
             }
             let whole = |at: f32| at as i32;

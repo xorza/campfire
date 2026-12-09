@@ -40,6 +40,7 @@ use campfire_sim::Capability;
 use campfire_stats::{
     ModeStatsData, ModifiersData, StatOp, StatsData, TypePoolsData, UpgradeData, UpgradesData,
 };
+use campfire_store::internals::PinnedFile;
 use campfire_store::internals::TestDir;
 use campfire_store::{DirEntries, PathError, ReadError};
 use campfire_units::TypeTagsData;
@@ -53,6 +54,7 @@ use crate::texture::samples::ktx2;
 use crate::zero_hour::additions::Additions;
 use crate::zero_hour::animation_drop_cause::AnimationDropCause;
 use crate::zero_hour::animation_import::ConvertedAnimation;
+use crate::zero_hour::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::carried_look::{CarriedLook, CarriedParts};
 use crate::zero_hour::combat_import::CombatImport;
@@ -231,6 +233,13 @@ fn an_install_of_a_known_version_imports_its_maps_and_another_does_not() {
             .fingerprint(),
         fingerprint
     );
+    // And on each OS, and after each change that means to keep them (09-zero-hour.md, One
+    // reproducible package): `CAMPFIRE_BLESS=1` writes the fingerprint again.
+    let pinned = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/zero_hour/fixture.fingerprint"
+    ));
+    PinnedFile::new(pinned).pin(format!("{fingerprint}\n").as_bytes(), 1 << 7);
 }
 
 #[test]
@@ -1793,6 +1802,86 @@ fn a_types_bones_stand_as_its_first_variations_first_animation_places_them() {
     );
 }
 
+#[test]
+fn a_fault_of_one_objects_look_or_bones_drops_that_part_alone() {
+    // The frame of a unit holds 2048 either way, and a number below 2³⁹ = 549755813888. The
+    // tank's turret bone is `(1, 2, 3)`, so at a scale of 682 its `z` is 2046, and at 683 2049,
+    // past the frame. `Fast` plays its aim from twice its speed to once, a range out of order;
+    // `Far`, the pair's second variation, strides 2³⁹ a cycle.
+    let turreted = |name: &str, lines: &str| {
+        format!(
+            "Object {name}\n{lines}  Draw = W3DModelDraw M\n    DefaultConditionState\n      \
+             Model = TANK\n      Turret = Turret\n    End\n  End\nEnd\n"
+        )
+    };
+    let animated = |name: &str, lines: &str| {
+        format!(
+            "Object {name}\n  Draw = W3DModelDraw M\n    DefaultConditionState\n      \
+             Model = TANK\n{lines}    End\n    ConditionState = NIGHT\n      Model = TANK\n    \
+             End\n  End\nEnd\n"
+        )
+    };
+    let objects = [
+        turreted("Wide", "  Scale = 682\n"),
+        turreted("Wider", "  Scale = 683\n"),
+        animated(
+            "Fast",
+            "      Animation = TANK.TANK_AIM\n      AnimationSpeedFactorRange = 2.0 1.0\n",
+        ),
+        animated("Near", ""),
+        animated("Far", "      Animation = TANK.TANK_AIM 549755813888\n"),
+        "Object Pair\n  BuildVariations = Near Far\nEnd\n".to_owned(),
+    ]
+    .concat();
+    let FixtureInstall {
+        test_dir: _held,
+        install,
+    } = FixtureInstall::new();
+    let rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+    let mut models = ModelWriter::new(ModelAssets::new(&install));
+    let flags = LookFlags::of(&rules.game_data, &rules.names, &rules.objects).unwrap();
+    let looks = models
+        .units(&rules, &mut ImportNames::default(), &flags)
+        .unwrap();
+    let report = models.report();
+    // The wider tank keeps its look and reads no bone; the wide one's pivot is on glTF's axes,
+    // `(x, z, −y)` of `(682, 1364, 2046)`.
+    let bones = |unit: &str| looks.additions.get(&TypeName::named(unit))?.bones.clone();
+    let wide = ModelBones {
+        pivot: UnitOffset::new([682, 2046, -1364].map(Num::int)),
+        ..ModelBones::default()
+    };
+    assert_eq!(bones("wide"), Some(wide));
+    assert_eq!(bones("wider"), None);
+    assert_eq!(
+        report.dropped_bones,
+        [Dropped {
+            name: "Wider".to_owned(),
+            cause: BoneDropCause::Bound,
+        }]
+    );
+    // The looks of `Far` and `Fast` drop, each of its two states, in the objects' order; `Far`
+    // drops again as the pair's variation, which draws as the pair, of no draw, where `Near`
+    // draws its own.
+    let drawn: Vec<&str> = looks.units.keys().map(DeclaredName::as_str).collect();
+    assert_eq!(drawn, ["near", "pair", "wide", "wider"]);
+    let dropped = |object: &str| DroppedStates {
+        object: object.to_owned(),
+        cause: StateDropCause::Number,
+        states: 2,
+    };
+    assert_eq!(
+        report.dropped_states,
+        [dropped("Far"), dropped("Fast"), dropped("Far")]
+    );
+    let [near, pair] = ["near", "pair"].map(|unit| &looks.units[&DeclaredName::new(unit).unwrap()]);
+    let variations: Vec<&[LookDraw]> = (pair.variations.iter())
+        .map(|variation| variation.draws.as_slice())
+        .collect();
+    assert_eq!(variations, [near.draws.as_slice(), pair.draws.as_slice()]);
+    assert_eq!((near.draws.len(), pair.draws.len()), (1, 0));
+}
+
 /// A weapon's rate bonus of every weapon's stats, the veterancy's and the propaganda towers'.
 fn every_rate() -> BonusData {
     let names = RulesNames::default();
@@ -1840,6 +1929,23 @@ Object Turret
   End
 End
 ";
+    // Two carriers more, of a scale: the turret's barrel stands at the carrier's bone at that
+    // scale and 3 past it, `(s − 1, 2s − 1, 3s + 3)`, so within the unit frame's 2048 at 681,
+    // `(680, 1361, 2046)`, and past it at 682, where the carrier drops what it carries.
+    let scaled = |name: &str, scale: u32| {
+        let carrier = carried.split("Object Turret").next().unwrap();
+        carrier.replace(
+            "Object Carrier\n",
+            &format!("Object {name}\n  Scale = {scale}\n"),
+        )
+    };
+    let carried = [
+        carried.to_owned(),
+        scaled("Hauler", 681),
+        scaled("Heavy", 682),
+    ]
+    .concat();
+    let carried = carried.as_str();
     rules.set_objects(ObjectIni::of(&[carried]));
     let list = "ObjectCreationList OCL_Turret\n  CreateObject\n    ObjectNames = Turret\n    \
                 ContainInsideSourceObject = Yes\n  End\nEnd\n";
@@ -1858,41 +1964,54 @@ End
         root = "roottransform"
     );
     assert!(carrier.contains(&attached), "{carrier}");
-    let flash = FireBone {
-        slot: 0,
-        model: 0,
-        barrels: vec![FireBarrel {
-            bone: None,
-            flash: Some(BarrelFlash {
-                node: "tank.flash".to_owned(),
-                ms: 33,
-            }),
-        }],
+    let turret = |launch: [i64; 3]| {
+        let flash = FireBone {
+            slot: 0,
+            model: 0,
+            barrels: vec![FireBarrel {
+                bone: None,
+                flash: Some(BarrelFlash {
+                    node: "tank.flash".to_owned(),
+                    ms: 33,
+                }),
+            }],
+        };
+        let launch = BarrelData::new(
+            UnitOffset::new(launch.map(Num::int)).unwrap(),
+            [Num::ONE, Num::ZERO, Num::ZERO],
+        );
+        CarriedLook::new(
+            DeclaredName::new("turret").unwrap(),
+            PackagePath::parse("client/models/tank.glb").unwrap(),
+            CarriedParts {
+                fire_bones: vec![flash],
+                rounds: Vec::new(),
+                launches: [vec![launch.unwrap()], Vec::new(), Vec::new()],
+            },
+        )
     };
-    let turret = CarriedLook::new(
-        DeclaredName::new("turret").unwrap(),
-        PackagePath::parse("client/models/tank.glb").unwrap(),
-        CarriedParts {
-            fire_bones: vec![flash],
-            rounds: Vec::new(),
-            launches: [
-                vec![
-                    BarrelData::new(
-                        UnitOffset::new([0, 6, -1].map(Num::int)).unwrap(),
-                        [Num::ONE, Num::ZERO, Num::ZERO],
-                    )
-                    .unwrap(),
-                ],
-                Vec::new(),
-                Vec::new(),
-            ],
-        },
-    );
-    let added = looks.additions.get(&TypeName::named("carrier")).unwrap();
-    assert_eq!(added.carried, [turret]);
+    let carried = |unit: &str| {
+        let added = looks.additions.get(&TypeName::named(unit));
+        added.map_or(&[][..], |added| added.carried.as_slice())
+    };
+    assert_eq!(carried("carrier"), [turret([0, 6, -1])]);
+    assert_eq!(carried("hauler"), [turret([680, 2046, -1361])]);
+    assert_eq!(carried("heavy"), []);
     assert!(
         looks
             .conditions
             .contains_key(&DeclaredName::new(tag).unwrap())
+    );
+    let models_of = |unit: &str| {
+        let look = &looks.units[&DeclaredName::new(unit).unwrap()];
+        look.draws[0].states()[0].models.len()
+    };
+    assert_eq!((models_of("hauler"), models_of("heavy")), (2, 1));
+    assert_eq!(
+        models.report().dropped_bones,
+        [Dropped {
+            name: "Heavy".to_owned(),
+            cause: BoneDropCause::Bound,
+        }]
     );
 }
