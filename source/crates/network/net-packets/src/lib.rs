@@ -41,11 +41,12 @@ pub use crate::carrier::Carrier;
 pub use crate::close_packet_session::ClosePacketSession;
 pub use crate::connection_id::ConnectionId;
 pub use crate::datagram_arena::datagram_arena;
-pub use crate::datagram_io::{Datagram, DatagramIo, Outbound};
-pub use crate::emulated_wires::EmulatedWires;
-pub use crate::endpoint_core::{EndpointCore, EndpointTime, News, PeerKey};
+pub use crate::datagram_io::{Datagram, DatagramIo, IoHandle, Outbound};
+pub use crate::emulated_wires::{EmulatedWires, EmulatedWiresHandle};
+pub use crate::endpoint_core::PeerKey;
+pub use crate::endpoint_core::host::{Host, OpenedSession};
 pub use crate::endpoint_pieces::EndpointPieces;
-pub use crate::endpoint_runtime::{EndpointRuntime, PassScratch};
+pub use crate::endpoint_runtime::{EndpointRuntime, IoPass};
 pub use crate::endpoint_setup::EndpointSetup;
 pub use crate::establish::{
     ClientEstablish, Establish, Established, Establishing, PathCheck, ReadCost, ServerEstablish,
@@ -64,6 +65,8 @@ pub use crate::stateless_reset::{MIN_LEN as MIN_RESET_LEN, TOKEN_LEN as RESET_TO
 pub mod internals {
     pub use crate::endpoint_runtime::internals::HOLD_BATCH;
     pub use crate::fixtures::hold_clock::HoldClock;
-    pub use crate::fixtures::plain_host::{CLIENT, HostLink, PlainHost};
+    pub use crate::fixtures::host_links::{CLIENT, HostLink};
+    pub use crate::fixtures::plain_host::PlainHost;
+    pub use crate::fixtures::scripted_establishment::{Opens, ScriptedEstablishment};
     pub use crate::packet_session::internals::PacketSessionCounts;
 }

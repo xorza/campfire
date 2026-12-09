@@ -2,7 +2,7 @@ use core::num::NonZeroU64;
 use core::time::Duration;
 
 use campfire_math::{Num, Rounding, SplitMix64};
-use campfire_net_core::LinkDirection;
+use campfire_net_core::{Instant, LinkDirection};
 use campfire_net_emulator::internals::per_mille;
 use campfire_net_emulator::{LinkModel, Phase, RateLimit, StreamSeed};
 use campfire_net_payload::DEFAULT_MTU;
@@ -154,14 +154,18 @@ impl Faults {
         heal: Duration,
     ) -> Vec<Phase> {
         let model = self.model();
-        let mut phases = vec![Phase::recovery(start, model.clone())];
+        let at = Instant::from_elapsed;
+        let mut phases = vec![Phase::recovery(at(start), model.clone())];
         if let Some(outage) = self.outage
             && outage.direction.is_none_or(|only| only == direction)
         {
-            phases.push(Phase::outage(start + outage.start));
-            phases.push(Phase::recovery(start + outage.start + outage.length, model));
+            phases.push(Phase::outage(at(start + outage.start)));
+            phases.push(Phase::recovery(
+                at(start + outage.start + outage.length),
+                model,
+            ));
         }
-        phases.push(Phase::recovery(heal, LinkModel::perfect()));
+        phases.push(Phase::recovery(at(heal), LinkModel::perfect()));
         phases
     }
 }

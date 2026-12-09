@@ -17,7 +17,7 @@ impl Harness {
     }
 
     fn frame_at(&self, now: Duration) {
-        self.network.set_time(now);
+        self.network.set_time(Instant::from_elapsed(now));
     }
 
     fn send_from_client(&self, payload: Bytes) {
@@ -43,6 +43,10 @@ impl Harness {
 
 fn ms(millis: u64) -> Duration {
     Duration::from_millis(millis)
+}
+
+fn at(millis: u64) -> Instant {
+    Instant::from_elapsed(ms(millis))
 }
 
 #[test]
@@ -77,10 +81,10 @@ fn an_outage_loses_packets_until_the_recovery() {
     let harness = Harness::new(DuplexModel::default());
     let link = harness.emulated_link();
     let up = LinkDirection::ClientToServer;
-    harness.network.add_phase(link, up, Phase::outage(ms(100)));
+    harness.network.add_phase(link, up, Phase::outage(at(100)));
     harness
         .network
-        .add_phase(link, up, Phase::recovery(ms(200), LinkModel::perfect()));
+        .add_phase(link, up, Phase::recovery(at(200), LinkModel::perfect()));
     harness.frame_at(ms(50));
     harness.send_from_client(Bytes::from_static(b"before"));
     harness.frame_at(ms(150));
@@ -100,10 +104,10 @@ fn a_stall_releases_what_it_held_at_its_end() {
     let up = LinkDirection::ClientToServer;
     harness
         .network
-        .add_phase(link, up, Phase::stall(ms(0), LinkModel::perfect()));
+        .add_phase(link, up, Phase::stall(at(0), LinkModel::perfect()));
     harness
         .network
-        .add_phase(link, up, Phase::recovery(ms(300), LinkModel::perfect()));
+        .add_phase(link, up, Phase::recovery(at(300), LinkModel::perfect()));
     harness.frame_at(ms(100));
     harness.send_from_client(Bytes::from_static(b"1"));
     harness.frame_at(ms(200));
@@ -131,7 +135,7 @@ fn the_link_mtu_is_each_ends_in_every_phase() {
     harness.network.add_phase(
         harness.emulated_link(),
         up,
-        Phase::recovery(ms(0), LinkModel::perfect()),
+        Phase::recovery(at(0), LinkModel::perfect()),
     );
     harness.frame_at(ms(10));
     harness.send_from_client(Bytes::from(vec![0_u8; 1300]));

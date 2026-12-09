@@ -10,7 +10,7 @@ use campfire_net_connection::Connected;
 use campfire_net_connection::Disconnected;
 use campfire_net_connection::DisconnectedReason;
 use campfire_net_connection::NetworkingState;
-use campfire_net_core::LinkDirection;
+use campfire_net_core::{Instant, LinkDirection};
 use campfire_net_emulator::internals::per_mille;
 use campfire_net_emulator::{Phase, RateLimit, StreamSeed};
 use campfire_net_link::{Link, Server, Unlink};
@@ -273,7 +273,7 @@ fn a_full_outage_times_out_and_the_client_connects_again_over_a_new_link() {
     let mut stepper = Stepper::new(FullStack, setup);
     let link = stepper.client_link(0);
     let old_client_of = stepper.client_of_entity(0);
-    let start = stepper.now();
+    let start = Instant::from_elapsed(stepper.now());
     for direction in [LinkDirection::ClientToServer, LinkDirection::ServerToClient] {
         stepper
             .network()

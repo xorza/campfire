@@ -38,7 +38,7 @@ impl Sim {
         let pair = network.pair(models, seed.split());
         let server = TestLink::server(setup.clone()).emulated(TestLink::roomy(), seed.split());
         let mut server = PlainHost::driven(server);
-        server.io().add(pair.server);
+        server.handle().add(pair.server);
         server.start(Instant::ZERO);
         let client = UdpClient::new(trust.clone(), setup.clone());
         let mut client = PlainHost::driven(client.emulated(pair.client, seed.split()));
@@ -54,8 +54,8 @@ impl Sim {
     /// Runs `n` frames, the client's first and the server's unless `server` is false.
     fn frames(&mut self, n: usize, server: bool) {
         for _ in 0..n {
-            self.network.set_time(self.now);
             let now = Instant::from_elapsed(self.now);
+            self.network.set_time(now);
             self.client.frame(now);
             if server {
                 self.server.frame(now);

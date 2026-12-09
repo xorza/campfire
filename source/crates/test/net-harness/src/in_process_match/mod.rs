@@ -23,6 +23,7 @@ use campfire_net::{
     SimServerWorld, UdpLinks, UncheckedRestore,
 };
 use campfire_net_connection::Connected;
+use campfire_net_core::Instant;
 use campfire_net_core::LinkDirection;
 use campfire_net_core::TlsKey;
 use campfire_net_emulator::{DirectionCounts, DuplexModel, Phase, StreamSeed};
@@ -298,7 +299,7 @@ impl InProcessMatch {
     /// Cuts `client`'s link, as a network that fails does: its wires carry nothing more, and the
     /// server and the client each see it end as a silent peer's.
     pub fn cut_link(&mut self, client: usize) {
-        let now = self.stepper.now();
+        let now = self.wire_now();
         for direction in [LinkDirection::ClientToServer, LinkDirection::ServerToClient] {
             let wire = self.stepper.client_link(client);
             self.stepper
@@ -512,14 +513,19 @@ impl InProcessMatch {
     /// Loses every packet the server sends `client` from now on, as a link that drops one way
     /// does, though the client's own packets arrive.
     pub fn lose_server_packets(&mut self, client: usize) {
-        let phase = Phase::outage(self.stepper.now());
+        let phase = Phase::outage(self.wire_now());
         self.server_packets(client, phase);
     }
 
     /// Passes the packets the server sends `client` again.
     pub fn pass_server_packets(&mut self, client: usize) {
-        let phase = Phase::recovery(self.stepper.now(), self.setup.link.clone());
+        let phase = Phase::recovery(self.wire_now(), self.setup.link.clone());
         self.server_packets(client, phase);
+    }
+
+    /// The wire's time, which a phase starts at.
+    const fn wire_now(&self) -> Instant {
+        Instant::from_elapsed(self.stepper.now())
     }
 
     /// Makes the packets the server sends `client` follow `phase`.
@@ -533,13 +539,13 @@ impl InProcessMatch {
     /// Holds every packet `client` sends from now on until `pass_client_packets`, as a link that
     /// stalls one way does, though the server's packets arrive.
     pub fn hold_client_packets(&mut self, client: usize) {
-        let phase = Phase::stall(self.stepper.now(), self.setup.link.clone());
+        let phase = Phase::stall(self.wire_now(), self.setup.link.clone());
         self.client_packets(client, phase);
     }
 
     /// Passes the packets `client` sends again, those held first.
     pub fn pass_client_packets(&mut self, client: usize) {
-        let phase = Phase::recovery(self.stepper.now(), self.setup.link.clone());
+        let phase = Phase::recovery(self.wire_now(), self.setup.link.clone());
         self.client_packets(client, phase);
     }
 

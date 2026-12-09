@@ -77,7 +77,7 @@ impl UdpLinks {
         // The one client of the process: no address to limit.
         let admission = Self::admission(NonZeroU32::MAX, Duration::from_secs(1));
         let server = Endpoint::from(server.emulated(admission, seed(0)));
-        server.io().add(wires.server);
+        server.handle().add(wires.server);
         let client = Endpoint::from(client.emulated(wires.client, seed(8)));
         LocalPair { server, client }
     }

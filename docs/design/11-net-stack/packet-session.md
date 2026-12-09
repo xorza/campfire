@@ -32,9 +32,9 @@ packet stream under the transport's messages. The sealed handshake is in [UDP](u
   with a perfect model is the in-process link. Refused: crossbeam as a third IO with the same
   behaviour.
 - **One endpoint core and one pass for each IO.** An endpoint holds its packet sessions and its
-  establishment behind one mutex, its core, and its IO beside it, which the IO thread reads, writes
-  and waits on outside the lock; its pass takes the IO's datagrams, opens them,
-  runs the timers and sends. On the OS clock its IO thread runs the pass when a datagram may have
+  establishment behind one mutex, its core, and its pass owns its IO, which it reads, writes and
+  waits on outside the lock; the pass takes the IO's datagrams, opens them, runs the timers and
+  sends. On the OS clock its IO thread runs the pass when a datagram may have
   come, a timer is due or the frame wakes it, so a frame that stalls stops no timer and no
   keep-alive; on a driven clock the frame runs the same pass itself, so a seed gives the same run.
   The frame takes the lock in the endpoint's two systems alone. Refused: a thread in lockstep on a
@@ -61,19 +61,43 @@ packet stream under the transport's messages. The sealed handshake is in [UDP](u
   TLS server's first flight costs 58 µs ([Endpoint holds](../../research/endpoint-holds.md)); quinn
   starts each accepted connection under a hold of its own. Refused: a smaller batch, which slows
   every burst for a cost only a start has.
-- **The IO thread wakes only for a deadline it does not know.** The frame's send wakes it only when
-  the core's next deadline is earlier than the one it sleeps to, as quinn moves its timer only when
-  `poll_timeout` changes. Refused: a flag set when the frame took a payload, which wakes for
-  datagrams already sent.
-- **The IO thread sends, planned.** On the OS clock the frame seals each link's packets under the
-  lock, queues them, and wakes the IO thread, which makes the sends, so the frame pays one wake
-  however many peers it sends to; a driven clock sends in the frame's pass as now. This replaces
-  the wake only for an unknown deadline for a frame that queues datagrams. Source: quinn, which
-  sends from its endpoint driver, and `quinn-udp`, which sends one destination a call, so a
-  server's tick of one packet per client gets no GSO batch. Refused: a send per peer on the frame
-  thread, which grows each frame with its players, 1.5 to 3 ms of a 16.7 ms tick at a thousand
-  clients; `sendmmsg` across peers, `unsafe` of our own on Linux alone, before a measurement shows
-  the IO thread is the limit.
+- **The IO thread wakes only for a send or a deadline it does not know.** The frame's last step
+  wakes it when it sealed datagrams for it to send, or when the core's next deadline is earlier
+  than the one it sleeps to, as quinn moves its timer only when `poll_timeout` changes. Refused: a
+  wake from each frame, which an idle link's frames would raise sixty times a second.
+- **The pass owns the IO.** `DatagramIo` takes `&mut self`, and every other thread holds its
+  `IoHandle`, which wakes the pass. The frame seals each link's packets under the lock into the
+  core and wakes the pass, which makes the sends, so the frame pays one wake however many peers it
+  sends to, and a socket's buffers need no lock. Source: quinn, which sends from its endpoint
+  driver; quinn-udp, whose `recv(&self, socket, bufs: &mut [IoSliceMut], meta: &mut [RecvMeta])`
+  takes its caller's buffers (`quinn-udp-0.6.3/src/unix.rs:253-258`), and which sends one
+  destination a call, so a server's tick of one packet per client gets no GSO batch. Refused: a
+  send per peer on the frame thread, which grows each frame with its players, 1.5 to 3 ms of a
+  16.7 ms tick at a thousand clients; `&self` with a reader's and a sender's scratch a caller,
+  which keeps two senders and the socket's join buffer contended; `sendmmsg` across peers,
+  `unsafe` of our own on Linux alone, before a measurement shows the IO thread is the limit.
+- **The endpoint core takes `now`.** Each entry of the core takes its moment from its caller, the
+  frame its clock's and the IO thread the OS's since the clock's origin. The core keeps only the
+  latest it was named, which no later entry runs before, as two threads each read their own, and
+  which a drop, which reads no clock, closes at. Source: quinn-proto's
+  `Endpoint::handle(&mut self, now: Instant, remote: SocketAddr, ..)`
+  ([endpoint.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/endpoint.rs)).
+  Refused: a time base the core stores, set from eight sites and read once a link under the lock.
+- **The frame holds the pass until a thread takes it.** An endpoint's driver holds the pass while
+  the frame runs it: on a driven clock for good, and on the OS's until the first frame, which
+  moves it to its thread, so "not yet driven" and "driven by the frame" are one state, which
+  differ only by the clock the frame reads. Refused: an optional driver beside an optional pass,
+  four states for two; the choice at construction, which would pass a clock through every caller
+  that builds an endpoint.
+- **A packet session opens in a pass,** which reads its MTU from the IO it owns: what a start's
+  establishment made waits for the next pass, and a start runs one where the frame holds it.
+  Refused: an MTU the host names as it carries the packet session, which left a client's sized
+  nothing until its host read the news.
+- **The frame's steps are the runtime's,** which each host serves through `Host`: the engine's by
+  its entities and a test's plain host by its numbers, so both run the same steps. A host carries
+  a packet session as it hears of it, and the carry hands it what the packet session has, so a
+  link is sized before it is linked. Refused: steps written in each host, which had come to
+  differ; a carrier the host returns, which leaves a server's new link no queues to size.
 - **A path check is a server's capability,** which both routes by connection ID and challenges a new
   path, as only the server routes so ([UDP](udp.md)). Refused: a `bool` beside a challenge method,
   which leaves a client methods it cannot reach.

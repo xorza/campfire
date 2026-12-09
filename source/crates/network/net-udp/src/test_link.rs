@@ -2,7 +2,6 @@ use core::num::NonZeroU32;
 use core::time::Duration;
 
 use campfire_common::Secret;
-use campfire_net_packets::PacketSessionSetup;
 
 use crate::admission_setup::AdmissionSetup;
 use crate::server_identity::ServerIdentity;
@@ -23,17 +22,6 @@ impl TestLink {
     /// The setup of the test ALPN, with the packet session's defaults.
     pub fn setup() -> UdpSetup {
         UdpSetup::new(Self::ALPN)
-    }
-
-    /// Times short enough that an idle timeout passes inside a test: 4 keep-alives to it.
-    pub fn short() -> UdpSetup {
-        UdpSetup {
-            packet_session: PacketSessionSetup::new(
-                Duration::from_millis(50),
-                Duration::from_millis(200),
-            ),
-            ..Self::setup()
-        }
     }
 
     /// An admission that limits no address.

@@ -22,6 +22,7 @@ mod rate_limit;
 mod ready_buffer;
 mod side;
 mod stream_seed;
+mod wire_clock;
 
 pub use crate::direction_counts::DirectionCounts;
 pub use crate::duplex_model::DuplexModel;

@@ -53,18 +53,12 @@ impl Wake for Signal {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::time::Instant;
+
     use campfire_threads::{ThreadName, Worker};
 
     use super::*;
-
-    impl Signal {
-        /// Whether the flag is raised, which it then lowers.
-        pub(crate) fn take_raised(&self) -> bool {
-            core::mem::replace(&mut *self.raised.lock().unwrap(), false)
-        }
-    }
-    use std::sync::Arc;
-    use std::time::Instant;
 
     /// A raise before the wait ends it at once, and a raise from another thread ends one that
     /// waits with no timeout; a wait with a timeout and no raise ends at the timeout.

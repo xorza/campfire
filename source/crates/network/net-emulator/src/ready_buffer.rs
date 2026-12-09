@@ -3,6 +3,10 @@
 use core::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 
+use campfire_net_core::Instant;
+
+use crate::link_model_run::Arrival;
+
 /// Items that each become ready at a key, such as a tick or an instant.
 ///
 /// [`pop_ready`](Self::pop_ready) hands the ready items out in key order, and items with equal keys
@@ -80,6 +84,16 @@ impl<K: Ord, T> ReadyBuffer<K, T> {
         } else {
             None
         }
+    }
+}
+
+impl<T: Clone> ReadyBuffer<Instant, T> {
+    /// Queues `packet` to become ready at its `arrival`, and its copy where the link made one.
+    pub(crate) fn push_arrival(&mut self, arrival: Arrival, packet: T) {
+        if let Some(copy_at) = arrival.copy_at {
+            self.push(copy_at, packet.clone());
+        }
+        self.push(arrival.at, packet);
     }
 }
 

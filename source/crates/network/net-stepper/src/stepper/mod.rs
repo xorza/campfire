@@ -19,6 +19,7 @@ use campfire_math::TickRate;
 use campfire_net_connection::{
     Client, Connect, Connected, Connecting, Disconnect, Disconnected, Start,
 };
+use campfire_net_core::Instant as NetInstant;
 use campfire_net_core::NetTick;
 use campfire_net_core::TimeSource;
 use campfire_net_emulator::{
@@ -238,7 +239,7 @@ impl<S: Stack> Stepper<S> {
         self.server_mut()
             .get::<Endpoint<EmulatedWires>>()
             .expect("the server holds its endpoint")
-            .io()
+            .handle()
             .add(pair.server);
         match self.remote {
             ClientKind::Udp => {
@@ -553,7 +554,7 @@ impl<S: Stack> Stepper<S> {
     /// running a frame.
     pub fn advance_time(&mut self, duration: Duration) {
         self.now += duration;
-        self.network.set_time(self.now);
+        self.network.set_time(NetInstant::from_elapsed(self.now));
         self.server_schedule.advance_to(self.now);
         let server_now = self.instant(AppId::Server);
         self.server_app

@@ -7,6 +7,7 @@ use campfire_net_connection::RemoteId;
 use campfire_net_connection::{
     Client, ClientOf, Connect, Connected, Disconnected, DisconnectedReason, Start,
 };
+use campfire_net_core::Instant;
 use campfire_net_core::PeerId;
 use campfire_net_core::TimeSource;
 use campfire_net_emulator::{DuplexModel, EmulatedNetwork, StreamSeed};
@@ -68,7 +69,7 @@ impl Harness {
             .world()
             .get::<Endpoint<EmulatedWires>>(self.server)
             .unwrap()
-            .io()
+            .handle()
             .add(pair.server);
         let client = self
             .app
@@ -88,7 +89,7 @@ impl Harness {
 
     fn frames(&mut self, n: usize) {
         for _ in 0..n {
-            self.network.set_time(self.now);
+            self.network.set_time(Instant::from_elapsed(self.now));
             self.app.update();
             self.now += Self::FRAME;
         }

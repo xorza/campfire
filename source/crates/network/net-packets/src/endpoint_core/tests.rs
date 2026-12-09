@@ -4,16 +4,67 @@ use core::time::Duration;
 
 use bytes::BytesMut;
 use campfire_math::SplitMix64;
-use campfire_net_payload::{OutgoingPayload, PayloadKind, PayloadToken};
+use campfire_net_payload::{OutgoingPayload, PacketSessionQueues, PayloadKind, PayloadToken};
 
 use super::*;
-use crate::establish::PathCheck;
-use crate::establish::{ClientEstablish, Establish, ServerEstablish};
+use crate::fixtures::host_links::{CLIENT, HostLinks};
+use crate::fixtures::scripted_establishment::{Opens, ScriptedEstablishment};
 use crate::header::{Header, PacketType};
-use crate::plain_establishment::PlainEstablishment;
 use crate::protection::Protection;
 
-impl<C: Carrier> EndpointCore<C> {
+/// The MTU of every peer of a test that sizes nothing by it.
+const MTU: NonZeroUsize = NonZeroUsize::new(1200).unwrap();
+
+impl EndpointCore<u32> {
+    /// A server's endpoint whose packet sessions `establish` makes.
+    fn server(establish: ScriptedEstablishment) -> Self {
+        let side = EndpointSide::Server {
+            establish: Box::new(establish),
+        };
+        Self::new(PacketSessionSetup::default(), side, None)
+    }
+
+    /// A client's endpoint toward address 1, whose packet session `establish` makes.
+    fn client(establish: ScriptedEstablishment) -> Self {
+        let side = EndpointSide::Client {
+            server: address(1),
+            establish: Box::new(establish),
+        };
+        Self::new(PacketSessionSetup::default(), side, None)
+    }
+
+    /// One hold's pass at `now` over `datagrams`, each peer's MTU [`MTU`]: what it sends.
+    fn pass_over(&mut self, now: Instant, mut datagrams: Vec<Datagram>) -> Vec<Outbound> {
+        let mut out = Vec::new();
+        self.intake(now, &mut datagrams);
+        self.pass(now, &|_| MTU, &mut out);
+        out
+    }
+
+    /// The key and address of each packet session whose open the host has not heard, which it
+    /// then forgets; its other news stays.
+    fn take_linked(&mut self) -> Vec<(PeerKey, SocketAddr)> {
+        let linked = |news: &News<u32>| match *news {
+            News::Linked { key, address, .. } => Some((key, address)),
+            News::Ended { .. } => None,
+        };
+        let keys = self.news.iter().filter_map(linked).collect();
+        self.news.retain(|news| linked(news).is_none());
+        keys
+    }
+
+    /// Carries packet session `key` by `carrier`, as a host's `linked` does.
+    fn carry(&mut self, now: Instant, key: PeerKey, carrier: u32) -> Option<UnlinkReason> {
+        let opened = OpenedSession {
+            core: self,
+            now,
+            key,
+            address: address(0),
+            binding: None,
+        };
+        opened.carry(carrier, &mut PacketSessionQueues::default())
+    }
+
     /// The address of packet session `key`'s peer.
     fn address(&mut self, key: PeerKey) -> Option<SocketAddr> {
         self.peer(key).map(|peer| peer.address)
@@ -36,114 +87,33 @@ fn address(port: u16) -> SocketAddr {
     SocketAddr::from(([10, 0, 0, 1], port))
 }
 
-/// A server's establishment that routes by a connection ID, and takes each unknown peer as the
-/// packet session of `ID`.
-#[derive(Debug)]
-struct RoutedEstablishment;
-
-impl Establish for RoutedEstablishment {
-    fn receive(&mut self, _: Instant, _: Datagram, _: &mut Establishing) -> ReadCost {
-        ReadCost::Light
-    }
-
-    fn poll(&mut self, _: Instant, _: &mut Establishing) {}
-
-    fn next_deadline(&self) -> Option<Instant> {
-        None
-    }
-
-    fn ended(&mut self, _: Option<ConnectionId>) {}
-
-    fn abandon(&mut self, _: &mut Establishing) {}
+/// A server's establishment that routes by a connection ID and checks paths, and takes each
+/// unknown peer as the packet session of `ID`.
+fn routed() -> ScriptedEstablishment {
+    ScriptedEstablishment::default()
+        .with_route(ID)
+        .with_path_check()
 }
 
-impl ServerEstablish for RoutedEstablishment {
-    fn unknown(&mut self, _: Instant, datagram: &Datagram, out: &mut Establishing) {
-        out.established.push(Established {
-            peer: datagram.from,
-            local: None,
-            protection: Protection::Plain,
-            prefix: None,
-            route: Some(ID),
-            reset_token: None,
-            binding: None,
-            early: Vec::new(),
-        });
-    }
-
-    fn accept(&mut self) {}
-
-    fn path_check(&mut self) -> Option<&mut dyn PathCheck> {
-        Some(self)
+fn datagram(from: SocketAddr, payload: BytesMut) -> Datagram {
+    Datagram {
+        from,
+        local: None,
+        payload,
     }
 }
 
-impl PathCheck for RoutedEstablishment {
-    fn challenge(&mut self) -> [u8; 8] {
-        [3; 8]
-    }
+/// A packet session of a client of the test, whose datagrams start with the server's `prefix`.
+fn client_session(prefix: Option<ConnectionId>) -> PacketSession {
+    PacketSession::new(
+        Protection::Plain,
+        prefix,
+        PacketSessionSetup::default(),
+        at(0),
+    )
 }
 
-/// A server's establishment that holds each datagram of an unknown peer as a pending handshake's,
-/// and establishes the packet session of `ID` at its next poll with the datagrams it held, as a
-/// handshake whose client's sealed datagrams came before its end.
-#[derive(Debug, Default)]
-struct PendingEstablishment {
-    held: Vec<Datagram>,
-}
-
-impl Establish for PendingEstablishment {
-    fn receive(&mut self, _: Instant, _: Datagram, _: &mut Establishing) -> ReadCost {
-        ReadCost::Light
-    }
-
-    fn poll(&mut self, _: Instant, out: &mut Establishing) {
-        let Some(first) = self.held.first() else {
-            return;
-        };
-        out.established.push(Established {
-            peer: first.from,
-            local: None,
-            protection: Protection::Plain,
-            prefix: None,
-            route: Some(ID),
-            reset_token: None,
-            binding: None,
-            early: core::mem::take(&mut self.held),
-        });
-    }
-
-    fn next_deadline(&self) -> Option<Instant> {
-        None
-    }
-
-    fn ended(&mut self, _: Option<ConnectionId>) {}
-
-    fn abandon(&mut self, _: &mut Establishing) {
-        self.held.clear();
-    }
-}
-
-impl ServerEstablish for PendingEstablishment {
-    fn unknown(&mut self, _: Instant, datagram: &Datagram, _: &mut Establishing) {
-        self.held.push(datagram.clone());
-    }
-
-    fn accept(&mut self) {}
-
-    fn path_check(&mut self) -> Option<&mut dyn PathCheck> {
-        Some(self)
-    }
-}
-
-impl PathCheck for PendingEstablishment {
-    fn challenge(&mut self) -> [u8; 8] {
-        [3; 8]
-    }
-}
-
-/// The client's packet session, whose datagrams start with the server's ID 7, and one payload of
-/// it.
+/// One payload of the client's packet session.
 fn client_payload(client: &mut PacketSession, now: Instant) -> BytesMut {
     let mut queues = PacketSessionQueues::default();
     let payload = OutgoingPayload::buffer(b"data");
@@ -153,123 +123,74 @@ fn client_payload(client: &mut PacketSession, now: Instant) -> BytesMut {
     out.pop().unwrap().datagram
 }
 
-/// A hand-over sizes the payload by the MTU the carry named, less the packet session's overhead: a
-/// plain server packet session's datagrams carry no prefix and no tag, only a header of at most
+/// A packet session reads its MTU from the pass that opens it, by its peer's address, and its
+/// carry's hand-over sizes the payload by it, less the packet session's overhead: a plain server
+/// packet session's datagrams carry no prefix and no tag, only a header of at most
 /// `Header::MAX_LEN`, so an MTU of 600 holds a payload of `600 − Header::MAX_LEN`, and one of 900
 /// one of `900 − Header::MAX_LEN`.
 #[test]
-fn a_hand_over_sizes_its_payload_by_the_carried_mtu() {
+fn a_hand_over_sizes_its_payload_by_the_mtu_its_open_read() {
     for mtu in [600, 900] {
-        let mut core = EndpointCore::<u32>::new(
-            PacketSessionSetup::default(),
-            EndpointSide::Server {
-                establish: Box::new(RoutedEstablishment),
-            },
-            None,
-        );
-        let mut client = PacketSession::new(
-            Protection::Plain,
-            Some(ID),
-            PacketSessionSetup::default(),
-            at(0),
-        );
+        let mut core = EndpointCore::server(routed());
+        core.start(at(0), 9);
+        let mut client = client_session(Some(ID));
         let payload = client_payload(&mut client, at(0));
-        core.set_time(EndpointTime::Driven(at(0)));
-        core.pass(
-            &mut vec![Datagram {
-                from: address(1),
-                local: None,
-                payload,
-            }],
-            &mut Vec::new(),
-        );
-        let Some(News::Linked { key, .. }) = core.next_news() else {
-            panic!("the first packet opens a packet session");
+        core.intake(at(0), &mut vec![datagram(address(1), payload)]);
+        let read = |peer| {
+            assert_eq!(peer, address(1));
+            NonZeroUsize::new(mtu).unwrap()
         };
-        core.carry(key, 1, mtu);
-        let mut queues = PacketSessionQueues::default();
-        core.hand_over(key, &mut queues);
-        assert_eq!(queues.max_payload(), mtu - Header::MAX_LEN);
+        core.pass(at(0), &read, &mut Vec::new());
+        let mut host = HostLinks::new(false);
+        core.frame_start(at(0), &mut host);
+        let link = host
+            .get(1)
+            .expect("the first packet opens a packet session");
+        assert_eq!(link.queues.max_payload(), mtu - Header::MAX_LEN);
     }
 }
 
 /// A datagram that came before its packet session was established is its first: the session
-/// opens with it and reads its payload in the same pass.
+/// opens with it and reads its payload in the same pass, and its carry hands the host that
+/// payload, once: the next frame hands over only what came since.
 #[test]
 fn a_packet_session_reads_the_datagrams_that_came_before_it() {
-    let mut core = EndpointCore::<u32>::new(
-        PacketSessionSetup::default(),
-        EndpointSide::Server {
-            establish: Box::new(PendingEstablishment::default()),
-        },
-        None,
-    );
-    let mut client = PacketSession::new(
-        Protection::Plain,
-        Some(ID),
-        PacketSessionSetup::default(),
-        at(0),
-    );
+    let mut core = EndpointCore::server(routed().with_opens(Opens::AtNextPoll));
+    core.start(at(0), 9);
+    let mut client = client_session(Some(ID));
     let payload = client_payload(&mut client, at(0));
-    core.set_time(EndpointTime::Driven(at(0)));
-    core.pass(
-        &mut vec![Datagram {
-            from: address(1),
-            local: None,
-            payload,
-        }],
-        &mut Vec::new(),
-    );
-    let Some(News::Linked { key, .. }) = core.next_news() else {
-        panic!("the establishment opens a packet session");
+    core.pass_over(at(0), vec![datagram(address(1), payload)]);
+    let mut host = HostLinks::new(false);
+    core.frame_start(at(0), &mut host);
+    let opened = |host: &mut HostLinks| -> Vec<Vec<u8>> {
+        let queues = &mut host.get_mut(1).unwrap().queues;
+        queues
+            .opened()
+            .map(|opened| opened.payload.freeze().to_vec())
+            .collect()
     };
-    core.carry(key, 1, 1200);
-    let mut queues = PacketSessionQueues::default();
-    core.hand_over(key, &mut queues);
-    let opened: Vec<Vec<u8>> = queues
-        .opened()
-        .map(|opened| opened.payload.freeze().to_vec())
-        .collect();
-    assert_eq!(opened, [b"data".to_vec()]);
+    assert_eq!(opened(&mut host), [b"data".to_vec()]);
+    core.frame_start(at(0), &mut host);
+    assert!(opened(&mut host).is_empty());
+    let payload = client_payload(&mut client, at(10));
+    core.pass_over(at(10), vec![datagram(address(1), payload)]);
+    core.frame_start(at(10), &mut host);
+    assert_eq!(opened(&mut host), [b"data".to_vec()]);
 }
 
 /// A server that routes by address checks no path: a packet from a new address is a new peer's,
 /// which it takes as its first, and the first peer stays where it was, with no challenge sent.
 #[test]
 fn a_server_routed_by_address_takes_a_new_address_as_a_new_peer_and_challenges_none() {
-    let mut establish = PlainEstablishment::default();
-    establish.accept();
-    let mut core = EndpointCore::<u32>::new(
-        PacketSessionSetup::default(),
-        EndpointSide::Server {
-            establish: Box::new(establish),
-        },
-        None,
-    );
-    let mut client = PacketSession::new(
-        Protection::Plain,
-        None,
-        PacketSessionSetup::default(),
-        at(0),
-    );
+    let mut core = EndpointCore::server(ScriptedEstablishment::default());
+    core.start(at(0), 9);
+    let mut client = client_session(None);
     let mut out = Vec::new();
     let mut linked = Vec::new();
     for (tick, from) in [(0, address(1)), (10, address(2))] {
         let payload = client_payload(&mut client, at(tick));
-        core.set_time(EndpointTime::Driven(at(tick)));
-        core.pass(
-            &mut vec![Datagram {
-                from,
-                local: None,
-                payload,
-            }],
-            &mut out,
-        );
-        while let Some(news) = core.next_news() {
-            if let News::Linked { key, address, .. } = news {
-                linked.push((key, address));
-            }
-        }
+        out.append(&mut core.pass_over(at(tick), vec![datagram(from, payload)]));
+        linked.append(&mut core.take_linked());
     }
     let addresses: Vec<SocketAddr> = linked.iter().map(|&(_, address)| address).collect();
     assert_eq!(addresses, [address(1), address(2)]);
@@ -279,6 +200,31 @@ fn a_server_routed_by_address_takes_a_new_address_as_a_new_peer_and_challenges_n
     let sent: Vec<SocketAddr> = out.iter().map(|outbound| outbound.to).collect();
     assert_eq!(sent, [address(1), address(2)]);
     assert_eq!(out[0].datagram, out[1].datagram);
+}
+
+/// An establishment gives each packet session a route where it checks paths, and none where it
+/// checks none: the endpoint routes by the one or by the address, and a packet session it could
+/// route by neither is refused as it opens.
+#[test]
+#[should_panic(expected = "an establishment that checks paths routes each packet session by an ID")]
+fn a_checked_path_needs_a_route() {
+    let mut core = EndpointCore::server(ScriptedEstablishment::default().with_path_check());
+    core.start(at(0), 9);
+    let mut client = client_session(Some(ID));
+    let payload = client_payload(&mut client, at(0));
+    core.pass_over(at(0), vec![datagram(address(1), payload)]);
+}
+
+#[test]
+#[should_panic(
+    expected = "an establishment that checks no path routes each packet session by address"
+)]
+fn an_unchecked_path_takes_no_route() {
+    let mut core = EndpointCore::server(ScriptedEstablishment::default().with_route(ID));
+    core.start(at(0), 9);
+    let mut client = client_session(None);
+    let payload = client_payload(&mut client, at(0));
+    core.pass_over(at(0), vec![datagram(address(1), payload)]);
 }
 
 /// A peer routed by its ID whose newer packet comes from a new address is checked there: the
@@ -291,39 +237,15 @@ fn a_server_routed_by_address_takes_a_new_address_as_a_new_peer_and_challenges_n
 fn a_peer_that_moves_is_checked_at_its_new_address_and_then_followed() {
     let other_host = SocketAddr::from(([10, 0, 0, 2], 1));
     for (candidate, smoothed) in [(address(2), 10), (other_host, 333)] {
-        let mut core = EndpointCore::<u32>::new(
-            PacketSessionSetup::default(),
-            EndpointSide::Server {
-                establish: Box::new(RoutedEstablishment),
-            },
-            None,
-        );
-        let mut client = PacketSession::new(
-            Protection::Plain,
-            Some(ID),
-            PacketSessionSetup::default(),
-            at(0),
-        );
-        let mut out = Vec::new();
+        let mut core = EndpointCore::server(routed());
+        core.start(at(0), 9);
+        let mut client = client_session(Some(ID));
         let first = client_payload(&mut client, at(0));
-        core.set_time(EndpointTime::Driven(at(0)));
-        core.pass(
-            &mut vec![Datagram {
-                from: address(1),
-                local: None,
-                payload: first,
-            }],
-            &mut out,
-        );
-        let key = match core.next_news() {
-            Some(News::Linked {
-                key, address: from, ..
-            }) => {
-                assert_eq!(from, address(1));
-                key
-            }
-            news => panic!("the first packet opens a packet session: {news:?}"),
-        };
+        let mut out = core.pass_over(at(0), vec![datagram(address(1), first)]);
+        let mut host = HostLinks::new(false);
+        core.frame_start(at(0), &mut host);
+        let key = core.peers[0].as_ref().unwrap().key;
+        assert_eq!(core.address(key), Some(address(1)));
         let ping = BytesMut::from(&*out.pop().unwrap().datagram);
         assert_eq!(
             client.receive(at(5), ping, Path::Peer, &mut Vec::new()),
@@ -331,15 +253,7 @@ fn a_peer_that_moves_is_checked_at_its_new_address_and_then_followed() {
         );
 
         let moved = client_payload(&mut client, at(10));
-        core.set_time(EndpointTime::Driven(at(10)));
-        core.pass(
-            &mut vec![Datagram {
-                from: candidate,
-                local: None,
-                payload: moved,
-            }],
-            &mut out,
-        );
+        let mut out = core.pass_over(at(10), vec![datagram(candidate, moved)]);
         let challenge = out.pop().unwrap();
         assert_eq!(
             challenge.to, candidate,
@@ -352,15 +266,7 @@ fn a_peer_that_moves_is_checked_at_its_new_address_and_then_followed() {
         let challenge = BytesMut::from(&*challenge.datagram);
         client.receive(at(11), challenge, Path::Peer, &mut answers);
         let answer = answers.pop().unwrap().datagram;
-        core.set_time(EndpointTime::Driven(at(12)));
-        core.pass(
-            &mut vec![Datagram {
-                from: candidate,
-                local: None,
-                payload: answer,
-            }],
-            &mut out,
-        );
+        core.pass_over(at(12), vec![datagram(candidate, answer)]);
         assert_eq!(
             core.address(key),
             Some(candidate),
@@ -372,55 +278,25 @@ fn a_peer_that_moves_is_checked_at_its_new_address_and_then_followed() {
             "{candidate}"
         );
 
-        let mut queues = PacketSessionQueues::default();
-        queues.send(
+        host.get_mut(1).unwrap().queues.send(
             PayloadToken(1),
             PayloadKind::new(0),
             OutgoingPayload::buffer(&[]),
         );
-        out.clear();
-        core.set_time(EndpointTime::Driven(at(13)));
-        core.take_over(key, &mut queues, &mut out);
-        assert_eq!(out.pop().unwrap().to, candidate);
+        core.frame_end(at(13), &mut host);
+        let mut sealed = Vec::new();
+        core.take_outbound(&mut sealed);
+        assert_eq!(sealed.pop().unwrap().to, candidate);
     }
 }
 
-/// A client's establishment that opens a plain packet session at its connect, whose server's resets
-/// end in `TOKEN`.
-#[derive(Debug)]
-struct ResetEstablishment;
-
+/// The token a server's resets end in, for the test's client.
 const TOKEN: [u8; stateless_reset::TOKEN_LEN] = [9; stateless_reset::TOKEN_LEN];
 
-impl Establish for ResetEstablishment {
-    fn receive(&mut self, _: Instant, _: Datagram, _: &mut Establishing) -> ReadCost {
-        ReadCost::Light
-    }
-
-    fn poll(&mut self, _: Instant, _: &mut Establishing) {}
-
-    fn next_deadline(&self) -> Option<Instant> {
-        None
-    }
-
-    fn ended(&mut self, _: Option<ConnectionId>) {}
-
-    fn abandon(&mut self, _: &mut Establishing) {}
-}
-
-impl ClientEstablish for ResetEstablishment {
-    fn connect(&mut self, _: Instant, server: SocketAddr, out: &mut Establishing) {
-        out.established.push(Established {
-            peer: server,
-            local: None,
-            protection: Protection::Plain,
-            prefix: None,
-            route: None,
-            reset_token: Some(Secret::new(TOKEN)),
-            binding: None,
-            early: Vec::new(),
-        });
-    }
+/// A client's establishment that opens a plain packet session at its connect, whose server's
+/// resets end in `TOKEN`.
+fn reset() -> ScriptedEstablishment {
+    ScriptedEstablishment::default().with_reset_token(TOKEN)
 }
 
 /// A datagram from the client's server that ends in the reset token ends its packet session as
@@ -429,84 +305,57 @@ impl ClientEstablish for ResetEstablishment {
 #[test]
 fn a_reset_of_its_token_ends_a_clients_packet_session() {
     let server = address(1);
-    let carrier = 4_u32;
-    let mut core = EndpointCore::<u32>::new(
-        PacketSessionSetup::default(),
-        EndpointSide::Client {
-            server,
-            establish: Box::new(ResetEstablishment),
-        },
-        None,
-    );
-    let mut out = Vec::new();
-    core.set_time(EndpointTime::Driven(at(0)));
-    core.start(carrier, &mut out);
-    assert!(matches!(core.next_news(), Some(News::Linked { .. })));
+    let mut core = EndpointCore::client(reset());
+    let mut host = HostLinks::new(true);
+    host.start();
+    core.start(at(0), CLIENT);
+    core.pass_over(at(0), Vec::new());
+    core.frame_start(at(0), &mut host);
+    assert!(host.get(CLIENT).unwrap().linked);
     let reset = |len: usize| {
-        let mut datagram = BytesMut::zeroed(len - TOKEN.len());
-        datagram.extend_from_slice(&TOKEN);
-        Datagram {
-            from: server,
-            local: None,
-            payload: datagram,
-        }
+        let mut payload = BytesMut::zeroed(len - TOKEN.len());
+        payload.extend_from_slice(&TOKEN);
+        datagram(server, payload)
     };
-    core.set_time(EndpointTime::Driven(at(1)));
-    core.pass(&mut vec![reset(stateless_reset::MIN_LEN - 1)], &mut out);
-    assert_eq!(core.next_news(), None);
-    core.set_time(EndpointTime::Driven(at(2)));
-    core.pass(&mut vec![reset(stateless_reset::MIN_LEN)], &mut out);
-    assert_eq!(
-        core.next_news(),
-        Some(News::Ended {
-            carrier,
-            reason: UnlinkReason::Reset
-        })
-    );
+    core.pass_over(at(1), vec![reset(stateless_reset::MIN_LEN - 1)]);
+    core.frame_start(at(1), &mut host);
+    assert_eq!(host.get(CLIENT).unwrap().ended, None);
+    core.pass_over(at(2), vec![reset(stateless_reset::MIN_LEN)]);
+    core.frame_start(at(2), &mut host);
+    assert_eq!(host.get(CLIENT).unwrap().ended, Some(UnlinkReason::Reset));
+    assert!(!host.get(CLIENT).unwrap().linked);
 }
 
-/// A client's establishment whose connect takes a round trip: its plain packet session opens at
-/// the first poll past its connect's, unless it abandoned the connect.
-#[derive(Debug, Default)]
-struct SlowEstablishment {
-    connecting: Option<(Instant, SocketAddr)>,
-}
+/// A start seals what its establishment sends and opens nothing: what a connect made opens at
+/// the next pass, which reads its MTU, with its first packet. A client that connects again
+/// before that pass opens the one packet session of its last connect; one that connects again
+/// after it drops the packet session the pass opened and the news of it the host has not heard,
+/// so the host hears of the new one alone; and one that stopped before the pass opens none and
+/// sends nothing.
+#[test]
+fn what_a_connect_made_opens_at_the_next_pass() {
+    let mut core = EndpointCore::client(ScriptedEstablishment::default());
+    core.start(at(0), CLIENT);
+    assert!(core.peers.is_empty());
+    assert!(core.outbound.is_empty());
+    core.start(at(0), CLIENT);
+    let out = core.pass_over(at(0), Vec::new());
+    assert_eq!(out.len(), 1, "the open's ping");
+    assert_eq!(core.news.len(), 1);
+    assert_eq!(core.peers.iter().flatten().count(), 1);
+    core.start(at(0), CLIENT);
+    assert_eq!(core.news, []);
+    core.pass_over(at(0), Vec::new());
+    let live = core.peers.iter().flatten().map(|peer| peer.key);
+    assert_eq!(live.collect::<Vec<PeerKey>>(), [core.take_linked()[0].0]);
+    assert_eq!(core.news, []);
 
-impl Establish for SlowEstablishment {
-    fn receive(&mut self, _: Instant, _: Datagram, _: &mut Establishing) -> ReadCost {
-        ReadCost::Light
-    }
-
-    fn poll(&mut self, now: Instant, out: &mut Establishing) {
-        if let Some((_, server)) = self.connecting.take_if(|(since, _)| now > *since) {
-            out.established.push(Established {
-                peer: server,
-                local: None,
-                protection: Protection::Plain,
-                prefix: None,
-                route: None,
-                reset_token: None,
-                binding: None,
-                early: Vec::new(),
-            });
-        }
-    }
-
-    fn next_deadline(&self) -> Option<Instant> {
-        None
-    }
-
-    fn ended(&mut self, _: Option<ConnectionId>) {}
-
-    fn abandon(&mut self, _: &mut Establishing) {
-        self.connecting = None;
-    }
-}
-
-impl ClientEstablish for SlowEstablishment {
-    fn connect(&mut self, now: Instant, server: SocketAddr, _: &mut Establishing) {
-        self.connecting = Some((now, server));
-    }
+    let mut core = EndpointCore::client(ScriptedEstablishment::default());
+    core.start(at(0), CLIENT);
+    core.stop(at(0), AppCode::new(30));
+    assert!(core.pass_over(at(0), Vec::new()).is_empty());
+    assert_eq!(core.news, []);
+    assert!(core.peers.is_empty());
 }
 
 /// A stop leaves nothing to link after it. A connect under way opens no packet session at its
@@ -516,75 +365,40 @@ impl ClientEstablish for SlowEstablishment {
 #[test]
 fn a_stop_leaves_nothing_to_link_after_it() {
     let slow = |stopped: bool| {
-        let mut core = EndpointCore::<u32>::new(
-            PacketSessionSetup::default(),
-            EndpointSide::Client {
-                server: address(1),
-                establish: Box::new(SlowEstablishment::default()),
-            },
-            None,
-        );
-        let mut out = Vec::new();
-        core.set_time(EndpointTime::Driven(at(0)));
-        core.start(4, &mut out);
-        assert_eq!(core.next_news(), None);
+        let establish = ScriptedEstablishment::default().with_opens(Opens::AtNextPoll);
+        let mut core = EndpointCore::client(establish);
+        core.start(at(0), 4);
+        assert_eq!(core.news, []);
         if stopped {
-            core.stop(AppCode::new(30), &mut out);
+            core.stop(at(0), AppCode::new(30));
         }
-        core.set_time(EndpointTime::Driven(at(1)));
-        core.pass(&mut Vec::new(), &mut out);
+        let out = core.pass_over(at(1), Vec::new());
         // A packet session's first packet goes as it opens.
         assert_eq!(out.len(), usize::from(!stopped));
-        core.next_news()
+        core.news.pop_front()
     };
     assert!(matches!(slow(false), Some(News::Linked { .. })));
     assert_eq!(slow(true), None);
 
-    let mut establish = PlainEstablishment::default();
-    establish.accept();
-    let mut core = EndpointCore::<u32>::new(
-        PacketSessionSetup::default(),
-        EndpointSide::Server {
-            establish: Box::new(establish),
-        },
-        None,
-    );
-    let mut client = PacketSession::new(
-        Protection::Plain,
-        None,
-        PacketSessionSetup::default(),
-        at(0),
-    );
-    let mut first = |core: &mut EndpointCore<u32>, from: SocketAddr, out: &mut Vec<Outbound>| {
+    let mut core = EndpointCore::server(ScriptedEstablishment::default());
+    let mut client = client_session(None);
+    let mut first = |core: &mut EndpointCore<u32>, from: SocketAddr| {
         let payload = client_payload(&mut client, at(0));
-        core.pass(
-            &mut vec![Datagram {
-                from,
-                local: None,
-                payload,
-            }],
-            out,
-        );
+        core.pass_over(at(0), vec![datagram(from, payload)])
     };
-    let mut out = Vec::new();
-    core.set_time(EndpointTime::Driven(at(0)));
-    core.start(9, &mut out);
-    first(&mut core, address(1), &mut out);
+    core.start(at(0), 9);
     // The server's answer to the client's first packet; its `Linked` waits for the host.
-    assert_eq!(out.len(), 1);
+    assert_eq!(first(&mut core, address(1)).len(), 1);
     let code = AppCode::new(30);
-    core.stop(code, &mut out);
-    assert_eq!(core.next_news(), None);
-    let [_, close] = &*out else {
-        panic!("the stop closes the packet session: {out:?}");
+    core.stop(at(0), code);
+    assert_eq!(core.news, []);
+    let mut sealed = Vec::new();
+    core.take_outbound(&mut sealed);
+    let [close] = &*sealed else {
+        panic!("the stop closes the packet session: {sealed:?}");
     };
     assert_eq!(close.to, address(1));
-    let mut peer = PacketSession::new(
-        Protection::Plain,
-        None,
-        PacketSessionSetup::default(),
-        at(0),
-    );
+    let mut peer = client_session(None);
     peer.receive(
         at(0),
         BytesMut::from(&*close.datagram),
@@ -593,48 +407,41 @@ fn a_stop_leaves_nothing_to_link_after_it() {
     );
     assert_eq!(peer.ended(), Some(UnlinkReason::ClosedByPeer(code)));
     // Stopped, it takes no new peer; the closed packet session ends, with no reason kept.
-    out.clear();
-    first(&mut core, address(2), &mut out);
-    assert_eq!(core.next_news(), None);
-    core.set_time(EndpointTime::Driven(at(60_000)));
-    core.pass(&mut Vec::new(), &mut out);
-    assert_eq!(core.next_news(), None);
+    first(&mut core, address(2));
+    assert_eq!(core.news, []);
+    core.pass_over(at(60_000), Vec::new());
+    assert_eq!(core.news, []);
     assert!(core.peers.iter().all(Option::is_none));
     assert!(core.ended_uncarried.is_empty());
-    core.start(9, &mut out);
-    first(&mut core, address(2), &mut out);
-    assert!(matches!(
-        core.next_news(),
-        Some(News::Linked { address: from, .. }) if from == address(2)
-    ));
+    core.start(at(60_000), 9);
+    first(&mut core, address(2));
+    assert_eq!(
+        core.take_linked(),
+        [(core.peers[0].as_ref().unwrap().key, address(2))]
+    );
 }
 
 /// An IO that failed ends each carried packet session as `SocketFailed`, and the pass ends.
 #[test]
 fn an_io_failure_ends_each_packet_session_and_the_pass() {
     let carrier = 4_u32;
-    let mut core = EndpointCore::<u32>::new(
-        PacketSessionSetup::default(),
-        EndpointSide::Client {
-            server: address(1),
-            establish: Box::new(ResetEstablishment),
-        },
-        None,
-    );
-    core.set_time(EndpointTime::Driven(at(0)));
-    core.start(carrier, &mut Vec::new());
-    assert!(matches!(core.next_news(), Some(News::Linked { .. })));
+    let mut core = EndpointCore::client(reset());
+    core.start(at(0), carrier);
+    core.pass_over(at(0), Vec::new());
+    assert_eq!(core.take_linked().len(), 1);
     assert!(!core.is_ended());
     core.fail();
     assert!(core.is_ended());
-    assert_eq!(
-        core.next_news(),
-        Some(News::Ended {
-            carrier,
-            reason: UnlinkReason::SocketFailed
-        })
-    );
-    assert_eq!(core.next_news(), None);
+    let ended = News::Ended {
+        carrier,
+        reason: UnlinkReason::SocketFailed,
+    };
+    assert_eq!(core.news, [ended]);
+    // A frame's pass over the failed IO fails again, and tells the carrier nothing new.
+    core.fail();
+    assert_eq!(core.news, [ended]);
+    // The client's one packet session was its own carrier's to hear of: no carry waits for it.
+    assert!(core.ended_uncarried.is_empty());
 }
 
 /// A wire between the test's client and the core that loses, delays, reorders and copies each
@@ -684,33 +491,14 @@ impl FaultyWire {
 #[test]
 fn a_moved_peer_is_checked_under_loss_reorder_and_duplicates() {
     for seed in 0..32 {
-        let mut core = EndpointCore::<u32>::new(
-            PacketSessionSetup::default(),
-            EndpointSide::Server {
-                establish: Box::new(RoutedEstablishment),
-            },
-            None,
-        );
-        let mut client = PacketSession::new(
-            Protection::Plain,
-            Some(ID),
-            PacketSessionSetup::default(),
-            at(0),
-        );
-        let mut out = Vec::new();
+        let mut core = EndpointCore::server(routed());
+        core.start(at(0), 9);
+        let mut client = client_session(Some(ID));
         let first = client_payload(&mut client, at(0));
-        core.set_time(EndpointTime::Driven(at(0)));
-        core.pass(
-            &mut vec![Datagram {
-                from: address(1),
-                local: None,
-                payload: first,
-            }],
-            &mut out,
-        );
-        let Some(News::Linked { key, .. }) = core.next_news() else {
-            panic!("seed {seed}: the first packet opens a packet session");
-        };
+        core.pass_over(at(0), vec![datagram(address(1), first)]);
+        let mut host = HostLinks::new(false);
+        core.frame_start(at(0), &mut host);
+        let key = core.peers[0].as_ref().unwrap().key;
         let mut wire = FaultyWire {
             random: SplitMix64::new(seed),
             in_flight: Vec::new(),
@@ -733,28 +521,21 @@ fn a_moved_peer_is_checked_under_loss_reorder_and_duplicates() {
             }
             let mut to_server = Vec::new();
             let mut to_client = Vec::new();
-            for (to, datagram) in wire.due(now) {
+            for (to, payload) in wire.due(now) {
                 if to == SERVER {
-                    to_server.push(Datagram {
-                        from: address(2),
-                        local: None,
-                        payload: datagram,
-                    });
+                    to_server.push(datagram(address(2), payload));
                 } else {
-                    to_client.push(datagram);
+                    to_client.push(payload);
                 }
             }
-            out.clear();
-            core.set_time(EndpointTime::Driven(now));
-            core.pass(&mut to_server, &mut out);
-            let mut queues = PacketSessionQueues::default();
-            queues.send(
+            let mut out = core.pass_over(now, to_server);
+            host.get_mut(1).unwrap().queues.send(
                 PayloadToken(frame),
                 PayloadKind::new(0),
                 OutgoingPayload::buffer(&[]),
             );
-            core.set_time(EndpointTime::Driven(now));
-            core.take_over(key, &mut queues, &mut out);
+            core.frame_end(now, &mut host);
+            core.take_outbound(&mut out);
             let moved = core.address(key) == Some(address(2));
             for outbound in &out {
                 if outbound.to != address(2) {
@@ -800,28 +581,45 @@ const SERVER: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 1);
 /// keep-alive at 2 s, with one entry left in the timers.
 #[test]
 fn a_pass_polls_a_packet_session_once_its_timer_is_due() {
-    let mut core = EndpointCore::<u32>::new(
-        PacketSessionSetup::default(),
-        EndpointSide::Client {
-            server: address(1),
-            establish: Box::new(ResetEstablishment),
-        },
-        None,
+    let mut core = EndpointCore::client(reset());
+    core.start(at(0), 4);
+    assert_eq!(
+        core.pass_over(at(0), Vec::new()).len(),
+        1,
+        "the open's ping"
     );
-    let mut out = Vec::new();
-    core.set_time(EndpointTime::Driven(at(0)));
-    core.start(4_u32, &mut out);
-    assert_eq!(out.len(), 1, "the open's ping");
     assert_eq!(core.next_deadline(), Some(at(1_000)));
-    out.clear();
-    core.set_time(EndpointTime::Driven(at(999)));
-    core.pass(&mut Vec::new(), &mut out);
-    assert!(out.is_empty());
-    core.set_time(EndpointTime::Driven(at(1_000)));
-    core.pass(&mut Vec::new(), &mut out);
-    assert_eq!(out.len(), 1, "the keep-alive");
+    assert!(core.pass_over(at(999), Vec::new()).is_empty());
+    let keep_alive = core.pass_over(at(1_000), Vec::new());
+    assert_eq!(keep_alive.len(), 1, "the keep-alive");
     assert_eq!(core.next_deadline(), Some(at(2_000)));
     assert_eq!(core.timers.len(), 1);
+}
+
+/// Each entry runs at no earlier a moment than the last, as the frame's thread and the pass's
+/// each name their own: a pass named 999 ms after one at 1 s runs at 1 s. An endpoint that drops
+/// reads no clock, and closes at the latest moment an entry named: its closing packet session
+/// answers for 3 probe timeouts from there, 1 s later after a pass 1 s later.
+#[test]
+fn an_entry_runs_no_earlier_than_the_last_and_a_drop_closes_at_the_latest() {
+    let closing_until = |last: u64, then: Option<u64>| {
+        let mut core = EndpointCore::client(reset());
+        core.start(at(0), 4);
+        core.pass_over(at(0), Vec::new());
+        core.pass_over(at(last), Vec::new());
+        if let Some(then) = then {
+            core.pass_over(at(then), Vec::new());
+        }
+        core.close_all();
+        assert!(core.is_ended());
+        let mut sealed = Vec::new();
+        core.take_outbound(&mut sealed);
+        assert_eq!(sealed.len(), 1, "the close");
+        core.next_deadline().unwrap()
+    };
+    let at_one = closing_until(1_000, None);
+    assert_eq!(closing_until(1_000, Some(999)), at_one);
+    assert_eq!(closing_until(2_000, None), at_one + Duration::from_secs(1));
 }
 
 /// A server whose IO failed tells its own carrier first, then each carried packet session's; one
@@ -830,69 +628,39 @@ fn a_pass_polls_a_packet_session_once_its_timer_is_due() {
 #[test]
 fn a_server_learns_its_io_failed_and_an_uncarried_end_reaches_its_carry() {
     let open_two = || {
-        let mut establish = PlainEstablishment::default();
-        establish.accept();
-        let mut core = EndpointCore::<u32>::new(
-            PacketSessionSetup::default(),
-            EndpointSide::Server {
-                establish: Box::new(establish),
-            },
-            None,
-        );
-        core.set_time(EndpointTime::Driven(at(0)));
-        core.start(9, &mut Vec::new());
-        let mut client = PacketSession::new(
-            Protection::Plain,
-            None,
-            PacketSessionSetup::default(),
-            at(0),
-        );
-        let mut keys = Vec::new();
+        let mut core = EndpointCore::server(ScriptedEstablishment::default());
+        core.start(at(0), 9);
+        let mut client = client_session(None);
         for from in [address(1), address(2)] {
             let payload = client_payload(&mut client, at(0));
-            core.pass(
-                &mut vec![Datagram {
-                    from,
-                    local: None,
-                    payload,
-                }],
-                &mut Vec::new(),
-            );
-            while let Some(news) = core.next_news() {
-                if let News::Linked { key, .. } = news {
-                    keys.push(key);
-                }
-            }
+            core.pass_over(at(0), vec![datagram(from, payload)]);
         }
-        (core, [keys[0], keys[1]])
+        let keys = core.take_linked();
+        (core, [keys[0].0, keys[1].0])
     };
 
     let (mut core, [carried, uncarried]) = open_two();
-    assert_eq!(core.carry(carried, 1, 1200), None);
+    assert_eq!(core.carry(at(0), carried, 1), None);
     core.fail();
     let ended = |carrier| News::Ended {
         carrier,
         reason: UnlinkReason::SocketFailed,
     };
-    assert_eq!(core.next_news(), Some(ended(9)));
-    assert_eq!(core.next_news(), Some(ended(1)));
-    assert_eq!(core.next_news(), None);
+    assert_eq!(core.news, [ended(9), ended(1)]);
     assert_eq!(
-        core.carry(uncarried, 2, 1200),
+        core.carry(at(0), uncarried, 2),
         Some(UnlinkReason::SocketFailed)
     );
     // The reason goes with its carry: a second finds none.
-    assert_eq!(core.carry(uncarried, 2, 1200), None);
+    assert_eq!(core.carry(at(0), uncarried, 2), None);
 
     // Past the idle timeout, 5 s, both time out: the carried one's carrier learns it, and the
     // uncarried one's reason waits for its carry.
     let (mut core, [carried, uncarried]) = open_two();
-    assert_eq!(core.carry(carried, 1, 1200), None);
-    core.set_time(EndpointTime::Driven(at(5_001)));
-    core.pass(&mut Vec::new(), &mut Vec::new());
-    let News::Ended { carrier: 1, reason } = core.next_news().unwrap() else {
+    assert_eq!(core.carry(at(0), carried, 1), None);
+    core.pass_over(at(5_001), Vec::new());
+    let [News::Ended { carrier: 1, reason }] = *core.news.make_contiguous() else {
         panic!("the carried packet session's carrier learns it ended");
     };
-    assert_eq!(core.next_news(), None);
-    assert_eq!(core.carry(uncarried, 2, 1200), Some(reason));
+    assert_eq!(core.carry(at(5_001), uncarried, 2), Some(reason));
 }

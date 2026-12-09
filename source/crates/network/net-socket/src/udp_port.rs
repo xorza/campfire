@@ -5,6 +5,7 @@
 
 use std::io::{self, ErrorKind, IoSliceMut};
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -29,7 +30,8 @@ pub(crate) struct UdpPort {
     socket: UdpSocket,
     state: UdpSocketState,
     poller: Poller,
-    wake: Wake,
+    /// Shared with each handle of the socket's IO, which other threads wake its pass by.
+    wake: Arc<Wake>,
 }
 
 /// The app's wake of the thread: a byte it sends from one loopback datagram socket to the other,
@@ -38,7 +40,7 @@ pub(crate) struct UdpPort {
 /// takes it). `polling`'s own `notify` allocates on each call where it runs on kqueue, as on
 /// macOS, and a frame that sends wakes the thread.
 #[derive(Debug)]
-struct Wake {
+pub(crate) struct Wake {
     sender: UdpSocket,
     receiver: UdpSocket,
     pending: AtomicBool,
@@ -53,7 +55,7 @@ impl UdpPort {
             poller.supports_level(),
             "each OS the engine runs on polls by level"
         );
-        let wake = Wake::pair()?;
+        let wake = Arc::new(Wake::pair()?);
         Self::watch(&poller, &socket, SOCKET)?;
         Self::watch(&poller, &wake.receiver, WAKE)?;
         Ok(Self {
@@ -98,10 +100,9 @@ impl UdpPort {
         Ok(())
     }
 
-    /// Ends the thread's wait, or its next one. A wake allocates nothing, as each frame that
-    /// sends calls it.
-    pub(crate) fn wake(&self) {
-        self.wake.send();
+    /// What ends the thread's wait, or its next one, from another thread.
+    pub(crate) fn wake(&self) -> Arc<Wake> {
+        Arc::clone(&self.wake)
     }
 
     /// Reads one batch; `WouldBlock` when none waits. A peer's ICMP refusal, which Windows
@@ -142,11 +143,12 @@ impl Wake {
         })
     }
 
-    /// Sends a byte, unless one is pending. A send that would block leaves the wake pending, as
-    /// the full buffer holds a byte the thread has yet to take, and an interrupted one sends
-    /// again; any other failure panics, as no flag can keep a wake it lost from stalling the
-    /// thread (11-net-stack/udp.md, A wake that fails ends the process).
-    fn send(&self) {
+    /// Ends the thread's wait, or its next one: sends a byte, unless one is pending, so a wake
+    /// allocates nothing, as each frame that sends calls it. A send that would block leaves the
+    /// wake pending, as the full buffer holds a byte the thread has yet to take, and an
+    /// interrupted one sends again; any other failure panics, as no flag can keep a wake it lost
+    /// from stalling the thread (11-net-stack/udp.md, A wake that fails ends the process).
+    pub(crate) fn send(&self) {
         if self.pending.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -195,15 +197,15 @@ mod tests {
         // Two wakes before a wait: it ends on the wake, and takes both, as the second sent no
         // byte; a loopback datagram may reach its socket a moment after its send, as on macOS,
         // which a second byte in flight would end the next wait with.
-        port.wake();
-        port.wake();
+        port.wake.send();
+        port.wake.send();
         port.wait(&mut events, None).unwrap();
         assert!(woke(&events));
         // None since: a wait of no time finds nothing. A wake then ends a wait, which waits for
         // its byte.
         port.wait(&mut events, Some(Duration::ZERO)).unwrap();
         assert!(!woke(&events));
-        port.wake();
+        port.wake.send();
         port.wait(&mut events, Some(Duration::from_secs(5)))
             .unwrap();
         assert!(woke(&events));

@@ -1,25 +1,18 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bevy_platform::time::Instant as OsInstant;
-use campfire_common::ChannelBinding;
 use campfire_net_core::Instant;
-use campfire_net_payload::{
-    OutgoingPayload, PacketSessionQueues, PayloadFate, PayloadKind, PayloadToken, UnlinkReason,
-};
+use campfire_net_payload::{OutgoingPayload, PayloadKind, PayloadToken};
 use campfire_threads::{ThreadName, Worker};
 
 use crate::datagram_io::DatagramIo;
-use crate::datagram_io::Outbound;
-use crate::endpoint_core::{EndpointTime, News, PeerKey};
 use crate::endpoint_pieces::EndpointPieces;
-use crate::endpoint_runtime::{EndpointRuntime, HoldTiming, PassScratch};
+use crate::endpoint_runtime::{EndpointRuntime, HoldTiming, IoPass};
 use crate::fixtures::hold_clock::HoldClock;
+use crate::fixtures::host_links::{CLIENT, HostLink, HostLinks};
+use crate::signal::Signal;
 
-/// The carrier of a client's one packet session: the host's own.
-pub const CLIENT: u32 = 0;
-
-/// A host with no engine, for the tests of an endpoint's protocol: it runs an endpoint's frame
+/// A host with no engine, for the tests of an endpoint's protocol: it runs the runtime's frame
 /// steps as `campfire_net_endpoint` does, with a number for each packet session where the ECS has
 /// an entity and a [`HostLink`] where it has a link. Each payload a packet session opens is
 /// accepted (11-net-stack/testing.md, A protocol's test runs on the plain host of
@@ -27,94 +20,57 @@ pub const CLIENT: u32 = 0;
 #[derive(Debug)]
 pub struct PlainHost<Io: DatagramIo> {
     runtime: Arc<EndpointRuntime<Io, u32>>,
-    driver: Driver,
-    links: BTreeMap<u32, HostLink>,
-    next_carrier: u32,
-    outbound: Vec<Outbound>,
-    scratch: PassScratch,
-    carried: Vec<(PeerKey, u32)>,
+    driver: Driver<Io>,
+    links: HostLinks,
 }
 
-/// What runs the host's pass: its frame on a driven clock, or a thread on the OS clock.
+/// What runs the host's pass: its frame on a driven clock, which holds it, or a thread on the OS
+/// clock, which owns it.
 #[derive(Debug)]
-enum Driver {
-    Inline,
+enum Driver<Io> {
+    Frame(IoPass<Io>),
     Thread(Worker),
-}
-
-/// A packet session as the host holds it: its queues, its binding, whether it linked or ended, and
-/// what it opened and learned.
-#[derive(Debug, Default)]
-pub struct HostLink {
-    pub queues: PacketSessionQueues,
-    pub binding: Option<ChannelBinding>,
-    pub linked: bool,
-    pub ended: Option<UnlinkReason>,
-    /// The bytes of each payload the packet session opened, in order.
-    pub opened: Vec<Vec<u8>>,
-    pub fates: Vec<PayloadFate>,
 }
 
 impl<Io: DatagramIo> PlainHost<Io> {
     /// A host on a driven clock, whose frames run the pass at the instant each names.
-    pub fn driven(parts: EndpointPieces<Io>) -> Self {
-        Self::new(parts, Driver::Inline)
+    pub fn driven(pieces: EndpointPieces<Io>) -> Self {
+        let (runtime, pass) = EndpointRuntime::new(pieces);
+        Self::new(Arc::new(runtime), Driver::Frame(pass))
     }
 
-    /// A host on the OS clock since `origin`, whose IO thread runs the pass.
-    pub fn os(parts: EndpointPieces<Io>, origin: OsInstant) -> Self {
-        let runtime = Arc::new(EndpointRuntime::new(parts));
-        runtime.lock().set_time(EndpointTime::Os(origin));
+    /// A host on the OS clock since `origin`, whose IO thread runs the pass; each of its frames
+    /// names the time since `origin`.
+    pub fn os(pieces: EndpointPieces<Io>, origin: OsInstant) -> Self {
+        let (runtime, pass) = EndpointRuntime::new(pieces);
+        let runtime = Arc::new(runtime);
         let thread = Arc::clone(&runtime);
         let driver = Driver::Thread(Worker::start(
             ThreadName::fixture("plain-host"),
-            move || {
-                thread.run();
-            },
+            // No frame waits for the thread: the test's loop runs them.
+            move || thread.run(origin, pass, &Signal::default()),
         ));
-        Self::with_runtime(runtime, driver)
+        Self::new(runtime, driver)
     }
 
-    fn new(parts: EndpointPieces<Io>, driver: Driver) -> Self {
-        Self::with_runtime(Arc::new(EndpointRuntime::new(parts)), driver)
-    }
-
-    fn with_runtime(runtime: Arc<EndpointRuntime<Io, u32>>, driver: Driver) -> Self {
+    fn new(runtime: Arc<EndpointRuntime<Io, u32>>, driver: Driver<Io>) -> Self {
         Self {
+            links: HostLinks::new(runtime.is_client()),
             runtime,
             driver,
-            links: BTreeMap::new(),
-            next_carrier: CLIENT + 1,
-            outbound: Vec::new(),
-            scratch: PassScratch::default(),
-            carried: Vec::new(),
         }
     }
 
-    pub fn io(&self) -> &Io {
-        self.runtime.io()
-    }
-
-    /// The endpoint's time: the instant a driven host's last frame named, the OS's since its
-    /// origin on a thread.
-    pub fn now(&self) -> Instant {
-        self.runtime.lock().now()
+    pub fn handle(&self) -> &Io::Handle {
+        self.runtime.handle()
     }
 
     /// Starts the endpoint at `now`: a client connects, its packet session carried by [`CLIENT`],
-    /// and a server accepts.
+    /// and a server accepts. A driven host runs its pass, so what the start sealed goes at once.
     pub fn start(&mut self, now: Instant) {
-        {
-            let mut core = self.runtime.lock();
-            if matches!(self.driver, Driver::Inline) {
-                core.set_time(EndpointTime::Driven(now));
-            }
-            core.start(CLIENT, &mut self.outbound);
-            if core.is_client() {
-                self.links.insert(CLIENT, HostLink::default());
-            }
-        }
-        self.runtime.send(&mut self.outbound);
+        self.links.start();
+        self.runtime.start(now, CLIENT);
+        self.pass_holding(now, &mut ());
     }
 
     /// One frame at `now`: the receive step, which accepts each opened payload and takes each
@@ -127,111 +83,58 @@ impl<Io: DatagramIo> PlainHost<Io> {
     /// added to `clock`.
     pub fn timed_frame(&mut self, now: Instant, clock: &mut HoldClock) {
         assert!(
-            matches!(self.driver, Driver::Inline),
+            matches!(self.driver, Driver::Frame(_)),
             "a driven host's frame is timed"
         );
         self.frame_holding(now, clock);
     }
 
-    /// The pass of a driven host at `now` alone, as its frame starts with, the time of each of
-    /// its holds of the endpoint's lock added to `clock`.
+    /// The pass of a driven host at `now` alone, as its frame starts with: its timers run and
+    /// its datagrams cross with no frame step.
+    pub fn pass(&mut self, now: Instant) {
+        assert!(
+            matches!(self.driver, Driver::Frame(_)),
+            "a driven host runs its own pass"
+        );
+        self.pass_holding(now, &mut ());
+    }
+
+    /// The pass of a driven host at `now` alone, the time of each of its holds of the endpoint's
+    /// lock added to `clock`.
     pub fn timed_pass(&mut self, now: Instant, clock: &mut HoldClock) {
         assert!(
-            matches!(self.driver, Driver::Inline),
+            matches!(self.driver, Driver::Frame(_)),
             "a driven host's pass is timed"
         );
-        self.runtime.lock().set_time(EndpointTime::Driven(now));
-        self.runtime.pass_holding(&mut self.scratch, clock);
+        self.pass_holding(now, clock);
+    }
+
+    /// Runs the pass where the frame holds it, and checks the thread that runs it elsewhere.
+    fn pass_holding(&mut self, now: Instant, timing: &mut impl HoldTiming) {
+        match &mut self.driver {
+            Driver::Frame(pass) => self.runtime.pass_holding(now, pass, timing),
+            Driver::Thread(worker) => worker.check(),
+        }
     }
 
     fn frame_holding(&mut self, now: Instant, timing: &mut impl HoldTiming) {
-        match &mut self.driver {
-            Driver::Inline => {
-                self.runtime.lock().set_time(EndpointTime::Driven(now));
-                self.runtime.pass_holding(&mut self.scratch, timing);
-            }
-            Driver::Thread(worker) => worker.check(),
-        }
-        self.receive(timing);
-        for link in self.links.values_mut() {
-            while let Some(opened) = link.queues.pop_opened() {
-                link.queues.accept(opened.number);
-                link.opened.push(opened.payload.freeze().to_vec());
-            }
-            link.fates.extend(link.queues.fates());
-        }
-        self.send(timing);
-    }
-
-    fn receive(&mut self, timing: &mut impl HoldTiming) {
-        timing.hold(|| {
-            let mut core = self.runtime.lock();
-            while let Some(news) = core.next_news() {
-                match news {
-                    News::Linked {
-                        key,
-                        address,
-                        binding,
-                    } => {
-                        let carrier = if core.is_client() {
-                            CLIENT
-                        } else {
-                            let carrier = self.next_carrier;
-                            self.next_carrier += 1;
-                            carrier
-                        };
-                        let ended = core.carry(key, carrier, self.runtime.io().mtu(address));
-                        let link = self.links.entry(carrier).or_default();
-                        link.binding = binding;
-                        // A packet session that ended before the frame carried it unlinks the
-                        // link it just made, which no later news names, as the endpoint's does.
-                        link.linked = ended.is_none();
-                        link.ended = ended;
-                    }
-                    News::Ended { carrier, reason } => {
-                        if let Some(link) = self.links.get_mut(&carrier) {
-                            link.linked = false;
-                            link.ended = Some(reason);
-                        }
-                    }
-                }
-            }
-            self.carried.clear();
-            self.carried.extend(core.carried());
-            for &(key, carrier) in &self.carried {
-                let Some(link) = self.links.get_mut(&carrier) else {
-                    continue;
-                };
-                core.hand_over(key, &mut link.queues);
-            }
-        });
-    }
-
-    fn send(&mut self, timing: &mut impl HoldTiming) {
-        timing.hold(|| {
-            let mut core = self.runtime.lock();
-            for &(key, carrier) in &self.carried {
-                if let Some(link) = self.links.get_mut(&carrier) {
-                    core.take_over(key, &mut link.queues, &mut self.outbound);
-                }
-            }
-        });
-        match self.driver {
-            Driver::Inline => {
-                self.runtime.send(&mut self.outbound);
-                self.runtime.pass_holding(&mut self.scratch, timing);
-            }
-            Driver::Thread(_) => self.runtime.send_from_frame(&mut self.outbound),
+        self.pass_holding(now, timing);
+        self.runtime
+            .frame_start_holding(now, &mut self.links, timing);
+        self.links.read();
+        self.runtime.frame_end_holding(now, &mut self.links, timing);
+        if let Driver::Frame(pass) = &mut self.driver {
+            self.runtime.pass_holding(now, pass, timing);
         }
     }
 
     /// The packet session `carrier` carries.
     pub fn link(&self, carrier: u32) -> Option<&HostLink> {
-        self.links.get(&carrier)
+        self.links.get(carrier)
     }
 
     pub fn link_mut(&mut self, carrier: u32) -> Option<&mut HostLink> {
-        self.links.get_mut(&carrier)
+        self.links.get_mut(carrier)
     }
 
     /// Queues `data` as a payload of kind 1 on the packet session `carrier` carries, its fate
@@ -248,17 +151,16 @@ impl<Io: DatagramIo> PlainHost<Io> {
     pub fn linked(&self) -> impl Iterator<Item = u32> + '_ {
         self.links
             .iter()
-            .filter(|(carrier, link)| **carrier != CLIENT && link.linked)
-            .map(|(carrier, _)| *carrier)
+            .filter(|(carrier, link)| *carrier != CLIENT && link.linked)
+            .map(|(carrier, _)| carrier)
     }
 }
 
 impl<Io: DatagramIo> Drop for PlainHost<Io> {
     fn drop(&mut self) {
-        {
-            self.runtime.lock().close_all(&mut self.outbound);
+        self.runtime.close_all();
+        if let Driver::Frame(pass) = &mut self.driver {
+            self.runtime.flush(pass);
         }
-        self.runtime.send(&mut self.outbound);
-        self.runtime.io().wake();
     }
 }

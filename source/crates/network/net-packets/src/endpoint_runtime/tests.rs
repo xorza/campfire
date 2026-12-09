@@ -1,50 +1,84 @@
-use core::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use core::net::{Ipv4Addr, SocketAddrV4};
+use core::num::NonZeroUsize;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
+use std::sync::Arc;
 
 use bytes::BytesMut;
-use campfire_net_core::Instant;
-use campfire_net_payload::{OutgoingPayload, PacketSessionQueues, PayloadKind, PayloadToken};
+use campfire_net_payload::{OutgoingPayload, PayloadKind, PayloadToken, UnlinkReason};
+use campfire_threads::{ThreadName, Worker};
 
 use super::*;
-use crate::connection_id::ConnectionId;
-use crate::endpoint_core::{EndpointTime, News};
 use crate::endpoint_setup::EndpointSetup;
-use crate::establish::{Establish, Establishing, PathCheck, ReadCost, ServerEstablish};
+use crate::establish::ReadCost;
 use crate::fixtures::hold_clock::HoldClock;
+use crate::fixtures::host_links::{CLIENT, HostLinks};
+use crate::fixtures::plain_host::PlainHost;
+use crate::fixtures::scripted_establishment::ScriptedEstablishment;
 use crate::header::IO_BIT;
 use crate::io_failed::IoFailed;
 use crate::plain_establishment::PlainEstablishment;
+
+const MTU: NonZeroUsize = NonZeroUsize::new(1200).unwrap();
+
+fn at(millis: u64) -> Instant {
+    Instant::from_elapsed(Duration::from_millis(millis))
+}
+
+/// The handle of an IO of a test, which counts the wakes its pass is given, and whose signal a
+/// pass on a thread waits on.
+#[derive(Debug, Clone, Default)]
+struct Wakes {
+    count: Arc<AtomicUsize>,
+    signal: Arc<Signal>,
+}
+
+impl Wakes {
+    fn count(&self) -> usize {
+        self.count.load(Ordering::Relaxed)
+    }
+}
+
+impl IoHandle for Wakes {
+    fn wake(&self) {
+        self.count.fetch_add(1, Ordering::Relaxed);
+        self.signal.raise();
+    }
+}
 
 /// An IO with `waiting` datagrams, each of 4 bytes from `first`, and each from an address of its
 /// own, which records what each read appended and counts the datagrams sent.
 #[derive(Debug)]
 struct Burst {
-    waiting: Mutex<usize>,
+    waiting: usize,
     first: u8,
-    reads: Mutex<Vec<usize>>,
-    sent: AtomicUsize,
+    reads: Vec<usize>,
+    sent: usize,
 }
 
 impl Burst {
-    fn new(waiting: usize, first: u8) -> Self {
+    const fn new(waiting: usize, first: u8) -> Self {
         Self {
-            waiting: Mutex::new(waiting),
+            waiting,
             first,
-            reads: Mutex::new(Vec::new()),
-            sent: AtomicUsize::new(0),
+            reads: Vec::new(),
+            sent: 0,
         }
     }
 }
 
 impl DatagramIo for Burst {
-    fn receive(&self, out: &mut Vec<Datagram>, max: usize) -> Result<(), IoFailed> {
-        let mut waiting = self.waiting.lock().unwrap();
-        let read = max.min(*waiting);
-        *waiting -= read;
-        let mut reads = self.reads.lock().unwrap();
-        let before: usize = reads.iter().sum();
-        reads.push(read);
+    type Handle = Wakes;
+
+    fn handle(&self) -> Wakes {
+        Wakes::default()
+    }
+
+    fn receive(&mut self, out: &mut Vec<Datagram>, max: usize) -> Result<(), IoFailed> {
+        let read = max.min(self.waiting);
+        self.waiting -= read;
+        let before: usize = self.reads.iter().sum();
+        self.reads.push(read);
         out.extend((before..before + read).map(|nth| Datagram {
             from: SocketAddr::from((Ipv4Addr::LOCALHOST, 1000 + u16::try_from(nth).unwrap())),
             local: None,
@@ -53,82 +87,41 @@ impl DatagramIo for Burst {
         Ok(())
     }
 
-    fn send(&self, outbound: &mut Vec<Outbound>) {
-        self.sent.fetch_add(outbound.len(), Ordering::Relaxed);
+    fn send(&mut self, outbound: &mut Vec<Outbound>) {
+        self.sent += outbound.len();
         outbound.clear();
     }
+
+    fn wait(&mut self, _timeout: Option<Duration>) {}
 
     fn local_address(&self) -> SocketAddr {
         SocketAddr::from((Ipv4Addr::LOCALHOST, 2))
     }
 
-    fn mtu(&self, _peer: SocketAddr) -> usize {
-        1200
+    fn mtu(&self, _peer: SocketAddr) -> NonZeroUsize {
+        MTU
     }
-
-    fn wait(&self, _timeout: Option<Duration>) {}
-
-    fn wake(&self) {}
 }
 
-/// A pass that opens a packet session leaves the host its news, which wakes the host until it
-/// takes them; a pass that leaves it nothing new then wakes nothing.
+/// A hold that opens a packet session leaves the host its news, and each hold says so until the
+/// host takes them; a hold that leaves it nothing new then says nothing.
 #[test]
-fn a_pass_wakes_the_host_while_it_has_work() {
-    let runtime = EndpointRuntime::<Burst, u8>::new(EndpointPieces::server(
+fn a_hold_leaves_the_host_work_while_it_has_news() {
+    let (runtime, mut pass) = EndpointRuntime::<Burst, u32>::new(EndpointPieces::server(
         Burst::new(1, 0),
         Box::new(PlainEstablishment::default()),
         EndpointSetup::default(),
     ));
-    let wake = Arc::new(Signal::default());
-    runtime.wake_host_with(Arc::clone(&wake));
-    runtime.lock().start(0, &mut Vec::new());
-    let mut scratch = PassScratch::default();
-    runtime.pass(&mut scratch);
-    runtime.wake_host();
-    assert!(wake.take_raised());
-    runtime.wake_host();
+    runtime.start(at(0), 9);
+    assert!(runtime.hold(at(0), &mut pass, &mut ()).host_due);
     assert!(
-        wake.take_raised(),
-        "news the host has not taken wakes it again"
+        runtime.hold(at(0), &mut pass, &mut ()).host_due,
+        "news the host has not taken are its work still"
     );
-    while runtime.lock().next_news().is_some() {}
-    runtime.pass(&mut scratch);
-    runtime.wake_host();
-    assert!(!wake.take_raised());
-}
-
-/// An establishment that starts a handshake from each datagram it reads, and counts them.
-#[derive(Debug, Default)]
-struct Starts {
-    started: Arc<AtomicUsize>,
-}
-
-impl Establish for Starts {
-    fn receive(&mut self, _: Instant, _: Datagram, _: &mut Establishing) -> ReadCost {
-        self.started.fetch_add(1, Ordering::Relaxed);
-        ReadCost::Handshake
-    }
-
-    fn poll(&mut self, _: Instant, _: &mut Establishing) {}
-
-    fn next_deadline(&self) -> Option<Instant> {
-        None
-    }
-
-    fn ended(&mut self, _: Option<ConnectionId>) {}
-
-    fn abandon(&mut self, _: &mut Establishing) {}
-}
-
-impl ServerEstablish for Starts {
-    fn unknown(&mut self, _: Instant, _: &Datagram, _: &mut Establishing) {}
-
-    fn accept(&mut self) {}
-
-    fn path_check(&mut self) -> Option<&mut dyn PathCheck> {
-        None
-    }
+    let mut host = HostLinks::new(false);
+    runtime.frame_start(at(0), &mut host);
+    assert!(host.get(1).unwrap().linked);
+    assert!(!runtime.hold(at(0), &mut pass, &mut ()).host_due);
 }
 
 /// One pass over a burst of 600 datagrams routes 120 of each hold's batch of 160, as a hold keeps
@@ -141,54 +134,47 @@ impl ServerEstablish for Starts {
 /// nothing while the holds take the 159 kept.
 #[test]
 fn a_pass_reads_a_burst_in_bounded_batches() {
-    let runtime = EndpointRuntime::<Burst, u8>::new(EndpointPieces::server(
+    let (runtime, mut pass) = EndpointRuntime::<Burst, u32>::new(EndpointPieces::server(
         Burst::new(600, 0),
         Box::new(PlainEstablishment::default()),
         EndpointSetup::default(),
     ));
-    runtime.lock().start(0, &mut Vec::new());
+    runtime.start(at(0), 9);
     let mut clock = HoldClock::default();
-    let mut scratch = PassScratch::default();
-    runtime.pass_holding(&mut scratch, &mut clock);
-    assert_eq!(
-        *runtime.io().reads.lock().unwrap(),
-        [160, 120, 120, 120, 80]
-    );
+    runtime.pass_holding(at(0), &mut pass, &mut clock);
+    assert_eq!(pass.io.reads, [160, 120, 120, 120, 80]);
     assert_eq!(clock.iter().count(), 5);
-    assert_eq!(runtime.io().sent.load(Ordering::Relaxed), 600);
+    assert_eq!(pass.io.sent, 600);
     let keep_alive = EndpointSetup::default().packet_session.keep_alive();
-    runtime
-        .lock()
-        .set_time(EndpointTime::Driven(Instant::ZERO + keep_alive));
     clock.clear();
-    runtime.pass_holding(&mut scratch, &mut clock);
+    runtime.pass_holding(Instant::ZERO + keep_alive, &mut pass, &mut clock);
     assert_eq!(clock.iter().count(), 4);
-    assert_eq!(runtime.io().sent.load(Ordering::Relaxed), 1200);
+    assert_eq!(pass.io.sent, 1200);
 
-    let starts = Starts::default();
-    let started = Arc::clone(&starts.started);
-    let runtime = EndpointRuntime::<Burst, u8>::new(EndpointPieces::server(
+    let starts = ScriptedEstablishment::default().with_cost(ReadCost::Handshake);
+    let started = starts.received();
+    let (runtime, mut pass) = EndpointRuntime::<Burst, u32>::new(EndpointPieces::server(
         Burst::new(300, IO_BIT),
         Box::new(starts),
         EndpointSetup::default(),
     ));
     let mut clock = HoldClock::default();
-    runtime.pass_holding(&mut PassScratch::default(), &mut clock);
+    runtime.pass_holding(at(0), &mut pass, &mut clock);
     let mut reads = vec![160];
     reads.extend([1; 140]);
     reads.extend([0; 159]);
-    assert_eq!(*runtime.io().reads.lock().unwrap(), reads);
+    assert_eq!(pass.io.reads, reads);
     assert_eq!(clock.iter().count(), 300);
     assert_eq!(started.load(Ordering::Relaxed), 300);
 }
 
 /// One end of a lossless loopback of two, which lands each datagram it sends in its peer's inbox
-/// at once, and counts the wakes its IO thread is given.
+/// at once, and whose handle counts the wakes its pass is given.
 #[derive(Debug)]
 struct Loopback {
     end: usize,
     inboxes: Arc<Mutex<[Vec<Datagram>; 2]>>,
-    wakes: AtomicUsize,
+    wakes: Wakes,
 }
 
 impl Loopback {
@@ -197,33 +183,50 @@ impl Loopback {
         SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 2)),
     ];
 
-    fn pair() -> [Self; 2] {
+    /// The loopback's two ends as an endpoint's pieces: a plain client at the first, toward the
+    /// plain server at the second.
+    fn pair() -> [EndpointPieces<Self>; 2] {
         let inboxes = Arc::default();
-        [0, 1].map(|end| Self {
+        let [client, server] = [0, 1].map(|end| Self {
             end,
             inboxes: Arc::clone(&inboxes),
-            wakes: AtomicUsize::new(0),
-        })
+            wakes: Wakes::default(),
+        });
+        [
+            EndpointPieces::client(
+                client,
+                Self::ADDRESSES[1],
+                Box::new(PlainEstablishment::default()),
+                EndpointSetup::default(),
+            ),
+            EndpointPieces::server(
+                server,
+                Box::new(PlainEstablishment::default()),
+                EndpointSetup::default(),
+            ),
+        ]
     }
 
     fn is_waiting(&self) -> bool {
         !self.inboxes.lock().unwrap()[self.end].is_empty()
     }
-
-    fn wakes(&self) -> usize {
-        self.wakes.load(Ordering::Relaxed)
-    }
 }
 
 impl DatagramIo for Loopback {
-    fn receive(&self, out: &mut Vec<Datagram>, max: usize) -> Result<(), IoFailed> {
+    type Handle = Wakes;
+
+    fn handle(&self) -> Wakes {
+        self.wakes.clone()
+    }
+
+    fn receive(&mut self, out: &mut Vec<Datagram>, max: usize) -> Result<(), IoFailed> {
         let mut inboxes = self.inboxes.lock().unwrap();
         let inbox = &mut inboxes[self.end];
         out.extend(inbox.drain(..max.min(inbox.len())));
         Ok(())
     }
 
-    fn send(&self, outbound: &mut Vec<Outbound>) {
+    fn send(&mut self, outbound: &mut Vec<Outbound>) {
         let from = self.local_address();
         self.inboxes.lock().unwrap()[1 - self.end].extend(outbound.drain(..).map(|outbound| {
             Datagram {
@@ -234,106 +237,88 @@ impl DatagramIo for Loopback {
         }));
     }
 
+    fn wait(&mut self, timeout: Option<Duration>) {
+        self.wakes.signal.wait(timeout);
+    }
+
     fn local_address(&self) -> SocketAddr {
         Self::ADDRESSES[self.end]
     }
 
-    fn mtu(&self, _peer: SocketAddr) -> usize {
-        1200
-    }
-
-    fn wait(&self, _timeout: Option<Duration>) {}
-
-    fn wake(&self) {
-        self.wakes.fetch_add(1, Ordering::Relaxed);
+    fn mtu(&self, _peer: SocketAddr) -> NonZeroUsize {
+        MTU
     }
 }
 
 /// An endpoint on a driven clock whose IO thread's steps the test runs as `run` would: a pass
-/// once a datagram waits, its deadline comes or a frame woke it, then the deadline it sleeps to.
+/// once a datagram waits, its deadline comes or it was woken, then the deadline it sleeps to.
 #[derive(Debug)]
 struct Stepped {
-    runtime: EndpointRuntime<Loopback, u8>,
-    key: Option<PeerKey>,
-    queues: PacketSessionQueues,
+    runtime: EndpointRuntime<Loopback, u32>,
+    pass: IoPass<Loopback>,
+    host: HostLinks,
     sleeps_to: Option<Instant>,
     wakes_seen: usize,
-    scratch: PassScratch,
-    outbound: Vec<Outbound>,
 }
 
 impl Stepped {
-    fn new(parts: EndpointPieces<Loopback>) -> Self {
+    fn new(pieces: EndpointPieces<Loopback>) -> Self {
+        let (runtime, pass) = EndpointRuntime::new(pieces);
         Self {
-            runtime: EndpointRuntime::new(parts),
-            key: None,
-            queues: PacketSessionQueues::default(),
+            host: HostLinks::new(runtime.is_client()),
+            runtime,
+            pass,
             sleeps_to: None,
             wakes_seen: 0,
-            scratch: PassScratch::default(),
-            outbound: Vec::new(),
         }
+    }
+
+    fn wakes(&self) -> usize {
+        self.runtime.handle().count()
     }
 
     fn start(&mut self) {
-        self.runtime.lock().start(0, &mut self.outbound);
-        self.runtime.send(&mut self.outbound);
-        self.pass();
+        self.host.start();
+        self.runtime.start(at(0), CLIENT);
+        self.io_thread(at(0));
     }
 
-    fn pass(&mut self) {
-        self.runtime.pass(&mut self.scratch);
-        self.sleeps_to = self.runtime.lock().arm();
-        self.wakes_seen = self.runtime.io().wakes();
-    }
-
-    /// The IO thread's step at `now`, then the frame's: the host carries the packet session that
-    /// linked, and hands over and takes over its queues.
-    fn frame(&mut self, now: Instant) {
-        self.runtime.lock().set_time(EndpointTime::Driven(now));
-        let io = self.runtime.io();
-        if io.wakes() > self.wakes_seen
-            || io.is_waiting()
+    /// The IO thread at `now`: a pass, where it does not sleep on.
+    fn io_thread(&mut self, now: Instant) {
+        if self.wakes() > self.wakes_seen
+            || self.pass.io.is_waiting()
             || self.sleeps_to.is_some_and(|deadline| deadline <= now)
         {
-            self.pass();
+            self.wakes_seen = self.wakes();
+            self.runtime.pass(now, &mut self.pass);
+            self.sleeps_to = self.runtime.lock().arm();
         }
-        let mut core = self.runtime.lock();
-        while let Some(news) = core.next_news() {
-            if let News::Linked { key, .. } = news {
-                core.carry(key, 0, 1200);
-                self.key = Some(key);
-            }
-        }
-        if let Some(key) = self.key {
-            core.hand_over(key, &mut self.queues);
-            core.take_over(key, &mut self.queues, &mut self.outbound);
-        }
-        drop(core);
-        self.runtime.send_from_frame(&mut self.outbound);
+    }
+
+    /// The IO thread's step at `now`, then the frame's two, between which the host reads what
+    /// its links were handed, then the thread's again, which a wake of the frame's starts.
+    fn frame(&mut self, now: Instant) {
+        self.io_thread(now);
+        self.runtime.frame_start(now, &mut self.host);
+        self.host.read();
+        self.runtime.frame_end(now, &mut self.host);
+        self.io_thread(now);
     }
 }
 
 /// A linked client at 60 frames a second, whose packet session sends a keep-alive each second:
-/// its frames with nothing to send wake its IO thread 0 times in 100, past a keep-alive and
-/// its ACK, and a payload, whose probe comes before the keep-alive the thread sleeps to, wakes it
-/// once; the frames after it, which leave the deadline the thread then sleeps to, none.
+/// its start wakes its IO thread once, to send what the connect sealed, and its frames with
+/// nothing to send wake it 0 times in 100, past a keep-alive and its ACK. A frame with a payload
+/// seals a datagram, which the thread sends, and wakes it once; the frames after it, which seal
+/// nothing and leave the deadline the thread then sleeps to, none.
 #[test]
-fn a_frame_wakes_the_io_thread_only_for_a_deadline_it_does_not_know() {
-    let [client_io, server_io] = Loopback::pair();
-    let mut client = Stepped::new(EndpointPieces::client(
-        client_io,
-        Loopback::ADDRESSES[1],
-        Box::new(PlainEstablishment::default()),
-        EndpointSetup::default(),
-    ));
-    let mut server = Stepped::new(EndpointPieces::server(
-        server_io,
-        Box::new(PlainEstablishment::default()),
-        EndpointSetup::default(),
-    ));
+fn a_frame_wakes_the_io_thread_only_for_a_send_or_a_deadline_it_does_not_know() {
+    let [client, server] = Loopback::pair();
+    let mut client = Stepped::new(client);
+    let mut server = Stepped::new(server);
     server.start();
     client.start();
+    assert_eq!(client.wakes(), 1);
     let at = |frame: u64| Instant::from_elapsed(Duration::from_micros(frame * 16_667));
     let mut frame = 0;
     let mut frames = |client: &mut Stepped, server: &mut Stepped, count: u64| {
@@ -344,19 +329,90 @@ fn a_frame_wakes_the_io_thread_only_for_a_deadline_it_does_not_know() {
         }
     };
     frames(&mut client, &mut server, 100);
-    assert!(client.key.is_some() && server.key.is_some());
-    assert_eq!(client.runtime.io().wakes(), 0);
+    assert!(client.host.get(CLIENT).unwrap().linked);
+    assert!(server.host.get(1).unwrap().linked);
+    assert_eq!(client.wakes(), 1);
 
     let payload = OutgoingPayload::buffer(b"data");
-    client
-        .queues
-        .send(PayloadToken(1), PayloadKind::new(1), payload);
+    let queues = &mut client.host.get_mut(CLIENT).unwrap().queues;
+    queues.send(PayloadToken(1), PayloadKind::new(1), payload);
     let keep_alive = client
         .sleeps_to
         .expect("a linked packet session keeps alive");
     frames(&mut client, &mut server, 1);
     assert!(client.runtime.lock().next_deadline() < Some(keep_alive));
-    assert_eq!(client.runtime.io().wakes(), 1);
+    assert_eq!(client.wakes(), 2);
     frames(&mut client, &mut server, 20);
-    assert_eq!(client.runtime.io().wakes(), 1);
+    assert_eq!(client.wakes(), 2);
+    assert_eq!(server.host.get(1).unwrap().opened, [b"data".to_vec()]);
+}
+
+/// A host whose frames stall keeps its link while its pass runs: the pass alone keeps each
+/// packet session alive and answers its peer, so two hosts linked at 50 ms whose passes run each
+/// 100 ms and whose next frames come at 10 s, twice the idle timeout of 5 s, are linked still.
+/// Two whose passes stall as long too have heard nothing for the timeout, and end as timed out.
+#[test]
+fn a_stalled_host_keeps_its_link_while_its_pass_runs() {
+    let stalled = |passes: bool| {
+        let [client, server] = Loopback::pair();
+        let mut client = PlainHost::driven(client);
+        let mut server = PlainHost::driven(server);
+        server.start(at(0));
+        client.start(at(0));
+        for now in (10..=50).step_by(10).map(at) {
+            server.frame(now);
+            client.frame(now);
+        }
+        assert!(client.link(CLIENT).unwrap().linked);
+        assert_eq!(server.linked().collect::<Vec<u32>>(), [1]);
+        if passes {
+            for now in (100..10_000).step_by(100).map(at) {
+                server.pass(now);
+                client.pass(now);
+            }
+        }
+        server.frame(at(10_000));
+        client.frame(at(10_000));
+        [
+            client.link(CLIENT).unwrap().ended,
+            server.link(1).unwrap().ended,
+        ]
+    };
+    assert_eq!(stalled(true), [None, None]);
+    let timed_out = Some(UnlinkReason::TimedOut);
+    assert_eq!(stalled(false), [timed_out, timed_out]);
+}
+
+/// The IO thread raises the host's wake after the hold that opened a packet session, whose news
+/// the host then takes, and ends once its endpoint closed, having sent what the close sealed:
+/// the server's end of the wire holds the open's `Ping` and the `Close`.
+#[test]
+fn the_io_thread_wakes_the_host_and_sends_the_closes_as_it_ends() {
+    /// The longest the test waits for the thread: a guard against a hang, which a run that
+    /// works never reaches.
+    const PATIENCE: Duration = Duration::from_secs(10);
+    let [client, server] = Loopback::pair();
+    let inboxes = Arc::clone(&server.io.inboxes);
+    let (runtime, pass) = EndpointRuntime::<Loopback, u32>::new(client);
+    let runtime = Arc::new(runtime);
+    let wake = Arc::new(Signal::default());
+    runtime.start(at(0), CLIENT);
+    let origin = OsInstant::now();
+    let worker = Worker::start(ThreadName::fixture("io"), {
+        let runtime = Arc::clone(&runtime);
+        let wake = Arc::clone(&wake);
+        move || runtime.run(origin, pass, &wake)
+    });
+    wake.wait(Some(PATIENCE));
+    assert!(
+        origin.elapsed() < PATIENCE,
+        "the hold that opened the packet session raised the wake"
+    );
+    let mut host = HostLinks::new(true);
+    host.start();
+    runtime.frame_start(Instant::from_elapsed(origin.elapsed()), &mut host);
+    assert!(host.get(CLIENT).unwrap().linked);
+    runtime.close_all();
+    drop(worker);
+    assert_eq!(inboxes.lock().unwrap()[1].len(), 2);
 }

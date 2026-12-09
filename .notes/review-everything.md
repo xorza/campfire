@@ -6894,15 +6894,6 @@ governs, as the batch's own item says.
   the cap sent in the establishment, QUIC's `max_ack_delay` (RFC 9000 §18.2, *unverified*), a wire change for a
   value a client's changing frame rate would outdate; no cap, which RFC 9002 §5.3 keeps against a peer that
   over-reports.
-- **The pass owns the IO.** `DatagramIo` takes `&mut self`; other threads hold an `IoHandle`. This carries out
-  packet-session.md, "The IO thread sends, planned", and names what that decision leaves unsaid: once one thread
-  sends, the trait's `&self` and `Sync` guard nothing. Refused: `&self` with a `Reader` and a `Sender` scratch a
-  caller, the smaller step that keeps two senders and so keeps the socket's join buffer contended. Source:
-  quinn-udp, whose `recv(&self, socket, bufs: &mut [IoSliceMut], meta: &mut [RecvMeta])` takes its caller's buffers
-  (`quinn-udp-0.6.3/src/unix.rs:253-258`).
-- **The endpoint core takes `now`.** Refused: the stored `EndpointTime`, set from eight sites and read once a link
-  under the lock. Source: quinn-proto's `Endpoint::handle(&mut self, now: Instant, remote: SocketAddr, ..)`
-  ([endpoint.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/endpoint.rs)).
 - **An unlink abandons an establishment, by a trait method with no default.** Refused: a flag the establishment
   reads for a new `Initial` alone, which is today's `set_accepting`; a check in `Endpoint::receive` that drops a
   late `News::Linked`, which leaves the peer with a session nobody holds.
@@ -7017,10 +7008,6 @@ governs, as the batch's own item says.
   "Storage for data not tied to a specific entity" (`bevy_replicon-0.45.11/src/shared/replication/storage.rs:292`),
   `client.rs:148`, which takes the storage out of the world while a message applies, and
   `registry/ctx.rs`, whose `RemoveCtx` and `DespawnCtx` hold a tick alone.
-- **The frame holds the pass until a thread takes it.** `Driver::Frame(Pass)` is both "not yet driven" and "driven
-  by the frame", which differ only by the clock the frame reads each time. Refused: an `Option<Driver>` beside an
-  `Option<Pass>`, four states for two; the choice at construction, which would pass a clock through every caller
-  that builds an endpoint.
 - **A move is not news.** The host learns a peer's new address at the next `frame_start`, by comparison with the
   one it was told. Refused: a `News::Moved` for each validated move, a queue a peer that keeps moving through a
   stalled frame would grow.
@@ -7309,68 +7296,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 43: The pass owns the IO
-
-Area: Networking. Removes: R7.
-
-Files:
-`network/net-packets/src/{datagram_io,endpoint_runtime,endpoint_core,emulated_wires,close_packet_session,fixtures/plain_host}`,
-`network/net-socket/src/udp_io.rs`, `network/net-endpoint/src/{endpoint,packet_session_link,frame_wake}`,
-`network/net-emulator/src/{emulated_network,emulated_direction,link_conditioner,wire_clock}`,
-`network/net/src/udp_links.rs`, the endpoint tests and benches, `docs/design/11-net-stack/packet-session.md`
-Needs: Batch 22 (Establishment)
-This batch carries out packet-session.md, "The IO thread sends, planned". After *Establishment* (it adds
-`EndpointCore::stop`).
-- [ ] `network/net-packets/src/datagram_io.rs:27-52`, `network/net-socket/src/udp_io.rs:35-42,99,129-160,173`,
-  `network/net-packets/src/emulated_wires.rs:23-27,77-81`. `DatagramIo` is `&self` and `Sync` for a value one thread
-  drives: `UdpIo` holds `Mutex<Reads>`, `Mutex<Events>`, `Mutex<Vec<u8>>`, `EmulatedWires` a `Mutex<ByteArena>`, and
-  the frame's send and the IO thread's send wait on `joined` across every `sendmsg` of a batch (160 items at 2–5 µs,
-  0.3–0.8 ms, estimated). Target: `DatagramIo` with `&mut self` and `type Handle: IoHandle`; `Pass<Io>` owns the
-  IO; `UdpIo` and `EmulatedWires` hold no mutex but `EmulatedWiresHandle.added`.
-- [ ] `network/net-packets/src/endpoint_core/mod.rs:75-87,178,232,270-276` and readers `:281,317,650,668,684,727`;
-  setters `network/net-endpoint/src/endpoint/mod.rs:101,220,252,262-263`,
-  `network/net-packets/src/fixtures/plain_host.rs:67,110,143,150`. The core stores a clock eight call sites set; on
-  the OS clock `hand_over` and `take_over` read it once a link under the lock. Target: every `EndpointCore` entry
-  takes `now`; `EndpointTime` goes.
-- [ ] `network/net-packets/src/endpoint_runtime/mod.rs:26,43,49-51,85-88,131-137`,
-  `network/net-endpoint/src/endpoint/mod.rs:253`. `host_wake: OnceLock<Arc<Signal>>` is set on the line before its
-  only reader starts, and read under a second lock a hold. Target: `EndpointRuntime::run(origin, pass, host_wake)`,
-  `HoldRest.host_due`.
-- [ ] `network/net-packets/src/endpoint_core/mod.rs:102-109,549-560,622-630`. `Peer` holds its carry as `carrier:
-  Option<C>`, `carried: bool`, `mtu: usize`, builds `(Some, true, 0)` for a client, and is right only because both
-  hosts read the news before the hand-overs. Target: `Carry<C>`, `Peer.mtu` from the pass, `News::Linked.mtu`.
-- [ ] `network/net-endpoint/src/endpoint/mod.rs:53-57,244-262`. The driver is an `Option` filled at the first frame,
-  and the pass's scratch sits beside it whichever thread runs the pass. Target: `Driver::{Frame(Pass),
-  Thread(Worker)}`.
-- [ ] `network/net-packets/src/endpoint_core/mod.rs:36-40,66-70,206-215,441-453`, `establish.rs:82-91`. The routing
-  mode is stated three times; an establishment with a path check that hands over `route: None` makes a session no
-  datagram finds. Target: `Routes`.
-- [ ] `network/net-packets/src/fixtures/plain_host.rs:147-226` against
-  `network/net-endpoint/src/endpoint/mod.rs:126-244`. The frame's steps are written twice and already differ (the
-  engine hands a new server link over at once). Target: `Host<C>`, `EndpointRuntime::frame_start` / `frame_end`;
-  `PlainHost` and `EndpointHost` implement `Host` and hold no step of their own.
-- [ ] `network/net-endpoint/src/endpoint/mod.rs:206-244`,
-  `network/net-packets/src/endpoint_runtime/mod.rs:97-109,153-161`. The frame thread sends: a `sendmsg` a peer on the
-  frame (1.5–3 ms of a 16.7 ms tick at a thousand clients, the design's own figure), and `close` allocates a `Vec` a
-  call. Target: `frame_end` and `close` seal into the core's `outbound` and wake; the pass sends.
-- [ ] `network/net-emulator/src/emulated_network/mod.rs:34-39,89-98,194-200`, `emulated_direction.rs:51,75,87-109`. The
-  wire's time is three fields guarded by an `assert_eq!`, and a `Duration` in the API against an `Instant` inside,
-  four conversions in one file. Target: `WireClock`, `Instant` throughout.
-- [ ] `network/net-emulator/src/link_conditioner.rs:15-48`, `emulated_direction.rs:19-21,60-70,96-119`. Both wrap a
-  `LinkModelRun` and a `ReadyBuffer` and repeat admit-push-copy and pop-due. Target: `EmulatedDirection.queue:
-  LinkConditioner<Bytes>`, `Admitted`.
-- [ ] `network/net-endpoint/src/endpoint/tests.rs:452-468`. `a_stalled_app_keeps_its_link` sleeps 400 ms and passes
-  only if two threads were each scheduled within 200 ms. Target: both endpoints on a driven clock stepped past the
-  idle timeout; `a_real_clock_runs_the_pass_on_a_thread` keeps the OS clock's case.
-- [ ] `network/net-packets/src/endpoint_core/tests.rs:35-130,362-393`,
-  `network/net-packets/src/endpoint_runtime/tests.rs:103-130`, and `Bound` in net-endpoint's tests: five test
-  establishments spell six methods to vary one. Target: one scripted establishment in
-  `network/net-packets/src/fixtures` (what `unknown` establishes, what `poll` establishes, whether it checks paths,
-  the read cost).
-- [ ] `docs/design/11-net-stack/packet-session.md`: "The IO thread sends, planned" becomes the decisions *The pass
-  owns the IO*, *The endpoint core takes `now`* and *The frame holds the pass until a thread takes it* of this
-  proposal.
 
 ## Batch 44: Link and connection lifecycle
 
@@ -10087,6 +10012,32 @@ Moves and renames alone, last so no other batch edits a file that moves.
   `StateRegistry::DATA_VERSION` is 109. Why: the binary format keeps no message of a refused value, and a state type's
   layout fingerprint follows the shape of its decode, which the hand-written one changed for the three state types that
   hold a track.
+- **Batch 43, the host's carry** (`network/net-packets/src/endpoint_core/host.rs`). Built: `Host::linked` takes an
+  `OpenedSession`, whose `carry(carrier, queues)` records the carrier and hands over at once, in place of a `linked`
+  that returns the carrier; `News::Linked` and `Host::linked` carry no `mtu`. Why: a server's new link is a fresh
+  `Link` the commands insert later, which a returned carrier would leave no queues to size before `Linked`, and the
+  MTU has no reader past `Peer.mtu`. `Host::moved` and `Peer.told` come with batch 44, whose item names them.
+- **Batch 43, the names** (`network/net-packets/src/{endpoint_runtime,endpoint_core}/mod.rs`). Built: `IoPass<Io>`
+  and `PeerRoutes` for the target's `Pass` and `Routes`. Why: `stats` declares a `Pass` and `net-port-map` a `Routes`,
+  and a type name keeps one meaning across the crates.
+- **Batch 43, the pass in the driver** (`network/net-endpoint/src/endpoint/mod.rs`). Built:
+  `Driver::Frame(SyncCell<Box<IoPass<Io>>>)`. Why: the IO is `Send` alone and a component is `Sync`, which the cell
+  gives a value reached by `&mut` only, and the box keeps the component a pointer wide as its entity moves between
+  archetypes with each state of its link.
+- **Batch 43, a packet session opens in a pass** (`network/net-packets/src/endpoint_core/mod.rs`). Built: `start`
+  seals what the establishment sends and leaves what it made for the next pass to open, where the target opened it
+  in `start`; `stop` keeps its `code`, and `close_all` closes at the latest moment an entry named, which the core
+  keeps. Why: the pass owns the IO, so only a pass reads a peer's MTU, and a drop reads no clock.
+- **Batch 43, the conditioner and the direction** (`network/net-emulator/src/ready_buffer.rs`). Built:
+  `ReadyBuffer<Instant, T>::push_arrival(arrival, packet)`, which `LinkConditioner` and `EmulatedDirection` share,
+  each keeping its own `LinkModelRun`, in place of `EmulatedDirection.queue: LinkConditioner<Bytes>` and `Admitted`.
+  Why: a direction's `Hold` phase moves an arrival between its admit and its queue, and it counts and sizes what it
+  admits by a model its phase replaces, which one `condition` call cannot say under four parameters.
+  `EmulatedNetwork::now` goes with no caller.
+- **Batch 43, the stalled host's test** (`network/net-packets/src/endpoint_runtime/tests.rs`). Built:
+  `a_stalled_host_keeps_its_link_while_its_pass_runs`, two plain hosts over a loopback IO on a driven clock, with
+  the contrast of passes that stall too, in place of `a_stalled_app_keeps_its_link`, which was in
+  `network/net-socket/src/server_socket/tests.rs` and not where the item names it; `TestLink::short` goes with it.
 
 ## Declined
 

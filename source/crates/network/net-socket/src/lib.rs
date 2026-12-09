@@ -13,4 +13,4 @@ mod udp_port;
 pub use crate::bind_error::BindError;
 pub use crate::client_socket::ClientSocket;
 pub use crate::server_socket::ServerSocket;
-pub use crate::udp_io::UdpIo;
+pub use crate::udp_io::{UdpIo, UdpIoHandle};

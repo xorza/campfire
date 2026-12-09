@@ -9,9 +9,10 @@ use crate::endpoint::Endpoint;
 use crate::frame_wake::FrameWake;
 use crate::packet_session_link::PacketSessionLink;
 
-/// The systems of the endpoints of one IO: the frame's two steps and their lifecycle.
+/// The systems of the endpoints of one IO: the frame's two steps and their lifecycle. It holds
+/// no IO, which is `Send` alone, as its pass owns it.
 #[derive(Debug)]
-pub struct EndpointPlugin<Io>(PhantomData<Io>);
+pub struct EndpointPlugin<Io>(PhantomData<fn() -> Io>);
 
 impl<Io> Default for EndpointPlugin<Io> {
     fn default() -> Self {

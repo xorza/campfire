@@ -1,4 +1,3 @@
-use core::net::SocketAddr;
 use core::time::Duration;
 
 use bevy_app::{App, Update};
@@ -6,18 +5,14 @@ use bevy_ecs::prelude::{Resource, With};
 use bevy_ecs::system::ResMut;
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use campfire_common::ChannelBinding;
-use campfire_net_core::Instant;
 use campfire_net_core::TimeSource;
 use campfire_net_emulator::internals::per_mille;
 use campfire_net_emulator::{
     DuplexModel, EmulatedIo, EmulatedNetwork, LinkConditioning, LinkModel, StreamSeed,
 };
 use campfire_net_link::{LinkPlugin, Unlinked};
-use campfire_net_packets::EmulatedWires;
-use campfire_net_packets::{
-    ClientEstablish, ConnectionId, Datagram, EndpointSetup, Establish, Established, Establishing,
-    PathCheck, Protection, ReadCost, ServerEstablish,
-};
+use campfire_net_packets::internals::ScriptedEstablishment;
+use campfire_net_packets::{EmulatedWires, EndpointSetup};
 use campfire_net_payload::{OutgoingPayload, PayloadFate, PayloadKind, PayloadToken};
 use campfire_net_timeline::ClockPlugin;
 use campfire_net_timeline::ClockSource;
@@ -120,7 +115,7 @@ impl Harness {
         let mut client = app();
         let mut server = app();
         let server_endpoint = Endpoint::from(server_parts);
-        server_endpoint.io().add(pair.server);
+        server_endpoint.handle().add(pair.server);
         let server_entity = server.world_mut().spawn(server_endpoint).id();
         server.world_mut().trigger(LinkStart {
             entity: server_entity,
@@ -144,7 +139,7 @@ impl Harness {
     /// Runs `n` frames of each app, the client's first, on the wire time.
     fn frames(&mut self, n: usize) {
         for _ in 0..n {
-            self.network.set_time(self.now);
+            self.network.set_time(Instant::from_elapsed(self.now));
             self.client.update();
             self.server.update();
             self.now += FRAME;
@@ -455,7 +450,7 @@ fn a_real_clock_runs_the_pass_on_a_thread() {
     let mut client = app();
     let mut server = app();
     let server_endpoint = Endpoint::from(EndpointPieces::plain_server(EndpointSetup::default()));
-    server_endpoint.io().add(pair.server);
+    server_endpoint.handle().add(pair.server);
     let server_entity = server.world_mut().spawn(server_endpoint).id();
     server.world_mut().trigger(LinkStart {
         entity: server_entity,
@@ -509,71 +504,8 @@ fn a_real_clock_runs_the_pass_on_a_thread() {
     assert_eq!(opened[0].1, b"threaded");
 }
 
-/// The binding every packet session of [`Bound`] carries.
+/// The binding every packet session of the test's establishments carries.
 const BINDING: ChannelBinding = ChannelBinding::new([7; 32]);
-
-/// Plain packet sessions that each carry [`BINDING`], as a sealed establishment's carry their TLS
-/// packet session's: a client's opens at its connect, and a server takes each peer by its first
-/// datagram.
-#[derive(Debug, Default)]
-struct Bound {
-    accepting: bool,
-}
-
-impl Bound {
-    const fn established(peer: SocketAddr) -> Established {
-        Established {
-            peer,
-            local: None,
-            protection: Protection::Plain,
-            prefix: None,
-            route: None,
-            reset_token: None,
-            binding: Some(BINDING),
-            early: Vec::new(),
-        }
-    }
-}
-
-impl Establish for Bound {
-    fn receive(&mut self, _: Instant, _: Datagram, _: &mut Establishing) -> ReadCost {
-        ReadCost::Light
-    }
-
-    fn poll(&mut self, _: Instant, _: &mut Establishing) {}
-
-    fn next_deadline(&self) -> Option<Instant> {
-        None
-    }
-
-    fn ended(&mut self, _: Option<ConnectionId>) {}
-
-    fn abandon(&mut self, _: &mut Establishing) {
-        self.accepting = false;
-    }
-}
-
-impl ClientEstablish for Bound {
-    fn connect(&mut self, _: Instant, server: SocketAddr, out: &mut Establishing) {
-        out.established.push(Self::established(server));
-    }
-}
-
-impl ServerEstablish for Bound {
-    fn unknown(&mut self, _: Instant, datagram: &Datagram, out: &mut Establishing) {
-        if self.accepting {
-            out.established.push(Self::established(datagram.from));
-        }
-    }
-
-    fn accept(&mut self) {
-        self.accepting = true;
-    }
-
-    fn path_check(&mut self) -> Option<&mut dyn PathCheck> {
-        None
-    }
-}
 
 /// A packet session's binding goes on the entity that carries it, as `LinkBinding`: the client's
 /// own and the server's link hold the same one.
@@ -583,7 +515,7 @@ fn a_bound_packet_session_puts_its_binding_on_its_link() {
         DuplexModel::perfect(),
         EndpointPieces::server(
             EmulatedWires::server(),
-            Box::new(Bound::default()),
+            Box::new(ScriptedEstablishment::default().with_binding(BINDING)),
             EndpointSetup::default(),
         ),
         |wire| {
@@ -591,7 +523,7 @@ fn a_bound_packet_session_puts_its_binding_on_its_link() {
             EndpointPieces::client(
                 EmulatedWires::client(wire),
                 server,
-                Box::new(Bound::default()),
+                Box::new(ScriptedEstablishment::default().with_binding(BINDING)),
                 EndpointSetup::default(),
             )
         },

@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 
-use bevy_platform::time::Instant as OsInstant;
 use bytes::Bytes;
+use campfire_net_core::Instant;
 use campfire_net_core::LinkDirection;
 use campfire_net_core::TimeSource;
 
@@ -19,6 +19,7 @@ use crate::emulated_link_id::EmulatedLinkId;
 use crate::phase::Phase;
 use crate::side::Side;
 use crate::stream_seed::StreamSeed;
+use crate::wire_clock::WireClock;
 
 /// An emulated network shared by the apps of one process: it makes [`EmulatedIo`] links and
 /// schedules every delivery on its own wire clock (11-net-stack/testing.md, The emulated network is
@@ -33,9 +34,7 @@ pub struct EmulatedNetwork {
 
 #[derive(Debug)]
 struct EmulatedNetworkState {
-    wire: TimeSource,
-    origin: OsInstant,
-    driven_now: Duration,
+    clock: WireClock,
     links: Vec<EmulatedLink>,
 }
 
@@ -53,9 +52,7 @@ impl EmulatedNetwork {
     pub fn new(wire: TimeSource) -> Self {
         Self {
             inner: Arc::new(Mutex::new(EmulatedNetworkState {
-                wire,
-                origin: OsInstant::now(),
-                driven_now: Duration::ZERO,
+                clock: WireClock::new(wire),
                 links: Vec::new(),
             })),
         }
@@ -81,21 +78,9 @@ impl EmulatedNetwork {
         }
     }
 
-    /// Sets the wire time of a [`TimeSource::Driven`] network.
-    pub fn set_time(&self, now: Duration) {
-        let mut state = self.lock();
-        assert_eq!(
-            state.wire,
-            TimeSource::Driven,
-            "only a driven wire clock is set"
-        );
-        debug_assert!(now >= state.driven_now, "the wire time does not go back");
-        state.driven_now = now;
-    }
-
-    /// The wire time.
-    pub fn now(&self) -> Duration {
-        self.lock().now()
+    /// Sets the wire time of a [`TimeSource::Driven`] network, which no other takes.
+    pub fn set_time(&self, now: Instant) {
+        self.lock().clock.set(now);
     }
 
     /// From `phase.start`, `direction` of `link` follows `phase`, until a later phase.
@@ -123,7 +108,7 @@ impl EmulatedNetwork {
         mut deliver: impl FnMut(&EmulatedIo, Bytes),
     ) -> usize {
         let mut state = self.lock();
-        let now = state.now();
+        let now = state.clock.now();
         let mut left = max;
         for end in ends {
             debug_assert!(
@@ -143,13 +128,13 @@ impl EmulatedNetwork {
     /// is due now, under one hold of the network.
     pub fn until_due_ends(&self, ends: &[EmulatedIo]) -> Option<Duration> {
         let state = self.lock();
-        let now = state.now();
+        let now = state.clock.now();
         ends.iter()
             .filter_map(|end| {
                 state.links[end.link.0].directions[end.side.receives().index()].next_due()
             })
             .min()
-            .map(|due| due.saturating_sub(now))
+            .map(|due| due.saturating_duration_since(now))
     }
 
     /// Puts `payloads` on the wire from `side`'s end of `link`, at the wire time, and wakes the
@@ -161,7 +146,7 @@ impl EmulatedNetwork {
         payloads: impl Iterator<Item = Bytes>,
     ) {
         let mut state = self.lock();
-        let now = state.now();
+        let now = state.clock.now();
         let emulated_link = &mut state.links[link.0];
         let mtu = emulated_link.mtu;
         let direction = &mut emulated_link.directions[side.sends().index()];
@@ -184,15 +169,6 @@ impl EmulatedNetwork {
         self.inner
             .lock()
             .expect("no emulated network user panicked")
-    }
-}
-
-impl EmulatedNetworkState {
-    fn now(&self) -> Duration {
-        match self.wire {
-            TimeSource::Os => self.origin.elapsed(),
-            TimeSource::Driven => self.driven_now,
-        }
     }
 }
 

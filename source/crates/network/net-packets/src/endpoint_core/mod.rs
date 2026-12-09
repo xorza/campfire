@@ -1,20 +1,23 @@
 //! An endpoint's packet sessions and its establishment, which its pass drives with the IO's
 //! datagrams and its timers, and which the frame reads and feeds through each link's queues.
+
+pub(crate) mod host;
+
 use core::cmp::Reverse;
 use core::net::{IpAddr, SocketAddr};
+use core::num::NonZeroUsize;
 use std::collections::{BTreeMap, BinaryHeap, VecDeque};
 
-use bevy_platform::time::Instant as OsInstant;
 use bytes::Buf;
 use campfire_common::{ChannelBinding, Secret};
 use campfire_net_core::Instant;
 use campfire_net_emulator::LinkConditioner;
-use campfire_net_payload::{AppCode, PacketSessionQueues, UnlinkReason};
+use campfire_net_payload::{AppCode, UnlinkReason};
 
 use crate::carrier::Carrier;
 use crate::connection_id::ConnectionId;
-use crate::datagram_io::Datagram;
-use crate::datagram_io::Outbound;
+use crate::datagram_io::{Datagram, Outbound};
+use crate::endpoint_core::host::{Host, OpenedSession};
 use crate::endpoint_pieces::EndpointSide;
 use crate::establish::{Established, Establishing, ReadCost};
 use crate::header::IO_BIT;
@@ -31,14 +34,6 @@ pub struct PeerKey {
     id: u64,
 }
 
-/// What routes a datagram to its packet session: the connection ID it starts with, or, on an
-/// endpoint that routes by address, the address it came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum RouteKey {
-    Id(ConnectionId),
-    Address(SocketAddr),
-}
-
 /// A packet session's entry in its endpoint's timers: when its pass polls it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct PollTimer {
@@ -46,9 +41,9 @@ struct PollTimer {
     key: PeerKey,
 }
 
-/// What the pass tells the endpoint's host.
+/// What the pass tells the endpoint's host, which the frame's first step reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum News<C> {
+enum News<C> {
     /// A packet session opened with the peer at `address`, its TLS packet session's binding if it
     /// has one.
     Linked {
@@ -61,29 +56,96 @@ pub enum News<C> {
     Ended { carrier: C, reason: UnlinkReason },
 }
 
-/// What routes a packet session's datagrams, fixed as its endpoint is made: its connection ID, on a
-/// server whose establishment checks a peer's new path, or else its peer's address.
+/// The slot of each packet session by what routes its datagrams, fixed as its endpoint is made:
+/// the connection ID each starts with, on a server whose establishment checks a peer's new path,
+/// or else the address it came from (11-net-stack/packet-session.md, A pass touches only the
+/// packet sessions that need it).
+#[derive(Debug)]
+enum PeerRoutes {
+    ById(BTreeMap<ConnectionId, usize>),
+    ByAddress(BTreeMap<SocketAddr, usize>),
+}
+
+/// Where a datagram routes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Routing {
-    ById,
-    ByAddress,
+enum Routed {
+    To(usize),
+    /// To no packet session the endpoint holds, which a server's establishment may take new.
+    Unknown,
+    /// Nowhere: it is shorter than the connection ID its route is.
+    Unread,
 }
 
-/// The time the endpoint's packet sessions read: the frame's, as the frame sets it, on a driven
-/// clock; the OS's since the app's origin on a real one, so the IO thread reads the app's time.
-#[derive(Debug, Clone, Copy)]
-pub enum EndpointTime {
-    Driven(Instant),
-    Os(OsInstant),
-}
+impl PeerRoutes {
+    /// Routes the packet session an establishment made with the peer at `address`, routed by
+    /// `route`, to `slot`. An establishment gives a route where it checks paths, and only there.
+    fn insert(&mut self, route: Option<ConnectionId>, address: SocketAddr, slot: usize) {
+        let replaced = match (self, route) {
+            (Self::ById(slots), Some(id)) => slots.insert(id, slot),
+            (Self::ByAddress(slots), None) => slots.insert(address, slot),
+            (Self::ById(_), None) => {
+                panic!("an establishment that checks paths routes each packet session by an ID")
+            }
+            (Self::ByAddress(_), Some(_)) => {
+                panic!("an establishment that checks no path routes each packet session by address")
+            }
+        };
+        debug_assert!(replaced.is_none(), "one packet session holds each route");
+    }
 
-impl EndpointTime {
-    pub fn now(self) -> Instant {
+    fn find(&self, datagram: &Datagram) -> Routed {
+        let slot = match self {
+            Self::ById(slots) => {
+                let Some(id) = datagram
+                    .payload
+                    .first_chunk()
+                    .and_then(|bytes| ConnectionId::from_bytes(*bytes))
+                else {
+                    return Routed::Unread;
+                };
+                slots.get(&id)
+            }
+            Self::ByAddress(slots) => slots.get(&datagram.from),
+        };
+        slot.map_or(Routed::Unknown, |&slot| Routed::To(slot))
+    }
+
+    /// The bytes of its route that start each datagram, before what its packet session reads.
+    const fn prefix_len(&self) -> usize {
         match self {
-            Self::Driven(now) => now,
-            Self::Os(origin) => Instant::from_elapsed(origin.elapsed()),
+            Self::ById(_) => ConnectionId::LEN,
+            Self::ByAddress(_) => 0,
         }
     }
+
+    fn remove(&mut self, route: Option<ConnectionId>, address: SocketAddr) {
+        match self {
+            Self::ById(slots) => {
+                slots.remove(&route.expect("a packet session routed by ID holds its route"));
+            }
+            Self::ByAddress(slots) => {
+                slots.remove(&address);
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        match self {
+            Self::ById(slots) => slots.clear(),
+            Self::ByAddress(slots) => slots.clear(),
+        }
+    }
+}
+
+/// Who carries a packet session for the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Carry<C> {
+    /// No one yet: the host has not heard that it opened, and its end before then keeps its
+    /// reason for the carry.
+    Pending,
+    Carried(C),
+    /// No one any more: the host closed it, and its end has no one to tell.
+    Released,
 }
 
 #[derive(Debug)]
@@ -99,24 +161,13 @@ struct Peer<C> {
     /// A new address the peer's packets came from, which its packet session checks.
     candidate: Option<SocketAddr>,
     route: Option<ConnectionId>,
-    /// What carries the packet session for the host, once the host gave it one.
-    carrier: Option<C>,
-    /// Whether the host gave it a carrier, which a close takes back: a packet session that ends
-    /// before its carry keeps its reason for it.
-    carried: bool,
-    /// The largest datagram the IO carries to the peer, which the host names as it carries the
-    /// packet session: a peer's MTU holds for its packet session's life.
-    mtu: usize,
+    carry: Carry<C>,
+    /// The largest datagram the IO carries to the peer, read as the packet session opened: a
+    /// peer's MTU holds for its packet session's life.
+    mtu: NonZeroUsize,
     /// When the packet session's entry in the timers is due, at or before its next deadline; none
     /// while the pass runs it. An entry of another time is stale.
     scheduled: Option<Instant>,
-}
-
-impl<C> Peer<C> {
-    fn route_key(&self) -> RouteKey {
-        self.route
-            .map_or(RouteKey::Address(self.address), RouteKey::Id)
-    }
 }
 
 /// The most items of work a hold of the endpoint's lock takes, datagrams it routes and packet
@@ -130,12 +181,15 @@ pub(crate) const HOLD_BATCH: usize = 160;
 /// fills every hold still leaves their timers, keep-alives and idle timeouts run.
 const DUE_SHARE: usize = HOLD_BATCH / 4;
 
-/// What a hold left for its pass's next: the datagrams it took and did not route, and whether a
-/// packet session it did not poll is due.
+/// What a hold left: for its pass's next, the datagrams it took and did not route, and whether a
+/// packet session it did not poll is due; and whether it left the host work.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct HoldRest {
     pub(crate) datagrams: usize,
     pub(crate) due: bool,
+    /// The host has news it has not taken, or a packet session opened a payload since the last
+    /// hold (11-net-stack/packet-session.md, The IO thread wakes the frame).
+    pub(crate) host_due: bool,
 }
 
 impl HoldRest {
@@ -147,11 +201,13 @@ impl HoldRest {
 /// An endpoint's packet sessions and its establishment, which a host drives through an
 /// `EndpointRuntime`, and whose packet sessions each carrier `C` of the host carries
 /// (11-net-stack/packet-session.md, The endpoint core names each packet session by its carrier).
+/// It keeps no clock: each entry takes its moment (11-net-stack/packet-session.md, The endpoint
+/// core takes `now`).
 #[derive(Debug)]
-pub struct EndpointCore<C> {
+pub(crate) struct EndpointCore<C> {
     setup: PacketSessionSetup,
     side: EndpointSide,
-    routing: Routing,
+    routes: PeerRoutes,
     /// The host's own carrier, its endpoint's, which the start gives: a client's carries its packet
     /// session, and either learns that the IO failed.
     own: Option<C>,
@@ -161,13 +217,15 @@ pub struct EndpointCore<C> {
     peers: Vec<Option<Peer<C>>>,
     /// The empty slots of `peers`, which a new packet session takes before the vector grows.
     free: Vec<usize>,
-    /// The slot of each packet session by what routes its datagrams
-    /// (11-net-stack/packet-session.md, A pass touches only the packet sessions that need it).
-    routes: BTreeMap<RouteKey, usize>,
     /// Each packet session's next deadline, so a pass polls only the packet sessions that are due.
     timers: BinaryHeap<Reverse<PollTimer>>,
     next_id: u64,
+    /// What the host has not taken, at most two for each packet session, its open and its end.
     news: VecDeque<News<C>>,
+    /// The datagrams the frame's steps and each hold sealed, which the pass sends: at most what
+    /// the packet sessions' windows admit in a frame, and a control packet of each
+    /// (11-net-stack/packet-session.md, The pass owns the IO).
+    outbound: Vec<Outbound>,
     /// The model the endpoint applies to each datagram the IO gives, before the packet sessions see
     /// it.
     conditioner: Option<LinkConditioner<Datagram>>,
@@ -175,7 +233,9 @@ pub struct EndpointCore<C> {
     backlog: VecDeque<Datagram>,
     establishing: Establishing,
     transmits: Vec<Transmit>,
-    time: EndpointTime,
+    /// The latest moment an entry named. Each entry runs at no earlier a moment, as the frame's
+    /// thread and the pass's each read their own, and a drop, which reads none, closes at it.
+    latest: Instant,
     /// Whether the endpoint dropped: its pass ends once its closes went.
     ended: bool,
     /// Whether a packet session opened a payload since the IO thread last asked.
@@ -199,33 +259,32 @@ impl<C: Carrier> EndpointCore<C> {
         mut side: EndpointSide,
         conditioner: Option<LinkConditioner<Datagram>>,
     ) -> Self {
-        let routing = match &mut side {
-            EndpointSide::Server { establish } => {
-                if establish.path_check().is_some() {
-                    Routing::ById
-                } else {
-                    Routing::ByAddress
-                }
-            }
-            EndpointSide::Client { .. } => Routing::ByAddress,
+        let checks_paths = match &mut side {
+            EndpointSide::Server { establish } => establish.path_check().is_some(),
+            EndpointSide::Client { .. } => false,
+        };
+        let routes = if checks_paths {
+            PeerRoutes::ById(BTreeMap::new())
+        } else {
+            PeerRoutes::ByAddress(BTreeMap::new())
         };
         Self {
             setup,
             side,
-            routing,
+            routes,
             own: None,
             ended_uncarried: BTreeMap::new(),
             peers: Vec::new(),
             free: Vec::new(),
-            routes: BTreeMap::new(),
             timers: BinaryHeap::new(),
             next_id: 0,
             news: VecDeque::new(),
+            outbound: Vec::new(),
             conditioner,
             backlog: VecDeque::new(),
             establishing: Establishing::default(),
             transmits: Vec::new(),
-            time: EndpointTime::Driven(Instant::ZERO),
+            latest: Instant::ZERO,
             ended: false,
             opened: false,
             sleeps_to: SleepsTo::Unknown,
@@ -239,12 +298,12 @@ impl<C: Carrier> EndpointCore<C> {
         next
     }
 
-    /// Whether the frame's work needs the IO thread awake: it ended the endpoint, or left it a
-    /// deadline earlier than the one the thread sleeps to, as quinn's driver moves its timer only
-    /// when `poll_timeout` changes (11-net-stack/packet-session.md, The IO thread wakes only for a
-    /// deadline it does not know).
+    /// Whether the frame's work needs the pass awake: it sealed datagrams for it to send, ended
+    /// the endpoint, or left it a deadline earlier than the one the thread sleeps to, as quinn's
+    /// driver moves its timer only when `poll_timeout` changes (11-net-stack/packet-session.md,
+    /// The IO thread wakes only for a send or a deadline it does not know).
     pub(crate) fn is_wake_due(&self) -> bool {
-        if self.ended {
+        if self.ended || !self.outbound.is_empty() {
             return true;
         }
         match (self.sleeps_to, self.next_deadline()) {
@@ -255,61 +314,64 @@ impl<C: Carrier> EndpointCore<C> {
         }
     }
 
-    pub const fn is_ended(&self) -> bool {
+    pub(crate) const fn is_ended(&self) -> bool {
         self.ended
     }
 
-    pub const fn is_client(&self) -> bool {
+    pub(crate) const fn is_client(&self) -> bool {
         matches!(self.side, EndpointSide::Client { .. })
     }
 
-    pub fn now(&self) -> Instant {
-        self.time.now()
+    /// The moment an entry that named `now` runs at: no earlier than the last.
+    fn at(&mut self, now: Instant) -> Instant {
+        self.latest = self.latest.max(now);
+        self.latest
     }
 
-    pub const fn set_time(&mut self, time: EndpointTime) {
-        self.time = time;
-    }
-
-    /// Starts the endpoint: a client connects to its server, its packet session carried by
-    /// `carrier`, and a server accepts.
-    pub fn start(&mut self, carrier: C, out: &mut Vec<Outbound>) {
-        let now = self.now();
+    /// Starts the endpoint at `now`: a client connects to its server, its packet session the
+    /// host's to carry as `carrier` learns a failed connect, and a server accepts. What its
+    /// establishment made opens at the next pass, which knows the IO's MTU.
+    pub(crate) fn start(&mut self, now: Instant, carrier: C) {
+        let now = self.at(now);
         self.own = Some(carrier);
         match &mut self.side {
             EndpointSide::Client { server, establish } => {
-                // A client that connects again drops its last packet session, closing or not: the
-                // new one's datagrams come from the same address.
+                // A client that connects again drops its last packet session, closing or not, and
+                // one its last connect made that no pass opened: the new one's datagrams come
+                // from the same address. What the host has not heard of the last connect goes
+                // with it, as its carrier is the new one's.
                 self.free.clear();
                 for peer in self.peers.drain(..).flatten() {
                     establish.ended(peer.route);
                 }
+                for established in self.establishing.established.drain(..) {
+                    establish.ended(established.route);
+                }
+                self.establishing.failed = None;
+                self.news.clear();
+                self.ended_uncarried.clear();
                 self.routes.clear();
                 self.timers.clear();
                 establish.connect(now, *server, &mut self.establishing);
             }
             EndpointSide::Server { establish } => establish.accept(),
         }
-        self.apply_establishing(now, out);
+        self.outbound.append(&mut self.establishing.outbound);
     }
 
-    /// Stops the endpoint as its entity unlinks: its establishment abandons what it has under
-    /// way, and each packet session the host has not heard of closes with `code`, its news gone,
-    /// so nothing links after the unlink (11-net-stack/connection.md, An unlink abandons an
+    /// Stops the endpoint at `now` as its entity unlinks: its establishment abandons what it has
+    /// under way, and each packet session the host has not heard of closes with `code`, its news
+    /// gone, so nothing links after the unlink (11-net-stack/connection.md, An unlink abandons an
     /// establishment, by a trait method with no default).
-    pub fn stop(&mut self, code: AppCode, out: &mut Vec<Outbound>) {
+    pub(crate) fn stop(&mut self, now: Instant, code: AppCode) {
+        let now = self.at(now);
         self.abandon();
-        out.append(&mut self.establishing.outbound);
+        self.outbound.append(&mut self.establishing.outbound);
         let news = self.news.len();
         for _ in 0..news {
             match self.news.pop_front() {
-                Some(News::Linked { key, .. }) => {
-                    // No carry comes for it, so its end keeps no reason for one.
-                    if let Some(peer) = self.peer(key) {
-                        peer.carried = true;
-                    }
-                    self.close(key, code, out);
-                }
+                // No carry comes for it, so its end keeps no reason for one.
+                Some(News::Linked { key, .. }) => self.close(now, key, code),
                 Some(ended @ News::Ended { .. }) => self.news.push_back(ended),
                 None => unreachable!("the news held as many"),
             }
@@ -317,9 +379,14 @@ impl<C: Carrier> EndpointCore<C> {
     }
 
     /// Has the establishment abandon what it has under way, its last words left in
-    /// `establishing.outbound`.
+    /// `establishing.outbound`; what it made that no pass opened goes with it.
     fn abandon(&mut self) {
-        self.side.establish().abandon(&mut self.establishing);
+        let establish = self.side.establish();
+        for established in self.establishing.established.drain(..) {
+            establish.ended(established.route);
+        }
+        self.establishing.failed = None;
+        establish.abandon(&mut self.establishing);
         debug_assert!(
             self.establishing.established.is_empty(),
             "an abandoned establishment establishes nothing"
@@ -330,40 +397,50 @@ impl<C: Carrier> EndpointCore<C> {
         );
     }
 
-    /// One hold's pass: the datagrams it kept and `datagrams` the IO gave, in order up to a
-    /// handshake's start, then the packet sessions due, at most a batch of them together; what
-    /// goes out is appended to `out`, and what it did not reach waits for the pass's next hold
-    /// (11-net-stack/packet-session.md, A hold starts at most one handshake;
-    /// 11-net-stack/packet-session.md, A pass opens a bounded batch under each hold of the lock).
-    pub(crate) fn pass(
-        &mut self,
-        datagrams: &mut Vec<Datagram>,
-        out: &mut Vec<Outbound>,
-    ) -> HoldRest {
-        let now = self.now();
+    /// Takes the datagrams the IO gave, `datagrams`, at `now`, for the holds' passes to route:
+    /// through the conditioner, where the endpoint has one.
+    pub(crate) fn intake(&mut self, now: Instant, datagrams: &mut Vec<Datagram>) {
+        let now = self.at(now);
         if let Some(conditioner) = &mut self.conditioner {
             for datagram in datagrams.drain(..) {
                 let bytes = datagram.payload.len();
                 conditioner.condition_packet(datagram, bytes, now);
             }
+        } else {
+            self.backlog.extend(datagrams.drain(..));
+        }
+    }
+
+    /// One hold's pass at `now`: the datagrams it holds, in order up to a handshake's start, then
+    /// the packet sessions due, at most a batch of them together. What it and the frame's steps
+    /// since the last hold sealed is appended to `out`, and what it did not reach waits for the
+    /// pass's next hold. A packet session that opens reads its MTU from `mtu`, the IO's
+    /// (11-net-stack/packet-session.md, A hold starts at most one handshake;
+    /// 11-net-stack/packet-session.md, A pass opens a bounded batch under each hold of the lock).
+    pub(crate) fn pass(
+        &mut self,
+        now: Instant,
+        mtu: &dyn Fn(SocketAddr) -> NonZeroUsize,
+        out: &mut Vec<Outbound>,
+    ) -> HoldRest {
+        let now = self.at(now);
+        if let Some(conditioner) = &mut self.conditioner {
             while let Some(datagram) = conditioner.pop_packet(now) {
                 self.backlog.push_back(datagram);
             }
-        } else {
-            self.backlog.extend(datagrams.drain(..));
         }
         let mut room = HOLD_BATCH - DUE_SHARE;
         while room > 0
             && let Some(datagram) = self.backlog.pop_front()
         {
             room -= 1;
-            if self.route(now, datagram, out) == ReadCost::Handshake {
+            if self.route(now, datagram, mtu) == ReadCost::Handshake {
                 room = 0;
             }
         }
         self.side.establish().poll(now, &mut self.establishing);
-        self.apply_establishing(now, out);
-        self.poll_due(now, room + DUE_SHARE, out);
+        self.apply_establishing(now, mtu);
+        self.poll_due(now, room + DUE_SHARE);
         debug_assert!(
             self.peers
                 .iter()
@@ -374,19 +451,21 @@ impl<C: Carrier> EndpointCore<C> {
                     .is_none_or(|due| at <= due))),
             "each packet session's timer is due at or before its next deadline"
         );
+        out.append(&mut self.outbound);
         HoldRest {
             datagrams: self.backlog.len(),
             due: self
                 .timers
                 .peek()
                 .is_some_and(|&Reverse(timer)| timer.at <= now),
+            host_due: core::mem::take(&mut self.opened) || !self.news.is_empty(),
         }
     }
 
     /// Polls the packet sessions due at `now` in the order of their deadlines, at most `room` of
     /// their timers. A poll leaves a packet session's next deadline after `now`, or ends it, so
     /// a pass polls each once.
-    fn poll_due(&mut self, now: Instant, room: usize, out: &mut Vec<Outbound>) {
+    fn poll_due(&mut self, now: Instant, room: usize) {
         for _ in 0..room {
             let Some(&Reverse(PollTimer { at, key })) = self.timers.peek() else {
                 break;
@@ -407,15 +486,19 @@ impl<C: Carrier> EndpointCore<C> {
             peer.scheduled = None;
             peer.packet_session.poll(now, &mut self.transmits);
             Self::check_path(peer, now);
-            Self::flush(peer, &mut self.transmits, out);
+            Self::flush(peer, &mut self.transmits, &mut self.outbound);
             if let Some(reason) = peer.packet_session.ended() {
-                if let Some(carrier) = peer.carrier {
-                    self.news.push_back(News::Ended { carrier, reason });
-                } else if !peer.carried {
-                    self.ended_uncarried.insert(key, reason);
+                match peer.carry {
+                    Carry::Carried(carrier) => {
+                        self.news.push_back(News::Ended { carrier, reason });
+                    }
+                    Carry::Pending => {
+                        self.ended_uncarried.insert(key, reason);
+                    }
+                    Carry::Released => {}
                 }
                 self.side.establish().ended(peer.route);
-                self.routes.remove(&peer.route_key());
+                self.routes.remove(peer.route, peer.address);
                 *slot = None;
                 self.free.push(key.slot);
             } else {
@@ -444,7 +527,12 @@ impl<C: Carrier> EndpointCore<C> {
     }
 
     /// Hands `datagram` to the establishment or to its packet session: what the read cost.
-    fn route(&mut self, now: Instant, datagram: Datagram, out: &mut Vec<Outbound>) -> ReadCost {
+    fn route(
+        &mut self,
+        now: Instant,
+        datagram: Datagram,
+        mtu: &dyn Fn(SocketAddr) -> NonZeroUsize,
+    ) -> ReadCost {
         let Some(&first) = datagram.payload.first() else {
             return ReadCost::Light;
         };
@@ -453,47 +541,39 @@ impl<C: Carrier> EndpointCore<C> {
                 .side
                 .establish()
                 .receive(now, datagram, &mut self.establishing);
-            self.apply_establishing(now, out);
+            self.apply_establishing(now, mtu);
             return cost;
         }
-        self.deliver(now, datagram, out);
+        self.deliver(now, datagram, mtu);
         ReadCost::Light
     }
 
     /// Hands a packet session's `datagram` to the packet session its route names, or one that a
     /// server takes new.
-    fn deliver(&mut self, now: Instant, datagram: Datagram, out: &mut Vec<Outbound>) {
+    fn deliver(
+        &mut self,
+        now: Instant,
+        datagram: Datagram,
+        mtu: &dyn Fn(SocketAddr) -> NonZeroUsize,
+    ) {
+        let slot = match self.routes.find(&datagram) {
+            Routed::To(slot) => slot,
+            Routed::Unread => return,
+            Routed::Unknown => {
+                let EndpointSide::Server { establish } = &mut self.side else {
+                    return;
+                };
+                establish.unknown(now, &datagram, &mut self.establishing);
+                self.apply_establishing(now, mtu);
+                let Routed::To(slot) = self.routes.find(&datagram) else {
+                    return;
+                };
+                slot
+            }
+        };
         let from = datagram.from;
-        let route = if self.routing == Routing::ById {
-            let Some(id) = datagram
-                .payload
-                .first_chunk()
-                .and_then(|bytes| ConnectionId::from_bytes(*bytes))
-            else {
-                return;
-            };
-            Some(id)
-        } else {
-            None
-        };
-        let route_key = route.map_or(RouteKey::Address(from), RouteKey::Id);
-        let slot = if let Some(&slot) = self.routes.get(&route_key) {
-            slot
-        } else {
-            let EndpointSide::Server { establish } = &mut self.side else {
-                return;
-            };
-            establish.unknown(now, &datagram, &mut self.establishing);
-            self.apply_establishing(now, out);
-            let Some(&slot) = self.routes.get(&route_key) else {
-                return;
-            };
-            slot
-        };
         let mut payload = datagram.payload;
-        if route.is_some() {
-            payload.advance(ConnectionId::LEN);
-        }
+        payload.advance(self.routes.prefix_len());
         let peer = self.peers[slot]
             .as_mut()
             .expect("a slot that routes holds a peer");
@@ -529,16 +609,16 @@ impl<C: Carrier> EndpointCore<C> {
                 .start_challenge(now, data, &mut self.transmits);
         }
         Self::check_path(peer, now);
-        Self::flush(peer, &mut self.transmits, out);
+        Self::flush(peer, &mut self.transmits, &mut self.outbound);
         Self::schedule(peer, &mut self.timers, now);
     }
 
     /// Hands the establishment's output on: its datagrams go out, each packet session it made takes
     /// a slot, and a failed connect ends the client's carrier.
-    fn apply_establishing(&mut self, now: Instant, out: &mut Vec<Outbound>) {
-        out.append(&mut self.establishing.outbound);
+    fn apply_establishing(&mut self, now: Instant, mtu: &dyn Fn(SocketAddr) -> NonZeroUsize) {
+        self.outbound.append(&mut self.establishing.outbound);
         for established in core::mem::take(&mut self.establishing.established) {
-            self.open(now, established, out);
+            self.open(now, established, mtu);
         }
         if let Some(reason) = self.establishing.failed.take()
             && self.is_client()
@@ -548,9 +628,14 @@ impl<C: Carrier> EndpointCore<C> {
         }
     }
 
-    fn open(&mut self, now: Instant, established: Established, out: &mut Vec<Outbound>) {
+    fn open(
+        &mut self,
+        now: Instant,
+        established: Established,
+        mtu: &dyn Fn(SocketAddr) -> NonZeroUsize,
+    ) {
         let Established {
-            peer,
+            peer: address,
             local,
             protection,
             prefix,
@@ -572,32 +657,29 @@ impl<C: Carrier> EndpointCore<C> {
         // Each end's first packet tells its peer the packet session is open: a client's server
         // spawns its link, and a server's client stops sending its handshake's end.
         packet_session.ping(now, &mut self.transmits);
-        let carrier = self.own.filter(|_| self.is_client());
         let mut peer = Peer {
             packet_session,
             key,
             reset_token,
-            address: peer,
+            address,
             local,
             candidate: None,
             route,
-            carrier,
-            carried: carrier.is_some(),
-            mtu: 0,
+            carry: Carry::Pending,
+            mtu: mtu(address),
             scheduled: None,
         };
-        Self::flush(&peer, &mut self.transmits, out);
+        Self::flush(&peer, &mut self.transmits, &mut self.outbound);
         Self::schedule(&mut peer, &mut self.timers, now);
         self.news.push_back(News::Linked {
             key,
-            address: peer.address,
+            address,
             binding,
         });
-        let replaced = self.routes.insert(peer.route_key(), slot);
-        debug_assert!(replaced.is_none(), "one packet session holds each route");
+        self.routes.insert(route, address, slot);
         self.peers[slot] = Some(peer);
         for datagram in early {
-            self.deliver(now, datagram, out);
+            self.deliver(now, datagram, mtu);
         }
     }
 
@@ -636,31 +718,6 @@ impl<C: Carrier> EndpointCore<C> {
         }
     }
 
-    /// Whether the host has work: news it has not taken, or a payload a packet session opened
-    /// since it was last asked, which it then forgets. The IO thread wakes the host's frame on it.
-    pub(crate) fn take_host_due(&mut self) -> bool {
-        let opened = core::mem::replace(&mut self.opened, false);
-        opened || !self.news.is_empty()
-    }
-
-    /// The oldest news the host has not taken.
-    pub fn next_news(&mut self) -> Option<News<C>> {
-        self.news.pop_front()
-    }
-
-    /// Records that `carrier` carries the packet session `key` names, whose datagrams the IO
-    /// carries at most `mtu` bytes; the reason it ended, when it ended before its carry, for the
-    /// host to unlink `carrier` by.
-    pub fn carry(&mut self, key: PeerKey, carrier: C, mtu: usize) -> Option<UnlinkReason> {
-        let Some(peer) = self.peer(key) else {
-            return self.ended_uncarried.remove(&key);
-        };
-        peer.carrier = Some(carrier);
-        peer.carried = true;
-        peer.mtu = mtu;
-        None
-    }
-
     fn peer(&mut self, key: PeerKey) -> Option<&mut Peer<C>> {
         self.peers
             .get_mut(key.slot)
@@ -668,107 +725,121 @@ impl<C: Carrier> EndpointCore<C> {
             .filter(|peer| peer.key == key)
     }
 
-    /// Each packet session a carrier carries, with its carrier.
-    pub fn carried(&self) -> impl Iterator<Item = (PeerKey, C)> + '_ {
-        self.peers
-            .iter()
-            .flatten()
-            .filter_map(|peer| peer.carrier.map(|carrier| (peer.key, carrier)))
-    }
-
-    /// Hands the host's queues of packet session `key` what its packet session has for them, its
-    /// datagrams at most the MTU its carry named.
-    pub fn hand_over(&mut self, key: PeerKey, queues: &mut PacketSessionQueues) {
-        let now = self.now();
-        if let Some(peer) = self.peer(key) {
-            debug_assert!(
-                peer.carrier.is_some(),
-                "a host hands over a packet session it carries"
-            );
-            peer.packet_session.hand_over(queues, peer.mtu, now);
+    /// The frame's first step at `now`: each packet session a carrier carries hands the host's
+    /// queues of it what it has, and the host hears the news, each open of which it carries.
+    pub(crate) fn frame_start(&mut self, now: Instant, host: &mut impl Host<C>) {
+        let now = self.at(now);
+        for peer in self.peers.iter_mut().flatten() {
+            if let Carry::Carried(carrier) = peer.carry
+                && let Some(queues) = host.queues(carrier)
+            {
+                peer.packet_session.hand_over(queues, peer.mtu.get(), now);
+            }
+        }
+        while let Some(news) = self.news.pop_front() {
+            match news {
+                News::Linked {
+                    key,
+                    address,
+                    binding,
+                } => host.linked(OpenedSession {
+                    core: self,
+                    now,
+                    key,
+                    address,
+                    binding,
+                }),
+                News::Ended { carrier, reason } => host.ended(carrier, reason),
+            }
         }
     }
 
-    /// Takes what the host's queues of packet session `key` give, and appends what goes out to
-    /// `out`.
-    pub fn take_over(
-        &mut self,
-        key: PeerKey,
-        queues: &mut PacketSessionQueues,
-        out: &mut Vec<Outbound>,
-    ) {
-        let now = self.now();
-        let Some(slot) = self.peers.get_mut(key.slot) else {
-            return;
-        };
-        let Some(peer) = slot.as_mut().filter(|peer| peer.key == key) else {
-            return;
-        };
-        peer.packet_session
-            .take_over(queues, now, &mut self.transmits);
-        Self::flush(peer, &mut self.transmits, out);
-        Self::schedule(peer, &mut self.timers, now);
+    /// The frame's last step at `now`: each packet session a carrier carries takes what the
+    /// host's queues of it give, and seals what goes out for the pass to send.
+    pub(crate) fn frame_end(&mut self, now: Instant, host: &mut impl Host<C>) {
+        let now = self.at(now);
+        for peer in self.peers.iter_mut().flatten() {
+            if let Carry::Carried(carrier) = peer.carry
+                && let Some(queues) = host.queues(carrier)
+            {
+                peer.packet_session
+                    .take_over(queues, now, &mut self.transmits);
+                Self::flush(peer, &mut self.transmits, &mut self.outbound);
+                Self::schedule(peer, &mut self.timers, now);
+            }
+        }
     }
 
-    /// Closes packet session `key` with `code`, which then answers its peer for a while with no
-    /// carrier: a link its own end closed has no loss to tell.
-    pub(crate) fn close(&mut self, key: PeerKey, code: AppCode, out: &mut Vec<Outbound>) {
-        let now = self.now();
+    /// Closes packet session `key` with `code` at `now`, which then answers its peer for a while
+    /// with no carrier: a link its own end closed has no loss to tell.
+    pub(crate) fn close(&mut self, now: Instant, key: PeerKey, code: AppCode) {
+        let now = self.at(now);
         let Some(slot) = self.peers.get_mut(key.slot) else {
             return;
         };
         let Some(peer) = slot.as_mut().filter(|peer| peer.key == key) else {
             return;
         };
-        peer.carrier = None;
+        peer.carry = Carry::Released;
         peer.packet_session.close(now, code, &mut self.transmits);
-        Self::flush(peer, &mut self.transmits, out);
+        Self::flush(peer, &mut self.transmits, &mut self.outbound);
         Self::schedule(peer, &mut self.timers, now);
     }
 
     /// Ends every packet session as the IO failed: the host's own carrier learns it, a client's
-    /// that still connects among them, then each other carrier of one, and one the host carries
-    /// next; and the pass ends.
+    /// that still connects among them, then each other carrier of one, and a server's that the
+    /// host carries next; and the pass ends.
     pub(crate) fn fail(&mut self) {
         self.ended = true;
-        // The IO that failed sends no establishment's last word.
+        // The IO that failed sends nothing more, an establishment's last word among it.
         self.abandon();
         self.establishing.outbound.clear();
+        self.outbound.clear();
         self.free.clear();
         let reason = UnlinkReason::SocketFailed;
-        if let Some(carrier) = self.own {
+        // The own carrier learns it once: a frame's pass over a failed IO fails again each
+        // frame, until a start names the carrier again.
+        let own = self.own.take();
+        if let Some(carrier) = own {
             self.news.push_back(News::Ended { carrier, reason });
         }
+        // A client's one packet session is its own carrier's, which the line above told.
+        let client = self.is_client();
         for peer in self.peers.drain(..).flatten() {
-            match peer.carrier {
-                Some(carrier) if Some(carrier) != self.own => {
+            match peer.carry {
+                Carry::Carried(carrier) if Some(carrier) != own => {
                     self.news.push_back(News::Ended { carrier, reason });
                 }
-                Some(_) => {}
-                None if !peer.carried => {
+                Carry::Pending if !client => {
                     self.ended_uncarried.insert(peer.key, reason);
                 }
-                None => {}
+                Carry::Carried(_) | Carry::Pending | Carry::Released => {}
             }
         }
         self.routes.clear();
         self.timers.clear();
     }
 
-    /// Closes every packet session with `AppCode::DROPPED`, takes no new one, and lets the pass
-    /// end.
-    pub fn close_all(&mut self, out: &mut Vec<Outbound>) {
-        let now = self.now();
+    /// Closes every packet session with `AppCode::DROPPED` at the latest moment an entry named,
+    /// as the endpoint drops, takes no new one, and lets the pass end once it sent the closes.
+    pub(crate) fn close_all(&mut self) {
+        let now = self.latest;
         self.ended = true;
         self.abandon();
-        out.append(&mut self.establishing.outbound);
+        self.outbound.append(&mut self.establishing.outbound);
         for peer in self.peers.iter_mut().flatten() {
-            peer.carrier = None;
+            peer.carry = Carry::Released;
             peer.packet_session
                 .close(now, AppCode::DROPPED, &mut self.transmits);
-            Self::flush(peer, &mut self.transmits, out);
+            Self::flush(peer, &mut self.transmits, &mut self.outbound);
             Self::schedule(peer, &mut self.timers, now);
         }
+    }
+
+    /// Moves what the frame's steps sealed since the last hold to `out`, for a pass that ends to
+    /// send.
+    pub(crate) fn take_outbound(&mut self, out: &mut Vec<Outbound>) {
+        out.append(&mut self.outbound);
     }
 
     /// The earliest moment the pass has work: a packet session's timer, the establishment's, or a
@@ -792,16 +863,16 @@ impl<C: Carrier> EndpointCore<C> {
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
     use crate::carrier::Carrier;
-    use crate::endpoint_core::EndpointCore;
+    use crate::endpoint_core::{Carry, EndpointCore};
     use crate::packet_session::internals::PacketSessionCounts;
 
     impl<C: Carrier> EndpointCore<C> {
         /// The counts of the packet session that `carrier` carries.
-        pub fn packet_session_counts(&self, carrier: C) -> Option<PacketSessionCounts> {
+        pub(crate) fn packet_session_counts(&self, carrier: C) -> Option<PacketSessionCounts> {
             self.peers
                 .iter()
                 .flatten()
-                .find(|peer| peer.carrier == Some(carrier))
+                .find(|peer| peer.carry == Carry::Carried(carrier))
                 .map(|peer| peer.packet_session.counts())
         }
     }

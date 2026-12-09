@@ -102,7 +102,7 @@ impl ServerLoad {
         for _ in 0..links {
             let pair = network.pair(DuplexModel::default(), seed.split());
             ids.push(pair.server.link());
-            server.io().add(pair.server);
+            server.handle().add(pair.server);
             let client = TestLink::client(TestLink::setup()).emulated(pair.client, seed.split());
             clients.push(PlainHost::driven(client));
         }
@@ -272,7 +272,7 @@ impl ServerLoad {
 
     fn advance(&mut self, by: Duration) {
         self.now += by;
-        self.network.set_time(self.now);
+        self.network.set_time(self.instant());
     }
 
     /// Each client's frame, then the server's.
