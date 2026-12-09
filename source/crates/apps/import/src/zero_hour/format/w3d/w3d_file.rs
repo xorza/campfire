@@ -127,7 +127,13 @@ mod tests {
         assert_eq!(file.emitters, ["spray"]);
         assert!(file.meshes.is_empty() && file.hierarchies.is_empty() && file.hlods.is_empty());
         assert!(file.take_animation("tank_fire").is_none());
-        assert_eq!(file.take_animation("tank_skl.tank_fire").unwrap().frames, 2);
+        assert_eq!(
+            file.take_animation("tank_skl.tank_fire")
+                .unwrap()
+                .frames
+                .get(),
+            2
+        );
         assert!(file.take_animation("tank_skl.tank_fire").is_none());
         // A size past the end, and a head of fewer than 8 bytes.
         let mut long = chunk(0x2C0, false, &[1, 2, 3]);

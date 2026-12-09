@@ -39,6 +39,9 @@ pub enum W3dError {
     /// An animation has no frame, or a rate of none a second.
     #[error("an animation has no frame or a rate of 0")]
     Timing,
+    /// An animation has more frames than a raw channel's 16 bits name.
+    #[error("an animation has {0} frames")]
+    Frames(u32),
     /// An animation's channel is of a type the importer does not convert, as an Euler turn, or
     /// of other than its type's floats a key.
     #[error("a channel is of type {kind} and {len} floats a key")]

@@ -7310,41 +7310,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 9: Animation frames and keys
-
-Area: The importer's file formats. Removes: R1, R6.
-
-Files: `apps/import/src/zero_hour/format/w3d/w3d_animation/mod.rs`, `.../w3d_animation/tests.rs`, `apps/import/src/zero_hour/format/w3d/error.rs`, `apps/import/src/zero_hour/animation_import/mod.rs`, `.../animation_import/linear_track.rs`, `.../animation_import/tests.rs`, `apps/import/src/zero_hour/model_assets.rs`, `docs/design/model-meshes.md`, `.notes/ISSUES.md`
-Needs: nothing
-A W3D file of a hundred bytes no longer ends an import; first, as it is the one fault that takes the machine down.
-- [ ] `apps/import/src/zero_hour/format/w3d/w3d_animation/mod.rs:105-111`, `:160-165`, `:205-228`. **Bug,
-  verified.** `animation.frames = header.cursor.u32()?` is checked only against 0, and `named` builds an animation
-  of 0 frames and rate 0 that two readers then fill. Target: `AnimationHeader::read` and `FrameCount`;
-  `W3dAnimation::named` and `check_timing` go. Test: in `w3d_animation/tests.rs`, a raw header of 65,537 frames
-  gives `Err(W3dError::Frames(65_537))`, of `0xFFFF_FFFF` the same with its count, of 65,536 reads, of 0 frames or
-  rate 0 gives `Err(W3dError::Timing)`; the same four for a compressed header.
-- [ ] `apps/import/src/zero_hour/format/w3d/w3d_animation/mod.rs:268-279`, `:352-361`. **Bug, verified.**
-  `Self::Frames(_) => (0..=last).collect()` gives a raw channel a key at every frame of the animation, and
-  `hidden_runs` walks `0..frames`: 16 GiB and 2^32 steps for a stated count of `0xFFFF_FFFF`. Target: `FrameKeys`
-  with `count`, `MotionKeys::key_frames(FrameCount)`, `hidden_runs(FrameCount)` by ranges. Test: an animation of
-  65,536 frames with one X channel of first 2 and one value gives `key_frames == [1, 2, 3]`; of first 0 and three
-  values over 3 frames gives `[0, 1, 2]`; a visibility channel of first 10, three bits shown, hidden, shown, over
-  100 frames gives `[[11, 12]]` with default shown and `[[0, 10], [11, 12], [13, 100]]` with default hidden.
-- [ ] `apps/import/src/zero_hour/animation_import/mod.rs:118-123`, `:148-200`. **Bug, verified.** `moves` pours
-  `keys.key_frames(frames)` into a `BTreeSet` and samples every frame; `turns` the same. This is also the open
-  item of `.notes/ISSUES.md` that begins "**Import.** An animation file holds a key for every frame of a channel
-  that does not change". Target: `moves` and `turns` sample at the channels' key frames with 0 and
-  `frames.last()`, pass the samples through `LinearTrack::of`, and `track` takes the `LinearTrack`; `frames - 1`
-  becomes `frames.last()` here and in `AnimationEnds::of`. Test: in `animation_import/tests.rs`, 10 frames at rate
-  30, pivot 1 with an X channel of first 0 and ten values of 5.0 writes a move track of times `[0.0, 0.3]`; an X
-  channel of first 0 and values `[0, 0, 1, 1, 1, 2]` writes frames `[0, 1, 2, 4, 5, 6, 9]`; in `linear_track.rs`,
-  keys `a a a a b` at frames 0 to 4 keep frames `[0, 3, 4]`, one key keeps itself, and a key of `-0.0` between
-  two of `0.0` is kept.
-- [ ] `docs/design/model-meshes.md`, the bullet "The JSON and the animations stay as they are"; `.notes/ISSUES.md`.
-  The document says the animations stay as they are and the issue log holds them. Target: the bullet names the
-  JSON alone; a bullet "A track holds the keys a line needs" joins the document with its refusals as DECISIONS
-  gives them; the issue's item is deleted. Test: the `rules` test of citations passes.
-
 ## Batch 10: The MCP server's game task
 
 Area: The client's UI and the small apps. Removes: R1, R4, R6, R7, R8.
@@ -11146,6 +11111,16 @@ Moves and renames alone, last so no other batch edits a file that moves.
   registry whose links could hold more than `HELD_MAX`, 4 MiB.
 - **Batch 8, the fixture's channel** (`network/net-channels/src/fixtures.rs`). The channel of a one-channel test is
   `LoneChannel`: net-transport's fixtures declare a `TestChannel`, and a type name keeps one meaning.
+
+- **Batch 9, a track's writer** (`apps/import/src/zero_hour/animation_import/mod.rs`). Built: `moves` and `turns`
+  make a `LinearTrack` and give `track` its frames and the accessor of its values, in place of the target's `track`
+  that takes the `LinearTrack`: the values of a move and of a turn go through two writers of the GLB builder, of
+  three floats and of four, which a `track` over either would choose between. The decision's source is glTF's
+  linear sampler alone; the unverified note on gltfpack is left out.
+- **Batch 9, an animation's header** (`apps/import/src/zero_hour/format/w3d/w3d_animation/mod.rs`). Built:
+  `AnimationHeader` also holds the `version` a raw animation's pivots shift by, and no `ChannelEnds` error is added,
+  as its item names `Frames` and `Timing` alone. The frame count's source is the header's own fields in GeneralsX's
+  `w3d_file.h`, a `uint32` of frames beside a channel's `uint16` first and last, which was read.
 
 ## Declined
 

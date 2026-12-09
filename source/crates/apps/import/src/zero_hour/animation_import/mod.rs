@@ -12,12 +12,15 @@ use crate::gltf::glb_builder::GlbBuilder;
 use crate::pose::RigidPose;
 use crate::quaternion::Quaternion;
 use crate::zero_hour::animation_drop_cause::AnimationDropCause;
+use crate::zero_hour::animation_import::linear_track::LinearTrack;
 use crate::zero_hour::axes;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::w3d::hierarchy::{Hierarchy, Pivot};
-use crate::zero_hour::format::w3d::w3d_animation::{PivotChannels, W3dAnimation};
+use crate::zero_hour::format::w3d::w3d_animation::{MotionKeys, PivotChannels, W3dAnimation};
 use crate::zero_hour::model_assets::ModelAssets;
 use crate::zero_hour::pivot_nodes::PivotNodes;
+
+mod linear_track;
 
 /// What an animation's name gives: its glTF and its poses at its ends, or why the import drops
 /// it.
@@ -103,8 +106,9 @@ impl<'a> AnimationBuilder<'a> {
     /// The glTF of the animation on `hierarchy`, its own (09-zero-hour.md, An animation is a
     /// glTF file of its own): the hierarchy's pivot nodes, then for each pivot past the root, which
     /// `Anim_Update` places by its parent's alone, a track of its moves and one of its turns,
-    /// each a key at each frame its channels' keys fall on and at its last frame; a pivot of no
-    /// channel, a key of its pose at its first frame and at its last. A key's pose is
+    /// each of the keys a line needs of its channels' key frames, its first frame and its last
+    /// (model-meshes.md, A track holds the keys a line needs); a pivot of no channel, a key of
+    /// its pose at its first frame and at its last. A key's pose is
     /// `Anim_Update`'s, its pivot's pose, then the channels' move, then their turn, on glTF's
     /// axes; each pivot's visibility is in the animation's extras.
     fn build(mut self, hierarchy: &Hierarchy) -> GlbBuilder {
@@ -125,8 +129,8 @@ impl<'a> AnimationBuilder<'a> {
             }
         }
         let extras = AnimationExtras {
-            frames: animation.frames,
-            rate: animation.rate,
+            frames: animation.frames.get(),
+            rate: animation.rate.get(),
             hidden,
         };
         let value = Json::convert(&extras).expect("an animation's extras are a JSON object");
@@ -147,39 +151,41 @@ impl<'a> AnimationBuilder<'a> {
 
     /// The track of `pivot`'s moves, of `channels`, on `node`.
     fn moves(&mut self, pivot: &Pivot, channels: &PivotChannels, node: Index<Node>) {
-        let frames = self.animation.frames;
-        let mut key_frames = BTreeSet::from([0, frames - 1]);
-        for keys in channels.moves.iter().flatten() {
-            key_frames.extend(keys.key_frames(frames));
-        }
-        let key_frames: Vec<u32> = key_frames.into_iter().collect();
-        let moves: Vec<[f32; 3]> = key_frames
-            .iter()
-            .map(|&frame| axes::y_up(moved(pivot, channels, frame).to_array()))
-            .collect();
-        let output = self.glb.moves(&moves);
-        self.track(key_frames, output, target(node, Property::Translation));
+        let key_frames = self.key_frames(channels.moves.iter().flatten());
+        let LinearTrack { frames, values } = LinearTrack::of(key_frames.into_iter().map(|frame| {
+            let moved = axes::y_up(moved(pivot, channels, frame).to_array());
+            (frame, moved)
+        }));
+        let output = self.glb.moves(&values);
+        self.track(frames, output, target(node, Property::Translation));
     }
 
     /// The track of `pivot`'s turns, of `channels`, on `node`.
     fn turns(&mut self, pivot: &Pivot, channels: &PivotChannels, node: Index<Node>) {
+        let key_frames = self.key_frames(&channels.turn);
+        let LinearTrack { frames, values } = LinearTrack::of(key_frames.into_iter().map(|frame| {
+            let turned = axes::y_up_rotation(turned(pivot, channels, frame).to_array());
+            (frame, turned)
+        }));
+        let output = self.glb.turns(&values);
+        self.track(frames, output, target(node, Property::Rotation));
+    }
+
+    /// The frames a track of `channels` is sampled at, rising: each of their key frames, the
+    /// animation's first and its last.
+    fn key_frames<'k>(&self, channels: impl IntoIterator<Item = &'k MotionKeys>) -> BTreeSet<u32> {
         let frames = self.animation.frames;
-        let key_frames = channels.turn.as_ref().map_or_else(
-            || BTreeSet::from([0, frames - 1]).into_iter().collect(),
-            |keys| keys.key_frames(frames),
-        );
-        let turns: Vec<[f32; 4]> = key_frames
-            .iter()
-            .map(|&frame| axes::y_up_rotation(turned(pivot, channels, frame).to_array()))
-            .collect();
-        let output = self.glb.turns(&turns);
-        self.track(key_frames, output, target(node, Property::Rotation));
+        let mut key_frames = BTreeSet::from([0, frames.last()]);
+        for keys in channels {
+            key_frames.extend(keys.key_frames(frames));
+        }
+        key_frames
     }
 
     /// A linear track of `target`, its values `output` at `key_frames`, whose times it shares
     /// with each track of the same frames.
     fn track(&mut self, key_frames: Vec<u32>, output: Index<Accessor>, target: Target) {
-        let rate = self.animation.rate as f32;
+        let rate = self.animation.rate.get() as f32;
         let input = *self.times.entry(key_frames).or_insert_with_key(|frames| {
             let times: Vec<f32> = frames.iter().map(|&frame| frame as f32 / rate).collect();
             self.glb.times(&times)
@@ -223,7 +229,7 @@ impl AnimationEnds {
         };
         Self {
             first: at(0),
-            last: at(animation.frames - 1),
+            last: at(animation.frames.last()),
         }
     }
 }

@@ -61,10 +61,10 @@ fn extras(document: &Root) -> AnimationExtras {
 }
 
 #[test]
-fn a_raw_animation_keys_each_frame_on_its_pivots_and_its_visibility_in_its_extras() {
+fn a_raw_animation_keys_its_pivots_and_its_visibility_in_its_extras() {
     // The pelvis moves along `x` 1 and 2 at frames 1 and 2; the head moves 1 along its parent's
-    // `x` each frame and turns a half turn about `x` at frames 1 and 3; the gun is hidden at
-    // frames 1 and 2.
+    // `x` each frame, which its first frame and its last say, and turns a half turn about `x` at
+    // frames 1 and 3; the gun is hidden at frames 1 and 2.
     let half_x = [1.0, 0.0, 0.0, 0.0];
     let identity = [0.0, 0.0, 0.0, 1.0];
     let turns = [identity, half_x, identity, half_x].concat();
@@ -117,7 +117,7 @@ fn a_raw_animation_keys_each_frame_on_its_pivots_and_its_visibility_in_its_extra
         [
             (1, Property::Translation, dense, pelvis_moves.to_vec()),
             (1, Property::Rotation, ends, identity.repeat(2)),
-            (2, Property::Translation, dense, [-1.0, 0.5, 0.0].repeat(4)),
+            (2, Property::Translation, ends, [-1.0, 0.5, 0.0].repeat(2)),
             (
                 2,
                 Property::Rotation,
@@ -140,6 +140,50 @@ fn a_raw_animation_keys_each_frame_on_its_pivots_and_its_visibility_in_its_extra
         }
     );
     assert_eq!(document.extensions_used, [AnimationExtras::EXTENSION]);
+}
+
+/// A track's times.
+fn times(glb: &GlbBuilder, track: usize) -> Vec<f32> {
+    let input = tracks(glb)[track].2;
+    glb.floats_of(Index::new(u32::try_from(input).unwrap()))
+}
+
+/// The times of `frames` at 30 a second.
+fn at_30(frames: &[u8]) -> Vec<f32> {
+    frames
+        .iter()
+        .map(|&frame| f32::from(frame) / 30.0)
+        .collect()
+}
+
+/// A track holds the keys a line needs. Over 10 frames, a pelvis that moves 5 along `x` at each
+/// frame is two keys, at 0 s and at 9 / 30 = 0.3 s; one that moves 0, 0, 1, 1, 1, 2 from frame 0
+/// keeps frames 0 to 6 but 3, which lies between two keys equal to it, frame 6 being the first
+/// outside the channel, where the move is none, and its last, 9. Its turn, of no channel, is its
+/// two ends.
+#[test]
+fn a_track_drops_the_keys_between_two_equal_to_them() {
+    let constant = glb(&raw(
+        "Man_Idle",
+        "Man_SKL",
+        10,
+        &[channel(1, 0, 1, 0, &[5.0; 10])],
+    ));
+    let (node, property, _, moves) = tracks(&constant)[0].clone();
+    assert_eq!((node, property), (1, Property::Translation));
+    assert_eq!(times(&constant, 0), [0.0, 0.3]);
+    assert_eq!(moves, [5.0, 1.0, 0.0].repeat(2));
+
+    let steps = glb(&raw(
+        "Man_Step",
+        "Man_SKL",
+        10,
+        &[channel(1, 0, 1, 0, &[0.0, 0.0, 1.0, 1.0, 1.0, 2.0])],
+    ));
+    assert_eq!(times(&steps, 0), at_30(&[0, 1, 2, 4, 5, 6, 9]));
+    let along_x: Vec<f32> = tracks(&steps)[0].3.iter().step_by(3).copied().collect();
+    assert_eq!(along_x, [0.0, 0.0, 1.0, 1.0, 2.0, 0.0, 0.0]);
+    assert_eq!(times(&steps, 1), at_30(&[0, 9]));
 }
 
 #[test]

@@ -13,6 +13,5 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 - **Client.** A player who closes the window sends no `LeaveMatch`: the server logs `Disconnected` and holds the player slot for the grace period, where a bot's leave is logged at once.
 - **Client.** A unit disabled by power shows no `Disabled` animation over its bars, as Zero Hour draws: the HUD draws no tag's icon, and the import reads no `Animation2D.ini`.
-- **Import.** An animation file holds a key for every frame of a channel that does not change: of the install's 4,750,273 keys, 267,728 repeat a constant channel's first and 654,927 more lie between two keys equal to them ([Model meshes](../docs/research/model-meshes.md#the-zero-hour-import)).
 - **Import.** China's power plants have no Overcharge (`OverchargeBehavior`): no toggle on their panel, no `EnergyBonus` while it is on, and no drain of their life.
 - **Server.** The stop tests of the server binary, `source/crates/apps/server/tests/stop.rs`, fail a step that takes over 800 ms of wall clock, which a loaded runner reaches with the server sound.
