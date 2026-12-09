@@ -9,7 +9,6 @@ use campfire_net_replication::HistoryComponent;
 
 use crate::correction;
 use crate::mismatch_fn::MismatchFn;
-use crate::prediction_registration;
 use crate::prediction_registry;
 use crate::visual_diff::VisualDiff;
 
@@ -42,7 +41,7 @@ impl<'a, C, M> PredictedComponentRegistration<'a, C, M> {
     where
         C: HistoryComponent,
     {
-        prediction_registration::set_mismatch(self.registration.app, mismatch);
+        prediction_registry::open(self.registration.app).set_mismatch::<C>(mismatch);
         self
     }
 

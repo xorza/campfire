@@ -7311,45 +7311,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 17: Rollback
-
-Area: Networking. Removes: R2, R3, R8, R9.
-
-Files: `network/net-timeline/src/rollback.rs`,
-`network/net-prediction/src/{rollback_plugin,rollback_scan,rollback_check_state,rollback_systems,rollback_setup,locally_predicted,prediction_history,history_receive,tick_period_history,prediction_plugin,prediction_registration,prediction_gate,correction_policy,timeline_switch_plugin,correction,prediction_marker_plugin,prediction_setup,fixtures/steps.rs}`,
-new `rollback_check.rs`, `replay_spawns.rs`, `rollback_replay.rs`; `docs/design/11-net-stack/replication.md`
-Needs: nothing
-- [ ] `network/net-prediction/src/prediction_history/mod.rs:209-221,233-250`, `prediction_plugin.rs:52-55,77-82`,
-  `network/net-prediction/src/rollback_plugin/mod.rs:218-233`. `prune_predicted::<C>` visits every history each frame
-  (8,000 binary searches a frame at 400 units and 10 components, about 0.1 ms, estimated) though a stale front is
-  harmless; the restore clones each state twice. Target: the cut inside `update`; one clone. `prune_confirmed` stays
-  (11-net-stack/replication.md, Each frame prunes every diff receiver to its history's front).
-- [ ] `network/net-prediction/src/prediction_history/mod.rs:89-136`. Six mutators are `pub` with no caller outside the
-  crate, and `add_state`'s order is a `debug_assert!`, so a release build's out-of-order `add` breaks every binary
-  search silently; `get` is at-or-before where `ConfirmedHistory::get_state_at` is exact. Target: `pub(crate)`,
-  `get_at_or_before`.
-- [ ] `network/net-prediction/src/timeline_switch_plugin/tests.rs` (26 tests, no schedule ever runs),
-  `network/net-prediction/src/correction/tests.rs:225`,
-  `network/net-prediction/src/rollback_plugin/tests/mod.rs:357-360,1604-1617,1660-1663,1698-1701`,
-  `network/net-prediction/src/rollback_plugin/tests/pre_spawned.rs`. No timeline switch runs in a schedule;
-  `correct_custom` is exercised only by its panic; three rollback tests apply their expected state by hand before the
-  rollback, so the restore's removal of a live component has no test; no rollback over an unmatched pre-spawn; one
-  test asserts nothing. Target: one stepper test a switch direction; one for `correct_custom`; one over an unmatched
-  pre-spawn; the three lose their manual writes; the last asserts no rollback ran.
-- [ ] `network/net-prediction/src/rollback_plugin/tests/mod.rs:204` and the eight restore tests
-  (`:291,340,476,522,597,1496,1652,1689`),
-  `network/net-prediction/src/timeline_switch_plugin/tests.rs:466-513,694-725`,
-  `network/net-prediction/src/prediction_marker_plugin/tests.rs:359`. 24 of 34 tests start from a connected pair the
-  assertions never read; the restores that assert one value are rows of one table on the bare `rollback_world`; two
-  helpers differ in three lines; one test sits in the wrong crate. Target: the table; one helper;
-  `reinserting_replicate_creates_no_duplicate_entity` to net-replication.
-- [ ] `network/net-prediction/src/prediction_history/tests.rs:366-367,461-462`. Comments that describe code that
-  moved. Target: corrected or deleted.
-- [ ] `correction_policy.rs:57-69`, `prediction_registration.rs:62-109`,
-  `network/net-prediction/src/prediction_gate/mod.rs:6`. Two names for one constructor; the same three
-  `set_marker_fns` calls twice; a forwarder with one caller; a module directory for a three-line `const fn`. Target:
-  `CorrectionPolicy::exponential` alone; `set_receive_fns<C>(app, history, initial)`; `PredictionSetup::predicts`.
-
 ## Batch 18: Server session state
 
 Area: Networking. Removes: R2, R3, R4, R7.
@@ -10904,6 +10865,17 @@ Moves and renames alone, last so no other batch edits a file that moves.
   `ReplaySpawns::list_locally_predicted` in place of its component hook, which made its module and the lists' import
   each other. `RollbackWindow`, `RollbackKind` and `CheckInputs` have files of their own, and `rollback_plugin` stays
   a directory for its stepper tests, its `mod.rs` holding `build` alone.
+
+- **Batch 17, the rest of the rollback.** The predicted history is cut where `update` writes it, and a restore
+  clones once where the predicted history is its source, as for a component no network replicates; where the
+  confirmed history is, two clones stay, as the predicted history and the live component each take a copy of a state
+  a third owner holds. `predicts` is a free function of `prediction_setup`, not an associated one of
+  `PredictionSetup`: it has no receiver and constructs nothing. `PredictionHistory::clear` had no caller and is
+  deleted. Of the restore tests, the four that assert one value are rows of one table of eight on the bare
+  `rollback_world`, which also holds the removal of a live component and an entity kept out of rollbacks; the others
+  stay on the stepper, as they assert what the replay makes of the restored state, which only a client's schedule
+  runs. The two tests of a `ConfirmHistory` with no mapping are one, over both entities, and assert that no rollback
+  ran. One stepper test runs a switch in each direction.
 
 ## Declined
 

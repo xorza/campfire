@@ -5,6 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::FilteredEntityRef;
 use bevy_replicon::prelude::AppMarkerExt;
 use bevy_replicon::shared::replication::diff::Diffable;
+use bevy_replicon::shared::replication::registry::receive_fns::WriteFn;
 use bevy_utils::prelude::DebugName;
 use campfire_net_core::NetTick;
 use campfire_net_frame_interpolation::FrameRegistry;
@@ -16,7 +17,6 @@ use campfire_net_replication::{PreSpawned, PredictedSend};
 use tracing::trace;
 
 use crate::history_receive;
-use crate::mismatch_fn::MismatchFn;
 use crate::prediction_history::PredictionHistory;
 use crate::prediction_plugin;
 use crate::prediction_plugin::{add_non_networked_rollback_systems, add_prediction_systems};
@@ -47,8 +47,8 @@ pub(crate) fn prediction_frame_samples<'w, C: Component>(
         return FrameSamples::NONE;
     };
     FrameSamples {
-        previous: history.get(tick - 1),
-        current: history.get(tick),
+        previous: history.get_at_or_before(tick - 1),
+        current: history.get_at_or_before(tick),
     }
 }
 
@@ -58,22 +58,24 @@ pub(crate) fn register_prediction_fns<C: HistoryComponent>(app: &mut App) {
     prediction_registry::open(app).register::<C>();
 }
 
+/// Sets how `C` is received on a predicted entity: through `initial` where the first value is
+/// the live component too, and through `history` where it goes to the confirmed history alone.
+fn set_receive_fns<C: HistoryComponent>(app: &mut App, history: WriteFn<C>, initial: WriteFn<C>) {
+    let remove = ConfirmedHistory::<C>::receive_removal;
+    app.set_marker_fns::<Predicted, C>(history, remove);
+    app.set_marker_fns::<PredictedSend, C>(initial, remove);
+    // A pre-spawned entity can receive replicated component data before the server's match
+    // inserted `Predicted`: kept in the history, it cannot overwrite the live locally-predicted
+    // component.
+    app.set_marker_fns::<PreSpawned, C>(history, remove);
+}
+
 /// Installs the receive fns and systems of a component predicted whole.
 pub(crate) fn install_prediction<C: HistoryComponent>(app: &mut App) {
-    app.set_marker_fns::<Predicted, C>(
+    set_receive_fns::<C>(
+        app,
         history_receive::write_history::<C>,
-        ConfirmedHistory::<C>::receive_removal,
-    );
-    app.set_marker_fns::<PredictedSend, C>(
         history_receive::write_initial_live_and_history::<C>,
-        ConfirmedHistory::<C>::receive_removal,
-    );
-    // A pre-spawned entity can receive replicated component data before the
-    // server match has inserted `Predicted`. Keep that authoritative data in
-    // history so it cannot overwrite the live locally-predicted component.
-    app.set_marker_fns::<PreSpawned, C>(
-        history_receive::write_history::<C>,
-        ConfirmedHistory::<C>::receive_removal,
     );
     trace!(
         "Adding prediction for component {:?}",
@@ -84,17 +86,10 @@ pub(crate) fn install_prediction<C: HistoryComponent>(app: &mut App) {
 
 /// Installs the receive fns and systems of a component predicted from diffs.
 pub(crate) fn install_prediction_diff<C: HistoryComponent + Diffable>(app: &mut App) {
-    app.set_marker_fns::<Predicted, C>(
+    set_receive_fns::<C>(
+        app,
         history_receive::write_history_diff::<C>,
-        ConfirmedHistory::<C>::receive_removal,
-    );
-    app.set_marker_fns::<PredictedSend, C>(
         history_receive::write_initial_live_and_history_diff::<C>,
-        ConfirmedHistory::<C>::receive_removal,
-    );
-    app.set_marker_fns::<PreSpawned, C>(
-        history_receive::write_history_diff::<C>,
-        ConfirmedHistory::<C>::receive_removal,
     );
     trace!(
         "Adding diff prediction for component {:?}",
@@ -102,10 +97,6 @@ pub(crate) fn install_prediction_diff<C: HistoryComponent + Diffable>(app: &mut 
     );
     add_prediction_systems::<C>(app);
     prediction_plugin::add_prediction_diff_systems::<C>(app);
-}
-
-pub(crate) fn set_mismatch<C: HistoryComponent>(app: &mut App, mismatch: MismatchFn<C>) {
-    prediction_registry::open(app).set_mismatch::<C>(mismatch);
 }
 
 /// Registers rollback for a component that no network replicates: it rolls back with the

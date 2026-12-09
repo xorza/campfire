@@ -39,7 +39,7 @@ fn a_clear_after_a_tick_removes_the_later_predictions() {
     history.add(NetTick(5), Some(TestValue(5.0)));
     history.add(NetTick(9), Some(TestValue(9.0)));
 
-    let restore_value = history.get(NetTick(4)).cloned();
+    let restore_value = history.get_at_or_before(NetTick(4)).cloned();
     history.clear_after_tick(NetTick(4));
 
     assert!(matches!(restore_value, Some(TestValue(v)) if v == 1.0));
@@ -116,7 +116,7 @@ fn a_prediction_history_records_nothing_before_the_timeline_syncs() {
         .world()
         .get::<PredictionHistory<TestValue>>(entity)
         .unwrap();
-    assert_eq!(history.get(NetTick(0)), Some(&TestValue(2.0)));
+    assert_eq!(history.get_at_or_before(NetTick(0)), Some(&TestValue(2.0)));
 }
 
 #[test]
@@ -127,42 +127,58 @@ fn a_prediction_history_is_pruned_to_its_rollback_horizon() {
         Update,
         (
             PredictionHistory::<TestValue>::update,
-            PredictionHistory::<TestValue>::prune_predicted,
             PredictionHistory::<TestValue>::prune_confirmed,
         )
             .chain(),
     );
 
-    let mut history = PredictionHistory::default();
-    for tick in [80, 90, 95, 100] {
-        history.add(NetTick(tick), Some(TestValue(tick as f32)));
-    }
+    let history = || {
+        let mut history = PredictionHistory::default();
+        for tick in [80, 90, 95, 100] {
+            history.add(NetTick(tick), Some(TestValue(tick as f32)));
+        }
+        history
+    };
     let mut confirmed_history = ConfirmedHistory::default();
     for tick in [80, 90, 95, 100] {
         confirmed_history.insert_present(NetTick(tick), TestValue(tick as f32));
     }
     let entity = app
         .world_mut()
-        .spawn((TestValue(100.0), history, confirmed_history))
+        .spawn((TestValue(100.0), history(), confirmed_history))
         .id();
+    let idle = app.world_mut().spawn((TestValue(100.0), history())).id();
+    let states = |app: &App, entity: Entity| -> Vec<(u32, f32)> {
+        let history = app
+            .world()
+            .get::<PredictionHistory<TestValue>>(entity)
+            .unwrap();
+        history
+            .iter()
+            .map(|state| (state.tick.0, state.value.0))
+            .collect()
+    };
 
     app.update();
 
-    let history = app
-        .world()
-        .get::<PredictionHistory<TestValue>>(entity)
-        .unwrap();
-    assert_eq!(history.states().next().unwrap().tick, NetTick(93));
-    assert_eq!(
-        history.get(NetTick(93)),
-        Some(&TestValue(90.0)),
-        "balanced input delay should cap the 20-tick policy at 7 ticks"
-    );
+    // Balanced input delay caps the 20-tick policy at 7 ticks, so the horizon of tick 100 is 93:
+    // the state at 90, which holds there, is the front.
+    let cut_at_93 = [(93, 90.0), (95, 95.0), (100, 100.0)];
+    assert_eq!(states(&app, entity), cut_at_93);
+    assert_eq!(states(&app, idle), cut_at_93);
     let confirmed_history = app
         .world()
         .get::<ConfirmedHistory<TestValue>>(entity)
         .unwrap();
     assert_eq!(confirmed_history.len(), 3);
+
+    // The cut comes with a write: ten ticks on, the horizon is 103, where the state of 100
+    // holds, and the history no write reached keeps its front.
+    app.world_mut().resource_mut::<LocalTimeline>().shift(10);
+    app.world_mut().get_mut::<TestValue>(entity).unwrap().0 = 110.0;
+    app.update();
+    assert_eq!(states(&app, entity), [(103, 100.0), (110, 110.0)]);
+    assert_eq!(states(&app, idle), cut_at_93);
 }
 
 /// A confirmed tick map whose latest completed confirmed tick is `tick`.
@@ -437,29 +453,30 @@ fn a_snap_to_the_confirmed_value_matches_the_typed_query() {
     );
 }
 
+/// A history comes with the later of the component and the pre-spawn's mark, in either order.
 #[test]
-fn a_pre_spawned_entity_gets_a_history() {
+fn a_pre_spawned_entity_gets_a_history_in_either_order() {
     let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
-    let predicted = stepper.client_world_mut(0).spawn(CompFull(1.0)).id();
-    assert!(
+    let has_history = |stepper: &Stepper<PredictionStack>, entity: Entity| {
         stepper
             .client_world(0)
-            .get::<PredictionHistory<CompFull>>(predicted)
-            .is_none()
-    );
-    stepper.client_fixed_update(0, move |world| {
-        world.entity_mut(predicted).insert(PreSpawned::new(0));
-    });
-    assert!(
-        stepper
-            .client_world(0)
-            .get::<PredictionHistory<CompFull>>(predicted)
+            .get::<PredictionHistory<CompFull>>(entity)
             .is_some()
-    );
+    };
+    let marked_last = stepper.client_world_mut(0).spawn(CompFull(1.0)).id();
+    let marked_first = stepper.client_world_mut(0).spawn_empty().id();
+    assert!(!has_history(&stepper, marked_last));
+    stepper.client_fixed_update(0, move |world| {
+        world.entity_mut(marked_last).insert(PreSpawned::new(0));
+        world.entity_mut(marked_first).insert(PreSpawned::new(1));
+    });
+    assert!(has_history(&stepper, marked_last));
+    assert!(!has_history(&stepper, marked_first));
+    stepper.client_fixed_update(0, move |world| {
+        world.entity_mut(marked_first).insert(CompFull(2.0));
+    });
+    assert!(has_history(&stepper, marked_first));
 }
-
-// TODO: test that PredictionHistory is added when a component is added to a PrePredicted or
-// PreSpawned entity
 
 #[derive(Debug, Component)]
 struct ObservedCompleteInitialPrediction;
@@ -955,7 +972,7 @@ fn a_history_reads_each_tick_from_the_newest_entry_at_or_before_it() {
     history.add(NetTick(5), None);
 
     assert_eq!(
-        [0, 1, 2, 3, 4, 5].map(|tick| history.get(NetTick(tick)).cloned()),
+        [0, 1, 2, 3, 4, 5].map(|tick| history.get_at_or_before(NetTick(tick)).cloned()),
         [
             None,
             Some(TestValue(1.0)),

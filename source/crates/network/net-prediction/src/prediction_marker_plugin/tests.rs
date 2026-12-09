@@ -5,7 +5,6 @@ use bevy_ecs::observer::On;
 use bevy_ecs::query::With;
 use bevy_ecs::system::Commands;
 use bevy_ecs::system::Query;
-use bevy_replicon::prelude::Remote;
 use campfire_net_connection::RemoteId;
 use campfire_net_connection::{ClientOf, Connected, NetworkTarget};
 use campfire_net_core::PeerId;
@@ -350,54 +349,6 @@ fn a_client_that_joins_late_gets_the_latest_state_of_a_predicted_entity() {
         Some(&CompA(4.0)),
         "late-joining client should receive the latest component state"
     );
-}
-
-/// Re-inserting a Replicate component works as expected (doesn't
-/// create duplicate entities)
-/// https://github.com/cBournhonesque/lightyear/issues/1025
-#[test]
-fn reinserting_replicate_creates_no_duplicate_entity() {
-    {
-        let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
-
-        let source_entity = stepper
-            .server_world_mut()
-            .spawn((Replicate::to_clients(NetworkTarget::All), CompA(1.0)))
-            .id();
-        stepper.frame_step(PROPAGATION_FRAMES);
-
-        let mirrored_entity = stepper
-            .client_copy(0, source_entity)
-            .unwrap_or_else(|| panic!("entity is not present in entity map"));
-
-        {
-            let world = stepper.server_world_mut();
-            world
-                .entity_mut(source_entity)
-                .insert(Replicate::to_clients(NetworkTarget::All));
-        };
-        stepper.frame_step(PROPAGATION_FRAMES);
-
-        let mapped_after_reinsert = stepper
-            .client_copy(0, source_entity)
-            .unwrap_or_else(|| panic!("entity is not present in entity map"));
-        assert_eq!(
-            mapped_after_reinsert, mirrored_entity,
-            "re-inserting Replicate should keep the same mapped entity"
-        );
-
-        let replicated_count = {
-            let world = stepper.client_world_mut(0);
-            world
-                .query_filtered::<Entity, (With<CompA>, With<Remote>)>()
-                .iter(world)
-                .count()
-        };
-        assert_eq!(
-            replicated_count, 1,
-            "re-inserting Replicate should not create duplicate entities"
-        );
-    }
 }
 
 /// A child with explicitly set rooms keeps them (override):

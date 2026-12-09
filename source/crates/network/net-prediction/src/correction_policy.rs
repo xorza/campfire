@@ -54,11 +54,7 @@ impl CorrectionPolicy {
     ///
     /// It runs until it keeps under a thousandth of its error, the visual correction's
     /// convergence: the window that ends it.
-    pub fn new(decay_ratio: f32, decay_period: Duration) -> Self {
-        Self::exponential(decay_ratio, decay_period)
-    }
-
-    fn exponential(decay_ratio: f32, decay_period: Duration) -> Self {
+    pub fn exponential(decay_ratio: f32, decay_period: Duration) -> Self {
         Self {
             ease: CorrectionEase::Exponential {
                 decay_ratio,

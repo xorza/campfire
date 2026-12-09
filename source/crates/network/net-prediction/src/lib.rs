@@ -26,7 +26,6 @@ mod prediction_despawn_command;
 mod prediction_despawn_commands_ext;
 mod prediction_despawned;
 mod prediction_diagnostics_plugin;
-mod prediction_gate;
 mod prediction_history;
 mod prediction_marker_plugin;
 mod prediction_mode;

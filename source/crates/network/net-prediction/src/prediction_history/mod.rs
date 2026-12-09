@@ -79,25 +79,20 @@ impl<C> PredictionHistory<C> {
         self.buffer.is_empty()
     }
 
-    /// The value at the specified tick.
-    pub fn get(&self, tick: NetTick) -> Option<&C> {
+    /// The value at `tick`: the one the latest state at or before it holds.
+    pub fn get_at_or_before(&self, tick: NetTick) -> Option<&C> {
         self.get_state_at_or_before(tick)?.value()
     }
 
-    /// The full state at the specified tick.
+    /// The state at `tick`: the latest at or before it.
     pub fn get_state_at_or_before(&self, tick: NetTick) -> Option<&HistoryState<C>> {
         let index = self.buffer.index_at_or_before(tick)?;
         self.buffer.get(index).map(|entry| entry.value)
     }
 
-    /// Reset the history for this value
-    pub fn clear(&mut self) {
-        self.buffer.clear();
-    }
-
     /// Clear states older than the specified tick while keeping the effective
     /// state at `tick` as the new oldest anchor.
-    pub fn clear_until_tick(&mut self, tick: NetTick) {
+    pub(crate) fn clear_until_tick(&mut self, tick: NetTick) {
         let Some(anchor) = self.buffer.index_at_or_before(tick) else {
             return;
         };
@@ -109,12 +104,12 @@ impl<C> PredictionHistory<C> {
     /// Add a state to the history, replacing one at the same tick.
     /// The tick must not be older than the most recent update in the history: the lookups rely
     /// on the order.
-    pub fn add_state(&mut self, tick: NetTick, state: HistoryState<C>) {
+    pub(crate) fn add_state(&mut self, tick: NetTick, state: HistoryState<C>) {
         self.buffer.push(tick, state);
     }
 
     /// Add a value to the history, or the component's absence, as [`Self::add_state`] does.
-    pub fn add(&mut self, tick: NetTick, value: Option<C>) {
+    pub(crate) fn add(&mut self, tick: NetTick, value: Option<C>) {
         self.add_state(
             tick,
             match value {
@@ -126,7 +121,7 @@ impl<C> PredictionHistory<C> {
 
     /// Shift every tick by `delta`, as the local timeline does. Entries that would saturate at
     /// tick 0 together keep only the newest.
-    pub fn shift(&mut self, delta: i32) {
+    pub(crate) fn shift(&mut self, delta: i32) {
         self.buffer.shift(delta, |_, _| {});
     }
 
@@ -136,7 +131,7 @@ impl<C> PredictionHistory<C> {
     }
 
     /// Clear all states strictly newer than the specified tick.
-    pub fn clear_after_tick(&mut self, tick: NetTick) {
+    pub(crate) fn clear_after_tick(&mut self, tick: NetTick) {
         self.buffer.truncate_after(tick);
     }
 }
@@ -176,26 +171,26 @@ impl<C: Debug> Display for PredictionHistory<C> {
 }
 
 impl<T: Component + Clone> PredictionHistory<T> {
-    /// Store every update on the predicted entity in the [`PredictionHistory`], of the entities
-    /// whose component changed alone, as change detection tells in a rollback's replay too.
+    /// Records each changed `T` of a predicted entity at the local tick, the replayed one in a
+    /// rollback, as change detection tells there too, and cuts the history it wrote to the
+    /// rollback horizon: a history only grows here, so one this system does not visit holds what
+    /// its last cut left, the entries of one window at most, and a front older than the horizon
+    /// misleads no lookup, each of which takes the state at or before its tick.
     ///
     /// [`SyncedLocalTimeline`] skips this system until timeline synchronization has completed, so
-    /// pre-sync component values are never recorded under invalid local tick labels. This system
-    /// only handles changes; removals are handled by [`PredictionHistory::record_removal`], and
-    /// the cut to the rollback horizon by [`PredictionHistory::prune_predicted`].
+    /// pre-sync component values are never recorded under invalid local tick labels. Removals
+    /// are [`PredictionHistory::record_removal`]'s.
     pub(crate) fn update(
+        setup: Res<'_, PredictionSetup>,
+        input_setup: Res<'_, InputTimelineSetup>,
         mut query: Query<'_, '_, (Entity, &T, &mut Self), Changed<T>>,
         timeline: SyncedLocalTimeline<'_, '_>,
     ) {
-        // tick for which we will record the history (either the current client tick or the current
-        // rollback tick)
         let tick = timeline.tick();
+        let oldest_rollback_tick = setup.oldest_rollback_tick(tick, &input_setup);
         for (entity, component, mut history) in query.iter_mut() {
             history.add(tick, Some(component.clone()));
-            // Structured per-entity snapshot — `entity` is included so queries
-            // against the JSONL can segment history growth/reset by entity
-            // (e.g. to tell a locally predicted entity's history apart from a
-            // just-arrived replicated player's history).
+            history.clear_until_tick(oldest_rollback_tick);
             trace!(
                 target: "campfire_net_debug::prediction",
                 kind = "prediction_history_predicted",
@@ -205,23 +200,6 @@ impl<T: Component + Clone> PredictionHistory<T> {
                 history_len = history.len(),
                 "recorded predicted component history"
             );
-        }
-    }
-
-    /// Prunes the predicted history of every entity to the rollback horizon, once a frame in
-    /// `PostUpdate`, after the fixed loop recorded it: a cut at a later tick drains what the cuts
-    /// of each tick before it would have. A cut is no update, so it marks no history changed.
-    pub(crate) fn prune_predicted(
-        setup: Res<'_, PredictionSetup>,
-        input_setup: Res<'_, InputTimelineSetup>,
-        mut query: Query<'_, '_, &mut Self>,
-        timeline: SyncedLocalTimeline<'_, '_>,
-    ) {
-        let oldest_rollback_tick = setup.oldest_rollback_tick(timeline.tick(), &input_setup);
-        for mut history in query.iter_mut() {
-            history
-                .bypass_change_detection()
-                .clear_until_tick(oldest_rollback_tick);
         }
     }
 
@@ -365,29 +343,33 @@ impl<C: Component<Mutability = Mutable> + Clone> PredictionHistory<C> {
             &mut query
         {
             let predicted_history = predicted_history.bypass_change_detection();
-            let restore_state = if let Some(confirmed_history) = confirmed_history {
-                // The policy's rollback is to a completed confirmed tick, whose completion proves
-                // that a component with no update there is unchanged since its confirmed state
-                // before, even where the check wrote no anchor as it stopped at the first
-                // mismatch. A forced rollback's caller seeded the confirmed history at its tick.
-                confirmed_history
-                    .get_state_at_or_before(rollback_tick)
-                    .cloned()
-            } else {
-                // State rollback can also cover predicted-only local components
-                // that have no authoritative history yet.
-                predicted_history
-                    .get_state_at_or_before(rollback_tick)
-                    .cloned()
-            };
             // Only the entries past the target go, as the replay writes them again: those at or
             // before it are the floor a deeper rollback in the same frame needs, which would
             // otherwise seed the history with the current tick's live value, a future value in
             // the past that no later update mends.
             predicted_history.clear_after_tick(rollback_tick);
-            if let Some(state) = restore_state.clone() {
-                predicted_history.add_state(rollback_tick, state);
-            } else if let Some(live) = &live {
+            let restore_state = if let Some(confirmed_history) = confirmed_history {
+                // The policy's rollback is to a completed confirmed tick, whose completion proves
+                // that a component with no update there is unchanged since its confirmed state
+                // before, even where the check wrote no anchor as it stopped at the first
+                // mismatch. A forced rollback's caller seeded the confirmed history at its tick.
+                let state = confirmed_history
+                    .get_state_at_or_before(rollback_tick)
+                    .cloned();
+                if let Some(state) = &state {
+                    predicted_history.add_state(rollback_tick, state.clone());
+                }
+                state
+            } else {
+                // A component no network replicates has no authoritative history: its predicted
+                // one, which the cut left the state at or before the tick, is the source.
+                predicted_history
+                    .get_state_at_or_before(rollback_tick)
+                    .cloned()
+            };
+            if restore_state.is_none()
+                && let Some(live) = &live
+            {
                 // No state exists at rollback_tick (e.g. the entity was revealed to
                 // this client after the rollback target). Prefer the oldest present
                 // confirmed sample when one exists: it is the nearest known data

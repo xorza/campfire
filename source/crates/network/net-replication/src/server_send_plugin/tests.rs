@@ -1,3 +1,4 @@
+use bevy_replicon::prelude::Remote;
 use campfire_net_channels::internals::ChannelCounts;
 use campfire_net_channels::internals::TransportCounts;
 use campfire_net_connection::NetworkTarget;
@@ -65,6 +66,33 @@ fn a_replicate_insert_spawns_the_entity_on_the_client() {
             .client_copy(0, source_entity)
             .unwrap_or_else(|| panic!("entity is not present in entity map"));
     }
+}
+
+/// A second insert of `Replicate` keeps the client's copy and spawns no other
+/// (https://github.com/cBournhonesque/lightyear/issues/1025).
+#[test]
+fn reinserting_replicate_creates_no_duplicate_entity() {
+    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let source_entity = stepper
+        .server_world_mut()
+        .spawn((Replicate::to_clients(NetworkTarget::All), CompA(1.0)))
+        .id();
+    stepper.frame_step(PROPAGATION_FRAMES);
+    let copy = stepper.client_copy(0, source_entity).unwrap();
+
+    stepper
+        .server_world_mut()
+        .entity_mut(source_entity)
+        .insert(Replicate::to_clients(NetworkTarget::All));
+    stepper.frame_step(PROPAGATION_FRAMES);
+
+    assert_eq!(stepper.client_copy(0, source_entity), Some(copy));
+    let world = stepper.client_world_mut(0);
+    let copies: Vec<Entity> = world
+        .query_filtered::<Entity, (With<CompA>, With<Remote>)>()
+        .iter(world)
+        .collect();
+    assert_eq!(copies, [copy]);
 }
 
 /// When client 2 connects:

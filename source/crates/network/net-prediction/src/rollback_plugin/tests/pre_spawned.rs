@@ -327,6 +327,60 @@ fn a_matched_pre_spawn_survives_a_rollback_to_before_its_spawn_tick() {
     assert_eq!(world.resource::<ReplaySpawns>().despawn(), []);
 }
 
+/// A rollback to before the spawn tick of a pre-spawn no server entity matched despawns it, and
+/// the replay pre-spawns it again at its tick: the copy alone holds the hash, listed at the spawn
+/// tick for the next rollback.
+#[test]
+fn a_rollback_to_before_an_unmatched_pre_spawn_replays_it() {
+    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    stepper.frame_step(1);
+    let spawn_tick = stepper.client_tick(0) + 1;
+    stepper
+        .client_world_mut(0)
+        .insert_resource(ReplayPreSpawnTick(spawn_tick));
+    stepper
+        .client_world_mut(0)
+        .init_resource::<ReplayedPreSpawns>();
+    stepper
+        .client_app_mut(0)
+        .add_systems(FixedUpdate, replay_spawn_pre_spawn);
+    stepper.frame_step(2);
+    let spawned = |stepper: &Stepper<PredictionStack>| {
+        stepper
+            .client_world(0)
+            .resource::<ReplayedPreSpawns>()
+            .0
+            .clone()
+    };
+    let [original] = spawned(&stepper)[..] else {
+        panic!("the pre-spawn is made once, at its tick");
+    };
+    assert_eq!(
+        stepper.client_world(0).resource::<ReplaySpawns>().despawn(),
+        [(spawn_tick, original)]
+    );
+
+    trigger_state_rollback(stepper.client_world_mut(0), spawn_tick - 1);
+    stepper.frame_step(1);
+
+    let [_, copy] = spawned(&stepper)[..] else {
+        panic!("the replay makes the pre-spawn once more");
+    };
+    assert_ne!(copy, original);
+    assert!(stepper.client_world(0).get_entity(original).is_err());
+    let holders = stepper
+        .client_world_mut(0)
+        .query::<(Entity, &PreSpawned)>()
+        .iter(stepper.client_world(0))
+        .filter_map(|(entity, pre_spawn)| (pre_spawn.hash() == Some(1)).then_some(entity))
+        .collect::<Vec<_>>();
+    assert_eq!(holders, [copy]);
+    assert_eq!(
+        stepper.client_world(0).resource::<ReplaySpawns>().despawn(),
+        [(spawn_tick, copy)]
+    );
+}
+
 /// A matched PreSpawned entity that already existed at the rollback tick should
 /// stay alive. The rollback should only restore its component state; replay must
 /// not despawn it and expect a spawn system from an earlier tick to run again.

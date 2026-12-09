@@ -44,10 +44,6 @@ pub(crate) fn add_non_networked_rollback_systems<C: Component<Mutability = Mutab
         PredictionHistory::<C>::update.in_set(PredictionSystems::UpdateHistory),
     );
     app.add_systems(
-        PostUpdate,
-        PredictionHistory::<C>::prune_predicted.in_set(PredictionSystems::All),
-    );
-    app.add_systems(
         PreUpdate,
         PredictionHistory::<C>::restore.in_set(RollbackSystems::Prepare),
     );

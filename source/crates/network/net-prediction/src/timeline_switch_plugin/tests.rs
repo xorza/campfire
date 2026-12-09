@@ -12,6 +12,7 @@ use campfire_net_replication::internals::shared_replicon_app;
 use campfire_net_replication::{
     AppComponentExt, ComponentRegistry, ConfirmedHistory, HistoryState,
 };
+use campfire_net_stepper::{Stepper, StepperSetup};
 use campfire_net_sync::LocalTimelineSync;
 use campfire_net_timeline::LocalTimeline;
 use serde::{Deserialize, Serialize};
@@ -20,7 +21,11 @@ use super::*;
 use crate::correction::CorrectionFn;
 use crate::correction_ease::CorrectionEase;
 use crate::correction_policy::CorrectionPolicy;
+use crate::fixtures::prediction_stack::PredictionStack;
+use crate::fixtures::protocol::CompCorr;
 use crate::fixtures::protocol::linear_correction;
+use crate::fixtures::steps::record_completed_mutate_tick_for_rollback_check;
+use crate::prediction_counts::PredictionCounts;
 use crate::prediction_history::PredictionHistory;
 use crate::prediction_marker_plugin::PredictionMarkerPlugin;
 use crate::prediction_registration_ext::PredictionRegistrationExt;
@@ -460,8 +465,8 @@ fn window_curve_never_outpaces_the_correction_policy() {
     );
 }
 
-/// Sets up the resources a rollback frame needs, with the rollback target at
-/// tick 5 and the local timeline at tick 10.
+/// Sets up the resources a rollback frame needs, with the rollback target at tick 5, and moves
+/// the local timeline ten ticks on.
 fn rollback_env(app: &mut App) {
     use crate::prediction_setup::PredictionSetup;
     use campfire_net_timeline::Rollback;
@@ -482,8 +487,9 @@ fn history_at(tick: u32, value: f32) -> (PredictionHistory<SimPos>, ConfirmedHis
     (predicted, confirmed)
 }
 
-/// Runs one rollback frame with no switch involved: rewind, replay to
-/// `replayed`, and let the rollback path compute the correction.
+/// Runs one rollback frame as the schedule does: the rewind in `PreUpdate`, a replay to
+/// `replayed`, then the correction passes of `PostUpdate`, which compute a rollback's correction
+/// and a switch window's alike.
 fn rollback_frame(app: &mut App, replayed: f32) {
     prepare_rollback(app);
     app.world_mut().flush();
@@ -687,51 +693,12 @@ fn forced_rollback_captures_the_value_a_switch_blends_from() {
     );
 }
 
-/// Drives a whole frame the way the schedule does around a switch to the
-/// prediction timeline: the rollback in `PreUpdate`, replay, then the switch
-/// correction pass in `PostUpdate`.
-fn frame_with_rollback(app: &mut App, replayed: f32) {
-    use crate::prediction_setup::PredictionSetup;
-    use campfire_net_timeline::Rollback;
-
-    app.world_mut().init_resource::<ComponentRegistry>();
-    app.world_mut().init_resource::<PredictionSetup>();
-    app.world_mut()
-        .insert_resource(Rollback::within(NetTick(5), NetTick(10), 5).unwrap());
-    app.world_mut().resource_mut::<LocalTimeline>().shift(10);
-    app.world_mut().flush();
-
-    prepare_rollback(app);
-    app.world_mut().flush();
-    // Replay steps the simulation forward to the replayed value.
-    let entities: Vec<Entity> = app
-        .world_mut()
-        .query_filtered::<Entity, With<PredictionHistory<SimPos>>>()
-        .iter(app.world())
-        .collect();
-    for entity in entities {
-        if let Some(mut position) = app.world_mut().get_mut::<SimPos>(entity) {
-            position.0 = replayed;
-        }
-        if let Some(mut shown) = app.world_mut().get_mut::<TestPos>(entity) {
-            shown.0 = replayed;
-        }
-    }
-    run_blend(app);
-    app.world_mut().flush();
-    run_blend(app);
-    // The apply then adds the correction to the live value, so `live` is the
-    // render from here on.
-    run_correction_apply(app);
-}
-
 /// A rollback during a switch to the prediction timeline must be measured
 /// against the render it interrupted, like any other rollback. The window is
 /// still open, so the rollback path leaves the correction to the blend; the
 /// saved value it writes is what the blend's next computation reads.
 #[test]
 fn rollback_during_a_to_predicted_blend_updates_the_correction() {
-    use crate::prediction_history::PredictionHistory;
     use bevy_time::Fixed;
     use campfire_net_timeline::LocalTimeline;
 
@@ -740,10 +707,7 @@ fn rollback_during_a_to_predicted_blend_updates_the_correction() {
     app.insert_resource(Time::<Fixed>::from_duration(Duration::from_secs(1)));
     // Interpolated, showing 10, with history at the tick the rollbacks will
     // rewind to.
-    let mut history = PredictionHistory::<SimPos>::default();
-    history.add(NetTick(5), Some(SimPos(5.0)));
-    let mut confirmed = ConfirmedHistory::<SimPos>::default();
-    confirmed.insert(NetTick(5), HistoryState::Updated(SimPos(5.0)));
+    let (history, confirmed) = history_at(5, 5.0);
     let entity = app
         .world_mut()
         .spawn((
@@ -763,7 +727,8 @@ fn rollback_during_a_to_predicted_blend_updates_the_correction() {
         .insert(TimelineSwitch::to_predicted().with_transition(Duration::from_millis(500)));
     run_save(&mut app);
     run_apply(&mut app);
-    frame_with_rollback(&mut app, 30.0);
+    rollback_env(&mut app);
+    rollback_frame(&mut app, 30.0);
 
     // The apply bakes the correction into the live value, so from here the
     // live value is what renders, and the correction is the offset still to
@@ -776,7 +741,8 @@ fn rollback_during_a_to_predicted_blend_updates_the_correction() {
 
     // Mid-window: another rollback moves the destination again. The blend has
     // to re-measure from the render it interrupted, not keep the old offset.
-    frame_with_rollback(&mut app, 100.0);
+    rollback_env(&mut app);
+    rollback_frame(&mut app, 100.0);
 
     let error = app
         .world()
@@ -1157,7 +1123,7 @@ fn a_request_resolves_its_overrides_then_the_setup() {
 /// it matches the correction policy's own lerp ratio.
 #[test]
 fn exponential_ease_matches_the_correction_policy() {
-    let policy = CorrectionPolicy::new(0.5, Duration::from_millis(200));
+    let policy = CorrectionPolicy::exponential(0.5, Duration::from_millis(200));
     let ease = policy.ease();
     let (window, ms) = (Duration::from_secs(1), Duration::from_millis);
     assert!(matches!(ease, CorrectionEase::Exponential { .. }));
@@ -1705,4 +1671,79 @@ fn a_consumed_request_runs_once() {
     run_apply(&mut app);
     assert!(app.world().get::<Predicted>(entity).is_some());
     assert!(app.world().get::<Interpolated>(entity).is_none());
+}
+
+/// In the schedule a request takes two frames: the `PostUpdate` of its frame saves it as a pending
+/// switch, and the next frame's `PreUpdate` applies it before the rollback check. A switch to the
+/// interpolation timeline drops the prediction history and rolls nothing back; one to the
+/// prediction timeline asks for a rollback to the last tick the check consumed, which the same
+/// frame runs.
+#[test]
+fn a_request_flips_the_timeline_in_the_schedule_and_only_a_switch_to_predicted_rolls_back() {
+    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let entity = stepper
+        .client_world_mut(0)
+        .spawn((Predicted, CompCorr(1.0)))
+        .id();
+    stepper.frame_step(1);
+    let on = |stepper: &Stepper<PredictionStack>| {
+        let entity = stepper.client_world(0).entity(entity);
+        OnTimeline::of(
+            entity.contains::<Predicted>(),
+            entity.contains::<Interpolated>(),
+        )
+    };
+    let has = |stepper: &Stepper<PredictionStack>| {
+        let entity = stepper.client_world(0).entity(entity);
+        [
+            entity.contains::<TimelineSwitch>(),
+            entity.contains::<PendingSwitch>(),
+            entity.contains::<SwitchBlend>(),
+            entity.contains::<FrameInterpolate>(),
+            entity.contains::<PredictionHistory<CompCorr>>(),
+        ]
+    };
+    let counts = |stepper: &Stepper<PredictionStack>| {
+        let counts = stepper.client_world(0).resource::<PredictionCounts>();
+        (counts.rollbacks, counts.rollback_ticks)
+    };
+    assert_eq!(on(&stepper), OnTimeline::Predicted);
+    assert_eq!(has(&stepper), [false, false, false, true, true]);
+
+    stepper
+        .client_world_mut(0)
+        .entity_mut(entity)
+        .insert(TimelineSwitch::to_interpolated());
+    stepper.frame_step(1);
+    assert_eq!(on(&stepper), OnTimeline::Predicted);
+    assert_eq!(has(&stepper), [false, true, false, true, true]);
+    stepper.frame_step(1);
+    assert_eq!(on(&stepper), OnTimeline::Interpolated);
+    assert_eq!(has(&stepper), [false, false, true, false, false]);
+    assert_eq!(counts(&stepper), (0, 0));
+
+    // The blend of the first switch ends before the second is asked for, as a request during a
+    // blend is dropped.
+    stepper
+        .client_world_mut(0)
+        .entity_mut(entity)
+        .remove::<SwitchBlend>();
+    let consumed = stepper.client_tick(0) - 1;
+    record_completed_mutate_tick_for_rollback_check(stepper.client_world_mut(0), consumed);
+    stepper
+        .client_world_mut(0)
+        .entity_mut(entity)
+        .insert(TimelineSwitch::to_predicted());
+    stepper.frame_step(1);
+    assert_eq!(on(&stepper), OnTimeline::Interpolated);
+    assert_eq!(has(&stepper), [false, true, false, false, false]);
+    assert_eq!(counts(&stepper), (0, 0));
+    // The rollback runs before the frame's own tick, so it replays the ticks from `consumed`
+    // to the tick the frame starts at: the one `consumed` stood before, and the one the
+    // request's frame ran.
+    assert_eq!(stepper.client_tick(0) - consumed, 2);
+    stepper.frame_step(1);
+    assert_eq!(on(&stepper), OnTimeline::Predicted);
+    assert_eq!(has(&stepper), [false, false, true, true, true]);
+    assert_eq!(counts(&stepper), (1, 2));
 }
