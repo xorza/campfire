@@ -3,11 +3,12 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::observer::On;
 use bevy_ecs::query::{Allow, Has};
 use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
+use bevy_ecs::world::World;
 use campfire_players::{
     OrderedUnits, PlayerResources, PlayerRowsMut, ResourceAmount, TickCommands,
 };
 use campfire_sim::{DueIndex, SimTick, StableId, UnitDues, Unpredicted};
-use campfire_units::{Dead, GroundPoint, MapBook, OrderKind, Owner, UnitOrdered};
+use campfire_units::{Dead, GroundPoint, MapBook, OrderKind, Owner, UnitOrdered, UnitsWorld};
 use campfire_values::Team;
 use campfire_vision::{ByVision, SeenTargets, TeamSight};
 
@@ -145,9 +146,9 @@ impl ProductionOrders {
                             resource: paid.resource,
                             amount: spec.refund.of(paid.amount),
                         }));
-                        // A site's despawn is the server's, as a client despawns no unit.
+                        // A site's removal is the server's, as a client removes no unit.
                         if refunds(&refund, order.player_slot) && !S::PREDICTS {
-                            commands.entity(entity).despawn();
+                            commands.queue(move |world: &mut World| world.remove_units(&[entity]));
                             cancelled.push(entity);
                         }
                     }

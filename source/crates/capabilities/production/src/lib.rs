@@ -6,24 +6,27 @@
     reason = "a Bevy query names its data and its filters in one type"
 )]
 
+use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::{IntoScheduleConfigs, ScheduleConfigs, SystemSet};
 use bevy_ecs::system::ScheduleSystem;
+use bevy_ecs::world::World;
 use campfire_actions::ActionsSystems;
 use campfire_common::EnumAll;
 use campfire_declarations::{
     ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, ServerForm, SetPlace,
 };
-use campfire_players::Player;
+use campfire_players::{Player, PlayersWorld};
 use campfire_script::{ApiVersion, EventPhase, Status};
-use campfire_sim::{Capability, SimEdgeSystems, SimSystems};
+use campfire_sim::{Capability, SimEdgeSystems, SimSystems, SimTick, SimWorld, StableId};
 use campfire_stats::{ModifierAppliers, StatsSystems};
 use campfire_units::{
-    AtWork, BodyUnit, Leader, LivingSpawns, OpenCellRun, SpawnCallbacks, SpawnOf, UnitGrid,
-    UnitTypes, UnitsSystems,
+    AtWork, BodyUnit, Leader, LeaveCallbacks, LeaveCause, LivingSpawns, OpenCellRun, Owner,
+    SpawnCallbacks, SpawnOf, UnitGrid, UnitTypes, UnitsSystems,
 };
 use campfire_values::{ActionId, Block, EngineTag, TagProperties, UnitType};
 use campfire_vision::{ByHolding, ByVision, TeamSight};
 
+use crate::held_places::ProducerPlaces;
 use crate::holdings::Holdings;
 use crate::kept_spawns::KeptSpawns;
 use crate::leaders::Leaders;
@@ -270,6 +273,7 @@ impl Module for Production {
         d.state::<BodyUnit, LivingSpawns>();
         d.component::<Leader>();
         d.callback::<SpawnCallbacks>(Capability::Production, Construction::spawned);
+        d.callback::<LeaveCallbacks>(Capability::Production, Self::leave);
         d.resource::<TrainedUnits>();
         d.resource::<CompletedSites>();
         d.mode_events::<TrainedUnits>(EventPhase::Makes);
@@ -435,6 +439,69 @@ impl Production {
         EngineTag::new(9, "gathering", TagProperties::NONE.with_passes());
     /// The engine tag of a site that grew in the tick, as a builder builds it.
     pub const BEING_BUILT: EngineTag = EngineTag::new(10, "being_built", TagProperties::NONE);
+
+    /// Production's leave callback, for each of `entities` that is still in the match, in their
+    /// order. By either cause the unit's owner gains what its train queue's entries paid, and the
+    /// queue is empty (04-capabilities/production.md, A queue's money follows its producer out).
+    /// One that leaves the match also lets its kept spawns fall, is lost to its spawner as a
+    /// spawn that died with no killer, and frees the place it was made at: each does nothing a
+    /// second time, so a unit that died first loses nothing twice.
+    fn leave(world: &mut World, entities: &[Entity], cause: LeaveCause) {
+        for &entity in entities {
+            let Ok(mut unit) = world.get_entity_mut(entity) else {
+                continue;
+            };
+            let queued =
+                (unit.get::<TrainQueue>()).is_some_and(|queue| !queue.entries().is_empty());
+            if !queued {
+                continue;
+            }
+            let owner = unit.get::<Owner>().copied();
+            let paid = unit.get_mut::<TrainQueue>().expect("its queue").take_paid();
+            let resources = owner.and_then(|owner| world.player_resources_mut(owner.player_slot()));
+            if let Some(mut resources) = resources {
+                for paid in &paid {
+                    resources.gain(paid.resource, paid.amount);
+                }
+            }
+        }
+        if cause == LeaveCause::Owner {
+            return;
+        }
+        let tick = *world.resource::<SimTick>();
+        for &entity in entities {
+            let Ok(unit) = world.get_entity(entity) else {
+                continue;
+            };
+            let id = *unit.get::<StableId>().expect("a unit has an id");
+            let spawn_of = unit.get::<SpawnOf>().copied();
+            let made = unit.get::<MadeAt>().copied();
+            KeptSpawns::fall(world, entity);
+            if let Some(spawn_of) = spawn_of {
+                KeptSpawns::lost(world, spawn_of.spawner(), id, tick.start(), None);
+            }
+            let Some(MadeAt { producer, place }) = made else {
+                continue;
+            };
+            let Some(producer) = world.entity_of(producer) else {
+                continue;
+            };
+            // Read first, so a unit that died, whose place is free since, marks nothing changed.
+            let held = world.get::<HeldPlaces>(producer);
+            if held.is_none_or(|held| held.holder(place) != Some(id)) {
+                continue;
+            }
+            let mut producer = world.entity_mut(producer);
+            let (mut held, mut doors) = producer
+                .get_components_mut::<(&mut HeldPlaces, Option<&mut Doors>)>()
+                .expect("its places, and its doors apart from them");
+            let mut places = ProducerPlaces {
+                held: &mut held,
+                doors: doors.as_deref_mut(),
+            };
+            places.release(place, id, tick.end());
+        }
+    }
 
     /// The checks of build and gather orders, each placement testing the units `S` sees.
     fn check_builds<S: TeamSight>() -> ScheduleConfigs<ScheduleSystem> {

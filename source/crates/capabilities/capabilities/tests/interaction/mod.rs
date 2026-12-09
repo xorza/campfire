@@ -32,7 +32,12 @@ const USES: SlotKind = SlotKind::new(0);
 /// A match of `stats`, `combat`, `navigation`, `abilities`, `orders` and `interaction`, with its
 /// kinds and the abilities' types and stats loaded, and no player: one a snapshot restores into.
 fn users_match() -> Match {
-    let declared = [
+    users_match_with(&[])
+}
+
+/// The match `users_match` gives, of the capabilities `more` besides.
+fn users_match_with(more: &[Capability]) -> Match {
+    let mut declared = vec![
         Capability::Stats,
         Capability::Combat,
         Capability::Navigation,
@@ -40,6 +45,7 @@ fn users_match() -> Match {
         Capability::Orders,
         Capability::Interaction,
     ];
+    declared.extend_from_slice(more);
     let mut game = Match::builder(&declared).players(2).build();
     Units::name_kinds(&mut game, &["true"], &["health", "mana", "rage"], &[]);
     Abilities::load_types(&mut game);

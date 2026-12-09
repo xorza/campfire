@@ -17,7 +17,7 @@ use campfire_stats::{Held, HeldModifiers};
 use campfire_units::{
     Body, Dead, Facing, FiringRider, FlightGoal, Leaving, Life, MapBook, OpenCellAsk, OpenCellRun,
     OrderKind, Owner, RiderFate, RidersCalledOut, SeeingRider, SpawnAt, StatusTags, TagBook,
-    UnitOrdered, Walk,
+    UnitOrdered, UnitsWorld, Walk,
 };
 use campfire_values::{Rank, TagSet, Team, UnitTags, UnitType};
 
@@ -622,12 +622,7 @@ impl Containers {
         let Some(from) = from else {
             return;
         };
-        let mut container = world.entity_mut(entity);
-        container.insert(from.team);
-        match from.owner {
-            Some(owner) => drop(container.insert(Owner::new(owner))),
-            None => drop(container.remove::<Owner>()),
-        }
+        world.change_side(entity, from.owner.map(Owner::new), from.team);
     }
 
     /// The observer of a container's riders called out as it leaves the match, on the server, which
@@ -652,11 +647,10 @@ impl Containers {
                 }
             }
             RiderFate::Go => {
-                for rider in riders.empty() {
-                    if let Some(gone) = index.get(rider.id) {
-                        commands.entity(gone).despawn();
-                    }
-                }
+                let gone: Vec<Entity> = (riders.empty().iter())
+                    .filter_map(|rider| index.get(rider.id))
+                    .collect();
+                commands.queue(move |world: &mut World| world.remove_units(&gone));
             }
         }
     }

@@ -1,4 +1,4 @@
-use std::num::NonZeroI64;
+use std::num::{NonZeroI64, NonZeroU8};
 use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
@@ -30,11 +30,16 @@ use campfire_navigation::{
 };
 use campfire_orders::Orders;
 use campfire_orders::OrdersDirective;
-use campfire_players::Players;
+use campfire_players::{Players, PlayersWorld, ResourceAmount};
+use campfire_production::{
+    ProducerSpec, Production, ProductionDirective, QueuePace, Queued, TrainQueue,
+};
 use campfire_script::ScriptFailures;
 use campfire_script::internals::FailedCall;
 use campfire_sim::internals::SimWorldInternals;
-use campfire_sim::{MatchRate, Position, SimComponent, SimWorld, SnapshotError, StableId};
+use campfire_sim::{
+    Capability, MatchRate, Position, SimComponent, SimWorld, SnapshotError, StableId, UnitDues,
+};
 use campfire_stats::ModifierData;
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
@@ -44,12 +49,12 @@ use campfire_units::{
     StatusTags, UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
-    FilterData, ModifierId, Number, PackageIndex, Rank, Ranked, Scalar, Share, Team, TeamSet,
-    TypeScope, UnitType,
+    FilterData, ModifierId, Number, PackageIndex, Rank, Ranked, ResourceId, Scalar, Share, Team,
+    TeamSet, TypeScope, UnitType,
 };
 
 use crate::halves;
-use crate::interaction::{USES, order, users_match};
+use crate::interaction::{USES, order, users_match_with};
 
 /// The containers of a match of riders, each of 500 life that stays as it dies: a `humvee`, which
 /// drives a meter a tick, takes 3 of its allies' riders by their sizes, lets them out 2 ticks
@@ -71,14 +76,24 @@ impl Rides {
     /// A match of `stats`, `combat`, `navigation`, `abilities`, `orders` and `interaction`,
     /// with its containers and riders loaded, its two players, and no unit.
     fn load() -> (Match, Self) {
-        let (mut game, rides) = Self::books();
+        Self::load_with(&[])
+    }
+
+    /// The match `load` gives, of the capabilities `more` besides.
+    fn load_with(more: &[Capability]) -> (Match, Self) {
+        let (mut game, rides) = Self::books_with(more);
         Players::spawn(&mut game, 2, 1);
         (game, rides)
     }
 
     /// The match `load` gives, with no player: one a snapshot restores into.
     fn books() -> (Match, Self) {
-        let mut game = users_match();
+        Self::books_with(&[])
+    }
+
+    /// The match `books` gives, of the capabilities `more` besides.
+    fn books_with(more: &[Capability]) -> (Match, Self) {
+        let mut game = users_match_with(more);
         for (rider, size) in [("walking caster", 1), ("caster", 2)] {
             let rider = Units::type_named(&game, rider).unwrap();
             Units::give_type(&mut game, rider, UseSlot::new(USES));
@@ -493,6 +508,72 @@ fn a_free_building_takes_its_first_riders_side_until_it_empties_and_none_at_its_
     assert_eq!(Stats::health(&game, bunker), 175);
     enter(&mut game, 1, foe, bunker);
     assert_eq!(riders(&game, bunker), []);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_free_building_s_queue_refunds_the_player_it_leaves() {
+    // A bunker of no player that trains, held by player 0's rider: its queue holds a train that
+    // paid 30 of player 0's 100, which holds 70. Its rider leaves, so it goes back to no player:
+    // player 0 holds 100 again and the queue is empty. Player 1's rider then takes it, and its
+    // cancel of place 0 finds no entry, so player 1 gains nothing of what player 0 paid
+    // (04-capabilities/production.md, A queue's money follows its producer out).
+    let (mut game, rides) = Rides::load_with(&[Capability::Production]);
+    let production = ProducerSpec {
+        queue: NonZeroU8::new(3).unwrap(),
+        exit: None,
+        rally: None,
+        gathers: false,
+        free: Box::new([]),
+        places: Box::new([]),
+        doors: None,
+    };
+    Units::give_type(&mut game, rides.bunker, production);
+    let walking = Units::type_named(&game, "walking caster").unwrap();
+    let train = Production::add_train(&mut game, walking, Ticks::new(1000), None);
+    let gold = ResourceId::new(0);
+    let bunker = container(&mut game, rides.bunker, 0, 2, None);
+    let first = rider(&mut game, "walking caster", 1, 0, 0);
+    let foe = rider(&mut game, "walking caster", -1, 1, 1);
+    let held = |game: &Match, player| {
+        let resources = game.player_resources(PlayerSlot::new(player)).unwrap();
+        resources.amount(gold)
+    };
+    let owner = |game: &Match| {
+        game.try_part::<Owner>(bunker)
+            .map(|owner| owner.player_slot().get())
+    };
+    let entries = |game: &Match| game.part::<TrainQueue>(bunker).entries().len();
+    enter(&mut game, 0, first, bunker);
+    assert_eq!(owner(&game), Some(0));
+    let mut queue = TrainQueue::default();
+    let queued = Queued {
+        action: train,
+        rank: Rank::FIRST,
+        time: Ticks::new(1000),
+        paid: 1,
+    };
+    let paid = ResourceAmount {
+        resource: gold,
+        amount: 30,
+    };
+    let now = game.now();
+    queue.push(queued, &[paid], now, QueuePace::Own, &mut UnitDues::loose());
+    game.insert_parts(bunker, queue);
+    let mut resources = game.player_resources_mut(PlayerSlot::new(0)).unwrap();
+    resources.gain(gold, 70);
+    order(&mut game, 0, bunker, OrdersDirective::Evacuate);
+    assert_eq!(owner(&game), None);
+    assert_eq!((held(&game, 0), entries(&game)), (100, 0));
+    enter(&mut game, 1, foe, bunker);
+    assert_eq!(owner(&game), Some(1));
+    Production::tick_ordering(
+        &mut game,
+        1,
+        bunker,
+        ProductionDirective::CancelTrain { place: 0 },
+    );
+    assert_eq!([held(&game, 0), held(&game, 1)], [100, 0]);
     assert_eq!(failed(&mut game), []);
 }
 

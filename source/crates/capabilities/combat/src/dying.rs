@@ -1,13 +1,14 @@
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Changed, Has, With, Without};
+use bevy_ecs::query::{Changed, Has, QueryState, With, Without};
 use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
+use bevy_ecs::world::World;
 use campfire_actions::{ActionProgress, ProgressIndexes};
 use campfire_common::Ticks;
 use campfire_declarations::ById;
 use campfire_sim::{DueIndex, DueUnit, Keyed, MatchRate, Ordered, Position, SimTick, StableId};
 use campfire_stats::UnitPools;
 use campfire_units::{Avatar, Dead, Died, Life, Owner, SpawnPoint, Teleported};
-use campfire_units::{Deaths, Fallen};
+use campfire_units::{Deaths, Fallen, UnitsWorld};
 use campfire_values::TagSet;
 use campfire_values::UnitTags;
 use campfire_values::{Team, UnitType};
@@ -95,31 +96,35 @@ impl Dying {
         }
     }
 
-    /// Despawns each dead unit whose decay is due, at the end of its tick, but one a later stage
+    /// Removes each dead unit whose decay is due, at the end of its tick, but one a later stage
     /// keeps, which waits a tick more; it visits only the units the index of the decays due
-    /// holds, by tick, then stable id, in a buffer it keeps.
+    /// holds, by tick, then stable id, in a buffer it keeps, and hands the tick's batch to the
+    /// removal in that order.
     pub(super) fn decay(
-        tick: Res<'_, SimTick>,
-        mut commands: Commands<'_, '_>,
-        mut index: ResMut<'_, DueIndex<Decay>>,
-        dead: Query<'_, '_, (&Decay, Has<Kept>), With<Dead>>,
-        mut due: Local<'_, Vec<DueUnit>>,
+        world: &mut World,
+        dead: &mut QueryState<(&Decay, Has<Kept>), With<Dead>>,
+        (mut due, mut gone): (Local<'_, Vec<DueUnit>>, Local<'_, Vec<Entity>>),
     ) {
-        let now = tick.start();
+        let now = world.resource::<SimTick>().start();
         due.clear();
-        index.take_due(now, &mut due);
+        world
+            .resource_mut::<DueIndex<Decay>>()
+            .take_due(now, &mut due);
+        gone.clear();
         for &DueUnit { id, entity } in &*due {
-            let Ok((decay, kept)) = dead.get(entity) else {
+            let Ok((&Decay { at }, kept)) = dead.get(world, entity) else {
                 continue;
             };
-            if decay.at > now {
-                index.push(decay.at, id, entity);
+            if at > now {
+                world.resource_mut::<DueIndex<Decay>>().push(at, id, entity);
             } else if kept {
-                index.push(now.after(Ticks::ONE), id, entity);
+                let next = now.after(Ticks::ONE);
+                (world.resource_mut::<DueIndex<Decay>>()).push(next, id, entity);
             } else {
-                commands.entity(entity).despawn();
+                gone.push(entity);
             }
         }
+        world.remove_units(&gone);
     }
 
     /// Brings back each dead unit whose respawn is due, at its spawn point with full pools, on its

@@ -7319,61 +7319,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 28: A unit leaves by one door
-
-Area: Production, progression and orders. Removes: R4.
-
-Files: `capabilities/core/units/src/{leave_callbacks,units_world,units,lib,unit_ticks}.rs`,
-`capabilities/combat/src/dying.rs`, `capabilities/interaction/src/{entering,containers}.rs`,
-`capabilities/production/src/{lib,train_queue,sales,production_orders,kept_spawns,made_at,trains}.rs`,
-`capabilities/production/src/gather_loop/mod.rs`, `test/rules/src/bans.rs`,
-`capabilities/capabilities/tests/{production/*.rs,interaction/riding.rs}`,
-`docs/design/04-capabilities/production.md`, `docs/design/02-engine-core.md`
-Needs: nothing
-Returns a player the money of a queue whose producer goes, and ends the rules that hang on a death alone; first, as
-it is the part's one loss of a player's resources.
-- [ ] `capabilities/core/units/src/unit_ticks.rs:41`, `capabilities/combat/src/dying.rs:120`,
-  `capabilities/production/src/sales.rs:141`, `production_orders.rs:150`, `gather_loop/mod.rs:484`,
-  `capabilities/interaction/src/containers.rs:656`. Six systems despawn a unit by `commands.entity(..).despawn()`
-  and no capability hears of it. Target: `LeaveCallbacks` and `UnitsWorld::remove_units`. `Dying::decay` and
-  `UnitTicks::end_lifespans` become exclusive systems that keep their buffers as `Local`s, as
-  `KeptSpawns::follow_deaths` does at `kept_spawns.rs:63`, and hand the tick's batch as one slice, in their due order;
-  the four others queue `world.remove_units(&[entity])`. Test: in `units_world.rs`, callbacks under
-  `Capability::Stats` and `Capability::Production` record `(capability, leaving, the slice, whether each unit holds
-  its StableId)`; `remove_units(&[a, b])` gives `[(Stats, Match, [a, b], true), (Production, Match, [a, b], true)]`
-  and both are gone; `remove_units(&[])` runs no callback; a second `remove_units(&[a])` despawns nothing. In
-  `test/rules/src/bans.rs`, beside the test of `RemovedComponents` at `:1016`, a test refuses `.despawn()` on entity
-  commands in the capabilities' crates outside their tests.
-- [ ] `capabilities/production/src/production_orders.rs:119-135`, `sales.rs:74-86`. **Bug.** A queue is refunded only
-  by a cancel and a sale's start: a producer whose corpse decays or whose lifespan ends takes every paid entry with
-  it, and a sale whose refund overflows stops and loses the entries left. Target: `TrainQueue::take_paid` and
-  `Production::leave`, which loops over its slice, declared by
-  `d.callback::<LeaveCallbacks>(Capability::Production, Production::leave)`; `start_sales` calls `take_paid` and
-  `gain`. Test: a player of 100 queues two trains of 30 on a producer whose death despawns: 40; the producer dies:
-  40 while the corpse stays; in the tick its decay removes it: 100. With a death that stays: 40, and both entries
-  wait. Two producers of one player that decay in one tick with entries of 30 and 20: 50 back, from one call of the
-  callback. A player of `i64::MAX - 10` whose producer goes with one entry of 30: `i64::MAX`. A sale at
-  `i64::MAX - 10` with one entry of 30: an empty queue and `i64::MAX` as the sale starts.
-- [ ] `capabilities/interaction/src/entering.rs:113-116`, `containers.rs:619-629`. **Bug.** Both write `Owner` and
-  `Team` in place, so entries a player paid stay in a building it left, and the next holder's cancel is refunded them.
-  Target: `UnitsWorld::change_side`, which runs the callbacks on a batch of one. Test: player 0's rider takes a free
-  producer and player 0 queues a train of 30 from 100: 70; the rider leaves: player 0 holds 100 and the queue is
-  empty; player 1's rider enters and cancels place 0: player 1's amount is unchanged.
-- [ ] `capabilities/production/src/sales.rs:137-141`, `kept_spawns.rs:63-81`. **Bug.** `follow_deaths` alone runs
-  `KeptSpawns::fall`, so a sold building's spawns stay, each a `SpawnOf` of a unit that is gone, against production.md,
-  *A building may keep spawns*. Target: `Production::leave` with `Leaving::Match`. Test: a type with `spawns` of
-  count 2 and a `sell`: in the tick its sale ends the building is gone and both spawns' life is 0; the next tick's
-  deaths hold both.
-- [ ] `capabilities/production/src/kept_spawns.rs:77-79`, `trains.rs:490-507`. **(suspected)** A kept spawn and a unit
-  made at a place are followed by `Deaths` and `Added<Dead>` alone, so one that goes with no death, as at a lifespan's
-  end, would never come back nor free its place; no type with both is known. First the test: a kept spawn with a
-  lifespan of 5 ticks: in the tick it ends, its spawner's first return is that tick plus `replace`; a unit made at
-  place 0 with a lifespan: `HeldPlaces::holder(0)` is `None` after it ends. Target: `Production::leave` calls
-  `KeptSpawns::lost` and `MadeAt::release`.
-- [ ] `docs/design/04-capabilities/production.md`, `docs/design/02-engine-core.md`. The design states no rule for a
-  queue's money at a death or an owner change, and none for a removal's callbacks. Target: the first two bullets of
-  DECISIONS; the sale's decision says its queue's refund is a gain. Test: the citations test of `rules` passes.
-
 ## Batch 29: Timelines and sync
 
 Area: Networking. Removes: R10, R11.
@@ -10566,6 +10511,16 @@ Moves and renames alone, last so no other batch edits a file that moves.
   new window (RFC 9000 §9.4), without which the old path's losses halve the fresh window at once. The RTT after a
   move is asserted in `a_peer_that_moves_is_checked_at_its_new_address_and_then_followed`, which has exact times,
   and not in the test of 32 seeds.
+- **Batch 28, the cause of a leave is `LeaveCause`.** Built: `LeaveCause { Match, Owner }` in place of the target's
+  `Leaving`, a name the units' core already gives the component of a walker that leaves its producer, which two
+  crates read.
+- **Batch 28, `TrainQueue::take_paid` takes no dues.** Built: `take_paid(&mut self) -> Vec<ResourceAmount>`: an
+  emptied queue has no head, so it is due at no tick and has nothing to push; its unit stays in the index until its
+  head's old end, where the pass finds no head, as after a cancel of a last entry.
+- **Batch 28, a place frees through `ProducerPlaces::release`.** Built: `ProducerPlaces { held, doors }` with
+  `release(place, unit, at)`, in `held_places.rs`, in place of `MadeAt::release(self, unit, held, doors, now)`, four
+  parameters besides itself; `Production::leave` reads the holder first, so the decay of a unit that died marks its
+  producer's places changed no second time.
 
 ## Declined
 
@@ -10666,3 +10621,16 @@ Moves and renames alone, last so no other batch edits a file that moves.
   wait, and it is lost. Recorded as a cost in packet-session.md, "The sender keeps its payloads inside the window":
   holding the session's own packets back would hold the ACKs its peer waits for, and ACK ranges are the option the
   design names to reopen.
+- **The removals run at a step after the tick's end.** `UnitsSystems::Leave` follows `End` in the Vision stage: the
+  lives that end go there, and combat's `Despawn` after it, so the tick's last reads, as sight, supply and the marks
+  of units out of play, hold each unit that goes in it, as they did while a despawn was a command applied after
+  them. It is in `docs/design/02-engine-core.md`, "A removal runs its callbacks on the remover's path". An
+  exclusive system conflicts with every system of its set, and the match's build refuses a pair the installs leave
+  unordered (`source/crates/sim/sim/src/sim_world_builder.rs`, "the installs order the tick's systems").
+  Refused: the two passes left at `End` and ordered against each reader, which names vision's and production's sets
+  in the core and in combat; a command that runs the removal, which keeps the passes' systems non-exclusive and
+  allocates a list each tick.
+- **A unit whose owner changes loses its queue whoever paid.** `Production::leave` empties the queue by either
+  cause, so a building of no player that queued trains at no cost loses them as a rider takes it, as the reference's
+  `Object::defect` cancels all production. Refused: keeping the entries that paid nothing, a second rule of a queue
+  at an owner change that no game here asks for.

@@ -1,3 +1,4 @@
+use std::mem;
 use std::num::{NonZeroU8, NonZeroUsize};
 
 use bevy_ecs::component::Component;
@@ -177,6 +178,14 @@ impl TrainQueue {
             self.head = next.map(|next| HeadTimes::from(now, pace.time(next.action, next.time)));
         }
         dues.push(self.head_done());
+    }
+
+    /// Empties it, its head's times with it: what its entries paid, in their order. Its unit
+    /// stays in the index of the queues until its head's old end, where the pass finds no head.
+    pub(crate) fn take_paid(&mut self) -> Vec<ResourceAmount> {
+        self.entries.clear();
+        self.head = None;
+        mem::take(&mut self.paid)
     }
 
     /// The count of player resources the entries before `place` paid.

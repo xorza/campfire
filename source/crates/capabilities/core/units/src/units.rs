@@ -24,6 +24,7 @@ use crate::facing::Facing;
 use crate::firing_rider::FiringRider;
 use crate::forced_move::ForcedMove;
 use crate::ground_data::GroundData;
+use crate::leave_callbacks::LeaveCallbacks;
 use crate::leaving::Leaving;
 use crate::lifespan::Lifespan;
 use crate::map_book::{BoundsData, MapBook, MetricData};
@@ -66,8 +67,11 @@ pub enum UnitsSystems {
     /// The tick begins, before any input: the steps that start each tick, the scripts' among
     /// them.
     Begin,
-    /// The tick ends: the units whose lifespan ended despawn.
+    /// The tick ends: its last reads of the units it held, as the sight of each.
     End,
+    /// The tick's units leave, after its end read them: those whose lifespan ended, and what a
+    /// module above removes at its own step after this one.
+    Leave,
     /// The tick closes: the steps that end each tick, the scripts' among them, and the drop of
     /// the script states of units that never spawned.
     Close,
@@ -80,6 +84,7 @@ impl ModuleSystems for UnitsSystems {
         match self {
             Self::Begin => SetPlace::stage(SimSystems::Inputs),
             Self::End => SetPlace::stage(SimSystems::Vision),
+            Self::Leave => SetPlace::stage(SimSystems::Vision).after(Self::End),
             Self::Close => SetPlace::gap(SimEdgeSystems::After(SimSystems::Vision)),
         }
     }
@@ -99,6 +104,7 @@ impl Module for Units {
 
     fn declare<D: Declarations>(d: &mut D) {
         d.calls::<SpawnCallbacks>();
+        d.calls::<LeaveCallbacks>();
         d.engine_tags(&[Avatar::TAG, Dead::TAG]);
         d.section::<TypeTagsData>();
         d.section::<TypeParamsData>();
@@ -210,10 +216,10 @@ impl Module for Units {
         d.part::<BodyUnit, Leaving>(|at| at.of_type::<MoveStep>().map(|_| Leaving::default()));
     }
 
-    /// Adds the core to a match: as the tick ends, the units whose lifespan ended despawn, and its
-    /// writes to units that never spawned drop.
+    /// Adds the core to a match: after the tick's end, the units whose lifespan ended leave, and
+    /// as it closes its writes to units that never spawned drop.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
-        cx.scripted(UnitsSystems::End, UnitTicks::end_lifespans);
+        cx.scripted(UnitsSystems::Leave, UnitTicks::end_lifespans);
         cx.scripted(UnitsSystems::Close, UnitTicks::drop_unspawned_states);
     }
 }

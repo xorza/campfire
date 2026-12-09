@@ -6,6 +6,7 @@ use campfire_values::{Allegiance, Relations, Team};
 use crate::dead::Dead;
 use crate::deaths::{Deaths, Fallen};
 use crate::died::Died;
+use crate::leave_callbacks::{LeaveCallbacks, LeaveCause};
 use crate::life::{self, Life};
 use crate::owner::Owner;
 
@@ -32,6 +33,18 @@ pub trait UnitsWorld {
     /// it is dead, its death in the tick's record with `killer` its killer, and `Died` triggers,
     /// so its bounty, its hooks and its despawn follow as any death's.
     fn kill(&mut self, unit: StableId, killer: Option<StableId>);
+
+    /// Takes the units of `entities` out of the match, in a match that computes its state: the
+    /// leave callbacks run on the batch with `LeaveCause::Match`, then each despawns; one
+    /// already gone is left. The one way a unit goes (02-engine-core.md, A removal runs its
+    /// callbacks on the remover's path).
+    fn remove_units(&mut self, entities: &[Entity]);
+
+    /// Gives the unit of `entity` to `team` and `owner`, none for no player, in a match that
+    /// computes its state: the leave callbacks run on it with `LeaveCause::Owner` while it holds
+    /// the owner it leaves, then the two are written. The one way a unit's side changes after
+    /// its spawn.
+    fn change_side(&mut self, entity: Entity, owner: Option<Owner>, team: Team);
 }
 
 impl UnitsWorld for World {
@@ -93,6 +106,24 @@ impl UnitsWorld for World {
         self.entity_mut(entity).insert(Dead);
         self.trigger(Died { id: unit });
     }
+
+    fn remove_units(&mut self, entities: &[Entity]) {
+        LeaveCallbacks::run(self, entities, LeaveCause::Match);
+        for &entity in entities {
+            if let Ok(unit) = self.get_entity_mut(entity) {
+                unit.despawn();
+            }
+        }
+    }
+
+    fn change_side(&mut self, entity: Entity, owner: Option<Owner>, team: Team) {
+        LeaveCallbacks::run(self, &[entity], LeaveCause::Owner);
+        let mut unit = self.entity_mut(entity);
+        match owner {
+            Some(owner) => drop(unit.insert((owner, team))),
+            None => drop(unit.insert(team).remove::<Owner>()),
+        }
+    }
 }
 
 #[cfg(feature = "internals")]
@@ -116,3 +147,6 @@ pub(crate) mod internals {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -12,8 +12,8 @@ use campfire_production::internals::TestBuild;
 use campfire_sim::{EntityIndex, Position, SnapshotError};
 use campfire_stats::{StatRule, Stats};
 use campfire_units::{
-    BuildTarget, Deaths, GroundPoint, Leader, Life, LivingSpawns, MapBook, SeenBy, SpawnOf, StatId,
-    UnitsWorld, Wall,
+    BuildTarget, Deaths, GroundPoint, Leader, Life, Lifespan, LivingSpawns, MapBook, SeenBy,
+    SpawnOf, StatId, UnitsWorld, Wall,
 };
 use campfire_values::{RelationSet, Share, Stat, TeamSet};
 use campfire_vision::{ByVision, Sight, Vision};
@@ -86,7 +86,11 @@ struct Building {
 
 impl Building {
     fn new(rules: Rules<'_>) -> Self {
-        let mut game = ordering_match();
+        Self::of(ordering_match(), rules)
+    }
+
+    /// The scene in `game`, a shop's match of `ORDERING`.
+    fn of(mut game: Match, rules: Rules<'_>) -> Self {
         let shop = Shop::place(&mut game);
         let yard = Yard::place(&mut game, shop, rules);
         Self { game, shop, yard }
@@ -430,6 +434,73 @@ fn a_depot_spawned_whole_keeps_its_spawns_and_a_restore_sends_none_again() {
     living.push(stranger);
     game.insert_parts(depot, living);
     assert_eq!(refusal(&game), invalid(LivingSpawns::NAME));
+}
+
+#[test]
+fn a_keeper_that_goes_with_no_death_takes_its_spawns_and_a_spawn_that_does_comes_back() {
+    // A depot that keeps two grunts of 10 life, each back 5 ticks after it is lost, and sells in
+    // a tick, spawned whole (04-capabilities/production.md, A building may keep spawns).
+    let scene = |game: Match| {
+        let Building { mut game, shop, .. } = Building::of(game, Rules::of(Style::Alone));
+        let spawns = SpawnSpec {
+            unit_types: [shop.grunt].into(),
+            count: NonZeroU8::new(2).unwrap(),
+            replace: Ticks::new(5),
+            led: false,
+        };
+        Shop::give(&mut game, shop.depot, spawns);
+        Shop::give(&mut game, shop.grunt, Life::full(Num::int(10)));
+        let sale = SellSpec {
+            refund: Box::new([]),
+            time: Ticks::new(1),
+        };
+        Shop::give(&mut game, shop.depot, sale);
+        let depot = shop.hall(&mut game, halves(20, 0));
+        (game, shop, depot)
+    };
+    let grunts = |game: &mut Match, shop: Shop| -> Vec<StableId> {
+        let spawned = Shop::spawned(game, shop.grunt);
+        spawned.iter().map(|spawn| spawn.id).collect()
+    };
+
+    // Sold in tick 0, its sale ends in tick 1: it goes with no death, and both spawns lose their
+    // life, so tick 2's deaths hold them, in their order.
+    let (mut game, shop, depot) = scene(ordering_match());
+    let spawns = grunts(&mut game, shop);
+    assert_eq!(spawns.len(), 2);
+    Production::tick_ordering(&mut game, 0, depot, ProductionDirective::Sell);
+    game.step();
+    assert_eq!(game.entity_of(depot), None);
+    assert!(game.resource::<Deaths>().is_empty());
+    let lives: Vec<Num> = (spawns.iter())
+        .map(|&id| game.part::<Life>(id).current())
+        .collect();
+    assert_eq!(lives, [Num::ZERO; 2]);
+    game.step();
+    let fallen: Vec<StableId> = (game.resource::<Deaths>().iter())
+        .map(|death| death.fallen.id)
+        .collect();
+    assert_eq!(fallen, spawns);
+
+    // A spawn whose timed life ends with tick 2 goes with no death: its keeper holds one spawn
+    // from then, and sends the next in tick 2 + 5 = 7, not a tick before.
+    let (mut game, shop, depot) = scene(scripted_shop_match_of(&ORDERING));
+    let spawns = grunts(&mut game, shop);
+    game.insert_parts(spawns[0], Lifespan::until(Tick::new(3)));
+    let living = |game: &Match| -> Vec<StableId> {
+        game.part::<LivingSpawns>(depot).iter().copied().collect()
+    };
+    game.steps(2);
+    assert_eq!(living(&game), spawns);
+    game.step();
+    assert_eq!(living(&game), [spawns[1]]);
+    assert!(game.resource::<Deaths>().is_empty());
+    game.steps(4);
+    assert_eq!(living(&game), [spawns[1]]);
+    game.step();
+    let back = grunts(&mut game, shop);
+    assert_eq!(back.len(), 2);
+    assert_eq!(living(&game), back);
 }
 
 #[test]

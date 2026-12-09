@@ -1,6 +1,7 @@
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
+use campfire_common::Tick;
 use campfire_declarations::ById;
 use campfire_sim::{SimComponent, StableId};
 use campfire_states::{Replication, SentPredicted};
@@ -9,6 +10,7 @@ use campfire_values::ActionId;
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
+use crate::doors::Doors;
 use crate::producer_spec::ProducerSpec;
 use crate::queued_spec::QueuedSpec;
 use crate::train_queue::TrainQueue;
@@ -84,6 +86,25 @@ impl HeldPlaces {
             *held = None;
         }
         holds
+    }
+}
+
+/// A producer's places and its doors, when it has doors, as what frees a place holds them.
+#[derive(Debug)]
+pub(crate) struct ProducerPlaces<'a> {
+    pub(crate) held: &'a mut HeldPlaces,
+    pub(crate) doors: Option<&'a mut Doors>,
+}
+
+impl ProducerPlaces<'_> {
+    /// Frees the place `place` of `unit`, and lets the place's door close from `at`; nothing
+    /// when the unit holds it no more, as at a second release.
+    pub(crate) fn release(&mut self, place: u8, unit: StableId, at: Tick) {
+        if self.held.release(place, unit)
+            && let Some(doors) = &mut self.doors
+        {
+            doors.release(place, at, self.held.held());
+        }
     }
 }
 

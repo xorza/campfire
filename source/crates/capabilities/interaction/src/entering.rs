@@ -112,7 +112,7 @@ impl Riders {
         .give(&mut unit);
         if takes_side {
             let owner = owner.expect("a free building takes a player's side");
-            world.entity_mut(container).insert((owner, team));
+            world.change_side(container, Some(owner), team);
         }
         Containers::holding(world, container, true);
         true

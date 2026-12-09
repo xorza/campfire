@@ -48,6 +48,11 @@ fn shop_match_of(declared: &[Capability]) -> Match {
     Match::builder(declared).role(Role::Rules).build()
 }
 
+/// A shop's match of `declared` that runs scripts, as the timed lives end only in one.
+fn scripted_shop_match_of(declared: &[Capability]) -> Match {
+    Match::builder(declared).build()
+}
+
 /// A shop's match: a grunt type to train, a circle of 0.5 m that walks 1 m a tick; a producer
 /// type of a queue of 3, and a gate, a box of 4 by 2 m that trains as the barracks does, out of
 /// its exit 3 m along its frame's x, and to its default rally point 3 m back; a depot and a forge
@@ -233,6 +238,32 @@ fn queue(train: ActionId, times: &[u64]) -> TrainQueue {
         queue.push(
             queued,
             &[],
+            Tick::new(0),
+            QueuePace::Own,
+            &mut UnitDues::loose(),
+        );
+    }
+    queue
+}
+
+/// A queue of `train`, an entry of `time` ticks for each of `paid`, the gold it paid, pushed at
+/// tick 0.
+fn paid_queue(train: ActionId, time: u64, paid: &[i64]) -> TrainQueue {
+    let mut queue = TrainQueue::default();
+    for &amount in paid {
+        let queued = Queued {
+            action: train,
+            rank: Rank::FIRST,
+            time: Ticks::new(time),
+            paid: 1,
+        };
+        let amount = ResourceAmount {
+            resource: ResourceId::new(0),
+            amount,
+        };
+        queue.push(
+            queued,
+            &[amount],
             Tick::new(0),
             QueuePace::Own,
             &mut UnitDues::loose(),

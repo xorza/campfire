@@ -1056,6 +1056,61 @@ fn a_tick_s_removal_reader_is_found_in_production_code_alone() {
     );
 }
 
+/// The one file of the capabilities' crates whose production code despawns the entity it holds:
+/// the units' world, whose removal runs the leave callbacks first (02-engine-core.md, A removal
+/// runs its callbacks on the remover's path).
+const UNIT_REMOVAL: &str = "crates/capabilities/core/units/src/units_world/mod.rs";
+
+/// The line of each place where the production code of `file`, not a comment nor a gated item,
+/// despawns the entity it holds, by its commands or by the world's entity.
+fn entity_despawns(file: &SourceFile) -> Vec<usize> {
+    let Some(code) = file.production() else {
+        return Vec::new();
+    };
+    (1..)
+        .zip(code.lines())
+        .filter(|(_, line)| line.contains(".despawn()"))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+pub(crate) fn no_capability_despawns_a_unit_past_its_removal(workspace: &Workspace) {
+    let mut found = Vec::new();
+    let mut removal = Vec::new();
+    for file in workspace.sources() {
+        if file.gate.is_some() || !file.path.starts_with("crates/capabilities/") {
+            continue;
+        }
+        let lines = entity_despawns(file);
+        if file.path == UNIT_REMOVAL {
+            removal = lines;
+        } else {
+            found.extend(lines.iter().map(|line| format!("{}:{line}", file.path)));
+        }
+    }
+    assert_eq!(found, Vec::<String>::new());
+    // The removal's own despawn shows that the scan matches one.
+    assert_eq!(removal.len(), 1, "{removal:?}");
+}
+
+#[test]
+fn a_despawn_is_found_in_production_code_alone() {
+    // A despawn by commands or by the world's entity is found; a mention in a comment, a
+    // despawn the world takes an entity for, and a test's, are not.
+    let sample = concat!(
+        "/// Unlike `.despawn()`.\n",
+        "fn f(mut commands: Commands) { commands.entity(a).despawn(); }\n",
+        "fn g(world: &mut World) { world.entity_mut(a).despawn(); world.despawn(a); }\n",
+        "\n#[cfg(test)]\nmod tests {\n",
+        "    fn h(world: &mut World) { world.entity_mut(a).despawn(); }\n",
+        "}\n",
+    );
+    assert_eq!(
+        entity_despawns(&SourceFile::new("crates/capabilities/a/src/a.rs", sample)),
+        [2, 3]
+    );
+}
+
 /// The line of a crate's root that bans floats from the sim, as clippy's `float_arithmetic` is
 /// in no group the workspace turns on (07-determinism-core.md, One step: an `i128`, rounded once).
 const FLOAT_BAN: &str = "#![warn(clippy::float_arithmetic)]";

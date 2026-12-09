@@ -198,7 +198,7 @@ impl ModuleSystems for CombatSystems {
                 .before(StatsSystems::ClearDead),
             Self::SecondLives => (SetPlace::stage(SimSystems::Resolve).after(Self::Die))
                 .before(StatsSystems::ClearDead),
-            Self::Despawn => SetPlace::at(UnitsSystems::End),
+            Self::Despawn => SetPlace::stage(SimSystems::Vision).after(UnitsSystems::Leave),
         }
     }
 }

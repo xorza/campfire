@@ -15,7 +15,7 @@ use campfire_navigation::{FlightData, Navigation, WingsData};
 use campfire_sim::MatchRate;
 use campfire_sim::Position;
 use campfire_stats::Stats;
-use campfire_units::{FlightGoal, ForcedMove, ForcedStep, Unfinished};
+use campfire_units::{FlightGoal, ForcedMove, ForcedStep, Lifespan, Unfinished};
 use campfire_values::{DamageKind, FilterData};
 
 use super::*;
@@ -179,6 +179,50 @@ fn a_producer_of_places_makes_each_unit_at_a_free_one_and_its_next_waits_for_one
     assert_eq!(made.len(), 3);
     assert_eq!(made[2].1, at(4));
     assert_eq!(held(&game).holder(0), Some(made[2].0));
+}
+
+#[test]
+fn a_unit_that_goes_with_no_death_frees_its_place() {
+    // The barracks of two places, with three trains of no time: the first two are made in tick 0
+    // and the third waits. The first's timed life ends with tick 1, so it goes with no death:
+    // its place is free as tick 1 ends, and the third is made there in tick 2
+    // (04-capabilities/production.md, A jet holds a place).
+    let mut game = scripted_shop_match_of(&[
+        Capability::Stats,
+        Capability::Production,
+        Capability::Navigation,
+        Capability::Airfields,
+    ]);
+    let shop = Shop::place(&mut game);
+    airfield(&mut game, shop, None);
+    let train = Production::add_train_at_place(&mut game, shop.grunt, Ticks::ZERO);
+    let barracks = Production::allocate_id(&mut game);
+    let waiting = queue(train, &[0, 0, 0]);
+    shop.producer(&mut game, barracks, 10, Team::new(0), None, train, waiting);
+    game.step();
+    let made: Vec<StableId> = Shop::spawned(&mut game, shop.grunt)
+        .iter()
+        .map(|spawn| spawn.id)
+        .collect();
+    let [first, second] = made[..] else {
+        panic!("two units made: {made:?}");
+    };
+    let holders = |game: &Match| {
+        let held = game.part::<HeldPlaces>(barracks);
+        [held.holder(0), held.holder(1)]
+    };
+    assert_eq!(holders(&game), [Some(first), Some(second)]);
+    game.insert_parts(first, Lifespan::until(Tick::new(2)));
+    game.step();
+    assert_eq!(game.entity_of(first), None);
+    assert_eq!(holders(&game), [None, Some(second)]);
+    game.step();
+    let made = Shop::spawned(&mut game, shop.grunt);
+    let [_, third] = made[..] else {
+        panic!("the third takes the first's place: {made:?}");
+    };
+    assert_eq!(third.position, Vec3::from((10, 0, 4)));
+    assert_eq!(holders(&game), [Some(third.id), Some(second)]);
 }
 
 #[test]

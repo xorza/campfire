@@ -164,8 +164,9 @@ impl KeptSpawns {
 
     /// The spawn `id` of `spawner` died at `now`, by `killer`: it comes back its spec's time
     /// later, while its spawner lives, and a leader that loses its last dies by its killer
-    /// (04-capabilities/production.md, A unit may lead its spawns).
-    fn lost(
+    /// (04-capabilities/production.md, A unit may lead its spawns). A spawn its spawner lost
+    /// already is lost no second time.
+    pub(crate) fn lost(
         world: &mut World,
         spawner: StableId,
         id: StableId,
@@ -206,8 +207,8 @@ impl KeptSpawns {
     }
 
     /// The spawner of `entity` fell: none of its spawns comes back, and each that lives loses its
-    /// life.
-    fn fall(world: &mut World, entity: Entity) {
+    /// life. A second fall finds none.
+    pub(crate) fn fall(world: &mut World, entity: Entity) {
         let Some(mut kept) = world.get_mut::<Self>(entity) else {
             return;
         };

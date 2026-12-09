@@ -30,10 +30,11 @@ macro_rules! rules {
     };
 }
 
-const RULES: [Rule; 53] = rules![
+const RULES: [Rule; 54] = rules![
     bans::each_banned_call_goes_through_its_proxy_alone,
     bans::a_crates_clippy_toml_is_the_workspaces_with_its_own_entries,
     bans::no_tick_reads_removals_that_age_with_the_app,
+    bans::no_capability_despawns_a_unit_past_its_removal,
     bans::each_crate_a_match_runs_on_bans_floats,
     bans::no_crate_a_match_runs_on_reads_the_wall_clock,
     capabilities::genre_words::no_capability_names_a_genres_words,

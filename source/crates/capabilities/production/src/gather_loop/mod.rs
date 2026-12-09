@@ -12,7 +12,7 @@ use campfire_sim::{
     DueIndex, DueUnit, EntityIndex, Keyed, Ordered, Position, Removals, SimTick, StableId,
     UnitDues, Unpredicted,
 };
-use campfire_units::{Body, Dead, Owner, StatusTags, Walk, WalkReadOnly};
+use campfire_units::{Body, Dead, Owner, StatusTags, UnitsWorld, Walk, WalkReadOnly};
 use campfire_values::{ActionId, Team, UnitTags, UnitType};
 
 use crate::Production;
@@ -466,7 +466,7 @@ impl GatherLoop {
         Gatherer::set_in(world, entity, back);
     }
 
-    /// Despawns each node that ran out, as the tick ends, of those that changed since the last
+    /// Removes each node that ran out, as the tick ends, of those that changed since the last
     /// run, but one whose type stays empty; its waiting workers look for another as the loop next
     /// runs.
     pub(crate) fn despawn_empty_nodes(
@@ -476,7 +476,7 @@ impl GatherLoop {
     ) {
         for (entity, node, &unit_type) in &nodes {
             if node.amount() == 0 && !book.stays(unit_type) {
-                commands.entity(entity).despawn();
+                commands.queue(move |world: &mut World| world.remove_units(&[entity]));
             }
         }
     }

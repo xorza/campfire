@@ -1,6 +1,7 @@
 use bevy_ecs::observer::On;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::ResMut;
+use campfire_combat::Decay;
 use campfire_declarations::ByIdBuilder;
 use campfire_geometry::{Bounds, Grid};
 use campfire_navigation::{Gait, Navigation, UnitNavigationData, UnpartedPairs, Walker};
@@ -24,26 +25,7 @@ fn a_cancel_refunds_what_its_entry_paid_and_a_cancelled_head_starts_the_next() {
     let gold = ResourceId::new(0);
     Players::spawn(&mut game, 1, 1);
     let train = Production::add_train(&mut game, shop.grunt, Ticks::new(4), None);
-    let mut queue = TrainQueue::default();
-    for paid in [10, 20, 30] {
-        let queued = Queued {
-            action: train,
-            rank: Rank::FIRST,
-            time: Ticks::new(4),
-            paid: 1,
-        };
-        let amount = ResourceAmount {
-            resource: gold,
-            amount: paid,
-        };
-        queue.push(
-            queued,
-            &[amount],
-            Tick::new(0),
-            QueuePace::Own,
-            &mut UnitDues::loose(),
-        );
-    }
+    let queue = paid_queue(train, 4, &[10, 20, 30]);
     let player = PlayerSlot::new(0);
     let producer = Production::allocate_id(&mut game);
     shop.producer(
@@ -486,26 +468,7 @@ fn a_sale_refunds_its_queue_at_once_then_its_refund_at_its_end_and_removes_it_wi
     };
     Shop::give(&mut game, shop.barracks, sale);
     let train = Production::add_train(&mut game, shop.grunt, Ticks::new(4), None);
-    let mut queue = TrainQueue::default();
-    for paid in [10, 20] {
-        let queued = Queued {
-            action: train,
-            rank: Rank::FIRST,
-            time: Ticks::new(4),
-            paid: 1,
-        };
-        let amount = ResourceAmount {
-            resource: gold,
-            amount: paid,
-        };
-        queue.push(
-            queued,
-            &[amount],
-            Tick::new(0),
-            QueuePace::Own,
-            &mut UnitDues::loose(),
-        );
-    }
+    let queue = paid_queue(train, 4, &[10, 20]);
     let player = PlayerSlot::new(0);
     let producer = Production::allocate_id(&mut game);
     shop.producer(
@@ -585,6 +548,82 @@ fn a_sale_refunds_its_queue_at_once_then_its_refund_at_its_end_and_removes_it_wi
     Spawner::place_any(&mut game, at, ());
     Production::tick_ordering(&mut game, 0, gate, ProductionDirective::Sell);
     assert_eq!(game.try_part::<Sold>(gate), None);
+
+    // A queue's refund is a gain, which stops at the most an amount holds and leaves no entry
+    // behind: at `i64::MAX` − 10 with an entry that paid 30, the sale's start empties the queue
+    // and its player holds `i64::MAX` (04-capabilities/games.md, A gain stops at the most an
+    // amount holds).
+    let rich = Production::allocate_id(&mut game);
+    let queue = paid_queue(train, 4, &[30]);
+    shop.producer(
+        &mut game,
+        rich,
+        30,
+        Team::new(1),
+        Some(player),
+        train,
+        queue,
+    );
+    let mut resources = game.player_resources_mut(player).unwrap();
+    resources.gain(gold, i64::MAX - 10 - 70);
+    assert_eq!(held(&game), i64::MAX - 10);
+    Production::tick_ordering(&mut game, 0, rich, ProductionDirective::Sell);
+    assert!(game.try_part::<Sold>(rich).is_some());
+    assert!(game.part::<TrainQueue>(rich).entries().is_empty());
+    assert_eq!(held(&game), i64::MAX);
+}
+
+#[test]
+fn a_queue_s_money_follows_its_producer_out_of_the_match() {
+    // Player 0 holds 40 gold, and four barracks of its own that died, their trains of 100 ticks
+    // paid for: one of two entries of 30 whose corpse decays in tick 2, two of an entry of 30 and
+    // of 20 that decay in tick 4, and one of an entry of 5 that stays as it died
+    // (04-capabilities/production.md, A queue's money follows its producer out).
+    let mut game = ordering_match();
+    let shop = Shop::place(&mut game);
+    Players::spawn(&mut game, 1, 1);
+    let player = PlayerSlot::new(0);
+    let train = Production::add_train(&mut game, shop.grunt, Ticks::new(100), None);
+    let mut resources = game.player_resources_mut(player).unwrap();
+    resources.gain(shop.gold, 40);
+    let corpse = |game: &mut Match, x: i64, paid: &[i64], decays: Option<u64>| {
+        let id = Production::allocate_id(game);
+        let queue = paid_queue(train, 100, paid);
+        shop.producer(game, id, x, Team::new(1), Some(player), train, queue);
+        match decays {
+            Some(at) => game.insert_parts(id, (Dead, Decay { at: Tick::new(at) })),
+            None => game.insert_parts(id, Dead),
+        }
+        id
+    };
+    let first = corpse(&mut game, 10, &[30, 30], Some(2));
+    let pair = [(20, 30), (30, 20)].map(|(x, paid)| corpse(&mut game, x, &[paid], Some(4)));
+    let stays = corpse(&mut game, 40, &[5], None);
+    let entries = |game: &Match, id| {
+        game.try_part::<TrainQueue>(id)
+            .map(|queue| queue.entries().len())
+    };
+    // Ticks 0 and 1: the corpse stays, and its queue waits with what it paid.
+    game.steps(2);
+    assert_eq!((shop.gold(&game), entries(&game, first)), (40, Some(2)));
+    // Tick 2: its decay removes it, and its player gains both entries' 30.
+    game.step();
+    assert_eq!((shop.gold(&game), entries(&game, first)), (100, None));
+    game.step();
+    assert_eq!(shop.gold(&game), 100);
+    // Tick 4: two go in one batch, 30 + 20 = 50 back.
+    game.step();
+    assert_eq!(shop.gold(&game), 150);
+    assert_eq!(pair.map(|id| entries(&game, id)), [None, None]);
+    // The one that stays keeps its entry for the life it may live again.
+    assert_eq!(entries(&game, stays), Some(1));
+    // A gain stops at the most an amount holds: `i64::MAX` − 10 and an entry of 30 make
+    // `i64::MAX`.
+    let mut resources = game.player_resources_mut(player).unwrap();
+    resources.gain(shop.gold, i64::MAX - 10 - 150);
+    let last = corpse(&mut game, 50, &[30], Some(5));
+    game.step();
+    assert_eq!((shop.gold(&game), entries(&game, last)), (i64::MAX, None));
 }
 
 #[test]

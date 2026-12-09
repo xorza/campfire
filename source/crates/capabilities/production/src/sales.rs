@@ -2,21 +2,19 @@ use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Has, Without};
 use bevy_ecs::system::{Commands, Local, Query, Res};
+use bevy_ecs::world::World;
 use campfire_declarations::ById;
-use campfire_players::{
-    OrderedUnits, PlayerResources, PlayerRowsMut, ResourceAmount, TickCommands,
-};
+use campfire_players::{OrderedUnits, PlayerResources, PlayerRowsMut, TickCommands};
 use campfire_sim::{SimTick, StableId};
-use campfire_units::{Dead, Owner, RiderFate, RidersCalledOut, StatusTags};
+use campfire_units::{Dead, Owner, RiderFate, RidersCalledOut, StatusTags, UnitsWorld};
 use campfire_values::UnitType;
 
 use crate::Production;
 use crate::production_directive::ProductionDirective;
-use crate::queue_pace::QueuePaces;
 use crate::sell_data::SellSpec;
 use crate::site::Site;
 use crate::sold::Sold;
-use crate::train_queue::{QueueIndex, TrainQueue};
+use crate::train_queue::TrainQueue;
 
 /// The sales of buildings (04-capabilities/production.md, A building may be sold).
 #[derive(Debug)]
@@ -38,12 +36,11 @@ type SoldUnits<'w, 's> = OrderedUnits<
 impl Sales {
     /// Starts each sale of the tick, in input order, of each of its units by stable id that its
     /// player controls, of a type of a sale, living, no site and not sold: its train queue
-    /// refunded at once, each entry its player gets back what it paid, from its head, as
-    /// `BuildAssistant::sellObject` refunds its production, an entry whose refund would carry an
-    /// amount past an `i64` staying with those behind it; its riders are called out; it is marked
-    /// sold until its sale's time
-    /// passes, and its engine tag `constructing` blocks its attacks, casts, uses and trains. A sale
-    /// is the server's.
+    /// empties at once and its player gains what each entry paid, as `BuildAssistant::sellObject`
+    /// refunds its production (04-capabilities/production.md, A queue's money follows its
+    /// producer out); its riders are called out; it is marked sold until its sale's time passes,
+    /// and its engine tag `constructing` blocks its attacks, casts, uses and trains. A sale is
+    /// the server's.
     pub(super) fn start_sales(
         tick: Res<'_, SimTick>,
         (mut orders, sales): (
@@ -53,8 +50,7 @@ impl Sales {
         mut resources: PlayerRowsMut<'_, '_, PlayerResources>,
         mut units: SoldUnits<'_, '_>,
         mut commands: Commands<'_, '_>,
-        (mut paid, mut started): (Local<'_, Vec<ResourceAmount>>, Local<'_, Vec<Entity>>),
-        (mut queues, paces): (QueueIndex<'_>, QueuePaces<'_, '_>),
+        mut started: Local<'_, Vec<Entity>>,
     ) {
         let now = tick.start();
         started.clear();
@@ -62,7 +58,7 @@ impl Sales {
             if order.directive != ProductionDirective::Sell {
                 return;
             }
-            units.for_each_mut(&order, |unit, entity, (&unit_type, queue, held, status)| {
+            units.for_each_mut(&order, |_, entity, (&unit_type, queue, held, status)| {
                 let (site, sold, dead) = held;
                 let Some(spec) = sales.get(unit_type) else {
                     return;
@@ -70,20 +66,15 @@ impl Sales {
                 if site || sold || dead || started.contains(&entity) {
                     return;
                 }
-                if let Some(mut queue) = queue {
-                    while let Some(entry) = queue.paid(0) {
-                        if !entry.is_empty() {
-                            paid.clear();
-                            paid.extend_from_slice(entry);
-                            let player = resources.of_player_slot_mut(order.player_slot);
-                            let mut player = player
-                                .expect("an entry that paid resources runs in a match with them");
-                            if !player.refund(&paid) {
-                                break;
-                            }
+                if let Some(mut queue) = queue.filter(|queue| !queue.entries().is_empty()) {
+                    let paid = queue.take_paid();
+                    if !paid.is_empty() {
+                        let player = resources.of_player_slot_mut(order.player_slot);
+                        let mut player =
+                            player.expect("an entry that paid resources runs in a match with them");
+                        for paid in &paid {
+                            player.gain(paid.resource, paid.amount);
                         }
-                        let pace = paces.of(Some(order.player_slot));
-                        queue.remove(0, now, pace, &mut queues.of(unit, entity));
                     }
                 }
                 // A sold container's riders leave (04-capabilities/interaction.md, A sold container
@@ -138,7 +129,7 @@ impl Sales {
                 entity,
                 fate: RiderFate::Go,
             });
-            commands.entity(entity).despawn();
+            commands.queue(move |world: &mut World| world.remove_units(&[entity]));
         }
     }
 }

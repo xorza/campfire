@@ -18,9 +18,11 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Ready
 
+- **Airfields.** The jets an airfield holds die, and a jet's runway frees, only as a death is added (`source/crates/capabilities/airfields/src/sorties.rs:88`, `:546`): a sold airfield, which leaves with no death, leaves its parked jets alive, and a jet whose lifespan ends keeps its runway held.
 - **Client.** A player who closes the window sends no `LeaveMatch`: the server logs `Disconnected` and holds the player slot for the grace period, where a bot's leave is logged at once.
 - **Client.** A unit disabled by power shows no `Disabled` animation over its bars, as Zero Hour draws: the HUD draws no tag's icon, and the import reads no `Animation2D.ini`.
 - **Import.** China's power plants have no Overcharge (`OverchargeBehavior`): no toggle on their panel, no `EnergyBonus` while it is on, and no drain of their life.
+- **Interaction.** A container's riders leave only as its death is added (`source/crates/capabilities/interaction/src/containers.rs:38`) or as its sale calls them out: one whose lifespan ends goes with its riders left disabled, each riding a unit that is gone.
 - **Mcp.** `sim_run` hints that a repeat of a call changes nothing more, and a repeat of a run of a count of ticks runs that many ticks again.
 - **Net.** The client's attach of a received child to a parent that arrives after it (`RemoteParent`), and the prune of a diff receiver to its history's front, skip an entity the client holds disabled.
 - **Server.** The stop tests of the server binary, `source/crates/apps/server/tests/stop.rs`, fail a step that takes over 800 ms of wall clock, which a loaded runner reaches with the server sound.

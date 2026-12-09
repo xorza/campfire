@@ -17,7 +17,7 @@ use campfire_units::{Dead, Owner};
 use campfire_values::{ActionId, Motion, Relation, UnitTags, UnitType};
 
 use crate::doors::Doors;
-use crate::held_places::HeldPlaces;
+use crate::held_places::{HeldPlaces, ProducerPlaces};
 use crate::holdings::{Holdings, OwnedUnits};
 use crate::made_at::MadeAt;
 use crate::player_power::PlayerPower;
@@ -371,11 +371,12 @@ impl Trains {
             let held = index
                 .get(producer)
                 .and_then(|producer| producers.get_mut(producer).ok());
-            if let Some((mut held, doors)) = held
-                && held.release(place, unit)
-                && let Some(mut doors) = doors
-            {
-                doors.release(place, tick.end(), held.held());
+            if let Some((mut held, mut doors)) = held {
+                let mut places = ProducerPlaces {
+                    held: &mut held,
+                    doors: doors.as_deref_mut(),
+                };
+                places.release(place, unit, tick.end());
             }
         }
     }
