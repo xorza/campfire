@@ -1517,42 +1517,6 @@ The mode's armors as one table, a row of `kinds` shares for each armor, and each
 
 #### Navigation, vision, areas and airfields
 
-##### ForcedStep (R1, R2)
-`capabilities/core/units/src/forced_step.rs`
-```rust
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(try_from = "Num", into = "Num")]
-pub struct ForcedStep(Num);
-impl ForcedStep {
-    pub const fn new(step: Num) -> Option<Self>;
-    /// `speed` meters a second at `rate`, to nearest even; `None` when that is no step.
-    pub fn of_speed(speed: Num, rate: MatchRate) -> Option<Self>;
-    pub const fn get(self) -> Num;
-}
-impl TryFrom<Num> for ForcedStep { type Error = NotForcedStep; }
-// ForcedMove: Dash { to: DashTo, step: ForcedStep }, Exit { to: Vec3, step: ForcedStep, through: StableId }
-```
-The meters a tick a dash or an exit carries its unit. Invariant: above 0 and at most `2 × Vec3::BOUND`, by `new`,
-which decode goes through; `ForcedMove::check` loses its `step > Num::ZERO && within(step)` clauses.
-
-##### AirfieldSpec, RunwaySpec (R1)
-`capabilities/airfields/src/airfield_spec.rs`
-```rust
-pub struct AirfieldSpec { pub places: Box<[AirfieldPlace]>, pub runways: Box<[RunwaySpec]>, pub approach_height: Num, pub heal: Option<Num> }
-pub struct RunwaySpec { pub start: FramePoint, pub end: FramePoint, pub approach: FramePoint }
-impl AirfieldSpec {
-    pub(crate) fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError>;
-    /// `places` is the count of the type's production places.
-    pub fn of(data: &AirfieldData, places: usize) -> Result<Self, AirfieldDataError>;
-}
-impl PerId<UnitType> for AirfieldSpec { const SCRIPTS_ONLY: bool = false; }
-// SortieSpec { pause: Ticks, acceleration: ForcedStep, taxi_step: ForcedStep, idle, stranded }; Sortie::Roll { step: ForcedStep }
-```
-The airfield a tick reads; `AirfieldData` stays the section's text and loses `book` and `PerId`. Invariant: a
-runway's approach, `end + (end − start) × past`, is a `FramePoint`, by `FramePoint::new` in `of`, which gives
-`AirfieldDataError::Approach` for `None` and for an overflow of `Vec3::checked_mul` or `checked_add`.
-`SortieSpec::book` gives `Acceleration` and the new `AirfieldDataError::TaxiSpeed` where `ForcedStep` is `None`.
-
 ##### SpawnBatch (R5)
 `capabilities/core/units/src/spawner.rs`, `capabilities/core/units/src/spawn_callbacks.rs`
 ```rust
@@ -6057,9 +6021,7 @@ Inside combat, `attacks/*` name `weapon`, `armor_book`, `pass_queue` and `held_h
 
 #### Navigation, vision, areas and airfields
 
-- `capabilities/core/units/src/forced_step.rs`, new: `ForcedStep`, `NotForcedStep`.
   `capabilities/core/units/src/spawner.rs`: `Spawner`, `SpawnBatch`.
-- `capabilities/airfields/src/airfield_spec.rs`, new: `AirfieldSpec`, `RunwaySpec`.
   `capabilities/airfields/src/sortie.rs`: `Sortie` with `next` and `lift`, `SortieInputs`, `Home`, `Taxi`,
   `RunwayAsk`, `SortieStep`. `capabilities/airfields/src/sorties.rs`: `Sorties` with `park`, `step`, `free_runways`,
   `kill_held`, `upkeep`; `approach` goes.
@@ -6728,10 +6690,6 @@ governs, as the batch's own item says.
 
 #### Navigation, vision, areas and airfields
 
-- **A forced step is a type.** `ForcedStep` is the one check of a dash's and an exit's step, for its three
-  producers and the restore. Refused: `Distance`, which admits 0, the value that never ends a dash; a check in
-  `SortieSpec::book` alone, which leaves the next producer free to dash at 0. Source: Rust API Guidelines,
-  C-NEWTYPE and C-VALIDATE, https://rust-lang.github.io/api-guidelines/type-safety.html.
 - **The static index is geometry's body grid.** `BodyIndex` keeps its diff and rebuilds a
   `BodyGrid<Layer, StableId>` when its bodies change: `atomic/body_grid/rebuild` is 16.1 µs for 1,000 bodies in
   `docs/research/cell-levels.md`. Every caller tests each visited body exactly or folds a set, so the grid's wider
@@ -7351,43 +7309,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 7: Airfield data checked at the load
-
-Area: Navigation, vision, areas and airfields. Removes: R1, R2.
-
-Files: `capabilities/core/units/src/{forced_step.rs,forced_move.rs,lib.rs}`,
-`capabilities/airfields/src/{airfield_spec.rs,airfield_data.rs,sortie_data.rs,sortie.rs,sorties.rs,error.rs,lib.rs}`,
-`capabilities/navigation/src/{navigation_effect.rs,forced_moves.rs}`, `capabilities/production/src/trains.rs`,
-`docs/design/04-capabilities/airfields.md`
-Needs: nothing
-A package's airfield can no longer stop the server or hold a runway for ever; first, as it holds the bugs.
-- [ ] `capabilities/airfields/src/airfield_data.rs:86-87`, `capabilities/airfields/src/sorties.rs:345`, `:607-612`.
-  **Bug, verified.** `past`, a share of the runway's length, is checked against `Vec3::BOUND`, and the tick's
-  product is `expect("a runway past its end lies within the world")`: a runway from `[-1048576, 0]` to
-  `[1048576, 0]` with `past = 1048576` panics each tick a unit of a sortie has that home, and a 100 m runway with
-  `past = 20000` stores a `Destination` outside the world's bound, which fails its restore check. Target:
-  `AirfieldSpec`, `RunwaySpec`; `Sorties::step` places `runway.approach`. Test: in
-  `capabilities/airfields/src/airfield_spec/tests.rs`, `of` with start `[0, 0]`, end `[10, 0]`, `past = 0.5` gives
-  approach `[15, 0]`; each case above gives `Err(Approach)`; a place naming runway 1 of one gives `Err(Runway)`,
-  three places for two gives `Err(Places)`, `heal = 0` gives `Err(Heal)`.
-- [ ] `capabilities/airfields/src/sortie_data.rs:101`, `:124-127`; `capabilities/core/units/src/forced_move.rs:112-123`.
-  **Bug, verified.** `taxi_speed` is never checked: at 0 a jet's dash to its prep point never ends
-  (`capabilities/core/units/src/forced_move.rs:66-77`), it keeps the runway it took at `Waiting`, and its
-  `Dash { step: 0 }` fails the restore check. The roll and the landing take `MoveStep`, which may be 0, into the
-  same dash (`capabilities/airfields/src/sorties.rs:361-367`, `:478`, `:490`). Target: `ForcedStep` in
-  `ForcedMove`, `SortieSpec` and `Sortie::Roll`; the producers at
-  `capabilities/navigation/src/navigation_effect.rs:61-64` and `capabilities/production/src/trains.rs:573-574`
-  build it; `Pause`, `Roll` and `Approach` keep their state on a tick with no step. Test: `ForcedStep::new` of `0`,
-  `-1` and one bit past `2 × BOUND` is `None`, of one bit and of `2 × BOUND` is `Some`; `SortieSpec::book` with
-  `taxi_speed = 0` and `-3` gives `TaxiSpeed`, with `acceleration = 0` gives `Acceleration`; a snapshot whose dash
-  has step 0 fails to decode.
-- [ ] `capabilities/airfields/src/sorties.rs:399-405`. **(suspected)** The landing's sink is
-  `checked_mul_div(landing, along, …).expect("a height over a distance fits")` with `along` only above 0: a height
-  and a landing step near their bounds over an `along` of one bit pass a `Num`. First the test: `Approach` at
-  height 2²⁰ with a landing step of 2¹⁰, one bit from the runway's end, steps with no panic. Target:
-  `.unwrap_or(Vec3::BOUND)`, the cap the next line applies.
-- [ ] `docs/design/04-capabilities/airfields.md`. Add *An airfield's numbers are checked at the load*. No test.
 
 ## Batch 8: Receive budget and the two sides of `Channels`
 
@@ -10401,7 +10322,7 @@ Area: Navigation, vision, areas and airfields. Removes: R8, R9.
 Files: `capabilities/navigation/src/{walking.rs,steerings.rs,collisions.rs,lib.rs}`,
 `capabilities/navigation/src/route_planner/{mod.rs,scans.rs,yield_place.rs}`,
 `capabilities/airfields/src/{sortie.rs,sorties.rs}`, `capabilities/airfields/src/sortie/tests.rs`
-Needs: Batch 7 (Airfield data checked at the load); Batch 93 (A route budget every spender holds); Batch 94 (Collision pairs of a walker and another)
+Needs: Batch 93 (A route budget every spender holds); Batch 94 (Collision pairs of a walker and another)
 Last, as it moves the code the batches before it change.
 - [ ] `capabilities/navigation/src/walking.rs`, 985 lines; `capabilities/navigation/src/route_planner/mod.rs`, 856.
   One file holds pricing, steering, the step, collision and the bounds; the other the A*, three scans, the flood
@@ -11267,6 +11188,14 @@ Moves and renames alone, last so no other batch edits a file that moves.
   verdict reads the verifier's `Verified` as it reads their events; and `OutputFile::stdio` empties a file that is
   there, where it refused one: `verify` runs a verifier again in the directory of a run that was played, as CI's
   `cross-verify` does, where the first verifier's text log is.
+
+- **Batch 7, a forced step's decode** (`capabilities/core/units/src/forced_step/mod.rs`). Built: a `Deserialize`
+  written by hand over `new`, as `MoveStep` and `AccelStep` beside it have, in place of the target's
+  `serde(try_from)` and its error type `NotForcedStep`: the three steps read alike, with one type less. It gained
+  `sped_up(gain, most)`, the roll's sum, which keeps the step's bound where a sum of two passes it.
+- **Batch 7, a sortie with no step** (`capabilities/airfields/src/sorties.rs`). Built: `Descent` waits as `Pause`,
+  `Roll` and `Approach` do on a tick whose unit has no step, which the target left out: its dash to the runway's
+  start takes the same landing step.
 
 ## Declined
 

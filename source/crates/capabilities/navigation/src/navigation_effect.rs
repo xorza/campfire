@@ -1,15 +1,15 @@
-use std::num::NonZeroI64;
-
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use campfire_common::{Tick, Ticks};
 use campfire_deliveries::DashDelivering;
-use campfire_math::{Num, Rounding, Vec3};
+use campfire_math::{Num, Vec3};
 use campfire_script::{
     ApiError, CapabilityRefusal, Effect, EffectKind, Frame, ScriptLasting, View,
 };
 use campfire_sim::{Position, SimWorld, StableId, UnitDues};
-use campfire_units::{Body, DashTo, Dead, Destination, ForcedMove, MapBook, Teleported};
+use campfire_units::{
+    Body, DashTo, Dead, Destination, ForcedMove, ForcedStep, MapBook, Teleported,
+};
 use campfire_values::DashDelivery;
 
 use crate::body_index::BodyIndex;
@@ -29,7 +29,7 @@ pub enum NavigationEffect {
     Dash {
         id: StableId,
         to: DashTo,
-        step: Num,
+        step: ForcedStep,
         delivers: Option<DashDelivery>,
     },
     /// A knock back `distance` away from `from` over `ticks`.
@@ -47,7 +47,7 @@ pub enum NavigationEffect {
 
 impl NavigationEffect {
     /// A dash of `id`, which walks, to `to` at `speed` meters a second, which `view` sees: a
-    /// step a tick of `speed` over the tick rate, rounded once, more than 0. A call that delivers
+    /// step a tick of `speed` at the tick rate, which a forced step is. A call that delivers
     /// an instant action, its `on_resolve`, makes the dash that delivery, as `frame` says.
     pub(crate) fn dash(
         view: &View,
@@ -57,10 +57,7 @@ impl NavigationEffect {
         speed: Num,
     ) -> Result<Self, ApiError> {
         Self::walker(view, id)?;
-        let hz = NonZeroI64::from(view.rate().hz()).get();
-        let step = speed
-            .checked_div_int(hz, Rounding::NearestEven)
-            .filter(|&step| step > Num::ZERO)
+        let step = ForcedStep::of_speed(speed, view.rate())
             .ok_or_else(|| NavigationRefusal::NotASpeed.refused())?;
         Ok(Self::Dash {
             id,

@@ -15,6 +15,7 @@ use campfire_values::{Block, EngineTag, TagProperties, UnitType};
 use crate::sorties::Sorties;
 
 mod airfield_data;
+mod airfield_spec;
 mod error;
 mod runways;
 mod sortie;
@@ -22,6 +23,7 @@ mod sortie_data;
 mod sorties;
 
 pub use crate::airfield_data::{AirfieldData, AirfieldPlace, ApproachData, RunwayData};
+pub use crate::airfield_spec::{AirfieldSpec, RunwaySpec};
 pub use crate::error::AirfieldDataError;
 pub use crate::runways::Runways;
 pub use crate::sortie::Sortie;
@@ -61,12 +63,12 @@ impl Module for Airfields {
         d.section::<AirfieldData>();
         d.section::<SortieData>();
         d.engine_tags(&[Self::HELD]);
-        d.book::<ById<UnitType, AirfieldData>>(AirfieldData::book);
+        d.book::<ById<UnitType, AirfieldSpec>>(AirfieldSpec::book);
         d.book::<ById<UnitType, SortieSpec>>(SortieSpec::book);
         d.component::<Runways>();
         d.component::<Sortie>();
         d.part::<BodyUnit, Runways>(|at| {
-            at.of_type::<AirfieldData>()
+            at.of_type::<AirfieldSpec>()
                 .map(|airfield| Runways::free_of(airfield.runways.len()))
         });
         d.part::<BodyUnit, Sortie>(|at| at.of_type::<SortieSpec>().map(|_| Sortie::FLYING));

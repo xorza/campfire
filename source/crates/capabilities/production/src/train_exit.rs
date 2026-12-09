@@ -5,8 +5,8 @@ use campfire_declarations::ById;
 use campfire_math::{Num, Vec3};
 use campfire_sim::{EntityIndex, IdAllocator, Position, SimTick, SimWorld, StableId};
 use campfire_units::{
-    Body, Dead, Facing, ForcedMove, GroundPoint, Leader, Leaving, LivingSpawns, MapBook, MoveStep,
-    OpenCellAsk, OpenCellRun, Owner, SpawnAt, Spawner, Walk,
+    Body, Dead, Facing, ForcedMove, ForcedStep, GroundPoint, Leader, Leaving, LivingSpawns,
+    MapBook, MoveStep, OpenCellAsk, OpenCellRun, Owner, SpawnAt, Spawner, Walk,
 };
 use campfire_values::{ActionId, Team, UnitType};
 
@@ -178,8 +178,10 @@ impl TrainExit {
         }
         // A unit made inside its producer drives out through it at its step, and then walks
         // its route (04-capabilities/production.md, A trained unit drives out of its producer).
-        let step = world.get::<MoveStep>(unit).map(|step| step.get());
-        if let Some((to, step)) = exit.out_to.zip(step.filter(|&step| step > Num::ZERO)) {
+        let step = world
+            .get::<MoveStep>(unit)
+            .and_then(|step| ForcedStep::new(step.get()));
+        if let Some((to, step)) = exit.out_to.zip(step) {
             let through = *world.get::<StableId>(entity).expect("a producer has an id");
             world
                 .entity_mut(unit)

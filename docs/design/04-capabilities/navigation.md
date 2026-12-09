@@ -68,6 +68,7 @@
 - **Only a teleport disjoints,** as Blink does in Dota 2; a dash and a knock back do not, as Force Staff does not.
 - **A forced move interrupts and replaces.** A moved unit takes no step and starts no action; a new forced move replaces the one under way.
 - **A forced move is state,** and a client continues one it learned of.
+- **A forced step is a type.** `ForcedStep` is the one check of a dash's and an exit's step, more than none and at most twice the world's bound, for its producers and the restore alike: a step of none never ends its move. Refused: `Distance`, which admits 0; a check at each producer, which leaves the next one free to dash at 0 ([C-NEWTYPE, C-VALIDATE](https://rust-lang.github.io/api-guidelines/type-safety.html)).
 
 ## Map checks
 

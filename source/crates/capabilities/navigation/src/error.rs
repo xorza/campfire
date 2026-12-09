@@ -83,7 +83,8 @@ pub enum NavigationDataError {
 pub enum NavigationRefusal {
     /// A distance that is not more than 0, or beyond the world's bound.
     NotADistance,
-    /// A speed of no step a tick: 0, negative, or too small to move a bit.
+    /// A speed of no step a tick: 0, negative, too small to move a bit, or past twice the
+    /// world's bound.
     NotASpeed,
     /// A forced move of a unit that does not walk.
     NoWalker,
@@ -96,7 +97,9 @@ impl CapabilityRefusal for NavigationRefusal {
     fn message(self) -> &'static str {
         match self {
             Self::NotADistance => "distance is not more than 0, or beyond the world's bound",
-            Self::NotASpeed => "speed moves less than a bit a tick",
+            Self::NotASpeed => {
+                "speed moves less than a bit a tick, or past twice the world's bound"
+            }
             Self::NoWalker => "the unit does not walk",
         }
     }

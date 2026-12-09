@@ -134,7 +134,7 @@ book production PowerBook
 book production ById<UnitType, Builder>
 book production ById<UnitType, Node>
 book production ById<UnitType, Gatherer>
-book airfields ById<UnitType, AirfieldData>
+book airfields ById<UnitType, AirfieldSpec>
 book airfields ById<UnitType, SortieSpec>
 book items ItemBook
 book items ById<UnitType, Shop>

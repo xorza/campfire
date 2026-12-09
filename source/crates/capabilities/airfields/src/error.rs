@@ -13,12 +13,16 @@ pub enum AirfieldDataError {
     /// A type of a sortie has no flight, so nothing flies it.
     #[error("its sortie's type does not fly")]
     SortieFlight,
-    /// Its approach's height or share past a runway's end lies below 0 or past the world's bound.
+    /// Its approach's height lies below 0 or past the world's bound, its share past a runway's
+    /// end lies below 0, or a runway's approach lies past the bound of its frame.
     #[error("its airfield's approach lies below 0 or past the world's bound")]
     Approach,
-    /// Its sortie's roll gains no step a tick.
-    #[error("its sortie's acceleration gains no step a tick")]
+    /// Its sortie's roll gains no step a tick, or one past twice the world's bound.
+    #[error("its sortie's acceleration gains no step a tick, or one past twice the world's bound")]
     Acceleration,
+    /// Its sortie's taxi goes no step a tick, or one past twice the world's bound.
+    #[error("its sortie's taxi speed goes no step a tick, or one past twice the world's bound")]
+    TaxiSpeed,
     /// It heals no life a second.
     #[error("its airfield heals no life")]
     Heal,

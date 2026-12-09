@@ -32,8 +32,8 @@ use campfire_stats::{Applier, Modifiers, Stats, StatsWorld};
 use campfire_store::internals::TestDir;
 use campfire_test_packages::TestMode;
 use campfire_units::{
-    AudienceAll, AudienceNone, DashTo, Dead, Destination, ForcedMove, GroundPoint, Life, MapBook,
-    MoveStep, Owner, PoolId, Units, UnitsWorld,
+    AudienceAll, AudienceNone, DashTo, Dead, Destination, ForcedMove, ForcedStep, GroundPoint,
+    Life, MapBook, MoveStep, Owner, PoolId, Units, UnitsWorld,
 };
 use campfire_values::{Names, PackageIndex, Relation, Relations, ResourceId, Team};
 
@@ -482,7 +482,7 @@ fn a_client_continues_a_dash_it_learns_of_as_the_server_runs_it() {
     let world = local.server_mut().world_mut();
     let position = world.get::<Position>(entity).unwrap().get();
     let to = Vec3::new(position.x - Num::int(6), position.y, position.z);
-    let step = Num::ONE / 5;
+    let step = ForcedStep::new(Num::ONE / 5).unwrap();
     world.entity_mut(entity).insert(ForcedMove::Dash {
         to: DashTo::Point(to),
         step,

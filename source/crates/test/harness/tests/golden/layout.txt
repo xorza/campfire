@@ -1,11 +1,11 @@
-data_version 107
+data_version 108
 actions.player_cooldowns e392c93f37f118db
 actions.progress cf0f07e0b1cf07cf
 actions.slot_times e81a763b4f0f5285
 actions.slots 77914db4b6a5cde1
 actions.use_group 0f977a41bb13e2a2
 airfields.runways 021548d9d9b6cef3
-airfields.sortie c789ce99456962a8
+airfields.sortie f4f454fd096ff86a
 areas.area ef43b96412883a9f
 areas.area_trigger ff4ce9e93a2759bd
 combat.barrel_turns 130bbc25e5957965
@@ -102,7 +102,7 @@ units.destination fde29933ce4db550
 units.facing a90d70522fa19de5
 units.firing_rider 38f27f78ec03c9db
 units.flight_goal a1d214da0907d266
-units.forced_move 092cc3655c7865aa
+units.forced_move 05adc431e89d58f8
 units.leader 38f27f78ec03c9db
 units.leaving 631977ddad03a1fb
 units.life 1465bdd26b9c182e

@@ -17,6 +17,11 @@ impl FramePoint {
         point.iter().all(within).then_some(Self(point))
     }
 
+    /// Its `[x, z]`.
+    pub const fn get(self) -> [Num; 2] {
+        self.0
+    }
+
     /// The point of a producer at `position` that faces `angle` degrees, at its height: the frame's
     /// `x` turned as its box's first half edge turns and its `z` as its second, from `x`
     /// towards `−z`, each coordinate rounded once.

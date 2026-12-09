@@ -9,7 +9,7 @@ use campfire_values::UnitType;
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
-use crate::airfield_data::AirfieldData;
+use crate::airfield_spec::AirfieldSpec;
 
 /// The unit each of an airfield's runways holds, by runway: one at a time, as it takes off or
 /// lands (04-capabilities/airfields.md, A jet takes off and lands on its runway).
@@ -54,7 +54,7 @@ impl SimComponent for Runways {
 
     // As many runways as its type's airfield names.
     fn check(&self, world: &World, entity: Entity) -> bool {
-        let book = world.resource::<ById<UnitType, AirfieldData>>();
+        let book = world.resource::<ById<UnitType, AirfieldSpec>>();
         world
             .get::<UnitType>(entity)
             .and_then(|&unit_type| book.get(unit_type))

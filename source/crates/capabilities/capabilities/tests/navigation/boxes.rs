@@ -1,4 +1,4 @@
-use campfire_units::{DashTo, ForcedMove};
+use campfire_units::{DashTo, ForcedMove, ForcedStep};
 
 use super::*;
 
@@ -241,7 +241,7 @@ fn a_dash_at_a_box_ends_touching_it() {
         dasher,
         ForcedMove::Dash {
             to: DashTo::Unit(building),
-            step: Num::ONE,
+            step: ForcedStep::new(Num::ONE).unwrap(),
         },
     );
     let mut path = Vec::new();

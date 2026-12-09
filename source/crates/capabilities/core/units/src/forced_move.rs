@@ -8,6 +8,7 @@ use campfire_states::{Replication, SentPredicted};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
+use crate::forced_step::ForcedStep;
 use crate::unit_entity::UnitEntity;
 
 /// A forced move under way, a dash or a knock back, which moves its unit in the Move stage in
@@ -16,14 +17,14 @@ use crate::unit_entity::UnitEntity;
 /// here, as `Dead` is, for the capabilities below navigation to read.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ForcedMove {
-    /// A dash of `step` a tick on the ground plane, more than 0, to `to`.
-    Dash { to: DashTo, step: Num },
+    /// A dash of `step` a tick on the ground plane to `to`.
+    Dash { to: DashTo, step: ForcedStep },
     /// A new unit's drive out of its producer, `through`, whose body it crosses, as a dash of
     /// `step` a tick to `to` (04-capabilities/production.md, A trained unit drives out of its
     /// producer).
     Exit {
         to: Vec3,
-        step: Num,
+        step: ForcedStep,
         through: StableId,
     },
     /// A knock back to `to`, which it reaches in `left` ticks more, at least one: each tick it
@@ -64,7 +65,8 @@ impl ForcedMove {
         };
         match self {
             Self::Dash { step, .. } | Self::Exit { step, .. } => {
-                if point.within(goal.point, goal.reach + *step) {
+                let step = step.get();
+                if point.within(goal.point, goal.reach + step) {
                     let gap = (point.distance(goal.point) - goal.reach).max(Num::ZERO);
                     return Advanced {
                         point: point.step_toward(goal.point, gap),
@@ -72,7 +74,7 @@ impl ForcedMove {
                     };
                 }
                 Advanced {
-                    point: point.step_toward(goal.point, *step),
+                    point: point.step_toward(goal.point, step),
                     ends: false,
                 }
             }
@@ -103,24 +105,20 @@ impl SimComponent for ForcedMove {
     const NAME: &'static str = "units.forced_move";
     type Host = UnitEntity;
 
-    // A dash or an exit of no step, or a knock back with no tick left, never ends. A dash's and
-    // an exit's step, and a knock back's end, lie within twice the world's bound, a distance
-    // within it from a place within it, so a step past a body's reach and a way to the end fit a
-    // number. A knock back's ticks are a time's, within the tick limit. A dash's and an exit's
-    // point lies within the world's bound, as every place does. The declarations, not this check,
-    // require that its unit walks, and so is no box.
+    // A knock back with no tick left never ends, and its ticks are a time's, within the tick
+    // limit; its end lies within twice the world's bound, a distance within it from a place
+    // within it, so a way to the end fits a number. A dash's and an exit's point lies within the
+    // world's bound, as every place does, and their step is checked as it decodes. The
+    // declarations, not this check, require that its unit walks, and so is no box.
     fn check(&self, _: &World, _: Entity) -> bool {
         let reach = 2 * Vec3::BOUND.to_bits().unsigned_abs();
         let within = |value: Num| value.to_bits().unsigned_abs() <= reach;
         match *self {
-            Self::Dash { to, step } => {
-                let point = match to {
-                    DashTo::Point(point) => point.within_bound(),
-                    DashTo::Unit(_) => true,
-                };
-                step > Num::ZERO && within(step) && point
-            }
-            Self::Exit { to, step, .. } => step > Num::ZERO && within(step) && to.within_bound(),
+            Self::Dash { to, .. } => match to {
+                DashTo::Point(point) => point.within_bound(),
+                DashTo::Unit(_) => true,
+            },
+            Self::Exit { to, .. } => to.within_bound(),
             Self::KnockBack { to, left } => {
                 (1..=Tick::LIMIT.get()).contains(&left)
                     && [to.x, to.y, to.z].into_iter().all(within)

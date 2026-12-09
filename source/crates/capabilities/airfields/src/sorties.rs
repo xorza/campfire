@@ -16,13 +16,13 @@ use campfire_navigation::FlightData;
 use campfire_production::{Doors, FramePoint, HeldPlaces, MadeAt, ProducerSpec, Rehome, Sold};
 use campfire_sim::{EntityIndex, Keyed, MatchRate, Ordered, Position, SimTick, StableId};
 use campfire_units::{
-    DashTo, Dead, Destination, Facing, FlightGoal, ForcedMove, Life, MoveStep, StatusTags,
-    Unfinished, UnitsWorld,
+    DashTo, Dead, Destination, Facing, FlightGoal, ForcedMove, ForcedStep, Life, MoveStep,
+    StatusTags, Unfinished, UnitsWorld,
 };
 use campfire_values::{ActionId, Team, UnitType};
 
 use crate::Airfields;
-use crate::airfield_data::{AirfieldData, ApproachData};
+use crate::airfield_spec::AirfieldSpec;
 use crate::runways::Runways;
 use crate::sortie::Sortie;
 use crate::sortie_data::SortieSpec;
@@ -104,7 +104,7 @@ type KeptUnits<'w, 's> = Query<
 /// The books a sortie reads: the airfields', the sorties', the producers' places, the flights and
 /// the weapons.
 type SortieBooks<'w> = (
-    Res<'w, ById<UnitType, AirfieldData>>,
+    Res<'w, ById<UnitType, AirfieldSpec>>,
     Res<'w, ById<UnitType, SortieSpec>>,
     Res<'w, ById<UnitType, ProducerSpec>>,
     Res<'w, ById<UnitType, FlightData>>,
@@ -342,24 +342,24 @@ impl Sorties {
                 .places[usize::from(made.place)];
             let flight = flights.get(unit_type).expect("a sortie's type flies");
             let (start, end) = (field.point(runway.start), field.point(runway.end));
-            let approach = Self::approach(start, end, airfield.approach);
+            let approach = field.point(runway.approach).ground();
+            // What moves it down its runway is a step, and a unit slowed to none has none: it
+            // waits where its sortie stands until it has one.
+            let own_step = ForcedStep::new(step.get());
             let climb = flight
                 .climb()
                 .checked_div_int(hz, Rounding::NearestEven)
                 .expect("a climb over a rate fits");
             // A jet lands at its least speed (`JetTakeoffOrLandingState::onEnter`).
             let landing = match flight.wings() {
-                Some(wings) => wings
-                    .least_speed()
-                    .checked_div_int(hz, Rounding::NearestEven)
-                    .expect("a speed over a rate fits"),
-                None => step.get(),
+                Some(wings) => ForcedStep::of_speed(wings.least_speed(), *rate),
+                None => own_step,
             };
             let climbing = |lift: Num| FlightGoal::Toward {
-                height: airfield.approach.height,
+                height: airfield.approach_height,
                 climb: climb * lift,
             };
-            let mut dash = |facing: &mut Mut<'_, Facing>, to: Vec3, step: Num| {
+            let mut dash = |facing: &mut Mut<'_, Facing>, to: Vec3, step: ForcedStep| {
                 commands
                     .entity(entity)
                     .insert(Self::dash(facing, at, to, step));
@@ -395,11 +395,16 @@ impl Sorties {
                 // From the approach it glides to the runway's end at its least speed, sinking to
                 // reach the ground there, then rolls to the runway's start, as Zero Hour's landing
                 // path runs.
-                Sortie::Approach if runways.take(place.runway, id) => {
+                Sortie::Approach
+                    if let Some(landing) = landing
+                        && runways.take(place.runway, id) =>
+                {
+                    // A height over a way of a bit passes a number: it sinks at the most a
+                    // climb may be.
                     let along = at.ground_offset(end).length();
                     let sink = if along > Num::ZERO {
-                        at.y.checked_mul_div(landing, along, Rounding::Ceiling)
-                            .expect("a height over a distance fits")
+                        at.y.checked_mul_div(landing.get(), along, Rounding::Ceiling)
+                            .unwrap_or(Vec3::BOUND)
                     } else {
                         at.y
                     };
@@ -410,7 +415,7 @@ impl Sorties {
                     dash(&mut facing, end, landing);
                     Sortie::Descent
                 }
-                Sortie::Descent if !moving => {
+                Sortie::Descent if !moving && let Some(landing) = landing => {
                     goal.set_if_neq(FlightGoal::Ground);
                     dash(&mut facing, start, landing);
                     Sortie::Landing
@@ -475,8 +480,11 @@ impl Sorties {
                 // It rolls from a stop, gaining its acceleration a tick to its speed, toward the
                 // approach past the runway's end, lifting more as it nears the end, and lets the
                 // runway go once past it, as Zero Hour's takeoff path runs.
-                Sortie::Pause { until } if now >= until => {
-                    let rolled = spec.acceleration.min(step.get());
+                Sortie::Pause { until }
+                    if now >= until
+                        && let Some(own_step) = own_step =>
+                {
+                    let rolled = spec.acceleration.min(own_step);
                     goal.set_if_neq(climbing(Self::lift(at, start, end)));
                     dash(&mut facing, approach, rolled);
                     Sortie::Roll { step: rolled }
@@ -487,7 +495,9 @@ impl Sorties {
                         runways.release(place.runway, id);
                     }
                     if moving {
-                        let rolled = (rolled + spec.acceleration).min(step.get());
+                        let rolled = own_step.map_or(rolled, |own_step| {
+                            rolled.sped_up(spec.acceleration, own_step)
+                        });
                         goal.set_if_neq(climbing(Self::lift(at, start, end)));
                         dash(&mut facing, approach, rolled);
                         Sortie::Roll { step: rolled }
@@ -507,7 +517,7 @@ impl Sorties {
     /// Frees the runway each unit of a sortie that died held, as it dies, so the next unit of its
     /// airfield takes it (04-capabilities/airfields.md, A jet takes off and lands on its runway).
     pub(crate) fn free_runways(
-        (index, airfields): (Res<'_, EntityIndex>, Res<'_, ById<UnitType, AirfieldData>>),
+        (index, airfields): (Res<'_, EntityIndex>, Res<'_, ById<UnitType, AirfieldSpec>>),
         dead: DeadSorties<'_, '_>,
         mut fields: Query<'_, '_, (&UnitType, &mut Runways)>,
     ) {
@@ -552,7 +562,7 @@ impl Sorties {
     /// jet goes home).
     pub(crate) fn upkeep(
         (rate, index): (Res<'_, MatchRate>, Res<'_, EntityIndex>),
-        airfields: Res<'_, ById<UnitType, AirfieldData>>,
+        airfields: Res<'_, ById<UnitType, AirfieldSpec>>,
         sorties: Res<'_, ById<UnitType, SortieSpec>>,
         units: KeptUnits<'_, '_>,
         fields: Query<'_, '_, &UnitType, (With<Runways>, Without<Dead>)>,
@@ -601,17 +611,6 @@ impl Sorties {
         }
     }
 
-    /// The ground point of the approach `approach` of the runway from `start` to `end`: past the
-    /// end by its share of the runway's length, where a jet climbs out to and lands from
-    /// (04-capabilities/airfields.md, A jet takes off as a jet).
-    fn approach(start: Vec3, end: Vec3, approach: ApproachData) -> Vec3 {
-        let past = start
-            .ground_offset(end)
-            .checked_mul(approach.past)
-            .expect("a runway past its end lies within the world");
-        end.ground() + past
-    }
-
     /// The share of its climb a jet at `at` lifts by as it rolls down the runway from `start` to
     /// `end`: `(1 − d / L)²`, `d` its distance to the end and `L` the runway's length, from none at
     /// the start to all at the end, as `JetTakeoffOrLandingState::update` sets its lift.
@@ -631,7 +630,7 @@ impl Sorties {
 
     /// The dash of `step` a tick that sends a unit at `from` straight to `to`, which carries it as
     /// a forced move does, its `facing` turned along its way.
-    fn dash(facing: &mut Mut<'_, Facing>, from: Vec3, to: Vec3, step: Num) -> ForcedMove {
+    fn dash(facing: &mut Mut<'_, Facing>, from: Vec3, to: Vec3, step: ForcedStep) -> ForcedMove {
         if let Some(way) = Facing::along([to.x - from.x, to.z - from.z]) {
             facing.set_if_neq(way);
         }

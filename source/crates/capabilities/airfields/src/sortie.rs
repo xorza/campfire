@@ -2,10 +2,10 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use campfire_common::Tick;
-use campfire_math::{Num, Vec3};
+use campfire_math::Vec3;
 use campfire_sim::SimComponent;
 use campfire_states::{Replication, SentPredicted};
-use campfire_units::UnitEntity;
+use campfire_units::{ForcedStep, UnitEntity};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
@@ -25,7 +25,7 @@ pub enum Sortie {
     ToPrep,
     ToStart,
     Pause { until: Tick },
-    Roll { step: Num },
+    Roll { step: ForcedStep },
     Home,
     Approach,
     Descent,
@@ -77,12 +77,9 @@ impl SimComponent for Sortie {
     const NAME: &'static str = "airfields.sortie";
     type Host = UnitEntity;
 
-    // A roll of a step within the world's bound.
+    // A roll's step is checked as it decodes.
     fn check(&self, _: &World, _: Entity) -> bool {
-        match *self {
-            Self::Roll { step } => (Num::ZERO..=Vec3::BOUND).contains(&step),
-            _ => true,
-        }
+        true
     }
 }
 

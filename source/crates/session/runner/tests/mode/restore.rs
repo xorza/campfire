@@ -14,7 +14,8 @@ use campfire_sim::{
 };
 use campfire_stats::{Ends, Lifetime, StackEnd};
 use campfire_units::{
-    AudienceOwner, AudienceTeam, DashTo, ForcedMove, SpawnPoint, UnitEntity, UnitState, WalkGoal,
+    AudienceOwner, AudienceTeam, DashTo, ForcedMove, ForcedStep, SpawnPoint, UnitEntity, UnitState,
+    WalkGoal,
 };
 use campfire_values::{ActionStart, DashDelivery, VisionShare};
 
@@ -636,7 +637,7 @@ fn a_place_past_the_world_bound_fails_its_types_check() {
         assert_eq!(destination.check(&game, grunt), holds, "{point:?}");
         let dash = ForcedMove::Dash {
             to: DashTo::Point(point),
-            step: Num::ONE,
+            step: ForcedStep::new(Num::ONE).unwrap(),
         };
         assert_eq!(dash.check(&game, grunt), holds);
         let started = DashDelivering::new(DashDelivery {

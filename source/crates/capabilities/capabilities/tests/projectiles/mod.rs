@@ -19,7 +19,8 @@ use campfire_sim::{Capability, Position, SimComponent, SimWorld, SnapshotError, 
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    BodyForm, BodyShape, DashTo, Dead, Deaths, Layer, Life, MapBook, SeenBy, UnitTypeCore, Units,
+    BodyForm, BodyShape, DashTo, Dead, Deaths, ForcedStep, Layer, Life, MapBook, SeenBy,
+    UnitTypeCore, Units,
 };
 use campfire_values::{ActionId, FilterData, Rank, Team, TypeScope, UnitType};
 use campfire_vision::{Sight, Vision};
@@ -307,7 +308,7 @@ fn a_teleport_ends_the_homing_projectiles_on_its_unit_and_a_dash_does_not() {
     let dash = NavigationEffect::Dash {
         id: dasher,
         to: DashTo::Point(Vec3::from((6, 0, 1))),
-        step: Num::from_bits(1 << (Num::FRAC_BITS - 1)),
+        step: ForcedStep::new(Num::HALF).unwrap(),
         delivers: None,
     };
     for effect in [blink, dash] {
