@@ -29,9 +29,6 @@ pub(crate) struct UdpPort {
     socket: UdpSocket,
     state: UdpSocketState,
     poller: Poller,
-    /// Level where the poller has it, so a wait sets nothing up again; else oneshot, which each
-    /// wait arms anew.
-    mode: PollMode,
     wake: Wake,
 }
 
@@ -52,27 +49,26 @@ impl UdpPort {
         let socket = DualStack::bind(address)?;
         let state = UdpSocketState::new((&socket).into())?;
         let poller = Poller::new()?;
-        let mode = if poller.supports_level() {
-            PollMode::Level
-        } else {
-            PollMode::Oneshot
-        };
+        assert!(
+            poller.supports_level(),
+            "each OS the engine runs on polls by level"
+        );
         let wake = Wake::pair()?;
-        Self::watch(&poller, &socket, SOCKET, mode)?;
-        Self::watch(&poller, &wake.receiver, WAKE, mode)?;
+        Self::watch(&poller, &socket, SOCKET)?;
+        Self::watch(&poller, &wake.receiver, WAKE)?;
         Ok(Self {
             socket,
             state,
             poller,
-            mode,
             wake,
         })
     }
 
-    fn watch(poller: &Poller, socket: &UdpSocket, key: usize, mode: PollMode) -> io::Result<()> {
+    /// Watches `socket` by level, so a wait sets nothing up again.
+    fn watch(poller: &Poller, socket: &UdpSocket, key: usize) -> io::Result<()> {
         // SAFETY: `UdpPort::drop` deletes each socket from this poller before the socket drops
         // (11-net-stack/api.md, No `unsafe` but what an outside API requires).
-        unsafe { poller.add_with_mode(socket, Event::readable(key), mode) }
+        unsafe { poller.add_with_mode(socket, Event::readable(key), PollMode::Level) }
     }
 
     pub(crate) fn local_address(&self) -> io::Result<SocketAddr> {
@@ -92,15 +88,10 @@ impl UdpPort {
     /// Waits until the socket is readable, `timeout` passes, or `wake` is called; a wake that came
     /// since the last wait returns at once.
     pub(crate) fn wait(&self, events: &mut Events, timeout: Option<Duration>) -> io::Result<()> {
-        if matches!(self.mode, PollMode::Oneshot) {
-            self.poller.modify(&self.socket, Event::readable(SOCKET))?;
-            self.poller
-                .modify(&self.wake.receiver, Event::readable(WAKE))?;
-        }
         events.clear();
         self.poller.wait(events, timeout)?;
-        // A wake that came is drained, and only then: in level mode an undrained wake would end
-        // the next wait at once, and in oneshot mode the wait arms it anew.
+        // A wake that came is drained, and only then: an undrained wake would end the next wait
+        // at once.
         if events.iter().any(|event| event.key == WAKE) {
             self.wake.take();
         }

@@ -2,10 +2,17 @@ use xmltree::Element;
 
 use crate::router_xml;
 
-/// A WAN connection service's schema: each action's name, with the names of its arguments in, in
-/// order, by which a request names its values.
+/// A WAN connection service's schema: each action it offers, by which a request names its
+/// values.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ControlSchema(Vec<(String, Vec<String>)>);
+pub(crate) struct ControlSchema(Vec<Action>);
+
+/// An action of the service: its name, and the names of its arguments in, in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Action {
+    name: String,
+    inputs: Vec<String>,
+}
 
 impl ControlSchema {
     /// The schema `body` holds: the actions of its first `actionList`, each with a name and an
@@ -17,8 +24,11 @@ impl ControlSchema {
         let actions = router_xml::children(list, "action").filter_map(|action| {
             let name = action.get_child("name")?.get_text()?.into_owned();
             let arguments = action.get_child("argumentList")?;
-            let ins = router_xml::children(arguments, "argument").filter_map(Self::input);
-            Some((name, ins.collect()))
+            let inputs = router_xml::children(arguments, "argument").filter_map(Self::input);
+            Some(Action {
+                name,
+                inputs: inputs.collect(),
+            })
         });
         Some(Self(actions.collect()))
     }
@@ -36,8 +46,8 @@ impl ControlSchema {
     pub(crate) fn arguments(&self, action: &str) -> Option<&[String]> {
         self.0
             .iter()
-            .find(|(name, _)| name == action)
-            .map(|(_, arguments)| arguments.as_slice())
+            .find(|offered| offered.name == action)
+            .map(|offered| offered.inputs.as_slice())
     }
 }
 

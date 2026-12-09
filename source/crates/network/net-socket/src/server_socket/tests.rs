@@ -12,8 +12,9 @@ use crate::client_socket::ClientSocket;
 use crate::server_socket::ServerSocket;
 use crate::udp_io::UdpIo;
 
-/// The longest a test waits for the network on loopback, inside a test's bound of 1 s.
-const PATIENCE: Duration = Duration::from_millis(800);
+/// The longest a test waits for the network on loopback: a guard against a hang, which a run
+/// that works never reaches, so a loaded runner fails no test by it.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 /// A server and a client on loopback sockets, each run in real time by its IO thread.
 #[derive(Debug)]

@@ -6,12 +6,18 @@ use campfire_threads::{ThreadName, Worker};
 
 use crate::gateway::MESSAGE_MAX;
 
+/// The longest a test waits for a fake's thread: a guard against a hang, which a run that works
+/// never reaches, so a loaded runner fails no test by it.
+pub(crate) const GUARD: Duration = Duration::from_secs(10);
+
 /// A gateway on a loopback port: it answers each request it reads with the datagrams `answer`
 /// gives, none for silence, and keeps each request. Its read blocks with no timeout, as a read
 /// that times out on Windows may cancel as a datagram completes it and lose that datagram; the
 /// drop sends it an empty datagram, which no client sends, to stop it.
 pub(crate) struct FakeGateway {
     pub(crate) address: SocketAddrV4,
+    /// The socket it answers on, from which it announces.
+    socket: UdpSocket,
     requests: Arc<Requests>,
     _worker: Worker,
 }
@@ -32,6 +38,7 @@ impl FakeGateway {
         let requests = Arc::new(Requests::default());
         let worker = {
             let requests = Arc::clone(&requests);
+            let socket = socket.try_clone().unwrap();
             Worker::start(ThreadName::fixture("fake-gateway"), move || {
                 let mut buffer = [0; MESSAGE_MAX];
                 loop {
@@ -55,9 +62,25 @@ impl FakeGateway {
         };
         Self {
             address,
+            socket,
             requests,
             _worker: worker,
         }
+    }
+
+    /// Sends `announcement` to `listener` from the address it answers on, as a gateway sends
+    /// one to its hosts.
+    pub(crate) fn announce(&self, announcement: &[u8], listener: SocketAddrV4) {
+        self.socket.send_to(announcement, listener).unwrap();
+    }
+
+    /// PCP's announcement that the gateway started `epoch` seconds ago (RFC 6887 §14.1.1): the
+    /// header alone, version 2, the reply bit and opcode 0.
+    pub(crate) fn pcp_announcement(epoch: u32) -> Vec<u8> {
+        let mut announcement = vec![2, 0x80, 0, 0, 0, 0, 0, 0];
+        announcement.extend(epoch.to_be_bytes());
+        announcement.extend([0; 12]);
+        announcement
     }
 
     /// A PCP reply to `request`: its nonce, protocol and internal port, with `result`, a lifetime
@@ -87,14 +110,14 @@ impl FakeGateway {
         requests
     }
 
-    /// The requests it kept, once it kept `count` or a second passed: it reads each on a thread
+    /// The requests it kept, once it kept `count` or `GUARD` passed: it reads each on a thread
     /// of its own, which a loaded runner may run after the client stopped waiting for an answer.
     pub(crate) fn requests_once(&self, count: usize) -> Vec<Vec<u8>> {
         let kept = self.requests.kept.lock().unwrap();
         let (kept, _) = self
             .requests
             .added
-            .wait_timeout_while(kept, Duration::from_secs(1), |kept| kept.len() < count)
+            .wait_timeout_while(kept, GUARD, |kept| kept.len() < count)
             .unwrap();
         kept.clone()
     }

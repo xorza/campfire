@@ -1,43 +1,41 @@
+use std::env;
 use std::net::UdpSocket;
+use std::process::Command;
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use ureq::config::Config;
 
 use super::*;
+use crate::map_times::MapTimes;
+use crate::map_turn::fixture::OwnedMapTurn;
 use crate::upnp_gateway::fake_router::{Answer, Call, FakeRouter};
 
 const LIFETIME: Duration = Duration::from_secs(7200);
 const EXTERNAL_IP: Ipv4Addr = FakeRouter::EXTERNAL_IP;
+const REQUEST: MapRequest = MapRequest {
+    internal_port: 4433,
+    name: "campfire-test",
+};
+/// A mapping of `LIFETIME`, and a search short enough for a test.
+const TIMES: MapTimes = MapTimes {
+    lifetime: LIFETIME,
+    search: Duration::from_millis(500),
+    ..MapTimes::DEFAULT
+};
 /// The ports seed 0 draws: `0x8000 |` the low 16 bits of SplitMix64's first two words from 0,
 /// 0xE220A8397B1DCDAF and 0x6E789E6AA1B965F4, so 0xCDAF and 0xE5F4.
 const FIRST_DRAW: u16 = 52_655;
 const SECOND_DRAW: u16 = 58_868;
 
 fn search(router: &FakeRouter) -> UpnpGateway {
-    UpnpGateway::search(
-        router.ssdp(),
-        Duration::from_millis(500),
-        &AtomicBool::new(false),
-    )
-    .unwrap()
+    UpnpGateway::search(router.ssdp(), &OwnedMapTurn::new(TIMES).turn()).unwrap()
 }
 
-fn ask(renewed: Option<&Mapping>) -> MapAsk<'_> {
-    MapAsk {
-        internal_port: 4433,
-        name: "campfire-test",
-        renewed,
-        lifetime: LIFETIME,
-    }
-}
-
-/// Maps port 4433 for `LIFETIME`, anew or `renewed`, with draws of seed 0 and a stop that never
+/// Maps `REQUEST` by `TIMES`, anew or `renewed`, with draws of seed 0 and a stop that never
 /// comes.
 fn map(gateway: &UpnpGateway, renewed: Option<&Mapping>) -> Result<Mapping, PortMapError> {
-    gateway.map(
-        ask(renewed),
-        &AtomicBool::new(false),
-        &mut Random::seeded(0),
-    )
+    gateway.map(REQUEST, renewed, &mut OwnedMapTurn::new(TIMES).turn())
 }
 
 /// The port outside of each `AddPortMapping` the router took, in order.
@@ -223,24 +221,23 @@ fn a_draw_falls_back_to_the_port_inside_or_gives_up_after_its_tries() {
 #[test]
 fn a_stop_ends_a_map_between_two_requests() {
     // The router asks for a lease that never ends, 725, and the map stops as it answers.
-    let stop = Arc::new(AtomicBool::new(false));
+    let mut turn = OwnedMapTurn::new(TIMES);
     let router = {
-        let stop = Arc::clone(&stop);
+        let stop = Arc::clone(&turn.stop);
         FakeRouter::start(move |_| {
             stop.store(true, Ordering::SeqCst);
             Answer::Error(725)
         })
     };
     let gateway = search(&router);
-    let mut random = Random::seeded(0);
-    let error = gateway.map(ask(None), &stop, &mut random).unwrap_err();
+    let error = gateway.map(REQUEST, None, &mut turn.turn()).unwrap_err();
     assert!(matches!(error, PortMapError::Stopped), "{error:?}");
     let calls = router.calls();
     let actions: Vec<&str> = calls.iter().map(|call| call.action.as_str()).collect();
     assert_eq!(actions, ["AddPortMapping"]);
 
     // Stopped before it starts, it sends none.
-    let error = gateway.map(ask(None), &stop, &mut random).unwrap_err();
+    let error = gateway.map(REQUEST, None, &mut turn.turn()).unwrap_err();
     assert!(matches!(error, PortMapError::Stopped), "{error:?}");
     assert_eq!(router.calls().len(), 1);
 }
@@ -249,11 +246,44 @@ fn a_stop_ends_a_map_between_two_requests() {
 fn no_router_that_answers_the_search_is_an_error_at_its_timeout() {
     // A socket that reads the search and never answers.
     let silent = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let times = MapTimes {
+        search: Duration::from_millis(100),
+        ..TIMES
+    };
     let error = UpnpGateway::search(
         silent.local_addr().unwrap(),
-        Duration::from_millis(100),
-        &AtomicBool::new(false),
+        &OwnedMapTurn::new(times).turn(),
     )
     .unwrap_err();
     assert!(matches!(error, PortMapError::NoUpnpRouter), "{error:?}");
+}
+
+/// The agent holds no proxy where the environment names one, which `ureq` takes by default. A
+/// test cannot set its own environment, so one that names none runs itself again, as a child
+/// whose environment does.
+#[test]
+fn the_agent_takes_no_proxy_from_the_environment() {
+    const NAMES: [&str; 6] = [
+        "ALL_PROXY",
+        "all_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+    ];
+    if NAMES.iter().any(|name| env::var_os(name).is_some()) {
+        // What the fix is against: `ureq`'s own default takes the proxy.
+        assert!(Config::default().proxy().is_some());
+        assert!(UpnpGateway::agent().config().proxy().is_none());
+        return;
+    }
+    let status = Command::new(env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "upnp_gateway::tests::the_agent_takes_no_proxy_from_the_environment",
+        ])
+        .env("HTTP_PROXY", "http://192.0.2.1:3128")
+        .status()
+        .unwrap();
+    assert!(status.success(), "{status}");
 }

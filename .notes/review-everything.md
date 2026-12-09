@@ -2586,26 +2586,22 @@ layer); what changes is who inserts them and one hook for their exclusion. `Serv
 relationship target, so `LinkOf`'s hand-written `Relationship`, `set_risky` and `on_discard` go.
 
 ```rust
-// network/net-port-map/src/port_mapper/mod.rs
-pub(crate) struct PortMapper { nonce: MapNonce, random: Random, held: Option<Held>, /* setup */ }   // the nonce lives as long as the mapper
-pub(crate) struct Turn<'a> { stop: &'a AtomicBool, random: &'a mut Random, times: MapTimes, gateway: Ipv4Addr }
-enum Mapper { Pcp(PcpGateway), NatPmp(NatPmpGateway), Upnp(UpnpGateway) }
-impl Mapper {
-    fn map(&mut self, ask: MapAsk<'_>, turn: &mut Turn<'_>) -> Result<Mapping, PortMapError>;
-    fn address(&self, turn: &Turn<'_>) -> Result<Ipv4Addr, PortMapError>;
-    fn delete(&self, mapping: &Mapping, wait: Duration) -> Result<(), PortMapError>;       // one bounded try, no stop flag
-}
-pub(crate) struct Mapping { /* as today */ epoch: Option<Epoch> }
+// network/net-port-map/src/port_mapper/mod.rs (built, batch 5)
+pub(crate) struct PortMapper { nonce: MapNonce, epoch: Option<Epoch>, gateway: Option<Ipv4Addr>, random: Random, held: Option<Held>, /* setup */ }
+enum Mapper { Gateway(Gateway), Upnp(UpnpGateway) }     // map(request, renewed, &mut turn), address(&mut turn), delete(request, &mapping, wait)
+impl PortMapper { pub(crate) fn hear_gateway(&mut self, datagram: &[u8], from: SocketAddr, now: Instant) -> Option<Duration>; }
+// network/net-port-map/src/map_turn.rs, epoch/mod.rs, gateway_announcement/mod.rs, map_times.rs
+pub(crate) struct MapTurn<'a> { stop: &'a AtomicBool, random: &'a mut Random, times: MapTimes, epoch: &'a mut Option<Epoch> }
 pub(crate) struct Epoch { seconds: u32, read_at: Instant }
-impl PortMapper { /// A datagram to 224.0.0.1:5350 or an SSDP `alive`: true when the router started again, so a turn runs at once.
-                  pub(crate) fn hear_gateway(&mut self, datagram: &[u8], from: SocketAddr, now: Instant) -> bool; }
+pub(crate) enum GatewayAnnouncement { Pcp { epoch: u32 }, NatPmp { epoch: u32, address: Ipv4Addr } }
+// network/net-port-map/src/gateway/mod.rs
+pub(crate) struct Gateway { socket: UdpSocket, client: Ipv4Addr, speaks: Speaks }
+enum Speaks { Pcp { nonce: MapNonce }, NatPmp }
 // network/net-port-map/src/pcp_map/mod.rs
-pub(crate) struct PcpReply { pub nonce: MapNonce, pub internal_port: u16, pub result: PcpResult }   // every result echoes its request
-pub(crate) enum PcpResult { Granted(Granted), Refused(ResultCode), NatPmpOnly }
-// network/net-port-map/src/control_schema/mod.rs
-struct Action { name: String, inputs: Vec<String> }
-pub(crate) struct ControlSchema(Vec<Action>);
-// network/net-port-map/src/turn_wait.rs (was listening.rs): TurnWait watches SSDP's port and 224.0.0.1:5350, and reads at most one batch a wait.
+pub(crate) enum PcpReply { Map(PcpMapReply), NatPmpOnly { epoch: u32 } }
+pub(crate) struct PcpMapReply { nonce: MapNonce, internal_port: u16, epoch: u32, lifetime: Duration, result: PcpResult }
+pub(crate) enum PcpResult { Granted { external: SocketAddrV4 }, Refused(PcpRefusal) }
+// network/net-port-map/src/turn_wait.rs: TurnWait watches SSDP's port and 224.0.0.1:5350 by level, and reads at most one batch of each a wait.
 ```
 
 #### Networking. Channels, transport, messages: `net-channels`, `net-transport`, `net-messages`
@@ -4849,9 +4845,7 @@ over the networking crates' `src` and `tests`: 314 lines. No `Rc`, `RefCell`, `R
 | `network/net-socket/src/udp_port.rs:47` | `Wake::pending: AtomicBool` | Kept: the frame sets it, the IO thread clears it; it moves into `UdpIo`'s `Handle`. |
 | `network/net-udp/src/secure_establishment/server_side.rs:57`, `client_side.rs:32`, `raw_key_signer.rs:28`, `tls_provider.rs:31`, `certificate_chain.rs:12`, `server_trust.rs:65,81`, `server_identity.rs:68-79` | `Arc<ServerConfig>`, `Arc<ClientConfig>`, `Arc<dyn SigningKey>`, `Arc<CertifiedKey>`, `Arc<dyn ServerCertVerifier>`, the resolver and session storage | Kept: rustls's API takes each by `Arc`. None is serialized. |
 | `network/net-udp/src/tls_provider.rs:14` | `Arc<CryptoProvider>` built at four call sites | Kept as rustls requires; built once and passed by reference. |
-| `network/net-port-map/src/port_map/mod.rs:25`, `listening.rs:28` | `Arc<ThreadStop>` (`AtomicBool` + the poller) | Kept: the drop raises the flag and notifies the poller the thread waits on. |
-| `network/net-port-map/src/gateway/mod.rs:36`, `network/net-port-map/src/upnp_gateway/mod.rs:64,84,94,146,236,341`, `network/net-port-map/src/port_mapper/mod.rs:194-417` | `&AtomicBool` through eleven signatures | Replaced: `Turn.stop`. |
-| `network/net-port-map/src/gateway/mod.rs:125` | a local `AtomicBool::new(false)` | Replaced: `Mapper::delete` takes no flag. |
+| `network/net-port-map/src/port_map/mod.rs:25`, `turn_wait.rs` | `Arc<ThreadStop>` (`AtomicBool` + the poller) | Kept: the drop raises the flag and notifies the poller the thread waits on. |
 | `network/net-connection/src/peer_set.rs:13` | `PeerSet(Arc<[PeerId]>)` | Kept (11-net-stack/transport.md, A network target holds its peers in one sorted, shared list); `Reflect` opaque, not serialized. |
 | `network/net-messages/src/serialize_fns.rs:19,167,199` | `Arc<dyn Any + Send + Sync>` | Replaced: `ErasedCodec { codec: Box<..> }`; one holder, and the `Clone` it served has no caller. |
 | `network/net-messages/src/message_registry/mod.rs:135,303`, `network/net-messages/src/message_plugin/mod.rs:195` | `Arc<[ComponentId]>` | Replaced: receivers are required components, so no disconnect command needs their list. |
@@ -5709,10 +5703,10 @@ Server tick: run_sim_tick (FixedUpdate, run_if ServerSession::is_live) → SimTi
 Server phase: ServerSession::open_waiting(world) → LiveMatch::begin | ReplayMatch::begin -> Result<_, MatchBeginError> → ServerSession::enter
 
 Port map: PortMap's thread → PortMapper::turn(&mut self, stop: &AtomicBool) -> Duration                     net-port-map
-├─ builds Turn { stop, random: &mut self.random, times, gateway }            the default gateway read once [I/O]
-├─ Mapper::map(ask, &mut turn) -> Result<Mapping, PortMapError>              [I/O: UDP, or HTTP with no proxy]
-├─ TurnWait::wait(deadline) → PortMapper::hear_gateway(datagram, from, now) -> bool        true: a turn at once
-└─ drop: Mapper::delete(&mapping, wait)                                      [I/O: one bounded try]
+├─ builds MapTurn { stop, random: &mut self.random, times, epoch: &mut self.epoch }   the default gateway read once [I/O]
+├─ Mapper::map(request, renewed, &mut turn) -> Result<Mapping, PortMapError>  [I/O: UDP, or HTTP with no proxy]
+├─ TurnWait::hear(mapper, now) → PortMapper::hear_router -> bool | hear_gateway(datagram, from, now) -> Option<Duration>
+└─ drop: Mapper::delete(request, &mapping, wait)                             [I/O: one bounded try]
 
 Test seams
 ├─ Stepper::new(stack, setup) → Layer::shared / client / server / protocol on each app, in tuple order → step_until(ready_frames, ..)
@@ -6197,7 +6191,7 @@ net-socket       udp_io.rs (no mutex; UdpIoHandle)   udp_port.rs (no PollMode)
 net-endpoint     endpoint/ (Endpoint, Driver, EndpointHost)
 net-link         server.rs (Server, Links, LinkOf)   link_state.rs (exclusive)
 net-connection   connection_plugin/   client_plugin/   server_plugin/     − client_connection_plugin/, server_connection_plugin/
-net-port-map     port_mapper/ (PortMapper, Turn, Mapper, Held)   listening.rs → turn_wait.rs   control_schema/ (Action)
+net-port-map     port_mapper/ (PortMapper, Mapper, Held)   map_turn.rs   turn_wait.rs   epoch/   gateway_announcement/   map_times.rs
 net-channels     channels/mod.rs (Channels)   + channels/send_side.rs   + channels/receive_side.rs   + wire.rs
                  receive_budget.rs (ReceiveBudget, Charge, Reservation)
 net-transport    transport/ (Transport: private fields)   − protocol_check as a component
@@ -6395,7 +6389,12 @@ Within networking:
 - A write function's mutable state is in Replicon's storage: `ReceiveFaults::of` takes the `WriteCtx` every write
   function is given, and no write reaches a resource mutably.
 
-### Decisions
+#- **Batch 5, the lower bound of a silent gateway's waits** (`network/net-port-map/src/gateway/tests.rs`,
+  `a_silent_gateway_is_asked_each_try_and_given_up`). Kept: `elapsed >= 140 ms` holds on any runner, as a wait is
+  never shorter than its time, and it is what shows that each try waits twice the last; the upper bounds of the same
+  item went.
+
+## Decisions
 
 Each decision is the choice, the options refused and why, and its source, by area. A source the review did not
 open is marked *unverified*. When a batch lands, each lasting decision moves into the document of the system it
@@ -6987,13 +6986,6 @@ governs, as the batch's own item says.
 - **Both sides of a handshake end through one `seal`.** Refused: restricting the client's provider to
   ChaCha20-Poly1305, which rustls's QUIC check does not allow (`ClientConfig::check_quic` needs the provider's
   initial suite, `rustls-0.23.48/src/client/client_conn.rs:428-439`).
-- **The mapping's nonce is the mapper's, and the epoch is read.** Source: [RFC
-  6887](https://www.rfc-editor.org/rfc/rfc6887) §11.3 (in the Simple Threat Model a request whose nonce differs from a
-  live mapping's "MUST be rejected with a NOT_AUTHORIZED error"), §11.4 (a reply is matched by protocol, internal port
-  and nonce), §14.1.3 (the client listens on 224.0.0.1:5350 and maps again on an epoch that went back). How many
-  routers enforce the nonce is *unverified*.
-- **The UPnP agent takes no proxy.** `Agent::config_builder().proxy(None)`: ureq's default is
-  `Proxy::try_from_env()` (`ureq-3.6.0/src/config.rs:1073`, the setter at `:557`).
 - **A packet is admitted whole, and a charge travels with what it paid for.** Refused: a check at each store, which
   is today's four call sites and their one omission. Practice the design already cites for its budget:
   GameNetworkingSockets' `RecvBufferSize`, ENet's `maximumWaitingData`, QUIC's connection flow control; that each
@@ -7387,51 +7379,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 5: Port map
-
-Area: Networking. Removes: R3, R10.
-
-Files: `network/net-port-map/src/{port_mapper,gateway,upnp_gateway,pcp_map,nat_pmp_map,control_schema,port_map}`,
-`listening.rs` → `turn_wait.rs`, their tests and fakes; `docs/design/11-net-stack/port-map.md`
-Needs: nothing
-- [ ] `network/net-port-map/src/upnp_gateway/mod.rs:99-103`. **Bug, verified.** The agent keeps ureq's default proxy,
-  which reads `HTTP_PROXY` / `ALL_PROXY`, so the description, the schema and every SOAP action for the LAN router go
-  to the proxy: UPnP fails where it would map, and the host's LAN address and port leave the LAN. Target:
-  `.proxy(None)`. Test: the agent's config holds no proxy with `HTTP_PROXY` set.
-- [ ] `network/net-port-map/src/port_mapper/mod.rs:208-210,294-297`,
-  `network/net-port-map/src/port_mapper/tests.rs:106-140`. **Bug, verified.** A failed renewal drops the gateway with
-  its nonce and asks again with a new one, which RFC 6887 §11.3 refuses (`NOT_AUTHORIZED`) while the old mapping
-  lives: "no router mapped the port" is logged over a live mapping, `end` deletes nothing, and a UPnP fallback
-  announces a second port. Target: `PortMapper.nonce`. Test: the fake gateway keeps its nonce and refuses another;
-  `a_renewal_the_gateway_refuses…` asserts `[first, first, first]`.
-- [ ] `network/net-port-map/src/pcp_map/mod.rs`, `nat_pmp_map.rs:13`,
-  `network/net-port-map/src/port_mapper/mod.rs:266`, `listening.rs`. **Bug.** The epoch is in the header and read by
-  nothing, and no socket listens on 224.0.0.1:5350 (RFC 6887 §14.1.3): a router that started again maps nothing for up
-  to 75 minutes, with nothing logged. Target: `Mapping.epoch`, `PortMapper::hear_gateway`, `TurnWait` on a second
-  port. Test: the fake announces a lower epoch; a turn runs at once.
-- [ ] `network/net-port-map/src/gateway/mod.rs:163-176`. (suspected) A `Refused` or `NatPmpOnly` reply is taken
-  unmatched, and the socket is not read empty before a request, so the second answer of a slow gateway is read as the
-  answer of the next renewal. Target: `PcpReply { nonce, internal_port, result }` matched on every result; `exchange`
-  drains before its first send.
-- [ ] `network/net-port-map/src/gateway/mod.rs:62,110,123-131`,
-  `network/net-port-map/src/upnp_gateway/mod.rs:143,197,213`,
-  `network/net-port-map/src/port_mapper/mod.rs:270-277,388-432`. `map`, `address` and `delete` have three signatures
-  on two siblings, `stop: &AtomicBool` passes through eleven signatures, `Gateway::delete` builds a dummy flag,
-  `nat_pmp_only: bool` sits beside a nonce NAT-PMP does not use. Target: `Mapper`, `Turn`.
-- [ ] `network/net-port-map/src/port_mapper/mod.rs:195,295`: the default gateway is read twice a turn. Target:
-  `Turn.gateway`.
-- [ ] `listening.rs:106-115`. (suspected) `TurnWait::hear` reads until `WouldBlock` with no count. Target: one batch
-  a wait.
-- [ ] `network/net-port-map/src/control_schema/mod.rs:8`: `Vec<(String, Vec<String>)>`. Target: `Action`.
-- [ ] `network/net-port-map/src/port_map/tests.rs:31-42,103-113`, `network/net-port-map/src/gateway/tests.rs:141-145`,
-  `network/net-socket/src/server_socket/tests.rs:16,43-52,90-99`: assertions of 200–800 ms of wall clock. Target: each
-  wait blocks on the fake's `Condvar` under a hang guard of seconds; the assertion is the order of events.
-- [ ] `network/net-socket/src/udp_port.rs:34,55-59,95-99`: `PollMode::Oneshot` is taken only where `supports_level()` is
-  false, which no supported platform returns. Target: `PollMode::Level`, `assert!(poller.supports_level())` in
-  `bind`, no `mode` field.
-- [ ] `docs/design/11-net-stack/port-map.md`: add the decisions *The mapping's nonce is the mapper's, and the epoch
-  is read* and *The UPnP agent takes no proxy* of this proposal.
 
 ## Batch 6: The LAN check ends every process it starts
 
@@ -11348,6 +11295,25 @@ Moves and renames alone, last so no other batch edits a file that moves.
   double research of a riding producer was real. The test of `unit.queue` is in
   `session/runner/tests/mode/production.rs`, which runs a script on a queue; `script_facts.rs` reads a script's text
   alone.
+
+- **Batch 5, the gateway's client** (`network/net-port-map/src/gateway/mod.rs`). Built: one `Gateway` whose
+  `Speaks` is `Pcp { nonce }` or `NatPmp`, and a `Mapper` of two cases, in place of the target's `PcpGateway`,
+  `NatPmpGateway` and three cases: a gateway that answers PCP with NAT-PMP's version changes what one connection
+  speaks ([RFC 6887](https://www.rfc-editor.org/rfc/rfc6887) §9), and both share the socket, the tries and the read
+  of stale answers, so the enum removes the nonce that NAT-PMP does not use with one type less.
+- **Batch 5, the epoch's holder** (`network/net-port-map/src/port_mapper/mod.rs`, `map_turn.rs`). Built:
+  `PortMapper.epoch`, which each reply writes through `MapTurn.epoch`, in place of the target's `Mapping.epoch`: the
+  time is the gateway's, known where no mapping is held, as after a refusal, and a `Mapping` stays a value a test
+  compares whole. `hear_gateway` gives the wait until the turn it starts, drawn of 0 to 5 s as RFC 6887 §14.1.3 and
+  RFC 6886 §3.7 ask, in place of the target's `bool`, and the first word of a gateway's time starts a turn too, which
+  maps the port of a host that started before its router.
+- **Batch 5, the turn's gateway** (`network/net-port-map/src/port_mapper/mod.rs`). Built: the turn reads the default
+  gateway once and passes it to the one function that connects to it, in place of the target's `Turn.gateway`: no
+  gateway or router the turn asks reads it, and a turn with no gateway still asks UPnP. The type is `MapTurn`, as
+  `units` holds a `Turn` and a type name keeps one meaning.
+- **Batch 5, a NAT-PMP refusal** (`network/net-port-map/src/gateway/mod.rs`). Built: a PCP reply is matched by nonce
+  and port on every result, and takes its whole body; a NAT-PMP refusal stays read by its header alone, as RFC 6886
+  §3.5 gives its refusal of a version as the header and no more.
 
 ## Declined
 

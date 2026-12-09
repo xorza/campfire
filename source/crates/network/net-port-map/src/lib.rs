@@ -2,10 +2,13 @@
 //! the default gateway, then UPnP-IGD. The decisions are in (11-net-stack/port-map.md).
 
 mod control_schema;
+mod epoch;
 mod error;
 mod facing_socket;
 mod gateway;
-mod listening;
+mod gateway_announcement;
+mod map_times;
+mod map_turn;
 mod mapping;
 mod nat_pmp_map;
 mod pcp_map;
@@ -20,6 +23,7 @@ mod ssdp_announcement;
 mod ssdp_headers;
 mod ssdp_search;
 mod thread_stop;
+mod turn_wait;
 mod upnp_gateway;
 
 pub use crate::port_map::PortMap;
