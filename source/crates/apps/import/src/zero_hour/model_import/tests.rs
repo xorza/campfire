@@ -879,6 +879,48 @@ fn each_pass_and_detail_stage_is_a_layer_over_the_one_before() {
 }
 
 #[test]
+fn an_opaque_mesh_past_the_vertex_cache_takes_its_order_and_a_blended_one_keeps_its_own() {
+    let FixtureInstall {
+        test_dir: _dir,
+        install,
+    } = FixtureInstall::new();
+    let assets = ModelAssets::new(&install);
+    // A zigzag strip of 17 vertices, one more than the cache holds, its last triangle second.
+    let mut triangles: Vec<[u32; 3]> = (0..15).map(|at| [at, at + 1, at + 2]).collect();
+    let last = triangles.pop().unwrap();
+    triangles.insert(1, last);
+    let strip = |name: &str, shader| W3dMesh {
+        positions: (0..17_u8)
+            .map(|at| [f32::from(at), f32::from(at % 2), 0.0])
+            .collect(),
+        normals: vec![[0.0, 0.0, 1.0]; 17],
+        triangles: triangles.clone(),
+        shaders: vec![shader],
+        ..W3dMesh::named(name)
+    };
+    let additive = Shader {
+        dest_blend: 1,
+        depth_write: false,
+        ..Shader::DEFAULT
+    };
+    let mut builder = ModelBuilder::new("strips");
+    let mut indices = |mesh: &W3dMesh| {
+        let textures = ModelTextures::of([mesh], &assets);
+        let mesh = builder.mesh(mesh, None, &textures).unwrap();
+        let primitive = &builder.glb.document.meshes[mesh.value()].primitives[0];
+        builder.glb.indices_of(primitive.indices.unwrap())
+    };
+    // Opaque, the strip runs from end to end; additive, where a later triangle adds over an
+    // earlier one, it stays: its first triangle, its last, then its second.
+    let along: Vec<u32> = (0..15).flat_map(|at| [at, at + 1, at + 2]).collect();
+    assert_eq!(indices(&strip("opaque", Shader::DEFAULT)), along);
+    assert_eq!(
+        indices(&strip("additive", additive))[..9],
+        [0, 1, 2, 3, 4, 5, 1, 2, 6]
+    );
+}
+
+#[test]
 fn an_hlod_of_a_pivot_its_hierarchy_lacks_or_of_two_nodes_of_one_name_is_refused() {
     let FixtureInstall {
         test_dir: _dir,

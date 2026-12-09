@@ -10,7 +10,7 @@ use gltf_json::{Extras, Index, Material, Mesh, Node, Skin};
 
 use crate::gltf::glb_builder::GlbBuilder;
 use crate::gltf::mesh_geometry::{
-    MeshGeometry, PrimitiveAccessors, PrimitiveAttributes, VertexSkin,
+    MeshGeometry, PrimitiveAccessors, PrimitiveAttributes, TriangleOrder, VertexSkin,
 };
 use crate::pose::RigidPose;
 use crate::zero_hour::archive_path::ArchivePath;
@@ -251,7 +251,8 @@ impl ModelBuilder {
                     coordinates: coordinates.as_deref(),
                     colors: pass.colors.as_deref().filter(|_| !shader.is_unlit()),
                 };
-                let Some(drawn) = geometry.primitive(&triangles, attributes) else {
+                let order = w3d_material::triangle_order(shader);
+                let Some(drawn) = geometry.primitive(&triangles, attributes, order) else {
                     continue;
                 };
                 let surface = self.surface(mesh, texture, textures);
@@ -297,7 +298,9 @@ impl ModelBuilder {
                     coordinates: Some(&coordinates),
                     colors: None,
                 };
-                let Some(drawn) = geometry.primitive(&triangles, attributes) else {
+                // A detail stage blends over its pass, so its triangles' order shows.
+                let order = TriangleOrder::Given;
+                let Some(drawn) = geometry.primitive(&triangles, attributes, order) else {
                     continue;
                 };
                 let surface = self.surface(mesh, texture, textures);

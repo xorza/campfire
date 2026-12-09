@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use gltf_json::mesh::Semantic;
 use gltf_json::validation::Checked;
@@ -31,6 +31,15 @@ pub(crate) struct VertexSkin {
 pub(crate) struct PrimitiveAttributes<'a> {
     pub(crate) coordinates: Option<&'a [[f32; 2]]>,
     pub(crate) colors: Option<&'a [[u8; 4]]>,
+}
+
+/// Whether the order of a primitive's triangles shows: `Given` for one whose material blends or
+/// writes no depth, where a later triangle draws over an earlier one; `Free` for one of which
+/// any order draws the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TriangleOrder {
+    Given,
+    Free,
 }
 
 /// A primitive's own vertices, each attribute a list of its own, and its triangles' indices into
@@ -98,16 +107,20 @@ impl MeshGeometry {
     }
 
     /// The primitive of `triangles`, each three vertices of the mesh, counter-clockwise from its
-    /// front, with `attributes` of its own: its triangles in their order, without each that draws
-    /// nothing, and the vertices they draw, those equal in every bit as one, in the order of their
-    /// first use; none when no triangle is left. A coordinate that is not finite, which glTF
-    /// forbids and a GPU samples as it will, is 0 (model-meshes.md, Each primitive holds the
+    /// front, with `attributes` of its own: its triangles without each that draws nothing, and
+    /// the vertices they draw, those equal in every bit as one, in the order of their first use;
+    /// none when no triangle is left. Its triangles keep their order, but in the vertex cache's
+    /// when `order` frees it, they need more vertices than the cache holds, and no two stand on
+    /// the same three positions, where the later shows. A coordinate that is not finite, which
+    /// glTF forbids and a GPU samples as it will, is 0 (model-meshes.md, Each primitive holds the
     /// vertices its triangles draw; model-meshes.md, A triangle of two corners at one place goes;
-    /// model-meshes.md, Vertices go in the order their triangles first use them).
+    /// model-meshes.md, Vertices go in the order their triangles first use them; model-meshes.md,
+    /// An opaque primitive's triangles go in vertex cache order).
     pub(crate) fn primitive(
         &self,
         triangles: &[[u32; 3]],
         attributes: PrimitiveAttributes<'_>,
+        order: TriangleOrder,
     ) -> Option<PrimitiveGeometry> {
         let vertices = self.positions.len();
         assert!(
@@ -142,6 +155,12 @@ impl MeshGeometry {
         if indices.is_empty() {
             return None;
         }
+        if order == TriangleOrder::Free
+            && sources.len() > vertex_cache::SIZE
+            && !self.stacks(&indices, &sources)
+        {
+            cache_order(&mut indices, &mut sources);
+        }
         Some(PrimitiveGeometry {
             positions: gather(&self.positions, &sources),
             normals: gather(&self.normals, &sources),
@@ -172,6 +191,20 @@ impl MeshGeometry {
                 weights: skin.weights[at].map(f32::to_bits),
             }),
         }
+    }
+
+    /// Whether two triangles of `indices`, each three of the vertices of `sources`, stand on the
+    /// same three positions, so that one draws over the other.
+    fn stacks(&self, indices: &[u32], sources: &[usize]) -> bool {
+        let mut seen = BTreeSet::new();
+        indices.as_chunks().0.iter().any(|triangle: &[u32; 3]| {
+            let mut positions = triangle.map(|index| {
+                let vertex = sources[usize::try_from(index).expect("a u32 fits usize")];
+                self.positions[vertex].map(f32::to_bits)
+            });
+            positions.sort_unstable();
+            !seen.insert(positions)
+        })
     }
 
     /// Whether a triangle of `corners` draws nothing in every pose: two of them at one position,
@@ -259,6 +292,22 @@ impl PrimitiveGeometry {
     }
 }
 
+/// Puts the triangles of `indices`, each three of the vertices `sources`, in the vertex cache's
+/// order, and the vertices in the order of their first use in it.
+fn cache_order(indices: &mut [u32], sources: &mut Vec<usize>) {
+    let ordered = vertex_cache::order(indices.as_chunks().0, sources.len());
+    let mut places: Vec<Option<u32>> = vec![None; sources.len()];
+    let mut renumbered = Vec::with_capacity(sources.len());
+    for (index, &old) in indices.iter_mut().zip(ordered.as_flattened()) {
+        let old = usize::try_from(old).expect("a u32 fits usize");
+        *index = *places[old].get_or_insert_with(|| {
+            renumbered.push(sources[old]);
+            u32::try_from(renumbered.len() - 1).expect("a primitive's vertices fit u32")
+        });
+    }
+    *sources = renumbered;
+}
+
 /// The items of `list` at `sources`, in their order.
 fn gather<T: Copy>(list: &[T], sources: &[usize]) -> Vec<T> {
     sources.iter().map(|&at| list[at]).collect()
@@ -268,6 +317,8 @@ fn gather<T: Copy>(list: &[T], sources: &[usize]) -> Vec<T> {
 fn finite(coordinates: [f32; 2]) -> [f32; 2] {
     coordinates.map(|value| if value.is_finite() { value } else { 0.0 })
 }
+
+mod vertex_cache;
 
 #[cfg(test)]
 mod tests;

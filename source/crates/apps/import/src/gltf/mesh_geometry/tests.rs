@@ -2,6 +2,7 @@ use super::*;
 
 const UP: [f32; 3] = [0.0, 1.0, 0.0];
 const EAST: [f32; 3] = [1.0, 0.0, 0.0];
+const GIVEN: TriangleOrder = TriangleOrder::Given;
 
 /// A triangle's corners, each written out as its position, its normal and its coordinates.
 type Corners = Vec<([f32; 3], [f32; 3], Option<[f32; 2]>)>;
@@ -53,7 +54,7 @@ fn a_primitive_holds_the_vertices_its_triangles_draw_each_once_in_the_order_of_f
     // vertex of its own, 3. The fourth's vertices 1 and 4 stand at one position, so it draws
     // nothing and goes, as one of a repeated vertex does. Vertex 5 is drawn by none.
     let triangles = [[2, 1, 0], [0, 3, 2], [0, 4, 2], [1, 4, 2], [0, 0, 2]];
-    let primitive = geometry.primitive(&triangles, attributes).unwrap();
+    let primitive = geometry.primitive(&triangles, attributes, GIVEN).unwrap();
     assert_eq!(
         primitive,
         PrimitiveGeometry {
@@ -86,7 +87,7 @@ fn a_primitive_holds_the_vertices_its_triangles_draw_each_once_in_the_order_of_f
 
     // With no coordinates the primitive holds none, and the same vertices.
     let bare = geometry
-        .primitive(&triangles, PrimitiveAttributes::default())
+        .primitive(&triangles, PrimitiveAttributes::default(), GIVEN)
         .unwrap();
     assert_eq!(
         (bare.coordinates, bare.positions.len(), &bare.indices),
@@ -100,7 +101,7 @@ fn a_primitive_holds_the_vertices_its_triangles_draw_each_once_in_the_order_of_f
         coordinates: Some(&apart),
         colors: None,
     };
-    let apart = geometry.primitive(&triangles, apart).unwrap();
+    let apart = geometry.primitive(&triangles, apart, GIVEN).unwrap();
     assert_eq!(apart.coordinates.unwrap()[3], [1.0, 0.5]);
     assert_eq!(apart.indices, [0, 1, 2, 2, 3, 0, 2, 4, 0]);
     let mut colors = [[1, 1, 1, 1]; 6];
@@ -109,7 +110,7 @@ fn a_primitive_holds_the_vertices_its_triangles_draw_each_once_in_the_order_of_f
         coordinates: None,
         colors: Some(&colors),
     };
-    let colored = geometry.primitive(&triangles, colored).unwrap();
+    let colored = geometry.primitive(&triangles, colored, GIVEN).unwrap();
     assert_eq!(
         colored.colors,
         Some(vec![
@@ -123,7 +124,7 @@ fn a_primitive_holds_the_vertices_its_triangles_draw_each_once_in_the_order_of_f
     assert_eq!(colored.indices, [0, 1, 2, 2, 3, 0, 2, 4, 0]);
     // A primitive whose every triangle draws nothing is none.
     assert_eq!(
-        geometry.primitive(&[[1, 3, 4], [5, 5, 5]], attributes),
+        geometry.primitive(&[[1, 3, 4], [5, 5, 5]], attributes, GIVEN),
         None
     );
 }
@@ -146,7 +147,8 @@ fn a_triangle_of_two_corners_at_one_position_stays_when_a_pose_may_part_them() {
         weights: vec![whole, whole, whole, whole, [0.5, 0.5, 0.0, 0.0]],
     };
     let geometry = MeshGeometry::new(positions, normals, Some(skin), &[]);
-    let primitive = |triangle| geometry.primitive(&[triangle], PrimitiveAttributes::default());
+    let primitive =
+        |triangle| geometry.primitive(&[triangle], PrimitiveAttributes::default(), GIVEN);
     // Another joint, or another weight, may part the corners; another normal does not.
     let parted = primitive([0, 1, 2]).unwrap();
     assert_eq!(parted.indices, [0, 1, 2]);
@@ -195,7 +197,7 @@ fn a_zero_normal_takes_its_triangles_normals_by_area_or_up() {
         ]
     );
     // A primitive of the second triangle alone holds the normal both gave.
-    let primitive = geometry.primitive(&triangles[1..2], PrimitiveAttributes::default());
+    let primitive = geometry.primitive(&triangles[1..2], PrimitiveAttributes::default(), GIVEN);
     assert_eq!(primitive.unwrap().normals[0], geometry.normals[0]);
 }
 
@@ -208,7 +210,7 @@ fn a_coordinate_that_is_not_finite_is_zero() {
         coordinates: Some(&coordinates),
         colors: None,
     };
-    let primitive = geometry.primitive(&[[0, 1, 2]], attributes).unwrap();
+    let primitive = geometry.primitive(&[[0, 1, 2]], attributes, GIVEN).unwrap();
     assert_eq!(
         primitive.coordinates,
         Some(vec![[0.0, 0.0], [0.0, 0.25], [0.5, 0.0]])
@@ -232,7 +234,7 @@ fn a_primitive_writes_an_accessor_for_each_attribute_it_holds() {
         coordinates: Some(&coordinates),
         colors: Some(&colors),
     };
-    let primitive = geometry.primitive(&[[2, 0, 1]], attributes).unwrap();
+    let primitive = geometry.primitive(&[[2, 0, 1]], attributes, GIVEN).unwrap();
     let mut glb = GlbBuilder::new();
     let accessors = primitive.write(&mut glb);
     let of = |semantic| accessors.attributes[&Checked::Valid(semantic)];
@@ -258,11 +260,11 @@ fn a_primitive_writes_an_accessor_for_each_attribute_it_holds() {
     assert_eq!(glb.indices_of(accessors.indices), [0, 1, 2]);
     // One of positions and normals alone writes those two.
     let bare = geometry
-        .primitive(&[[2, 0, 1]], PrimitiveAttributes::default())
+        .primitive(&[[2, 0, 1]], PrimitiveAttributes::default(), GIVEN)
         .unwrap();
     let geometry = MeshGeometry::new(bare.positions, bare.normals, None, &[]);
     let bare = geometry
-        .primitive(&[[0, 1, 2]], PrimitiveAttributes::default())
+        .primitive(&[[0, 1, 2]], PrimitiveAttributes::default(), GIVEN)
         .unwrap();
     let written = bare.write(&mut glb).attributes;
     let semantics: Vec<_> = written.keys().cloned().collect();
@@ -270,4 +272,60 @@ fn a_primitive_writes_an_accessor_for_each_attribute_it_holds() {
         semantics,
         [Semantic::Positions, Semantic::Normals].map(Checked::Valid)
     );
+}
+
+/// A zigzag strip of `vertices` vertices, triangle `i` of vertices `i`, `i + 1` and `i + 2`, its
+/// last triangle moved to second place.
+fn strip(vertices: u8) -> (MeshGeometry, Vec<[u32; 3]>) {
+    let positions = (0..vertices).map(|at| [f32::from(at), f32::from(at % 2), 0.0]);
+    let mut triangles: Vec<[u32; 3]> = (0..u32::from(vertices) - 2)
+        .map(|at| [at, at + 1, at + 2])
+        .collect();
+    let last = triangles.pop().unwrap();
+    triangles.insert(1, last);
+    let normals = vec![UP; usize::from(vertices)];
+    (
+        MeshGeometry::new(positions.collect(), normals, None, &[]),
+        triangles,
+    )
+}
+
+#[test]
+fn a_primitive_whose_order_is_free_takes_the_vertex_cache_s_past_what_the_cache_holds() {
+    let none = PrimitiveAttributes::default();
+    // 17 vertices, one more than the cache holds. Given, the triangles stay: the first, the
+    // last, of vertices 14 to 16, which become 3 to 5, then the second, of 1, 2 and a new one.
+    let (geometry, triangles) = strip(17);
+    let given = geometry.primitive(&triangles, none, GIVEN).unwrap();
+    assert_eq!(given.indices[..9], [0, 1, 2, 3, 4, 5, 1, 2, 6]);
+    assert_eq!(given.positions[3], [14.0, 0.0, 0.0]);
+    // Free, each triangle follows the one that shares its edge, so the strip runs from its
+    // first vertex to its last, the moved triangle last, and its vertices in that order.
+    let free = geometry
+        .primitive(&triangles, none, TriangleOrder::Free)
+        .unwrap();
+    let along: Vec<u32> = (0..15).flat_map(|at| [at, at + 1, at + 2]).collect();
+    assert_eq!(free.indices, along);
+    let positions: Vec<[f32; 3]> = (0..17_u8)
+        .map(|at| [f32::from(at), f32::from(at % 2), 0.0])
+        .collect();
+    assert_eq!(free.positions, positions);
+    // Two triangles on the same three positions, the second of another normal: the later shows
+    // over the earlier, so the order stays as given.
+    let stacked = |order| {
+        let mut positions = free.positions.clone();
+        positions.extend_from_within(..3);
+        let mut normals = free.normals.clone();
+        normals.extend([EAST; 3]);
+        let mut triangles = triangles.clone();
+        triangles.push([17, 18, 19]);
+        MeshGeometry::new(positions, normals, None, &[]).primitive(&triangles, none, order)
+    };
+    assert_eq!(stacked(TriangleOrder::Free), stacked(GIVEN));
+    assert_eq!(stacked(GIVEN).unwrap().indices[..6], given.indices[..6]);
+    // 16 vertices fit the cache, which no order misses in: free or given, the same.
+    let (geometry, triangles) = strip(16);
+    let free = geometry.primitive(&triangles, none, TriangleOrder::Free);
+    assert_eq!(free, geometry.primitive(&triangles, none, GIVEN));
+    assert_eq!(free.unwrap().indices[..9], [0, 1, 2, 3, 4, 5, 1, 2, 6]);
 }

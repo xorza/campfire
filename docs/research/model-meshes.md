@@ -39,6 +39,14 @@ Measured on 9 December 2026 in the package of the import's output version 99, of
 - **Triangles.** 2,001,348, as before; none has two corners at one position.
 - **The check.** The Zero Hour check's plays do not move; its golden moves by the game package's fingerprint alone.
 
+## The Zero Hour import, its triangles in vertex cache order
+
+Measured on 9 December 2026 in the packages of the import's output versions 99 and 100, of the same install.
+
+- **Triangles that draw over each other.** Of version 99's 32,809 primitives of more than 16 vertices whose material is opaque or alpha-tested and writes its depth, 2,101 hold two triangles on the same three positions, 21,558 triangles past the first of each; in 187 of them the two face the same way or the material is two-sided, 2,609 triangles, so both draw and the later shows.
+- **Vertex cache.** In version 100 a cache of 16 vertices, first in first out, misses 1.718 vertices a triangle in those 32,809 primitives, whose floor is 1.713, and a cache of 32 misses 1.715; in the 4,765 primitives of more than 16 vertices that blend or write no depth, which keep their order, 1.698 and 1.689 over a floor of 1.680. Every primitive's vertices stand in the order of their first use.
+- **The check.** The Zero Hour check's plays do not move; its golden moves by the game package's fingerprint alone. The files measure 301.2 MiB, as in version 99.
+
 ## Bevy
 
 Read from `bevy_gltf` 0.20.1 and `wgpu-types` 27.
