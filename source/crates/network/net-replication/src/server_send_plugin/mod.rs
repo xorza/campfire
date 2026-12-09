@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_replicon::prelude::Replicated;
+use bevy_replicon::prelude::{AppVisibilityExt, Replicated};
 use bevy_replicon::server::ServerSystems;
 use bevy_replicon::server::server_tick::ServerTick;
 use bevy_replicon::server::visibility::registry::FilterRegistry;
@@ -10,18 +10,18 @@ use campfire_net_timeline::LocalTimeline;
 use campfire_net_timeline::Rollback;
 use tracing::trace;
 
-use crate::app_filter_ext::AppFilterExt;
 use crate::component_registry::ComponentRegistry;
-use crate::interpolation_yield::InterpolationYield;
 use crate::replication_systems::ReplicationSystems;
-use crate::replication_target::InterpolatedSend;
-use crate::replication_target::InterpolationTarget;
 use crate::replication_target::PredictedSend;
 use crate::replication_target::PredictionTarget;
 use crate::replication_target::Replicate;
 use crate::replication_target::ReplicationTarget;
 use crate::replication_timer::ReplicationTimer;
-use crate::visibility_bits::VisibilityBits;
+
+/// The scopes the stack's own plugins take of Replicon's 32, of `Replicate`, `PredictionTarget`
+/// and `ToSenders`: each plugin a server adds besides takes its own (11-net-stack/replication.md,
+/// The stack takes three of Replicon's 32 scopes and each optional plugin its own).
+pub const STACK_FILTER_SCOPES: usize = 3;
 
 #[derive(Debug)]
 pub(crate) struct ServerSendPlugin;
@@ -41,13 +41,6 @@ impl Plugin for ServerSendPlugin {
         );
         app.add_observer(ReplicationTarget::<()>::on_remove);
         app.add_observer(ReplicationTarget::<PredictedSend>::on_remove);
-        app.add_observer(ReplicationTarget::<InterpolatedSend>::on_remove);
-        app.register_required_components_with::<PredictionTarget, InterpolationYield>(
-            InterpolationYield::hiding_nothing,
-        );
-        app.add_observer(InterpolationYield::follow_prediction);
-        app.add_observer(InterpolationYield::warn_on_interpolation);
-        app.add_observer(InterpolationYield::leave_with_prediction);
 
         // make sure that any ordering relative to ReplicationSystems is also applied to
         // ServerSystems
@@ -57,13 +50,9 @@ impl Plugin for ServerSendPlugin {
         );
 
         app.register_required_components::<Replicate, Replicated>();
-        app.add_filter::<Replicate>();
-        app.init_resource::<VisibilityBits>();
+        app.add_visibility_filter::<Replicate>();
         app.register_required_components::<PredictionTarget, PredictedSend>();
-        app.add_filter::<PredictionTarget>();
-        app.register_required_components::<InterpolationTarget, InterpolatedSend>();
-        app.add_filter::<InterpolationTarget>();
-        app.add_filter::<InterpolationYield>();
+        app.add_visibility_filter::<PredictionTarget>();
     }
 }
 

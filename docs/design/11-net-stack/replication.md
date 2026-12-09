@@ -49,19 +49,31 @@ visibility.
   receiver that drops `Interpolated` beside `Predicted`, which leaves an entity on neither
   timeline when the prediction target goes; a field of `InterpolationTarget` kept in step, which
   hierarchy inheritance compares and would rewrite.
-- **A filter reads a disabled entity for every link.** Every visibility filter goes through
-  `AppFilterExt::add_filter`, which adds Replicon's filter and evaluates it for the disabled
-  entities as a link connects and as its client component comes or goes, as Replicon's own
-  observers there skip them though its evaluation as the filter comes reads them (`bevy_replicon`
-  0.45.2 and its main branch of 2026-10-29, `server/visibility.rs`); without it a rider the server
-  holds disabled kept, on a link that joined while it rode, a filter's bit unset: its owner's
-  state stayed hidden for good, and an enemy's rider reached the link. Refused: a fork of
-  Replicon, a dependency to keep in step for three query filters; a fix in each filter of the
-  stack, which the next filter forgets; a ban of Replicon's own call, which needs a proxy crate of
-  its own, as `net-replication`'s root may not exempt the despawns its `clippy.toml` bans, so
-  review holds the rule. Planned: `add_filter` goes, and every filter goes back to
-  `add_visibility_filter`, once a Replicon release evaluates the disabled entities for each link,
-  as the fork's branch `disabled-visibility` of `xorza/bevy_replicon` does.
+- **A filter reads a disabled entity for every link.** Every visibility filter is Replicon's own
+  `add_visibility_filter`, whose observers read the disabled entities as the filter comes, as a
+  link connects and as its client component comes or goes (`bevy_replicon` 0.45.11,
+  `server/visibility.rs`), and a test of the rooms holds it: without it a rider the server holds
+  disabled kept, on a link that joined while it rode, a filter's bit unset, so its owner's state
+  stayed hidden for good, and an enemy's rider reached the link. Refused: the stack's own three
+  observers beside Replicon's, which `bevy_replicon` 0.45.2 needed and its later releases repeat.
+- **Each gate of a link and an entity is a Replicon filter, and each query over replicated
+  entities reads the disabled ones.** A link shows an entity exactly while it holds its
+  `ReplicationSender`, by `ToSenders`, a filter `Replicated` requires; and the queries of the
+  hierarchy, its inheritance, the yield to a prediction target, a controlling link's end and a
+  disconnect's cleanup take `Allow<Disabled>`, as the server holds a rider disabled and replicates
+  it. Refused: a filter bit swept by three observers of the stack's own, which skipped the
+  disabled entities: a disabled rider was not hidden at a detach, and one disabled between the
+  detach and the new sender stayed hidden for good. Source: `bevy_replicon` 0.45.11,
+  `server/visibility.rs`, whose observers each query with `AllowDisabling`.
+- **The stack takes three of Replicon's 32 scopes and each optional plugin its own.**
+  `Replicate`, `PredictionTarget` and `ToSenders` are the stack's, as `STACK_FILTER_SCOPES`
+  states and a test of the built server pins; a server adds `RoomPlugin`, `ControlPlugin`,
+  `NetworkVisibilityPlugin` or `InterpolationTargetPlugin` for the feature it uses, of one, one,
+  three and two scopes. Refused: every plugin in the server's group, which took ten scopes of a
+  server that used four and left the sim's kinds none to grow into; merging two data kinds into
+  one filter, which frees a bit at the price of a mode that cannot set them apart, the option
+  left when the 32 are spent. Source: `bevy_replicon` 0.45.11,
+  `server/visibility/registry.rs`, whose `register_scope` panics at the 33rd.
 - **Each frame prunes every diff receiver to its history's front.** The prune drops a late pending
   diff below the front; such a diff would hold interpolation's floor, and so the front, for good.
   Refused: a prune only on a confirmed tick change or a moved front, which then never runs; a late

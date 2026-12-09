@@ -1,5 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::entity::{EntityHashMap, EntityHashSet};
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_replicon::prelude::SyncRelatedAppExt;
@@ -88,6 +89,9 @@ impl HierarchySendPlugin {
     ///
     /// A system, not an observer: an observer of `ChildOf` runs before the parent's `Children`
     /// shows the child.
+    ///
+    /// Each query of the plugin reads a disabled entity as an enabled one: an entity the server
+    /// holds disabled, as a rider, replicates, and so does what hangs below it.
     fn link_hierarchy(
         mut commands: Commands<'_, '_>,
         root_query: Query<
@@ -99,13 +103,19 @@ impl HierarchySendPlugin {
                 Without<DisableReplicateHierarchy>,
                 With<Children>,
                 Or<(Changed<Children>, Added<Replicate>)>,
+                Allow<Disabled>,
             ),
         >,
-        children_query: Query<'_, '_, &Children>,
-        parents: Query<'_, '_, &ChildOf>,
+        children_query: Query<'_, '_, &Children, Allow<Disabled>>,
+        parents: Query<'_, '_, &ChildOf, Allow<Disabled>>,
         // Children with their own `Replicate` are attached too: excluding them would freeze their
         // attachment on reparent and prune their descendants from the walk.
-        child_likes: Query<'_, '_, Option<&ReplicateLike>, Without<DisableReplicateHierarchy>>,
+        child_likes: Query<
+            '_,
+            '_,
+            Option<&ReplicateLike>,
+            (Without<DisableReplicateHierarchy>, Allow<Disabled>),
+        >,
         mut walk: Local<'_, HierarchyWalk>,
     ) {
         let HierarchyWalk {
@@ -168,7 +178,7 @@ impl HierarchySendPlugin {
         }
     }
 
-    fn depth(entity: Entity, parents: &Query<'_, '_, &ChildOf>) -> usize {
+    fn depth(entity: Entity, parents: &Query<'_, '_, &ChildOf, Allow<Disabled>>) -> usize {
         let mut depth = 0;
         let mut current = entity;
         while let Ok(child_of) = parents.get(current) {
@@ -182,9 +192,18 @@ impl HierarchySendPlugin {
     /// member's own `Replicate` is an override: its removal changes no attachment.
     fn detach_on_replicate_removed(
         trigger: On<'_, '_, Remove<Replicate>>,
-        roots: Query<'_, '_, (), (Without<ReplicateLike>, Without<DisableReplicateHierarchy>)>,
-        children: Query<'_, '_, &Children>,
-        states: Query<'_, '_, AttachState>,
+        roots: Query<
+            '_,
+            '_,
+            (),
+            (
+                Without<ReplicateLike>,
+                Without<DisableReplicateHierarchy>,
+                Allow<Disabled>,
+            ),
+        >,
+        children: Query<'_, '_, &Children, Allow<Disabled>>,
+        states: Query<'_, '_, AttachState, Allow<Disabled>>,
         mut commands: Commands<'_, '_>,
     ) {
         if !roots.contains(trigger.entity) {
@@ -209,9 +228,9 @@ impl HierarchySendPlugin {
     /// Detaches `entity` and its subtree from its root unless its parent gives one.
     fn detach_unless_rooted(
         In(entity): In<Entity>,
-        parents: Query<'_, '_, &ChildOf>,
-        children: Query<'_, '_, &Children>,
-        states: Query<'_, '_, AttachState>,
+        parents: Query<'_, '_, &ChildOf, Allow<Disabled>>,
+        children: Query<'_, '_, &Children, Allow<Disabled>>,
+        states: Query<'_, '_, AttachState, Allow<Disabled>>,
         mut commands: Commands<'_, '_>,
     ) {
         let parent = parents.get(entity).map(ChildOf::parent);
@@ -225,8 +244,8 @@ impl HierarchySendPlugin {
     /// that had it when it joined.
     fn reattach_disabled(
         trigger: On<'_, '_, Add<DisableReplicateHierarchy>>,
-        children: Query<'_, '_, &Children>,
-        states: Query<'_, '_, AttachState>,
+        children: Query<'_, '_, &Children, Allow<Disabled>>,
+        states: Query<'_, '_, AttachState, Allow<Disabled>>,
         mut commands: Commands<'_, '_>,
     ) {
         Self::reattach_subtree(trigger.entity, None, &children, &states, &mut commands);
@@ -246,9 +265,9 @@ impl HierarchySendPlugin {
     /// Attaches `entity` and its subtree to the root its parent gives, none without a parent.
     fn reattach_to_parent(
         In(entity): In<Entity>,
-        parents: Query<'_, '_, &ChildOf>,
-        children: Query<'_, '_, &Children>,
-        states: Query<'_, '_, AttachState>,
+        parents: Query<'_, '_, &ChildOf, Allow<Disabled>>,
+        children: Query<'_, '_, &Children, Allow<Disabled>>,
+        states: Query<'_, '_, AttachState, Allow<Disabled>>,
         mut commands: Commands<'_, '_>,
     ) {
         let root = parents
@@ -260,7 +279,10 @@ impl HierarchySendPlugin {
 
     /// The root the children of `parent` attach to: its root, or itself when its `Replicate` is
     /// its own; none below a `DisableReplicateHierarchy` entity or an entity that replicates not.
-    fn root_below(parent: Entity, states: &Query<'_, '_, AttachState>) -> Option<Entity> {
+    fn root_below(
+        parent: Entity,
+        states: &Query<'_, '_, AttachState, Allow<Disabled>>,
+    ) -> Option<Entity> {
         let state = states.get(parent).ok().filter(|state| !state.disabled)?;
         state
             .replicate_like
@@ -274,8 +296,8 @@ impl HierarchySendPlugin {
     fn reattach_subtree(
         start: Entity,
         root: Option<Entity>,
-        children: &Query<'_, '_, &Children>,
-        states: &Query<'_, '_, AttachState>,
+        children: &Query<'_, '_, &Children, Allow<Disabled>>,
+        states: &Query<'_, '_, AttachState, Allow<Disabled>>,
         commands: &mut Commands<'_, '_>,
     ) {
         let mut stack = SmallVec::<[(Entity, Option<Entity>); 8]>::new();

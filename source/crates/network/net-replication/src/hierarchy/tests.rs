@@ -1,4 +1,5 @@
 use bevy_app::App;
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_replicon::prelude::{AuthMethod, RepliconSharedPlugin};
 use bevy_replicon::server::ServerPlugin;
 use bevy_state::app::StatesPlugin;
@@ -35,6 +36,33 @@ fn app_with_hierarchy_plugin() -> App {
     app.add_plugins(HierarchySendPlugin);
     app.add_plugins(InheritancePlugin);
     app
+}
+
+/// A child the server holds disabled, as a rider, attaches to its root as an enabled one, with
+/// the child below it; and so do the children of a root held disabled.
+#[test]
+fn a_disabled_child_attaches_to_its_root_and_a_disabled_root_attaches_its_children() {
+    let mut app = app_with_hierarchy_plugin();
+    let root = app.world_mut().spawn(Replicate::to_links([])).id();
+    let below = app.world_mut().spawn_empty().id();
+    let rides = app.world_mut().spawn(Disabled).add_child(below).id();
+    app.world_mut().entity_mut(root).add_child(rides);
+    let carried = app.world_mut().spawn_empty().id();
+    let held = app
+        .world_mut()
+        .spawn((Replicate::to_links([]), Disabled))
+        .add_child(carried)
+        .id();
+
+    app.update();
+
+    let like = |entity| {
+        app.world()
+            .get::<ReplicateLike>(entity)
+            .map(|like| like.root)
+    };
+    assert_eq!([rides, below].map(like), [Some(root); 2]);
+    assert_eq!(like(carried), Some(held));
 }
 
 /// A change to the `Children` of an entity with `ReplicationMarker` attaches every child to its

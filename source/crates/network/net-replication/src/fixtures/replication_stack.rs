@@ -7,8 +7,11 @@ use campfire_net_stepper::Stack;
 
 use crate::client_replication_plugin::ClientReplicationPlugin;
 use crate::client_replication_plugins::ClientReplicationPlugins;
+use crate::control_plugin::ControlPlugin;
 use crate::fixtures::protocol::ReplicationProtocolPlugin;
 use crate::hello_plugin::HelloPlugin;
+use crate::interpolation_target_plugin::InterpolationTargetPlugin;
+use crate::network_visibility_plugin::NetworkVisibilityPlugin;
 use crate::replication_plugins::ReplicationPlugins;
 use crate::replication_receiver::ReplicationReceiver;
 use crate::replication_sender::ReplicationSender;
@@ -44,7 +47,13 @@ impl Stack for ReplicationStack {
         MessagesStack.add_server(app, tick_rate);
         Self::add_shared(app);
         if !app.is_plugin_added::<ServerSendPlugin>() {
-            app.add_plugins((ServerReplicationPlugins, RoomPlugin));
+            app.add_plugins((
+                ServerReplicationPlugins,
+                RoomPlugin,
+                ControlPlugin,
+                NetworkVisibilityPlugin,
+                InterpolationTargetPlugin,
+            ));
         }
     }
 

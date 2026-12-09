@@ -11,13 +11,8 @@ The issue log: every open problem of the project, under the step it waits for. T
 - **Net.** A client whose tick runs further ahead of the tick the server confirms than the rollback window, 20 ticks, as at a one-way latency of 144 ms or after a server's stall of 600 ms, refuses a rollback each frame with a warning and corrects no prediction until its timeline is back inside the window, 50 frames in a row in a swarm run.
 - **Net.** On the Windows runner of CI run 48320042700, the match start the restarted server sent reached each of the two bots that joined it again 509 and 489 ms after the server logged its send, where five other runs on Windows and the same run on Linux and macOS take 1 to 3 ms; neither bot logged a send pass in between. The second bot's first frame of play then sent its scripted order stamped tick 83 where the server stood at 89, so the server applied it 6 ticks late and the LAN check failed on it.
 - **Net.** A plain server takes each datagram from an address it holds no packet session of as a new peer's, so a peer that closed makes links by the repeats of its close, each answering the ping the last one opened with: each spawns, links and unlinks at once, three for one close in `a_client_unlinked_before_its_frame_heard_it_linked_never_links`.
-- **Net.** A replication message that Replicon's own decode refuses, as an entity mapping, an
-  array's length or a rule's id cut short, or a diff of a component with no history marker, which
-  Replicon's own functions read, is dropped from the fault on with one error and counts no fault:
-  the client stays linked with a world that differs from the server's.
-- **Net.** `port_map::tests::an_announcement_cuts_the_wait_after_a_turn_that_mapped_nothing` failed
-  once in a gate run and passed in six runs alone: the last call it read after the wait for
-  `AddPortMapping` was `GetExternalIPAddress`.
+- **Net.** A replication message that Replicon's own decode refuses, as an entity mapping, an array's length or a rule's id cut short, or a diff of a component with no history marker, which Replicon's own functions read, is dropped from the fault on with one error and counts no fault: the client stays linked with a world that differs from the server's.
+- **Net.** `port_map::tests::an_announcement_cuts_the_wait_after_a_turn_that_mapped_nothing` failed once in a gate run and passed in six runs alone: the last call it read after the wait for `AddPortMapping` was `GetExternalIPAddress`.
 - **Store.** A journal whose disk stalls as its holder drops it, before its write ran two minutes, joins its worker with no bound, as does the log file at its close: a server that shuts down then, or one whose log disk stalled, does not exit until the disk answers.
 - **Workspace.** 37 manifests outside `source/crates/network` enable serde's `rc` feature, which serializes a value through a shared pointer once for each holder; whether a serialized type of those crates holds an `Rc` or an `Arc` is not known.
 
@@ -27,4 +22,5 @@ The issue log: every open problem of the project, under the step it waits for. T
 - **Client.** A unit disabled by power shows no `Disabled` animation over its bars, as Zero Hour draws: the HUD draws no tag's icon, and the import reads no `Animation2D.ini`.
 - **Import.** China's power plants have no Overcharge (`OverchargeBehavior`): no toggle on their panel, no `EnergyBonus` while it is on, and no drain of their life.
 - **Mcp.** `sim_run` hints that a repeat of a call changes nothing more, and a repeat of a run of a count of ticks runs that many ticks again.
+- **Net.** The client's attach of a received child to a parent that arrives after it (`RemoteParent`), and the prune of a diff receiver to its history's front, skip an entity the client holds disabled.
 - **Server.** The stop tests of the server binary, `source/crates/apps/server/tests/stop.rs`, fail a step that takes over 800 ms of wall clock, which a loaded runner reaches with the server sound.

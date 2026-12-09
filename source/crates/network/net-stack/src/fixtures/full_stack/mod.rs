@@ -4,7 +4,9 @@ use bevy::time::TimePlugin;
 use campfire_app_threads::OneThreadPlugins;
 use campfire_math::TickRate;
 use campfire_net_prediction::internals::PredictionStack;
-use campfire_net_replication::RoomPlugin;
+use campfire_net_replication::{
+    ControlPlugin, InterpolationTargetPlugin, NetworkVisibilityPlugin, RoomPlugin,
+};
 use campfire_net_stepper::Stack;
 
 use crate::client_plugins::ClientPlugins;
@@ -34,7 +36,13 @@ impl Stack for FullStack {
 
     fn add_server(&self, app: &mut App, tick_rate: TickRate) {
         Self::add_bevy(app);
-        app.add_plugins((ServerPlugins { tick_rate }, RoomPlugin));
+        app.add_plugins((
+            ServerPlugins { tick_rate },
+            RoomPlugin,
+            ControlPlugin,
+            NetworkVisibilityPlugin,
+            InterpolationTargetPlugin,
+        ));
     }
 
     fn add_protocol(&self, app: &mut App) {

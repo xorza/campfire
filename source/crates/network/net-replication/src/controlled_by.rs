@@ -1,3 +1,4 @@
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
 use bevy_replicon::prelude::ScopeLifetime;
@@ -54,7 +55,7 @@ impl ControlledBy {
         trigger: On<'_, '_, Despawn<ControlledByRemote>>,
         mut commands: Commands<'_, '_>,
         controlled_by_remote: Query<'_, '_, &ControlledByRemote>,
-        controlled_by: Query<'_, '_, &Self>,
+        controlled_by: Query<'_, '_, &Self, Allow<Disabled>>,
     ) {
         let Ok(owned) = controlled_by_remote.get(trigger.entity) else {
             return;

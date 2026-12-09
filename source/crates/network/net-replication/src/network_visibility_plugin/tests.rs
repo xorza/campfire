@@ -1,5 +1,3 @@
-use bevy_replicon::server::visibility::registry::FilterRegistry;
-use bevy_replicon::shared::replication::registry::ReplicationRegistry;
 use campfire_net_connection::NetworkTarget;
 use campfire_net_despawns::DespawnReplicated;
 use campfire_net_messages::LinkMessages;

@@ -1,4 +1,5 @@
 use bevy_app::prelude::*;
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_replicon::client::confirm_history::ConfirmHistory;
 use bevy_replicon::client::server_mutate_ticks::MutateTickReceived;
@@ -226,7 +227,7 @@ impl ClientRepliconPlugin {
             Has<Persistent>,
             (With<Connected>, With<Client>, With<ReplicationReceiver>),
         >,
-        replicated: Query<'_, '_, (Entity, Has<Persistent>), With<Remote>>,
+        replicated: Query<'_, '_, (Entity, Has<Persistent>), (With<Remote>, Allow<Disabled>)>,
     ) {
         // The tuple observer runs when either component is removed. Only clean up a connection that
         // had both components immediately before this removal, and do not clean up twice if its

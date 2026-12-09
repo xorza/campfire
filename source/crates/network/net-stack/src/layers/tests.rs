@@ -3,7 +3,10 @@ use core::time::Duration;
 use bevy::app::App;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimePlugin;
-use bevy_ecs::prelude::{Add, Entity, On, Query, ResMut, Resource};
+use bevy_ecs::prelude::{Add, Entity, Mut, On, Query, ResMut, Resource};
+use bevy_replicon::server::visibility::registry::FilterRegistry;
+use bevy_replicon::shared::replication::registry::ReplicationRegistry;
+use bevy_replicon::shared::replication::visibility::ScopeLifetime;
 use campfire_app_threads::OneThreadPlugins;
 use campfire_net_connection::Connected;
 use campfire_net_connection::Disconnected;
@@ -19,7 +22,10 @@ use campfire_net_messages::LinkMessages;
 use campfire_net_messages::internals::StringMessage;
 use campfire_net_messages::{MessageReceiver, MessageSender};
 use campfire_net_payload::UnlinkReason;
-use campfire_net_replication::{ReplicationReceiver, ReplicationSender};
+use campfire_net_replication::{
+    ControlPlugin, InterpolationTargetPlugin, NetworkVisibilityPlugin, ReplicationReceiver,
+    ReplicationSender, RoomPlugin, STACK_FILTER_SCOPES,
+};
 use campfire_net_stepper::AppId;
 use campfire_net_stepper::StepperSetup;
 use campfire_net_stepper::{StepOrder, Stepper};
@@ -165,6 +171,39 @@ fn app_with(groups: impl FnOnce(&mut App)) -> App {
     app.add_plugins((OneThreadPlugins, TimePlugin, StatesPlugin));
     groups(&mut app);
     app
+}
+
+/// The scopes a built server holds of Replicon's 32, read as the bit the next scope takes: the
+/// stack's own three, and with every plugin a server adds for a feature it uses, seven more, as
+/// the rooms take one, control one, the manual visibility three and the interpolation target two.
+#[test]
+fn a_built_server_takes_the_stacks_scopes_and_each_optional_plugins_own() {
+    let scopes = |app: &mut App| {
+        let world = app.world_mut();
+        world.resource_scope(|world, mut filters: Mut<'_, FilterRegistry>| {
+            world.resource_scope(|world, mut registry: Mut<'_, ReplicationRegistry>| {
+                let lifetime = ScopeLifetime::WhileVisible;
+                let next = filters.register_scope::<Entity>(world, &mut registry, lifetime);
+                usize::from(*next)
+            })
+        })
+    };
+    let mut plain = app_with(|app| {
+        app.add_plugins(ServerPlugins::default());
+    });
+    assert_eq!(STACK_FILTER_SCOPES, 3);
+    assert_eq!(scopes(&mut plain), STACK_FILTER_SCOPES);
+
+    let mut full = app_with(|app| {
+        app.add_plugins((
+            ServerPlugins::default(),
+            RoomPlugin,
+            ControlPlugin,
+            NetworkVisibilityPlugin,
+            InterpolationTargetPlugin,
+        ));
+    });
+    assert_eq!(scopes(&mut full), STACK_FILTER_SCOPES + 7);
 }
 
 /// A dedicated server holds the interpolation registry, which a shared protocol registers

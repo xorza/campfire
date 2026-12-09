@@ -15,30 +15,33 @@ use crate::fixtures::steps::ClientCopies;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
 use crate::replication_target::Replicate;
 
-/// A client that disconnects despawns each entity it received, and the other client keeps its
-/// copy.
+/// A client that disconnects despawns each entity it received, one it holds disabled among
+/// them, and the other client keeps its copy.
 #[test]
 fn a_disconnect_despawns_the_received_entities_of_its_client_alone() {
     let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
-    let server_entity = stepper
-        .server_world_mut()
-        .spawn((Replicate::to_clients(NetworkTarget::All),))
-        .id();
+    let mut spawn = || {
+        let world = stepper.server_world_mut();
+        world.spawn(Replicate::to_clients(NetworkTarget::All)).id()
+    };
+    let [server_entity, rider] = [spawn(), spawn()];
     stepper.frame_step(PROPAGATION_FRAMES);
     let copies = [0, 1].map(|client| stepper.client_copy(client, server_entity).unwrap());
     for (client, copy) in copies.into_iter().enumerate() {
-        assert!(
-            stepper
-                .client_world(client)
-                .entity(copy)
-                .contains::<Remote>()
-        );
+        let copy = stepper.client_world(client).entity(copy);
+        assert!(copy.contains::<Remote>());
     }
+    let riding = stepper.client_copy(1, rider).unwrap();
+    stepper
+        .client_world_mut(1)
+        .entity_mut(riding)
+        .insert(Disabled);
 
     stepper.disconnect(1);
     stepper.frame_step(PROPAGATION_FRAMES);
     assert!(stepper.client_world(0).get_entity(copies[0]).is_ok());
     assert!(stepper.client_world(1).get_entity(copies[1]).is_err());
+    assert!(stepper.client_world(1).get_entity(riding).is_err());
 }
 
 /// A `Persistent` marker on a received entity exempts only that entity from disconnect cleanup,

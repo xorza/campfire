@@ -1,3 +1,4 @@
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_replicon::prelude::{ScopeLifetime, SingleComponent, VisibilityFilter};
 use campfire_log::LogEvent;
@@ -31,7 +32,7 @@ impl InterpolationYield {
     /// targets name logs a warning.
     pub(crate) fn follow_prediction(
         trigger: On<'_, '_, Insert<PredictionTarget>>,
-        targets: Query<'_, '_, (&PredictionTarget, Option<&InterpolationTarget>)>,
+        targets: Query<'_, '_, (&PredictionTarget, Option<&InterpolationTarget>), Allow<Disabled>>,
         links: Query<'_, '_, (Entity, &RemoteId)>,
         mut commands: Commands<'_, '_>,
     ) {
@@ -51,7 +52,7 @@ impl InterpolationYield {
     /// target names too.
     pub(crate) fn warn_on_interpolation(
         trigger: On<'_, '_, Insert<InterpolationTarget>>,
-        targets: Query<'_, '_, (&PredictionTarget, &InterpolationTarget)>,
+        targets: Query<'_, '_, (&PredictionTarget, &InterpolationTarget), Allow<Disabled>>,
         links: Query<'_, '_, (Entity, &RemoteId)>,
     ) {
         if let Ok((prediction, interpolation)) = targets.get(trigger.entity) {

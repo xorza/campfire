@@ -1,3 +1,4 @@
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::system::EntityCommand;
 use campfire_net_connection::NetworkTarget;
 use campfire_net_despawns::DespawnReplicated;
@@ -78,7 +79,8 @@ fn an_independent_controlled_entity_survives_its_client_disconnect() {
 }
 
 /// A link that goes without a disconnect, as a despawned link does, takes its entities of the
-/// `Link` lifetime with it and leaves its independent ones.
+/// `Link` lifetime with it, one the server holds disabled among them, and leaves its independent
+/// ones.
 #[test]
 fn a_link_despawn_takes_its_link_lifetime_entities() {
     let mut app = App::new();
@@ -86,10 +88,16 @@ fn a_link_despawn_takes_its_link_lifetime_entities() {
     let link = app.world_mut().spawn_empty().id();
     let [packet_session, independent] = [ControlledLifetime::Link, ControlledLifetime::Independent]
         .map(|lifetime| app.world_mut().spawn(ControlledBy { link, lifetime }).id());
+    let lifetime = ControlledLifetime::Link;
+    let rides = app
+        .world_mut()
+        .spawn((ControlledBy { link, lifetime }, Disabled));
+    let rides = rides.id();
 
     DespawnReplicated.apply(app.world_mut().entity_mut(link));
     app.world_mut().flush();
 
     assert!(app.world().get_entity(packet_session).is_err());
+    assert!(app.world().get_entity(rides).is_err());
     assert!(app.world().get_entity(independent).is_ok());
 }

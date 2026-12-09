@@ -5,6 +5,7 @@ use core::fmt::Debug;
 
 use bevy_app::prelude::*;
 use bevy_ecs::component::Immutable;
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
@@ -157,8 +158,8 @@ struct Aspects {
 /// manual visibility of every sender.
 #[derive(Debug, SystemParam)]
 struct LinkAccess<'w, 's> {
-    likes: Query<'w, 's, &'static ReplicateLike>,
-    aspects: Query<'w, 's, Aspects>,
+    likes: Query<'w, 's, &'static ReplicateLike, Allow<Disabled>>,
+    aspects: Query<'w, 's, Aspects, Allow<Disabled>>,
     senders: Query<'w, 's, &'static mut ClientVisibility>,
     bits: Option<Res<'w, VisibilityBits>>,
 }
@@ -173,9 +174,9 @@ enum Write {
 /// What a write of `T` reads: the member's attachment, the root's members, and `T` on both.
 #[derive(Debug, SystemParam)]
 struct WriteAccess<'w, 's, T: Aspect> {
-    likes: Query<'w, 's, &'static ReplicateLike>,
-    members: Query<'w, 's, &'static ReplicateLikeChildren>,
-    aspects: Query<'w, 's, MemberAspect<T>>,
+    likes: Query<'w, 's, &'static ReplicateLike, Allow<Disabled>>,
+    members: Query<'w, 's, &'static ReplicateLikeChildren, Allow<Disabled>>,
+    aspects: Query<'w, 's, MemberAspect<T>, Allow<Disabled>>,
 }
 
 impl<T: Aspect> WriteAccess<'_, '_, T> {
@@ -246,8 +247,8 @@ impl InheritancePlugin {
     /// A member that loses [`Overridden<T>`] follows its root's `T` again.
     fn override_removed<T: Aspect>(
         trigger: On<'_, '_, Remove<Overridden<T>>>,
-        likes: Query<'_, '_, &ReplicateLike>,
-        aspects: Query<'_, '_, MemberAspect<T>>,
+        likes: Query<'_, '_, &ReplicateLike, Allow<Disabled>>,
+        aspects: Query<'_, '_, MemberAspect<T>, Allow<Disabled>>,
         mut commands: Commands<'_, '_>,
     ) {
         let member = trigger.entity;
@@ -266,7 +267,7 @@ impl InheritancePlugin {
     /// again.
     fn visibility_override_removed(
         trigger: On<'_, '_, Remove<Overridden<ManualVisibility>>>,
-        likes: Query<'_, '_, &ReplicateLike>,
+        likes: Query<'_, '_, &ReplicateLike, Allow<Disabled>>,
         mut senders: Query<'_, '_, &mut ClientVisibility>,
         bits: Option<Res<'_, VisibilityBits>>,
     ) {

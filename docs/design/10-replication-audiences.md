@@ -5,7 +5,7 @@ Who receives each part of the state, and how a mode and its host set it. A mode 
 ## Recipients and kinds
 
 - **Four recipients.** For an entity and a client: the **owner**, the client of the player slot that owns it; an **ally**, another client of its team; an **enemy**, a client of another team; a **spectator**, a client with no player slot. The owner is in every audience but the server's, so its prediction always holds what it reads.
-- **Each state type names its kind.** A state type implements `Replication` with a `KIND` and a `Sending` and no default, so a type with no kind does not compile; the kinds are a closed list of at most 32, as replicon's filters number:
+- **Each state type names its kind.** A state type implements `Replication` with a `KIND` and a `Sending` and no default, so a type with no kind does not compile; the kinds are a closed list, and those that take a filter number at most 32 less the stack's own, as replicon's filters number 32 and the stack takes three with one more for each optional plugin a server adds ([Replication](11-net-stack/replication.md), The stack takes three of Replicon's 32 scopes and each optional plugin its own):
 
 | Kind | Holds |
 | --- | --- |

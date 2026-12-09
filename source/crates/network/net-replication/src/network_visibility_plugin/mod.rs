@@ -9,6 +9,8 @@ use bevy_ecs::prelude::*;
 use bevy_replicon::prelude::Replicated;
 use bevy_replicon::server::visibility::client_visibility::ClientVisibility;
 use bevy_replicon::server::visibility::filters_mask::FilterBit;
+use bevy_replicon::server::visibility::registry::FilterRegistry;
+use bevy_replicon::shared::replication::registry::ReplicationRegistry;
 
 use crate::manual_visibility::ManualVisibility;
 use crate::overridden::Overridden;
@@ -107,13 +109,17 @@ impl VisibilityChange {
     }
 }
 
-/// Each link's manual visibility.
+/// Each link's manual visibility, which [`VisibilityExt`](crate::VisibilityExt)
+/// writes. A server that shows or hides an entity by hand adds it, with its three of Replicon's
+/// scopes.
 #[derive(Debug, Default)]
-pub(crate) struct NetworkVisibilityPlugin;
+pub struct NetworkVisibilityPlugin;
 
 impl Plugin for NetworkVisibilityPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<VisibilityBits>();
+        app.init_resource::<FilterRegistry>()
+            .init_resource::<ReplicationRegistry>()
+            .init_resource::<VisibilityBits>();
         app.add_observer(Self::clear_retained_visibility_on_despawn);
         app.add_observer(Self::apply_pending_visibility);
     }

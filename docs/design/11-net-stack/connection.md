@@ -36,8 +36,8 @@ How a link, a connection and a server come up and go down, and who ends each.
 - **"Stopped" names a server only.** A peer whose endpoint went away, as its app exited, closes
   with `AppCode::DROPPED`, which this end reads as `ClosedByPeer(AppCode::DROPPED)`.
 - **Removing `ReplicationSender` detaches a link, and re-adding it replicates anew.** Every
-  replicated entity is hidden from the link through one filter bit whose lifetime is
-  `WhileVisible`, so its client despawns them, and clearing the bit makes Replicon spawn each
+  replicated entity is hidden from the link through one filter whose lifetime is
+  `WhileVisible`, so its client despawns them, and the sender's return makes Replicon spawn each
   one again. The link keeps its other Replicon state and its manual visibility. Refused: a pause
   that drops the link's messages, which loses the spawns and despawns it skips, as Replicon
   resends no update; resetting Replicon's `ClientTicks`, which Replicon keeps private; and

@@ -120,25 +120,32 @@ fn a_joiner_keeps_a_differing_aspect_and_follows_the_rest() {
 }
 
 /// A root's insert, replace and removal reach the members that follow it, absence included, and
-/// never an override.
+/// never an override. A member the server holds disabled, as a rider, joins and follows as an
+/// enabled one.
 fn root_writes<T: Aspect>(mut app: App, [a, b, c]: [T; 3]) {
     let root = spawn(&mut app, a.clone());
     let plain = spawn(&mut app, ReplicateLike { root });
+    let rides = spawn(&mut app, (ReplicateLike { root }, Disabled));
     let own = spawn(&mut app, (c.clone(), ReplicateLike { root }));
+    assert_eq!(value::<T>(&app, rides), Some(a.clone()));
 
     insert(&mut app, root, b.clone());
-    assert_eq!(value::<T>(&app, plain), Some(b));
+    assert_eq!(value::<T>(&app, plain), Some(b.clone()));
+    assert_eq!(value::<T>(&app, rides), Some(b));
     assert_eq!(value::<T>(&app, own), Some(c.clone()));
 
     remove::<T>(&mut app, root);
     assert_eq!(value::<T>(&app, plain), None);
+    assert_eq!(value::<T>(&app, rides), None);
     assert!(!is_overridden::<T>(&app, plain));
     assert_eq!(value::<T>(&app, own), Some(c.clone()));
 
     insert(&mut app, root, a.clone());
-    assert_eq!(value::<T>(&app, plain), Some(a));
+    assert_eq!(value::<T>(&app, plain), Some(a.clone()));
+    assert_eq!(value::<T>(&app, rides), Some(a));
     assert_eq!(value::<T>(&app, own), Some(c));
     assert!(is_overridden::<T>(&app, own));
+    assert!(!is_overridden::<T>(&app, rides));
 }
 
 #[test]

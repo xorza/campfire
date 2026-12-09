@@ -16,9 +16,9 @@ use campfire_net_transport::TransportSystems;
 use tracing::trace;
 
 use crate::authoritative_tick::encode_authoritative_tick;
-use crate::detached_bit::DetachedBit;
 use crate::replication_sender::ReplicationSender;
 use crate::replicon_channel_map::RepliconChannelMap;
+use crate::to_senders::ToSenders;
 
 /// Runs Replicon's server on the stack: its state follows `Started`, each connected link is a
 /// Replicon client, and its messages go through the transport.
@@ -29,13 +29,12 @@ impl Plugin for ServerRepliconPlugin {
     fn build(&self, app: &mut App) {
         // When Connected is added to a link entity, add replicon's ConnectedClient + NetworkId
         app.add_observer(Self::on_client_connected);
-        // Gate replication (not messaging) on ReplicationSender via ClientVisibility.
-        app.init_resource::<DetachedBit>();
+        // Gate replication (not messaging) on ReplicationSender via ClientVisibility, and a
+        // link that loses its sender while it replicates through the filter of every entity.
         app.add_observer(Self::strip_client_visibility_without_sender);
         app.add_observer(Self::admit_client_visibility_with_sender);
-        app.add_observer(Self::detach_link_with_sender_removed);
-        app.add_observer(Self::attach_detached_link_with_sender_added);
-        app.add_observer(Self::hide_new_entity_from_detached_links);
+        app.register_required_components::<Replicated, ToSenders>();
+        app.add_visibility_filter::<ToSenders>();
 
         // State management
         app.add_observer(Self::on_server_started);
@@ -136,59 +135,6 @@ impl ServerRepliconPlugin {
             commands
                 .entity(trigger.entity)
                 .insert(ClientVisibility::default());
-        }
-    }
-
-    /// A server-side link that loses
-    /// [`ReplicationSender`](crate::replication_sender::ReplicationSender) while it replicates is
-    /// detached: every replicated entity is hidden from it through the [`DetachedBit`], so its
-    /// client despawns them, and the link keeps the rest of its Replicon state, manual visibility
-    /// included.
-    fn detach_link_with_sender_removed(
-        trigger: On<'_, '_, Remove<ReplicationSender>>,
-        detached_bit: Res<'_, DetachedBit>,
-        mut links: Query<'_, '_, &mut ClientVisibility, With<ClientOf>>,
-        replicated: Query<'_, '_, Entity, With<Replicated>>,
-    ) {
-        if trigger.trigger().new_archetype.is_none() {
-            return;
-        }
-        if let Ok(mut visibility) = links.get_mut(trigger.entity) {
-            for entity in &replicated {
-                visibility.set(entity, detached_bit.0, false);
-            }
-        }
-    }
-
-    /// A detached link that gains
-    /// [`ReplicationSender`](crate::replication_sender::ReplicationSender) again sees every entity
-    /// its other filters let through, each spawned anew.
-    fn attach_detached_link_with_sender_added(
-        trigger: On<'_, '_, Add<ReplicationSender>>,
-        detached_bit: Res<'_, DetachedBit>,
-        mut links: Query<'_, '_, &mut ClientVisibility, With<ClientOf>>,
-        replicated: Query<'_, '_, Entity, With<Replicated>>,
-    ) {
-        if let Ok(mut visibility) = links.get_mut(trigger.entity) {
-            for entity in &replicated {
-                visibility.set(entity, detached_bit.0, true);
-            }
-        }
-    }
-
-    /// An entity that starts replicating stays hidden from every detached link.
-    fn hide_new_entity_from_detached_links(
-        trigger: On<'_, '_, Add<Replicated>>,
-        detached_bit: Res<'_, DetachedBit>,
-        mut detached: Query<
-            '_,
-            '_,
-            &mut ClientVisibility,
-            (With<ClientOf>, Without<ReplicationSender>),
-        >,
-    ) {
-        for mut visibility in &mut detached {
-            visibility.set(trigger.entity, detached_bit.0, false);
         }
     }
 

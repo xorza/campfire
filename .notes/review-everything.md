@@ -6938,12 +6938,15 @@ governs, as the batch's own item says.
   Refused: the hand-written `Relationship` through `set_risky`, a copy of a hook each Bevy release may change.
 - **The markers stay the one state; one hook excludes, one observer a layer gives the first.** connection.md's "One
   state per marker" is kept. Refused: an enum component, which that decision already refuses.
-- **Every "this link, this entity" gate is a Replicon filter, and every query over replicated entities allows
-  disabled ones.** Source: `bevy_replicon-0.45.11/src/server/visibility.rs:116,163,214`, whose three observers each
-  query `(Without<ClientVisibility>, AllowDisabling)`. Refused: `add_filter` and the detach bit's three observers,
-  second implementations that forget `Disabled`.
+- **Each gate of a link and an entity is a Replicon filter, and each query over replicated entities reads the
+  disabled ones.** `ToSenders`, which `Replicated` requires, shows an entity on a link while the link holds its
+  `ReplicationSender`; each query takes `Allow<Disabled>` beside its own filter. Source:
+  `bevy_replicon-0.45.11/src/server/visibility.rs:116,163,214`, whose three observers each query
+  `(Without<ClientVisibility>, AllowDisabling)`. Refused: `add_filter` and the detach bit's three observers, second
+  implementations that forget `Disabled`.
 - **The stack takes three of Replicon's 32 scopes and each optional plugin its own.** A test of the built server
-  pins the count. Refused: merging two data kinds into one filter, which frees a bit at the price of a mode that
+  pins the count; `RoomPlugin`, `ControlPlugin`, `NetworkVisibilityPlugin` and `InterpolationTargetPlugin` take one,
+  one, three and two. Refused: merging two data kinds into one filter, which frees a bit at the price of a mode that
   cannot set them apart; it is the option left when the 32 are spent. Source:
   `bevy_replicon-0.45.11/src/server/visibility/registry.rs:60`.
 - **The remote estimate steps past a threshold and slews inside it.** The threshold is `max(step, 4 × jitter)`, `step`
@@ -7324,31 +7327,6 @@ Files:
 `network/net/src/sim_server/data_filter/mod.rs:288`, `docs/design/11-net-stack/replication.md`,
 `docs/design/10-replication-audiences.md`
 Needs: nothing
-- [ ] `network/net-replication/src/server_replicon_plugin/mod.rs:145-191` (`:149`, `:168`), `:114-138`. **Bug.** The
-  detach bit is a `VisibilityFilter` written by hand as three observers whose sweeps skip `Disabled` entities: a
-  disabled rider is not hidden at a detach, and one hidden at the detach and disabled at the re-attach stays hidden
-  for good. Target: `ToSenders`, with `ReplicationSender` immutable as Replicon's `ClientComponent` asks. Test: a
-  disabled twin beside each entity of the detach tests.
-- [ ] `hierarchy_send_plugin.rs:93-108,147`, `interpolation_yield.rs:32-47`, `controlled_by.rs:53-63`,
-  `network/net-replication/src/client_replicon_plugin/mod.rs:225`,
-  `network/net-replication/src/inheritance_plugin/mod.rs:160-178,249-250,269-270` (the last suspected). **Bug.**
-  Queries that must act on every replicated entity have no `Allow<Disabled>`: a disabled child never gains
-  `ReplicateLike` (the walk runs again only on `Changed<Children>`), a prediction target written on a disabled rider
-  leaves the yield mirror stale, a `Link`-lifetime entity outlives its link, a disabled received entity survives a
-  disconnect. Target: `AnyReplicated` in each. Tests: each server fixture spawns a disabled twin, as
-  `network/net-replication/src/room_plugin/tests.rs:175-178` does.
-- [ ] `app_filter_ext.rs:29-31` and its seven callers. `add_filter` works around `bevy_replicon` 0.45.2; the
-  workspace pins 0.45.11, whose three observers read disabled entities (`bevy_replicon-0.45.11/src/server/visibility.rs:116,163,214`), and
-  replication.md's own condition for the removal is met. Cost today: 84 extra observers on the server, each a second
-  evaluation at every link admission. Target: `add_visibility_filter`; `app_filter_ext.rs` goes; replication.md, "A
-  filter reads a disabled entity for every link" shrinks to its test.
-- [ ] `network/net-replication/src/server_send_plugin/mod.rs:60-66`,
-  `network/net-replication/src/control_plugin/mod.rs:13`, `visibility_bits.rs:60`, `detached_bit.rs:20`,
-  `network/net-replication/src/room_plugin/mod.rs:53`, `network/net/src/sim_server/data_filter/mod.rs:77-122`.
-  Replicon's 32 scopes are all taken, 10 by the stack and 22 by the sim's kinds, so the next kind or filter panics at
-  server start; seven of the stack's ten serve features no app calls. `10-replication-audiences.md:8` states the bound
-  as 32 kinds. Target: `STACK_FILTER_SCOPES`, the opt-in plugins out of `ServerReplicationPlugins`, a test of the
-  built server that asserts the count; the document says "32 less the stack's own".
 - [ ] `pre_spawned_plugin.rs:66-85,103`,
   `network/net-replication/src/client_replicon_plugin/mod.rs:145-147,225,238-243`, `pre_spawned_receiver.rs:56-68`.
   (the two leaks suspected) A pre-spawn made while a client has no link gets no expiry; the unmatched pre-spawns at a
@@ -7365,8 +7343,6 @@ Needs: nothing
   under the module it tests; the end-to-end cases in a module of their own name.
 - [ ] `bench.rs:86-136`. The bench is one archetype, every entity visible to every client, so no cost this crate
   adds is measured. Target: a case with rooms and a predicted component. (Run only on request.)
-- [ ] `docs/design/11-net-stack/replication.md`: add the decisions *Every "this link, this entity" gate is a
-  Replicon filter…* and *The stack takes three of Replicon's 32 scopes…* of this proposal.
 
 ## Batch 26: Audiences
 
@@ -10677,6 +10653,9 @@ Moves and renames alone, last so no other batch edits a file that moves.
   count an unmapped message there, and one fact would have two counters.
 - **Batch 25, the window of `ConfirmedTickMap` stays beside `applying`.** A completed tick and a history's confirmed
   tick are looked up after their message applied, so the window still answers them.
+- **Batch 25, no `AnyReplicated` type.** Each query takes `Allow<Disabled>` beside its own filter: none of them
+  filters on `Replicated`, as a child the hierarchy's walk reaches does not replicate yet and a received entity
+  holds `Remote`, and the detach's sweeps, the one use of that filter, went with `ToSenders`.
 
 ## Declined
 

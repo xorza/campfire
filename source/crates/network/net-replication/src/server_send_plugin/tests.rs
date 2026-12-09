@@ -1,3 +1,4 @@
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_replicon::prelude::Remote;
 use campfire_net_channels::internals::ChannelCounts;
 use campfire_net_channels::internals::TransportCounts;
@@ -19,6 +20,7 @@ use crate::interpolated::Interpolated;
 use crate::predicted::Predicted;
 use crate::replication_mode::ReplicationMode;
 use crate::replication_sender::ReplicationSender;
+use crate::replication_target::InterpolationTarget;
 use crate::targets_overlap::TargetsOverlap;
 use crate::visibility_ext::VisibilityExt;
 
@@ -189,23 +191,32 @@ fn a_link_without_a_replication_sender_receives_no_replication() {
 
 /// A link that loses its sender after replicating is detached: its client despawns what it held
 /// and receives nothing spawned meanwhile. A new sender replicates every entity anew, and the
-/// manual visibility set before the detach still hides its entity.
+/// manual visibility set before the detach still hides its entity. An entity the server holds
+/// disabled, as a rider, follows as an enabled one: one disabled at the detach, and one disabled
+/// between the detach and the new sender.
 #[test]
 fn a_detached_link_respawns_its_entities_and_keeps_its_manual_visibility() {
     let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
     let link = stepper.client_of_entity(0);
-    let shown = stepper
-        .server_world_mut()
-        .spawn(Replicate::to_clients(NetworkTarget::All))
-        .id();
-    let hidden = stepper
-        .server_world_mut()
-        .spawn(Replicate::to_clients(NetworkTarget::All))
-        .id();
+    let mut spawn = |disabled: bool| {
+        let mut entity = stepper
+            .server_world_mut()
+            .spawn(Replicate::to_clients(NetworkTarget::All));
+        if disabled {
+            entity.insert(Disabled);
+        }
+        entity.id()
+    };
+    let [shown, hidden, rides, boards] = [false, false, true, false].map(&mut spawn);
     stepper.server_world_mut().lose_visibility(hidden, link);
     stepper.frame_step(PROPAGATION_FRAMES);
-    assert!(stepper.client_copy(0, shown).is_some());
-    assert!(stepper.client_copy(0, hidden).is_none());
+    let held = |stepper: &Stepper<ReplicationStack>, entities: [Entity; 5]| {
+        entities.map(|entity| stepper.client_copy(0, entity).is_some())
+    };
+    assert_eq!(
+        [shown, hidden, rides, boards].map(|entity| stepper.client_copy(0, entity).is_some()),
+        [true, false, true, true]
+    );
 
     {
         let world = stepper.server_world_mut();
@@ -216,21 +227,20 @@ fn a_detached_link_respawns_its_entities_and_keeps_its_manual_visibility() {
         .server_world_mut()
         .spawn(Replicate::to_clients(NetworkTarget::All))
         .id();
+    stepper
+        .server_world_mut()
+        .entity_mut(boards)
+        .insert(Disabled);
     stepper.frame_step(PROPAGATION_FRAMES);
-    assert_eq!(
-        [shown, hidden, late].map(|entity| stepper.client_copy(0, entity).is_some()),
-        [false, false, false]
-    );
+    let entities = [shown, hidden, rides, boards, late];
+    assert_eq!(held(&stepper, entities), [false; 5]);
 
     {
         let world = stepper.server_world_mut();
         world.entity_mut(link).insert(ReplicationSender);
     };
     stepper.frame_step(PROPAGATION_FRAMES);
-    assert_eq!(
-        [shown, hidden, late].map(|entity| stepper.client_copy(0, entity).is_some()),
-        [true, false, true]
-    );
+    assert_eq!(held(&stepper, entities), [true, false, true, true, true]);
 }
 
 #[test]
@@ -807,4 +817,16 @@ fn a_client_in_both_targets_is_predicted_alone() {
     };
     stepper.frame_step(PROPAGATION_FRAMES);
     assert_eq!(markers(&stepper), [false, true]);
+
+    // A prediction target written while the server holds the entity disabled, as a rider,
+    // yields as one written on an enabled entity.
+    {
+        let world = stepper.server_world_mut();
+        world
+            .entity_mut(source)
+            .insert((Disabled, PredictionTarget::to_clients(NetworkTarget::All)));
+    };
+    assert_eq!(stepper.log_check().take::<TargetsOverlap>(), [overlap]);
+    stepper.frame_step(PROPAGATION_FRAMES);
+    assert_eq!(markers(&stepper), [true, false]);
 }
