@@ -15,14 +15,23 @@ use rmcp::transport::stdio;
 use tokio::runtime::Builder;
 use tracing::error;
 
+use crate::game_limits::GameLimits;
 use crate::game_tools::GameTools;
 use crate::games::Games;
 
 mod error;
+mod event_ring;
+mod game_client;
+mod game_command;
+mod game_end;
+mod game_handle;
 mod game_kind;
+mod game_limits;
 mod game_process;
 mod game_tools;
 mod games;
+mod line_reader;
+mod line_tail;
 mod process_exit;
 mod tool_name;
 mod tool_params;
@@ -50,7 +59,7 @@ fn main() -> ExitCode {
             return ExitCode::from(ExitStatus::Failure);
         }
     };
-    let games = Arc::new(Games::new(target, own));
+    let games = Arc::new(Games::new(target, own, GameLimits::DEFAULT));
     runtime.block_on(async {
         let served = GameTools::new(Arc::clone(&games)).serve(stdio()).await;
         let status = match served {
@@ -70,3 +79,6 @@ fn main() -> ExitCode {
         ExitCode::from(status)
     })
 }
+
+#[cfg(test)]
+mod fake_games;

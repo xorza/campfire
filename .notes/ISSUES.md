@@ -14,4 +14,5 @@ The issue log: every open problem of the project, under the step it waits for. T
 - **Client.** A player who closes the window sends no `LeaveMatch`: the server logs `Disconnected` and holds the player slot for the grace period, where a bot's leave is logged at once.
 - **Client.** A unit disabled by power shows no `Disabled` animation over its bars, as Zero Hour draws: the HUD draws no tag's icon, and the import reads no `Animation2D.ini`.
 - **Import.** China's power plants have no Overcharge (`OverchargeBehavior`): no toggle on their panel, no `EnergyBonus` while it is on, and no drain of their life.
+- **Mcp.** `sim_run` hints that a repeat of a call changes nothing more, and a repeat of a run of a count of ticks runs that many ticks again.
 - **Server.** The stop tests of the server binary, `source/crates/apps/server/tests/stop.rs`, fail a step that takes over 800 ms of wall clock, which a loaded runner reaches with the server sound.

@@ -7310,49 +7310,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 10: The MCP server's game task
-
-Area: The client's UI and the small apps. Removes: R1, R4, R6, R7, R8.
-
-Files: `apps/mcp/src/*`, `docs/design/02-engine-core.md`
-Needs: nothing
-The MCP server neither aborts nor hangs on what a game or a caller sends, and says why a game did not start.
-- [ ] `apps/mcp/src/game_tools/mod.rs:251-258`. **Bug, verified.** `ran + ticks` is unchecked; `release-dev`
-  inherits `overflow-checks = true` and `panic = "abort"` (`source/Cargo.toml:285-293`), so a count of `u64::MAX`
-  aborts the server, and the sum repeats what the game does. Target: `ConsoleAsk::Run(RunAsk { to: params.to, .. })`.
-  Test: a fake game that answers a run of `RunTo::Ticks(n)` with `Ran(Reached)` at tick `n` and panics on any other
-  request; `sim_run` of `{"to":{"ticks":18446744073709551615}}` gives
-  `"paused after tick 18446744073709551615: it ran its tick"`, not failed.
-- [ ] `apps/mcp/src/game_process.rs:239-279`, `:186-198`. **Bug.** A read error ends the reader while the game
-  lives, tokio returning one for a line that is not UTF-8; the pipe then fills, the game blocks in its log, and the
-  kill is polled only inside the loop that ended, so `game_stop` never returns. Target: `GameProcess::run` over
-  `LineReader`. Test: a fake game that writes its opening, then the bytes `ff fe 0a`, then answers as
-  `fake_game_that_strays`: `sim_status` gives the stray game's text. A fake game that ignores its input's end:
-  `GameClient::stop` under `patience` of 50 ms returns a status that is `NoCode` or `Code(1)`.
-- [ ] `apps/mcp/src/game_process.rs:90`, `:117-120`. **Bug.** A game that exits before its opening gives
-  `Exited` with no text, as its reason went to the inherited standard error. Target: `stderr(Stdio::piped())`,
-  each line copied to this process's standard error and kept in `stderr_tail`; `GameEnd::errors` is
-  `EventRing::last_errors`, or the tail when that is empty. Test: a fake game that writes `error: no such mode`
-  to standard error and exits with 2: `Games::launch` gives `Exited { status: Code(2), errors }` with `errors`
-  equal to that line.
-- [ ] `apps/mcp/src/game_process.rs:30-36`, `games.rs:28-30`. Five primitives share a game's state on a runtime
-  of one thread, and the table's lock and counter are apart. Target: `GameClient`, `GameCommand`, `GameProcess`,
-  `GameTable`, `GameHandle`; `ProcessExit::Running` deleted. Test: `EventRing`: after `EVENTS + 1` pushes it holds
-  `EVENTS` and not the first; `latest` of level `Warn`, target `a`, `since_tick` 5 and limit 2 over a table of
-  eight events gives exactly the two newest that pass, oldest first. `ask_until` with a ready `cancelled` on a fake
-  game that holds a run gives `Cancelled`, and the game's next status names the cancelled id as its tick.
-- [ ] `apps/mcp/src/game_process.rs:117`, `:144`, `:239`, `games.rs:103`, `:153-157`, `:162-168`. **(suspected)**
-  The opening's wait, the pending calls, a line's length, the table and the build have no bound, and `stop_all`
-  waits for each game in turn. Target, the tests first: a fake game that never opens gives
-  `NoOpening { waited }` under `opening_wait` of 50 ms; with `pending` of 2, the third of three joined calls of a
-  silent game gives `Busy { waiting: 2 }`; with `line_len` of 1024, a line of 2,000 bytes ends the game and the
-  next call's `Exited` names `a line passed 1024 bytes`. Then `GameLimits`, `GAMES`, `Games::build` with
-  `kill_on_drop(true)`, its lines logged through two `LineReader`s as they come, its last `BUILD_TAIL` kept, and
-  `BUILD_WAIT` of 30 minutes; `stop_all` through a `JoinSet`.
-- [ ] `docs/design/02-engine-core.md`, Console. Target: the bullets *A game is one task*, *A game's output is read
-  as bytes*, *A game's standard error is piped and copied*; *A game's end answers its calls* gains the standard
-  error's tail. Test: none, a document.
-
 ## Batch 11: A mode's timers, bounty and holders hold against scripts and data
 
 Area: The mode and the capabilities facade. Removes: R1, R2.
@@ -11122,6 +11079,23 @@ Moves and renames alone, last so no other batch edits a file that moves.
   as its item names `Frames` and `Timing` alone. The frame count's source is the header's own fields in GeneralsX's
   `w3d_file.h`, a `uint32` of frames beside a channel's `uint16` first and last, which was read.
 
+- **Batch 10, a game's task** (`apps/mcp/src/game_process.rs`, `game_command.rs`, `game_end.rs`). Built: the task
+  writes a request under the same wait as its pipes, from an outbox of `GameLimits::input_len` bytes at most, where
+  the target's `write_all` in the task would hold its stop behind a game that reads nothing, the defect its item
+  removes; after the exit it reads the pipes to their end, for `patience` at most, as what a game wrote before it
+  exited is still in them. `GameCommand`, `Asked` and `GameEnd` have files of their own, as `game_client.rs` and
+  `game_process.rs` reading each other is a cycle the rules refuse, and `Stopping` is `PendingStop`, a name
+  `net-connection` holds.
+- **Batch 10, a game's lines and bounds** (`apps/mcp/src/line_reader/mod.rs`, `game_limits.rs`, `error.rs`). Built:
+  `LineReader::next` gives the line borrowed, with no allocation a line, and the reader holds its own end, with
+  `next_or_never` for a wait on several pipes, in place of an `Option` its owner clears; the most games is
+  `GameLimits::games`, which a test sets to one, in place of the constant `GAMES`; `NoOpening` holds the game's last
+  errors; a build whose output does not read fails with `BuildOutput`; and a pipe's failure is an error of the
+  game's ring, which its end and `game_events` name.
+- **Batch 10, the fake games** (`apps/mcp/src/fake_games.rs`). Built: the games the tests start are an enum one test
+  of `game_client` plays by the name among its arguments, where a test each would be a file of tests that reads
+  nothing of its crate, which the rule of test homes sends to `campfire-console`.
+
 ## Declined
 
 ## Decisions
@@ -11141,3 +11115,9 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **The flush takes its gate.** The protocol check's state is the `ProtocolCheck` component, and each flush reads
   its gate from it. Refused: a gate kept in `Channels` and set by the check's systems, a second copy of one fact
   that a system could leave behind.
+- **A request waits in the task's outbox.** A game's task queues each request's line and writes what the game's
+  input takes as one branch of its wait, beside the pipes, the commands, the exit and the stop's time, so no write
+  holds the others. Refused: `write_all` in the task, behind which a game that reads no input holds its own stop;
+  a writer task of its own, a second owner of the input that the stop must reach. Source: tokio's documentation of
+  `AsyncWriteExt::write`, "if it is used as a branch in `tokio::select!` and another branch completes first, then
+  it is guaranteed that no data was written", and of `Child::wait`, "This function is cancel safe".

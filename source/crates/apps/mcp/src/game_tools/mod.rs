@@ -8,8 +8,8 @@ use campfire_codec::Json;
 use campfire_common::{ErrorReport, NamedEnum};
 use campfire_console::{
     CameraAsk, CameraPose, ConsoleAnswer, ConsoleAsk, ConsoleEvent, Detail, EventLevel, FieldValue,
-    GameRole, NearestNames, PaceAsk, PaceStatus, Reply, RunAsk, RunStop, RunTo, SessionStatus,
-    ShotAsk, ShotRegion, UnitSelection, UnitTable, UnitsAsk,
+    GameRole, NearestNames, PaceAsk, PaceStatus, Reply, RunAsk, RunStop, SessionStatus, ShotAsk,
+    ShotRegion, UnitSelection, UnitTable, UnitsAsk,
 };
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
@@ -22,8 +22,8 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 
 use crate::error::GameFailure;
+use crate::event_ring::EventFilter;
 use crate::game_kind::GameKind;
-use crate::game_process::EventFilter;
 use crate::games::Games;
 use crate::tool_name::ToolName;
 use crate::tool_params::{
@@ -218,23 +218,23 @@ impl GameTools {
             }
             ToolName::GameEvents => {
                 let params: EventsParams = Self::read(&arguments)?;
-                let game = self.games.get(params.handle).await?;
+                let game = self.games.get(params.handle)?;
                 let filter = EventFilter {
                     level: params.level.unwrap_or(EventLevel::Info),
                     target: params.target,
                     since_tick: params.since_tick,
                     limit: usize::try_from(params.limit.unwrap_or(EVENTS)).expect("a u32 fits"),
                 };
-                Self::events_text(&game.events(&filter))
+                Self::events_text(&game.events(filter).await)
             }
             ToolName::SimStatus => {
                 let params: GameParams = Self::read(&arguments)?;
-                let game = self.games.get(params.handle).await?;
+                let game = self.games.get(params.handle)?;
                 Self::reply_text(&game.ask(ConsoleAsk::Status).await?)
             }
             ToolName::SimUnits => {
                 let params: UnitsParams = Self::read(&arguments)?;
-                let game = self.games.get(params.handle).await?;
+                let game = self.games.get(params.handle)?;
                 let ask = UnitsAsk {
                     units: params.units.unwrap_or(UnitSelection::All),
                     detail: params.detail.unwrap_or(Detail::Concise),
@@ -245,26 +245,18 @@ impl GameTools {
             }
             ToolName::SimRun => {
                 let params: RunParams = Self::read(&arguments)?;
-                let game = self.games.get(params.handle).await?;
-                // A count of ticks becomes its tick as the call starts, so a repeat runs no
-                // further (08-sessions.md, A console's local match starts paused).
-                let to = match params.to {
-                    RunTo::Ticks(ticks) => {
-                        let read = game.ask(ConsoleAsk::Status).await?;
-                        let ran = read.tick.map_or(0, |tick| tick + 1);
-                        RunTo::Tick((ran + ticks).saturating_sub(1))
-                    }
-                    to => to,
-                };
+                let game = self.games.get(params.handle)?;
+                // The game counts a run's ticks from the tick it starts at, so nothing here
+                // sums them (02-engine-core.md, The game counts a run's ticks).
                 let ask = ConsoleAsk::Run(RunAsk {
-                    to,
+                    to: params.to,
                     wall_seconds: params.wall_seconds,
                 });
                 Self::reply_text(&game.ask_until(ask, cancelled).await?)
             }
             ToolName::SimPace => {
                 let params: PaceParams = Self::read(&arguments)?;
-                let game = self.games.get(params.handle).await?;
+                let game = self.games.get(params.handle)?;
                 let ask = ConsoleAsk::Pace(PaceAsk {
                     paused: params.paused,
                     speed: params.speed,
@@ -273,7 +265,7 @@ impl GameTools {
             }
             ToolName::ViewScreenshot => {
                 let params: ShotParams = Self::read(&arguments)?;
-                let game = self.games.get(params.handle).await?;
+                let game = self.games.get(params.handle)?;
                 let ask = ConsoleAsk::Screenshot(ShotAsk {
                     region: params.region.unwrap_or(ShotRegion::Window),
                 });
@@ -300,7 +292,7 @@ impl GameTools {
             }
             ToolName::ViewCamera => {
                 let params: CameraParams = Self::read(&arguments)?;
-                let game = self.games.get(params.handle).await?;
+                let game = self.games.get(params.handle)?;
                 let ask = ConsoleAsk::Camera(params.camera.unwrap_or(CameraAsk::Read));
                 Self::reply_text(&game.ask(ask).await?)
             }
