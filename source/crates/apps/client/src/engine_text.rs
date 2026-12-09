@@ -120,7 +120,9 @@ impl EngineText {
         }
         let mut errors = Vec::new();
         let given = (!args.is_empty()).then_some(&fluent);
-        out.push_str(&self.bundle.format_pattern(pattern, given, &mut errors));
+        self.bundle
+            .write_pattern(out, pattern, given, &mut errors)
+            .expect("a String takes any text");
         debug_assert!(errors.is_empty(), "{errors:?}");
     }
 }

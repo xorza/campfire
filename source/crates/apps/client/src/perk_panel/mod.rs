@@ -9,6 +9,7 @@ use bevy::ecs::observer::On;
 use bevy::ecs::query::With;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
+use bevy::ecs::schedule::common_conditions::{not, resource_exists};
 use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
@@ -50,9 +51,10 @@ struct PerkRow {
     state: Entity,
 }
 
-/// Whether the panel laid its rows, which it does once the player's pick is known.
-#[derive(Resource, Debug, Default)]
-struct Laid(bool);
+/// The panel's rows are laid: `PerkPanelPlugin::lay` inserts it once the player's pick is known,
+/// and runs only without it.
+#[derive(Resource, Debug)]
+struct Laid;
 
 /// What a perk is to its player now: one it may learn for its cost, one it holds, or one it may
 /// not learn yet or ever.
@@ -70,12 +72,6 @@ type PlayerProgress<'w, 's> = (
     PlayerRows<'w, 's, PlayerPerks>,
 );
 
-/// The holder of the panel's rows, and its line of the rank and the points.
-type PerkNodes<'w, 's> = (
-    Single<'w, 's, Entity, With<PanelRows<PerkPanelPlugin>>>,
-    Single<'w, 's, Entity, With<PanelFunds<PerkPanelPlugin>>>,
-);
-
 /// The lines the panel writes, their colors, and its rows.
 type RowLines<'w, 's> = (
     Query<'w, 's, &'static mut Text>,
@@ -85,11 +81,14 @@ type RowLines<'w, 's> = (
 
 impl Plugin for PerkPanelPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Laid>();
         app.add_systems(Startup, Self::spawn);
         app.add_systems(
             Update,
-            (Self::toggle.run_if(InputMap::on(Act::Perks)), Self::show)
+            (
+                Self::toggle.run_if(InputMap::on(Act::Perks)),
+                Self::lay.run_if(not(resource_exists::<Laid>)),
+                Self::show.run_if(resource_exists::<Laid>),
+            )
                 .chain()
                 .after(ViewSystems),
         );
@@ -110,53 +109,56 @@ impl PerkPanelPlugin {
         };
     }
 
-    /// Shows the own player's perks while the panel is open: its rows, laid once its pick is
-    /// known, and each row's state, with the rank, its progress and the points above.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a system takes each resource and query it reads"
-    )]
-    fn show(
-        panel: Single<'_, '_, &Visibility, With<Panel<Self>>>,
-        (own, join, held): (
-            OwnPlayer<'_, '_>,
-            Option<Res<'_, JoinState>>,
-            Res<'_, ClientPackages>,
-        ),
-        (perks, book, mut laid): (Res<'_, MatchPerks>, Res<'_, PerkBook>, ResMut<'_, Laid>),
-        (experience, points, holdings): PlayerProgress<'_, '_>,
-        (rows, funds): PerkNodes<'_, '_>,
-        (mut texts, mut colors, perk_rows): RowLines<'_, '_>,
+    /// Lays the own player's rows, once its pick is known: the perks of the pages of its value
+    /// of the file's choice.
+    fn lay(
+        own: OwnPlayer<'_, '_>,
+        join: Res<'_, JoinState>,
+        held: Res<'_, ClientPackages>,
+        perks: Res<'_, MatchPerks>,
+        book: Res<'_, PerkBook>,
+        rows: Single<'_, '_, Entity, With<PanelRows<Self>>>,
         mut commands: Commands<'_, '_>,
-        (text, mut line): (Res<'_, EngineText>, Local<'_, String>),
     ) {
         let (Some(file), Some(player_slot)) = (perks.0.as_ref(), own.player_slot()) else {
             return;
         };
-        if !laid.0 {
-            let picks = join.as_deref().map(JoinState::player_slot_picks);
-            let choices = &held.packages.data().choices;
-            let value = picks
-                .and_then(|picks| PlayerSlotPicks::of_places(choices, picks).ok())
-                .and_then(|picks| picks.value(choices, player_slot, &file.choice).cloned());
-            let Some(value) = value else {
-                return;
-            };
-            for perk in Self::laid(file, &value, &book) {
-                let name = book.names().name(perk).unwrap_or_default();
-                let PanelRow { row, name, value } = PanelRow::spawn(&mut commands, *rows, name);
-                commands
-                    .entity(row)
-                    .insert(PerkRow {
-                        perk,
-                        name,
-                        state: value,
-                    })
-                    .observe(Self::learn);
-            }
-            laid.0 = true;
+        let choices = &held.packages.data().choices;
+        let value = PlayerSlotPicks::of_places(choices, join.player_slot_picks())
+            .ok()
+            .and_then(|picks| picks.value(choices, player_slot, &file.choice).cloned());
+        let Some(value) = value else {
             return;
+        };
+        for perk in Self::laid(file, &value, &book) {
+            let name = book.names().name(perk).unwrap_or_default();
+            let PanelRow { row, name, value } = PanelRow::spawn(&mut commands, *rows, name);
+            commands
+                .entity(row)
+                .insert(PerkRow {
+                    perk,
+                    name,
+                    state: value,
+                })
+                .observe(Self::learn);
         }
+        commands.insert_resource(Laid);
+    }
+
+    /// Shows the own player's perks while the panel is open: each row's state, with the rank,
+    /// its progress and the points above.
+    fn show(
+        panel: Single<'_, '_, &Visibility, With<Panel<Self>>>,
+        own: OwnPlayer<'_, '_>,
+        book: Res<'_, PerkBook>,
+        (experience, points, holdings): PlayerProgress<'_, '_>,
+        funds: Single<'_, '_, Entity, With<PanelFunds<Self>>>,
+        (mut texts, mut colors, perk_rows): RowLines<'_, '_>,
+        (text, mut line): (Res<'_, EngineText>, Local<'_, String>),
+    ) {
+        let Some(player_slot) = own.player_slot() else {
+            return;
+        };
         if **panel == Visibility::Hidden {
             return;
         }

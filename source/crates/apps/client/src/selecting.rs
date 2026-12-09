@@ -1,3 +1,5 @@
+use core::time::Duration;
+
 use bevy::app::{App, Plugin, Startup, Update};
 use bevy::camera::visibility::Visibility;
 use bevy::color::Color;
@@ -59,10 +61,17 @@ struct HeldPress {
 #[derive(Resource, Debug, Default)]
 struct Held(Option<HeldPress>);
 
+/// A click that met a unit: the unit, and the app's time at the click.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Clicked {
+    unit: StableId,
+    at: Duration,
+}
+
 /// The last click that met a unit, which a click on the same unit soon after makes a double
-/// click: the unit, and the app's seconds at the click; none once a double click took it.
+/// click; none once a double click took it.
 #[derive(Resource, Debug, Default)]
-struct LastClick(Option<(StableId, f64)>);
+struct LastClick(Option<Clicked>);
 
 /// The units their players sold, and those out of the world, as a rider is, which no selection
 /// holds, as Zero Hour's rider leaves its group as it enters.
@@ -200,8 +209,11 @@ impl SelectingPlugin {
             last.0 = None;
             pointer.own_walkers_within(press.rect(), &mut picked);
         } else if let Some(unit) = pointer.own_unit_under() {
-            let now = time.elapsed_secs_f64();
-            if last.double(unit, now, input.press()) {
+            let click = Clicked {
+                unit,
+                at: time.elapsed(),
+            };
+            if last.double(click, input.press()) {
                 pointer.own_kind_of(unit, input.across_map(&keys), &mut picked);
             }
             if picked.is_empty() {
@@ -252,13 +264,13 @@ impl SelectingPlugin {
 }
 
 impl LastClick {
-    /// Notes a click on `unit` at `now`, the app's seconds; whether it doubles the last, a click
-    /// on the same unit within `rule`'s double click time, which then no third click doubles.
-    fn double(&mut self, unit: StableId, now: f64, rule: Press) -> bool {
-        let doubles = self
-            .0
-            .is_some_and(|(last, at)| last == unit && rule.doubles(now - at));
-        self.0 = (!doubles).then_some((unit, now));
+    /// Notes `click`; whether it doubles the last, a click on the same unit within `rule`'s
+    /// double click time before it, which then no third click doubles.
+    fn double(&mut self, click: Clicked, rule: Press) -> bool {
+        let doubles = self.0.is_some_and(|last| {
+            last.unit == click.unit && rule.doubles((click.at - last.at).as_secs_f64())
+        });
+        self.0 = (!doubles).then_some(click);
         doubles
     }
 }
@@ -302,15 +314,19 @@ mod tests {
         let [tank, dozer] = [ids.allocate(), ids.allocate()];
         let rule = Press::default();
         let mut last = LastClick::default();
+        let mut double = |unit, at_ms| {
+            let at = Duration::from_millis(at_ms);
+            last.double(Clicked { unit, at }, rule)
+        };
         // A click, then one on the same unit 0.5 s after, Windows' time: a double click; a third
         // 0.1 s after starts again.
-        assert!(!last.double(tank, 1.0, rule));
-        assert!(last.double(tank, 1.5, rule));
-        assert!(!last.double(tank, 1.6, rule));
-        // 0.6 s after, or on another unit, it does not double.
-        assert!(!last.double(tank, 2.2, rule));
-        assert!(!last.double(dozer, 2.3, rule));
-        assert!(last.double(dozer, 2.4, rule));
+        assert!(!double(tank, 1000));
+        assert!(double(tank, 1500));
+        assert!(!double(tank, 1600));
+        // 0.501 s after, or on another unit, it does not double.
+        assert!(!double(tank, 2101));
+        assert!(!double(dozer, 2200));
+        assert!(double(dozer, 2300));
     }
 
     #[test]

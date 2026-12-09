@@ -7311,32 +7311,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 24: Panels and bars by state
-
-Area: The client's UI and the small apps. Removes: R3, R5.
-
-Files: `apps/client/src/power_bar/mod.rs`, `power_bar/tests.rs`, `perk_panel/mod.rs`, `selecting.rs`, `engine_text.rs`
-Needs: nothing
-The power bar shows its state for every bar the format admits, and two panels stop per-frame work.
-- [ ] `apps/client/src/power_bar/mod.rs:173-184`. **Bug, verified.** The fill's tile changes only when its
-  rectangle differs, so three tiles in three textures of one rectangle never change. Target: `BarFill { shown }`,
-  `BarLook { bar, tiles }`, the three handles loaded as the bar spawns; `show` takes no `AssetServer`. Test: a bar
-  of three tiles of the rectangle `0, 0, 6, 6` and three handles reserved from `Assets<Image>`: at power enough,
-  near and short, as the existing sweep's cases give those states, the fill's image is the first, second and third
-  handle, and the first again at power enough.
-- [ ] `apps/client/src/perk_panel/mod.rs:54-55`, `:121-152`. `Laid(bool)` is tested in the per-frame system, and
-  `Option<Res<JoinState>>` is always `Some` beside `OwnPlayer`. Target: `PerkPanelPlugin::lay` under
-  `run_if(not(resource_exists::<Laid>))`, `PerkPanelPlugin::show` under `run_if(resource_exists::<Laid>)`, and
-  `Res<JoinState>`. Test: the existing panel test, with a frame before the pick is known: no row; after: the rows,
-  once.
-- [ ] `apps/client/src/selecting.rs:65`. A tuple of a unit and seconds in an `f64`. Target: `Clicked`, its time
-  from `Time::elapsed`. Test: the existing double-click case, its window given as a `Duration`.
-- [ ] `apps/client/src/engine_text.rs:106-125`. `format_pattern` builds a text that is then copied into `out`.
-  Target: `self.bundle.write_pattern(out, pattern, given, &mut errors)`
-  (`$CARGO_HOME/registry/src/<index>/fluent-bundle-0.16.0/src/bundle.rs:440-455`). The argument texts stay, an
-  estimated five allocations a frame while the perk panel is open: Fluent's number type formats through `f64`.
-  Test: the existing texts, unchanged.
-
 ## Batch 25: Replication on Replicon
 
 Area: Networking. Removes: R2, R4.
@@ -10715,6 +10689,12 @@ Moves and renames alone, last so no other batch edits a file that moves.
   is public so the scenario takes it, and the last second of the drain logs nothing at all.
 - **Batch 23, no reconnection in the swarm.** The item names it as out of the workload's reach and its target does
   not ask for it; `a_full_outage_times_out_and_the_client_connects_again_over_a_new_link` holds it.
+- **Batch 24, a fill's tile holds its rectangle and its width beside its handle.** `PowerTiles` holds a `FillTile`
+  a state, so one `match` gives all a change of state writes, and `PowerState::of` stands apart from `BarDraw`:
+  the fill counts its whole tiles by the shown tile's width, where it counted by the first tile's for each state.
+- **Batch 24, the perk panel's split has no test of its systems.** The plan names an existing panel test, and the
+  panel's tests are of its pure functions: no fixture of the client's tests puts a client in a player slot, which
+  `OwnPlayer` reads, and the split changes no behavior but that the rows show in the frame they are laid.
 
 ## Declined
 
