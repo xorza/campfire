@@ -1,11 +1,14 @@
-use std::panic::{self, AssertUnwindSafe};
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver};
-use std::thread;
 use std::time::Duration;
+
+use campfire_threads::internals::Spin;
 
 use super::*;
 use crate::test_dir::TestDir;
+
+/// How long a test waits for a stream's worker before it fails.
+const SETTLE: Duration = Duration::from_secs(10);
 
 /// A file that holds what is written to it, each write after the test's word, and fails each
 /// write of a piece that starts with `!`.
@@ -30,82 +33,124 @@ impl Write for Gated {
     }
 }
 
-/// A writer of `bound` bytes over a gated file, the word to each write, and what the file holds.
-fn gated(bound: usize) -> (StreamWriter, mpsc::Sender<()>, Arc<Mutex<Vec<u8>>>) {
-    let (go, gate) = mpsc::channel();
-    let written = Arc::new(Mutex::new(Vec::new()));
-    let file = Gated {
-        gate,
-        written: Arc::clone(&written),
-    };
-    (
-        StreamWriter::start(ThreadName::fixture("stream"), file, bound),
-        go,
-        written,
-    )
+/// A writer over a gated file, with the word to each write, what the file holds, and each count
+/// of lost pieces the worker gave.
+#[derive(Debug)]
+struct GatedStream {
+    writer: StreamWriter,
+    go: mpsc::Sender<()>,
+    written: Arc<Mutex<Vec<u8>>>,
+    lost: Arc<Mutex<Vec<u64>>>,
 }
 
-/// Waits until the worker took every piece put so far.
-fn taken(writer: &StreamWriter) {
-    while !writer.shared.pending.lock().bytes.is_empty() {
-        thread::yield_now();
+impl GatedStream {
+    /// A stream with a buffer of `bound` bytes.
+    fn start(bound: usize) -> Self {
+        let (go, gate) = mpsc::channel();
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let lost = Arc::new(Mutex::new(Vec::new()));
+        let file = Gated {
+            gate,
+            written: Arc::clone(&written),
+        };
+        let counts = Arc::clone(&lost);
+        let writer = StreamWriter::start(
+            ThreadName::fixture("stream"),
+            file,
+            bound,
+            Box::new(move |pieces| counts.lock().unwrap().push(pieces)),
+        );
+        Self {
+            writer,
+            go,
+            written,
+            lost,
+        }
     }
 }
 
 #[test]
-fn pieces_go_out_in_order_and_a_full_buffer_makes_a_caller_wait() {
-    // A buffer of 4 bytes. "ab" is taken at once and its write waits for its word; "cd" and "gh"
-    // then fill the buffer, so "ef" waits until the worker takes them.
-    let (writer, go, written) = gated(4);
+fn pieces_go_out_in_order_and_a_full_buffer_drops_and_counts_what_follows() {
+    // A buffer of 8 bytes. "ab" is taken at once and its write waits for its word; "cdef" and
+    // "ghijk" then fill the buffer, so the three pieces after them are dropped, each put
+    // returning at once on the test's thread, which a put that waited for room would hang.
+    let GatedStream {
+        writer,
+        go,
+        written,
+        lost,
+    } = GatedStream::start(8);
     let sender = writer.sender();
-    sender.put(|out| out.extend_from_slice(b"ab"));
-    taken(&writer);
-    sender.put(|out| out.extend_from_slice(b"cd"));
-    sender.put(|out| out.extend_from_slice(b"gh"));
-    let late = sender.clone();
-    let waiting = Worker::start(ThreadName::fixture("late"), move || {
-        late.put(|out| out.extend_from_slice(b"ef"));
-    });
-    // Given the time to run, the late caller has put nothing: the buffer is full.
-    thread::sleep(Duration::from_millis(20));
-    assert_eq!(writer.shared.pending.lock().bytes, b"cdgh");
-    // "ab" is written, the worker takes "cdgh", and the late caller puts "ef".
-    go.send(()).unwrap();
-    drop(waiting);
-    // The writer closes while the write of "cdgh" waits for its word: a piece put then is
-    // dropped at once, so a caller that goes on putting cannot keep the worker running.
     let shared = Arc::clone(&writer.shared);
+    sender.put(b"ab");
+    Spin::until("the worker takes the first piece", || {
+        shared.state.lock().writing
+    });
+    // Not all that was put is written: a drain that waits no time says so.
+    assert!(!sender.drain(Duration::ZERO));
+    sender.put(b"cdef");
+    // Below the bound, a piece goes in whole, so the buffer holds 9 bytes.
+    sender.put(b"ghijk");
+    for piece in [&b"l"[..], b"mn", b""] {
+        sender.put(piece);
+    }
+    {
+        let state = shared.state.lock();
+        assert_eq!(state.bytes, b"cdefghijk");
+        assert_eq!(state.lost, 3);
+    }
+    assert!(lost.lock().unwrap().is_empty());
+    // "ab" is written; the worker takes "cdefghijk" with the count, and gives the count once,
+    // before the write that waits for its word.
+    go.send(()).unwrap();
+    Spin::until("the worker gives the count of the lost pieces", || {
+        !lost.lock().unwrap().is_empty()
+    });
+    assert_eq!(*lost.lock().unwrap(), [3]);
+    // Room is back: a piece is kept again.
+    sender.put(b"no");
+    assert_eq!(shared.state.lock().bytes, b"no");
+    // The writer closes while the write of "cdefghijk" waits for its word: a piece put then is
+    // dropped at once and not counted, so a caller that goes on putting cannot keep the worker
+    // running.
     let (closed, close) = mpsc::channel();
     let closing = Worker::start(ThreadName::fixture("closing"), move || {
         closed.send(writer.close()).unwrap();
     });
-    while !shared.pending.lock().closing {
-        thread::yield_now();
-    }
-    sender.put(|out| out.extend_from_slice(b"zz"));
-    assert_eq!(shared.pending.lock().bytes, b"ef");
-    // The worker writes "cdgh" and "ef", what the buffer held, then ends, with no failure.
+    Spin::until("the writer closes", || shared.state.lock().closing);
+    sender.put(b"zz");
+    assert_eq!(shared.state.lock().bytes, b"no");
+    // The worker writes "cdefghijk" and "no", what the buffer held, then ends, with no failure.
     go.send(()).unwrap();
     go.send(()).unwrap();
     assert!(close.recv().unwrap().is_none());
     drop(closing);
-    assert_eq!(*written.lock().unwrap(), b"abcdghef");
+    assert_eq!(*written.lock().unwrap(), b"abcdefghijkno");
+    assert_eq!(*lost.lock().unwrap(), [3]);
+    assert!(sender.drain(Duration::ZERO));
 }
 
 #[test]
 fn a_failed_write_stops_the_stream_keeps_its_failure_and_drops_what_follows() {
-    let (writer, go, written) = gated(4);
+    let GatedStream {
+        writer,
+        go,
+        written,
+        lost,
+    } = GatedStream::start(4);
     let sender = writer.sender();
-    sender.put(|out| out.extend_from_slice(b"!x"));
+    sender.put(b"!x");
     go.send(()).unwrap();
-    while !writer.shared.pending.lock().stopped {
-        thread::yield_now();
-    }
-    // Pieces after the failure are dropped, even past the bound, with no wait; its worker runs
-    // on until the close, as a worker ends only so.
+    // A drain of a stream that stops ends at the stop, and says not all was written.
+    assert!(!sender.drain(SETTLE));
+    assert!(writer.shared.state.lock().stopped);
+    // Pieces after the failure are dropped, even past the bound, and none is counted, as the
+    // failure says what was lost; its worker runs on until the close, as a worker ends only so.
     for _ in 0..3 {
-        sender.put(|out| out.extend_from_slice(b"yyyy"));
+        sender.put(b"yyyy");
     }
+    assert!(writer.shared.state.lock().bytes.is_empty());
+    assert_eq!(writer.shared.state.lock().lost, 0);
     let mut writer = writer;
     #[expect(
         clippy::used_underscore_binding,
@@ -120,8 +165,10 @@ fn a_failed_write_stops_the_stream_keeps_its_failure_and_drops_what_follows() {
     };
     assert_eq!(failure.to_string(), "refused");
     assert!(written.lock().unwrap().is_empty());
-    // A sender that outlives its writer puts nothing, and does not wait.
-    sender.put(|out| out.extend_from_slice(b"zzzzzz"));
+    assert!(lost.lock().unwrap().is_empty());
+    // A sender that outlives its writer puts nothing.
+    sender.put(b"zzzzzz");
+    assert!(!sender.drain(Duration::ZERO));
 }
 
 /// A file that takes each write and refuses each flush.
@@ -140,15 +187,17 @@ impl Write for Unflushed {
 
 #[test]
 fn a_failed_flush_is_taken_once_while_the_stream_runs() {
-    let writer = StreamWriter::start(ThreadName::fixture("stream"), Unflushed, 4);
+    let writer = StreamWriter::start(
+        ThreadName::fixture("stream"),
+        Unflushed,
+        4,
+        Box::new(|_| unreachable!("no piece is lost")),
+    );
     assert!(writer.take_failure().is_none());
-    writer.sender().put(|out| out.extend_from_slice(b"ab"));
-    let failure = loop {
-        if let Some(failure) = writer.take_failure() {
-            break failure;
-        }
-        thread::yield_now();
-    };
+    let sender = writer.sender();
+    sender.put(b"ab");
+    assert!(!sender.drain(SETTLE));
+    let failure = writer.take_failure().expect("the flush failed");
     assert!(matches!(&failure, StreamError::Flush(error) if error.to_string() == "unflushed"));
     // Taken, the failure is gone: the close gives none.
     assert!(writer.take_failure().is_none());
@@ -156,33 +205,27 @@ fn a_failed_flush_is_taken_once_while_the_stream_runs() {
 }
 
 #[test]
-fn a_writer_dropped_as_a_panic_unwinds_closes_over_a_piece_that_panicked() {
-    // The piece's panic poisons the lock; a drop that locked it as the worker does would panic
-    // again as the next panic unwinds, which aborts.
-    let (writer, _go, _written) = gated(4);
-    let sender = writer.sender();
-    let put = panic::catch_unwind(AssertUnwindSafe(|| sender.put(|_| panic!("torn"))));
-    assert!(put.is_err());
-    let unwound = panic::catch_unwind(AssertUnwindSafe(move || {
-        let _held = writer;
-        panic::panic_any(9_u32);
-    }));
-    assert_eq!(unwound.unwrap_err().downcast_ref::<u32>(), Some(&9));
-}
-
-#[test]
 fn a_created_stream_is_its_users_only_and_empties_a_file_there() {
+    let lost = |_: u64| unreachable!("no piece is lost");
     let test_dir = TestDir::new();
     let fresh = test_dir.path("fresh");
-    drop(StreamWriter::create(ThreadName::fixture("stream"), &fresh, 16).unwrap());
+    drop(StreamWriter::create(ThreadName::fixture("stream"), &fresh, 16, lost).unwrap());
     assert_eq!(UserOnly::exposure_at(&fresh).unwrap(), None);
     assert_eq!(test_dir.read_text(Path::new("fresh")), "");
     // A file there is emptied before the stream's first piece.
     let kept = Path::new("kept");
     test_dir.write(kept, "old text");
-    let writer =
-        StreamWriter::create(ThreadName::fixture("stream"), &test_dir.path("kept"), 16).unwrap();
-    writer.sender().put(|out| out.extend_from_slice(b"new"));
-    assert!(writer.close().is_none());
+    let writer = StreamWriter::create(
+        ThreadName::fixture("stream"),
+        &test_dir.path("kept"),
+        16,
+        lost,
+    )
+    .unwrap();
+    let sender = writer.sender();
+    sender.put(b"new");
+    // Drained, the file holds the piece while the stream still runs.
+    assert!(sender.drain(SETTLE));
     assert_eq!(test_dir.read_text(kept), "new");
+    assert!(writer.close().is_none());
 }

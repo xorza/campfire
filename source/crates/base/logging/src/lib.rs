@@ -8,6 +8,6 @@ mod log_file;
 mod log_tap;
 mod logging;
 
-pub use crate::log_file::LogFile;
+pub use crate::log_file::{LinesLost, LogFile};
 pub use crate::log_tap::LogTap;
 pub use crate::logging::{LogOutputs, Logging};

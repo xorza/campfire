@@ -6,7 +6,7 @@ use std::path::Path;
 
 use campfire_common::ErrorReport;
 use campfire_common::ExitStatus;
-use campfire_log::{check_layer, json_lines};
+use campfire_log::{LogEvent, check_layer, json_lines};
 use campfire_store::StreamWriter;
 use campfire_threads::Job;
 use clap::Parser;
@@ -17,7 +17,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Layer, fmt};
 
 use crate::error::FilterRefused;
-use crate::log_file::{LogFile, LogLines};
+use crate::log_file::{LinesLost, LogFile, LogLines};
 use crate::log_tap::LogTap;
 
 /// Where a binary logs: to standard error, as text colored only on a terminal, by `RUST_LOG`;
@@ -33,8 +33,9 @@ pub struct Logging {
     pub file: &'static str,
 }
 
-/// The bytes of lines the log file's worker holds before a thread that logs waits: a megabyte,
-/// many frames of a busy server's events, so a thread waits only when the disk falls far behind.
+/// The bytes of lines the log file's worker holds before a line that comes is dropped: a
+/// megabyte, many frames of a busy server's events, so a line is lost only when the disk falls
+/// far behind.
 const LOG_BUFFER: usize = 1 << 20;
 
 /// What a binary holds of its log to the end of `main`: the log file, and the tap a console
@@ -73,7 +74,11 @@ impl Logging {
         let path = env::var_os("CAMPFIRE_LOG");
         let opened = path
             .as_ref()
-            .map(|path| StreamWriter::create(Job::Log, Path::new(path), LOG_BUFFER))
+            .map(|path| {
+                StreamWriter::create(Job::Log, Path::new(path), LOG_BUFFER, |lines| {
+                    LinesLost { lines }.log();
+                })
+            })
             .transpose();
         let (writer, failed) = match opened {
             Ok(writer) => (writer, None),

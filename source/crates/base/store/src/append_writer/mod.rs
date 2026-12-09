@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar};
 use std::time::{Duration, Instant};
 
-use campfire_threads::{Failure, ThreadName, Worker, WorkerLock};
+use campfire_threads::{ThreadName, Worker, WorkerLock};
 
 use crate::append_writer::append_file::AppendFile;
 use crate::append_writer::append_watch::AppendWatch;
@@ -30,27 +30,29 @@ pub(crate) mod slow_sync;
 /// as the watch sees it, or when the caller's records the worker has not taken pass
 /// `MAX_BEHIND`, so a disk that stops or falls behind ends the writer rather than grows its
 /// memory without a bound. Closing or dropping the writer writes and syncs what it holds, then
-/// ends the worker.
+/// ends the worker; a stopped writer whose worker is still inside a write leaves it there, as
+/// it keeps no record more and nothing reads what that write gives, so a disk that never
+/// answers does not hold its holder's exit (02-engine-core.md, Every thread is a job of one
+/// list).
 #[derive(Debug)]
 pub struct AppendWriter {
     shared: Arc<AppendShared>,
-    /// Dropped after the writer's `Drop` closes it.
-    _worker: Worker,
+    /// Dropped after the writer's `Drop` closes it, or leaves it.
+    worker: Worker,
 }
 
 /// What the caller and the worker share.
 #[derive(Debug)]
 struct AppendShared {
-    pending: WorkerLock<Pending>,
+    state: WorkerLock<AppendState>,
+    /// The worker waits on it for records or for the close.
     wake: Condvar,
-    /// Notified, under `pending`'s lock, as the writer syncs records or stops.
+    /// Notified as the writer syncs records or stops.
     settled: Condvar,
+    /// The records synced: written under `state`'s lock, and read without it by a watch that
+    /// asks each frame.
     durable: AtomicU64,
-    failure: Failure<AppendError>,
     bounds: AppendBounds,
-    slow: WorkerLock<Option<SlowSync>>,
-    /// When the write and the sync that run now began.
-    running: WorkerLock<Option<Instant>>,
 }
 
 /// The bounds a writer keeps: `AppendWriter::BOUNDS`, or shorter ones under test.
@@ -64,15 +66,23 @@ struct AppendBounds {
     max_behind: usize,
 }
 
-/// The records the caller appended and the worker has not taken yet.
+/// All that the caller and the worker both write, under one lock, so no order of locks is to
+/// keep.
 #[derive(Debug, Default)]
-struct Pending {
+struct AppendState {
+    /// The records the caller appended and the worker has not taken yet.
     bytes: Vec<u8>,
     /// The records appended since the start, taken or not.
     records: u64,
     closing: bool,
-    /// The worker stopped at a failure, so no record is kept any more.
+    /// The writer stopped at a failure, so no record is kept any more.
     stopped: bool,
+    /// The failure it stopped at, until its holder takes it.
+    failure: Option<AppendError>,
+    /// The slowest sync since the last one its holder took.
+    slow: Option<SlowSync>,
+    /// When the write and the sync that run now began.
+    running: Option<Instant>,
 }
 
 impl AppendWriter {
@@ -145,40 +155,33 @@ impl AppendWriter {
     /// A writer that keeps `bounds`.
     fn start_bounded<F: AppendFile>(name: ThreadName, file: F, bounds: AppendBounds) -> Self {
         let shared = Arc::new(AppendShared {
-            pending: WorkerLock::default(),
+            state: WorkerLock::default(),
             wake: Condvar::new(),
             settled: Condvar::new(),
             durable: AtomicU64::new(0),
-            failure: Failure::new(),
             bounds,
-            slow: WorkerLock::default(),
-            running: WorkerLock::default(),
         });
         let writing = Arc::clone(&shared);
         let worker = Worker::start(name, move || writing.write(file));
-        Self {
-            shared,
-            _worker: worker,
-        }
+        Self { shared, worker }
     }
 
     /// Appends the `records` records `write` puts in the buffer it is given, at its end, for the
     /// worker, which one wake hands it; nothing once the worker stopped at a failure. Records that
     /// take the buffer past `MAX_BEHIND` stop the writer.
     pub fn append(&self, records: u64, write: impl FnOnce(&mut Vec<u8>)) {
-        let mut pending = self.shared.pending.lock();
-        if pending.stopped {
+        let mut state = self.shared.state.lock();
+        if state.stopped {
             return;
         }
-        write(&mut pending.bytes);
-        pending.records += records;
-        let bytes = pending.bytes.len();
+        write(&mut state.bytes);
+        state.records += records;
+        let bytes = state.bytes.len();
         if bytes > self.shared.bounds.max_behind {
-            self.shared
-                .stop(&mut pending, AppendError::Behind { bytes });
+            self.shared.stop(&mut state, AppendError::Behind { bytes });
             return;
         }
-        drop(pending);
+        drop(state);
         self.shared.wake.notify_one();
     }
 
@@ -191,7 +194,7 @@ impl AppendWriter {
     pub fn close(self) -> Option<AppendError> {
         let shared = Arc::clone(&self.shared);
         drop(self);
-        shared.failure.take()
+        shared.state.lock().failure.take()
     }
 }
 
@@ -201,17 +204,17 @@ impl AppendShared {
     fn write<F: AppendFile>(&self, mut file: F) {
         let mut taken = Vec::new();
         loop {
-            let mut pending = self.pending.lock();
-            while pending.bytes.is_empty() && !pending.closing {
-                pending = self.pending.wait(&self.wake, pending);
+            let mut state = self.state.lock();
+            while state.bytes.is_empty() && !state.closing {
+                state = self.state.wait(&self.wake, state);
             }
-            if pending.bytes.is_empty() {
+            if state.bytes.is_empty() {
                 return;
             }
-            mem::swap(&mut pending.bytes, &mut taken);
-            let records = pending.records;
-            drop(pending);
-            *self.running.lock() = Some(Instant::now());
+            mem::swap(&mut state.bytes, &mut taken);
+            let records = state.records;
+            state.running = Some(Instant::now());
+            drop(state);
             let written = file
                 .append(&taken)
                 .map_err(AppendError::Write)
@@ -221,48 +224,49 @@ impl AppendShared {
                     self.note_sync(start.elapsed());
                     synced
                 });
-            *self.running.lock() = None;
+            let mut state = self.state.lock();
+            state.running = None;
             if let Err(error) = written {
-                let mut pending = self.pending.lock();
-                self.stop(&mut pending, error);
+                self.stop(&mut state, error);
                 // Stopped, it waits for its writer to close, so its worker ends only then, as
                 // `Worker::check` holds every worker to.
-                while !pending.closing {
-                    pending = self.pending.wait(&self.wake, pending);
+                while !state.closing {
+                    state = self.state.wait(&self.wake, state);
                 }
                 return;
             }
-            {
-                let _pending = self.pending.lock();
-                self.durable.store(records, Ordering::Release);
-            }
+            self.durable.store(records, Ordering::Release);
+            drop(state);
             self.settled.notify_all();
             taken.clear();
         }
     }
 
-    /// Stops the writer at `error`, with `pending` its records held, unless it stopped at a failure
-    /// before: it keeps no record more, and keeps the failure for its holder. The failure is kept
-    /// before the lock goes, so a holder that sees the writer settled finds it.
-    fn stop(&self, pending: &mut Pending, error: AppendError) {
-        if pending.stopped {
+    /// Stops the writer at `error`, with `state` held, unless it stopped at a failure before: it
+    /// keeps no record more, and keeps the failure for its holder, under the lock a holder that
+    /// sees the writer settled takes to find it.
+    fn stop(&self, state: &mut AppendState, error: AppendError) {
+        if state.stopped {
             return;
         }
-        pending.stopped = true;
-        pending.bytes = Vec::new();
-        self.failure.keep(error);
+        state.stopped = true;
+        state.bytes = Vec::new();
+        state.failure = Some(error);
         self.settled.notify_all();
     }
 
-    /// Stops the writer when the write and the sync that run now run past `hung_after`.
-    fn check_hung(&self) {
-        let Some(since) = *self.running.lock() else {
-            return;
-        };
-        let running = since.elapsed();
-        if running > self.bounds.hung_after {
-            self.stop(&mut self.pending.lock(), AppendError::Hung { running });
+    /// Stops the writer when the write and the sync that run at `now` have run past
+    /// `hung_after`, then gives the failure that stopped the writer, the first time it is asked
+    /// after it. The time is the caller's, so a test states the instant a sync is hung at.
+    fn take_failure(&self, now: Instant) -> Option<AppendError> {
+        let mut state = self.state.lock();
+        if let Some(since) = state.running {
+            let running = now.saturating_duration_since(since);
+            if running > self.bounds.hung_after {
+                self.stop(&mut state, AppendError::Hung { running });
+            }
         }
+        state.failure.take()
     }
 
     /// Keeps a sync that took `took` when it is slow, and slower than one kept.
@@ -270,19 +274,26 @@ impl AppendShared {
         if took <= self.bounds.slow_after {
             return;
         }
-        let mut slow = self.slow.lock();
-        if slow.is_none_or(|kept| kept.took < took) {
-            *slow = Some(SlowSync { took });
+        let mut state = self.state.lock();
+        if state.slow.is_none_or(|kept| kept.took < took) {
+            state.slow = Some(SlowSync { took });
         }
     }
 }
 
+/// Closes the writer: the worker writes and syncs what it holds, then ends, and the writer's
+/// worker joins it as it drops after this. A writer stopped while its worker is inside a write
+/// leaves the worker instead: the write may never return, and its result goes nowhere.
 impl Drop for AppendWriter {
     fn drop(&mut self) {
-        let mut pending = self.shared.pending.lock_to_close();
-        pending.closing = true;
-        drop(pending);
+        let mut state = self.shared.state.lock_to_close();
+        state.closing = true;
+        let given_up = state.stopped && state.running.is_some();
+        drop(state);
         self.shared.wake.notify_one();
+        if given_up {
+            self.worker.leave();
+        }
     }
 }
 

@@ -2719,6 +2719,7 @@ dependencies = [
  "campfire-store",
  "campfire-threads",
  "clap",
+ "serde",
  "tracing",
  "tracing-subscriber",
 ]

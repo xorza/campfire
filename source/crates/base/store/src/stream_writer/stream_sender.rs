@@ -1,15 +1,41 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::stream_writer::StreamShared;
 
-/// Puts pieces into a `StreamWriter`'s buffer, waiting while it is full; see `StreamWriter`.
+/// Puts pieces into a `StreamWriter`'s buffer, and never waits to; see `StreamWriter`.
 #[derive(Debug, Clone)]
 pub struct StreamSender(pub(super) Arc<StreamShared>);
 
 impl StreamSender {
-    /// Puts the piece `put` writes at the end of the buffer, for the worker; nothing once the
-    /// worker stopped at a failure, or the writer dropped.
-    pub fn put(&self, put: impl FnOnce(&mut Vec<u8>)) {
-        self.0.put(put);
+    /// Puts `piece` at the end of the buffer, for the worker; counts it lost while the buffer is
+    /// full, and does nothing once the worker stopped at a failure, or the writer dropped. It
+    /// takes bytes and no closure, so no code of a caller runs under the buffer's lock, and none
+    /// can leave it poisoned for the next caller.
+    pub fn put(&self, piece: &[u8]) {
+        let shared = &self.0;
+        let mut state = shared.state.lock();
+        if state.closing || state.stopped {
+            return;
+        }
+        if state.bytes.len() >= shared.bound {
+            state.lost += 1;
+            return;
+        }
+        state.bytes.extend_from_slice(piece);
+        drop(state);
+        shared.filled.notify_one();
+    }
+
+    /// Waits until the worker wrote all that was put, for `bound` at most; whether it did, which
+    /// a stream stopped at a failure never does.
+    pub fn drain(&self, bound: Duration) -> bool {
+        let shared = &self.0;
+        let mut whole = false;
+        shared.state.wait_for(&shared.written, bound, |state| {
+            whole = !state.stopped && state.bytes.is_empty() && !state.writing;
+            whole || state.stopped
+        });
+        whole
     }
 }

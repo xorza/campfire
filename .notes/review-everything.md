@@ -6430,8 +6430,9 @@ governs, as the batch's own item says.
   `PackagePath::parse`, since third parties write indexes from it.
 - **A full log buffer drops lines and counts them.** `put` never waits, a full buffer
   counts the line, and the worker logs `LinesLost` when room returns; cost: lines are lost while a disk stalls, and
-  the file shows a gap line. As `tracing-appender`'s `NonBlocking`, lossy by default with a counter, and spdlog's
-  `overrun_oldest`, both *unverified*. Alternatives: wait up to a bound, then fail the stream and drop, as the journal
+  the file shows a gap line. As `tracing-appender`'s `NonBlocking`, lossy by default with a counter
+  ([`NonBlockingBuilder::lossy`](https://docs.rs/tracing-appender/0.2.5/tracing_appender/non_blocking/struct.NonBlockingBuilder.html),
+  `ErrorCounter::dropped_lines`, read at 0.2.5), and spdlog's `overrun_oldest`, *unverified*. Alternatives: wait up to a bound, then fail the stream and drop, as the journal
   does with `HUNG_SYNC`, cost: the tick thread waits that bound once; wait with no bound, as today and as
   `tracing-appender` with `lossy(false)`, cost: a stalled log disk stops every thread that logs and reports nothing,
   against `08-sessions.md`, *A disk that stops is a journal that fails*.
@@ -7309,42 +7310,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 16: Workers bound their waits
-
-Area: Files, packages and the base crates. Removes: R6, R7, R4, R8.
-
-Files: `base/store/src/stream_writer/{mod.rs,stream_sender.rs,tests.rs}`, `base/store/src/append_writer/{mod.rs,
-append_watch.rs,tests.rs}`, `base/threads/src/{worker/mod.rs,failure.rs,lib.rs,latest_writer/tests.rs,
-worker/tests.rs}`, `base/logging/src/{log_file.rs,logging.rs}`, `docs/design/02-engine-core.md`
-Needs: nothing
-A stalled disk must cost a server its log lines or its journal, never its tick thread or its exit.
-- [ ] `base/store/src/stream_writer/mod.rs:113-116`, `base/logging/src/log_file.rs:52`. **Bug, verified.** `put`
-  waits with no bound while 1 MiB is held, so a stalled log disk stops every thread that logs, the tick thread among
-  them, against the doc at `log_file.rs:9-10`. Target: `StreamSender::put`, `StreamState.lost`, `LinesLost`. Test:
-  with a gated stand-in file and `bound` 8, `put` of 8 bytes then 3 more pieces returns at once on the test's thread;
-  after the gate opens the file holds the first 8 bytes and the `lost` callback received 3, once.
-- [ ] `base/store/src/append_writer/mod.rs:280-287`. **(suspected).** A writer stopped as `Hung` drops its `Worker`,
-  whose drop joins the thread still inside the `sync_data`, so the exit with `ExitStatus::Storage` waits for the disk.
-  First step, the test: a stand-in file whose sync holds a gate, `check_hung(running + hung_after)` gives
-  `AppendError::Hung`, and the writer's drop returns while the gate is closed; today it does not. Target:
-  `Worker::leave`, `AppendWriter`'s drop. Test: the same, and a writer that is not stopped still joins.
-- [ ] `base/store/src/append_writer/mod.rs:43-54`, `base/store/src/stream_writer/mod.rs:147`. A worker's failure has
-  three homes: its own lock in `Failure`, set outside the state lock in the stream and under it in the journal, and a
-  field in `LatestWriter`. Target: `AppendState`, `StreamState`; `base/threads/src/failure.rs` deleted. Test: the
-  existing failure cases, unchanged in what they expect.
-- [ ] `base/store/src/append_writer/tests.rs:110-196`. Two tests sleep 150 ms and 300 ms against bounds of 100 ms
-  and 200 ms and fail when the test's thread is descheduled that long. Target: `check_hung(now)`,
-  `note_sync(took)`. Test: `check_hung(running + hung_after - 1 ns)` keeps no failure and `running + hung_after`
-  gives `Hung`; `note_sync(slow_after)` keeps no `SlowSync` and `slow_after + 1 ns` keeps one of that duration; no
-  sleep.
-- [ ] `base/store/src/append_writer/tests.rs:72,132,145`, `stream_writer/tests.rs:51,83,102,150`,
-  `base/threads/src/latest_writer/tests.rs:20,27,38`, `worker/tests.rs:24`. Eleven loops spin on `yield_now` with no
-  bound, so a worker that never settles hangs its test with no message. Target: `AppendWatch::wait_settled`,
-  `StreamSender::drain`, and `Spin::until` for the rest. Test: each loop's wait names what it waits for.
-- [ ] `docs/design/02-engine-core.md:253`. *Every thread is a job of one list* says every worker is joined and none
-  waits for the disk. Target: the bullet names the two cases this batch decides, a stopped journal's worker and the
-  log's lost lines. Test: the citation test of `rules`.
 
 ## Batch 17: Rollback
 
@@ -10963,6 +10928,15 @@ Moves and renames alone, last so no other batch edits a file that moves.
   offered to a parser in turn; `ProductionModule::Exit` holds its `ExitClass`. Of `Reading::line`, only the
   object's own arm changed: each other arm is one match over its block's words that pushes on the stack it borrows
   its block from, so a method an arm would take the block's state as a struct of borrows for no shorter code.
+- **Batch 16, the workers' waits.** Five differences from the target. The stream's worker gives `lost` its count as
+  it takes the buffer, before its write and not after it, so the line `lost` puts finds the buffer empty and stands
+  in the file where the lines are missing; told after the write, it competed for room with the lines that came
+  during it and could be lost again. `AppendState` holds the pending records' fields itself, with no `Pending` inside
+  it, as the two were always locked and changed together. `AppendShared::take_failure(now)` checks the hung sync and
+  takes the failure under one lock, in place of a `check_hung(now)` and a second lock. A sync is hung, as it is slow,
+  past its bound and not at it, as the code and its documents had it, so the tests state the bound and one
+  nanosecond past it. `StreamSender::drain` is public with no caller in a binary until the panic hook's batch; the
+  tests wait on it. Not taken: a bound on the join of a writer that is not stopped, which is in the issue log.
 
 ## Declined
 
