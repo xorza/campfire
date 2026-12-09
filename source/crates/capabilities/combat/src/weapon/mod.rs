@@ -11,10 +11,12 @@ use campfire_values::{
 };
 
 use campfire_names::Filter;
+use serde::{Deserialize, Serialize};
 
 use crate::armor::Armor;
 use crate::attack_data::{ClipRefill, PreAttackEach};
 use crate::bonus_stats::BonusStats;
+use crate::error::CombatDataError;
 
 /// What makes an action of kind `attack` a weapon, as the match runs it: where its rate and its
 /// damage come from, the stat that speeds its own period, the kind of damage it deals, the filter
@@ -74,8 +76,66 @@ pub struct OuterRing {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Streak {
     pub(crate) coast: Ticks,
-    pub(crate) stages: Box<[StreakStage]>,
+    pub(crate) stages: Stages,
     pub(crate) fall: Option<StreakFall>,
+}
+
+/// A streak's stages (04-capabilities/combat.md, A streak has 256 stages at most): one at least,
+/// their shots strictly growing, as `new`, the one way to make them, holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Stages(Box<[StreakStage]>);
+
+/// The place of a stage among its streak's `Stages`: one `first`, `next` or `capped` gave is of
+/// the stages that gave it, and a decoded one is held by `Stages::holds`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct StageIndex(u8);
+
+impl Stages {
+    /// The most stages a streak has, as many as a `StageIndex` tells apart.
+    pub(crate) const MOST: usize = 256;
+
+    /// The stages `stages` gives, in their order; `CombatDataError::Stages` for none, for more
+    /// than `MOST`, and for shots that do not strictly grow.
+    pub(crate) fn new(
+        stages: impl IntoIterator<Item = StreakStage>,
+    ) -> Result<Self, CombatDataError> {
+        let stages: Box<[StreakStage]> = stages.into_iter().collect();
+        let counted = (1..=Self::MOST).contains(&stages.len());
+        let grow = stages.is_sorted_by(|low, high| low.shots < high.shots);
+        if counted && grow {
+            Ok(Self(stages))
+        } else {
+            Err(CombatDataError::Stages)
+        }
+    }
+
+    pub(crate) const fn first(&self) -> StageIndex {
+        StageIndex(0)
+    }
+
+    /// The stage after `at`, but for the last.
+    pub(crate) fn next(&self, at: StageIndex) -> Option<StageIndex> {
+        let next = at.0.checked_add(1).map(StageIndex);
+        next.filter(|&next| self.holds(next))
+    }
+
+    /// The stage `at`, or the last for one past it, as a stage of another weapon's streak may
+    /// be.
+    pub(crate) fn capped(&self, at: StageIndex) -> StageIndex {
+        let last = u8::try_from(self.0.len() - 1).expect("256 stages at most");
+        StageIndex(at.0.min(last))
+    }
+
+    /// The stage `at`, one of these stages.
+    pub(crate) fn get(&self, at: StageIndex) -> &StreakStage {
+        &self.0[usize::from(at.0)]
+    }
+
+    /// Whether `at` is one of these stages.
+    pub(crate) fn holds(&self, at: StageIndex) -> bool {
+        usize::from(at.0) < self.0.len()
+    }
 }
 
 /// A streak's fall (04-capabilities/combat.md, A streak's fall holds a modifier): the modifier its
@@ -356,7 +416,9 @@ pub(crate) mod internals {
     use campfire_values::{ModifierId, RelationSet};
 
     use crate::attack_data::PreAttackEach;
-    use crate::weapon::{OuterRing, PreAttackRule, Splash, Streak, StreakFall, StreakStage};
+    use crate::weapon::{
+        OuterRing, PreAttackRule, Splash, Stages, Streak, StreakFall, StreakStage,
+    };
 
     impl PreAttackRule {
         /// A pre-attack of `ticks` at each rank, started again `each`.
@@ -389,19 +451,15 @@ pub(crate) mod internals {
     }
 
     impl Streak {
-        /// A streak of `coast` and of `stages`, each its shots and its modifier, their shots
-        /// strictly growing.
+        /// A streak of `coast` and of `stages`, each its shots and its modifier: 256 at most,
+        /// their shots strictly growing.
         pub fn new(coast: Ticks, stages: &[(u32, ModifierId)]) -> Self {
-            debug_assert!(
-                !stages.is_empty() && stages.is_sorted_by(|low, high| low.0 < high.0),
-                "a streak's stages are some, their shots strictly growing"
-            );
             let stages = stages
                 .iter()
                 .map(|&(shots, modifier)| StreakStage { shots, modifier });
             Self {
                 coast,
-                stages: stages.collect(),
+                stages: Stages::new(stages).expect("a streak's stages"),
                 fall: None,
             }
         }

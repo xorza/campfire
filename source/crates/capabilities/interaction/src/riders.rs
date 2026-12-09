@@ -17,6 +17,7 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::enter_spec::EnterSpec;
+use crate::fire_point::FirePoint;
 use crate::riding::Riding;
 
 /// A container's riders, in the order they entered, its owner's state
@@ -51,7 +52,7 @@ pub struct Rider {
     pub id: StableId,
     pub room: u32,
     pub leaves: bool,
-    pub point: Option<u8>,
+    pub point: Option<FirePoint>,
 }
 
 /// The player and the team a container had before its first rider's player took it.
@@ -76,9 +77,9 @@ impl Riders {
         self.riders.iter().any(|held| held.id == rider)
     }
 
-    /// The room its riders take.
-    pub fn room(&self) -> u32 {
-        self.riders.iter().map(|rider| rider.room).sum()
+    /// The room its riders take, a `u64`, as the rooms a snapshot gives may sum past a `u32`.
+    pub fn room(&self) -> u64 {
+        self.riders.iter().map(|rider| u64::from(rider.room)).sum()
     }
 
     /// The player and the team it had before a rider's player took it, while one holds it.
@@ -91,8 +92,8 @@ impl Riders {
     pub(crate) fn take(&mut self, rider: StableId, room: u32, points: usize) {
         debug_assert!(!self.holds(rider), "a rider rides in one container once");
         let point = (0..points)
-            .find(|&at| self.held_by(at).is_none())
-            .map(|at| u8::try_from(at).expect("a container's points fit u8"));
+            .filter_map(FirePoint::new)
+            .find(|&at| self.held_by(at).is_none());
         self.riders.push(Rider {
             id: rider,
             room,
@@ -102,8 +103,7 @@ impl Riders {
     }
 
     /// The rider that holds the fire point `at`, if one does.
-    fn held_by(&self, at: usize) -> Option<StableId> {
-        let at = u8::try_from(at).ok()?;
+    fn held_by(&self, at: FirePoint) -> Option<StableId> {
         let held = self.riders.iter().find(|rider| rider.point == Some(at));
         held.map(|rider| rider.id)
     }
@@ -112,18 +112,22 @@ impl Riders {
     /// its own, as Zero Hour's `GarrisonContain::trackTargets` moves a rider to its victim's
     /// nearest point; whether it moved.
     pub(crate) fn aim(&mut self, rider: StableId, points: &[Vec3], target: Vec3) -> bool {
-        let distance = |at: usize| points[at].ground_offset(target).length_squared_bits();
+        let distance = |at: FirePoint| {
+            let offset = points[at.index()].ground_offset(target);
+            offset.length_squared_bits()
+        };
         let Some(at) = self.riders.iter().position(|held| held.id == rider) else {
             return false;
         };
-        let own = self.riders[at].point.map(usize::from);
+        let own = self.riders[at].point;
         let nearest = (0..points.len())
+            .filter_map(FirePoint::new)
             .filter(|&point| Some(point) == own || self.held_by(point).is_none())
             .min_by_key(|&point| (distance(point), point));
         if nearest == own {
             return false;
         }
-        self.riders[at].point = nearest.map(|point| u8::try_from(point).expect("a point"));
+        self.riders[at].point = nearest;
         true
     }
 
@@ -231,8 +235,8 @@ impl SimComponent for Riders {
     const NAME: &'static str = "interaction.riders";
     type Host = UnitEntity;
 
-    // A container of its type, whose riders each ride in it, once, and fit its room; one a
-    // rider's player took holds a rider.
+    // A container of its type, whose riders each ride in it, once, each at a point of its type
+    // that no other holds, and fit its room; one a rider's player took holds a rider.
     fn check(&self, world: &World, entity: Entity) -> bool {
         let Some(spec) = world
             .get::<UnitType>(entity)
@@ -248,18 +252,42 @@ impl SimComponent for Riders {
             let riding = index.get(rider.id).and_then(|at| world.get::<Riding>(at));
             riding.is_some_and(|riding| riding.container() == container)
         });
-        let once = self
-            .riders
-            .iter()
-            .enumerate()
-            .all(|(at, rider)| self.riders[..at].iter().all(|held| held.id != rider.id));
-        ride && once
-            && self.room() <= spec.capacity
-            && (self.held_from.is_none() || !self.riders.is_empty())
+        let before = |at: usize| self.riders[..at].iter();
+        let once = (self.riders.iter().enumerate())
+            .all(|(at, rider)| before(at).all(|held| held.id != rider.id));
+        let points = spec.fire.points().len();
+        let pointed = self.riders.iter().enumerate().all(|(at, rider)| {
+            rider.point.is_none_or(|point| {
+                point.index() < points && before(at).all(|held| held.point != Some(point))
+            })
+        });
+        let fit = self.room() <= u64::from(spec.capacity);
+        let held = self.held_from.is_none() || !self.riders.is_empty();
+        ride && once && pointed && fit && held
     }
 }
 
 impl Replication for Riders {
     const KIND: DataKind = DataKind::Riders;
     type Sending = SentOnChange;
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use crate::riders::{HeldFrom, Rider, Riders};
+
+    impl Riders {
+        /// A container's part of `riders`, in their order, and of `held_from`, with no rule of
+        /// its own held: what a test of a restore's checks decodes.
+        pub fn unchecked(
+            riders: impl IntoIterator<Item = Rider>,
+            held_from: Option<HeldFrom>,
+        ) -> Self {
+            Self {
+                riders: riders.into_iter().collect(),
+                held_from,
+                ..Self::default()
+            }
+        }
+    }
 }

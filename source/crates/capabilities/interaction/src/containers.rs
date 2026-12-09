@@ -23,6 +23,7 @@ use campfire_values::{Rank, TagSet, Team, UnitTags, UnitType};
 
 use crate::Interaction;
 use crate::enter_spec::EnterSpec;
+use crate::fire_point::FirePoint;
 use crate::rider_size::RiderSize;
 use crate::riders::Riders;
 use crate::riding::{RiderParts, Riding, SpawnsInside};
@@ -137,8 +138,8 @@ impl ContainerFrame {
     }
 
     /// Where a rider of the fire point `point` of `points` stands, or with none the container.
-    pub(crate) fn rider_at(self, points: &[[Num; 2]], point: Option<u8>) -> Vec3 {
-        point.map_or(self.at, |at| self.place(points[usize::from(at)]))
+    pub(crate) fn rider_at(self, points: &[[Num; 2]], point: Option<FirePoint>) -> Vec3 {
+        point.map_or(self.at, |at| self.place(points[at.index()]))
     }
 
     /// The point `[x, z]` of the frame, turned with it from `x` towards `−z`, at its height.
@@ -340,7 +341,7 @@ impl Containers {
             carried.0.extend(riders.iter().map(|rider| {
                 let at = rider
                     .point
-                    .map_or(stands, |at| frame.place(points[usize::from(at)]));
+                    .map_or(stands, |at| frame.place(points[at.index()]));
                 (at, rider.id)
             }));
         }
@@ -396,7 +397,7 @@ impl Containers {
                     .find(|rider| rider.id == id)
                     .and_then(|rider| rider.point);
                 let stands = at.get();
-                let to = point.map_or(stands, |point| placed[usize::from(point)]);
+                let to = point.map_or(stands, |point| placed[point.index()]);
                 position.set_if_neq(Position::from(to));
             }
         }

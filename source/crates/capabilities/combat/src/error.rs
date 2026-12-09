@@ -59,8 +59,8 @@ pub enum CombatDataError {
     /// the weapon's.
     #[error("a splash's outer ring goes with a weapon's own amount")]
     OuterBesideStat,
-    /// A streak of no stage, or of stages whose shots do not strictly grow.
-    #[error("a streak has stages, their shots strictly growing")]
+    /// A streak of no stage, of more than 256, or of stages whose shots do not strictly grow.
+    #[error("a streak has 1 to 256 stages, their shots strictly growing")]
     Stages,
 }
 

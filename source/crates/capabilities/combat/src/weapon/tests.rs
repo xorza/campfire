@@ -34,6 +34,13 @@ fn own(periods: [u64; 2], amounts: [i64; 2]) -> Weapon {
     }
 }
 
+impl StageIndex {
+    /// The index `at`, of stages that hold it, for the crate's tests.
+    pub(crate) const fn at(at: u8) -> Self {
+        Self(at)
+    }
+}
+
 fn decimal(text: &str) -> Num {
     Num::from_str(text).unwrap()
 }
@@ -274,4 +281,42 @@ fn a_slow_weapons_hit_lands_its_distance_over_its_speed_a_tick_after_its_shot() 
     assert_eq!(own([1, 1], [0, 0]).delay(Num::int(10), 30), None);
     // At 60 Hz the same weapon flies half a meter a tick: 1 m is 2 ticks.
     assert_eq!(slow.delay(Num::ONE, 60), Some(Ticks::new(2)));
+}
+
+#[test]
+fn a_streak_has_1_to_256_stages_of_strictly_growing_shots() {
+    let stages = |shots: &[u32]| {
+        let modifier = ModifierId::new(0);
+        Stages::new(shots.iter().map(|&shots| StreakStage { shots, modifier }))
+    };
+    let growing: Vec<u32> = (0..257).collect();
+    for refused in [growing.as_slice(), &[], &[3, 3], &[3, 2]] {
+        assert_eq!(stages(refused), Err(CombatDataError::Stages), "{refused:?}");
+    }
+    // The most, 256: each index follows the one before, to 255, the last.
+    let most = stages(&growing[..Stages::MOST]).unwrap();
+    let mut at = most.first();
+    for shots in 0..=255 {
+        assert_eq!(
+            (at, most.get(at).shots),
+            (StageIndex(shots), u32::from(shots))
+        );
+        match most.next(at) {
+            Some(next) => at = next,
+            None => assert_eq!(shots, 255),
+        }
+    }
+    // Of two stages, the second is the last: an index past it, another streak's, is not theirs,
+    // and counts as the last.
+    let two = stages(&[1, 5]).unwrap();
+    let last = two.next(two.first()).unwrap();
+    assert_eq!((last, two.next(last)), (StageIndex(1), None));
+    assert_eq!(
+        [0, 1, 2, 255].map(|at| two.holds(StageIndex(at))),
+        [true, true, false, false]
+    );
+    assert_eq!(
+        [0, 1, 2, 255].map(|at| two.capped(StageIndex(at))),
+        [0, 1, 1, 1].map(StageIndex)
+    );
 }

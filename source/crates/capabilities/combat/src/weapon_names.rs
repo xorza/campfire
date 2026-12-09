@@ -17,7 +17,7 @@ use crate::attack_data::{AttackData, SplashData, StreakData, WeaponValue};
 use crate::bonus_stats::{BonusData, BonusStats};
 use crate::error::CombatDataError;
 use crate::weapon::{
-    ClipRule, OuterRing, Pitch, PreAttackRule, Rate, Scatter, ScatterTag, Splash, Streak,
+    ClipRule, OuterRing, Pitch, PreAttackRule, Rate, Scatter, ScatterTag, Splash, Stages, Streak,
     StreakFall, StreakStage, Weapon, WeaponDamage,
 };
 
@@ -161,8 +161,8 @@ impl WeaponNames<'_> {
         })
     }
 
-    /// The streak `data` gives, its coast and its fall's hold in ticks, and each stage's modifier
-    /// and its fall's one of its package's.
+    /// The streak `data` gives, its coast and its fall's hold in ticks, each stage's modifier and
+    /// its fall's one of its package's, and its stages as `Stages::new` takes them.
     fn streak(self, data: &StreakData) -> Result<Streak, BookError> {
         let broken = |problem| self.loaded.broken(problem);
         let coast = self.ticks(data.coast_ms).map_err(broken)?;
@@ -184,9 +184,10 @@ impl WeaponNames<'_> {
                 hold: self.ticks(fall.ms).map_err(broken)?,
             })
         });
+        let stages = stages.collect::<Result<Vec<_>, BookError>>()?;
         Ok(Streak {
             coast,
-            stages: stages.collect::<Result<_, BookError>>()?,
+            stages: Stages::new(stages).map_err(broken)?,
             fall: fall.transpose()?,
         })
     }
@@ -194,13 +195,11 @@ impl WeaponNames<'_> {
     /// The rules of `data`'s fields: a weapon's delivery is a projectile launched at a unit, a
     /// splash goes off where a projectile of its delivery ends, a scatter aims a projectile of its
     /// delivery that flies to a point, a speed delays the hit of a weapon of no delivery, a rate
-    /// bonus speeds a period of its own, a damage bonus and an outer ring go with an amount of its
-    /// own, and a streak's stages are some, their shots strictly growing
-    /// (04-capabilities/combat.md, An attack may splash; 04-capabilities/combat.md, An attack may
-    /// scatter; 04-capabilities/combat.md, A slow weapon delays its damage;
+    /// bonus speeds a period of its own, and a damage bonus and an outer ring go with an amount of
+    /// its own (04-capabilities/combat.md, An attack may splash; 04-capabilities/combat.md, An
+    /// attack may scatter; 04-capabilities/combat.md, A slow weapon delays its damage;
     /// 04-capabilities/combat.md, A weapon's own period may speed up by a stat;
-    /// 04-capabilities/combat.md, One bonus scales both rings;
-    /// 04-capabilities/combat.md, A shot streak gives a stage's modifier).
+    /// 04-capabilities/combat.md, One bonus scales both rings).
     fn rule(self, data: &AttackData) -> Result<(), CombatDataError> {
         let delivery = self.action.delivery.as_ref();
         let aim = delivery.map(|delivery| delivery.aim);
@@ -223,13 +222,6 @@ impl WeaponNames<'_> {
                 .is_some_and(|splash| splash.outer.is_some())
         {
             Err(CombatDataError::OuterBesideStat)
-        } else if data.streak.as_ref().is_some_and(|streak| {
-            streak.stages.is_empty()
-                || !streak
-                    .stages
-                    .is_sorted_by(|low, high| low.shots < high.shots)
-        }) {
-            Err(CombatDataError::Stages)
         } else {
             Ok(())
         }

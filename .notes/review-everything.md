@@ -1347,6 +1347,7 @@ impl Stages {
     pub(crate) fn new(stages: impl IntoIterator<Item = StreakStage>) -> Result<Self, CombatDataError>;
     pub(crate) const fn first(&self) -> StageIndex;
     pub(crate) fn next(&self, at: StageIndex) -> Option<StageIndex>;
+    pub(crate) fn capped(&self, at: StageIndex) -> StageIndex;   // another weapon's stage, as this one's last at most
     pub(crate) fn get(&self, at: StageIndex) -> &StreakStage;
     pub(crate) fn holds(&self, at: StageIndex) -> bool;
 }
@@ -1355,7 +1356,8 @@ pub struct Streak { pub(crate) coast: Ticks, pub(crate) stages: Stages, pub(crat
 enum Heat { Cold, Stage(StageIndex), Fallen }
 ```
 A streak's stages and the index of one. Invariants: 1 to 256 stages, shots strictly growing, held by `Stages::new`, the
-only constructor, which returns `CombatDataError::Stages`; a `StageIndex` from `first` or `next` indexes its `Stages`;
+only constructor, which returns `CombatDataError::Stages`; a `StageIndex` from `first`, `next` or `capped` indexes its
+`Stages`;
 a decoded one is held by `ShotStreak::check` through `holds`. `Heat::stage` and its `expect` go; the encoding stays one
 byte.
 
@@ -7395,43 +7397,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 2: Bounds on streaks, riders and payloads
-
-Area: Combat, projectiles and interaction. Removes: R1, R2, R8.
-
-Files: `capabilities/combat/src/{weapon/mod.rs,weapon/tests.rs,weapon_names.rs}`,
-`capabilities/combat/src/shot_streak/{mod.rs,tests.rs}`,
-`capabilities/interaction/src/{riders.rs,fire_point.rs,containers.rs,interaction_rules.rs,lib.rs}`,
-`capabilities/capabilities/tests/interaction/riding.rs`, `docs/design/04-capabilities/combat.md`
-Needs: nothing
-Four values of a package or a snapshot that abort the server or the load; first, as each is a crash.
-- [ ] `capabilities/combat/src/shot_streak/mod.rs:118-119`, `:283-285`,
-  `capabilities/combat/src/weapon_names.rs:227-233`. **Bug, verified.** `Heat::stage` is
-  `u8::try_from(at).expect("a streak's stages fit u8")` and the load checks the stages' order, not their count: a
-  weapon of 257 stages aborts the server at the shot that reaches its last stage. Target: `Stages`, `StageIndex`;
-  `WeaponNames::streak` calls `Stages::new`, and the stage test leaves `rule`. Test: in `weapon/tests.rs`, 256
-  stages build, and 257, none, and two of equal shots each return `CombatDataError::Stages`; in
-  `shot_streak/tests.rs`, a streak of 256 stages of shots 1 to 256 is at index 255 after its 256th shot and after
-  its 257th. The decision joins combat.md beside *A shot streak gives a stage's modifier*.
-- [ ] `capabilities/interaction/src/riders.rs:80-82`, `:256-258`. **Bug, verified.** `check` ends with
-  `self.room() <= spec.capacity`, a `u32` sum of decoded rooms: two riders of room `u32::MAX` overflow inside the
-  restore's check, which aborts under `overflow-checks`. Target: `Riders::check` as DATA states it. Test: beside
-  `capabilities/capabilities/tests/interaction/riding.rs:271`, `Release::refusal_into` returns a refusal for a
-  container with two riders of room `u32::MAX`, with one rider twice, with a rider whose `Riding` names another
-  container, and with `held_from` and no rider.
-- [ ] `capabilities/interaction/src/riders.rs:236-259`, `capabilities/interaction/src/containers.rs:141`, `:341-343`,
-  `:399`. **Bug.** `check` never reads `Rider::point`, and `rider_at`, `carry` and `aim` index the type's points by
-  it: a restored rider of `point = Some(0)` in a container of no points panics at the first `carry`. Target:
-  `FirePoint` and the point tests of `Riders::check`; the three sites index by `FirePoint::index`, and `take`
-  makes one by `FirePoint::new`. Test: the same fixture refuses a point in a container of `FireSpec::None`, a point
-  equal to the count of points, and one point held by two riders.
-- [ ] `capabilities/interaction/src/interaction_rules.rs:138-147`. **Bug, verified.** `room += u64::from(each) *
-  u64::from(payload.count)` overflows on two entries of size and count `u32::MAX`, and the load aborts where the
-  rule returns `EnterError::Payload`. Target: inside the loop, `room = room.checked_add(u64::from(each) *
-  u64::from(payload.count)).filter(|&room| room <= u64::from(capacity)).ok_or(EnterError::Payload)?`. Test: a
-  payload of exactly the capacity loads, one more returns `Payload`, and two entries of `u32::MAX` by `u32::MAX`
-  return `Payload`.
-
 ## Batch 3: The queue's closed set and production's restored state
 
 Area: Production, progression and orders. Removes: R1, R2, R3, R6, R9.
@@ -10441,7 +10406,7 @@ Area: Combat, projectiles and interaction. Removes: R3, R4, R7.
 
 Files: `capabilities/combat/src/{weapon/mod.rs,weapon/tests.rs,per_rank.rs,weapon_names.rs,combat_books.rs,lib.rs}`,
 `capabilities/combat/src/{armor_book.rs,armor.rs,type_armor.rs,attacks.rs,damage_pass.rs,combat_effect.rs,armed.rs}`
-Needs: Batch 2 (Bounds on streaks, riders and payloads)
+Needs: nothing
 A weapon the load's rule refuses can no longer be built; after the first batch, which changes the same file.
 - [ ] `capabilities/combat/src/weapon/mod.rs:25-41`, `capabilities/combat/src/weapon_names.rs:204-236`. Nine options
   whose legal pairs a rule lists, and five loose `Box<[T]>` by rank. Target: `Weapon`, `Rate`, `WeaponDamage`,
@@ -10465,7 +10430,7 @@ Area: Combat, projectiles and interaction. Removes: R2, R4, R5.
 Files: `capabilities/interaction/src/{riders.rs,boarding.rs,containers.rs,entering.rs,use_orders.rs}`,
 `capabilities/interaction/src/{enter_spec.rs,lib.rs}`,
 `capabilities/capabilities/tests/interaction/riding.rs`, `docs/design/04-capabilities/interaction.md`
-Needs: Batch 2 (Bounds on streaks, riders and payloads)
+Needs: nothing
 A replicated part stops carrying the server's landing notes; after the first batch, which rewrites `Riders::check`.
 - [ ] `capabilities/interaction/src/riders.rs:31-37`, `:170-207`, `capabilities/interaction/src/containers.rs:425-481`,
   `capabilities/interaction/src/use_orders.rs:42-51`. `boarders` and `lands` live in `Riders`, so `land` writes

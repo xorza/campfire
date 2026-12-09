@@ -396,6 +396,23 @@ const ENTRY_FLAWS: [Flaw; 8] = [
     },
 ];
 
+/// The wolf with a use slot's kind, as a rider has.
+const WOLF_USES: (&str, Edit<'static>) =
+    (UNITS, Edit::Set("units.wolf.uses", r#"{ kind = "use" }"#));
+/// The wolf a rider of size 1, and one of the largest size.
+const SMALL_WOLF: [(&str, Edit<'static>); 2] = [
+    WOLF_USES,
+    (UNITS, Edit::Set("units.wolf.rides", "{ size = 1 }")),
+];
+const HUGE_WOLF: [(&str, Edit<'static>); 2] = [
+    WOLF_USES,
+    (
+        UNITS,
+        Edit::Set("units.wolf.rides", "{ size = 4294967295 }"),
+    ),
+];
+const TWO_WOLVES: &str = r#"[{ unit = "wolf", count = 2 }]"#;
+
 #[test]
 fn every_flaw_of_the_entries_fails_the_load_with_its_own_problem() {
     // The entries load, and the board's resolve holds the `enter` kind's own effect, though its
@@ -420,6 +437,25 @@ fn every_flaw_of_the_entries_fails_the_load_with_its_own_problem() {
         package: MODE,
         refused: |problem| rule_at(problem, &fountain(), &EnterError::FirePoint),
     };
-    let flaws: Vec<Flaw> = ENTRY_FLAWS.into_iter().chain([past]).collect();
+    // A payload fits its container's room: with the wolf a rider of size 1, the fountain's 2
+    // hold two wolves and not three; nor two entries of 2³² − 1 wolves of size 2³² − 1 each, whose
+    // rooms sum past a `u64`.
+    let payload = |payload| (UNITS, Edit::Set("units.fountain.enter.payload", payload));
+    with_entries(&[SMALL_WOLF[0], SMALL_WOLF[1], payload(TWO_WOLVES)]).unwrap();
+    let unfit = |payload: &'static str, also| Flaw {
+        file: UNITS,
+        edit: Edit::Set("units.fountain.enter.payload", payload),
+        also,
+        package: MODE,
+        refused: |problem| rule_at(problem, &fountain(), &EnterError::Payload),
+    };
+    let unfit = [
+        unfit(r#"[{ unit = "wolf", count = 3 }]"#, &SMALL_WOLF),
+        unfit(
+            r#"[{ unit = "wolf", count = 4294967295 }, { unit = "wolf", count = 4294967295 }]"#,
+            &HUGE_WOLF,
+        ),
+    ];
+    let flaws: Vec<Flaw> = ENTRY_FLAWS.into_iter().chain([past]).chain(unfit).collect();
     fails_each(&flaws, with_entries);
 }

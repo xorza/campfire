@@ -20,8 +20,8 @@ use campfire_declarations::ByIdBuilder;
 use campfire_declarations::internals::BookLoad;
 use campfire_geometry::{Bounds, Grid};
 use campfire_interaction::{
-    EnterActionData, EnterSpec, FireSpec, Interaction, RiderCount, RiderPayload, RiderSize, Riders,
-    Riding, UseSlot, Using,
+    EnterActionData, EnterSpec, FirePoint, FireSpec, HeldFrom, Interaction, Rider, RiderCount,
+    RiderPayload, RiderSize, Riders, Riding, UseSlot, Using,
 };
 use campfire_math::{Num, Vec3};
 use campfire_names::{Filter, Filters};
@@ -34,7 +34,7 @@ use campfire_players::Players;
 use campfire_script::ScriptFailures;
 use campfire_script::internals::FailedCall;
 use campfire_sim::internals::SimWorldInternals;
-use campfire_sim::{MatchRate, Position, SimWorld, StableId};
+use campfire_sim::{MatchRate, Position, SimComponent, SimWorld, SnapshotError, StableId};
 use campfire_stats::ModifierData;
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
@@ -309,6 +309,115 @@ fn a_container_takes_no_rider_past_its_room_its_filter_its_size_its_side_or_its_
     enter(&mut game, 0, own, other);
     assert_eq!(riders(&game, other), [own]);
     assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_restore_refuses_riders_that_break_a_rule_of_their_container() {
+    // Two walking casters, of room 1 each, ride a humvee of room 3 and of no fire point; a
+    // second humvee is empty; and two ride a garrison of two points, the first at point 0 and
+    // the second at point 1. The match restores.
+    let fresh = || {
+        let (mut fresh, rides) = Rides::books();
+        garrison(&mut fresh, rides);
+        fresh
+    };
+    let (mut game, rides) = Rides::load();
+    let garrison = garrison(&mut game, rides);
+    let humvee = container(&mut game, rides.humvee, 0, 0, Some(0));
+    let empty = container(&mut game, rides.humvee, 20, 0, Some(0));
+    let bunker = container(&mut game, garrison, 40, 0, Some(0));
+    let [first, second] = [1, -1].map(|x| rider(&mut game, "walking caster", x, 0, 0));
+    let [third, fourth] = [41, 39].map(|x| rider(&mut game, "walking caster", x, 0, 0));
+    for (rider, container) in [(first, humvee), (second, humvee)] {
+        enter(&mut game, 0, rider, container);
+    }
+    for (rider, container) in [(third, bunker), (fourth, bunker)] {
+        enter(&mut game, 0, rider, container);
+    }
+    let own = |id, room, point: Option<u8>| Rider {
+        id,
+        room,
+        leaves: false,
+        point: point.map(FirePoint::at),
+    };
+    let held = |game: &Match, container| game.part::<Riders>(container).clone();
+    assert_eq!(
+        held(&game, humvee),
+        Riders::unchecked([own(first, 1, None), own(second, 1, None)], None)
+    );
+    assert_eq!(
+        held(&game, bunker).iter().copied().collect::<Vec<_>>(),
+        [own(third, 1, Some(0)), own(fourth, 1, Some(1))]
+    );
+    Release::restore_into(&game, &mut fresh());
+    // Each flaw is of one container's riders alone, which its restore refuses by name: rooms
+    // that sum past the humvee's 3, and past a `u32`; one rider twice; a rider that rides
+    // another container; a side held with no rider; a point in a container of none; a point
+    // past the garrison's two; and one point held by two riders.
+    let from = HeldFrom {
+        owner: None,
+        team: Team::new(0),
+    };
+    let most = u32::MAX;
+    let flaws = [
+        (
+            humvee,
+            vec![own(first, 2, None), own(second, 2, None)],
+            None,
+        ),
+        (
+            humvee,
+            vec![own(first, most, None), own(second, most, None)],
+            None,
+        ),
+        (
+            humvee,
+            vec![
+                own(first, 1, None),
+                own(second, 1, None),
+                own(first, 1, None),
+            ],
+            None,
+        ),
+        (empty, vec![own(first, 1, None)], None),
+        (empty, vec![], Some(from)),
+        (
+            humvee,
+            vec![own(first, 1, Some(0)), own(second, 1, None)],
+            None,
+        ),
+        (
+            bunker,
+            vec![own(third, 1, Some(0)), own(fourth, 1, Some(2))],
+            None,
+        ),
+        (
+            bunker,
+            vec![own(third, 1, Some(1)), own(fourth, 1, Some(1))],
+            None,
+        ),
+    ];
+    for (container, riders, held_from) in flaws {
+        let entity = game.unit_entity(container);
+        let kept = held(&game, container);
+        let flawed = Riders::unchecked(riders, held_from);
+        game.entity_mut(entity).insert(flawed.clone());
+        let refused = SnapshotError::Invalid {
+            ty: Riders::NAME,
+            id: Some(container),
+        };
+        assert_eq!(
+            Release::refusal_into(&game, &mut fresh()),
+            Some(refused),
+            "{flawed:?}"
+        );
+        game.entity_mut(entity).insert(kept);
+    }
+    // Rooms of 2 and 1 fill the humvee's 3, and restore.
+    let full = Riders::unchecked([own(first, 2, None), own(second, 1, None)], None);
+    let entity = game.unit_entity(humvee);
+    game.entity_mut(entity).insert(full);
+    Release::restore_into(&game, &mut fresh());
 }
 
 #[test]
@@ -1030,11 +1139,9 @@ fn a_rider_fires_from_its_container_as_its_fire_lets_it_with_the_containers_modi
     assert_eq!(failed(&mut game), []);
 }
 
-#[test]
-fn a_garrisons_rider_fires_from_the_free_point_nearest_its_target() {
-    let (mut game, rides) = Rides::load();
-    let (slots, _) = arm(&mut game);
-    // A bunker of two fire points, 1 m each side of it on x, which lets every rider fire.
+/// The type `garrison`, loaded into `game`: a bunker of two fire points, 1 m each side of it on
+/// x, which lets every rider fire.
+fn garrison(game: &mut Match, rides: Rides) -> UnitType {
     let spec = EnterSpec {
         fire: FireSpec::Points(Box::new([[Num::int(-1), Num::ZERO], [Num::ONE, Num::ZERO]])),
         ..game
@@ -1044,9 +1151,17 @@ fn a_garrisons_rider_fires_from_the_free_point_nearest_its_target() {
             .clone()
     };
     let core = UnitTypeCore::default();
-    let garrison = Units::load_type(&mut game, TypeScope::Mode, "garrison", &core);
-    Abilities::give_combatant(&mut game, garrison);
-    Units::give_type(&mut game, garrison, spec);
+    let garrison = Units::load_type(game, TypeScope::Mode, "garrison", &core);
+    Abilities::give_combatant(game, garrison);
+    Units::give_type(game, garrison, spec);
+    garrison
+}
+
+#[test]
+fn a_garrisons_rider_fires_from_the_free_point_nearest_its_target() {
+    let (mut game, rides) = Rides::load();
+    let (slots, _) = arm(&mut game);
+    let garrison = garrison(&mut game, rides);
     let bunker = container(&mut game, garrison, 0, 0, Some(0));
     let rider = gunner(&mut game, &slots, 1);
     enter(&mut game, 0, rider, bunker);

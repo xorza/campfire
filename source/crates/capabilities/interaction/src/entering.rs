@@ -167,7 +167,7 @@ impl Riders {
             .map(|owner| owner.player_slot());
         let side = spec.sides(held_by, owner);
         let room = spec.counts.room_of(size.get());
-        let fits = u64::from(riders.room()) + u64::from(room) <= u64::from(spec.capacity);
+        let fits = riders.room() + u64::from(room) <= u64::from(spec.capacity);
         (!full && spec.admits(relation, tags) && side && fits).then_some(room)
     }
 
