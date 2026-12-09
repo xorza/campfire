@@ -7320,29 +7320,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 39: Distance in math
-
-Area: The deterministic core and the test harness. Removes: R2, R4.
-
-Files: `sim/math/src/distance.rs`, `sim/math/src/lib.rs`, `capabilities/core/values/src/{distance.rs, lib.rs}`,
-`capabilities/core/script/src/scripts/`, `capabilities/core/actions/src/`, `capabilities/combat/src/lib.rs`,
-`capabilities/production/src/`, `capabilities/core/units/src/units_api.rs`, `capabilities/vision/src/vision_api.rs`,
-`apps/import/src/zero_hour/`
-Needs: nothing
-One length type below every crate that measures; it stands early because later batches here and elsewhere take it.
-- [ ] `capabilities/core/values/src/distance.rs:8`. Three types hold "a number from 0": this one, `ScriptRadius` and,
-  bounded, `Radius`; `math` and `geometry` sit below it and state the rule in `debug_assert!`s. Target: `Distance` as
-  DATA gives it, in `campfire_math`; the file and its two lines of `values/src/lib.rs:17`, `:68` are deleted; each of
-  the 11 other files that name `campfire_values::Distance` imports `campfire_math::Distance`. Test:
-  `a_distance_is_from_0` moves with it unchanged: `read(-1)` gives "a distance is a number from 0" and
-  `read(1 << 40)` gives "1099511627776 is past what a number holds"; one case added,
-  `Num::from(Distance::new(Num::EPSILON).unwrap())` is `Num::EPSILON`.
-- [ ] `capabilities/core/script/src/scripts/script_radius.rs:12`. `ScriptRadius` is a second non-negative `Num`.
-  Target: `impl ScriptArg for Distance` in `distance_arg.rs`, `take` and `take_int` as today's; the 12 lines of
-  `view_api.rs`, `units_api.rs` and `vision_api.rs` name `Distance`; `lib.rs:69` loses the export. Test: the script
-  API's reference is written again with no change; the existing refusal case of a negative radius still gives
-  `ApiError::NegativeRadius`.
-
 ## Batch 40: Checked draws and lengths
 
 Area: The deterministic core and the test harness. Removes: R1, R2, R6.

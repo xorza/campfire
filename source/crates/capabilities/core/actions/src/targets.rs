@@ -5,12 +5,12 @@ use bevy_ecs::query::{Allow, Has, Or, With, Without};
 use bevy_ecs::system::{Query, Res, SystemParam};
 use campfire_declarations::ById;
 use campfire_geometry::{Metric, Placed, Volume};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_players::OnMatch;
 use campfire_script::LivingUnit;
 use campfire_sim::{EntityIndex, Position, StableId, Unpredicted};
 use campfire_units::{Body, BodyUnit, Dead, Life, MapBook, UnitLife};
-use campfire_values::{Block, Distance, Relation, Relations, TagSet, Team, UnitTags, UnitType};
+use campfire_values::{Block, Relation, Relations, TagSet, Team, UnitTags, UnitType};
 
 use crate::action_range::ActionRange;
 use crate::range_fit::RangeFit;

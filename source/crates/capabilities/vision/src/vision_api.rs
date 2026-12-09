@@ -1,7 +1,7 @@
-use campfire_math::Vec3;
+use campfire_math::{Distance, Vec3};
 use campfire_script::{
     ApiBuilder, ApiError, ApiHolder, ApiVersion, Checked, Ctx, MemberDecl, ScriptLasting,
-    ScriptPosition, ScriptRadius, Status, Unit,
+    ScriptPosition, Status, Unit,
 };
 use campfire_values::{TagProperty, Team};
 
@@ -27,7 +27,7 @@ impl VisionApi {
         );
         api.call(
             reveal,
-            |ctx: &mut Ctx, position: ScriptPosition, radius: ScriptRadius, ms: ScriptLasting| {
+            |ctx: &mut Ctx, position: ScriptPosition, radius: Distance, ms: ScriptLasting| {
                 let view = ctx.view();
                 let acting = ctx.acting().and_then(|id| view.row(id));
                 let team = acting.ok_or_else(|| ApiError::NoActingUnit.fail())?.team;
@@ -38,7 +38,7 @@ impl VisionApi {
             reveal,
             |ctx: &mut Ctx,
              position: ScriptPosition,
-             radius: ScriptRadius,
+             radius: Distance,
              ms: ScriptLasting,
              team: Team| { Self::reveal(ctx, team, position.get(), radius, ms) },
         )
@@ -52,7 +52,7 @@ impl VisionApi {
         ctx: &Ctx,
         team: Team,
         position: Vec3,
-        radius: ScriptRadius,
+        radius: Distance,
         ms: ScriptLasting,
     ) -> Checked<()> {
         let radius = radius.get();

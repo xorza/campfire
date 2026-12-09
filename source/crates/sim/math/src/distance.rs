@@ -1,11 +1,18 @@
-use campfire_math::Num;
-use serde::de::Error;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
-/// A distance in meters, from 0: an action's range, a placement rule's distance, a gather's
-/// bounce.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+use crate::num::Num;
+
+/// A length in meters, from 0: a range, a radius, a rule's distance. Its number is checked where
+/// it enters, a data field's as it reads, so no code past it tests the sign.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "Num", into = "Num")]
 pub struct Distance(Num);
+
+/// A negative number where a distance stands; its text is what a data file's error shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("a distance is a number from 0")]
+pub struct NegativeDistance;
 
 impl Distance {
     pub const ZERO: Self = Self(Num::ZERO);
@@ -24,18 +31,17 @@ impl Distance {
     }
 }
 
-/// As its number, which `Deserialize` reads.
-impl Serialize for Distance {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.0.serialize(serializer)
+impl TryFrom<Num> for Distance {
+    type Error = NegativeDistance;
+
+    fn try_from(meters: Num) -> Result<Self, NegativeDistance> {
+        Self::new(meters).ok_or(NegativeDistance)
     }
 }
 
-/// A number, or a decimal string, from 0.
-impl<'de> Deserialize<'de> for Distance {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let meters = Num::deserialize(deserializer)?;
-        Self::new(meters).ok_or_else(|| D::Error::custom("a distance is a number from 0"))
+impl From<Distance> for Num {
+    fn from(distance: Distance) -> Self {
+        distance.0
     }
 }
 
@@ -52,7 +58,12 @@ mod tests {
             Distance::new(Num::EPSILON).map(Distance::get),
             Some(Num::EPSILON)
         );
+        assert_eq!(
+            Num::from(Distance::new(Num::EPSILON).unwrap()),
+            Num::EPSILON
+        );
         assert!(Distance::new(-Num::EPSILON).is_none());
+        assert_eq!(Distance::try_from(-Num::EPSILON), Err(NegativeDistance));
         // Read from data, a number past what a `Num` holds fails as every data number does, and
         // a negative one as a distance does.
         let read = |value: i64| {

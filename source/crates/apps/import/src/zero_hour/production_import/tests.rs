@@ -4,10 +4,11 @@ use campfire_actions::{ChannelData, ChannelPaysData};
 use campfire_airfields::{AirfieldData, AirfieldPlace, ApproachData, RunwayData};
 use campfire_codec::Toml;
 use campfire_interaction::{EnterData, FireData, RiderCount};
+use campfire_math::Distance;
 use campfire_production::{
     DropOffData, EmptyNode, FramePoint, GatherData, NodeData, PlaceData, SpawnsData,
 };
-use campfire_values::{Distance, Scalar};
+use campfire_values::Scalar;
 
 use super::*;
 use crate::zero_hour::airfield_bones::{AirfieldBones, PlaceBones};

@@ -327,13 +327,13 @@ pub mod internals {
     use bevy_ecs::world::World;
     use campfire_common::Ticks;
     use campfire_declarations::internals::BookLoad;
-    use campfire_math::Num;
+    use campfire_math::{Distance, Num};
     use campfire_names::MatchNames;
     use campfire_players::ResourceAmount;
     use campfire_script::HookSet;
     use campfire_sim::Capability;
     use campfire_units::PoolCost;
-    use campfire_values::{ActionId, Distance, PackageIndex, UnitType};
+    use campfire_values::{ActionId, PackageIndex, UnitType};
 
     use crate::Actions;
     use crate::action::{Action, Aim};

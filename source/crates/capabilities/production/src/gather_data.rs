@@ -6,10 +6,11 @@ use campfire_actions::{
 };
 use campfire_common::DeclaredName;
 use campfire_declarations::Listed;
+use campfire_math::Distance;
 use campfire_script::ApiBuilder;
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::Capability;
-use campfire_values::{Distance, Number, Ranked};
+use campfire_values::{Number, Ranked};
 use serde::{Deserialize, Serialize};
 
 /// The section of an action of kind `gather`: the mode's player resource it gathers, the most a

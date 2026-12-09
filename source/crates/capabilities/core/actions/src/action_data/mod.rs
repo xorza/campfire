@@ -7,12 +7,12 @@ use std::sync::Arc;
 use campfire_codec::{StructFields, TomlError, TomlTable, TomlValue};
 use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::SectionReaders;
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use campfire_players::ResourceAmount;
 use campfire_script::DataTable;
 use campfire_sim::MatchRate;
 use campfire_units::PoolCost;
-use campfire_values::{Distance, FilterData, Number, Param, Rank, Ranked, Scalar, TimeTooLarge};
+use campfire_values::{FilterData, Number, Param, Rank, Ranked, Scalar, TimeTooLarge};
 use serde::de::Error;
 
 use crate::action_keys::{ActionKeys, Toggle};

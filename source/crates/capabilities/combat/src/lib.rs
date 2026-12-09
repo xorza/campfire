@@ -405,7 +405,7 @@ pub mod internals {
     };
     use campfire_common::{DeclaredName, Tick, Ticks};
     use campfire_declarations::{ById, ServerForm};
-    use campfire_math::{Num, Rounding};
+    use campfire_math::{Distance, Num, Rounding};
     use campfire_names::{Filter, MatchNames};
     use campfire_players::ResourceAmount;
     use campfire_sim::internals::SimWorldInternals;
@@ -414,7 +414,7 @@ pub mod internals {
     use campfire_units::{Life, PoolId, UnitTypeCore, Units};
     use campfire_units::{PoolCost, StatId};
     use campfire_values::{
-        ActionId, DamageKind, Distance, PackageIndex, Rank, RelationSet, Speed, Stat, UnitType,
+        ActionId, DamageKind, PackageIndex, Rank, RelationSet, Speed, Stat, UnitType,
     };
 
     use crate::Combat;

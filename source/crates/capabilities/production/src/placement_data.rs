@@ -1,4 +1,5 @@
-use campfire_values::{Distance, FilterData};
+use campfire_math::Distance;
+use campfire_values::FilterData;
 use serde::{Deserialize, Serialize};
 
 /// A build's `placement`: for each entry of `near`, its box must come within `distance` of a

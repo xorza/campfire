@@ -3,10 +3,10 @@ use std::num::NonZeroU32;
 use campfire_actions::LoadedAction;
 use campfire_common::Ticks;
 use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use campfire_players::ResourceBook;
 use campfire_sim::MatchRate;
-use campfire_values::{ActionId, Distance, ResourceId, TimeTooLarge};
+use campfire_values::{ActionId, ResourceId, TimeTooLarge};
 
 use crate::Production;
 use crate::error::ProductionDataError;

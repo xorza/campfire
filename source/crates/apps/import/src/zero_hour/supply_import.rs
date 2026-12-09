@@ -6,11 +6,11 @@ use campfire_actions::{
 };
 use campfire_codec::TomlTable;
 use campfire_common::DeclaredName;
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use campfire_production::{
     DropOffData, EmptyNode, FramePoint, GatherData, NodeData, SpawnSpec, SpawnsData,
 };
-use campfire_values::{Distance, Number, Ranked, Scalar};
+use campfire_values::{Number, Ranked, Scalar};
 
 use crate::zero_hour::dropped::Losses;
 use crate::zero_hour::format::game_float;

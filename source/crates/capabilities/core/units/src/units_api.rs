@@ -1,8 +1,8 @@
 use campfire_geometry::Placed;
-use campfire_math::{Num, SinCos, Vec3};
+use campfire_math::{Distance, Num, SinCos, Vec3};
 use campfire_script::{
-    ApiBuilder, ApiHolder, Checked, Ctx, MemberDecl, NumError, Raised, ScriptPosition,
-    ScriptRadius, ScriptValue, Unit, UnitAt,
+    ApiBuilder, ApiHolder, Checked, Ctx, MemberDecl, NumError, Raised, ScriptPosition, ScriptValue,
+    Unit, UnitAt,
 };
 
 use crate::avatar::Avatar;
@@ -79,7 +79,7 @@ impl UnitsApi {
             )
             .method(
                 within,
-                |ctx: &Ctx, from: ScriptPosition, to: ScriptPosition, radius: ScriptRadius| {
+                |ctx: &Ctx, from: ScriptPosition, to: ScriptPosition, radius: Distance| {
                     Ok(Self::within(ctx, from.get(), to.get(), radius))
                 },
             )
@@ -160,7 +160,7 @@ impl UnitsApi {
 
     /// Whether `to` is within `radius` of `from` in the map's metric, exactly: the reach rule
     /// between two points, which have no bodies.
-    fn within(ctx: &Ctx, from: Vec3, to: Vec3, radius: ScriptRadius) -> bool {
+    fn within(ctx: &Ctx, from: Vec3, to: Vec3, radius: Distance) -> bool {
         let metric = ctx.view().metric();
         metric.reaches(Placed::point(from), radius.get(), Placed::point(to))
     }
