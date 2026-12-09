@@ -54,6 +54,15 @@ pub enum TrackError {
     /// A unit type lists the track of that name, which players hold.
     #[error("a unit type lists track {0}, which players hold")]
     PlayerTrack(DeclaredName),
+    /// The points of the track of that name, summed over its levels, pass what a count holds.
+    #[error("track {0}: its points come to more than {most}", most = u32::MAX)]
+    PointsTooMany(DeclaredName),
+    /// The points of every player track, summed, pass what a count holds.
+    #[error("the players' tracks give more than {} points in all", u32::MAX)]
+    PlayerPointsTooMany,
+    /// A unit type lists the track of that name twice.
+    #[error("a unit type lists track {0} twice")]
+    ListedTwice(DeclaredName),
 }
 
 /// Why the mode's perks do not load: a fault of the mode's data.

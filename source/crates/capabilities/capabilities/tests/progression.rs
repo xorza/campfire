@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use campfire_capabilities::internals::StatsFixtures;
 use campfire_capabilities::{Match, Release};
-use campfire_codec::Toml;
+use campfire_codec::{Binary, Toml};
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
@@ -10,7 +10,7 @@ use campfire_math::{Num, Vec3};
 use campfire_players::{Players, PlayersWorld};
 use campfire_progression::*;
 use campfire_sim::internals::SimWorldInternals;
-use campfire_sim::{Capability, SimComponent, SimWorld, SnapshotError};
+use campfire_sim::{Capability, SimComponent, SimWorld, SnapshotError, StableId};
 use campfire_stats::{
     CarriedMut, Level, ModifierData, PlayerModifiers, StatBook, StatValue, Stats, StatsData,
     UnitStats,
@@ -238,4 +238,69 @@ fn a_unit_of_a_player_of_the_start_s_modifier_spawns_at_its_level() {
     };
     assert_eq!(held(&game, trained), (Num::int(300), 3, 3, 3));
     assert_eq!(held(&game, plain), (Num::int(100), 2, 2, 2));
+}
+
+#[test]
+fn a_players_experience_holds_exactly_the_modes_player_tracks() {
+    // `level`, its units' level, and `rank`, a player's, of level 2 at 100 and a point a level:
+    // a player spawns with `rank` at level 1 and its one point.
+    let declared = [Capability::Stats, Capability::Progression];
+    let tracks = |game: &mut Match| {
+        let track = |level| TrackData::new(Thresholds::new([Num::int(100)]).unwrap(), level);
+        let rank = TrackData {
+            holder: TrackHolder::Player,
+            ..track(false)
+        };
+        let tracks = [("level", track(true)), ("rank", rank)]
+            .map(|(name, track)| (DeclaredName::new(name).unwrap(), track));
+        Progression::load_tracks(game, &BTreeMap::from(tracks));
+        Players::spawn(game, 1, 0);
+        game.player_entity(PlayerSlot::new(0)).unwrap()
+    };
+    let mut game = Match::builder(&declared).role(Role::Rules).build();
+    let player = tracks(&mut game);
+    let [level, rank] = [0, 1].map(track);
+    let spawned = game.get::<PlayerExperience>(player).unwrap().clone();
+    assert_eq!(spawned.get(), &Experience::new(TrackSet::from([rank])));
+    assert!(spawned.check(&game, player));
+    // No track, a unit's track in its place or beside it, and a level the track lacks each fail,
+    // as a grant to the player reads `rank` at a level it has.
+    let held = |experience: &Experience| {
+        Binary::decode::<PlayerExperience>(&Binary::encode(experience)).unwrap()
+    };
+    let of = |tracks: &[TrackId]| held(&Experience::new(tracks.iter().copied().collect()));
+    let checks =
+        [&[][..], &[level], &[level, rank], &[rank]].map(|tracks| of(tracks).check(&game, player));
+    assert_eq!(checks, [false, false, false, true]);
+    let mut past = Experience::new(TrackSet::from([rank]));
+    past.tracks_mut()[0].level = Level::new(2).unwrap();
+    assert!(held(&past).check(&game, player));
+    past.tracks_mut()[0].level = Level::new(3).unwrap();
+    assert!(!held(&past).check(&game, player));
+    // Its points are at most those its levels gave, 1 at level 1 and 2 at level 2, and are read
+    // against experience that keeps its rules: with none, or with a level past the track's,
+    // they fail.
+    let mut points = *game.get::<PlayerPoints>(player).unwrap();
+    assert_eq!(points.get(), 1);
+    assert!(points.check(&game, player));
+    points.gain(1);
+    assert!(!points.check(&game, player));
+    past.tracks_mut()[0].level = Level::new(2).unwrap();
+    game.entity_mut(player).insert(held(&past));
+    assert!(points.check(&game, player));
+    past.tracks_mut()[0].level = Level::new(3).unwrap();
+    game.entity_mut(player).insert(held(&past));
+    assert!(!points.check(&game, player));
+    // A snapshot whose player holds no track fails the restore, where the next experience a
+    // death shared to the player found no track to add to.
+    game.entity_mut(player).insert(of(&[]));
+    let mut snapshot = Vec::new();
+    game.snapshot(&mut snapshot);
+    let mut target = Match::builder(&declared).role(Role::Rules).build();
+    tracks(&mut target);
+    let refused = SnapshotError::Invalid {
+        ty: "progression.player_experience",
+        id: Some(StableId::of_player(PlayerSlot::new(0))),
+    };
+    assert_eq!(target.restore_in_place(&snapshot), Err(refused));
 }

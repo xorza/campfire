@@ -17,14 +17,10 @@ use crate::track_book::TrackBook;
 use crate::track_data::TrackHolder;
 
 /// The perks a match loaded, by id (04-capabilities/progression.md, A science is a perk of a
-/// player). Package data, not state: a restore loads it from the packages, as a new match does. A
-/// clone shares the perks.
-#[derive(Resource, Debug, Clone, Default)]
+/// player). Package data, not state: a restore loads it from the packages, as a new match does.
+#[derive(Resource, Debug, Default)]
 #[component(immutable)]
-pub struct PerkBook(Arc<Perks>);
-
-#[derive(Debug, Default)]
-struct Perks {
+pub struct PerkBook {
     /// Shared with the script view.
     names: Arc<Names<PerkId>>,
     perks: Box<[Perk]>,
@@ -58,13 +54,13 @@ pub struct Learner<'a> {
 
 impl PerkBook {
     /// The perks' names.
-    pub fn names(&self) -> &Arc<Names<PerkId>> {
-        &self.0.names
+    pub const fn names(&self) -> &Arc<Names<PerkId>> {
+        &self.names
     }
 
     /// Whether the mode has no perk.
     pub fn is_empty(&self) -> bool {
-        self.0.perks.is_empty()
+        self.perks.is_empty()
     }
 
     /// The player modifier a player holds once it has `perk`.
@@ -91,7 +87,7 @@ impl PerkBook {
     }
 
     fn perk(&self, perk: PerkId) -> &Perk {
-        &self.0.perks[perk.index()]
+        &self.perks[perk.index()]
     }
 
     /// The mode's `[perks]`, of its tracks and modifiers, as `new` resolves them.
@@ -121,10 +117,7 @@ impl PerkBook {
         for name in perks.keys() {
             names.add(name.as_str());
         }
-        let paid = tracks
-            .player_tracks()
-            .iter()
-            .any(|track| tracks.gives_points(track));
+        let paid = tracks.player_start_points().is_some();
         let built = perks.iter().map(|(name, data)| {
             let entry = || BookPlace::Entry {
                 table: ModePerksData::KEY,
@@ -173,10 +166,10 @@ impl PerkBook {
                 modifier,
             })
         });
-        Ok(Self(Arc::new(Perks {
+        Ok(Self {
             perks: built.collect::<Result<_, _>>()?,
             names: Arc::new(names),
-        })))
+        })
     }
 }
 

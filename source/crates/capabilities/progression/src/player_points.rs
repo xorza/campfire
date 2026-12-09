@@ -4,7 +4,6 @@ use bevy_ecs::world::World;
 use campfire_players::Player;
 use campfire_sim::SimComponent;
 use campfire_states::{Replication, SentOnChange};
-use campfire_stats::Level;
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
@@ -22,16 +21,7 @@ impl PlayerPoints {
     /// The points of a player as the match starts: those level 1 of each of `book`'s player
     /// tracks gives; none in a mode whose player tracks give no point.
     pub fn at_start(book: &TrackBook) -> Option<Self> {
-        let tracks = book.player_tracks();
-        tracks
-            .iter()
-            .any(|track| book.gives_points(track))
-            .then(|| {
-                let points = tracks
-                    .iter()
-                    .map(|track| book.points_to(track, Level::default()));
-                Self(points.sum())
-            })
+        book.player_start_points().map(Self)
     }
 
     pub const fn get(self) -> u32 {
@@ -61,18 +51,18 @@ impl SimComponent for PlayerPoints {
     const NAME: &'static str = "progression.player_points";
     type Host = Player;
 
-    // At most what the levels of its tracks gave.
+    // Held in a mode whose player tracks give points, at most what the levels of its tracks
+    // gave. Its experience keeps its own rules, so the levels are ones the tracks have and their
+    // points come to no more than the book's players' tracks give in all.
     fn check(&self, world: &World, entity: Entity) -> bool {
         let book = world.resource::<TrackBook>();
-        let given = world
-            .get::<PlayerExperience>(entity)
-            .map_or(0, |experience| {
+        let experience = world.get::<PlayerExperience>(entity);
+        book.player_start_points().is_some()
+            && experience.is_some_and(|experience| {
                 let tracks = experience.get().iter();
-                tracks
-                    .map(|held| book.points_to(held.track, held.level))
-                    .sum()
-            });
-        self.0 <= given
+                let given = tracks.map(|held| book.points_to(held.track, held.level));
+                experience.check(world, entity) && self.0 <= given.sum()
+            })
     }
 }
 

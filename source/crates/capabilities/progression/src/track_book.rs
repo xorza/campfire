@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::iter;
 use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
@@ -32,15 +31,19 @@ struct Tracks {
     starts: Vec<u32>,
     /// Who holds each track, by its id.
     holders: Vec<TrackHolder>,
-    /// Every track's points for each level from 1, track after track, from `starts[track]` plus
-    /// the track's index, one more than its thresholds.
-    points: Vec<u32>,
+    /// Every track's points from level 1 through each of its levels, track after track, from
+    /// `starts[track]` plus the track's index, one more than its thresholds.
+    points_through: Vec<u32>,
+    /// The points level 1 of every player track gives, in all; none when no player track gives a
+    /// point.
+    player_start_points: Option<u32>,
     level: Option<TrackId>,
 }
 
 impl TrackBook {
-    /// The book of `tracks`; an error for more than `TrackId::LIMIT`, or more than one the
-    /// `level` track.
+    /// The book of `tracks`; an error for more than `TrackId::LIMIT`, more than one the `level`
+    /// track, or points past a `u32`, of one track or of the players' tracks in all, so no gain
+    /// of points overflows: a unit gains its `level` track's at most, a player its tracks'.
     pub fn new(tracks: &BTreeMap<DeclaredName, TrackData>) -> Result<Self, TrackError> {
         if tracks.len() > TrackId::LIMIT {
             return Err(TrackError::TooMany);
@@ -50,10 +53,12 @@ impl TrackBook {
             names: Arc::default(),
             thresholds: Vec::new(),
             starts: Vec::with_capacity(tracks.len() + 1),
-            points: Vec::new(),
+            points_through: Vec::new(),
+            player_start_points: None,
             holders: Vec::with_capacity(tracks.len()),
             level: None,
         };
+        let (mut player_start, mut player_total) = (0_u32, 0_u32);
         for (name, track) in tracks {
             let id = names.add(name.as_str());
             book.starts.push(Tracks::start(book.thresholds.len()));
@@ -66,16 +71,29 @@ impl TrackBook {
                     levels: thresholds,
                 });
             }
-            match &track.points {
-                Some(points) if points.len() != thresholds + 1 => {
-                    return Err(TrackError::Points {
-                        track: name.clone(),
-                        given: points.len(),
-                        levels: thresholds + 1,
-                    });
-                }
-                Some(points) => book.points.extend_from_slice(points),
-                None => book.points.extend(iter::repeat_n(1, thresholds + 1)),
+            if let Some(points) = &track.points
+                && points.len() != thresholds + 1
+            {
+                return Err(TrackError::Points {
+                    track: name.clone(),
+                    given: points.len(),
+                    levels: thresholds + 1,
+                });
+            }
+            let mut through = 0_u32;
+            for level in 0..=thresholds {
+                let points = track.points.as_ref().map_or(1, |points| points[level]);
+                through = through
+                    .checked_add(points)
+                    .ok_or_else(|| TrackError::PointsTooMany(name.clone()))?;
+                book.points_through.push(through);
+            }
+            if track.holder == TrackHolder::Player {
+                player_total = player_total
+                    .checked_add(through)
+                    .ok_or(TrackError::PlayerPointsTooMany)?;
+                // Level 1 of each gives its total at most, so the starts fit as the totals do.
+                player_start += book.points_through[book.points_through.len() - thresholds - 1];
             }
             if track.level && track.holder == TrackHolder::Player {
                 return Err(TrackError::PlayerLevel(name.clone()));
@@ -96,6 +114,7 @@ impl TrackBook {
             }
         }
         book.starts.push(Tracks::start(book.thresholds.len()));
+        book.player_start_points = (player_total > 0).then_some(player_start);
         book.names = Arc::new(names);
         Ok(Self(Arc::new(book)))
     }
@@ -129,27 +148,24 @@ impl TrackBook {
             .collect()
     }
 
-    /// The points of each of `track`'s levels from 1.
-    fn points(&self, track: TrackId) -> &[u32] {
-        let at = track.index();
-        let start = self.0.starts[at] as usize + at;
-        let end = self.0.starts[at + 1] as usize + at + 1;
-        &self.0.points[start..end]
-    }
-
     /// The points `track`'s levels give from level 1 through `level`, one it has.
     pub fn points_to(&self, track: TrackId, level: Level) -> u32 {
         let through = usize::try_from(level.get()).expect("a level fits usize");
-        self.points(track)[..through]
-            .iter()
-            .fold(0, |sum, &points| {
-                sum.checked_add(points).expect("a track's points fit u32")
-            })
+        debug_assert!(through <= self.levels(track), "a level the track has");
+        let at = track.index();
+        self.0.points_through[self.0.starts[at] as usize + at + through - 1]
     }
 
-    /// Whether any of `track`'s levels gives a point.
+    /// Whether any of `track`'s levels gives a point: whether all of them give any.
     pub fn gives_points(&self, track: TrackId) -> bool {
-        self.points(track).iter().any(|&points| points > 0)
+        let at = track.index();
+        self.0.points_through[self.0.starts[at + 1] as usize + at] > 0
+    }
+
+    /// The points a player holds as the match starts, those level 1 of each player track gives;
+    /// none in a mode whose player tracks give no point.
+    pub fn player_start_points(&self) -> Option<u32> {
+        self.0.player_start_points
     }
 
     /// The thresholds of `track`'s levels from 2.
@@ -297,6 +313,53 @@ mod tests {
             Some(TrackError::PointsOffLevel(
                 DeclaredName::new("valor").unwrap()
             ))
+        );
+    }
+
+    #[test]
+    fn a_tracks_points_sum_at_the_load_and_past_a_count_fail_it() {
+        let given = |points: &[u32], holder| TrackData {
+            points: Some(points.to_vec()),
+            holder,
+            ..track(&[100, 300][..points.len() - 1], holder == TrackHolder::Unit)
+        };
+        let name = |name| DeclaredName::new(name).unwrap();
+        let id = TrackId::new(0);
+        let to = |book: &TrackBook, level| book.points_to(id, Level::new(level).unwrap());
+        // 2, 0 and 3 come to 2, 2 and 5 through each level.
+        let some = book([("level", given(&[2, 0, 3], TrackHolder::Unit))]).unwrap();
+        assert_eq!([1, 2, 3].map(|level| to(&some, level)), [2, 2, 5]);
+        assert_eq!(some.player_start_points(), None);
+        // The most a count holds loads, and one more fails, where the first level-up summed it.
+        let most = book([("level", given(&[u32::MAX - 1, 1], TrackHolder::Unit))]).unwrap();
+        assert_eq!(
+            [1, 2].map(|level| to(&most, level)),
+            [u32::MAX - 1, u32::MAX]
+        );
+        assert_eq!(
+            book([("level", given(&[u32::MAX, 1], TrackHolder::Unit))]).err(),
+            Some(TrackError::PointsTooMany(name("level")))
+        );
+        // A player starts with the points level 1 of each of its tracks gives, 2 and 3, and holds
+        // those of every track at most, 2 + 5 + 3, which pass a count for tracks of `u32::MAX`
+        // and of 1.
+        let players = |first: &[u32], second: &[u32]| {
+            book([
+                ("fame", given(first, TrackHolder::Player)),
+                ("rank", given(second, TrackHolder::Player)),
+            ])
+        };
+        let start = |book: TrackBook| book.player_start_points();
+        assert_eq!(players(&[2, 5], &[3, 0]).map(start), Ok(Some(5)));
+        assert_eq!(players(&[0, 5], &[0, 0]).map(start), Ok(Some(0)));
+        assert_eq!(players(&[0, 0], &[0, 0]).map(start), Ok(None));
+        assert_eq!(
+            players(&[u32::MAX - 1, 0], &[0, 1]).map(start),
+            Ok(Some(u32::MAX - 1))
+        );
+        assert_eq!(
+            players(&[u32::MAX, 0], &[1, 0]).err(),
+            Some(TrackError::PlayerPointsTooMany)
         );
     }
 }

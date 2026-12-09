@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Changed, Or};
 use bevy_ecs::resource::Resource;
@@ -17,13 +15,13 @@ use crate::track_book::TrackBook;
 /// The modifier each track's units hold at each of its levels from 2, by track, none for a track of
 /// no `modifiers` (04-capabilities/progression.md, A level holds a modifier). Package data, not
 /// state.
-#[derive(Resource, Debug, Clone, Default)]
+#[derive(Resource, Debug, Default)]
 #[component(immutable)]
-pub struct TrackModifierBook(Arc<[Box<[ModifierId]>]>);
+pub struct TrackModifierBook(Box<[Box<[ModifierId]>]>);
 
 impl TrackModifierBook {
     /// The modifiers of each track, in the order of their ids.
-    pub(crate) const fn new(modifiers: Arc<[Box<[ModifierId]>]>) -> Self {
+    pub(crate) const fn new(modifiers: Box<[Box<[ModifierId]>]>) -> Self {
         Self(modifiers)
     }
 

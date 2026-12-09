@@ -120,6 +120,11 @@ impl TypeTracks {
                     entry.track.clone(),
                 )));
             }
+            if set.contains(&track) {
+                return Err(TracksRefusal::Rule(TrackError::ListedTwice(
+                    entry.track.clone(),
+                )));
+            }
             set.push(track);
             for start in &entry.starts {
                 let levels = tracks.levels(track);
@@ -174,9 +179,11 @@ impl TypeTracks {
 
 #[cfg(test)]
 mod tests {
+    use campfire_common::DeclaredName;
     use campfire_math::Num;
 
     use super::*;
+    use crate::type_tracks_data::TypeTrackData;
 
     #[test]
     fn a_type_counts_its_levels_by_its_own_thresholds_and_else_by_the_track_s() {
@@ -205,5 +212,28 @@ mod tests {
             [2, 2, 3, 3]
         );
         assert_eq!([49, 50].map(|xp| at(&own, valor, xp)), [1, 2]);
+    }
+
+    #[test]
+    fn a_type_that_lists_a_track_twice_fails_to_load() {
+        // Of two entries of one track, each with its own thresholds, none says which counts.
+        let book = TrackBook::sample();
+        let entry = |track: &str, levels: &[i64]| TypeTrackData {
+            levels: Thresholds::new(levels.iter().map(|&level| Num::int(level))),
+            ..TypeTrackData::from(DeclaredName::new(track).unwrap())
+        };
+        let resolve = |entries: Vec<TypeTrackData>| {
+            let data = TypeTracksData(entries);
+            TypeTracks::resolve(&data, &book, &ModifierBook::default(), PackageIndex::MODE)
+        };
+        let once = resolve(vec![entry("valor", &[70]), entry("level", &[200, 600])]).unwrap();
+        assert_eq!(once.set(), TrackSet::from([0, 1].map(TrackId::new)));
+        let twice = resolve(vec![
+            entry("valor", &[70]),
+            entry("level", &[200, 600]),
+            entry("valor", &[90]),
+        ]);
+        let listed = TrackError::ListedTwice(DeclaredName::new("valor").unwrap());
+        assert!(matches!(twice, Err(TracksRefusal::Rule(error)) if error == listed));
     }
 }

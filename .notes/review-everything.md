@@ -7310,35 +7310,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 13: Progression's totals and restored state
-
-Area: Production, progression and orders. Removes: R1, R7.
-
-Files: `capabilities/progression/src/{track_book,error,points,player_points,player_experience,experience}.rs`,
-`capabilities/progression/src/{type_tracks,perk_book/mod,track_modifier_book}.rs`,
-`capabilities/capabilities/tests/progression.rs`
-Needs: nothing
-Ends two panics a package and a snapshot reach in the first level-up; third, as only a mode of tracks meets them.
-- [ ] `capabilities/progression/src/track_book.rs:141-148`, `:69-79`, `player_points.rs:30-33`. **Bug, verified.**
-  A track's `points` are summed at run time with `.expect("a track's points fit u32")` and no load checks the sum:
-  `points = [4294967295, 1]` loads and the first unit to reach level 2 panics the match; `PlayerPoints::at_start`
-  sums with `Iterator::sum`. Target: the `Tracks` and `TrackError` of DATA. Test: `[u32::MAX, 1]` gives
-  `Err(PointsTooMany(name))`; `[u32::MAX - 1, 1]` loads with `points_to(track, level 2) == u32::MAX`; `[2, 0, 3]`
-  gives 2, 2 and 5; player tracks of `[u32::MAX]` and `[1]` give `Err(PlayerPointsTooMany)`.
-- [ ] `capabilities/progression/src/player_experience.rs:31-39`, `experience.rs:110-119`, `level_ups.rs:70-73`,
-  `:96-106`. **Bug.** `PlayerExperience::check` tests each track it holds and not that it holds every player track,
-  and nothing checks that a unit of the `level` track of points has `Points`: the next grant runs
-  `.expect("a unit given experience has the track")` or the `expect` of the points. Target: `PlayerExperience::check`
-  requires exactly `TrackBook::player_tracks()`, and `PlayerPoints` beside it exactly when `player_start_points` is
-  some; `Experience::check` requires its type's `TrackSet`, and `Points` beside it exactly when `Points::at_spawn`
-  gives one. Test: in a mode of one player track, a `PlayerExperience` of no track and one of the track twice fail,
-  one of the track once passes; a unit of the `level` track of points restored without `Points` fails.
-- [ ] `capabilities/progression/src/type_tracks.rs:111-166`. A type that lists a track twice loads, and of two
-  `levels` the one that counts is whichever `sort_unstable_by_key` leaves first. Target: `TrackError::ListedTwice`
-  from the walk at `:114`. Test: a type whose `tracks` name `veterancy` twice gives `Err(ListedTwice("veterancy"))`.
-- [ ] `capabilities/progression/src/perk_book/mod.rs:24`, `track_modifier_book.rs:22`. Two immutable resources wrap
-  their tables in an `Arc` no code clones. Target: the plain forms of DATA. Test: none, a refactor.
-
 ## Batch 14: Report seed and restore checks
 
 Area: The session: protocol, host, runner, bots, console. Removes: R4, R8.
@@ -11030,6 +11001,14 @@ Moves and renames alone, last so no other batch edits a file that moves.
   it holds once, as the player's list holds only the actions a player keeps, each once, so the list is the record of
   who keeps a cooldown and of "once an action". `Cut` has a file of its own, which both the writer and the player's
   list read, where a `Cut` beside `Cooldowns` made the two modules import each other.
+
+- **Batch 13, the restored experience** (`capabilities/progression/src/{experience,points,player_points}.rs`). Built:
+  `Experience::check` does not require its type's `TrackSet` and tests no part beside it, as the restore already
+  refuses an entity that lacks a part its spawn gives (`Declarations::part`), which the test of the points gone
+  showed before this batch, and no grant reads a unit's track by its type: each tests the unit's own experience. The
+  checks of `Points` and `PlayerPoints` read another's experience only once it keeps its own rules, so neither
+  indexes a level its track lacks whatever the order of the checks. A track has two levels at least, so the tests'
+  player tracks are `[u32::MAX, 0]` and `[1, 0]`.
 
 ## Declined
 

@@ -64,6 +64,16 @@ impl Experience {
         self.tracks.iter().find(|held| held.track == track).copied()
     }
 
+    /// Whether each of its tracks is one of `book`, at a level the track has: what a check tests
+    /// before it reads a level's points or thresholds.
+    pub(crate) fn fits(&self, book: &TrackBook) -> bool {
+        self.tracks.iter().all(|held| {
+            book.names().has(held.track)
+                && usize::try_from(held.level.get())
+                    .is_ok_and(|level| level <= book.levels(held.track))
+        })
+    }
+
     /// Shows each unit's levels in its `TrackLevels` once its experience changed, as a server's
     /// capability below progression pays by them.
     pub(crate) fn show_levels(mut units: Query<'_, '_, (&Self, &mut TrackLevels), Changed<Self>>) {
@@ -110,12 +120,8 @@ impl SimComponent for Experience {
     fn check(&self, world: &World, entity: Entity) -> bool {
         let book = world.resource::<TrackBook>();
         let unit_level = world.get::<Level>(entity).copied();
-        self.tracks.iter().all(|held| {
-            book.names().has(held.track)
-                && usize::try_from(held.level.get())
-                    .is_ok_and(|level| level <= book.levels(held.track))
-                && (book.level_track() != Some(held.track) || unit_level == Some(held.level))
-        })
+        let level = book.level_track().and_then(|track| self.get(track));
+        self.fits(book) && level.is_none_or(|held| unit_level == Some(held.level))
     }
 }
 
