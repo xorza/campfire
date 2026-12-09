@@ -7014,11 +7014,14 @@ governs, as the batch's own item says.
   its `EntityCommand`, which skips an equal one. Refused: the send by each caller that places a link, which is
   today's three doors; a command the hook queues to run a system, a second hop for what an observer is.
 - **A write function counts a peer's faults in Replicon's storage.** `ReceiveFaults` is a value of
-  `ReplicationStorage::global`, which each write borrows mutably through its `WriteCtx`. Refused: an atomic in a
-  resource the write reads shared, today's form, a mutation the borrow does not show; a count in
-  `ConfirmedTickMap` by its observers, which do not see a write's result. Source: the storage's own doc, "Storage
-  for data not tied to a specific entity" (`bevy_replicon-0.45.11/src/shared/replication/storage.rs:292`), and
-  `client.rs:148`, which takes the storage out of the world while a message applies.
+  `ReplicationStorage::global`, which each write borrows mutably through its `WriteCtx`; it counts each value or
+  diff that does not decode. A message of a tick no userdata named stays an atomic count of `ConfirmedTickMap`:
+  a removal's and a despawn's contexts hold no storage (`RemoveCtx`, `DespawnCtx`), and one fact has one counter.
+  Refused: a count in `ConfirmedTickMap` by its observers, which do not see a write's result; the unmapped count
+  split between the storage for a write and the atomic for a removal and a despawn. Source: the storage's own doc,
+  "Storage for data not tied to a specific entity" (`bevy_replicon-0.45.11/src/shared/replication/storage.rs:292`),
+  `client.rs:148`, which takes the storage out of the world while a message applies, and
+  `registry/ctx.rs`, whose `RemoveCtx` and `DespawnCtx` hold a tick alone.
 - **The frame holds the pass until a thread takes it.** `Driver::Frame(Pass)` is both "not yet driven" and "driven
   by the frame", which differ only by the clock the frame reads each time. Refused: an `Option<Driver>` beside an
   `Option<Pass>`, four states for two; the choice at construction, which would pass a clock through every caller
@@ -7321,14 +7324,6 @@ Files:
 `network/net/src/sim_server/data_filter/mod.rs:288`, `docs/design/11-net-stack/replication.md`,
 `docs/design/10-replication-audiences.md`
 Needs: nothing
-- [ ] `network/net-replication/src/client_replicon_plugin/mod.rs:103-112`,
-  `network/net-replication/src/confirmed_tick_map/mod.rs:262-264`,
-  `network/net-replication/src/history_diff_receiver/mod.rs:166,197,203`. **Bug.** A component or a diff that does not
-  decode returns `Err` to Replicon, which logs one `error!` and drops the rest of the message; the updates channel is
-  reliable, so the client stays linked with a world that differs from the server's for good. The doc of
-  `unlink_faulty_server` promises the unlink. Target: `ReceiveFaults` in Replicon's global storage, counted where the
-  stack's write function returns the error, and read by `unlink_faulty_server` beside the map's own. Test: an update
-  with a truncated component unlinks the server.
 - [ ] `network/net-replication/src/despawn/mod.rs:25-27`,
   `network/net-interpolation/src/interpolation_plugin/mod.rs:77-89`. **Bug** (needs `Interpolated` entities, which no
   production caller makes yet). Replicon sends one despawn for a visibility loss and a real despawn; an entity hidden
@@ -7366,10 +7361,6 @@ Needs: nothing
   (the two leaks suspected) A pre-spawn made while a client has no link gets no expiry; the unmatched pre-spawns at a
   disconnect stay in the world; two observers run one cleanup. Target: the listing observer in
   `ClientReplicationPlugins`, `PreSpawnedReceiver::expire_all` at the disconnect, `cleanup_despawned_pre_spawn` goes.
-- [ ] `network/net-replication/src/confirmed_tick_map/mod.rs:42-50,119-132`. The tick of the message in hand is stored
-  in a 256-entry window and searched back at each write, with a `late` slot for the one case the window misses and an
-  `AtomicU64` because the search runs under a shared borrow. Target: `ConfirmedTickMap.applying`; the unmapped count
-  moves to `ReceiveFaults`.
 - [ ] `network/net-replication/src/deferred_entity_commands/mod.rs:19-20,85-88,164-166`. (failure mode suspected) "At
   most one insertion of a component in each apply" is a sentence: two inserts of one component reach Bevy as one
   bundle with the component twice, which panics inside the flush, and insert-then-remove leaves the component. Target:
@@ -7388,8 +7379,7 @@ Needs: nothing
 - [ ] `bench.rs:86-136`. The bench is one archetype, every entity visible to every client, so no cost this crate
   adds is measured. Target: a case with rooms and a predicted component. (Run only on request.)
 - [ ] `docs/design/11-net-stack/replication.md`: add the decisions *Every "this link, this entity" gate is a
-  Replicon filter…*, *The stack takes three of Replicon's 32 scopes…* and *A write function counts a peer's faults
-  in Replicon's storage* of this proposal.
+  Replicon filter…* and *The stack takes three of Replicon's 32 scopes…* of this proposal.
 
 ## Batch 26: Audiences
 
@@ -10695,6 +10685,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 24, the perk panel's split has no test of its systems.** The plan names an existing panel test, and the
   panel's tests are of its pure functions: no fixture of the client's tests puts a client in a player slot, which
   `OwnPlayer` reads, and the split changes no behavior but that the rows show in the frame they are laid.
+- **Batch 25, the count of a message no userdata mapped stays an atomic of `ConfirmedTickMap`.** `ReceiveFaults`
+  counts the undecodable values alone: Replicon's `RemoveCtx` and `DespawnCtx` hold no storage, so only a write could
+  count an unmapped message there, and one fact would have two counters.
+- **Batch 25, the window of `ConfirmedTickMap` stays beside `applying`.** A completed tick and a history's confirmed
+  tick are looked up after their message applied, so the window still answers them.
 
 ## Declined
 

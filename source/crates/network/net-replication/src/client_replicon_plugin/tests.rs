@@ -1,11 +1,14 @@
 use bevy_replicon::client::server_mutate_ticks::ServerMutateTicks;
+use campfire_math::TickRate;
 use campfire_net_connection::NetworkTarget;
 use campfire_net_core::NetTick;
 use campfire_net_link::Unlinked;
 use campfire_net_stepper::Stepper;
-use campfire_net_stepper::StepperSetup;
+use campfire_net_stepper::{Stack, StepperSetup};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::*;
+use crate::app_component_ext::AppComponentExt;
 use crate::fixtures::protocol::CompA;
 use crate::fixtures::replication_stack::ReplicationStack;
 use crate::fixtures::steps::ClientCopies;
@@ -414,4 +417,81 @@ fn a_server_whose_userdata_breaks_the_protocol_is_unlinked() {
         .count_invalid_userdata();
     stepper.frame_step(1);
     assert!(!linked(&stepper));
+}
+
+/// A component that encodes as one byte, the first of a varint of two, and decodes as the whole
+/// varint: its value arrives cut short, as no component of an honest server does.
+#[derive(Component, Debug)]
+struct CutShort;
+
+impl Serialize for CutShort {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u8(0x80)
+    }
+}
+
+impl<'de> Deserialize<'de> for CutShort {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        u16::deserialize(deserializer).map(|_| Self)
+    }
+}
+
+/// The replication stack with `CutShort` in its protocol.
+#[derive(Debug, Clone, Copy)]
+struct CutShortStack;
+
+impl Stack for CutShortStack {
+    fn add_client(&self, app: &mut App, client: usize, tick_rate: TickRate) {
+        ReplicationStack.add_client(app, client, tick_rate);
+    }
+
+    fn add_server(&self, app: &mut App, tick_rate: TickRate) {
+        ReplicationStack.add_server(app, tick_rate);
+    }
+
+    fn add_protocol(&self, app: &mut App) {
+        ReplicationStack.add_protocol(app);
+        app.register_component::<CutShort>().replicate();
+    }
+
+    fn client_link(&self, link: &mut EntityWorldMut<'_>) {
+        ReplicationStack.client_link(link);
+    }
+
+    fn server_link(&self, link: &mut EntityWorldMut<'_>) {
+        ReplicationStack.server_link(link);
+    }
+
+    fn is_ready(&self, world: &World) -> bool {
+        ReplicationStack.is_ready(world)
+    }
+}
+
+/// A component that does not decode, whose message Replicon drops the rest of with one error,
+/// unlinks the server as the frame ends its receive: the client's world would differ from the
+/// server's for good, as the updates are reliable and never sent again.
+#[test]
+fn a_server_whose_component_does_not_decode_is_unlinked() {
+    let mut stepper = Stepper::new(CutShortStack, StepperSetup::with_plain_clients(1));
+    stepper.frame_step(PROPAGATION_FRAMES);
+    let client = stepper.client_entity(0);
+    let unlinked = |stepper: &Stepper<CutShortStack>| {
+        let link = stepper.client_world(0).entity(client);
+        link.get::<Unlinked>().map(|unlinked| unlinked.reason)
+    };
+    let faults = |stepper: &Stepper<CutShortStack>| {
+        ReceiveFaults::of(stepper.client_world(0).resource::<ReplicationStorage>())
+    };
+    assert_eq!(unlinked(&stepper), None);
+    assert_eq!(faults(&stepper).undecodable_values, 0);
+
+    stepper
+        .server_world_mut()
+        .spawn((CutShort, Replicate::to_clients(NetworkTarget::All)));
+    stepper.frame_step(PROPAGATION_FRAMES);
+    assert_eq!(unlinked(&stepper), Some(UnlinkReason::ProtocolViolation));
+    assert_eq!(faults(&stepper).undecodable_values, 1);
+    // Replicon's own line of the message it dropped.
+    let logged = stepper.log_check().untaken();
+    assert_eq!(logged.len(), 1, "{logged:?}");
 }

@@ -184,9 +184,10 @@ fn a_clear_empties_the_confirmed_tick_cache() {
     assert_eq!(map.last_confirmed(), None);
 }
 
-/// A completed tick or a message tick that no confirmed tick maps returns nothing and counts a
-/// fault of its kind, which outlasts the link's confirmed ticks; a mapped message tick
-/// counts none.
+/// A completed tick that no confirmed tick maps, or a message tick that is not the applying
+/// message's, returns nothing and counts a fault of its kind, which outlasts the link's confirmed
+/// ticks; the applying message's tick counts none, and a tick the window retains of an earlier
+/// message is not a later message's.
 #[test]
 fn an_unmapped_confirm_or_message_counts_a_fault() {
     let mut map = ConfirmedTickMap::default();
@@ -198,14 +199,19 @@ fn an_unmapped_confirm_or_message_counts_a_fault() {
     assert_eq!(map.message_tick(RepliconTick::new(9)), None);
     assert_eq!(map.message_tick(RepliconTick::new(13)), None);
     assert_eq!(map.message_tick(RepliconTick::new(14)), None);
+    map.record(RepliconTick::new(11), NetTick(110));
+    assert_eq!(map.message_tick(RepliconTick::new(11)), Some(NetTick(110)));
+    assert_eq!(map.message_tick(RepliconTick::new(10)), None);
+    assert_eq!(map.get(RepliconTick::new(10)), Some(NetTick(100)));
     map.clear();
+    assert_eq!(map.message_tick(RepliconTick::new(11)), None);
 
     assert_eq!(
         map.faults(),
         ConfirmedTickFaults {
             invalid_userdata: 0,
             unmapped_confirms: 2,
-            unmapped_messages: 3,
+            unmapped_messages: 5,
         }
     );
 }
@@ -214,8 +220,8 @@ fn an_unmapped_confirm_or_message_counts_a_fault() {
 /// ticks 1..=255 arrive, then 0 late, which fills the map; 256 then evicts 0, the oldest tick,
 /// and not 1, the oldest arrival. A confirmation at 0 is then older than every retained
 /// confirmed tick and resolves to the oldest retained tick, 10. Once the map is full, a late 0
-/// stays apart as the late one, and a late tick inside the window takes the place of the oldest
-/// one.
+/// is the applying message's alone, and a late tick inside the window takes the place of the
+/// oldest one.
 #[test]
 fn a_late_confirmed_tick_takes_its_place_in_tick_order() {
     let mut map = ConfirmedTickMap::default();
@@ -236,16 +242,17 @@ fn a_late_confirmed_tick_takes_its_place_in_tick_order() {
     assert_eq!(confirmed(&map, max + 5), None);
 
     // A tick older than every retained one of a full map, as a mutation Replicon buffered past the
-    // window gives it as it applies, stays apart as the late one, which its writes then find.
+    // window gives it as it applies, is the applying message's, which its writes then find.
     map.record(RepliconTick::new(0), NetTick(0));
     assert_eq!(map.get(RepliconTick::new(0)), Some(NetTick(0)));
+    assert_eq!(map.message_tick(RepliconTick::new(0)), Some(NetTick(0)));
 
     map.record(RepliconTick::new(max + 5), NetTick((max + 5) * 10));
     assert_eq!(map.get(RepliconTick::new(1)), None);
     assert_eq!(map.get(RepliconTick::new(2)), Some(NetTick(20)));
     assert_eq!(confirmed(&map, max + 5), Some(NetTick((max + 5) * 10)));
     assert_eq!(confirmed(&map, 1), Some(NetTick(20)));
-    // The next late tick takes the late one's place.
+    // The next message's tick takes its place.
     map.record(RepliconTick::new(1), NetTick(10));
     assert_eq!(map.get(RepliconTick::new(1)), Some(NetTick(10)));
     assert_eq!(map.get(RepliconTick::new(0)), None);

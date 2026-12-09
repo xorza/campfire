@@ -31,11 +31,8 @@ pub(crate) fn serialize_child_of(
 ///
 /// The active receive path uses [`write_child_of`] so it can defer insertion
 /// until the parent is mapped.
-pub(crate) fn deserialize_child_of(
-    _ctx: &mut WriteCtx<'_>,
-    message: &mut Bytes,
-) -> Result<ChildOf> {
-    let server_parent = ComponentCodec::read(message)?;
+pub(crate) fn deserialize_child_of(ctx: &mut WriteCtx<'_>, message: &mut Bytes) -> Result<ChildOf> {
+    let server_parent = ComponentCodec::read_counted(ctx, message)?;
     Ok(ChildOf(server_parent))
 }
 
@@ -48,7 +45,7 @@ pub(crate) fn write_child_of(
     entity: &mut DeferredEntity<'_>,
     message: &mut Bytes,
 ) -> Result<()> {
-    let server_parent: Entity = ComponentCodec::read(message)?;
+    let server_parent: Entity = ComponentCodec::read_counted(ctx, message)?;
     entity.insert(RemoteParent::new(server_parent));
     if let Some(&client_parent) = ctx.entity_map.to_client().get(&server_parent) {
         entity.insert(ChildOf(client_parent));

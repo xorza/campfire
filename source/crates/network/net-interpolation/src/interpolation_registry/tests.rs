@@ -452,9 +452,8 @@ fn a_bundle_rule_refuses_a_component_type_twice() {
 #[test]
 fn a_diff_interpolation_buffers_a_newer_diff_until_its_older_base_arrives() {
     let (mut app, fns_id) = setup_interpolation_diff_app();
+    // Each message's userdata names its tick as the message starts to apply.
     let tick0 = record_confirmed_tick(&mut app, 0);
-    let tick3 = record_confirmed_tick(&mut app, 3);
-    let tick5 = record_confirmed_tick(&mut app, 5);
 
     let entity = app.world_mut().spawn(Interpolated).id();
 
@@ -464,6 +463,7 @@ fn a_diff_interpolation_buffers_a_newer_diff_until_its_older_base_arrives() {
         tick0,
     );
 
+    let tick5 = record_confirmed_tick(&mut app, 5);
     app.world_mut()
         .entity_mut(entity)
         .apply_write(diff_message(5, &[4, 5]), fns_id, tick5);
@@ -475,6 +475,7 @@ fn a_diff_interpolation_buffers_a_newer_diff_until_its_older_base_arrives() {
         assert!(history.get_state_at(NetTick(5)).is_none());
     }
 
+    let tick3 = record_confirmed_tick(&mut app, 3);
     app.world_mut()
         .entity_mut(entity)
         .apply_write(diff_message(3, &[1, 2, 3]), fns_id, tick3);
@@ -563,7 +564,6 @@ fn a_diff_bundle_member_writes_history_from_diffs() {
                 fns_id
             });
     let tick0 = record_confirmed_tick(&mut app, 0);
-    let tick3 = record_confirmed_tick(&mut app, 3);
 
     let entity = app.world_mut().spawn(Interpolated).id();
     app.world_mut().entity_mut(entity).apply_write(
@@ -571,6 +571,7 @@ fn a_diff_bundle_member_writes_history_from_diffs() {
         fns_id,
         tick0,
     );
+    let tick3 = record_confirmed_tick(&mut app, 3);
     app.world_mut()
         .entity_mut(entity)
         .apply_write(diff_message(2, &[8, 9]), fns_id, tick3);

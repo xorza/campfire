@@ -16,6 +16,7 @@ use tracing::debug;
 
 use crate::confirmed_tick_map::ConfirmedTickMap;
 use crate::persistent::Persistent;
+use crate::receive_faults::ReceiveFaults;
 use crate::remote_parent::RemoteParent;
 use crate::replication_receiver::ReplicationReceiver;
 use crate::replication_systems::ReplicationSystems;
@@ -101,15 +102,18 @@ impl ClientRepliconPlugin {
     }
 
     /// Unlinks the server whose replication broke the protocol this frame, as a message that does
-    /// not decode unlinks its peer: a confirmed tick's userdata that is no tick, or a message of a
-    /// tick no userdata named, which an honest server never sends.
+    /// not decode unlinks its peer: a confirmed tick's userdata that is no tick, a message of a
+    /// tick no userdata named, or a value or a diff that did not decode, the rest of whose
+    /// message Replicon dropped; none of which an honest server sends.
     fn unlink_faulty_server(
         confirmed_ticks: Res<'_, ConfirmedTickMap>,
+        storage: Res<'_, ReplicationStorage>,
         links: Query<'_, '_, Entity, (With<Client>, With<Connected>, With<ReplicationReceiver>)>,
         mut seen: Local<'_, u64>,
         mut commands: Commands<'_, '_>,
     ) {
-        let faults = confirmed_ticks.protocol_faults();
+        let faults =
+            confirmed_ticks.protocol_faults() + ReceiveFaults::of(&storage).undecodable_values;
         if faults == *seen {
             return;
         }

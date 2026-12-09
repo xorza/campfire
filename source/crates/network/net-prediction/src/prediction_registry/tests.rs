@@ -362,9 +362,8 @@ fn a_local_rollback_resource_gives_a_later_resource_its_history() {
 #[test]
 fn a_diff_prediction_buffers_a_newer_diff_until_its_older_base_arrives() {
     let (mut app, fns_id) = setup_prediction_diff_app();
+    // Each message's userdata names its tick as the message starts to apply.
     let tick0 = record_confirmed_tick(&mut app, 0);
-    let tick3 = record_confirmed_tick(&mut app, 3);
-    let tick5 = record_confirmed_tick(&mut app, 5);
 
     let entity = app.world_mut().spawn(Predicted).id();
 
@@ -374,6 +373,7 @@ fn a_diff_prediction_buffers_a_newer_diff_until_its_older_base_arrives() {
         tick0,
     );
 
+    let tick5 = record_confirmed_tick(&mut app, 5);
     app.world_mut()
         .entity_mut(entity)
         .apply_write(diff_message(5, &[4, 5]), fns_id, tick5);
@@ -385,6 +385,7 @@ fn a_diff_prediction_buffers_a_newer_diff_until_its_older_base_arrives() {
         assert!(history.get_state_at(NetTick(5)).is_none());
     }
 
+    let tick3 = record_confirmed_tick(&mut app, 3);
     app.world_mut()
         .entity_mut(entity)
         .apply_write(diff_message(3, &[1, 2, 3]), fns_id, tick3);

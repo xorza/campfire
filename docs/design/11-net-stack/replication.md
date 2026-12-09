@@ -67,6 +67,16 @@ visibility.
   Refused: a prune only on a confirmed tick change or a moved front, which then never runs; a late
   diff refused at the receive with the prune moved into the holders, a change of two holders to
   spare one storage lookup for each entity.
+- **A write function counts a peer's faults in Replicon's storage.** A value or a diff that does
+  not decode is counted in `ReceiveFaults`, a value of `ReplicationStorage::global`, which each
+  write borrows mutably through its `WriteCtx`, and the frame's end unlinks the server on a new
+  one: Replicon drops the rest of the message, and the reliable updates are never sent again. A
+  message of a tick no userdata named stays an atomic count of `ConfirmedTickMap`, as a removal's
+  and a despawn's contexts hold no storage and one fact has one counter. Refused: a count in the
+  map by its observers, which do not see a write's result. Source: the storage's own doc, "Storage
+  for data not tied to a specific entity" (`bevy_replicon` 0.45.11,
+  `shared/replication/storage.rs`), and its `client.rs`, which takes the storage out of the world
+  while a message applies.
 - **The server alone ends a replicated entity's life on the receiver.** The server sends a despawn
   for each entity it despawns or hides, so the receiver's despawn of an entity detaches each
   `Remote` entity that only local entities hold under it and despawns those local entities with it,
