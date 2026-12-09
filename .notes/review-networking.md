@@ -43,10 +43,10 @@ with no default"; quinn's `VarInt::from_u64(x) -> Result<Self, VarIntBoundsExcee
 
 **3. Recovery, time sync and the port mapper were taken from their sources a call at a time, without the event the
 source works on or the conditions this project adds.** `NewReno::on_acked` decides "window-limited" from the bytes
-in flight as they fall inside one ACK, where RFC 9002 and quinn decide it at the send; one RTT and one window serve
+in flight as they fall inside one ACK, which quinn keeps as a fact of the last send (RFC 9002 §7.8 names the condition, not when it is read); one RTT and one window serve
 a session whatever its path; the remote timeline is lightyear's EMA, which has no pause to expose that it never
 steps; the interpolation objective has no latency term; a PCP renewal ignores the nonce and the epoch the RFC
-builds on. The tests drive each piece the same way, one packet or one sample a call. Removed by: `AckEvent` and
+builds on. The tests drive each piece the same way, one packet or one sample a call. Removed by: `NewReno::set_app_limited` and
 `PathState`; an estimate that steps past a threshold and gives its consumers the present and the newest data
 apart; `PortMapper.nonce` and `Mapping.epoch`. Canonical form: RFC 9002 §7 and Appendix B.5, RFC 9000 §9.4,
 RFC 5905 §11.2.3 (step or slew), RFC 6887 §11.3 and §14.1.3.
@@ -55,7 +55,7 @@ RFC 5905 §11.2.3 (step or slew), RFC 6887 §11.3 and §14.1.3.
 writers.** The endpoint core holds a clock eight call sites set; the host's wake is a `OnceLock` filled on the line
 before its reader starts; `DatagramIo` is `&self` for a value one thread drives, so the socket holds three mutexes
 and two threads' sends wait on one; the port mapper threads a stop flag through eleven signatures; a message
-crosses three queues; the sim tick has three sources, `Time<Virtual>`'s speed and `max_delta` two writers each, the
+crosses three queues, one of them a type's own; the sim tick has three sources, `Time<Virtual>`'s speed and `max_delta` two writers each, the
 protocol check two records, the fragment size a cache beside its source. Removed by: every `EndpointCore` entry
 takes `now`; the pass owns its IO and `run` its wake; `Turn`; one send route; `MatchClock` the one source of the sim
 tick, `frame_most` of the frame's bound, `Transport.check` of the gate. Canonical form: quinn-proto, whose
@@ -87,7 +87,7 @@ overlap, and a seed that panics is reported without its seed; the rollback decis
 client and server the tests then neutralize, while the timeline switch, all schedule wiring, never runs in a
 schedule; three rollback tests write their expected state by hand first; a mutation test pins two counts a seed
 produced. Meanwhile 61 whole-match tests pay a process, a package load and hundreds of ticks each. Removed by: pure
-decisions tested as tables (`RollbackCheck::decide`, `NewReno::on_ack`), one stepper test for each wiring,
+decisions tested as tables (`RollbackCheck::decide`, `NewReno::on_acked`), one stepper test for each wiring,
 `SyncPace::Production` in the full stack, `Seed::split`, a swarm workload that reaches what the layers promise.
 Canonical form: testing.md's own "Invariants, not traces" and "A test lives in the lowest crate whose stack has
 every layer it uses".
@@ -171,44 +171,45 @@ impl DuplexModel { pub fn with_seed(self, seed: Seed) -> Self; }    // each dire
 Wire time is `Instant` through the whole crate (`Phase.start: Instant`, `EmulatedNetwork::send(.., now: Instant)`).
 
 ```rust
-// source/crates/sim/math/src/rng/seed.rs                  (outside the scope: the one type the seeds need)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Seed(u64);
+// net-emulator/src/seed.rs                                the lowest crate of every stream a test run seeds
+#[derive(Debug, PartialEq, Eq)]
+pub struct Seed(u64);                                      // no Clone, no Copy, no arithmetic
 impl Seed {
     pub const fn new(seed: u64) -> Self;
-    /// A child stream and this seed advanced: SplitMix's `split`, both outputs mixed, so no two children of
-    /// one root share a state however the root was chosen.
-    pub fn split(&mut self) -> Seed;
-    pub fn into_rng(self) -> SplitMix64;                   // state = mix(seed), not the seed itself
+    /// A child seed, the next word of a `SplitMix64` at this seed, and this seed advanced past it.
+    pub const fn split(&mut self) -> Seed;
+    pub const fn into_rng(self) -> SplitMix64;             // SplitMix64::new(seed): the reference generator, unchanged
 }
 ```
+A seed is spent once: split, which advances it, or turned into its generator, which consumes it. So one seed
+never feeds two generators, and `seed + i` and `seed ^ k` have no spelling. A run's seed stays a `u64` in its setup
+and its replay line, and becomes a `Seed` where the run starts.
 
 ```rust
 // net-packets/src/packet_session_setup.rs
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PacketSessionSetup { keep_alive: Duration, idle_timeout: Duration, bandwidth: Option<BandwidthLimit> }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum SetupError { KeepAliveBelowGranularity, KeepAliveNotBelowIdleTimeout, IdleTimeoutTooLong }
 impl PacketSessionSetup {
-    /// `GRANULARITY <= keep_alive < idle_timeout <= MAX_IDLE`.
-    pub fn new(keep_alive: Duration, idle_timeout: Duration) -> Result<Self, SetupError>;
+    /// Panics unless `GRANULARITY <= keep_alive < idle_timeout <= MAX_IDLE`: in a constant, at compile time.
+    pub const fn new(keep_alive: Duration, idle_timeout: Duration) -> Self;
     pub const fn with_bandwidth(self, limit: BandwidthLimit) -> Self;
     pub const fn keep_alive(&self) -> Duration; pub const fn idle_timeout(&self) -> Duration;
 }
 ```
 No setup exists that spins `poll_due` (a zero keep-alive) or overflows an `Instant` (an idle timeout near
-`Duration::MAX`); `EndpointCore::new`'s `assert!` and `PacketSession::new`'s `debug_assert!` go.
+`Duration::MAX`); `EndpointCore::new`'s `assert!` and `PacketSession::new`'s `debug_assert!` go. The three setups
+of the stack (`PacketSessionSetup`, `SyncSetup`, `InterpolationSetup`) fail one way: code builds them, so a refused
+value is a bug of that code and panics in `new`, in every build.
 
 ```rust
 // net-packets/src/path_state.rs
 pub(crate) struct PathState { pub(crate) rtt: RttEstimator, pub(crate) reno: NewReno }
 // net-packets/src/new_reno/mod.rs
-pub(crate) struct AckEvent { pub newly_acked_bytes: usize, pub in_flight_freed: usize }   // bytes outside the recovery; all bytes freed
 impl NewReno {
     /// Set at the end of each `take_over`: the frame left a datagram of room unused.
     pub(crate) const fn set_app_limited(&mut self, app_limited: bool);
-    /// One call for each ACK.
-    pub(crate) fn on_ack(&mut self, event: AckEvent);
+    /// One call for each acknowledged packet, as today; it reads the flag, and no longer the bytes in flight.
+    pub(crate) fn on_acked(&mut self, bytes: usize, sent_at: Instant);
 }
 // net-packets/src/sent_packets/mod.rs
 impl SentPackets {
@@ -224,20 +225,21 @@ impl PacketSession {
     pub(crate) fn on_path_validated(&mut self, same_host: bool);
 }
 ```
-`SentPackets::on_ack` is the one place a wire ACK becomes an `AckEvent`; whether the sender was limited is a fact of
-the send, not of the ACK's progress. `room()` is 0 while `payload_span(next) >= WINDOW`, which is the sender's half
+Whether the sender was limited is a fact of the send, not of the ACK's progress, so every packet of one ACK grows
+the window or none does. `room()` is 0 while `payload_span(next) >= WINDOW`, which is the sender's half
 of the design's "a frame already bounds at 64". A control packet past the packet-number reach ends the session
 with `UnlinkReason::ProtocolViolation`, which bounds `SentPackets.packets` at 2^15 entries.
 
 ```rust
 // net-packets/src/endpoint_core/mod.rs
 enum Carry<C> { Pending, Carried(C), Released }
-struct Peer<C> { key: PeerKey, address: SocketAddr, candidate: Option<SocketAddr>, local: Option<IpAddr>,
+struct Peer<C> { key: PeerKey, address: SocketAddr, told: SocketAddr, candidate: Option<SocketAddr>, local: Option<IpAddr>,
                  mtu: NonZeroUsize, carry: Carry<C>, packet_session: PacketSession }
 enum Routes { ById(BTreeMap<ConnectionId, usize>), ByAddress(BTreeMap<SocketAddr, usize>) }
-impl Routes { fn insert(&mut self, established: &Established, slot: usize); fn find(&self, datagram: &Datagram) -> Option<usize>; }
+impl Routes { fn insert(&mut self, established: &Established, slot: usize); fn find(&self, datagram: &Datagram) -> Option<usize>;
+              fn remove(&mut self, route: RouteKey); fn clear(&mut self); }
 pub enum News<C> { Linked { key: PeerKey, address: SocketAddr, mtu: NonZeroUsize, binding: Option<ChannelBinding> },
-                   Moved { carrier: C, address: SocketAddr }, Ended { carrier: C, reason: UnlinkReason } }
+                   Ended { carrier: C, reason: UnlinkReason } }
 pub(crate) struct HoldRest { pub(crate) datagrams: usize, pub(crate) due: bool, pub(crate) host_due: bool }
 impl<C: Carrier> EndpointCore<C> {
     pub fn new(setup: PacketSessionSetup, side: EndpointSide, conditioner: Option<LinkConditioner<Datagram>>) -> Self;
@@ -257,7 +259,8 @@ where the session opens, so a carrier never exists without it. `Routes` holds th
 value and asserts that an `Established` carries the route its mode needs. `EndpointTime`, `set_time` and
 `EndpointCore::now` go: every entry takes `now`, as each `PacketSession` method already does. The core owns
 `outbound: Vec<Outbound>`, bounded by what its sessions' windows admit in one frame plus one control packet a
-session.
+session, and `news`, two entries a peer slot at most. A move is no news: `Peer.told` is the address the host last
+heard, and `frame_start` calls `Host::moved` when `address` differs from it, once a frame at most.
 
 ```rust
 // net-packets/src/establish.rs
@@ -384,16 +387,19 @@ fn exclusive<S: Bundle>(world: DeferredWorld<'_>, context: HookContext);
 //   Disconnect -> Disconnecting, and the `Last` system that unlinks a Disconnecting link of either side),
 //   ClientPlugin (Connect), ServerPlugin (Start, Stop, despawn of a Disconnected ClientOf).
 // net-endpoint/src/endpoint/mod.rs
-enum Driver<Io: DatagramIo> { Inline(Pass<Io>), Thread(Worker) }
+enum Driver<Io: DatagramIo> { Frame(Pass<Io>), Thread(Worker) }
 #[derive(Component, Debug)]
-pub struct Endpoint<Io: DatagramIo> { runtime: Arc<EndpointRuntime<Io, Entity>>, driver: Option<Driver<Io>>, unstarted: Option<Pass<Io>> }
+pub struct Endpoint<Io: DatagramIo> { runtime: Arc<EndpointRuntime<Io, Entity>>, driver: Option<Driver<Io>> }
 impl<Io: DatagramIo> Endpoint<Io> { pub fn handle(&self) -> &Io::Handle; }
 struct EndpointHost<'w, 's, 'a> { endpoint: Entity, client: bool, links: &'a mut Query<'w, 's, &'static mut Link>, commands: &'a mut Commands<'w, 's>, runtime: Weak<dyn ClosePacketSession> }
 impl Host<Entity> for EndpointHost<'_, '_, '_> { .. }      // linked: spawns the LinkOf with RemoteId(PeerId::Session(key.id)); moved: writes RemoteAddress
 // net-core/src/peer_id.rs: PeerId gains `Session(u64)`, the endpoint's never-reused id of a packet session.
 ```
-The markers stay the one state (connection.md, One state per marker); what changes is who inserts them and one
-hook for their exclusion. `Server` no longer doubles as the relationship target, so `LinkOf`'s hand-written
+`Driver::Frame` holds the pass while the frame runs it: on a driven clock for good, on the OS's until the first
+frame, when `Endpoint::drive` moves it to its thread. `driver` is `None` only inside that move (`Option::take`,
+std's form of a move out of a borrowed field), so "not yet driven" and "driven by the frame" are one state, and
+the pass has one place to be. The markers stay the one state (connection.md, One state per marker); what changes
+is who inserts them and one hook for their exclusion. `Server` no longer doubles as the relationship target, so `LinkOf`'s hand-written
 `Relationship`, `set_risky` and `on_discard` go.
 
 ```rust
@@ -446,8 +452,9 @@ A completion or a stored entry without a `Charge` cannot be built, so no caller 
 // net-channels/src/channels/mod.rs
 pub struct Channels { send: SendSide, receive: ReceiveSide }
 impl Channels {
-    /// Buffers `bytes` on channel `id`, in call order; the fragment split waits for the flush.
-    pub fn send(&mut self, id: NetId, bytes: Bytes, priority: f32) -> Result<(), SendError>;
+    /// Stages `bytes` on channel `id`, in call order, until the flush buffers and splits them. A refusal is as
+    /// today: an unreliable message is dropped, a reliable one ends the link through `refused`.
+    pub fn send(&mut self, id: NetId, bytes: Bytes, priority: f32);
     /// The frame's read: the senders' timers, each opened packet whole or not at all, then the fates of the sent.
     pub fn receive(&mut self, queues: &mut PacketSessionQueues, now: Instant) -> Result<Option<TickInstant>, ReceiveError>;
     pub fn flush(&mut self, queues: &mut PacketSessionQueues, gate: SendGate, at: TickInstant, now: Instant);
@@ -455,9 +462,9 @@ impl Channels {
 }
 // net-channels/src/channels/send_side.rs
 pub(crate) struct Heartbeat { interval: Duration, last_sent: Option<Instant> }
-pub(crate) struct SendSide { senders: ChannelSlots<ChannelSender>, candidate_order: CandidateOrder, packet_builder: PacketBuilder,
+pub(crate) struct SendSide { staged: Vec<StagedMessage>, senders: ChannelSlots<ChannelSender>, candidate_order: CandidateOrder, packet_builder: PacketBuilder,
                              sent: UnsettledPackets, tick_encoder: TickEncoder, heartbeat: Heartbeat, refused: Option<SendRefusal>,
-                             queued: usize }               // running total of `QueuedMessage::cost`
+                             queued: usize }               // running total: the staged bytes and each `QueuedMessage::cost`
 impl SendSide { fn settle(&mut self, fates: impl Iterator<Item = PayloadFate>);
                 fn flush(&mut self, queues: &mut PacketSessionQueues, gate: SendGate, at: TickInstant, now: Instant); }
 // net-channels/src/channels/receive_side.rs
@@ -473,17 +480,18 @@ impl QueuedMessage { /// Its bytes and its entry: what both budgets count.
                      pub(crate) const fn cost(&self) -> usize; }
 // net-channels/src/wire.rs: SEND_WINDOW, LONG_TICK_MARK, SHORT_TICK_WINDOW, below the send and the receive modules.
 ```
-`Channels.staged`, `staged_len`, `StagedMessage`, `send_mut`, `fragment_len`, `send_gate`, `set_send_gate` go. The
-fragment size is computed in `SendSide::flush` from the `max_payload` read there, and a part past it is refused
-by an `assert!` in every build.
+`staged_len`, `send_mut`, `fragment_len`, `send_gate`, `set_send_gate` go. `staged` stays (transport.md, A link's
+`Channels` queue its sends in a `Vec`): it is where a message waits whole, in call order, until the flush knows the
+packet's room, so the fragment size is computed in `SendSide::flush` from the `max_payload` read there, and a part
+past it is refused by an `assert!` in every build.
 
 ```rust
 // net-transport/src/transport/mod.rs
 #[derive(Component, Debug)]
 pub struct Transport { channels: Channels, check: Option<ProtocolCheck> }      // private fields, no Deref
 impl Transport {
-    pub fn send<C: Channel>(&mut self, registry: &ChannelRegistry, bytes: Bytes, priority: f32) -> Result<(), SendError>;
-    pub fn send_on(&mut self, channel: NetId, bytes: Bytes, priority: f32) -> Result<(), SendError>;   // Replicon's ids
+    pub fn send<C: Channel>(&mut self, registry: &ChannelRegistry, bytes: Bytes, priority: f32);
+    pub fn send_on(&mut self, channel: NetId, bytes: Bytes, priority: f32);   // Replicon's ids
     pub fn receiver_mut(&mut self, channel: NetId) -> Option<&mut ChannelReceiver>;
     pub fn refused(&self) -> Option<SendRefusal>;
     pub(crate) const fn gate(&self) -> SendGate;           // Waiting -> Only(ProtocolChannel::ID); Passed | None -> Open
@@ -514,14 +522,15 @@ struct RegisteredMessage { delivery: Delivery, codec: ErasedCodec, directions: L
 pub struct MessageRegistry { messages: TypeMapper<MessageTypeId, RegisteredMessage>, seal: RegistrySeal }     // no Clone
 // net-messages/src/message_sender.rs
 /// The one sender, of messages and events, to one link or many: it serializes once for each distinct entity view
-/// and buffers on each link's channel at the call.
+/// and stages the bytes in each link's `Transport` at the call. A link that is not `Connected` takes nothing, and a
+/// send against the registered direction panics, both as `MultiMessageSender` does today.
 #[derive(SystemParam)]
 pub struct MessageSender<'w, 's> { messages: Res<'w, MessageRegistry>, channels: Res<'w, ChannelRegistry>,
-                                   links: Query<'w, 's, (&'static mut Transport, &'static LinkEntities, Has<Connected>)>,
+                                   links: Query<'w, 's, (&'static mut Transport, &'static LinkEntities, Has<Client>), With<Connected>>,
                                    replicon: RepliconMapParam<'w, 's>, writer: Local<'s, Writer> }
 impl MessageSender<'_, '_> {
-    pub fn send<M: Message, C: Channel>(&mut self, message: &M, links: impl IntoIterator<Item = Entity>);
-    pub fn send_with_priority<M: Message, C: Channel>(&mut self, message: &M, links: impl IntoIterator<Item = Entity>, priority: f32);
+    pub fn send<M: Message, C: Channel>(&mut self, message: &M, links: impl EntitySet);     // one link: `[link]`
+    pub fn send_with_priority<M: Message, C: Channel>(&mut self, message: &M, links: impl EntitySet, priority: f32);
 }
 // net-messages/src/link_entities.rs
 #[derive(Component, Debug, Default)]
@@ -530,7 +539,9 @@ pub struct LinkEntities(RemoteEntityMap);                  // private; insert an
 pub enum ReceiveMapView<'a, 'w, 's> { Trusted { .. }, Checked { link: Entity, replicated: &'a Query<'w, 's, (), With<Replicated>> } }
 ```
 `MessageReceiver<M>` stays a component, and `add_direction` makes it a required component of the receiving side as
-it makes nothing of the sending side: a link spawns with every receiver it will hold. `EventSender`, `QueuedSender`,
+it makes nothing of the sending side: a link spawns with every receiver it will hold. A caller that holds the
+world and no system runs one that takes the param, through `run_system_cached_with`, as the stack's observers do
+(`net-replication/src/replication_target.rs:128`); an observer takes the param as a system does. `EventSender`, `QueuedSender`,
 `SendQueue`, `MultiMessageSender` (it becomes `MessageSender`), `LinkMessages`, `EntityCheck`, `WireEntity`,
 `ErasedSerializeFns`, `TypedSerializeFns`, `receive_component_ids` and its `Arc` go.
 
@@ -546,6 +557,10 @@ pub(crate) type AnyReplicated = (With<Replicated>, Allow<Disabled>);
 #[derive(Component, Default)]
 #[component(immutable)]
 struct ToSenders;
+// net-replication/src/replication_sender.rs
+#[derive(Component, Debug, Default)]
+#[component(immutable)]                                    // `VisibilityFilter::ClientComponent` asks for it; a unit has nothing to mutate
+pub struct ReplicationSender;
 impl VisibilityFilter for ToSenders {
     type ClientComponent = ReplicationSender; type Scope = Entity;
     const LIFETIME: ScopeLifetime = ScopeLifetime::WhileVisible;
@@ -558,14 +573,19 @@ impl ComponentScope { pub fn of<B: Bundle>(world: &mut World) -> Self; }
 pub const STACK_FILTER_SCOPES: usize = 3;                  // Replicate, PredictionTarget, ToSenders; each opt-in plugin adds its own
 // net-replication/src/confirmed_tick_map/mod.rs
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct ConfirmedTickFaults { pub invalid_userdata: u64, pub unmapped_confirms: u64, pub unmapped_messages: u64,
-                                 /// Values and diffs of a replicated component that did not decode.
-                                 pub undecodable_values: u64 }
+pub struct ConfirmedTickFaults { pub invalid_userdata: u64, pub unmapped_confirms: u64 }   // what the map's observers count
+// net-replication/src/receive_faults.rs
+/// What a write function counts of a peer's data: a message no userdata named, a value or a diff that did not
+/// decode. It lives in Replicon's `ReplicationStorage::global`, the one place a write reaches mutably: a write
+/// reads the world shared, and the storage is out of the world while Replicon applies a message.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ReceiveFaults { pub unmapped_messages: u64, pub undecodable_values: u64 }
+impl ReceiveFaults { pub(crate) fn of<'a>(ctx: &'a mut WriteCtx<'_>) -> &'a mut Self; }       // ctx.storage.global.get_or_default()
 #[derive(Resource, Debug, Default)]
 pub struct ConfirmedTickMap { applying: Option<ConfirmedTick>,      // the message Replicon applies now, as its userdata named it
                               window: VecDeque<(RepliconTick, NetTick)>, last_confirmed: Option<ConfirmedTick>, faults: ConfirmedTickFaults }
 impl ConfirmedTickMap { pub fn message_tick(&self, tick: RepliconTick) -> Option<NetTick>;   // applying.filter(|a| a.replicon_tick == tick)
-                        pub fn protocol_faults(&self) -> u64; }                               // the four counts
+                        pub fn protocol_faults(&self) -> u64; }                               // its two counts; `unlink_faulty_server` adds `ReceiveFaults`'s two
 // net-replication/src/delayed_despawn.rs
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DelayedDespawn { tick: NetTick, message_tick: RepliconTick }
@@ -612,7 +632,7 @@ impl SyncController {
 }
 // net-sync/src/remote_timeline.rs
 #[derive(Resource, Clone, Copy, Debug)]
-pub struct RemoteTimelineSetup { pub step: PositiveTickSpan }     // how far a sample may lie from the estimate before it steps; default 2 ticks
+pub struct RemoteTimelineSetup { pub step: PositiveTickSpan }     // the least distance of a sample from the estimate that steps it; default 2 ticks
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RemoteCorrection { First, Slewed, Stepped(TickSpan) }
 #[derive(Component, Debug)]
@@ -623,14 +643,18 @@ impl RemoteTimeline {
     pub const fn current_estimate(&self) -> TickInstant;
     /// The instant of the newest state the client can hold: the present less the one-way latency.
     pub fn newest_data(&self, estimate: LinkEstimate, rate: TickRate) -> TickInstant;
+    /// Steps to a sample farther from the estimate than `max(step, 4 × jitter)`; slews to a nearer one by the EMA.
+    /// `None` for a packet older than the last it took.
     pub(crate) fn update(&mut self, remote: TickInstant, estimate: LinkEstimate, rate: TickRate, step: PositiveTickSpan) -> Option<RemoteCorrection>;
 }
 // net-sync/src/local_timeline_sync/mod.rs
 #[derive(Resource, Debug)]
 pub struct LocalTimelineSync { controller: SyncController, input_delay_ticks: u16, link_input_delay_ticks: u16 }
 ```
-The estimate owns its error: it steps past `step` and slews inside it, and it gives its two consumers the two
-instants they need. `SyncSystems::Sync` runs under `.run_if(not(virtual_time_paused))`, once, for both sync
+The estimate owns its error: it steps past `max(step, 4 × jitter)` and slews inside it, so what the link measures
+as noise never steps it, and it gives its two consumers the two instants they need. Its observer logs a `Stepped`
+at `debug` and nothing else reads the return: a sync timeline whose error then passes `max_error_margin` resyncs,
+as it does today. `SyncSystems::Sync` runs under `.run_if(not(virtual_time_paused))`, once, for both sync
 systems. `update_virtual_time` is the one writer of `Time<Virtual>`'s speed (`set_relative_speed(factor)`);
 `ComposedSpeed` goes. `net-timeline`'s `Timeline<T>`, `TimelineSetup`, `NetworkTimeline` and `net-sync`'s
 `TimelineSync`, `SyncSample`, `SyncHysteresis`, `RemoteEstimate` go.
@@ -642,7 +666,7 @@ systems. `update_virtual_time` is the one writer of `Time<Virtual>`'s speed (`se
 #[derive(Resource, Clone, Copy, Debug, Reflect)]
 pub struct InterpolationSetup { min_delay: Duration, send_interval_ratio: f32, sync: SyncSetup }
 impl InterpolationSetup {
-    /// Panics unless `send_interval_ratio` is finite and not negative.
+    /// Panics unless `send_interval_ratio` is finite and not negative. The default ratio is 2.0.
     pub fn new(min_delay: Duration, send_interval_ratio: f32, sync: SyncSetup) -> Self;
     /// `max(max(send_interval, one tick) * ratio, min_delay)`, in ticks.
     pub(crate) fn delay(&self, send_interval: Duration, rate: TickRate) -> TickSpan;
@@ -756,18 +780,23 @@ pub(crate) enum LobbySeat { Player(Delegation), Spectator(Watching) }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Inputs { Taken, Refused }
 /// The one fact of a server link's place in the session. Immutable: a change is an insert, and its hooks write
-/// what follows from it — `Joined`, `Viewer`, the slot's entry in `PlayerSlotLinks` — and retire what the old
-/// seat wrote. An insert of a seat equal to the one held is skipped by `Seat::set`.
+/// what follows from it (`Joined`, `Viewer`, the slot's entry in `PlayerSlotLinks`) and retire what the old seat
+/// wrote. The observer `Seat::tell` then sends the link its `MatchStart` or `WatchStart`, built from the session:
+/// a hook has the deferred world and no system parameter to send with.
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 #[component(immutable, on_insert = Seat::derive, on_replace = Seat::retire)]
 pub(crate) enum Seat {
-    Offered(Offered),                                      // Offered { challenge, binding, first }
+    Offered(Offered),                                      // as today; its `sent` goes only if the stack test of *Server session state* holds
     Lobby(LobbySeat),
     Player { slot: PlayerSlot, team: Team, inputs: Inputs },
     Spectator(Watching),
     Dismissed(Dismissing),                                 // with its JoinError or close code
 }
-impl Seat { pub(crate) fn set(link: &mut EntityCommands<'_>, seat: Seat); }
+/// Takes the seat unless the link holds an equal one. The one way a seat is set: `commands.entity(link).queue(seat)`
+/// from a system, `seat.apply(world.entity_mut(link))` from the world.
+impl EntityCommand for Seat { fn apply(self, link: EntityWorldMut<'_>); }
+impl Seat { fn tell(insert: On<'_, '_, Insert<Seat>>, seats: Query<'_, '_, &Seat>, session: Res<'_, ServerSession>,
+                    log: Res<'_, Session>, sender: MessageSender<'_, '_>); }
 ```
 `Offered`, `Joined`'s insert, `PlayerLink`, `Refused`, `Dismissing` as loose components and `Lobby.joined` go:
 `Joined` (the input channel's gate), `Viewer` (Replicon's client component) and `Rooms` stay as what `Seat::derive`
@@ -835,7 +864,8 @@ struct FilterKind { filter: ComponentId, settle: fn(&mut EntityWorldMut<'_>, &Vi
 impl<K: FilteredKind> DataFilter<K> { /// Writes the filter its entity's owner and team give now, unless it holds that one.
                                       fn settle(entity: &mut EntityWorldMut<'_>, visibility: &Visibility); }   // DataFilter<K>: PartialEq
 // net/src/sim_client/pending_orders.rs
-pub struct PendingOrders { queue: VecDeque<Pending> }      // at most ORDERS_MAX; a push past it drops the oldest and logs once
+pub struct PendingOrders { queue: VecDeque<Pending>, max: usize }   // `max`: what the server takes in a second, `terms.inputs.max_per_tick` × the
+                                                                    // rate, set by `JoinState::start`; a push past it drops the oldest and logs once
 #[derive(SystemParam)]
 pub(crate) struct OrderSend<'w> { /* the seven resources `send_orders` reads */ }
 // net/src/local/local_server/mod.rs
@@ -918,17 +948,18 @@ Client app, main thread: World                                     ownership
 ├─ owns ChannelRegistry ── owns TypeMapper<ChannelTypeId, RegisteredChannel>
 ├─ owns MessageRegistry ── owns TypeMapper<MessageTypeId, RegisteredMessage> ── owns ErasedCodec (Box)
 ├─ owns ConfirmedTickMap, PreSpawnedReceiver, DeferredEntityCommands
+├─ owns Replicon's ReplicationStorage ── owns ReceiveFaults (in `global`; borrowed &mut by a write through its WriteCtx)
 ├─ owns RollbackCheck, RollbackCheckState, ReplaySpawns, Rollback (while one runs)
 ├─ owns PredictionRegistry ── owns RuleInstalls, PredictionFns (Box)
 ├─ owns InterpolationRegistry ── owns RuleInstalls, Vec<RegisteredRule> ── owns RuleFilter, RuleWork ── owns InterpolationFn (Box)
 ├─ owns InterpolationHolders ── owns RuleSets, NewArchetypes; borrows &InterpolationRegistry, &Archetypes for one refresh
 ├─ owns FrameRegistry, FrameHolders (the same pair)
 ├─ owns FrameWake ── shared Arc<Signal> ══ each IO thread
-├─ owns JoinState, PendingOrders (≤ ORDERS_MAX)
+├─ owns JoinState, PendingOrders (≤ a second of the server's intake; the oldest dropped past it)
 └─ entity: the client link
    ├─ owns Endpoint<Io>
    │  ├─ shared Arc<EndpointRuntime<Io, Entity>> ══ the IO thread
-   │  └─ owns Driver<Io>: Inline(Pass<Io>) | Thread(Worker)
+   │  └─ owns Driver<Io>: Frame(Pass<Io>) | Thread(Worker)
    ├─ owns Link ── owns PacketSessionQueues     borrowed &mut by frame_start / frame_end through Host::queues, under the core's lock
    ├─ owns Transport ── owns Channels, Option<ProtocolCheck>
    │  ├─ owns SendSide ── owns ChannelSlots<ChannelSender>, UnsettledPackets, PacketBuilder, Heartbeat
@@ -946,10 +977,10 @@ EndpointRuntime<Io, C>                                              crossed by t
 │  │     client: ClientSide ── owns Option<Attempt> ── owns HandshakeTransport, ClientPhase
 │  ├─ owns peers: Vec<Option<Peer<C>>> ── owns PacketSession ── owns PathState, SentPackets, ReceivedWindow, inbox (≤ 64), handed (≤ 64)
 │  │                                  └─ owns Carry<C>: the carrier is the host's handle (an Entity)
-│  ├─ owns routes: Routes ── handle slot → peers
-│  ├─ owns timers ── handle PeerKey → peers
-│  ├─ owns news: VecDeque<News<C>>, outbound: Vec<Outbound>, conditioner: Option<LinkConditioner<Datagram>>
-├─ shared io: Io::Handle        UdpIo: the wake; EmulatedWires: Arc<Mutex<Vec<EmulatedIo>>> + Arc<Signal>
+│  ├─ owns routes: Routes ── handle slot → peers          removed where its peer ends, so none is stale
+│  ├─ owns timers ── handle PeerKey → peers               a stale key is caught by its id, which no later session of the slot shares
+│  ├─ owns news: VecDeque<News<C>> (≤ 2 a peer slot), outbound: Vec<Outbound> (≤ a frame of the windows), conditioner: Option<LinkConditioner<Datagram>>
+├─ shared io: Io::Handle        UdpIo: the wake; EmulatedWires: Arc<Mutex<Vec<EmulatedIo>>> (≤ one wire a client the host adds; emptied by each receive) + Arc<Signal>
 └─ owns local: SocketAddr
 
 IO thread (one an endpoint, on the OS clock)
@@ -964,7 +995,8 @@ Server app, main thread: World                                      (the clocks,
 ├─ owns ServerSession
 │  ├─ Lobby(Lobby) ── owns Offering ── owns SessionOffer ── owns SessionTerms
 │  ├─ Restoring(PendingRestore) | ReplayWaiting(PendingReplay)
-│  ├─ Live(LiveMatch) ── owns Offering, MatchClock, Receipts, PlayerSlotLinks ── handle PlayerSlot → link Entity (written by Seat's hooks alone)
+│  ├─ Live(LiveMatch) ── owns Offering, MatchClock, Receipts, PlayerSlotLinks ── handle PlayerSlot → link Entity (written by Seat's hooks alone:
+│  │                      a link that loses its seat or despawns retires its entry, so none is stale)
 │  ├─ Replay(ReplayMatch) ── owns Offering, MatchClock; shared Arc<Pace>
 │  └─ Ended(SessionEnd) ── owns Offering
 ├─ owns Session, BotDriver, Checkpoints, JournalWatch (the host's; inserted and removed by ServerSession::enter)
@@ -986,7 +1018,7 @@ Local server thread ── owns the server's App; shared Arc<AtomicBool> (stop),
 Stepper<S> (a test's thread)
 ├─ owns S: a tuple of layers
 ├─ owns ServerSlot: Built(ServerApp) | Running(ServerApp) | Stopped
-├─ owns Vec<ClientApp>, Seed
+├─ owns Vec<ClientApp>, Seed (the run's root: each link's seed is split from it)
 └─ shared EmulatedNetwork (Arc<Mutex<EmulatedNetworkState>>) ══ each app's EmulatedWires
 ```
 
@@ -1018,7 +1050,7 @@ in the scope.
 | `net-messages/src/serialize_fns.rs:19,167,199` | `Arc<dyn Any + Send + Sync>` | Replaced: `ErasedCodec { codec: Box<..> }`; one holder, and the `Clone` it served has no caller. |
 | `net-messages/src/message_registry/mod.rs:135,303`, `message_plugin/mod.rs:195` | `Arc<[ComponentId]>` | Replaced: receivers are required components, so no disconnect command needs their list. |
 | `net-messages/src/message_registry/tests.rs:212` | `&Cell<u32>` | Kept: one test's counter. |
-| `net-replication/src/confirmed_tick_map/mod.rs:50` | `unmapped_messages: AtomicU64` | Replaced: counted by the observer that holds the map mutably. |
+| `net-replication/src/confirmed_tick_map/mod.rs:50` | `unmapped_messages: AtomicU64` | Replaced: `ReceiveFaults` in Replicon's global storage, which a write function borrows mutably through its `WriteCtx`. |
 | `net-replication/src/deferred_entity_commands/mod.rs:189` | `SpareBuffers(SyncCell<Vec<..>>)` | Kept: one owner; the cell only makes the resource `Sync`. |
 | `net-replication/src/deferred_entity_commands/tests.rs:18` | `Counted(Arc<AtomicUsize>)` | Kept: a test's drop counter. |
 | `net-prediction/src/prediction_registry/mod.rs:30,38,51,147,182` | two `Arc<dyn Any + Send + Sync>` | Replaced: `Box`; one holder each. |
@@ -1056,7 +1088,7 @@ IO thread: EndpointRuntime::run(&self, origin: OsInstant, pass: Pass<Io>, host_w
    │  ├─ ServerEstablish::receive(now, datagram, &mut establishing)          net-udp: Admission::admit(ip, now) -> bool;
    │  │     HandshakeTransport::read(..) -> Result<bool, Alert>; secure_establishment::seal(&tls, keys) -> Option<RustlsSeal>
    │  ├─ PacketSession::receive(now, payload, path, &mut transmits) -> Received
-   │  │  └─ SentPackets::on_ack(ack, now, &mut path, &mut fates) -> AckReport → NewReno::on_ack(AckEvent)
+   │  │  └─ SentPackets::on_ack(ack, now, &mut path, &mut fates) -> AckReport → each packet: NewReno::on_acked(bytes, sent_at)
    │  ├─ PacketSession::on_path_validated(same_host)
    │  ├─ EndpointCore::poll_due(now, ..)                                    ends a session past its reach or its idle timeout
    │  └─ EndpointCore::take_outbound(&mut outbound)                          what the frame sealed since the last pass
@@ -1064,17 +1096,17 @@ IO thread: EndpointRuntime::run(&self, origin: OsInstant, pass: Pass<Io>, host_w
    └─ HoldRest.host_due → Signal::raise(host_wake)
 
 Frame start: Endpoint::receive (PreUpdate)                                   net-endpoint
-├─ Driver::Inline(pass) → EndpointRuntime::pass(clock.now(), pass)           the same pass, on a driven clock
+├─ Endpoint::drive: Driver::Frame(pass) on a driven clock → EndpointRuntime::pass(clock.now(), pass); on the OS's, the pass moves to its thread
 └─ EndpointRuntime::frame_start(&self, now, &mut EndpointHost)               one hold
    ├─ News::Linked → EndpointCore::carry(key, host.linked(key, address, mtu, binding)) -> Option<UnlinkReason>
-   ├─ News::Moved → host.moved(carrier, address);  News::Ended → host.ended(carrier, reason)
-   └─ each carried: EndpointCore::hand_over(now, key, host.queues(carrier))
+   ├─ News::Ended → host.ended(carrier, reason)
+   └─ each carried: host.moved(carrier, address) when the peer's address is not the one told; EndpointCore::hand_over(now, key, host.queues(carrier))
 
 Frame end: Endpoint::send (PostUpdate)
 ├─ EndpointRuntime::frame_end(&self, now, &mut EndpointHost)                 one hold
 │  └─ each carried: EndpointCore::take_over(now, key, queues) → PacketSession::take_over → NewReno::set_app_limited
 │     then IoHandle::wake() when datagrams wait or a deadline moved earlier  [I/O: one wake]
-└─ Driver::Inline(pass) → EndpointRuntime::pass(now, pass)
+└─ Driver::Frame(pass) → EndpointRuntime::pass(now, pass)
 
 Unlink of an endpoint's own entity: Endpoint::unlink (observer)
 └─ EndpointRuntime::stop(&self, now) → EndpointCore::stop(now) → Establish::abandon(now, &mut establishing); IoHandle::wake()
@@ -1090,16 +1122,20 @@ Receive: TransportPlugin::buffer_receive (PreUpdate)                         net
 
 Send: any system → MessageSender::send::<M, C>(&mut self, &message, links)   net-messages
 ├─ MessageCodec<M>::write(&message, &mut writer, &view)                      once for each distinct entity view
-└─ each link: Transport::send::<C>(&registry, bytes, priority) -> Result<(), SendError> → Channels::send(id, bytes, priority)
+└─ each connected link: Transport::send::<C>(&registry, bytes, priority) → Channels::send(id, bytes, priority) → SendSide.staged
+   a refusal: an unreliable message dropped; a reliable one sets `refused`, which TransportPlugin::buffer_send turns into Unlink
 Flush: TransportPlugin::buffer_send (PostUpdate) → Channels::flush(&mut queues, transport.gate(), at, now) → SendSide::flush
+       staged → each channel's sender, split at the fragment size of the `max_payload` read here → packets
 
 Replication receive: Replicon applies a message (PreUpdate)                  net-replication
 ├─ On<UserdataReceived> → ConfirmedTickMap.applying = Some(..)
-├─ each component: the stack's write fn → Err: ConfirmedTickFaults.undecodable_values += 1, then the error to Replicon
+├─ each component: the stack's write fn → ConfirmedTickMap::message_tick → None: ReceiveFaults::of(ctx).unmapped_messages += 1
+│                                          → a decode Err: ReceiveFaults::of(ctx).undecodable_values += 1, then the error to Replicon
 ├─ despawn fn → DelayedDespawn { tick, message_tick } on an interpolated entity
-└─ ClientReceivePlugin::unlink_faulty_server → ConfirmedTickMap::protocol_faults() → Unlink
+└─ ClientReceivePlugin::unlink_faulty_server → ConfirmedTickMap::protocol_faults() + ReplicationStorage.global's ReceiveFaults → Unlink
 
 Time: On<PacketReceived> → RemoteTimeline::update(remote, estimate, rate, step) -> Option<RemoteCorrection>    net-sync
+      Stepped → one `debug` line
 SyncSystems::Sync (PostUpdate, not while paused)
 ├─ LocalTimelineSyncPlugin::sync_timelines → SyncController::correct(&setup, deficit, error) -> SyncAdjustment → LocalTimelineShift
 └─ InterpolationTimelinePlugin::sync_timeline → RemoteTimeline::newest_data(estimate, rate) → InterpolationSetup::delay(interval, rate)
@@ -1115,8 +1151,9 @@ Rollback: RollbackSystems::Check (PreUpdate)                                 net
 Server joins: Admission::take_joins (Update, in each phase that admits)      net
 ├─ Offering::check_all(joins, &mut checked)
 ├─ Places::player(link, delegation) | Places::watch(link, teams, &mut watching) -> Result<Seat, JoinError>
-└─ Seat::set(link, seat) → on_replace: Seat::retire; on_insert: Seat::derive (Joined, Viewer, the slot's entry; MatchStart or WatchStart
-   through MessageSender::send)
+└─ commands.entity(link).queue(seat) → Seat::apply: skipped when the link holds an equal seat; else the insert
+   ├─ on_replace: Seat::retire; on_insert: Seat::derive (Joined, Viewer, the slot's entry)
+   └─ On<Insert<Seat>>: Seat::tell → MessageSender::send (MatchStart or WatchStart, from the session's log and clock)
 Server tick: run_sim_tick (FixedUpdate, run_if ServerSession::is_live) → SimTick from MatchClock::sim_tick(LocalTimeline::tick())
 Server phase: ServerSession::open_waiting(world) → LiveMatch::begin | ReplayMatch::begin -> Result<_, MatchBeginError> → ServerSession::enter
 
@@ -1138,14 +1175,14 @@ Test seams
 The crate graph keeps every edge and gains none: `RuleInstalls` sits in `net-replication`, which `net-prediction`,
 `net-interpolation` and `net-frame-interpolation` depend on; `RuleFilter`, `RuleSets`, `NewArchetypes` in
 `net-frame-interpolation`, which `net-interpolation` depends on; `TypeMapper<K, V>` stays in `net-core`;
-`ComponentScope` in `net-replication`, which `net` depends on; `Seed` in `sim/math`, which `net-emulator`
-depends on. No crate cycle exists today and none is added. Inside `net`, the one module cycle (a child of
+`ComponentScope` in `net-replication`, which `net` depends on; `Seed` in `net-emulator`, which `net-stepper` and
+`net-stack` depend on. No crate cycle exists today and none is added. Inside `net`, the one module cycle (a child of
 `sim_server` importing its parent's private items) ends with the split below.
 
 ```
 net-bytes        var_int/ (VarInt, VarIntRange)   byte_arena/ (ByteArena, Current)
 net-core         net_tick.rs (private field)   type_mapper.rs (TypeMapper<K, V>, Registered)   peer_id.rs (+ Session)
-net-emulator     + wire_clock.rs   + probability.rs   link_conditioner.rs (LinkConditioner, Admitted)
+net-emulator     + wire_clock.rs   + probability.rs   + seed.rs   link_conditioner.rs (LinkConditioner, Admitted)
 net-packets      + path_state.rs   datagram_io.rs (DatagramIo, IoHandle)   endpoint_runtime/ (EndpointRuntime, Pass, Host)
                  endpoint_core/ (EndpointCore, Peer, Carry, Routes, News)   fixtures/ (PlainHost: a Host; one scripted establishment)
 net-udp          secure_establishment/ + handshake_transport.rs; server_side.rs (ServerSide, Pending, PendingHandshakes, ServerPhase,
@@ -1160,7 +1197,7 @@ net-channels     channels/mod.rs (Channels)   + channels/send_side.rs   + channe
 net-transport    transport/ (Transport: private fields)   − protocol_check as a component
 net-messages     message_sender.rs (the system param)   + link_entities.rs
                  − event_sender.rs, send_queue.rs, multi_message_sender/, link_messages.rs, entity_check.rs, wire_entity.rs
-net-replication  + any_replicated.rs   + to_senders.rs   + component_scope.rs   + rule_installs.rs
+net-replication  + any_replicated.rs   + to_senders.rs   + component_scope.rs   + rule_installs.rs   + receive_faults.rs
                  server_bridge_plugin/, client_bridge_plugin/, server_send_plugin/, client_receive_plugin/, hierarchy_send_plugin/{mod,tests}.rs
                  − app_filter_ext.rs, detached_bit.rs, client_replicon_plugin/, client_replication_plugin.rs, server_replicon_plugin/
 net-timeline     rollback.rs (Rollback::within)   − timeline.rs, timeline_setup.rs, network_timeline.rs
@@ -1179,7 +1216,6 @@ net              sim_server/ + seat.rs, server_session.rs, admission.rs, input_r
                              − door.rs, replay_door.rs, server_match.rs
                  sim_client/ + join_link.rs, pending_orders.rs, predicted_tick.rs, received_tick.rs, client_reports.rs
 net-stepper      layer.rs (Layer; − stack.rs)   stepper/ (Stepper, ServerSlot)
-sim/math         rng/seed.rs (Seed)
 ```
 
 ### Agreement
@@ -1198,6 +1234,10 @@ sim/math         rng/seed.rs (Seed)
 - One thing changes meaning between today and the target and is stated here once: `IoHandle::wake` after
   `frame_end` is the send's trigger on the OS clock, where today the frame sends itself and wakes only for a
   deadline it moved.
+- What a hook cannot do, an observer does: `Seat::derive` and `Seat::retire` take the deferred world and write
+  components and the slot table; `Seat::tell`, which needs `MessageSender`, is an observer.
+- A write function's mutable state is in Replicon's storage: `ReceiveFaults::of` takes the `WriteCtx` every write
+  function is given, and no write reaches a resource mutably.
 
 ### Decisions
 
@@ -1210,17 +1250,28 @@ review.
   advertised receive room as QUIC's `MAX_DATA` (RFC 9000 §4), which bounds the receiver's memory but not what one
   64-bit ACK can name; ACK ranges, which packet-session.md already refuses, and which is the option to reopen if a
   measured bulk transfer needs more.
-- **Whether the sender was limited is a fact of the send.** `set_app_limited` at the end of each `take_over`, one
-  `AckEvent` an ACK. Refused: the test inside `on_acked`, which reads the bytes in flight as one ACK lowers them.
-  Source: [RFC 9002](https://www.rfc-editor.org/rfc/rfc9002) §7.8 and Appendix B.5; quinn-proto, whose
-  `poll_transmit` sets `self.app_limited = buf.is_empty() && !congestion_blocked` and whose `Controller::on_ack(now,
-  sent, bytes, app_limited, rtt)` takes it ([congestion.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/congestion.rs)).
+- **Whether the sender was limited is a fact of the send.** `set_app_limited` at the end of each `take_over`, read by
+  `on_acked` for each acknowledged packet. Refused: the test inside `on_acked`, which reads the bytes in flight as
+  one ACK lowers them; one summed event an ACK, which neither RFC 9002's `OnPacketAcked` nor quinn does, and which
+  would have to split an ACK that crosses the slow start threshold. Source: [RFC 9002](https://www.rfc-editor.org/rfc/rfc9002)
+  §7.8 ("When bytes in flight is smaller than the congestion window and sending is not pacing limited, the congestion
+  window is underutilized") and Appendix B.5 (`if (IsAppOrFlowControlLimited()) return`, for each packet); quinn-proto,
+  whose `poll_transmit` sets `self.app_limited = buf.is_empty() && !congestion_blocked` and whose acknowledgement of
+  each packet passes it to `congestion.on_ack` ([connection/mod.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/connection/mod.rs)).
 - **A path to another host starts its RTT and window again.** Refused: keeping both across any move, which calls
   packets lost on a slower path before their ACKs can arrive. Source: [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000)
-  §9.4; quinn-proto's `PathData::new` (`rtt: RttEstimator::new(config.initial_rtt)`, a freshly built controller)
-  against `PathData::from_previous` (`rtt: prev.rtt`, `prev.congestion.clone_box()`)
-  ([paths.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/connection/paths.rs)); that `migrate`
-  picks `from_previous` only for the same IPv4 host is *unverified* against the source text.
+  §9.4 ("an endpoint MUST immediately reset the congestion controller and round-trip time estimator for the new path
+  to initial values … unless the only change in the peer's address is its port number"); quinn-proto's `migrate`,
+  which keeps both through `PathData::from_previous` only where `remote.is_ipv4() && remote.ip() ==
+  self.path.remote.ip()` and builds `PathData::new` otherwise
+  ([connection/mod.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/connection/mod.rs)).
+- **The ACK delay's cap is 25 ms.** Chosen in review. The RTT estimator caps a peer's reported delay at the ACK-only
+  timer's 25 ms, and the design states what that costs: a peer acknowledges what its frame accepted, so against a
+  peer whose frame is longer the smoothed RTT is long by the mean excess, about 1 ms at 30 Hz, 6 ms at 20 Hz and
+  28 ms at 10 Hz, which slows loss detection and loses nothing. Reopened when a server runs under 25 Hz. Refused:
+  the cap sent in the establishment, QUIC's `max_ack_delay` (RFC 9000 §18.2, *unverified*), a wire change for a
+  value a client's changing frame rate would outdate; no cap, which RFC 9002 §5.3 keeps against a peer that
+  over-reports.
 - **The pass owns the IO.** `DatagramIo` takes `&mut self`; other threads hold an `IoHandle`. This carries out
   packet-session.md, "The IO thread sends, planned", and names what that decision leaves unsaid: once one thread
   sends, the trait's `&self` and `Sync` guard nothing. Refused: `&self` with a `Reader` and a `Sender` scratch a
@@ -1237,7 +1288,8 @@ review.
   ChaCha20-Poly1305, which rustls's QUIC check does not allow (`ClientConfig::check_quic` needs the provider's
   initial suite, `rustls-0.23.48/src/client/client_conn.rs:428-439`).
 - **The mapping's nonce is the mapper's, and the epoch is read.** Source: [RFC 6887](https://www.rfc-editor.org/rfc/rfc6887)
-  §11.3 (a request whose nonce differs from a live mapping's is refused `NOT_AUTHORIZED`), §11.4 (a reply is
+  §11.3 (in the Simple Threat Model a request whose nonce differs from a live mapping's "MUST be rejected with a
+  NOT_AUTHORIZED error"), §11.4 (a reply is
   matched by protocol, internal port and nonce), §14.1.3 (the client listens on 224.0.0.1:5350 and maps again on an
   epoch that went back). How many routers enforce the nonce is *unverified*.
 - **The UPnP agent takes no proxy.** `Agent::config_builder().proxy(None)`: ureq's default is
@@ -1246,15 +1298,16 @@ review.
   is today's four call sites and their one omission. Practice the design already cites for its budget:
   GameNetworkingSockets' `RecvBufferSize`, ENet's `maximumWaitingData`, QUIC's connection flow control; that each
   refuses a unit whole is *unverified*.
-- **One send route, at the call.** `MessageSender` is a system param that serializes and buffers on the link's
-  channel when called, for one link or many; this is today's `MultiMessageSender`, the batch, with the single link
-  its special case. It replaces transport.md's "A queued message keeps its channel's type until the flush" and the
-  staged `Vec`: the channel's own queue is still "a `Vec` in the `Transport`". Refused: a queue a type drained in
-  list order, which is today's defect; one queue a link in a second component, which every `send` would have to
-  borrow beside the sender; a sequence stamp from a shared counter, hidden shared state. bevy_replicon sends
-  through Bevy's `Messages<M>`, a queue a type, and binds a type to one channel
-  (`bevy_replicon-0.45.11/src/shared/message/client_message.rs:40`), so it has no order across types to keep; that
-  renet and GameNetworkingSockets buffer at the call is *unverified*.
+- **One send route, at the call.** Chosen in review. `MessageSender` is a system param that serializes when called
+  and stages the bytes in the link's `Transport`, in call order, for one link or many: today's `MultiMessageSender`,
+  the batch, with the single link its special case. It replaces transport.md's "A queued message keeps its channel's
+  type until the flush", whose "A sender is a component, with no registry when it queues" no longer holds;
+  transport.md's "A link's `Channels` queue its sends in a `Vec`" stays, and that `Vec` is where a message waits for
+  the flush. Refused: typed senders with a stamp from a per-link counter, which makes each send borrow two
+  components, merges every queue a link each frame and keeps the second route; order within one type only, which is
+  bevy_replicon's, where a type is bound to one channel (`bevy_replicon-0.45.11/src/shared/message/client_message.rs:40`),
+  and which lets a new type on a shared channel break an order silently. That ENet and GameNetworkingSockets queue
+  on the connection at the call is *unverified*.
 - **A receiver is a required component of its side.** Refused: the insert at the first message, which costs an
   archetype move a type at a frame a peer picks, against the Direction's "an entity spawns whole".
 - **`Server` is a marker and `Links` the relationship target.** Source: Bevy removes a target whose collection
@@ -1270,17 +1323,30 @@ review.
   pins the count. Refused: merging two data kinds into one filter, which frees a bit at the price of a mode that
   cannot set them apart; it is the option left when the 32 are spent. Source:
   `bevy_replicon-0.45.11/src/server/visibility/registry.rs:60`.
-- **The remote estimate steps past a threshold and slews inside it.** Default two ticks. Refused: the EMA alone,
-  which trails a standing server by nine to forty-nine sample intervals. Source:
-  [RFC 5905](https://www.rfc-editor.org/rfc/rfc5905) §11.2.3 (slew under the step threshold, step above it), which
-  time.md already cites for the local timeline.
+- **The remote estimate steps past a threshold and slews inside it.** The threshold is `max(step, 4 × jitter)`,
+  `step` two ticks by default: a sample farther than four times the measured jitter is not noise. Refused: the EMA
+  alone, which trails a standing server by nine to forty-nine sample intervals; a threshold in ticks alone, which
+  noise passes at a high tick rate on a link with jitter; a pause of the estimate with `Time<Virtual>`, which is
+  exact for a local match and wrong for a client that pauses beside a server that runs. Source:
+  [RFC 5905](https://www.rfc-editor.org/rfc/rfc5905) §5 (the clock is adjusted gradually "if the adjustment is less
+  than a designated threshold", and set "if above the threshold") and §11.2.3 ("STEP means the offset is … greater
+  than the step threshold … the clock is stepped to the correct offset"); [RFC 6298](https://www.rfc-editor.org/rfc/rfc6298)
+  §2.3, whose `max(G, K·RTTVAR)` with `K = 4` is the same bound of noise, a floor or four deviations (*unverified*:
+  quoted from memory). The project's own precedent is time.md, "A client behind steps, a client ahead slews".
 - **The interpolation objective is anchored to the newest data.** `newest_data − (delay + margin)`, the delay from
   `max(send interval, one tick)`. Refused: the estimate of the server's present as the anchor, which is `RTT/2`
   ahead of any state the client holds. Source: Netcode for Entities, which presents an interpolated object "in a
   state it has received data for" with a delay from "round trip time, jitter and packet arrival rate"
   ([Time synchronization](https://docs.unity3d.com/Packages/com.unity.netcode@1.2/manual/time-synchronization.html));
-  [Entity interpolation](https://www.gabrielgambetta.com/entity-interpolation.html). The ratio 1.2 leaves no room for
-  one lost update; time.md states why, or takes a ratio that does.
+  [Entity interpolation](https://www.gabrielgambetta.com/entity-interpolation.html) ("show the other players in the
+  past").
+- **The interpolation delay is two send intervals.** Chosen in review. `send_interval_ratio` defaults to 2.0, so one
+  lost update still leaves a successor to interpolate to. Cost: an interpolated entity is drawn 27 ms later at 30 Hz
+  than at 1.2, 13 ms later at 60 Hz. Refused: 1.2, the default until now, with no reason recorded, at which each
+  lost update stops an entity for 0.8 of an interval and then snaps it; a delay that follows the link's measured
+  loss, as Netcode for Entities computes its own "by taking into account round trip time, jitter and packet arrival
+  rate", which adds an estimator and a delay that moves during a match. That the Source engine's default
+  `cl_interp_ratio` is 2 for this reason is *unverified*: its wiki refused the fetch.
 - **Each timeline is a concrete struct that owns a `SyncController`.** Refused: `Timeline<T>` and the two traits,
   which no bound names. Source: [Rust API Guidelines, C-DEREF](https://rust-lang.github.io/api-guidelines/predictability.html).
   layering.md's "The link estimator and the timeline controller stay in `net-sync`" is kept.
@@ -1303,14 +1369,43 @@ review.
   (`bevy_app-0.20.1/src/plugin.rs:126-175`). testing.md's "Each layer's `internals` gives its stack on the one
   below" is kept: the stack is still given, as a list in place of a call chain. Refused: delegation, whose diamond
   needs the guards api.md refuses for production.
-- **A stream's seed is drawn from its parent's.** Refused: `seed + i` and `seed ^ k` on a generator whose state is
-  its seed. Source: rand_core's seeding note, "low Hamming Weight numbers like 0 and 1 can be used and should still
-  result in good, independent seeds" (`rand_core-0.9.5/src/lib.rs:452-457`); SplitMix's `split` (Steele, Lea, Flood,
-  OOPSLA 2014) is *unverified*.
-- **A value from the wire or from a setup is checked where it enters.** `MatchClock`, `PacketSessionSetup`,
-  `SyncSetup`, `InterpolationSetup`, `VarInt`, `Probability`, each through one constructor. Source: quinn-proto's
-  `VarInt::from_u32(x: u32) -> Self` and `from_u64(x: u64) -> Result<Self, VarIntBoundsExceeded>`
+- **A stream's seed is drawn from its parent's, and a seed is spent once.** `Seed::split` gives a child the next
+  word of a SplitMix64 at the parent, so children are points the output function scatters over the one cycle of
+  2^64 states: two streams of L draws overlap with a chance near 2L / 2^64. `Seed` has no `Clone` and no arithmetic.
+  Refused: `seed + i` and `seed ^ k` on a generator whose state is its seed; a second gamma for each child, as
+  Java's `SplittableRandom` keeps, which the project's `SplitMix64`, pinned to the reference words, has no place
+  for. Source: the Rand book, which recommends a seed made from "a smaller key plus a stream counter" only "with
+  cryptographic PRNGs" ([Parallel RNGs](https://rust-random.github.io/book/guide-parallel.html)); Java's
+  `SplittableRandom::split`, which "constructs and returns a new SplittableRandom instance that shares no mutable
+  state with the current instance" ([javadoc](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/SplittableRandom.html)).
+- **A value from the wire is checked into an error, and a setup into a panic.** `MatchClock::new` and `VarInt`'s
+  `TryFrom<u64>` return their error, as a peer's data may be anything; `PacketSessionSetup::new`, `SyncSetup::new`,
+  `InterpolationSetup::new` and `Probability::new` panic in every build, as code builds them and a refused value is
+  its bug, at compile time where the setup is a constant. Refused: a `SetupError` each caller would `expect`.
+  Source: quinn-proto's `VarInt::from_u32(x: u32) -> Self` and `from_u64(x: u64) -> Result<Self, VarIntBoundsExceeded>`
   ([varint.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/varint.rs)).
+- **What follows from a seat is written by its hooks, and told by an observer.** `Seat::derive` and `Seat::retire`
+  write the components and the slot's entry a seat implies; `Seat::tell`, an observer of its insert, sends the
+  `MatchStart` or `WatchStart`, since a hook has the deferred world and no system parameter. The seat is set through
+  its `EntityCommand`, which skips an equal one. Refused: the send by each caller that places a link, which is
+  today's three doors; a command the hook queues to run a system, a second hop for what an observer is.
+- **A write function counts a peer's faults in Replicon's storage.** `ReceiveFaults` is a value of
+  `ReplicationStorage::global`, which each write borrows mutably through its `WriteCtx`. Refused: an atomic in a
+  resource the write reads shared, today's form, a mutation the borrow does not show; a count in
+  `ConfirmedTickMap` by its observers, which do not see a write's result. Source: the storage's own doc, "Storage
+  for data not tied to a specific entity" (`bevy_replicon-0.45.11/src/shared/replication/storage.rs:292`), and
+  `client.rs:148`, which takes the storage out of the world while a message applies.
+- **The frame holds the pass until a thread takes it.** `Driver::Frame(Pass)` is both "not yet driven" and "driven
+  by the frame", which differ only by the clock the frame reads each time. Refused: an `Option<Driver>` beside an
+  `Option<Pass>`, four states for two; the choice at construction, which would pass a clock through every caller
+  that builds an endpoint.
+- **A move is not news.** The host learns a peer's new address at the next `frame_start`, by comparison with the
+  one it was told. Refused: a `News::Moved` for each validated move, a queue a peer that keeps moving through a
+  stalled frame would grow.
+- **A matched pre-spawn is the server's entity.** A match takes it off `ReplaySpawns`, so no rollback despawns
+  it; the copy a replay then spawns at a tick the server already confirmed is expired by `expire_unmatched` at
+  its next run, which the schedule places after the replay in the same frame. Refused: a memory of matched
+  hashes, which the expiry makes needless.
 
 # Part 2: Plan
 
@@ -1323,8 +1418,8 @@ deletes it, and a batch with no item left is deleted with its heading.
 
 Files: `net-udp/src/secure_establishment/{mod,client_side,server_side,handshake_transport}.rs`, `net-udp/src/admission`,
 `net-udp/src/{tls_provider,server_trust,server_identity,certificate_chain,pinned_key_verifier}.rs`,
-`net-packets/src/{establish,endpoint_core,plain_establishment}`, `net-endpoint/src/endpoint/mod.rs` (`unlink`).
-Root causes: 1, 5.
+`net-packets/src/{establish,endpoint_core,plain_establishment}`, `net-endpoint/src/endpoint/mod.rs` (`unlink`),
+`docs/design/11-net-stack/{udp,connection}.md`. Root causes: 1, 5.
 
 - [ ] `net-udp/src/secure_establishment/client_side.rs:395-415` against `server_side.rs:567-570`. **Bug, verified.**
   The server refuses a handshake that did not negotiate ChaCha20-Poly1305; the client never asks, so a server that is
@@ -1353,6 +1448,8 @@ Root causes: 1, 5.
   Target: `Trust::WebPki(ServerName<'static>)`; one provider built by the identity or the trust.
 - [ ] No test replays a Retry token after its handshake ended, or presents a token from another address through
   `ServerSide` (`address_token.rs:140` covers the key alone). Target: both, as rows of the token test.
+- [ ] `docs/design/11-net-stack/udp.md`, `connection.md`: add the decisions *Both sides of a handshake end through
+  one `seal`* and *An unlink abandons an establishment, by a trait method with no default* of this proposal.
 
 ## Batch 2: Receive budget and the two sides of `Channels`
 
@@ -1432,8 +1529,8 @@ Root causes: 2, 3.
 - [ ] `new_reno/mod.rs:56-71`, called per packet from `sent_packets/mod.rs:171`. **Bug.** `on_acked` tests
   "window-limited" against the bytes in flight as they fall inside one ACK, so an ACK of ten 1,200-byte packets at a
   window of 12,000 grows it to 13,200 where RFC 9002 §7.3.1 gives 24,000; slow start is linear in ACKs. Target:
-  `NewReno::set_app_limited` at the end of `take_over`, `SentPackets::on_ack` sums an `AckEvent` and calls
-  `NewReno::on_ack` once. Test: ten packets, one ACK, window 24,000; the same with the frame app-limited, 12,000.
+  `NewReno::set_app_limited` at the end of `take_over`; `on_acked` reads it for each packet and no longer the bytes
+  in flight. Test: ten packets, one ACK, window 24,000; the same with the frame app-limited, 12,000.
 - [ ] `packet_session/mod.rs:462-466`, `received_window.rs:19,95-104`, `net-payload/src/packet_session_queues.rs:70-82`,
   `net-channels/src/channels/mod.rs:629-650`. **Bug.** The receiver keeps the payloads of 64 numbers a frame; the
   sender bounds a frame by bytes alone, so the 65th packet of a burst (a window past 78 kB, or three 60 Hz sender
@@ -1448,8 +1545,8 @@ Root causes: 2, 3.
   (initial values) and to another port (kept); an unanswered challenge leaves the window.
 - [ ] `packet_session_setup.rs:9-17`, `endpoint_core/mod.rs:202-205`, `packet_session/mod.rs:540,584-601`. **Bug.**
   `keep_alive: Duration::ZERO` makes `pass_holding` loop for good in a release build (a `Ping` flood) and poisons the
-  mutex in a debug build; `idle_timeout: Duration::MAX` panics in `Instant::add`. Target: `PacketSessionSetup::new ->
-  Result<_, SetupError>`, private fields. Test: each `SetupError` at its bound, and the two values either side.
+  mutex in a debug build; `idle_timeout: Duration::MAX` panics in `Instant::add`. Target: `PacketSessionSetup::new`, a
+  `const fn` that panics, private fields. Test: each bound builds, and the value one past it panics.
 - [ ] `packet_session/mod.rs:191-195,300-339`, `sent_packets/mod.rs:93`. **Bug.** The packet-number reach binds
   payloads only; control packets walk past 2^15 against a peer that never acknowledges, and `SentPackets.packets` has
   no bound. Target: a control send past the reach ends the session with `UnlinkReason::ProtocolViolation`. Test: a
@@ -1457,13 +1554,17 @@ Root causes: 2, 3.
 - [ ] `packet_session/mod.rs:239-247`. (suspected) `take_over` skips an accept it does not find with `continue`: a
   frame that broke the accept order has consumed a payload the session never acknowledges. Target: `debug_assert!`
   on the miss.
-- [ ] `packet_session/mod.rs:594-605`, `:511-513`, `rtt_estimator.rs:84,98-100`. Three departures from RFC 9002 and
-  RFC 9000 the design does not state: the probe timer runs while the loss timer is set (§6.2.1); an ACK of a number
-  never sent is dropped (RFC 9000 §13.1 makes it a violation); the 25 ms ACK delay is assumed though a peer's frame
-  under 40 Hz exceeds it on every frame, so the PTO can fire a spurious `Ping` and the smoothed RTT is long by the
-  mean of `max(delay − 25 ms, 0)`. Target: the probe timer armed only when no loss timer is; `ProtocolViolation` for
-  an ACK past `next_number`; `MAX_ACK_DELAY` becomes the peer's frame period, sent in the establishment's
-  parameters, or the design states the 25 ms as its choice.
+- [ ] `packet_session/mod.rs:594-605`, `:511-513`. Two departures from RFC 9002 and RFC 9000 the design does not
+  state: the probe timer runs while the loss timer is set (RFC 9002 §6.2.1: "The PTO timer MUST NOT be set if a
+  timer is set for time threshold loss detection"), and an ACK of a number never sent is dropped (RFC 9000 §13.1
+  makes it a violation). Target: the probe timer armed only when no loss timer is; `UnlinkReason::ProtocolViolation`
+  for an ACK past `next_number`. Tests: a pending loss timer leaves no probe deadline; an ACK of `next_number`
+  ends the session.
+- [ ] `rtt_estimator.rs:84,98-100`, `docs/design/11-net-stack/packet-session.md:145`. The 25 ms cap on a peer's ACK
+  delay is a constant, though a peer acknowledges only what its frame accepted: against a peer whose frame is longer
+  the smoothed RTT is long by the mean of `max(delay − 25 ms, 0)`, about 1 ms at 30 Hz, 6 ms at 20 Hz, 28 ms at
+  10 Hz. Target: no code change; packet-session.md gains the decision *The ACK delay's cap is 25 ms* of this
+  proposal.
 - [ ] `packet_session/tests.rs:282-316`. `an_accept_behind_the_window_is_skipped` passes 40 `Ping`s over a 64-number
   window, so it runs the accepted branch; the `false` arm of `is_new` has no test. Target: 65 `Ping`s, and the
   sender's fate is `Lost`.
@@ -1508,6 +1609,8 @@ Files: `net-port-map/src/{port_mapper,gateway,upnp_gateway,pcp_map,nat_pmp_map,c
 - [ ] `net-socket/src/udp_port.rs:34,55-59,95-99`: `PollMode::Oneshot` is taken only where `supports_level()` is
   false, which no supported platform returns. Target: `PollMode::Level`, `assert!(poller.supports_level())` in
   `bind`, no `mode` field.
+- [ ] `docs/design/11-net-stack/port-map.md`: add the decisions *The mapping's nonce is the mapper's, and the epoch
+  is read* and *The UPnP agent takes no proxy* of this proposal.
 
 ## Batch 5: Rollback
 
@@ -1532,10 +1635,10 @@ Root causes: 1, 2, 7, 8.
 - [ ] `rollback_plugin/mod.rs:772-788`, `rollback_check_state.rs:55-58`, `tests/pre_spawned.rs:244-315`. (suspected,
   traced) A matched pre-spawn stays on the replay list; a rollback to before its tick despawns the client's copy of
   a server entity, Replicon drops the mapping, and the replayed pre-spawn cannot match a spawn already consumed: the
-  entity never returns on this client. Target: a match takes the entity off `ReplaySpawns`; a replayed pre-spawn of
-  a hash a matched entity holds resolves to that entity. Test: the pinning test stops removing `PreSpawned` by hand
-  and asserts `client_copy(0, server_pre_spawn)` after the rollback. The second half is a decision for
-  replication.md.
+  entity never returns on this client. Target: a match takes the entity off `ReplaySpawns`; the copy the replay spawns is
+  expired by `expire_unmatched`, scheduled after the replay (the decision *A matched pre-spawn is the server's
+  entity*). Test: the pinning test stops removing `PreSpawned` by hand, asserts `client_copy(0, server_pre_spawn)`
+  after the rollback, and asserts that one entity holds the hash at the frame's end.
 - [ ] `locally_predicted.rs`, `rollback_plugin/mod.rs:235-250,284-294`. `LocallyPredicted { skip_despawn: bool,
   enable_rollback_after: u8 }` has a third outcome it does not name: one spawned outside `FixedMain` is neither
   despawned nor protected, keeps its live value through a rollback and is simulated again (a projectile at 3 ends at
@@ -1581,6 +1684,9 @@ Root causes: 1, 2, 7, 8.
   one constructor; the same three `set_marker_fns` calls twice; a forwarder with one caller; a module directory for a
   three-line `const fn`. Target: `CorrectionPolicy::exponential` alone; `set_receive_fns<C>(app, history, initial)`;
   `PredictionSetup::predicts`.
+- [ ] `docs/design/11-net-stack/replication.md`: add the decisions *A rollback is made inside its window, and the
+  check's decision is a pure function*, *Absence is seeded in both histories…* and *A matched pre-spawn is the
+  server's entity* of this proposal.
 
 ## Batch 6: Replication on Replicon
 
@@ -1592,8 +1698,9 @@ Files: `net-replication/src/{client_replicon_plugin,client_replication_plugin,se
   `history_diff_receiver/mod.rs:166,197,203`. **Bug.** A component or a diff that does not decode returns `Err` to
   Replicon, which logs one `error!` and drops the rest of the message; the updates channel is reliable, so the client
   stays linked with a world that differs from the server's for good. The doc of `unlink_faulty_server` promises the
-  unlink. Target: `ConfirmedTickFaults.undecodable_values`, counted where the stack's write function returns the
-  error. Test: an update with a truncated component unlinks the server.
+  unlink. Target: `ReceiveFaults` in Replicon's global storage, counted where the stack's write function
+  returns the error, and read by `unlink_faulty_server` beside the map's own. Test: an update with a truncated
+  component unlinks the server.
 - [ ] `despawn/mod.rs:25-27`, `net-interpolation/src/interpolation_plugin/mod.rs:77-89`. **Bug** (needs
   `Interpolated` entities, which no production caller makes yet). Replicon sends one despawn for a visibility loss
   and a real despawn; an entity hidden and shown again inside the interpolation delay is written into while its
@@ -1603,7 +1710,8 @@ Files: `net-replication/src/{client_replicon_plugin,client_replication_plugin,se
 - [ ] `server_replicon_plugin/mod.rs:145-191` (`:149`, `:168`), `:114-138`. **Bug.** The detach bit is a
   `VisibilityFilter` written by hand as three observers whose sweeps skip `Disabled` entities: a disabled rider is
   not hidden at a detach, and one hidden at the detach and disabled at the re-attach stays hidden for good. Target:
-  `ToSenders`. Test: a disabled twin beside each entity of the detach tests.
+  `ToSenders`, with `ReplicationSender` immutable as Replicon's `ClientComponent` asks. Test: a disabled twin beside
+  each entity of the detach tests.
 - [ ] `hierarchy_send_plugin.rs:93-108,147`, `interpolation_yield.rs:32-47`, `controlled_by.rs:53-63`,
   `client_replicon_plugin/mod.rs:225`, `inheritance_plugin/mod.rs:160-178,249-250,269-270` (the last suspected).
   **Bug.** Queries that must act on every replicated entity have no `Allow<Disabled>`: a disabled child never gains
@@ -1629,7 +1737,7 @@ Files: `net-replication/src/{client_replicon_plugin,client_replication_plugin,se
   `cleanup_despawned_pre_spawn` goes.
 - [ ] `confirmed_tick_map/mod.rs:42-50,119-132`. The tick of the message in hand is stored in a 256-entry window and
   searched back at each write, with a `late` slot for the one case the window misses and an `AtomicU64` because the
-  search runs under a shared borrow. Target: `ConfirmedTickMap.applying`.
+  search runs under a shared borrow. Target: `ConfirmedTickMap.applying`; the unmapped count moves to `ReceiveFaults`.
 - [ ] `deferred_entity_commands/mod.rs:19-20,85-88,164-166`. (failure mode suspected) "At most one insertion of a
   component in each apply" is a sentence: two inserts of one component reach Bevy as one bundle with the component
   twice, which panics inside the flush, and insert-then-remove leaves the component. Target: `apply_to`, last op
@@ -1645,6 +1753,9 @@ Files: `net-replication/src/{client_replicon_plugin,client_replication_plugin,se
   of its name. Target: one test with both halves.
 - [ ] `bench.rs:86-136`. The bench is one archetype, every entity visible to every client, so no cost this crate
   adds is measured. Target: a case with rooms and a predicted component. (Run only on request.)
+- [ ] `docs/design/11-net-stack/replication.md`: add the decisions *Every "this link, this entity" gate is a
+  Replicon filter…*, *The stack takes three of Replicon's 32 scopes…* and *A write function counts a peer's faults
+  in Replicon's storage* of this proposal.
 
 ## Batch 7: Timelines and sync
 
@@ -1657,8 +1768,9 @@ Files: `net-timeline/src/{timeline,timeline_setup,network_timeline}.rs`, `net-sy
   run). The estimate advances by real time and is corrected by an EMA alone (gain 1/10 to 1/50), so it follows a
   standing or jumped server with a lag of 9 to 49 sample intervals: a paused local match (every console match starts
   paused) leaves the client's estimate 0.9 s ahead at 100 Hz, read at the unpause as a step forward and then repeated
-  backward resyncs. Target: `RemoteTimelineSetup.step`, `RemoteCorrection`. Tests: a remote held still for 20
-  samples stays within one sample interval; a jump of 30 ticks is one `Stepped`.
+  backward resyncs. Target: `RemoteTimelineSetup.step`, `RemoteCorrection`, the threshold `max(step, 4 ×
+  jitter)`. Tests: a remote held still for 20 samples stays within the threshold; a jump of 30 ticks is one
+  `Stepped`; samples that scatter by three times the jitter step nothing.
 - [ ] `net-interpolation/src/interpolation_timeline/mod.rs:47-55`. **Bug** (latent: no production code registers a
   delayed rule). The objective trails the server's present by `delay + margin` with no latency term, but the newest
   data is `RTT/2` older: at 30 Hz and 2 ms of jitter the buffer runs dry for part of each interval past an RTT of 96
@@ -1694,9 +1806,13 @@ Files: `net-timeline/src/{timeline,timeline_setup,network_timeline}.rs`, `net-sy
   type). No test runs `sync_timelines` or `sync_timeline` as a system: the pause skip, a frame without a packet, the
   reset on a topology change, the interpolation slew and resync. `RttEstimatorEwma`: no lasting rise through the
   clamp, no fall. Target: those cases, on the concrete types.
-- [ ] `docs/design/11-net-stack/time.md`: add the decisions *The remote estimate steps past a threshold* and *The
-  interpolation objective is anchored to the newest data* of this proposal, and the reason for the ratio 1.2 or a
-  ratio that rides through one lost update.
+- [ ] `net-interpolation/src/interpolation_setup.rs:29`. The default ratio is 1.2: with one update lost the
+  neighbours are two intervals apart, and the buffer is dry for 0.8 of an interval. Target: 2.0 (the decision *The
+  interpolation delay is two send intervals*). Test: with every other update dropped, a history sampled at the
+  objective finds a successor at each frame.
+- [ ] `docs/design/11-net-stack/time.md`: add the decisions *The remote estimate steps past a threshold and slews
+  inside it*, *The interpolation objective is anchored to the newest data* and *The interpolation delay is two send
+  intervals* of this proposal.
 
 ## Batch 8: Server session state
 
@@ -1715,7 +1831,9 @@ new `seat.rs`, `server_session.rs`, `admission.rs`; `source/crates/session/host/
 - [ ] `net/src/sim_server/offering.rs:62-82,104,150-171`, `door.rs:200,245,280,297`, `lobby/mod.rs:349,405,419`,
   `replay_door.rs:138`, `spectators/mod.rs:80,97`, `mod.rs:483`. A link's seat is seven components and two table
   entries, each transition removing its own subset, so states no document names are built (a failed player link
-  keeps `Joined` and `Offered`; a refused link keeps `Offered`). Target: `Seat`.
+  keeps `Joined` and `Offered`; a refused link keeps `Offered`). Target: `Seat`, set through its `EntityCommand`;
+  `Seat::derive` and `Seat::retire` write what follows, `Seat::tell` sends the start. Tests: each transition leaves
+  exactly the components its seat implies; a link that despawns leaves no entry in `PlayerSlotLinks`.
 - [ ] `net/src/sim_server/mod.rs:148-149,169-176,186-189,200-213,263-264,294-308,511-534`,
   `sim_server_world/mod.rs:113-129,170`. The phase is a Bevy state plus fourteen optional resources, gated twice;
   an ended session is `Running` with a result in the log, so six systems carry `session_running` and `sim_tick_due`
@@ -1752,17 +1870,19 @@ new `seat.rs`, `server_session.rs`, `admission.rs`; `source/crates/session/host/
   link after each load; a load keeps the link.
 - [ ] Gaps: `record_inputs` on `InputError::LogFull` (`mod.rs:445-447`); `ServerConsole::refuse_links` for a link
   that never joined. Target: a case each.
+- [ ] `docs/design/08-sessions.md`: add the decisions *A link's seat and the server's phase are each one enum* and
+  *What follows from a seat is written by its hooks, and told by an observer* of this proposal.
 
 ## Batch 9: Audiences
 
 Files: `net/src/sim_server/{data_filter,spectators,viewer,kind_shows}`, `net-replication/src/component_scope.rs`,
 `docs/design/10-replication-audiences.md`. Needs: *Replication on Replicon* (`add_filter` is gone, the scope count
-is pinned). Root causes: 2, 5.
+is pinned), *Server session state* (`Seat`). Root causes: 2, 5.
 
 - [ ] `net/src/sim_server/spectators/mod.rs:87-100`. **Bug, verified.** `choose_teams` inserts `Viewer` without
   comparing it with the one held; each insert re-enters the rooms and re-evaluates every filter, so a spectator that
   sends the teams it already watches each frame costs the server about E·(1 + F) evaluations and hash writes a frame
-  (22,000 at E = 2,000, F = 10) for a 35-byte message. Target: `Seat::set`, which skips an equal seat. Test: the same
+  (22,000 at E = 2,000, F = 10) for a 35-byte message. Target: `Seat`'s `EntityCommand`, which skips an equal seat. Test: the same
   `WatchTeams` twice; the second runs no filter.
 - [ ] `net/src/sim_server/data_filter/mod.rs:287-378`. Each of the 22 kinds registers four observers of its own, 44
   of them on `Insert<Owner>` or `Insert<Team>` of any entity, and a spawned entity's filter of each kind is written
@@ -1781,7 +1901,8 @@ is pinned). Root causes: 2, 5.
 
 Files: `net-packets/src/{datagram_io,endpoint_runtime,endpoint_core,emulated_wires,close_packet_session,fixtures/plain_host}`,
 `net-socket/src/udp_io.rs`, `net-endpoint/src/{endpoint,packet_session_link,frame_wake}`, `net-emulator/src/{emulated_network,emulated_direction,link_conditioner,wire_clock}`,
-`net/src/udp_links.rs`, the endpoint tests and benches. Needs: *Establishment* (it adds `EndpointCore::stop`).
+`net/src/udp_links.rs`, the endpoint tests and benches, `docs/design/11-net-stack/packet-session.md`. Needs:
+*Establishment* (it adds `EndpointCore::stop`).
 Root cause: 4. This batch carries out packet-session.md, "The IO thread sends, planned".
 
 - [ ] `net-packets/src/datagram_io.rs:27-52`, `net-socket/src/udp_io.rs:35-42,99,129-160,173`,
@@ -1800,6 +1921,8 @@ Root cause: 4. This batch carries out packet-session.md, "The IO thread sends, p
 - [ ] `net-packets/src/endpoint_core/mod.rs:102-109,549-560,622-630`. `Peer` holds its carry as `carrier:
   Option<C>`, `carried: bool`, `mtu: usize`, builds `(Some, true, 0)` for a client, and is right only because both
   hosts read the news before the hand-overs. Target: `Carry<C>`, `Peer.mtu` from the pass, `News::Linked.mtu`.
+- [ ] `net-endpoint/src/endpoint/mod.rs:53-57,244-262`. The driver is an `Option` filled at the first frame, and the
+  pass's scratch sits beside it whichever thread runs the pass. Target: `Driver::{Frame(Pass), Thread(Worker)}`.
 - [ ] `net-packets/src/endpoint_core/mod.rs:36-40,66-70,206-215,441-453`, `establish.rs:82-91`. The routing mode is
   stated three times; an establishment with a path check that hands over `route: None` makes a session no datagram
   finds. Target: `Routes`.
@@ -1824,12 +1947,16 @@ Root cause: 4. This batch carries out packet-session.md, "The IO thread sends, p
   net-endpoint's tests: five test establishments spell six methods to vary one. Target: one scripted establishment in
   `net-packets/src/fixtures` (what `unknown` establishes, what `poll` establishes, whether it checks paths, the read
   cost).
+- [ ] `docs/design/11-net-stack/packet-session.md`: "The IO thread sends, planned" becomes the decisions *The pass
+  owns the IO*, *The endpoint core takes `now`* and *The frame holds the pass until a thread takes it* of this
+  proposal.
 
 ## Batch 11: Link and connection lifecycle
 
 Files: `net-link/src/{server,link_state}.rs`, `net-connection/src/{client_connection_plugin,server_connection_plugin,client,connection_state}`,
-`net-endpoint/src/endpoint/mod.rs` (`EndpointHost::linked`), `net-core/src/peer_id.rs`, callers of `Server`'s link list.
-Needs: *The pass owns the IO* (`Host::linked`, `News::Moved`), for its last item alone. Root causes: 1, 5.
+`net-endpoint/src/endpoint/mod.rs` (`EndpointHost::linked`), `net-core/src/peer_id.rs`, callers of `Server`'s link list,
+`docs/design/11-net-stack/connection.md`. Needs: *The pass owns the IO* (`Host::linked`, `Host::moved`), for its
+PeerId item alone. Root causes: 1, 5.
 
 - [ ] `client_connection_plugin/mod.rs:82-94` against `server_connection_plugin/mod.rs:166-186`. **Bug.** `Disconnect`
   on a `ClientOf` waits for `Last` "so that the packets sent this frame leave first"; on a `Client` it unlinks at
@@ -1847,7 +1974,10 @@ Needs: *The pass owns the IO* (`Host::linked`, `News::Moved`), for its last item
 - [ ] `server_connection_plugin/mod.rs:125-141`, `net-endpoint/src/endpoint/mod.rs:164-169`. (suspected) A server
   link is named `PeerId::Address` of the address it first came from, which a NAT rebinding makes untrue and a second
   client behind the same NAT can repeat: `Connected::on_add` overwrites the first's `peer_map` entry. Target:
-  `PeerId::Session`, `News::Moved`. Test: two sessions from one address; two peers in the map.
+  `PeerId::Session`, `Host::moved` from `Peer.told`. Tests: two sessions from one address, two peers in the map; a
+  validated move writes `RemoteAddress` at the next frame, once.
+- [ ] `docs/design/11-net-stack/connection.md`: add the decisions *`Server` is a marker and `Links` the relationship
+  target*, *The markers stay the one state; one hook excludes…* and *A move is not news* of this proposal.
 
 ## Batch 12: One send route for messages
 
@@ -1860,11 +1990,12 @@ Needs: *Receive budget and the two sides of `Channels`*. Root causes: 5, 6.
   `send_queue.rs:70-76,97-121`. **Bug, by trace.** On one channel the wire order is not the call order: senders
   drain type by type in list order, and `MultiMessageSender` stages at the call while `MessageSender` waits for
   `PostUpdate`. `MatchChannel` (ordered reliable) carries seven types through one and `InputAck` through the other.
-  Target: `MessageSender` the system param, the one route, buffering at the call. Test: two types, and one type by
+  Target: `MessageSender` the system param, the one route, staging at the call. Test: two types, and one type by
   what were the two routes, on one ordered channel in one frame arrive in call order.
-- [ ] `send_queue.rs:19`, `net-channels/src/channels/mod.rs:185,859-867`. A message crosses three queues, and tests
-  and benches enter by `send_mut`, a route production never takes. Target: `Channels::send` buffers in the channel's
-  sender; the tests use it.
+- [ ] `send_queue.rs:19`, `net-channels/src/channels/mod.rs:185,859-867`. A message crosses three queues, the first
+  a queue of its type, and tests and benches enter by `send_mut`, a route production never takes. Target: the
+  typed `SendQueue<M>` goes, so a message is staged once and buffered once; the tests send through `Channels::send`
+  and a flush.
 - [ ] `message_sender.rs`, `event_sender.rs`, `send_queue.rs:63-67`. `EventSender` and `MessageSender` are one type
   twice, joined by a trait that exists for that; the multi sender differs from both in its writer, its direction
   check and what it does with a link that is not connected. Target: one `MessageSender`, `Delivery` on the type.
@@ -1900,13 +2031,13 @@ Needs: *Receive budget and the two sides of `Channels`*. Root causes: 5, 6.
   `core::any::type_name`. Target: `type_name`, the feature goes.
 - [ ] `message_plugin/tests.rs:60,101,176,256`: an `App` built by hand four times beside the `MessagesStack` stepper.
   Target: the stepper.
-- [ ] `docs/design/11-net-stack/transport.md`: "A link's `Channels` queue its sends in a `Vec`" and "A queued message
-  keeps its channel's type until the flush" are replaced by the decision *One send route, at the call* of this
-  proposal.
+- [ ] `docs/design/11-net-stack/transport.md`: "A queued message keeps its channel's type until the flush" is
+  replaced by the decision *One send route, at the call* of this proposal; "A link's `Channels` queue its sends in a
+  `Vec`" stays. `api.md` gains *A receiver is a required component of its side*.
 
 ## Batch 13: Seeds and the swarm
 
-Files: `source/crates/sim/math/src/rng/{split_mix64,seed}.rs`, `net-emulator/src/{duplex_model,link_model_run}`,
+Files: `net-emulator/src/{seed,duplex_model,link_model_run}`,
 `net-stepper/src/stepper/mod.rs:299`, `net-stack/src/scenario/{mod,faults,tests,message_log,replication_workload}`.
 Root cause: 7.
 
@@ -1916,7 +2047,7 @@ Root cause: 7.
   generator whose state is its seed: for a link seed `s` with `s & C == 0` (0, 2, 8, 10 among small seeds; the
   stepper's default is 0) the two directions are one draw apart on one sequence; the faults' six draws are client
   0's first six; client 1 of seed `s` is client 0 of seed `s + 1`. Seven of the default twelve swarm seeds hold such
-  a link. Target: `Seed::split` at every derivation. Test: the first 64 draws of a link's two directions, of the
+  a link. Target: `Seed` in `net-emulator`, `Seed::split` at every derivation; `SplitMix64` is not changed. Test: the first 64 draws of a link's two directions, of the
   faults, and of client 1 against client 0 of the next seed, share no value, for seeds 0 to 15.
 - [ ] `net-stack/src/scenario/tests.rs:44-56`, `scenario/mod.rs:118,142-145,171-175,214-264`. A swarm seed that
   panics is reported without its seed, its faults or its replay line: `Parallel::map` resumes the panic with its own
@@ -1975,6 +2106,9 @@ and the swarm* (`Stepper.seed: Seed`), *The pass owns the IO* (`PlainHost` is it
   second name, 113 uses. Target: deleted; private; `AppId`.
 - [ ] `net-stepper/src/connection_stack/tests.rs:20-93`. The connection layer's two tests run on a 70-line harness of
   their own, client and server in one world. Target: `Stepper::new(ConnectionLayer, ..)` with `stop_server`.
+- [ ] `docs/design/11-net-stack/testing.md`: "Each layer's `internals` gives its stack on the one below" becomes
+  the decision *A test stack is a flat list of layers* of this proposal, and gains *A stream's seed is drawn from
+  its parent's, and a seed is spent once*.
 - [ ] `net-stack/tests/alloc/fixtures/*`. The allocation audit has no rollback, no interpolated entity, no payload,
   fragment or entity in a message, no lost packet, one client; its budgets name sites by
   `bevy_replicon-0.45.11/src/…`, so a patch bump fails every audit. Target: fixtures for a forced misprediction every
@@ -2033,7 +2167,8 @@ state*. Root causes: 2, 4, 7, 8.
   wiring.
 - [ ] `net/src/sim_client/mod.rs:141,163,204-276,798-815`. (suspected) `PendingOrders(Vec<Pending>)` has no bound and
   fills while the client watches or waits to rejoin, so a rejoin sends orders issued up to three minutes before.
-  Target: `PendingOrders` with its cap; the UI's push systems in a set gated by `is_playing`.
+  Target: `PendingOrders` with its `max`; the UI's push systems in a set gated by `is_playing`. Tests: no order is
+  pushed while the client watches; a push past `max` drops the oldest.
 - [ ] `net/src/local_pace.rs:65-74`, `net/src/sim_server/server_match.rs:259-272`. `Time<Virtual>::max_delta` has two
   writers, one scaling the other's result in integer nanoseconds: on the client the bound is Bevy's 250 ms scaled
   (7.5 ticks at 30 Hz, and 250,000,000 → 124,999,995 → 249,999,997 over one round trip of speed), so it differs from
