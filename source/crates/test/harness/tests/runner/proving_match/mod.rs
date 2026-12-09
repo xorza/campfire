@@ -10,7 +10,7 @@ use campfire_areas::Area;
 use campfire_capabilities::{MatchKind, MatchSetup, Release};
 use campfire_common::SegmentSeed;
 use campfire_declarations::{CapabilitySet, MatchFacts, Role};
-use campfire_harness::{ArchetypeWatch, FixedMatch, MatchRecord, MatchUnits, ProvingMatch};
+use campfire_harness::{ArchetypeWatch, FixedMatch, Golden, MatchRecord, MatchUnits, ProvingMatch};
 use campfire_math::{Num, Vec3};
 use campfire_mode::internals::ModeWorldInternals;
 use campfire_navigation::UnpartedPairs;
@@ -215,134 +215,140 @@ fn look_at_boulder(fixed: &FixedMatch, tick: u64, seen: &mut Seen) {
     }
 }
 
-#[test]
-fn the_proving_match_plays_every_capability_with_no_failed_call() {
-    let proving = ProvingMatch::load();
-    let mut fixed = proving.start();
-    let mut seen = Seen::default();
-    let mut record = MatchRecord::of(fixed.game_mut(), proving.packages(), ProvingMatch::PLAYERS);
-    let capabilities = proving.packages().manifest().capabilities;
-    // The match's setup clears none, so the first tick's messages hold its removals too.
-    let start = Removals::of(fixed.game());
-    let (mut written, mut removed) = (start.written - start.held, false);
-    let mut watch = ArchetypeWatch::of(fixed.game_mut());
-    for tick in 0..ProvingMatch::TICKS {
-        proving.play_tick(&mut fixed);
-        // The removed-component messages hold this tick's removals alone, as an `App`'s update
-        // keeps them: every one written before the tick is gone.
-        let removals = Removals::of(fixed.game());
-        assert_eq!(removals.written - removals.held, written, "tick {tick}");
-        removed |= removals.held > 0;
-        written = removals.written;
-        record.tick(fixed.game_mut());
-        watch.tick(fixed.game(), tick);
-        assert_sound(&fixed, tick, capabilities);
-        look(&fixed, tick, &mut seen);
-        if fixed.game().is_save_due() {
-            seen.saves.push(tick + 1);
+/// The mode's scripted match, which `source/.config/nextest.toml` exempts from the bound of 1 s.
+mod scripted_match {
+    use super::*;
+
+    #[test]
+    fn the_proving_match_plays_every_capability_with_no_failed_call() {
+        let proving = ProvingMatch::load();
+        let mut fixed = proving.start();
+        let mut seen = Seen::default();
+        let mut record =
+            MatchRecord::of(fixed.game_mut(), proving.packages(), ProvingMatch::PLAYERS);
+        let capabilities = proving.packages().manifest().capabilities;
+        // The match's setup clears none, so the first tick's messages hold its removals too.
+        let start = Removals::of(fixed.game());
+        let (mut written, mut removed) = (start.written - start.held, false);
+        let mut watch = ArchetypeWatch::of(fixed.game_mut());
+        for tick in 0..ProvingMatch::TICKS {
+            proving.play_tick(&mut fixed);
+            // The removed-component messages hold this tick's removals alone, as an `App`'s update
+            // keeps them: every one written before the tick is gone.
+            let removals = Removals::of(fixed.game());
+            assert_eq!(removals.written - removals.held, written, "tick {tick}");
+            removed |= removals.held > 0;
+            written = removals.written;
+            record.tick(fixed.game_mut());
+            watch.tick(fixed.game(), tick);
+            assert_sound(&fixed, tick, capabilities);
+            look(&fixed, tick, &mut seen);
+            if fixed.game().is_save_due() {
+                seen.saves.push(tick + 1);
+            }
         }
-    }
-    record.check("proving");
-    watch.assert_kept();
-    assert!(removed, "no tick removed a component");
-    let world = fixed.game();
-    // The mode's hooks saw player 1 join in tick 1 and leave in tick 400; its state fields, by
-    // name, are `joined` and `left`.
-    let state = |joined, left| vec![StateValue::Int(joined), StateValue::Int(left)];
-    assert_eq!(
-        seen.states,
-        [
-            (0, state(-1, -1)),
-            (ProvingMatch::JOIN, state(1, -1)),
-            (ProvingMatch::LEAVE, state(1, 1)),
-        ]
-    );
-    // Production: the orders of tick 2 train in 1.5 s, 30 ticks. North's two barracks competed
-    // for gold for one guard, so north has one guard, and south one.
-    assert_eq!(seen.trained, [1, 1]);
-    // Orders at hidden units: an order applies in the Inputs stage, as the last tick's Vision
-    // stage left the units seen. North did not see the sage after tick 4, so the lancer's attack
-    // on her in tick 5 did nothing; it saw her after tick 28, so the same attack in tick 29 took.
-    assert_eq!(
-        seen.sage_attacked,
-        [
-            (4, false, false),
-            (5, false, false),
-            (28, false, true),
-            (29, true, true)
-        ]
-    );
-    // Projectiles and areas flew and lay; a hero carried a modifier, the snare's or the aura's.
-    // As tick sums: of the projectiles in flight, the areas laid and the heroes modified.
-    assert_eq!(
-        [seen.projectiles, seen.areas, seen.modified_heroes],
-        [236, 76, 654]
-    );
-    // Progression: each hero gained levels from the kills near it, each to 2.
-    let levels: Vec<u32> = world
-        .resource::<EntityIndex>()
-        .iter()
-        .filter_map(|(_, entity)| {
-            let unit = world.entity(entity);
-            unit.contains::<Experience>()
-                .then(|| unit.get::<Level>().unwrap().get())
-        })
-        .collect();
-    assert_eq!(levels, [2, 2]);
-    // Navigation: the boulder, a static body, fell.
-    let boulder = world
-        .resource::<EntityIndex>()
-        .iter()
-        .find(|(_, entity)| world.entity(*entity).get::<Team>() == Some(&Team::new(2)));
-    assert!(
-        boulder.is_none_or(|(_, entity)| world.entity(entity).contains::<Dead>()),
-        "the boulder stands"
-    );
-    // A ward: north's barracks posts it at (12, 9) in tick 300, its order's, and its 2000 ms are
-    // 40 ticks at 20 a second, 300 to 339: it despawns as tick 339 ends, so the state after each
-    // of ticks 300 to 338 holds it. It is stealthed, so only north sees it, though south's
-    // barracks sees its cell; and it sees 4 m: the barracks' cell center, (14.5, 7.5), is √8.5 ≈
-    // 2.92 m off, so north sees the barracks in the Vision stages of ticks 300 to 339, and no unit
-    // of north sees it otherwise.
-    let ticks: Vec<u64> = seen.ward.iter().map(|&(tick, ..)| tick).collect();
-    assert_eq!(ticks, (300..=338).collect::<Vec<_>>());
-    let position = Vec3::from((12, 0, 9));
-    let north_alone =
-        |teams: TeamSet| (0..3).all(|team| teams.contains(Team::new(team)) == (team == 0));
-    assert!(
-        seen.ward
+        record.check("proving");
+        watch.assert_kept();
+        assert!(removed, "no tick removed a component");
+        let world = fixed.game();
+        // The mode's hooks saw player 1 join in tick 1 and leave in tick 400; its state fields, by
+        // name, are `joined` and `left`.
+        let state = |joined, left| vec![StateValue::Int(joined), StateValue::Int(left)];
+        assert_eq!(
+            seen.states,
+            [
+                (0, state(-1, -1)),
+                (ProvingMatch::JOIN, state(1, -1)),
+                (ProvingMatch::LEAVE, state(1, 1)),
+            ]
+        );
+        // Production: the orders of tick 2 train in 1.5 s, 30 ticks. North's two barracks competed
+        // for gold for one guard, so north has one guard, and south one.
+        assert_eq!(seen.trained, [1, 1]);
+        // Orders at hidden units: an order applies in the Inputs stage, as the last tick's Vision
+        // stage left the units seen. North did not see the sage after tick 4, so the lancer's attack
+        // on her in tick 5 did nothing; it saw her after tick 28, so the same attack in tick 29 took.
+        assert_eq!(
+            seen.sage_attacked,
+            [
+                (4, false, false),
+                (5, false, false),
+                (28, false, true),
+                (29, true, true)
+            ]
+        );
+        // Projectiles and areas flew and lay; a hero carried a modifier, the snare's or the aura's.
+        // As tick sums: of the projectiles in flight, the areas laid and the heroes modified.
+        assert_eq!(
+            [seen.projectiles, seen.areas, seen.modified_heroes],
+            [236, 76, 654]
+        );
+        // Progression: each hero gained levels from the kills near it, each to 2.
+        let levels: Vec<u32> = world
+            .resource::<EntityIndex>()
             .iter()
-            .all(|&(_, place, teams)| place == position && north_alone(teams))
-    );
-    assert_eq!(seen.barracks_watched, (300..=339).collect::<Vec<_>>());
-    // A summon: the sage's wisp, a unit type its own package declares, posted at (2, 6) in tick
-    // 100, its order's, stands its 3000 ms, 60 ticks, from 100 to 159, so the state after each
-    // of ticks 100 to 158 holds it.
-    let position = Vec3::from((2, 0, 6));
-    assert_eq!(
-        seen.wisp,
-        (100..=158).map(|tick| (tick, position)).collect::<Vec<_>>()
-    );
-    // A save is due after tick 0, whose first wave asked for one, and at each 12 s of 20 Hz,
-    // every 240 ticks, from the start.
-    assert_eq!(seen.saves, [1, 240, 480]);
-    // The boulder is a box: the lancer, sent off its long side to (-3, 4) and back at it in tick
-    // 150, walked 0.25 m a tick into reach. The least circle that holds the box, 1.34 m round its
-    // center, came into its weapon's 4 m after tick 157; the long side, 0.6 m from the center,
-    // 0.74 m nearer, three steps later, after tick 160; and the lancer stopped there and wound up
-    // in tick 161. So the reach measured the box, not its bound. No walker stood inside the box
-    // after any tick.
-    let reach_from = |pick: fn(&(u64, bool, bool)) -> bool| {
-        let after_order = seen.lancer_reach.iter().filter(|&&(tick, ..)| tick >= 150);
-        after_order
-            .filter(|entry| pick(entry))
-            .map(|&(tick, ..)| tick)
-            .next()
-    };
-    assert_eq!(reach_from(|&(_, _, bound)| bound), Some(157));
-    assert_eq!(reach_from(|&(_, boxed, _)| boxed), Some(160));
-    assert_eq!(seen.first_strike, Some(161));
-    assert_eq!(seen.sunk, []);
+            .filter_map(|(_, entity)| {
+                let unit = world.entity(entity);
+                unit.contains::<Experience>()
+                    .then(|| unit.get::<Level>().unwrap().get())
+            })
+            .collect();
+        assert_eq!(levels, [2, 2]);
+        // Navigation: the boulder, a static body, fell.
+        let boulder = world
+            .resource::<EntityIndex>()
+            .iter()
+            .find(|(_, entity)| world.entity(*entity).get::<Team>() == Some(&Team::new(2)));
+        assert!(
+            boulder.is_none_or(|(_, entity)| world.entity(entity).contains::<Dead>()),
+            "the boulder stands"
+        );
+        // A ward: north's barracks posts it at (12, 9) in tick 300, its order's, and its 2000 ms are
+        // 40 ticks at 20 a second, 300 to 339: it despawns as tick 339 ends, so the state after each
+        // of ticks 300 to 338 holds it. It is stealthed, so only north sees it, though south's
+        // barracks sees its cell; and it sees 4 m: the barracks' cell center, (14.5, 7.5), is √8.5 ≈
+        // 2.92 m off, so north sees the barracks in the Vision stages of ticks 300 to 339, and no unit
+        // of north sees it otherwise.
+        let ticks: Vec<u64> = seen.ward.iter().map(|&(tick, ..)| tick).collect();
+        assert_eq!(ticks, (300..=338).collect::<Vec<_>>());
+        let position = Vec3::from((12, 0, 9));
+        let north_alone =
+            |teams: TeamSet| (0..3).all(|team| teams.contains(Team::new(team)) == (team == 0));
+        assert!(
+            seen.ward
+                .iter()
+                .all(|&(_, place, teams)| place == position && north_alone(teams))
+        );
+        assert_eq!(seen.barracks_watched, (300..=339).collect::<Vec<_>>());
+        // A summon: the sage's wisp, a unit type its own package declares, posted at (2, 6) in tick
+        // 100, its order's, stands its 3000 ms, 60 ticks, from 100 to 159, so the state after each
+        // of ticks 100 to 158 holds it.
+        let position = Vec3::from((2, 0, 6));
+        assert_eq!(
+            seen.wisp,
+            (100..=158).map(|tick| (tick, position)).collect::<Vec<_>>()
+        );
+        // A save is due after tick 0, whose first wave asked for one, and at each 12 s of 20 Hz,
+        // every 240 ticks, from the start.
+        assert_eq!(seen.saves, [1, 240, 480]);
+        // The boulder is a box: the lancer, sent off its long side to (-3, 4) and back at it in tick
+        // 150, walked 0.25 m a tick into reach. The least circle that holds the box, 1.34 m round its
+        // center, came into its weapon's 4 m after tick 157; the long side, 0.6 m from the center,
+        // 0.74 m nearer, three steps later, after tick 160; and the lancer stopped there and wound up
+        // in tick 161. So the reach measured the box, not its bound. No walker stood inside the box
+        // after any tick.
+        let reach_from = |pick: fn(&(u64, bool, bool)) -> bool| {
+            let after_order = seen.lancer_reach.iter().filter(|&&(tick, ..)| tick >= 150);
+            after_order
+                .filter(|entry| pick(entry))
+                .map(|&(tick, ..)| tick)
+                .next()
+        };
+        assert_eq!(reach_from(|&(_, _, bound)| bound), Some(157));
+        assert_eq!(reach_from(|&(_, boxed, _)| boxed), Some(160));
+        assert_eq!(seen.first_strike, Some(161));
+        assert_eq!(seen.sunk, []);
+    }
 }
 
 /// A component no system reads, which moves the unit that carries it to another archetype.
@@ -359,7 +365,7 @@ fn the_proving_match_plays_alike_in_reverse_query_order_and_with_stage_probes() 
     let proving = ProvingMatch::load();
     let mut fixed = proving.start();
     StageClock::install(fixed.game_mut());
-    let mut record = MatchRecord::of(fixed.game_mut(), proving.packages(), ProvingMatch::PLAYERS);
+    let mut golden = Golden::new(proving.packages(), ProvingMatch::PLAYERS);
     let mut units = Vec::new();
     for _ in 0..ProvingMatch::TICKS {
         let world = fixed.game_mut();
@@ -374,9 +380,10 @@ fn the_proving_match_plays_alike_in_reverse_query_order_and_with_stage_probes() 
             world.entity_mut(entity).remove::<Inert>().insert(Inert);
         }
         proving.play_tick(&mut fixed);
-        record.tick(fixed.game_mut());
+        let game = fixed.game();
+        golden.record(game, game.state_hash());
     }
-    record.compare("proving");
+    golden.compare("proving");
 }
 
 #[test]

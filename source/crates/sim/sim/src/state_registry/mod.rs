@@ -1,5 +1,6 @@
 use std::any::Any;
 use std::collections::VecDeque;
+use std::fmt;
 
 use bevy_ecs::change_detection::{
     CheckChangeTicks, DetectChanges, DetectChangesMut, Ref, Tick as ChangeTick,
@@ -11,7 +12,7 @@ use bevy_ecs::observer::On;
 use bevy_ecs::query::{Allow, QueryState};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Commands, Query, ResMut};
-use bevy_ecs::world::{Mut, World};
+use bevy_ecs::world::{EntityRef, Mut, World};
 use campfire_codec::{Binary, BinaryError, Decoded, Sink};
 use campfire_common::{DomainHasher, HashDomain, Meaning, StateHash, Value32};
 use serde::Serialize;
@@ -93,7 +94,8 @@ enum Decode {
 #[derive(Debug, Clone)]
 struct Entry {
     name: &'static str,
-    encode: fn(&World, &mut dyn Sink),
+    /// Writes the type's section of a world, whose walk it is given.
+    encode: fn(&World, &IndexWalk<'_>, &mut dyn Sink),
     decode: Decode,
     /// Whether every value of the type keeps its rules, once everything is decoded; the error
     /// that names the first that breaks them.
@@ -300,12 +302,13 @@ impl StateRegistry {
         out.extend_from_slice(SNAPSHOT_TAG);
         out.extend_from_slice(&Self::DATA_VERSION.to_le_bytes());
         let mut total = DomainHasher::new(HASH_DOMAIN);
+        let walk = IndexWalk::of(world);
         for entry in &self.entries {
             out.extend_from_slice(&name_len(entry.name).to_le_bytes());
             out.extend_from_slice(entry.name.as_bytes());
             let len_at = out.len();
             out.extend_from_slice(&[0; BODY_LEN_BYTES]);
-            (entry.encode)(world, out);
+            (entry.encode)(world, &walk, out);
             let body = &out[len_at + BODY_LEN_BYTES..];
             fold(&mut total, entry.name, &HashSink::of(body));
             let body_len = u64::try_from(body.len()).expect("snapshot above 2⁶⁴ bytes");
@@ -376,9 +379,10 @@ impl StateRegistry {
         // state's, hash as a snapshot's do.
         let mut total = DomainHasher::new(HASH_DOMAIN);
         let mut canonical = Vec::new();
+        let walk = IndexWalk::of(world);
         for (entry, body) in self.entries.iter().zip(&bodies) {
             canonical.clear();
-            (entry.encode)(world, &mut canonical);
+            (entry.encode)(world, &walk, &mut canonical);
             if canonical != *body {
                 return Err(SnapshotError::NotCanonical);
             }
@@ -559,8 +563,9 @@ impl StateRegistry {
     fn combine(&self, world: &World, mut per_type: Option<&mut Vec<TypeHash>>) -> StateHash {
         let mut total = DomainHasher::new(HASH_DOMAIN);
         let mut sink = HashSink::new();
+        let walk = IndexWalk::of(world);
         for entry in &self.entries {
-            (entry.encode)(world, &mut sink);
+            (entry.encode)(world, &walk, &mut sink);
             let hash = sink.finish();
             fold(&mut total, entry.name, &hash);
             if let Some(per_type) = per_type.as_deref_mut() {
@@ -633,7 +638,61 @@ fn take<T: DeserializeOwned + Serialize>(bytes: &[u8]) -> Result<Decoded<'_, T>,
     })
 }
 
-fn encode_entities(world: &World, sink: &mut dyn Sink) {
+/// What a hash or a snapshot of a world gathers once for every component type's section: the
+/// walk of the index and the scan of the archetypes, done for each type, cost more than the
+/// values' encoding (02-engine-core.md, Each state type walks the entity index).
+struct IndexWalk<'w> {
+    /// Each entity of the index in stable-id order, with its reference, which found its
+    /// archetype.
+    entities: Vec<(StableId, EntityRef<'w>)>,
+    /// By a component id's index, whether an entity holds the component.
+    held: Vec<bool>,
+}
+
+// An `EntityRef` has no `Debug`: the walk shows its ids.
+impl fmt::Debug for IndexWalk<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ids = self.entities.iter().map(|(id, _)| id);
+        f.debug_struct("IndexWalk")
+            .field("entities", &ids.collect::<Vec<_>>())
+            .field("held", &self.held)
+            .finish()
+    }
+}
+
+impl<'w> IndexWalk<'w> {
+    fn of(world: &'w World) -> Self {
+        let index = world.resource::<EntityIndex>();
+        let mut entities = Vec::with_capacity(index.len_max());
+        entities.extend(
+            (index.iter()).filter_map(|(id, entity)| Some((id, world.get_entity(entity).ok()?))),
+        );
+        let mut held = vec![false; world.components().len()];
+        for archetype in world.archetypes().iter() {
+            if !archetype.is_empty() {
+                for component in archetype.components() {
+                    held[component.index()] = true;
+                }
+            }
+        }
+        Self { entities, held }
+    }
+
+    /// Each entity that holds `C`, by its id, in order, with its value; none where no archetype
+    /// holds one, with no walk of the entities.
+    fn holders<C: SimComponent>(&self, world: &World) -> impl Iterator<Item = (StableId, &'w C)> {
+        let component = world.components().component_id::<C>();
+        let held = component.filter(|component| self.held[component.index()]);
+        held.into_iter().flat_map(|component| {
+            let holders = self.entities.iter();
+            holders
+                .filter(move |(_, entity)| entity.contains_id(component))
+                .map(|(id, entity)| (*id, entity.get::<C>().expect("a holder's value")))
+        })
+    }
+}
+
+fn encode_entities(world: &World, _: &IndexWalk<'_>, sink: &mut dyn Sink) {
     let ids = world.resource::<EntityIndex>().iter().map(|(id, _)| id);
     Binary::encode_each_to(ids, sink);
 }
@@ -652,16 +711,11 @@ fn decode_entities(mut body: &[u8]) -> Result<Vec<StableId>, SnapshotError> {
     Ok(ids)
 }
 
-fn encode_component<C: SimComponent>(world: &World, sink: &mut dyn Sink) {
-    if !is_held::<C>(world) {
-        return;
-    }
-    let index = world.resource::<EntityIndex>().iter();
-    let held = index.filter_map(|(id, entity)| Some((id, world.get::<C>(entity)?)));
-    Binary::encode_each_to(held, sink);
+fn encode_component<C: SimComponent>(world: &World, walk: &IndexWalk<'_>, sink: &mut dyn Sink) {
+    Binary::encode_each_to(walk.holders::<C>(world), sink);
 }
 
-/// Whether an archetype of `world` holds `C`: one that none does has an empty section, with no
+/// Whether an archetype of `world` holds `C`: one that none does has no value to check, with no
 /// walk of the entities.
 fn is_held<C: SimComponent>(world: &World) -> bool {
     world.components().component_id::<C>().is_some_and(|id| {
@@ -695,7 +749,7 @@ fn decode_component<C: SimComponent>(
 }
 
 /// A missing resource encodes differently from an empty one: the value goes in as an `Option`.
-fn encode_resource<R: SimResource>(world: &World, sink: &mut dyn Sink) {
+fn encode_resource<R: SimResource>(world: &World, _: &IndexWalk<'_>, sink: &mut dyn Sink) {
     Binary::encode_to(&world.get_resource::<R>(), sink);
 }
 

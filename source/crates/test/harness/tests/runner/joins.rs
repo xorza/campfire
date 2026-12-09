@@ -9,6 +9,7 @@ use campfire_protocol::{Delegation, DelegationTerms, LeaveReason, PlayerSlotPlan
 use campfire_runner::{PlayerSlotFor, SessionWorld};
 use campfire_sim::{SimWorld, StableId};
 use campfire_test_packages::TestMode;
+use campfire_units::Units;
 use campfire_values::UnitType;
 
 use crate::runner::moba::run_to;
@@ -28,16 +29,11 @@ fn unit_type(fixed: &FixedMatch, id: StableId) -> UnitType {
 }
 
 #[test]
-fn a_late_joiner_gets_the_first_free_hero_and_a_bots_taker_keeps_its_hero() {
+fn a_late_joiner_of_an_open_slot_gets_the_first_free_hero() {
     // In the MOBA, slot 5 picks Veil, the last of the mode's six heroes in the order of its
-    // dependencies; the others pick the five before it. The pick ends in tick 1199.
-    let moba = Moba3v3::load();
-    let mut fixed = moba.start();
-    run_to(&mut fixed, 1200);
-    let veil = unit_type(&fixed, MatchUnits::of(fixed.game()).hero(5));
-
-    // Slot 5 open: the pick gives it no hero. A player joins it before tick 1250 and gets Veil,
-    // which no slot holds, in that tick.
+    // dependencies; the others pick the five before it. The pick ends in tick 1199. Slot 5 open:
+    // the pick gives it no hero. A player joins it before tick 1250 and gets Veil, which no slot
+    // holds, in that tick.
     let moba = Moba3v3::planned(plan(PlayerSlotPlan::Open));
     let mut fixed = moba.start();
     run_to(&mut fixed, 1250);
@@ -48,14 +44,20 @@ fn a_late_joiner_gets_the_first_free_hero_and_a_bots_taker_keeps_its_hero() {
     let [hero] = heroes[..] else {
         panic!("{heroes:?}");
     };
+    let veil = Units::type_named(fixed.game(), "hero-veil").unwrap();
     assert_eq!(unit_type(&fixed, hero), veil);
+}
 
+#[test]
+fn a_bots_taker_keeps_its_hero() {
     // Slot 5 a bot's, which picks Veil as the player would: a player who takes the slot over
     // keeps the bot's hero, and gets no other.
     let moba = Moba3v3::planned(plan(PlayerSlotPlan::Bot));
     let mut fixed = moba.start();
     run_to(&mut fixed, 1250);
     let bots = MatchUnits::of(fixed.game()).hero(5);
+    let veil = Units::type_named(fixed.game(), "hero-veil").unwrap();
+    assert_eq!(unit_type(&fixed, bots), veil);
     fixed.join(5).unwrap();
     run_to(&mut fixed, 1251);
     let heroes: Vec<_> = MatchUnits::of(fixed.game()).heroes(5).collect();

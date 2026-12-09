@@ -25,7 +25,7 @@ mod golden_units;
 /// Beside it, a second file holds the units in samples at a period, so a change of behaviour also
 /// names the units it moved. `CAMPFIRE_BLESS=1` writes both again.
 #[derive(Debug)]
-pub(crate) struct Golden {
+pub struct Golden {
     resources: Vec<ResourceId>,
     players: u32,
     ticks: Vec<GoldenTick>,
@@ -46,7 +46,7 @@ const DIGITS: usize = 16;
 
 impl Golden {
     /// A record of a match of `packages` for `players` players.
-    pub(crate) fn new(packages: &ModePackages, players: u32) -> Self {
+    pub fn new(packages: &ModePackages, players: u32) -> Self {
         let data = packages.data().section_or_default::<ResourcesData>();
         let names: Names<ResourceId> = Names::unique(data.0.iter().map(DeclaredName::as_str));
         let resources = names.iter().map(|(resource, _)| resource).collect();
@@ -59,9 +59,9 @@ impl Golden {
         }
     }
 
-    /// Records the tick `game` just ran, whose state hash `state_hash` is, as the `CopyCheck` of
-    /// the tick gives it: the state is hashed once a tick.
-    pub(crate) fn record(&mut self, game: &Match, state_hash: StateHash) {
+    /// Records the tick `game` just ran, whose state hash `state_hash` is: a `MatchRecord` gives
+    /// the one its `CopyCheck` took, so the state is hashed once a tick.
+    pub fn record(&mut self, game: &Match, state_hash: StateHash) {
         let tick = u64::try_from(self.ticks.len()).expect("a tick count fits u64");
         if tick % GoldenUnits::EVERY == 0 {
             self.units.record(game, tick, self.players, &self.resources);
@@ -166,7 +166,7 @@ impl Golden {
     /// Compares the record with the golden file `name`, which another test of the same match
     /// writes, and never writes it, so no two tests write one file at once: with
     /// `CAMPFIRE_BLESS=1` it compares nothing, as the file it reads is being written again.
-    pub(crate) fn compare(&self, name: &str) {
+    pub fn compare(&self, name: &str) {
         if !PinnedFile::is_blessing() {
             self.compare_lines(name, &self.lines());
         }

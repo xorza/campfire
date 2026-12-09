@@ -21,7 +21,7 @@ path = "junit.xml"
 # A test that takes every core, or several, runs first, at priority 100: nextest starts no test
 # past one that waits for cores, so one queued behind a long test held every other test back.
 #
-# The 3v3's scripted match plays on one thread, then replays its 16 segments in parallel on the
+# The 3v3's scripted match plays on one thread, then replays its 4 segments in parallel on the
 # cores the run leaves it (02-engine-core.md, A match's replay test replays its segments). As the
 # longest test, it starts once the tests that take every core end, so the rest run beside it.
 [[profile.default.overrides]]

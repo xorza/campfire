@@ -134,28 +134,6 @@ fn item(moba: &ScriptedMode<Moba3v3>, name: &str) -> ItemId {
     items.named(name).unwrap()
 }
 
-/// The farm, as `world`, the 3v3 at its end, left it: every hero reaches level 6 at least and
-/// learns every ability, its ultimate, the fourth, at rank 1 below level 11, so its points left
-/// are its level less its ranks. Which level each reaches is the golden record's.
-pub(crate) fn assert_farm(world: &World) {
-    let units = MatchUnits::of(world);
-    for player in 0..Moba3v3::PLAYERS {
-        let hero = units.unit(units.hero(player));
-        let level = hero.get::<Level>().unwrap().get();
-        let points = hero.get::<Points>().unwrap().get();
-        let slots = hero.get::<ActionSlots>().unwrap();
-        let ranks = [0, 1, 2, 3].map(|slot| Rank::count(slots.slot(slot).unwrap().rank));
-        let spent: u32 = ranks.iter().map(|&rank| u32::from(rank)).sum();
-        assert!((6..11).contains(&level), "player {player}: level {level}");
-        assert!(
-            ranks.iter().all(|&rank| rank >= 1),
-            "player {player}: {ranks:?}"
-        );
-        assert_eq!(ranks[3], 1, "player {player}");
-        assert_eq!(points, level - spent, "player {player}");
-    }
-}
-
 /// The showcase from its setup, a match of its own, which plays in less than 1 s: its setup, its
 /// shop and its casts; a failed script call fails it by its log check.
 #[test]

@@ -17,3 +17,18 @@ What a query of each state type's holders, in place of a walk of every entity, c
 
 - The query form is slower in each case: its collection and sort cost more than the walk's lookups.
 - About 12.5 ns of each value's cost, 100 µs over 8,000 values, is its encoding and hashing, which neither form changes.
+
+## The index walked once, measured 2026-12-09
+
+- **Why:** a match a test records takes two hashes a tick, its state's and its copy's, and at the 3v3's first wave, 58 entities and 108 state types, one hash took 141 µs beside a tick of 184 µs. Each type walked the entity index's tree, found each entity's archetype and looked its component id up by type, for every entity, holder or not; and scanned every archetype to learn whether any holds it.
+- **The change:** a hash or a snapshot gathers once the entities in id order, each with its reference, which holds its archetype, and the set of component ids some entity holds, in two allocations a hash. A type then asks each reference whether its archetype holds the type's id, and reads the value of a holder alone. The bytes are the same: every golden record holds.
+- **Method:** the same machine; the test build, the dev profile, which is the build that pays the cost; the least mean of 20 rounds of 200 hashes for the dense world, and the mean of 1,000 for the 3v3, each in one process. No bench build was run: `integration/state_hash/all_3v3` and `integration/state_hash/all` are the cases to run for the release's figures.
+
+| World | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| The 3v3 at tick 2,800: 58 entities, 108 types, one hash | 141.0 µs | 71.5 µs | −49 % |
+| The bench's world of 1,000 units of eight types, one hash | 285.1 µs | 204.0 µs | −28 % |
+| The same world, one snapshot | 285.2 µs | 204.7 µs | −28 % |
+
+- The walk is faster where every unit holds every type and where few do, so it needs no share of holders at which to choose a route.
+- What is left at the 3v3's wave is the encoding and the hash of each type, a hasher for each of the 108.

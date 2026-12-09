@@ -34,12 +34,6 @@ impl<'p> MatchRecord<'p> {
         self.golden.check(name);
     }
 
-    /// Compares the golden record of the ticks recorded with the one pinned as `name`, which
-    /// another test of the same match writes; it never writes the file.
-    pub fn compare(&self, name: &str) {
-        self.golden.compare(name);
-    }
-
     /// Asserts that each segment of `log` replays to the hashes recorded, as
     /// `ReplayRecord::assert_segments_replay` says.
     pub fn assert_segments_replay(&self, log: &SessionLog, snapshots: &[Vec<u8>]) {

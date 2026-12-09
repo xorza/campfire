@@ -38,6 +38,11 @@ impl EntityIndex {
             .chain(self.entities.range(StableId::MATCH..).map(pair))
     }
 
+    /// The most entities the index holds: its count, but for a named id's place left empty.
+    pub(crate) fn len_max(&self) -> usize {
+        self.entities.len() + self.named.len()
+    }
+
     /// The highest allocated id in use, past which every named id lies.
     pub(crate) fn last_allocated(&self) -> Option<StableId> {
         self.entities
@@ -99,6 +104,9 @@ mod tests {
             assert_eq!(index.get(id), Some(entity));
         }
         assert_eq!(index.last_allocated(), Some(StableId::new(7)));
+        // Three ids in the tree, and the array's three places to the second player's, one of
+        // them empty: five entities, six at most.
+        assert_eq!(index.len_max(), 6);
         assert_eq!(index.remove(player), Some(entities[1]));
         assert_eq!(index.get(player), None);
         assert_eq!(index.remove(far), Some(entities[0]));

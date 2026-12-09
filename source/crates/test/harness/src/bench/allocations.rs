@@ -121,7 +121,7 @@ impl CallScene {
 /// The allocations of a call of each of the 3v3's hot scripts, for one creep of the crowded 3v3
 /// at its start: `find`, a query of the enemies near the unit; `on_think`, a creep's AI as it
 /// thinks; and `calc_damage`, the mode's weigh of a damage the unit takes, as the damage pass
-/// calls it, each with its call started, as the architecture review's decision D30 asks.
+/// calls it, each with its call started (02-engine-core.md, No allocation on a hot path).
 pub(crate) fn allocations(c: &mut Criterion<Allocations>) {
     let mut scene = None;
     let mut group = Kind::Integration.group(c, "script_allocations", Scale::Sample);

@@ -321,17 +321,15 @@ impl Polygon {
 }
 ```
 
-##### State hash by holders (R5)
+##### State hash by one walk (R5)
 `sim/sim/src/state_registry/mod.rs`
 ```rust
-/// A type with fewer holders than the entities divided by this gathers them from their archetypes and sorts
-/// them by id; any other walks the entity index. The value is the crossover the bench
-/// `integration/state_hash/3v3_wave` measures, named beside it.
-const SPARSE_DIVISOR: usize;
-struct Entry { encode: fn(&World, &mut Vec<(StableId, Entity)>, &mut dyn Sink), /* the other fields unchanged */ }
+/// What a hash or a snapshot gathers once for every component type's section.
+struct IndexWalk<'w> { entities: Vec<(StableId, EntityRef<'w>)>, held: Vec<bool> }
+struct Entry { encode: fn(&World, &IndexWalk<'_>, &mut dyn Sink), /* the other fields unchanged */ }
 ```
-Both routes write the same bytes, in id order, so no hash, snapshot or golden moves. The scratch is one `Vec` of
-`combine` and of `snapshot`, reserved once for the index's length.
+Built. Each type asks an entity the walk found whether it holds one, and writes the same bytes, in id order, so no
+hash, snapshot or golden moves.
 
 ##### Test support (R2 R8)
 `sim/math/src/cases.rs` behind `#[cfg(test)]`, `test/harness/src/golden/mod.rs`, `test/measure/src/run_cost.rs`
@@ -5086,10 +5084,10 @@ Load of a package
 └─ script argument: <Distance as ScriptArg>::take(Num, ctx) -> Checked<Distance>   ! ApiError::NegativeRadius
 
 SimWorld::state_hash(&World) -> StateHash
-└─ StateRegistry::combine(&World, Option<&mut Vec<TypeHash>>) -> StateHash     [alloc] one scratch a call
-   └─ for each Entry: encode(&World, &mut Vec<(StableId, Entity)>, &mut dyn Sink)
-      ├─ holders below entities / SPARSE_DIVISOR: archetypes that hold C -> scratch -> sort by id -> encode
-      └─ else: EntityIndex::iter × World::get::<C>
+└─ StateRegistry::combine(&World, Option<&mut Vec<TypeHash>>) -> StateHash     [alloc] two a call
+   ├─ IndexWalk::of(&World) -> IndexWalk                                       EntityIndex::iter × World::get_entity
+   └─ for each Entry: encode(&World, &IndexWalk, &mut dyn Sink)
+      └─ IndexWalk::holders::<C>: EntityRef::contains_id, then EntityRef::get::<C>
 
 harness
 ├─ FixedSession::start() -> FixedMatch                                         [I/O] the packages, once a process
@@ -5936,7 +5934,7 @@ bench::run(&mut Criterion)
   another, so the files read apart.
 - `source/crates/sim/schedule/` moves to `source/crates/base/schedule/`; the crate's name and its users' imports stay.
 - `test/harness/tests/runner/proving_match/` gains a `scripted_match` module; `joins.rs` holds two tests;
-  `test/harness/src/moba_3v3/mod.rs` loses the farm and may gain `Moba3v3::quick_pick`.
+  `test/harness/src/moba_3v3/mod.rs` loses the farm.
 - Module dependencies: `math` names nothing of the engine above `common`; `geometry` names `math`; `sim` names
   `math`, `codec`, `common`, `schedule`; navigation names `geometry`. No cycle is added.
 
@@ -6426,12 +6424,6 @@ governs, as the batch's own item says.
 - **The registry keeps its table of functions.** The file splits by operation and `Entry` stays a struct of function
   pointers. Refused: a `trait StateType` behind `Box<dyn>`, which costs `StateRegistry` the `Clone` its tests and its
   `reopened` builder use, for a grouping the split gives.
-- **A sparse state type hashes from its holders.** 02-engine-core.md, *Each state type walks the
-  entity index* refused the sorted query on a world where every unit holds every type; the release registers 111
-  component types, most held by few entities. The walk stays for a dense type and a type below the measured share
-  gathers and sorts its holders, with the same bytes. It costs one `Vec` a hash, at a checkpoint or a result. The
-  bench decides: with no gain on the 3v3 the item ends at the bench and the decision gains its second measurement.
-  Alternatives: the walk alone, at no cost; a cached sorted query for each type, which needs `&mut World` in a hash.
 - **The 3v3's scripted match ends after its skirmish.** It plays 4,000 ticks and three checkpoints
   of 1,000, and the farm's rule, a hero of level 6 learns its ultimate and spends each point, stays with the showcase,
   which reaches it from a setup, as 02-engine-core.md, *A rule's case starts from its setup* asks. Estimated from the
@@ -7402,49 +7394,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 1: Harness matches pay for what they check
-
-Area: The deterministic core and the test harness. Removes: R5, R8.
-
-Files: `test/harness/tests/runner/`, `test/harness/src/{moba_3v3/mod.rs, golden/mod.rs, bench/}`,
-`sim/sim/src/state_registry/mod.rs`, `docs/design/02-engine-core.md`
-Needs: nothing
-The harness's suite takes 26.0 s of a bound of 30 s; each test plays the ticks and loads its rule needs, for whoever
-waits on `cargo xtask test`.
-- [ ] `test/harness/tests/runner/match_3v3/mod.rs:43`, `:305` to `:319`; `test/harness/src/moba_3v3/mod.rs:192`,
-  `:206` to `:213`. The scripted match plays 15,200 ticks, 22.4 s in a shared run, and 12,000 of them farm to level 6
-  for `assert_farm`, a rule the showcase's setup reaches in its tick 21. Target: `TICKS = 4_000`, `SEGMENTS = 4`,
-  `log.segment() == 3`; `FARM_END`, the farm's and its learns' stamps, and `assert_farm` at
-  `match_3v3/showcase.rs:140` are deleted; the golden `3v3` is blessed; 02-engine-core.md, *A match's replay test
-  replays its segments* drops "its play of 15 s" for the new measure. Test: the match's own asserts of the start,
-  the skirmish, the camp, the gold and the learning hold unchanged.
-- [ ] `test/harness/tests/runner/proving_match/mod.rs:219`, `:358`. The proving mode's golden play of 600 ticks sits
-  outside a `scripted_match` module, 1.58 s, and its twin pays two hashes by type and a delta each tick to compare one
-  golden, 1.15 s. Target: the first moves into `proving_match::scripted_match`; the twin holds a `Golden`, public,
-  and records `game.state_hash()`. Test: both compare the golden `proving` unchanged.
-- [ ] `test/harness/tests/runner/joins.rs:31` to `:63`. One test loads the 3v3 three times and plays 3,700 ticks,
-  1.78 s; the first match only names Veil's type. Target: two tests, a joiner of an open slot and a taker of a bot's,
-  each one load and 1,251 ticks, Veil's type read from the packages' unit names. Test: the asserts as they are.
-- [ ] `test/harness/tests/runner/late_rules.rs:21`; `test/harness/tests/runner/match_3v3/showcase.rs:162`. One match
-  each, 1.47 s and 1.09 s in a shared run, which the nextest configuration's own note puts at over 2.6 times a run
-  alone; the first plays 1,200 ticks of an empty pick before its first rule. Target: each is timed alone; the late
-  rules' test, when over 1 s there, starts from `Moba3v3::quick_pick()`, the 3v3 with the showcase's edit of
-  `params.pick_ms` to 1000, and each tick number of its asserts and comments falls by 1,180, as its timers start at
-  the pick's end. Test: the asserts as they are, at the moved ticks.
-- [ ] `test/harness/tests/runner/resume.rs:83` to `:110`. Each resume replays its segment in turn, 1.77 s and 1.19 s.
-  Target: `Checkpointed::check` maps its checkpoints through the `Parallel::map` that
-  `ReplayRecord::assert_segments_replay` uses, so the three resumes run on the cores the run leaves. Test: the
-  asserts as they are.
-- [ ] `sim/sim/src/state_registry/mod.rs:655` to `:673`. A hash costs held types times entities lookups, estimated
-  30,000 for 500 entities and 60 held types, and every recorded match pays it twice a tick. Target: first the bench
-  `integration/state_hash/3v3_wave`, the 3v3 at tick 2,800, with the walk and the holders' route as two functions in
-  one build; then *State hash by holders* with the measured share, and `docs/research/state-hash-walk.md` and the
-  decision gain the result. Test: `hash_by_type` by each route is equal on `varied_world` and on each tick of the
-  proving match.
-- [ ] `test/harness/src/bench/allocations.rs:123`. The doc cites "the architecture review's decision D30", a number
-  of no document. Target: the sentence ends at "started", citing 02-engine-core.md, *No allocation on a hot path*.
-  Test: the `rules` test of citations passes.
 
 ## Batch 2: Bounds on streaks, riders and payloads
 
@@ -10177,7 +10126,7 @@ Area: The deterministic core and the test harness. Removes: R9, R4, R8.
 
 Files: `sim/sim/src/state_registry/`, `sim/geometry/src/polygon/mod.rs`, `sim/math/src/` test files,
 `sim/schedule/` to `base/schedule/`, `source/Cargo.toml`
-Needs: Batch 1 (Harness matches pay for what they check)
+Needs: nothing
 Structure with no change of behaviour; last, and after the batch that edits `state_registry/mod.rs`.
 - [ ] `sim/sim/src/state_registry/mod.rs:1` to `:895`. One file holds the hash, the snapshot, the restore with its
   checks, the delta and the table of types. Target: the four files of LAYOUT; no item changes its body. Test: none
@@ -11509,3 +11458,15 @@ Moves and renames alone, last so no other batch edits a file that moves.
   `game_write` of `write` with the order alone, and `texture_write.rs`; `buttons.rs`, `powers.rs`, `researches.rs`.
 - [ ] `apps/import/src/zero_hour/`. 85 entries lie in one directory beside `format/`, 13 of them one-enum cause
   files. Target: the directories of LAYOUT; each link of a design document to a moved file follows.
+
+## Changed
+
+- **Batch 1, the state hash's lookups** (`sim/sim/src/state_registry/mod.rs`). Built: one walk of the index a hash,
+  `IndexWalk`, which every type reads, in place of the target's two routes chosen by a measured share of holders: the
+  one walk is faster for a dense type and a sparse one, 28 % and 49 %, so it needs no share and no sort. Measured in
+  the test build, not by a bench build: the case `integration/state_hash/all_3v3` is added for the release's figure,
+  in place of `3v3_wave` with two routes ([State hash walk](../docs/research/state-hash-walk.md)).
+
+## Declined
+
+## Decisions

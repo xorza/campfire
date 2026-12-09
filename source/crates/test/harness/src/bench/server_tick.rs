@@ -30,6 +30,7 @@ pub(crate) fn server(c: &mut Criterion) {
     server_stage(c, &moba);
     battle(c, &moba);
     session_log(c, &moba);
+    state_hash(c, &moba);
 }
 
 /// A tick of the MOBA 3v3 as its packages hold it: its first tick, `first_3v3`, which
@@ -184,6 +185,26 @@ fn session_log(c: &mut Criterion, moba: &LazyCell<ScriptedMode<Moba3v3>>) {
     group.bench_function("decode_3v3", |b| {
         let PlayedLog { file, .. } = played.get_or_insert_with(|| PlayedLog::new(moba));
         b.iter(|| black_box(SessionLog::decode(black_box(file)).expect("the log reads back")));
+    });
+    group.finish();
+}
+
+/// The state hash of a match of the MOBA 3v3 that its players' scripted orders played for `TICKS`
+/// ticks, `all_3v3`, as a recorded match takes it each tick: the release's state types, most held
+/// by few of the match's entities, where the sim's `state_hash/all` has eight that every unit
+/// holds.
+fn state_hash(c: &mut Criterion, moba: &LazyCell<ScriptedMode<Moba3v3>>) {
+    let mut played = None;
+    let mut group = Kind::Integration.group(c, "state_hash", Scale::Sample);
+    group.bench_function("all_3v3", |b| {
+        let fixed = played.get_or_insert_with(|| {
+            let mut fixed = moba.start();
+            for _ in 0..TICKS {
+                moba.play_tick(&mut fixed);
+            }
+            fixed
+        });
+        b.iter(|| black_box(black_box(fixed.game()).state_hash()));
     });
     group.finish();
 }
