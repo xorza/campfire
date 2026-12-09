@@ -35,7 +35,7 @@ impl TransportPlugin {
     ) {
         for (entity, mut link, mut transport) in &mut query {
             let _span = trace_span!("transport", ?entity).entered();
-            match transport.receive(&mut link.packet_session, clock.now(), clock.delta()) {
+            match transport.receive(&mut link.packet_session, clock.now()) {
                 Ok(Some(remote)) => commands.trigger(PacketReceived { entity, remote }),
                 Ok(None) => {}
                 Err(error) => {
@@ -50,8 +50,8 @@ impl TransportPlugin {
     }
 
     /// Takes the peer's protocol check on each link that waits for it: hashes that match this
-    /// end's open every channel, and others unlink the peer, naming the registries that differ. A
-    /// check that comes once the link passed is read and dropped.
+    /// end's pass the check, which opens every channel, and others unlink the peer, naming the
+    /// registries that differ. A check that comes once the link passed is read and dropped.
     fn take_checks(
         hashes: Res<'_, ProtocolHashes>,
         mut commands: Commands<'_, '_>,
@@ -70,7 +70,6 @@ impl TransportPlugin {
             };
             if remote == hashes.bytes() {
                 *check = ProtocolCheck::Passed;
-                transport.set_send_gate(SendGate::Open);
                 continue;
             }
             ProtocolDiffers {
@@ -86,17 +85,22 @@ impl TransportPlugin {
     }
 
     /// Packs each link's staged messages into packets for its packet session, while its budget
-    /// lasts, each stamped with the instant the timeline stands at as the frame ends; and unlinks
-    /// a link whose reliable channel refused a message (11-net-stack/transport.md, A link's queued
-    /// bytes have a budget).
+    /// lasts, each stamped with the instant the timeline stands at as the frame ends, of the
+    /// channels its protocol check opens; and unlinks a link whose reliable channel refused a
+    /// message (11-net-stack/transport.md, A link's queued bytes have a budget).
     fn buffer_send(
         clock: Res<'_, Clock>,
         instant: LocalInstant<'_>,
         mut commands: Commands<'_, '_>,
-        mut query: Query<'_, '_, (Entity, &mut Link, &mut Transport), With<Linked>>,
+        mut query: Query<
+            '_,
+            '_,
+            (Entity, &mut Link, &mut Transport, Option<&ProtocolCheck>),
+            With<Linked>,
+        >,
     ) {
         let at = instant.now();
-        for (entity, mut link, mut transport) in &mut query {
+        for (entity, mut link, mut transport, check) in &mut query {
             if let Some(refusal) = transport.refused() {
                 debug!(
                     ?refusal,
@@ -109,7 +113,8 @@ impl TransportPlugin {
                 commands.trigger(Unlink { entity, reason });
                 continue;
             }
-            transport.flush(&mut link.packet_session, at, clock.now());
+            let gate = check.map_or(SendGate::Open, |check| check.gate());
+            transport.flush(&mut link.packet_session, gate, at, clock.now());
         }
     }
 

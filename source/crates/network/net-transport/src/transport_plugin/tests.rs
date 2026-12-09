@@ -10,7 +10,8 @@ use campfire_net_channels::internals::whole_messages;
 use campfire_net_channels::{Channel, ChannelReceiver, ChannelSetup};
 use campfire_net_core::Instant;
 use campfire_net_core::LinkDirection;
-use campfire_net_payload::{OpenedPayload, PacketNumber};
+use campfire_net_core::TickInstant;
+use campfire_net_payload::{OpenedPayload, PacketNumber, PacketSessionQueues};
 use campfire_net_stepper::{ClientKind, Init, Stack, Stepper, StepperSetup};
 
 use super::*;
@@ -164,9 +165,13 @@ fn an_open_channel_comes_with_the_transport_and_keeps_its_state() {
 
     let mut transport = world.get_mut::<Transport>(client).unwrap();
     assert!(transport.channel_receiver_mut(channel).is_none());
-    transport
-        .send_mut(channel, Bytes::from_static(b"m"), 1.0)
-        .unwrap();
+    transport.send(channel, Bytes::from_static(b"m"), 1.0);
+    transport.flush(
+        &mut PacketSessionQueues::unbounded(),
+        SendGate::Open,
+        TickInstant::ZERO,
+        Instant::ZERO,
+    );
     world.entity_mut(client).insert(Client);
     let pending = world.get::<Transport>(client).unwrap().pending_reliable();
     assert_eq!(pending.len(), 1);
@@ -287,7 +292,7 @@ impl Stack for OtherBuild {
     }
 }
 
-/// What `play` finds: the client's gate as it sent, whether the server received the message,
+/// What `play` finds: the gate the client's check gives its flush as it sent, whether the server received the message,
 /// each end's unlinks, the server's first, and the registries each end logged as differing.
 #[derive(Debug, PartialEq, Eq)]
 struct Played {
@@ -318,8 +323,10 @@ fn play<S: Stack>(stack: S, kind: ClientKind) -> Played {
     stepper.init();
     let channel = channel_id::<Channel1>(stepper.client_app(0));
     let mut client = stepper.client_mut(0);
+    let gate = client
+        .get::<ProtocolCheck>()
+        .map_or(SendGate::Open, |check| check.gate());
     let mut transport = client.get_mut::<Transport>().unwrap();
-    let gate = transport.send_gate();
     transport.send(channel, Bytes::from_static(b"data"), 1.0);
     let channel = channel_id::<Channel1>(stepper.server_app());
     let mut received = false;

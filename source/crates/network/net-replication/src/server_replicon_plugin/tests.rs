@@ -3,13 +3,13 @@ use core::net::SocketAddr;
 use bevy_ecs::error;
 use bevy_replicon::shared::backend::connected_client::NetworkIdMap;
 use bevy_state::app::StatesPlugin;
-use campfire_net_channels::internals::fragment_len;
+use campfire_net_channels::fragment_len;
 use campfire_net_connection::NetworkingState;
 use campfire_net_connection::RemoteId;
 use campfire_net_connection::Stopped;
 use campfire_net_core::PeerId;
 use campfire_net_despawns::DespawnReplicated;
-use campfire_net_link::{Link, Linked, Server};
+use campfire_net_link::{Linked, Server};
 use campfire_net_transport::TransportPlugin;
 
 use super::*;
@@ -21,10 +21,10 @@ fn link(max_payload: usize) -> Link {
     link
 }
 
-/// The largest message is the fragment size the transport took at the link: 256 and 200
-/// bytes of payload give two sizes, and each client takes its own.
+/// The largest message is the fragment size of the link's packets: 256 and 200 bytes of payload
+/// give two sizes, 238 and 182, and each client takes its own.
 #[test]
-fn a_connected_clients_max_len_is_the_transports_fragment_len() {
+fn a_connected_clients_max_len_is_its_links_fragment_len() {
     let mut app = App::new();
     app.add_plugins(TransportPlugin);
     app.add_observer(ServerRepliconPlugin::on_client_connected);
@@ -44,11 +44,11 @@ fn a_connected_clients_max_len_is_the_transports_fragment_len() {
         app.world_mut().entity_mut(entity).insert(Connected);
         assert_eq!(
             app.world().get::<ConnectedClient>(entity).unwrap().max_size,
-            fragment_len(max_payload).unwrap(),
+            fragment_len(max_payload),
             "{max_payload}"
         );
     }
-    assert_ne!(fragment_len(256), fragment_len(200));
+    assert_eq!((fragment_len(256), fragment_len(200)), (238, 182));
 }
 
 /// Peer ids of each kind whose bits can be equal, `Entity(1)`, the address of port 1 and

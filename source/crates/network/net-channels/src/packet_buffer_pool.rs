@@ -51,17 +51,11 @@ impl PacketBufferPool {
         core::mem::take(&mut self.packet_messages)
     }
 
-    /// Takes back the message list of a staged packet that was not handed to `Link`; its payload
-    /// goes back to its chunk as it drops.
-    pub(crate) fn recycle_packet(&mut self, packet: Packet) {
-        self.recycle_packet_messages(packet.messages);
-    }
-
-    /// Takes back a packet's message list, the larger of it and the kept one.
-    pub(crate) fn recycle_packet_messages(&mut self, mut messages: Vec<PacketMessage>) {
-        if messages.capacity() > self.packet_messages.capacity() {
-            messages.clear();
-            self.packet_messages = messages;
-        }
+    /// Takes back the message list that [`Self::take_packet_messages`] gave `packet`, with the
+    /// capacity the packet grew it to; a payload its packet session did not take goes back to
+    /// its chunk as it drops.
+    pub(crate) fn recycle_packet(&mut self, mut packet: Packet) {
+        packet.messages.clear();
+        self.packet_messages = packet.messages;
     }
 }

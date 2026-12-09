@@ -1,8 +1,6 @@
-use bevy_ecs::world::World;
 use bytes::Bytes;
 use campfire_net_channels::ChannelTypeId;
 use campfire_net_channels::internals::ChannelCounts;
-use campfire_net_channels::internals::fragment_len;
 use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
 
@@ -50,32 +48,5 @@ fn one_message_counts_on_both_sides() {
                 received_bytes: 5
             }
         )
-    );
-}
-
-/// The senders' fragment size follows the largest payload of the link's packet session: the one the
-/// link holds when the transport comes, then the one it holds at each link.
-#[test]
-fn the_fragment_len_follows_the_packet_sessions_largest_payload() {
-    let mut world = World::new();
-    world.init_resource::<ProtocolHashes>();
-    world.add_observer(Transport::on_linked);
-    let mut link = Link::default();
-    link.packet_session.set_max_payload(256);
-    let entity = world.spawn((link, Transport::default())).id();
-    assert_eq!(
-        world.get::<Transport>(entity).unwrap().fragment_len(),
-        fragment_len(256).unwrap()
-    );
-
-    world
-        .get_mut::<Link>(entity)
-        .unwrap()
-        .packet_session
-        .set_max_payload(200);
-    world.entity_mut(entity).insert(Linked);
-    assert_eq!(
-        world.get::<Transport>(entity).unwrap().fragment_len(),
-        fragment_len(200).unwrap()
     );
 }

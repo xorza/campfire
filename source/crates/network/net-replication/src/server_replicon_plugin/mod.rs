@@ -8,6 +8,7 @@ use bevy_state::prelude::*;
 use campfire_net_connection::ClientOf;
 use campfire_net_connection::Connected;
 use campfire_net_connection::Started;
+use campfire_net_link::Link;
 use campfire_net_messages::MessageSystems;
 use campfire_net_timeline::LocalTimeline;
 use campfire_net_transport::Transport;
@@ -79,7 +80,8 @@ impl ServerRepliconPlugin {
     }
 
     /// When `Connected` is added to a remote client link entity, insert replicon's
-    /// `ConnectedClient`, whose largest message is the transport's fragment size, and `NetworkId`
+    /// `ConnectedClient`, whose largest message is the fragment size of the link's packets, and
+    /// `NetworkId`
     /// so replicon's packet path can target it. They go with the link entity, which the connection
     /// layer despawns once it is disconnected, as replicon's backend contract asks.
     ///
@@ -87,15 +89,15 @@ impl ServerRepliconPlugin {
     /// not fit 64 bits injectively, and a reconnect is a new client to replicon.
     fn on_client_connected(
         trigger: On<'_, '_, Add<Connected>>,
-        remotes: Query<'_, '_, &Transport, With<ClientOf>>,
+        remotes: Query<'_, '_, &Link, (With<Transport>, With<ClientOf>)>,
         mut next_network_id: Local<'_, u64>,
         mut commands: Commands<'_, '_>,
     ) {
         let entity = trigger.entity;
-        let Ok(transport) = remotes.get(entity) else {
+        let Ok(link) = remotes.get(entity) else {
             return;
         };
-        let max_size = transport.fragment_len();
+        let max_size = campfire_net_channels::fragment_len(link.packet_session.max_payload());
         let network_id = NetworkId::new(*next_network_id);
         *next_network_id = next_network_id
             .checked_add(1)

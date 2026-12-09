@@ -1,17 +1,12 @@
 use campfire_net_core::{NetTick, TickInstant};
 
+use crate::wire::{LONG_TICK_MARK, SHORT_TICK_WINDOW};
+
 /// The bytes of a tick in its short form: 15 bits of it, read against the receiver's largest.
 pub(crate) const SHORT_TICK_LEN: usize = 2;
 
 /// The bytes of a tick in its long form: a marker byte and the whole tick.
 pub(crate) const LONG_TICK_LEN: usize = 5;
-
-/// The top bit of a tick's first byte, set in the long form.
-pub(crate) const LONG_TICK_MARK: u8 = 0x80;
-
-/// The ticks the short form names apart: 2^15, of which a receiver reads the nearest to its own
-/// largest.
-pub(crate) const SHORT_TICK_WINDOW: u32 = 1 << 15;
 
 /// The byte of the sender's overstep after its tick: the share of a tick it ran past the tick, a
 /// step of 1/256 rounded down, 0.13 ms at 30 Hz, under a link's jitter.

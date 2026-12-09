@@ -3,6 +3,7 @@ use core::time::Duration;
 use campfire_net_core::RegistryHasher;
 
 use crate::channel_mode::ChannelMode;
+use crate::fragment_receiver;
 use crate::packet::{FRAGMENT_LEN, MAX_FRAGMENTS};
 use crate::receive_budget::DEFAULT_RECEIVE_BUDGET;
 
@@ -45,20 +46,38 @@ pub(crate) const DEFAULT_MAX_MESSAGE_LEN: usize = 512 * 1024;
 const _: () = assert!(DEFAULT_RECEIVE_BUDGET <= MAX_FRAGMENTS * FRAGMENT_LEN);
 
 impl ChannelSetup {
-    /// Asserts that the receive budget holds this channel's largest message and a fragment more,
-    /// which the buffer of a partial message can reserve past it, as a registry's seal checks
-    /// each channel (11-net-stack/transport.md, Each link's `Channels` has one receive budget).
+    /// Asserts that the receive budget holds a partial of this channel's largest message, which
+    /// no link could receive otherwise, as a registry's seal checks each channel
+    /// (11-net-stack/transport.md, Each link's `Channels` has one receive budget).
     pub fn assert_bounds(&self) {
+        let partial = fragment_receiver::partial_max(self.max_message_len);
         assert!(
-            self.max_message_len.saturating_add(FRAGMENT_LEN) <= DEFAULT_RECEIVE_BUDGET,
-            "a channel's {}-byte message and a {FRAGMENT_LEN}-byte fragment pass the receive \
+            partial <= DEFAULT_RECEIVE_BUDGET,
+            "a partial of a channel's {}-byte message, {partial} bytes, passes the receive \
              budget of {DEFAULT_RECEIVE_BUDGET} bytes",
             self.max_message_len
         );
     }
 
-    /// Adds this setup to a registry's hash, so peers whose channel setups differ fail the protocol
-    /// check instead of every packet after it.
+    /// The bytes a peer can make a link hold for this channel past its receive budget: the
+    /// partial of the message an ordered channel delivers next, which the budget never refuses,
+    /// as nothing behind it is delivered before it (11-net-stack/transport.md, A link holds its
+    /// budget and one partial for each ordered channel at most).
+    pub const fn held_past_budget(&self) -> usize {
+        match self.mode {
+            ChannelMode::OrderedReliable => fragment_receiver::partial_max(self.max_message_len),
+            ChannelMode::UnorderedUnreliable
+            | ChannelMode::SequencedUnreliable
+            | ChannelMode::UnorderedReliable
+            | ChannelMode::SequencedReliable => 0,
+        }
+    }
+
+    /// Adds what the wire depends on of this setup to a registry's hash, its mode and its
+    /// largest message, so peers that differ in them fail the protocol check instead of every
+    /// packet after it. Its send interval, its priority and its retry are the sender's alone
+    /// (11-net-stack/api.md, A registry's hash holds its final entries, in the order of their
+    /// ids).
     pub fn hash_into(&self, hasher: &mut RegistryHasher) {
         let mode: u8 = match self.mode {
             ChannelMode::UnorderedUnreliable => 0,
@@ -68,18 +87,8 @@ impl ChannelSetup {
             ChannelMode::OrderedReliable => 4,
         };
         hasher.write(&[mode]);
-        hasher.write(&duration_bytes(self.send_frequency));
-        hasher.write(&self.priority.to_le_bytes());
-        hasher.write(&[u8::from(self.retry_unsent_messages)]);
         hasher.write(&u64::try_from(self.max_message_len).unwrap().to_le_bytes());
     }
-}
-
-fn duration_bytes(duration: Duration) -> [u8; 12] {
-    let mut bytes = [0; 12];
-    bytes[..8].copy_from_slice(&duration.as_secs().to_le_bytes());
-    bytes[8..].copy_from_slice(&duration.subsec_nanos().to_le_bytes());
-    bytes
 }
 
 impl Default for ChannelSetup {
@@ -97,26 +106,55 @@ impl Default for ChannelSetup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fragment_receiver::PARTIAL_COST;
 
-    fn setup(max_message_len: usize) -> ChannelSetup {
+    fn setup(mode: ChannelMode, max_message_len: usize) -> ChannelSetup {
         ChannelSetup {
+            mode,
             max_message_len,
             ..ChannelSetup::default()
         }
     }
 
-    /// The default 512 KiB message and its fragment fit the 1 MiB budget, as does the largest
-    /// message that leaves a fragment's room.
+    /// The most a partial of a message of `MAX_FRAGMENTS` bytes or more holds past its bytes:
+    /// its slot and 256 words of receipts, a bit for each of 16,383 fragments.
+    const PARTIAL_OVERHEAD: usize = PARTIAL_COST + 256 * 8;
+
+    /// A partial of the default 512 KiB message fits the 1 MiB budget, as does one of the
+    /// largest message that leaves room for its slot and its receipts.
     #[test]
-    fn a_message_and_a_fragment_within_the_budget_hold() {
+    fn a_partial_within_the_budget_holds() {
         ChannelSetup::default().assert_bounds();
-        setup(DEFAULT_RECEIVE_BUDGET - FRAGMENT_LEN).assert_bounds();
+        let largest = DEFAULT_RECEIVE_BUDGET - PARTIAL_OVERHEAD;
+        setup(ChannelMode::UnorderedUnreliable, largest).assert_bounds();
     }
 
-    /// One byte more than the budget less a fragment fails the bounds.
+    /// A byte more than the budget less a partial's slot and receipts fails the bounds.
     #[test]
-    #[should_panic(expected = "pass the receive budget")]
-    fn a_message_and_a_fragment_past_the_budget_fail() {
-        setup(DEFAULT_RECEIVE_BUDGET - FRAGMENT_LEN + 1).assert_bounds();
+    #[should_panic(expected = "passes the receive budget")]
+    fn a_partial_past_the_budget_fails() {
+        let largest = DEFAULT_RECEIVE_BUDGET - PARTIAL_OVERHEAD;
+        setup(ChannelMode::UnorderedUnreliable, largest + 1).assert_bounds();
+    }
+
+    /// Only an ordered channel holds bytes past the budget, the partial of its head: of a
+    /// 100-byte message, its slot, 100 bytes and 2 words of receipts for 100 fragments; of one
+    /// byte, a word; of 1 MiB, the most receipts.
+    #[test]
+    fn only_an_ordered_channel_holds_a_partial_past_the_budget() {
+        for mode in [
+            ChannelMode::UnorderedUnreliable,
+            ChannelMode::SequencedUnreliable,
+            ChannelMode::UnorderedReliable,
+            ChannelMode::SequencedReliable,
+        ] {
+            assert_eq!(setup(mode, 100).held_past_budget(), 0, "{mode:?}");
+        }
+        let ordered = |max_message_len| {
+            setup(ChannelMode::OrderedReliable, max_message_len).held_past_budget()
+        };
+        assert_eq!(ordered(100), PARTIAL_COST + 100 + 2 * 8);
+        assert_eq!(ordered(1), PARTIAL_COST + 1 + 8);
+        assert_eq!(ordered(1 << 20), PARTIAL_OVERHEAD + (1 << 20));
     }
 }

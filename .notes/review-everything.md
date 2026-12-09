@@ -7310,86 +7310,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 8: Receive budget and the two sides of `Channels`
-
-Area: Networking. Removes: R2, R9.
-
-Files:
-`network/net-channels/src/{channels,channel_receiver,fragment_receiver,gap_store,receive_budget,queued_message,channel_sender,reliable_send_state,tick_encoder,tick_decoder,channel_setup}`,
-new `channels/{send_side,receive_side}.rs`, `wire.rs`; `network/net-transport/src/channel_registry`; their tests;
-`docs/design/11-net-stack/transport.md`
-Needs: nothing
-- [ ] `network/net-channels/src/fragment_receiver/mod.rs:305-311`,
-  `network/net-channels/src/channel_receiver/mod.rs:247-258,397-406`, `receive_budget.rs:54-57`. **Bug, verified.** A
-  "fragmented" message of one fragment completes before any charge, and its caller stores every completion under
-  `Reservation::Head`, which never refuses: a linked peer that sends ids `pending + 1 ..= pending + 16,383` and never
-  `pending` makes one ordered channel hold 16,383 × (1,024 + 142) B = 19.1 MB against a budget of 1 MiB, about 61 MB a
-  link over the three channels a client that has not joined may send on. Target: `ReceiveError::InvalidFragmentCount`,
-  `Charge`, `FragmentOutcome::Complete { charge }`, `GapStore::insert(entry, charge)`. Tests:
-  `network/net-channels/src/fragment_receiver/tests.rs:229` asserts the error; a one-fragment flood leaves `held() <=
-  held_max()`.
-- [ ] `network/net-channels/src/channels/mod.rs:104-106,139-141,510-512`. **Bug, verified.** `OverBudget` returns from
-  inside the loop over a packet's messages, after its prefix reached the channels; the packet is not accepted, so its
-  duplicate is read again and an unreliable unordered batch in that prefix is delivered twice, where testing.md
-  promises at-most-once. Target: `ReceiveSide::read_packet`, parse then admit all or none. Test: a packet of an
-  unreliable batch then a reliable message over the budget, delivered twice; the batch arrives once, after room is
-  made.
-- [ ] `network/net-channels/src/channels/mod.rs:446-449`, `reliable_send_state.rs:135`,
-  `network/net-channels/src/channel_sender/mod.rs:312`, `queued_message.rs:32-37`. The send budget counts payload
-  bytes and no entry: 1 MiB of 1-byte reliable messages is 1,048,576 entries of about 90 B, about 90 MiB a link, and a
-  0-byte message is never refused. Target: `QueuedMessage::cost` in every `queued` counter. Test: 1-byte messages are
-  refused at `SEND_BUDGET / cost`.
-- [ ] `network/net-channels/src/channel_receiver/mod.rs:239-243`,
-  `network/net-channels/src/fragment_receiver/mod.rs:31`, `gap_store.rs:57-61`. The real receive bound is the budget
-  plus one `Head` an ordered channel (2.5 MiB a link on the server today, stated nowhere), and `PARTIAL_COST` counts
-  one map entry where `GapStore::SLOT` counts three. Target: `ChannelRegistry::held_max` asserted at the seal;
-  `ReceiveBudget::slot`. Test: a `Head` partial on two ordered channels at once stays under `held_max`.
-- [ ] `network/net-channels/src/channel_receiver/mod.rs:397-401`,
-  `network/net-channels/src/fragment_receiver/mod.rs:286-290`. A reassembled message behind a gap is copied whole
-  again (up to 512 KiB of `memcpy` and a second allocation) though it pins no packet. Target: `Completed::{Slice,
-  Owned}`.
-- [ ] `network/net-channels/src/channel_receiver/mod.rs:164-165`,
-  `network/net-channels/src/fragment_receiver/mod.rs:81`. **Bug, edge.** A partial received at `Instant::ZERO` is
-  dropped by the next update, 3 s early (`saturating_sub` leaves `ZERO`, and the test is `received > cleanup_time`).
-  Target: `PartialExpiry::Since` compared by age. Test: a fragment at `ZERO`, an update at 1 s, the partial is held.
-- [ ] `network/net-channels/src/channel_receiver/mod.rs:336-342`,
-  `network/net-channels/src/channel_sender/mod.rs:299-302`, `reliable_send_state.rs:151-157`. (suspected; no
-  production channel is sequenced) A sequenced receiver clears a complete message at the first fragment of a newer one
-  that may never complete, and the two sequenced senders disagree on a fragmented message a packet started. Target:
-  `ready` is replaced when the newer message completes; the reliable sender keeps a started message as the unreliable
-  one does. Tests: both cases.
-- [ ] `network/net-channels/src/channels/mod.rs:152-201,483-570,583-714`. `Channels` is 20 fields in a 932-line file,
-  16 read by the send path and 4 by the receive path; `receive` advances timers, reads packets and settles the fates
-  of the sent; the heartbeat packet repeats the token, send and record steps inline. Target: `SendSide`,
-  `ReceiveSide`, `Heartbeat`, one file a side.
-- [ ] `network/net-channels/src/channels/mod.rs:172,290-292,583`,
-  `network/net-channels/src/packet_builder/mod.rs:149-153,195-199`,
-  `network/net-transport/src/transport/mod.rs:33-45,58`. `fragment_len` is cached beside the `max_payload` it derives
-  from, kept right by a contract in a comment of net-endpoint, and an oversize part is a `debug_assert!`. Target: the
-  size computed in `SendSide::flush`; `assert!` in the packet builder. One test of the size replaces
-  `the_fragment_len_follows_the_packet_sessions_largest_payload` in net-channels, net-transport and
-  `network/net-replication/src/server_replicon_plugin/tests.rs:27`.
-- [ ] `network/net-channels/src/channels/mod.rs:236-243,404-410,437-461`,
-  `network/net-channels/src/channel_sender/mod.rs:327`. Each message sent and each packet read sums every channel.
-  Target: `SendSide.queued`, `ReceiveBudget`'s own total.
-- [ ] `network/net-channels/src/channel_receiver/mod.rs:22`, `network/net-channels/src/tick_decoder/mod.rs:5`. The
-  receive side imports wire constants from the send side's modules. Target: `wire.rs`.
-- [ ] `channel_setup.rs:71-73`, `network/net-transport/src/channel_registry/mod.rs:172-177`. (suspected) The channel
-  hash holds `send_frequency`, `priority` and `retry_unsent_messages`, which only the sender reads, and omits whether
-  a channel is gated, so a gated send reads as `UnknownChannel`, a violation, where the hash would say mismatch.
-  Target: the hash holds what the wire depends on (mode, sizes, is-gated), as api.md states the criterion.
-- [ ] `network/net-channels/src/channels/tests.rs:605`. The mutation test pins `[3006, 3138]`, two counts a seed
-  produced, asserts nothing else, and keeps one receiver across 6,144 mutations without reading what it holds. Target:
-  `assert!(held <= held_max)` after each mutation; the counts go.
-- [ ] `network/net-channels/src/channel_receiver/tests.rs:8`, `network/net-channels/src/channel_sender/tests.rs:8`,
-  `network/net-channels/src/channels/tests.rs:87-163`: each module declares its channels and fourteen tests begin with
-  `Channels::default()` and `add_channel_*`. Target: one fixture, `LinkedChannels { sender, receiver, queues, ordered,
-  unordered }`.
-- [ ] `network/net-channels/src/channels/mod.rs:740-741`, `packet_buffer_pool.rs:61-66`,
-  `network/net-channels/src/channel_sender/mod.rs:53`: `reset` drops the capacity of `candidate_order` and
-  `packet_builder` where it clears every other field; a comparison of capacities that only skips an empty list; a doc
-  that names an error no flush stops on. Target: cleared in place; deleted; corrected.
-
 ## Batch 9: Animation frames and keys
 
 Area: The importer's file formats. Removes: R1, R6.
@@ -11197,6 +11117,52 @@ Moves and renames alone, last so no other batch edits a file that moves.
   `Roll` and `Approach` do on a tick whose unit has no step, which the target left out: its dash to the runway's
   start takes the same landing step.
 
+- **Batch 8, a packet's admission** (`network/net-channels/src/channels/receive_side.rs`). Built: a packet's
+  messages of a channel of ids are stored as they are read, and only what an unordered unreliable channel takes, its
+  whole messages and its fragment, waits for the packet's end, in place of the target's parse of the whole packet and
+  one admission of its sum: a sum refuses a packet whose first message, the head of an ordered channel, frees the
+  room its next ones need, and a channel of ids refuses the copy of what a refused packet left it. The fragment
+  waits too, which the item did not name: stored ahead of a refusal, it completed its message once for each round of
+  copies of two refused packets.
+- **Batch 8, a reassembled message past a gap** (`network/net-channels/src/channel_receiver/mod.rs`). Built:
+  `Origin::{Packet, Partial(Charge)}`, which says where a completed message's bytes come from and carries the
+  partial's charge, in place of the target's `Completed::{Slice, Owned}`: the store past a gap needs the charge with
+  the ownership, and one enum gives both. The completed buffer is cut to its message's length, as it had room for a
+  whole final fragment, of a size its peer names, which the entry's charge does not count.
+- **Batch 8, a message's cost** (`network/net-channels/src/queued_message.rs`, `send_budget.rs`). Built:
+  `QueuedMessage::cost_of(len)`, its bytes and its entry, the same staged and queued, with no byte of state for each
+  fragment, and a budget of two messages of the default largest size at that cost: a cost that grew at the flush
+  that splits a message let the total pass the budget after the send that checked it, and a budget of 1 MiB flat
+  refused the second largest message it took before.
+- **Batch 8, the fragment size** (`network/net-channels/src/packet/mod.rs`, `channels/send_side.rs`). Built:
+  `campfire_net_channels::fragment_len(max_payload)`, a function each flush and replication's `max_size` call, and
+  the bound of a channel's largest message asserted as the flush buffers a message of it, where the cached size
+  asserted every channel at the link: a flush knows the size only once the session handed over.
+- **Batch 8, the send gate** (`network/net-transport/src/{protocol_check,transport_plugin/mod}.rs`). Beside the
+  target: `Channels::flush` takes its `SendGate`, which `ProtocolCheck::gate` gives, where `Channels` kept a gate
+  the check's systems set beside the component that already said it.
+- **Batch 8, the registry's hash** (`network/net-transport/src/channel_registry/mod.rs`). Built as the target, under
+  the domain `campfire/channel-registry/v2`, as the same registry hashes to other bytes; and the seal refuses a
+  registry whose links could hold more than `HELD_MAX`, 4 MiB.
+- **Batch 8, the fixture's channel** (`network/net-channels/src/fixtures.rs`). The channel of a one-channel test is
+  `LoneChannel`: net-transport's fixtures declare a `TestChannel`, and a type name keeps one meaning.
+
 ## Declined
 
 ## Decisions
+
+- **A charge is a value its store holds.** `ReceiveBudget::reserve` gives a `Charge`, `#[must_use]` and built by
+  the budget alone, and a partial, a slot past a gap and a completed message each hold their own until they give it
+  back. Refused: a count in each store beside the budget's, the shape that let a completed message into a store
+  uncharged; a guard that gives back on drop, which needs the budget shared with every store. Source: tokio's
+  [`OwnedSemaphorePermit`](https://docs.rs/tokio/latest/tokio/sync/struct.OwnedSemaphorePermit.html), a permit that
+  moves with the work it admitted; here the give-back is a call, as the budget has one owner.
+- **A registry's links hold 4 MiB at most.** `ChannelRegistry::HELD_MAX` is the receive budget and the partials of
+  five ordered channels of the default largest message; a link receives three today, about 2.5 MiB. Refused: no
+  bound at the seal, which leaves the sum to whoever adds the sixth channel; a bound of today's sum, which every new
+  ordered channel breaks. Source: QUIC bounds what a peer makes a receiver hold by the credit it advertises
+  ([RFC 9000 §4](https://www.rfc-editor.org/rfc/rfc9000#section-4)); a stated most is the same promise for a
+  protocol with no credit on the wire.
+- **The flush takes its gate.** The protocol check's state is the `ProtocolCheck` component, and each flush reads
+  its gate from it. Refused: a gate kept in `Channels` and set by the check's systems, a second copy of one fact
+  that a system could leave behind.

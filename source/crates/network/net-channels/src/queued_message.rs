@@ -14,6 +14,27 @@ pub(crate) enum QueuedMessage {
 }
 
 impl QueuedMessage {
+    /// What a queue's entry takes past its message's bytes: the message, and the priorities,
+    /// the flag and the due id its queue keeps beside it, which two words hold.
+    pub(crate) const ENTRY: usize = size_of::<Self>() + 2 * size_of::<usize>();
+
+    /// What a message of `len` bytes costs the send budget, staged or in its channel's queue: its
+    /// bytes and its entry, so that messages of no bytes fill the budget too. A fragmented one's
+    /// byte of state for each fragment, which its bytes bound, is not counted, so a message
+    /// costs the same before the flush that splits it and after
+    /// (11-net-stack/transport.md, A link's queued bytes have a budget).
+    pub(crate) const fn cost_of(len: usize) -> usize {
+        len + Self::ENTRY
+    }
+
+    /// What the message costs the send budget.
+    pub(crate) const fn cost(&self) -> usize {
+        Self::cost_of(match self {
+            Self::Whole { data, .. } => data.bytes.len(),
+            Self::Fragmented(message) => message.len(),
+        })
+    }
+
     pub(crate) const fn whole(data: SingleBody) -> Self {
         Self::Whole {
             data,
@@ -25,14 +46,6 @@ impl QueuedMessage {
         match self {
             Self::Whole { data, .. } => data.id = Some(id),
             Self::Fragmented(message) => message.set_message_id(id),
-        }
-    }
-
-    /// The bytes of the message.
-    pub(crate) const fn len(&self) -> usize {
-        match self {
-            Self::Whole { data, .. } => data.bytes.len(),
-            Self::Fragmented(message) => message.len(),
         }
     }
 
@@ -98,6 +111,16 @@ impl QueuedMessage {
                 core::mem::replace(state, PartState::Acked) != PartState::Acked
             }
             Self::Fragmented(message) => message.ack(part),
+        }
+    }
+
+    /// Whether it is a fragmented message a packet carried a fragment of, which a newer message
+    /// of a sequenced channel does not drop: its receiver holds its partial, and a channel whose
+    /// every message a newer one dropped before its last fragment went would deliver none.
+    pub(crate) const fn has_fragments_sent(&self) -> bool {
+        match self {
+            Self::Whole { .. } => false,
+            Self::Fragmented(message) => message.is_started(),
         }
     }
 

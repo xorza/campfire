@@ -1,5 +1,4 @@
 //! Channel receive state and delivery policies.
-use core::time::Duration;
 use std::collections::VecDeque;
 
 use bytes::Bytes;
@@ -14,15 +13,19 @@ use crate::channel_setup::ChannelSetup;
 use crate::channel_type_id::ChannelTypeId;
 use crate::error::ReceiveError;
 use crate::fragment_body::FragmentBody;
-use crate::fragment_receiver::{FragmentCx, FragmentOutcome, FragmentReceiver, PartialExpiry};
+use crate::fragment_receiver::{
+    FragmentCx, FragmentOutcome, FragmentReceiver, PARTIAL_COST, PartialExpiry,
+};
 use crate::gap_store::GapStore;
 use crate::message_id::MessageId;
 use crate::message_id_tag::MessageIdTag;
-use crate::receive_budget::{ReceiveBudget, Reservation};
-use crate::reliable_send_state::SEND_WINDOW;
+use crate::receive_budget::{Charge, ReceiveBudget, Reservation};
 use crate::single_body::SingleBody;
+use crate::wire::SEND_WINDOW;
 
-const DISCARD_AFTER: Duration = Duration::from_millis(3000);
+// A reassembled message that waits past a gap keeps a part of its partial's charge, which
+// covers its bytes by its buffer and its slot by the partial's.
+const _: () = assert!(GapStore::<ChannelMessage>::SLOT <= PARTIAL_COST);
 
 /// The receiving half of one registered transport channel.
 ///
@@ -70,7 +73,7 @@ enum ReceiveState {
         pending: MessageId,
         /// The messages before `pending` that were not read, in order.
         ready: VecDeque<ChannelMessage>,
-        /// The completed messages past `pending`, each a copy that holds no packet's bytes.
+        /// The completed messages past `pending`, none of which holds a packet's bytes.
         waiting: GapStore<ChannelMessage>,
     },
 }
@@ -83,6 +86,34 @@ pub(crate) enum BufferOutcome {
     Stored,
     /// The receive budget had no room for it; its packet is not accepted, so it gets no ACK.
     OverBudget,
+}
+
+/// Where a completed message's bytes come from.
+#[derive(Debug)]
+enum Origin {
+    /// A slice of its packet, which a store past the packet copies, as the slice pins the
+    /// packet's chunk, and charges.
+    Packet,
+    /// A reassembly buffer the message owns alone, with what its partial was charged.
+    Partial(Charge),
+}
+
+impl Origin {
+    /// Gives back what the message was charged, as it is delivered.
+    const fn release(self, budget: &mut ReceiveBudget) {
+        if let Self::Partial(charge) = self {
+            budget.release(charge);
+        }
+    }
+
+    /// The charge of the `bytes` a store past a gap costs: a part of a partial's, which holds
+    /// them, or a limited reservation, none when the budget has no room for it.
+    const fn charge(self, bytes: usize, budget: &mut ReceiveBudget) -> Option<Charge> {
+        match self {
+            Self::Packet => budget.reserve(Reservation::Limited, bytes),
+            Self::Partial(charge) => Some(budget.shrink(charge, bytes)),
+        }
+    }
 }
 
 /// Whether a received message enters the channel.
@@ -158,11 +189,12 @@ impl ChannelReceiver {
         self.name
     }
 
-    pub(crate) fn update(&mut self, now: Instant) {
+    /// Starts a frame at `now`, at which a partial that expires and got no fragment for too
+    /// long goes.
+    pub(crate) fn update(&mut self, now: Instant, budget: &mut ReceiveBudget) {
         self.current_time = now;
         if self.state.expires_fragments() {
-            self.fragments
-                .cleanup(self.current_time.saturating_sub(DISCARD_AFTER));
+            self.fragments.cleanup(now, budget);
         }
     }
 
@@ -171,10 +203,16 @@ impl ChannelReceiver {
         self.setup.mode.single_tag()
     }
 
-    /// The bytes this channel holds against the receive budget: its partial messages, and what
-    /// it holds past a gap. What it delivers, the message plugin reads in the same frame.
-    pub(crate) fn held(&self) -> usize {
-        self.fragments.held() + self.state.held()
+    /// Whether the channel tells a message from its copy, which every mode's ids do but an
+    /// unordered unreliable channel's whole messages, which carry none.
+    pub(crate) const fn marks_copies(&self) -> bool {
+        !matches!(self.state, ReceiveState::UnreliableUnordered { .. })
+    }
+
+    /// The bytes a peer can make this channel hold past the receive budget
+    /// ([`ChannelSetup::held_past_budget`]).
+    pub(crate) const fn held_past_budget(&self) -> usize {
+        self.setup.held_past_budget()
     }
 
     /// Stores a received whole message, of an id when [`Self::single_tag`] tags it, charging what it
@@ -191,21 +229,21 @@ impl ChannelReceiver {
             MessageAdmission::Refuse => return Ok(BufferOutcome::Stored),
             MessageAdmission::Violation => return Err(ReceiveError::PastWindow),
             MessageAdmission::Admit => {}
-            MessageAdmission::AdmitNewest(newest) => self.fragments.discard_older_than(newest),
+            MessageAdmission::AdmitNewest(newest) => {
+                self.fragments.discard_older_than(newest, budget);
+            }
         }
         let message = ChannelMessage {
             tick,
             bytes: single.bytes,
             message_id,
         };
-        let outcome = self
-            .state
-            .push_completed(message, Reservation::Limited, budget);
+        let outcome = self.state.push_completed(message, Origin::Packet, budget);
         // A partial of its id would never complete: its fragments are copies from now on.
         if outcome == BufferOutcome::Stored
             && let Some(id) = message_id
         {
-            self.fragments.remove(id);
+            self.fragments.remove(id, budget);
         }
         Ok(outcome)
     }
@@ -223,7 +261,9 @@ impl ChannelReceiver {
             MessageAdmission::Refuse => return Ok(BufferOutcome::Stored),
             MessageAdmission::Violation => return Err(ReceiveError::PastWindow),
             MessageAdmission::Admit => {}
-            MessageAdmission::AdmitNewest(newest) => self.fragments.discard_older_than(newest),
+            MessageAdmission::AdmitNewest(newest) => {
+                self.fragments.discard_older_than(newest, budget);
+            }
         }
         let cx = FragmentCx {
             expiry: if self.state.expires_fragments() {
@@ -244,9 +284,12 @@ impl ChannelReceiver {
         {
             FragmentOutcome::Pending => Ok(BufferOutcome::Stored),
             FragmentOutcome::OverBudget => Ok(BufferOutcome::OverBudget),
-            // Its reassembly buffer was already charged: the message is kept whatever room is
-            // left.
-            FragmentOutcome::Complete { tick, bytes } => {
+            // Its partial's charge holds it: the message is kept whatever room is left.
+            FragmentOutcome::Complete {
+                tick,
+                bytes,
+                charge,
+            } => {
                 let message = ChannelMessage {
                     tick,
                     bytes,
@@ -254,7 +297,7 @@ impl ChannelReceiver {
                 };
                 Ok(self
                     .state
-                    .push_completed(message, Reservation::Head, budget))
+                    .push_completed(message, Origin::Partial(charge), budget))
             }
         }
     }
@@ -271,15 +314,6 @@ impl ReceiveState {
     /// message; a sequenced channel drops a partial once a newer message supersedes it.
     const fn expires_fragments(&self) -> bool {
         matches!(self, Self::UnreliableUnordered { .. })
-    }
-
-    /// The bytes the state holds past a gap.
-    fn held(&self) -> usize {
-        match self {
-            Self::ReliableUnordered { received, .. } => received.held(),
-            Self::ReliableOrdered { waiting, .. } => waiting.held(),
-            Self::UnreliableUnordered { .. } | Self::Sequenced { .. } => 0,
-        }
     }
 
     /// Whether `message_id` is the message an ordered channel delivers next.
@@ -322,9 +356,9 @@ impl ReceiveState {
                 Self::reliable(*pending, message_id, |id| waiting.contains(id))
             }
             Self::Sequenced {
-                ready,
                 newest_seen,
                 newest_completed,
+                ..
             } => {
                 let message_id = message_id.expect("a sequenced message has an id");
                 if *newest_completed == Some(message_id) {
@@ -333,11 +367,10 @@ impl ReceiveState {
                 match *newest_seen {
                     Some(newest) if message_id - newest < 0 => MessageAdmission::Refuse,
                     Some(newest) if message_id == newest => MessageAdmission::Admit,
+                    // The message that waits to be read stays until this one completes, which
+                    // a fragment of it lost for good never does.
                     _ => {
                         *newest_seen = Some(message_id);
-                        // A newer message supersedes an older completed one even if the
-                        // application has not drained it yet.
-                        *ready = None;
                         MessageAdmission::AdmitNewest(message_id)
                     }
                 }
@@ -345,24 +378,29 @@ impl ReceiveState {
         }
     }
 
-    /// Stores a completed `message` that its admission let in; a message past a gap is charged
-    /// as `reservation` asks, and not stored when the budget refuses it.
+    /// Stores a completed `message` that its admission let in. A message past a gap holds a
+    /// charge, its partial's or a limited one, and is not stored when the budget refuses that
+    /// one; a delivered message holds none.
     fn push_completed(
         &mut self,
         message: ChannelMessage,
-        reservation: Reservation,
+        origin: Origin,
         budget: &mut ReceiveBudget,
     ) -> BufferOutcome {
         match self {
-            Self::UnreliableUnordered { ready } => ready.push_back(ChannelMessage {
-                message_id: None,
-                ..message
-            }),
+            Self::UnreliableUnordered { ready } => {
+                origin.release(budget);
+                ready.push_back(ChannelMessage {
+                    message_id: None,
+                    ..message
+                });
+            }
             Self::Sequenced {
                 ready,
                 newest_seen,
                 newest_completed,
             } => {
+                origin.release(budget);
                 let message_id = message.message_id.expect("sequenced messages have ids");
                 if *newest_completed == Some(message_id)
                     || newest_seen.is_some_and(|newest| message_id - newest < 0)
@@ -379,12 +417,16 @@ impl ReceiveState {
             } => {
                 let message_id = message.message_id.expect("reliable messages have ids");
                 if message_id == *pending {
+                    origin.release(budget);
                     *pending += 1;
-                    while received.pop(*pending).is_some() {
+                    while received.pop(*pending, budget).is_some() {
                         *pending += 1;
                     }
-                } else if !received.insert(message_id, reservation, budget) {
-                    return BufferOutcome::OverBudget;
+                } else {
+                    let Some(charge) = origin.charge(GapStore::cost(&message_id), budget) else {
+                        return BufferOutcome::OverBudget;
+                    };
+                    received.insert(message_id, charge);
                 }
                 ready.push_back(message);
             }
@@ -395,19 +437,25 @@ impl ReceiveState {
             } => {
                 let message_id = message.message_id.expect("reliable messages have ids");
                 if message_id != *pending {
-                    let held = ChannelMessage {
-                        bytes: Bytes::copy_from_slice(&message.bytes),
-                        ..message
+                    let pins_packet = matches!(origin, Origin::Packet);
+                    let Some(charge) = origin.charge(GapStore::cost(&message), budget) else {
+                        return BufferOutcome::OverBudget;
                     };
-                    return if waiting.insert(held, reservation, budget) {
-                        BufferOutcome::Stored
+                    let held = if pins_packet {
+                        ChannelMessage {
+                            bytes: Bytes::copy_from_slice(&message.bytes),
+                            ..message
+                        }
                     } else {
-                        BufferOutcome::OverBudget
+                        message
                     };
+                    waiting.insert(held, charge);
+                    return BufferOutcome::Stored;
                 }
+                origin.release(budget);
                 ready.push_back(message);
                 *pending += 1;
-                while let Some(next) = waiting.pop(*pending) {
+                while let Some(next) = waiting.pop(*pending, budget) {
                     ready.push_back(next);
                     *pending += 1;
                 }

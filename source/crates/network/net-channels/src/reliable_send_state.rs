@@ -10,14 +10,7 @@ use crate::queued_message::QueuedMessage;
 use crate::send_candidate::{CandidateRank, CandidateSink};
 use crate::send_message_key::SendMessageKey;
 use crate::single_body::SingleBody;
-
-/// The most message ids a reliable channel has in flight, from its oldest unacked message to its
-/// next id.
-///
-/// A receiver takes an id up to 32,767 past its own oldest undelivered one as new, and lags the
-/// sender by the messages it received but has not delivered yet; half that range leaves the other
-/// half for the lag, and keeps every id in flight distinct in the 65,536-id space.
-pub(crate) const SEND_WINDOW: u16 = 16_384;
+use crate::wire::SEND_WINDOW;
 
 /// A message waiting for room in the send window, already split: only its id is
 /// missing.
@@ -63,7 +56,7 @@ pub(super) struct ReliableSendState {
     waiting: VecDeque<WaitingMessage>,
     /// The id of `pending`'s first slot.
     oldest_unacked: MessageId,
-    /// The bytes of the messages of `pending` and `waiting`.
+    /// The cost of the messages of `pending` and `waiting`.
     queued: usize,
 }
 
@@ -79,7 +72,7 @@ impl ReliableSendState {
         }
     }
 
-    /// The bytes of the messages the channel holds until they are acknowledged.
+    /// What the messages the channel holds until they are acknowledged cost the send budget.
     pub(super) const fn queued(&self) -> usize {
         self.queued
     }
@@ -129,10 +122,10 @@ impl ReliableSendState {
         };
         if self.delivery == ReliableDelivery::Newest {
             for waiting in self.waiting.drain(..) {
-                self.queued -= waiting.message.len();
+                self.queued -= waiting.message.cost();
             }
         }
-        self.queued += message.len();
+        self.queued += message.cost();
         self.waiting.push_back(WaitingMessage { message, priority });
         let admitted_before = self.next_message_id();
         self.admit_waiting();
@@ -149,11 +142,7 @@ impl ReliableSendState {
             }) = self.waiting.pop_front()
         {
             if self.delivery == ReliableDelivery::Newest {
-                self.oldest_unacked = self.next_message_id();
-                for pending in self.pending.drain(..).flatten() {
-                    self.queued -= pending.message.len();
-                }
-                self.due.clear();
+                self.supersede();
             }
             let message_id = self.next_message_id();
             message.set_id(message_id);
@@ -164,6 +153,29 @@ impl ReliableSendState {
                 listed: true,
             }));
             self.due.push(message_id);
+        }
+    }
+
+    /// Drops each message a newer one supersedes: every one but a fragmented message that
+    /// started (11-net-stack/transport.md, A sequenced channel sends its newest message). Its
+    /// id leaves the due list at the next collection.
+    fn supersede(&mut self) {
+        for slot in &mut self.pending {
+            if let Some(pending) = slot
+                && !pending.message.has_fragments_sent()
+            {
+                self.queued -= pending.message.cost();
+                *slot = None;
+            }
+        }
+        self.release_front();
+    }
+
+    /// Moves the window's start past each slot that emptied before the first message it holds.
+    fn release_front(&mut self) {
+        while self.pending.front().is_some_and(Option::is_none) {
+            self.pending.pop_front();
+            self.oldest_unacked += 1;
         }
     }
 
@@ -252,12 +264,9 @@ impl ReliableSendState {
         };
         let completed = pending.message.ack(key.part);
         if completed {
-            self.queued -= pending.message.len();
+            self.queued -= pending.message.cost();
             self.pending[slot] = None;
-            while self.pending.front().is_some_and(Option::is_none) {
-                self.pending.pop_front();
-                self.oldest_unacked += 1;
-            }
+            self.release_front();
         }
         completed
     }

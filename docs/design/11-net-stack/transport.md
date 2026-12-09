@@ -8,15 +8,35 @@ send costs.
 - **Each channel has a maximum message size,** enforced on send with a typed error and on receive
   from the first fragment: a fragment count above the size, or one that implies more bytes than
   it, is refused. The fragment count limit follows from it, and a link whose fragments cannot
-  carry it fails at its link. Practice: GameNetworkingSockets' `RecvMaxMessageSize`, ENet's `maximumPacketSize`,
+  carry it fails at the flush that buffers the channel's message. Practice: GameNetworkingSockets' `RecvMaxMessageSize`, ENet's `maximumPacketSize`,
   yojimbo's `maxBlockSize`. Refused: a fixed protocol constant, which cannot fit every channel of
   every game; a per-channel maximum alone, which leaves 32,768 concurrent partials per reliable
   channel.
 - **Each link's `Channels` has one receive budget,** validated at the channel registry's seal to
-  admit each channel's largest message plus a fragment, and charged for reassembly reservations, retained final fragments and
-  completed messages that wait behind an ordering gap. Practice: ENet's `maximumWaitingData`,
-  GameNetworkingSockets' `RecvBufferSize`, QUIC's connection window. Refused: renet's per-channel
-  budget, which multiplies by the channel count.
+  admit the partial of each channel's largest message, and charged for reassembly reservations,
+  retained final fragments and completed messages that wait behind an ordering gap. Practice:
+  ENet's `maximumWaitingData`, GameNetworkingSockets' `RecvBufferSize`, QUIC's connection window.
+  Refused: renet's per-channel budget, which multiplies by the channel count.
+- **A charge travels with what it paid for.** The budget hands out each charge as a value, and
+  what is stored holds its own until it gives it back: a partial's goes with its completed
+  message to the slot past a gap, which keeps the part it costs. Practice: tokio's
+  `OwnedSemaphorePermit`, which moves with the work it admitted. Refused: a total in each store
+  beside a count in the budget, which let a completed message enter a store that assumed its
+  caller had charged for it, 19 MB on a channel under a budget of 1 MiB.
+- **A link holds its budget and one partial for each ordered channel at most.** The partial of
+  the message an ordered channel delivers next is charged past the budget, as nothing behind it
+  frees room without it, and no other store is, so the registry states the most a link holds,
+  for the side that receives the more, and its seal refuses a protocol of more than 4 MiB.
+  Refused: the head within the budget, which a peer deadlocks by filling the budget behind it;
+  a bound stated nowhere.
+- **A refused packet delivers nothing its copy would deliver again.** A refused packet is not
+  accepted, so its packet session reads its copy too. A channel of ids refuses the copy of what
+  it stored, so its messages are stored as they are read; an unordered unreliable channel
+  remembers no message it delivered, so its whole messages and its fragment wait for the
+  packet's end, after the last store that can refuse. Refused: a parse of the whole packet and
+  one admission of its sum, which refuses a packet whose first message frees the room its next
+  ones need; a store as read on every channel, which delivered an unreliable message once for
+  each copy of a refused packet.
 - **A channel opens to a link the app admits.** A channel registered with `add_direction_after::<G>`
   gives a link of its receiving side its receiver only once the link holds `G`, so a peer the app
   has not admitted, as a client that did not join, fills no such channel, and a packet on it is a
@@ -43,13 +63,14 @@ send costs.
   every narrowing of a peer value goes through `TryFrom`, and a peer's tick count reads as the
   unsigned delta it is.
 - **A receiver learns each message's fragment size from its fragments.** The sender splits by its
-  own packet session's largest payload, so the two peers' sizes may differ, as a client's packets
+  own packet session's largest payload, read at each flush, so the two peers' sizes may differ, as a client's packets
   carry a connection ID that a server's do not. Refused: one fragment size both peers must agree on,
   which no handshake checks.
 
 - **What a channel holds past a packet is a copy, charged with its entry.** A message behind a gap
   and a final fragment that waits for its size are copied out of their packet, which the receive
-  arena's 256 KiB chunk holds, and each entry costs its slot as well as its bytes, so a message
+  arena's 256 KiB chunk holds, where a reassembled message, which owns its buffer, is kept as it
+  is, cut to its length; and each entry costs its slot as well as its bytes, so a message
   16,383 ids ahead costs one entry, not a slot for each id between, and empty messages fill the
   budget too. The entries are a B-tree by id, so a peer's order of ids costs `O(log n)` each.
   Refused: a slice of the packet, which pins its chunk; a ring at each id's distance; a list
@@ -63,7 +84,7 @@ send costs.
 ## Protocol agreement
 
 - **Both peers agree on the protocol before data flows.** The hashes cover the channels with
-  their modes and settings, the components, the messages and the events, each by
+  their modes and what else the wire depends on, the components, the messages and the events, each by
   `core::any::type_name`, so peers must come from one build, which the check verifies. They are
   computed in `Plugin::finish` from the finished registries, and a mismatch unlinks with
   `UnlinkReason::ProtocolMismatch`. Refused: Bevy's `DebugName`, which hashes a constant unless
@@ -93,9 +114,11 @@ send costs.
   the app's rate, so congestion holds back the lowest priorities, which the flush orders by priority
   each time. Refused: the IO dropping what it cannot send, by age and not by priority; an order only
   under a rate limit, as the budget always holds.
-- **A link's queued bytes have a budget,** 1 MiB, twice the default largest message as the
+- **A link's queued bytes have a budget,** two messages of the default largest size as the
   receive budget is: its staged messages and what its senders hold until they send them, or until
-  their acknowledgement on a reliable channel. A send past it, or past its channel's largest
+  their acknowledgement on a reliable channel, each at its bytes and its queue's entry, so
+  messages of a byte or of none fill it too, and the same before the flush that splits one as
+  after. A send past it, or past its channel's largest
   message, is dropped from an unreliable channel, whose messages may go missing, and on a reliable
   one ends the link, `Backlogged` or `MessageTooLarge`, which sends nothing more: a dropped reliable
   message would leave its peer a stream with a hole for good, and a slow peer that still
@@ -103,10 +126,12 @@ send costs.
   `ReliableChannelMaxMemoryReached`; GameNetworkingSockets' `SendBufferSize` returns
   `LimitExceeded`. Refused: a refusal for each caller to answer, which every caller logged and
   dropped.
-- **A sequenced unreliable channel sends its newest message,** and drops each older one no packet
-  carried, as its receiver takes only the newest; a fragmented message that started keeps its
-  fragments. Refused: a send of every queued version, which spends the budget on what the
-  receiver drops.
+- **A sequenced channel sends its newest message,** and drops each older one, as its receiver
+  takes only the newest: an unreliable one those no packet carried, a reliable one those not
+  acknowledged too. A fragmented message a packet started keeps its fragments on both, and the
+  receiver keeps the message it has until a newer one is whole, or a stream of messages each
+  newer than the last would complete none. Refused: a send of every queued version, which spends
+  the budget on what the receiver drops.
 - **A reliable message goes again when the packet session finds its packet lost,** and waits while
   the packet is in flight, so it costs no timer of its own and no resend that an ACK would have made
   needless. Refused: a resend delay of a multiple of the RTT, which sends again before a late ACK

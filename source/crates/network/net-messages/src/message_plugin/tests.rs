@@ -7,7 +7,7 @@ use bevy_replicon::shared::replication::Replicated;
 use bevy_utils::prelude::DebugName;
 use campfire_log::internals::LogCheck;
 use campfire_math::TickRate;
-use campfire_net_channels::internals::fragment_len;
+use campfire_net_channels::fragment_len;
 use campfire_net_connection::NetworkingState;
 use campfire_net_core::LinkDirections;
 use campfire_net_link::Link;
@@ -487,7 +487,7 @@ fn messages_cross_both_ways_for_each_client_kind() {
             .unwrap()
             .packet_session
             .max_payload();
-        let fragment = fragment_len(max_payload).unwrap();
+        let fragment = fragment_len(max_payload);
         let long = StringMessage("ab".repeat(fragment) + "c");
         stepper
             .client_mut(0)

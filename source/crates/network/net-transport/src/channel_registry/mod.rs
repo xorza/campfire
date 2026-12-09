@@ -7,6 +7,8 @@ use campfire_net_channels::Channel;
 use campfire_net_channels::ChannelReader;
 use campfire_net_channels::ChannelSetup;
 use campfire_net_channels::ChannelTypeId;
+use campfire_net_channels::Channels;
+use campfire_net_core::LinkDirection;
 use campfire_net_core::LinkDirections;
 use campfire_net_core::NetId;
 use campfire_net_core::RegistrySeal;
@@ -16,7 +18,7 @@ use campfire_net_core::{RegistryHash, RegistryHasher};
 use crate::protocol_channel::ProtocolChannel;
 
 /// The tag of the channel registry's hash.
-const HASH_DOMAIN: HashDomain<RegistryHash> = HashDomain::new("campfire/channel-registry/v1");
+const HASH_DOMAIN: HashDomain<RegistryHash> = HashDomain::new("campfire/channel-registry/v2");
 
 /// The registered [`Channels`](Channel): the setup, type_id and net id of each.
 ///
@@ -88,6 +90,10 @@ impl Default for ChannelRegistry {
 impl ChannelRegistry {
     /// Its name, in its seal's messages and in the protocol check, where it names its hash.
     pub(crate) const NAME: &'static str = "channel registry";
+
+    /// The most [`Self::held_max`] may be: the receive budget and the partials of five ordered
+    /// channels of the default largest message, of which a link receives three today.
+    pub(crate) const HELD_MAX: usize = 4 * 1024 * 1024;
 
     /// Registers the channel `C` with its setup, and returns its net id; a channel registered
     /// before keeps its first setup.
@@ -165,16 +171,45 @@ impl ChannelRegistry {
         self.seal.assert_open(Self::NAME);
     }
 
-    /// Seals the registry, as `TransportPlugin::finish` does, once each channel's bounds hold. Its
-    /// hash holds each channel's type, setup and directions, in the order of its id.
+    /// The most a peer can make one link hold for messages its channels can not deliver yet:
+    /// the receive budget, and past it the partial of the message each ordered channel the link
+    /// receives on delivers next, on the side that receives the more of them
+    /// (11-net-stack/transport.md, A link holds its budget and one partial for each ordered
+    /// channel at most).
+    pub fn held_max(&self) -> usize {
+        let past_budget = |direction| {
+            self.channels
+                .iter()
+                .filter(|channel| channel.directions.contains(direction))
+                .map(|channel| channel.setup.held_past_budget())
+                .sum::<usize>()
+        };
+        Channels::RECEIVE_BUDGET
+            + past_budget(LinkDirection::ClientToServer)
+                .max(past_budget(LinkDirection::ServerToClient))
+    }
+
+    /// Seals the registry, as `TransportPlugin::finish` does, once each channel's bounds and the
+    /// links' hold. Its hash holds each channel's type, what the wire depends on of its setup,
+    /// its directions and whether a gate holds its receiver back, which a peer that sends at once
+    /// must know, in the order of its id.
     pub(crate) fn seal(&mut self) {
         let mut hasher = RegistryHasher::new(HASH_DOMAIN);
         for ((_, name), channel) in self.type_map.iter().zip(&self.channels) {
             channel.setup.assert_bounds();
             hasher.name(name);
             channel.setup.hash_into(&mut hasher);
-            hasher.write(&[u8::from(channel.directions)]);
+            hasher.write(&[
+                u8::from(channel.directions),
+                u8::from(channel.gate != ChannelGate::Open),
+            ]);
         }
+        let held_max = self.held_max();
+        assert!(
+            held_max <= Self::HELD_MAX,
+            "a peer could make a link hold {held_max} bytes, past {}",
+            Self::HELD_MAX
+        );
         self.seal.seal(Self::NAME, hasher.finish());
     }
 
