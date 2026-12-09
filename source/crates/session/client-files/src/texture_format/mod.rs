@@ -1,5 +1,8 @@
 use bevy_math::UVec2;
 
+use crate::texture_format::color_texels::ColorTexels;
+use crate::texture_format::texel_block::TexelBlock;
+
 /// A texture's format in a package, every one sRGB-encoded color: the block formats a DDS's DXT
 /// blocks are, or 8-bit RGBA.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +31,9 @@ const LINEAR: u8 = 0x10;
 
 /// The four colors a BC block's color half gives, each of sRGB red, green, blue and alpha.
 type BlockColors = [[u8; 4]; 4];
+
+/// The bits of a color endpoint's red, green and blue.
+const CHANNEL_BITS: [u32; 3] = [5, 6, 5];
 
 impl TextureFormat {
     const ALL: [Self; 4] = [Self::Bc1, Self::Bc2, Self::Bc3, Self::Rgba8];
@@ -153,8 +159,8 @@ impl TextureFormat {
     /// black, a BC2's and a BC3's color half always the four colors; a BC2's alpha is 4 bits
     /// widened, a BC3's two endpoints and the six or four values between them, rounded to
     /// nearest, then 0 and 255. A block past the level's edge is cut to it.
-    pub(crate) fn decode(self, size: UVec2, bytes: &[u8], texels: &mut Vec<u8>) {
-        debug_assert_eq!(
+    pub fn decode(self, size: UVec2, bytes: &[u8], texels: &mut Vec<u8>) {
+        assert_eq!(
             Some(bytes.len()),
             self.level_bytes(size.x, size.y),
             "a level's bytes"
@@ -221,16 +227,11 @@ impl TextureFormat {
         reason = "a mean of channels of 8 bits fits 8 bits"
     )]
     fn colors(self, first: u16, second: u16) -> BlockColors {
-        let widen = |color: u16| {
-            let [red, green, blue] =
-                [color >> 11, (color >> 5) & 0x3F, color & 0x1F].map(u32::from);
-            [
-                (red << 3) | (red >> 2),
-                (green << 2) | (green >> 4),
-                (blue << 3) | (blue >> 2),
-            ]
+        let endpoint = |color: u16| {
+            let codes = [color >> 11, (color >> 5) & 0x3F, color & 0x1F].map(u32::from);
+            [0, 1, 2].map(|at| widen(codes[at], CHANNEL_BITS[at]))
         };
-        let [a, b] = [widen(first), widen(second)];
+        let [a, b] = [endpoint(first), endpoint(second)];
         let mix = |weights: [u32; 2]| {
             let total = weights[0] + weights[1];
             let channel = |at: usize| (a[at] * weights[0] + b[at] * weights[1] + total / 2) / total;
@@ -281,93 +282,46 @@ impl TextureFormat {
             ]
         }
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_block_decodes_its_endpoints_the_colors_between_and_its_alpha() {
-        // Endpoints of 5:6:5: red 31, green 0, blue 0 is 255, 0, 0; red 0, green 63, blue 16 is
-        // 0, 255, 132, 16 widened to 0b10000_100. A third of the way: (2 · 255 + 0 + 1) / 3 = 170
-        // red, (0 + 255 + 1) / 3 = 85 green, (0 + 132 + 1) / 3 = 44 blue; two thirds: 85, 170,
-        // (264 + 1) / 3 = 88.
-        let red = 0xF800_u16;
-        let green = 0x07F0_u16;
-        let four = TextureFormat::Bc3.colors(red, green);
-        assert_eq!(
-            four,
-            [
-                [255, 0, 0, 255],
-                [0, 255, 132, 255],
-                [170, 85, 44, 255],
-                [85, 170, 88, 255]
-            ]
-        );
-        // A BC1 block's first endpoint at most its second: the mean rounded, (255 + 1) / 2 =
-        // 128, 128 and 66, then transparent; a BC1 block of the order before gives four.
-        let three = TextureFormat::Bc1.colors(green, red);
-        assert_eq!(three[2], [128, 128, 66, 255]);
-        assert_eq!(three[3], [0; 4]);
-        assert_eq!(TextureFormat::Bc1.colors(red, green), four);
-
-        // A BC1 block of 8 × 2 texels' first level is two blocks, each cut to two rows: the
-        // first's indices 0, 1, 2, 3 along its first row, the second's 3 everywhere; its first
-        // endpoint is the second's, so it gives three colors and a transparent black.
-        let mut bytes = Vec::new();
-        bytes.extend(red.to_le_bytes());
-        bytes.extend(green.to_le_bytes());
-        bytes.extend(0b11_10_01_00_u32.to_le_bytes());
-        bytes.extend(red.to_le_bytes());
-        bytes.extend(red.to_le_bytes());
-        bytes.extend(u32::MAX.to_le_bytes());
-        let mut texels = vec![9];
-        TextureFormat::Bc1.decode(UVec2::new(8, 2), &bytes, &mut texels);
-        assert_eq!(texels.len(), 1 + 8 * 2 * 4);
-        let texel = |x: usize, y: usize| &texels[1 + (y * 8 + x) * 4..][..4];
-        assert_eq!(texel(0, 0), four[0]);
-        assert_eq!(texel(3, 0), four[3]);
-        assert_eq!(texel(0, 1), four[0]);
-        assert_eq!(texel(4, 0), [0; 4]);
-        assert_eq!(texel(7, 1), [0; 4]);
-
-        // A BC3 block: alphas 255 and 0 give eight, (255 · 6 + 3) / 7 = 219 the third; of 0 and
-        // 255, six and 0 and 255, (255 + 2) / 5 = 51 the third. Its color half always gives
-        // four colors.
-        assert_eq!(
-            TextureFormat::alphas(255, 0),
-            [255, 0, 219, 182, 146, 109, 73, 36]
-        );
-        assert_eq!(
-            TextureFormat::alphas(0, 255),
-            [0, 255, 51, 102, 153, 204, 0, 255]
-        );
-        let mut block = vec![255, 0];
-        // Texel 0's alpha index 2, texel 1's 7, the rest 0.
-        block.extend([0b111_010, 0, 0, 0, 0, 0]);
-        block.extend(green.to_le_bytes());
-        block.extend(red.to_le_bytes());
-        block.extend(0b11_u32.to_le_bytes());
-        let mut texels = Vec::new();
-        TextureFormat::Bc3.decode(UVec2::new(4, 4), &block, &mut texels);
-        let reversed = TextureFormat::Bc3.colors(green, red);
-        assert_eq!(
-            texels[..4],
-            [reversed[3][0], reversed[3][1], reversed[3][2], 219]
-        );
-        assert_eq!(texels[7], 36);
-        assert_eq!(texels[11], 255);
-        assert_eq!(texels[8..11], reversed[0][..3]);
-
-        // A BC2 block's alpha: 4 bits each, 0xF is 255 and 0x5 is 85.
-        let mut block = 0x5F_u64.to_le_bytes().to_vec();
-        block.extend([0; 8]);
-        let mut texels = Vec::new();
-        TextureFormat::Bc2.decode(UVec2::new(1, 1), &block, &mut texels);
-        assert_eq!(texels, [0, 0, 0, 255]);
-        let mut texels = Vec::new();
-        TextureFormat::Bc2.decode(UVec2::new(2, 1), &block, &mut texels);
-        assert_eq!(texels[7], 85);
+    /// Appends to `bytes` a level of `size` texels of `texels`, sRGB red, green, blue and alpha,
+    /// rows from the top, in this format: `decode`'s inverse, in integers, so every OS writes the
+    /// same bytes. A block's color half is fitted in the codes' space, as `decode` mixes codes:
+    /// one color by the endpoints whose mix gives each channel nearest, as stb_dxt's tables of
+    /// one color; others by the corners of their box along the diagonal their covariance picks,
+    /// as van Waveren and Castaño's real-time encoder does, then refitted by least squares, as
+    /// stb_dxt's `RefineBlock`, while that lowers the error, each texel taking its nearest color.
+    /// A BC1 block takes its three colors and transparent black when a texel's alpha is under
+    /// 128; a BC2's alpha is each texel's nearest of 4 bits; a BC3's the better of its eight
+    /// values between the alphas' extremes and its six between those past 0 and 255.
+    pub fn encode(self, size: UVec2, texels: &[u8], bytes: &mut Vec<u8>) {
+        let [width, height] = size.to_array().map(|side| side as usize);
+        assert_eq!(texels.len(), width * height * 4, "a level's texels");
+        if self == Self::Rgba8 {
+            bytes.extend_from_slice(texels);
+            return;
+        }
+        for y in (0..height).step_by(4) {
+            for x in (0..width).step_by(4) {
+                let block = TexelBlock::of(texels, [width, height], [x, y]);
+                match self {
+                    Self::Bc1 => {}
+                    Self::Bc2 => bytes.extend(block.explicit_alpha()),
+                    Self::Bc3 => bytes.extend(block.alpha_half()),
+                    Self::Rgba8 => unreachable!("RGBA8 holds no blocks"),
+                }
+                bytes.extend(ColorTexels::of(self, &block).half());
+            }
+        }
     }
 }
+
+/// The 8-bit value of an endpoint's channel `code` of `bits` bits, its high bits repeated.
+const fn widen(code: u32, bits: u32) -> u32 {
+    (code << (8 - bits)) | (code >> (2 * bits - 8))
+}
+
+mod color_texels;
+mod texel_block;
+
+#[cfg(test)]
+mod tests;

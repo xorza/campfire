@@ -2,9 +2,11 @@ use bevy_math::UVec2;
 use campfire_client_files::{Ktx2Image, TextureFormat};
 
 use crate::texture::error::TextureError;
+use crate::texture::mip_chain::MipChain;
 
 /// A DDS of DXT blocks (Microsoft's `DDS_HEADER`): its format, its base size and its levels'
-/// blocks, as the file holds them, which a KTX2 file of the same block format takes as they are.
+/// blocks, as the file holds them, which a KTX2 file of the same block format takes as they are,
+/// with the levels its chain lacks below them.
 #[derive(Debug)]
 pub(crate) struct DdsFile<'a> {
     format: TextureFormat,
@@ -96,15 +98,47 @@ impl<'a> DdsFile<'a> {
         UVec2::new(self.width, self.height)
     }
 
-    /// Its KTX2 file: the same blocks and levels.
+    /// Its KTX2 file: the same blocks and levels, then the levels its full chain lacks.
     pub(crate) fn ktx2(&self) -> Vec<u8> {
+        let lacked = self.lacked_levels();
+        let levels: Vec<&[u8]> = self
+            .levels
+            .iter()
+            .copied()
+            .chain(lacked.iter().map(Vec::as_slice))
+            .collect();
         Ktx2Image {
             format: self.format,
             width: self.width,
             height: self.height,
-            levels: &self.levels,
+            levels: &levels,
         }
         .encode()
+    }
+
+    /// The levels below its last down to 1 × 1, in its block format: its last level decoded, the
+    /// chain below it filtered as a TGA's is, and each level encoded.
+    fn lacked_levels(&self) -> Vec<Vec<u8>> {
+        let held = u32::try_from(self.levels.len()).expect("at most 32 levels");
+        let full = 32 - self.width.max(self.height).leading_zeros();
+        if held == full {
+            return Vec::new();
+        }
+        let size = (UVec2::new(self.width, self.height) >> (held - 1)).max(UVec2::ONE);
+        let mut texels = Vec::new();
+        let last = self.levels.last().expect("a base level");
+        self.format.decode(size, last, &mut texels);
+        let chain = MipChain::of(size.x, size.y, texels);
+        debug_assert_eq!(u32::try_from(chain.levels.len()), Ok(full - held + 1));
+        (1_u32..)
+            .zip(&chain.levels[1..])
+            .map(|(below, level)| {
+                let sides = (size >> below).max(UVec2::ONE);
+                let mut bytes = Vec::new();
+                self.format.encode(sides, level, &mut bytes);
+                bytes
+            })
+            .collect()
     }
 }
 

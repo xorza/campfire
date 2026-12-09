@@ -32,7 +32,7 @@ impl<'a> TextureFile<'a> {
         }
     }
 
-    /// Its KTX2 file, as each kind writes it.
+    /// Its KTX2 file, as each kind writes it, with its full chain of levels.
     pub(crate) fn ktx2(self) -> Vec<u8> {
         match self {
             Self::Dds(file) => file.ktx2(),

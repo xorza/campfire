@@ -60,6 +60,35 @@ fn a_dds_becomes_a_ktx2_of_its_blocks_as_they_are() {
 }
 
 #[test]
+fn a_dds_short_of_its_full_chain_gains_the_levels_it_lacks() {
+    // DXT1, 8 × 8, its base alone: four blocks of red, endpoints 0xF800 twice and index 0. Its
+    // chain filters red to red, and red's endpoints are 0xF800 twice, as one color whose third
+    // is red takes codes 31, 0 and 0 for both; equal endpoints give three colors, red at index
+    // 0. So 4 × 4, 2 × 2 and 1 × 1 are each that block.
+    let red = [0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0];
+    let base = red.repeat(4);
+    let file = dds(*b"DXT1", 8, 8, 1, &base);
+    let expected = Ktx2Image {
+        format: TextureFormat::Bc1,
+        width: 8,
+        height: 8,
+        levels: &[&base, &red, &red, &red],
+    }
+    .encode();
+    assert_eq!(DdsFile::read(&file).unwrap().ktx2(), expected);
+    // 8 × 4 with two levels, 8 × 4 and 4 × 2, lacks 2 × 1 and 1 × 1, each one block cut to it.
+    let file = dds(*b"DXT1", 8, 4, 2, &red.repeat(3));
+    let expected = Ktx2Image {
+        format: TextureFormat::Bc1,
+        width: 8,
+        height: 4,
+        levels: &[&red.repeat(2), &red, &red, &red],
+    }
+    .encode();
+    assert_eq!(DdsFile::read(&file).unwrap().ktx2(), expected);
+}
+
+#[test]
 fn a_dds_the_importer_cannot_convert_is_refused() {
     let blocks = vec![0; 32 + 8 + 8 + 8];
     let read = |bytes: &[u8]| DdsFile::read(bytes).map(|_| ());

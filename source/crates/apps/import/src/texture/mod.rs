@@ -1,5 +1,6 @@
-//! Textures into KTX2, as any import writes them: a DDS's DXT blocks as they are, and a TGA's
-//! texels as 8-bit RGBA with levels computed in linear light, every one sRGB.
+//! Textures into KTX2, as any import writes them, every one sRGB and with its full chain of
+//! levels: a DDS's DXT blocks and levels as they are, and a TGA's texels as 8-bit RGBA; the levels
+//! a file lacks computed in linear light.
 
 pub(crate) mod dds_file;
 pub(crate) mod error;
