@@ -63,9 +63,8 @@ How the stack answers "what time is it".
   a `PositiveTickSpan` becomes a duration unsigned, and every narrowing goes through `TryFrom`.
   Timestamps are `Duration`s, never `f32` seconds, and an EMA updates on the small difference.
 - **The tick family saturates,** at the range of its own type, instead of wrapping, and an
-  instant plus an instant does not exist. The remote estimate starts at the remote's tick and
-  keeps only a small correction as its offset, which a signed offset from the local origin would
-  saturate past 2^31 ticks.
+  instant plus an instant does not exist. The remote estimate is an instant of the remote's own
+  timeline, as a signed offset from the local origin would saturate past 2^31 ticks.
 - **An RTT sample is exact.** The packet session takes one from each ACK of a packet that asked for
   one, less the time its largest waited at the peer, which the ACK says ([Each ACK says how long its
   largest waited](packet-session.md)). Practice: QUIC's `ack_delay` (RFC 9002 §5), ENet's
@@ -87,7 +86,56 @@ How the stack answers "what time is it".
   Run 39812856711). Netcode for Entities sends right after the tick, where the overstep is near
   0. Refused: a half tick added at the receiver, a guess that is wrong on every host that wakes on
   time; a send after each tick, which Bevy's frame-level I/O does not do.
-- **An unknown estimate is `None`,** not zero: the timelines wait for the handshake's samples.
+- **The remote estimate steps past a threshold and slews inside it.** A sample farther from the
+  estimate than the step, two ticks by default, and than four of the link's jitters moves the
+  estimate to it, as a sample that far is not noise, and a nearer one moves it by the EMA's gain.
+  The estimate is one instant the clock advances, with no offset beside it. Refused: the EMA
+  alone, which trails a standing server by nine to forty-nine sample intervals, so the server of a
+  paused local match left the estimate 0.9 s ahead at 100 Hz, read at the unpause as a step forward
+  and then as backward resyncs; a threshold in ticks alone, which noise passes at a high tick rate
+  on a link with jitter; a pause of the estimate with `Time<Virtual>`, which is exact for a local
+  match and wrong for a client that pauses beside a server that runs. Source: [RFC
+  5905](https://www.rfc-editor.org/rfc/rfc5905) §5, where the clock is adjusted gradually "if the
+  adjustment is less than a designated threshold" and set "if above the threshold"; [RFC
+  6298](https://www.rfc-editor.org/rfc/rfc6298) §2.2, whose `max(G, K·RTTVAR)` with `K = 4` is the
+  same bound of noise, a floor or four deviations.
+- **An unknown estimate is `None`,** not zero: the timelines wait for the handshake's samples, and
+  the interpolation timeline for its sender's hello, which alone says the interval it replicates
+  at.
+- **Each timeline is a concrete struct that owns a `SyncController`.** The remote estimate, the
+  local timeline's sync and the interpolation timeline each hold their own fields, and the two
+  that follow an objective own one controller each, which says what a sample does: a step, a
+  speed or nothing. Refused: a generic `Timeline<T>` over a setup trait with a sync trait beside
+  it, which no bound named, whose fields were reached through two `Deref` levels and whose
+  methods existed so that two defaults could reach three fields both implementors declared
+  alike. Source: [Rust API Guidelines,
+  C-DEREF](https://rust-lang.github.io/api-guidelines/predictability.html#only-smart-pointers-implement-deref-and-derefmut-c-deref).
+- **The sync alone writes the virtual time's speed.** A synced client's `Time<Virtual>` runs at its
+  controller's factor and every other app's at 1, written each frame, and a game speed is a tick
+  rate ([The pace sets the tick rate](../08-sessions.md)). Refused: an application's base speed
+  times the factor, the base told from the sync's own write by float equality, which lost an
+  application's write of the speed the sync wrote last.
+- **A paused virtual time takes no sync sample,** of either timeline, by a condition of their one
+  set: a speed does not move a paused clock, and a step would move a timeline whose error grows
+  only by the pause. Refused: the check in the local timeline's system alone, which left the
+  interpolation timeline to take resyncs while its advance stood.
+- **The interpolation objective is anchored to the newest data.** The timeline trails the newest
+  state the client can hold, the remote's present less the link's one-way latency, by its delay
+  and its jitter margin, and a send interval under a tick, the zero of a sender that replicates
+  each frame too, counts as a tick, as its states change with its ticks. Refused: the estimate of
+  the server's present as the anchor, which is `RTT/2` ahead of any state the client holds, so the
+  buffer ran dry for part of each interval past an RTT of 96 ms at 30 Hz. Source: Netcode for
+  Entities, which presents an interpolated object "in a state it has received data for" with a
+  delay from "round trip time, jitter and packet arrival rate" ([Time
+  synchronization](https://docs.unity3d.com/Packages/com.unity.netcode@1.2/manual/time-synchronization.html));
+  [Entity interpolation](https://www.gabrielgambetta.com/entity-interpolation.html) ("show the
+  other players in the past").
+- **The interpolation delay is two send intervals.** The ratio of the delay to the send interval
+  defaults to 2, so one lost update still leaves a successor to interpolate to. Cost: an
+  interpolated entity is drawn 27 ms later at 30 Hz than at 1.2, 13 ms later at 60 Hz. Refused:
+  1.2, the default before, at which each lost update stops an entity for 0.8 of an interval and
+  then snaps it; a delay that follows the link's measured loss, as Netcode for Entities computes
+  its own, which adds an estimator and a delay that moves during a match.
 - **An input leads by one margin for each reason.** On loopback the local timeline leads the server
   by 2 ticks: one so that an input reaches the server before the server simulates its tick, which
   reads inputs after its tick advances, and one so that a stall that wakes every process together,

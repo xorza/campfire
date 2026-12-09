@@ -30,7 +30,7 @@ use campfire_net_link::Unlink;
 use campfire_net_payload::UnlinkReason;
 use campfire_net_prediction::PredictionCounts;
 use campfire_net_stepper::{AppId, ClientKind, Init, StepOrder, Stepper, StepperSetup};
-use campfire_net_sync::{LocalTimelineSync, TimelineSync};
+use campfire_net_sync::LocalTimelineSync;
 use campfire_net_udp::ServerIdentity;
 use campfire_package::ModePackages;
 use campfire_protocol::internals::TestKey;
@@ -218,7 +218,7 @@ impl InProcessMatch {
                 local.stepper.client(client).contains::<Connected>()
                     && world
                         .get_resource::<LocalTimelineSync>()
-                        .is_some_and(TimelineSync::is_synced)
+                        .is_some_and(LocalTimelineSync::is_synced)
             });
             if synced {
                 return local;

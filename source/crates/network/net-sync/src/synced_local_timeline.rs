@@ -14,7 +14,6 @@ use bevy_ecs::world::unsafe_world_cell::UnsafeWorldCell;
 use campfire_net_timeline::LocalTimeline;
 
 use crate::local_timeline_sync::LocalTimelineSync;
-use crate::timeline_sync::TimelineSync;
 
 /// Read-only access to the application-global [`LocalTimeline`] after it has synchronized
 /// (11-net-stack/api.md, No `unsafe` but what an outside API requires).

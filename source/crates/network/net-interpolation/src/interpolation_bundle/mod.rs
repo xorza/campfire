@@ -13,7 +13,6 @@ use campfire_net_replication::ConfirmedHistory;
 use campfire_net_replication::HistoryComponent;
 use campfire_net_replication::HistoryState;
 use campfire_net_replication::Interpolated;
-use campfire_net_timeline::NetworkTimeline;
 use campfire_net_timeline::TimelineRate;
 
 use crate::interpolate::{history_bracket, set_if_neq};
@@ -270,7 +269,7 @@ macro_rules! impl_interpolation_bundle {
                     With<Interpolated>,
                 >| {
                     let interpolation_tick = timeline.now().tick();
-                    let interpolation_overstep = timeline.overstep().to_f32();
+                    let interpolation_overstep = timeline.now().overstep().to_f32();
                     let tick_rate = tick_rate.map(|rate| rate.0);
                     let held = holders.apply(rule_id);
                     let interpolation = interpolation

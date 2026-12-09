@@ -28,11 +28,9 @@ campfire-net-transport.workspace = true
 tracing = { workspace = true, features = ["attributes", "std"] }
 
 bevy_app.workspace = true
-bevy_derive.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_reflect = { workspace = true, features = ["smallvec", "std"] }
 bevy_time.workspace = true
-bevy_utils = { workspace = true, features = ["debug"] }
 
 [dev-dependencies]
 campfire-net-sync = { workspace = true, features = ["internals"] }

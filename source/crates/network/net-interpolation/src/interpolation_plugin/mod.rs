@@ -5,7 +5,6 @@ use bevy_ecs::prelude::*;
 use bevy_replicon::client::confirm_history::ConfirmHistory;
 use campfire_net_despawns::DespawnReplicated;
 use campfire_net_replication::{DelayedDespawn, InterpolatedDespawn};
-use campfire_net_timeline::NetworkTimeline;
 
 use crate::interpolation_holders::InterpolationHolders;
 use crate::interpolation_phase_systems::InterpolationPhaseSystems;

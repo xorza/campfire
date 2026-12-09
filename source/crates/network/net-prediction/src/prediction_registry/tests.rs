@@ -13,7 +13,6 @@ use campfire_net_replication::{
     PredictionTarget, Replicate,
 };
 use campfire_net_stepper::{StepOrder, Stepper, StepperSetup};
-use campfire_net_sync::TimelineSync;
 use campfire_net_timeline::LocalTimeline;
 
 use super::*;
@@ -277,9 +276,7 @@ fn a_local_rollback_takes_a_component_that_is_not_sync() {
 fn a_local_rollback_resource_gives_an_existing_resource_its_history() {
     let mut app = prediction_app();
     app.insert_resource(LocalTimeline::default());
-    let mut sync = LocalTimelineSync::default();
-    sync.set_synced(true);
-    app.insert_resource(sync);
+    app.insert_resource(LocalTimelineSync::synced(0));
     app.insert_resource(LocalRollbackOnlyResource(42));
     app.world_mut()
         .spawn((PredictionSetup::default(), InputTimelineSetup::default()));
@@ -325,9 +322,7 @@ fn a_local_rollback_resource_gives_an_existing_resource_its_history() {
 fn a_local_rollback_resource_gives_a_later_resource_its_history() {
     let mut app = prediction_app();
     app.insert_resource(LocalTimeline::default());
-    let mut sync = LocalTimelineSync::default();
-    sync.set_synced(true);
-    app.insert_resource(sync);
+    app.insert_resource(LocalTimelineSync::synced(0));
     app.world_mut()
         .spawn((PredictionSetup::default(), InputTimelineSetup::default()));
 

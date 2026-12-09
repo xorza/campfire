@@ -26,7 +26,7 @@ use campfire_net_replication::{PreSpawned, PredictionTarget, Replicate};
 use campfire_net_stepper::Init;
 use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
-use campfire_net_sync::{InputTimelineSetup, SyncSetup};
+use campfire_net_sync::{InputTimelineSetup, SyncMargins, SyncSetup};
 use campfire_net_timeline::LocalTimeline;
 use tracing::info;
 
@@ -605,10 +605,12 @@ fn a_local_despawn_before_a_match_ends_on_the_match() {
     // Delay the server's packets so the client runs ahead of the server, and resyncs.
     setup.link.server_to_client = LinkModel::perfect().with_latency(2 * setup.tick_rate.period());
     let mut stepper = Stepper::new(PredictionStack, setup);
-    let sync_setup = SyncSetup {
-        max_error_margin: PositiveTickSpan::try_from(campfire_math::Num::HALF).unwrap(),
-        ..SyncSetup::default()
-    };
+    let half = PositiveTickSpan::try_from(campfire_math::Num::HALF).unwrap();
+    let sync_setup = SyncSetup::from(SyncMargins {
+        error_margin: half,
+        max_error_margin: half,
+        ..SyncMargins::default()
+    });
     stepper
         .client_world_mut(0)
         .insert_resource(InputTimelineSetup::default().with_sync_setup(sync_setup));

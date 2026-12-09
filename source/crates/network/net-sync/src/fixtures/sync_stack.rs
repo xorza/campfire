@@ -12,7 +12,6 @@ use crate::link_estimator::LinkEstimator;
 use crate::link_estimator_setup::LinkEstimatorSetup;
 use crate::local_timeline_sync::LocalTimelineSync;
 use crate::sync_plugins::SyncPlugins;
-use crate::timeline_sync::TimelineSync;
 use crate::timeline_sync_plugin::TimelineSyncPlugin;
 
 /// The transport layer with timeline sync on each link, ready once the client's input timeline is
@@ -76,7 +75,7 @@ impl Stack for SyncStack {
 pub fn input_timeline_is_synced(world: &World) -> bool {
     world
         .get_resource::<LocalTimelineSync>()
-        .is_some_and(TimelineSync::is_synced)
+        .is_some_and(LocalTimelineSync::is_synced)
 }
 
 #[cfg(test)]

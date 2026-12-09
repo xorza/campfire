@@ -17,7 +17,6 @@ use campfire_net_replication::{
 };
 use campfire_net_stepper::StepperSetup;
 use campfire_net_stepper::{StepOrder, Stepper};
-use campfire_net_timeline::NetworkTimeline;
 use serde::{Deserialize, Serialize};
 
 use super::*;
@@ -120,9 +119,7 @@ fn a_diff_interpolation_applies_its_registered_sampler() {
     app.register_component::<CompRepliconDiff>()
         .replicate_diff()
         .interpolate(InterpolationFns::with(diff_lerp));
-    let mut timeline = InterpolationTimeline::default();
-    timeline.set_now(TickInstant::from(NetTick(15)));
-    app.insert_resource(timeline);
+    app.insert_resource(InterpolationTimeline::at(TickInstant::from(NetTick(15))));
     app.finish();
 
     let mut history = ConfirmedHistory::<CompRepliconDiff>::default();

@@ -7319,66 +7319,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 29: Timelines and sync
-
-Area: Networking. Removes: R10, R11.
-
-Files: `network/net-timeline/src/{timeline,timeline_setup,network_timeline}.rs`, `network/net-sync/src/*`,
-`network/net-interpolation/src/{interpolation_timeline,interpolation_timeline_plugin,interpolation_setup,interpolation_state}`,
-`network/net-replication/src/hello_plugin/mod.rs:25,56-59`, `network/net/src/sim_client/mod.rs:805-815`,
-`docs/design/11-net-stack/time.md`
-Needs: nothing
-- [ ] `network/net-sync/src/remote_timeline.rs:114-127,192-200,221-239`. **Bug** (estimate traced; the effect on a
-  match not run). The estimate advances by real time and is corrected by an EMA alone (gain 1/10 to 1/50), so it
-  follows a standing or jumped server with a lag of 9 to 49 sample intervals: a paused local match (every console
-  match starts paused) leaves the client's estimate 0.9 s ahead at 100 Hz, read at the unpause as a step forward and
-  then repeated backward resyncs. Target: `RemoteTimelineSetup.step`, `RemoteCorrection`, the threshold `max(step, 4 ×
-  jitter)`. Tests: a remote held still for 20 samples stays within the threshold; a jump of 30 ticks is one `Stepped`;
-  samples that scatter by three times the jitter step nothing.
-- [ ] `network/net-interpolation/src/interpolation_timeline/mod.rs:47-55`. **Bug** (latent: no production code
-  registers a delayed rule). The objective trails the server's present by `delay + margin` with no latency term, but
-  the newest data is `RTT/2` older: at 30 Hz and 2 ms of jitter the buffer runs dry for part of each interval past an
-  RTT of 96 ms and for all of it past 163 ms. Target: `RemoteTimeline::newest_data`. Test: the objective at RTT 0, 100
-  and 200 ms; a history sampled through a link with latency always finds a successor.
-- [ ] `network/net-replication/src/hello_plugin/mod.rs:25,56-59`,
-  `network/net-interpolation/src/interpolation_setup.rs:49-52`, `interpolation_state.rs:18`,
-  `network/net-interpolation/src/interpolation_timeline/mod.rs:104`. **Bug** (latent). The server's timer defaults to
-  zero, sent as the interval; the client reads zero as an interval, as "no hello yet" and as "link reset", and the
-  delay becomes 5 ms where updates arrive a tick or a frame apart. Target: `remote_send_interval: Option<Duration>`,
-  `InterpolationSetup::delay` with `max(send_interval, one tick)`. Tests: `receive_sender_hello` at the default; no
-  sync before the hello.
-- [ ] `network/net-interpolation/src/interpolation_timeline_plugin.rs:68-134` against
-  `network/net-sync/src/local_timeline_sync_plugin.rs:119-123`. The interpolation sync has no pause guard though its
-  advance stops, so a paused timeline takes resyncs; it reads `Time<Real>` where time.md, "One clock per app" names
-  `Clock`. Target: the run condition on `SyncSystems::Sync`; `Clock`. Test: both sync systems skipped while paused.
-- [ ] `network/net-sync/src/local_timeline_sync_plugin.rs:62-80`. `Time<Virtual>`'s speed has two writers told apart by
-  float equality (`ComposedSpeed`): an app that sets the speed the sync last wrote loses its write. Target: the sync
-  is the one writer.
-- [ ] `network/net-timeline/src/timeline.rs:14-18`, `network_timeline.rs:15-59`,
-  `network/net-sync/src/timeline_sync.rs:22-113`, `sync_sample.rs`, `remote_timeline.rs:50-52`,
-  `network/net-interpolation/src/interpolation_setup.rs:55-57`. `Timeline<T>`, `TimelineSetup`, `NetworkTimeline`,
-  `TimelineSync` and `SyncSample` have no generic consumer (no bound names either trait); fields are reached through
-  two `Deref` levels, and six trait methods exist so two default methods reach three fields both implementors declare
-  alike. Target: `SyncController`, concrete `RemoteTimeline`, `InterpolationTimeline`, `LocalTimelineSync`.
-- [ ] `network/net-sync/src/sync_setup.rs:13-37,43`, `network/net-interpolation/src/interpolation_setup.rs:37-50`.
-  Public fields with rules nobody checks: a `speedup_factor` at or under 0.5 panics in
-  `Time<Virtual>::set_relative_speed` frames later, a negative or NaN ratio in `Duration::mul_f32`; a field and a
-  method both named `jitter_margin` in different units; two routes to one value. Target: `SyncSetup::new`,
-  `SyncMargins`, `InterpolationSetup::new`. Tests: each refused value panics at the constructor.
-- [ ] `network/net-sync/src/link_estimator.rs:76-85`: three arms where the first is what the last computes. Target: `if
-  interval.is_zero() { ZERO } else { overrun % interval }`.
-- [ ] `network/net-sync/src/local_timeline_sync/tests.rs`: the four-field `SyncSample` literal ten times (it goes with
-  the type). No test runs `sync_timelines` or `sync_timeline` as a system: the pause skip, a frame without a packet,
-  the reset on a topology change, the interpolation slew and resync. `RttEstimatorEwma`: no lasting rise through the
-  clamp, no fall. Target: those cases, on the concrete types.
-- [ ] `network/net-interpolation/src/interpolation_setup.rs:29`. The default ratio is 1.2: with one update lost the
-  neighbours are two intervals apart, and the buffer is dry for 0.8 of an interval. Target: 2.0 (the decision *The
-  interpolation delay is two send intervals*). Test: with every other update dropped, a history sampled at the
-  objective finds a successor at each frame.
-- [ ] `docs/design/11-net-stack/time.md`: add the decisions *The remote estimate steps past a threshold and slews
-  inside it*, *The interpolation objective is anchored to the newest data* and *The interpolation delay is two send
-  intervals* of this proposal.
-
 ## Batch 30: Identity before content in weapons and buttons
 
 Area: The importer's conversion. Removes: R4, R2, R7, R9.
@@ -10521,6 +10461,23 @@ Moves and renames alone, last so no other batch edits a file that moves.
   `release(place, unit, at)`, in `held_places.rs`, in place of `MadeAt::release(self, unit, held, doors, now)`, four
   parameters besides itself; `Production::leave` reads the holder first, so the decay of a unit that died marks its
   producer's places changed no second time.
+- **Batch 29, the remote estimate is one instant.** Built: `RemoteTimeline { setup, estimate, last_received,
+  received_packet }` with `current_estimate`, `newest_data`, `last_received_tick` and `has_received_packet`, in place
+  of the target's `now` and `offset` with `now()`, `tick()` and `overstep()`: an offset moved by the gain of its
+  distance to the sample is the estimate moved by it, so the two fields were one value.
+- **Batch 29, a remote timeline holds its setup.** Built: `RemoteTimeline::new(RemoteTimelineSetup)`, kept through a
+  reset, as `LinkEstimator` beside it on the link holds its own, in place of a resource the observer reads: `update`
+  then takes the instant, the link's estimate and the rate, three parameters where the target's took four.
+- **Batch 29, a timeline's sync is its own method.** Built: `LocalTimelineSync::lead` and `::sync(setup, now,
+  objective) -> Option<i32>`, and `InterpolationTimeline::sync(setup, objective)`, each of which calls
+  `SyncController::correct` and applies its step, in place of systems that call the controller: the step's
+  rounding and the input delay it applies are tested with no app.
+- **Batch 29, the lag is the setup's.** Built: `InterpolationSetup::lag(send_interval, jitter, rate)`, the delay and
+  the jitter margin, with `delay` its private part, in place of a `pub(crate) delay` the system adds the margin to;
+  `SyncSetup: From<SyncMargins>` gives the default threshold and factor, and the delay multiplies in `f64`, which
+  keeps two intervals of 33.333333 ms exact where `mul_f32` gave 4 ns more.
+- **Batch 29, the timeline holds no `tick` or `overstep`.** Built: `InterpolationTimeline::now()` alone, whose
+  instant gives both, in place of three readers of one value.
 
 ## Declined
 
@@ -10634,3 +10591,25 @@ Moves and renames alone, last so no other batch edits a file that moves.
   cause, so a building of no player that queued trains at no cost loses them as a rider takes it, as the reference's
   `Object::defect` cancels all production. Refused: keeping the entries that paid nothing, a second rule of a queue
   at an owner change that no game here asks for.
+- **The sync set runs under Bevy's own `paused`.** `SyncSystems::Sync` is configured `.run_if(not(paused))`, the
+  condition `bevy_time` ships ([`common_conditions::paused`](https://docs.rs/bevy_time/latest/bevy_time/common_conditions/fn.paused.html)),
+  and the interpolation timeline's advance stops on `is_paused` too, so the two agree. It is in
+  `docs/design/11-net-stack/time.md`, "A paused virtual time takes no sync sample". Refused: a condition of the
+  stack's own on `effective_speed() == 0`, which differs from a pause only at a relative speed of 0, a speed the
+  sync, now the one writer, never writes. A change of topology during a pause resets the controllers at the first
+  frame after it, as a system's `is_changed` reads back to its last run.
+- **The sync alone writes the virtual time's speed, at 1 for an app that is no synced client.** It is in
+  `docs/design/11-net-stack/time.md` under that title, with `docs/design/08-sessions.md`, "The pace sets the tick
+  rate", which already refuses a relative speed as the game speed. Refused: leaving the speed as it is where the app
+  is no client, which keeps two writers.
+- **The input delay counts in tick spans.** `InputDelaySetup::input_delay_ticks` covers `TickSpan::from_duration(rtt)
+  + jitter_margin_span`, rounded up, so `SyncSetup` gives the jitter margin one way, in ticks. Cost: a latency within
+  half a 2^-24 tick above a whole tick, under 1 ns at 60 Hz, is covered by that tick and not the next. Refused: the
+  margin as a `Duration` beside its span, two units of one value.
+- **A send interval under a tick counts as a tick, and a setup's ratio saturates.** `InterpolationSetup::new` refuses
+  a ratio that is negative or not finite, and a product past a `Duration` saturates at the largest span, as the tick
+  family does (`docs/design/11-net-stack/time.md`, "The tick family saturates"). Refused: an upper bound on the
+  ratio, a number chosen for no game.
+- **RFC 6298's bound is §2.2.** The decision *The remote estimate steps past a threshold and slews inside it* cited
+  §2.3 from memory: the text was read, `RTO <- SRTT + max (G, K*RTTVAR)` "where K = 4" is §2.2, repeated in §2.3
+  ([RFC 6298](https://www.rfc-editor.org/rfc/rfc6298)), and the design document cites §2.2.

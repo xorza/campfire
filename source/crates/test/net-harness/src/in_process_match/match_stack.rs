@@ -11,7 +11,7 @@ use campfire_math::TickRate;
 use campfire_net::{LocalPacePlugin, SimClientPlugin, SimServerPlugins};
 use campfire_net_prediction::{PredictionSetup, RollbackMode};
 use campfire_net_stepper::Stack;
-use campfire_net_sync::{LocalTimelineSync, TimelineSync};
+use campfire_net_sync::LocalTimelineSync;
 use campfire_package::ModePackages;
 use campfire_protocol::internals::TestKey;
 use campfire_values::TeamSet;
@@ -123,6 +123,6 @@ impl Stack for MatchStack {
     fn is_ready(&self, world: &World) -> bool {
         world
             .get_resource::<LocalTimelineSync>()
-            .is_some_and(TimelineSync::is_synced)
+            .is_some_and(LocalTimelineSync::is_synced)
     }
 }

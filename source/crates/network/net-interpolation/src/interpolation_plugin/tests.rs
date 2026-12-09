@@ -12,9 +12,9 @@ use crate::fixtures::protocol::CompCustomInterp;
 
 fn setup_app(interpolation_tick: NetTick) -> App {
     let mut app = App::new();
-    let mut timeline = InterpolationTimeline::default();
-    timeline.set_now(TickInstant::from(interpolation_tick));
-    app.insert_resource(timeline);
+    app.insert_resource(InterpolationTimeline::at(TickInstant::from(
+        interpolation_tick,
+    )));
     app.add_systems(Update, InterpolationPlugin::despawn_interpolated_entities);
     app
 }

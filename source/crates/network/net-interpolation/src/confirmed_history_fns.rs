@@ -11,7 +11,6 @@ use campfire_net_replication::DeferredEntityCommands;
 use campfire_net_replication::HistoryComponent;
 use campfire_net_replication::Interpolated;
 use campfire_net_replication::ReplicationKind;
-use campfire_net_timeline::NetworkTimeline;
 use tracing::trace;
 
 use crate::interpolate::{drain_old_history, queue_history_presence};

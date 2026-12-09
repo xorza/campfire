@@ -18,7 +18,6 @@ use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
 use campfire_net_sync::InputDelaySetup;
 use campfire_net_sync::LocalTimelineSync;
-use campfire_net_sync::TimelineSync;
 
 use super::*;
 use crate::fixtures::prediction_stack::PredictionStack;
@@ -67,9 +66,7 @@ fn prediction_history_test_app(
         ..Default::default()
     });
     app.insert_resource(InputTimelineSetup::default().with_input_delay(input_delay_setup));
-    let mut sync = LocalTimelineSync::default();
-    sync.set_synced(true);
-    app.insert_resource(sync);
+    app.insert_resource(LocalTimelineSync::synced(0));
     app
 }
 
@@ -106,9 +103,7 @@ fn a_prediction_history_records_nothing_before_the_timeline_syncs() {
         "an unsynchronized local tick must not label a removal sample"
     );
 
-    app.world_mut()
-        .resource_mut::<LocalTimelineSync>()
-        .set_synced(true);
+    app.insert_resource(LocalTimelineSync::synced(0));
     app.world_mut().entity_mut(entity).insert(TestValue(2.0));
     app.update();
 
