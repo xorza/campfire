@@ -5,7 +5,7 @@ use campfire_common::PackageFingerprint;
 use campfire_package_format::{
     ContentError, FileIndex, PackageFiles, PackageFinder, PackageSource,
 };
-use campfire_store::{DirEntries, EntryKind, PathError, ReadError};
+use campfire_store::{DirEntries, DirEntry, EntryKind, PathError, ReadError};
 
 use crate::package_dir::PackageDir;
 
@@ -60,12 +60,19 @@ impl PackageStore {
         &self.failures
     }
 
-    /// Adds the package in `dir`, by the fingerprint its index gives, or why its index does not
-    /// read.
-    fn insert(&mut self, dir: &Path) {
-        let index = PackageDir::new(dir)
-            .read_index()
-            .and_then(|bytes| FileIndex::decode(&bytes));
+    /// Adds the package in `dir`, whose listing is `entries`, by the fingerprint its index gives,
+    /// or why its index does not read: one the listing does not hold by its exact name is missing
+    /// on every OS, as an open has it.
+    fn insert(&mut self, dir: &Path, entries: &[DirEntry]) {
+        let index = if Self::holds_file(entries, FileIndex::PATH) {
+            PackageDir::new(dir)
+                .read_index()
+                .and_then(|bytes| FileIndex::decode(&bytes))
+        } else {
+            Err(ContentError::Missing {
+                path: FileIndex::path(),
+            })
+        };
         let index = match index {
             Ok(index) => index,
             Err(error) => {
@@ -91,32 +98,34 @@ impl PackageStore {
     /// Finds the packages under `dir`, in the order of their names, so the same tree gives the
     /// same result on every OS.
     fn scan_dir(&mut self, dir: &Path) -> Result<(), PathError<ReadError>> {
-        let mut subdirs = Vec::new();
-        for entry in DirEntries::read(dir)? {
-            // By its exact name, which a file system that ignores case would also find as
-            // `Manifest.toml`.
-            if entry.kind == EntryKind::File && entry.name == PackageFiles::MANIFEST {
-                self.insert(dir);
-                return Ok(());
-            }
-            if entry.kind == EntryKind::Dir {
-                subdirs.push(dir.join(&entry.name));
-            }
+        let entries = DirEntries::read(dir)?;
+        if Self::holds_file(&entries, PackageFiles::MANIFEST) {
+            self.insert(dir, &entries);
+            return Ok(());
         }
-        for subdir in subdirs {
-            self.scan_dir(&subdir)?;
+        for entry in entries {
+            if entry.kind == EntryKind::Dir {
+                self.scan_dir(&dir.join(&entry.name))?;
+            }
         }
         Ok(())
+    }
+
+    /// Whether the listing `entries` holds a file by the exact name `name`, which a file system
+    /// that ignores case would also find as `Manifest.toml`.
+    fn holds_file(entries: &[DirEntry], name: &str) -> bool {
+        entries
+            .iter()
+            .any(|entry| entry.kind == EntryKind::File && entry.name == name)
     }
 }
 
 impl PackageFinder for PackageStore {
-    fn find(&self, fingerprint: PackageFingerprint) -> Option<Result<PackageFiles, ContentError>> {
-        let package = self.package(fingerprint)?;
-        let source = Arc::new(PackageDir::new(&package.dir));
-        Some(PackageFiles::read_indexed(
-            source,
-            Arc::clone(&package.index),
-        ))
+    fn find(&self, fingerprint: PackageFingerprint) -> Result<Option<PackageFiles>, ContentError> {
+        let Some(package) = self.package(fingerprint) else {
+            return Ok(None);
+        };
+        let source = Box::new(PackageDir::new(&package.dir));
+        PackageFiles::read_indexed(source, Arc::clone(&package.index)).map(Some)
     }
 }

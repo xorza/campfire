@@ -109,16 +109,8 @@ impl PackageDir {
 }
 
 impl PackageSource for PackageDir {
-    /// The bytes of the package's index, by its exact name, no more than an index holds.
     fn read_index(&self) -> Result<Vec<u8>, ContentError> {
-        let path = PackagePath::parse(FileIndex::PATH).expect("the index's path is a package's");
-        let held = Listings::default()
-            .hold(&self.root, &path)
-            .map_err(|error| ContentError::Read(Box::new(error)))?;
-        if !held {
-            return Err(ContentError::Missing { path });
-        }
-        self.read_bytes(&path, ReadBound::AtMost(FileIndex::MAX_LEN))
+        self.read_bytes(&FileIndex::path(), ReadBound::AtMost(FileIndex::MAX_LEN))
     }
 
     /// Each directory on the paths' way listed once.

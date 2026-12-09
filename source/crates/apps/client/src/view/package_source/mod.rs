@@ -34,7 +34,7 @@ use tracing::error;
 #[derive(Debug, Clone)]
 pub(crate) struct PackageAssets {
     /// By place.
-    packages: Vec<PackageReader>,
+    packages: Vec<Arc<PackageReader>>,
     models: Arc<Semaphore>,
 }
 
@@ -52,17 +52,13 @@ impl PackageAssets {
     pub(crate) const NAME: &'static str = "package";
 
     pub(crate) fn of(packages: &ModePackages) -> Self {
-        Self::new(
-            packages
-                .packages()
-                .map(|view| view.package.files.clone())
-                .collect(),
-        )
+        let packages = packages.packages();
+        Self::new(packages.map(|view| Arc::clone(&view.package.files)))
     }
 
-    fn new(packages: Vec<PackageReader>) -> Self {
+    fn new(packages: impl IntoIterator<Item = Arc<PackageReader>>) -> Self {
         Self {
-            packages,
+            packages: packages.into_iter().collect(),
             models: Arc::new(Semaphore::new(MODELS_AT_ONCE)),
         }
     }
@@ -197,8 +193,7 @@ pub(crate) mod reach_in {
         PackageDir::new(test_dir.path(dir))
             .files()
             .unwrap()
-            .reader()
-            .clone()
+            .into_reader()
     }
 }
 

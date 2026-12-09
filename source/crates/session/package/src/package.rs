@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use campfire_common::PackageFingerprint;
 use campfire_package_format::PackageFiles;
 use campfire_package_format::PackageReader;
@@ -18,8 +20,9 @@ pub struct Package {
     /// Every file under `scripts/`, by path.
     pub scripts: Vec<Script>,
     pub text: PackageText,
-    /// Each of its files, read on demand, as its client reads its assets.
-    pub files: PackageReader,
+    /// Each of its files, read on demand; shared with its client's asset source, whose reads
+    /// run on Bevy's IO pool past the life of any borrow.
+    pub files: Arc<PackageReader>,
 }
 
 #[derive(Debug)]
@@ -30,9 +33,10 @@ pub struct Script {
 }
 
 impl Package {
-    /// The package of `files`, of `header`, with every script it holds and its text.
+    /// The package of `files`, of `header`, with every script it holds and its text; of the
+    /// files it keeps the reader alone.
     pub(crate) fn read(
-        files: &PackageFiles,
+        files: PackageFiles,
         header: &PackageHeader,
         host: &ScriptHost,
         api: &ScriptApi,
@@ -56,12 +60,12 @@ impl Package {
                 source: source.to_owned(),
             });
         }
-        let text = PackageText::read(files, &header.language).map_err(fail)?;
+        let text = PackageText::read(&files, &header.language).map_err(fail)?;
         Ok(Self {
             header: header.clone(),
             scripts,
             text,
-            files: files.reader().clone(),
+            files: Arc::new(files.into_reader()),
         })
     }
 

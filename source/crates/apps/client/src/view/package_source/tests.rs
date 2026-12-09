@@ -29,7 +29,7 @@ fn a_path_reads_its_packages_file_checked_against_its_index() {
         "other",
         &[("client/models/tank.glb", b"glTF other")],
     );
-    let source = PackageAssets::new(vec![mode, other]);
+    let source = PackageAssets::new([mode, other].map(Arc::new));
     let read = |path: &str| {
         block_on(async {
             let mut reader = source.read(Path::new(path)).await?;
@@ -117,7 +117,7 @@ fn models(test_dir: &TestDir) -> PackageAssets {
         .iter()
         .map(|(path, bytes)| (path.as_str(), *bytes))
         .collect();
-    PackageAssets::new(vec![package(test_dir, "mode", &files)])
+    PackageAssets::new([Arc::new(package(test_dir, "mode", &files))])
 }
 
 #[test]

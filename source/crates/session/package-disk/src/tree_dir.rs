@@ -104,8 +104,7 @@ impl TreeDir {
 
 impl PackageSource for TreeDir {
     fn read_index(&self) -> Result<Vec<u8>, ContentError> {
-        let path = PackagePath::parse(FileIndex::PATH).expect("the index's path is a package's");
-        self.read_bytes(&path, ReadBound::AtMost(FileIndex::MAX_LEN))
+        self.read_bytes(&FileIndex::path(), ReadBound::AtMost(FileIndex::MAX_LEN))
     }
 
     /// The tree keys each file by its exact name.

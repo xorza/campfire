@@ -928,6 +928,22 @@ fn a_mode_loads_the_map_its_session_names() {
     );
     let error = read.on(Some(&third)).unwrap_err();
     assert!(matches!(&*error.problem, LoadProblem::NoMap(map) if *map == third));
+    // The read parses and compiles what the mode is on any map, so a script of a dependency
+    // that does not parse fails the read, before any map is named.
+    let broken = edited([(STILLNESS, Edit::Create("fn on_apply(ctx, m) {"))]);
+    let error = ModeRead::at(&broken).unwrap_err();
+    assert_eq!(
+        error.package,
+        PackageRef::Name(PackageName::new("hero-rime").unwrap())
+    );
+    assert!(
+        matches!(
+            &*error.problem,
+            LoadProblem::Script { path, problem: ScriptProblem::Compile(_) }
+                if path.as_str() == "scripts/stillness.rhai"
+        ),
+        "{error:?}"
+    );
 
     // With no map named, the only map; of two, neither, and the error names both in order.
     let only = ModePackages::at(&edited([]), None).unwrap();

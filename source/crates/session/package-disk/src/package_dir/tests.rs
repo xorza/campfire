@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use campfire_common::PackageFingerprint;
 use campfire_package_format::ContentHash;
@@ -111,6 +112,15 @@ fn a_package_is_its_index_and_reads_through_it() {
         test_dir.rename(to, from);
     }
     assert_eq!(dir.files().unwrap().fingerprint(), changed);
+    // The index too is the package's by its exact name alone, though a file system that ignores
+    // case reads it by any.
+    test_dir.rename("one/package.index", "one/PACKAGE.INDEX");
+    assert!(matches!(
+        dir.files(),
+        Err(ContentError::Missing { path }) if path.as_str() == FileIndex::PATH
+    ));
+    test_dir.rename("one/PACKAGE.INDEX", "one/package.index");
+    assert_eq!(dir.files().unwrap().fingerprint(), changed);
     test_dir.rename("one/data", "one/date");
     assert!(matches!(dir.files(), Err(ContentError::Missing { path }) if path == data));
     pack(&test_dir, "one");
@@ -134,6 +144,10 @@ fn a_store_finds_each_package_by_fingerprint() {
     // A manifest is found by its exact name, as a file system that ignores case would not.
     test_dir.write("upper/Manifest.toml", "u");
     pack(&test_dir, "upper");
+    // An index is found by its exact name too: one of another case is none, on every OS.
+    test_dir.write("shout/manifest.toml", "s");
+    pack(&test_dir, "shout");
+    test_dir.rename("shout/package.index", "shout/PACKAGE.INDEX");
     let store = PackageStore::scan(root).unwrap();
     let upper = PackageDir::new(root.join("upper")).files().unwrap();
     assert!(!store.holds(upper.fingerprint()));
@@ -151,21 +165,114 @@ fn a_store_finds_each_package_by_fingerprint() {
         .fingerprint();
     assert!(!store.holds(inner));
     let failures = store.failures();
-    assert_eq!(failures.len(), 1);
-    assert_eq!(failures[0].dir, root.join("bad"));
-    assert!(matches!(
-        &failures[0].error,
-        ContentError::Missing { path } if path.as_str() == FileIndex::PATH
-    ));
+    let dirs: Vec<_> = failures.iter().map(|failure| failure.dir.clone()).collect();
+    assert_eq!(dirs, [root.join("bad"), root.join("shout")]);
+    for failure in failures {
+        assert!(
+            matches!(
+                &failure.error,
+                ContentError::Missing { path } if path.as_str() == FileIndex::PATH
+            ),
+            "{failure:?}"
+        );
+    }
     // The scan read each index alone: a file changed after it fails only the read of its package,
     // as a log names it.
     test_dir.write("nested/two/manifest.toml", "changed");
     assert!(store.holds(two));
     assert!(matches!(
         store.find(two),
-        Some(Err(ContentError::Changed { path })) if path.as_str() == PackageFiles::MANIFEST
+        Err(ContentError::Changed { path }) if path.as_str() == PackageFiles::MANIFEST
     ));
-    assert!(store.find(inner).is_none());
+    assert_eq!(store.find(one).unwrap().unwrap().fingerprint(), one);
+    assert!(matches!(store.find(inner), Ok(None)));
+}
+
+/// A tree's package as a source that counts how often an open asks what it holds, and answers
+/// as `answer` has it.
+#[derive(Debug)]
+struct AskedTree {
+    tree: TreeDir,
+    asks: Arc<AtomicUsize>,
+    answer: Answer,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Answer {
+    Whole,
+    /// Without its last entry.
+    Short,
+    /// The first path asked as not held.
+    FirstMissing,
+}
+
+impl AskedTree {
+    /// A package of a manifest and two files of one directory, answering as `answer` has it.
+    fn new(answer: Answer) -> Self {
+        let tree: BTreeMap<PathBuf, Vec<u8>> = ["manifest.toml", "data/a.toml", "data/b.toml"]
+            .into_iter()
+            .map(|path| (Path::new("p").join(path), path.as_bytes().to_vec()))
+            .collect();
+        Self {
+            tree: TreeDir::new(Arc::new(TreeDir::reindexed(tree)), "p"),
+            asks: Arc::default(),
+            answer,
+        }
+    }
+}
+
+impl PackageSource for AskedTree {
+    fn read_index(&self) -> Result<Vec<u8>, ContentError> {
+        self.tree.read_index()
+    }
+
+    fn holds(
+        &self,
+        paths: &mut dyn Iterator<Item = &PackagePath>,
+    ) -> Result<Vec<bool>, ContentError> {
+        self.asks.fetch_add(1, Ordering::Relaxed);
+        let mut held = self.tree.holds(paths)?;
+        match self.answer {
+            Answer::Whole => {}
+            Answer::Short => {
+                held.pop();
+            }
+            Answer::FirstMissing => held[0] = false,
+        }
+        Ok(held)
+    }
+
+    fn read(&self, path: &PackagePath, size: u64) -> Result<Vec<u8>, ContentError> {
+        self.tree.read(path, size)
+    }
+}
+
+#[test]
+fn an_open_asks_its_source_once_of_the_index_then_each_row() {
+    // One question an open, so a directory's source lists each directory on the paths' way once:
+    // the index's name, then the three rows'.
+    let whole = AskedTree::new(Answer::Whole);
+    let expected = whole.tree.files().unwrap().fingerprint();
+    let asks = Arc::clone(&whole.asks);
+    let files = PackageFiles::read(Box::new(whole)).unwrap();
+    assert_eq!(files.fingerprint(), expected);
+    assert_eq!(files.index().paths().count(), 3);
+    assert_eq!(asks.load(Ordering::Relaxed), 1);
+    // The first path asked is the index's: a source that reads the index but does not hold it
+    // by its exact name has no package.
+    let unnamed = AskedTree::new(Answer::FirstMissing);
+    let asks = Arc::clone(&unnamed.asks);
+    assert!(matches!(
+        PackageFiles::read(Box::new(unnamed)),
+        Err(ContentError::Missing { path }) if path.as_str() == FileIndex::PATH
+    ));
+    assert_eq!(asks.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+#[should_panic(expected = "a source answers each path")]
+fn a_source_that_answers_a_path_short_is_a_broken_source() {
+    PackageFiles::read(Box::new(AskedTree::new(Answer::Short))).ok();
 }
 
 #[test]

@@ -43,14 +43,14 @@ pub enum DependentKind {
 impl Dependent {
     /// The package of `files`, which the mode names `name`, read up to its data: an avatar,
     /// loadout or rules package of that name.
-    pub(crate) fn open<'f>(
-        name: &'f PackageName,
-        files: &'f PackageFiles,
-    ) -> Result<OpenedDependent<'f>, LoadError> {
-        let fail = |problem| LoadError::of(name, problem);
-        let manifest = Manifest::read(files, &PackageRef::Name(name.clone()))?;
+    pub(crate) fn open(
+        name: PackageName,
+        files: PackageFiles,
+    ) -> Result<OpenedDependent, LoadError> {
+        let fail = |problem| LoadError::of(&name, problem);
+        let manifest = Manifest::read(&files, &PackageRef::Name(name.clone()))?;
         let header = manifest.header();
-        if header.name != *name {
+        if header.name != name {
             return Err(fail(LoadProblem::OtherName(header.name.clone())));
         }
         let read = |path| files.read_data::<TomlTable>(&PackageFiles::engine_path(path));
@@ -99,9 +99,9 @@ impl Dependent {
 /// of its kind kept whole, as the mode's defaults lie under its unit types once the mode's data
 /// is laid (03-game-scripting.md, Defaults under each unit type).
 #[derive(Debug)]
-pub(crate) struct OpenedDependent<'f> {
-    name: &'f PackageName,
-    files: &'f PackageFiles,
+pub(crate) struct OpenedDependent {
+    name: PackageName,
+    files: PackageFiles,
     manifest: Manifest,
     kind: FileKind,
     /// An avatar's or a loadout's data file, or a rules package's data, checked, empty without
@@ -117,9 +117,9 @@ enum FileKind {
     Rules(RulesNeeds),
 }
 
-impl OpenedDependent<'_> {
+impl OpenedDependent {
     pub(crate) const fn name(&self) -> &PackageName {
-        self.name
+        &self.name
     }
 
     /// What it needs of the mode, a rules package's; none for another kind.
@@ -145,7 +145,7 @@ impl OpenedDependent<'_> {
         api: &ScriptApi,
         defaults: &UnitDefaults,
     ) -> Result<Dependent, LoadError> {
-        let fail = |problem| LoadError::of(self.name, problem);
+        let fail = |problem| LoadError::of(&self.name, problem);
         let data = |path| {
             let path = PackageFiles::engine_path(path);
             move |error| fail(LoadProblem::Content(ContentError::Data { path, error }))

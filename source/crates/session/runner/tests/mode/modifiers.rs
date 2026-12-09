@@ -44,10 +44,8 @@ fn take_input(ctx, player, name, value) {
     } else if value == "zero" {
         let m = hero.modifier("blessing");
         m.stacks = 0;
-    } else if value == "curse" {
+    } else {
         ctx.add_modifier(hero, value);
-    } else if value == "rally" {
-        ctx.add_modifier(hero, "ral" + "ly");
     }
 }
 "#;
@@ -122,8 +120,9 @@ fn take_input(ctx, player, name, value) {
     assert_eq!(held(&game), []);
     Mode::tick_inputs(&mut game, &[(0, input("probe", "check"))]);
     assert_eq!(Mode::field(&game, "seen"), StateValue::Int(0));
-    // A name the package does not declare fails; so does one the script computes, of a modifier
-    // that reads a param of its applier's action, which the mode does not have.
+    // A name the package does not declare fails; so does one the script takes from its input,
+    // of a modifier that reads a param of its applier's action, which the mode does not have:
+    // written in the script, even in parts, the load reads the name and refuses the mode.
     Mode::tick_inputs(
         &mut game,
         &[(0, input("probe", "curse")), (0, input("probe", "rally"))],
@@ -150,12 +149,10 @@ fn on_input(ctx, player, name, value) {
     } else if value == "undrill" {
         ctx.remove_player_modifier(players[1], "drill");
         ctx.remove_player_modifier(players[0], "drill");
-    } else if value == "march" {
-        ctx.add_player_modifier(players[1], value);
-    } else if value == "rally" {
-        ctx.add_player_modifier(players[1], "ral" + "ly");
     } else if value == "turncoat" {
         ctx.spawn_unit("grunt", "a", at, players[2]);
+    } else {
+        ctx.add_player_modifier(players[1], value);
     }
 }
 "#;
@@ -217,8 +214,8 @@ fn on_input(ctx, player, name, value) {
     assert_eq!((held(&game, 1), held(&game, 0)), (vec![], vec![]));
     assert_eq!(drilled(&game), Vec::<u64>::new());
     // A modifier the package does not declare, a modifier that reads a param of an action,
-    // which a player's never has, and a unit of player 2, of team `b`, on team `a`, fail, and
-    // the last spawns nothing.
+    // which a player's never has, each named by the input alone, and a unit of player 2, of team
+    // `b`, on team `a`, fail, and the last spawns nothing.
     Mode::tick_inputs(
         &mut game,
         &[

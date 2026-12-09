@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::iter;
 use std::str;
 use std::sync::Arc;
 
@@ -16,31 +17,40 @@ use crate::package_source::PackageSource;
 /// A package's files as its client reads them, on demand: its index, and the source it reads
 /// each file from, checked against the file's row, so a file read is the one the fingerprint
 /// names.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct PackageReader {
-    /// Shared by every clone, as a mode's packages each keep their reader.
+    /// Shared with a store that found the package by it.
     index: Arc<FileIndex>,
-    source: Arc<dyn PackageSource>,
+    source: Box<dyn PackageSource>,
     /// Each row whose bytes the source holds at another path, by its path: the first path of its
     /// SHA-256 that the source holds.
-    elsewhere: Arc<BTreeMap<PackagePath, PackagePath>>,
+    elsewhere: BTreeMap<PackagePath, PackagePath>,
 }
 
 impl PackageReader {
     /// The reader of the package `source` holds, by its `index`: each row reads from the first
     /// path of its SHA-256, in the index's order, that the source holds by its exact name, so a
     /// package holds each SHA-256 once (05-protocol-spec.md, A package holds each SHA-256 once).
-    /// `Missing` for the first row whose SHA-256 the source holds at no path.
+    /// `Missing` for the first row whose SHA-256 the source holds at no path, and for an index
+    /// the source does not hold by its exact name. The source is asked once, of the index's name
+    /// and then each row's, so it lists each directory on their way once an open.
     pub(crate) fn open(
         index: Arc<FileIndex>,
-        source: Arc<dyn PackageSource>,
+        source: Box<dyn PackageSource>,
     ) -> Result<Self, ContentError> {
-        let held = source.holds(&mut index.paths())?;
-        debug_assert_eq!(
+        let index_path = FileIndex::path();
+        let held = source.holds(&mut iter::once(&index_path).chain(index.paths()))?;
+        // In every build: a `zip` would take a short answer's missing tail as held nowhere, or
+        // drop a long one's.
+        assert_eq!(
             held.len(),
-            index.paths().count(),
+            1 + index.paths().count(),
             "a source answers each path"
         );
+        let mut held = held.into_iter();
+        if held.next() != Some(true) {
+            return Err(ContentError::Missing { path: index_path });
+        }
         let mut elsewhere = BTreeMap::new();
         {
             let mut firsts: BTreeMap<ContentHash, &PackagePath> = BTreeMap::new();
@@ -61,7 +71,7 @@ impl PackageReader {
         Ok(Self {
             index,
             source,
-            elsewhere: Arc::new(elsewhere),
+            elsewhere,
         })
     }
 
@@ -69,7 +79,7 @@ impl PackageReader {
         self.index.fingerprint()
     }
 
-    pub(crate) fn index(&self) -> &FileIndex {
+    pub fn index(&self) -> &FileIndex {
         &self.index
     }
 

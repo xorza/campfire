@@ -7311,43 +7311,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 20: The mode is built whole
-
-Area: Files, packages and the base crates. Removes: R7, R2, R4, R5, R8.
-
-Files: `session/package/src/mode_packages/{mod.rs,mode_base.rs,mode_parts.rs,mode_read.rs,load_check.rs}`,
-`session/package/src/{package.rs,package_view.rs}`, `session/package-format/src/{package_reader.rs,package_files.rs,
-package_source.rs,package_place.rs,package_finder.rs}`, `session/package-disk/src/{package_dir/mod.rs,
-package_store.rs,tree_dir.rs}`, `apps/client/src/view/package_source/mod.rs`,
-`test/test-packages/tests/mode_package/stat.rs`
-Needs: nothing
-A load that passes a mode a match then refuses is the one defect here a player meets; the rest reshape the same path.
-- [ ] `session/package/src/mode_packages/mod.rs:352-371`. **Bug, verified.** `on_map` runs `LoadCheck::run` on a
-  value whose `listed` is still empty, so `book_input` (`mod.rs:215-243`) gives no `mode_scripts`, and
-  `ModifierWays::rule` never checks a modifier a list script applies; the flaw shows in a match as
-  `ParamProblem::Missing`. Target: `ModeParts`, `ModeBase.list_packages`, `ModePackages` built whole. Test: in
-  `stat.rs`, a mode whose list script applies a modifier that reads a param only an action gives fails the load with
-  the problem the case at `stat.rs:340-371` expects of a modifier's own script; in `session/package`,
-  `ModeParts::book_input` of a mode listing its own script and one rules script gives `mode_scripts` of length 2,
-  with packages `PackageIndex::MODE` and `PackageIndex::dependency(0)`.
-- [ ] `session/package/src/mode_packages/mode_read.rs:18-25`. `base: OnceLock<Arc<ModeBase>>` guards a value every
-  use builds, and `ModeRead` keeps each dependency's eager bytes for its life. Target: `ModeRead { base }`,
-  `ModeBase::read` taking the files by value. Test: `ModeRead::at` of a mode whose rules package has a script that
-  does not parse returns the `LoadError` that `on` returned before.
-- [ ] `session/package-format/src/package_reader.rs:20-27`. Three `Arc`s and `Clone` serve one cloner,
-  `apps/client/src/view/package_source/mod.rs:58`; `package_place.rs:22` allocates an `Arc` of a clone a read.
-  Target: `PackageReader`, `PackageFiles` without `Clone`, `Package.files: Arc<PackageReader>`,
-  `Box<dyn PackageSource>`. Test: none new; a pure change of ownership.
-- [ ] `session/package-disk/src/package_dir/mod.rs:113-137`. `read_index` and `holds` each build a `Listings`, so an
-  open lists the root twice, and `package_reader.rs:39` checks the answer's length by `debug_assert_eq!` before a
-  `zip` that would mark a short answer's tail as held. Target: `PackageSource`, `PackageReader::open`. Test: in
-  `package_dir/tests.rs`, a `TreeDir` that counts its listings gives 1 for the root and 1 for each directory after
-  `files()`; a source answering one entry short panics, in every build; a root holding
-  `PACKAGE.INDEX` alone still gives `Missing` at `package.index`.
-- [ ] `session/package-format/src/package_finder.rs:10`. `find` returns `Option<Result<…>>`, which
-  `mode_read.rs:108-128` threads by hand. Target: `PackageFinder`. Test: the cases of `package_store` tests, with
-  `Ok(None)` for an unknown fingerprint and `Err(ContentError::Changed)` for a changed index.
-
 ## Batch 21: View reader reads the rows the view holds
 
 Area: Units, players and visibility. Removes: R2, R5, R8.
@@ -10818,6 +10781,14 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Server session state: the full log's test fill.** Batch 18. `SessionLog::fill` and `Session::fill_log`, both
   `internals`, take the room they leave, as the gap's case needs a log with no room for a packet, where a full
   log by its definition still takes one smaller than its largest record.
+- **Batch 20, the mode is built whole: its tests.** The `book_input` unit test in `session/package` is not written:
+  the crate has no fixture that loads a mode, and the list's packages show through the public contract, the stat
+  flaw of a list script (`stat.rs`) and `mode_scripts()` of a rules script and the mode's own (`rules.rs`). The open's
+  test counts the source's `holds` calls, one an open with the index's name first, through a counting source over a
+  `TreeDir`: a tree lists no directory, and `DirEntries` has no counter. A store's index of another case is checked
+  from the scan's own listing, as `read_index` lists nothing now.
+- **Batch 20: two runner tests named a modifier in the script.** `mode/modifiers.rs` wrote `"ral" + "ly"`, which Rhai
+  folds to a literal, so the fixed load refused their mode; they now name the modifier by the input alone.
 
 ## Declined
 

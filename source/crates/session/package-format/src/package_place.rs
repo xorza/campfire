@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::sync::Arc;
 
 use crate::dependency_path::DependencyPath;
 use crate::error::ContentError;
@@ -19,6 +18,6 @@ pub trait PackagePlace: PackageSource + Clone + 'static {
 
     /// The package's files, as the core reads and checks them: see `PackageFiles::read`.
     fn files(&self) -> Result<PackageFiles, ContentError> {
-        PackageFiles::read(Arc::new(self.clone()))
+        PackageFiles::read(Box::new(self.clone()))
     }
 }

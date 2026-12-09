@@ -50,6 +50,11 @@ impl FileIndex {
     /// The index's own path in its package.
     pub const PATH: &str = "package.index";
 
+    /// `PATH`, as a package names its files.
+    pub fn path() -> PackagePath {
+        PackagePath::parse(Self::PATH).expect("the index's path is a package's")
+    }
+
     /// The most bytes an index holds, which its read takes at most: 64 MiB, the rows of about
     /// 240 000 files whose paths are 200 bytes long.
     pub const MAX_LEN: u64 = 1 << 26;

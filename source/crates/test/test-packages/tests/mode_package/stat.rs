@@ -369,6 +369,40 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
         "hero-rime",
         |problem| slow_fails(problem, Some(&Way::NoAction), ParamProblem::Missing),
     ),
+    // So does a script of the mode's list: Hardened reads `guard` of Harden, which applies it,
+    // and of no action once the mode's own script applies it too.
+    Flaw {
+        file: MODE_SCRIPT,
+        edit: Edit::Replace(
+            r#"ctx.add_modifier(hero, "warden_blessing");"#,
+            r#"ctx.add_modifier(hero, "hardened");"#,
+        ),
+        also: &[
+            (
+                MODE_DATA,
+                Edit::Set(
+                    "modifiers.hardened.stats",
+                    r#"{ armor = { pct = { param = "guard" } } }"#,
+                ),
+            ),
+            (
+                MODE_DATA,
+                Edit::Set("actions.harden.params.guard", r#""0.5""#),
+            ),
+        ],
+        package: MODE,
+        refused: |problem| {
+            rule_at(
+                problem,
+                &entry("modifiers", "hardened"),
+                &AppliedError::Param {
+                    param: name("guard"),
+                    way: Some(Way::NoAction),
+                    problem: ParamProblem::Missing,
+                },
+            )
+        },
+    },
     // Its own per-rank param has a value at each rank of each action that applies it, and a
     // time reads no scaling param, whose value only the source knows as it applies.
     Flaw::of(

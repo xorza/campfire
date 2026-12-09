@@ -1,27 +1,20 @@
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use campfire_common::{MapName, PackageFingerprint};
 use campfire_package_format::{ContentError, FileIndex, PackageFiles, PackageFinder, PackagePlace};
-use campfire_values::PackageName;
-use campfire_values::PackagePath;
 
 use crate::error::load_problem::LoadProblem;
 use crate::error::{LoadError, PackageRef, StoreError};
 use crate::files::manifest::Manifest;
-use crate::files::mode_manifest::ModeManifest;
 use crate::mode_packages::ModePackages;
 use crate::mode_packages::mode_base::ModeBase;
 
-/// A mode's files and its manifest, with the files of each package the manifest names, each
-/// read once: what loads the mode on any of its maps, as an import checks each map it wrote.
+/// A mode and each package its manifest names, each read, parsed and compiled once: what loads
+/// the mode on any of its maps, as an import checks each map it wrote.
 #[derive(Debug)]
 pub struct ModeRead {
-    files: PackageFiles,
-    manifest: ModeManifest,
-    dependencies: Vec<(PackageName, PackageFiles)>,
-    /// What the mode is on any map, read, parsed and compiled at its first map's load, which
-    /// each later map's load shares.
-    base: OnceLock<Arc<ModeBase>>,
+    /// What the mode is on any map, which each map's load shares.
+    base: Arc<ModeBase>,
 }
 
 impl ModeRead {
@@ -43,11 +36,9 @@ impl ModeRead {
                 Ok((name.clone(), files))
             })
             .collect::<Result<Vec<_>, LoadError>>()?;
+        let base = ModeBase::read(files, manifest, dependencies)?;
         Ok(Self {
-            files,
-            manifest,
-            dependencies,
-            base: OnceLock::new(),
+            base: Arc::new(base),
         })
     }
 
@@ -59,8 +50,8 @@ impl ModeRead {
         dependencies: &[PackageFingerprint],
     ) -> Result<Self, StoreError> {
         let files = Self::find(finder, mode)
-            .ok_or(StoreError::UnknownMode)?
-            .map_err(StoreError::Load)?;
+            .map_err(StoreError::Load)?
+            .ok_or(StoreError::UnknownMode)?;
         let manifest = Manifest::read_mode(&files, &PackageRef::PackageFingerprint(mode))
             .map_err(StoreError::Load)?;
         if manifest.dependencies.len() != dependencies.len() {
@@ -72,35 +63,22 @@ impl ModeRead {
             .zip(dependencies)
             .map(|(name, &fingerprint)| {
                 let files = Self::find(finder, fingerprint)
-                    .ok_or_else(|| StoreError::MissingDependency(name.clone()))?
-                    .map_err(StoreError::Load)?;
+                    .map_err(StoreError::Load)?
+                    .ok_or_else(|| StoreError::MissingDependency(name.clone()))?;
                 Ok((name.clone(), files))
             })
             .collect::<Result<Vec<_>, StoreError>>()?;
+        let base = ModeBase::read(files, manifest, dependencies).map_err(StoreError::Load)?;
         Ok(Self {
-            files,
-            manifest,
-            dependencies,
-            base: OnceLock::new(),
+            base: Arc::new(base),
         })
     }
 
-    /// The mode on its map `map`, or its only map when `map` names none: see `ModePackages::new`.
-    /// What the mode is on any map is read, parsed and compiled once, at the first map's load,
-    /// and the next only reads its map and runs the load's checks of it.
+    /// The mode on its map `map`, or its only map when `map` names none: its map's files read,
+    /// and the load's checks run on it, checked as a match loads it. A mode of several maps and
+    /// none named fails, its error naming them all.
     pub fn on(&self, map: Option<&MapName>) -> Result<ModePackages, LoadError> {
-        let base = if let Some(base) = self.base.get() {
-            Arc::clone(base)
-        } else {
-            let dependencies: Vec<_> = self
-                .dependencies
-                .iter()
-                .map(|(name, files)| (name.clone(), files))
-                .collect();
-            let base = ModeBase::read(&self.files, self.manifest.clone(), &dependencies)?;
-            Arc::clone(self.base.get_or_init(|| Arc::new(base)))
-        };
-        ModePackages::on_map(base, &self.files, map)
+        ModePackages::on_map(Arc::clone(&self.base), map)
     }
 
     /// The files of the package of `fingerprint` that `finder` holds, which must still have
@@ -108,22 +86,20 @@ impl ModeRead {
     fn find(
         finder: &impl PackageFinder,
         fingerprint: PackageFingerprint,
-    ) -> Option<Result<PackageFiles, LoadError>> {
+    ) -> Result<Option<PackageFiles>, LoadError> {
         let fail = |error| {
             LoadError::new(
                 PackageRef::PackageFingerprint(fingerprint),
                 LoadProblem::Content(error),
             )
         };
-        let files = finder.find(fingerprint)?.map_err(fail);
-        Some(files.and_then(|files| {
-            if files.fingerprint() == fingerprint {
-                Ok(files)
-            } else {
-                let index =
-                    PackagePath::parse(FileIndex::PATH).expect("the index's path is a package's");
-                Err(fail(ContentError::Changed { path: index }))
-            }
-        }))
+        let Some(files) = finder.find(fingerprint).map_err(fail)? else {
+            return Ok(None);
+        };
+        if files.fingerprint() != fingerprint {
+            let path = FileIndex::path();
+            return Err(fail(ContentError::Changed { path }));
+        }
+        Ok(Some(files))
     }
 }
