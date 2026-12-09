@@ -7317,32 +7317,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 26: Audiences
-
-Area: Networking. Removes: R2, R4.
-
-Files: `network/net/src/sim_server/{data_filter,spectators,viewer,kind_shows}`,
-`network/net-replication/src/component_scope.rs`, `docs/design/10-replication-audiences.md`
-Needs: Batch 18 (Server session state); Batch 25 (Replication on Replicon)
-After *Replication on Replicon* (`add_filter` is gone, the scope count is pinned), *Server session state* (`Seat`).
-- [ ] `network/net/src/sim_server/spectators/mod.rs:87-100`. **Bug, verified.** `choose_teams` inserts `Viewer`
-  without comparing it with the one held; each insert re-enters the rooms and re-evaluates every filter, so a
-  spectator that sends the teams it already watches each frame costs the server about E·(1 + F) evaluations and hash
-  writes a frame (22,000 at E = 2,000, F = 10) for a 35-byte message. Target: `Seat`'s `EntityCommand`, which skips an
-  equal seat. Test: the same `WatchTeams` twice; the second runs no filter.
-- [ ] `network/net/src/sim_server/data_filter/mod.rs:287-378`. Each of the 22 kinds registers four observers of its
-  own, 44 of them on `Insert<Owner>` or `Insert<Team>` of any entity, and a spawned entity's filter of each kind is
-  written three times after it comes closed: 4·F·K evaluations a unit where 2·F·K is the least (320 against 160 at F =
-  10, K = 8; 32,000 for a wave of 100). Target: `FilterKinds`, `DataFilter::settle`, four observers in all.
-- [ ] `network/net/src/sim_server/data_filter/mod.rs:130-177`. `KindScope<K>::visibility_scope` builds Replicon scopes
-  from Replicon's registry in the session's glue, the one use of Replicon outside `net-replication`, and walks the
-  release's state list once a kind. Target: `ComponentScope` in `net-replication`; one walk that fills the 22 scopes
-  by `C::KIND`.
-- [ ] `network/net/src/sim_server/data_filter/mod.rs:50-55,77-122`, `docs/design/10-replication-audiences.md:8,11-28`.
-  `register_kinds` asserts nothing of Replicon's bound, and the document's table lacks `riders`. Target: an
-  `assert!` in `DataFilters::register` with both counts in its message (`kinds + STACK_FILTER_SCOPES + the opt-in
-  plugins' <= 32`); the table gains `riders`.
-
 ## Batch 27: Packet session recovery
 
 Area: Networking. Removes: R2, R10.
@@ -10629,8 +10603,19 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 25, no `AnyReplicated` type.** Each query takes `Allow<Disabled>` beside its own filter: none of them
   filters on `Replicated`, as a child the hierarchy's walk reaches does not replicate yet and a received entity
   holds `Remote`, and the detach's sweeps, the one use of that filter, went with `ToSenders`.
+- **Batch 26, two observers follow an owner and a team, not four.** `Insert<(Owner, Team)>` and
+  `Remove<(Owner, Team)>` each run for either component, and a settle reads its entity as its command applies, so
+  one function serves both.
+- **Batch 26, the scope bound is a `const` assertion.** `DataFilters::KINDS + STACK_FILTER_SCOPES +
+  RoomPlugin::FILTER_SCOPES <= 32` fails the build as a kind too many is added, where an `assert!` in
+  `DataFilters::register` failed a server's start; its message holds no counts, as a `const` panic formats none.
 
 ## Declined
+
+- **Batch 26, `ComponentScope` in `net-replication` and one walk for the 22 scopes.** `KindScope<K>` implements
+  Replicon's `FilterScope`, whose signature names its registry and its `VisibilityScope` whatever builds the mask,
+  so the wrapper would move one `|=` and leave `net` its imports; and the 22 walks of the state lists run once, as a
+  server is built.
 
 ## Decisions
 

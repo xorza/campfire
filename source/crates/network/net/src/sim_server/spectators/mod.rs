@@ -72,48 +72,4 @@ impl Spectators {
 }
 
 #[cfg(test)]
-mod tests {
-    use campfire_values::Team;
-    use campfire_visibility::{HostVisibility, ModeVisibility};
-
-    use super::*;
-
-    fn visibility(fog: &str, max_spectators: u32) -> Visibility {
-        let host = HostVisibility {
-            settings: vec![format!("spectators={fog}").parse().unwrap()],
-            max_spectators: Some(max_spectators),
-        };
-        ModeVisibility::default().session(&host).unwrap()
-    }
-
-    #[test]
-    fn a_spectator_takes_a_place_while_the_session_admits_one_and_watches_as_its_fog_says() {
-        // Two places: the first two spectators watch, the third finds none; none in a session
-        // that admits none. Where every unit shows, the teams a spectator chose change nothing.
-        let all = visibility("all", 2);
-        let west = TeamSet::from([Team::new(0)]);
-        let everything = Ok(Watching::Everything);
-        assert_eq!(Spectators::place(&all, 0, TeamSet::ALL), everything);
-        assert_eq!(Spectators::place(&all, 1, west), everything);
-        assert_eq!(
-            Spectators::place(&all, 2, TeamSet::ALL),
-            Err(JoinError::NoSpectatorPlace)
-        );
-        assert_eq!(
-            Spectators::place(&Visibility::DEFAULT, 0, TeamSet::ALL),
-            Err(JoinError::NoSpectatorPlace)
-        );
-        // The teams' views: those it chose together, every team's for none.
-        let teams = visibility("teams", 1);
-        let watching = |teams| Ok(Watching::Teams(teams));
-        assert_eq!(Spectators::place(&teams, 0, west), watching(west));
-        assert_eq!(
-            Spectators::place(&teams, 0, TeamSet::ALL),
-            watching(TeamSet::ALL)
-        );
-        assert_eq!(
-            Spectators::place(&teams, 0, TeamSet::NONE),
-            watching(TeamSet::ALL)
-        );
-    }
-}
+mod tests;

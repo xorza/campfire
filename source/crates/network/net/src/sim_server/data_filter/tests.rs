@@ -1,3 +1,4 @@
+use bevy_ecs::system::ResMut;
 use bevy_ecs::world::Mut;
 use campfire_codec::Toml;
 use campfire_declarations::Role;
@@ -29,6 +30,10 @@ impl Replication for Stray {
     const KIND: DataKind = DataKind::Progression;
     type Sending = SentOnChange;
 }
+
+/// How many times a filter of `progression` was inserted.
+#[derive(Resource, Debug, Default)]
+struct Writes(u32);
 
 /// The components of `S` as replicon registers them in `app`, as the text of their mask,
 /// which replicon gives no other way to compare.
@@ -90,7 +95,17 @@ fn a_kinds_filter_follows_its_entitys_owner_and_team() {
     });
     DataFilter::<ProgressionKind>::keep(&mut app);
     DataFilter::<ProgressionKind>::required_by::<Stray>(&mut app);
+    DataFilters::follow(&mut app);
+    app.init_resource::<Writes>();
+    app.add_observer(
+        |_: On<'_, '_, Insert<DataFilter<ProgressionKind>>>, mut writes: ResMut<'_, Writes>| {
+            writes.0 += 1;
+        },
+    );
     let world = app.world_mut();
+    // The writes of the filter since the last read: replicon asks it again for every client at
+    // each.
+    let writes = |world: &mut World| core::mem::take(&mut world.resource_mut::<Writes>().0);
     let held = |world: &World, entity| {
         world
             .get::<DataFilter<ProgressionKind>>(entity)
@@ -105,12 +120,22 @@ fn a_kinds_filter_follows_its_entitys_owner_and_team() {
         held(world, hero),
         Some((Some(player_slot(1)), Some(team(0))))
     );
+    // A spawn writes the filter twice, closed and then as its owner and team give it, though
+    // its hook and the inserts of its owner and its team each settle it; and an owner or a team
+    // inserted again as it is writes nothing.
+    assert_eq!(writes(world), 2);
+    world
+        .entity_mut(hero)
+        .insert((Owner::new(player_slot(1)), team(0)));
+    world.flush();
+    assert_eq!(writes(world), 0);
     world.entity_mut(hero).insert(Owner::new(player_slot(2)));
     world.flush();
     assert_eq!(
         held(world, hero),
         Some((Some(player_slot(2)), Some(team(0))))
     );
+    assert_eq!(writes(world), 1);
     world.entity_mut(hero).insert(team(1));
     world.flush();
     assert_eq!(
@@ -130,6 +155,23 @@ fn a_kinds_filter_follows_its_entitys_owner_and_team() {
     world.flush();
     assert_eq!(held(world, creep), Some((None, Some(team(1)))));
     assert_eq!(held(world, tower), None);
+    // The tower's owner and team settle no filter, and none comes to it.
+    world.entity_mut(tower).insert(team(1));
+    world.flush();
+    assert_eq!(held(world, tower), None);
+    // A unit the server holds disabled, as a rider, follows its owner and team as any other.
+    world.entity_mut(creep).insert(Disabled);
+    world
+        .entity_mut(creep)
+        .insert((Owner::new(player_slot(2)), team(0)));
+    world.flush();
+    assert_eq!(
+        held(world, creep),
+        Some((Some(player_slot(2)), Some(team(0))))
+    );
+    world.entity_mut(creep).remove::<Owner>();
+    world.flush();
+    assert_eq!(held(world, creep), Some((None, Some(team(0)))));
     // A player's own entity: its player slot is its owner, through each change of its team.
     let own = world
         .spawn((Player::new(player_slot(3)), team(0), Stray))

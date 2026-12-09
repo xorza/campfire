@@ -45,6 +45,11 @@ use crate::rooms::Rooms;
 #[derive(Debug, Default)]
 pub struct RoomPlugin;
 
+impl RoomPlugin {
+    /// The scopes it takes of Replicon's 32, the one of `Rooms`.
+    pub const FILTER_SCOPES: usize = 1;
+}
+
 impl Plugin for RoomPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<FilterRegistry>()
