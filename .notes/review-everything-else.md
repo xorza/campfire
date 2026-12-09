@@ -90,8 +90,8 @@ test. Worst case a frame or a tick is the measure throughout, not the average.
 
 **R6. A loop, a queue, a buffer or a wait has no bound.** The minimap's outline and the ground's ray walk a cell
 at a time to a point that can lie 10¹¹ cells off the map; a line test against static bodies counts as one unit of
-route work whatever it visits; `Reveals` and `RecentAttackers` only grow; a decoded log costs four bytes for each
-empty tick's one; the console's reader and the MCP server's pipes have no bound, and a read error is taken for the
+route work whatever it visits; `Reveals` has no most while a script adds one a call, and `RecentAttackers` forgets
+by death, never by age; a decoded log costs four bytes for each empty tick's one; the console's reader and the MCP server's pipes have no bound, and a read error is taken for the
 output's end, after which every call waits; the LAN check's verifier runs with no deadline. Removed by: a clip to
 the grid's box before a walk and an asserted step bound, `RouteBudget` that every spender holds, a most on each
 list with a handled refusal, `LogRoom`, a game owned by one task behind a bounded channel, `ProcessGroup` as the
@@ -2462,24 +2462,27 @@ root none of whose draws `moves` before it reads any other component; a clip tha
 animation stopped, so `animate_targets` passes its targets by. `TagMarks::fades` holds `marks.len()` values for each
 root of `fading`, in its order; `MarkFades` goes.
 
-##### SoundFiles (R5)
-`apps/client/src/view/sounds/sound_files.rs`
+##### Playlist (R5)
+`apps/client/src/view/sounds/playlist.rs`
 ```rust
-/// The files of the book's sounds as one run, a sound's files a range of it, each loaded at its first play.
-#[derive(Debug, Default)] pub(crate) struct SoundFiles { ranges: Vec<Range<u32>>, files: Vec<FileLoad> }
-#[derive(Debug)] struct FileLoad { path: PackagePath, handle: Option<Handle<AudioSource>> }
-impl SoundFiles {
-    pub(crate) fn of<'a>(files: impl Iterator<Item = &'a [PackagePath]>) -> Self;
-    pub(crate) fn count(&self, at: usize) -> usize;
-    pub(crate) fn handle(&mut self, at: usize, pick: usize, assets: &AssetServer) -> Handle<AudioSource>;
+/// The music's tracks in their order, each asked for at its first play and kept for the match.
+#[derive(Debug)] pub(crate) struct Playlist { tracks: Box<[TrackLoad]> }
+#[derive(Debug)] struct TrackLoad { path: PackagePath, handle: Option<Handle<AudioSource>> }
+impl Playlist {
+    pub(crate) fn of(tracks: &[PackagePath]) -> Self;
+    /// The count of tracks; 0 for a mode with no music, which the music's pass skips as it does today.
+    pub(crate) fn len(&self) -> usize;
+    /// The handle of `track`, which is below `len`; its load is asked for the first time it is.
+    pub(crate) fn handle(&mut self, track: usize, assets: &AssetServer) -> Handle<AudioSource>;
 }
 struct MatchSounds {
-    files: SoundFiles, picks: Vec<FilePick>, mix: SoundFile, voices: Vec<TypeVoices>,
-    playlist: Option<SoundFiles>, track: usize, started: u64, dice: ViewDice,
+    // files, picks, mix, voices, track, started, dice: unchanged; the effects' files load as the match starts
+    playlist: Option<Playlist>,
 }
 ```
-`handle` is the one place a sound file's load is asked for; a handle once made is kept for the match, so no file is
-read twice. The playlist is a `SoundFiles` of one range.
+`handle` is the one place a track's load is asked for; a handle once made is kept for the match, so no track is read
+twice and one never played is never read. The effects' `files` stay as they are, asked for as the match starts, so
+an effect plays in the frame that asks for it.
 
 ##### PackageAssets (R7)
 `apps/client/src/view/package_source/mod.rs`, `apps/client/src/view/client_data/mod.rs`
@@ -3830,7 +3833,7 @@ App
 ├─ DrawingFollows                  owns Flight, Follower; root: handle, system: SystemKey
 ├─ DeathsUnderWay, EffectSteps, SeenShots, SeenDeaths, MuzzleFlashes
 ├─ ParticleMeshes, TrackMeshes ─ GroupMesh ─ GroupDrawn   shared: Handle<Mesh>, Handle<FileMaterial>, Bevy's (kept)
-├─ MatchSounds ─ SoundFiles        shared: Handle<AudioSource>, Bevy's (kept)
+├─ MatchSounds ─ Playlist          shared: Handle<AudioSource>, Bevy's (kept)
 ├─ TagMarks                        owns fading (root: handle, dropped by fade), fades
 └─ entities
    unit ──Drawing──▶ root { DrawingOf, Glide, LookStates, FireSeen }        spawned whole by draw_new
@@ -4566,7 +4569,7 @@ Startup: UnitModelsPlugin::load_looks → UnitLooks::of(types, &load, &mut LookS
          UnitModelsPlugin::place_objects → LookModel::all(..) → LookModel::bundle(&mut ModelSpawn, paint)
          EffectsPlugin::load (EffectSystems::Load) → EffectBook::new, EffectPlays::of, ParticleRun::new(SEED, book.ranks())
          TerrainViewPlugin::draw(load.terrain_image.take()) → MinimapGround::of → TerrainMeshes::of
-PostStartup: SoundsPlugin::load → SoundFiles::of(paths)            no file asked for
+SoundsPlugin::music, once the player's picks are known → Playlist::of(tracks) -> Playlist     no track asked for
 
 asset read                                                                                    [IO task pool]
 PackageAssets::read(&'a self, path) -> HeldReader<'a>              ! AssetReaderError
@@ -4598,7 +4601,7 @@ EffectSystems::Play
     draw(ParticleMeshes, TrackMeshes) → ParticleQuads::build(book, run, view, fraction) → GroupMesh::show(&mut quads, ..)
         → TrackRun::build → GroupMesh::show
 SoundsPlugin::listen(camera changed) → GroundHeights::hit(origin, direction) -> Option<Vec3>
-SoundsPlugin::play → SoundFiles::handle(sound, pick, &assets) -> Handle<AudioSource>          load asked at first play
+SoundsPlugin::music → Playlist::handle(track, &assets) -> Handle<AudioSource>                 load asked at a track's first play
 MinimapView::draw → view_corners → Frame::clip(side, from, to) -> Option<[[usize; 2]; 2]> → line(texels, side, from, to, color)
 ```
 
@@ -5021,7 +5024,7 @@ crate was not built, so no statement on its existing cycles is made.
 | `apps/client/src/view/look_states/slot_attack.rs` | `AttackParts`, `SlotAttack`, `ClipLack`, from `apps/client/src/view/slot_shots/`, which goes |
 | `apps/client/src/view/effects/mod.rs` | `EffectsPlugin`, `EffectSystems`, `load` |
 | `apps/client/src/view/effects/fire_plays.rs`, `apps/client/src/view/effects/death_plays.rs`, `apps/client/src/view/effects/drawing_follows.rs`, `apps/client/src/view/effects/drives.rs`, `apps/client/src/view/effects/effect_steps.rs`, `apps/client/src/view/effects/group_mesh.rs` | `play_fires`; `play_deaths`, `DeathsUnderWay`; `fly`, `follow`, `DrawingFollows`; `drive`; `step`, `EffectSteps`; `draw`, `GroupMesh`, `ParticleMeshes`, `TrackMeshes` |
-| `apps/client/src/view/sounds/sound_files.rs` | `SoundFiles` |
+| `apps/client/src/view/sounds/playlist.rs` | `Playlist` |
 | a bench file beside `minimap`, `unit_models`, `look_states`, `particle_run`, `particle_quads`, as each batch names it | the five benches, behind `internals` |
 
 Dependencies after the change: `apps/client/src/view/mod.rs` imports its children and no child imports it; the sets'
@@ -5149,307 +5152,6 @@ Each decision is the choice, the options refused and why, and its source, by are
 open is marked *unverified*. When a batch lands, each lasting decision moves into the document of the system it
 governs, as the batch's own item says.
 
-#### Open: the user's to take
-
-These change what a player or a package author sees, an outside contract, the dependency list or a recorded
-decision. Each is written as the option the review recommends, with the others and their costs, and the plan's
-items assume it: another answer changes the items of the batch that carries it.
-
-*The deterministic core and the test harness.*
-
-- **A negative range reaches nothing.** Geometry takes a `Distance`, so a caller that holds a
-  computed `Num`, as a stat's value, converts it, and on `None` takes the branch of `Ordering::Greater`: out of reach,
-  and never too near. A release build today runs the reach test on the negative number unchecked. Alternatives: clamp
-  to 0, so a unit of negative range still reaches what it touches, which costs one `unwrap_or(Distance::ZERO)` at the
-  same sites; an early `Greater` inside `Metric::order`, no caller changed, which leaves the sign in a comment. Source:
-  04-capabilities/00-overview.md, *One reach rule*.
-
-- **A sparse state type hashes from its holders.** 02-engine-core.md, *Each state type walks the
-  entity index* refused the sorted query on a world where every unit holds every type; the release registers 111
-  component types, most held by few entities. The walk stays for a dense type and a type below the measured share
-  gathers and sorts its holders, with the same bytes. It costs one `Vec` a hash, at a checkpoint or a result. The
-  bench decides: with no gain on the 3v3 the item ends at the bench and the decision gains its second measurement.
-  Alternatives: the walk alone, at no cost; a cached sorted query for each type, which needs `&mut World` in a hash.
-
-- **The 3v3's scripted match ends after its skirmish.** It plays 4,000 ticks and three checkpoints
-  of 1,000, and the farm's rule, a hero of level 6 learns its ultimate and spends each point, stays with the showcase,
-  which reaches it from a setup, as 02-engine-core.md, *A rule's case starts from its setup* asks. Estimated from the
-  tick count: 22.4 s to under 6 s. It gives up 11,200 ticks of a long match under the per-tick copy check in
-  `cargo xtask test`; the LAN check and `cargo zero-hour --record` keep long matches. Alternatives: the full match
-  with only the cheaper hash, whose gain is not measured; the full match as a check on request beside the LAN check.
-
-*Files, packages and the base crates.*
-
-- **A full log buffer drops lines and counts them.** Recommended: `put` never waits, a full buffer
-  counts the line, and the worker logs `LinesLost` when room returns; cost: lines are lost while a disk stalls, and
-  the file shows a gap line. As `tracing-appender`'s `NonBlocking`, lossy by default with a counter, and spdlog's
-  `overrun_oldest`, both *unverified*. Alternatives: wait up to a bound, then fail the stream and drop, as the journal
-  does with `HUNG_SYNC`, cost: the tick thread waits that bound once; wait with no bound, as today and as
-  `tracing-appender` with `lossy(false)`, cost: a stalled log disk stops every thread that logs and reports nothing,
-  against `08-sessions.md`, *A disk that stops is a journal that fails*.
-
-- **A stopped journal leaves its worker.** Recommended: the drop of a stopped `AppendWriter` whose
-  worker is inside a write does not join it, so the exit code reaches the supervisor; this narrows "and joined" of
-  `02-engine-core.md`, *Every thread is a job of one list*. Alternatives: keep the join, cost: a server that failed
-  as hung exits only when the disk answers; `process::exit` in the fault's handler, cost: no drop runs and the log
-  file loses its buffer.
-
-- **Secrets compare through `subtle`.** Recommended: `subtle` 2.6.1 as a dependency of `common`,
-  already in the lock file under rustls; `$CARGO_HOME/registry/src/<index>/subtle-2.6.1/src/lib.rs:262` the trait,
-  `:289` the slice's fold, `:224-232` its barrier, a volatile read. Alternatives with no dependency: compare
-  `blake3::hash` of each side, whose `Hash` compares in constant time (`blake3-1.8.9/src/lib.rs:355-361`), cost: two
-  hashes a comparison, estimated 100 ns, on each datagram `network/net-packets/src/stateless_reset/mod.rs:16`
-  checks; or keep the fold and withdraw the promise in its doc, cost: `hint::black_box` guarantees nothing by its own
-  documentation, *unverified*.
-
-*Units, players and visibility.*
-
-- **The type's body is the least body that holds its variations.** `Variations::new` computes one
-  body every variation fits: of circles the widest, else a box of the greatest width and depth, at the tallest
-  height. This changes the letter of 00-overview.md, *The type's body bounds its variations*, which reads "the
-  largest of its variations": today's pick by bounding radius takes a box 20 by 2 over a box 12 by 12, which does
-  not fit it. Cost: a room may be refused that the drawn variation alone would fit. Alternatives: refuse at the load
-  a type none of whose variations holds the others, which keeps the sentence and makes each importer repair unlike
-  footprints and record the loss, where Zero Hour's build variations are objects each with its own geometry; keep
-  the pick by radius, which keeps the bug. Source: GeneralsX, `ThingFactory::newObject`, which draws the variation
-  as the object is made; what the reference game judges a placement by is *unverified*.
-
-*Actions and value types.*
-
-- **A cut reaches the holder of the cooldown.** A cut of an action its player keeps shortens the
-  player's shared time, once a call, as well as the unit's slot, and a toggle turned off cools on its holder. Refused:
-  refusing `ctx.cut_cooldown` of a player-kept action with an `AbilitiesRefusal`, which costs each package a branch on
-  who keeps a cooldown; leaving the cut a silent no-op, the present state, which a script cannot detect. Source:
-  actions.md, *A power's cooldown may be its player's*, whose precedents share one timer among a player's buildings;
-  actions.md, *A cut never ends a wait early*, which holds for both times.
-
-- **An action's passive is one table.** `passive = { modifier = "…", while_ready = true }` replaces
-  `passive_modifier` and `passive_while_ready`, as `channel`, `charges` and `charge_up` of the same table are tables. It
-  changes five test packages and the generated script API reference. Refused: a rule `WhileReadyAlone` beside
-  `HoldAlone`, which keeps the format and costs five lines, but leaves the pair writable apart and
-  `PipelineField::follows` its special case.
-
-*Stats, items and abilities.*
-
-- **A script's write of stacks is refused above the limit.** `m.stacks = n` with `n` above the
-  modifier's `max_stacks` fails the call with `StatsRefusal::StacksAboveMax`, as a negative one fails with
-  `NegativeStacks`. Alternatives: clamp to the limit, which hides a script's error and lets it read back a value it did
-  not write; leave it unbounded and say in stats.md that the limit binds applications alone, which costs nothing and
-  keeps a per-stack stat open to any count. Source: the same setter's refusal of a negative count,
-  `capabilities/stats/src/modifier_handle.rs:145-148`.
-
-- **One route adds a modifier, and it reaches a disabled carrier.** Every add goes through
-  `HeldModifierAdds`, whose query allows `Disabled`, so a rider takes a modifier a script or a research adds, and its
-  timers wait as interaction.md, *A rider's timers wait and catch up* has them. Alternatives: the one route skips a
-  disabled carrier, as a script's add is read to do today, which drops a buff cast on a unit the tick it boards; the two
-  routes stay, which keeps the difference. Source:
-  `$CARGO_HOME/registry/src/<index>/bevy_ecs-0.20.1/src/entity_disabling.rs:136,175`, a query skips `Disabled` unless it
-  allows it; `World::resource_scope`, `src/world/mod.rs:2876`.
-
-- **What a sale refunds.** Recommended: a shop buys back only an item whose every cost is in its
-  resource, the order dropped otherwise, and an item with uses spent gives nothing back while the unused items under it
-  give their share. Alternatives for the resource: keep today's sale, which takes the stack and pays 0. For the uses: a
-  part by the uses left, `floor(cost × left / uses)` before the share, which rounds twice against items.md, *A sale
-  returns an exact share*; the whole price, today's, which lets a player use two of three charges and sell for the share
-  of all three. Dota 2 and League of Legends sell a consumable back at a fixed share of its price (*unverified*).
-
-- **A cast keeps the rank it started with.** A started cast records its rank, and its resolve checks,
-  pays, cools down and calls its script at that rank, as a channel runs "at the action and rank it began with".
-  Alternative: the slot's rank at the resolve, today's, under which a rank learned in the windup gives the cast the new
-  rank's cost and cooldown after the old rank's windup, and stops it unpaid when the new cost is beyond its pools; it
-  costs nothing and needs only its sentence in actions.md. The recommended one adds a field to a state type,
-  `StartedOrder`, so a snapshot's layout changes.
-
-*Combat, projectiles and interaction.*
-
-- **A streak has at most 256 stages.** The load refuses more with `CombatDataError::Stages`, and a
-  stage's index stays one byte of state. Alternatives: a `u16` index, which moves the limit to 65,536 and widens the
-  snapshot for no weapon that exists; a clamp to the last stage, which hides a package's error. Source: a checked
-  newtype made where the value enters, as the repository's own `Share`, `Radius` and `Heading`, and the Rust API
-  Guidelines' C-NEWTYPE and C-VALIDATE, *unverified*.
-
-- **A mode may bound how long a strike is remembered.** `[combat] attackers_ms`, at least the
-  assist window: `RecentAttackers::record` drops older strikes, and `unit.recent_attackers(ms)` fails for a longer
-  window; absent, all stays as today. Alternatives: no bound but the attackers' lives, an estimated 16 bytes for
-  each pair of unit and attacker in every snapshot, 960 KB for 300 attackers on each of 200 buildings; a cap on the
-  count, which drops an assist by a rule no mode can state.
-
-*Navigation, vision, areas and airfields.*
-
-- **An airfield's numbers are checked at the load.** The load computes each runway's approach and
-  refuses a section whose approach is no point of the frame or whose taxi speed gives no step, where both load
-  today. Alternatives: clamp the approach to the world's bound, which lands a jet where its package did not say; a
-  tighter range for `past` alone, which leaves the product checked each tick. Source: `Radius`, checked where its
-  text enters, `sim/geometry/src/radius/mod.rs:11-24`; `FramePoint::new`,
-  `capabilities/production/src/frame_point/mod.rs:13-18`.
-
-- **A batch spawns, then reacts.** `Spawner::spawn_all` spawns its units and then runs each
-  capability's callback once over all of them, so the static index and the pathing grid take a map's placed bodies
-  in one update. A placed walker is put clear of every placed body, and a callback of a placed unit sees all of
-  them, where each saw only those placed before it: start positions on a map with overlapping placements may move.
-  02-engine-core.md, *Spawn reactions run on the spawner's path* gains the batch. Alternatives: a flag that skips
-  room making for placed bodies, a second route to a spawn; a delta of the tracker in place of its take, which
-  loses what its mark covers and no change tick shows, `capabilities/core/units/src/unit_tracker.rs:25-31`. Source:
-  the scoped form of `std::thread::scope`, whose closure bounds the work and whose end finishes it, *unverified*.
-
-- **Every line test and step aside counts as route work.** Spenders take `ResMut<RouteBudget>`, a
-  line test adds the rows and bodies it visited, and once the tick's work is spent the remaining steps aside wait
-  for the next tick, as routes do; navigation.md, *One work limit for every route* stands, and a scan that must
-  answer at once still runs whole. Under load a route or a step aside comes a tick later than today.
-  Alternatives: count the asides and never stop them, which leaves a tick's cost with no bound; raise the limit by
-  the new work, which the planned route budget decides. Refused: the atomic, a counter any `&self` moves.
-
-- **The reveals have a most.** A match holds at most 4,096 reveals under way; one past it is not kept
-  and counts in `RefusedReveals`. Alternatives: fail the script call, which needs the count in the script view and
-  a new error of the script API; end the oldest reveal early, which changes what a team sees with no trace.
-
-*Production, progression and orders.*
-
-- **A queue's money follows its producer out.** A producer that leaves the match for good, by its
-  corpse's decay, a lifespan's end or a sale, and one whose owner changes, gives its owner back what every queued entry
-  paid, up to the most an amount holds; a dead producer that may live again keeps its queue until it goes. Today the
-  money goes with the corpse, and a new owner's cancel takes the old owner's. Alternatives: the refund at the death, as
-  the reference does, which empties the queue of a unit that respawns and changes the rule that a dead producer's queue
-  waits; the payer kept with each entry, a byte an entry in the snapshot and on the wire, which leaves the new owner
-  making units the old one paid for; no change, which loses the money. Source: the reference's
-  `ProductionUpdate::onDie` and `Object::defect`, which cancel and refund the whole queue; games.md, *A gain stops at
-  the most an amount holds*; production.md, *No refund is lost* stays the cancel's rule, which a player can repeat.
-
-- **A script reads the supply its player holds.** `supply_used` and the cap come from `PlayerSupply`, as
-  the tick before ended, as power does; today the column counts the rows and the riders again at each read.
-  Alternatives: the row sums kept with a debug check against `Holdings`, three counters of one rule; a refresh of
-  `PlayerSupply` before each view, a count per read. Source: production.md, *The count runs as each tick ends*.
-
-- **A worker delivers what it carries before it gathers another resource.** A load keeps its resource;
-  a take at a node of another one first sets out for a drop-off. Alternatives: the load dropped at the first take, as
-  StarCraft II does, *unverified*, which loses it against production.md, *No load is lost*; a gather order refused
-  while the worker carries another resource. It applies only if the plan's test shows the relabelled load.
-
-*The mode and the capabilities facade.*
-
-- **A consumer names the declarations it ignores.** Each of the ten consumers writes the methods it
-  reads and one `ignored!(…)` list for the rest; the traits stay as they are, with no default, so the check of the
-  Structural rules table of `docs/design/02-engine-core.md` holds unchanged, and 326 empty bodies with their
-  imports become ten lists. It adds two exported macros to `declarations`. Alternatives: the traits split by
-  concern into books, script, world and schedule, with a consumer implementing only the concerns it reads, which
-  narrows the recorded check, as a consumer no longer sees a new method of a concern it skipped, and leaves about
-  110 empty bodies, since five of the ten consumers read across concerns (estimated from what each reads); the
-  code as it is, where a new kind of declaration is an edit of ten files, nine of them a rote `{}`. Refused
-  outright: default methods, the form of syn's `Visit` and serde's `Visitor`, *unverified*, which the recorded
-  check excludes.
-
-*The session: protocol, host, runner, bots, console.*
-
-- **A seq is a bounded count.** A seq decodes only up to 2^62, as a `Tick` does, so no count a
-  file or a message carries overflows by what follows it, and the specification states the bound. Refused: a
-  checked addition at each of the nine users, the present shape, which missed the carry one short of `u64::MAX`.
-  Cost: a file whose seq passes 2^62, which no session reaches, no longer decodes. Source:
-  `base/common/src/tick.rs:20,44-52`.
-
-- **The session's times are whole seconds in 32 bits.** `SessionTimes` holds two `u32` of seconds,
-  so no sum with a clock overflows; the offer's bytes change, and `--grace` and `--restore-window` take at most
-  2^32 − 1 s. Alternatives: `Duration`s with a checked `Deserialize` and a most of a day, which also bounds how long
-  a server keeps a client retrying and refuses a host a restore window of days; the same with a most of 2^32 s, a
-  check the narrower field makes needless. Source: `serde_core-1.0.229/src/de/impls.rs:2187-2196` refuses only an
-  overflow of the nanoseconds.
-
-- **An input refusal's event carries its case.** `InputMessageRefused.error` is the `InputError`,
-  logged as JSON as `JoinRefused` logs its own; the line's text changes from prose to the case's name.
-  Alternative: the text kept, and a test that waits for one refusal compares prose.
-
-- **An input stamped past the lead is refused.** The specification says both that such an input
-  is logged and never applied, line 151, and that every logged input applies, line 152; the code does the first.
-  The target is the second: the packet is refused with `AheadOfTime`, which ends the link, and the tags of the log
-  and the journal move on. An honest client already holds such an input
-  (`network/net/src/sim_client/mod.rs:805-815`), so only a broken client meets the refusal. Alternative: keep the
-  code and correct line 152; cost: a state through four types for an input no honest client sends, and a logged
-  input that does nothing. Source: 05-protocol-spec.md, *A late input applies at the next tick*, which cites
-  Factorio's server.
-
-*The client's view.*
-
-- **Particles, wreck pieces and falls are drawn between their last two steps.** Each keeps its
-  place before its last step and is drawn at the step clock's fraction between the two, as a chassis already is: at
-  120 frames a second they move every frame, one step late, for 12 bytes a particle and a build of the quads every
-  frame a particle lives. Alternatives: drawn at the stepped place as today and as the game, which steps and draws 30
-  times a second: three frames of four hold still beside units that glide, and the quads are built only in a frame
-  that stepped or whose view turned; extrapolated by the velocity: no latency, and a bounce and a damped stop
-  overshoot. Source: `ChassisRun::turns`; 02-engine-core.md, *A system steps as its file says* fixes when a system
-  steps, not when it is drawn.
-
-- **A particle group sorts by its cloud's centre.** Each group's entity carries the bounds of its
-  quads, so the transparent phase orders it against a unit's blended parts by where its particles are
-  (`bevy_pbr-0.20.1/src/render/mesh.rs:1026-1031`, `bevy_core_pipeline-0.20.1/src/core_3d/mod.rs:441-449`).
-  Alternatives: every particle after every model by a stated depth bias: one fixed order, and smoke behind a glass
-  part draws over it; one mesh of all groups sorted a particle: exact, and needs a texture array or an atlas the
-  material does not have. Today every group sorts at the world's origin. Source:
-  02-engine-core.md, *The ground's overlays draw first of the blended meshes*, which refuses a bias on the particles
-  to keep them ordered against a unit's blended parts.
-
-- **A sound file loads at its first play and stays.** The first play of a file starts when its
-  load ends, some frames late, as Bevy's output waits for the source (`bevy_audio-0.20.1/src/audio_output.rs:95,110`);
-  a file never played is never read, and none is read twice. Alternatives: every file at the match's start, as today:
-  no late first play, a burst of reads at the start and every file's bytes in RAM for the match, about 80 MB for a
-  playlist of 20 tracks of 4 MB (estimated); a track dropped once it played: two tracks in RAM, and each read again
-  every round of the playlist. Source: 02-engine-core.md, *A state's new models replace the old as they are ready*
-  gives models the same rule.
-
-*The client's UI and the small apps.*
-
-- **A cast button aims as its action takes.** A button of a cast that takes nothing orders at once,
-  one that takes a point aims at the ground, one that takes a unit aims at a unit, by the `Takes` the cast keys
-  use. This widens 02-engine-core.md, *The command panel shows casts*, whose "aimed at the ground" holds for point
-  casts only. Refused: every cast aimed at the ground, which `Action::start_target` refuses for a unit's cast
-  (`capabilities/core/actions/src/action.rs:132-141`); a unit cast hidden from the panel, which leaves the action
-  to the keys alone. Source: Zero Hour's command buttons carry `NEED_TARGET_POS`, `NEED_TARGET_ENEMY_OBJECT`,
-  `NEED_TARGET_ALLY_OBJECT` and `NEED_TARGET_NEUTRAL_OBJECT`, and a button with none fires at once.
-
-- **The client's jobs are subcommands.** `campfire-client join | local | report`; the join line the
-  server prints and the MCP server's instructions follow. Alternatives: keep the flags, at no cost to anyone who
-  types the line today, with the parse held by nine attributes and two `expect`s; or keep the flags and add the
-  subcommands as a second spelling, which is two routes. Source: clap's derive, a subcommand enum for a program's
-  jobs, as the verifier (`apps/verifier/src/command_line/mod.rs:16-51`), cargo and git.
-
-*The importer's file formats.*
-
-- **A size a file states has a named bound.** A map unpacks to at most 64 MiB, an archive's entry
-  list is at most 16 MiB, a map object's angle at most 32 turns; past each, that file or object is refused with its
-  own error. Derivations: the install's 150 packed maps are 46 MiB together; 16 MiB is 59,000 entries of the
-  game's longest path, 260 bytes, where the install holds about 25,000 files in all; the game's own writers keep
-  an angle within one turn. Alternatives: measure the install's largest unpacked map first and set the bound to
-  four times it, which costs one run of the Zero Hour check before the batch; keep the file's own size as the
-  bound, which costs nothing and leaves a 16 MiB map able to ask for 4 GiB. Source:
-  `miniz_oxide::inflate::decompress_to_vec_zlib_with_limit`, which the zlib arm already calls, is this contract.
-
-- **A stage with no texture ids draws no texture.** The reader gives `None` for a stage with no
-  `TEXTURE_IDS` unless it is the first stage of the first pass and the mesh holds a texture, as the game installs
-  its defaults for pass 0 alone, `WW3D2/meshmdlio.cpp` at "Install the default materials to use in the absence of
-  an array". A detail stage that drew texture 0 then draws none. Alternative: keep texture 0 and record the
-  difference as a loss of the import, which costs nothing and keeps a picture the game does not draw. The
-  defaults of materials and shaders stay index 0 in every pass.
-
-*The importer's conversion.*
-
-- **A weapon action's id holds all that decides it.** The id takes the slot's preference as it
-  takes the gate and the carrier, `weapon_cannon_vs_i`, so one weapon held with two preferences is two actions.
-  This renames the actions of every slot with a `PreferredAgainst`, which a package that patches the import sees.
-  Alternative: the preference on the holder's weapon slot, where the game keeps it
-  (`GeneralsMD/Code/GameEngine/Source/GameLogic/Object/WeaponSet.cpp`, the `PreferredAgainst` field of the weapon
-  set), which changes the engine's `AttackData` and the decision *The import converts what the choice and the
-  answer read*. Alternative: the kinds' full names in the id, which drops a weapon whose name passes some 20 bytes.
-
-- **The converted models stay in memory until the write.** A look reads its model's top, the
-  bound of the built positions (`apps/import/src/zero_hour/model_writer.rs:1003-1023`,
-  `apps/import/src/gltf/model_bounds.rs:38`), and the looks must exist before the type set closes, so each model
-  is built before the import knows whether it is written. The recommended target keeps the one build and the
-  hold, about 0.33 GiB for most of the run and 0.7 GiB at the end of the looks (estimated), under one owner with
-  a stated bound, and amends *The stages give a type's sections to one store*, whose text says each stage's data
-  drops as it ends. Alternative: build each written model a second time at the write and hold none, a peak near
-  0.37 GiB for about 1.9 times the model building (estimated: 89 % of the model bytes are written). Alternative:
-  split the builder into a measuring and an encoding pass, a second route to the bounds. Alternative: looks made
-  on demand after the types close, which changes the loss *A look is a unit type's* counts and six readers of the
-  looks' additions.
-
 #### The deterministic core and the test harness
 
 - **One length type and it lives in math.** `Distance` moves from `campfire_values` to `campfire_math` with the
@@ -5465,7 +5167,7 @@ items assume it: another answer changes the items of the batch that carries it.
   draw's bound from data or a script is a type. A step of speed times time, a tick count, a wide axis, a cell's row
   and an entity are computed by the caller, so `Vec3::checked_step_toward`, `TickRate::duration_of`, `Direction::of`,
   `CellKey::new` and `DueIndex::push` check with `assert!` in every build. Refused: `Distance` for a tick count, the
-  wrong unit; `debug_assert!`, which a release drops while it checks overflow. Source: 07-determinism-core.md, *A
+  wrong unit; `debug_assert!`, which a release drops while it checks overflow. Source: 02-engine-core.md, *A
   release checks overflow*.
 - **A draw's bound is NonZero.** `below` takes `NonZeroU64` and `pick` `NonZeroUsize`. Refused: a release `assert!`,
   which aborts a match on a package's empty list; a result of 0 for a bound of 0, an index into nothing. Source: std's
@@ -5487,6 +5189,24 @@ items assume it: another answer changes the items of the batch that carries it.
 - **The registry keeps its table of functions.** The file splits by operation and `Entry` stays a struct of function
   pointers. Refused: a `trait StateType` behind `Box<dyn>`, which costs `StateRegistry` the `Clone` its tests and its
   `reopened` builder use, for a grouping the split gives.
+- **A sparse state type hashes from its holders.** 02-engine-core.md, *Each state type walks the
+  entity index* refused the sorted query on a world where every unit holds every type; the release registers 111
+  component types, most held by few entities. The walk stays for a dense type and a type below the measured share
+  gathers and sorts its holders, with the same bytes. It costs one `Vec` a hash, at a checkpoint or a result. The
+  bench decides: with no gain on the 3v3 the item ends at the bench and the decision gains its second measurement.
+  Alternatives: the walk alone, at no cost; a cached sorted query for each type, which needs `&mut World` in a hash.
+- **The 3v3's scripted match ends after its skirmish.** It plays 4,000 ticks and three checkpoints
+  of 1,000, and the farm's rule, a hero of level 6 learns its ultimate and spends each point, stays with the showcase,
+  which reaches it from a setup, as 02-engine-core.md, *A rule's case starts from its setup* asks. Estimated from the
+  tick count: 22.4 s to under 6 s. It gives up 11,200 ticks of a long match under the per-tick copy check in
+  `cargo xtask test`; the LAN check and `cargo zero-hour --record` keep long matches. Alternatives: the full match
+  with only the cheaper hash, whose gain is not measured; the full match as a check on request beside the LAN check.
+- **A negative range reaches nothing.** Geometry takes a `Distance`, so a caller that holds a
+  computed `Num`, as a stat's value, converts it, and on `None` takes the branch of `Ordering::Greater`: out of reach,
+  and never too near. A release build today runs the reach test on the negative number unchecked. Alternatives: clamp
+  to 0, so a unit of negative range still reaches what it touches, which costs one `unwrap_or(Distance::ZERO)` at the
+  same sites; an early `Greater` inside `Metric::order`, no caller changed, which leaves the sign in a comment. Source:
+  04-capabilities/00-overview.md, *One reach rule*.
 
 #### Files, packages and the base crates
 
@@ -5532,6 +5252,25 @@ items assume it: another answer changes the items of the batch that carries it.
   change. Refused: a descriptor passed down from each caller of `UserOnly`, which widens every signature of `store`.
 - **The specification states the path grammar.** `05-protocol-spec.md`, *A package is its index* takes the rules of
   `PackagePath::parse`, since third parties write indexes from it.
+- **A full log buffer drops lines and counts them.** `put` never waits, a full buffer
+  counts the line, and the worker logs `LinesLost` when room returns; cost: lines are lost while a disk stalls, and
+  the file shows a gap line. As `tracing-appender`'s `NonBlocking`, lossy by default with a counter, and spdlog's
+  `overrun_oldest`, both *unverified*. Alternatives: wait up to a bound, then fail the stream and drop, as the journal
+  does with `HUNG_SYNC`, cost: the tick thread waits that bound once; wait with no bound, as today and as
+  `tracing-appender` with `lossy(false)`, cost: a stalled log disk stops every thread that logs and reports nothing,
+  against `08-sessions.md`, *A disk that stops is a journal that fails*.
+- **A stopped journal leaves its worker.** The drop of a stopped `AppendWriter` whose
+  worker is inside a write does not join it, so the exit code reaches the supervisor; this narrows "and joined" of
+  `02-engine-core.md`, *Every thread is a job of one list*. Alternatives: keep the join, cost: a server that failed
+  as hung exits only when the disk answers; `process::exit` in the fault's handler, cost: no drop runs and the log
+  file loses its buffer.
+- **Secrets compare through `subtle`.** `subtle` 2.6.1 as a dependency of `common`,
+  already in the lock file under rustls; `$CARGO_HOME/registry/src/<index>/subtle-2.6.1/src/lib.rs:262` the trait,
+  `:289` the slice's fold, `:224-232` its barrier, a volatile read. Alternatives with no dependency: compare
+  `blake3::hash` of each side, whose `Hash` compares in constant time (`blake3-1.8.9/src/lib.rs:355-361`), cost: two
+  hashes a comparison, estimated 100 ns, on each datagram `network/net-packets/src/stateless_reset/mod.rs:16`
+  checks; or keep the fold and withdraw the promise in its doc, cost: `hint::black_box` guarantees nothing by its own
+  documentation, *unverified*.
 
 #### The script host and the declarations
 
@@ -5627,6 +5366,15 @@ items assume it: another answer changes the items of the batch that carries it.
 - **`units` groups its modules by subject.** Folders, no new crate. Source: 02-engine-core.md, *Contracts through
   `units`*, which keeps the contract parts in this crate; `bevy_ecs` groups the same way, as
   `$CARGO_HOME/registry/src/<index>/bevy_ecs-0.20.1/src/system/function_system.rs` shows for `system`.
+- **The type's body is the least body that holds its variations.** `Variations::new` computes one
+  body every variation fits: of circles the widest, else a box of the greatest width and depth, at the tallest
+  height. This changes the letter of 00-overview.md, *The type's body bounds its variations*, which reads "the
+  largest of its variations": today's pick by bounding radius takes a box 20 by 2 over a box 12 by 12, which does
+  not fit it. Cost: a room may be refused that the drawn variation alone would fit. Alternatives: refuse at the load
+  a type none of whose variations holds the others, which keeps the sentence and makes each importer repair unlike
+  footprints and record the loss, where Zero Hour's build variations are objects each with its own geometry; keep
+  the pick by radius, which keeps the bug. Source: GeneralsX, `ThingFactory::newObject`, which draws the variation
+  as the object is made; what the reference game judges a placement by is *unverified*.
 
 #### Actions and value types
 
@@ -5654,6 +5402,17 @@ items assume it: another answer changes the items of the batch that carries it.
   field, whose identity needs every field compared. Source: 02-engine-core.md, *A book is an immutable resource*.
 - **One bisection clamps a point.** The circle's arm uses the box's search. Refused: a cap on the linear walk, whose
   right value rests on the rounding of `Vec3::step_toward`. Source: 00-overview.md, *One reach rule*.
+- **A cut reaches the holder of the cooldown.** A cut of an action its player keeps shortens the
+  player's shared time, once a call, as well as the unit's slot, and a toggle turned off cools on its holder. Refused:
+  refusing `ctx.cut_cooldown` of a player-kept action with an `AbilitiesRefusal`, which costs each package a branch on
+  who keeps a cooldown; leaving the cut a silent no-op, the present state, which a script cannot detect. Source:
+  actions.md, *A power's cooldown may be its player's*, whose precedents share one timer among a player's buildings;
+  actions.md, *A cut never ends a wait early*, which holds for both times.
+- **An action's passive is one table.** `passive = { modifier = "…", while_ready = true }` replaces
+  `passive_modifier` and `passive_while_ready`, as `channel`, `charges` and `charge_up` of the same table are tables. It
+  changes five test packages and the generated script API reference. Refused: a rule `WhileReadyAlone` beside
+  `HoldAlone`, which keeps the format and costs five lines, but leaves the pair writable apart and
+  `PipelineField::follows` its special case.
 
 #### Stats, items and abilities
 
@@ -5681,6 +5440,31 @@ items assume it: another answer changes the items of the batch that carries it.
   the rule once; the units with a toggle on are a declared cache, `ToggledOn`, cleared with the others by a load in
   place. Refused: one system for both sides, which would give a client the script host's batch; the `Local`, right only
   because a restore marks every `SlotTimes` changed.
+- **What a sale refunds.** A shop buys back only an item whose every cost is in its
+  resource, the order dropped otherwise, and an item with uses spent gives nothing back while the unused items under it
+  give their share. Alternatives for the resource: keep today's sale, which takes the stack and pays 0. For the uses: a
+  part by the uses left, `floor(cost × left / uses)` before the share, which rounds twice against items.md, *A sale
+  returns an exact share*; the whole price, today's, which lets a player use two of three charges and sell for the share
+  of all three. Dota 2 and League of Legends sell a consumable back at a fixed share of its price (*unverified*).
+- **A cast keeps the rank it started with.** A started cast records its rank, and its resolve checks,
+  pays, cools down and calls its script at that rank, as a channel runs "at the action and rank it began with".
+  Alternative: the slot's rank at the resolve, today's, under which a rank learned in the windup gives the cast the new
+  rank's cost and cooldown after the old rank's windup, and stops it unpaid when the new cost is beyond its pools; it
+  costs nothing and needs only its sentence in actions.md. The choice adds a field to a state type,
+  `StartedOrder`, so a snapshot's layout changes.
+- **One route adds a modifier, and it reaches a disabled carrier.** Every add goes through
+  `HeldModifierAdds`, whose query allows `Disabled`, so a rider takes a modifier a script or a research adds, and its
+  timers wait as interaction.md, *A rider's timers wait and catch up* has them. Alternatives: the one route skips a
+  disabled carrier, as a script's add is read to do today, which drops a buff cast on a unit the tick it boards; the two
+  routes stay, which keeps the difference. Source:
+  `$CARGO_HOME/registry/src/<index>/bevy_ecs-0.20.1/src/entity_disabling.rs:136,175`, a query skips `Disabled` unless it
+  allows it; `World::resource_scope`, `src/world/mod.rs:2876`.
+- **A script's write of stacks is refused above the limit.** `m.stacks = n` with `n` above the
+  modifier's `max_stacks` fails the call with `StatsRefusal::StacksAboveMax`, as a negative one fails with
+  `NegativeStacks`. Alternatives: clamp to the limit, which hides a script's error and lets it read back a value it did
+  not write; leave it unbounded and say in stats.md that the limit binds applications alone, which costs nothing and
+  keeps a per-stack stat open to any count. Source: the same setter's refusal of a negative count,
+  `capabilities/stats/src/modifier_handle.rs:145-148`.
 
 #### Combat, projectiles and interaction
 
@@ -5717,6 +5501,16 @@ items assume it: another answer changes the items of the batch that carries it.
   never sent; `Riders` changes only as a rider enters, leaves or moves. Refused: one part written through
   `bypass_change_detection` with a change flag kept by hand; a part only on fliers, for which interaction would
   name navigation's `flight` section.
+- **A streak has at most 256 stages.** The load refuses more with `CombatDataError::Stages`, and a
+  stage's index stays one byte of state. Alternatives: a `u16` index, which moves the limit to 65,536 and widens the
+  snapshot for no weapon that exists; a clamp to the last stage, which hides a package's error. Source: a checked
+  newtype made where the value enters, as the repository's own `Share`, `Radius` and `Heading`, and the Rust API
+  Guidelines' C-NEWTYPE and C-VALIDATE, *unverified*.
+- **A mode may bound how long a strike is remembered.** `[combat] attackers_ms`, at least the
+  assist window: `RecentAttackers::record` drops older strikes, and `unit.recent_attackers(ms)` fails for a longer
+  window; absent, all stays as today. Alternatives: no bound but the attackers' lives, an estimated 16 bytes for
+  each pair of unit and attacker in every snapshot, 960 KB for 300 attackers on each of 200 buildings; a cap on the
+  count, which drops an assist by a rule no mode can state.
 
 #### Navigation, vision, areas and airfields
 
@@ -5740,10 +5534,38 @@ items assume it: another answer changes the items of the batch that carries it.
   this pass. A still unit costs about 70 ns with its sight, `integration/fog/still` at 0.070 ms for 1,000 units in
   `docs/research/math-performance.md`; a skip under cells that did not flip adds a fact to keep true for each
   change of a team, a tag, a body or a relation. Only the scan of the players for each viewer goes.
+- **The pricing and the steering each read a walker's stance.** `price_crowds` and `steer` both ask
+  `Self::walks` and `Self::firm` and whether `Hemmed` holds (`capabilities/navigation/src/walking.rs:165-185`,
+  `:419-441`); the rules are already those two functions, and each pass reads them into a row of its own shape.
+  Refused: a `Stance` struct and a parameter struct to carry three calls between two closures, an abstraction
+  whose inlining reads simpler.
 - **A room search walks out from the point.** The nearest point with room is walked to the search's edge depth
   first, about its steps on open ground, where the flood tested the whole disc. The answer is the same point, as
   whether two points connect does not depend on the walk's order. Source: navigation.md, *A room near a point
   connects*.
+- **An airfield's numbers are checked at the load.** The load computes each runway's approach and
+  refuses a section whose approach is no point of the frame or whose taxi speed gives no step, where both load
+  today. Alternatives: clamp the approach to the world's bound, which lands a jet where its package did not say; a
+  tighter range for `past` alone, which leaves the product checked each tick. Source: `Radius`, checked where its
+  text enters, `sim/geometry/src/radius/mod.rs:11-24`; `FramePoint::new`,
+  `capabilities/production/src/frame_point/mod.rs:13-18`.
+- **A batch spawns, then reacts.** `Spawner::spawn_all` spawns its units and then runs each
+  capability's callback once over all of them, so the static index and the pathing grid take a map's placed bodies
+  in one update. A placed walker is put clear of every placed body, and a callback of a placed unit sees all of
+  them, where each saw only those placed before it: start positions on a map with overlapping placements may move.
+  02-engine-core.md, *Spawn reactions run on the spawner's path* gains the batch. Alternatives: a flag that skips
+  room making for placed bodies, a second route to a spawn; a delta of the tracker in place of its take, which
+  loses what its mark covers and no change tick shows, `capabilities/core/units/src/unit_tracker.rs:25-31`. Source:
+  the scoped form of `std::thread::scope`, whose closure bounds the work and whose end finishes it, *unverified*.
+- **Every line test and step aside counts as route work.** Spenders take `ResMut<RouteBudget>`, a
+  line test adds the rows and bodies it visited, and once the tick's work is spent the remaining steps aside wait
+  for the next tick, as routes do; navigation.md, *One work limit for every route* stands, and a scan that must
+  answer at once still runs whole. Under load a route or a step aside comes a tick later than today.
+  Alternatives: count the asides and never stop them, which leaves a tick's cost with no bound; raise the limit by
+  the new work, which the planned route budget decides. Refused: the atomic, a counter any `&self` moves.
+- **The reveals have a most.** A match holds at most 4,096 reveals under way; one past it is not kept
+  and counts in `RefusedReveals`. Alternatives: fail the script call, which needs the count in the script view and
+  a new error of the script API; end the oldest reveal early, which changes what a team sees with no trace.
 
 #### Production, progression and orders
 
@@ -5785,6 +5607,24 @@ items assume it: another answer changes the items of the batch that carries it.
   Source: `capabilities/core/values/src/distance.rs:5-25`, which production's placement rules already use.
 - **A book that nothing clones is owned.** `PerkBook`, `TrackModifierBook` and `SupplyCostBook` hold their tables
   plainly. Refused: an `Arc` for a clone that may come, which no reader makes.
+- **A script reads the supply its player holds.** `supply_used` and the cap come from `PlayerSupply`, as
+  the tick before ended, as power does; today the column counts the rows and the riders again at each read.
+  Alternatives: the row sums kept with a debug check against `Holdings`, three counters of one rule; a refresh of
+  `PlayerSupply` before each view, a count per read. Source: production.md, *The count runs as each tick ends*.
+- **A queue's money follows its producer out.** A producer that leaves the match for good, by its
+  corpse's decay, a lifespan's end or a sale, and one whose owner changes, gives its owner back what every queued entry
+  paid, up to the most an amount holds; a dead producer that may live again keeps its queue until it goes. Today the
+  money goes with the corpse, and a new owner's cancel takes the old owner's. Alternatives: the refund at the death, as
+  the reference does, which empties the queue of a unit that respawns and changes the rule that a dead producer's queue
+  waits; the payer kept with each entry, a byte an entry in the snapshot and on the wire, which leaves the new owner
+  making units the old one paid for; no change, which loses the money. Source: the reference's
+  `ProductionUpdate::onDie` and `Object::defect`, which cancel and refund the whole queue; games.md, *A gain stops at
+  the most an amount holds*; production.md, *No refund is lost* stays the cancel's rule, which a player can repeat.
+- **A worker delivers what it carries before it gathers another resource.** A load keeps its resource;
+  an order to a node of another one first sets out for a drop-off. Today the order drops the load
+  (`capabilities/production/src/gather_loop/gather_view.rs:525-533`), which no decision records. Alternatives: the
+  load dropped at the order, today's and as StarCraft II does, *unverified*, written down as its decision; a gather
+  order refused while the worker carries another resource.
 
 #### The mode and the capabilities facade
 
@@ -5822,6 +5662,16 @@ items assume it: another answer changes the items of the batch that carries it.
   scripts, which need no vision, as tests of the API; the order the package ships is held by a package match with
   each value of `avatars_first`, as 02-engine-core.md, *A rule's case starts from its setup* places it. Refused:
   loading the package's scripts in the facade's tests, whose matches bind no vision API.
+- **A consumer names the declarations it ignores.** Each of the ten consumers writes the methods it
+  reads and one `ignored!(…)` list for the rest; the traits stay as they are, with no default, so the check of the
+  Structural rules table of `docs/design/02-engine-core.md` holds unchanged, and 326 empty bodies with their
+  imports become ten lists. It adds two exported macros to `declarations`. Alternatives: the traits split by
+  concern into books, script, world and schedule, with a consumer implementing only the concerns it reads, which
+  narrows the recorded check, as a consumer no longer sees a new method of a concern it skipped, and leaves about
+  110 empty bodies, since five of the ten consumers read across concerns (estimated from what each reads); the
+  code as it is, where a new kind of declaration is an edit of ten files, nine of them a rote `{}`. Refused
+  outright: default methods, the form of syn's `Visit` and serde's `Visitor`, *unverified*, which the recorded
+  check excludes.
 
 #### The session: protocol, host, runner, bots, console
 
@@ -5846,6 +5696,28 @@ items assume it: another answer changes the items of the batch that carries it.
 - **The console's input is bounded by its pipe.** A bounded channel blocks the reader, and so the pipe's writer,
   at 64 lines of at most 64 KiB. Refused: dropping lines at the bound, which loses a request without a reply.
   Source: `std::sync::mpsc::sync_channel`, `BufRead::skip_until`, *unverified*.
+- **A seq is a bounded count.** A seq decodes only up to 2^62, as a `Tick` does, so no count a
+  file or a message carries overflows by what follows it, and the specification states the bound. Refused: a
+  checked addition at each of the nine users, the present shape, which missed the carry one short of `u64::MAX`.
+  Cost: a file whose seq passes 2^62, which no session reaches, no longer decodes. Source:
+  `base/common/src/tick.rs:20,44-52`.
+- **An input refusal's event carries its case.** `InputMessageRefused.error` is the `InputError`,
+  logged as JSON as `JoinRefused` logs its own; the line's text changes from prose to the case's name.
+  Alternative: the text kept, and a test that waits for one refusal compares prose.
+- **An input stamped past the lead is refused.** The specification says both that such an input
+  is logged and never applied, line 151, and that every logged input applies, line 152; the code does the first.
+  The target is the second: the packet is refused with `AheadOfTime`, which ends the link, and the tags of the log
+  and the journal move on. An honest client already holds such an input
+  (`network/net/src/sim_client/mod.rs:805-815`), so only a broken client meets the refusal. Alternative: keep the
+  code and correct line 152; cost: a state through four types for an input no honest client sends, and a logged
+  input that does nothing. Source: 05-protocol-spec.md, *A late input applies at the next tick*, which cites
+  Factorio's server.
+- **The session's times are whole seconds in 32 bits.** `SessionTimes` holds two `u32` of seconds,
+  so no sum with a clock overflows; the offer's bytes change, and `--grace` and `--restore-window` take at most
+  2^32 − 1 s. Alternatives: `Duration`s with a checked `Deserialize` and a most of a day, which also bounds how long
+  a server keeps a client retrying and refuses a host a restore window of days; the same with a most of 2^32 s, a
+  check the narrower field makes needless. Source: `serde_core-1.0.229/src/de/impls.rs:2187-2196` refuses only an
+  overflow of the nanoseconds.
 
 #### The client's view
 
@@ -5894,6 +5766,30 @@ items assume it: another answer changes the items of the batch that carries it.
   each end's cell, which `cells_at` promises and which bends the outline's slope. Source: Liang and Barsky, "A New
   Concept and Method for Line Clipping", 1984; Amanatides and Woo, "A Fast Voxel Traversal Algorithm for Ray Tracing",
   1987, both *unverified*.
+- **A particle group sorts by its cloud's centre.** Each group's entity carries the bounds of its
+  quads, so the transparent phase orders it against a unit's blended parts by where its particles are
+  (`bevy_pbr-0.20.1/src/render/mesh.rs:1026-1031`, `bevy_core_pipeline-0.20.1/src/core_3d/mod.rs:441-449`).
+  Alternatives: every particle after every model by a stated depth bias: one fixed order, and smoke behind a glass
+  part draws over it; one mesh of all groups sorted a particle: exact, and needs a texture array or an atlas the
+  material does not have. Today every group sorts at the world's origin. Source:
+  02-engine-core.md, *The ground's overlays draw first of the blended meshes*, which refuses a bias on the particles
+  to keep them ordered against a unit's blended parts.
+- **Particles, wreck pieces and falls are drawn between their last two steps.** Each keeps its
+  place before its last step and is drawn at the step clock's fraction between the two, as a chassis already is: at
+  120 frames a second they move every frame, one step late, for 12 bytes a particle and a build of the quads every
+  frame a particle lives. Alternatives: drawn at the stepped place as today and as the game, which steps and draws 30
+  times a second: three frames of four hold still beside units that glide, and the quads are built only in a frame
+  that stepped or whose view turned; extrapolated by the velocity: no latency, and a bounce and a damped stop
+  overshoot. Source: `ChassisRun::turns`; 02-engine-core.md, *A system steps as its file says* fixes when a system
+  steps, not when it is drawn.
+- **The effects load as the match starts, a track at its first play.** A sound effect's files are asked for as the
+  match starts, as today, so an effect plays in the frame that asks for it; a music track is asked for when it
+  first plays and stays, so a track never played is never read and none is read twice. A track's first bar starts
+  some frames late, as Bevy's output waits for the source (`bevy_audio-0.20.1/src/audio_output.rs:95,110`), which
+  music does not show. Refused: every file at its first play, under which the first shot of a weapon type sounds
+  after its muzzle flash; everything at the start, as today, about 80 MB for a playlist of 20 tracks of 4 MB
+  (estimated) held for the match; a track dropped once it played, two tracks in RAM and each read again every round
+  of the playlist. Why: data read often stays in RAM, and large data read rarely loads on demand.
 
 #### The client's UI and the small apps
 
@@ -5921,6 +5817,18 @@ items assume it: another answer changes the items of the batch that carries it.
   whose fourth combination panics in the report's plugin.
 - **The power bar's fill remembers its state.** Refused: the rectangle as the sign of a change, equal across
   tiles in separate textures.
+- **A cast button aims as its action takes.** A button of a cast that takes nothing orders at once,
+  one that takes a point aims at the ground, one that takes a unit aims at a unit, by the `Takes` the cast keys
+  use. This widens 02-engine-core.md, *The command panel shows casts*, whose "aimed at the ground" holds for point
+  casts only. Refused: every cast aimed at the ground, which `Action::start_target` refuses for a unit's cast
+  (`capabilities/core/actions/src/action.rs:132-141`); a unit cast hidden from the panel, which leaves the action
+  to the keys alone. Source: Zero Hour's command buttons carry `NEED_TARGET_POS`, `NEED_TARGET_ENEMY_OBJECT`,
+  `NEED_TARGET_ALLY_OBJECT` and `NEED_TARGET_NEUTRAL_OBJECT`, and a button with none fires at once.
+- **The client's jobs are subcommands.** `campfire-client join | local | report`; the join line the
+  server prints and the MCP server's instructions follow. Alternatives: keep the flags, at no cost to anyone who
+  types the line today, with the parse held by nine attributes and two `expect`s; or keep the flags and add the
+  subcommands as a second spelling, which is two routes. Source: clap's derive, a subcommand enum for a program's
+  jobs, as the verifier (`apps/verifier/src/command_line/mod.rs:16-51`), cargo and git.
 
 #### The importer's file formats
 
@@ -5954,6 +5862,20 @@ items assume it: another answer changes the items of the batch that carries it.
   `u8` constants, which still compare with each other. Variants past those the converter reads are `Other`.
 - **The GLB builder's document is private.** Refused: keeping the field and adding a release assert alone, which
   finds a foreign buffer view only when a file is written. Source: Rust API Guidelines, C-STRUCT-PRIVATE.
+- **A size a file states has a named bound.** A map unpacks to at most 64 MiB, an archive's entry
+  list is at most 16 MiB, a map object's angle at most 32 turns; past each, that file or object is refused with its
+  own error. Derivations: the install's 150 packed maps are 46 MiB together; 16 MiB is 59,000 entries of the
+  game's longest path, 260 bytes, where the install holds about 25,000 files in all; the game's own writers keep
+  an angle within one turn. Alternatives: measure the install's largest unpacked map first and set the bound to
+  four times it, which costs one run of the Zero Hour check before the batch; keep the file's own size as the
+  bound, which costs nothing and leaves a 16 MiB map able to ask for 4 GiB. Source:
+  `miniz_oxide::inflate::decompress_to_vec_zlib_with_limit`, which the zlib arm already calls, is this contract.
+- **A stage with no texture ids draws no texture.** The reader gives `None` for a stage with no
+  `TEXTURE_IDS` unless it is the first stage of the first pass and the mesh holds a texture, as the game installs
+  its defaults for pass 0 alone, `WW3D2/meshmdlio.cpp` at "Install the default materials to use in the absence of
+  an array". A detail stage that drew texture 0 then draws none. Alternative: keep texture 0 and record the
+  difference as a loss of the import, which costs nothing and keeps a picture the game does not draw. The
+  defaults of materials and shaders stay index 0 in every pass.
 
 #### The importer's conversion
 
@@ -5996,6 +5918,24 @@ items assume it: another answer changes the items of the batch that carries it.
 - **The fixture import's fingerprint is pinned.** A pinned file holds it and `CAMPFIRE_BLESS=1` writes it, so each
   OS's ordinary test run shows 09-zero-hour.md, *One reproducible package*, and a batch shows whether it changed
   the bytes. Refused: the golden file of the Zero Hour check alone, which needs the install.
+- **A weapon action's id holds all that decides it.** The id takes the slot's preference as it
+  takes the gate and the carrier, `weapon_cannon_vs_i`, so one weapon held with two preferences is two actions.
+  This renames the actions of every slot with a `PreferredAgainst`, which a package that patches the import sees.
+  Alternative: the preference on the holder's weapon slot, where the game keeps it
+  (`GeneralsMD/Code/GameEngine/Source/GameLogic/Object/WeaponSet.cpp`, the `PreferredAgainst` field of the weapon
+  set), which changes the engine's `AttackData` and the decision *The import converts what the choice and the
+  answer read*. Alternative: the kinds' full names in the id, which drops a weapon whose name passes some 20 bytes.
+- **The converted models stay in memory until the write.** A look reads its model's top, the
+  bound of the built positions (`apps/import/src/zero_hour/model_writer.rs:1003-1023`,
+  `apps/import/src/gltf/model_bounds.rs:38`), and the looks must exist before the type set closes, so each model
+  is built before the import knows whether it is written. The target keeps the one build and the
+  hold, about 0.33 GiB for most of the run and 0.7 GiB at the end of the looks (estimated), under one owner with
+  a stated bound, and amends *The stages give a type's sections to one store*, whose text says each stage's data
+  drops as it ends. Alternative: build each written model a second time at the write and hold none, a peak near
+  0.37 GiB for about 1.9 times the model building (estimated: 89 % of the model bytes are written). Alternative:
+  split the builder into a measuring and an encoding pass, a second route to the bounds. Alternative: looks made
+  on demand after the types close, which changes the loss *A look is a unit type's* counts and six readers of the
+  looks' additions.
 
 #### The rules tests, the checks and the workspace
 
@@ -6120,11 +6060,21 @@ apart; second, as each is a crash of the match.
   would be queued twice; no type that rides and researches is known. First the test: a producer with a queued player
   research becomes a rider; a second producer's order of that research queues nothing and pays nothing. Target: the
   filter of `holdings.rs:89` on that query.
-- [ ] `capabilities/production/src/gather_loop/mod.rs:393-413`. **(suspected)** `collect` adds to the carried amount
-  under the gather's resource, and only a `debug_assert_eq!` holds that the load is of that resource; a worker with
-  two gathers, or a snapshot, would turn one resource into another. First the test: a worker with a gold and a wood
-  gather that carries 3 gold is ordered to a wood node. Target, if it relabels: `GatherView::step` gives
-  `Step::Deliver` for a load of another resource before a take; its player's gold rises by 3 before the first wood.
+- [ ] `capabilities/production/src/gather_loop/gather_view.rs:525-533`,
+  `capabilities/production/src/gather_loop/mod.rs:117-118`. A worker that carries one resource and is ordered to a
+  node of another loses its load at the order: `resolve` keeps a load only of the ordered gather's resource and
+  the loop writes what `resolve` kept. No test shows it and no decision records it. Target, by *A worker delivers
+  what it carries before it gathers another resource*: `resolve` keeps every load and gives
+  `GatherStep::ToDropOff { drop_off: None }` for it, whose drop-off is sought by the load's own resource, as
+  `gather_view.rs:307` and `:433` already ask. Test: a worker with a gold and a wood gather that carries 3 gold is
+  ordered to a wood node; its player's gold rises by 3 before the first wood.
+- [ ] `capabilities/production/src/gather_loop/mod.rs:393-413`, `capabilities/production/src/gatherer.rs:142`.
+  **(suspected)** `collect` adds to the carried amount under the gather's resource, and only a `debug_assert_eq!`
+  holds that the load is of that resource; the restore check bounds the load's resource index alone, so a
+  snapshot of a worker at a node with a load of another resource would turn one resource into another in a
+  release. First the test: such a snapshot, restored and stepped. Target, if it does: `GatherView::step` gives
+
+  `Step::Deliver` for a load of another resource before a take.
 - [ ] `capabilities/production/src/power_speed/mod.rs:50`, `:63`, `power_speed/tests.rs:7`. A set of three kinds is a
   `u8` built with `1 << kind as u8`, and the test's fixture is named `zero_hour`, a game's name in a capability.
   Target: `SlowedKinds`; the fixture is named `halved_when_short`. Test: the existing ones pass.
@@ -6573,7 +6523,7 @@ It ends three cases where what a thing is called was decided before what it hold
   length of its producer's commands before and after the call. Target: `ButtonMade`. Test: a set that holds one
   button twice gives its action the first time and `None` the second.
 - [ ] `docs/design/09-zero-hour.md`. *The import converts what the choice and the answer read* says nothing of
-  two holders. Target: the decision *A weapon action's id holds all that decides it*, once the user chose.
+  two holders. Target: the decision *A weapon action's id holds all that decides it*.
 
 ## Batch 15: Workers bound their waits
 
@@ -6984,8 +6934,8 @@ A key file is the one place where a stray copy or a timing leak is a security de
   and `sync_dir`. Target: `DurableFile::name`. Test: a stale `.part` beside an old file, as a crash between the
   temporary's sync and its rename leaves, is removed by the next write, and the old file reads whole before it.
 - [ ] `base/common/src/secret.rs:28-36`. `PartialEq` promises a time that does not depend on the bytes and rests on
-  `hint::black_box`. Target: `Secret` through `subtle::ConstantTimeEq`, once the user decides. Test: equal, differing
-  in the first byte and differing in the last byte give `true`, `false`, `false`.
+  `hint::black_box`. Target: `Secret` through `subtle::ConstantTimeEq`, `subtle` a dependency of `common`. Test:
+  equal, differing in the first byte and differing in the last byte give `true`, `false`, `false`.
 
 ## Batch 28: Variations bound
 
@@ -6996,7 +6946,7 @@ Files: `capabilities/core/units/src/variations.rs`, `capabilities/core/units/src
 `apps/client/src/view/tests.rs`, `apps/client/src/view/unit_looks/tests.rs`,
 `docs/design/04-capabilities/00-overview.md`
 Needs: nothing
-Gives a spawn's room and a build's footprint a body every drawn variation fits; it waits for the user's choice.
+Gives a spawn's room and a build's footprint a body every drawn variation fits.
 - [ ] `capabilities/core/units/src/variations.rs:37-45,51-79`. **Bug.** `bound` returns the variation of the greatest
   bounding radius, which need not hold the others: a box 20 by 2 wins over a box 12 by 12, a box 6 by 6 over a
   circle of radius 4. A script's spawn tests its room with that body (`capabilities/mode/src/mode_api.rs:680-690`),
@@ -7025,7 +6975,9 @@ Holds a script's and a snapshot's stacks to the modifier's limit, and leaves pac
   `StatsColumn::with_spec(view, id, |spec| spec.max_stacks)` and fails with `StatsRefusal::StacksAboveMax`. Test: in
   `session/runner/tests/mode/modifiers.rs`, `a_mode_applies_a_modifier_writes_its_handle_and_sees_it_end`, with
   `blessing` given `max_stacks = 3`: `m.stacks = 3` holds 3, `m.stacks = 4` fails the call and the instance keeps its
-  stacks.
+  stacks; `m.stacks = 4294967296`, which `u32::try_from` refuses and the setter names `NegativeStacks` today, fails
+  with `StacksAboveMax`.
+
 - [ ] `capabilities/stats/src/modifiers/mod.rs`, `SimComponent::check`. The check does not bound an instance's stacks.
   Target: it refuses stacks above the spec's `max_stacks` of the world's `ModifierBook`. Test: in
   `session/runner/tests/mode/restore.rs`, a snapshot whose instance of a modifier of `max_stacks = 3` holds 4 stacks is
@@ -7686,7 +7638,8 @@ Stops a sale from taking an item for nothing and from refunding spent uses.
   wood stays in its slot and pays nothing; a stack of two three-use items of 150 at a share of 0.7, the top one used
   once, refunds 105; a single used one refunds 0 and leaves.
 - [ ] `docs/design/04-capabilities/items.md`. No decision says what a shop buys back. Target: a bullet beside *A sale
-  returns an exact share*, as the user decides it.
+  returns an exact share*: *What a sale refunds*, with its refused options.
+
 - [ ] `capabilities/items/src/trade_orders.rs:51-69`. Each unit of each order reads its player's resources and notes its
   inventory before the directive is known, so a swap is dropped in a match with no resources. Target: the `Swap` arm
   first; the row and `inventory.note` after it. Test: in `capabilities/capabilities/tests/items.rs`, a swap in a match
@@ -8362,9 +8315,7 @@ Needs: Batch 5 (Airfield data checked at the load); Batch 72 (A route budget eve
 Last, as it moves the code the batches before it change.
 - [ ] `capabilities/navigation/src/walking.rs`, 985 lines; `capabilities/navigation/src/route_planner/mod.rs`, 856.
   One file holds pricing, steering, the step, collision and the bounds; the other the A*, three scans, the flood
-  of a step aside and smoothing. `price_crowds` and `steer` each derive `walks`, `firm` and `hemmed`
-  (`capabilities/navigation/src/walking.rs:165-185`, `:419-441`). Target: the files of LAYOUT; one private
-  `Steerings::stance(&SteerBody) -> Stance { walks, firm, hemmed }` serves both. Test: none new, a move.
+  of a step aside and smoothing. Target: the files of LAYOUT. Test: none new, a move.
 - [ ] `capabilities/airfields/src/sorties.rs:205-505`. `Sorties::step` is 300 lines that rehome, strand and step
   fifteen states, tested only through whole matches; no test names a state. Target: `SortieInputs`, `Home`,
   `SortieStep`, `Sortie::next`. Test: a table in `capabilities/airfields/src/sortie/tests.rs`, a row a transition:
@@ -8429,7 +8380,7 @@ Leaves `Holdings` the one counter of supply; after the batch that changes the sa
   script's `supply_used` in the tick after a train queues is 3 and equals `PlayerSupply::used()`; the rider's case
   keeps its numbers; a mode of no supply reads `()`.
 - [ ] `docs/design/04-capabilities/production.md`. Its supply decisions say the script reads a count of its own.
-  Target: the supply bullet of DECISIONS, once the user takes it. Test: the citations test of `rules` passes.
+  Target: the decision *A script reads the supply its player holds*. Test: the citations test of `rules` passes.
 
 ## Batch 78: Lengths are distances
 
@@ -8517,7 +8468,7 @@ Area: The mode and the capabilities facade. Removes: R4, R9.
 Files: `capabilities/core/declarations/src/declarations.rs`, the ten consumer files of LAYOUT,
 `docs/design/02-engine-core.md`
 Needs: nothing
-Makes a new kind of declaration one decision a consumer, not a signature a consumer; waits for the user's choice.
+Makes a new kind of declaration one decision a consumer, not a signature a consumer.
 - [ ] `capabilities/capabilities/src/release/state_only.rs:53-145` and the nine other consumers. Each implements
   all 45 methods of `Declarations` and its supertraits and leaves most empty: 326 of 450 bodies, with the imports
   their signatures need. Target: `ignored!`. Each consumer keeps the methods it reads: `StateOnly` the five of
@@ -8547,7 +8498,7 @@ Cuts the package tests' disk reads and hashing to what a case changes; it grows 
   reaches one package. Target: `PackageTree` with the invariant on its indexes. Test: in its unit tests, the lane
   tree with `heroes/walker/locale/en.ftl` edited has a `heroes/walker/package.index` that differs from the
   base's, a `modes/lane/package.index` equal to the base's, and loads.
-- [ ] `test/test-packages/tests/moba.rs:49-60`, `flaws.rs:38-56`, and each `fails_each` call. Each of about 388
+- [ ] `test/test-packages/tests/moba.rs:26-39`, `flaws.rs:38-56`, and each `fails_each` call. Each of about 388
   flaws and 36 single cases reads the 162 files of the tree again: about 71,000 reads and 100 MB copied a run
   (estimated). Target: `moba::tree()` read once in a test and `edited(&base, edits)`; each table's loader is
   `|edits| base.clone().edit_all(edits.iter().copied()).load()`, with the uses' and entries' edits made to the
@@ -8666,8 +8617,8 @@ Files: `docs/design/05-protocol-spec.md`, `session/protocol/src/session_log/`, `
 `session/host/src/{messages/input_ack.rs,client/sent_inputs/,client/known_commanded/,events/}`,
 `network/net/src/sim_server/mod.rs`
 Needs: Batch 3 (Checked counts); Batch 32 (Server messages and client state); Batch 85 (Session log room and layout); Batch 87 (Protocol specification)
-It makes the specification and the code say one thing of an input stamped past the lead; last, as it waits for the
-user's choice. With the alternative chosen, the batch is the correction of line 152 alone.
+It makes the specification and the code say one thing of an input stamped past the lead; last, as it moves the
+tags of the log and the journal.
 - [ ] `docs/design/05-protocol-spec.md:151-152`, `session/protocol/src/session_log/input_schedule.rs:49-104`.
   Line 151 logs and never applies an input the max lead ahead, line 152 refuses its packet so that every logged
   input applies, and the code does the first (`Applied::Early => true`). Target: the applied ticks of DATA: `admits`
@@ -8728,12 +8679,14 @@ the frame's cost and shares the sounds' file with the batch before.
   RenderAssetUsages::RENDER_WORLD`; the effects' textures load `with_settings` of the same usage. Test: a model
   loaded through `ModelScenes::scene` in `test_app::assets` has its texture's `asset_usage` equal to `RENDER_WORLD`
   and its mesh's equal to `all()`.
-- [ ] `apps/client/src/view/sounds/mod.rs:188-193,236-245,463-464`. Every file of every sound of the book and every
-  track of the playlist is asked for as the match starts and held for the match. Target: `SoundFiles`; the decision
-  *A sound file loads at its first play and stays* added beside
-  02-engine-core.md, *The client plays by Bevy's audio*. Test: a book of 3 sounds of 2 files each asks for no file
-  at load; the first play of sound 1, pick 0, makes one handle and the second play returns the same one; a playlist
-  of 3 tracks holds one handle after its first track starts and three after a round.
+- [ ] `apps/client/src/view/sounds/mod.rs:66,236-245,463-464`. Every track of the playlist is asked for as the match
+  starts and held for the match, about 80 MB for 20 tracks of 4 MB (estimated), most of it tracks not yet playing.
+  Target: `Playlist`; the effects' files load as today; the decision *The effects load as the match starts, a
+  track at its first play* added beside 02-engine-core.md, *The client plays by Bevy's audio*. Test: a playlist of
+  3 tracks asks for no track at load, holds one handle after its first track starts, the same handle when that
+  track is asked for again, and three after a round; `Playlist::of(&[]).len()` is 0.
+
+
 - [ ] `apps/client/src/view/package_source/mod.rs:36-39,112-124`, `apps/client/src/client_module.rs:288-294`.
   `PackageAssets` is `Clone` with an `Arc<Semaphore>` for a builder closure Bevy calls once. Target: `PackageAssets`
   over each package's `Arc<PackageReader>`,
@@ -9021,7 +8974,7 @@ It removes the second serialization and the read-back of every import, after the
   `PackageFiles::read(source)` has the writer's fingerprint; in the importer, the case of a package that does
   not load on a map keeps `ZeroHourError::Load` of that map.
 - [ ] `docs/design/09-zero-hour.md`. Target: *The stages give a type's sections to one store* says the converted
-  models stay until the write, or what the user chose.
+  models stay until the write.
 
 ## Batch 100: Serde without rc
 
