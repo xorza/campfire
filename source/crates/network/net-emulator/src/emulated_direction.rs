@@ -9,6 +9,7 @@ use crate::link_model_run::{Arrival, LinkModelRun};
 use crate::phase::Phase;
 use crate::phase_mode::PhaseMode;
 use crate::ready_buffer::ReadyBuffer;
+use crate::stream_seed::StreamSeed;
 
 /// One direction of an emulated link: its model, its timeline of phases, and the packets on it.
 #[derive(Debug)]
@@ -23,7 +24,7 @@ pub(crate) struct EmulatedDirection {
 }
 
 impl EmulatedDirection {
-    pub(crate) const fn new(model: LinkModel, seed: u64) -> Self {
+    pub(crate) const fn new(model: LinkModel, seed: StreamSeed) -> Self {
         Self {
             run: LinkModelRun::new(seed),
             base: model,
@@ -116,5 +117,17 @@ impl EmulatedDirection {
             deliver(payload);
         }
         delivered
+    }
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use super::*;
+
+    impl EmulatedDirection {
+        /// The next `count` words its run draws, which it does not take.
+        pub(crate) fn next_draws(&self, count: usize) -> Vec<u64> {
+            self.run.next_draws(count)
+        }
     }
 }

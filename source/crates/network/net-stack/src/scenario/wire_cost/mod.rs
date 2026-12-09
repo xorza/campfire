@@ -26,10 +26,6 @@ use campfire_net_transport::internals::{Channel1, ChannelOrderedReliable};
 
 use crate::fixtures::full_stack::FullStack;
 
-#[cfg(test)]
-mod tests;
-
-/// The tick of every case: 60 Hz, to the nanosecond.
 /// The rate the wire costs are measured at, 60 Hz.
 pub(crate) const TICK_RATE: TickRate = TickRate::hertz(NonZeroU32::new(60).unwrap());
 /// Its tick, 16,666,667 ns, which is also the server's frame interval.
@@ -197,3 +193,5 @@ fn read(stepper: &Stepper<FullStack>) -> WireCost {
         server_to_client: direction(LinkDirection::ServerToClient),
     }
 }
+
+mod tests;

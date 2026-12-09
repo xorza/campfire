@@ -10,7 +10,7 @@ use campfire_net_core::Instant;
 use campfire_net_core::TimeSource;
 use campfire_net_emulator::internals::per_mille;
 use campfire_net_emulator::{
-    DuplexModel, EmulatedIo, EmulatedNetwork, LinkConditioning, LinkModel,
+    DuplexModel, EmulatedIo, EmulatedNetwork, LinkConditioning, LinkModel, StreamSeed,
 };
 use campfire_net_link::{LinkPlugin, Unlinked};
 use campfire_net_packets::EmulatedWires;
@@ -94,14 +94,14 @@ impl Harness {
     }
 
     /// A server's endpoint of `server_parts`, and a client's that `client_parts` makes of its
-    /// wire.
+    /// wire, whose draws follow one seed in every test.
     fn with_endpoints(
         models: DuplexModel,
         server_parts: EndpointPieces<EmulatedWires>,
         client_parts: impl FnOnce(EmulatedIo) -> EndpointPieces<EmulatedWires>,
     ) -> Self {
         let network = EmulatedNetwork::new(TimeSource::Driven);
-        let pair = network.pair(models);
+        let pair = network.pair(models, StreamSeed::new(7));
         let app = || {
             let mut app = App::new();
             app.insert_resource(Clock::new(ClockSource::Frame));
@@ -204,7 +204,7 @@ fn a_client_links_and_payloads_cross_both_ways() {
     assert_eq!(
         server_world.get::<RemoteAddress>(link).unwrap().0,
         EmulatedNetwork::new(TimeSource::Driven)
-            .pair(DuplexModel::default())
+            .pair(DuplexModel::default(), StreamSeed::new(0))
             .server
             .remote_address(),
         "the first link's client end has the first link's address"
@@ -274,10 +274,7 @@ fn each_payload_has_one_fate_and_a_seed_repeats_exactly() {
         let model = LinkModel::perfect()
             .with_latency(Duration::from_millis(15))
             .with_fixed_loss(per_mille(200));
-        let mut harness = Harness::new(DuplexModel {
-            seeds: [7, 7],
-            ..DuplexModel::symmetric(model)
-        });
+        let mut harness = Harness::new(DuplexModel::symmetric(model));
         harness.frames(3);
         let client = harness.client_entity;
         for token in 0..100 {
@@ -440,7 +437,7 @@ fn a_client_connects_again_on_its_endpoint() {
 #[test]
 fn a_real_clock_runs_the_pass_on_a_thread() {
     let network = EmulatedNetwork::new(TimeSource::Os);
-    let pair = network.pair(DuplexModel::default());
+    let pair = network.pair(DuplexModel::default(), StreamSeed::new(0));
     let app = || {
         let mut app = App::new();
         app.insert_resource(Clock::new(ClockSource::Os));

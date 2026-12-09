@@ -18,6 +18,7 @@ use crate::emulated_direction::EmulatedDirection;
 use crate::emulated_link_id::EmulatedLinkId;
 use crate::phase::Phase;
 use crate::side::Side;
+use crate::stream_seed::StreamSeed;
 
 /// An emulated network shared by the apps of one process: it makes [`EmulatedIo`] links and
 /// schedules every delivery on its own wire clock (11-net-stack/testing.md, The emulated network is
@@ -60,21 +61,16 @@ impl EmulatedNetwork {
         }
     }
 
-    /// A new link whose two directions follow `models`, as its two ends.
-    pub fn pair(&self, models: DuplexModel) -> EmulatedPair {
+    /// A new link whose two directions follow `models`, as its two ends. Each direction's draws
+    /// follow a seed split from `seed`, the client's to the server first, so two runs of one
+    /// seed on the same packets condition them alike, and two links of one model draw apart.
+    pub fn pair(&self, models: DuplexModel, mut seed: StreamSeed) -> EmulatedPair {
         let mut state = self.lock();
         let link = EmulatedLinkId(state.links.len());
         state.links.push(EmulatedLink {
-            directions: [
-                EmulatedDirection::new(
-                    models.client_to_server,
-                    models.seeds[LinkDirection::ClientToServer.index()],
-                ),
-                EmulatedDirection::new(
-                    models.server_to_client,
-                    models.seeds[LinkDirection::ServerToClient.index()],
-                ),
-            ],
+            // In the order of `LinkDirection::index`.
+            directions: [models.client_to_server, models.server_to_client]
+                .map(|model| EmulatedDirection::new(model, seed.split())),
             wakers: [None, None],
             mtu: models.mtu,
         });
@@ -275,6 +271,24 @@ impl EmulatedIo {
 pub struct EmulatedPair {
     pub client: EmulatedIo,
     pub server: EmulatedIo,
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use super::*;
+
+    impl EmulatedNetwork {
+        /// The next `count` words `direction` of `link` draws, which it does not take: what a
+        /// test compares two streams by.
+        pub fn next_draws(
+            &self,
+            link: EmulatedLinkId,
+            direction: LinkDirection,
+            count: usize,
+        ) -> Vec<u64> {
+            self.lock().links[link.0].directions[direction.index()].next_draws(count)
+        }
+    }
 }
 
 #[cfg(test)]

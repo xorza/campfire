@@ -9,7 +9,9 @@ use core::time::Duration;
 use campfire_measure::{Kind, Scale};
 use campfire_net_core::TimeSource;
 use campfire_net_core::{Instant, LinkDirection};
-use campfire_net_emulator::{DirectionCounts, DuplexModel, EmulatedLinkId, EmulatedNetwork};
+use campfire_net_emulator::{
+    DirectionCounts, DuplexModel, EmulatedLinkId, EmulatedNetwork, StreamSeed,
+};
 use campfire_net_packets::EmulatedWires;
 use campfire_net_packets::internals::{CLIENT, HOLD_BATCH, HoldClock, PlainHost};
 use criterion::Criterion;
@@ -91,16 +93,17 @@ impl ServerLoad {
     /// A server and `links` clients, none of which started its handshake.
     fn unstarted(links: usize) -> Self {
         let network = EmulatedNetwork::new(TimeSource::Driven);
-        let mut server =
-            PlainHost::driven(TestLink::server(TestLink::setup()).emulated(TestLink::roomy(), 0));
+        let mut seed = StreamSeed::new(0);
+        let server = TestLink::server(TestLink::setup()).emulated(TestLink::roomy(), seed.split());
+        let mut server = PlainHost::driven(server);
         server.start(Instant::ZERO);
         let mut clients = Vec::with_capacity(links);
         let mut ids = Vec::with_capacity(links);
-        for seed in 1..=u64::try_from(links).unwrap() {
-            let pair = network.pair(DuplexModel::default().with_seed(seed));
+        for _ in 0..links {
+            let pair = network.pair(DuplexModel::default(), seed.split());
             ids.push(pair.server.link());
             server.io().add(pair.server);
-            let client = TestLink::client(TestLink::setup()).emulated(pair.client, seed);
+            let client = TestLink::client(TestLink::setup()).emulated(pair.client, seed.split());
             clients.push(PlainHost::driven(client));
         }
         Self {

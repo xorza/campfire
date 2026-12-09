@@ -7,6 +7,7 @@ use campfire_net_core::Instant;
 
 use crate::link_model::LinkModel;
 use crate::loss_state::LossState;
+use crate::stream_seed::StreamSeed;
 
 /// When the model delivers one packet, and when its duplicate arrives, if it has one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,10 +26,10 @@ pub(crate) struct LinkModelRun {
 }
 
 impl LinkModelRun {
-    pub(crate) const fn new(seed: u64) -> Self {
+    pub(crate) const fn new(seed: StreamSeed) -> Self {
         Self {
             loss_state: LossState::Good,
-            rng: SplitMix64::new(seed),
+            rng: seed.into_rng(),
             busy_until: Instant::ZERO,
         }
     }
@@ -113,6 +114,19 @@ impl LinkModelRun {
 }
 
 const NANOS: u128 = 1_000_000_000;
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use super::*;
+
+    impl LinkModelRun {
+        /// The next `count` words its generator draws, which it does not take.
+        pub(crate) fn next_draws(&self, count: usize) -> Vec<u64> {
+            let mut rng = self.rng.clone();
+            (0..count).map(|_| rng.next_u64()).collect()
+        }
+    }
+}
 
 #[cfg(feature = "internals")]
 pub(crate) mod bench;

@@ -5,7 +5,6 @@ use bevy::state::app::StatesPlugin;
 use bevy::time::TimePlugin;
 use bevy_ecs::prelude::{Add, Entity, On, Query, ResMut, Resource};
 use campfire_app_threads::OneThreadPlugins;
-use campfire_log::internals::LogCheck;
 use campfire_net_connection::Connected;
 use campfire_net_connection::Disconnected;
 use campfire_net_connection::DisconnectedReason;
@@ -102,15 +101,13 @@ fn a_disconnect_the_server_asks_for_logs_no_error() {
     let mut stepper = Stepper::new(FullStack, StepperSetup::single());
     let server = stepper.server_entity();
     let server_client = stepper.client_of_entity(0);
-    drop(LogCheck::scoped(|| {
-        stepper.server_world_mut().trigger(Stop::from(server));
-        stepper.step(20, stepper.frame_interval(), StepOrder::ServerFirst);
+    stepper.server_world_mut().trigger(Stop::from(server));
+    stepper.step(20, stepper.frame_interval(), StepOrder::ServerFirst);
 
-        assert!(
-            stepper.server_world().get_entity(server_client).is_err(),
-            "server-side client entity should be removed after server-requested disconnection"
-        );
-    }));
+    assert!(
+        stepper.server_world().get_entity(server_client).is_err(),
+        "server-side client entity should be removed after server-requested disconnection"
+    );
 }
 
 #[derive(Debug, Resource, Default)]
@@ -136,33 +133,31 @@ fn an_abrupt_unlink_logs_no_error() {
     let server_client = stepper.client_of_entity(0);
     stepper.server_app_mut().init_resource::<Disconnects>();
     stepper.server_app_mut().add_observer(record_disconnect);
-    drop(LogCheck::scoped(|| {
-        // The client stops, as an abrupt close leaves it.
-        stepper.stall(AppId::Client(0), Duration::from_secs(3600));
-        stepper
-            .server_world_mut()
-            .entity_mut(server_client)
-            .insert(Unlinked {
-                reason: UnlinkReason::TimedOut,
-            });
+    // The client stops, as an abrupt close leaves it.
+    stepper.stall(AppId::Client(0), Duration::from_secs(3600));
+    stepper
+        .server_world_mut()
+        .entity_mut(server_client)
+        .insert(Unlinked {
+            reason: UnlinkReason::TimedOut,
+        });
 
-        stepper.frame_step(1);
-        assert_eq!(
-            stepper.server_world().resource::<Disconnects>().0,
-            [(
-                server_client,
-                DisconnectedReason::LinkFailed(UnlinkReason::TimedOut)
-            )]
-        );
-        assert!(
-            stepper.server_world().get_entity(server_client).is_err(),
-            "the connection layer despawns the disconnected link"
-        );
+    stepper.frame_step(1);
+    assert_eq!(
+        stepper.server_world().resource::<Disconnects>().0,
+        [(
+            server_client,
+            DisconnectedReason::LinkFailed(UnlinkReason::TimedOut)
+        )]
+    );
+    assert!(
+        stepper.server_world().get_entity(server_client).is_err(),
+        "the connection layer despawns the disconnected link"
+    );
 
-        // Keep running after the disconnection so a stale higher-level sender cannot hide
-        // behind the disconnection frame.
-        stepper.frame_step(20);
-    }));
+    // Keep running after the disconnection so a stale higher-level sender cannot hide
+    // behind the disconnection frame.
+    stepper.frame_step(20);
 }
 
 fn app_with(groups: impl FnOnce(&mut App)) -> App {

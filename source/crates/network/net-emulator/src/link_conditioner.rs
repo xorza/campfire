@@ -5,6 +5,7 @@ use crate::link_conditioning::LinkConditioning;
 use crate::link_model::LinkModel;
 use crate::link_model_run::LinkModelRun;
 use crate::ready_buffer::ReadyBuffer;
+use crate::stream_seed::StreamSeed;
 
 /// Generic receive-side packet conditioner (11-net-stack/packet-session.md, The link conditioner
 /// goes into the endpoint, before the packet sessions).
@@ -24,7 +25,7 @@ impl<P: Clone> LinkConditioner<P> {
     pub fn new(conditioning: impl Into<LinkConditioning>) -> Self {
         let conditioning = conditioning.into();
         Self {
-            run: LinkModelRun::new(conditioning.seed),
+            run: LinkModelRun::new(StreamSeed::new(conditioning.seed)),
             model: conditioning.model,
             time_queue: ReadyBuffer::new(),
         }

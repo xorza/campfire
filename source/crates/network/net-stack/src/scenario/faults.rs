@@ -3,9 +3,12 @@ use core::time::Duration;
 use campfire_math::{Num, Rounding, SplitMix64};
 use campfire_net_core::LinkDirection;
 use campfire_net_emulator::internals::per_mille;
-use campfire_net_emulator::{LinkModel, Phase, RateLimit};
+use campfire_net_emulator::{LinkModel, Phase, RateLimit, StreamSeed};
+use campfire_net_payload::DEFAULT_MTU;
+use campfire_net_stepper::{AppId, ClientKind};
 
-/// The network faults of one scenario, each one on or off, as a swarm seed picks them.
+/// The faults of one scenario, of its links and of its apps' frames and clocks, each one on or
+/// off, as a swarm seed picks them.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Faults {
     pub(crate) latency: Option<Latency>,
@@ -14,6 +17,13 @@ pub(crate) struct Faults {
     pub(crate) reorder: Option<Num>,
     pub(crate) rate: Option<RateLimit>,
     pub(crate) outage: Option<Outage>,
+    /// The largest datagram each link carries, in bytes, from the run's start: a link's own,
+    /// which no heal lifts.
+    pub(crate) mtu: Option<usize>,
+    /// How much faster than the stepper's the first client's clock runs while the faults hold,
+    /// in parts per million, slower when negative.
+    pub(crate) drift_ppm: Option<i32>,
+    pub(crate) stall: Option<Stall>,
 }
 
 /// The Simple Gilbert model's mean loss and mean burst length.
@@ -38,12 +48,28 @@ pub(crate) struct Outage {
     pub(crate) direction: Option<LinkDirection>,
 }
 
+/// `app` runs no frame for `length` from `start` after the faults begin, while its clock and the
+/// other apps go on.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Stall {
+    pub(crate) start: Duration,
+    pub(crate) length: Duration,
+    pub(crate) app: AppId,
+}
+
+/// The smallest MTU a plain link is given, IPv4's smallest reassembly size (RFC 791), and the
+/// largest any link is, Ethernet's.
+const MIN_MTU: u64 = 576;
+const MAX_MTU: u64 = 1500;
+
 impl Faults {
     /// Swarm testing (Groce et al., ISSTA 2012): each fault is on with probability one half, and
-    /// its values are drawn too, so seeds explore runs with few faults as well as with many.
-    pub(crate) fn from_seed(seed: u64) -> Self {
-        let mut rng = SplitMix64::new(seed);
-        let flags = [(); 6].map(|()| rng.below(2) == 0);
+    /// its values are drawn too, so seeds explore runs with few faults as well as with many. The
+    /// links are of `kind`: a sealed link's MTU is never under the 1,200 bytes its handshake's
+    /// first packets are padded to.
+    pub(crate) fn from_seed(seed: StreamSeed, kind: ClientKind) -> Self {
+        let mut rng = seed.into_rng();
+        let flags = [(); 9].map(|()| rng.below(2) == 0);
         let latency = flags[0].then(|| Latency {
             latency: millis(&mut rng, 10, 150),
             jitter: millis(&mut rng, 0, 30),
@@ -67,6 +93,22 @@ impl Faults {
                 _ => None,
             },
         });
+        let mtu = flags[6].then(|| {
+            let least = match kind {
+                ClientKind::Plain => MIN_MTU,
+                ClientKind::Udp => u64::try_from(DEFAULT_MTU).unwrap(),
+            };
+            usize::try_from(least + rng.below(MAX_MTU + 1 - least)).unwrap()
+        });
+        let drift_ppm = flags[7].then(|| i32::try_from(rng.below(2001)).unwrap() - 1000);
+        let stall = flags[8].then(|| Stall {
+            start: millis(&mut rng, 200, 1200),
+            length: millis(&mut rng, 100, 800),
+            app: match rng.below(2) {
+                0 => AppId::Server,
+                _ => AppId::Client(0),
+            },
+        });
         Self {
             latency,
             loss,
@@ -74,6 +116,9 @@ impl Faults {
             reorder,
             rate,
             outage,
+            mtu,
+            drift_ppm,
+            stall,
         }
     }
 

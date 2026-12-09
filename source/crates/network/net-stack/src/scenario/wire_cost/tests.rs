@@ -76,7 +76,7 @@ fn each_case_puts_exact_counts_on_the_wire() {
         ),
         (
             lossy,
-            [cost([60, 14103], [0, 0], 4), cost([60, 14607], [0, 0], 1)],
+            [cost([60, 14332], [0, 0], 4), cost([60, 14607], [0, 0], 1)],
         ),
         (
             sealed,

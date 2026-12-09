@@ -4,7 +4,7 @@ use std::time::Duration;
 use campfire_common::Secret;
 use campfire_net_core::TimeSource;
 use campfire_net_core::TlsKey;
-use campfire_net_emulator::{DuplexModel, EmulatedNetwork};
+use campfire_net_emulator::{DuplexModel, EmulatedNetwork, StreamSeed};
 use campfire_net_endpoint::Endpoint;
 use campfire_net_packets::EmulatedWires;
 use campfire_net_udp::{
@@ -67,8 +67,13 @@ impl UdpLinks {
         let client = Self::client(server.tls_key().expect("a raw key's identity"));
         // One draw for both ends, as a fixed entropy gives each draw the same bytes.
         let bytes = entropy.random();
-        let seed = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().expect("8 bytes"));
-        let wires = EmulatedNetwork::new(TimeSource::Os).pair(DuplexModel::perfect());
+        let seed = |at: usize| {
+            let word = u64::from_le_bytes(bytes[at..at + 8].try_into().expect("8 bytes"));
+            StreamSeed::new(word)
+        };
+        // A perfect wire's draws decide nothing.
+        let wires =
+            EmulatedNetwork::new(TimeSource::Os).pair(DuplexModel::perfect(), StreamSeed::new(0));
         // The one client of the process: no address to limit.
         let admission = Self::admission(NonZeroU32::MAX, Duration::from_secs(1));
         let server = Endpoint::from(server.emulated(admission, seed(0)));

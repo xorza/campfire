@@ -9,7 +9,7 @@ use campfire_net_connection::{
 };
 use campfire_net_core::PeerId;
 use campfire_net_core::TimeSource;
-use campfire_net_emulator::{DuplexModel, EmulatedNetwork};
+use campfire_net_emulator::{DuplexModel, EmulatedNetwork, StreamSeed};
 use campfire_net_endpoint::Endpoint;
 use campfire_net_link::{Link, LinkOf, Linked, RemoteAddress, Server};
 use campfire_net_packets::{EndpointPieces, EndpointSetup};
@@ -61,7 +61,9 @@ impl Harness {
 
     /// A client on a wire of its own to the server, which connects.
     fn connect_client(&mut self) -> Entity {
-        let pair = self.network.pair(DuplexModel::default());
+        let pair = self
+            .network
+            .pair(DuplexModel::default(), StreamSeed::new(0));
         self.app
             .world()
             .get::<Endpoint<EmulatedWires>>(self.server)

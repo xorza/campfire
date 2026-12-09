@@ -86,6 +86,7 @@ pub use crate::prediction_systems::PredictionSystems;
 pub use crate::previous_visual::PreviousVisual;
 pub use crate::rollback_check_state::RollbackCheckState;
 pub use crate::rollback_mode::RollbackMode;
+pub use crate::rollback_refused::RollbackRefused;
 pub use crate::rollback_setup::RollbackSetup;
 pub use crate::rollback_systems::RollbackSystems;
 pub use crate::switch_blend::SwitchBlend;

@@ -3,7 +3,7 @@ use core::time::Duration;
 
 use campfire_common::Secret;
 use campfire_math::TickRate;
-use campfire_net_emulator::DuplexModel;
+use campfire_net_emulator::{DuplexModel, StreamSeed};
 use campfire_net_packets::PacketSessionSetup;
 use campfire_net_udp::{ServerIdentity, ServerSecret};
 
@@ -43,11 +43,13 @@ pub struct StepperSetup {
     /// How many remote clients it starts with.
     pub clients: usize,
     pub init: Init,
-    /// How each remote client's link carries packets; client `i`'s draws follow `seed + i`.
+    /// How each remote client's link carries packets.
     pub link: DuplexModel,
     /// The packet sessions of every endpoint: their keep-alive, idle timeout and rate.
     pub packet_session: PacketSessionSetup,
-    pub seed: u64,
+    /// The root of the run's streams, which a run that draws more of its own splits before it
+    /// gives the rest here.
+    pub seed: StreamSeed,
     /// Makes the identity of the server's sealed endpoint, at each start of the server, which
     /// each sealed client pins: a fixed raw key by default.
     pub identity: fn() -> ServerIdentity,
@@ -67,7 +69,7 @@ impl StepperSetup {
             init: Init::Ready,
             link: DuplexModel::default(),
             packet_session: PacketSessionSetup::default(),
-            seed: 0,
+            seed: StreamSeed::new(0),
             identity: Self::raw_key,
             alpn: ALPN,
         }

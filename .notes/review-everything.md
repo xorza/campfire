@@ -7311,45 +7311,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 23: Seeds and the swarm
-
-Area: Networking. Removes: R8.
-
-Files: `network/net-emulator/src/{seed,duplex_model,link_model_run}`, `network/net-stepper/src/stepper/mod.rs:299`,
-`network/net-stack/src/scenario/{mod,faults,tests,message_log,replication_workload}`
-Needs: nothing
-- [ ] `sim/math/src/rng/split_mix64.rs:14-19`, `network/net-emulator/src/duplex_model.rs:88-90`,
-  `network/net-stepper/src/stepper/mod.rs:299`, `network/net-stack/src/scenario/faults.rs:46`. **Bug, verified.** The
-  run's one seed becomes the faults' generator as it is, each link's by `+ i`, each direction's by `^
-  0x9E37_79B9_7F4A_7C15`, on a generator whose state is its seed: for a link seed `s` with `s & C == 0` (0, 2, 8, 10
-  among small seeds; the stepper's default is 0) the two directions are one draw apart on one sequence; the faults'
-  six draws are client 0's first six; client 1 of seed `s` is client 0 of seed `s + 1`. Seven of the default twelve
-  swarm seeds hold such a link. Target: `Seed` in `net-emulator`, `Seed::split` at every derivation; `SplitMix64` is
-  not changed. Test: the first 64 draws of a link's two directions, of the faults, and of client 1 against client 0 of
-  the next seed, share no value, for seeds 0 to 15.
-- [ ] `network/net-stack/src/scenario/tests.rs:44-56`,
-  `network/net-stack/src/scenario/mod.rs:118,142-145,171-175,214-264`. A swarm seed that panics is reported without
-  its seed, its faults or its replay line: `Parallel::map` resumes the panic with its own message, and the scenario's
-  lookups `unwrap`. Target: `broken_seed` with `catch_unwind`; the lookups push a failure (`try_client_of_entity`
-  exists). Test: a scenario that asserts on seed 9 reports `CAMPFIRE_SWARM_SEED=9`.
-- [ ] `network/net-stack/src/scenario/message_log.rs`, `faults.rs:10-17`,
-  `network/net-stack/src/scenario/mod.rs:138-151,267`, `replication_workload.rs:45`. The swarm's workload cannot reach
-  fragments (`SeqMessage` is five bytes, so `partial_fragments != 0` is true of nothing), the MTU fault, an unreliable
-  delivery after the heal (the senders stop at the heal, so a sequenced channel latched shut would pass), prediction
-  or interpolation under faults, drift or a stall, or a reconnection. It has room: 12 seeds run 0.206 s of a 1 s
-  bound. Target: one message past a packet's budget on each reliable channel; a tail after the heal in which each
-  unreliable channel delivers at least one message; one predicted and one interpolated entity whose confirmed values
-  are compared; `Faults.{mtu, drift_ppm, stall}`.
-- [ ] `network/net-stack/src/scenario/mod.rs:207-227,260-263`. `check_backlogs` names an end `"client"` or `"server"`
-  and matches on the string with a `_` arm, beside a `LinkDirection` that says the same. Target: match on the
-  direction.
-- [ ] `network/net-stack/src/scenario/tests.rs:76-86`: `swarm_seeds(first, count)` has one caller, `(0, 12)`. Target:
-  `swarm_seeds(count)`.
-- [ ] `network/net-stack/src/layers/tests.rs:105,139`, `network/net-stack/src/scenario/tests.rs:145,208`,
-  `network/net-stack/src/scenario/mod.rs:17-18`, `network/net-stack/src/scenario/wire_cost/mod.rs:29-33`. Four tests
-  wrap their body in `LogCheck::scoped` while their `Stepper` holds the process's check; `#[cfg(test)] mod tests`
-  inside a `#[cfg(test)]` module, twice; two doc lines for one constant. Target: deleted.
-
 ## Batch 24: Panels and bars by state
 
 Area: The client's UI and the small apps. Removes: R3, R5.
@@ -10739,6 +10700,21 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 22, a replayed Retry token starts its handshake again while it lasts.** The token test's rows state what
   the server does, not a refusal: a Retry's token names its address and handshake and no log takes it, so its
   `Initial` replayed from its address starts that handshake again until 10 s, within the address's admission.
+- **Batch 23, the seed type is `StreamSeed`, and a link is given its own.** `net-replication` declares a `Seed`, and
+  a type name keeps one meaning; it wraps a `SplitMix64` and has no word accessor, so `DuplexModel` holds no seed
+  and `EmulatedNetwork::pair` takes the link's, and `StepperSetup.seed` is a `StreamSeed` a scenario splits its
+  faults' from. `LinkConditioning.seed` and `InProcessSetup.seed` stay `u64`, each the root of one stream.
+- **Batch 23, three long messages a reliable channel, by a padding of `SeqMessage`.** Each 128th message of a
+  reliable channel from the 16th carries 2,500 bytes, so the guarantees the run already checks cover a fragmented
+  message, and a receiver counts each that arrives damaged. Every channel, not the unreliable ones alone, must
+  deliver a message sent in the tail.
+- **Batch 23, the backlog check runs two frames.** A stall leaves the ends' frames apart, and a message sent in the
+  sender's last frame is then heard in the first frame after the drain and acknowledged in the second.
+- **Batch 23, a scenario takes the rollbacks a client refuses before the drain's last second.** A predicted entity
+  under a latency near the rollback window or across a stall refuses rollbacks with a warning; `RollbackRefused`
+  is public so the scenario takes it, and the last second of the drain logs nothing at all.
+- **Batch 23, no reconnection in the swarm.** The item names it as out of the workload's reach and its target does
+  not ask for it; `a_full_outage_times_out_and_the_client_connects_again_over_a_new_link` holds it.
 
 ## Declined
 
@@ -10807,3 +10783,16 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **An unlink's stop closes what the host has not heard of.** `EndpointCore::stop` closes each packet session
   whose `Linked` news is unread, with the unlink's code, as the peer of a link nobody holds would wait its idle
   timeout out. Refused: dropping the news alone; a check in `Endpoint::receive`.
+- **A stream's seed is a `StreamSeed`, split at every derivation.** A child takes the next word of its parent's
+  generator and the parent goes on, and a seed has no `Clone`, so no two generators run one sequence; SplitMix64's
+  authors give its `split` for this ([Steele, Lea, Flood, Fast Splittable Pseudorandom Number Generators, OOPSLA
+  2014](https://doi.org/10.1145/2660193.2660195), from memory, not opened). Refused: a seed plus an index or
+  xor a constant, which on a generator whose state is its seed puts two streams a draw apart.
+- **A swarm seed's MTU is a link's own from the run's start, and a sealed link's is never under 1,200 bytes.** The
+  emulated wires give the packet session the link's MTU, so a small one changes how every packet is packed, the
+  handshake's too, and a sealed handshake pads its first packets to 1,200 bytes
+  ([RFC 9000 §14.1](https://www.rfc-editor.org/rfc/rfc9000#section-14.1), from memory, not opened). A plain
+  link's goes down to 576, IPv4's smallest reassembly size (RFC 791).
+- **A scenario's workload goes on past the heal, and a refused rollback is no failure until a run settles.** Both
+  are in `docs/design/11-net-stack/testing.md` under those titles. Refused: holding a run to no refused rollback
+  only when its faults hold a stall, as a one-way latency of 67 ms with jitter refuses some too.

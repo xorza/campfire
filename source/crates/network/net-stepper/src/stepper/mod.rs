@@ -21,7 +21,9 @@ use campfire_net_connection::{
 };
 use campfire_net_core::NetTick;
 use campfire_net_core::TimeSource;
-use campfire_net_emulator::{DuplexModel, EmulatedLinkId, EmulatedNetwork, EmulatedPair};
+use campfire_net_emulator::{
+    DuplexModel, EmulatedLinkId, EmulatedNetwork, EmulatedPair, StreamSeed,
+};
 use campfire_net_endpoint::Endpoint;
 use campfire_net_link::{Link, LinkOf, RemoteAddress, Server, Unlinked};
 use campfire_net_packets::{EmulatedWires, EndpointPieces, EndpointSetup, PacketSessionSetup};
@@ -103,8 +105,11 @@ pub struct Stepper<S> {
     network: EmulatedNetwork,
     /// How each new remote client's link carries packets.
     link: DuplexModel,
-    /// Client `i`'s link draws follow `seed + i`.
-    seed: u64,
+    /// The root of the run's streams: the server's random bytes at each of its starts, and each
+    /// remote client's link and random bytes at each of its links, take a split of it in the
+    /// order they are made (11-net-stack/testing.md, A stream's seed is drawn from its parent's,
+    /// and a seed is spent once).
+    seed: StreamSeed,
     /// The packet sessions of every endpoint.
     packet_session: PacketSessionSetup,
     /// Makes the identity of the server's sealed endpoint at each start.
@@ -157,7 +162,7 @@ impl<S: Stack> Stepper<S> {
 
     /// A server's app with the stack's plugins and protocol, and its entity with the endpoint of
     /// the stepper's kind, which takes the remote clients' links.
-    fn build_server(&self) -> ServerApp {
+    fn build_server(&mut self) -> ServerApp {
         let mut app = App::new();
         self.stack.add_server(&mut app, self.tick_rate);
         Self::assert_base(&app);
@@ -186,7 +191,7 @@ impl<S: Stack> Stepper<S> {
         let endpoint = Endpoint::from(match self.remote {
             ClientKind::Udp => UdpServer::new((self.identity)(), self.udp_setup()).emulated(
                 AdmissionSetup::new(NonZeroU32::MAX, NonZeroU32::MAX, Duration::from_secs(1)),
-                self.seed,
+                self.seed.split(),
             ),
             ClientKind::Plain => EndpointPieces::plain_server(EndpointSetup {
                 packet_session: self.packet_session,
@@ -210,10 +215,10 @@ impl<S: Stack> Stepper<S> {
     pub fn add_remote_client(&mut self) -> usize {
         let client_id = self.clients.len();
         let mut app = self.new_client_app(client_id);
-        let pair = self.emulated_pair(client_id);
+        let pair = self.emulated_pair();
         let wire = pair.client.link();
         let address = pair.client.client_address();
-        let endpoint = self.client_endpoint(client_id, pair);
+        let endpoint = self.client_endpoint(pair);
         let mut client = app.world_mut().spawn((Client, Link::default(), endpoint));
         self.stack.client_link(&mut client);
         let entity = client.id();
@@ -227,9 +232,9 @@ impl<S: Stack> Stepper<S> {
         client_id
     }
 
-    /// The client end of `pair` for remote client `client_id`, whose server end goes to the
-    /// server's endpoint.
-    fn client_endpoint(&mut self, client_id: usize, pair: EmulatedPair) -> Endpoint<EmulatedWires> {
+    /// The client end of `pair` for a remote client, whose server end goes to the server's
+    /// endpoint.
+    fn client_endpoint(&mut self, pair: EmulatedPair) -> Endpoint<EmulatedWires> {
         self.server_mut()
             .get::<Endpoint<EmulatedWires>>()
             .expect("the server holds its endpoint")
@@ -239,8 +244,8 @@ impl<S: Stack> Stepper<S> {
             ClientKind::Udp => {
                 let tls_key = (self.identity)().tls_key();
                 let trust = ServerTrust::pinned(tls_key.expect("the server presents a raw key"));
-                let seed = self.seed.wrapping_add(u64::try_from(client_id).unwrap());
-                Endpoint::from(UdpClient::new(trust, self.udp_setup()).emulated(pair.client, seed))
+                let client = UdpClient::new(trust, self.udp_setup());
+                Endpoint::from(client.emulated(pair.client, self.seed.split()))
             }
             ClientKind::Plain => Endpoint::from(EndpointPieces::plain_client(
                 pair.client,
@@ -291,13 +296,9 @@ impl<S: Stack> Stepper<S> {
         schedules.run_on_one_thread();
     }
 
-    /// A new emulated link for remote client `client_id`, its models seeded by the index.
-    fn emulated_pair(&self, client_id: usize) -> EmulatedPair {
-        self.network.pair(
-            self.link
-                .clone()
-                .with_seed(self.seed.wrapping_add(u64::try_from(client_id).unwrap())),
-        )
+    /// A new emulated link for a remote client, its draws a stream of their own.
+    fn emulated_pair(&mut self) -> EmulatedPair {
+        self.network.pair(self.link.clone(), self.seed.split())
     }
 
     /// Connects remote client `client` again over a new emulated link and a new endpoint,
@@ -317,10 +318,10 @@ impl<S: Stack> Stepper<S> {
     /// again connects through it.
     pub fn relink(&mut self, client: usize) {
         let client_entity = self.clients[client].entity;
-        let pair = self.emulated_pair(client);
+        let pair = self.emulated_pair();
         self.clients[client].wire = pair.client.link();
         self.clients[client].address = pair.client.client_address();
-        let endpoint = self.client_endpoint(client, pair);
+        let endpoint = self.client_endpoint(pair);
         self.clients[client]
             .app
             .world_mut()

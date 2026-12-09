@@ -18,10 +18,6 @@ pub struct DuplexModel {
     /// The largest packet the link carries each way, in bytes; a larger one is dropped, in every
     /// phase. `None` carries any size. The packet session sizes its payloads by it.
     pub mtu: Option<usize>,
-    /// The seed each direction's draws follow, indexed by
-    /// [`LinkDirection::index`](campfire_net_core::Direction::index): two runs of one model on the
-    /// same packet sequence condition it identically.
-    pub seeds: [u64; 2],
 }
 
 impl DuplexModel {
@@ -81,13 +77,6 @@ impl DuplexModel {
             server_to_client: one_way(down),
             ..Self::default()
         }
-    }
-
-    /// Both directions with their seeds replaced, so two links of one preset draw apart.
-    #[must_use]
-    pub const fn with_seed(mut self, seed: u64) -> Self {
-        self.seeds = [seed, seed ^ 0x9E37_79B9_7F4A_7C15];
-        self
     }
 
     /// Replaces [`mtu`](Self::mtu).

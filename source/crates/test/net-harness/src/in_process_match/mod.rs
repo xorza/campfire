@@ -25,7 +25,7 @@ use campfire_net::{
 use campfire_net_connection::Connected;
 use campfire_net_core::LinkDirection;
 use campfire_net_core::TlsKey;
-use campfire_net_emulator::{DirectionCounts, DuplexModel, Phase};
+use campfire_net_emulator::{DirectionCounts, DuplexModel, Phase, StreamSeed};
 use campfire_net_link::Unlink;
 use campfire_net_payload::UnlinkReason;
 use campfire_net_prediction::PredictionCounts;
@@ -194,7 +194,7 @@ impl InProcessMatch {
                 tick_rate: rate.rate(),
                 init: Init::Deferred,
                 link: DuplexModel::symmetric(setup.link.clone()),
-                seed: setup.seed,
+                seed: StreamSeed::new(setup.seed),
                 identity: Self::server_identity,
                 alpn: UdpLinks::ALPN,
                 ..StepperSetup::with_clients(ClientKind::Udp, players)

@@ -12,7 +12,7 @@ struct Harness {
 impl Harness {
     fn new(models: DuplexModel) -> Self {
         let network = EmulatedNetwork::new(TimeSource::Driven);
-        let pair = network.pair(models);
+        let pair = network.pair(models, StreamSeed::new(0));
         Self { network, pair }
     }
 
@@ -152,7 +152,7 @@ fn the_link_mtu_is_each_ends_in_every_phase() {
 fn each_link_names_its_client_end_by_its_own_address() {
     let network = EmulatedNetwork::new(TimeSource::Driven);
     let addresses = [(); 2].map(|()| {
-        let pair = network.pair(DuplexModel::default());
+        let pair = network.pair(DuplexModel::default(), StreamSeed::new(0));
         let address = pair.client.client_address();
         assert_eq!(pair.server.remote_address(), address);
         assert_eq!(pair.client.remote_address(), EmulatedIo::SERVER_ADDR);
@@ -191,7 +191,7 @@ fn a_receive_hands_at_most_its_bound() {
 #[test]
 fn a_read_over_many_ends_bounds_them_together() {
     let network = EmulatedNetwork::new(TimeSource::Driven);
-    let pairs = [(); 2].map(|()| network.pair(DuplexModel::perfect()));
+    let pairs = [(); 2].map(|()| network.pair(DuplexModel::perfect(), StreamSeed::new(0)));
     for (pair, count) in pairs.iter().zip([3_u8, 2]) {
         pair.client
             .send((0..count).map(|byte| Bytes::from(vec![byte])));
@@ -266,4 +266,31 @@ fn counts_follow_each_packets_fate() {
             delivered: 2,
         }
     );
+}
+
+/// A link's two directions draw apart, and so do two links split from one seed: of each seed
+/// from 0 to 15, two links' four directions draw 64 words each, 16 × 4 × 64 = 4,096 in all, and
+/// no two are equal. A link of the same seed draws the same.
+#[test]
+fn the_directions_of_the_links_of_neighbouring_seeds_share_no_draw() {
+    let directions = [LinkDirection::ClientToServer, LinkDirection::ServerToClient];
+    let draws = |seed: u64| {
+        let network = EmulatedNetwork::new(TimeSource::Driven);
+        let mut root = StreamSeed::new(seed);
+        let mut draws = Vec::new();
+        for _ in 0..2 {
+            let link = network
+                .pair(DuplexModel::default(), root.split())
+                .client
+                .link();
+            for direction in directions {
+                draws.extend(network.next_draws(link, direction, 64));
+            }
+        }
+        draws
+    };
+    let all: Vec<u64> = (0..16).flat_map(draws).collect();
+    let distinct: std::collections::BTreeSet<u64> = all.iter().copied().collect();
+    assert_eq!([all.len(), distinct.len()], [4096, 4096]);
+    assert_eq!(draws(3), draws(3));
 }

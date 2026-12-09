@@ -54,7 +54,6 @@ impl Guarantee {
     }
 }
 
-#[cfg(test)]
 mod tests {
     use super::*;
 

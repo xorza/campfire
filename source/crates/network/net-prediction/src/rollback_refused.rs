@@ -5,10 +5,10 @@ use tracing::warn;
 /// A rollback asked for to `rollback_tick`, at the local `tick`, that lies after the local tick or
 /// more than `max_rollback_ticks` before it, which no rollback restores, so none runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-pub(crate) struct RollbackRefused {
-    pub(crate) rollback_tick: u32,
-    pub(crate) tick: u32,
-    pub(crate) max_rollback_ticks: u16,
+pub struct RollbackRefused {
+    pub rollback_tick: u32,
+    pub tick: u32,
+    pub max_rollback_ticks: u16,
 }
 
 impl LogEvent for RollbackRefused {

@@ -4,7 +4,7 @@ use crate::rate_limit::RateLimit;
 /// The delay after which each of packets `0..16`, all sent at once on a run seeded with `seed`,
 /// is delivered; `None` marks a lost packet.
 fn deliveries(model: &LinkModel, seed: u64) -> [Option<Duration>; 16] {
-    let mut run = LinkModelRun::new(seed);
+    let mut run = LinkModelRun::new(StreamSeed::new(seed));
     [(); 16].map(|()| {
         run.admit(model, 100, Instant::ZERO)
             .map(|delivery| delivery.at.elapsed())
@@ -51,7 +51,7 @@ fn the_seed_alone_decides_losses_and_jitter() {
 #[test]
 fn a_perfect_link_delivers_at_once() {
     let now = Instant::from_elapsed(Duration::from_millis(5));
-    let mut run = LinkModelRun::new(0);
+    let mut run = LinkModelRun::new(StreamSeed::new(0));
     assert_eq!(
         run.admit(&LinkModel::perfect(), 1200, now),
         Some(Arrival {
@@ -67,7 +67,7 @@ fn the_rate_limit_queues_then_drops_at_the_tail() {
     // the second waits for it (1000 B queued, room for 1000 more) and leaves at 2 s, and the
     // third finds 2000 B queued and is dropped.
     let model = LinkModel::perfect().with_rate(RateLimit::new(1000, 2000));
-    let mut run = LinkModelRun::new(0);
+    let mut run = LinkModelRun::new(StreamSeed::new(0));
     let at = |delivery: Option<Arrival>| delivery.map(|delivery| delivery.at.elapsed());
     assert_eq!(
         at(run.admit(&model, 1000, Instant::ZERO)),
@@ -90,7 +90,7 @@ fn the_rate_limit_queues_then_drops_at_the_tail() {
 #[test]
 fn a_reordered_packet_skips_the_latency_and_a_duplicate_has_its_own_delivery() {
     let delayed = LinkModel::perfect().with_latency(Duration::from_millis(100));
-    let mut run = LinkModelRun::new(0);
+    let mut run = LinkModelRun::new(StreamSeed::new(0));
     assert_eq!(
         run.admit(&delayed, 100, Instant::ZERO)
             .map(|delivery| delivery.at.elapsed()),
@@ -120,13 +120,13 @@ fn a_duplicate_pays_its_bytes_behind_the_original() {
         .with_latency(Duration::from_millis(100))
         .with_rate(RateLimit::new(1000, 1500))
         .with_duplicate(Num::ONE);
-    let mut run = LinkModelRun::new(0);
+    let mut run = LinkModelRun::new(StreamSeed::new(0));
     let delivery = run.admit(&model, 1000, Instant::ZERO).unwrap();
     assert_eq!(delivery.at.elapsed(), Duration::from_millis(1100));
     assert_eq!(delivery.copy_at, None);
 
     // With room for both, 500 B each: the original leaves at 0.5 s, the copy behind it at 1 s.
-    let mut run = LinkModelRun::new(0);
+    let mut run = LinkModelRun::new(StreamSeed::new(0));
     let delivery = run.admit(&model, 500, Instant::ZERO).unwrap();
     assert_eq!(delivery.at.elapsed(), Duration::from_millis(600));
     assert_eq!(
@@ -140,7 +140,7 @@ fn lifting_the_rate_limit_keeps_the_queue_in_order() {
     // A 1000 B packet on 1000 B/s leaves at 1 s; a packet sent right after the limit is lifted
     // waits for it, as a real queue drains in order.
     let limited = LinkModel::perfect().with_rate(RateLimit::new(1000, 2000));
-    let mut run = LinkModelRun::new(0);
+    let mut run = LinkModelRun::new(StreamSeed::new(0));
     let at = |delivery: Option<Arrival>| delivery.map(|delivery| delivery.at.elapsed());
     assert_eq!(
         at(run.admit(&limited, 1000, Instant::ZERO)),
