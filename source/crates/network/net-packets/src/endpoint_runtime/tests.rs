@@ -117,12 +117,14 @@ impl Establish for Starts {
     }
 
     fn ended(&mut self, _: Option<ConnectionId>) {}
+
+    fn abandon(&mut self, _: &mut Establishing) {}
 }
 
 impl ServerEstablish for Starts {
     fn unknown(&mut self, _: Instant, _: &Datagram, _: &mut Establishing) {}
 
-    fn set_accepting(&mut self, _: bool) {}
+    fn accept(&mut self) {}
 
     fn path_check(&mut self) -> Option<&mut dyn PathCheck> {
         None

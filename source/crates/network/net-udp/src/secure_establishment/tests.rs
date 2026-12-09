@@ -9,7 +9,7 @@ use campfire_net_core::Instant;
 use campfire_net_core::Random;
 use campfire_net_packets::{
     ClientEstablish, ConnectionId, Datagram, Establish, Established, Establishing, Outbound,
-    Protection, ServerEstablish,
+    Protection, ReadCost, ServerEstablish,
 };
 use campfire_net_payload::UnlinkReason;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -18,20 +18,26 @@ use rustls::crypto::aws_lc_rs::cipher_suite::{
 };
 use rustls::crypto::{self, CryptoProvider, aws_lc_rs};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::quic::{ClientConnection, Connection, KeyChange, Version};
+use rustls::sign::SingleCertAndKey;
 use rustls::version::TLS13;
 use rustls::{DigitallySignedStruct, SignatureScheme, SupportedCipherSuite};
 
 use crate::admission_setup::AdmissionSetup;
 use crate::certificate_chain::CertificateChain;
 use crate::certificate_error::CertificateError;
-use crate::handshake_packet::HandshakePacket;
+use crate::crypto_stream::CryptoSend;
+use crate::handshake_packet::{self, HandshakePacket, ID_LEN, INITIAL_DATA, Padding};
 use crate::pinned_key_verifier::PinnedKeyVerifier;
 use crate::secure_establishment::client_side::ClientSide;
-use crate::secure_establishment::server_side::{self, ServerSide};
+use crate::secure_establishment::handshake_transport::{HandshakeTransport, KeyEpoch};
+use crate::secure_establishment::reset_budget::RESETS_PER_SECOND;
+use crate::secure_establishment::server_side::ServerSide;
 use crate::server_identity::ServerIdentity;
 use crate::server_secret::ServerSecret;
 use crate::server_trust::ServerTrust;
 use crate::tls_provider;
+use crate::transport_params;
 
 const ALPN: &[u8] = b"campfire-test";
 
@@ -140,7 +146,7 @@ impl Exchange {
             PATIENCE,
             Random::seeded(2),
         );
-        server.set_accepting(true);
+        server.accept();
         Self {
             client,
             server,
@@ -214,6 +220,53 @@ impl Exchange {
         self.client.poll(now, &mut self.client_out);
         self.server.poll(now, &mut self.server_out);
     }
+
+    /// Gives the server `datagram` from `from` at `now`, past the log: what the read cost, and
+    /// the kinds of what the server sent for it, which it takes.
+    fn give_server(&mut self, now: Instant, from: SocketAddr, datagram: &[u8]) -> Answer {
+        let cost = self.server.receive(
+            now,
+            Datagram {
+                from,
+                local: None,
+                payload: BytesMut::from(datagram),
+            },
+            &mut self.server_out,
+        );
+        Answer {
+            cost,
+            kinds: self.take_server_kinds(),
+        }
+    }
+
+    /// The kinds of what the server has to send, which it takes.
+    fn take_server_kinds(&mut self) -> Vec<Kind> {
+        let sent = core::mem::take(&mut self.server_out.outbound);
+        sent.iter().map(|sent| kind(&sent.datagram)).collect()
+    }
+}
+
+/// What a server did with one datagram.
+#[derive(Debug, PartialEq, Eq)]
+struct Answer {
+    cost: ReadCost,
+    kinds: Vec<Kind>,
+}
+
+impl Answer {
+    /// The answer of a server that started a handshake and waits for more of its hello.
+    const STARTED: Self = Self {
+        cost: ReadCost::Handshake,
+        kinds: Vec::new(),
+    };
+
+    /// The answer of a server that sent a Retry and kept nothing.
+    fn retry() -> Self {
+        Self {
+            cost: ReadCost::Light,
+            kinds: vec![Kind::Retry],
+        }
+    }
 }
 
 /// A client's first handshake sends its hello in two `Initial`s, as its post-quantum key share
@@ -268,7 +321,11 @@ fn a_first_handshake_takes_a_retry_then_seals_a_packet_session_both_ends_bind() 
 }
 
 /// The next handshake carries a token of the last one, which skips the Retry. The same token in
-/// an `Initial` of another handshake is spent, and takes a Retry.
+/// an `Initial` of another handshake is spent, and takes a Retry; a token not spent yet takes one
+/// from another address, and starts a handshake from its own. A Retry's token names its
+/// handshake, and no log takes it: its `Initial`, replayed after its handshake ended, starts that
+/// handshake again from its address while the token lasts, 10 s, and takes a Retry past them, or
+/// from another address at once.
 #[test]
 fn a_token_of_the_last_handshake_skips_the_retry_once() {
     let mut exchange = Exchange::new(&pinned(), &identity(), roomy());
@@ -295,13 +352,49 @@ fn a_token_of_the_last_handshake_skips_the_retry_once() {
         },
         &mut exchange.server_out,
     );
-    let kinds: Vec<_> = exchange
-        .server_out
-        .outbound
-        .iter()
-        .map(|outbound| kind(&outbound.datagram))
-        .collect();
-    assert_eq!(kinds, [Kind::Retry]);
+    assert_eq!(exchange.take_server_kinds(), [Kind::Retry]);
+
+    let (own, other) = (exchange.client_address, address(3, 5000));
+    exchange.connect(at(30));
+    let unspent = core::mem::take(&mut exchange.client_out.outbound)[0]
+        .datagram
+        .clone();
+    assert_eq!(
+        exchange.give_server(at(30), other, &unspent),
+        Answer::retry()
+    );
+    assert_eq!(exchange.give_server(at(30), own, &unspent), Answer::STARTED);
+
+    // The first handshake's hello with its Retry's token, minted at 0, which lasts to 10 s. A
+    // handshake it starts waits for the rest of its hello to its patience's end, and takes the
+    // same `Initial` as its own until then.
+    let retried = exchange.datagrams[0][2].clone();
+    assert_eq!(
+        exchange.give_server(at(40), other, &retried),
+        Answer::retry()
+    );
+    assert_eq!(exchange.give_server(at(40), own, &retried), Answer::STARTED);
+    let waiting = Answer {
+        cost: ReadCost::Light,
+        kinds: Vec::new(),
+    };
+    assert_eq!(exchange.give_server(at(50), own, &retried), waiting);
+    // An abandon drops what is pending, the handshake of each of the two tokens.
+    let restart = |exchange: &mut Exchange| {
+        exchange.server.abandon(&mut exchange.server_out);
+        exchange.server.accept();
+        exchange.take_server_kinds()
+    };
+    assert_eq!(restart(&mut exchange), [Kind::Refuse; 2]);
+    assert_eq!(
+        exchange.give_server(at(9_999), own, &retried),
+        Answer::STARTED
+    );
+    assert_eq!(restart(&mut exchange), [Kind::Refuse]);
+    assert_eq!(
+        exchange.give_server(at(10_000), own, &retried),
+        Answer::retry()
+    );
 }
 
 /// A client that pins another key refuses the server with `access_denied`: it fails as a wrong
@@ -363,7 +456,7 @@ fn a_certificate_no_root_signed_is_refused_as_a_wrong_tls_key() {
 #[test]
 fn a_server_that_does_not_accept_refuses() {
     let mut exchange = Exchange::new(&pinned(), &identity(), roomy());
-    exchange.server.set_accepting(false);
+    exchange.server.abandon(&mut exchange.server_out);
     exchange.connect(at(0));
     exchange.run(at(0));
     assert_eq!(exchange.sent[1], [Kind::Refuse, Kind::Refuse]);
@@ -466,7 +559,7 @@ fn an_unknown_connection_id_gets_a_reset_of_its_token() {
         }
         exchange.server_out.outbound.len()
     };
-    let limit = usize::try_from(server_side::RESETS_PER_SECOND).unwrap();
+    let limit = usize::try_from(RESETS_PER_SECOND).unwrap();
     assert_eq!(resets(&mut exchange, 500, limit), limit - 1);
     assert_eq!(resets(&mut exchange, 999, 1), 0);
     assert_eq!(resets(&mut exchange, 1_000, 1), 1);
@@ -559,7 +652,7 @@ fn a_certificate_chain_links_a_client_whose_verifier_takes_it() {
         ServerSecret::new(Secret::new([7; 32])),
         CertificateChain::new(vec![SELF_SIGNED.to_vec()], SELF_SIGNED_KEY.to_vec()).unwrap(),
     );
-    let tls = ServerTrust::tls_config_with(Arc::new(AnyCertificate), ALPN);
+    let tls = ServerTrust::tls_config_with(tls_provider::get(), Arc::new(AnyCertificate), ALPN);
     let client = ClientSide::new(
         tls,
         ServerTrust::web_pki("localhost").unwrap().name(),
@@ -749,25 +842,31 @@ fn the_seal_refuses_every_changed_datagram() {
     }
 }
 
-/// A server seals with ChaCha20-Poly1305 whatever the client's order of suites, and refuses a
-/// client that offers no ChaCha20-Poly1305 by `handshake_failure`, 40.
+/// TLS for a client that pins the test's server and offers `suites` alone, in their order.
+fn pinned_tls(suites: Vec<SupportedCipherSuite>) -> Arc<rustls::ClientConfig> {
+    let provider = CryptoProvider {
+        cipher_suites: suites,
+        ..aws_lc_rs::default_provider()
+    };
+    let pin = identity().tls_key().unwrap();
+    let verifier = PinnedKeyVerifier::new(&pin, &provider);
+    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_protocol_versions(&[&TLS13])
+        .unwrap()
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_no_client_auth();
+    config.alpn_protocols = vec![ALPN.to_vec()];
+    Arc::new(config)
+}
+
+/// A server seals with ChaCha20-Poly1305 whatever the client's order of suites. A client that
+/// offers none negotiates AES-128-GCM, and ends its own handshake by `handshake_failure`, 40.
 #[test]
-fn a_server_seals_with_chacha_and_refuses_a_client_without_it() {
-    let client = |suites: Vec<SupportedCipherSuite>| {
-        let provider = CryptoProvider {
-            cipher_suites: suites,
-            ..aws_lc_rs::default_provider()
-        };
-        let pin = identity().tls_key().unwrap();
-        let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
-            .with_protocol_versions(&[&TLS13])
-            .unwrap()
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(PinnedKeyVerifier::new(&pin)))
-            .with_no_client_auth();
-        config.alpn_protocols = vec![ALPN.to_vec()];
+fn a_server_seals_with_chacha_and_a_client_without_it_fails_its_handshake() {
+    let client = |suites| {
         ClientSide::new(
-            Arc::new(config),
+            pinned_tls(suites),
             pinned().name(),
             PATIENCE,
             Random::seeded(1),
@@ -787,6 +886,276 @@ fn a_server_seals_with_chacha_and_refuses_a_client_without_it() {
         exchange.client_out.failed,
         Some(UnlinkReason::Transport { code: 0x100 + 40 })
     );
+}
+
+/// A server refuses a handshake that negotiated another suite as its client's end comes, by
+/// `handshake_failure`, 40: a client that is no code of this crate, which offers AES-128-GCM
+/// alone and checks no suite, takes its handshake as done, and the server opens no packet
+/// session and holds nothing of it.
+#[test]
+fn a_server_refuses_a_handshake_that_negotiated_another_suite() {
+    let tls = ClientConnection::new(
+        pinned_tls(vec![TLS13_AES_128_GCM_SHA256]),
+        Version::V1,
+        pinned().name(),
+        transport_params::client(),
+    );
+    let mut tls = Connection::Client(tls.unwrap());
+    let mut hello = Vec::new();
+    assert!(tls.write_hs(&mut hello).is_none());
+    let id = [9; ID_LEN];
+    let mut exchange = Exchange::new(&pinned(), &identity(), roomy());
+    // Gives the server each datagram, and reads what it answers.
+    let mut give = |datagrams: Vec<Bytes>| -> Vec<HandshakePacket> {
+        let from = exchange.client_address;
+        for datagram in datagrams {
+            exchange.server.receive(
+                at(0),
+                Datagram {
+                    from,
+                    local: None,
+                    payload: BytesMut::from(&*datagram),
+                },
+                &mut exchange.server_out,
+            );
+        }
+        assert!(exchange.server_out.established.is_empty());
+        core::mem::take(&mut exchange.server_out.outbound)
+            .iter()
+            .map(|sent| HandshakePacket::read(BytesMut::from(&*sent.datagram)).unwrap())
+            .collect()
+    };
+    let initials = |token: Option<&[u8; 33]>| -> Vec<Bytes> {
+        let mut send = CryptoSend::default();
+        hello
+            .chunks(INITIAL_DATA)
+            .map(|chunk| {
+                let offset = send.take(chunk.len());
+                handshake_packet::initial(id, token, offset, chunk, Padding::Padded)
+            })
+            .collect()
+    };
+    let Some(HandshakePacket::Retry { token, .. }) = give(initials(None)).pop() else {
+        panic!("a first hello takes a Retry");
+    };
+
+    let mut transport = HandshakeTransport::new(id, tls);
+    let (mut keys, mut end) = (None, Vec::new());
+    for packet in give(initials(Some(&token))) {
+        match packet {
+            HandshakePacket::Initial { offset, data, .. } => {
+                transport.read(KeyEpoch::Initial, offset, &data).unwrap();
+            }
+            HandshakePacket::Handshake {
+                number, datagram, ..
+            } => {
+                let keys = keys.get_or_insert_with(|| {
+                    let Some(KeyChange::Handshake { keys }) = transport.write(None, &mut end)
+                    else {
+                        panic!("the ServerHello gives the handshake's keys");
+                    };
+                    keys
+                });
+                let frame =
+                    HandshakePacket::open(number, datagram, keys.remote.packet.as_ref()).unwrap();
+                transport
+                    .read(KeyEpoch::Handshake, frame.offset, &frame.data)
+                    .unwrap();
+            }
+            _ => panic!("a flight is `Initial`s and `Handshake` packets"),
+        }
+    }
+    let change = transport.write(keys.as_ref(), &mut end);
+    assert!(matches!(change, Some(KeyChange::OneRtt { .. })));
+    assert!(!transport.tls().is_handshaking());
+    assert!(!end.is_empty());
+    let answers = give(end);
+    assert!(matches!(
+        &*answers,
+        [HandshakePacket::Alert { alert: 40, .. }]
+    ));
+    assert_eq!(exchange.server.next_deadline(), None);
+}
+
+/// A client refuses a handshake that negotiated another suite than ChaCha20-Poly1305, as a
+/// server that is no code of this crate picks AES-128-GCM first: it ends by `handshake_failure`,
+/// 40, with its own end never sent, and neither side holds a packet session.
+#[test]
+fn a_client_refuses_a_handshake_that_negotiated_another_suite() {
+    let [chacha, aes] = [TLS13_CHACHA20_POLY1305_SHA256, TLS13_AES_128_GCM_SHA256];
+    let provider = CryptoProvider {
+        cipher_suites: vec![aes, chacha],
+        ..aws_lc_rs::default_provider()
+    };
+    let chain =
+        CertificateChain::new(vec![SELF_SIGNED.to_vec()], SELF_SIGNED_KEY.to_vec()).unwrap();
+    let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
+        .with_protocol_versions(&[&TLS13])
+        .unwrap()
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(SingleCertAndKey::from(chain.certified())));
+    config.alpn_protocols = vec![ALPN.to_vec()];
+    config.ignore_client_order = true;
+    let tls = ServerTrust::tls_config_with(tls_provider::get(), Arc::new(AnyCertificate), ALPN);
+    let name = ServerTrust::web_pki("localhost").unwrap().name();
+    let client = ClientSide::new(tls, name, PATIENCE, Random::seeded(1));
+    let mut exchange = Exchange::with_client(client, &identity(), roomy());
+    exchange.server = ServerSide::new(
+        Arc::new(config),
+        identity().reset_key(),
+        &Secret::new([3; 32]),
+        roomy(),
+        PATIENCE,
+        Random::seeded(2),
+    );
+    exchange.server.accept();
+    exchange.connect(at(0));
+    let [client, server] = exchange.run(at(0));
+    assert_eq!([client.len(), server.len()], [0, 0]);
+    let hello = [Kind::Initial; 4];
+    assert_eq!(exchange.sent[0][..4], hello);
+    assert_eq!(exchange.sent[0][4..], [Kind::Alert]);
+    assert_eq!(exchange.datagrams[0][4].last(), Some(&40));
+    assert!(
+        exchange.sent[1].contains(&Kind::Handshake),
+        "the flight went"
+    );
+    assert_eq!(
+        exchange.client_out.failed,
+        Some(UnlinkReason::Transport { code: 0x100 + 40 })
+    );
+    // The alert dropped the server's side.
+    assert_eq!(exchange.server.next_deadline(), None);
+}
+
+/// A client that abandons its handshake tells its server `user_canceled`, 90, and takes the
+/// server's flight no more: it opens no packet session, fails nothing and holds no timer, and
+/// the server's side goes at the alert.
+#[test]
+fn an_abandoned_client_takes_no_flight() {
+    let mut exchange = Exchange::new(&pinned(), &identity(), roomy());
+    // The server's flight, past its two Retries, waits.
+    exchange.drop = [Vec::new(), vec![2, 3, 4]];
+    exchange.connect(at(0));
+    exchange.run(at(0));
+    let flight = [Kind::Initial, Kind::Initial, Kind::Handshake];
+    assert_eq!(exchange.sent[1][2..], flight);
+    assert_eq!(exchange.server.next_deadline(), Some(at(999)));
+
+    exchange.client.abandon(&mut exchange.client_out);
+    for datagram in &exchange.datagrams[1][2..] {
+        exchange.client.receive(
+            at(1),
+            Datagram {
+                from: exchange.server_address,
+                local: None,
+                payload: BytesMut::from(&**datagram),
+            },
+            &mut exchange.client_out,
+        );
+    }
+    let [alert] = &*exchange.client_out.outbound else {
+        panic!("the alert alone goes: {:?}", exchange.client_out.outbound);
+    };
+    assert_eq!(kind(&alert.datagram), Kind::Alert);
+    assert_eq!(alert.datagram.last(), Some(&90));
+    assert_eq!(exchange.client_out.failed, None);
+    assert_eq!(exchange.client.next_deadline(), None);
+    exchange.drop = [Vec::new(), Vec::new()];
+    let [client, server] = exchange.run(at(1));
+    assert_eq!([client.len(), server.len()], [0, 0]);
+    assert_eq!(exchange.server.next_deadline(), None);
+}
+
+/// A server that abandons refuses each pending handshake and frees its connection ID: the
+/// client's end, when it comes, opens no packet session, a datagram of the ID gets a reset, and
+/// the address, which holds one connection at most, starts a handshake once the server accepts
+/// again.
+#[test]
+fn an_abandoned_server_refuses_its_pending_handshakes_and_frees_their_ids() {
+    let one_each = AdmissionSetup::new(NonZeroU32::MIN, NonZeroU32::MAX, Duration::from_millis(1));
+    let mut exchange = Exchange::new(&pinned(), &identity(), one_each);
+    // The client's end, its fifth datagram, waits.
+    exchange.drop = [vec![4], Vec::new()];
+    exchange.connect(at(0));
+    let [client, server] = exchange.run(at(0));
+    assert_eq!([client.len(), server.len()], [1, 0]);
+    assert_eq!(exchange.server.next_deadline(), Some(at(999)));
+
+    exchange.server.abandon(&mut exchange.server_out);
+    let [refuse] = &*exchange.server_out.outbound else {
+        panic!("the refusal alone goes: {:?}", exchange.server_out.outbound);
+    };
+    assert_eq!(kind(&refuse.datagram), Kind::Refuse);
+    assert_eq!(refuse.to, exchange.client_address);
+    exchange.server_out.outbound.clear();
+    assert_eq!(exchange.server.next_deadline(), None);
+
+    let (own, end) = (exchange.client_address, exchange.datagrams[0][4].clone());
+    let nothing = Answer {
+        cost: ReadCost::Light,
+        kinds: Vec::new(),
+    };
+    assert_eq!(exchange.give_server(at(1), own, &end), nothing);
+    assert!(exchange.server_out.established.is_empty());
+    let mut sealed = client[0].prefix.unwrap().to_bytes().to_vec();
+    sealed.resize(40, 0x55);
+    exchange.server.unknown(
+        at(1),
+        &Datagram {
+            from: own,
+            local: None,
+            payload: BytesMut::from(&*sealed),
+        },
+        &mut exchange.server_out,
+    );
+    assert_eq!(exchange.take_server_kinds(), [Kind::PacketSession]);
+
+    exchange.server.accept();
+    exchange.drop = [Vec::new(), Vec::new()];
+    exchange.connect(at(10));
+    let [client, server] = exchange.run(at(10));
+    assert_eq!([client.len(), server.len()], [1, 1]);
+}
+
+/// A flight's timer starts as the flight is written. A hello whose second `Initial` is lost is
+/// whole at the client's resend, 999 ms after the first came, and until then its handshake waits
+/// for its patience's end alone; the flight then goes again 999 ms and 2,997 ms after it was
+/// written, both within the patience, where a timer from the first `Initial` would send it once.
+#[test]
+fn a_flight_goes_again_from_when_it_was_written() {
+    let mut exchange = Exchange::new(&pinned(), &identity(), roomy());
+    // A first handshake, the client's five datagrams, for a token that skips the next Retry.
+    exchange.connect(at(0));
+    exchange.run(at(0));
+    assert_eq!(exchange.sent[0].len(), 5);
+    // Of the next, the hello's second `Initial` is lost, and the client's end, which it sends
+    // for each of the flight's three datagrams, each time but the last.
+    exchange.drop = [vec![6, 9, 10, 11, 12], Vec::new()];
+    exchange.connect(at(10));
+    exchange.run(at(10));
+    assert_eq!(exchange.server.next_deadline(), Some(at(10) + PATIENCE));
+    exchange.poll(at(1_009));
+    let [client, server] = exchange.run(at(1_009));
+    assert_eq!([client.len(), server.len()], [1, 0]);
+
+    let flight = [Kind::Initial, Kind::Initial, Kind::Handshake];
+    for (resent, opened) in [(2_008, 0), (4_006, 1)] {
+        assert_eq!(exchange.server.next_deadline(), Some(at(resent)));
+        exchange.poll(at(resent - 1));
+        assert!(exchange.server_out.outbound.is_empty());
+        exchange.poll(at(resent));
+        let kinds: Vec<Kind> = exchange
+            .server_out
+            .outbound
+            .iter()
+            .map(|sent| kind(&sent.datagram))
+            .collect();
+        assert_eq!(kinds, flight, "{resent}");
+        let [_, server] = exchange.run(at(resent));
+        assert_eq!(server.len(), opened, "{resent}");
+    }
+    assert_eq!(exchange.server.next_deadline(), None);
 }
 
 /// A hello past three `Initial`s, as a client's long list of protocols makes it, goes as that

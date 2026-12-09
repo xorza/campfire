@@ -292,16 +292,46 @@ impl<C: Carrier> EndpointCore<C> {
                 self.timers.clear();
                 establish.connect(now, *server, &mut self.establishing);
             }
-            EndpointSide::Server { establish } => establish.set_accepting(true),
+            EndpointSide::Server { establish } => establish.accept(),
         }
         self.apply_establishing(now, out);
     }
 
-    /// Takes no new peer, as a server that stopped.
-    pub fn stop_accepting(&mut self) {
-        if let EndpointSide::Server { establish } = &mut self.side {
-            establish.set_accepting(false);
+    /// Stops the endpoint as its entity unlinks: its establishment abandons what it has under
+    /// way, and each packet session the host has not heard of closes with `code`, its news gone,
+    /// so nothing links after the unlink (11-net-stack/connection.md, An unlink abandons an
+    /// establishment, by a trait method with no default).
+    pub fn stop(&mut self, code: AppCode, out: &mut Vec<Outbound>) {
+        self.abandon();
+        out.append(&mut self.establishing.outbound);
+        let news = self.news.len();
+        for _ in 0..news {
+            match self.news.pop_front() {
+                Some(News::Linked { key, .. }) => {
+                    // No carry comes for it, so its end keeps no reason for one.
+                    if let Some(peer) = self.peer(key) {
+                        peer.carried = true;
+                    }
+                    self.close(key, code, out);
+                }
+                Some(ended @ News::Ended { .. }) => self.news.push_back(ended),
+                None => unreachable!("the news held as many"),
+            }
         }
+    }
+
+    /// Has the establishment abandon what it has under way, its last words left in
+    /// `establishing.outbound`.
+    fn abandon(&mut self) {
+        self.side.establish().abandon(&mut self.establishing);
+        debug_assert!(
+            self.establishing.established.is_empty(),
+            "an abandoned establishment establishes nothing"
+        );
+        debug_assert!(
+            self.establishing.failed.is_none(),
+            "an abandoned establishment fails nothing"
+        );
     }
 
     /// One hold's pass: the datagrams it kept and `datagrams` the IO gave, in order up to a
@@ -699,7 +729,9 @@ impl<C: Carrier> EndpointCore<C> {
     /// next; and the pass ends.
     pub(crate) fn fail(&mut self) {
         self.ended = true;
-        self.stop_accepting();
+        // The IO that failed sends no establishment's last word.
+        self.abandon();
+        self.establishing.outbound.clear();
         self.free.clear();
         let reason = UnlinkReason::SocketFailed;
         if let Some(carrier) = self.own {
@@ -726,7 +758,8 @@ impl<C: Carrier> EndpointCore<C> {
     pub fn close_all(&mut self, out: &mut Vec<Outbound>) {
         let now = self.now();
         self.ended = true;
-        self.stop_accepting();
+        self.abandon();
+        out.append(&mut self.establishing.outbound);
         for peer in self.peers.iter_mut().flatten() {
             peer.carrier = None;
             peer.packet_session

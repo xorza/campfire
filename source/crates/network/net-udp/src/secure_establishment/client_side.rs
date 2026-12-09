@@ -14,16 +14,18 @@ use campfire_net_packets::{
     Protection, ReadCost,
 };
 use campfire_net_payload::UnlinkReason;
+use rustls::AlertDescription;
 use rustls::pki_types::ServerName;
-use rustls::quic::{ClientConnection, Connection, KeyChange, Keys, Space, Version};
+use rustls::quic::{ClientConnection, Connection, KeyChange, Keys, Version};
 
 use crate::address_token::TOKEN_LEN;
 use crate::alert;
-use crate::crypto_stream::{CryptoSend, CryptoStream};
+use crate::crypto_stream::CryptoSend;
 use crate::handshake_packet::{self, CryptoFrame, HandshakePacket, ID_LEN, Padding};
 use crate::rustls_seal::RustlsSeal;
-use crate::secure_establishment::binding;
+use crate::secure_establishment::handshake_transport::{HandshakeTransport, KeyEpoch};
 use crate::secure_establishment::resend_timer::ResendTimer;
+use crate::secure_establishment::{binding, seal};
 use crate::transport_params::{self, ServerParams};
 
 /// A client's side of its handshakes, one at a time.
@@ -44,40 +46,80 @@ pub(crate) struct ClientSide {
     finished: Option<Finished>,
 }
 
+#[derive(Debug)]
 struct Attempt {
-    id: [u8; ID_LEN],
+    transport: HandshakeTransport,
     server: SocketAddr,
-    tls: Connection,
     /// The `ClientHello`, in as many `Initial`s as it needs, which go again together.
     hello: Vec<u8>,
-    token: Option<[u8; TOKEN_LEN]>,
     phase: ClientPhase,
-    initial: CryptoStream,
-    handshake: CryptoStream,
-    handshake_keys: Option<Keys>,
-    handshake_send: CryptoSend,
-    sent_number: u16,
-    started: Instant,
-    resend: ResendTimer,
+    /// When its patience ends.
+    gives_up: Instant,
 }
 
-impl core::fmt::Debug for Attempt {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("Attempt")
-            .field("id", &self.id)
-            .field("server", &self.server)
-            .field("phase", &self.phase)
-            .finish_non_exhaustive()
+/// Where a client's handshake stands, each with what it alone holds: its hello sent, with the
+/// token of a last handshake if one was left, which goes again at its timer; once a Retry came,
+/// which it takes once, the hello with the Retry's token; once the server answered, which then
+/// sends its flight again itself; and once TLS gave the handshake's keys, which open the rest of
+/// the flight and seal the client's end.
+enum ClientPhase {
+    Hello {
+        token: Option<[u8; TOKEN_LEN]>,
+        resend: ResendTimer,
+    },
+    Retried {
+        token: [u8; TOKEN_LEN],
+        resend: ResendTimer,
+    },
+    ServerHello,
+    Handshake {
+        keys: Keys,
+    },
+}
+
+impl ClientPhase {
+    /// The token the hello carries, while it may go again.
+    const fn token(&self) -> Option<&[u8; TOKEN_LEN]> {
+        match self {
+            Self::Hello { token, .. } => token.as_ref(),
+            Self::Retried { token, .. } => Some(token),
+            Self::ServerHello | Self::Handshake { .. } => None,
+        }
+    }
+
+    /// The timer the hello goes again at; none once the server answered.
+    const fn resend(&mut self) -> Option<&mut ResendTimer> {
+        match self {
+            Self::Hello { resend, .. } | Self::Retried { resend, .. } => Some(resend),
+            Self::ServerHello | Self::Handshake { .. } => None,
+        }
+    }
+
+    /// When the hello goes again; none once the server answered.
+    const fn resend_at(&self) -> Option<Instant> {
+        match self {
+            Self::Hello { resend, .. } | Self::Retried { resend, .. } => Some(resend.at()),
+            Self::ServerHello | Self::Handshake { .. } => None,
+        }
+    }
+
+    const fn keys(&self) -> Option<&Keys> {
+        match self {
+            Self::Handshake { keys } => Some(keys),
+            Self::Hello { .. } | Self::Retried { .. } | Self::ServerHello => None,
+        }
     }
 }
 
-/// Where a client's handshake stands: its hello sent, then once a Retry came, which it takes
-/// once, and once the server answered with its flight, which the server then sends again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ClientPhase {
-    Hello,
-    Retried,
-    Answered,
+impl core::fmt::Debug for ClientPhase {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Hello { .. } => "Hello",
+            Self::Retried { .. } => "Retried",
+            Self::ServerHello => "ServerHello",
+            Self::Handshake { .. } => "Handshake",
+        })
+    }
 }
 
 #[derive(Debug)]
@@ -136,36 +178,33 @@ impl ClientSide {
         if from != attempt.server {
             return;
         }
+        let own = attempt.transport.id();
         let outcome = match packet {
-            HandshakePacket::Retry { id, token }
-                if id == attempt.id && attempt.phase == ClientPhase::Hello =>
-            {
-                attempt.phase = ClientPhase::Retried;
-                attempt.token = Some(token);
-                attempt.resend.restart(now);
-                attempt.send_initial(out);
+            HandshakePacket::Retry { id, token } if id == own => {
+                attempt.retry(now, token, out);
                 Outcome::Waiting
             }
-            HandshakePacket::Refuse { id } if id == attempt.id => {
-                Outcome::Failed(UnlinkReason::Refused)
-            }
-            HandshakePacket::Alert { id, alert } if id == attempt.id => {
+            HandshakePacket::Refuse { id } if id == own => Outcome::Failed(UnlinkReason::Refused),
+            HandshakePacket::Alert { id, alert } if id == own => {
                 Outcome::Failed(alert::unlink_reason(alert))
             }
             HandshakePacket::Initial {
                 id, offset, data, ..
-            } if id == attempt.id => {
-                attempt.phase = ClientPhase::Answered;
-                let mut plain = Vec::new();
-                attempt.initial.push(offset, &data, &mut plain);
-                attempt.read(&plain, Space::Initial, out)
+            } if id == own => {
+                if matches!(
+                    attempt.phase,
+                    ClientPhase::Hello { .. } | ClientPhase::Retried { .. }
+                ) {
+                    attempt.phase = ClientPhase::ServerHello;
+                }
+                attempt.take(KeyEpoch::Initial, offset, &data, out)
             }
             HandshakePacket::Handshake {
                 id,
                 number,
                 datagram,
-            } if id == attempt.id => {
-                let Some(keys) = &attempt.handshake_keys else {
+            } if id == own => {
+                let Some(keys) = attempt.phase.keys() else {
                     return;
                 };
                 let Some(CryptoFrame { offset, data }) =
@@ -173,10 +212,7 @@ impl ClientSide {
                 else {
                     return;
                 };
-                attempt.phase = ClientPhase::Answered;
-                let mut plain = Vec::new();
-                attempt.handshake.push(offset, &data, &mut plain);
-                attempt.read(&plain, Space::Handshake, out)
+                attempt.take(KeyEpoch::Handshake, offset, &data, out)
             }
             _ => Outcome::Waiting,
         };
@@ -195,7 +231,7 @@ impl ClientSide {
                 out.established.push(Established {
                     local: None,
                     peer: attempt.server,
-                    protection: Protection::Sealed(Box::new(RustlsSeal::new(done.keys))),
+                    protection: Protection::Sealed(Box::new(done.seal)),
                     prefix: Some(done.params.id),
                     route: None,
                     reset_token: Some(Secret::new(done.params.reset_token)),
@@ -203,7 +239,7 @@ impl ClientSide {
                     early: Vec::new(),
                 });
                 self.finished = Some(Finished {
-                    id: attempt.id,
+                    id: attempt.transport.id(),
                     server: attempt.server,
                     datagrams: done.finished,
                     until: now + self.patience,
@@ -232,31 +268,37 @@ impl Establish for ClientSide {
         let Some(attempt) = self.attempt.as_mut() else {
             return;
         };
-        if now >= attempt.started + self.patience {
+        if now >= attempt.gives_up {
             self.attempt = None;
             out.failed = Some(UnlinkReason::TimedOut);
             return;
         }
-        if attempt.phase != ClientPhase::Answered && now >= attempt.resend.at() {
-            attempt.resend.back_off(now);
-            attempt.send_initial(out);
+        if let Some(resend) = attempt.phase.resend()
+            && now >= resend.at()
+        {
+            resend.back_off(now);
+            attempt.send_hello(out);
         }
     }
 
     fn next_deadline(&self) -> Option<Instant> {
         let attempt = self.attempt.as_ref().map(|attempt| {
-            let give_up = attempt.started + self.patience;
-            if attempt.phase == ClientPhase::Answered {
-                give_up
-            } else {
-                give_up.min(attempt.resend.at())
-            }
+            let resend = attempt.phase.resend_at();
+            resend.map_or(attempt.gives_up, |at| attempt.gives_up.min(at))
         });
         let finished = self.finished.as_ref().map(|finished| finished.until);
         attempt.into_iter().chain(finished).min()
     }
 
     fn ended(&mut self, _: Option<ConnectionId>) {}
+
+    /// Ends the handshake under way and tells its server `user_canceled`, which drops its side;
+    /// the end of a handshake that completed still answers a server that sends its flight again.
+    fn abandon(&mut self, out: &mut Establishing) {
+        if let Some(attempt) = self.attempt.take() {
+            attempt.send_alert(AlertDescription::UserCanceled, out);
+        }
+    }
 }
 
 impl ClientEstablish for ClientSide {
@@ -278,21 +320,16 @@ impl ClientEstablish for ClientSide {
         let key_change = tls.write_hs(&mut hello);
         debug_assert!(key_change.is_none(), "a ClientHello changes no key");
         let attempt = Attempt {
-            id: self.random.array(),
+            transport: HandshakeTransport::new(self.random.array(), tls),
             server,
-            tls,
             hello,
-            token: self.tokens.pop(),
-            phase: ClientPhase::Hello,
-            initial: CryptoStream::default(),
-            handshake: CryptoStream::default(),
-            handshake_keys: None,
-            handshake_send: CryptoSend::default(),
-            sent_number: 0,
-            started: now,
-            resend: ResendTimer::start(now),
+            phase: ClientPhase::Hello {
+                token: self.tokens.pop(),
+                resend: ResendTimer::start(now),
+            },
+            gives_up: now + self.patience,
         };
-        attempt.send_initial(out);
+        attempt.send_hello(out);
         self.attempt = Some(attempt);
     }
 }
@@ -304,10 +341,10 @@ enum Outcome {
     Done(Done),
 }
 
-/// A handshake that completed: its keys, the server's parameters, its binding, and the client's
+/// A handshake that completed: its seal, the server's parameters, its binding, and the client's
 /// end, sealed.
 struct Done {
-    keys: Keys,
+    seal: RustlsSeal,
     params: ServerParams,
     binding: ChannelBinding,
     finished: Vec<Bytes>,
@@ -315,103 +352,110 @@ struct Done {
 
 impl Attempt {
     /// Sends the hello, in as many padded `Initial`s as it needs, each with the token.
-    fn send_initial(&self, out: &mut Establishing) {
+    fn send_hello(&self, out: &mut Establishing) {
         let mut send = CryptoSend::default();
         for chunk in self.hello.chunks(handshake_packet::INITIAL_DATA) {
-            out.outbound.push(Outbound {
-                from_ip: None,
-                to: self.server,
-                datagram: handshake_packet::initial(
-                    self.id,
-                    self.token.as_ref(),
-                    send.take(chunk.len()),
-                    chunk,
-                    Padding::Padded,
-                ),
-            });
+            let datagram = handshake_packet::initial(
+                self.transport.id(),
+                self.phase.token(),
+                send.take(chunk.len()),
+                chunk,
+                Padding::Padded,
+            );
+            self.send(datagram, out);
         }
     }
 
-    /// Feeds the server's handshake data, received in `space`, to TLS and takes what TLS writes:
-    /// the handshake keys, then the client's end and the 1-RTT keys, which complete the handshake.
-    fn read(&mut self, plain: &[u8], space: Space, out: &mut Establishing) -> Outcome {
-        if plain.is_empty() {
-            return Outcome::Waiting;
+    /// Takes the token of the server's Retry at `now`, the first alone, and sends the hello
+    /// again with it.
+    fn retry(&mut self, now: Instant, token: [u8; TOKEN_LEN], out: &mut Establishing) {
+        let ClientPhase::Hello { resend, .. } = &self.phase else {
+            return;
+        };
+        let mut resend = *resend;
+        resend.restart(now);
+        self.phase = ClientPhase::Retried { token, resend };
+        self.send_hello(out);
+    }
+
+    /// Feeds the server's handshake `data` of `epoch` from `offset` to TLS and takes what TLS
+    /// writes: the handshake keys, then the client's end and the 1-RTT keys, which complete the
+    /// handshake.
+    fn take(
+        &mut self,
+        epoch: KeyEpoch,
+        offset: u32,
+        data: &[u8],
+        out: &mut Establishing,
+    ) -> Outcome {
+        match self.transport.read(epoch, offset, data) {
+            Ok(false) => return Outcome::Waiting,
+            Ok(true) => {}
+            Err(alert) => return self.fail(alert, out),
         }
-        if self.tls.read_hs_in_space(plain, space).is_err() {
-            return self.fail(out);
-        }
+        let mut datagrams = Vec::new();
         loop {
-            let mut written = Vec::new();
-            let change = self.tls.write_hs(&mut written);
-            if !written.is_empty() {
-                let Some(keys) = &self.handshake_keys else {
-                    return self.fail(out);
-                };
-                let mut datagrams = Vec::new();
-                for chunk in written.chunks(handshake_packet::HANDSHAKE_DATA) {
-                    let offset = self.handshake_send.take(chunk.len());
-                    datagrams.push(handshake_packet::handshake(
-                        self.id,
-                        self.sent_number,
-                        offset,
-                        chunk,
-                        keys.local.packet.as_ref(),
-                    ));
-                    self.sent_number = self.sent_number.wrapping_add(1);
-                }
-                if let Some(KeyChange::OneRtt { keys, .. }) = change {
-                    return self.complete(keys, datagrams, out);
-                }
-                for datagram in datagrams {
-                    out.outbound.push(Outbound {
-                        from_ip: None,
-                        to: self.server,
-                        datagram,
-                    });
-                }
+            let keys = self.phase.keys();
+            let (sealed, sent) = (keys.is_some(), datagrams.len());
+            let change = self.transport.write(keys, &mut datagrams);
+            // What TLS writes before the handshake's keys is a second hello, which a
+            // `HelloRetryRequest` asks for and this client sends none of: its first holds a
+            // share of each group a server of this code takes.
+            if !sealed && datagrams.len() > sent {
+                return self.fail(self.transport.alert(), out);
             }
             match change {
-                Some(KeyChange::Handshake { keys }) => self.handshake_keys = Some(keys),
-                Some(KeyChange::OneRtt { keys, .. }) => {
-                    return self.complete(keys, Vec::new(), out);
-                }
-                None => return Outcome::Waiting,
+                Some(KeyChange::Handshake { keys }) => self.phase = ClientPhase::Handshake { keys },
+                Some(KeyChange::OneRtt { keys, .. }) => return self.complete(keys, datagrams, out),
+                None => break,
             }
         }
+        for datagram in datagrams {
+            self.send(datagram, out);
+        }
+        Outcome::Waiting
     }
 
-    /// Sends the alert TLS raised, and fails by it.
-    fn fail(&self, out: &mut Establishing) -> Outcome {
-        let alert = self.tls.alert().map_or(80, u8::from);
+    /// Ends the handshake TLS completed with the 1-RTT `keys`: the client's end, `finished`,
+    /// goes, unless the server's parameters are none of this version, or the handshake negotiated
+    /// another seal than the packet session's, which fails it by `handshake_failure`.
+    fn complete(&self, keys: Keys, finished: Vec<Bytes>, out: &mut Establishing) -> Outcome {
+        let tls = self.transport.tls();
+        let params = tls
+            .quic_transport_parameters()
+            .and_then(ServerParams::decode);
+        let (Some(params), false) = (params, tls.is_handshaking()) else {
+            return self.fail(self.transport.alert(), out);
+        };
+        let Some(seal) = seal(tls, keys) else {
+            return self.fail(AlertDescription::HandshakeFailure, out);
+        };
+        for datagram in &finished {
+            self.send(datagram.clone(), out);
+        }
+        Outcome::Done(Done {
+            seal,
+            params,
+            binding: binding(tls),
+            finished,
+        })
+    }
+
+    /// Sends `alert`, and fails by it.
+    fn fail(&self, alert: AlertDescription, out: &mut Establishing) -> Outcome {
+        self.send_alert(alert, out);
+        Outcome::Failed(alert::unlink_reason(u8::from(alert)))
+    }
+
+    fn send_alert(&self, alert: AlertDescription, out: &mut Establishing) {
+        self.send(self.transport.alert_packet(alert), out);
+    }
+
+    fn send(&self, datagram: Bytes, out: &mut Establishing) {
         out.outbound.push(Outbound {
             from_ip: None,
             to: self.server,
-            datagram: handshake_packet::alert(self.id, alert),
+            datagram,
         });
-        Outcome::Failed(alert::unlink_reason(alert))
-    }
-
-    fn complete(&self, keys: Keys, finished: Vec<Bytes>, out: &mut Establishing) -> Outcome {
-        let params = self
-            .tls
-            .quic_transport_parameters()
-            .and_then(ServerParams::decode);
-        let (Some(params), false) = (params, self.tls.is_handshaking()) else {
-            return self.fail(out);
-        };
-        for datagram in &finished {
-            out.outbound.push(Outbound {
-                from_ip: None,
-                to: self.server,
-                datagram: datagram.clone(),
-            });
-        }
-        Outcome::Done(Done {
-            keys,
-            params,
-            binding: binding(&self.tls),
-            finished,
-        })
     }
 }

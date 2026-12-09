@@ -5,7 +5,6 @@ use std::sync::Arc;
 use rustls::crypto::{CryptoProvider, aws_lc_rs};
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use rustls::sign::SigningKey;
-use rustls::{CipherSuite, SupportedCipherSuite};
 
 /// `aws-lc-rs`'s provider, its post-quantum key exchange first (11-net-stack/udp.md, TLS runs over
 /// aws-lc-rs), with ChaCha20-Poly1305, the one suite a handshake seals with (11-net-stack/udp.md,
@@ -19,11 +18,6 @@ pub(crate) fn get() -> Arc<CryptoProvider> {
         ],
         ..aws_lc_rs::default_provider()
     })
-}
-
-/// Whether a handshake that negotiated `suite` may seal a packet session: ChaCha20-Poly1305 alone.
-pub(crate) fn seals(suite: Option<SupportedCipherSuite>) -> bool {
-    suite.is_some_and(|suite| suite.suite() == CipherSuite::TLS13_CHACHA20_POLY1305_SHA256)
 }
 
 /// The provider's signing key of `pkcs8`, an Ed25519 key in RFC 8410's encoding, read from the

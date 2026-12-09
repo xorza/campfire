@@ -25,9 +25,17 @@ socket: its handshake, its trust, and how a server guards itself. The packet ses
   packets a packet session sends; a packet session ends at its integrity limit of 2^36 failed
   decryptions. The provider also lists AES-128-GCM, as rustls requires of a QUIC provider for RFC
   9001's initial keys, which the clear first epoch does not use; a server takes its own order of
-  suites and refuses a hello that offers no ChaCha20-Poly1305 with `handshake_failure`. Refused:
-  AES-GCM, which needs a key update before 2^23 packets, 5 to 39 hours of play, a path that runs
-  too seldom to stay tested. Source: RFC 9001 §6.6.
+  suites, and each end refuses a handshake that negotiated another suite with
+  `handshake_failure`. Refused: AES-GCM, which needs a key update before 2^23 packets, 5 to 39
+  hours of play, a path that runs too seldom to stay tested. Source: RFC 9001 §6.6.
+- **Both sides of a handshake end through one `seal`.** One function makes a packet session's
+  seal of a completed handshake, and gives none unless it negotiated ChaCha20-Poly1305, so a
+  client refuses a server that picked another suite as a server refuses such a client. Refused:
+  restricting the client's provider to ChaCha20-Poly1305, which rustls's QUIC check does not
+  allow (`ClientConfig::check_quic` needs the provider's initial suite,
+  `rustls-0.23.48/src/client/client_conn.rs:428`); a server's check at the hello beside it, a
+  second place for one rule that saves no signature, as rustls signs within its read of the
+  hello (`rustls-0.23.48/src/server/tls13.rs:433`).
 - **The MTU is a fixed 1,200 bytes.** Fragments and replicon's messages are sized from the
   minimum MTU, so a larger probed one helps only packets that carry many whole messages.
   Refused: RFC 8899 probes, a state machine for a small gain; a fixed 1,232, IPv6's guarantee

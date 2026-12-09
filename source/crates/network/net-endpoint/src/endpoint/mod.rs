@@ -110,13 +110,24 @@ impl<Io: DatagramIo> Endpoint<Io> {
         }
     }
 
-    /// A server's `Unlink` stops its taking of new peers; the stack unlinks each of its links,
-    /// which closes their packet sessions (11-net-stack/connection.md, Each IO closes its end on a
-    /// local `Unlink`).
-    pub(crate) fn unlink(unlink: On<'_, '_, Unlink>, endpoints: Query<'_, '_, &Self>) {
-        if let Ok(endpoint) = endpoints.get(unlink.entity) {
-            endpoint.runtime.lock().stop_accepting();
-        }
+    /// An `Unlink` of the endpoint's entity stops it: a client's connect and a server's pending
+    /// handshakes end, so none links after it, and a server takes no new peer; the stack unlinks
+    /// each of a server's links, which closes their packet sessions (11-net-stack/connection.md,
+    /// Each IO closes its end on a local `Unlink`; 11-net-stack/connection.md, An unlink abandons
+    /// an establishment, by a trait method with no default).
+    pub(crate) fn unlink(unlink: On<'_, '_, Unlink>, mut endpoints: Query<'_, '_, &mut Self>) {
+        let Ok(mut endpoint) = endpoints.get_mut(unlink.entity) else {
+            return;
+        };
+        let endpoint = &mut *endpoint;
+        let code = unlink.reason.close_code();
+        endpoint
+            .runtime
+            .lock()
+            .stop(code, &mut endpoint.scratch.outbound);
+        endpoint
+            .runtime
+            .send_from_frame(&mut endpoint.scratch.outbound);
     }
 
     /// The frame's first step: on a driven clock the pass runs here; the news then link and unlink

@@ -4,6 +4,33 @@ use std::time::Duration;
 
 use super::*;
 
+/// The `nth` connection ID of a test.
+fn id(nth: u64) -> ConnectionId {
+    ConnectionId::from_random(nth.to_be_bytes())
+}
+
+/// The connections a test holds of each address, which it sets before an admit.
+#[derive(Debug, Default)]
+struct Live {
+    held: BTreeMap<IpAddr, Vec<ConnectionId>>,
+    next: u64,
+}
+
+impl Live {
+    /// Holds or releases connections of `ip` in `admission` until it holds `count`.
+    fn set(&mut self, admission: &mut Admission, ip: IpAddr, count: usize) {
+        let held = self.held.entry(ip).or_default();
+        while held.len() > count {
+            admission.release(held.pop().unwrap());
+        }
+        while held.len() < count {
+            self.next += 1;
+            held.push(id(self.next));
+            admission.hold(id(self.next), ip);
+        }
+    }
+}
+
 #[test]
 fn an_address_takes_its_handshakes_each_back_after_its_share_of_the_refill() {
     // Two for each address over 60 s: each handshake comes back 30 s after the bucket was full
@@ -14,10 +41,10 @@ fn an_address_takes_its_handshakes_each_back_after_its_share_of_the_refill() {
         Duration::from_secs(60),
     );
     let start = Instant::ZERO;
-    let mut admission = Admission::new(setup, start);
+    let mut admission = Admission::new(setup);
     let ip = IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7));
     let at = |seconds: u64, nanos: u32| start + Duration::new(seconds, nanos);
-    let mut admit = |now: Instant| admission.admit(ip, now, |_| 0);
+    let mut admit = |now: Instant| admission.admit(ip, now);
     // Two at once, the bucket full; a third is refused.
     assert!(admit(start) && admit(start));
     assert!(!admit(start));
@@ -39,29 +66,60 @@ fn the_live_connections_of_an_address_refuse_a_handshake_and_each_address_counts
         Duration::from_secs(60),
     );
     let now = Instant::ZERO;
-    let mut admission = Admission::new(setup, now);
+    let mut admission = Admission::new(setup);
+    let mut live = Live::default();
     let ip = IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7));
     // Three live connections of three allowed refuse a fourth, with handshakes in the bucket;
     // two let it in.
-    assert!(!admission.admit(ip, now, |_| 3));
-    assert!(admission.admit(ip, now, |_| 2));
+    live.set(&mut admission, ip, 3);
+    assert!(!admission.admit(ip, now));
+    live.set(&mut admission, ip, 2);
+    assert!(admission.admit(ip, now));
     // Its bucket spent, another address takes its own three.
+    live.set(&mut admission, ip, 0);
     for _ in 0..2 {
-        assert!(admission.admit(ip, now, |_| 0));
+        assert!(admission.admit(ip, now));
     }
-    assert!(!admission.admit(ip, now, |_| 0));
+    assert!(!admission.admit(ip, now));
     let other = IpAddr::V4(Ipv4Addr::new(203, 0, 113, 8));
     for _ in 0..3 {
-        assert!(admission.admit(other, now, |_| 0));
+        assert!(admission.admit(other, now));
     }
-    assert!(!admission.admit(other, now, |_| 0));
+    assert!(!admission.admit(other, now));
     // A loopback address is never limited, by its live connections or its handshakes.
     for loopback in [
         IpAddr::V4(Ipv4Addr::LOCALHOST),
         IpAddr::V6(Ipv6Addr::LOCALHOST),
     ] {
-        assert!(admission.admit(loopback, now, |_| 100));
+        live.set(&mut admission, loopback, 100);
+        assert!(admission.admit(loopback, now));
     }
+}
+
+/// A server that holds as many connections as it lets in all admits none, a loopback address's
+/// among them, with every bucket full; a release lets one in again, and a release of an ID no
+/// holder has changes nothing.
+#[test]
+fn a_server_that_holds_its_most_admits_none_until_one_goes() {
+    let setup = AdmissionSetup::new(
+        NonZeroU32::new(8).unwrap(),
+        NonZeroU32::new(2).unwrap(),
+        Duration::from_secs(60),
+    );
+    let now = Instant::ZERO;
+    let mut admission = Admission::new(setup);
+    let ip = IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7));
+    let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    admission.hold(id(1), ip);
+    assert!(admission.admit(ip, now) && admission.admit(loopback, now));
+    admission.hold(id(2), loopback);
+    assert!(admission.holds(id(1)) && admission.holds(id(2)) && !admission.holds(id(3)));
+    assert!(!admission.admit(ip, now) && !admission.admit(loopback, now));
+    admission.release(id(3));
+    assert!(!admission.admit(ip, now));
+    admission.release(id(2));
+    assert!(!admission.holds(id(2)));
+    assert!(admission.admit(ip, now) && admission.admit(loopback, now));
 }
 
 /// An IPv6 /48 holds `PER_SITE` times an address's handshakes: with one each, 16 of its /64s take
@@ -70,14 +128,14 @@ fn the_live_connections_of_an_address_refuse_a_handshake_and_each_address_counts
 fn an_ipv6_site_holds_sixteen_addresses_worth_of_handshakes() {
     let setup = AdmissionSetup::new(NonZeroU32::MIN, NonZeroU32::MAX, Duration::from_secs(60));
     let now = Instant::ZERO;
-    let mut admission = Admission::new(setup, now);
+    let mut admission = Admission::new(setup);
     let host =
         |site: u16, net: u16| IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, site, net, 0, 0, 0, 1));
     for net in 0..u16::try_from(PER_SITE).unwrap() {
-        assert!(admission.admit(host(1, net), now, |_| 0), "{net}");
+        assert!(admission.admit(host(1, net), now), "{net}");
     }
-    assert!(!admission.admit(host(1, 99), now, |_| 0));
-    assert!(admission.admit(host(2, 0), now, |_| 0));
+    assert!(!admission.admit(host(1, 99), now));
+    assert!(admission.admit(host(2, 0), now));
 }
 
 #[test]
@@ -137,7 +195,8 @@ fn a_handshake_is_admitted_as_a_walk_of_every_bucket_admits_it() {
         Duration::from_secs(3),
     );
     let start = Instant::ZERO;
-    let mut admission = Admission::new(setup, start);
+    let mut admission = Admission::new(setup);
+    let mut live = Live::default();
     let mut every = EveryBucket {
         setup,
         start,
@@ -159,9 +218,10 @@ fn a_handshake_is_admitted_as_a_walk_of_every_bucket_admits_it() {
         } else {
             IpAddr::V4(Ipv4Addr::new(203, 0, 113, nth))
         };
-        let live = usize::try_from(draw(4)).unwrap();
-        let expected = every.admit(ip, now, live);
-        assert_eq!(admission.admit(ip, now, |_| live), expected);
+        let count = usize::try_from(draw(4)).unwrap();
+        live.set(&mut admission, ip, count);
+        let expected = every.admit(ip, now, count);
+        assert_eq!(admission.admit(ip, now), expected);
         if expected {
             admitted += 1;
         } else {

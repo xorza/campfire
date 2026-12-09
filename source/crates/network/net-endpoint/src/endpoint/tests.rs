@@ -357,6 +357,45 @@ fn a_close_reaches_the_peer_with_its_code() {
     );
 }
 
+/// A client unlinked before a frame heard its packet session open never links: the packet
+/// session closes with the unlink's code, which each link the server made of it reads, and the
+/// client's entity carries none.
+#[test]
+fn a_client_unlinked_before_its_frame_heard_it_linked_never_links() {
+    let mut harness = Harness::new(DuplexModel::perfect());
+    let client = harness.client_entity;
+    // A plain packet session opened at the `LinkStart`, and its news waits for the first frame.
+    let code = AppCode::new(40);
+    harness.client.world_mut().trigger(Unlink {
+        entity: client,
+        reason: UnlinkReason::Closed(code),
+    });
+    harness.frames(3);
+    let world = harness.client.world();
+    assert!(world.get::<Linked>(client).is_none());
+    assert!(world.get::<Linking>(client).is_none());
+    assert!(world.get::<PacketSessionLink>(client).is_none());
+    assert_eq!(
+        world
+            .get::<Unlinked>(client)
+            .map(|unlinked| unlinked.reason),
+        Some(UnlinkReason::Closed(code))
+    );
+    // A plain server takes each datagram of an address it holds no packet session of as a new
+    // peer's, so the client's repeats of its close make links of their own.
+    let world = harness.server.world_mut();
+    let mut links = world.query_filtered::<Option<&Unlinked>, With<LinkOf>>();
+    let reasons: Vec<_> = links
+        .iter(world)
+        .map(|unlinked| unlinked.map(|unlinked| unlinked.reason))
+        .collect();
+    assert!(!reasons.is_empty());
+    assert_eq!(
+        reasons,
+        vec![Some(UnlinkReason::ClosedByPeer(code)); reasons.len()]
+    );
+}
+
 /// A start of a linked client keeps its packet session. A client that unlinked and starts again
 /// opens a new packet session on its endpoint: the server's last link unlinks at the close, a new
 /// one links, and a payload crosses on it.
@@ -511,6 +550,10 @@ impl Establish for Bound {
     }
 
     fn ended(&mut self, _: Option<ConnectionId>) {}
+
+    fn abandon(&mut self, _: &mut Establishing) {
+        self.accepting = false;
+    }
 }
 
 impl ClientEstablish for Bound {
@@ -526,8 +569,8 @@ impl ServerEstablish for Bound {
         }
     }
 
-    fn set_accepting(&mut self, accepting: bool) {
-        self.accepting = accepting;
+    fn accept(&mut self) {
+        self.accepting = true;
     }
 
     fn path_check(&mut self) -> Option<&mut dyn PathCheck> {

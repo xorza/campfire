@@ -23,6 +23,12 @@ How a link, a connection and a server come up and go down, and who ends each.
   `Link::state` field, which can disagree with the markers. A link has no going-down state, as an
   unlink is immediate.
 - **Each IO closes its end on a local `Unlink`,** and each IO pair has distinct addresses.
+- **An unlink abandons an establishment, by a trait method with no default.** A client's connect
+  and a server's pending handshakes end at the `Unlink` of their endpoint, each with a last word
+  to its peer, and a packet session whose `Linked` the host has not read closes with the
+  unlink's code, so nothing links after it. Refused: a flag the establishment reads for a new
+  `Initial` alone, which let a handshake under way link after the unlink; a check where the host
+  reads its news that drops a late `Linked`, which leaves the peer with a session nobody holds.
 - **An unlinked link holds nothing of its last connection.** `Unlinked` empties the link's packet
   session queues, for every IO: the next packet session would read them as its own, as the fate of a
   payload it never sent. Refused: each IO emptying its own, which leaves the defect in

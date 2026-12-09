@@ -46,6 +46,8 @@ impl Establish for RoutedEstablishment {
     }
 
     fn ended(&mut self, _: Option<ConnectionId>) {}
+
+    fn abandon(&mut self, _: &mut Establishing) {}
 }
 
 impl ServerEstablish for RoutedEstablishment {
@@ -62,7 +64,7 @@ impl ServerEstablish for RoutedEstablishment {
         });
     }
 
-    fn set_accepting(&mut self, _: bool) {}
+    fn accept(&mut self) {}
 
     fn path_check(&mut self) -> Option<&mut dyn PathCheck> {
         Some(self)
@@ -109,6 +111,10 @@ impl Establish for PendingEstablishment {
     }
 
     fn ended(&mut self, _: Option<ConnectionId>) {}
+
+    fn abandon(&mut self, _: &mut Establishing) {
+        self.held.clear();
+    }
 }
 
 impl ServerEstablish for PendingEstablishment {
@@ -116,7 +122,7 @@ impl ServerEstablish for PendingEstablishment {
         self.held.push(datagram.clone());
     }
 
-    fn set_accepting(&mut self, _: bool) {}
+    fn accept(&mut self) {}
 
     fn path_check(&mut self) -> Option<&mut dyn PathCheck> {
         Some(self)
@@ -225,7 +231,7 @@ fn a_packet_session_reads_the_datagrams_that_came_before_it() {
 #[test]
 fn a_server_routed_by_address_takes_a_new_address_as_a_new_peer_and_challenges_none() {
     let mut establish = PlainEstablishment::default();
-    establish.set_accepting(true);
+    establish.accept();
     let mut core = EndpointCore::<u32>::new(
         PacketSessionSetup::default(),
         EndpointSide::Server {
@@ -375,6 +381,8 @@ impl Establish for ResetEstablishment {
     }
 
     fn ended(&mut self, _: Option<ConnectionId>) {}
+
+    fn abandon(&mut self, _: &mut Establishing) {}
 }
 
 impl ClientEstablish for ResetEstablishment {
@@ -432,6 +440,150 @@ fn a_reset_of_its_token_ends_a_clients_packet_session() {
             reason: UnlinkReason::Reset
         })
     );
+}
+
+/// A client's establishment whose connect takes a round trip: its plain packet session opens at
+/// the first poll past its connect's, unless it abandoned the connect.
+#[derive(Debug, Default)]
+struct SlowEstablishment {
+    connecting: Option<(Instant, SocketAddr)>,
+}
+
+impl Establish for SlowEstablishment {
+    fn receive(&mut self, _: Instant, _: Datagram, _: &mut Establishing) -> ReadCost {
+        ReadCost::Light
+    }
+
+    fn poll(&mut self, now: Instant, out: &mut Establishing) {
+        if let Some((_, server)) = self.connecting.take_if(|(since, _)| now > *since) {
+            out.established.push(Established {
+                peer: server,
+                local: None,
+                protection: Protection::Plain,
+                prefix: None,
+                route: None,
+                reset_token: None,
+                binding: None,
+                early: Vec::new(),
+            });
+        }
+    }
+
+    fn next_deadline(&self) -> Option<Instant> {
+        None
+    }
+
+    fn ended(&mut self, _: Option<ConnectionId>) {}
+
+    fn abandon(&mut self, _: &mut Establishing) {
+        self.connecting = None;
+    }
+}
+
+impl ClientEstablish for SlowEstablishment {
+    fn connect(&mut self, now: Instant, server: SocketAddr, _: &mut Establishing) {
+        self.connecting = Some((now, server));
+    }
+}
+
+/// A stop leaves nothing to link after it. A connect under way opens no packet session at its
+/// next poll, where one left alone does. A packet session whose `Linked` the host did not read
+/// closes with the stop's code, which its peer reads, its news goes, and its end keeps no reason
+/// for a carry that never comes. A stopped server takes no new peer, and one started again does.
+#[test]
+fn a_stop_leaves_nothing_to_link_after_it() {
+    let slow = |stopped: bool| {
+        let mut core = EndpointCore::<u32>::new(
+            PacketSessionSetup::default(),
+            EndpointSide::Client {
+                server: address(1),
+                establish: Box::new(SlowEstablishment::default()),
+            },
+            None,
+        );
+        let mut out = Vec::new();
+        core.set_time(EndpointTime::Driven(at(0)));
+        core.start(4, &mut out);
+        assert_eq!(core.next_news(), None);
+        if stopped {
+            core.stop(AppCode::new(30), &mut out);
+        }
+        core.set_time(EndpointTime::Driven(at(1)));
+        core.pass(&mut Vec::new(), &mut out);
+        // A packet session's first packet goes as it opens.
+        assert_eq!(out.len(), usize::from(!stopped));
+        core.next_news()
+    };
+    assert!(matches!(slow(false), Some(News::Linked { .. })));
+    assert_eq!(slow(true), None);
+
+    let mut establish = PlainEstablishment::default();
+    establish.accept();
+    let mut core = EndpointCore::<u32>::new(
+        PacketSessionSetup::default(),
+        EndpointSide::Server {
+            establish: Box::new(establish),
+        },
+        None,
+    );
+    let mut client = PacketSession::new(
+        Protection::Plain,
+        None,
+        PacketSessionSetup::default(),
+        at(0),
+    );
+    let mut first = |core: &mut EndpointCore<u32>, from: SocketAddr, out: &mut Vec<Outbound>| {
+        let payload = client_payload(&mut client, at(0));
+        core.pass(
+            &mut vec![Datagram {
+                from,
+                local: None,
+                payload,
+            }],
+            out,
+        );
+    };
+    let mut out = Vec::new();
+    core.set_time(EndpointTime::Driven(at(0)));
+    core.start(9, &mut out);
+    first(&mut core, address(1), &mut out);
+    // The server's answer to the client's first packet; its `Linked` waits for the host.
+    assert_eq!(out.len(), 1);
+    let code = AppCode::new(30);
+    core.stop(code, &mut out);
+    assert_eq!(core.next_news(), None);
+    let [_, close] = &*out else {
+        panic!("the stop closes the packet session: {out:?}");
+    };
+    assert_eq!(close.to, address(1));
+    let mut peer = PacketSession::new(
+        Protection::Plain,
+        None,
+        PacketSessionSetup::default(),
+        at(0),
+    );
+    peer.receive(
+        at(0),
+        BytesMut::from(&*close.datagram),
+        Path::Peer,
+        &mut Vec::new(),
+    );
+    assert_eq!(peer.ended(), Some(UnlinkReason::ClosedByPeer(code)));
+    // Stopped, it takes no new peer; the closed packet session ends, with no reason kept.
+    out.clear();
+    first(&mut core, address(2), &mut out);
+    assert_eq!(core.next_news(), None);
+    core.set_time(EndpointTime::Driven(at(60_000)));
+    core.pass(&mut Vec::new(), &mut out);
+    assert_eq!(core.next_news(), None);
+    assert!(core.peers.iter().all(Option::is_none));
+    assert!(core.ended_uncarried.is_empty());
+    core.start(9, &mut out);
+    first(&mut core, address(2), &mut out);
+    assert!(matches!(
+        core.next_news(),
+        Some(News::Linked { address: from, .. }) if from == address(2)
+    ));
 }
 
 /// An IO that failed ends each carried packet session as `SocketFailed`, and the pass ends.
@@ -667,7 +819,7 @@ fn a_pass_polls_a_packet_session_once_its_timer_is_due() {
 fn a_server_learns_its_io_failed_and_an_uncarried_end_reaches_its_carry() {
     let open_two = || {
         let mut establish = PlainEstablishment::default();
-        establish.set_accepting(true);
+        establish.accept();
         let mut core = EndpointCore::<u32>::new(
             PacketSessionSetup::default(),
             EndpointSide::Server {

@@ -26,6 +26,12 @@ pub trait Establish: Send + core::fmt::Debug + 'static {
 
     /// The packet session it established, routed by `route`, left the endpoint.
     fn ended(&mut self, route: Option<ConnectionId>);
+
+    /// Ends every establishment under way, each with a last word to its peer in `out`, and on a
+    /// server takes no new peer until it accepts again: none reports `established` or `failed`
+    /// after it (11-net-stack/connection.md, An unlink abandons an establishment, by a trait
+    /// method with no default).
+    fn abandon(&mut self, out: &mut Establishing);
 }
 
 /// A client's establishment, which opens the endpoint's one packet session.
@@ -41,8 +47,8 @@ pub trait ServerEstablish: Establish {
     /// no longer knows with a stateless reset.
     fn unknown(&mut self, now: Instant, datagram: &Datagram, out: &mut Establishing);
 
-    /// Whether it takes new peers, from the server's start to its stop.
-    fn set_accepting(&mut self, accepting: bool);
+    /// Takes new peers, from the server's start until it abandons.
+    fn accept(&mut self);
 
     /// Its check of a peer's new path, when it routes each client's datagrams by the connection
     /// ID it gave, so a peer moves; none when it routes them by address, where no peer moves

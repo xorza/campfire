@@ -42,10 +42,10 @@ pub(crate) fn admission(c: &mut Criterion) {
     for (name, handshakes) in [("flood", &flood), ("rejoins", &rejoins)] {
         group.bench_function(name, |b| {
             b.iter_batched_ref(
-                || Admission::new(setup, start),
+                || Admission::new(setup),
                 |admission| {
                     for &(ip, now) in handshakes {
-                        black_box(admission.admit(black_box(ip), now, |_| 0));
+                        black_box(admission.admit(black_box(ip), now));
                     }
                 },
                 BatchSize::SmallInput,

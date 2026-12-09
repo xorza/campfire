@@ -7311,46 +7311,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 22: Establishment
-
-Area: Networking. Removes: R3, R4.
-
-Files: `network/net-udp/src/secure_establishment/{mod,client_side,server_side,handshake_transport}.rs`,
-`network/net-udp/src/admission`,
-`network/net-udp/src/{tls_provider,server_trust,server_identity,certificate_chain,pinned_key_verifier}.rs`,
-`network/net-packets/src/{establish,endpoint_core,plain_establishment}`, `network/net-endpoint/src/endpoint/mod.rs`
-(`unlink`), `docs/design/11-net-stack/{udp,connection}.md`
-Needs: nothing
-- [ ] `network/net-udp/src/secure_establishment/client_side.rs:395-415` against `server_side.rs:567-570`. **Bug,
-  verified.** The server refuses a handshake that did not negotiate ChaCha20-Poly1305; the client never asks, so a
-  server that is not this code makes it seal with AES-128-GCM and no key update, the state udp.md "The AEAD is
-  ChaCha20-Poly1305 only" refuses. Target: `secure_establishment::seal`, called by both sides. Test: a server whose
-  provider lists AES first; the client fails with `handshake_failure`.
-- [ ] `network/net-endpoint/src/endpoint/mod.rs:116-120`, `network/net-packets/src/endpoint_core/mod.rs:301-305`,
-  `network/net-udp/src/secure_establishment/server_side.rs:359-362,398-446`. **Bug, verified.** `Unlink` only stops a
-  server taking new `Initial`s: a client that disconnects while `Linking` ends `Connected`, and a handshake pending at
-  a server's `Stop` spawns a `LinkOf` under the stopped server. Target: `Establish::abandon`, `EndpointCore::stop`
-  (which reads the core's stored clock until *The pass owns the IO* gives it `now`). Tests: unlink a client while
-  `Linking`, then deliver the server's flight (no `Linked`); stop a server with a handshake pending, then deliver its
-  `Handshake` packet (no `LinkOf`).
-- [ ] `server_side.rs:98-122`, `client_side.rs:47-81`. Keys, token and resend timer sit as options beside the phase
-  enum; the server's timer runs in `Hello`, where it resends nothing, so a flight that completes after the first
-  timer is resent once in the 5 s patience where one written at once is resent twice. Target: `ServerPhase`,
-  `ClientPhase`. Test: a hello of two `Initial`s with one lost; the flight is resent at 1 s and 3 s after it was
-  written.
-- [ ] `server_side.rs:56-85,191-243,297-301,458-475`, `network/net-udp/src/admission/mod.rs:149-175`. The admission is
-  answered across two types with the counts lent back through a closure, and `pending`, `pending_ids`, `timers` are
-  three indexes kept in step by hand. Target: `Admission`, `PendingHandshakes`, `ResetBudget`.
-- [ ] `server_side.rs:585-626,643-654`, `client_side.rs:333-393`. Both sides hold their own crypto streams, packet
-  number and chunking of `write_hs`, and end in `map_or(80, ..)`. Target: `HandshakeTransport`.
-- [ ] `server_trust.rs:25`, `tls_provider.rs:14-27` and its four call sites. `Trust::WebPki(String)` is validated,
-  dropped and parsed again behind an `expect`; `tls_provider::get()` builds a provider and an `Arc` four times.
-  Target: `Trust::WebPki(ServerName<'static>)`; one provider built by the identity or the trust.
-- [ ] No test replays a Retry token after its handshake ended, or presents a token from another address through
-  `ServerSide` (`address_token.rs:140` covers the key alone). Target: both, as rows of the token test.
-- [ ] `docs/design/11-net-stack/udp.md`, `connection.md`: add the decisions *Both sides of a handshake end through
-  one `seal`* and *An unlink abandons an establishment, by a trait method with no default* of this proposal.
-
 ## Batch 23: Seeds and the swarm
 
 Area: Networking. Removes: R8.
@@ -10762,6 +10722,23 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 21, the view reader: the check read.** The check is `ViewReader::check_read`, which `read` calls after
   `read_into` in a debug build, and `read_rows` says whether it wrote the rows: a read of every row that visits no
   unit swaps no column, so there the columns' kept rows are of an older read and nothing is compared.
+- **Batch 22, the suite check: one place, at the handshake's end.** The server's check as it reads the hello is
+  gone, and each end refuses through `secure_establishment::seal` once its handshake completed: rustls signs within
+  its read of the hello, so the early check saved no signature, and it was a second place for the rule.
+- **Batch 22, `Establish::abandon` takes no `now`,** which neither establishment reads, and
+  `ServerEstablish::set_accepting(bool)` is `accept()`, whose reverse is `abandon`.
+- **Batch 22, `EndpointCore::stop` also closes each packet session the host has not heard of,** with the unlink's
+  code and its `Linked` news dropped: a plain packet session opens at its `LinkStart`, so abandoning the
+  establishment alone left the client linked at its next frame.
+- **Batch 22, the server side's types are four files,** `pending_handshake.rs`, `pending_handshakes.rs`,
+  `reset_budget.rs` and `handshake_transport.rs`, one major type each; `HandshakeTransport` names its two epochs
+  by a `KeyEpoch` enum, and its `write` takes the keys alone: no keys is a server's unpadded `Initial`s.
+- **Batch 22, one provider on the client, two on the server.** The trust builds one provider for its verifier and
+  its config; `CertificateChain` and `ServerIdentity` keep a provider each, as rustls's `CertifiedKey::from_der`
+  takes one to load the key and a shared one would thread a provider through every caller that holds a chain.
+- **Batch 22, a replayed Retry token starts its handshake again while it lasts.** The token test's rows state what
+  the server does, not a refusal: a Retry's token names its address and handshake and no log takes it, so its
+  `Initial` replayed from its address starts that handshake again until 10 s, within the address's admission.
 
 ## Declined
 
@@ -10822,3 +10799,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   its input, runs under `GameLimits::DEFAULT`, which it never reaches, as a loaded CI machine took more than the
   50 ms the tests allowed to start a process (run 48333673725, macOS); only the tests whose game the OS ends keep
   a short patience, and the one that tests the opening wait a short opening wait.
+- **A handshake that negotiated another suite is refused at its end, by both sides alike.** Not at the hello:
+  rustls's server signs its flight within the read of the `ClientHello`
+  (`rustls-0.23.48/src/server/tls13.rs:433`), so a check there saves the flight's bytes and no signature, and a
+  client can check only once it has the keys. The server's refusal is tested by a client that is no code of this
+  crate.
+- **An unlink's stop closes what the host has not heard of.** `EndpointCore::stop` closes each packet session
+  whose `Linked` news is unread, with the unlink's code, as the peer of a link nobody holds would wait its idle
+  timeout out. Refused: dropping the news alone; a check in `Endpoint::receive`.
