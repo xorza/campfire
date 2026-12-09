@@ -10,7 +10,6 @@ kind = "glue"
 [dependencies]
 campfire-net-payload = { workspace = true, features = ["reflect"] }
 
-tracing = { workspace = true, features = ["attributes", "std"] }
 
 bevy_app.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }

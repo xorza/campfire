@@ -1,3 +1,4 @@
+use core::net::SocketAddr;
 use std::collections::BTreeMap;
 
 use campfire_common::ChannelBinding;
@@ -16,6 +17,8 @@ pub struct HostLink {
     pub binding: Option<ChannelBinding>,
     pub linked: bool,
     pub ended: Option<UnlinkReason>,
+    /// Each address the host heard the peer moved to, in order.
+    pub moved: Vec<SocketAddr>,
     /// The bytes of each payload the packet session opened, in order.
     pub opened: Vec<Vec<u8>>,
     pub fates: Vec<PayloadFate>,
@@ -87,6 +90,12 @@ impl Host<u32> for HostLinks {
         let ended = opened.carry(carrier, &mut link.queues);
         link.linked = ended.is_none();
         link.ended = ended;
+    }
+
+    fn moved(&mut self, carrier: u32, address: SocketAddr) {
+        if let Some(link) = self.links.get_mut(&carrier) {
+            link.moved.push(address);
+        }
     }
 
     fn ended(&mut self, carrier: u32, reason: UnlinkReason) {

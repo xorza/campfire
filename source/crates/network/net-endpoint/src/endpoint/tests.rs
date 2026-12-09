@@ -2,7 +2,7 @@ use core::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::{Resource, With};
-use bevy_ecs::system::ResMut;
+use bevy_ecs::system::{ResMut, RunSystemOnce};
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use campfire_common::ChannelBinding;
 use campfire_net_core::TimeSource;
@@ -170,6 +170,7 @@ impl Harness {
 
 /// The client links at once and its first packet makes the server spawn its link, whose peer is
 /// the client's address; a payload then crosses each way, and each sender learns its delivery.
+/// A move the host then hears of the link's peer is the link's `RemoteAddress`.
 /// The client has nothing to send after the pong, so it acknowledges it in an ACK-only packet
 /// 25 ms after it arrived: the pong goes in the server's first frame, arrives in the next, and
 /// its acknowledgement reaches the server 3.5 frames later, in the fifth.
@@ -223,6 +224,28 @@ fn a_client_links_and_payloads_cross_both_ways() {
     assert_eq!(
         client_inbox.fates,
         [(client, PayloadFate::Delivered(PayloadToken(1)))]
+    );
+
+    let moved = SocketAddr::from(([10, 9, 8, 7], 6));
+    harness
+        .server
+        .world_mut()
+        .run_system_once(
+            move |endpoints: Query<'_, '_, (Entity, &Endpoint<EmulatedWires>)>,
+                  mut links: LinkWorld<'_, '_>| {
+                let (endpoint, held) = endpoints.single().unwrap();
+                let mut host = EndpointHost {
+                    endpoint,
+                    runtime: &held.runtime,
+                    links: &mut links,
+                };
+                host.moved(link, moved);
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        harness.server.world().get::<RemoteAddress>(link),
+        Some(&RemoteAddress(moved))
     );
 }
 

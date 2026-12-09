@@ -15,6 +15,11 @@ pub trait Host<C> {
     /// unlinks that carrier when the carry tells that the packet session ended before it.
     fn linked(&mut self, opened: OpenedSession<'_, C>);
 
+    /// The peer of the packet session `carrier` carries is at `address` now, as its path check
+    /// answered there: told once a move, by the frame's first step after it
+    /// (11-net-stack/connection.md, A move is not news).
+    fn moved(&mut self, carrier: C, address: SocketAddr);
+
     /// The packet session `carrier` carries ended, or the connect of the host's own carrier
     /// failed.
     fn ended(&mut self, carrier: C, reason: UnlinkReason);

@@ -1,9 +1,15 @@
-use campfire_net_link::ServerLinkPlugin;
+use campfire_net_core::PeerId;
+use campfire_net_link::{Links, RemoteAddress, ServerLinkPlugin};
 use campfire_net_payload::AppCode;
 
 use super::*;
-use crate::client_connection_plugin::ClientConnectionPlugin;
+use crate::client_of::ClientOf;
+use crate::connection_state::Connected;
+use crate::connection_state::DisconnectedReason;
+use crate::connection_state::Disconnecting;
+use crate::disconnect::Disconnect;
 use crate::networking_state::NetworkingState;
+use crate::remote_id::RemoteId;
 use crate::server_state::StopReason;
 
 #[derive(Debug, Resource, Default)]
@@ -27,11 +33,7 @@ fn record_unlink(trigger: On<'_, '_, Unlink>, mut ends: ResMut<'_, Ends>) {
 
 fn server_app() -> App {
     let mut app = App::new();
-    app.add_plugins((
-        ServerLinkPlugin,
-        ClientConnectionPlugin,
-        ServerConnectionPlugin,
-    ));
+    app.add_plugins((ServerLinkPlugin, ConnectionPlugin, ServerPlugin));
     app.init_resource::<Ends>();
     app.add_observer(record_disconnected);
     app.add_observer(record_unlink);
@@ -40,7 +42,7 @@ fn server_app() -> App {
 
 /// Spawns a started server with a remote client's link.
 fn spawn_link(app: &mut App) -> Entity {
-    let server = app.world_mut().spawn((Server::default(), Started)).id();
+    let server = app.world_mut().spawn((Server, Started)).id();
     app.world_mut()
         .spawn((
             LinkOf { server },
@@ -113,10 +115,10 @@ fn disconnect_on_a_server_link_ends_it_with_its_code() {
 fn a_server_stops_when_its_link_fails() {
     let mut app = server_app();
     let code = AppCode::new(AppCode::FIRST);
-    // A server spawns unlinked: each links, and starts or stops, before its link fails.
-    let failed = app.world_mut().spawn(Server::default()).id();
-    let closed = app.world_mut().spawn(Server::default()).id();
-    let stopped = app.world_mut().spawn(Server::default()).id();
+    // Each links, and starts or stops, before its link fails.
+    let failed = app.world_mut().spawn(Server).id();
+    let closed = app.world_mut().spawn(Server).id();
+    let stopped = app.world_mut().spawn(Server).id();
     app.update();
     for server in [failed, closed, stopped] {
         app.world_mut().entity_mut(server).insert((Linked, Started));
@@ -186,7 +188,7 @@ fn a_reconnect_keeps_its_new_mapping() {
 fn a_server_stays_in_the_peer_map_while_it_is_started() {
     let mut app = App::new();
     app.init_resource::<NetworkingState>();
-    let server = app.world_mut().spawn((Server::default(), Started)).id();
+    let server = app.world_mut().spawn((Server, Started)).id();
 
     assert_eq!(
         app.world()
@@ -210,7 +212,7 @@ fn a_server_stays_in_the_peer_map_while_it_is_started() {
 fn a_despawned_server_leaves_the_peer_map() {
     let mut app = App::new();
     app.init_resource::<NetworkingState>();
-    let server = app.world_mut().spawn((Server::default(), Started)).id();
+    let server = app.world_mut().spawn((Server, Started)).id();
 
     assert_eq!(
         app.world()
@@ -264,10 +266,10 @@ fn a_stop_reports_its_code_and_ends_each_link_of_the_server() {
     app.add_plugins((
         campfire_net_link::LinkPlugin,
         ServerLinkPlugin,
-        ClientConnectionPlugin,
-        ServerConnectionPlugin,
+        ConnectionPlugin,
+        ServerPlugin,
     ));
-    let server = app.world_mut().spawn((Server::default(), Linked)).id();
+    let server = app.world_mut().spawn((Server, Linked)).id();
     let client = app
         .world_mut()
         .spawn((
@@ -309,12 +311,9 @@ fn a_stop_reports_its_code_and_ends_each_link_of_the_server() {
 fn a_server_starts_stopped_unless_it_spawns_linked_and_started() {
     let mut app = App::new();
     app.init_resource::<NetworkingState>();
-    app.add_plugins(ServerConnectionPlugin);
-    let fresh = app.world_mut().spawn(Server::default()).id();
-    let started = app
-        .world_mut()
-        .spawn((Server::default(), Linked, Started))
-        .id();
+    app.add_plugins(ServerPlugin);
+    let fresh = app.world_mut().spawn(Server).id();
+    let started = app.world_mut().spawn((Server, Linked, Started)).id();
     app.world_mut().flush();
 
     assert_eq!(
@@ -323,38 +322,58 @@ fn a_server_starts_stopped_unless_it_spawns_linked_and_started() {
             .map(|stopped| stopped.reason),
         Some(StopReason::Initial)
     );
+    // A `Linking` on a linked server is undone, so the server stays started.
+    app.world_mut().entity_mut(started).insert(Linking);
+    app.world_mut().flush();
     let started = app.world().entity(started);
     assert!(started.contains::<Started>());
+    assert!(!started.contains::<Starting>());
     assert!(!started.contains::<Stopped>());
 }
 
+/// A server names each link's peer by the link's entity, so two links from one address, as two
+/// clients behind one NAT are, are two peers of the map; a link's last one leaves its server with
+/// no `Links`.
 #[test]
-fn a_server_link_keeps_the_remote_id_its_io_layer_set() {
+fn two_links_from_one_address_are_two_peers() {
     let mut app = App::new();
-    app.add_plugins((ClientConnectionPlugin, ServerConnectionPlugin));
-    let server = app.world_mut().spawn(Server::default()).id();
+    app.add_plugins((ConnectionPlugin, ServerPlugin));
+    let server = app.world_mut().spawn(Server).id();
     let address = "127.0.0.1:5000".parse().unwrap();
-    let named = RemoteId(PeerId::Entity(7));
-    let named_link = app
-        .world_mut()
-        .spawn((LinkOf { server }, RemoteAddress(address), named))
-        .id();
-    let addressed_link = app
-        .world_mut()
-        .spawn((LinkOf { server }, RemoteAddress(address)))
-        .id();
-
-    app.world_mut().entity_mut(named_link).insert(Linked);
-    app.world_mut().entity_mut(addressed_link).insert(Linked);
+    let links = [(); 2].map(|()| {
+        app.world_mut()
+            .spawn((LinkOf { server }, RemoteAddress(address), Linked))
+            .id()
+    });
     app.world_mut().flush();
 
-    let named_link = app.world().entity(named_link);
-    assert!(named_link.contains::<Connected>());
-    assert_eq!(named_link.get::<RemoteId>(), Some(&named));
-    let addressed_link = app.world().entity(addressed_link);
-    assert!(addressed_link.contains::<Connected>());
-    assert_eq!(
-        addressed_link.get::<RemoteId>(),
-        Some(&RemoteId(PeerId::Address(address)))
+    for link in links {
+        let held = app.world().entity(link);
+        assert!(held.contains::<Connected>());
+        assert!(held.contains::<ClientOf>());
+        assert_eq!(
+            held.get::<RemoteId>(),
+            Some(&RemoteId(PeerId::Entity(link.to_bits())))
+        );
+    }
+    let peer_map = &app.world().resource::<NetworkingState>().peer_map;
+    assert_eq!(peer_map.len(), 2);
+    for link in links {
+        assert_eq!(peer_map.get(&PeerId::Entity(link.to_bits())), Some(&link));
+    }
+
+    for link in links {
+        app.world_mut().entity_mut(link).insert(Unlinked {
+            reason: UnlinkReason::TimedOut,
+        });
+    }
+    app.update();
+    assert!(
+        app.world()
+            .resource::<NetworkingState>()
+            .peer_map
+            .is_empty()
     );
+    assert!(app.world().get::<Links>(server).is_none());
+    assert!(app.world().get::<Server>(server).is_some());
 }

@@ -199,7 +199,7 @@ impl<S: Stack> Stepper<S> {
                 conditioner: None,
             }),
         });
-        let entity = app.world_mut().spawn((Server::default(), endpoint)).id();
+        let entity = app.world_mut().spawn((Server, endpoint)).id();
         ServerApp { app, entity }
     }
 

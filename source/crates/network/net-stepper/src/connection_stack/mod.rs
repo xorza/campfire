@@ -3,7 +3,7 @@ use bevy_ecs::world::{EntityWorldMut, World};
 use bevy_time::TimePlugin;
 use campfire_app_threads::OneThreadPlugins;
 use campfire_math::TickRate;
-use campfire_net_connection::{ConnectionPlugins, ServerConnectionPlugin};
+use campfire_net_connection::{ClientPlugin, ConnectionPlugins, ServerPlugin};
 use campfire_net_endpoint::{EndpointPlugin, PacketSessionLinkPlugin};
 use campfire_net_link::{LinkPlugin, ServerLinkPlugin};
 use campfire_net_packets::EmulatedWires;
@@ -37,12 +37,15 @@ impl ConnectionStack {
 impl Stack for ConnectionStack {
     fn add_client(&self, app: &mut App, _: usize, tick_rate: TickRate) {
         Self::add_shared(app, tick_rate);
+        if !app.is_plugin_added::<ClientPlugin>() {
+            app.add_plugins(ClientPlugin);
+        }
     }
 
     fn add_server(&self, app: &mut App, tick_rate: TickRate) {
         Self::add_shared(app, tick_rate);
         if !app.is_plugin_added::<ServerLinkPlugin>() {
-            app.add_plugins((ServerLinkPlugin, ServerConnectionPlugin));
+            app.add_plugins((ServerLinkPlugin, ServerPlugin));
         }
     }
 

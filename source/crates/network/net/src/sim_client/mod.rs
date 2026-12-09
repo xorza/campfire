@@ -59,7 +59,6 @@ use campfire_net_endpoint::LinkBinding;
 use campfire_net_interpolation::InterpolationSystems;
 use campfire_net_link::{Link, Unlinked};
 use campfire_net_messages::{MessageReceiver, MessageSender};
-use campfire_net_payload::UnlinkReason;
 use campfire_net_prediction::{PredictionSetup, RollbackSystems};
 use campfire_net_replication::{
     ConfirmedTickMap, Predicted, ReplicationReceiver, ReplicationSystems,
@@ -555,9 +554,6 @@ fn lose_link(
     let Ok(&Unlinked { reason }) = clients.get(unlinked.entity) else {
         return;
     };
-    if matches!(reason, UnlinkReason::Initial) {
-        return;
-    }
     let cause = LinkLossCause::of(reason);
     match state.lose(clock.now().elapsed(), os.entropy.random()) {
         LinkLoss::Rejoining => {

@@ -86,8 +86,7 @@ impl ProtocolClient {
             offered: world.resource::<Offered>().0,
             end: world
                 .get::<Unlinked>(self.entity)
-                .map(|unlinked| unlinked.reason)
-                .filter(|&reason| reason != UnlinkReason::Initial),
+                .map(|unlinked| unlinked.reason),
         }
     }
 }

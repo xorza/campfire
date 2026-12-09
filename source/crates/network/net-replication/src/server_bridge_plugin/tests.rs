@@ -93,7 +93,7 @@ fn app_with_server_state(state: ServerState) -> App {
 #[test]
 fn the_started_marker_moves_the_server_state() {
     let mut app = app_with_server_state(ServerState::Stopped);
-    let server = app.world_mut().spawn((Server::default(), Started)).id();
+    let server = app.world_mut().spawn((Server, Started)).id();
 
     app.update();
 
@@ -117,7 +117,7 @@ fn the_started_marker_moves_the_server_state() {
 #[test]
 fn a_despawned_started_entity_stops_the_server_state() {
     let mut app = app_with_server_state(ServerState::Stopped);
-    let server = app.world_mut().spawn((Server::default(), Started)).id();
+    let server = app.world_mut().spawn((Server, Started)).id();
 
     app.update();
     assert_eq!(
@@ -138,7 +138,7 @@ fn a_despawned_started_entity_stops_the_server_state() {
 #[test]
 fn an_entity_started_and_despawned_in_one_flush_stays_stopped() {
     let mut app = app_with_server_state(ServerState::Stopped);
-    let server = app.world_mut().spawn(Server::default()).id();
+    let server = app.world_mut().spawn(Server).id();
     app.world_mut()
         .commands()
         .entity(server)
@@ -159,7 +159,7 @@ fn an_entity_started_and_despawned_in_one_flush_stays_stopped() {
 #[test]
 fn replication_stops_with_the_last_started_server() {
     let mut app = app_with_server_state(ServerState::Stopped);
-    let servers = [(); 2].map(|()| app.world_mut().spawn((Server::default(), Started)).id());
+    let servers = [(); 2].map(|()| app.world_mut().spawn((Server, Started)).id());
     app.update();
 
     let state = |app: &App| *app.world().resource::<State<ServerState>>().get();

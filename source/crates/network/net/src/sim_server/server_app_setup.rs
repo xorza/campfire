@@ -152,7 +152,7 @@ impl<E: Bundle> ServerAppSetup<E> {
         }
         app.world_mut().open_session(opening);
         app.insert_resource(data);
-        let server = app.world_mut().spawn((Server::default(), endpoint)).id();
+        let server = app.world_mut().spawn((Server, endpoint)).id();
         app.world_mut().trigger(Start { entity: server });
         app
     }

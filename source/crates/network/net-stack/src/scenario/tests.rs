@@ -3,7 +3,6 @@ use core::time::Duration;
 use std::panic;
 
 use bevy_ecs::prelude::{Entity, On, ResMut, Resource};
-use bevy_ecs::relationship::RelationshipTarget;
 use bevy_replicon::shared::backend::connected_client::NetworkIdMap;
 use campfire_math::Num;
 use campfire_net_connection::Connected;
@@ -13,7 +12,7 @@ use campfire_net_connection::NetworkingState;
 use campfire_net_core::{Instant, LinkDirection};
 use campfire_net_emulator::internals::per_mille;
 use campfire_net_emulator::{Phase, RateLimit, StreamSeed};
-use campfire_net_link::{Link, Server, Unlink};
+use campfire_net_link::{Link, Links, Unlink};
 use campfire_net_packets::PacketSessionSetup;
 use campfire_net_payload::{AppCode, OpenedPayload, PacketNumber, PayloadKind, UnlinkReason};
 use campfire_net_stepper::AppId;
@@ -294,13 +293,7 @@ fn a_full_outage_times_out_and_the_client_connects_again_over_a_new_link() {
     // `peer_map` hold it: a reconnect is a new link.
     let world = stepper.server_world();
     assert!(world.get_entity(old_client_of).is_err());
-    assert!(
-        world
-            .get::<Server>(stepper.server_entity())
-            .unwrap()
-            .collection()
-            .is_empty()
-    );
+    assert!(world.get::<Links>(stepper.server_entity()).is_none());
     assert!(
         world
             .resource::<NetworkingState>()

@@ -6916,11 +6916,6 @@ governs, as the batch's own item says.
   connection at the call is *unverified*.
 - **A receiver is a required component of its side.** Refused: the insert at the first message, which costs an
   archetype move a type at a frame a peer picks, against the Direction's "an entity spawns whole".
-- **`Server` is a marker and `Links` the relationship target.** Source: Bevy removes a target whose collection
-  empties (`bevy_ecs-0.20.1/src/relationship/mod.rs:219-257`), which is why the marker cannot be the target.
-  Refused: the hand-written `Relationship` through `set_risky`, a copy of a hook each Bevy release may change.
-- **The markers stay the one state; one hook excludes, one observer a layer gives the first.** connection.md's "One
-  state per marker" is kept. Refused: an enum component, which that decision already refuses.
 - **Each gate of a link and an entity is a Replicon filter, and each query over replicated entities reads the
   disabled ones.** `ToSenders`, which `Replicated` requires, shows an entity on a link while the link holds its
   `ReplicationSender`; each query takes `Allow<Disabled>` beside its own filter. Source:
@@ -7008,9 +7003,6 @@ governs, as the batch's own item says.
   "Storage for data not tied to a specific entity" (`bevy_replicon-0.45.11/src/shared/replication/storage.rs:292`),
   `client.rs:148`, which takes the storage out of the world while a message applies, and
   `registry/ctx.rs`, whose `RemoveCtx` and `DespawnCtx` hold a tick alone.
-- **A move is not news.** The host learns a peer's new address at the next `frame_start`, by comparison with the
-  one it was told. Refused: a `News::Moved` for each validated move, a queue a peer that keeps moving through a
-  stalled frame would grow.
 - **A matched pre-spawn is the server's entity.** A match takes it off `ReplaySpawns`, so no rollback despawns
   it; the copy a replay then spawns at a tick the server already confirmed is expired by `expire_unmatched` at
   its next run, which the schedule places after the replay in the same frame. Refused: a memory of matched
@@ -7296,40 +7288,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 44: Link and connection lifecycle
-
-Area: Networking. Removes: R3, R4.
-
-Files: `network/net-link/src/{server,link_state}.rs`,
-`network/net-connection/src/{client_connection_plugin,server_connection_plugin,client,connection_state}`,
-`network/net-endpoint/src/endpoint/mod.rs` (`EndpointHost::linked`), `network/net-core/src/peer_id.rs`, callers of
-`Server`'s link list, `docs/design/11-net-stack/connection.md`
-Needs: Batch 43 (The pass owns the IO)
-After *The pass owns the IO* (`Host::linked`, `Host::moved`), for its PeerId item alone.
-- [ ] `network/net-connection/src/client_connection_plugin/mod.rs:82-94` against
-  `network/net-connection/src/server_connection_plugin/mod.rs:166-186`. **Bug.** `Disconnect` on a `ClientOf` waits
-  for `Last` "so that the packets sent this frame leave first"; on a `Client` it unlinks at once and
-  `Unlinked::on_insert` clears the queues, so a client's last payloads of the frame never leave. `Disconnecting` is a
-  state no code gives a client. Target: `ConnectionPlugin`'s one `Disconnect` observer and one `Last` system for both
-  sides. Test: a client sends and disconnects in one frame; the server receives the message.
-- [ ] `network/net-connection/src/client_connection_plugin/mod.rs:35-50`,
-  `network/net-connection/src/server_connection_plugin/mod.rs:58-92,115-143`, `client.rs:16-27`,
-  `network/net-link/src/server.rs:38-49`. A `LinkOf`'s lifecycle is driven by two plugins, one named for the other
-  side; the first state comes by a hook, a hook plus a system, and an observer that inserts the same value again; link
-  markers exclude each other in `on_insert`, connection markers in `on_add`. Target: `ConnectionPlugin`,
-  `ClientPlugin`, `ServerPlugin`; `exclusive<S>`; one observer a layer for the first state.
-- [ ] `network/net-link/src/server.rs:29-35,75-127`. `Server` is the marker and the relationship target, so `LinkOf`
-  implements `Relationship` by hand through `set_risky` and `collection_mut_risky`, a copy of Bevy's hook less one
-  line. Target: `Server`, `Links`, derived `LinkOf`.
-- [ ] `network/net-connection/src/server_connection_plugin/mod.rs:125-141`,
-  `network/net-endpoint/src/endpoint/mod.rs:164-169`. (suspected) A server link is named `PeerId::Address` of the
-  address it first came from, which a NAT rebinding makes untrue and a second client behind the same NAT can repeat:
-  `Connected::on_add` overwrites the first's `peer_map` entry. Target: `PeerId::Session`, `Host::moved` from
-  `Peer.told`. Tests: two sessions from one address, two peers in the map; a validated move writes `RemoteAddress` at
-  the next frame, once.
-- [ ] `docs/design/11-net-stack/connection.md`: add the decisions *`Server` is a marker and `Links` the relationship
-  target*, *The markers stay the one state; one hook excludes…* and *A move is not news* of this proposal.
 
 ## Batch 45: The log sees every event
 
@@ -9020,7 +8978,8 @@ Needs: Batch 8 (Receive budget and the two sides of `Channels`)
   stages at the call while `MessageSender` waits for `PostUpdate`. `MatchChannel` (ordered reliable) carries seven
   types through one and `InputAck` through the other. Target: `MessageSender` the system param, the one route, staging
   at the call. Test: two types, and one type by what were the two routes, on one ordered channel in one frame arrive
-  in call order.
+  in call order; a message sent before its link's `Disconnect` in one frame is in the link's `Transport`, which the
+  frame's send takes before the close (the issue log's item of this batch).
 - [ ] `send_queue.rs:19`, `network/net-channels/src/channels/mod.rs:185,859-867`. A message crosses three queues, the
   first a queue of its type, and tests and benches enter by `send_mut`, a route production never takes. Target: the
   typed `SendQueue<M>` goes, so a message is staged once and buffered once; the tests send through `Channels::send`
@@ -10038,6 +9997,24 @@ Moves and renames alone, last so no other batch edits a file that moves.
   `a_stalled_host_keeps_its_link_while_its_pass_runs`, two plain hosts over a loopback IO on a driven clock, with
   the contrast of passes that stall too, in place of `a_stalled_app_keeps_its_link`, which was in
   `network/net-socket/src/server_socket/tests.rs` and not where the item names it; `TestLink::short` goes with it.
+- **Batch 44, a server link's name** (`network/net-connection/src/connection_plugin/mod.rs`). Built:
+  `RemoteId(PeerId::Entity)` of the link's own entity, given by the connection layer alone, in place of the target's
+  `PeerId::Session` of the endpoint's packet session id, and no `RemoteId` an IO may put on a link first. Why: two
+  servers of one app repeat an endpoint's id, and `net-endpoint` does not take the connection layer that holds
+  `RemoteId` (11-net-stack/layering.md, `net-link` is the endpoint's seam); the decision is connection.md's *A server
+  names a peer by its link's entity*.
+- **Batch 44, a link's first state** (`network/net-link/src/server/mod.rs`, `network/net-payload/src/unlink_reason.rs`).
+  Built: a link has no state before its IO gives it one, so `Server`'s hook and `UnlinkReason::Initial` went, and one
+  observer of `ClientPlugin` and one of `ServerPlugin` give `Disconnected` and `Stopped`; the target named one
+  observer a layer. Why: the link layer's first state existed for a server alone, cost its spawn a second archetype
+  move, and made the server's `Stopped` come twice. The decision's title is *One hook keeps a set's markers exclusive,
+  and one observer gives a side its first*, as a title holds no semicolon.
+- **Batch 44, the test of a disconnect's last payloads** (`network/net-stepper/src/connection_stack/tests.rs`). Built:
+  the test counts the datagrams the end puts on the wire, the payload's before the close's, from either side, in
+  place of the target's "the server receives the message". Why: a payload that arrives in the pass of its sender's
+  close is not read, and a typed message queued in the frame of its `Disconnect` is dropped before the transport;
+  both are in the issue log, the second with batch 107's tag.
+
 
 ## Declined
 

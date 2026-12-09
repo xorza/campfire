@@ -156,6 +156,9 @@ struct Peer<C> {
     /// opens.
     reset_token: Option<Secret<{ stateless_reset::TOKEN_LEN }>>,
     address: SocketAddr,
+    /// The address the host last heard: the one the packet session opened at, then each that
+    /// `Host::moved` told.
+    told: SocketAddr,
     /// The local address the peer's datagrams came to, which the packet session's leave from.
     local: Option<IpAddr>,
     /// A new address the peer's packets came from, which its packet session checks.
@@ -662,6 +665,7 @@ impl<C: Carrier> EndpointCore<C> {
             key,
             reset_token,
             address,
+            told: address,
             local,
             candidate: None,
             route,
@@ -725,14 +729,20 @@ impl<C: Carrier> EndpointCore<C> {
             .filter(|peer| peer.key == key)
     }
 
-    /// The frame's first step at `now`: each packet session a carrier carries hands the host's
-    /// queues of it what it has, and the host hears the news, each open of which it carries.
+    /// The frame's first step at `now`: the host hears each carried peer's move since its last
+    /// frame, each packet session a carrier carries hands the host's queues of it what it has, and
+    /// the host hears the news, each open of which it carries.
     pub(crate) fn frame_start(&mut self, now: Instant, host: &mut impl Host<C>) {
         let now = self.at(now);
         for peer in self.peers.iter_mut().flatten() {
-            if let Carry::Carried(carrier) = peer.carry
-                && let Some(queues) = host.queues(carrier)
-            {
+            let Carry::Carried(carrier) = peer.carry else {
+                continue;
+            };
+            if peer.told != peer.address {
+                peer.told = peer.address;
+                host.moved(carrier, peer.address);
+            }
+            if let Some(queues) = host.queues(carrier) {
                 peer.packet_session.hand_over(queues, peer.mtu.get(), now);
             }
         }

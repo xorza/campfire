@@ -20,7 +20,7 @@ fn connect_client(app: &mut App, peer: u64) -> Entity {
 }
 
 fn start_server(app: &mut App) -> Entity {
-    app.world_mut().spawn((Server::default(), Started)).id()
+    app.world_mut().spawn((Server, Started)).id()
 }
 
 fn mode(app: &App) -> &NetworkTopology {
@@ -46,7 +46,7 @@ fn only_a_ready_client_or_server_is_cached() {
     app.update();
     assert_eq!(mode(&app), &NetworkTopology::Undefined);
 
-    let server = app.world_mut().spawn(Server::default()).id();
+    let server = app.world_mut().spawn(Server).id();
     app.update();
     assert_eq!(mode(&app), &NetworkTopology::Undefined);
 

@@ -2,6 +2,7 @@
 //! runs its pass, the IO thread on the OS clock or the frame on a driven one.
 
 use core::fmt;
+use core::net::SocketAddr;
 use std::sync::{Arc, Weak};
 
 use bevy_ecs::component::Component;
@@ -305,6 +306,14 @@ impl<Io: DatagramIo> Host<Entity> for EndpointHost<'_, '_, '_, Io> {
         if let Some(reason) = ended {
             self.ended(carrier, reason);
         }
+    }
+
+    /// The link's `RemoteAddress` follows its peer; a link the frame already despawned has none.
+    fn moved(&mut self, carrier: Entity, address: SocketAddr) {
+        self.links
+            .commands
+            .entity(carrier)
+            .try_insert(RemoteAddress(address));
     }
 
     fn ended(&mut self, carrier: Entity, reason: UnlinkReason) {

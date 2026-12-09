@@ -228,8 +228,8 @@ fn an_unchecked_path_takes_no_route() {
 }
 
 /// A peer routed by its ID whose newer packet comes from a new address is checked there: the
-/// challenge goes to the candidate, the answer from it moves the peer's address, and the
-/// server's next packets go there. The server's first `Ping`, which the peer's packet from the
+/// challenge goes to the candidate, the answer from it moves the peer's address, the host hears
+/// the new address at its next frame, once, and the server's next packets go there. The server's first `Ping`, which the peer's packet from the
 /// new address acknowledges 10 ms after its send, gave its path an RTT of 10 ms: a candidate at
 /// another port of the peer's host keeps it, and one at another host starts from the initial
 /// 333 ms.
@@ -261,6 +261,9 @@ fn a_peer_that_moves_is_checked_at_its_new_address_and_then_followed() {
         );
         assert_eq!(core.address(key), Some(address(1)));
         assert_eq!(core.smoothed_rtt(key), Some(Duration::from_millis(10)));
+        // A candidate is no address yet, so the host hears no move of it.
+        core.frame_start(at(10), &mut host);
+        assert_eq!(host.get(1).unwrap().moved, []);
 
         let mut answers = Vec::new();
         let challenge = BytesMut::from(&*challenge.datagram);
@@ -272,6 +275,11 @@ fn a_peer_that_moves_is_checked_at_its_new_address_and_then_followed() {
             Some(candidate),
             "the answer moved the peer"
         );
+        // The host hears the move at its next frame, and once.
+        core.frame_start(at(12), &mut host);
+        assert_eq!(host.get(1).unwrap().moved, [candidate]);
+        core.frame_start(at(12), &mut host);
+        assert_eq!(host.get(1).unwrap().moved, [candidate]);
         assert_eq!(
             core.smoothed_rtt(key),
             Some(Duration::from_millis(smoothed)),

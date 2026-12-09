@@ -7,11 +7,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "reflect", derive(Reflect))]
 pub enum PeerId {
+    /// A peer that its link's entity names, by the entity's bits: a server's name of each
+    /// client, which no other link of its app shares.
     Entity(u64),
-    /// A peer that a link names by its address.
+    /// A peer that a link names by its address: a client's name of itself.
     #[cfg_attr(feature = "reflect", reflect(ignore))]
     Address(SocketAddr),
-    /// Refers to the server
+    /// The server.
     Server,
 }
 

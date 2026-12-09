@@ -7,9 +7,10 @@
 )]
 
 mod client;
-mod client_connection_plugin;
 mod client_of;
+mod client_plugin;
 mod connect;
+mod connection_plugin;
 mod connection_plugins;
 mod connection_state;
 mod disconnect;
@@ -23,13 +24,14 @@ mod network_topology_systems;
 mod networking_state;
 mod peer_set;
 mod remote_id;
-mod server_connection_plugin;
+mod server_plugin;
 mod server_state;
 mod start;
 mod stop;
 
 pub use crate::client::Client;
 pub use crate::client_of::ClientOf;
+pub use crate::client_plugin::ClientPlugin;
 pub use crate::connect::Connect;
 pub use crate::connection_plugins::ConnectionPlugins;
 pub use crate::connection_state::Connected;
@@ -47,7 +49,7 @@ pub use crate::network_topology_systems::NetworkTopologySystems;
 pub use crate::networking_state::NetworkingState;
 pub use crate::peer_set::PeerSet;
 pub use crate::remote_id::RemoteId;
-pub use crate::server_connection_plugin::ServerConnectionPlugin;
+pub use crate::server_plugin::ServerPlugin;
 pub use crate::server_state::Started;
 pub use crate::server_state::Starting;
 pub use crate::server_state::StopReason;
