@@ -18,7 +18,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::application::{Application, NewInstance};
 use crate::instance::{Instance, StackEnd, StatShare};
-use crate::lifetime::{Ends, Hold};
+use crate::lifetime::{Ends, Hold, Lifetime};
 use crate::modifier_book::ModifierBook;
 use crate::modifier_data::Reapply;
 use crate::modifiers::modifier_clocks::ModifierClocks;
@@ -196,6 +196,23 @@ impl Modifiers {
                 self.instances[at].stacks = stacks;
                 Touched::BOTH
             }
+        }
+    }
+
+    /// Lets `hold` keep the instance of `id` from `source` too, which it carries; nothing else of
+    /// it changes, whatever its modifier's `reapply` (04-capabilities/stats.md, The holds of an
+    /// instance agree on its rank).
+    pub(crate) fn join(&mut self, id: ModifierId, source: Option<StableId>, hold: Hold) -> Touched {
+        let at = self
+            .find(id, source)
+            .expect("a hold joins an instance its unit carries");
+        let held = &mut self.instances[at].lifetime;
+        let joined = held.held_too(Lifetime::held(hold));
+        let changed = joined != *held;
+        *held = joined;
+        Touched {
+            stats: changed,
+            clocks: false,
         }
     }
 

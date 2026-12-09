@@ -7319,44 +7319,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 33: A hold joins by its own operation
-
-Area: Stats, items and abilities. Removes: R4, R2, R8.
-
-Files: `capabilities/stats/src/{modifiers/mod.rs,modifiers/tests.rs,carried_mut.rs,grants.rs,grant_pass.rs,held_pass.rs}`,
-`capabilities/capabilities/tests/{stats/mod.rs,items.rs}`
-Needs: nothing
-Stops an aura, an area or a second item from re-applying a modifier a unit holds; first, as the other batches build on
-`CarriedMut`.
-- [ ] `capabilities/stats/src/held_pass.rs:213-245`. **Bug.** An entry whose instance exists but is not kept by
-  `Hold::Held` goes to `carried.add`, a full application with the modifier's own `reapply` (`modifier_book.rs:361-365`,
-  `modifiers/mod.rs:171-197`): a `stack` modifier a cast applied gains a stack each time its unit enters its source's
-  aura, a `refresh` one has its shield refilled and its rank replaced. Target: `CarriedMut::join(entry.modifier,
-  entry.source, Hold::Held)` for an instance that exists, after the test of one unseen source; `add` only for none.
-  Test: in `capabilities/stats/src/modifiers/tests.rs`,
-  `a_hold_and_a_timed_application_of_one_instance_keep_both_lifetimes`: an instance applied with `Reapply::Stack`, 1
-  armor, until tick 6, joined by `Hold::Held` keeps 1 stack and returns `Touched { stats: true, clocks: false }`, a
-  second join `Touched::default()`; one applied with `Reapply::Refresh` and a shield spent to 20 of 100 keeps 20. In
-  `capabilities/capabilities/tests/stats/mod.rs`,
-  `an_aura_holds_its_modifier_on_the_units_it_selects_within_its_radius`: a unit given the aura's `stack` modifier from
-  the aura's source walks in and out of the radius twice and holds 1 stack throughout.
-- [ ] `capabilities/stats/src/grant_pass.rs:94-100`. The `Join` arm builds an application at the instance's rank,
-  reading its params, to change one bit. Target: `carried.join(modifier, from, hold)`; the helper `hold` of
-  `modifiers/tests.rs:46-66` calls `Modifiers::join`.
-- [ ] `capabilities/stats/src/grants.rs:209-221`, `action_passives.rs:90-110`. **Bug.** `ActionPassives::want` pushes a
-  grant for each slot, and the pass takes them in turn. Two copies of an item whose action has a `passive_while_ready`
-  passive, one on cooldown, push `[None, Some(1)]` or `[Some(1), None]`: the passive is released and applied anew, or
-  applied and released, at every stage while the copies differ, so its interval never fires and its carrier refreshes
-  each stage. Assumed: no rule of the item data refuses such an action; `items_rules.rs:78-87` refuses the `use` kind
-  alone. Target: `UnitRun::push` folds by key; `GrantPass::run` debug-asserts a run's keys differ. Test: in `grants.rs`,
-  pushes of one key `[Some(1), None]`, `[None, Some(2)]`, `[Some(1), Some(2)]`, `[None, None]` leave one grant of rank
-  `Some(1)`, `Some(2)`, `Some(2)`, `None`. In `capabilities/capabilities/tests/items.rs`,
-  `an_active_keeps_its_cooldown_across_a_swap_and_a_carried_item_holds_its_modifier_once`: an item with such an action
-  carried in two slots, one used: the passive's instance keeps its interval's next tick over three ticks, and goes once
-  both cool down.
-- [ ] `docs/design/04-capabilities/stats.md:28`. The decision speaks of grants alone. Target: *The holds of an instance
-  agree on its rank* says a held modifier joins as a grant does.
-
 ## Batch 34: Bounded map geometry
 
 Area: The client's view. Removes: R6, R8.
@@ -10411,6 +10373,9 @@ Moves and renames alone, last so no other batch edits a file that moves.
   its own package, and each delivering module's rule, `NotArea` or `NotProjectile`, refuses it before the books
   build. The passive's two read failures are flaws of `mode_package/action.rs`, and its reads a test of
   `action_data/tests.rs`.
+- **Batch 33, the fold is of a run, and the pass asserts it.** Built: `UnitRun::push` folds by `Grant::same_hold`
+  within the open run, and the items test shows it through the pass, where the plan asked a table of pushes in
+  `grants.rs` alone: both stand. `CarriedMut::with_unit` of the proposal is another batch's, and is not built here.
 
 ## Declined
 

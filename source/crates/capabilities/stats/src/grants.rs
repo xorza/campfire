@@ -86,6 +86,12 @@ pub struct GrantsIter<'a> {
 }
 
 impl Grant {
+    /// Whether it and `other` are of one hold of one modifier from one source, which a run
+    /// holds once.
+    pub(crate) fn same_hold(self, other: Self) -> bool {
+        self.modifier == other.modifier && self.from == other.from && self.hold == other.hold
+    }
+
     /// The source of the grant's instance on the unit `unit`.
     pub const fn source(self, unit: StableId) -> Option<StableId> {
         match self.from {
@@ -205,7 +211,10 @@ impl UnitRun<'_> {
         }
     }
 
-    /// Adds `grant` to the unit's run, which it opens first.
+    /// Adds `grant` to the unit's run, which it opens first. A grant of a modifier, source and
+    /// hold the run already holds folds into that one, as one action in two slots grants its
+    /// passive twice: the higher rank stands with its action, no rank below every rank, so the
+    /// pass meets each hold once and none is applied and released in one stage.
     pub fn push(&mut self, grant: Grant) {
         let grants = &mut *self.grants;
         if !self.opened {
@@ -217,7 +226,13 @@ impl UnitRun<'_> {
             });
             self.opened = true;
         }
-        grants.grants.push(grant);
+        let start = grants.runs.last().expect("the run is open").start as usize;
+        let mut run = grants.grants[start..].iter_mut();
+        match run.find(|held| held.same_hold(grant)) {
+            Some(held) if grant.rank > held.rank => *held = grant,
+            Some(_) => {}
+            None => grants.grants.push(grant),
+        }
     }
 }
 
@@ -266,8 +281,8 @@ mod tests {
     fn a_run_opens_at_its_first_grant() {
         let mut ids = IdAllocator::default();
         let [quiet, granted] = [(); 2].map(|()| ids.allocate());
-        let grant = |rank| Grant {
-            modifier: ModifierId::new(0),
+        let grant = |modifier, rank| Grant {
+            modifier: ModifierId::new(modifier),
             from: GrantFrom::Itself,
             hold: Hold::Passive,
             action: None,
@@ -277,13 +292,75 @@ mod tests {
         let mut grants = Grants::default();
         grants.of(Entity::from_raw_u32(1).unwrap(), quiet);
         let mut run = grants.of(Entity::from_raw_u32(2).unwrap(), granted);
-        run.push(grant(Some(Rank::FIRST)));
-        run.push(grant(None));
+        run.push(grant(0, Some(Rank::FIRST)));
+        run.push(grant(1, None));
         let runs: Vec<_> = grants
             .iter()
             .map(|run| (run.unit, run.grants.len()))
             .collect();
         assert_eq!(runs, [(granted, 2)]);
         assert_eq!(grants.iter().len(), 1);
+    }
+
+    #[test]
+    fn a_run_holds_each_hold_of_a_modifier_once_at_the_highest_rank_pushed() {
+        // One action in two slots grants its passive twice: the run keeps one grant, of the
+        // higher rank and its action, no rank below every rank, whatever the order pushed.
+        let mut ids = IdAllocator::default();
+        let unit = ids.allocate();
+        let [first, second] = [Rank::FIRST, Rank::new(2).unwrap()];
+        let grant = |modifier, hold, action: u32, rank| Grant {
+            modifier: ModifierId::new(modifier),
+            from: GrantFrom::Itself,
+            hold,
+            action: Some(ActionId::new(action)),
+            rank,
+        };
+        let kept = |pushed: [Option<Rank>; 2]| {
+            let mut grants = Grants::default();
+            let mut run = grants.of(Entity::from_raw_u32(1).unwrap(), unit);
+            for (action, rank) in (0..).zip(pushed) {
+                run.push(grant(0, Hold::Passive, action, rank));
+            }
+            let run = grants.iter().next().unwrap();
+            let held: Vec<_> = run
+                .grants
+                .iter()
+                .map(|grant| (grant.action, grant.rank))
+                .collect();
+            held
+        };
+        let action = |action| Some(ActionId::new(action));
+        assert_eq!(kept([Some(first), None]), [(action(0), Some(first))]);
+        assert_eq!(kept([None, Some(second)]), [(action(1), Some(second))]);
+        assert_eq!(
+            kept([Some(first), Some(second)]),
+            [(action(1), Some(second))]
+        );
+        assert_eq!(
+            kept([Some(second), Some(first)]),
+            [(action(0), Some(second))]
+        );
+        assert_eq!(kept([None, None]), [(action(0), None)]);
+        // Another modifier, another source or another hold is another grant.
+        let mut grants = Grants::default();
+        let mut run = grants.of(Entity::from_raw_u32(1).unwrap(), unit);
+        run.push(grant(0, Hold::Passive, 0, Some(first)));
+        run.push(grant(1, Hold::Passive, 0, Some(first)));
+        run.push(grant(0, Hold::Running, 0, Some(first)));
+        run.push(Grant {
+            from: GrantFrom::Nobody,
+            ..grant(0, Hold::Passive, 0, Some(first))
+        });
+        assert_eq!(grants.iter().next().unwrap().grants.len(), 4);
+        // A second unit's run folds none of the first's.
+        let other = ids.allocate();
+        let mut run = grants.of(Entity::from_raw_u32(2).unwrap(), other);
+        run.push(grant(0, Hold::Passive, 0, None));
+        let runs: Vec<_> = grants
+            .iter()
+            .map(|run| (run.unit, run.grants.len()))
+            .collect();
+        assert_eq!(runs, [(unit, 4), (other, 1)]);
     }
 }

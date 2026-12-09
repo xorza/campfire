@@ -7,13 +7,13 @@ use bevy_ecs::system::{Query, RunSystemOnce};
 use bevy_ecs::world::World;
 use campfire_abilities::CastData;
 use campfire_actions::{
-    ActionData, ActionKeys, ActionSlots, ActionTarget, Actions, EffectData, EffectTo, SlotKind,
-    SlotTimes, Targeting, UseGroup,
+    ActionData, ActionKeys, ActionPassiveData, ActionSlots, ActionTarget, Actions, EffectData,
+    EffectTo, SlotKind, SlotTimes, Targeting, UseGroup,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Directive, Match, Order};
 use campfire_combat::{HealEffectData, OnDeath};
-use campfire_common::{PlayerSlot, Tick};
+use campfire_common::{DeclaredName, PlayerSlot, Tick};
 use campfire_declarations::MatchFacts;
 use campfire_declarations::internals::BookLoad;
 use campfire_items::*;
@@ -23,7 +23,9 @@ use campfire_orders::OrdersDirective;
 use campfire_players::{OutOfPlay, Players, PlayersWorld, ResourceAmount};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, Position, SimComponent, SimWorld, StableId};
-use campfire_stats::{Hold, ModifierData, Modifiers, StatChange, StatOp, StatRule, Stats};
+use campfire_stats::{
+    Hold, ModifierClocks, ModifierData, Modifiers, StatChange, StatOp, StatRule, Stats,
+};
 use campfire_units::internals::Spawn;
 use campfire_units::{Dead, Life, Owner, SeenBy, UnitTypeCore, Units};
 use campfire_values::Names;
@@ -42,8 +44,8 @@ const CHARM: u32 = 2;
 
 /// A carrier of three inventory slots, of slot kind 0, with 200 of its 500 life lost, its player
 /// 1000 gold, and a shop round it that sells: a potion, two to a slot, of one use, that heals 50; a
-/// flash of no effect and a cooldown of 1000 ms; and a charm whose carrier holds Might, 10 attack
-/// damage.
+/// flash of no effect and a cooldown of 1000 ms, whose carrier holds Focus, of an interval of
+/// 2000 ms, while it is off cooldown; and a charm whose carrier holds Might, 10 attack damage.
 #[derive(Debug, Clone, Copy)]
 struct Carrier {
     id: StableId,
@@ -51,6 +53,7 @@ struct Carrier {
     drink: ActionId,
     flash: ActionId,
     might: ModifierId,
+    focus: ModifierId,
 }
 
 impl Carrier {
@@ -77,6 +80,12 @@ impl Carrier {
             op: StatOp::Add,
             value: Number::Value(Scalar::Int(10)),
         };
+        let focus = ModifierData {
+            interval_ms: Some(Number::Value(Scalar::Int(2000))),
+            ..ModifierData::default()
+        };
+        Stats::load_modifier(game, PackageIndex::MODE, "focus", &focus, None);
+        let focus = Stats::modifier(game, PackageIndex::MODE, "focus").unwrap();
         let might = ModifierData {
             stats: BTreeMap::from([(attack_damage, change)]),
             ..ModifierData::default()
@@ -96,6 +105,10 @@ impl Carrier {
         let flash = ActionData {
             keys: ActionKeys {
                 cooldown_ms: Some(Ranked::One(Number::Value(Scalar::Int(1000)))),
+                passive: Some(ActionPassiveData {
+                    modifier: DeclaredName::new("focus").unwrap(),
+                    while_ready: true,
+                }),
                 ..ActionData::of(Targeting::None, CastData::default()).keys
             },
             ..ActionData::of(Targeting::None, CastData::default())
@@ -126,6 +139,7 @@ impl Carrier {
             drink,
             flash,
             might,
+            focus,
         }
     }
 
@@ -153,6 +167,20 @@ impl Carrier {
     fn actions(self, game: &World) -> Vec<Option<ActionId>> {
         let slots = game.part::<ActionSlots>(self.id);
         slots.iter().map(|slot| slot.action).collect()
+    }
+
+    /// The next tick of the interval of each instance of Focus the carrier holds, each from
+    /// itself as its flash's passive.
+    fn focus(self, game: &World) -> Vec<Tick> {
+        let modifiers = game.part::<Modifiers>(self.id);
+        let mut clocks = game.part::<ModifierClocks>(self.id).clone();
+        let held = modifiers.iter().enumerate().filter(|(_, instance)| {
+            instance.id == self.focus
+                && instance.source == Some(self.id)
+                && instance.lifetime.held_by(Hold::Passive)
+        });
+        let next = held.map(|(at, _)| clocks.clock_mut(at).interval.unwrap().next);
+        next.collect()
     }
 
     /// How many instances of Might the carrier holds, each from itself as a passive.
@@ -365,6 +393,31 @@ fn an_active_keeps_its_cooldown_across_a_swap_and_a_carried_item_holds_its_modif
         carrier.order(&mut game, &[directive]);
         assert_eq!(written(&game), before, "{directive:?}");
     }
+    // The flash's action holds Focus while it is off cooldown, and the one in slot 2 cools down
+    // until tick 30: the carrier holds none. A second flash, in slot 0, is ready: one action in
+    // two slots grants its passive once, by the slot that is ready, so the carrier holds one
+    // instance, which the next ticks leave as it is, its interval's next tick kept
+    // (04-capabilities/stats.md, Passives by one pass).
+    assert_eq!(carrier.focus(&game), []);
+    carrier.order(&mut game, &[buy(FLASH, shop)]);
+    let changed = |game: &Match| {
+        let entity = game.unit_entity(carrier.id);
+        let modifiers = game.entity(entity).get_ref::<Modifiers>().unwrap();
+        modifiers.last_changed()
+    };
+    let held = changed(&game);
+    for _ in 0..3 {
+        carrier.order::<ItemsDirective>(&mut game, &[]);
+        assert_eq!(carrier.focus(&game), [Tick::new(69)]);
+        assert_eq!(changed(&game), held);
+    }
+    // Both cooling down, it holds none; the first ready again, in tick 30, one.
+    carrier.order(&mut game, &[cast(0)]);
+    assert_eq!(carrier.focus(&game), []);
+    while game.now() <= ready {
+        carrier.order::<ItemsDirective>(&mut game, &[]);
+    }
+    assert_eq!(carrier.focus(&game), [Tick::new(90)]);
 }
 
 /// The items of `id`'s inventory, slot by slot, each by its book's index and its count.

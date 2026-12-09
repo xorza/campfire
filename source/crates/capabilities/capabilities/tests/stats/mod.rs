@@ -739,13 +739,11 @@ fn an_aura_holds_its_modifier_on_the_units_it_selects_within_its_radius() {
         affects: FilterData::parse("allies").unwrap(),
         modifier: DeclaredName::new("inspired").unwrap(),
     };
-    Stats::load_modifier(
-        &mut game,
-        PackageIndex::MODE,
-        "inspired",
-        &Stats::modifier_data(None),
-        None,
-    );
+    let inspired = ModifierData {
+        reapply: Reapply::Stack,
+        ..Stats::modifier_data(None)
+    };
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "inspired", &inspired, None);
     let presence = ModifierData {
         tags: vec![DeclaredName::new("avatar").unwrap()],
         ..Stats::modifier_data(Some(presence))
@@ -798,6 +796,24 @@ fn an_aura_holds_its_modifier_on_the_units_it_selects_within_its_radius() {
         [carrier, near, far, enemy].map(|id| holds(&game, id)),
         [true, true, false, false]
     );
+    // An ally the aura's carrier gave `inspired`, which stacks, walks into the radius and out
+    // of it, twice: the aura's hold joins the instance it carries and leaves it, and applies it
+    // no more, so it holds one stack throughout (04-capabilities/stats.md, The holds of an
+    // instance agree on its rank).
+    let walker = spawn(&mut game, 8, 0);
+    Stats::give_modifier(&mut game, walker, inspired, Applier::from_unit(carrier));
+    let walker_entity = entity(&game, walker);
+    for (x, held) in [(8, false), (1, true), (8, false), (1, true), (8, false)] {
+        *game.get_mut::<Position>(walker_entity).unwrap() = Position::from(at(x));
+        game.step();
+        let modifiers = game.get::<Modifiers>(walker_entity).unwrap();
+        let carried = modifiers.get(inspired, Some(carrier)).unwrap();
+        assert_eq!(
+            (carried.stacks, carried.lifetime.held_by(Hold::Held)),
+            (1, held),
+            "at {x}"
+        );
+    }
     // The near ally leaves, and the far one comes to 3 m with a body of 1 m: its edge is within
     // 2 m, as an area's radius reaches it.
     let near_entity = entity(&game, near);

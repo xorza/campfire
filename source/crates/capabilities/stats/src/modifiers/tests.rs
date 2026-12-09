@@ -7,7 +7,6 @@ use campfire_values::NameId;
 
 use super::*;
 use crate::interval::Interval;
-use crate::lifetime::Lifetime;
 /// An application of modifier `id` from `source`, reapplied as `reapply`, up to
 /// `max_stacks`, adding `armor` a stack, holding until tick `until`, and with `stack` =
 /// `(now, life)`, its stack applied in tick `now` for `life` ticks.
@@ -42,27 +41,6 @@ fn applied(
         reapply,
         max_stacks: max_stacks.and_then(NonZeroU32::new),
     }
-}
-
-/// Lets `hold` keep the instance of `id` from `source` too, as a held application that
-/// changes nothing else, `ignore`, joins it.
-fn hold(
-    (modifiers, clocks): (&mut Modifiers, &mut ModifierClocks),
-    id: ModifierId,
-    source: Option<StableId>,
-    hold: Hold,
-) {
-    let mut held = Application {
-        instance: NewInstance::bare(id, source),
-        reapply: Reapply::Ignore,
-        max_stacks: None,
-    };
-    held.instance.lifetime = Lifetime::held(hold);
-    assert!(
-        modifiers.get(id, source).is_some(),
-        "an instance it carries"
-    );
-    modifiers.apply(clocks, held);
 }
 
 fn stacks(modifiers: &Modifiers) -> Vec<(u16, u32)> {
@@ -115,7 +93,7 @@ fn a_hold_and_a_timed_application_of_one_instance_keep_both_lifetimes() {
     // aura lets go, it ends.
     let (mut modifiers, mut clocks) = (Modifiers::default(), ModifierClocks::default());
     modifiers.apply(&mut clocks, timed());
-    hold((&mut modifiers, &mut clocks), id, a, Hold::Held);
+    assert_eq!(modifiers.join(id, a, Hold::Held), lifetime_only);
     modifiers.expire(&mut clocks, Tick::new(8));
     let kept = modifiers.get(id, a).unwrap();
     assert_eq!(kept.lifetime.until(), None);
@@ -154,9 +132,30 @@ fn a_hold_and_a_timed_application_of_one_instance_keep_both_lifetimes() {
         &mut clocks,
         applied(0, a, Reapply::Refresh, None, 1, None, None),
     );
-    hold((&mut modifiers, &mut clocks), id, a, Hold::Passive);
+    modifiers.join(id, a, Hold::Passive);
     modifiers.release(&mut clocks, id, a, Hold::Passive);
     assert!(modifiers.get(id, a).is_some());
+    // A hold that joins changes nothing else of its instance, whatever its modifier's `reapply`
+    // (04-capabilities/stats.md, The holds of an instance agree on its rank): of one that
+    // stacks, applied until tick 6, an aura's hold adds no stack, and a hold it has changes
+    // nothing.
+    let (mut modifiers, mut clocks) = (Modifiers::default(), ModifierClocks::default());
+    modifiers.apply(
+        &mut clocks,
+        applied(0, a, Reapply::Stack, None, 1, Some(6), None),
+    );
+    assert_eq!(modifiers.join(id, a, Hold::Held), lifetime_only);
+    assert_eq!(modifiers.join(id, a, Hold::Held), Touched::default());
+    assert_eq!(stacks(&modifiers), [(0, 1)]);
+    // Of one that refreshes, a shield of 100 that absorbed 80 stays at 20.
+    let (mut modifiers, mut clocks) = (Modifiers::default(), ModifierClocks::default());
+    let mut shielded = applied(0, a, Reapply::Refresh, None, 1, Some(6), None);
+    shielded.instance.shield = Some(Num::int(100));
+    modifiers.apply(&mut clocks, shielded);
+    let absorbed = modifiers.absorb(&mut clocks, Num::int(80), |_| true);
+    assert_eq!(absorbed.left, Num::ZERO);
+    assert_eq!(modifiers.join(id, a, Hold::Held), lifetime_only);
+    assert_eq!(clocks.shield(0), Some(Num::int(20)));
 }
 
 #[test]
@@ -291,12 +290,7 @@ fn modifiers_refresh_stack_to_their_limit_ignore_and_end() {
         &mut clocks,
         applied(3, a, Reapply::Stack, None, 1, None, Some((16, 2))),
     );
-    hold(
-        (&mut modifiers, &mut clocks),
-        ModifierId::new(3),
-        a,
-        Hold::Passive,
-    );
+    modifiers.join(ModifierId::new(3), a, Hold::Passive);
     assert!(modifiers.expire(&mut clocks, Tick::new(19)).stats);
     assert_eq!(modifiers.get(ModifierId::new(3), a).unwrap().stacks, 0);
     // Written 2 stacks and then 0, it stays alike.
@@ -316,12 +310,7 @@ fn modifiers_refresh_stack_to_their_limit_ignore_and_end() {
         modifiers.remove(&mut clocks, ModifierId::new(0), b),
         Touched::default()
     );
-    hold(
-        (&mut modifiers, &mut clocks),
-        ModifierId::new(0),
-        a,
-        Hold::Passive,
-    );
+    modifiers.join(ModifierId::new(0), a, Hold::Passive);
     let timed = applied(5, a, Reapply::Refresh, None, 1, Some(30), None);
     modifiers.apply(&mut clocks, timed);
     assert_eq!(modifiers.clear_on_death(&mut clocks), Touched::BOTH);
