@@ -6485,16 +6485,6 @@ governs, as the batch's own item says.
   is the only way to a `ScriptLimits`. Refused: public fields with the check in `Deserialize` alone, which eleven
   literals pass by; four numbers of one type as positional parameters, which a swapped pair passes. Source: Rust API
   Guidelines, C-VALIDATE and C-CTOR, https://rust-lang.github.io/api-guidelines/ (*unverified*).
-- **The facts of a script go scope by scope, in source order.** Each scope's facts are read into a part of their own and
-  appended in the order the bodies start, a closure's after its enclosing function's. Refused: the walk's own order,
-  which is the order of Rhai's function table, a hash map whose hasher differs with the target's features; a walk of
-  each body apart, which needs `ScriptFuncPayload`, a type the engine does not export; a position on each of the seven
-  public records, to sort by; turning anonymous functions off, which changes the script language for a defect of the
-  check. Source: `$CARGO_HOME/registry/src/<index>/rhai-1.27.0/src/ast/ast.rs:674,788-814`,
-  `$CARGO_HOME/registry/src/<index>/rhai-1.27.0/src/module/mod.rs:654`,
-  `$CARGO_HOME/registry/src/<index>/rhai-1.27.0/src/func/hashing.rs:57-60`,
-  `$CARGO_HOME/registry/src/<index>/rhai-1.27.0/src/lib.rs:296`,
-  `$CARGO_HOME/registry/src/<index>/rhai-1.27.0/src/ast/stmt.rs:377-392`.
 - **A match's host is made by its ctx.** `Ctx::host` builds the host on the view's meter and tags it in one step.
   Refused: a host built alone, then tagged, then given the view's counter through a `RefCell`, under which a tagged host
   can count on a meter no list charges; the meter as a parameter of every `ScriptHost::new`, which twenty callers with
@@ -7319,39 +7309,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 41: Script facts follow the script
-
-Area: The script host and the declarations. Removes: R8, R4, R9.
-
-Files: `capabilities/core/script/src/scripts/script_facts.rs` as
-`capabilities/core/script/src/scripts/script_facts/mod.rs`,
-`capabilities/core/script/src/scripts/script_facts/function_scopes.rs`,
-`capabilities/core/script/src/scripts/script_facts/walk.rs`, `capabilities/capabilities/tests/scripts/script_facts.rs`
-Needs: nothing
-It makes the first problem a package load reports the same on every machine, for package authors; it stands second as
-the partition's bug.
-- [ ] `capabilities/core/script/src/scripts/script_facts.rs:154-244`. **Bug.** The lists documented at `:38,:40,:46` as
-  "in the script's order" and `ctx_misuse`, "the first use" at `:55`, are filled in the order `AST::walk` visits the
-  functions, which is the order of a hash map whose hasher depends on the target's AES feature; the load check reports
-  the first entry of each, so one package names a different first problem on two machines. Every test keeps its facts in
-  one function, so none sees it. Target: `ScriptFacts::of` reads each node into the part of `FunctionScopes::place` and
-  appends the parts in order by `ScriptFacts::append`; the field docs say "each function's together, the functions by
-  where their bodies start". Test: a script of the functions `h`, `g`, `f`, `e`, `d`, `c`, `b`, `a` in that order, each
-  `fn x(ctx) { ctx.params.x; }` with its own name, gives `facts.params` equal to `["h", "g", "f", "e", "d", "c", "b",
-  "a"]`; a script whose first function is `fn h(ctx) { let ctx = 1; }` and whose seven later ones are `fn x(ctx) { let
-  kept = ctx; }` gives `ctx_misuse == Some(CtxMisuse::Bound)`.
-- [ ] `capabilities/core/script/src/scripts/script_facts.rs:752-762`. **(suspected).** `Scopes::place` takes the first
-  function, in the table's order, whose span holds a statement. The body of an expression closure has a span with no
-  end, so no statement is ever inside it, and the body of a block closure lies inside its enclosing function's span:
-  either way the statement is read with the enclosing hook's parameters, and a closure parameter named as a hook's is
-  checked as that hook's names. First step, the test: `fn on_timer(ctx, name, data) { let a = |name| name == "wave"; let
-  b = |name| { name == "dusk" }; }` gives `facts.compared == []`; today it is expected to hold `compared("name",
-  TimerId::NAMES, "wave")`. Target: `FunctionScopes::place` as DATA gives it. Test: the case above, and the same hook
-  with `if name == "wave" {}` after the two closures gives exactly that one compared name.
-- [ ] `capabilities/core/script/src/scripts/script_facts.rs:1-816`. One file holds the facts and their records, the
-  expression walk with its four private types, and the scopes: three responsibilities in 816 lines. Target: the three
-  files of LAYOUT, each item moved whole. Test: none, a move.
 
 ## Batch 42: Gates and bounds
 
@@ -10165,6 +10122,10 @@ Moves and renames alone, last so no other batch edits a file that moves.
   the script's `TargetQuery` and production's ranges take or hold a `Distance` too, and a caller that holds a number
   converts it once above its loop. Why: each stands between a `Distance` its data read and the reach test, so a `Num`
   there only converted twice; the lengths that data still holds as numbers are in the issue log.
+- **Batch 41, the three files of the script facts.** Built: the walk's types are `FactsWalk`, `ReturnedNames` and
+  `ChainLink`, not `Walk`, `Returned` and `Link`. Why: split from their file they are visible past their module, and
+  `campfire-units`, `campfire-host` and `campfire-net-link` each declare one of those names, which the rule of one
+  meaning a type name refuses.
 
 ## Declined
 

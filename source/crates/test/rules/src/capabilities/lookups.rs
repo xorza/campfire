@@ -73,7 +73,10 @@ const LOOKUPS: [(&str, &str); 110] = [
     ("progression/track_modifier_book.rs", "named"),
     ("progression/type_tracks.rs", "named"),
     ("progression/xp_effect_data.rs", "named"),
-    ("script/scripts/script_facts.rs", "hook_named"),
+    (
+        "script/scripts/script_facts/function_scopes.rs",
+        "hook_named",
+    ),
     ("stats/action_params.rs", "named"),
     ("stats/modifier_book.rs", "named"),
     ("stats/modifier_effect_data.rs", "named"),
