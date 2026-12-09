@@ -112,7 +112,7 @@ mod tests {
         spawned.push(Audience::Owner, StateValue::Int(0));
         spawned.push(Audience::None, StateValue::Bool(false));
         spawned.push(Audience::Owner, StateValue::Int(7));
-        spawned.push(Audience::Team, StateValue::Text("".into()));
+        spawned.push(Audience::Team, StateValue::Text(String::new()));
         assert_eq!(UnitStates::initial(&book, unit_type), spawned);
         assert_eq!(UnitStates::initial(&book, bare), UnitStates::default());
         assert_eq!(

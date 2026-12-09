@@ -105,6 +105,11 @@ impl ScriptValue {
         Self(value)
     }
 
+    /// The value in the engine's form, to read in place.
+    pub(super) const fn as_engine(&self) -> &Dynamic {
+        &self.0
+    }
+
     pub(super) fn into_engine(self) -> Dynamic {
         self.0
     }

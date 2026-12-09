@@ -540,10 +540,7 @@ fn take_input(ctx, player, name, value) {
     let player_slots: String = (0..players)
         .map(|at| if at == 1 { 'o' } else { 'h' })
         .collect();
-    assert_eq!(
-        Mode::field(&game, "kind"),
-        StateValue::Text(player_slots.into())
-    );
+    assert_eq!(Mode::field(&game, "kind"), StateValue::Text(player_slots));
     let grunt = |game: &mut Match, slot| {
         let owner = Owner::new(PlayerSlot::new(slot));
         Spawn::named(game, "grunt", Vec3::ZERO)

@@ -54,6 +54,7 @@ pub(crate) mod script_uses;
 pub(crate) mod script_value;
 pub(crate) mod script_window;
 pub(crate) mod scripts_world;
+pub(crate) mod state_buffer;
 pub(crate) mod state_decl;
 pub(crate) mod state_type;
 pub(crate) mod state_value;

@@ -93,7 +93,7 @@ fn on_unit_trained(ctx, unit, producer) {
     let calls = |made| {
         let call = |behind| format!("grunt of barracks, then {behind};");
         let calls = [call(r#"["grunt"]"#), call(r#"["grunt"]"#), call("[]")];
-        StateValue::Text(calls[..made].concat().into())
+        StateValue::Text(calls[..made].concat())
     };
     for (at, (ordered, expected, made)) in (1..).zip(steps) {
         assert_eq!(game.now().get(), at);

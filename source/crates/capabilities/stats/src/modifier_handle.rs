@@ -84,8 +84,17 @@ impl ModifierHandle {
             data.id = id;
             data.source = source;
             data.stacks = stacks;
-            data.state.clear();
-            data.state.extend(state.cloned());
+            // Each field into the value the handle held there, whose buffer a text or a list
+            // keeps (02-engine-core.md, A state value copies into the buffer it replaces).
+            let mut fields = 0;
+            for value in state {
+                match data.state.get_mut(fields) {
+                    Some(kept) => kept.clone_from(value),
+                    None => data.state.push(value.clone()),
+                }
+                fields += 1;
+            }
+            data.state.truncate(fields);
             data.written = false;
             data.removed = false;
             data.schema = schema;

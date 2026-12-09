@@ -5,8 +5,8 @@ use bevy_ecs::query::ROQueryItem;
 use bevy_ecs::world::World;
 use campfire_math::Num;
 use campfire_script::{
-    AnyKeptRows, CapabilityRefusal, Checked, ColumnRows, KeptRows, RowFill, RunMove, StateValue,
-    View, ViewColumn,
+    AnyKeptRows, CapabilityRefusal, Checked, ColumnRows, KeptRows, RowFill, RunMove, StateBuffer,
+    StateValue, View, ViewColumn,
 };
 use campfire_sim::StableId;
 use campfire_units::{Life, Meter, PoolId, StatId};
@@ -52,7 +52,7 @@ struct StatsRows {
     rows: Vec<StatsRow>,
     stats: Vec<Num>,
     modifiers: Vec<ModifierRow>,
-    modifier_state: Vec<StateValue>,
+    modifier_state: StateBuffer,
 }
 
 /// A unit's stats as the view read them: its level, life and other pools, none for a unit with no
@@ -150,7 +150,7 @@ impl ColumnRows for StatsRows {
                 }));
             let run = head.state.start as usize..tail.state.end as usize;
             self.modifier_state
-                .extend_from_slice(&from.modifier_state[run]);
+                .extend(&from.modifier_state.as_slice()[run]);
         }
     }
 
@@ -180,7 +180,7 @@ impl StatsRows {
         });
         for (instance, state) in carried {
             let start = len(self.modifier_state.len());
-            self.modifier_state.extend_from_slice(state);
+            self.modifier_state.extend(state);
             self.modifiers.push(ModifierRow {
                 id: instance.id,
                 source: instance.source,
@@ -211,7 +211,7 @@ impl StatsRows {
 
     /// The script state of `held`.
     fn state(&self, held: &ModifierRow) -> &[StateValue] {
-        &self.modifier_state[held.state.start as usize..held.state.end as usize]
+        &self.modifier_state.as_slice()[held.state.start as usize..held.state.end as usize]
     }
 }
 

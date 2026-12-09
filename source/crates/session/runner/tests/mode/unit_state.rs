@@ -71,7 +71,7 @@ fn on_input(ctx, player, name, value) {
     let at = |hits: i64| {
         (
             vec![StateValue::Int(hits)],
-            vec![StateValue::Text("".into())],
+            vec![StateValue::Text(String::new())],
         )
     };
     assert_eq!(grunt(&game), at(2));

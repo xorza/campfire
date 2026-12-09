@@ -7320,69 +7320,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 35: Script state owns its values
-
-Area: The script host and the declarations. Removes: R7, R5, R6, R4.
-
-Files: `capabilities/core/script/src/scripts/state_value.rs`, `capabilities/core/script/src/scripts/state_decl/mod.rs`,
-`capabilities/core/script/src/scripts/state_decl/state_field_decl.rs`,
-`capabilities/core/script/src/scripts/state_decl/tests.rs`, `capabilities/core/script/src/scripts/script_value/mod.rs`,
-`capabilities/core/script/src/scripts/view/mod.rs`, `capabilities/stats/src/modifier_handle.rs`,
-`capabilities/core/units/src/units_call.rs`, `capabilities/core/units/src/units_column.rs`,
-`docs/design/02-engine-core.md`
-Needs: nothing
-It makes what a snapshot and a client hold of script state the value its type states, for every game; it stands first
-because the mode's and the workspace's batches build on the new `StateValue`.
-- [ ] `capabilities/core/script/src/scripts/state_value.rs:20-33`. Six variants hold `Arc<str>` or `Arc<[T]>` inside a
-  type that derives `Serialize` and `Deserialize` and that `UnitState<S>` carries into the snapshot and onto the wire,
-  so a write copies the payload for each holder and a read shares nothing. Target: `StateValue` with `String` and `Vec`
-  payloads; the defaults at `capabilities/core/script/src/scripts/state_decl/mod.rs:45-76` and each test's constructor
-  that names `Arc::from` become a `String`, a `vec!` or `.into()`, and those already `.into()` stand. Test: no golden
-  moves, as the serialized form is the same; `capabilities/core/script/src/scripts/state_decl/tests.rs:182,202` expect
-  `StateValue::IntList(vec![1, 2])` and `StateValue::TextList(Vec::new())`.
-- [ ] `capabilities/core/script/src/scripts/state_value.rs:20`. The derived `Clone` gives a `clone_from` that drops the
-  held buffer and allocates another, which an owned payload would pay at every copy. Target: the hand-written `Clone` of
-  `StateValue`. Test: in `capabilities/core/script/src/scripts/state_decl/tests.rs`, a
-  `StateValue::Text(String::with_capacity(16))` takes `StateValue::Text("wave".into())` by `clone_from` and holds
-  `"wave"` at the pointer its buffer had before; an `Int(1)` that takes a `Text("a")` equals `Text("a")`; a `TextList`
-  of two takes a list of one and holds that one.
-- [ ] `capabilities/stats/src/modifier_handle.rs:87-88`, `capabilities/core/units/src/units_call.rs:36`,
-  `capabilities/core/units/src/units_column.rs:169-175`. Two places copy state at each call: a spare modifier handle by
-  `clear` and `extend(state.cloned())`, and a unit's write by a clone of the written value for the view's row. Each is a
-  count with `Arc` and an allocation for each text and list with owned values (estimated from the code, not measured).
-  Target: a spare modifier handle copies by `clone_from` over the fields it holds, then truncates or extends;
-  `UnitsColumn::write` takes `&StateValue` and copies into the row's value by `clone_from`, and `UnitsCall::commit`
-  passes `&write.value` before it moves the write to the unit; the mode's working copies follow in the mode's batch.
-  Test: none new, as no value changes; the scripted matches hold each.
-- [ ] `capabilities/core/script/src/scripts/state_value.rs:52-90`,
-  `capabilities/core/script/src/scripts/state_decl/mod.rs:107-118`. `of_kind` clones the script's value at
-  `:59,:63,:76,:81,:89`: a list of n unit handles copies its array and boxes each handle twice, 2n allocations dropped
-  at once (estimated), at every write of a target list. Target: `ScriptValue::as_engine`, and `of_kind`, `num`, `text`,
-  `items` and the enum arm of `StateDecl::take` reading through `Dynamic::as_int`, `as_bool`, `read_lock::<T>`,
-  `as_immutable_string_ref` and `as_array_ref`; no signature outside the crate changes. Test: the sweep at
-  `capabilities/core/script/src/scripts/state_decl/tests.rs:151-175` holds every conversion; add to it that a list of
-  two units gives `UnitList` of their two ids in order and leaves the script's list with its two items.
-- [ ] `capabilities/core/script/src/scripts/state_decl/mod.rs:24,136`,
-  `capabilities/core/script/src/scripts/view/mod.rs:76-84,104-120`. The view finds an enum's texts by `Arc::ptr_eq` on
-  its members: each declaration read or built again adds an entry no line removes, and the entry keeps the old members
-  alive. Target: `members: Box<[Box<str>]>` in `StateDecl`, and `View::member_text(&self, member: &str)` over
-  `RefCell<BTreeMap<Box<str>, ScriptText>>`. Test: after `capabilities/core/script/src/scripts/state_decl/tests.rs:199`,
-  a second `StateDecl::enumeration` of the same members, built apart, reads member 1 as a text for which `same` holds
-  with the first declaration's; it does not hold today.
-- [ ] `capabilities/core/script/src/scripts/state_decl/mod.rs:148-221`,
-  `capabilities/core/script/src/scripts/state_decl/state_field_decl.rs:35-77`. Two types write `Serialize` and
-  `Deserialize` by hand around a twin struct and carry their refusals as strings made in the reader. Target:
-  `StateDeclError`, `TryFrom<DeclFields> for StateDecl`, `From<StateDecl> for DeclFields`, and the same pair for
-  `StateFieldDecl` over `FieldDeclFields`, each derived with `try_from` and `into`. Test: the texts at
-  `capabilities/core/script/src/scripts/state_decl/tests.rs:139,141` hold; add that `StateDecl::try_from` of the type
-  `int` with `values` of one member is `Err(StateDeclError::ValuesOfType(StateType::Int))`, and of the type `enum` with
-  no `values` is `Err(StateDeclError::EnumWithoutValues)`.
-- [ ] `docs/design/02-engine-core.md:288`. After *Declared script state*, the design holds no decision on what a state
-  value owns, and the doc comment at `capabilities/core/script/src/scripts/state_value.rs:17-19` states a sharing no
-  copy on disk or on a client has. Target: the bullets *Script state owns its texts and lists* and *A state value copies
-  into the buffer it replaces* as DECISIONS gives them, and the comment says the value is owned. Test: the `rules` test
-  of citations passes.
-
 ## Batch 36: Serde without rc
 
 Area: The workspace. Removes: R7.
@@ -10358,6 +10295,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 34, `GroundHeights::hit`'s test.** Built: the test of the ray `1e-7` below level asserts its hit, and the
   bound of `columns + rows + 4` slots is the walk's own, which panics past it in every build; the target's test
   counted the cells visited. Why: a count the test could read would be state kept for the test alone.
+- **Batch 35, the view's columns.** Built: besides the target, `StateBuffer` in
+  `capabilities/core/script/src/scripts/state_buffer.rs`, which the units' and the stats' columns hold their state
+  values in, and `UnitsColumn::read` reads its value in place. Why: each read that changes rows cleared both columns
+  and copied every unit's and every modifier's state again, a count with `Arc` and an allocation for each text and
+  list with owned values; the item named the two copies of a call and not these.
 
 ## Declined
 
@@ -10538,3 +10480,10 @@ Moves and renames alone, last so no other batch edits a file that moves.
   them: the cut's point is `from + way × share`, and with `way` near 10⁹ m an `f32` holds it to 64 m, several cells
   of a minimap. Refused: `f32` with the far end pulled in first, a second clip before the clip. Source: IEEE 754
   binary32 has 24 bits of significand, so its spacing at 10⁹ is 2⁶ (https://en.wikipedia.org/wiki/Single-precision_floating-point_format).
+- **A view's column keeps its state values across reads.** `StateBuffer` holds a column's values and a count of those
+  the running read added; `clear` zeroes the count and drops nothing, and a value added takes the place of the one
+  left there by `StateValue::clone_from`. Rows come in the order of the read before unless a unit came or went, so a
+  text lands in a text's buffer. Refused: `Vec::clear` and `extend_from_slice`, which free and allocate each text
+  and list at every read; one shared refill function for the buffer and a spare modifier handle, which truncates
+  where the buffer keeps its tail. Source: `Vec::clear` "has no effect on the allocated capacity of the vector" but
+  drops its values (https://doc.rust-lang.org/std/vec/struct.Vec.html#method.clear).

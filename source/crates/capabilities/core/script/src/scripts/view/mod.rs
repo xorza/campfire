@@ -1,7 +1,7 @@
 use std::cell::{Cell, Ref, RefCell, RefMut};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use bevy_ecs::world::World;
 use campfire_common::{PlayerSlot, Tick};
@@ -72,15 +72,9 @@ struct ViewFields {
     visibility: Visibility,
     /// The steps the running call's lists visited, which the host counts.
     charge: CallCharge,
-    /// The texts of each enum's members, by its declaration's members, made at its first read.
-    members: RefCell<Vec<MemberTexts>>,
-}
-
-/// An enum's members, and their texts as scripts read them.
-#[derive(Debug)]
-struct MemberTexts {
-    members: Arc<[Arc<str>]>,
-    texts: Box<[ScriptText]>,
+    /// The text of each enum member a script read, by the member, made at its first read: at
+    /// most the members the match's schemas declare.
+    members: RefCell<BTreeMap<Box<str>, ScriptText>>,
 }
 
 impl View {
@@ -102,21 +96,16 @@ impl View {
         }))
     }
 
-    /// The text of member `at` of the enum of `members`, made once for the match.
-    pub(crate) fn member_text(&self, members: &Arc<[Arc<str>]>, at: u8) -> ScriptText {
-        let mut known = self.0.members.borrow_mut();
-        let found = known
-            .iter()
-            .position(|known| Arc::ptr_eq(&known.members, members));
-        let place = found.unwrap_or_else(|| {
-            let texts = members.iter().map(|member| ScriptText::from(&**member));
-            known.push(MemberTexts {
-                members: Arc::clone(members),
-                texts: texts.collect(),
-            });
-            known.len() - 1
-        });
-        known[place].texts[usize::from(at)].clone()
+    /// The text of `member`, an enum's, as a script reads it: one text for the match, whichever
+    /// enum or declaration names the member.
+    pub(crate) fn member_text(&self, member: &str) -> ScriptText {
+        let mut texts = self.0.members.borrow_mut();
+        if let Some(text) = texts.get(member) {
+            return text.clone();
+        }
+        let text = ScriptText::from(member);
+        texts.insert(member.into(), text.clone());
+        text
     }
 
     /// The steps of the running call's lists, a step for each row a list visits.

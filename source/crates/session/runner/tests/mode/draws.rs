@@ -44,7 +44,7 @@ fn take_input(ctx, player, name, value) {
     let second = draw(&mut mode_sequence(&game));
     assert_eq!(
         Mode::field(&game, "kind"),
-        StateValue::Text(format!("{first}{second}").into())
+        StateValue::Text(format!("{first}{second}"))
     );
     assert_eq!(Mode::failures(&mut game), []);
     // A chance of 0 never comes true, and one of 1 always does.

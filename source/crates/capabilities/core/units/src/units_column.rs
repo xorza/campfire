@@ -4,7 +4,7 @@ use bevy_ecs::query::ROQueryItem;
 use bevy_ecs::world::World;
 use campfire_script::{
     AnyKeptRows, ApiError, Audience, Checked, ColumnRows, KeptRows, RowFill, RunMove, ScriptValue,
-    StateField, StateSchema, StateValue, View, ViewColumn,
+    StateBuffer, StateField, StateSchema, StateValue, View, ViewColumn,
 };
 use campfire_values::{NameId, Team, UnitType};
 
@@ -39,7 +39,7 @@ pub(crate) struct UnitsColumn {
 #[derive(Debug, Default, PartialEq)]
 struct StateRows {
     rows: Vec<Range<u32>>,
-    values: Vec<StateValue>,
+    values: StateBuffer,
 }
 
 impl ViewColumn for UnitsColumn {
@@ -79,7 +79,7 @@ impl ColumnRows for StateRows {
         self.rows
             .extend(from.rows[rows].iter().map(|run| moved.of(run)));
         self.values
-            .extend_from_slice(&from.values[first as usize..end as usize]);
+            .extend(&from.values.as_slice()[first as usize..end as usize]);
     }
 
     fn len(&self) -> usize {
@@ -112,7 +112,7 @@ impl UnitsColumn {
             );
             for place in schema.places() {
                 let values = classes[place.audience.index()].1;
-                rows.values.push(values[place.at].clone());
+                rows.values.push(&values[place.at]);
             }
         }
         rows.rows.push(start..len(rows.values.len()));
@@ -148,13 +148,14 @@ impl UnitsColumn {
         unit_type: UnitType,
         field: StateField,
     ) -> ScriptValue {
-        let value = view
-            .column(|column: &Self| {
-                let rows = column.rows.now();
-                rows.values[rows.rows[row].start as usize + field.index()].clone()
-            })
-            .expect("a view of units has their state");
-        Self::schema(view, unit_type, |schema| schema.read(field, &value, view))
+        view.column(|column: &Self| {
+            let rows = column.rows.now();
+            let value = &rows.values.as_slice()[rows.rows[row].start as usize + field.index()];
+            let schema = column.book.schema(unit_type);
+            let schema = schema.expect("a unit's type is the match's");
+            schema.read(field, value, view)
+        })
+        .expect("a view of units has their state")
     }
 
     /// The first value of `field` of `unit_type`, as a script reads it.
@@ -166,11 +167,11 @@ impl UnitsColumn {
 
     /// Writes `value` to `field` of the unit in row `row`, as a call's write applies to the
     /// unit's state too, so a later call of the stage reads it.
-    pub(crate) fn write(view: &View, row: usize, field: StateField, value: StateValue) {
+    pub(crate) fn write(view: &View, row: usize, field: StateField, value: &StateValue) {
         view.write_rows(|column: &mut Self| {
             let rows = column.rows.now_mut();
             let start = rows.rows[row].start as usize;
-            rows.values[start + field.index()] = value;
+            rows.values.as_mut_slice()[start + field.index()].clone_from(value);
         });
     }
 

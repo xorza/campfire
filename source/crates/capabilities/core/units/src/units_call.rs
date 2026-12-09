@@ -33,7 +33,7 @@ impl CallExtension for UnitsCall {
         let view = world.non_send::<View>().clone();
         for write in self.writes.drain(..) {
             if let Some(row) = view.row_index(write.id) {
-                UnitsColumn::write(&view, row, write.field, write.value.clone());
+                UnitsColumn::write(&view, row, write.field, &write.value);
             }
             match world.entity_of(write.id) {
                 Some(entity) => UnitStates::write(world, entity, write.place, write.value),

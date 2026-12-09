@@ -1,9 +1,8 @@
 use std::str::FromStr;
-use std::sync::Arc;
 
 use campfire_math::{Num, Vec3};
-use serde::de::Error;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 use crate::scripts::error::{ApiError, Checked};
 use crate::scripts::script_value::ScriptValue;
@@ -15,13 +14,27 @@ pub(crate) mod state_field_decl;
 pub(crate) mod state_schema;
 
 /// A declared field of script state: its type, its first value, which is of its type, and for an
-/// enum, its members. Script state is declared, never invented at run time.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// enum, its members. Script state is declared, never invented at run time. It reads from its
+/// fields as data writes them through `TryFrom` alone, so a default not of its field's type fails
+/// to read, where the data enters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "DeclFields", into = "DeclFields")]
 pub struct StateDecl {
     kind: StateType,
     initial: StateValue,
     /// An enum's members, in the order data gives them; empty for another type.
-    members: Arc<[Arc<str>]>,
+    members: Box<[Box<str>]>,
+}
+
+/// Why a field's keys declare no field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum StateDeclError {
+    #[error("an enum with no `values`")]
+    EnumWithoutValues,
+    #[error("`values` of the type {0:?}")]
+    ValuesOfType(StateType),
+    #[error("a default not of the type {0:?}, or members none or given twice")]
+    DefaultOrMembers(StateType),
 }
 
 /// A default as data writes it: the field's type turns it into its first value.
@@ -42,14 +55,14 @@ impl StateDecl {
             (StateType::Int, None) => StateValue::Int(0),
             (StateType::Num, None) => StateValue::Num(Num::ZERO),
             (StateType::Bool, None) => StateValue::Bool(false),
-            (StateType::String, None) => StateValue::Text(Arc::from("")),
+            (StateType::String, None) => StateValue::Text(String::new()),
             (StateType::Unit, None) => StateValue::Unit(None),
-            (StateType::UnitList, None) => StateValue::UnitList(Arc::from([])),
+            (StateType::UnitList, None) => StateValue::UnitList(Vec::new()),
             (StateType::Vec, None) => StateValue::Vec(Vec3::ZERO),
-            (StateType::IntList, None) => StateValue::IntList(Arc::from([])),
-            (StateType::NumList, None) => StateValue::NumList(Arc::from([])),
-            (StateType::BoolList, None) => StateValue::BoolList(Arc::from([])),
-            (StateType::StringList, None) => StateValue::TextList(Arc::from([])),
+            (StateType::IntList, None) => StateValue::IntList(Vec::new()),
+            (StateType::NumList, None) => StateValue::NumList(Vec::new()),
+            (StateType::BoolList, None) => StateValue::BoolList(Vec::new()),
+            (StateType::StringList, None) => StateValue::TextList(Vec::new()),
             (StateType::Int, Some(StateDefault::Int(value))) => StateValue::Int(value),
             (StateType::Num, Some(StateDefault::Int(value))) => {
                 StateValue::Num(Num::from_int(value)?)
@@ -58,22 +71,20 @@ impl StateDecl {
                 StateValue::Num(Num::from_str(&text).ok()?)
             }
             (StateType::Bool, Some(StateDefault::Bool(value))) => StateValue::Bool(value),
-            (StateType::String, Some(StateDefault::Text(text))) => {
-                StateValue::Text(Arc::from(text))
-            }
+            (StateType::String, Some(StateDefault::Text(text))) => StateValue::Text(text),
             _ => return None,
         };
         Some(Self {
             kind,
             initial,
-            members: Arc::from([]),
+            members: Box::default(),
         })
     }
 
     /// An enum field of `members`, which starts at `default`, or at its first member without one;
     /// `None` with no member, a member given twice, or a default that is no member.
     pub fn enumeration(members: Vec<String>, default: Option<StateDefault>) -> Option<Self> {
-        let members: Arc<[Arc<str>]> = members.into_iter().map(Arc::from).collect();
+        let members: Box<[Box<str>]> = members.into_iter().map(String::into).collect();
         let unique = members
             .iter()
             .enumerate()
@@ -108,10 +119,9 @@ impl StateDecl {
         if self.kind != StateType::Enum {
             return StateValue::from_value(self.kind, value);
         }
-        let text = value
-            .clone()
-            .into_text()
-            .ok_or_else(|| ApiError::WrongStateType.fail())?;
+        let Ok(text) = value.as_engine().as_immutable_string_ref() else {
+            return Err(ApiError::WrongStateType.fail().into());
+        };
         let member = self
             .members
             .iter()
@@ -130,10 +140,10 @@ impl StateDecl {
     }
 
     /// `value`, a value of the field, as a script sees it: an enum's member as its text, which
-    /// `view` keeps for each enum, and any other as `StateValue::to_value` gives it.
+    /// `view` keeps for each member, and any other as `StateValue::to_value` gives it.
     pub fn read(&self, value: &StateValue, view: &View) -> ScriptValue {
         match value {
-            StateValue::Member(at) => ScriptValue::of(view.member_text(&self.members, *at)),
+            StateValue::Member(at) => ScriptValue::of(view.member_text(self.member(*at))),
             value => value.to_value(view),
         }
     }
@@ -141,26 +151,6 @@ impl StateDecl {
     /// The text of member `at` of the field, an enum.
     pub fn member(&self, at: u8) -> &str {
         &self.members[usize::from(at)]
-    }
-
-    /// `new`, or for an enum `enumeration` of `members`, as a read takes it: members of another
-    /// type, or a default not of the type, fail it.
-    pub fn of<E: Error>(
-        kind: StateType,
-        default: Option<StateDefault>,
-        members: Option<Vec<String>>,
-    ) -> Result<Self, E> {
-        let decl = match (kind, members) {
-            (StateType::Enum, Some(members)) => Self::enumeration(members, default),
-            (StateType::Enum, None) => return Err(E::custom("an enum with no `values`")),
-            (_, Some(_)) => return Err(E::custom(format!("`values` of the type {kind:?}"))),
-            (_, None) => Self::new(kind, default),
-        };
-        decl.ok_or_else(|| {
-            E::custom(format!(
-                "a default not of the type {kind:?}, or members none or given twice"
-            ))
-        })
     }
 }
 
@@ -176,16 +166,44 @@ pub(crate) struct DeclFields {
     pub(crate) values: Option<Vec<String>>,
 }
 
-impl StateDecl {
-    /// Its fields as data writes them: its first value as its default, but of a type that takes
-    /// none, and an enum's members, which `of` reads back to it.
-    pub(crate) fn fields(&self) -> DeclFields {
-        let default = match &self.initial {
-            StateValue::Int(value) => Some(StateDefault::Int(*value)),
+/// `StateDecl::new`, or for an enum `StateDecl::enumeration` of its `values`: members of another
+/// type, or a default not of the type, fail it.
+impl TryFrom<DeclFields> for StateDecl {
+    type Error = StateDeclError;
+
+    fn try_from(fields: DeclFields) -> Result<Self, StateDeclError> {
+        let DeclFields {
+            kind,
+            default,
+            values,
+        } = fields;
+        let decl = match (kind, values) {
+            (StateType::Enum, Some(members)) => Self::enumeration(members, default),
+            (StateType::Enum, None) => return Err(StateDeclError::EnumWithoutValues),
+            (_, Some(_)) => return Err(StateDeclError::ValuesOfType(kind)),
+            (_, None) => Self::new(kind, default),
+        };
+        decl.ok_or(StateDeclError::DefaultOrMembers(kind))
+    }
+}
+
+/// Its first value as its default, but of a type that takes none, and an enum's members, which
+/// read back to it.
+impl From<StateDecl> for DeclFields {
+    fn from(decl: StateDecl) -> Self {
+        let StateDecl {
+            kind,
+            initial,
+            members,
+        } = decl;
+        let default = match initial {
+            StateValue::Int(value) => Some(StateDefault::Int(value)),
             StateValue::Num(value) => Some(StateDefault::Text(value.to_string())),
-            StateValue::Bool(value) => Some(StateDefault::Bool(*value)),
-            StateValue::Text(text) => Some(StateDefault::Text(text.to_string())),
-            StateValue::Member(at) => Some(StateDefault::Text(self.member(*at).to_owned())),
+            StateValue::Bool(value) => Some(StateDefault::Bool(value)),
+            StateValue::Text(text) => Some(StateDefault::Text(text)),
+            StateValue::Member(at) => {
+                Some(StateDefault::Text(members[usize::from(at)].to_string()))
+            }
             StateValue::Unit(_)
             | StateValue::UnitList(_)
             | StateValue::Vec(_)
@@ -194,31 +212,13 @@ impl StateDecl {
             | StateValue::BoolList(_)
             | StateValue::TextList(_) => None,
         };
-        let values = (self.kind == StateType::Enum)
-            .then(|| self.members.iter().map(ToString::to_string).collect());
-        DeclFields {
-            kind: self.kind,
-            default,
-            values,
-        }
-    }
-}
-
-impl Serialize for StateDecl {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.fields().serialize(serializer)
-    }
-}
-
-/// A default not of its field's type fails to read, where the data enters.
-impl<'de> Deserialize<'de> for StateDecl {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let DeclFields {
+        let values = (kind == StateType::Enum)
+            .then(|| members.into_vec().into_iter().map(String::from).collect());
+        Self {
             kind,
             default,
             values,
-        } = DeclFields::deserialize(deserializer)?;
-        Self::of::<D::Error>(kind, default, values)
+        }
     }
 }
 

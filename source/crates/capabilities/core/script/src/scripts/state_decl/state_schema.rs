@@ -194,7 +194,7 @@ mod tests {
         assert!(!schema.holds(Audience::Owner, &ints[..1]));
         let mixed = [ints[0].clone(), StateValue::Bool(true)];
         assert!(!schema.holds(Audience::Owner, &mixed));
-        assert!(schema.holds(Audience::Team, &[StateValue::Text("".into())]));
+        assert!(schema.holds(Audience::Team, &[StateValue::Text(String::new())]));
         assert!(schema.holds(Audience::All, &[]));
         assert!(!schema.holds(Audience::All, &ints[..1]));
     }
