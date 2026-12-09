@@ -11,9 +11,9 @@ mod app_component_ext;
 mod authoritative_tick;
 #[cfg(feature = "internals")]
 pub mod bench;
-mod client_replication_plugin;
+mod client_bridge_plugin;
+mod client_receive_plugin;
 mod client_replication_plugins;
-mod client_replicon_plugin;
 mod component_codec;
 mod component_registration;
 mod component_registrator;
@@ -32,6 +32,8 @@ mod deferred_entity_commands;
 mod delayed_despawn;
 mod despawn;
 mod disable_replicate_hierarchy;
+#[cfg(test)]
+mod end_to_end;
 #[cfg(feature = "internals")]
 mod fixtures;
 mod hello_channel;
@@ -54,6 +56,7 @@ mod persistent;
 mod pre_spawned;
 mod pre_spawned_plugin;
 mod pre_spawned_receiver;
+mod pre_spawned_receiver_plugin;
 mod pre_spawned_systems;
 mod receive_faults;
 mod remote_parent;
@@ -77,8 +80,8 @@ mod room_plugin;
 mod rooms;
 mod sender_hello;
 mod sent_marker;
+mod server_bridge_plugin;
 mod server_replication_plugins;
-mod server_replicon_plugin;
 mod server_send_plugin;
 mod shared_component_registration_plugin;
 mod visibility_bits;

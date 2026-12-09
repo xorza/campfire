@@ -2,11 +2,14 @@
 //!
 //! `integration/replication/<send or receive>_<insert or update>_…`: the server's or the client's
 //! update for a frame that replicates `ENTITIES` entities, each timed alone, their throughput the
-//! entities.
+//! entities. A case named `…_rooms_…` deals the entities over a room for each client and gives
+//! each a prediction target, so it times what this crate adds to Replicon: the filters and the
+//! marker of a predicted entity.
 use core::time::Duration;
 use std::time::Instant;
 
 use bevy_ecs::query::With;
+use bevy_replicon::prelude::Remote;
 use campfire_measure::{Kind, Scale};
 use campfire_net_connection::NetworkTarget;
 use campfire_net_stepper::Stepper;
@@ -16,10 +19,16 @@ use criterion::Criterion;
 use crate::fixtures::protocol::CompSimple;
 use crate::fixtures::replication_stack::ReplicationStack;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
+use crate::predicted::Predicted;
+use crate::replication_target::PredictionTarget;
 use crate::replication_target::Replicate;
+use crate::room_allocator::RoomAllocator;
+use crate::room_id::RoomId;
+use crate::rooms::Rooms;
 
 const ENTITIES: usize = 1000;
 const CLIENTS: [usize; 6] = [0, 1, 2, 4, 8, 16];
+const ROOM_CLIENTS: usize = 4;
 
 /// The app whose update a case times.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,12 +46,23 @@ enum Change {
     Update,
 }
 
+/// Who receives the entities.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Audience {
+    /// Each client receives every entity.
+    All,
+    /// Each client is alone in a room, and the entities are dealt over the rooms in turn, each
+    /// with a prediction target: a client receives those of its room, as predicted ones.
+    Rooms,
+}
+
 /// One timed update.
 #[derive(Clone, Copy, Debug)]
 struct Case {
     clients: usize,
     change: Change,
     side: Side,
+    audience: Audience,
 }
 
 /// Runs each case of the crate whose id criterion's filter takes.
@@ -58,6 +78,7 @@ fn updates(criterion: &mut Criterion) {
             clients,
             change: Change::Insert,
             side: Side::Server,
+            audience: Audience::All,
         };
         group.bench_function(
             campfire_measure::case("send_insert", clients, "client"),
@@ -74,15 +95,100 @@ fn updates(criterion: &mut Criterion) {
             clients: 1,
             change,
             side,
+            audience: Audience::All,
         };
         group.bench_function(campfire_measure::case(name, 1, "client"), |bencher| {
             bencher.iter_custom(|iters| case.time(iters));
         });
     }
+    for (name, case) in Case::ROOMS {
+        group.bench_function(
+            campfire_measure::case(name, ROOM_CLIENTS, "client"),
+            |bencher| bencher.iter_custom(|iters| case.time(iters)),
+        );
+    }
     group.finish();
 }
 
 impl Case {
+    /// The cases of `Audience::Rooms`, by their names.
+    const ROOMS: [(&'static str, Self); 3] = [
+        (
+            "send_insert_rooms",
+            Self::rooms(Change::Insert, Side::Server),
+        ),
+        (
+            "send_update_rooms",
+            Self::rooms(Change::Update, Side::Server),
+        ),
+        (
+            "receive_insert_rooms",
+            Self::rooms(Change::Insert, Side::Client),
+        ),
+    ];
+
+    const fn rooms(change: Change, side: Side) -> Self {
+        Self {
+            clients: ROOM_CLIENTS,
+            change,
+            side,
+            audience: Audience::Rooms,
+        }
+    }
+
+    /// Spawns the case's entities on the server, each with the value `spawned`.
+    fn spawn(self, stepper: &mut Stepper<ReplicationStack>, spawned: f32) {
+        let replicated = (
+            CompSimple(spawned),
+            Replicate::to_clients(NetworkTarget::All),
+        );
+        match self.audience {
+            Audience::All => {
+                let world = stepper.server_world_mut();
+                world.spawn_batch(vec![replicated; ENTITIES]);
+            }
+            Audience::Rooms => {
+                let rooms: Vec<RoomId> = (0..self.clients)
+                    .map(|client| {
+                        let link = stepper.client_of_entity(client);
+                        let world = stepper.server_world_mut();
+                        let room = world.resource_mut::<RoomAllocator>().allocate();
+                        world.entity_mut(link).insert(Rooms::single(room));
+                        room
+                    })
+                    .collect();
+                let entities: Vec<_> = (0..ENTITIES)
+                    .map(|entity| {
+                        (
+                            replicated.clone(),
+                            PredictionTarget::to_clients(NetworkTarget::All),
+                            Rooms::single(rooms[entity % rooms.len()]),
+                        )
+                    })
+                    .collect();
+                stepper.server_world_mut().spawn_batch(entities);
+            }
+        }
+    }
+
+    /// The entities `client` receives, and how many of them as predicted ones.
+    fn due(self, client: usize) -> Received {
+        match self.audience {
+            Audience::All => Received {
+                entities: ENTITIES,
+                predicted: 0,
+            },
+            Audience::Rooms => {
+                let entities =
+                    ENTITIES / self.clients + usize::from(client < ENTITIES % self.clients);
+                Received {
+                    entities,
+                    predicted: entities,
+                }
+            }
+        }
+    }
+
     /// The total time of `iters` timed updates, each on a fresh stepper.
     fn time(self, iters: u64) -> Duration {
         let mut elapsed = Duration::ZERO;
@@ -95,14 +201,7 @@ impl Case {
                 Change::Insert => 0.0,
                 Change::Update => 1.0,
             };
-            let entities = vec![
-                (
-                    CompSimple(spawned),
-                    Replicate::to_clients(NetworkTarget::All)
-                );
-                ENTITIES
-            ];
-            stepper.server_world_mut().spawn_batch(entities);
+            self.spawn(&mut stepper, spawned);
             if self.change == Change::Update {
                 stepper.frame_step(PROPAGATION_FRAMES);
                 let world = stepper.server_world_mut();
@@ -127,14 +226,54 @@ impl Case {
                     elapsed += start.elapsed();
                 }
                 let world = client_app.world_mut();
-                let replicated = world
-                    .query::<&CompSimple>()
-                    .iter(world)
-                    .filter(|component| component.0 == 0.0)
-                    .count();
-                assert_eq!(replicated, ENTITIES, "the frame replicates every entity");
+                let received = Received {
+                    entities: world
+                        .query_filtered::<&CompSimple, With<Remote>>()
+                        .iter(world)
+                        .filter(|component| component.0 == 0.0)
+                        .count(),
+                    predicted: world
+                        .query_filtered::<(), (With<Remote>, With<Predicted>)>()
+                        .iter(world)
+                        .count(),
+                };
+                assert_eq!(
+                    received,
+                    self.due(client),
+                    "the frame replicates to client {client} what it is due"
+                );
             }
         }
         elapsed
+    }
+}
+
+/// What a client holds of the server's entities after the timed frame.
+#[derive(Debug, PartialEq, Eq)]
+struct Received {
+    /// The entities whose component holds the timed frame's value.
+    entities: usize,
+    /// Those that came as predicted ones.
+    predicted: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each case of the rooms replicates to each of its 4 clients its room's 250 of the 1000
+    /// entities, as predicted ones, and none of another room's: `Case::time` asserts it.
+    #[test]
+    fn a_rooms_case_replicates_to_each_client_its_rooms_entities() {
+        for (_, case) in Case::ROOMS {
+            assert_eq!(
+                [0, 3].map(|client| case.due(client)),
+                [250, 250].map(|entities| Received {
+                    entities,
+                    predicted: entities
+                })
+            );
+            case.time(1);
+        }
     }
 }

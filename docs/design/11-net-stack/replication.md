@@ -129,8 +129,11 @@ visibility.
   Entities 1.6.1 moved its predicted spawns into the prediction loop for the same reason.
 - **An unmatched pre-spawn expires when the server's applied state reaches its tick.** Replicon
   applies a mutate message only after its update tick, and sends one on each send, so the latest
-  completed confirmed tick means that each entity the server spawned through its tick is here.
-  Refused: a timer, which despawns too early under a long send interval and RTT, and so makes a
+  completed confirmed tick means that each entity the server spawned through its tick is here. A
+  client lists each pre-spawn it makes, with a link or before one, and a link's end expires them
+  all, as no later state of that server reaches their ticks; a server lists none and keeps its
+  own. Refused: a list of the pre-spawns made under a link alone, which left one made before the
+  link with no expiry; a timer, which despawns too early under a long send interval and RTT, and so makes a
   duplicate. Source: Netcode for Entities destroys an unclassified predicted spawn when the
   client's interpolation tick reaches its spawn tick, and its `ClientTickRate` docs note that
   snapshot congestion can make that too early, which a completed confirmed tick is not.

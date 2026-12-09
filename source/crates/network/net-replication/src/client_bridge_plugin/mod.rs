@@ -27,9 +27,9 @@ use crate::replicon_channel_map::RepliconChannelMap;
 /// the transport, and a message names server entities through Replicon's `ServerEntityMap`, with no
 /// copy for each link (11-net-stack/api.md, Only a client maps the entities a message names).
 #[derive(Debug)]
-pub(crate) struct ClientRepliconPlugin;
+pub(crate) struct ClientBridgePlugin;
 
-impl Plugin for ClientRepliconPlugin {
+impl Plugin for ClientBridgePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ConfirmedTickMap>();
         app.add_observer(ConfirmedTickMap::record_authoritative_tick);
@@ -87,7 +87,7 @@ impl Plugin for ClientRepliconPlugin {
     }
 }
 
-impl ClientRepliconPlugin {
+impl ClientBridgePlugin {
     /// Maps each mutate tick Replicon confirms this frame to the tick it confirms, once.
     fn sync_last_confirmed_tick(
         mut confirmed: MessageReader<'_, '_, MutateTickReceived>,

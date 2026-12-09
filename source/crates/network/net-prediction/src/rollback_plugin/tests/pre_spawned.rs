@@ -130,12 +130,10 @@ fn a_link_scoped_signature_matches_only_on_that_link() {
     assert_eq!(client_0_mapped, client_0_pre_spawn);
     assert_ne!(client_1_mapped, client_1_pre_spawn);
     assert!(
-        stepper
+        !stepper
             .server_world()
-            .resource::<PreSpawnedReceiver>()
-            .unmatched()
-            .is_empty(),
-        "authoritative sender pre-spawns should not enter the receiver timeout ledger"
+            .contains_resource::<PreSpawnedReceiver>(),
+        "a server lists no pre-spawn"
     );
 }
 

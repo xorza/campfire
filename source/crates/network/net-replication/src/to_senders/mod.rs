@@ -24,3 +24,6 @@ impl VisibilityFilter for ToSenders {
         sender.is_some()
     }
 }
+
+#[cfg(test)]
+mod tests;

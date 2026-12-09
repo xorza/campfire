@@ -5,7 +5,7 @@ use campfire_math::TickRate;
 use campfire_net_messages::internals::MessagesStack;
 use campfire_net_stepper::Stack;
 
-use crate::client_replication_plugin::ClientReplicationPlugin;
+use crate::client_receive_plugin::ClientReceivePlugin;
 use crate::client_replication_plugins::ClientReplicationPlugins;
 use crate::control_plugin::ControlPlugin;
 use crate::fixtures::protocol::ReplicationProtocolPlugin;
@@ -38,7 +38,7 @@ impl Stack for ReplicationStack {
     fn add_client(&self, app: &mut App, client: usize, tick_rate: TickRate) {
         MessagesStack.add_client(app, client, tick_rate);
         Self::add_shared(app);
-        if !app.is_plugin_added::<ClientReplicationPlugin>() {
+        if !app.is_plugin_added::<ClientReceivePlugin>() {
             app.add_plugins(ClientReplicationPlugins);
         }
     }

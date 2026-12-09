@@ -13,6 +13,8 @@ use crate::fixtures::protocol::CompA;
 use crate::fixtures::replication_stack::ReplicationStack;
 use crate::fixtures::steps::ClientCopies;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
+use crate::pre_spawned::PreSpawned;
+use crate::pre_spawned_receiver::PreSpawnedReceiver;
 use crate::replication_target::Replicate;
 
 /// A client that disconnects despawns each entity it received, one it holds disabled among
@@ -42,6 +44,23 @@ fn a_disconnect_despawns_the_received_entities_of_its_client_alone() {
     assert!(stepper.client_world(0).get_entity(copies[0]).is_ok());
     assert!(stepper.client_world(1).get_entity(copies[1]).is_err());
     assert!(stepper.client_world(1).get_entity(riding).is_err());
+}
+
+/// A client that disconnects despawns the entities it pre-spawned that no entity of its server
+/// matched: no later state of that server reaches their tick.
+#[test]
+fn a_disconnect_despawns_the_unmatched_pre_spawns() {
+    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let pre_spawned = stepper.client_fixed_update(0, |world| world.spawn(PreSpawned::new(1)).id());
+    let tick = stepper.client_tick(0);
+    let receiver = stepper.client_world(0).resource::<PreSpawnedReceiver>();
+    assert_eq!(receiver.unmatched, [(tick, pre_spawned)]);
+
+    stepper.disconnect(0);
+    stepper.frame_step(PROPAGATION_FRAMES);
+    assert!(stepper.client_world(0).get_entity(pre_spawned).is_err());
+    let receiver = stepper.client_world(0).resource::<PreSpawnedReceiver>();
+    assert_eq!(receiver.unmatched, []);
 }
 
 /// A `Persistent` marker on a received entity exempts only that entity from disconnect cleanup,

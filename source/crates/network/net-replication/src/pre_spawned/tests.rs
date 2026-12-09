@@ -3,19 +3,18 @@ use bevy_ecs::entity_disabling::Disabled;
 use bevy_replicon::client::confirm_history::ConfirmHistory;
 use bevy_replicon::prelude::{RepliconTick, Signature};
 use campfire_math::TickRate;
-use campfire_net_connection::Client;
-use campfire_net_connection::Connected;
-use campfire_net_connection::RemoteId;
-use campfire_net_core::PeerId;
+use campfire_net_despawns::DespawnReplicated;
 use campfire_net_timeline::internals::TestTimelinePlugins;
 
 use super::*;
+use crate::confirmed_tick_map::ConfirmedTickMap;
 use crate::fixtures::protocol::CompA;
 use crate::pre_spawned_plugin::PreSpawnedPlugin;
 use crate::pre_spawned_receiver::PreSpawnedReceiver;
-use crate::replication_receiver::ReplicationReceiver;
+use crate::pre_spawned_receiver_plugin::PreSpawnedReceiverPlugin;
 
-fn app() -> App {
+/// A world of the shared plugins alone, as a server's.
+fn server_app() -> App {
     let mut app = App::new();
     app.add_plugins(TestTimelinePlugins {
         tick_rate: TickRate::try_from(100).unwrap(),
@@ -25,13 +24,12 @@ fn app() -> App {
     app
 }
 
-fn connect_receiver(app: &mut App) {
-    app.world_mut().spawn((
-        Client,
-        RemoteId(PeerId::Server),
-        Connected,
-        ReplicationReceiver,
-    ));
+/// A client's world, which lists its pre-spawns.
+fn app() -> App {
+    let mut app = server_app();
+    app.init_resource::<ConfirmedTickMap>();
+    app.add_plugins(PreSpawnedReceiverPlugin);
+    app
 }
 
 #[derive(Resource, Default)]
@@ -59,24 +57,28 @@ fn pre_spawn_at(app: &mut App, ticks: u32, bundle: impl Bundle + Clone) -> Entit
     spawned[0]
 }
 
-/// A receiver's pre-spawn made in `FixedMain` at tick 3 is listed at 3 for its expiry.
+/// A client's pre-spawn made in `FixedMain` at tick 3 is listed at 3 for its expiry, with no
+/// link as with one: a link that comes later expires it as its state reaches the tick.
 #[test]
 fn a_client_pre_spawn_is_listed_for_its_life() {
     let mut app = app();
-    connect_receiver(&mut app);
     let pre_spawned = pre_spawn_at(&mut app, 3, PreSpawned::new(1));
+    assert!(app.world().get::<Signature>(pre_spawned).is_some());
 
     let receiver = app.world().resource::<PreSpawnedReceiver>();
     assert_eq!(receiver.unmatched, [(NetTick(3), pre_spawned)]);
+
+    DespawnReplicated.apply(app.world_mut().entity_mut(pre_spawned));
+    let receiver = app.world().resource::<PreSpawnedReceiver>();
+    assert_eq!(receiver.unmatched, []);
 }
 
-/// A receiver's pre-spawn outside `FixedMain` has no simulated tick, so a rollback could despawn
+/// A client's pre-spawn outside `FixedMain` has no simulated tick, so a rollback could despawn
 /// it with no replay that makes it again.
 #[test]
 #[should_panic(expected = "outside FixedMain, where no tick is simulated")]
-fn a_receiver_pre_spawn_outside_fixed_main_panics() {
+fn a_client_pre_spawn_outside_fixed_main_panics() {
     let mut app = app();
-    connect_receiver(&mut app);
     app.world_mut().spawn(PreSpawned::new(1));
 }
 
@@ -131,17 +133,16 @@ fn a_default_hash_outside_fixed_main_panics() {
     app.world_mut().spawn(PreSpawned::default());
 }
 
-/// A world with no connected client receiver, as an authoritative server, gives a pre-spawn
-/// its signature but no bookkeeping, and takes an explicit hash outside `FixedMain`.
+/// A server gives a pre-spawn its signature and lists none, as it keeps the entities it
+/// pre-spawns, and takes an explicit hash outside `FixedMain`.
 #[test]
-fn pre_spawns_without_a_client_receiver_are_not_lifecycle_tracked() {
-    let mut app = app();
+fn a_server_signs_its_pre_spawns_and_lists_none() {
+    let mut app = server_app();
     let pre_spawned = app.world_mut().spawn(PreSpawned::new(1)).id();
     app.update();
 
     assert!(app.world().get::<Signature>(pre_spawned).is_some());
-    let receiver = app.world().resource::<PreSpawnedReceiver>();
-    assert!(receiver.unmatched.is_empty());
+    assert!(!app.world().contains_resource::<PreSpawnedReceiver>());
 }
 
 /// The first confirmation of a receiver's pre-spawn is its match: it leaves the unmatched ones
@@ -151,7 +152,6 @@ fn pre_spawns_without_a_client_receiver_are_not_lifecycle_tracked() {
 fn a_matched_pre_spawn_leaves_the_unmatched_and_gives_up_its_signature() {
     for disabled in [false, true] {
         let mut app = app();
-        connect_receiver(&mut app);
         let pre_spawned = pre_spawn_at(&mut app, 3, PreSpawned::new(1));
         let world = app.world_mut();
         assert!(world.get::<Signature>(pre_spawned).is_some());

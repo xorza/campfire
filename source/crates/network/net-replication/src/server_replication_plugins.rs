@@ -3,7 +3,7 @@ use bevy_replicon::server::ServerPlugin;
 
 use crate::hierarchy_send_plugin::HierarchySendPlugin;
 use crate::inheritance_plugin::InheritancePlugin;
-use crate::server_replicon_plugin::ServerRepliconPlugin;
+use crate::server_bridge_plugin::ServerBridgePlugin;
 use crate::server_send_plugin::ServerSendPlugin;
 
 /// A server's replication, on [`ReplicationPlugins`](crate::ReplicationPlugins): Replicon's
@@ -26,7 +26,7 @@ impl PluginGroup for ServerReplicationPlugins {
                 track_mutate_messages: true,
                 ..Default::default()
             })
-            .add(ServerRepliconPlugin)
+            .add(ServerBridgePlugin)
             .add(ServerSendPlugin)
             .add(HierarchySendPlugin)
             .add(InheritancePlugin)

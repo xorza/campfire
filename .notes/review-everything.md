@@ -7317,33 +7317,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 25: Replication on Replicon
-
-Area: Networking. Removes: R2, R4.
-
-Files:
-`network/net-replication/src/{client_replicon_plugin,client_replication_plugin,server_replicon_plugin,server_send_plugin,app_filter_ext,detached_bit,visibility_bits,control_plugin,network_visibility_plugin,despawn,delayed_despawn,confirmed_tick_map,component_registration,hierarchy_send_plugin,hierarchy,interpolation_yield,controlled_by,inheritance_plugin,pre_spawned_plugin,pre_spawned_receiver,deferred_entity_commands,replication_target}`,
-`network/net-interpolation/src/interpolation_plugin/mod.rs:77-89`,
-`network/net/src/sim_server/data_filter/mod.rs:288`, `docs/design/11-net-stack/replication.md`,
-`docs/design/10-replication-audiences.md`
-Needs: nothing
-- [ ] `pre_spawned_plugin.rs:66-85,103`,
-  `network/net-replication/src/client_replicon_plugin/mod.rs:145-147,225,238-243`, `pre_spawned_receiver.rs:56-68`.
-  (the two leaks suspected) A pre-spawn made while a client has no link gets no expiry; the unmatched pre-spawns at a
-  disconnect stay in the world; two observers run one cleanup. Target: the listing observer in
-  `ClientReplicationPlugins`, `PreSpawnedReceiver::expire_all` at the disconnect, `cleanup_despawned_pre_spawn` goes.
-- [ ] `network/net-replication/src/client_replicon_plugin/mod.rs`, `client_replication_plugin.rs:24-27`,
-  `client_replication_plugins.rs`. `ClientRepliconPlugin`, `ClientReplicationPlugin` and `ClientReplicationPlugins`
-  differ by a letter group, and neither side's pair splits as the other's. Target: `ServerBridgePlugin` /
-  `ClientBridgePlugin`, `ServerSendPlugin` / `ClientReceivePlugin`; `expire_unmatched_pre_spawns` scheduled by the
-  plugin that defines it.
-- [ ] `replication_target.rs:228-376`, `network/net-replication/src/hierarchy/tests.rs`,
-  `network/net-replication/src/server_send_plugin/tests.rs`. Tests sit under modules they do not test (148 lines of
-  tick tests under `ReplicationTarget`; 1,056 lines of plugin tests under 67 lines of rule functions). Target: each
-  under the module it tests; the end-to-end cases in a module of their own name.
-- [ ] `bench.rs:86-136`. The bench is one archetype, every entity visible to every client, so no cost this crate
-  adds is measured. Target: a case with rooms and a predicted component. (Run only on request.)
-
 ## Batch 26: Audiences
 
 Area: Networking. Removes: R2, R4.

@@ -37,11 +37,11 @@ fn replicon_reads_its_channels_before_the_message_receive() {
     for (app, read) in [
         (
             stepper.server_app(),
-            "ServerRepliconPlugin::receive_server_packets",
+            "ServerBridgePlugin::receive_server_packets",
         ),
         (
             stepper.client_app(0),
-            "ClientRepliconPlugin::receive_client_packets",
+            "ClientBridgePlugin::receive_client_packets",
         ),
     ] {
         assert!(position(app, read) < position(app, "MessagePlugin::receive"));

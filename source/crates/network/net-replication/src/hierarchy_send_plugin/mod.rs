@@ -329,3 +329,6 @@ impl HierarchySendPlugin {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

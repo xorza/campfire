@@ -23,9 +23,9 @@ use crate::to_senders::ToSenders;
 /// Runs Replicon's server on the stack: its state follows `Started`, each connected link is a
 /// Replicon client, and its messages go through the transport.
 #[derive(Debug)]
-pub(crate) struct ServerRepliconPlugin;
+pub(crate) struct ServerBridgePlugin;
 
-impl Plugin for ServerRepliconPlugin {
+impl Plugin for ServerBridgePlugin {
     fn build(&self, app: &mut App) {
         // When Connected is added to a link entity, add replicon's ConnectedClient + NetworkId
         app.add_observer(Self::on_client_connected);
@@ -68,7 +68,7 @@ impl Plugin for ServerRepliconPlugin {
     }
 }
 
-impl ServerRepliconPlugin {
+impl ServerBridgePlugin {
     /// Write the authoritative network tick into Replicon's replication userdata.
     pub(crate) fn write_authoritative_tick_userdata(
         timeline: Res<'_, LocalTimeline>,
@@ -191,7 +191,7 @@ impl ServerRepliconPlugin {
         for (client, channel_idx, message) in server_messages.drain_sent() {
             let channel_id = channel_map.server_channels[channel_idx];
             trace!(
-                "ServerRepliconPlugin::send_server_packets: sending {} bytes on channel_idx={} to {:?}",
+                "ServerBridgePlugin::send_server_packets: sending {} bytes on channel_idx={} to {:?}",
                 message.len(),
                 channel_idx,
                 client
@@ -200,7 +200,7 @@ impl ServerRepliconPlugin {
                 transport.send(channel_id, message, 1.0);
             } else {
                 trace!(
-                    "ServerRepliconPlugin::send_server_packets: no transport for client {:?}",
+                    "ServerBridgePlugin::send_server_packets: no transport for client {:?}",
                     client
                 );
             }

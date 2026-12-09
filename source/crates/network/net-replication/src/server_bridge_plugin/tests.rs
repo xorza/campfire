@@ -27,7 +27,7 @@ fn link(max_payload: usize) -> Link {
 fn a_connected_clients_max_len_is_its_links_fragment_len() {
     let mut app = App::new();
     app.add_plugins(TransportPlugin);
-    app.add_observer(ServerRepliconPlugin::on_client_connected);
+    app.add_observer(ServerBridgePlugin::on_client_connected);
     app.init_resource::<NetworkIdMap>();
 
     for (peer, max_payload) in [(1, 256), (2, 200)] {
@@ -56,7 +56,7 @@ fn a_connected_clients_max_len_is_its_links_fragment_len() {
 #[test]
 fn each_link_takes_its_own_network_id() {
     let mut app = App::new();
-    app.add_observer(ServerRepliconPlugin::on_client_connected);
+    app.add_observer(ServerBridgePlugin::on_client_connected);
     app.init_resource::<NetworkIdMap>();
 
     let ids: Vec<_> = [
@@ -84,8 +84,8 @@ fn app_with_server_state(state: ServerState) -> App {
     app.add_plugins(StatesPlugin)
         .init_resource::<NetworkingState>()
         .init_state::<ServerState>()
-        .add_observer(ServerRepliconPlugin::on_server_started)
-        .add_observer(ServerRepliconPlugin::on_server_stopped)
+        .add_observer(ServerBridgePlugin::on_server_started)
+        .add_observer(ServerBridgePlugin::on_server_stopped)
         .insert_state(state);
     app
 }

@@ -1,11 +1,8 @@
 use bevy_ecs::error;
 use bevy_ecs::prelude::*;
-use bevy_replicon::prelude::Signature;
 use campfire_net_core::NetTick;
 use campfire_net_despawns::DespawnReplicated;
 use tracing::debug;
-
-use crate::pre_spawned::PreSpawned;
 
 /// The unmatched pre-spawned entities of a receiver, which expire when the server's applied state
 /// reaches their tick unmatched. Entity matching itself is handled by Replicon's [`Signature`],
@@ -40,31 +37,28 @@ impl PreSpawnedReceiver {
         let expired = self
             .unmatched
             .partition_point(|(tick, _)| *tick <= confirmed);
-        for (tick, entity) in self.unmatched.drain(..expired) {
+        self.expire(expired, commands);
+    }
+
+    /// Despawns every unmatched pre-spawned entity, as the link that would have matched them
+    /// ended.
+    pub(crate) fn expire_all(&mut self, commands: &mut Commands<'_, '_>) {
+        self.expire(self.unmatched.len(), commands);
+    }
+
+    /// Despawns the first `count` of the unmatched pre-spawned entities, those of the oldest
+    /// ticks.
+    fn expire(&mut self, count: usize, commands: &mut Commands<'_, '_>) {
+        for (tick, entity) in self.unmatched.drain(..count) {
             if let Ok(mut entity_commands) = commands.get_entity(entity) {
                 debug!(
                     ?tick,
                     ?entity,
-                    ?confirmed,
-                    "despawning a pre-spawned entity the server state through its tick did not match"
+                    "despawning a pre-spawned entity that no entity of the server matched"
                 );
                 entity_commands.queue_handled(DespawnReplicated, error::warn);
             }
         }
-    }
-
-    pub(crate) fn cleanup_removed_pre_spawn(
-        trigger: On<'_, '_, Remove<PreSpawned>>,
-        mut receiver: ResMut<'_, Self>,
-    ) {
-        receiver.forget_unmatched(trigger.entity);
-    }
-
-    pub(crate) fn cleanup_despawned_pre_spawn(
-        trigger: On<'_, '_, Despawn<(Signature, PreSpawned)>>,
-        mut receiver: ResMut<'_, Self>,
-    ) {
-        receiver.forget_unmatched(trigger.entity);
     }
 
     /// Takes `entity` off the unmatched list, as its match came or it is no longer pre-spawned.

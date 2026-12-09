@@ -101,3 +101,6 @@ impl VisibilityFilter for InterpolationYield {
         !self.0.is_visible_for(link, remote)
     }
 }
+
+#[cfg(test)]
+mod tests;

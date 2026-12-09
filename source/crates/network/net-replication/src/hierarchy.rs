@@ -59,6 +59,3 @@ pub(crate) fn remove_child_of(_ctx: &mut RemoveCtx, entity: &mut DeferredEntity<
     entity.remove::<ChildOf>();
     entity.remove::<RemoteParent>();
 }
-
-#[cfg(test)]
-mod tests;
