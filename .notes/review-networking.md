@@ -398,7 +398,7 @@ impl Host<Entity> for EndpointHost<'_, '_, '_> { .. }      // linked: spawns the
 `Driver::Frame` holds the pass while the frame runs it: on a driven clock for good, on the OS's until the first
 frame, when `Endpoint::drive` moves it to its thread. `driver` is `None` only inside that move (`Option::take`,
 std's form of a move out of a borrowed field), so "not yet driven" and "driven by the frame" are one state, and
-the pass has one place to be. The markers stay the one state (connection.md, One state per marker); what changes
+the pass has one place to be. The markers stay the one state (11-net-stack/connection.md, One state per marker, in parallel for each layer); what changes
 is who inserts them and one hook for their exclusion. `Server` no longer doubles as the relationship target, so `LinkOf`'s hand-written
 `Relationship`, `set_risky` and `on_discard` go.
 
@@ -480,8 +480,8 @@ impl QueuedMessage { /// Its bytes and its entry: what both budgets count.
                      pub(crate) const fn cost(&self) -> usize; }
 // net-channels/src/wire.rs: SEND_WINDOW, LONG_TICK_MARK, SHORT_TICK_WINDOW, below the send and the receive modules.
 ```
-`staged_len`, `send_mut`, `fragment_len`, `send_gate`, `set_send_gate` go. `staged` stays (transport.md, A link's
-`Channels` queue its sends in a `Vec`): it is where a message waits whole, in call order, until the flush knows the
+`staged_len`, `send_mut`, `fragment_len`, `send_gate`, `set_send_gate` go. `staged` stays (11-net-stack/transport.md, A link's
+`Channels` queue its sends in a `Vec`, in the `Transport` component): it is where a message waits whole, in call order, until the flush knows the
 packet's room, so the fragment size is computed in `SendSide::flush` from the `max_payload` read there, and a part
 past it is refused by an `assert!` in every build.
 
@@ -1029,7 +1029,7 @@ in the scope.
 
 | Where | What | Verdict |
 | --- | --- | --- |
-| `net-packets/src/endpoint_runtime/mod.rs:22` | `Mutex<EndpointCore<C>>` | Kept: the frame and the IO thread both mutate the sessions (packet-session.md, One endpoint core and one pass for each IO). |
+| `net-packets/src/endpoint_runtime/mod.rs:22` | `Mutex<EndpointCore<C>>` | Kept: the frame and the IO thread both mutate the sessions (11-net-stack/packet-session.md, One endpoint core and one pass for each IO). |
 | `endpoint_runtime/mod.rs:26` | `host_wake: OnceLock<Arc<Signal>>` | Replaced: a parameter of `EndpointRuntime::run`. |
 | `net-endpoint/src/endpoint/mod.rs:53`, `net-packets/src/fixtures/plain_host.rs:29,66-68,79` | `Arc<EndpointRuntime<Io, C>>` | Kept: the thread outlives any borrow of a component. |
 | `net-endpoint/src/packet_session_link.rs:18` | `Weak<dyn ClosePacketSession>` | Kept: a non-generic hook reaches a generic owner, and a link that outlives its endpoint closes nothing. |
@@ -1038,7 +1038,7 @@ in the scope.
 | `emulated_wires.rs:26` | `arenas: Mutex<ByteArena>` | Replaced: a field of `EmulatedWires`, owned by the pass. |
 | `emulated_wires.rs:27,61`, `net-emulator/src/emulated_network/mod.rs:47` | `Arc<Signal>` as a `Waker` in each link | Kept: two apps with independent lifetimes; `Waker` keeps `net-emulator` free of `net-packets`. |
 | `net-emulator/src/emulated_network/mod.rs:30` | `Arc<Mutex<EmulatedNetworkState>>` | Kept: both apps' IOs and the harness hold the wire, on two threads under the OS clock. |
-| `bytes::Bytes` / `BytesMut` views of `ByteArena` chunks, and in `StagedMessage`, `ChannelMessage`, `ProtocolHashes` | reference-counted slices | Kept: immutable after the split (transport.md, What a channel holds past a packet is a copy). |
+| `bytes::Bytes` / `BytesMut` views of `ByteArena` chunks, and in `StagedMessage`, `ChannelMessage`, `ProtocolHashes` | reference-counted slices | Kept: immutable after the split (11-net-stack/transport.md, What a channel holds past a packet is a copy, charged with its entry). |
 | `net-socket/src/udp_io.rs:38,39,41` | `Mutex<Reads>`, `Mutex<Events>`, `Mutex<Vec<u8>>` | Replaced: plain fields of `UdpIo`, owned by the pass. |
 | `net-socket/src/udp_port.rs:47` | `Wake::pending: AtomicBool` | Kept: the frame sets it, the IO thread clears it; it moves into `UdpIo`'s `Handle`. |
 | `net-udp/src/secure_establishment/server_side.rs:57`, `client_side.rs:32`, `raw_key_signer.rs:28`, `tls_provider.rs:31`, `certificate_chain.rs:12`, `server_trust.rs:65,81`, `server_identity.rs:68-79` | `Arc<ServerConfig>`, `Arc<ClientConfig>`, `Arc<dyn SigningKey>`, `Arc<CertifiedKey>`, `Arc<dyn ServerCertVerifier>`, the resolver and session storage | Kept: rustls's API takes each by `Arc`. None is serialized. |
@@ -1046,7 +1046,7 @@ in the scope.
 | `net-port-map/src/port_map/mod.rs:25`, `listening.rs:28` | `Arc<ThreadStop>` (`AtomicBool` + the poller) | Kept: the drop raises the flag and notifies the poller the thread waits on. |
 | `net-port-map/src/gateway/mod.rs:36`, `upnp_gateway/mod.rs:64,84,94,146,236,341`, `port_mapper/mod.rs:194-417` | `&AtomicBool` through eleven signatures | Replaced: `Turn.stop`. |
 | `net-port-map/src/gateway/mod.rs:125` | a local `AtomicBool::new(false)` | Replaced: `Mapper::delete` takes no flag. |
-| `net-connection/src/peer_set.rs:13` | `PeerSet(Arc<[PeerId]>)` | Kept (transport.md, A network target holds its peers in one sorted, shared list); `Reflect` opaque, not serialized. |
+| `net-connection/src/peer_set.rs:13` | `PeerSet(Arc<[PeerId]>)` | Kept (11-net-stack/transport.md, A network target holds its peers in one sorted, shared list); `Reflect` opaque, not serialized. |
 | `net-messages/src/serialize_fns.rs:19,167,199` | `Arc<dyn Any + Send + Sync>` | Replaced: `ErasedCodec { codec: Box<..> }`; one holder, and the `Clone` it served has no caller. |
 | `net-messages/src/message_registry/mod.rs:135,303`, `message_plugin/mod.rs:195` | `Arc<[ComponentId]>` | Replaced: receivers are required components, so no disconnect command needs their list. |
 | `net-messages/src/message_registry/tests.rs:212` | `&Cell<u32>` | Kept: one test's counter. |
@@ -1660,7 +1660,7 @@ Root causes: 1, 2, 7, 8.
 - [ ] `prediction_history/mod.rs:209-221,233-250`, `prediction_plugin.rs:52-55,77-82`,
   `rollback_plugin/mod.rs:218-233`. `prune_predicted::<C>` visits every history each frame (8,000 binary searches a
   frame at 400 units and 10 components, about 0.1 ms, estimated) though a stale front is harmless; the restore
-  clones each state twice. Target: the cut inside `update`; one clone. `prune_confirmed` stays (replication.md, Each
+  clones each state twice. Target: the cut inside `update`; one clone. `prune_confirmed` stays (11-net-stack/replication.md, Each
   frame prunes every diff receiver to its history's front).
 - [ ] `prediction_history/mod.rs:89-136`. Six mutators are `pub` with no caller outside the crate, and `add_state`'s
   order is a `debug_assert!`, so a release build's out-of-order `add` breaks every binary search silently; `get` is
