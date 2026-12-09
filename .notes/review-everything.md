@@ -7324,13 +7324,6 @@ Files:
 `network/net/src/sim_server/data_filter/mod.rs:288`, `docs/design/11-net-stack/replication.md`,
 `docs/design/10-replication-audiences.md`
 Needs: nothing
-- [ ] `network/net-replication/src/despawn/mod.rs:25-27`,
-  `network/net-interpolation/src/interpolation_plugin/mod.rs:77-89`. **Bug** (needs `Interpolated` entities, which no
-  production caller makes yet). Replicon sends one despawn for a visibility loss and a real despawn; an entity hidden
-  and shown again inside the interpolation delay is written into while its `DelayedDespawn` waits, then despawned, and
-  stays invisible on that client until the next hide and show. Target: `DelayedDespawn.message_tick`, `is_revoked_by`;
-  the system removes the component instead of the entity. Test: hide and show within the delay; the entity lives and
-  takes its later mutations.
 - [ ] `network/net-replication/src/server_replicon_plugin/mod.rs:145-191` (`:149`, `:168`), `:114-138`. **Bug.** The
   detach bit is a `VisibilityFilter` written by hand as three observers whose sweeps skip `Disabled` entities: a
   disabled rider is not hidden at a detach, and one hidden at the detach and disabled at the re-attach stays hidden
@@ -7361,10 +7354,6 @@ Needs: nothing
   (the two leaks suspected) A pre-spawn made while a client has no link gets no expiry; the unmatched pre-spawns at a
   disconnect stay in the world; two observers run one cleanup. Target: the listing observer in
   `ClientReplicationPlugins`, `PreSpawnedReceiver::expire_all` at the disconnect, `cleanup_despawned_pre_spawn` goes.
-- [ ] `network/net-replication/src/deferred_entity_commands/mod.rs:19-20,85-88,164-166`. (failure mode suspected) "At
-  most one insertion of a component in each apply" is a sentence: two inserts of one component reach Bevy as one
-  bundle with the component twice, which panics inside the flush, and insert-then-remove leaves the component. Target:
-  `apply_to`, last op wins. Test: insert twice, insert then remove.
 - [ ] `network/net-replication/src/client_replicon_plugin/mod.rs`, `client_replication_plugin.rs:24-27`,
   `client_replication_plugins.rs`. `ClientRepliconPlugin`, `ClientReplicationPlugin` and `ClientReplicationPlugins`
   differ by a letter group, and neither side's pair splits as the other's. Target: `ServerBridgePlugin` /
@@ -7374,8 +7363,6 @@ Needs: nothing
   `network/net-replication/src/server_send_plugin/tests.rs`. Tests sit under modules they do not test (148 lines of
   tick tests under `ReplicationTarget`; 1,056 lines of plugin tests under 67 lines of rule functions). Target: each
   under the module it tests; the end-to-end cases in a module of their own name.
-- [ ] `network/net-replication/src/client_replicon_plugin/tests.rs:17-90`. Two disconnect tests on one fixture, the
-  first asserting the opposite of its name. Target: one test with both halves.
 - [ ] `bench.rs:86-136`. The bench is one archetype, every entity visible to every client, so no cost this crate
   adds is measured. Target: a case with rooms and a predicted component. (Run only on request.)
 - [ ] `docs/design/11-net-stack/replication.md`: add the decisions *Every "this link, this entity" gate is a

@@ -38,7 +38,7 @@ fn only_a_mapped_interpolated_despawn_waits_under_the_delay() {
 
     assert_eq!(
         world.get::<DelayedDespawn>(waits),
-        Some(&DelayedDespawn::new(NetTick(10)))
+        Some(&DelayedDespawn::new(NetTick(10), RepliconTick::new(1)))
     );
     assert!(world.get_entity(unmapped).is_err());
     assert!(world.get_entity(predicted).is_err());

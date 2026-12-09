@@ -2,6 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::archetype::Archetypes;
 use bevy_ecs::component::Components;
 use bevy_ecs::prelude::*;
+use bevy_replicon::client::confirm_history::ConfirmHistory;
 use campfire_net_despawns::DespawnReplicated;
 use campfire_net_replication::{DelayedDespawn, InterpolatedDespawn};
 use campfire_net_timeline::NetworkTimeline;
@@ -73,15 +74,18 @@ impl InterpolationPlugin {
         registry.refresh_holders(&mut holders, archetypes, components);
     }
 
-    /// Despawns each entity whose delayed despawn's tick the interpolation timeline reached.
+    /// Despawns each entity whose delayed despawn's tick the interpolation timeline reached, and
+    /// lets live one the server showed again since its despawn.
     fn despawn_interpolated_entities(
         interpolation: Res<'_, InterpolationTimeline>,
-        query: Query<'_, '_, (Entity, &DelayedDespawn)>,
+        query: Query<'_, '_, (Entity, &DelayedDespawn, Option<&ConfirmHistory>)>,
         mut commands: Commands<'_, '_>,
     ) {
         let interpolation_tick = interpolation.now().tick();
-        for (entity, despawn) in &query {
-            if interpolation_tick >= despawn.tick() {
+        for (entity, despawn, confirmed) in &query {
+            if confirmed.is_some_and(|confirmed| despawn.is_revoked_by(confirmed)) {
+                commands.entity(entity).remove::<DelayedDespawn>();
+            } else if interpolation_tick >= despawn.tick() {
                 commands.entity(entity).queue_silenced(DespawnReplicated);
             }
         }

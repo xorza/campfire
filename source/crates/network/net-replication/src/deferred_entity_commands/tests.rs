@@ -48,6 +48,33 @@ fn each_entity_takes_its_changes_together() {
     assert_eq!(world.get::<B>(second), None);
 }
 
+/// The last change of a component is the one its entity takes: `A(1)` then `A(2)` leaves
+/// `A(2)`, an insert then a removal leaves none, and a removal then an insert leaves the value.
+/// The value a later change replaced is dropped, once.
+#[test]
+fn an_entity_takes_the_last_change_of_each_component() {
+    let drops = Arc::new(AtomicUsize::new(0));
+    let mut world = World::new();
+    let entity = world.spawn(C).id();
+    let mut deferred = DeferredEntityCommands::default();
+    deferred.insert(entity, A(1));
+    deferred.insert(entity, B);
+    deferred.remove::<C>(entity);
+    deferred.insert(entity, Counted(Arc::clone(&drops)));
+    deferred.insert(entity, A(2));
+    deferred.remove::<B>(entity);
+    deferred.insert(entity, C);
+    deferred.insert(entity, Counted(Arc::clone(&drops)));
+
+    deferred.apply_to(&mut world);
+
+    assert_eq!(world.get::<A>(entity), Some(&A(2)));
+    assert_eq!(world.get::<B>(entity), None);
+    assert_eq!(world.get::<C>(entity), Some(&C));
+    assert!(world.get::<Counted>(entity).is_some());
+    assert_eq!(drops.load(Ordering::Relaxed), 1);
+}
+
 /// A despawned entity's components are dropped, once, and so are those of a buffer dropped
 /// before it applies.
 #[test]

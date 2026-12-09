@@ -15,81 +15,30 @@ use crate::fixtures::steps::ClientCopies;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
 use crate::replication_target::Replicate;
 
-/// When a client disconnects, all replicated entities on that client should be despawned.
+/// A client that disconnects despawns each entity it received, and the other client keeps its
+/// copy.
 #[test]
-fn a_disconnect_despawns_the_replicated_entities_on_the_client() {
+fn a_disconnect_despawns_the_received_entities_of_its_client_alone() {
     let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
-
-    // server spawns an entity replicated to all clients
     let server_entity = stepper
         .server_world_mut()
         .spawn((Replicate::to_clients(NetworkTarget::All),))
         .id();
     stepper.frame_step(PROPAGATION_FRAMES);
+    let copies = [0, 1].map(|client| stepper.client_copy(client, server_entity).unwrap());
+    for (client, copy) in copies.into_iter().enumerate() {
+        assert!(
+            stepper
+                .client_world(client)
+                .entity(copy)
+                .contains::<Remote>()
+        );
+    }
 
-    // verify the entity exists on client 0
-    let client_entity = stepper
-        .client_copy(0, server_entity)
-        .expect("entity should be replicated to client 0");
-    assert!(
-        stepper
-            .client_world(0)
-            .get::<Remote>(client_entity)
-            .is_some(),
-        "Entity should have Remote component"
-    );
-
-    // disconnect client 1 (the last one), this pops client 1
     stepper.disconnect(1);
     stepper.frame_step(PROPAGATION_FRAMES);
-
-    // client 0 should still have the entity (it didn't disconnect)
-    assert!(
-        stepper.client_world(0).get_entity(client_entity).is_ok(),
-        "Entity should still exist on client 0 since it didn't disconnect"
-    );
-}
-
-/// When a client disconnects, entities that were replicated from the server
-/// should be despawned on that client (via replicon's ClientState transition).
-#[test]
-fn a_disconnecting_client_despawns_every_replicated_entity() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
-
-    // server spawns an entity replicated to all clients
-    let server_entity = stepper
-        .server_world_mut()
-        .spawn((Replicate::to_clients(NetworkTarget::All),))
-        .id();
-    stepper.frame_step(PROPAGATION_FRAMES);
-
-    // verify the entity exists on client 1
-    let client_entity_on_1 = stepper
-        .client_copy(1, server_entity)
-        .expect("entity should be replicated to client 1");
-    assert!(
-        stepper
-            .client_world(1)
-            .get::<Remote>(client_entity_on_1)
-            .is_some(),
-        "Entity should have Remote component on client 1"
-    );
-
-    // Manually trigger disconnect on client 1 without removing it from the stepper
-    stepper.disconnect(1);
-
-    // Run a few frames to let the state transition happen
-    // We need to update client 1 manually since frame_step updates all clients
-    stepper.frame_step(3);
-
-    // After disconnect, all replicated entities should be despawned on client 1
-    assert!(
-        stepper
-            .client_world(1)
-            .get_entity(client_entity_on_1)
-            .is_err(),
-        "Remote entity should be despawned on client 1 after disconnect"
-    );
+    assert!(stepper.client_world(0).get_entity(copies[0]).is_ok());
+    assert!(stepper.client_world(1).get_entity(copies[1]).is_err());
 }
 
 /// A `Persistent` marker on a received entity exempts only that entity from disconnect cleanup,
