@@ -114,6 +114,11 @@ impl JournalShape {
         Ok(header)
     }
 
+    /// The last segment it holds, whose seed a publication of it reveals.
+    pub fn last_segment(&self) -> u32 {
+        u32::try_from(self.segments.len() - 1).expect("a log's segments fit u32")
+    }
+
     /// How many records it took.
     pub(crate) const fn records(&self) -> u64 {
         self.records

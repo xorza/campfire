@@ -144,33 +144,4 @@ impl Drop for Reports {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
-    use super::*;
-
-    #[test]
-    fn a_load_drops_the_reports_the_log_has_yet_to_reach_and_keeps_the_rest() {
-        let mut world = World::new();
-        let mut reports = Reports::new(ClientLayout::at(PathBuf::from("client")));
-        let key = |tick| ReportKey {
-            tick: Tick::new(tick),
-            take: 0,
-        };
-        reports.asked.push(key(40));
-        let reached = PendingReport {
-            key: key(20),
-            records: 7,
-            bytes: 900,
-            shape: JournalShape::default(),
-        };
-        reports.pending.push(reached.clone());
-        world.insert_resource(reports);
-        Reports::loaded(&mut world);
-        let reports = world.resource::<Reports>();
-        assert_eq!(reports.asked, []);
-        assert_eq!(reports.pending, [reached]);
-        // A server of no reports loads too.
-        Reports::loaded(&mut World::new());
-    }
-}
+mod tests;

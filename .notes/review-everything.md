@@ -7310,33 +7310,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 14: Report seed and restore checks
-
-Area: The session: protocol, host, runner, bots, console. Removes: R4, R8.
-
-Files: `session/protocol/src/session_log/{journal_shape.rs,signature_checks.rs}`, `session/runner/src/session/mod.rs`,
-`session/host/src/server/{session_dir/mod.rs,reports.rs}`, `network/net/src/sim_server/sim_server_world/mod.rs`
-Needs: nothing
-It makes a report's log open and a restore check its base; second, as both are bugs of shipped paths.
-- [ ] `session/host/src/server/session_dir/mod.rs:302-319`. **Bug, verified.** A report's shape is cloned at its
-  mark and its seed read at the later frame it is due in by `Session::last_seed()`; a checkpoint that begins between
-  the two publishes segments `0..=k` with `s_(k+1)`, and the file fails to decode with `LogError::WrongSeed`.
-  Target: `Session::seed_for(&shape)` at the three publishers (`:307`, `:543`,
-  `network/net/src/sim_server/sim_server_world/mod.rs:188`); `last_seed` is deleted. Test: through `Reports::mark`
-  and `due`, which the test of `session/host/src/server/reports.rs:152` never calls: a session marks a report,
-  begins and records a checkpoint, and the report is not due until `durable` reaches its records; the published
-  file then decodes, its `segment()` is 0 and its seed is `seeds.seed(0)`.
-- [ ] `session/protocol/src/session_log/signature_checks.rs:118-128`. **Bug.** `load` replaces every kept check
-  with none, the base checkpoint record's own among them, so a journal with a `LOADED` record after its latest
-  checkpoint restores without checking that record's signature. Target: `DeferredChecks.base_record`. Test:
-  `session_log/tests/journal.rs`: a journal of a header, ticks, a begin, its record with one bit of the signature
-  flipped, then `LOADED`, gives `JournalReplayError::BadSignature` of that record's index; with the true signature
-  it replays.
-- [ ] `session/host/src/server/session_dir/mod.rs:186-260`. The restore's error cases have no test in the crate.
-  Target: one table test on a `TestDir`. Test: a private record that does not decode gives `RestoreError::Private`,
-  a journal cut mid-frame restores the frames before the cut, a journal of other terms gives `OtherSession`, a
-  private record of another chain gives `OtherSeedChain`.
-
 ## Batch 15: Object INI module classes
 
 Area: The importer's file formats. Removes: R1, R3, R4, R9.
@@ -11009,6 +10982,12 @@ Moves and renames alone, last so no other batch edits a file that moves.
   checks of `Points` and `PlayerPoints` read another's experience only once it keeps its own rules, so neither
   indexes a level its track lacks whatever the order of the checks. A track has two levels at least, so the tests'
   player tracks are `[u32::MAX, 0]` and `[1, 0]`.
+- **Batch 14, the restore's error cases.** No table test was added in the host's crate: `OtherSession`,
+  `OtherSeedChain` and a journal with a torn tail were already tested in `test/net-harness/tests/restore.rs`, on a
+  played match's own directory, so that test took the two cases it lacked, a private record that does not decode
+  and a journal cut inside its last frame. The report's test drives `SessionDir::publish_reports` itself, which
+  calls `Reports::mark` and `due`, on a `FixedSession` the host now takes from `campfire-harness` as a
+  dev-dependency.
 
 ## Declined
 

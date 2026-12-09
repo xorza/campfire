@@ -185,29 +185,30 @@ impl SimServerWorld for World {
         }
         let session = self.resource::<Session>();
         let id = session.log().session_id();
-        let last = session.last_seed();
         let hash = self.state_hash();
         let data = self.resource::<ServerDir>();
         let Some(shape) = shape else {
             error!(session = %id, "the session kept no journal, so no log is written");
             return Some(AppExit::error());
         };
-        Some(match SessionDir::publish(data, id, &shape, last) {
-            Ok(file) => {
-                SessionWritten {
-                    session: id,
-                    end,
-                    file,
-                    hash,
+        Some(
+            match SessionDir::publish(data, id, &shape, session.seed_for(&shape)) {
+                Ok(file) => {
+                    SessionWritten {
+                        session: id,
+                        end,
+                        file,
+                        hash,
+                    }
+                    .log();
+                    AppExit::Success
                 }
-                .log();
-                AppExit::Success
-            }
-            Err(error) => {
-                error!(session = %id, error = %ErrorReport::of(&error), "could not write the session log");
-                AppExit::error()
-            }
-        })
+                Err(error) => {
+                    error!(session = %id, error = %ErrorReport::of(&error), "could not write the session log");
+                    AppExit::error()
+                }
+            },
+        )
     }
 }
 

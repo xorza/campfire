@@ -2551,6 +2551,7 @@ dependencies = [
  "campfire-common",
  "campfire-console",
  "campfire-declarations",
+ "campfire-harness",
  "campfire-host",
  "campfire-log",
  "campfire-logging",

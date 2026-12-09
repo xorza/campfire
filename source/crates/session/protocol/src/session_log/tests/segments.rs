@@ -643,12 +643,30 @@ fn a_load_goes_back_to_its_checkpoint_and_the_journal_follows_it() {
     // its save.
     let records: Vec<&[u8]> = JournalFrames::new(&loaded).unwrap().collect();
     assert_eq!(records.last().map(|record| record[0]), Some(7));
-    let rebuilt = SessionLog::from_journal(records, RELEASE).unwrap();
+    let rebuilt = SessionLog::from_journal(records.iter().copied(), RELEASE).unwrap();
     assert_eq!(
         (rebuilt.next_tick(), rebuilt.base()),
         (Tick::new(2), Some(1))
     );
     assert_eq!(rebuilt.carry(), record.carry);
+    // The rebuild stands on the save's record, so it checks that record's signature though the
+    // load came after it, and trusts z's, which the load cut: the save's record, its signature's
+    // last byte flipped, is refused, and z's packet so flipped is not.
+    let kinds: Vec<u8> = records.iter().map(|record| record[0]).collect();
+    let saved = kinds.iter().position(|&kind| kind == 4).unwrap();
+    assert_eq!(kinds[saved..], [4, 3, 1, 7]);
+    let flipped = |at: usize| {
+        let mut held: Vec<Vec<u8>> = records.iter().map(|record| record.to_vec()).collect();
+        *held[at].last_mut().unwrap() ^= 1;
+        SessionLog::from_journal(held.iter().map(Vec::as_slice), RELEASE).err()
+    };
+    assert_eq!(
+        flipped(saved),
+        Some(JournalReplayError::BadSignature {
+            record: u64::try_from(saved).unwrap(),
+        })
+    );
+    assert_eq!(flipped(saved + 2), None);
 }
 
 #[test]
