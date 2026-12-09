@@ -1,10 +1,10 @@
-# Review: everything outside networking
+# Review: the engine, with one plan
 
-Scope: every crate of `source/crates` but `network` and `test/net-harness`, the checks of `source/checks`, the
-packages of `source/packages` and the workspace's manifests and CI: 60 crates, about 262,000 production lines,
-371,000 with their tests. Networking has its own review, `.notes/review-networking.md`; where a change here builds
-on one of its batches, the batch says so. No code was changed. Paths are relative to `source/crates/` unless they
-begin with `source/` or `docs/`; a dependency's file is named from `$CARGO_HOME/registry/src/<index>/`.
+Scope: every crate of `source/crates`, the checks of `source/checks`, the packages of `source/packages` and the
+workspace's manifests and CI: the 24 networking crates with `test/net-harness`, about 92,000 lines, and the 60
+other crates, about 262,000 production lines, 371,000 with their tests. No code was changed. Paths are relative to
+`source/crates/` unless they begin with `source/` or `docs/`; a dependency's file is named from
+`$CARGO_HOME/registry/src/<index>/`.
 
 How to read the marks. **Bug, verified**: the trigger and the wrong result were traced and the lines re-read for
 this document. **Bug**: traced by the review, the lines not re-read. **(suspected)**: the defect was read, its
@@ -12,14 +12,12 @@ trigger or its effect was not established; the item's first step is the test tha
 "estimated" are computed from the code, not measured; no bench was run. A source marked *unverified* was not
 opened.
 
-The tests ran once: 2,856, all passing but one, `citations::a_citation_names_a_decision_its_document_holds`, which
-failed on six citations of `.notes/review-networking.md` and passes with them corrected in that file. Twenty-seven
-tests ran past the 1 s bound: eighteen of `net-harness`, which the networking plan holds, eight of `test/harness`
-and one of the verifier, which this plan holds. The slowest is the 3v3's scripted match at 22.4 s; the suite took
-26.0 s of its 30 s.
+The tests ran once: 2,856 pass, 965 of them networking's. Twenty-seven run past the 1 s bound: eighteen of
+`net-harness` (2.35 s the slowest, 48.9 s the binary), eight of `test/harness` and one of the verifier; the slowest
+is the 3v3's scripted match at 22.4 s, and the suite took 26.0 s of its 30 s. The plan holds all of them.
 
-The document is long because its scope is: the proposal draws each area's target apart, in the order of the
-layers, and the plan orders every batch in one list.
+The document is long because its scope is: the proposal draws each area's target apart, lower layers first, and
+the plan orders every batch of every area in one list.
 
 # Part 1: Proposal
 
@@ -54,6 +52,18 @@ the value is the sim's own, and tests that run the path a release build runs. So
 debug and release differ only in checks of internal contracts, and that a misused public API fails alike in every
 build.
 
+In networking, a bound or a rule lives in a comment, a `debug_assert!` or a careful caller, not in a type. The receive
+budget is charged by four scattered callers, one of which charges nothing, so a peer holds 19 MB on a 1 MiB budget; a
+packet is refused after its prefix was applied; the send budget counts no entry; a frame's 64-packet window binds the
+receiver and not the sender; setups are public fields that spin a thread or panic frames later; `Rollback` is a public
+tuple struct that can shift the timeline forward; `MatchClock` is deserialized unchecked and aborts the client;
+Replicon's 32 scopes are spent to the last with no count anywhere; `VarInt`, `NetTick` and `LinkModel` check in debug
+builds or not at all. Removed by: a `Charge` only the budget makes and a packet admitted whole; checked constructors
+that are the one way in (`PacketSessionSetup::new`, `SyncSetup::new`, `Rollback::within`, `MatchClock::new`, `VarInt:
+TryFrom<u64>`, `Probability`); a handled end for each bound; a test of the built server for the scope count. Canonical
+form: the project's Direction, "What can be forgotten is a type or a trait method with no default"; quinn's
+`VarInt::from_u64(x) -> Result<Self, VarIntBoundsExceeded>`.
+
 **R3. A closed set is carried as a string, an id, a flag or loose options, and recovered by lookups.** A queue
 entry is a bare `ActionId` whose kind is "which of two books answers", and the script column that assumed the
 first book panics; a behavior module's class is recognized by eight string parsers in precedence order, which is
@@ -67,6 +77,18 @@ combination; the client's job is positionals, a flag and a subcommand held toget
 the project's rule "No data in strings" and "A name is resolved once"; the reference game resolves a model's bones
 to indices once a state.
 
+In networking, a lifecycle is held as flags, options and parallel maps, where it is one sum type. A server link's seat
+is seven components and two table entries; the server's phase a Bevy state and fourteen optional resources; a
+handshake's keys, token and timer options beside its phase enum; the rollback check ten fields across three resources;
+an endpoint's peer three fields that must agree, its routing mode stated three times; the stepper's server an
+`App::new()` and `Entity::PLACEHOLDER`; a PCP mapping's nonce a field of a value a failed renewal drops. Each admits
+states no code means, and each transition must know the whole set: that is how a client that disconnects while linking
+ends connected, how a refused link keeps `Offered`, how a renewal loses its nonce. Removed by: `Seat`,
+`ServerSession`, `ServerPhase` / `ClientPhase` with their data, `RollbackCheck`, `Carry`, `Routes`, `ServerSlot`,
+`Mapper`, `LocallyPredicted`, `RuleWork`, `Current`. Canonical form: the project's own `JoinState.step` on the client,
+one enum whose variants own their data and whose transitions replace it; rustls's handshake, one state type a step
+(`rustls-0.23.48/src/server/hs.rs`).
+
 **R4. One rule has several routes.** A rule hangs on one of the paths that need it: a queue's refund on the
 cancel and not on a death or a change of owner, a building's spawns on its death and not on its sale, a reset's
 mark on one of three callers of the function that gives an order, a cooldown's cut on the unit's slot and not on
@@ -78,6 +100,18 @@ hand-written calls, `CI` is read two ways. Removed by: one function that owns th
 `Cooldowns`, `Modifiers::join`, `Production::leave` behind a `LeaveCallbacks` contract of `units`, `LossLog`,
 `NameBook`, `Takes`), and one source read by the others (`PlayerSupply`, `FireSeen`).
 
+In networking, siblings were written one at a time, and the copies parted. The client and the server each check a
+finished handshake, and only the server checks the cipher suite; each drives its side of a link's lifecycle, and only
+the server lets the frame's packets leave before it unlinks; the test stack is declared a second time by seven
+fixtures, one of which lacks a plugin production adds; the door exists three times, a match's begin three times, the
+endpoint's frame steps twice, the rule registries' mechanics twice and a third time in prediction; some queries over
+replicated entities allow `Disabled` and others forget; `add_filter` repeats observers Replicon has since grown.
+Removed by: one `secure_establishment::seal`, `HandshakeTransport`, `ConnectionPlugin`, `Layer` as a flat list,
+`Admission` and `Places`, `Host` with `frame_start` / `frame_end`, `RuleInstalls` and its four pieces,
+`AnyReplicated`, `ToSenders` as Replicon's own filter. Canonical form: "the batch is the base operation and one item
+its special case"; Bevy's `Plugins` for tuples (`bevy_app-0.20.1/src/plugin.rs:126-175`); Replicon's
+`VisibilityFilter` (`bevy_replicon-0.45.11/src/server/visibility.rs:112-237`).
+
 **R5. Work is done each frame, tick or call that belongs to a change, a load, or once.** The client re-finds the
 nodes of every kept model by name at each state change, poses a clip that stands still, copies and uploads effect
 meshes four times for each step they take, scans every particle slot for each particle past the cap, and keeps a
@@ -88,25 +122,36 @@ names resolved once into `LookScenes`, a clip's `ClipRun` state, rank lists in `
 over a `SpawnBatch`, `BodyIndex` as a diff over geometry's `BodyGrid`, one listing an open, a tree read once a
 test. Worst case a frame or a tick is the measure throughout, not the average.
 
-**R6. A loop, a queue, a buffer or a wait has no bound.** The minimap's outline and the ground's ray walk a cell
-at a time to a point that can lie 10¹¹ cells off the map; a line test against static bodies counts as one unit of
-route work whatever it visits; `Reveals` has no most while a script adds one a call, and `RecentAttackers` forgets
-by death, never by age; a decoded log costs four bytes for each empty tick's one; the console's reader and the MCP server's pipes have no bound, and a read error is taken for the
-output's end, after which every call waits; the LAN check's verifier runs with no deadline. Removed by: a clip to
-the grid's box before a walk and an asserted step bound, `RouteBudget` that every spender holds, a most on each
-list with a handled refusal, `LogRoom`, a game owned by one task behind a bounded channel, `ProcessGroup` as the
-one way a check starts a process.
+**R6. A loop, a queue, a buffer or a wait has no bound.** The minimap's outline and the ground's ray walk a cell at a
+time to a point that can lie 10¹¹ cells off the map; a line test against static bodies counts as one unit of route
+work whatever it visits; `Reveals` has no most while a script adds one a call, and `RecentAttackers` forgets by death,
+never by age; a decoded log costs four bytes for each empty tick's one; the console's reader and the MCP server's
+pipes have no bound, and a read error is taken for the output's end, after which every call waits; the LAN check's
+verifier runs with no deadline. Removed by: a clip to the grid's box before a walk and an asserted step bound,
+`RouteBudget` that every spender holds, a most on each list with a handled refusal, `LogRoom`, a game owned by one
+task behind a bounded channel, `ProcessGroup` as the one way a check starts a process.
 
 **R7. Shared ownership where one owner exists.** `StateValue`, serialized and replicated, holds `Arc<str>` and
-`Arc<[T]>`, which is the one reason serde's `rc` feature is on in 37 manifests; a call counter travels through
-three layers of `Rc`, `RefCell` and `Cell` and is swapped in after construction; `ModePackages` is built half, with
-a `OnceLock` and an empty list the load check then reads; books that nothing clones are `Arc`s, some compared by
-pointer to mean "same load"; a model's node names are per-state lists shared by `Arc` and compared by pointer to
-mean "same scene", which is why every state change takes the slow path; `GridSearch`'s order is a global behind a
-`prepare()` a caller can forget; a game of the MCP server sits behind five locks on a one-thread runtime. Removed
-by: owned payloads with a `clone_from` that reuses the buffer, `CallMeter`, construction in order (`ModeParts`),
-plain books, `SceneId`, an owned `SearchOrder`, one task a game. Every shared case of the current code has its
-verdict in the ownership tables.
+`Arc<[T]>`, which, with networking's `SessionOffer`, is why serde's `rc` feature is on in 44 manifests; a call counter
+travels through three layers of `Rc`, `RefCell` and `Cell` and is swapped in after construction; `ModePackages` is
+built half, with a `OnceLock` and an empty list the load check then reads; books that nothing clones are `Arc`s, some
+compared by pointer to mean "same load"; a model's node names are per-state lists shared by `Arc` and compared by
+pointer to mean "same scene", which is why every state change takes the slow path; `GridSearch`'s order is a global
+behind a `prepare()` a caller can forget; a game of the MCP server sits behind five locks on a one-thread runtime.
+Removed by: owned payloads with a `clone_from` that reuses the buffer, `CallMeter`, construction in order
+(`ModeParts`), plain books, `SceneId`, an owned `SearchOrder`, one task a game. Every shared case of the current code
+has its verdict in the ownership tables.
+
+In networking, what a call or a thread needs from outside is stored in the shared object and set late; one truth has
+several writers. The endpoint core holds a clock eight call sites set; the host's wake is a `OnceLock` filled on the
+line before its reader starts; `DatagramIo` is `&self` for a value one thread drives, so the socket holds three
+mutexes and two threads' sends wait on one; the port mapper threads a stop flag through eleven signatures; a message
+crosses three queues, one of them a type's own; the sim tick has three sources, `Time<Virtual>`'s speed and
+`max_delta` two writers each, the protocol check two records, the fragment size a cache beside its source. Removed by:
+every `EndpointCore` entry takes `now`; the pass owns its IO and `run` its wake; `Turn`; one send route; `MatchClock`
+the one source of the sim tick, `frame_most` of the frame's bound, `Transport.check` of the gate. Canonical form:
+quinn-proto, whose `Endpoint::handle(&mut self, now: Instant, ..)` holds no clock; quinn-udp, whose `recv` takes its
+caller's buffers.
 
 **R8. A rule the documents state that no test holds, and tests that cannot see the defect.** The lockfile check of
 CI is defeated by the alias that runs it; the error-report rule sees only a binding named `error`; the manifest
@@ -118,14 +163,50 @@ systems and the triggers of most bugs above have no test. Removed by: the rules 
 (`DeclaredTrait`, `ErrorBindings`, `TargetDependencies`), a `lock` step inside the gate, a pinned fingerprint, the
 specification brought to the code, and each bug's test in the batch that ends it.
 
+In networking, tests drive pieces one at a time under kind conditions, so the composite and the adverse case run
+nowhere. Recovery is acknowledged a packet a call; every full-stack test samples and heartbeats each frame, ten times
+production's pace; the swarm's workload cannot fragment, predict, drift or deliver after the heal, its seeds overlap,
+and a seed that panics is reported without its seed; the rollback decision is tested through a live client and server
+the tests then neutralize, while the timeline switch, all schedule wiring, never runs in a schedule; three rollback
+tests write their expected state by hand first; a mutation test pins two counts a seed produced. Meanwhile 61
+whole-match tests pay a process, a package load and hundreds of ticks each. Removed by: pure decisions tested as
+tables (`RollbackCheck::decide`, `NewReno::on_acked`), one stepper test for each wiring, `SyncPace::Production` in the
+full stack, `Seed::split`, a swarm workload that reaches what the layers promise. Canonical form: testing.md's own
+"Invariants, not traces" and "A test lives in the lowest crate whose stack has every layer it uses".
+
 **R9. Files with several responsibilities, flat lists of a hundred modules, cycles through a crate root.**
 `session_log/mod.rs` is 1,513 lines with six jobs, `model_writer.rs` 1,173, `view/mod.rs` a 777-line root its own
 children import; `units` is 101 flat modules and `production` 77; nine modules of `production` name the root's unit
 type. Removed last, by moves alone, after the batches that edit the files.
 
+In networking, a file holds five to seven responsibilities, or one concept is spread over twelve files.
+`network/net/src/sim_client/mod.rs` (998 lines), `network/net/src/sim_server/mod.rs` (593),
+`network/net-prediction/src/rollback_plugin/mod.rs` (848), `network/net-channels/src/channels/mod.rs` (932 lines, 20
+fields); against one delayed interpolation rule in twelve files with its building outside its type. Removed by: the
+module layout below, one major type a file with its satellites.
+
+**R10. Recovery, time sync and the port mapper were taken from their sources a call at a time, without the event the
+source works on or the conditions this project adds.** `NewReno::on_acked` decides "window-limited" from the bytes in
+flight as they fall inside one ACK, which quinn keeps as a fact of the last send (RFC 9002 §7.8 names the condition,
+not when it is read); one RTT and one window serve a session whatever its path; the remote timeline is lightyear's
+EMA, which has no pause to expose that it never steps; the interpolation objective has no latency term; a PCP renewal
+ignores the nonce and the epoch the RFC builds on. The tests drive each piece the same way, one packet or one sample a
+call. Removed by: `NewReno::set_app_limited` and `PathState`; an estimate that steps past a threshold and gives its
+consumers the present and the newest data apart; `PortMapper.nonce` and `Mapping.epoch`. Canonical form: RFC 9002 §7
+and Appendix B.5, RFC 9000 §9.4, RFC 5905 §11.2.3 (step or slew), RFC 6887 §11.3 and §14.1.3.
+
+**R11. Generality came with the ported code, with nothing behind it here.** `Timeline<T>`, `TimelineSetup`,
+`NetworkTimeline`, `TimelineSync` have no generic consumer; five `Arc<dyn Any>` have one holder each; `Transport`,
+`NetTick` and the timelines reach their fields through `Deref`; `dyn EntityCheck` has one implementation;
+`EventSender` exists beside `MessageSender`; serde's `rc` is on in 44 manifests for two types that should not have
+needed it. Removed by: concrete structs that own a `SyncController`; `Box`; private fields and named methods; the
+feature removed. Canonical form: Rust API Guidelines, C-DEREF (only smart pointers implement `Deref`).
+
 ## Target
 
 ### Data structures
+
+Every type the target adds or changes, by area, lower layers first. A type not listed is kept as it is.
 
 #### The deterministic core and the test harness
 
@@ -2194,6 +2275,838 @@ pub struct InputMessageRefused { pub player_slot: PlayerSlot, pub next_tick: Tic
 Invariant: every logged input applies, as `admits` refuses a stamp past the lead; `Applied`, `Landing::Never` and
 the event `InputNeverApplied` go. `InputError` derives `Serialize, Deserialize` as `JoinError` does.
 
+#### Networking. Wire: `net-bytes`, `net-core`, `net-payload`, `net-emulator`, `net-packets`
+
+```rust
+// network/net-bytes/src/var_int/mod.rs
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct VarInt(u64);
+pub struct VarIntRange;                                   // the one error: a value past 2^62 - 1
+impl From<u32> for VarInt { .. }
+impl TryFrom<u64> for VarInt { type Error = VarIntRange; .. }
+impl TryFrom<usize> for VarInt { type Error = VarIntRange; .. }
+impl VarInt { pub const MAX: Self; pub const fn get(self) -> u64; pub const fn encoded_len(self) -> usize; }
+// network/net-bytes/src/writer/mod.rs
+pub trait WriteInteger { fn write_varint(&mut self, value: VarInt); /* write_u8/u16/u32 kept; write_u64 goes */ }
+```
+A `VarInt` holds a value its encoding has room for; the conversion is the one check, in every build, so
+`write_varint` cannot write a tag over a value's top bits.
+
+```rust
+// network/net-bytes/src/byte_arena/mod.rs
+enum Current { Empty, Chunk(BytesMut), Oversize { view: BytesMut, chunk: Option<BytesMut> } }
+pub struct ByteArena { current: Current, spares: Vec<BytesMut>, chunk_len: usize, max_spares: usize, allocations: u64 }
+```
+`Current` replaces `current: BytesMut` + `chunked: bool`: an oversize view grows in its own allocation while the
+chunk it interrupted waits in `chunk`, and "no chunk yet" is `Empty` alone. `ByteArena::with_capacity`,
+`into_written`, `Writer::with_capacity`, `Writer::into_bytes`, `Reader::read_u64` go (bench needs move behind
+`internals`).
+
+```rust
+// network/net-core/src/net_tick.rs
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+pub struct NetTick(u32);                                   // field private; no Deref, no From<u32>
+impl NetTick { pub const fn new(tick: u32) -> Self; pub const fn get(self) -> u32; pub const fn offset(self, by: i32) -> Self; }
+impl Add<u32> for NetTick; impl Sub<u32> for NetTick; impl AddAssign<u32> for NetTick; impl SubAssign<u32> for NetTick;
+impl Sub for NetTick { type Output = i32; }                // all saturating, as today
+// network/net-core/src/instant.rs
+impl Instant { pub const fn from_millis(millis: u64) -> Self; }     // replaces six copies of the tests' `at`
+```
+
+```rust
+// network/net-emulator/src/wire_clock.rs                          replaces wire: TimeSource + origin + driven_now
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum WireClock { Os(OsInstant), Driven(Instant) }
+impl WireClock {
+    pub(crate) fn new(source: TimeSource) -> Self;
+    pub(crate) fn now(&self) -> Instant;
+    pub(crate) fn set(&mut self, now: Instant);            // panics on `Os`: the one misuse, checked by the type
+}
+// network/net-emulator/src/probability.rs
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Probability(Num);
+impl Probability { pub const NEVER: Self; pub fn new(value: Num) -> Self; /* asserts 0 <= value <= 1 in every build */ }
+// network/net-emulator/src/link_model.rs: loss, duplication, reorder fields become `Probability`; fields private,
+// the `with_*` builders the one way in.
+// network/net-emulator/src/link_conditioner.rs
+pub enum Admitted { Dropped, Queued, Duplicated }
+pub struct LinkConditioner<P> { run: LinkModelRun, in_flight: ReadyBuffer<Instant, P> }
+impl<P: Clone> LinkConditioner<P> {
+    pub fn condition(&mut self, model: &LinkModel, packet: P, bytes: usize, now: Instant) -> Admitted;
+    pub fn pop_due(&mut self, now: Instant) -> Option<P>;
+}
+// network/net-emulator/src/emulated_direction.rs
+pub(crate) struct EmulatedDirection { queue: LinkConditioner<Bytes>, phases: Vec<Phase>, counts: DirectionCounts, base: LinkModel }
+// network/net-emulator/src/duplex_model.rs
+impl DuplexModel { pub fn with_seed(self, seed: Seed) -> Self; }    // each direction takes `seed.split()`
+```
+Wire time is `Instant` through the whole crate (`Phase.start: Instant`, `EmulatedNetwork::send(.., now: Instant)`).
+
+```rust
+// network/net-emulator/src/seed.rs                                the lowest crate of every stream a test run seeds
+#[derive(Debug, PartialEq, Eq)]
+pub struct Seed(u64);                                      // no Clone, no Copy, no arithmetic
+impl Seed {
+    pub const fn new(seed: u64) -> Self;
+    /// A child seed, the next word of a `SplitMix64` at this seed, and this seed advanced past it.
+    pub const fn split(&mut self) -> Seed;
+    pub const fn into_rng(self) -> SplitMix64;             // SplitMix64::new(seed): the reference generator, unchanged
+}
+```
+A seed is spent once: split, which advances it, or turned into its generator, which consumes it. So one seed
+never feeds two generators, and `seed + i` and `seed ^ k` have no spelling. A run's seed stays a `u64` in its setup
+and its replay line, and becomes a `Seed` where the run starts.
+
+```rust
+// network/net-packets/src/packet_session_setup.rs
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PacketSessionSetup { keep_alive: Duration, idle_timeout: Duration, bandwidth: Option<BandwidthLimit> }
+impl PacketSessionSetup {
+    /// Panics unless `GRANULARITY <= keep_alive < idle_timeout <= MAX_IDLE`: in a constant, at compile time.
+    pub const fn new(keep_alive: Duration, idle_timeout: Duration) -> Self;
+    pub const fn with_bandwidth(self, limit: BandwidthLimit) -> Self;
+    pub const fn keep_alive(&self) -> Duration; pub const fn idle_timeout(&self) -> Duration;
+}
+```
+No setup exists that spins `poll_due` (a zero keep-alive) or overflows an `Instant` (an idle timeout near
+`Duration::MAX`); `EndpointCore::new`'s `assert!` and `PacketSession::new`'s `debug_assert!` go. The three setups
+of the stack (`PacketSessionSetup`, `SyncSetup`, `InterpolationSetup`) fail one way: code builds them, so a refused
+value is a bug of that code and panics in `new`, in every build.
+
+```rust
+// network/net-packets/src/path_state.rs
+pub(crate) struct PathState { pub(crate) rtt: RttEstimator, pub(crate) reno: NewReno }
+// network/net-packets/src/new_reno/mod.rs
+impl NewReno {
+    /// Set at the end of each `take_over`: the frame left a datagram of room unused.
+    pub(crate) const fn set_app_limited(&mut self, app_limited: bool);
+    /// One call for each acknowledged packet, as today; it reads the flag, and no longer the bytes in flight.
+    pub(crate) fn on_acked(&mut self, bytes: usize, sent_at: Instant);
+}
+// network/net-packets/src/sent_packets/mod.rs
+impl SentPackets {
+    pub(crate) fn on_ack(&mut self, ack: Ack, now: Instant, path: &mut PathState, fates: &mut Vec<PayloadFate>) -> AckReport;
+    /// Numbers from the oldest unsettled payload to `next`: a payload is sent only while this is under `WINDOW`.
+    pub(crate) fn payload_span(&self, next: PacketNumber) -> u64;
+    pub(crate) fn on_sent(&mut self, sent: Sent);          // Sent { number, bytes, at, token, counted: bool }: a path challenge is not counted
+}
+// network/net-packets/src/packet_session/mod.rs
+pub struct PacketSession { path: PathState, /* received, sent, limiter, inbox, handed, control, protection as today */ }
+impl PacketSession {
+    /// The candidate answered. Another host: the RTT and the window start again, the bytes in flight kept.
+    pub(crate) fn on_path_validated(&mut self, same_host: bool);
+}
+```
+Whether the sender was limited is a fact of the send, not of the ACK's progress, so every packet of one ACK grows
+the window or none does. `room()` is 0 while `payload_span(next) >= WINDOW`, which is the sender's half
+of the design's "a frame already bounds at 64". A control packet past the packet-number reach ends the session
+with `UnlinkReason::ProtocolViolation`, which bounds `SentPackets.packets` at 2^15 entries.
+
+```rust
+// network/net-packets/src/endpoint_core/mod.rs
+enum Carry<C> { Pending, Carried(C), Released }
+struct Peer<C> { key: PeerKey, address: SocketAddr, told: SocketAddr, candidate: Option<SocketAddr>, local: Option<IpAddr>,
+                 mtu: NonZeroUsize, carry: Carry<C>, packet_session: PacketSession }
+enum Routes { ById(BTreeMap<ConnectionId, usize>), ByAddress(BTreeMap<SocketAddr, usize>) }
+impl Routes { fn insert(&mut self, established: &Established, slot: usize); fn find(&self, datagram: &Datagram) -> Option<usize>;
+              fn remove(&mut self, route: RouteKey); fn clear(&mut self); }
+pub enum News<C> { Linked { key: PeerKey, address: SocketAddr, mtu: NonZeroUsize, binding: Option<ChannelBinding> },
+                   Ended { carrier: C, reason: UnlinkReason } }
+pub(crate) struct HoldRest { pub(crate) datagrams: usize, pub(crate) due: bool, pub(crate) host_due: bool }
+impl<C: Carrier> EndpointCore<C> {
+    pub fn new(setup: PacketSessionSetup, side: EndpointSide, conditioner: Option<LinkConditioner<Datagram>>) -> Self;
+    pub fn start(&mut self, now: Instant, carrier: C);
+    /// The host unlinked its own entity: a client's attempt goes, a server takes no peer and drops its pending.
+    pub fn stop(&mut self, now: Instant);                  // replaces stop_accepting
+    pub(crate) fn pass(&mut self, now: Instant, mtu: impl Fn(SocketAddr) -> NonZeroUsize, datagrams: &mut Vec<Datagram>, out: &mut Vec<Outbound>) -> HoldRest;
+    pub fn carry(&mut self, key: PeerKey, carrier: C) -> Option<UnlinkReason>;
+    pub fn hand_over(&mut self, now: Instant, key: PeerKey, queues: &mut PacketSessionQueues);
+    pub fn take_over(&mut self, now: Instant, key: PeerKey, queues: &mut PacketSessionQueues);
+    pub(crate) fn close(&mut self, now: Instant, key: PeerKey, code: AppCode);
+    pub(crate) fn take_outbound(&mut self, out: &mut Vec<Outbound>);   // what start, stop, take_over and close sealed
+}
+```
+`Carry` replaces `carrier: Option<C>` + `carried: bool` + `mtu: usize`; the MTU is the pass's fact, read from the IO
+where the session opens, so a carrier never exists without it. `Routes` holds the routing mode and its table as one
+value and asserts that an `Established` carries the route its mode needs. `EndpointTime`, `set_time` and
+`EndpointCore::now` go: every entry takes `now`, as each `PacketSession` method already does. The core owns
+`outbound: Vec<Outbound>`, bounded by what its sessions' windows admit in one frame plus one control packet a
+session, and `news`, two entries a peer slot at most. A move is no news: `Peer.told` is the address the host last
+heard, and `frame_start` calls `Host::moved` when `address` differs from it, once a frame at most.
+
+```rust
+// network/net-packets/src/establish.rs
+pub trait Establish {
+    /// Ends every establishment in flight; none reports `Established` or `failed` after it. No default.
+    fn abandon(&mut self, now: Instant, out: &mut Establishing);
+    /* receive, poll, next_deadline, ended as today */
+}
+```
+
+```rust
+// network/net-packets/src/datagram_io.rs
+/// What threads other than the pass's hold of an IO.
+pub trait IoHandle: Clone + Send + Sync + Debug + 'static { fn wake(&self); }
+/// The datagram IO one pass drives; whoever runs the pass owns it.
+pub trait DatagramIo: Send + Debug + 'static {
+    type Handle: IoHandle;
+    fn handle(&self) -> Self::Handle;
+    fn receive(&mut self, out: &mut Vec<Datagram>, max: usize) -> Result<(), IoFailed>;
+    fn send(&mut self, outbound: &mut Vec<Outbound>);
+    fn wait(&mut self, timeout: Option<Duration>);
+    fn local_address(&self) -> SocketAddr;
+    fn mtu(&self, peer: SocketAddr) -> NonZeroUsize;
+}
+// network/net-packets/src/emulated_wires.rs
+pub struct EmulatedWires { ends: Vec<EmulatedIo>, by_peer: HashMap<SocketAddr, usize>, arena: ByteArena, handle: EmulatedWiresHandle, local: SocketAddr }
+#[derive(Debug, Clone)]
+pub struct EmulatedWiresHandle { added: Arc<Mutex<Vec<EmulatedIo>>>, signal: Arc<Signal> }
+impl EmulatedWiresHandle { pub fn add(&self, wire: EmulatedIo); }   // queues the wire and wakes; `receive` takes the queue first
+// network/net-socket/src/udp_io.rs
+pub struct UdpIo { port: UdpPort, local: SocketAddr, reads: Reads, events: Events, joined: Vec<u8> }   // no mutex
+```
+
+```rust
+// network/net-packets/src/endpoint_runtime/mod.rs
+pub struct EndpointRuntime<Io: DatagramIo, C> { core: Mutex<EndpointCore<C>>, io: Io::Handle, local: SocketAddr }
+/// What one pass owns: the IO and its batches.
+pub struct Pass<Io> { io: Io, datagrams: Vec<Datagram>, outbound: Vec<Outbound> }
+pub trait Host<C> {
+    fn linked(&mut self, key: PeerKey, address: SocketAddr, mtu: NonZeroUsize, binding: Option<ChannelBinding>) -> C;
+    fn moved(&mut self, carrier: C, address: SocketAddr);
+    fn ended(&mut self, carrier: C, reason: UnlinkReason);
+    fn queues(&mut self, carrier: C) -> Option<&mut PacketSessionQueues>;
+}
+impl<Io: DatagramIo, C: Carrier> EndpointRuntime<Io, C> {
+    pub fn new(pieces: EndpointPieces<Io>) -> (Self, Pass<Io>);
+    pub fn handle(&self) -> &Io::Handle;
+    pub const fn local_address(&self) -> SocketAddr;
+    /// One pass: read, the core over the batch and its timers, send; true when a hold left the host work.
+    pub fn pass(&self, now: Instant, pass: &mut Pass<Io>) -> bool;
+    /// The IO thread, until the endpoint ends: it owns `pass`, reads the OS clock from `origin`, and raises
+    /// `host_wake` after each hold that left the host work.
+    pub fn run(&self, origin: OsInstant, pass: Pass<Io>, host_wake: &Signal);
+    /// The frame's first step, under one hold: the news, then each carried session's hand-over.
+    pub fn frame_start(&self, now: Instant, host: &mut impl Host<C>);
+    /// The frame's last step, under one hold: each carried session's take-over, sealed into the core's
+    /// `outbound`; then the IO's wake when datagrams wait or a deadline moved earlier.
+    pub fn frame_end(&self, now: Instant, host: &mut impl Host<C>);
+    pub fn start(&self, now: Instant, carrier: C); pub fn stop(&self, now: Instant);
+}
+impl<Io: DatagramIo, C: Carrier> ClosePacketSession for EndpointRuntime<Io, C> { fn close(&self, now: Instant, key: PeerKey, code: AppCode); }
+```
+The runtime is whole after `new`: nothing is set late. `host_wake: OnceLock<Arc<Signal>>`, `wake_host_with`,
+`send_from_frame`, `PassScratch` and the `HoldTiming` trait's second lock go (`HoldRest.host_due` carries the bit out
+of the hold that found it). On a driven clock the host keeps the `Pass` and calls `pass` itself after `frame_end`;
+on the OS clock the thread's closure owns it.
+
+#### Networking. Establishment, socket, endpoint, port map: `net-udp`, `net-socket`, `net-endpoint`, `net-link`, `net-connection`, `net-port-map`
+
+```rust
+// network/net-udp/src/secure_establishment/mod.rs
+/// The 1-RTT seal of a finished handshake; none unless it negotiated ChaCha20-Poly1305.
+pub(crate) fn seal(tls: &Connection, keys: Keys) -> Option<RustlsSeal>;
+// network/net-udp/src/secure_establishment/handshake_transport.rs
+struct HandshakeTransport { id: [u8; ID_LEN], tls: Connection, received: [CryptoStream; 2], sent: [CryptoSend; 2], number: u16 }
+impl HandshakeTransport {
+    fn read(&mut self, space: Space, offset: u32, data: &[u8]) -> Result<bool, Alert>;      // false: nothing new
+    fn write(&mut self, keys: Option<&Keys>, padding: Padding, out: &mut Vec<Bytes>) -> Option<KeyChange>;
+    fn alert(&self) -> Bytes;                              // TLS's alert, else AlertDescription::InternalError
+}
+// network/net-udp/src/secure_establishment/server_side.rs
+enum ServerPhase { Hello, Flight { datagrams: Vec<Bytes>, handshake: Keys, one_rtt: Keys, resend: ResendTimer } }
+struct Pending { transport: HandshakeTransport, phase: ServerPhase, started: Instant, early: EarlyDatagrams, /* address, ids */ }
+struct PendingHandshakes { by_client: BTreeMap<PendingKey, Pending>, by_id: BTreeMap<ConnectionId, PendingKey>, timers: BTreeSet<(Instant, PendingKey)> }
+impl PendingHandshakes { fn insert(&mut self, key: PendingKey, pending: Pending); fn take(&mut self, key: PendingKey) -> Option<Pending>;
+                         fn due(&mut self, now: Instant) -> Option<PendingKey>; fn drain(&mut self) -> impl Iterator<Item = Pending>; fn len(&self) -> usize; }
+struct ResetBudget { second: Instant, sent: u32 }
+pub(crate) struct ServerSide { admission: Admission, pending: PendingHandshakes, resets: ResetBudget, accepting: bool, /* config, secrets */ }
+// network/net-udp/src/secure_establishment/client_side.rs
+enum ClientPhase { Hello { token: Option<[u8; TOKEN_LEN]>, resend: ResendTimer }, Retried { token: [u8; TOKEN_LEN], resend: ResendTimer },
+                   ServerHello, Handshake { keys: Keys } }
+struct Attempt { transport: HandshakeTransport, phase: ClientPhase, started: Instant }
+// network/net-udp/src/admission/mod.rs
+pub(crate) struct Admission { setup: AdmissionSetup, addresses: Buckets, sites: Buckets,
+                              holders: BTreeMap<ConnectionId, IpAddr>, counts: BTreeMap<AddressKey, u32> }
+impl Admission {
+    pub(crate) const fn new(setup: AdmissionSetup) -> Self;        // buckets count from Instant::ZERO
+    pub(crate) fn admit(&mut self, ip: IpAddr, now: Instant) -> bool;
+    pub(crate) fn hold(&mut self, id: ConnectionId, ip: IpAddr); pub(crate) fn release(&mut self, id: ConnectionId);
+    pub(crate) fn holds(&self, id: ConnectionId) -> bool;
+}
+// network/net-udp/src/server_trust.rs
+pub enum Trust { Pinned(PinnedKey), WebPki(ServerName<'static>) }  // parsed once, where the text enters
+```
+A phase holds what only it has, so `Flight` without keys, `Hello` with 1-RTT keys and `Retried` without a token
+cannot be built, and the server's resend timer exists only while a flight does. `PendingHandshakes` is the one
+writer of its three indexes. `Admission` is the one owner of who holds what; `ServerSide` no longer lends it its
+counts through a closure. One `Arc<CryptoProvider>` is built by the identity or the trust and passed by reference.
+
+```rust
+// network/net-link/src/server.rs
+#[derive(Component, Default, Debug, Reflect)]
+pub struct Server;                                         // the app's marker; stays while no link exists
+#[derive(Component, Debug, Reflect)]
+#[relationship_target(relationship = LinkOf, linked_spawn)]
+pub struct Links(Vec<Entity>);                             // Bevy removes it with the last link
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug, Reflect)]
+#[relationship(relationship_target = Links)]
+pub struct LinkOf { #[relationship] pub server: Entity }
+// network/net-link/src/link_state.rs, network/net-connection/src/connection_state.rs
+/// `on_insert` of each state of the set `S`: removes every other state of the set.
+fn exclusive<S: Bundle>(world: DeferredWorld<'_>, context: HookContext);
+// net-connection: ConnectionPlugin (every link: Linking -> Connecting, Linked -> Connected, Unlinked -> Disconnected,
+//   Disconnect -> Disconnecting, and the `Last` system that unlinks a Disconnecting link of either side),
+//   ClientPlugin (Connect), ServerPlugin (Start, Stop, despawn of a Disconnected ClientOf).
+// network/net-endpoint/src/endpoint/mod.rs
+enum Driver<Io: DatagramIo> { Frame(Pass<Io>), Thread(Worker) }
+#[derive(Component, Debug)]
+pub struct Endpoint<Io: DatagramIo> { runtime: Arc<EndpointRuntime<Io, Entity>>, driver: Option<Driver<Io>> }
+impl<Io: DatagramIo> Endpoint<Io> { pub fn handle(&self) -> &Io::Handle; }
+struct EndpointHost<'w, 's, 'a> { endpoint: Entity, client: bool, links: &'a mut Query<'w, 's, &'static mut Link>, commands: &'a mut Commands<'w, 's>, runtime: Weak<dyn ClosePacketSession> }
+impl Host<Entity> for EndpointHost<'_, '_, '_> { .. }      // linked: spawns the LinkOf with RemoteId(PeerId::Session(key.id)); moved: writes RemoteAddress
+// network/net-core/src/peer_id.rs: PeerId gains `Session(u64)`, the endpoint's never-reused id of a packet session.
+```
+`Driver::Frame` holds the pass while the frame runs it: on a driven clock for good, on the OS's until the first frame,
+when `Endpoint::drive` moves it to its thread. `driver` is `None` only inside that move (`Option::take`, std's form of
+a move out of a borrowed field), so "not yet driven" and "driven by the frame" are one state, and the pass has one
+place to be. The markers stay the one state (11-net-stack/connection.md, One state per marker, in parallel for each
+layer); what changes is who inserts them and one hook for their exclusion. `Server` no longer doubles as the
+relationship target, so `LinkOf`'s hand-written `Relationship`, `set_risky` and `on_discard` go.
+
+```rust
+// network/net-port-map/src/port_mapper/mod.rs
+pub(crate) struct PortMapper { nonce: MapNonce, random: Random, held: Option<Held>, /* setup */ }   // the nonce lives as long as the mapper
+pub(crate) struct Turn<'a> { stop: &'a AtomicBool, random: &'a mut Random, times: MapTimes, gateway: Ipv4Addr }
+enum Mapper { Pcp(PcpGateway), NatPmp(NatPmpGateway), Upnp(UpnpGateway) }
+impl Mapper {
+    fn map(&mut self, ask: MapAsk<'_>, turn: &mut Turn<'_>) -> Result<Mapping, PortMapError>;
+    fn address(&self, turn: &Turn<'_>) -> Result<Ipv4Addr, PortMapError>;
+    fn delete(&self, mapping: &Mapping, wait: Duration) -> Result<(), PortMapError>;       // one bounded try, no stop flag
+}
+pub(crate) struct Mapping { /* as today */ epoch: Option<Epoch> }
+pub(crate) struct Epoch { seconds: u32, read_at: Instant }
+impl PortMapper { /// A datagram to 224.0.0.1:5350 or an SSDP `alive`: true when the router started again, so a turn runs at once.
+                  pub(crate) fn hear_gateway(&mut self, datagram: &[u8], from: SocketAddr, now: Instant) -> bool; }
+// network/net-port-map/src/pcp_map/mod.rs
+pub(crate) struct PcpReply { pub nonce: MapNonce, pub internal_port: u16, pub result: PcpResult }   // every result echoes its request
+pub(crate) enum PcpResult { Granted(Granted), Refused(ResultCode), NatPmpOnly }
+// network/net-port-map/src/control_schema/mod.rs
+struct Action { name: String, inputs: Vec<String> }
+pub(crate) struct ControlSchema(Vec<Action>);
+// network/net-port-map/src/turn_wait.rs (was listening.rs): TurnWait watches SSDP's port and 224.0.0.1:5350, and reads at most one batch a wait.
+```
+
+#### Networking. Channels, transport, messages: `net-channels`, `net-transport`, `net-messages`
+
+```rust
+// network/net-channels/src/receive_budget.rs
+/// Bytes the budget was charged for; only `ReceiveBudget` makes one, and a stored thing holds its own.
+#[derive(Debug)]
+pub(crate) struct Charge(usize);
+impl ReceiveBudget {
+    pub(crate) fn reserve(&mut self, reservation: Reservation, bytes: usize) -> Option<Charge>;
+    pub(crate) fn release(&mut self, charge: Charge);
+    /// One slot of a `BTreeMap<K, V>` with its share of the nodes: the one formula for `GapStore` and the partials.
+    pub(crate) const fn slot<K, V>() -> usize;
+}
+// network/net-channels/src/fragment_receiver/mod.rs
+pub(crate) enum Completed { Slice(Bytes), Owned(Bytes) }          // only a `Slice` pins a packet's chunk, so only it is copied past a packet
+pub(crate) enum FragmentOutcome { Pending, Complete { tick: NetTick, message: Completed, charge: Charge }, OverBudget }
+pub enum ReceiveError { /* as today */ InvalidFragmentCount { fragments: u32 } }   // a count under 2: no honest sender splits into one
+enum PartialExpiry { Never, Since(Instant) }                       // kept while now.saturating_duration_since(received) < DISCARD_AFTER
+// network/net-channels/src/gap_store.rs
+impl GapStore<ChannelMessage> { pub(crate) fn insert(&mut self, entry: ChannelMessage, charge: Charge); }   // takes a charge, never a budget
+```
+A completion or a stored entry without a `Charge` cannot be built, so no caller assumes a callee charged.
+
+```rust
+// network/net-channels/src/channels/mod.rs
+pub struct Channels { send: SendSide, receive: ReceiveSide }
+impl Channels {
+    /// Stages `bytes` on channel `id`, in call order, until the flush buffers and splits them. A refusal is as
+    /// today: an unreliable message is dropped, a reliable one ends the link through `refused`.
+    pub fn send(&mut self, id: NetId, bytes: Bytes, priority: f32);
+    /// The frame's read: the senders' timers, each opened packet whole or not at all, then the fates of the sent.
+    pub fn receive(&mut self, queues: &mut PacketSessionQueues, now: Instant) -> Result<Option<TickInstant>, ReceiveError>;
+    pub fn flush(&mut self, queues: &mut PacketSessionQueues, gate: SendGate, at: TickInstant, now: Instant);
+    pub fn held(&self) -> usize; pub fn held_max(&self) -> usize; pub fn queued(&self) -> usize;
+}
+// network/net-channels/src/channels/send_side.rs
+pub(crate) struct Heartbeat { interval: Duration, last_sent: Option<Instant> }
+pub(crate) struct SendSide { staged: Vec<StagedMessage>, senders: ChannelSlots<ChannelSender>, candidate_order: CandidateOrder, packet_builder: PacketBuilder,
+                             sent: UnsettledPackets, tick_encoder: TickEncoder, heartbeat: Heartbeat, refused: Option<SendRefusal>,
+                             queued: usize }               // running total: the staged bytes and each `QueuedMessage::cost`
+impl SendSide { fn settle(&mut self, fates: impl Iterator<Item = PayloadFate>);
+                fn flush(&mut self, queues: &mut PacketSessionQueues, gate: SendGate, at: TickInstant, now: Instant); }
+// network/net-channels/src/channels/receive_side.rs
+struct ParsedPart { channel: NetId, part: Part, needed: usize }    // Part: a whole message or a fragment, a slice of the packet
+pub(crate) struct ReceiveSide { receivers: ChannelSlots<ChannelReceiver>, tick_decoder: TickDecoder, budget: ReceiveBudget,
+                                parsed: Vec<ParsedPart> }  // scratch, cleared a packet
+impl ReceiveSide {
+    /// Parses `packet` into `parsed`, sums what it would hold, then stores all of it or none.
+    fn read_packet(&mut self, kind: PayloadKind, packet: Bytes) -> Result<PacketOutcome, ReceiveError>;
+}
+// network/net-channels/src/queued_message.rs
+impl QueuedMessage { /// Its bytes and its entry: what both budgets count.
+                     pub(crate) const fn cost(&self) -> usize; }
+// network/net-channels/src/wire.rs: SEND_WINDOW, LONG_TICK_MARK, SHORT_TICK_WINDOW, below the send and the receive modules.
+```
+`staged_len`, `send_mut`, `fragment_len`, `send_gate`, `set_send_gate` go. `staged` stays (11-net-stack/transport.md,
+A link's `Channels` queue its sends in a `Vec`, in the `Transport` component): it is where a message waits whole, in
+call order, until the flush knows the packet's room, so the fragment size is computed in `SendSide::flush` from the
+`max_payload` read there, and a part past it is refused by an `assert!` in every build.
+
+```rust
+// network/net-transport/src/transport/mod.rs
+#[derive(Component, Debug)]
+pub struct Transport { channels: Channels, check: Option<ProtocolCheck> }      // private fields, no Deref
+impl Transport {
+    pub fn send<C: Channel>(&mut self, registry: &ChannelRegistry, bytes: Bytes, priority: f32);
+    pub fn send_on(&mut self, channel: NetId, bytes: Bytes, priority: f32);   // Replicon's ids
+    pub fn receiver_mut(&mut self, channel: NetId) -> Option<&mut ChannelReceiver>;
+    pub fn refused(&self) -> Option<SendRefusal>;
+    pub(crate) const fn gate(&self) -> SendGate;           // Waiting -> Only(ProtocolChannel::ID); Passed | None -> Open
+}
+// network/net-core/src/type_mapper.rs
+pub struct Registered<K, V> { pub type_id: K, pub name: &'static str, pub value: V }
+pub struct TypeMapper<K: RegisteredType, V> { entries: Vec<Registered<K, V>>, ids: HashMap<K, NetId> }
+impl<K: RegisteredType, V> TypeMapper<K, V> {
+    pub fn add<T: 'static>(&mut self, value: V) -> NetId;
+    pub fn id<T: 'static>(&self) -> Option<NetId>;
+    pub fn get(&self, id: NetId) -> &Registered<K, V>;     // panics on an id that is not the registry's
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (NetId, &Registered<K, V>)>;
+}
+// network/net-transport/src/channel_registry/mod.rs
+pub struct ChannelRegistry { channels: TypeMapper<ChannelTypeId, RegisteredChannel>, seal: RegistrySeal }
+impl ChannelRegistry { /// receive_budget + Σ ordered (max_message_len + fragment_len + slot): what a peer can make a link hold;
+                       /// asserted against `HELD_MAX` at the seal.
+                       pub fn held_max(&self) -> usize; }
+```
+The one record of the protocol check is `Transport.check`; the gate is derived from it at each flush.
+
+```rust
+// network/net-messages/src/message_registry/mod.rs
+pub enum Delivery { Buffered, Triggered }                  // a message or an event: a property of the type
+struct MessageCodec<M> { write: fn(&M, &mut Writer, &SendMapView<'_>), read: fn(&mut Reader, &ReceiveMapView<'_, '_, '_>) -> Result<M, MessageError> }
+pub(crate) struct ErasedCodec { codec: Box<dyn Any + Send + Sync>, maps_entities: bool }
+struct RegisteredMessage { delivery: Delivery, codec: ErasedCodec, directions: LinkDirections, receive: ReceiveFns }
+pub struct MessageRegistry { messages: TypeMapper<MessageTypeId, RegisteredMessage>, seal: RegistrySeal }     // no Clone
+// network/net-messages/src/message_sender.rs
+/// The one sender, of messages and events, to one link or many: it serializes once for each distinct entity view
+/// and stages the bytes in each link's `Transport` at the call. A link that is not `Connected` takes nothing, and a
+/// send against the registered direction panics, both as `MultiMessageSender` does today.
+#[derive(SystemParam)]
+pub struct MessageSender<'w, 's> { messages: Res<'w, MessageRegistry>, channels: Res<'w, ChannelRegistry>,
+                                   links: Query<'w, 's, (&'static mut Transport, &'static LinkEntities, Has<Client>), With<Connected>>,
+                                   replicon: RepliconMapParam<'w, 's>, writer: Local<'s, Writer> }
+impl MessageSender<'_, '_> {
+    pub fn send<M: Message, C: Channel>(&mut self, message: &M, links: impl EntitySet);     // one link: `[link]`
+    pub fn send_with_priority<M: Message, C: Channel>(&mut self, message: &M, links: impl EntitySet, priority: f32);
+}
+// network/net-messages/src/link_entities.rs
+#[derive(Component, Debug, Default)]
+pub struct LinkEntities(RemoteEntityMap);                  // private; insert and the two views are its methods
+// network/net-messages/src/receive_map_view.rs
+pub enum ReceiveMapView<'a, 'w, 's> { Trusted { .. }, Checked { link: Entity, replicated: &'a Query<'w, 's, (), With<Replicated>> } }
+```
+`MessageReceiver<M>` stays a component, and `add_direction` makes it a required component of the receiving side as it
+makes nothing of the sending side: a link spawns with every receiver it will hold. A caller that holds the world and
+no system runs one that takes the param, through `run_system_cached_with`, as the stack's observers do
+(`network/net-replication/src/replication_target.rs:128`); an observer takes the param as a system does.
+`EventSender`, `QueuedSender`, `SendQueue`, `MultiMessageSender` (it becomes `MessageSender`), `LinkMessages`,
+`EntityCheck`, `WireEntity`, `ErasedSerializeFns`, `TypedSerializeFns`, `receive_component_ids` and its `Arc` go.
+
+#### Networking. Replication: `net-replication`, `net-despawns`
+
+```rust
+// network/net-replication/src/any_replicated.rs
+/// Every replicated entity, a disabled one among them: the filter of each query the crate runs over them.
+pub(crate) type AnyReplicated = (With<Replicated>, Allow<Disabled>);
+// network/net-replication/src/to_senders.rs                       replaces detached_bit.rs and its three observers
+/// On every replicated entity, a required component of `Replicated`: visible to a link exactly while the link
+/// holds its `ReplicationSender`.
+#[derive(Component, Default)]
+#[component(immutable)]
+struct ToSenders;
+// network/net-replication/src/replication_sender.rs
+#[derive(Component, Debug, Default)]
+#[component(immutable)]                                    // `VisibilityFilter::ClientComponent` asks for it; a unit has nothing to mutate
+pub struct ReplicationSender;
+impl VisibilityFilter for ToSenders {
+    type ClientComponent = ReplicationSender; type Scope = Entity;
+    const LIFETIME: ScopeLifetime = ScopeLifetime::WhileVisible;
+    fn is_visible(&self, _link: Entity, sender: Option<&ReplicationSender>) -> bool;
+}
+// network/net-replication/src/component_scope.rs                  the one place a Replicon scope is built from a component set
+pub struct ComponentScope(/* Replicon's scope of the listed components */);
+impl ComponentScope { pub fn of<B: Bundle>(world: &mut World) -> Self; }
+/// The scopes the stack's own plugins take of Replicon's 32; a test of the built server pins it.
+pub const STACK_FILTER_SCOPES: usize = 3;                  // Replicate, PredictionTarget, ToSenders; each opt-in plugin adds its own
+// network/net-replication/src/confirmed_tick_map/mod.rs
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ConfirmedTickFaults { pub invalid_userdata: u64, pub unmapped_confirms: u64 }   // what the map's observers count
+// network/net-replication/src/receive_faults.rs
+/// What a write function counts of a peer's data: a message no userdata named, a value or a diff that did not
+/// decode. It lives in Replicon's `ReplicationStorage::global`, the one place a write reaches mutably: a write
+/// reads the world shared, and the storage is out of the world while Replicon applies a message.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ReceiveFaults { pub unmapped_messages: u64, pub undecodable_values: u64 }
+impl ReceiveFaults { pub(crate) fn of<'a>(ctx: &'a mut WriteCtx<'_>) -> &'a mut Self; }       // ctx.storage.global.get_or_default()
+#[derive(Resource, Debug, Default)]
+pub struct ConfirmedTickMap { applying: Option<ConfirmedTick>,      // the message Replicon applies now, as its userdata named it
+                              window: VecDeque<(RepliconTick, NetTick)>, last_confirmed: Option<ConfirmedTick>, faults: ConfirmedTickFaults }
+impl ConfirmedTickMap { pub fn message_tick(&self, tick: RepliconTick) -> Option<NetTick>;   // applying.filter(|a| a.replicon_tick == tick)
+                        pub fn protocol_faults(&self) -> u64; }                               // its two counts; `unlink_faulty_server` adds `ReceiveFaults`'s two
+// network/net-replication/src/delayed_despawn.rs
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DelayedDespawn { tick: NetTick, message_tick: RepliconTick }
+impl DelayedDespawn { /// A `ConfirmHistory` newer than the despawn's own message: the server showed the entity again.
+                      pub fn is_revoked_by(&self, confirmed: &ConfirmHistory) -> bool; }
+// network/net-replication/src/pre_spawned_receiver.rs
+impl PreSpawnedReceiver { pub(crate) fn expire_all(&mut self, commands: &mut Commands<'_, '_>); }
+// network/net-replication/src/deferred_entity_commands/mod.rs
+impl DeferredEntityCommands { /// The last op of each component on each entity wins; earlier ones are dropped unapplied.
+                              pub fn apply_to(&mut self, world: &mut World); }
+// network/net-replication/src/rule_installs.rs                    the pair three registries hold today
+#[derive(Debug, Default)]
+pub struct RuleInstalls { pending: PendingInstalls, seal: RegistrySeal<()> }
+impl RuleInstalls { pub fn defer(&mut self, name: &str, install: impl FnOnce(&mut App) + Send + Sync + 'static);
+                    pub fn finish(&mut self, name: &str) -> PendingInstalls; }
+```
+Plugins by job, the same words on both sides: `ServerBridgePlugin` / `ClientBridgePlugin` (packets and Replicon's
+state), `ServerSendPlugin` (tick, userdata, targets) / `ClientReceivePlugin` (confirmed ticks, despawn, parents,
+faults, disconnect cleanup). `ControlPlugin`, `NetworkVisibilityPlugin` and the interpolation target's filters are
+added by the server that uses them, as `RoomPlugin` is. `add_filter`, `DisabledFiltered`, `DetachedBit`,
+`ConfirmedTickMap.late` and its `AtomicU64` go.
+
+#### Networking. Time and sync: `net-timeline`, `net-sync`
+
+```rust
+// network/net-sync/src/sync_setup.rs
+#[derive(Clone, Copy, Debug, Reflect)]
+pub struct SyncMargins { pub jitter_multiple: u8, pub jitter_margin: PositiveTickSpan,
+                         pub error_margin: PositiveTickSpan, pub max_error_margin: PositiveTickSpan }
+#[derive(Clone, Copy, Debug, Reflect)]
+pub struct SyncSetup { margins: SyncMargins, consecutive_errors_threshold: u8, speedup_factor: f32 }
+impl SyncSetup {
+    /// Panics unless `speedup_factor` is finite and above 1, and `error_margin <= max_error_margin`.
+    pub fn new(margins: SyncMargins, consecutive_errors_threshold: u8, speedup_factor: f32) -> Self;
+    pub fn jitter_margin_span(&self, jitter: Duration, rate: TickRate) -> TickSpan;
+}
+// network/net-sync/src/sync_controller.rs                         replaces sync_hysteresis.rs, timeline_sync.rs, sync_sample.rs
+#[derive(Debug)]
+pub struct SyncController { consecutive_errors: u8, previous_error_sign: bool, relative_speed: f32, is_synced: bool }
+impl SyncController {
+    /// The first sample after a reset resyncs; `error` is now − objective.
+    pub fn correct(&mut self, setup: &SyncSetup, deficit: Deficit, error: TickSpan) -> SyncAdjustment;
+    pub const fn relative_speed(&self) -> f32; pub const fn is_synced(&self) -> bool; pub fn reset(&mut self);
+}
+// network/net-sync/src/remote_timeline.rs
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct RemoteTimelineSetup { pub step: PositiveTickSpan }     // the least distance of a sample from the estimate that steps it; default 2 ticks
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RemoteCorrection { First, Slewed, Stepped(TickSpan) }
+#[derive(Component, Debug)]
+pub struct RemoteTimeline { now: TickInstant, offset: TickSpan, last_received: Option<TickInstant>, received_packet: bool }
+impl RemoteTimeline {
+    pub const fn now(&self) -> TickInstant; pub const fn tick(&self) -> NetTick; pub const fn overstep(&self) -> Overstep;
+    /// The server's present, as estimated.
+    pub const fn current_estimate(&self) -> TickInstant;
+    /// The instant of the newest state the client can hold: the present less the one-way latency.
+    pub fn newest_data(&self, estimate: LinkEstimate, rate: TickRate) -> TickInstant;
+    /// Steps to a sample farther from the estimate than `max(step, 4 × jitter)`; slews to a nearer one by the EMA.
+    /// `None` for a packet older than the last it took.
+    pub(crate) fn update(&mut self, remote: TickInstant, estimate: LinkEstimate, rate: TickRate, step: PositiveTickSpan) -> Option<RemoteCorrection>;
+}
+// network/net-sync/src/local_timeline_sync/mod.rs
+#[derive(Resource, Debug)]
+pub struct LocalTimelineSync { controller: SyncController, input_delay_ticks: u16, link_input_delay_ticks: u16 }
+```
+The estimate owns its error: it steps past `max(step, 4 × jitter)` and slews inside it, so what the link measures
+as noise never steps it, and it gives its two consumers the two instants they need. Its observer logs a `Stepped`
+at `debug` and nothing else reads the return: a sync timeline whose error then passes `max_error_margin` resyncs,
+as it does today. `SyncSystems::Sync` runs under `.run_if(not(virtual_time_paused))`, once, for both sync
+systems. `update_virtual_time` is the one writer of `Time<Virtual>`'s speed (`set_relative_speed(factor)`);
+`ComposedSpeed` goes. `net-timeline`'s `Timeline<T>`, `TimelineSetup`, `NetworkTimeline` and `net-sync`'s
+`TimelineSync`, `SyncSample`, `SyncHysteresis`, `RemoteEstimate` go.
+
+#### Networking. Interpolation: `net-interpolation`, `net-frame-interpolation`
+
+```rust
+// network/net-interpolation/src/interpolation_setup.rs
+#[derive(Resource, Clone, Copy, Debug, Reflect)]
+pub struct InterpolationSetup { min_delay: Duration, send_interval_ratio: f32, sync: SyncSetup }
+impl InterpolationSetup {
+    /// Panics unless `send_interval_ratio` is finite and not negative. The default ratio is 2.0.
+    pub fn new(min_delay: Duration, send_interval_ratio: f32, sync: SyncSetup) -> Self;
+    /// `max(max(send_interval, one tick) * ratio, min_delay)`, in ticks.
+    pub(crate) fn delay(&self, send_interval: Duration, rate: TickRate) -> TickSpan;
+}
+// network/net-interpolation/src/interpolation_timeline/mod.rs
+#[derive(Resource, Debug)]
+pub struct InterpolationTimeline { now: TickInstant, remote_send_interval: Option<Duration>, controller: SyncController }
+// objective = remote.newest_data(estimate, rate) − (setup.delay(interval, rate) + setup.sync.jitter_margin_span(jitter, rate));
+// no objective, and no sync, while `remote_send_interval` is `None`.
+// network/net-interpolation/src/interpolation_rule.rs
+pub struct InterpolationRule<S> { work: RuleWork<S>, priority: Option<usize> }
+enum RuleWork<S> { Apply(InterpolationFn<S>), HistoryOnly, Disabled }
+impl<S> InterpolationRule<S> {
+    pub fn with<M>(f: impl IntoLerpFn<S, M>) -> Self; pub fn with_cx<M>(f: impl IntoCxLerpFn<S, M>) -> Self;
+    pub fn linear() -> Self where S: Component + Ease + Clone;
+    pub const fn history_only() -> Self; pub const fn disabled() -> Self; pub const fn priority(self, priority: usize) -> Self;
+}
+// network/net-interpolation/src/interpolation_fn.rs
+pub struct InterpolationFn<S> { erased: Box<dyn Any + Send + Sync>, shape: PhantomData<fn(S)> }   // no Clone
+// network/net-interpolation/src/member_mode.rs
+pub(crate) struct HistoryFns { replication: ReplicationKind, install_history: fn(&mut App), register_markers: fn(&mut App) }
+// network/net-frame-interpolation/src/archetype_set.rs
+impl ArchetypeSet { pub const EMPTY: &'static Self = &Self::new(); }
+#[derive(Debug, Clone, Copy)]
+pub struct RuleFilter(fn(&Components, &Archetype) -> bool);
+impl RuleFilter { /// Registers `F`'s state, so `matches` never meets an unregistered filter.
+                  pub fn of<F: ArchetypeFilter + 'static>(world: &mut World) -> Self;
+                  pub fn matches(self, components: &Components, archetype: &Archetype) -> bool; }
+#[derive(Debug, Default)]
+pub struct RuleSets(Vec<ArchetypeSet>);
+impl RuleSets { pub fn insert(&mut self, rule_index: usize, id: ArchetypeId); pub fn of(&self, rule_index: usize) -> &ArchetypeSet; }
+#[derive(Debug)]
+pub struct NewArchetypes(ArchetypeGeneration);
+impl NewArchetypes { pub fn take<'a>(&mut self, archetypes: &'a Archetypes) -> &'a [Archetype]; }
+// network/net-frame-interpolation/src/frame_source.rs
+pub struct FrameSource { samples: Box<dyn Any + Send + Sync>, component_id: ComponentId }        // no Clone
+```
+Each crate keeps its own rule type, registry, resolution and systems (layering.md refuses one registry); what
+they share is these four pieces and `RuleInstalls`. Both resolutions are a method of the holders
+(`InterpolationHolders::refresh`, `FrameHolders::refresh`). `InterpolationFns`, `InterpolationPipeline`,
+`InterpolationState`, `MemberHistoryFns` and `ConfirmedHistoryFns` (one record, `HistoryFns`) go.
+
+#### Networking. Prediction: `net-prediction` (and `Rollback` in `net-timeline`)
+
+```rust
+// network/net-timeline/src/rollback.rs
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rollback { to: NetTick }                        // field private
+impl Rollback {
+    /// `None` when `to` is after `now` or more than `max_ticks` before it.
+    pub fn within(to: NetTick, now: NetTick, max_ticks: u16) -> Option<Self>;
+    pub const fn tick(&self) -> NetTick;
+}
+// network/net-prediction/src/rollback_check.rs
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RollbackRequest { rollback: Rollback, kind: RollbackKind }     // made only from a `Rollback::within`
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SurveyReport { has_check_entities: bool, earliest_pending: Option<NetTick> }
+/// One frame's check: each stage replaces the value.
+#[derive(Resource, Debug, Default)]
+pub(crate) enum RollbackCheck { #[default] Idle,
+                                Survey { now: NetTick, candidate: NetTick, report: SurveyReport },
+                                Scan { now: NetTick, at: NetTick, mismatch: Option<Entity> },
+                                Rollback(RollbackRequest) }
+pub(crate) struct CheckInputs { now: NetTick, mode: RollbackMode, max_rollback_ticks: u16,
+                                last_processed: Option<NetTick>, received_state: bool, forced: Option<(NetTick, RollbackKind)>,
+                                candidate: Option<NetTick>,                 // newest completed <= now
+                                checkable: Option<NetTick>,                 // the candidate, or the newest completed before the earliest pending diff
+                                has_check_entities: bool, server_held_despawn_tick_min: Option<NetTick> }
+pub(crate) enum Decision { None, Scan { at: NetTick }, Rollback(RollbackRequest), Refused(RollbackRefused) }
+pub(crate) struct Decided { decision: Decision, last_processed: Option<NetTick> }
+impl RollbackCheck { pub(crate) fn decide(inputs: &CheckInputs) -> Decided; }                    // pure: no world
+// network/net-prediction/src/rollback_check_state.rs
+#[derive(Resource, Debug, Default)]
+pub struct RollbackCheckState { last_processed: Option<NetTick>, forced: Option<(NetTick, RollbackKind)> }   // what outlives the frame, nothing else
+// network/net-prediction/src/replay_spawns.rs
+#[derive(Resource, Debug, Default)]
+pub(crate) struct ReplaySpawns { despawn: Vec<(NetTick, Entity)>, protected: Vec<(NetTick, Entity)> }       // both shift with the local timeline
+// network/net-prediction/src/locally_predicted.rs
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocallyPredicted {
+    /// Spawned by the simulation: a rollback to before its tick despawns it, and the replay spawns it again.
+    /// Panics when added outside `FixedMain`, as a receiver's pre-spawn does.
+    Replayed,
+    /// A one-off spawn: rollbacks leave it alone for this many ticks.
+    Protected { ticks: u8 },
+}
+// network/net-prediction/src/prediction_registry/mod.rs
+struct PredictionFns { correction: Correction, mismatch: Box<dyn Any + Send + Sync> }
+enum Correction { None, Custom, Stack(Box<dyn Any + Send + Sync>) }                // no Clone on the three
+// network/net-prediction/src/prediction_history/mod.rs: clear, clear_until_tick, add_state, add, shift, clear_after_tick become
+// pub(crate); `get` is renamed `get_at_or_before`; `update` cuts the front of each history it grows, and
+// `prune_predicted` goes; `restore` (today's `prepare_rollback<C>`) lives here.
+// network/net-prediction/src/tick_period_history/mod.rs
+impl TickPeriodHistory { /// The period tick ran with, or `fallback` for a tick before the first recorded: the one fallback of rewind and replay.
+                         pub(crate) fn period_or(&self, tick: NetTick, fallback: Duration) -> Duration; }
+```
+A rollback exists only inside its window, so the replay asserts `rollback.tick() <= now` and no caller can shift
+the timeline forward or replay without bound. The check's decision is a function of nine plain values, tested as a
+table on no app; the three stage systems gather `CheckInputs` and apply the `Decision`. `RollbackScan`'s ten fields,
+`RollbackCheckState.rollback_kind` and `forced_rollback_tick` / `forced_rollback_kind` go. A component predicted on
+a server-held entity seeds `Removed` in both histories at its `Add`, so absence is a state the scan compares and
+the restore applies.
+
+#### Networking. Session glue: `net` (with the `host` types it moves or changes, in `session/host`)
+
+```rust
+// network/net/src/sim_server/seat.rs
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LobbySeat { Player(Delegation), Spectator(Watching) }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Inputs { Taken, Refused }
+/// The one fact of a server link's place in the session. Immutable: a change is an insert, and its hooks write
+/// what follows from it (`Joined`, `Viewer`, the slot's entry in `PlayerSlotLinks`) and retire what the old seat
+/// wrote. The observer `Seat::tell` then sends the link its `MatchStart` or `WatchStart`, built from the session:
+/// a hook has the deferred world and no system parameter to send with.
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+#[component(immutable, on_insert = Seat::derive, on_replace = Seat::retire)]
+pub(crate) enum Seat {
+    Offered(Offered),                                      // as today; its `sent` goes only if the stack test of *Server session state* holds
+    Lobby(LobbySeat),
+    Player { slot: PlayerSlot, team: Team, inputs: Inputs },
+    Spectator(Watching),
+    Dismissed(Dismissing),                                 // with its JoinError or close code
+}
+/// Takes the seat unless the link holds an equal one. The one way a seat is set: `commands.entity(link).queue(seat)`
+/// from a system, `seat.apply(world.entity_mut(link))` from the world.
+impl EntityCommand for Seat { fn apply(self, link: EntityWorldMut<'_>); }
+impl Seat { fn tell(insert: On<'_, '_, Insert<Seat>>, seats: Query<'_, '_, &Seat>, session: Res<'_, ServerSession>,
+                    log: Res<'_, Session>, sender: MessageSender<'_, '_>); }
+```
+`Offered`, `Joined`'s insert, `PlayerLink`, `Refused`, `Dismissing` as loose components and `Lobby.joined` go:
+`Joined` (the input channel's gate), `Viewer` (Replicon's client component) and `Rooms` stay as what `Seat::derive`
+writes, never written elsewhere. `PlayerSlotLinks` stays a table (the design refuses a relationship for it), with
+`Seat`'s hooks its one writer.
+
+```rust
+// network/net/src/sim_server/server_session.rs
+pub(crate) struct LiveMatch { offering: Offering, links: PlayerSlotLinks, clock: MatchClock, frame_start: Tick, receipts: Receipts }
+pub(crate) struct ReplayMatch { offering: Offering, clock: MatchClock, pace: Arc<Pace>, ended: bool }
+pub(crate) struct SessionEnd { offering: Offering }       // the log holds the result
+/// What the server is doing: the one phase, changed at once, each variant owning what `net` adds to it.
+#[derive(Resource, Debug)]
+pub(crate) enum ServerSession { Lobby(Lobby), Restoring(PendingRestore), ReplayWaiting(PendingReplay),
+                                Live(LiveMatch), Replay(ReplayMatch), Ended(SessionEnd) }
+pub(crate) enum MatchBeginError { /* the cases `PendingRestore::run` and `PendingReplay::run` log today */ }
+impl ServerSession {
+    pub(crate) const fn is_live(&self) -> bool;            // the one run condition of the tick's systems
+    pub(crate) fn offering(&self) -> Option<&Offering>;
+    /// Runs a waiting restore or replay; on an error logs it once and writes `AppExit::error()`.
+    pub(crate) fn open_waiting(world: &mut World);
+    /// The one function that changes the variant: it inserts and removes the host's resources of the new phase
+    /// (`Session`, `BotDriver`, `Checkpoints`, `JournalWatch`).
+    pub(crate) fn enter(world: &mut World, next: ServerSession);
+}
+impl LiveMatch { pub(crate) fn begin(world: &mut World, begin: MatchBegin) -> Result<Self, MatchBeginError>;
+                 pub(crate) fn gone_from_now(&mut self, session: &mut Session, now: Tick); }
+impl ReplayMatch { pub(crate) fn begin(world: &mut World, replay: PendingReplay) -> Result<Self, MatchBeginError>; }
+// network/net/src/sim_server/admission.rs                          replaces Door::take_joins, Lobby::take_joins, ReplayDoor::take_joins
+pub(crate) enum Places<'a> { Lobby(&'a mut Lobby), Live(&'a mut LiveMatch), Replay }
+impl Places<'_> {
+    fn watch(&mut self, link: Entity, teams: TeamSet, watching: &mut usize) -> Result<Seat, JoinError>;
+    fn player(&mut self, link: Entity, delegation: Delegation) -> Result<Seat, JoinError>;
+}
+pub(crate) struct Admission;
+impl Admission { /// The one system of joins, in every phase that admits.
+                 fn take_joins(session: ResMut<'_, ServerSession>, links: JoinLinks<'_, '_>, seats: Query<'_, '_, &Seat>, commands: Commands<'_, '_>); }
+```
+`ServerPhase` (a Bevy state read through `NextState` because the code needs it at once), `Door`, `ReplayDoor`,
+`ReplayEnd`, `ServerMatch`, `FrameStart`, the `PlayerSlots` trait in `host` and its three implementations, and
+`Offering::offer_links::<H: AsRef<Offering>>` go.
+
+```rust
+// session/host/src/match_clock.rs
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct MatchClock { start: NetTick, first: Tick }
+pub struct MatchClockRange;                                // `first + u32::MAX` does not fit a `Tick`
+impl MatchClock { pub fn new(start: NetTick, first: Tick) -> Result<Self, MatchClockRange>;
+                  /// The clock whose next sim tick is `next` at the local timeline's tick: the one rebuild of begin, restore and load.
+                  pub fn rebase(now: NetTick, next: Tick) -> Self; }
+impl<'de> Deserialize<'de> for MatchClock { /* through `new` */ }
+// session/host/src/messages/offer.rs
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionOffer { pub terms: SessionTerms, pub times: SessionTimes, pub challenge: ConnectChallenge }
+// network/net/src/sim_server/offering.rs
+pub(crate) struct Offering { offer: SessionOffer, clock: /* as today */, entropy: /* as today */, verifier: /* as today */ }
+// offer(link): self.offer.challenge = challenge; sender.send::<SessionOffer, MatchChannel>(&self.offer, [link]);
+// network/net/src/local_pace.rs
+/// The frame's bound at `rate`: `FRAME_MOST` ticks. The one source of `Time<Virtual>::max_delta`, on the server and the client.
+pub(crate) fn frame_most(rate: TickRate) -> Duration;
+// network/net/src/sim_server/data_filter/mod.rs
+#[derive(Resource)]
+struct FilterKinds(Vec<FilterKind>);                       // the filtered kinds, for the four observers that follow an entity's owner and team
+struct FilterKind { filter: ComponentId, settle: fn(&mut EntityWorldMut<'_>, &Visibility) }
+impl<K: FilteredKind> DataFilter<K> { /// Writes the filter its entity's owner and team give now, unless it holds that one.
+                                      fn settle(entity: &mut EntityWorldMut<'_>, visibility: &Visibility); }   // DataFilter<K>: PartialEq
+// network/net/src/sim_client/pending_orders.rs
+pub struct PendingOrders { queue: VecDeque<Pending>, max: usize }   // `max`: what the server takes in a second, `terms.inputs.max_per_tick` × the
+                                                                    // rate, set by `JoinState::start`; a push past it drops the oldest and logs once
+#[derive(SystemParam)]
+pub(crate) struct OrderSend<'w> { /* the seven resources `send_orders` reads */ }
+// network/net/src/local/local_server/mod.rs
+impl LocalServer { /// The server's app and its link, unstarted: a test updates the app itself on a driven time source.
+                   pub fn app(setup: LocalServerSetup) -> Result<(App, LocalLink), LocalServerError>;
+                   pub fn start(setup: LocalServerSetup) -> Result<Self, LocalServerError>; }   // `app`, then the thread
+```
+`MatchClock` is the one source of the sim tick on both ends: the server's `run_sim_tick` writes `SimTick` from it,
+as the client does, and the `debug_assert_eq!` that held two sources together goes. A replay's end is
+`ReplayMatch.ended`, which pauses `Time<Virtual>` once where `Paced::apply` reads it.
+
+#### Networking. Facade and test support: `net-stack`, `net-stepper`, `test/net-harness`, each crate's `fixtures`
+
+```rust
+// network/net-stepper/src/layer.rs                                replaces the `Stack` trait and its seven delegating implementations
+/// One layer of a stack under test: only what is its own. No default method.
+pub trait Layer {
+    fn shared(&self, app: &mut App, tick_rate: TickRate);
+    fn client(&self, app: &mut App);                       // its link parts: required components of `Client`
+    fn server(&self, app: &mut App);                       // its link parts: required components of `LinkOf`
+    fn protocol(&self, app: &mut App);
+    fn is_ready(&self, world: &World) -> bool;
+}
+impl<A: Layer, B: Layer> Layer for (A, B) { /* A, then B */ }      // for tuples up to the stack's depth, as bevy_app implements `Plugins`
+// each glue crate's `internals`
+pub struct ConnectionLayer; pub struct TransportLayer; pub struct MessagesLayer; pub struct ReplicationLayer;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncPace { Production, EveryFrame }               // the estimator's sample interval and the heartbeat: 100 ms, or zero
+pub struct SyncLayer { pub pace: SyncPace }
+pub struct PredictionLayer; pub struct InterpolationLayer;
+pub type InterpolationStack = (ConnectionLayer, TransportLayer, MessagesLayer, ReplicationLayer, SyncLayer, InterpolationLayer);
+// network/net-stack/src/fixtures/full_stack/mod.rs
+pub struct FullStack;                                      // `Layer` over `layers::shared/client/server`, with `SyncPace::Production`
+```
+A stack is a flat ordered list, so no layer runs twice, no `is_plugin_added` guard or `insert_if_new` is needed,
+and the order a test runs its plugins in is the order written. `client_link`, `server_link`, the stepper's
+observer and its clone of the stack go.
+
+```rust
+// network/net-stepper/src/stepper/mod.rs
+enum ServerSlot { Built(ServerApp), Running(ServerApp), Stopped }
+pub struct Stepper<S: Layer> { stack: S, server: ServerSlot, clients: Vec<ClientApp>, network: EmulatedNetwork, seed: Seed,
+                               log: LogCheck, /* schedule, setup */ }
+impl<S: Layer> Stepper<S> {
+    fn server(&self) -> &ServerApp;                        // panics "the server is stopped", once, for every accessor
+    pub fn app(&self, id: AppId) -> &App;
+    /// Steps until `done`, or panics naming `what` after `frames`.
+    pub fn step_until(&mut self, frames: usize, what: &str, done: impl FnMut(&Self) -> bool);
+}
+pub struct StepperSetup { pub ready_frames: usize, /* as today */ }
+// Stepper::new: `let mut root = seed; ` each link takes `root.split()`, each direction a split of the link's, in a fixed order.
+```
+`Stepper::flush`, `Stepper::stack`, `AppSchedule.slowest`, `take_slowest_frame`, the `pub` on `start_server`, and
+`Stack: Clone` go. `InProcessMatch` uses `AppId` (its `End` goes), `Stepper::step_until`, and takes its packages by
+`Arc`:
+
+```rust
+// test/net-harness/src/in_process_match/mod.rs
+impl InProcessMatch { pub fn of_mode(setup: InProcessSetup, packages: Arc<ModePackages>) -> Self; }
+// test/net-harness/src/in_process_match/in_process_setup.rs
+pub struct InProcessSetup { bots: Vec<OrderScript>, takeover: Vec<OrderScript>, visibility: HostVisibility, /* as today */ }   // parsed by the setters
+// network/net-stack/src/scenario/faults.rs
+pub(crate) struct Faults { /* as today */ mtu: Option<usize>, drift_ppm: Option<i32>, stall: Option<Outage> }
+impl Faults { pub(crate) fn from_seed(seed: Seed) -> Self; }
+// network/net-stack/src/scenario/tests.rs
+/// The seed's report: its failures, or its panic's text, with its faults and the line that replays it.
+fn broken_seed(seed: u64) -> Option<String>;               // catch_unwind around `Scenario::swarm(seed).run()`
+```
+
 #### The client's view
 
 ##### Grid clips (R6)
@@ -3331,6 +4244,9 @@ impl MatchPlay<'_> {
 
 ### Ownership graph
 
+One tree a root. `owns` is by value, `Box` or a collection. Each area's table lists every shared-ownership case of
+the current code with its verdict.
+
 #### The deterministic core and the test harness
 
 ```
@@ -3799,7 +4715,7 @@ Verifier
 | `session/protocol/src/session_log/journal/tests.rs:3,14,26` | `MemorySink(Arc<Mutex<Written>>)` | Kept: a test reads what the sink it boxed into the journal took |
 | `session/runner/src/session/{session_source.rs,mod.rs}`, `session/host/src/server/{session_dir/mod.rs,server_setup.rs}`, `session/host/src/client/join_state/mod.rs:108` | `Arc<Signer>` | Kept by 08-sessions.md, *A key has one owner*: the session, the offering and the receipts sign |
 | `session/host/src/client/join_state/mod.rs:111,732-753` | `Arc<ModePackages>` | Kept: immutable, large, also held by the client's match |
-| `session/host/src/messages/offer.rs:14` | `terms: Arc<SessionTerms>`, serialized | Replaced by `terms: SessionTerms` in networking: Batch 8; nothing added here |
+| `session/host/src/messages/offer.rs:14` | `terms: Arc<SessionTerms>`, serialized | Replaced by `terms: SessionTerms` in *Server session state* |
 | `session/host/src/client/session_signer.rs:9` | `Mutex<Option<Signer>>` | Kept: `Plugin::build` takes `&self`, so the plugin hands its key over through a take-once cell |
 | `session/host/src/client/receipt_writer.rs:25`, `sim_client_world.rs:14,18` | `Arc<ClientDir>` | Kept: a thread boundary, and the worker's writes must not outlive the directory's lock |
 | `session/host/src/console/console_stdio.rs:58` | `mpsc::channel` | Replaced by `sync_channel(LINES_MAX)` |
@@ -3813,6 +4729,144 @@ Verifier
 | `session/host/src/server/bot_driver.rs:40` | a second `Arc<Books>` | Replaced: read from `plan.books` |
 | `session/bots/src/loaded.rs:39`, `bot_script/bot_names.rs:145` | `ActionName(Arc<[ActionId]>)` | Kept: the action book's own list, held by a `'static` resource |
 | `session/bots/src/thinking_bot/mod.rs:25` | `params: Arc<[…]>` | Kept: handed to the script call's `'static` extension at each think with no copy |
+
+#### Networking
+
+One tree a root. `owns` is by value, `Box` or a collection; `══` joins the two holders of a shared value.
+
+```
+Client app, main thread: World                                     ownership
+├─ owns Clock, Time<Virtual>, Time<Fixed>, TimelineRate, LocalTimeline
+├─ owns LocalTimelineSync ── owns SyncController
+├─ owns InterpolationTimeline ── owns SyncController
+├─ owns RemoteTimelineSetup, InputTimelineSetup, InterpolationSetup ── owns SyncSetup
+├─ owns ChannelRegistry ── owns TypeMapper<ChannelTypeId, RegisteredChannel>
+├─ owns MessageRegistry ── owns TypeMapper<MessageTypeId, RegisteredMessage> ── owns ErasedCodec (Box)
+├─ owns ConfirmedTickMap, PreSpawnedReceiver, DeferredEntityCommands
+├─ owns Replicon's ReplicationStorage ── owns ReceiveFaults (in `global`; borrowed &mut by a write through its WriteCtx)
+├─ owns RollbackCheck, RollbackCheckState, ReplaySpawns, Rollback (while one runs)
+├─ owns PredictionRegistry ── owns RuleInstalls, PredictionFns (Box)
+├─ owns InterpolationRegistry ── owns RuleInstalls, Vec<RegisteredRule> ── owns RuleFilter, RuleWork ── owns InterpolationFn (Box)
+├─ owns InterpolationHolders ── owns RuleSets, NewArchetypes; borrows &InterpolationRegistry, &Archetypes for one refresh
+├─ owns FrameRegistry, FrameHolders (the same pair)
+├─ owns FrameWake ── shared Arc<Signal> ══ each IO thread
+├─ owns JoinState, PendingOrders (≤ a second of the server's intake; the oldest dropped past it)
+└─ entity: the client link
+   ├─ owns Endpoint<Io>
+   │  ├─ shared Arc<EndpointRuntime<Io, Entity>> ══ the IO thread
+   │  └─ owns Driver<Io>: Frame(Pass<Io>) | Thread(Worker)
+   ├─ owns Link ── owns PacketSessionQueues     borrowed &mut by frame_start / frame_end through Host::queues, under the core's lock
+   ├─ owns Transport ── owns Channels, Option<ProtocolCheck>
+   │  ├─ owns SendSide ── owns ChannelSlots<ChannelSender>, UnsettledPackets, PacketBuilder, Heartbeat
+   │  └─ owns ReceiveSide ── owns ReceiveBudget, ChannelSlots<ChannelReceiver>, Vec<ParsedPart> (scratch)
+   │                         each stored message and partial owns its Charge
+   ├─ owns LinkEntities, MessageReceiver<M> for each M the side receives
+   ├─ owns LinkEstimator, RemoteTimeline
+   ├─ handle PacketSessionLink: PeerKey → EndpointCore.peers; shared Weak<dyn ClosePacketSession> → the runtime
+   └─ markers: one of Linking | Linked | Unlinked; one of Connecting | Connected | Disconnecting | Disconnected
+
+EndpointRuntime<Io, C>                                              crossed by the frame's thread and the IO thread
+├─ owns core: Mutex<EndpointCore<C>>
+│  ├─ owns side: EndpointSide ── owns Box<dyn ClientEstablish | ServerEstablish>
+│  │     server: ServerSide ── owns Admission, PendingHandshakes ── owns Pending ── owns HandshakeTransport, ServerPhase
+│  │     client: ClientSide ── owns Option<Attempt> ── owns HandshakeTransport, ClientPhase
+│  ├─ owns peers: Vec<Option<Peer<C>>> ── owns PacketSession ── owns PathState, SentPackets, ReceivedWindow, inbox (≤ 64), handed (≤ 64)
+│  │                                  └─ owns Carry<C>: the carrier is the host's handle (an Entity)
+│  ├─ owns routes: Routes ── handle slot → peers          removed where its peer ends, so none is stale
+│  ├─ owns timers ── handle PeerKey → peers               a stale key is caught by its id, which no later session of the slot shares
+│  ├─ owns news: VecDeque<News<C>> (≤ 2 a peer slot), outbound: Vec<Outbound> (≤ a frame of the windows), conditioner: Option<LinkConditioner<Datagram>>
+├─ shared io: Io::Handle        UdpIo: the wake; EmulatedWires: Arc<Mutex<Vec<EmulatedIo>>> (≤ one wire a client the host adds; emptied by each receive) + Arc<Signal>
+└─ owns local: SocketAddr
+
+IO thread (one an endpoint, on the OS clock)
+├─ shared Arc<EndpointRuntime<Io, Entity>>
+├─ owns Pass<Io> ── owns Io (the socket or the wires, its read batch, its arena, its GSO buffer), datagrams, outbound
+├─ owns OsInstant
+└─ shared Arc<Signal> (the app's FrameWake)
+   crosses the boundary: datagrams, moved outside the lock; News and the queues' contents, under the core's lock;
+   one raised flag each way (IoHandle::wake, Signal::raise). No channel.
+
+Server app, main thread: World                                      (the clocks, registries and per-link Transport as the client's)
+├─ owns ServerSession
+│  ├─ Lobby(Lobby) ── owns Offering ── owns SessionOffer ── owns SessionTerms
+│  ├─ Restoring(PendingRestore) | ReplayWaiting(PendingReplay)
+│  ├─ Live(LiveMatch) ── owns Offering, MatchClock, Receipts, PlayerSlotLinks ── handle PlayerSlot → link Entity (written by Seat's hooks alone:
+│  │                      a link that loses its seat or despawns retires its entry, so none is stale)
+│  ├─ Replay(ReplayMatch) ── owns Offering, MatchClock; shared Arc<Pace>
+│  └─ Ended(SessionEnd) ── owns Offering
+├─ owns Session, BotDriver, Checkpoints, JournalWatch (the host's; inserted and removed by ServerSession::enter)
+├─ owns FilterKinds
+├─ shared Arc<Pace>, Arc<ModePackages>, Arc<Signer> ══ the client app's thread, in a local match
+├─ entity: the server ── owns Server, Endpoint<Io>, Links ── handle Entity → each link
+└─ entity: each link ── owns LinkOf { server }, RemoteId(PeerId::Session), RemoteAddress, Link, Transport, LinkEntities,
+                        MessageReceiver<M>…, ReplicationSender, Seat (its hooks write Joined, Viewer, Rooms)
+
+Port map thread
+├─ owns PortMapper ── owns MapNonce, Random, Option<Held> ── owns Mapper, Mapping (with its Epoch)
+├─ owns TurnWait ── owns two SharedPorts and the Poller
+└─ shared Arc<ThreadStop> ══ PortMap (its drop raises the flag and notifies the poller)
+   Turn<'a> borrows &ThreadStop's flag and &mut PortMapper.random for one turn
+
+Local server thread ── owns the server's App; shared Arc<AtomicBool> (stop), Arc<Pace>, Arc<Mutex<LogSeen>>, Arc<ModePackages>
+                       ══ LocalServer on the client's thread; the link between them is EmulatedNetwork
+
+Stepper<S> (a test's thread)
+├─ owns S: a tuple of layers
+├─ owns ServerSlot: Built(ServerApp) | Running(ServerApp) | Stopped
+├─ owns Vec<ClientApp>, Seed (the run's root: each link's seed is split from it)
+└─ shared EmulatedNetwork (Arc<Mutex<EmulatedNetworkState>>) ══ each app's EmulatedWires
+```
+
+Every shared-ownership case of the current code, with its verdict. Searched: `Rc`, `Arc`, `Weak`, `RefCell`, `Cell`,
+`Mutex`, `RwLock`, `OnceLock`, `OnceCell`, `LazyLock`, `Atomic*`, `static`, `thread_local!`, `Condvar`, `SyncCell`
+over the networking crates' `src` and `tests`: 314 lines. No `Rc`, `RefCell`, `RwLock`, `static mut` or
+`thread_local!` exists in them.
+
+| Where | What | Verdict |
+| --- | --- | --- |
+| `network/net-packets/src/endpoint_runtime/mod.rs:22` | `Mutex<EndpointCore<C>>` | Kept: the frame and the IO thread both mutate the sessions (11-net-stack/packet-session.md, One endpoint core and one pass for each IO). |
+| `network/net-packets/src/endpoint_runtime/mod.rs:26` | `host_wake: OnceLock<Arc<Signal>>` | Replaced: a parameter of `EndpointRuntime::run`. |
+| `network/net-endpoint/src/endpoint/mod.rs:53`, `network/net-packets/src/fixtures/plain_host.rs:29,66-68,79` | `Arc<EndpointRuntime<Io, C>>` | Kept: the thread outlives any borrow of a component. |
+| `network/net-endpoint/src/packet_session_link.rs:18` | `Weak<dyn ClosePacketSession>` | Kept: a non-generic hook reaches a generic owner, and a link that outlives its endpoint closes nothing. |
+| `network/net-endpoint/src/frame_wake.rs:11`, `network/net-packets/src/signal.rs:9-10` | `FrameWake(Arc<Signal>)`, `Mutex<bool>` + `Condvar` | Kept: the IO threads signal the frame; the flag-and-condvar keeps a raise that comes before the wait. |
+| `network/net-packets/src/emulated_wires.rs:23` | `wires: Mutex<Wires>` | Replaced: the wires are the pass's own; the host hands a new wire through `EmulatedWiresHandle.added`, the one mutex left. |
+| `emulated_wires.rs:26` | `arenas: Mutex<ByteArena>` | Replaced: a field of `EmulatedWires`, owned by the pass. |
+| `emulated_wires.rs:27,61`, `network/net-emulator/src/emulated_network/mod.rs:47` | `Arc<Signal>` as a `Waker` in each link | Kept: two apps with independent lifetimes; `Waker` keeps `net-emulator` free of `net-packets`. |
+| `network/net-emulator/src/emulated_network/mod.rs:30` | `Arc<Mutex<EmulatedNetworkState>>` | Kept: both apps' IOs and the harness hold the wire, on two threads under the OS clock. |
+| `bytes::Bytes` / `BytesMut` views of `ByteArena` chunks, and in `StagedMessage`, `ChannelMessage`, `ProtocolHashes` | reference-counted slices | Kept: immutable after the split (11-net-stack/transport.md, What a channel holds past a packet is a copy, charged with its entry). |
+| `network/net-socket/src/udp_io.rs:38,39,41` | `Mutex<Reads>`, `Mutex<Events>`, `Mutex<Vec<u8>>` | Replaced: plain fields of `UdpIo`, owned by the pass. |
+| `network/net-socket/src/udp_port.rs:47` | `Wake::pending: AtomicBool` | Kept: the frame sets it, the IO thread clears it; it moves into `UdpIo`'s `Handle`. |
+| `network/net-udp/src/secure_establishment/server_side.rs:57`, `client_side.rs:32`, `raw_key_signer.rs:28`, `tls_provider.rs:31`, `certificate_chain.rs:12`, `server_trust.rs:65,81`, `server_identity.rs:68-79` | `Arc<ServerConfig>`, `Arc<ClientConfig>`, `Arc<dyn SigningKey>`, `Arc<CertifiedKey>`, `Arc<dyn ServerCertVerifier>`, the resolver and session storage | Kept: rustls's API takes each by `Arc`. None is serialized. |
+| `network/net-udp/src/tls_provider.rs:14` | `Arc<CryptoProvider>` built at four call sites | Kept as rustls requires; built once and passed by reference. |
+| `network/net-port-map/src/port_map/mod.rs:25`, `listening.rs:28` | `Arc<ThreadStop>` (`AtomicBool` + the poller) | Kept: the drop raises the flag and notifies the poller the thread waits on. |
+| `network/net-port-map/src/gateway/mod.rs:36`, `network/net-port-map/src/upnp_gateway/mod.rs:64,84,94,146,236,341`, `network/net-port-map/src/port_mapper/mod.rs:194-417` | `&AtomicBool` through eleven signatures | Replaced: `Turn.stop`. |
+| `network/net-port-map/src/gateway/mod.rs:125` | a local `AtomicBool::new(false)` | Replaced: `Mapper::delete` takes no flag. |
+| `network/net-connection/src/peer_set.rs:13` | `PeerSet(Arc<[PeerId]>)` | Kept (11-net-stack/transport.md, A network target holds its peers in one sorted, shared list); `Reflect` opaque, not serialized. |
+| `network/net-messages/src/serialize_fns.rs:19,167,199` | `Arc<dyn Any + Send + Sync>` | Replaced: `ErasedCodec { codec: Box<..> }`; one holder, and the `Clone` it served has no caller. |
+| `network/net-messages/src/message_registry/mod.rs:135,303`, `network/net-messages/src/message_plugin/mod.rs:195` | `Arc<[ComponentId]>` | Replaced: receivers are required components, so no disconnect command needs their list. |
+| `network/net-messages/src/message_registry/tests.rs:212` | `&Cell<u32>` | Kept: one test's counter. |
+| `network/net-replication/src/confirmed_tick_map/mod.rs:50` | `unmapped_messages: AtomicU64` | Replaced: `ReceiveFaults` in Replicon's global storage, which a write function borrows mutably through its `WriteCtx`. |
+| `network/net-replication/src/deferred_entity_commands/mod.rs:189` | `SpareBuffers(SyncCell<Vec<..>>)` | Kept: one owner; the cell only makes the resource `Sync`. |
+| `network/net-replication/src/deferred_entity_commands/tests.rs:18` | `Counted(Arc<AtomicUsize>)` | Kept: a test's drop counter. |
+| `network/net-prediction/src/prediction_registry/mod.rs:30,38,51,147,182` | two `Arc<dyn Any + Send + Sync>` | Replaced: `Box`; one holder each. |
+| `network/net-interpolation/src/interpolation_fn.rs:18,26,46` | `Arc<dyn Any + Send + Sync>` around a `Box<dyn Fn>` | Replaced: `Box`. |
+| `network/net-frame-interpolation/src/frame_source.rs:20,48` | `Arc<dyn Any + Send + Sync>` around a fn pointer | Replaced: `Box`; the install reads the typed pointer by reference. |
+| `network/net-interpolation/src/interpolation_holders.rs:15`, `network/net-frame-interpolation/src/frame_holders.rs:12` | two `static NOWHERE: ArchetypeSet` | Replaced by one `ArchetypeSet::EMPTY` const. |
+| `network/net-interpolation/src/pending_diffs.rs:50` | a local `OnceCell` | Kept: single owner, never escapes its closure. |
+| `network/net-interpolation/src/interpolate/tests.rs:63-64` | two `static AtomicUsize` call counters | Replaced: the test asserts the lerps' values. |
+| `network/net/src/sim_server/offering.rs:52,238,281`, `session/host/src/messages/offer.rs:14` | `Arc<SessionTerms>`, **serialized** through serde's `rc` | Replaced: `SessionOffer { terms: SessionTerms }`, owned by `Offering` and sent by reference. |
+| `network/net/src/local_pace.rs:22,34`, `network/net/src/local/local_server/mod.rs:60`, `network/net/src/sim_server/server_app_setup.rs:64`, `pending_replay.rs:29,35` | `Arc<Pace>` (two atomics) | Kept: two apps on two threads read one pace each frame (08-sessions.md, The pace sets the tick rate). Its third writer, `ReplayEnd`, goes. |
+| `network/net/src/local/local_server/mod.rs:45,145,152`, `network/net/src/sim_server/server_app_setup.rs:63,72` | `Arc<AtomicBool>` stop | Kept: a one-way flag across a thread boundary that `Drop` sets. |
+| `network/net/src/local/local_server/mod.rs:66`, `network/net/src/sim_server/server_app_setup.rs:66,113,137` | `Arc<Mutex<LogSeen>>` | Kept: the console's log reader and the server thread; taken once a console request. |
+| `network/net/src/sim_client/mod.rs:104,323`, `network/net/src/local/local_server/mod.rs:117`, `network/net/src/sim_server/server_match.rs:127` | `Arc<Signer>` | Kept: a key is shared, never copied. |
+| `network/net/src/sim_client/mod.rs:113,326`, `network/net/src/sim_server/lobby/mod.rs:48,67`, `pending_restore.rs:25,37`, `pending_replay.rs:26`, `network/net/src/local/local_server/mod.rs:56,181-258` | `Arc<ModePackages>` | Kept: megabytes, immutable, read by two threads. |
+| `network/net/src/sim_client/mod.rs:118,333` | `Arc<ClientDir>` | Kept: crosses to the receipt writer's thread. |
+| `network/net-stepper/src/fixed_run.rs:11` | `Mutex<Option<Run>>` in a resource | Replaced: `SyncCell`; nothing is shared. |
+| `network/net-stepper/src/stepper/mod.rs:495-496` | `Arc<Mutex<Option<R>>>` out-slot of `client_fixed_update` | Kept: the `'static` closure and its caller, for one frame. |
+| `network/net-stepper/src/stepper/tests.rs:130,149,155` | `Arc<Mutex<Vec<AppId>>>` | Kept: a test's order recorder across three apps. |
+| `test/net-harness/src/in_process_match/mod.rs:94-469`, `match_stack.rs:27-104`, `test/net-harness/tests/restore.rs:136`, `test/net-harness/tests/checkpoints.rs:109` | `Arc<ModePackages>`, `Arc<Pace>`, `Arc<Signer>`, `UnixClock::Manual(Arc<AtomicU64>)`, `keep_receipts(Arc::new(..))` | Kept: production's own shared types, and a test clock every end reads. |
+| `network/net-stack/tests/alloc/main.rs:10` | `static GLOBAL: CountingAllocator` | Kept: `#[global_allocator]` forces it. |
+| `test/net-harness/src/in_process_match/bench.rs:36` | `static PICKS_3V3` | Replaced: a `const`. |
 
 #### The client's view
 
@@ -3962,7 +5016,7 @@ ZeroHour::write (stack)
 | `session/package-disk/src/package_writer/mod.rs` (new) | `Arc<KeptSource>` | kept: `PackageFiles::read` takes its source as `Arc<dyn PackageSource>` and the reader keeps it for reads on demand |
 | `apps/import/src/zero_hour/tests.rs:2`, `:549` | `Arc::new(ProjectileDeliveryData::one(..))` | test only: the expected value of the engine's `ActionData::delivery`; the importer shares nothing |
 | `apps/import/src/zero_hour/sound_import/tests.rs:1`, `:78` | `RefCell` | test only, kept: two closures of one test record into one list; the closures are the stage's seam to the install and the writer |
-| `apps/import/Cargo.toml:93` | serde's `rc` feature | removed from this crate's line: nothing in it serializes through a pointer |
+| `apps/import/Cargo.toml:93` | serde's `rc` feature | nothing in this crate serializes through a pointer; removed with the other 43 in *Serde without rc* |
 
 #### The rules tests, the checks and the workspace
 
@@ -4000,6 +5054,8 @@ campfire-zero-hour-check: a play
 | `source/checks/zero-hour-check/src/match_play.rs:2, 98, 278` | `books: Arc<Books>` | Replaced by `&'p Books`: the play already borrows its packages for `'p`. |
 
 ### Call graph
+
+One tree an entry point, through the target's functions.
 
 #### The deterministic core and the test harness
 
@@ -4556,6 +5612,103 @@ console [stdin thread] ConsoleStdio::read_lines(stdin, &queue)      blocks at LI
         -> MatchConsole::take_replies -> ConsoleStdio::send                                                [I/O]
 ```
 
+#### Networking
+
+One tree an entry point, through the target's functions.
+
+```
+IO thread: EndpointRuntime::run(&self, origin: OsInstant, pass: Pass<Io>, host_wake: &Signal)     network/net-packets/endpoint_runtime
+├─ lock → EndpointCore::arm() -> Option<Instant>
+├─ DatagramIo::wait(&mut io, timeout)                                        [I/O: blocks]
+└─ EndpointRuntime::pass(&self, now, &mut pass) -> bool
+   ├─ DatagramIo::receive(&mut io, &mut datagrams, room) -> Result<(), IoFailed>   [I/O] → Err: lock → EndpointCore::fail()
+   ├─ lock → EndpointCore::pass(now, |peer| io.mtu(peer), &mut datagrams, &mut outbound) -> HoldRest
+   │  ├─ Routes::find(&datagram) -> Option<usize>
+   │  ├─ ServerEstablish::receive(now, datagram, &mut establishing)          net-udp: Admission::admit(ip, now) -> bool;
+   │  │     HandshakeTransport::read(..) -> Result<bool, Alert>; secure_establishment::seal(&tls, keys) -> Option<RustlsSeal>
+   │  ├─ PacketSession::receive(now, payload, path, &mut transmits) -> Received
+   │  │  └─ SentPackets::on_ack(ack, now, &mut path, &mut fates) -> AckReport → each packet: NewReno::on_acked(bytes, sent_at)
+   │  ├─ PacketSession::on_path_validated(same_host)
+   │  ├─ EndpointCore::poll_due(now, ..)                                    ends a session past its reach or its idle timeout
+   │  └─ EndpointCore::take_outbound(&mut outbound)                          what the frame sealed since the last pass
+   ├─ DatagramIo::send(&mut io, &mut outbound)                               [I/O]
+   └─ HoldRest.host_due → Signal::raise(host_wake)
+
+Frame start: Endpoint::receive (PreUpdate)                                   net-endpoint
+├─ Endpoint::drive: Driver::Frame(pass) on a driven clock → EndpointRuntime::pass(clock.now(), pass); on the OS's, the pass moves to its thread
+└─ EndpointRuntime::frame_start(&self, now, &mut EndpointHost)               one hold
+   ├─ News::Linked → EndpointCore::carry(key, host.linked(key, address, mtu, binding)) -> Option<UnlinkReason>
+   ├─ News::Ended → host.ended(carrier, reason)
+   └─ each carried: host.moved(carrier, address) when the peer's address is not the one told; EndpointCore::hand_over(now, key, host.queues(carrier))
+
+Frame end: Endpoint::send (PostUpdate)
+├─ EndpointRuntime::frame_end(&self, now, &mut EndpointHost)                 one hold
+│  └─ each carried: EndpointCore::take_over(now, key, queues) → PacketSession::take_over → NewReno::set_app_limited
+│     then IoHandle::wake() when datagrams wait or a deadline moved earlier  [I/O: one wake]
+└─ Driver::Frame(pass) → EndpointRuntime::pass(now, pass)
+
+Unlink of an endpoint's own entity: Endpoint::unlink (observer)
+└─ EndpointRuntime::stop(&self, now) → EndpointCore::stop(now) → Establish::abandon(now, &mut establishing); IoHandle::wake()
+
+Receive: TransportPlugin::buffer_receive (PreUpdate)                         net-transport
+└─ Channels::receive(&mut self, &mut queues, now) -> Result<Option<TickInstant>, ReceiveError>   net-channels
+   ├─ SendSide::settle(fates)
+   └─ each opened packet: ReceiveSide::read_packet(kind, packet) -> Result<PacketOutcome, ReceiveError>
+      ├─ parse into `parsed`, summing `needed`                               no allocation: the scratch is kept
+      ├─ ReceiveBudget::reserve(reservation, bytes) -> Option<Charge>        None → PacketOutcome::OverBudget, nothing stored
+      └─ ChannelReceiver::store(part, charge) → GapStore::insert(entry, charge)
+   Err(ReceiveError) → Unlink { ProtocolViolation }
+
+Send: any system → MessageSender::send::<M, C>(&mut self, &message, links)   net-messages
+├─ MessageCodec<M>::write(&message, &mut writer, &view)                      once for each distinct entity view
+└─ each connected link: Transport::send::<C>(&registry, bytes, priority) → Channels::send(id, bytes, priority) → SendSide.staged
+   a refusal: an unreliable message dropped; a reliable one sets `refused`, which TransportPlugin::buffer_send turns into Unlink
+Flush: TransportPlugin::buffer_send (PostUpdate) → Channels::flush(&mut queues, transport.gate(), at, now) → SendSide::flush
+       staged → each channel's sender, split at the fragment size of the `max_payload` read here → packets
+
+Replication receive: Replicon applies a message (PreUpdate)                  net-replication
+├─ On<UserdataReceived> → ConfirmedTickMap.applying = Some(..)
+├─ each component: the stack's write fn → ConfirmedTickMap::message_tick → None: ReceiveFaults::of(ctx).unmapped_messages += 1
+│                                          → a decode Err: ReceiveFaults::of(ctx).undecodable_values += 1, then the error to Replicon
+├─ despawn fn → DelayedDespawn { tick, message_tick } on an interpolated entity
+└─ ClientReceivePlugin::unlink_faulty_server → ConfirmedTickMap::protocol_faults() + ReplicationStorage.global's ReceiveFaults → Unlink
+
+Time: On<PacketReceived> → RemoteTimeline::update(remote, estimate, rate, step) -> Option<RemoteCorrection>    net-sync
+      Stepped → one `debug` line
+SyncSystems::Sync (PostUpdate, not while paused)
+├─ LocalTimelineSyncPlugin::sync_timelines → SyncController::correct(&setup, deficit, error) -> SyncAdjustment → LocalTimelineShift
+└─ InterpolationTimelinePlugin::sync_timeline → RemoteTimeline::newest_data(estimate, rate) → InterpolationSetup::delay(interval, rate)
+                                              → SyncController::correct(..)
+
+Rollback: RollbackSystems::Check (PreUpdate)                                 net-prediction
+├─ begin_check: gather CheckInputs → RollbackCheck::decide(&inputs) -> Decided
+├─ scan (when Decision::Scan): scan_mismatches::<C> → RollbackCheck::Scan { mismatch }
+├─ end_check: Rollback::within(to, now, max) -> Option<Rollback> → insert, or log RollbackRefused
+└─ run_rollback: assert!(rollback.tick() <= now); ReplaySpawns::begin; PredictionHistory::<C>::restore; FixedMain × (now − to);
+   TickPeriodHistory::period_or(tick, current)
+
+Server joins: Admission::take_joins (Update, in each phase that admits)      net
+├─ Offering::check_all(joins, &mut checked)
+├─ Places::player(link, delegation) | Places::watch(link, teams, &mut watching) -> Result<Seat, JoinError>
+└─ commands.entity(link).queue(seat) → Seat::apply: skipped when the link holds an equal seat; else the insert
+   ├─ on_replace: Seat::retire; on_insert: Seat::derive (Joined, Viewer, the slot's entry)
+   └─ On<Insert<Seat>>: Seat::tell → MessageSender::send (MatchStart or WatchStart, from the session's log and clock)
+Server tick: run_sim_tick (FixedUpdate, run_if ServerSession::is_live) → SimTick from MatchClock::sim_tick(LocalTimeline::tick())
+Server phase: ServerSession::open_waiting(world) → LiveMatch::begin | ReplayMatch::begin -> Result<_, MatchBeginError> → ServerSession::enter
+
+Port map: PortMap's thread → PortMapper::turn(&mut self, stop: &AtomicBool) -> Duration                     net-port-map
+├─ builds Turn { stop, random: &mut self.random, times, gateway }            the default gateway read once [I/O]
+├─ Mapper::map(ask, &mut turn) -> Result<Mapping, PortMapError>              [I/O: UDP, or HTTP with no proxy]
+├─ TurnWait::wait(deadline) → PortMapper::hear_gateway(datagram, from, now) -> bool        true: a turn at once
+└─ drop: Mapper::delete(&mapping, wait)                                      [I/O: one bounded try]
+
+Test seams
+├─ Stepper::new(stack, setup) → Layer::shared / client / server / protocol on each app, in tuple order → step_until(ready_frames, ..)
+├─ Scenario::swarm(seed) → broken_seed(seed) -> Option<String>               catch_unwind; the seed, its faults and its replay line
+├─ RollbackCheck::decide(&CheckInputs)                                       a table, no app
+└─ LocalServer::app(setup) -> Result<(App, LocalLink), LocalServerError>     stepped by hand on a driven source
+```
+
 #### The client's view
 
 ```
@@ -5011,6 +6164,54 @@ crate was not built, so no statement on its existing cycles is made.
   `bot_script/mod.rs` keeps `BotScript`, `BotOrder`, `BotUnits`.
 - No new edge between crates: `host` and `net` read `InputSeq` and `InputRules` from `protocol`, below both.
 
+#### Networking
+
+The crate graph keeps every edge and gains none: `RuleInstalls` sits in `net-replication`, which `net-prediction`,
+`net-interpolation` and `net-frame-interpolation` depend on; `RuleFilter`, `RuleSets`, `NewArchetypes` in
+`net-frame-interpolation`, which `net-interpolation` depends on; `TypeMapper<K, V>` stays in `net-core`;
+`ComponentScope` in `net-replication`, which `net` depends on; `Seed` in `net-emulator`, which `net-stepper` and
+`net-stack` depend on. No crate cycle exists today and none is added. Inside `net`, the one module cycle (a child of
+`sim_server` importing its parent's private items) ends with the split below.
+
+```
+net-bytes        var_int/ (VarInt, VarIntRange)   byte_arena/ (ByteArena, Current)
+net-core         net_tick.rs (private field)   type_mapper.rs (TypeMapper<K, V>, Registered)   peer_id.rs (+ Session)
+net-emulator     + wire_clock.rs   + probability.rs   + seed.rs   link_conditioner.rs (LinkConditioner, Admitted)
+net-packets      + path_state.rs   datagram_io.rs (DatagramIo, IoHandle)   endpoint_runtime/ (EndpointRuntime, Pass, Host)
+                 endpoint_core/ (EndpointCore, Peer, Carry, Routes, News)   fixtures/ (PlainHost: a Host; one scripted establishment)
+net-udp          secure_establishment/ + handshake_transport.rs; server_side.rs (ServerSide, Pending, PendingHandshakes, ServerPhase,
+                 ResetBudget); client_side.rs (ClientSide, Attempt, ClientPhase)   admission/ (Admission owns holders and counts)
+net-socket       udp_io.rs (no mutex; UdpIoHandle)   udp_port.rs (no PollMode)
+net-endpoint     endpoint/ (Endpoint, Driver, EndpointHost)
+net-link         server.rs (Server, Links, LinkOf)   link_state.rs (exclusive)
+net-connection   connection_plugin/   client_plugin/   server_plugin/     − client_connection_plugin/, server_connection_plugin/
+net-port-map     port_mapper/ (PortMapper, Turn, Mapper, Held)   listening.rs → turn_wait.rs   control_schema/ (Action)
+net-channels     channels/mod.rs (Channels)   + channels/send_side.rs   + channels/receive_side.rs   + wire.rs
+                 receive_budget.rs (ReceiveBudget, Charge, Reservation)
+net-transport    transport/ (Transport: private fields)   − protocol_check as a component
+net-messages     message_sender.rs (the system param)   + link_entities.rs
+                 − event_sender.rs, send_queue.rs, multi_message_sender/, link_messages.rs, entity_check.rs, wire_entity.rs
+net-replication  + any_replicated.rs   + to_senders.rs   + component_scope.rs   + rule_installs.rs   + receive_faults.rs
+                 server_bridge_plugin/, client_bridge_plugin/, server_send_plugin/, client_receive_plugin/, hierarchy_send_plugin/{mod,tests}.rs
+                 − app_filter_ext.rs, detached_bit.rs, client_replicon_plugin/, client_replication_plugin.rs, server_replicon_plugin/
+net-timeline     rollback.rs (Rollback::within)   − timeline.rs, timeline_setup.rs, network_timeline.rs
+net-sync         + sync_controller.rs   remote_timeline.rs (RemoteTimeline, RemoteTimelineSetup, RemoteCorrection)
+                 − sync_hysteresis.rs, timeline_sync.rs, sync_sample.rs
+net-interpolation  interpolation_rule.rs (InterpolationRule, RuleWork)   interpolation_fn.rs (InterpolationFn, IntoLerpFn, IntoCxLerpFn)
+                 member_mode.rs (MemberMode, HistoryFns, InterpolationMode)
+                 interpolation_registry/ (InterpolationRegistry, RegisteredRule, RuleMember, InterpolationRuleId, build_component_rule, build_bundle_rule)
+                 interpolation_holders.rs (InterpolationHolders, ResolvedRule, refresh)
+                 − interpolation_fns.rs, into_interpolation_fn/, confirmed_history_fns.rs, interpolation_mode.rs, registered_rule.rs,
+                   interpolation_rule_component.rs, interpolation_rule_id.rs, rule_resolution.rs, rule_building.rs, interpolation_state.rs
+net-frame-interpolation  archetype_set.rs (ArchetypeSet, RuleFilter, RuleSets, NewArchetypes)
+net-prediction   + rollback_check.rs   + replay_spawns.rs   + rollback_replay.rs   rollback_plugin.rs (build alone)
+                 prediction_history/ (+ restore)   − rollback_scan.rs, prediction_gate/
+net              sim_server/ + seat.rs, server_session.rs, admission.rs, input_record.rs, sim_tick_run.rs, journal_commands.rs, server_reports.rs
+                             − door.rs, replay_door.rs, server_match.rs
+                 sim_client/ + join_link.rs, pending_orders.rs, predicted_tick.rs, received_tick.rs, client_reports.rs
+net-stepper      layer.rs (Layer; − stack.rs)   stepper/ (Stepper, ServerSlot)
+```
+
 #### The client's view
 
 | File | Holds |
@@ -5124,8 +6325,8 @@ The areas were drawn apart and describe one design. Where two of them meet, one 
   are not lengths, and navigation's `ForcedStep`, which refuses 0, keep a checked number of their own. Each batch
   that uses it follows *Distance in math*.
 - **`StateValue` and `StateDecl`** are declared by the script host. The mode's working copies follow them through
-  `StateValue::clone_from`, in the mode's batch; serde's `rc` leaves the manifests in a batch of its own, after
-  both and after the networking plan's `SessionOffer`.
+  `StateValue::clone_from`, in the mode's batch; serde's `rc` leaves all 44 manifests in one batch, *Serde without
+  rc*, after that batch and after *Server session state*, which takes the `Arc` out of `SessionOffer`.
 - **The spawn and the leave of a unit** are two contracts of `units` with one shape, a batch:
   `SpawnCallback = fn(&mut World, &[Entity])`, declared by navigation, and
   `LeaveCallback = fn(&mut World, &[Entity], Leaving)`, declared by production. Units' `SpawnAt::spawn` is what
@@ -5140,11 +6341,47 @@ The areas were drawn apart and describe one design. Where two of them meet, one 
   conversion plans nothing of the formats' types.
 - **An input's window** is one function of `InputRules` in the session's protocol, called by the log, the
   carry's check and the networking crate's client.
+- **A session's offer** is networking's `SessionOffer { terms, times, challenge }`, which owns its `SessionTerms`;
+  the session declares what it carries: `SessionTimes` as two `u32` of seconds, read as a `Duration` through
+  `grace()` and `restore_window()`, and each seq as an `InputSeq`.
+- **An input past the lead** has one rule on both ends: the session's log refuses its packet with `AheadOfTime`,
+  which ends the link, and networking's client holds such an input back
+  (`network/net/src/sim_client/mod.rs:805-815`), which keeps an honest client linked. *Early inputs are refused*
+  brings that hold's comment to the rule. `PendingOrders`' most, a second of the server's intake, bounds what
+  waits on the client, and `InputRules::window` what the server may hold: two counts of two queues.
+- **The two files** that four batches edit by line, `network/net/src/sim_client/mod.rs` and
+  `network/net/src/sim_server/mod.rs`, are split by *Session files and edges* after *Checked counts*, *Server
+  messages and client state* and *Early inputs are refused*.
+- **`Seed` and `SplitMix64`** do not meet: networking's `Seed` is new, in `net-emulator`, and takes the next word
+  of the `SplitMix64` of `sim/math` as it is; the core's *Checked draws and lengths* changes `below` alone.
+- **serde's `rc`** has one batch for the workspace's 44 manifests, *Serde without rc*; no other batch touches the
+  feature, as Cargo keeps it on for every crate while one manifest asks for it.
 
 Every type a graph names is declared in its area's data structures or kept as the code has it, and each owner edge
 is a field of the declaration above it. A borrow that crosses a system is a `Res` or a `Query` of that system; the
 two that last longer are `SpawnBatch<'w>`, which holds the world for the closure `Spawner::spawn_all` runs, and
 `HeldReader<'a>`, which holds a permit of `PackageAssets` for one read.
+
+Within networking:
+
+- Every type a graph names is declared above or kept unchanged (`Link`, `PacketSessionQueues`, `LinkEstimator`,
+  `Offering`, `Lobby`, `Receipts`, `PlayerSlotLinks`, `ChannelSender`, `ChannelReceiver`, `ReceivedWindow`,
+  `RttEstimator`, `Worker`, `Signal`, `ThreadStop`).
+- Each owner edge is a field: `Pass.io`, `EndpointRuntime.{core, io, local}`, `Peer.{carry, mtu, packet_session}`,
+  `PacketSession.path`, `Channels.{send, receive}`, `Transport.{channels, check}`, `ServerSession`'s variants,
+  `LiveMatch.links`, `PortMapper.nonce`, `Stepper.server`.
+- Each call matches a signature: `frame_start` and `frame_end` take `now` and a `Host`; `pass` takes `now` and the
+  `Pass`; `EndpointCore::pass` takes the MTU as a closure over the pass's IO, so the core never holds the IO.
+- No borrow outlives its owner: `Host::queues` lends `&mut PacketSessionQueues` inside one hold of the core's lock;
+  `Turn` borrows the mapper's `Random` for one turn; `EndpointHost` borrows the systems' `Query` and `Commands` for
+  one call.
+- One thing changes meaning between today and the target and is stated here once: `IoHandle::wake` after
+  `frame_end` is the send's trigger on the OS clock, where today the frame sends itself and wakes only for a
+  deadline it moved.
+- What a hook cannot do, an observer does: `Seat::derive` and `Seat::retire` take the deferred world and write
+  components and the slot table; `Seat::tell`, which needs `MessageSender`, is an observer.
+- A write function's mutable state is in Replicon's storage: `ReceiveFaults::of` takes the `WriteCtx` every write
+  function is given, and no write reaches a resource mutably.
 
 ### Decisions
 
@@ -5719,6 +6956,173 @@ governs, as the batch's own item says.
   check the narrower field makes needless. Source: `serde_core-1.0.229/src/de/impls.rs:2187-2196` refuses only an
   overflow of the nanoseconds.
 
+#### Networking
+
+- **The sender keeps its payloads inside the window.** A payload is sent only while the numbers from the oldest
+  unsettled payload to the next are fewer than 64, so one ACK can name every payload a receiver's frame holds.
+  Cost: 64 packets (76.8 kB) a round trip, about 660 kB/s at an RTT of 100 ms and a 60 Hz receiver. Refused: an
+  advertised receive room as QUIC's `MAX_DATA` (RFC 9000 §4), which bounds the receiver's memory but not what one
+  64-bit ACK can name; ACK ranges, which packet-session.md already refuses, and which is the option to reopen if a
+  measured bulk transfer needs more.
+- **Whether the sender was limited is a fact of the send.** `set_app_limited` at the end of each `take_over`, read by
+  `on_acked` for each acknowledged packet. Refused: the test inside `on_acked`, which reads the bytes in flight as one
+  ACK lowers them; one summed event an ACK, which neither RFC 9002's `OnPacketAcked` nor quinn does, and which would
+  have to split an ACK that crosses the slow start threshold. Source: [RFC
+  9002](https://www.rfc-editor.org/rfc/rfc9002) §7.8 ("When bytes in flight is smaller than the congestion window and
+  sending is not pacing limited, the congestion window is underutilized") and Appendix B.5 (`if
+  (IsAppOrFlowControlLimited()) return`, for each packet); quinn-proto, whose `poll_transmit` sets `self.app_limited =
+  buf.is_empty() && !congestion_blocked` and whose acknowledgement of each packet passes it to `congestion.on_ack`
+  ([connection/mod.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/connection/mod.rs)).
+- **A path to another host starts its RTT and window again.** Refused: keeping both across any move, which calls
+  packets lost on a slower path before their ACKs can arrive. Source: [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000)
+  §9.4 ("an endpoint MUST immediately reset the congestion controller and round-trip time estimator for the new path
+  to initial values … unless the only change in the peer's address is its port number"); quinn-proto's `migrate`,
+  which keeps both through `PathData::from_previous` only where `remote.is_ipv4() && remote.ip() ==
+  self.path.remote.ip()` and builds `PathData::new` otherwise
+  ([connection/mod.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/connection/mod.rs)).
+- **The ACK delay's cap is 25 ms.** Chosen in review. The RTT estimator caps a peer's reported delay at the ACK-only
+  timer's 25 ms, and the design states what that costs: a peer acknowledges what its frame accepted, so against a
+  peer whose frame is longer the smoothed RTT is long by the mean excess, about 1 ms at 30 Hz, 6 ms at 20 Hz and
+  28 ms at 10 Hz, which slows loss detection and loses nothing. Reopened when a server runs under 25 Hz. Refused:
+  the cap sent in the establishment, QUIC's `max_ack_delay` (RFC 9000 §18.2, *unverified*), a wire change for a
+  value a client's changing frame rate would outdate; no cap, which RFC 9002 §5.3 keeps against a peer that
+  over-reports.
+- **The pass owns the IO.** `DatagramIo` takes `&mut self`; other threads hold an `IoHandle`. This carries out
+  packet-session.md, "The IO thread sends, planned", and names what that decision leaves unsaid: once one thread
+  sends, the trait's `&self` and `Sync` guard nothing. Refused: `&self` with a `Reader` and a `Sender` scratch a
+  caller, the smaller step that keeps two senders and so keeps the socket's join buffer contended. Source:
+  quinn-udp, whose `recv(&self, socket, bufs: &mut [IoSliceMut], meta: &mut [RecvMeta])` takes its caller's buffers
+  (`quinn-udp-0.6.3/src/unix.rs:253-258`).
+- **The endpoint core takes `now`.** Refused: the stored `EndpointTime`, set from eight sites and read once a link
+  under the lock. Source: quinn-proto's `Endpoint::handle(&mut self, now: Instant, remote: SocketAddr, ..)`
+  ([endpoint.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/endpoint.rs)).
+- **An unlink abandons an establishment, by a trait method with no default.** Refused: a flag the establishment
+  reads for a new `Initial` alone, which is today's `set_accepting`; a check in `Endpoint::receive` that drops a
+  late `News::Linked`, which leaves the peer with a session nobody holds.
+- **Both sides of a handshake end through one `seal`.** Refused: restricting the client's provider to
+  ChaCha20-Poly1305, which rustls's QUIC check does not allow (`ClientConfig::check_quic` needs the provider's
+  initial suite, `rustls-0.23.48/src/client/client_conn.rs:428-439`).
+- **The mapping's nonce is the mapper's, and the epoch is read.** Source: [RFC
+  6887](https://www.rfc-editor.org/rfc/rfc6887) §11.3 (in the Simple Threat Model a request whose nonce differs from a
+  live mapping's "MUST be rejected with a NOT_AUTHORIZED error"), §11.4 (a reply is matched by protocol, internal port
+  and nonce), §14.1.3 (the client listens on 224.0.0.1:5350 and maps again on an epoch that went back). How many
+  routers enforce the nonce is *unverified*.
+- **The UPnP agent takes no proxy.** `Agent::config_builder().proxy(None)`: ureq's default is
+  `Proxy::try_from_env()` (`ureq-3.6.0/src/config.rs:1073`, the setter at `:557`).
+- **A packet is admitted whole, and a charge travels with what it paid for.** Refused: a check at each store, which
+  is today's four call sites and their one omission. Practice the design already cites for its budget:
+  GameNetworkingSockets' `RecvBufferSize`, ENet's `maximumWaitingData`, QUIC's connection flow control; that each
+  refuses a unit whole is *unverified*.
+- **One send route, at the call.** Chosen in review. `MessageSender` is a system param that serializes when called and
+  stages the bytes in the link's `Transport`, in call order, for one link or many: today's `MultiMessageSender`, the
+  batch, with the single link its special case. It replaces transport.md's "A queued message keeps its channel's type
+  until the flush", whose "A sender is a component, with no registry when it queues" no longer holds; transport.md's
+  "A link's `Channels` queue its sends in a `Vec`" stays, and that `Vec` is where a message waits for the flush.
+  Refused: typed senders with a stamp from a per-link counter, which makes each send borrow two components, merges
+  every queue a link each frame and keeps the second route; order within one type only, which is bevy_replicon's,
+  where a type is bound to one channel (`bevy_replicon-0.45.11/src/shared/message/client_message.rs:40`), and which
+  lets a new type on a shared channel break an order silently. That ENet and GameNetworkingSockets queue on the
+  connection at the call is *unverified*.
+- **A receiver is a required component of its side.** Refused: the insert at the first message, which costs an
+  archetype move a type at a frame a peer picks, against the Direction's "an entity spawns whole".
+- **`Server` is a marker and `Links` the relationship target.** Source: Bevy removes a target whose collection
+  empties (`bevy_ecs-0.20.1/src/relationship/mod.rs:219-257`), which is why the marker cannot be the target.
+  Refused: the hand-written `Relationship` through `set_risky`, a copy of a hook each Bevy release may change.
+- **The markers stay the one state; one hook excludes, one observer a layer gives the first.** connection.md's "One
+  state per marker" is kept. Refused: an enum component, which that decision already refuses.
+- **Every "this link, this entity" gate is a Replicon filter, and every query over replicated entities allows
+  disabled ones.** Source: `bevy_replicon-0.45.11/src/server/visibility.rs:116,163,214`, whose three observers each
+  query `(Without<ClientVisibility>, AllowDisabling)`. Refused: `add_filter` and the detach bit's three observers,
+  second implementations that forget `Disabled`.
+- **The stack takes three of Replicon's 32 scopes and each optional plugin its own.** A test of the built server
+  pins the count. Refused: merging two data kinds into one filter, which frees a bit at the price of a mode that
+  cannot set them apart; it is the option left when the 32 are spent. Source:
+  `bevy_replicon-0.45.11/src/server/visibility/registry.rs:60`.
+- **The remote estimate steps past a threshold and slews inside it.** The threshold is `max(step, 4 × jitter)`, `step`
+  two ticks by default: a sample farther than four times the measured jitter is not noise. Refused: the EMA alone,
+  which trails a standing server by nine to forty-nine sample intervals; a threshold in ticks alone, which noise
+  passes at a high tick rate on a link with jitter; a pause of the estimate with `Time<Virtual>`, which is exact for a
+  local match and wrong for a client that pauses beside a server that runs. Source: [RFC
+  5905](https://www.rfc-editor.org/rfc/rfc5905) §5 (the clock is adjusted gradually "if the adjustment is less than a
+  designated threshold", and set "if above the threshold") and §11.2.3 ("STEP means the offset is … greater than the
+  step threshold … the clock is stepped to the correct offset"); [RFC 6298](https://www.rfc-editor.org/rfc/rfc6298)
+  §2.3, whose `max(G, K·RTTVAR)` with `K = 4` is the same bound of noise, a floor or four deviations (*unverified*:
+  quoted from memory). The project's own precedent is time.md, "A client behind steps, a client ahead slews".
+- **The interpolation objective is anchored to the newest data.** `newest_data − (delay + margin)`, the delay from
+  `max(send interval, one tick)`. Refused: the estimate of the server's present as the anchor, which is `RTT/2`
+  ahead of any state the client holds. Source: Netcode for Entities, which presents an interpolated object "in a
+  state it has received data for" with a delay from "round trip time, jitter and packet arrival rate"
+  ([Time synchronization](https://docs.unity3d.com/Packages/com.unity.netcode@1.2/manual/time-synchronization.html));
+  [Entity interpolation](https://www.gabrielgambetta.com/entity-interpolation.html) ("show the other players in the
+  past").
+- **The interpolation delay is two send intervals.** Chosen in review. `send_interval_ratio` defaults to 2.0, so one
+  lost update still leaves a successor to interpolate to. Cost: an interpolated entity is drawn 27 ms later at 30 Hz
+  than at 1.2, 13 ms later at 60 Hz. Refused: 1.2, the default until now, with no reason recorded, at which each
+  lost update stops an entity for 0.8 of an interval and then snaps it; a delay that follows the link's measured
+  loss, as Netcode for Entities computes its own "by taking into account round trip time, jitter and packet arrival
+  rate", which adds an estimator and a delay that moves during a match. That the Source engine's default
+  `cl_interp_ratio` is 2 for this reason is *unverified*: its wiki refused the fetch.
+- **Each timeline is a concrete struct that owns a `SyncController`.** Refused: `Timeline<T>` and the two traits,
+  which no bound names. Source: [Rust API Guidelines,
+  C-DEREF](https://rust-lang.github.io/api-guidelines/predictability.html). layering.md's "The link estimator and the
+  timeline controller stay in `net-sync`" is kept.
+- **Two rule registries, four shared pieces.** layering.md's refusal of one registry is kept; what is shared is
+  mechanical (`RuleFilter`, `RuleSets`, `NewArchetypes`, `RuleInstalls`).
+- **A rollback is made inside its window, and the check's decision is a pure function.** Refused: a clamp of a
+  rollback past the window, which would restore a state the histories no longer hold. lightyear keeps a public
+  `Rollback` resource and a metadata struct of the same loose fields (`crates/replication/prediction/src/rollback.rs`
+  at `54e6be2`), so the form here is the project's own rule of one checked way in.
+- **Absence is seeded in both histories when a component is predicted on a server-held entity.** Refused: an empty
+  history that means both "absent before" and "unknown before". Source: GGPO, whose `save_game_state` "should create
+  a buffer containing enough information to restore the current state of the game"
+  ([Developer guide](https://github.com/pond3r/ggpo/blob/master/doc/DeveloperGuide.md)): a whole-state rollback gets
+  absence for nothing, a per-component one must record it.
+- **A link's seat and the server's phase are each one enum.** `Seat` an immutable component whose hooks derive what
+  follows; `ServerSession` a plain resource. Refused: Bevy's `States` for the phase, which changes once a frame and
+  which the code already reads through `NextState` to get it at once; a relationship for `PlayerSlotLinks`, which
+  the design refuses.
+- **A test stack is a flat list of layers.** Source: Bevy's `Plugins`, implemented for tuples
+  (`bevy_app-0.20.1/src/plugin.rs:126-175`). testing.md's "Each layer's `internals` gives its stack on the one
+  below" is kept: the stack is still given, as a list in place of a call chain. Refused: delegation, whose diamond
+  needs the guards api.md refuses for production.
+- **A stream's seed is drawn from its parent's, and a seed is spent once.** `Seed::split` gives a child the next word
+  of a SplitMix64 at the parent, so children are points the output function scatters over the one cycle of 2^64
+  states: two streams of L draws overlap with a chance near 2L / 2^64. `Seed` has no `Clone` and no arithmetic.
+  Refused: `seed + i` and `seed ^ k` on a generator whose state is its seed; a second gamma for each child, as Java's
+  `SplittableRandom` keeps, which the project's `SplitMix64`, pinned to the reference words, has no place for. Source:
+  the Rand book, which recommends a seed made from "a smaller key plus a stream counter" only "with cryptographic
+  PRNGs" ([Parallel RNGs](https://rust-random.github.io/book/guide-parallel.html)); Java's `SplittableRandom::split`,
+  which "constructs and returns a new SplittableRandom instance that shares no mutable state with the current
+  instance" ([javadoc](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/SplittableRandom.html)).
+- **A value from the wire is checked into an error, and a setup into a panic.** `MatchClock::new` and `VarInt`'s
+  `TryFrom<u64>` return their error, as a peer's data may be anything; `PacketSessionSetup::new`, `SyncSetup::new`,
+  `InterpolationSetup::new` and `Probability::new` panic in every build, as code builds them and a refused value is
+  its bug, at compile time where the setup is a constant. Refused: a `SetupError` each caller would `expect`.
+  Source: quinn-proto's `VarInt::from_u32(x: u32) -> Self` and `from_u64(x: u64) -> Result<Self, VarIntBoundsExceeded>`
+  ([varint.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/varint.rs)).
+- **What follows from a seat is written by its hooks, and told by an observer.** `Seat::derive` and `Seat::retire`
+  write the components and the slot's entry a seat implies; `Seat::tell`, an observer of its insert, sends the
+  `MatchStart` or `WatchStart`, since a hook has the deferred world and no system parameter. The seat is set through
+  its `EntityCommand`, which skips an equal one. Refused: the send by each caller that places a link, which is
+  today's three doors; a command the hook queues to run a system, a second hop for what an observer is.
+- **A write function counts a peer's faults in Replicon's storage.** `ReceiveFaults` is a value of
+  `ReplicationStorage::global`, which each write borrows mutably through its `WriteCtx`. Refused: an atomic in a
+  resource the write reads shared, today's form, a mutation the borrow does not show; a count in
+  `ConfirmedTickMap` by its observers, which do not see a write's result. Source: the storage's own doc, "Storage
+  for data not tied to a specific entity" (`bevy_replicon-0.45.11/src/shared/replication/storage.rs:292`), and
+  `client.rs:148`, which takes the storage out of the world while a message applies.
+- **The frame holds the pass until a thread takes it.** `Driver::Frame(Pass)` is both "not yet driven" and "driven
+  by the frame", which differ only by the clock the frame reads each time. Refused: an `Option<Driver>` beside an
+  `Option<Pass>`, four states for two; the choice at construction, which would pass a clock through every caller
+  that builds an endpoint.
+- **A move is not news.** The host learns a peer's new address at the next `frame_start`, by comparison with the
+  one it was told. Refused: a `News::Moved` for each validated move, a queue a peer that keeps moving through a
+  stalled frame would grow.
+- **A matched pre-spawn is the server's entity.** A match takes it off `ReplaySpawns`, so no rollback despawns
+  it; the copy a replay then spawns at a tick the server already confirmed is expired by `expire_unmatched` at
+  its next run, which the schedule places after the replay in the same frame. Refused: a memory of matched
+  hashes, which the expiry makes needless.
+
 #### The client's view
 
 - **A scene's node names are resolved at the looks' load.** One name list a model file, in `LookScenes`; every mask,
@@ -5974,13 +7378,75 @@ governs, as the batch's own item says.
 
 # Part 2: Plan
 
-Each batch is one commit: the items that change the same code, with their tests, leaving `cargo xtask check` and
-`cargo xtask test` green. The batches stand in the order of the bugs they end, those re-read first, then by the
-cost they remove, and files moved last; each follows every batch it needs, named in its `Needs`. An item gives its
-location, its defect and its target shape, named as the proposal names it; whoever addresses an item deletes it.
-A batch's `Removes` names its root causes by number.
+125 batches, 574 items, one commit a batch: the items that change the same code, with their tests, leaving
+`cargo xtask gate` passing. An item gives its location, its defect and its target shape, named as the proposal
+names it; an item marked **Bug** adds the test that shows it before the change. Whoever addresses an item deletes
+it, and a batch with no item left is deleted with its heading. A batch's `Removes` names its root causes by number.
 
-## Batch 1: Bounds on streaks, riders and payloads
+The order is the one to run them in:
+
+- **A batch follows every batch it needs,** named in its `Needs`: one that declares a type it uses, and, for a
+  batch that moves or splits files, every batch that edits those files by line.
+- **The suite's longest test first.** The 3v3's scripted match is 22.4 s of the suite's 26.0 s, and every later
+  batch pays for the run.
+- **Then by what a batch ends.** A batch with a bug re-read for this document goes before one with a traced bug,
+  then one with a suspected bug, then the rest; a batch that only moves files goes last. Within each, the batch
+  with more bugs goes first. A batch is as urgent as the most urgent batch that waits for it, so a type a bug fix
+  needs comes just before that fix.
+- **Then lower layers first,** in the order of the proposal's areas, so a change below is in place before its
+  users are touched.
+
+Line numbers are those of the code at `116fc2461`. A batch refreshes its own as it starts; where an earlier batch
+split a file, the item's function names find the place.
+
+A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
+commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
+writing it again needs the game's install.
+
+## Batch 1: Harness matches pay for what they check
+
+Area: The deterministic core and the test harness. Removes: R5, R8.
+
+Files: `test/harness/tests/runner/`, `test/harness/src/{moba_3v3/mod.rs, golden/mod.rs, bench/}`,
+`sim/sim/src/state_registry/mod.rs`, `docs/design/02-engine-core.md`
+Needs: nothing
+The harness's suite takes 26.0 s of a bound of 30 s; each test plays the ticks and loads its rule needs, for whoever
+waits on `cargo xtask test`.
+- [ ] `test/harness/tests/runner/match_3v3/mod.rs:43`, `:305` to `:319`; `test/harness/src/moba_3v3/mod.rs:192`,
+  `:206` to `:213`. The scripted match plays 15,200 ticks, 22.4 s in a shared run, and 12,000 of them farm to level 6
+  for `assert_farm`, a rule the showcase's setup reaches in its tick 21. Target: `TICKS = 4_000`, `SEGMENTS = 4`,
+  `log.segment() == 3`; `FARM_END`, the farm's and its learns' stamps, and `assert_farm` at
+  `match_3v3/showcase.rs:140` are deleted; the golden `3v3` is blessed; 02-engine-core.md, *A match's replay test
+  replays its segments* drops "its play of 15 s" for the new measure. Test: the match's own asserts of the start,
+  the skirmish, the camp, the gold and the learning hold unchanged.
+- [ ] `test/harness/tests/runner/proving_match/mod.rs:219`, `:358`. The proving mode's golden play of 600 ticks sits
+  outside a `scripted_match` module, 1.58 s, and its twin pays two hashes by type and a delta each tick to compare one
+  golden, 1.15 s. Target: the first moves into `proving_match::scripted_match`; the twin holds a `Golden`, public,
+  and records `game.state_hash()`. Test: both compare the golden `proving` unchanged.
+- [ ] `test/harness/tests/runner/joins.rs:31` to `:63`. One test loads the 3v3 three times and plays 3,700 ticks,
+  1.78 s; the first match only names Veil's type. Target: two tests, a joiner of an open slot and a taker of a bot's,
+  each one load and 1,251 ticks, Veil's type read from the packages' unit names. Test: the asserts as they are.
+- [ ] `test/harness/tests/runner/late_rules.rs:21`; `test/harness/tests/runner/match_3v3/showcase.rs:162`. One match
+  each, 1.47 s and 1.09 s in a shared run, which the nextest configuration's own note puts at over 2.6 times a run
+  alone; the first plays 1,200 ticks of an empty pick before its first rule. Target: each is timed alone; the late
+  rules' test, when over 1 s there, starts from `Moba3v3::quick_pick()`, the 3v3 with the showcase's edit of
+  `params.pick_ms` to 1000, and each tick number of its asserts and comments falls by 1,180, as its timers start at
+  the pick's end. Test: the asserts as they are, at the moved ticks.
+- [ ] `test/harness/tests/runner/resume.rs:83` to `:110`. Each resume replays its segment in turn, 1.77 s and 1.19 s.
+  Target: `Checkpointed::check` maps its checkpoints through the `Parallel::map` that
+  `ReplayRecord::assert_segments_replay` uses, so the three resumes run on the cores the run leaves. Test: the
+  asserts as they are.
+- [ ] `sim/sim/src/state_registry/mod.rs:655` to `:673`. A hash costs held types times entities lookups, estimated
+  30,000 for 500 entities and 60 held types, and every recorded match pays it twice a tick. Target: first the bench
+  `integration/state_hash/3v3_wave`, the 3v3 at tick 2,800, with the walk and the holders' route as two functions in
+  one build; then *State hash by holders* with the measured share, and `docs/research/state-hash-walk.md` and the
+  decision gain the result. Test: `hash_by_type` by each route is equal on `varied_world` and on each tick of the
+  proving match.
+- [ ] `test/harness/src/bench/allocations.rs:123`. The doc cites "the architecture review's decision D30", a number
+  of no document. Target: the sentence ends at "started", citing 02-engine-core.md, *No allocation on a hot path*.
+  Test: the `rules` test of citations passes.
+
+## Batch 2: Bounds on streaks, riders and payloads
 
 Area: Combat, projectiles and interaction. Removes: R1, R2, R8.
 
@@ -6017,7 +7483,7 @@ Four values of a package or a snapshot that abort the server or the load; first,
   payload of exactly the capacity loads, one more returns `Payload`, and two entries of `u32::MAX` by `u32::MAX`
   return `Payload`.
 
-## Batch 2: The queue's closed set and production's restored state
+## Batch 3: The queue's closed set and production's restored state
 
 Area: Production, progression and orders. Removes: R1, R2, R3, R6, R9.
 
@@ -6079,7 +7545,7 @@ apart; second, as each is a crash of the match.
   `u8` built with `1 << kind as u8`, and the test's fixture is named `zero_hour`, a game's name in a capability.
   Target: `SlowedKinds`; the fixture is named `halved_when_short`. Test: the existing ones pass.
 
-## Batch 3: Checked counts
+## Batch 4: Checked counts
 
 Area: The session: protocol, host, runner, bots, console. Removes: R1, R2, R4.
 
@@ -6120,7 +7586,52 @@ batches build on its types.
   bound, and the decision names the panic at `u64::MAX` as fixed. Target: *Chain* states the bound of 2^62 and that
   a reader refuses a larger seq; *A log takes a carry only once checked* names the bounded type.
 
-## Batch 4: The LAN check ends every process it starts
+## Batch 5: Port map
+
+Area: Networking. Removes: R3, R10.
+
+Files: `network/net-port-map/src/{port_mapper,gateway,upnp_gateway,pcp_map,nat_pmp_map,control_schema,port_map}`,
+`listening.rs` → `turn_wait.rs`, their tests and fakes; `docs/design/11-net-stack/port-map.md`
+Needs: nothing
+- [ ] `network/net-port-map/src/upnp_gateway/mod.rs:99-103`. **Bug, verified.** The agent keeps ureq's default proxy,
+  which reads `HTTP_PROXY` / `ALL_PROXY`, so the description, the schema and every SOAP action for the LAN router go
+  to the proxy: UPnP fails where it would map, and the host's LAN address and port leave the LAN. Target:
+  `.proxy(None)`. Test: the agent's config holds no proxy with `HTTP_PROXY` set.
+- [ ] `network/net-port-map/src/port_mapper/mod.rs:208-210,294-297`,
+  `network/net-port-map/src/port_mapper/tests.rs:106-140`. **Bug, verified.** A failed renewal drops the gateway with
+  its nonce and asks again with a new one, which RFC 6887 §11.3 refuses (`NOT_AUTHORIZED`) while the old mapping
+  lives: "no router mapped the port" is logged over a live mapping, `end` deletes nothing, and a UPnP fallback
+  announces a second port. Target: `PortMapper.nonce`. Test: the fake gateway keeps its nonce and refuses another;
+  `a_renewal_the_gateway_refuses…` asserts `[first, first, first]`.
+- [ ] `network/net-port-map/src/pcp_map/mod.rs`, `nat_pmp_map.rs:13`,
+  `network/net-port-map/src/port_mapper/mod.rs:266`, `listening.rs`. **Bug.** The epoch is in the header and read by
+  nothing, and no socket listens on 224.0.0.1:5350 (RFC 6887 §14.1.3): a router that started again maps nothing for up
+  to 75 minutes, with nothing logged. Target: `Mapping.epoch`, `PortMapper::hear_gateway`, `TurnWait` on a second
+  port. Test: the fake announces a lower epoch; a turn runs at once.
+- [ ] `network/net-port-map/src/gateway/mod.rs:163-176`. (suspected) A `Refused` or `NatPmpOnly` reply is taken
+  unmatched, and the socket is not read empty before a request, so the second answer of a slow gateway is read as the
+  answer of the next renewal. Target: `PcpReply { nonce, internal_port, result }` matched on every result; `exchange`
+  drains before its first send.
+- [ ] `network/net-port-map/src/gateway/mod.rs:62,110,123-131`,
+  `network/net-port-map/src/upnp_gateway/mod.rs:143,197,213`,
+  `network/net-port-map/src/port_mapper/mod.rs:270-277,388-432`. `map`, `address` and `delete` have three signatures
+  on two siblings, `stop: &AtomicBool` passes through eleven signatures, `Gateway::delete` builds a dummy flag,
+  `nat_pmp_only: bool` sits beside a nonce NAT-PMP does not use. Target: `Mapper`, `Turn`.
+- [ ] `network/net-port-map/src/port_mapper/mod.rs:195,295`: the default gateway is read twice a turn. Target:
+  `Turn.gateway`.
+- [ ] `listening.rs:106-115`. (suspected) `TurnWait::hear` reads until `WouldBlock` with no count. Target: one batch
+  a wait.
+- [ ] `network/net-port-map/src/control_schema/mod.rs:8`: `Vec<(String, Vec<String>)>`. Target: `Action`.
+- [ ] `network/net-port-map/src/port_map/tests.rs:31-42,103-113`, `network/net-port-map/src/gateway/tests.rs:141-145`,
+  `network/net-socket/src/server_socket/tests.rs:16,43-52,90-99`: assertions of 200–800 ms of wall clock. Target: each
+  wait blocks on the fake's `Condvar` under a hang guard of seconds; the assertion is the order of events.
+- [ ] `network/net-socket/src/udp_port.rs:34,55-59,95-99`: `PollMode::Oneshot` is taken only where `supports_level()` is
+  false, which no supported platform returns. Target: `PollMode::Level`, `assert!(poller.supports_level())` in
+  `bind`, no `mode` field.
+- [ ] `docs/design/11-net-stack/port-map.md`: add the decisions *The mapping's nonce is the mapper's, and the epoch
+  is read* and *The UPnP agent takes no proxy* of this proposal.
+
+## Batch 6: The LAN check ends every process it starts
 
 Area: The rules tests, the checks and the workspace. Removes: R4, R6.
 
@@ -6148,7 +7659,7 @@ A crash or a hang of a process the check starts is reported as what it is; first
   place of 180 s. Target: `RunnerSpeed::of(ci: bool)`, read once in `main` and given to `play` and `verify_run`.
   Test: `a_ci_runner_scales_the_deadline` over `(false, Local, 30)` and `(true, Ci, 180)`.
 
-## Batch 5: Airfield data checked at the load
+## Batch 7: Airfield data checked at the load
 
 Area: Navigation, vision, areas and airfields. Removes: R1, R2.
 
@@ -6185,7 +7696,87 @@ A package's airfield can no longer stop the server or hold a runway for ever; fi
   `.unwrap_or(Vec3::BOUND)`, the cap the next line applies.
 - [ ] `docs/design/04-capabilities/airfields.md`. Add *An airfield's numbers are checked at the load*. No test.
 
-## Batch 6: Animation frames and keys
+## Batch 8: Receive budget and the two sides of `Channels`
+
+Area: Networking. Removes: R2, R9.
+
+Files:
+`network/net-channels/src/{channels,channel_receiver,fragment_receiver,gap_store,receive_budget,queued_message,channel_sender,reliable_send_state,tick_encoder,tick_decoder,channel_setup}`,
+new `channels/{send_side,receive_side}.rs`, `wire.rs`; `network/net-transport/src/channel_registry`; their tests;
+`docs/design/11-net-stack/transport.md`
+Needs: nothing
+- [ ] `network/net-channels/src/fragment_receiver/mod.rs:305-311`,
+  `network/net-channels/src/channel_receiver/mod.rs:247-258,397-406`, `receive_budget.rs:54-57`. **Bug, verified.** A
+  "fragmented" message of one fragment completes before any charge, and its caller stores every completion under
+  `Reservation::Head`, which never refuses: a linked peer that sends ids `pending + 1 ..= pending + 16,383` and never
+  `pending` makes one ordered channel hold 16,383 × (1,024 + 142) B = 19.1 MB against a budget of 1 MiB, about 61 MB a
+  link over the three channels a client that has not joined may send on. Target: `ReceiveError::InvalidFragmentCount`,
+  `Charge`, `FragmentOutcome::Complete { charge }`, `GapStore::insert(entry, charge)`. Tests:
+  `network/net-channels/src/fragment_receiver/tests.rs:229` asserts the error; a one-fragment flood leaves `held() <=
+  held_max()`.
+- [ ] `network/net-channels/src/channels/mod.rs:104-106,139-141,510-512`. **Bug, verified.** `OverBudget` returns from
+  inside the loop over a packet's messages, after its prefix reached the channels; the packet is not accepted, so its
+  duplicate is read again and an unreliable unordered batch in that prefix is delivered twice, where testing.md
+  promises at-most-once. Target: `ReceiveSide::read_packet`, parse then admit all or none. Test: a packet of an
+  unreliable batch then a reliable message over the budget, delivered twice; the batch arrives once, after room is
+  made.
+- [ ] `network/net-channels/src/channels/mod.rs:446-449`, `reliable_send_state.rs:135`,
+  `network/net-channels/src/channel_sender/mod.rs:312`, `queued_message.rs:32-37`. The send budget counts payload
+  bytes and no entry: 1 MiB of 1-byte reliable messages is 1,048,576 entries of about 90 B, about 90 MiB a link, and a
+  0-byte message is never refused. Target: `QueuedMessage::cost` in every `queued` counter. Test: 1-byte messages are
+  refused at `SEND_BUDGET / cost`.
+- [ ] `network/net-channels/src/channel_receiver/mod.rs:239-243`,
+  `network/net-channels/src/fragment_receiver/mod.rs:31`, `gap_store.rs:57-61`. The real receive bound is the budget
+  plus one `Head` an ordered channel (2.5 MiB a link on the server today, stated nowhere), and `PARTIAL_COST` counts
+  one map entry where `GapStore::SLOT` counts three. Target: `ChannelRegistry::held_max` asserted at the seal;
+  `ReceiveBudget::slot`. Test: a `Head` partial on two ordered channels at once stays under `held_max`.
+- [ ] `network/net-channels/src/channel_receiver/mod.rs:397-401`,
+  `network/net-channels/src/fragment_receiver/mod.rs:286-290`. A reassembled message behind a gap is copied whole
+  again (up to 512 KiB of `memcpy` and a second allocation) though it pins no packet. Target: `Completed::{Slice,
+  Owned}`.
+- [ ] `network/net-channels/src/channel_receiver/mod.rs:164-165`,
+  `network/net-channels/src/fragment_receiver/mod.rs:81`. **Bug, edge.** A partial received at `Instant::ZERO` is
+  dropped by the next update, 3 s early (`saturating_sub` leaves `ZERO`, and the test is `received > cleanup_time`).
+  Target: `PartialExpiry::Since` compared by age. Test: a fragment at `ZERO`, an update at 1 s, the partial is held.
+- [ ] `network/net-channels/src/channel_receiver/mod.rs:336-342`,
+  `network/net-channels/src/channel_sender/mod.rs:299-302`, `reliable_send_state.rs:151-157`. (suspected; no
+  production channel is sequenced) A sequenced receiver clears a complete message at the first fragment of a newer one
+  that may never complete, and the two sequenced senders disagree on a fragmented message a packet started. Target:
+  `ready` is replaced when the newer message completes; the reliable sender keeps a started message as the unreliable
+  one does. Tests: both cases.
+- [ ] `network/net-channels/src/channels/mod.rs:152-201,483-570,583-714`. `Channels` is 20 fields in a 932-line file,
+  16 read by the send path and 4 by the receive path; `receive` advances timers, reads packets and settles the fates
+  of the sent; the heartbeat packet repeats the token, send and record steps inline. Target: `SendSide`,
+  `ReceiveSide`, `Heartbeat`, one file a side.
+- [ ] `network/net-channels/src/channels/mod.rs:172,290-292,583`,
+  `network/net-channels/src/packet_builder/mod.rs:149-153,195-199`,
+  `network/net-transport/src/transport/mod.rs:33-45,58`. `fragment_len` is cached beside the `max_payload` it derives
+  from, kept right by a contract in a comment of net-endpoint, and an oversize part is a `debug_assert!`. Target: the
+  size computed in `SendSide::flush`; `assert!` in the packet builder. One test of the size replaces
+  `the_fragment_len_follows_the_packet_sessions_largest_payload` in net-channels, net-transport and
+  `network/net-replication/src/server_replicon_plugin/tests.rs:27`.
+- [ ] `network/net-channels/src/channels/mod.rs:236-243,404-410,437-461`,
+  `network/net-channels/src/channel_sender/mod.rs:327`. Each message sent and each packet read sums every channel.
+  Target: `SendSide.queued`, `ReceiveBudget`'s own total.
+- [ ] `network/net-channels/src/channel_receiver/mod.rs:22`, `network/net-channels/src/tick_decoder/mod.rs:5`. The
+  receive side imports wire constants from the send side's modules. Target: `wire.rs`.
+- [ ] `channel_setup.rs:71-73`, `network/net-transport/src/channel_registry/mod.rs:172-177`. (suspected) The channel
+  hash holds `send_frequency`, `priority` and `retry_unsent_messages`, which only the sender reads, and omits whether
+  a channel is gated, so a gated send reads as `UnknownChannel`, a violation, where the hash would say mismatch.
+  Target: the hash holds what the wire depends on (mode, sizes, is-gated), as api.md states the criterion.
+- [ ] `network/net-channels/src/channels/tests.rs:605`. The mutation test pins `[3006, 3138]`, two counts a seed
+  produced, asserts nothing else, and keeps one receiver across 6,144 mutations without reading what it holds. Target:
+  `assert!(held <= held_max)` after each mutation; the counts go.
+- [ ] `network/net-channels/src/channel_receiver/tests.rs:8`, `network/net-channels/src/channel_sender/tests.rs:8`,
+  `network/net-channels/src/channels/tests.rs:87-163`: each module declares its channels and fourteen tests begin with
+  `Channels::default()` and `add_channel_*`. Target: one fixture, `LinkedChannels { sender, receiver, queues, ordered,
+  unordered }`.
+- [ ] `network/net-channels/src/channels/mod.rs:740-741`, `packet_buffer_pool.rs:61-66`,
+  `network/net-channels/src/channel_sender/mod.rs:53`: `reset` drops the capacity of `candidate_order` and
+  `packet_builder` where it clears every other field; a comparison of capacities that only skips an empty list; a doc
+  that names an error no flush stops on. Target: cleared in place; deleted; corrected.
+
+## Batch 9: Animation frames and keys
 
 Area: The importer's file formats. Removes: R1, R6.
 
@@ -6220,7 +7811,7 @@ A W3D file of a hundred bytes no longer ends an import; first, as it is the one 
   JSON alone; a bullet "A track holds the keys a line needs" joins the document with its refusals as DECISIONS
   gives them; the issue's item is deleted. Test: the `rules` test of citations passes.
 
-## Batch 7: The MCP server's game task
+## Batch 10: The MCP server's game task
 
 Area: The client's UI and the small apps. Removes: R1, R4, R6, R7, R8.
 
@@ -6263,7 +7854,7 @@ The MCP server neither aborts nor hangs on what a game or a caller sends, and sa
   as bytes*, *A game's standard error is piped and copied*; *A game's end answers its calls* gains the standard
   error's tail. Test: none, a document.
 
-## Batch 8: A mode's timers, bounty and holders hold against scripts and data
+## Batch 11: A mode's timers, bounty and holders hold against scripts and data
 
 Area: The mode and the capabilities facade. Removes: R1, R2.
 
@@ -6302,7 +7893,7 @@ Stops a package script from crashing or corrupting the sim; first, as its first 
   `VictoryHolders` is `[0]` and decodes again from its own bytes, where today it is `[0, 0]` and does not. Target:
   `Victory::holders`, `VictoryHolders::new`.
 
-## Batch 9: Cooldowns through one writer
+## Batch 12: Cooldowns through one writer
 
 Area: Actions and value types. Removes: R4, R2.
 
@@ -6340,7 +7931,7 @@ partition a player meets in a normal match.
 - [ ] `docs/design/04-capabilities/actions.md`, section Cooldown cuts. The document does not say what a cut does to a
   cooldown its player keeps. Target: one bullet, the decision *A cut reaches the holder of the cooldown*.
 
-## Batch 10: Progression's totals and restored state
+## Batch 13: Progression's totals and restored state
 
 Area: Production, progression and orders. Removes: R1, R7.
 
@@ -6369,7 +7960,7 @@ Ends two panics a package and a snapshot reach in the first level-up; third, as 
 - [ ] `capabilities/progression/src/perk_book/mod.rs:24`, `track_modifier_book.rs:22`. Two immutable resources wrap
   their tables in an `Arc` no code clones. Target: the plain forms of DATA. Test: none, a refactor.
 
-## Batch 11: Report seed and restore checks
+## Batch 14: Report seed and restore checks
 
 Area: The session: protocol, host, runner, bots, console. Removes: R4, R8.
 
@@ -6396,7 +7987,7 @@ It makes a report's log open and a restore check its base; second, as both are b
   a journal cut mid-frame restores the frames before the cut, a journal of other terms gives `OtherSession`, a
   private record of another chain gives `OtherSeedChain`.
 
-## Batch 12: Object INI module classes
+## Batch 15: Object INI module classes
 
 Area: The importer's file formats. Removes: R1, R3, R4, R9.
 
@@ -6429,7 +8020,554 @@ faults are reached by a mod's data.
   `Ai(AiClass::Other)`, `FooUpgrade` reads `Upgrade(UpgradeClass::Other)`, `Foo` reads `None`; the directory's
   present tests pass unchanged.
 
-## Batch 13: A unit leaves by one door
+## Batch 16: Workers bound their waits
+
+Area: Files, packages and the base crates. Removes: R6, R7, R4, R8.
+
+Files: `base/store/src/stream_writer/{mod.rs,stream_sender.rs,tests.rs}`, `base/store/src/append_writer/{mod.rs,
+append_watch.rs,tests.rs}`, `base/threads/src/{worker/mod.rs,failure.rs,lib.rs,latest_writer/tests.rs,
+worker/tests.rs}`, `base/logging/src/{log_file.rs,logging.rs}`, `docs/design/02-engine-core.md`
+Needs: nothing
+A stalled disk must cost a server its log lines or its journal, never its tick thread or its exit.
+- [ ] `base/store/src/stream_writer/mod.rs:113-116`, `base/logging/src/log_file.rs:52`. **Bug, verified.** `put`
+  waits with no bound while 1 MiB is held, so a stalled log disk stops every thread that logs, the tick thread among
+  them, against the doc at `log_file.rs:9-10`. Target: `StreamSender::put`, `StreamState.lost`, `LinesLost`. Test:
+  with a gated stand-in file and `bound` 8, `put` of 8 bytes then 3 more pieces returns at once on the test's thread;
+  after the gate opens the file holds the first 8 bytes and the `lost` callback received 3, once.
+- [ ] `base/store/src/append_writer/mod.rs:280-287`. **(suspected).** A writer stopped as `Hung` drops its `Worker`,
+  whose drop joins the thread still inside the `sync_data`, so the exit with `ExitStatus::Storage` waits for the disk.
+  First step, the test: a stand-in file whose sync holds a gate, `check_hung(running + hung_after)` gives
+  `AppendError::Hung`, and the writer's drop returns while the gate is closed; today it does not. Target:
+  `Worker::leave`, `AppendWriter`'s drop. Test: the same, and a writer that is not stopped still joins.
+- [ ] `base/store/src/append_writer/mod.rs:43-54`, `base/store/src/stream_writer/mod.rs:147`. A worker's failure has
+  three homes: its own lock in `Failure`, set outside the state lock in the stream and under it in the journal, and a
+  field in `LatestWriter`. Target: `AppendState`, `StreamState`; `base/threads/src/failure.rs` deleted. Test: the
+  existing failure cases, unchanged in what they expect.
+- [ ] `base/store/src/append_writer/tests.rs:110-196`. Two tests sleep 150 ms and 300 ms against bounds of 100 ms
+  and 200 ms and fail when the test's thread is descheduled that long. Target: `check_hung(now)`,
+  `note_sync(took)`. Test: `check_hung(running + hung_after - 1 ns)` keeps no failure and `running + hung_after`
+  gives `Hung`; `note_sync(slow_after)` keeps no `SlowSync` and `slow_after + 1 ns` keeps one of that duration; no
+  sleep.
+- [ ] `base/store/src/append_writer/tests.rs:72,132,145`, `stream_writer/tests.rs:51,83,102,150`,
+  `base/threads/src/latest_writer/tests.rs:20,27,38`, `worker/tests.rs:24`. Eleven loops spin on `yield_now` with no
+  bound, so a worker that never settles hangs its test with no message. Target: `AppendWatch::wait_settled`,
+  `StreamSender::drain`, and `Spin::until` for the rest. Test: each loop's wait names what it waits for.
+- [ ] `docs/design/02-engine-core.md:253`. *Every thread is a job of one list* says every worker is joined and none
+  waits for the disk. Target: the bullet names the two cases this batch decides, a stopped journal's worker and the
+  log's lost lines. Test: the citation test of `rules`.
+
+## Batch 17: Rollback
+
+Area: Networking. Removes: R2, R3, R8, R9.
+
+Files: `network/net-timeline/src/rollback.rs`,
+`network/net-prediction/src/{rollback_plugin,rollback_scan,rollback_check_state,rollback_systems,rollback_setup,locally_predicted,prediction_history,history_receive,tick_period_history,prediction_plugin,prediction_registration,prediction_gate,correction_policy,timeline_switch_plugin,correction,prediction_marker_plugin,prediction_setup,fixtures/steps.rs}`,
+new `rollback_check.rs`, `replay_spawns.rs`, `rollback_replay.rs`; `docs/design/11-net-stack/replication.md`
+Needs: nothing
+- [ ] `network/net-timeline/src/rollback.rs:11`,
+  `network/net-prediction/src/rollback_plugin/mod.rs:326-327,361,417-418`,
+  `network/net-prediction/src/fixtures/steps.rs:50-52`. **Bug, verified.** `Rollback(pub NetTick)` is a public
+  resource with no check: a tick after the present makes `run_rollback` shift `LocalTimeline` forward and replay
+  nothing, for good (the crate's own `a_skip_despawn_entity_joins_rollback_after_its_spawn` does it and passes on an
+  unrelated assertion), and `Rollback(NetTick(0))` at tick 100,000 runs `FixedMain` 100,000 times in one frame.
+  Target: `Rollback::within`, `assert!(rollback.tick() <= now)` in the replay; `trigger_state_rollback` goes through
+  the constructor. Tests: `within` at `now + 1`, `now`, `now − max`, `now − max − 1`; the test above asks for a tick
+  in the window.
+- [ ] `rollback_scan.rs:152-157`, `network/net-prediction/src/rollback_plugin/mod.rs:208-227,284-294`,
+  `history_receive.rs:151-178`, `network/net-prediction/src/prediction_history/mod.rs:302-325`. **Bug, by trace.** A
+  predicted insert the server never makes gets an empty `PredictionHistory<C>` and no `ConfirmedHistory<C>`, so it is
+  never compared and a rollback leaves it: the component stays on the client for good. Target: `Removed` seeded in
+  both histories at `Add<C>` on a predicted, server-held entity. Test: an insert at tick 105 the server refuses is
+  removed by the scan's rollback; `a_rollback_keeps_an_insert_that_has_no_confirmed_history` keeps only the case of a
+  component no network replicates.
+- [ ] `network/net-prediction/src/rollback_plugin/mod.rs:772-788`, `rollback_check_state.rs:55-58`,
+  `network/net-prediction/src/rollback_plugin/tests/pre_spawned.rs:244-315`. (suspected, traced) A matched pre-spawn
+  stays on the replay list; a rollback to before its tick despawns the client's copy of a server entity, Replicon
+  drops the mapping, and the replayed pre-spawn cannot match a spawn already consumed: the entity never returns on
+  this client. Target: a match takes the entity off `ReplaySpawns`; the copy the replay spawns is expired by
+  `expire_unmatched`, scheduled after the replay (the decision *A matched pre-spawn is the server's entity*). Test:
+  the pinning test stops removing `PreSpawned` by hand, asserts `client_copy(0, server_pre_spawn)` after the rollback,
+  and asserts that one entity holds the hash at the frame's end.
+- [ ] `locally_predicted.rs`, `network/net-prediction/src/rollback_plugin/mod.rs:235-250,284-294`. `LocallyPredicted {
+  skip_despawn: bool, enable_rollback_after: u8 }` has a third outcome it does not name: one spawned outside
+  `FixedMain` is neither despawned nor protected, keeps its live value through a rollback and is simulated again (a
+  projectile at 3 ends at 8). Target: `LocallyPredicted::{Replayed, Protected}`; `Replayed` outside `FixedMain`
+  panics.
+- [ ] `network/net-prediction/src/tick_period_history/mod.rs:32-34`,
+  `network/net-prediction/src/rollback_plugin/mod.rs:375-379`. (suspected) The rewind takes nothing off for a tick
+  with no recorded period while the replay advances it by the current period, so `Time<Fixed>` runs up to five periods
+  ahead during a replay inside an app's first ticks. Target: `TickPeriodHistory::period_or`.
+- [ ] `rollback_scan.rs:24-44`, `rollback_check_state.rs:35-61`,
+  `network/net-prediction/src/rollback_plugin/mod.rs:427,502-503,711-714,753`. The check's state is ten fields of
+  options and flags across three resources; each stage `expect`s what the stage before should have set, and the kind
+  is stored twice. Target: `RollbackCheck`, `RollbackRequest`, `RollbackCheckState` of two fields.
+- [ ] `network/net-prediction/src/rollback_plugin/mod.rs:476-715`,
+  `network/net-prediction/src/rollback_plugin/tests/mod.rs:239-285,724-1500`. The decision reads nine values through
+  seven system parameters in three systems, so ten tests build a client and a server and then neutralize them with
+  fake completions and reset resources. Target: `CheckInputs`, `RollbackCheck::decide`; the ten tests become one table
+  of `(CheckInputs, Decision, last_processed)` on no app, and one stepper test keeps the wiring.
+- [ ] `network/net-prediction/src/rollback_plugin/mod.rs:140-845` (848 lines, 13 systems, five responsibilities),
+  `rollback_check_state.rs:23-62`. Target: `rollback_check.rs`, `replay_spawns.rs` (`ReplaySpawns` and its six
+  systems, `finalize_local_despawns` among them), `rollback_replay.rs`, `prediction_history/restore`,
+  `rollback_plugin.rs` with `build` alone.
+- [ ] `network/net-prediction/src/prediction_history/mod.rs:209-221,233-250`, `prediction_plugin.rs:52-55,77-82`,
+  `network/net-prediction/src/rollback_plugin/mod.rs:218-233`. `prune_predicted::<C>` visits every history each frame
+  (8,000 binary searches a frame at 400 units and 10 components, about 0.1 ms, estimated) though a stale front is
+  harmless; the restore clones each state twice. Target: the cut inside `update`; one clone. `prune_confirmed` stays
+  (11-net-stack/replication.md, Each frame prunes every diff receiver to its history's front).
+- [ ] `network/net-prediction/src/prediction_history/mod.rs:89-136`. Six mutators are `pub` with no caller outside the
+  crate, and `add_state`'s order is a `debug_assert!`, so a release build's out-of-order `add` breaks every binary
+  search silently; `get` is at-or-before where `ConfirmedHistory::get_state_at` is exact. Target: `pub(crate)`,
+  `get_at_or_before`.
+- [ ] `network/net-prediction/src/timeline_switch_plugin/tests.rs` (26 tests, no schedule ever runs),
+  `network/net-prediction/src/correction/tests.rs:225`,
+  `network/net-prediction/src/rollback_plugin/tests/mod.rs:357-360,1604-1617,1660-1663,1698-1701`,
+  `network/net-prediction/src/rollback_plugin/tests/pre_spawned.rs`. No timeline switch runs in a schedule;
+  `correct_custom` is exercised only by its panic; three rollback tests apply their expected state by hand before the
+  rollback, so the restore's removal of a live component has no test; no rollback over an unmatched pre-spawn; one
+  test asserts nothing. Target: one stepper test a switch direction; one for `correct_custom`; one over an unmatched
+  pre-spawn; the three lose their manual writes; the last asserts no rollback ran.
+- [ ] `network/net-prediction/src/rollback_plugin/tests/mod.rs:204` and the eight restore tests
+  (`:291,340,476,522,597,1496,1652,1689`),
+  `network/net-prediction/src/timeline_switch_plugin/tests.rs:466-513,694-725`,
+  `network/net-prediction/src/prediction_marker_plugin/tests.rs:359`,
+  `network/net-prediction/src/prediction_setup/tests.rs:23,34`. 24 of 34 tests start from a connected pair the
+  assertions never read; the restores that assert one value are rows of one table on the bare `rollback_world`; two
+  helpers differ in three lines; three tests sit in the wrong crate or test a dependency. Target: the table; one
+  helper; `reinserting_replicate_creates_no_duplicate_entity` to net-replication; the `ServerMutateTicks` test
+  deleted.
+- [ ] `rollback_systems.rs:9-18`, `network/net-prediction/src/rollback_plugin/mod.rs:209-210,271,705-710`,
+  `rollback_setup.rs:7,13`, `network/net-prediction/src/prediction_registry/mod.rs:94`,
+  `rollback_check_state.rs:96-100`, `network/net-prediction/src/prediction_history/tests.rs:366-367,461-462`. Docs
+  that describe code that moved. Target: corrected or deleted.
+- [ ] `correction_policy.rs:57-69`, `prediction_registration.rs:62-109`,
+  `network/net-prediction/src/prediction_gate/mod.rs:6`. Two names for one constructor; the same three
+  `set_marker_fns` calls twice; a forwarder with one caller; a module directory for a three-line `const fn`. Target:
+  `CorrectionPolicy::exponential` alone; `set_receive_fns<C>(app, history, initial)`; `PredictionSetup::predicts`.
+- [ ] `docs/design/11-net-stack/replication.md`: add the decisions *A rollback is made inside its window, and the
+  check's decision is a pure function*, *Absence is seeded in both histories…* and *A matched pre-spawn is the
+  server's entity* of this proposal.
+
+## Batch 18: Server session state
+
+Area: Networking. Removes: R2, R3, R4, R7.
+
+Files:
+`network/net/src/sim_server/{mod,offering,door,replay_door,lobby,spectators,server_match,pending_restore,pending_replay,sim_server_world,receipts,server_console}`,
+new `seat.rs`, `server_session.rs`, `admission.rs`;
+`session/host/src/{server/player_link,server/player_slots,server/server_phase,match_clock,messages/offer}.rs`,
+`docs/design/08-sessions.md`
+Needs: nothing
+(`SessionOffer` goes by reference through `MultiMessageSender` until *One send route for messages* renames it.)
+- [ ] `session/host/src/match_clock.rs:63-66`, `session/host/src/client/join_state/mod.rs:433-503`,
+  `base/common/src/tick.rs:31-33`, `network/net/src/sim_client/mod.rs:801`. **Bug, verified.** `MatchClock`
+  derives `Deserialize` unchecked and `sim_tick` adds through `expect("tick numbers exhausted")`: a server that
+  sends `MatchStart { clock: MatchClock { start: 0, first: Tick(u64::MAX) } }` aborts each client at its first fixed
+  tick. Target: `MatchClock::new`, `Deserialize` through it; `JoinState::start` refuses a `player_slot` or `team`
+  outside the answered terms with a `Loss` case. Tests: the clock at `u64::MAX − u32::MAX` and one past; a
+  `MatchStart` with a slot outside the terms.
+- [ ] `network/net/src/sim_server/offering.rs:62-82,104,150-171`, `door.rs:200,245,280,297`,
+  `network/net/src/sim_server/lobby/mod.rs:349,405,419`, `replay_door.rs:138`,
+  `network/net/src/sim_server/spectators/mod.rs:80,97`, `mod.rs:483`. A link's seat is seven components and two table
+  entries, each transition removing its own subset, so states no document names are built (a failed player link keeps
+  `Joined` and `Offered`; a refused link keeps `Offered`). Target: `Seat`, set through its `EntityCommand`;
+  `Seat::derive` and `Seat::retire` write what follows, `Seat::tell` sends the start. Tests: each transition leaves
+  exactly the components its seat implies; a link that despawns leaves no entry in `PlayerSlotLinks`.
+- [ ] `network/net/src/sim_server/mod.rs:148-149,169-176,186-189,200-213,263-264,294-308,511-534`,
+  `network/net/src/sim_server/sim_server_world/mod.rs:113-129,170`. The phase is a Bevy state plus fourteen optional
+  resources, gated twice; an ended session is `Running` with a result in the log, so six systems carry
+  `session_running` and `sim_tick_due` takes two `Option<Res<_>>`. Target: `ServerSession`.
+- [ ] `network/net/src/sim_server/door.rs:82-100,372-412`, `network/net/src/sim_server/lobby/mod.rs:262-277,382-426`,
+  `replay_door.rs:40-57,89-151`, `offering.rs:290-297`, `session/host/src/server/player_slots.rs:10`. The door exists
+  three times behind a trait for a closed set, declared in `host` with every implementation in `net`. Target:
+  `Admission`, `Places`.
+- [ ] `network/net/src/sim_server/door.rs:270-287`, `network/net/src/sim_client/mod.rs:127,655-665`. `LeaveMatch` is
+  read from placed players alone: a spectator's, a lobby player's or a replay viewer's is decoded and dropped; and
+  only a bot sends it, so a player who closes the window holds the slot for the 60 s grace. Target: any seated link's
+  `LeaveMatch` is answered (`Seat::Player` logs `Leave`, any other closes with `CloseCode::Left`); the window client's
+  exit inserts `LeaveRequest` and waits a frame (the client's side is in the issue log). Test: a
+  spectator's `LeaveMatch` closes its link.
+- [ ] `network/net/src/sim_server/server_match.rs:38,116-209,216-252,280-332`, `pending_restore.rs:69-99`,
+  `pending_replay.rs:42-73`. `ServerMatch` lives for one call; the clock's start is written three times,
+  `Receipts::new` twice, the "gone from now" loop twice, and the two `run`s are one function around two begins.
+  Target: `LiveMatch::begin`, `ReplayMatch::begin`, `ServerSession::open_waiting`, `LiveMatch::gone_from_now`,
+  `MatchClock::rebase`.
+- [ ] `network/net/src/sim_server/mod.rs:519-546`, `pending_replay.rs:76-99`. The sim tick has three sources held by a
+  `debug_assert_eq!`, and a replay at its end runs `ReplayEnd::hold` each fixed step and each frame, forcing the
+  shared `Pace` sixty times a second. Target: `SimTick` written from `MatchClock`; `ReplayMatch.ended`.
+- [ ] `session/host/src/messages/offer.rs:12-17`, `network/net/src/sim_server/offering.rs:52,238,280-284`.
+  `SessionOffer` serializes an `Arc<SessionTerms>` through serde's `rc` feature: the sharing the type states does
+  not survive the wire. Target: `SessionOffer { terms: SessionTerms }`, `Offering.offer`; the feature leaves every manifest in *Serde
+  without rc*.
+- [ ] `network/net/src/sim_server/offering.rs:37-39,246-284`. (suspected) The offer is sent again every second on an
+  ordered reliable channel, against a loss its comment names and the stack does not show. Target: first a stack test,
+  "a message sent on a reliable channel of a `Connected` link arrives", with the packet arriving before the client's
+  protocol check passes; if it holds, `Offered.sent`, `resends_at` and
+  `an_unanswered_offer_goes_again_a_second_after_it_went` go; if it fails, the defect is the stack's and is fixed
+  there.
+- [ ] `network/net/src/sim_server/server_match.rs:250`: `FrameStart` inserted by `begin_replay` is never read (it goes
+  with `LiveMatch.frame_start`). `apps/client/src/connection.rs`, `Connection::link`: its doc says a new link after
+  each load; a load keeps the link.
+- [ ] Gaps: `record_inputs` on `InputError::LogFull` (`mod.rs:445-447`); `ServerConsole::refuse_links` for a link
+  that never joined. Target: a case each.
+- [ ] `docs/design/08-sessions.md`: add the decisions *A link's seat and the server's phase are each one enum* and
+  *What follows from a seat is written by its hooks, and told by an observer* of this proposal.
+
+## Batch 19: Exact ends of an approach
+
+Area: The deterministic core and the test harness. Removes: R8.
+
+Files: `sim/geometry/src/approach.rs`, `sim/geometry/src/placed/mod.rs`, their tests
+Needs: nothing
+A hit test of a moving body misses what it passes within its reach; it is first as the one verified wrong result.
+- [ ] `sim/geometry/src/approach.rs:50`, `:54`, `:74`, `:75`. **Bug, verified.** At a path's start and end the square
+  distance goes through `nearest_root_cmp`, which orders the rounded root: `Less` only for `d² ≤ r² − r`. A path of
+  `(10, 0, 0)` bits, a center at offset `(−2, 0, 2)` and a reach of 3 bits give `d² = 8`, `Equal`, so
+  `Placed::comes_closer` is false though `√8 < 3`, against its contract at `sim/geometry/src/placed/mod.rs:29`.
+  Target: `Approach::point_order` in `of` and `nearest_of` for `Stretch::Start` and `Stretch::End`. A golden that
+  moves is blessed and named in the commit. Test: a table at each end for `r = 3` and `r = 2⁴⁰` with
+  `d² ∈ {r² − r, r² − r + 1, r² − 1, r², r² + 1}`, expecting `Less`, `Less`, `Less`, `Equal`, `Greater`; the example
+  above gives `comes_closer == true`; a path of no length agrees with `overlaps` for two circles.
+
+## Batch 20: The mode is built whole
+
+Area: Files, packages and the base crates. Removes: R7, R2, R4, R5, R8.
+
+Files: `session/package/src/mode_packages/{mod.rs,mode_base.rs,mode_parts.rs,mode_read.rs,load_check.rs}`,
+`session/package/src/{package.rs,package_view.rs}`, `session/package-format/src/{package_reader.rs,package_files.rs,
+package_source.rs,package_place.rs,package_finder.rs}`, `session/package-disk/src/{package_dir/mod.rs,
+package_store.rs,tree_dir.rs}`, `apps/client/src/view/package_source/mod.rs`,
+`test/test-packages/tests/mode_package/stat.rs`
+Needs: nothing
+A load that passes a mode a match then refuses is the one defect here a player meets; the rest reshape the same path.
+- [ ] `session/package/src/mode_packages/mod.rs:352-371`. **Bug, verified.** `on_map` runs `LoadCheck::run` on a
+  value whose `listed` is still empty, so `book_input` (`mod.rs:215-243`) gives no `mode_scripts`, and
+  `ModifierWays::rule` never checks a modifier a list script applies; the flaw shows in a match as
+  `ParamProblem::Missing`. Target: `ModeParts`, `ModeBase.list_packages`, `ModePackages` built whole. Test: in
+  `stat.rs`, a mode whose list script applies a modifier that reads a param only an action gives fails the load with
+  the problem the case at `stat.rs:340-371` expects of a modifier's own script; in `session/package`,
+  `ModeParts::book_input` of a mode listing its own script and one rules script gives `mode_scripts` of length 2,
+  with packages `PackageIndex::MODE` and `PackageIndex::dependency(0)`.
+- [ ] `session/package/src/mode_packages/mode_read.rs:18-25`. `base: OnceLock<Arc<ModeBase>>` guards a value every
+  use builds, and `ModeRead` keeps each dependency's eager bytes for its life. Target: `ModeRead { base }`,
+  `ModeBase::read` taking the files by value. Test: `ModeRead::at` of a mode whose rules package has a script that
+  does not parse returns the `LoadError` that `on` returned before.
+- [ ] `session/package-format/src/package_reader.rs:20-27`. Three `Arc`s and `Clone` serve one cloner,
+  `apps/client/src/view/package_source/mod.rs:58`; `package_place.rs:22` allocates an `Arc` of a clone a read.
+  Target: `PackageReader`, `PackageFiles` without `Clone`, `Package.files: Arc<PackageReader>`,
+  `Box<dyn PackageSource>`. Test: none new; a pure change of ownership.
+- [ ] `session/package-disk/src/package_dir/mod.rs:113-137`. `read_index` and `holds` each build a `Listings`, so an
+  open lists the root twice, and `package_reader.rs:39` checks the answer's length by `debug_assert_eq!` before a
+  `zip` that would mark a short answer's tail as held. Target: `PackageSource`, `PackageReader::open`. Test: in
+  `package_dir/tests.rs`, a `TreeDir` that counts its listings gives 1 for the root and 1 for each directory after
+  `files()`; a source answering one entry short panics, in every build; a root holding
+  `PACKAGE.INDEX` alone still gives `Missing` at `package.index`.
+- [ ] `session/package-format/src/package_finder.rs:10`. `find` returns `Option<Result<…>>`, which
+  `mode_read.rs:108-128` threads by hand. Target: `PackageFinder`. Test: the cases of `package_store` tests, with
+  `Ok(None)` for an unknown fingerprint and `Err(ContentError::Changed)` for a changed index.
+
+## Batch 21: View reader reads the rows the view holds
+
+Area: Units, players and visibility. Removes: R2, R5, R8.
+
+Files: `capabilities/core/units/src/view_reader.rs`, `capabilities/capabilities/tests/units/mod.rs`,
+`docs/design/02-engine-core.md`
+Needs: nothing
+Ends rows of units that are gone in a server's script view after a load in place; first, as it is the verified bug.
+- [ ] `capabilities/core/units/src/view_reader.rs:213-236,269-287`. **Bug, verified.** `touch` runs before the swap
+  at line 286, so `kept_units` holds the rows of the read before last, and a full read's pass over them (line 233)
+  misses a unit that entered the view in the last read. After a load in place such a unit, when the save lacks it,
+  keeps its row: a server's scripts read a unit that does not exist, and a verifier's fresh replay reads none.
+  Builds with debug assertions hide it, as their check read leaves `kept_units` equal to the view. Target:
+  `ViewReader::touch` with `held = rows.units()`, `Fill`, and line 218 reading `held.len()`. Test:
+  `a_load_in_place_drops_the_rows_of_units_the_save_lacks`: in `units_match()` spawn `a`, `read_plain`, take a
+  snapshot, spawn `b`, `read_plain`, `Release::clear`, restore the snapshot, `read_plain`; the ids of the view's
+  `rows().units()` are `[a]` and `row(b)` is `None`.
+- [ ] `capabilities/core/units/src/view_reader.rs:170-179`. The check read of a debug build rewrites `kept_units`,
+  so the reader's state after a read differs by build, which is how the bug above passed every test. Target:
+  `before`, cleared as `read_into` ends in every build; `ViewReader::read_plain`. Test: the case above, which fails
+  on today's code only through `read_plain`.
+- [ ] `capabilities/core/units/src/view_reader.rs:118-126,157-165,368-370,401-412`. `observe_removals` spawns an
+  observer per component of each source with no look at those that stand, so `Life` and `UnitTags` have two, and
+  every observer a despawned unit meets pushes the same id: estimated a dozen or more pushes a despawn. Target:
+  `ViewReader::observed` and `observe_removals(&mut self, …)`, called inside the `resource_scope` of `add_source`
+  and beside `CoreSource::new`; the three observers skip a repeat of the last id. Test: in `units_match()` despawn
+  one unit; `ViewReader::pending_removals` is `[id]`.
+- [ ] `docs/design/02-engine-core.md:293`. The decision says a debug build reads twice, and not what the second read
+  may leave. Target: its sentence gains "and the second read leaves nothing a later read uses".
+
+## Batch 22: Establishment
+
+Area: Networking. Removes: R3, R4.
+
+Files: `network/net-udp/src/secure_establishment/{mod,client_side,server_side,handshake_transport}.rs`,
+`network/net-udp/src/admission`,
+`network/net-udp/src/{tls_provider,server_trust,server_identity,certificate_chain,pinned_key_verifier}.rs`,
+`network/net-packets/src/{establish,endpoint_core,plain_establishment}`, `network/net-endpoint/src/endpoint/mod.rs`
+(`unlink`), `docs/design/11-net-stack/{udp,connection}.md`
+Needs: nothing
+- [ ] `network/net-udp/src/secure_establishment/client_side.rs:395-415` against `server_side.rs:567-570`. **Bug,
+  verified.** The server refuses a handshake that did not negotiate ChaCha20-Poly1305; the client never asks, so a
+  server that is not this code makes it seal with AES-128-GCM and no key update, the state udp.md "The AEAD is
+  ChaCha20-Poly1305 only" refuses. Target: `secure_establishment::seal`, called by both sides. Test: a server whose
+  provider lists AES first; the client fails with `handshake_failure`.
+- [ ] `network/net-endpoint/src/endpoint/mod.rs:116-120`, `network/net-packets/src/endpoint_core/mod.rs:301-305`,
+  `network/net-udp/src/secure_establishment/server_side.rs:359-362,398-446`. **Bug, verified.** `Unlink` only stops a
+  server taking new `Initial`s: a client that disconnects while `Linking` ends `Connected`, and a handshake pending at
+  a server's `Stop` spawns a `LinkOf` under the stopped server. Target: `Establish::abandon`, `EndpointCore::stop`
+  (which reads the core's stored clock until *The pass owns the IO* gives it `now`). Tests: unlink a client while
+  `Linking`, then deliver the server's flight (no `Linked`); stop a server with a handshake pending, then deliver its
+  `Handshake` packet (no `LinkOf`).
+- [ ] `server_side.rs:98-122`, `client_side.rs:47-81`. Keys, token and resend timer sit as options beside the phase
+  enum; the server's timer runs in `Hello`, where it resends nothing, so a flight that completes after the first
+  timer is resent once in the 5 s patience where one written at once is resent twice. Target: `ServerPhase`,
+  `ClientPhase`. Test: a hello of two `Initial`s with one lost; the flight is resent at 1 s and 3 s after it was
+  written.
+- [ ] `server_side.rs:56-85,191-243,297-301,458-475`, `network/net-udp/src/admission/mod.rs:149-175`. The admission is
+  answered across two types with the counts lent back through a closure, and `pending`, `pending_ids`, `timers` are
+  three indexes kept in step by hand. Target: `Admission`, `PendingHandshakes`, `ResetBudget`.
+- [ ] `server_side.rs:585-626,643-654`, `client_side.rs:333-393`. Both sides hold their own crypto streams, packet
+  number and chunking of `write_hs`, and end in `map_or(80, ..)`. Target: `HandshakeTransport`.
+- [ ] `server_trust.rs:25`, `tls_provider.rs:14-27` and its four call sites. `Trust::WebPki(String)` is validated,
+  dropped and parsed again behind an `expect`; `tls_provider::get()` builds a provider and an `Arc` four times.
+  Target: `Trust::WebPki(ServerName<'static>)`; one provider built by the identity or the trust.
+- [ ] No test replays a Retry token after its handshake ended, or presents a token from another address through
+  `ServerSide` (`address_token.rs:140` covers the key alone). Target: both, as rows of the token test.
+- [ ] `docs/design/11-net-stack/udp.md`, `connection.md`: add the decisions *Both sides of a handshake end through
+  one `seal`* and *An unlink abandons an establishment, by a trait method with no default* of this proposal.
+
+## Batch 23: Seeds and the swarm
+
+Area: Networking. Removes: R8.
+
+Files: `network/net-emulator/src/{seed,duplex_model,link_model_run}`, `network/net-stepper/src/stepper/mod.rs:299`,
+`network/net-stack/src/scenario/{mod,faults,tests,message_log,replication_workload}`
+Needs: nothing
+- [ ] `sim/math/src/rng/split_mix64.rs:14-19`, `network/net-emulator/src/duplex_model.rs:88-90`,
+  `network/net-stepper/src/stepper/mod.rs:299`, `network/net-stack/src/scenario/faults.rs:46`. **Bug, verified.** The
+  run's one seed becomes the faults' generator as it is, each link's by `+ i`, each direction's by `^
+  0x9E37_79B9_7F4A_7C15`, on a generator whose state is its seed: for a link seed `s` with `s & C == 0` (0, 2, 8, 10
+  among small seeds; the stepper's default is 0) the two directions are one draw apart on one sequence; the faults'
+  six draws are client 0's first six; client 1 of seed `s` is client 0 of seed `s + 1`. Seven of the default twelve
+  swarm seeds hold such a link. Target: `Seed` in `net-emulator`, `Seed::split` at every derivation; `SplitMix64` is
+  not changed. Test: the first 64 draws of a link's two directions, of the faults, and of client 1 against client 0 of
+  the next seed, share no value, for seeds 0 to 15.
+- [ ] `network/net-stack/src/scenario/tests.rs:44-56`,
+  `network/net-stack/src/scenario/mod.rs:118,142-145,171-175,214-264`. A swarm seed that panics is reported without
+  its seed, its faults or its replay line: `Parallel::map` resumes the panic with its own message, and the scenario's
+  lookups `unwrap`. Target: `broken_seed` with `catch_unwind`; the lookups push a failure (`try_client_of_entity`
+  exists). Test: a scenario that asserts on seed 9 reports `CAMPFIRE_SWARM_SEED=9`.
+- [ ] `network/net-stack/src/scenario/message_log.rs`, `faults.rs:10-17`,
+  `network/net-stack/src/scenario/mod.rs:138-151,267`, `replication_workload.rs:45`. The swarm's workload cannot reach
+  fragments (`SeqMessage` is five bytes, so `partial_fragments != 0` is true of nothing), the MTU fault, an unreliable
+  delivery after the heal (the senders stop at the heal, so a sequenced channel latched shut would pass), prediction
+  or interpolation under faults, drift or a stall, or a reconnection. It has room: 12 seeds run 0.206 s of a 1 s
+  bound. Target: one message past a packet's budget on each reliable channel; a tail after the heal in which each
+  unreliable channel delivers at least one message; one predicted and one interpolated entity whose confirmed values
+  are compared; `Faults.{mtu, drift_ppm, stall}`.
+- [ ] `network/net-stack/src/scenario/mod.rs:207-227,260-263`. `check_backlogs` names an end `"client"` or `"server"`
+  and matches on the string with a `_` arm, beside a `LinkDirection` that says the same. Target: match on the
+  direction.
+- [ ] `network/net-stack/src/scenario/tests.rs:76-86`: `swarm_seeds(first, count)` has one caller, `(0, 12)`. Target:
+  `swarm_seeds(count)`.
+- [ ] `network/net-stack/src/layers/tests.rs:105,139`, `network/net-stack/src/scenario/tests.rs:145,208`,
+  `network/net-stack/src/scenario/mod.rs:17-18`, `network/net-stack/src/scenario/wire_cost/mod.rs:29-33`. Four tests
+  wrap their body in `LogCheck::scoped` while their `Stepper` holds the process's check; `#[cfg(test)] mod tests`
+  inside a `#[cfg(test)]` module, twice; two doc lines for one constant. Target: deleted.
+
+## Batch 24: Panels and bars by state
+
+Area: The client's UI and the small apps. Removes: R3, R5.
+
+Files: `apps/client/src/power_bar/mod.rs`, `power_bar/tests.rs`, `perk_panel/mod.rs`, `selecting.rs`, `engine_text.rs`
+Needs: nothing
+The power bar shows its state for every bar the format admits, and two panels stop per-frame work.
+- [ ] `apps/client/src/power_bar/mod.rs:173-184`. **Bug, verified.** The fill's tile changes only when its
+  rectangle differs, so three tiles in three textures of one rectangle never change. Target: `BarFill { shown }`,
+  `BarLook { bar, tiles }`, the three handles loaded as the bar spawns; `show` takes no `AssetServer`. Test: a bar
+  of three tiles of the rectangle `0, 0, 6, 6` and three handles reserved from `Assets<Image>`: at power enough,
+  near and short, as the existing sweep's cases give those states, the fill's image is the first, second and third
+  handle, and the first again at power enough.
+- [ ] `apps/client/src/perk_panel/mod.rs:54-55`, `:121-152`. `Laid(bool)` is tested in the per-frame system, and
+  `Option<Res<JoinState>>` is always `Some` beside `OwnPlayer`. Target: `PerkPanelPlugin::lay` under
+  `run_if(not(resource_exists::<Laid>))`, `PerkPanelPlugin::show` under `run_if(resource_exists::<Laid>)`, and
+  `Res<JoinState>`. Test: the existing panel test, with a frame before the pick is known: no row; after: the rows,
+  once.
+- [ ] `apps/client/src/selecting.rs:65`. A tuple of a unit and seconds in an `f64`. Target: `Clicked`, its time
+  from `Time::elapsed`. Test: the existing double-click case, its window given as a `Duration`.
+- [ ] `apps/client/src/engine_text.rs:106-125`. `format_pattern` builds a text that is then copied into `out`.
+  Target: `self.bundle.write_pattern(out, pattern, given, &mut errors)`
+  (`$CARGO_HOME/registry/src/<index>/fluent-bundle-0.16.0/src/bundle.rs:440-455`). The argument texts stay, an
+  estimated five allocations a frame while the perk panel is open: Fluent's number type formats through `f64`.
+  Test: the existing texts, unchanged.
+
+## Batch 25: Replication on Replicon
+
+Area: Networking. Removes: R2, R4.
+
+Files:
+`network/net-replication/src/{client_replicon_plugin,client_replication_plugin,server_replicon_plugin,server_send_plugin,app_filter_ext,detached_bit,visibility_bits,control_plugin,network_visibility_plugin,despawn,delayed_despawn,confirmed_tick_map,component_registration,hierarchy_send_plugin,hierarchy,interpolation_yield,controlled_by,inheritance_plugin,pre_spawned_plugin,pre_spawned_receiver,deferred_entity_commands,replication_target}`,
+`network/net-interpolation/src/interpolation_plugin/mod.rs:77-89`,
+`network/net/src/sim_server/data_filter/mod.rs:288`, `docs/design/11-net-stack/replication.md`,
+`docs/design/10-replication-audiences.md`
+Needs: nothing
+- [ ] `network/net-replication/src/client_replicon_plugin/mod.rs:103-112`,
+  `network/net-replication/src/confirmed_tick_map/mod.rs:262-264`,
+  `network/net-replication/src/history_diff_receiver/mod.rs:166,197,203`. **Bug.** A component or a diff that does not
+  decode returns `Err` to Replicon, which logs one `error!` and drops the rest of the message; the updates channel is
+  reliable, so the client stays linked with a world that differs from the server's for good. The doc of
+  `unlink_faulty_server` promises the unlink. Target: `ReceiveFaults` in Replicon's global storage, counted where the
+  stack's write function returns the error, and read by `unlink_faulty_server` beside the map's own. Test: an update
+  with a truncated component unlinks the server.
+- [ ] `network/net-replication/src/despawn/mod.rs:25-27`,
+  `network/net-interpolation/src/interpolation_plugin/mod.rs:77-89`. **Bug** (needs `Interpolated` entities, which no
+  production caller makes yet). Replicon sends one despawn for a visibility loss and a real despawn; an entity hidden
+  and shown again inside the interpolation delay is written into while its `DelayedDespawn` waits, then despawned, and
+  stays invisible on that client until the next hide and show. Target: `DelayedDespawn.message_tick`, `is_revoked_by`;
+  the system removes the component instead of the entity. Test: hide and show within the delay; the entity lives and
+  takes its later mutations.
+- [ ] `network/net-replication/src/server_replicon_plugin/mod.rs:145-191` (`:149`, `:168`), `:114-138`. **Bug.** The
+  detach bit is a `VisibilityFilter` written by hand as three observers whose sweeps skip `Disabled` entities: a
+  disabled rider is not hidden at a detach, and one hidden at the detach and disabled at the re-attach stays hidden
+  for good. Target: `ToSenders`, with `ReplicationSender` immutable as Replicon's `ClientComponent` asks. Test: a
+  disabled twin beside each entity of the detach tests.
+- [ ] `hierarchy_send_plugin.rs:93-108,147`, `interpolation_yield.rs:32-47`, `controlled_by.rs:53-63`,
+  `network/net-replication/src/client_replicon_plugin/mod.rs:225`,
+  `network/net-replication/src/inheritance_plugin/mod.rs:160-178,249-250,269-270` (the last suspected). **Bug.**
+  Queries that must act on every replicated entity have no `Allow<Disabled>`: a disabled child never gains
+  `ReplicateLike` (the walk runs again only on `Changed<Children>`), a prediction target written on a disabled rider
+  leaves the yield mirror stale, a `Link`-lifetime entity outlives its link, a disabled received entity survives a
+  disconnect. Target: `AnyReplicated` in each. Tests: each server fixture spawns a disabled twin, as
+  `network/net-replication/src/room_plugin/tests.rs:175-178` does.
+- [ ] `app_filter_ext.rs:29-31` and its seven callers. `add_filter` works around `bevy_replicon` 0.45.2; the
+  workspace pins 0.45.11, whose three observers read disabled entities (`bevy_replicon-0.45.11/src/server/visibility.rs:116,163,214`), and
+  replication.md's own condition for the removal is met. Cost today: 84 extra observers on the server, each a second
+  evaluation at every link admission. Target: `add_visibility_filter`; `app_filter_ext.rs` goes; replication.md, "A
+  filter reads a disabled entity for every link" shrinks to its test.
+- [ ] `network/net-replication/src/server_send_plugin/mod.rs:60-66`,
+  `network/net-replication/src/control_plugin/mod.rs:13`, `visibility_bits.rs:60`, `detached_bit.rs:20`,
+  `network/net-replication/src/room_plugin/mod.rs:53`, `network/net/src/sim_server/data_filter/mod.rs:77-122`.
+  Replicon's 32 scopes are all taken, 10 by the stack and 22 by the sim's kinds, so the next kind or filter panics at
+  server start; seven of the stack's ten serve features no app calls. `10-replication-audiences.md:8` states the bound
+  as 32 kinds. Target: `STACK_FILTER_SCOPES`, the opt-in plugins out of `ServerReplicationPlugins`, a test of the
+  built server that asserts the count; the document says "32 less the stack's own".
+- [ ] `pre_spawned_plugin.rs:66-85,103`,
+  `network/net-replication/src/client_replicon_plugin/mod.rs:145-147,225,238-243`, `pre_spawned_receiver.rs:56-68`.
+  (the two leaks suspected) A pre-spawn made while a client has no link gets no expiry; the unmatched pre-spawns at a
+  disconnect stay in the world; two observers run one cleanup. Target: the listing observer in
+  `ClientReplicationPlugins`, `PreSpawnedReceiver::expire_all` at the disconnect, `cleanup_despawned_pre_spawn` goes.
+- [ ] `network/net-replication/src/confirmed_tick_map/mod.rs:42-50,119-132`. The tick of the message in hand is stored
+  in a 256-entry window and searched back at each write, with a `late` slot for the one case the window misses and an
+  `AtomicU64` because the search runs under a shared borrow. Target: `ConfirmedTickMap.applying`; the unmapped count
+  moves to `ReceiveFaults`.
+- [ ] `network/net-replication/src/deferred_entity_commands/mod.rs:19-20,85-88,164-166`. (failure mode suspected) "At
+  most one insertion of a component in each apply" is a sentence: two inserts of one component reach Bevy as one
+  bundle with the component twice, which panics inside the flush, and insert-then-remove leaves the component. Target:
+  `apply_to`, last op wins. Test: insert twice, insert then remove.
+- [ ] `network/net-replication/src/client_replicon_plugin/mod.rs`, `client_replication_plugin.rs:24-27`,
+  `client_replication_plugins.rs`. `ClientRepliconPlugin`, `ClientReplicationPlugin` and `ClientReplicationPlugins`
+  differ by a letter group, and neither side's pair splits as the other's. Target: `ServerBridgePlugin` /
+  `ClientBridgePlugin`, `ServerSendPlugin` / `ClientReceivePlugin`; `expire_unmatched_pre_spawns` scheduled by the
+  plugin that defines it.
+- [ ] `replication_target.rs:228-376`, `network/net-replication/src/hierarchy/tests.rs`,
+  `network/net-replication/src/server_send_plugin/tests.rs`. Tests sit under modules they do not test (148 lines of
+  tick tests under `ReplicationTarget`; 1,056 lines of plugin tests under 67 lines of rule functions). Target: each
+  under the module it tests; the end-to-end cases in a module of their own name.
+- [ ] `network/net-replication/src/client_replicon_plugin/tests.rs:17-90`. Two disconnect tests on one fixture, the
+  first asserting the opposite of its name. Target: one test with both halves.
+- [ ] `bench.rs:86-136`. The bench is one archetype, every entity visible to every client, so no cost this crate
+  adds is measured. Target: a case with rooms and a predicted component. (Run only on request.)
+- [ ] `docs/design/11-net-stack/replication.md`: add the decisions *Every "this link, this entity" gate is a
+  Replicon filter…*, *The stack takes three of Replicon's 32 scopes…* and *A write function counts a peer's faults
+  in Replicon's storage* of this proposal.
+
+## Batch 26: Audiences
+
+Area: Networking. Removes: R2, R4.
+
+Files: `network/net/src/sim_server/{data_filter,spectators,viewer,kind_shows}`,
+`network/net-replication/src/component_scope.rs`, `docs/design/10-replication-audiences.md`
+Needs: Batch 18 (Server session state); Batch 25 (Replication on Replicon)
+After *Replication on Replicon* (`add_filter` is gone, the scope count is pinned), *Server session state* (`Seat`).
+- [ ] `network/net/src/sim_server/spectators/mod.rs:87-100`. **Bug, verified.** `choose_teams` inserts `Viewer`
+  without comparing it with the one held; each insert re-enters the rooms and re-evaluates every filter, so a
+  spectator that sends the teams it already watches each frame costs the server about E·(1 + F) evaluations and hash
+  writes a frame (22,000 at E = 2,000, F = 10) for a 35-byte message. Target: `Seat`'s `EntityCommand`, which skips an
+  equal seat. Test: the same `WatchTeams` twice; the second runs no filter.
+- [ ] `network/net/src/sim_server/data_filter/mod.rs:287-378`. Each of the 22 kinds registers four observers of its
+  own, 44 of them on `Insert<Owner>` or `Insert<Team>` of any entity, and a spawned entity's filter of each kind is
+  written three times after it comes closed: 4·F·K evaluations a unit where 2·F·K is the least (320 against 160 at F =
+  10, K = 8; 32,000 for a wave of 100). Target: `FilterKinds`, `DataFilter::settle`, four observers in all.
+- [ ] `network/net/src/sim_server/data_filter/mod.rs:130-177`. `KindScope<K>::visibility_scope` builds Replicon scopes
+  from Replicon's registry in the session's glue, the one use of Replicon outside `net-replication`, and walks the
+  release's state list once a kind. Target: `ComponentScope` in `net-replication`; one walk that fills the 22 scopes
+  by `C::KIND`.
+- [ ] `network/net/src/sim_server/data_filter/mod.rs:50-55,77-122`, `docs/design/10-replication-audiences.md:8,11-28`.
+  `register_kinds` asserts nothing of Replicon's bound, and the document's table lacks `riders`. Target: an
+  `assert!` in `DataFilters::register` with both counts in its message (`kinds + STACK_FILTER_SCOPES + the opt-in
+  plugins' <= 32`); the table gains `riders`.
+
+## Batch 27: Packet session recovery
+
+Area: Networking. Removes: R2, R10.
+
+Files: `network/net-packets/src/{new_reno,sent_packets,packet_session,rtt_estimator,packet_session_setup,path_state}`,
+`network/net-packets/src/endpoint_core/mod.rs` (`check_path`, `new`), their tests;
+`docs/design/11-net-stack/packet-session.md`
+Needs: nothing
+- [ ] `network/net-packets/src/new_reno/mod.rs:56-71`, called per packet from
+  `network/net-packets/src/sent_packets/mod.rs:171`. **Bug.** `on_acked` tests "window-limited" against the bytes in
+  flight as they fall inside one ACK, so an ACK of ten 1,200-byte packets at a window of 12,000 grows it to 13,200
+  where RFC 9002 §7.3.1 gives 24,000; slow start is linear in ACKs. Target: `NewReno::set_app_limited` at the end of
+  `take_over`; `on_acked` reads it for each packet and no longer the bytes in flight. Test: ten packets, one ACK,
+  window 24,000; the same with the frame app-limited, 12,000.
+- [ ] `network/net-packets/src/packet_session/mod.rs:462-466`, `received_window.rs:19,95-104`,
+  `network/net-payload/src/packet_session_queues.rs:70-82`, `network/net-channels/src/channels/mod.rs:629-650`.
+  **Bug.** The receiver keeps the payloads of 64 numbers a frame; the sender bounds a frame by bytes alone, so the
+  65th packet of a burst (a window past 78 kB, or three 60 Hz sender frames inside one 20 Hz receiver frame) is
+  dropped unacknowledged, found lost, and halves the window. Target: `SentPackets::payload_span`, `room()` 0 at
+  `WINDOW`. Test: a 100-packet send against a receiver that runs one frame; every fate is `Delivered`, the window
+  never halves.
+- [ ] `network/net-packets/src/endpoint_core/mod.rs:580-590`, `network/net-packets/src/packet_session/mod.rs:325-328`.
+  **Bug.** A validated new path moves the address and keeps the old path's window and RTT (RFC 9000 §9.4 resets both
+  unless only the port changed), and an unanswered `PathChallenge` to a candidate counts as a loss on the path that
+  works. Target: `PathState`, `PacketSession::on_path_validated(same_host)`, `Sent.counted`. Test: extend
+  `a_moved_peer_is_checked_under_loss_reorder_and_duplicates` with the RTT and window after a move to another host
+  (initial values) and to another port (kept); an unanswered challenge leaves the window.
+- [ ] `packet_session_setup.rs:9-17`, `network/net-packets/src/endpoint_core/mod.rs:202-205`,
+  `network/net-packets/src/packet_session/mod.rs:540,584-601`. **Bug.** `keep_alive: Duration::ZERO` makes
+  `pass_holding` loop for good in a release build (a `Ping` flood) and poisons the mutex in a debug build;
+  `idle_timeout: Duration::MAX` panics in `Instant::add`. Target: `PacketSessionSetup::new`, a `const fn` that panics,
+  private fields. Test: each bound builds, and the value one past it panics.
+- [ ] `network/net-packets/src/packet_session/mod.rs:191-195,300-339`,
+  `network/net-packets/src/sent_packets/mod.rs:93`. **Bug.** The packet-number reach binds payloads only; control
+  packets walk past 2^15 against a peer that never acknowledges, and `SentPackets.packets` has no bound. Target: a
+  control send past the reach ends the session with `UnlinkReason::ProtocolViolation`. Test: a peer that opens and
+  never acks; the session ends at the reach and `packets` holds 2^15 entries at most.
+- [ ] `network/net-packets/src/packet_session/mod.rs:239-247`. (suspected) `take_over` skips an accept it does not
+  find with `continue`: a frame that broke the accept order has consumed a payload the session never acknowledges.
+  Target: `debug_assert!` on the miss.
+- [ ] `network/net-packets/src/packet_session/mod.rs:594-605`, `:511-513`. Two departures from RFC 9002 and RFC 9000
+  the design does not state: the probe timer runs while the loss timer is set (RFC 9002 §6.2.1: "The PTO timer MUST
+  NOT be set if a timer is set for time threshold loss detection"), and an ACK of a number never sent is dropped (RFC
+  9000 §13.1 makes it a violation). Target: the probe timer armed only when no loss timer is;
+  `UnlinkReason::ProtocolViolation` for an ACK past `next_number`. Tests: a pending loss timer leaves no probe
+  deadline; an ACK of `next_number` ends the session.
+- [ ] `rtt_estimator.rs:84,98-100`, `docs/design/11-net-stack/packet-session.md:145`. The 25 ms cap on a peer's ACK
+  delay is a constant, though a peer acknowledges only what its frame accepted: against a peer whose frame is longer
+  the smoothed RTT is long by the mean of `max(delay − 25 ms, 0)`, about 1 ms at 30 Hz, 6 ms at 20 Hz, 28 ms at
+  10 Hz. Target: no code change; packet-session.md gains the decision *The ACK delay's cap is 25 ms* of this
+  proposal.
+- [ ] `network/net-packets/src/packet_session/tests.rs:282-316`. `an_accept_behind_the_window_is_skipped` passes 40
+  `Ping`s over a 64-number window, so it runs the accepted branch; the `false` arm of `is_new` has no test. Target: 65
+  `Ping`s, and the sender's fate is `Lost`.
+- [ ] `network/net-packets/src/new_reno/tests.rs`, `network/net-packets/src/sent_packets/tests.rs`: recovery is driven
+  one packet a call. Target: each growth and loss test also runs as one ACK of several packets (the two tests above
+  are the first rows of that table).
+- [ ] `docs/design/11-net-stack/packet-session.md`, "One window of 64 packets…": add the sender's bound as the
+  decision *The sender keeps its payloads inside the window* of this proposal.
+
+## Batch 28: A unit leaves by one door
 
 Area: Production, progression and orders. Removes: R4.
 
@@ -6484,7 +8622,67 @@ it is the part's one loss of a player's resources.
   queue's money at a death or an owner change, and none for a removal's callbacks. Target: the first two bullets of
   DECISIONS; the sale's decision says its queue's refund is a gain. Test: the citations test of `rules` passes.
 
-## Batch 14: Identity before content in weapons and buttons
+## Batch 29: Timelines and sync
+
+Area: Networking. Removes: R10, R11.
+
+Files: `network/net-timeline/src/{timeline,timeline_setup,network_timeline}.rs`, `network/net-sync/src/*`,
+`network/net-interpolation/src/{interpolation_timeline,interpolation_timeline_plugin,interpolation_setup,interpolation_state}`,
+`network/net-replication/src/hello_plugin/mod.rs:25,56-59`, `network/net/src/sim_client/mod.rs:805-815`,
+`docs/design/11-net-stack/time.md`
+Needs: nothing
+- [ ] `network/net-sync/src/remote_timeline.rs:114-127,192-200,221-239`. **Bug** (estimate traced; the effect on a
+  match not run). The estimate advances by real time and is corrected by an EMA alone (gain 1/10 to 1/50), so it
+  follows a standing or jumped server with a lag of 9 to 49 sample intervals: a paused local match (every console
+  match starts paused) leaves the client's estimate 0.9 s ahead at 100 Hz, read at the unpause as a step forward and
+  then repeated backward resyncs. Target: `RemoteTimelineSetup.step`, `RemoteCorrection`, the threshold `max(step, 4 ×
+  jitter)`. Tests: a remote held still for 20 samples stays within the threshold; a jump of 30 ticks is one `Stepped`;
+  samples that scatter by three times the jitter step nothing.
+- [ ] `network/net-interpolation/src/interpolation_timeline/mod.rs:47-55`. **Bug** (latent: no production code
+  registers a delayed rule). The objective trails the server's present by `delay + margin` with no latency term, but
+  the newest data is `RTT/2` older: at 30 Hz and 2 ms of jitter the buffer runs dry for part of each interval past an
+  RTT of 96 ms and for all of it past 163 ms. Target: `RemoteTimeline::newest_data`. Test: the objective at RTT 0, 100
+  and 200 ms; a history sampled through a link with latency always finds a successor.
+- [ ] `network/net-replication/src/hello_plugin/mod.rs:25,56-59`,
+  `network/net-interpolation/src/interpolation_setup.rs:49-52`, `interpolation_state.rs:18`,
+  `network/net-interpolation/src/interpolation_timeline/mod.rs:104`. **Bug** (latent). The server's timer defaults to
+  zero, sent as the interval; the client reads zero as an interval, as "no hello yet" and as "link reset", and the
+  delay becomes 5 ms where updates arrive a tick or a frame apart. Target: `remote_send_interval: Option<Duration>`,
+  `InterpolationSetup::delay` with `max(send_interval, one tick)`. Tests: `receive_sender_hello` at the default; no
+  sync before the hello.
+- [ ] `network/net-interpolation/src/interpolation_timeline_plugin.rs:68-134` against
+  `network/net-sync/src/local_timeline_sync_plugin.rs:119-123`. The interpolation sync has no pause guard though its
+  advance stops, so a paused timeline takes resyncs; it reads `Time<Real>` where time.md, "One clock per app" names
+  `Clock`. Target: the run condition on `SyncSystems::Sync`; `Clock`. Test: both sync systems skipped while paused.
+- [ ] `network/net-sync/src/local_timeline_sync_plugin.rs:62-80`. `Time<Virtual>`'s speed has two writers told apart by
+  float equality (`ComposedSpeed`): an app that sets the speed the sync last wrote loses its write. Target: the sync
+  is the one writer.
+- [ ] `network/net-timeline/src/timeline.rs:14-18`, `network_timeline.rs:15-59`,
+  `network/net-sync/src/timeline_sync.rs:22-113`, `sync_sample.rs`, `remote_timeline.rs:50-52`,
+  `network/net-interpolation/src/interpolation_setup.rs:55-57`. `Timeline<T>`, `TimelineSetup`, `NetworkTimeline`,
+  `TimelineSync` and `SyncSample` have no generic consumer (no bound names either trait); fields are reached through
+  two `Deref` levels, and six trait methods exist so two default methods reach three fields both implementors declare
+  alike. Target: `SyncController`, concrete `RemoteTimeline`, `InterpolationTimeline`, `LocalTimelineSync`.
+- [ ] `network/net-sync/src/sync_setup.rs:13-37,43`, `network/net-interpolation/src/interpolation_setup.rs:37-50`.
+  Public fields with rules nobody checks: a `speedup_factor` at or under 0.5 panics in
+  `Time<Virtual>::set_relative_speed` frames later, a negative or NaN ratio in `Duration::mul_f32`; a field and a
+  method both named `jitter_margin` in different units; two routes to one value. Target: `SyncSetup::new`,
+  `SyncMargins`, `InterpolationSetup::new`. Tests: each refused value panics at the constructor.
+- [ ] `network/net-sync/src/link_estimator.rs:76-85`: three arms where the first is what the last computes. Target: `if
+  interval.is_zero() { ZERO } else { overrun % interval }`.
+- [ ] `network/net-sync/src/local_timeline_sync/tests.rs`: the four-field `SyncSample` literal ten times (it goes with
+  the type). No test runs `sync_timelines` or `sync_timeline` as a system: the pause skip, a frame without a packet,
+  the reset on a topology change, the interpolation slew and resync. `RttEstimatorEwma`: no lasting rise through the
+  clamp, no fall. Target: those cases, on the concrete types.
+- [ ] `network/net-interpolation/src/interpolation_setup.rs:29`. The default ratio is 1.2: with one update lost the
+  neighbours are two intervals apart, and the buffer is dry for 0.8 of an interval. Target: 2.0 (the decision *The
+  interpolation delay is two send intervals*). Test: with every other update dropped, a history sampled at the
+  objective finds a successor at each frame.
+- [ ] `docs/design/11-net-stack/time.md`: add the decisions *The remote estimate steps past a threshold and slews
+  inside it*, *The interpolation objective is anchored to the newest data* and *The interpolation delay is two send
+  intervals* of this proposal.
+
+## Batch 30: Identity before content in weapons and buttons
 
 Area: The importer's conversion. Removes: R4, R2, R7, R9.
 
@@ -6525,152 +8723,7 @@ It ends three cases where what a thing is called was decided before what it hold
 - [ ] `docs/design/09-zero-hour.md`. *The import converts what the choice and the answer read* says nothing of
   two holders. Target: the decision *A weapon action's id holds all that decides it*.
 
-## Batch 15: Workers bound their waits
-
-Area: Files, packages and the base crates. Removes: R6, R7, R4, R8.
-
-Files: `base/store/src/stream_writer/{mod.rs,stream_sender.rs,tests.rs}`, `base/store/src/append_writer/{mod.rs,
-append_watch.rs,tests.rs}`, `base/threads/src/{worker/mod.rs,failure.rs,lib.rs,latest_writer/tests.rs,
-worker/tests.rs}`, `base/logging/src/{log_file.rs,logging.rs}`, `docs/design/02-engine-core.md`
-Needs: nothing
-A stalled disk must cost a server its log lines or its journal, never its tick thread or its exit.
-- [ ] `base/store/src/stream_writer/mod.rs:113-116`, `base/logging/src/log_file.rs:52`. **Bug, verified.** `put`
-  waits with no bound while 1 MiB is held, so a stalled log disk stops every thread that logs, the tick thread among
-  them, against the doc at `log_file.rs:9-10`. Target: `StreamSender::put`, `StreamState.lost`, `LinesLost`. Test:
-  with a gated stand-in file and `bound` 8, `put` of 8 bytes then 3 more pieces returns at once on the test's thread;
-  after the gate opens the file holds the first 8 bytes and the `lost` callback received 3, once.
-- [ ] `base/store/src/append_writer/mod.rs:280-287`. **(suspected).** A writer stopped as `Hung` drops its `Worker`,
-  whose drop joins the thread still inside the `sync_data`, so the exit with `ExitStatus::Storage` waits for the disk.
-  First step, the test: a stand-in file whose sync holds a gate, `check_hung(running + hung_after)` gives
-  `AppendError::Hung`, and the writer's drop returns while the gate is closed; today it does not. Target:
-  `Worker::leave`, `AppendWriter`'s drop. Test: the same, and a writer that is not stopped still joins.
-- [ ] `base/store/src/append_writer/mod.rs:43-54`, `base/store/src/stream_writer/mod.rs:147`. A worker's failure has
-  three homes: its own lock in `Failure`, set outside the state lock in the stream and under it in the journal, and a
-  field in `LatestWriter`. Target: `AppendState`, `StreamState`; `base/threads/src/failure.rs` deleted. Test: the
-  existing failure cases, unchanged in what they expect.
-- [ ] `base/store/src/append_writer/tests.rs:110-196`. Two tests sleep 150 ms and 300 ms against bounds of 100 ms
-  and 200 ms and fail when the test's thread is descheduled that long. Target: `check_hung(now)`,
-  `note_sync(took)`. Test: `check_hung(running + hung_after - 1 ns)` keeps no failure and `running + hung_after`
-  gives `Hung`; `note_sync(slow_after)` keeps no `SlowSync` and `slow_after + 1 ns` keeps one of that duration; no
-  sleep.
-- [ ] `base/store/src/append_writer/tests.rs:72,132,145`, `stream_writer/tests.rs:51,83,102,150`,
-  `base/threads/src/latest_writer/tests.rs:20,27,38`, `worker/tests.rs:24`. Eleven loops spin on `yield_now` with no
-  bound, so a worker that never settles hangs its test with no message. Target: `AppendWatch::wait_settled`,
-  `StreamSender::drain`, and `Spin::until` for the rest. Test: each loop's wait names what it waits for.
-- [ ] `docs/design/02-engine-core.md:253`. *Every thread is a job of one list* says every worker is joined and none
-  waits for the disk. Target: the bullet names the two cases this batch decides, a stopped journal's worker and the
-  log's lost lines. Test: the citation test of `rules`.
-
-## Batch 16: Exact ends of an approach
-
-Area: The deterministic core and the test harness. Removes: R8.
-
-Files: `sim/geometry/src/approach.rs`, `sim/geometry/src/placed/mod.rs`, their tests
-Needs: nothing
-A hit test of a moving body misses what it passes within its reach; it is first as the one verified wrong result.
-- [ ] `sim/geometry/src/approach.rs:50`, `:54`, `:74`, `:75`. **Bug, verified.** At a path's start and end the square
-  distance goes through `nearest_root_cmp`, which orders the rounded root: `Less` only for `d² ≤ r² − r`. A path of
-  `(10, 0, 0)` bits, a center at offset `(−2, 0, 2)` and a reach of 3 bits give `d² = 8`, `Equal`, so
-  `Placed::comes_closer` is false though `√8 < 3`, against its contract at `sim/geometry/src/placed/mod.rs:29`.
-  Target: `Approach::point_order` in `of` and `nearest_of` for `Stretch::Start` and `Stretch::End`. A golden that
-  moves is blessed and named in the commit. Test: a table at each end for `r = 3` and `r = 2⁴⁰` with
-  `d² ∈ {r² − r, r² − r + 1, r² − 1, r², r² + 1}`, expecting `Less`, `Less`, `Less`, `Equal`, `Greater`; the example
-  above gives `comes_closer == true`; a path of no length agrees with `overlaps` for two circles.
-
-## Batch 17: The mode is built whole
-
-Area: Files, packages and the base crates. Removes: R7, R2, R4, R5, R8.
-
-Files: `session/package/src/mode_packages/{mod.rs,mode_base.rs,mode_parts.rs,mode_read.rs,load_check.rs}`,
-`session/package/src/{package.rs,package_view.rs}`, `session/package-format/src/{package_reader.rs,package_files.rs,
-package_source.rs,package_place.rs,package_finder.rs}`, `session/package-disk/src/{package_dir/mod.rs,
-package_store.rs,tree_dir.rs}`, `apps/client/src/view/package_source/mod.rs`,
-`test/test-packages/tests/mode_package/stat.rs`
-Needs: nothing
-A load that passes a mode a match then refuses is the one defect here a player meets; the rest reshape the same path.
-- [ ] `session/package/src/mode_packages/mod.rs:352-371`. **Bug, verified.** `on_map` runs `LoadCheck::run` on a
-  value whose `listed` is still empty, so `book_input` (`mod.rs:215-243`) gives no `mode_scripts`, and
-  `ModifierWays::rule` never checks a modifier a list script applies; the flaw shows in a match as
-  `ParamProblem::Missing`. Target: `ModeParts`, `ModeBase.list_packages`, `ModePackages` built whole. Test: in
-  `stat.rs`, a mode whose list script applies a modifier that reads a param only an action gives fails the load with
-  the problem the case at `stat.rs:340-371` expects of a modifier's own script; in `session/package`,
-  `ModeParts::book_input` of a mode listing its own script and one rules script gives `mode_scripts` of length 2,
-  with packages `PackageIndex::MODE` and `PackageIndex::dependency(0)`.
-- [ ] `session/package/src/mode_packages/mode_read.rs:18-25`. `base: OnceLock<Arc<ModeBase>>` guards a value every
-  use builds, and `ModeRead` keeps each dependency's eager bytes for its life. Target: `ModeRead { base }`,
-  `ModeBase::read` taking the files by value. Test: `ModeRead::at` of a mode whose rules package has a script that
-  does not parse returns the `LoadError` that `on` returned before.
-- [ ] `session/package-format/src/package_reader.rs:20-27`. Three `Arc`s and `Clone` serve one cloner,
-  `apps/client/src/view/package_source/mod.rs:58`; `package_place.rs:22` allocates an `Arc` of a clone a read.
-  Target: `PackageReader`, `PackageFiles` without `Clone`, `Package.files: Arc<PackageReader>`,
-  `Box<dyn PackageSource>`. Test: none new; a pure change of ownership.
-- [ ] `session/package-disk/src/package_dir/mod.rs:113-137`. `read_index` and `holds` each build a `Listings`, so an
-  open lists the root twice, and `package_reader.rs:39` checks the answer's length by `debug_assert_eq!` before a
-  `zip` that would mark a short answer's tail as held. Target: `PackageSource`, `PackageReader::open`. Test: in
-  `package_dir/tests.rs`, a `TreeDir` that counts its listings gives 1 for the root and 1 for each directory after
-  `files()`; a source answering one entry short panics, in every build; a root holding
-  `PACKAGE.INDEX` alone still gives `Missing` at `package.index`.
-- [ ] `session/package-format/src/package_finder.rs:10`. `find` returns `Option<Result<…>>`, which
-  `mode_read.rs:108-128` threads by hand. Target: `PackageFinder`. Test: the cases of `package_store` tests, with
-  `Ok(None)` for an unknown fingerprint and `Err(ContentError::Changed)` for a changed index.
-
-## Batch 18: View reader reads the rows the view holds
-
-Area: Units, players and visibility. Removes: R2, R5, R8.
-
-Files: `capabilities/core/units/src/view_reader.rs`, `capabilities/capabilities/tests/units/mod.rs`,
-`docs/design/02-engine-core.md`
-Needs: nothing
-Ends rows of units that are gone in a server's script view after a load in place; first, as it is the verified bug.
-- [ ] `capabilities/core/units/src/view_reader.rs:213-236,269-287`. **Bug, verified.** `touch` runs before the swap
-  at line 286, so `kept_units` holds the rows of the read before last, and a full read's pass over them (line 233)
-  misses a unit that entered the view in the last read. After a load in place such a unit, when the save lacks it,
-  keeps its row: a server's scripts read a unit that does not exist, and a verifier's fresh replay reads none.
-  Builds with debug assertions hide it, as their check read leaves `kept_units` equal to the view. Target:
-  `ViewReader::touch` with `held = rows.units()`, `Fill`, and line 218 reading `held.len()`. Test:
-  `a_load_in_place_drops_the_rows_of_units_the_save_lacks`: in `units_match()` spawn `a`, `read_plain`, take a
-  snapshot, spawn `b`, `read_plain`, `Release::clear`, restore the snapshot, `read_plain`; the ids of the view's
-  `rows().units()` are `[a]` and `row(b)` is `None`.
-- [ ] `capabilities/core/units/src/view_reader.rs:170-179`. The check read of a debug build rewrites `kept_units`,
-  so the reader's state after a read differs by build, which is how the bug above passed every test. Target:
-  `before`, cleared as `read_into` ends in every build; `ViewReader::read_plain`. Test: the case above, which fails
-  on today's code only through `read_plain`.
-- [ ] `capabilities/core/units/src/view_reader.rs:118-126,157-165,368-370,401-412`. `observe_removals` spawns an
-  observer per component of each source with no look at those that stand, so `Life` and `UnitTags` have two, and
-  every observer a despawned unit meets pushes the same id: estimated a dozen or more pushes a despawn. Target:
-  `ViewReader::observed` and `observe_removals(&mut self, …)`, called inside the `resource_scope` of `add_source`
-  and beside `CoreSource::new`; the three observers skip a repeat of the last id. Test: in `units_match()` despawn
-  one unit; `ViewReader::pending_removals` is `[id]`.
-- [ ] `docs/design/02-engine-core.md:293`. The decision says a debug build reads twice, and not what the second read
-  may leave. Target: its sentence gains "and the second read leaves nothing a later read uses".
-
-## Batch 19: Panels and bars by state
-
-Area: The client's UI and the small apps. Removes: R3, R5.
-
-Files: `apps/client/src/power_bar/mod.rs`, `power_bar/tests.rs`, `perk_panel/mod.rs`, `selecting.rs`, `engine_text.rs`
-Needs: nothing
-The power bar shows its state for every bar the format admits, and two panels stop per-frame work.
-- [ ] `apps/client/src/power_bar/mod.rs:173-184`. **Bug, verified.** The fill's tile changes only when its
-  rectangle differs, so three tiles in three textures of one rectangle never change. Target: `BarFill { shown }`,
-  `BarLook { bar, tiles }`, the three handles loaded as the bar spawns; `show` takes no `AssetServer`. Test: a bar
-  of three tiles of the rectangle `0, 0, 6, 6` and three handles reserved from `Assets<Image>`: at power enough,
-  near and short, as the existing sweep's cases give those states, the fill's image is the first, second and third
-  handle, and the first again at power enough.
-- [ ] `apps/client/src/perk_panel/mod.rs:54-55`, `:121-152`. `Laid(bool)` is tested in the per-frame system, and
-  `Option<Res<JoinState>>` is always `Some` beside `OwnPlayer`. Target: `PerkPanelPlugin::lay` under
-  `run_if(not(resource_exists::<Laid>))`, `PerkPanelPlugin::show` under `run_if(resource_exists::<Laid>)`, and
-  `Res<JoinState>`. Test: the existing panel test, with a frame before the pick is known: no row; after: the rows,
-  once.
-- [ ] `apps/client/src/selecting.rs:65`. A tuple of a unit and seconds in an `f64`. Target: `Clicked`, its time
-  from `Time::elapsed`. Test: the existing double-click case, its window given as a `Duration`.
-- [ ] `apps/client/src/engine_text.rs:106-125`. `format_pattern` builds a text that is then copied into `out`.
-  Target: `self.bundle.write_pattern(out, pattern, given, &mut errors)`
-  (`$CARGO_HOME/registry/src/<index>/fluent-bundle-0.16.0/src/bundle.rs:440-455`). The argument texts stay, an
-  estimated five allocations a frame while the perk panel is open: Fluent's number type formats through `f64`.
-  Test: the existing texts, unchanged.
-
-## Batch 20: A fault of one object is a drop cause
+## Batch 31: A fault of one object is a drop cause
 
 Area: The importer's conversion. Removes: R1, R2, R6, R8.
 
@@ -6714,7 +8767,7 @@ It keeps one bad object of a mod from stopping the import, and comes first with 
 - [ ] `docs/design/09-zero-hour.md`. *A fault of one object drops its part* lists no bone. Target: a bone times
   its object's scale joins its examples.
 
-## Batch 21: Action data that says what it means
+## Batch 32: Action data that says what it means
 
 Area: Actions and value types. Removes: R3, R4, R8.
 
@@ -6746,7 +8799,7 @@ A package's author is told what is wrong; apart from the state, so it stands alo
   `expect`. Target: it gives `BTreeMap<&'u DeclaredName, u8>` and the caller clones the name. Test: none, the load's
   tests cover it.
 
-## Batch 22: A hold joins by its own operation
+## Batch 33: A hold joins by its own operation
 
 Area: Stats, items and abilities. Removes: R4, R2, R8.
 
@@ -6784,7 +8837,7 @@ Stops an aura, an area or a second item from re-applying a modifier a unit holds
 - [ ] `docs/design/04-capabilities/stats.md:28`. The decision speaks of grants alone. Target: *The holds of an instance
   agree on its rank* says a held modifier joins as a grant does.
 
-## Batch 23: Bounded map geometry
+## Batch 34: Bounded map geometry
 
 Area: The client's view. Removes: R6, R8.
 
@@ -6813,994 +8866,7 @@ and touch nothing else.
 - [ ] `apps/client/src/view/minimap/bench.rs`, new. The minimap's `draw` has no measurement. Target: bench
   `client/minimap/draw`, a 256-cell minimap with 500 units and an outline that leaves the grid on two sides.
 
-## Batch 24: Script facts follow the script
-
-Area: The script host and the declarations. Removes: R8, R4, R9.
-
-Files: `capabilities/core/script/src/scripts/script_facts.rs` as
-`capabilities/core/script/src/scripts/script_facts/mod.rs`,
-`capabilities/core/script/src/scripts/script_facts/function_scopes.rs`,
-`capabilities/core/script/src/scripts/script_facts/walk.rs`, `capabilities/capabilities/tests/scripts/script_facts.rs`
-Needs: nothing
-It makes the first problem a package load reports the same on every machine, for package authors; it stands second as
-the partition's bug.
-- [ ] `capabilities/core/script/src/scripts/script_facts.rs:154-244`. **Bug.** The lists documented at `:38,:40,:46` as
-  "in the script's order" and `ctx_misuse`, "the first use" at `:55`, are filled in the order `AST::walk` visits the
-  functions, which is the order of a hash map whose hasher depends on the target's AES feature; the load check reports
-  the first entry of each, so one package names a different first problem on two machines. Every test keeps its facts in
-  one function, so none sees it. Target: `ScriptFacts::of` reads each node into the part of `FunctionScopes::place` and
-  appends the parts in order by `ScriptFacts::append`; the field docs say "each function's together, the functions by
-  where their bodies start". Test: a script of the functions `h`, `g`, `f`, `e`, `d`, `c`, `b`, `a` in that order, each
-  `fn x(ctx) { ctx.params.x; }` with its own name, gives `facts.params` equal to `["h", "g", "f", "e", "d", "c", "b",
-  "a"]`; a script whose first function is `fn h(ctx) { let ctx = 1; }` and whose seven later ones are `fn x(ctx) { let
-  kept = ctx; }` gives `ctx_misuse == Some(CtxMisuse::Bound)`.
-- [ ] `capabilities/core/script/src/scripts/script_facts.rs:752-762`. **(suspected).** `Scopes::place` takes the first
-  function, in the table's order, whose span holds a statement. The body of an expression closure has a span with no
-  end, so no statement is ever inside it, and the body of a block closure lies inside its enclosing function's span:
-  either way the statement is read with the enclosing hook's parameters, and a closure parameter named as a hook's is
-  checked as that hook's names. First step, the test: `fn on_timer(ctx, name, data) { let a = |name| name == "wave"; let
-  b = |name| { name == "dusk" }; }` gives `facts.compared == []`; today it is expected to hold `compared("name",
-  TimerId::NAMES, "wave")`. Target: `FunctionScopes::place` as DATA gives it. Test: the case above, and the same hook
-  with `if name == "wave" {}` after the two closures gives exactly that one compared name.
-- [ ] `capabilities/core/script/src/scripts/script_facts.rs:1-816`. One file holds the facts and their records, the
-  expression walk with its four private types, and the scopes: three responsibilities in 816 lines. Target: the three
-  files of LAYOUT, each item moved whole. Test: none, a move.
-
-## Batch 25: Gates and bounds
-
-Area: Actions and value types. Removes: R1, R2, R6, R9.
-
-Files: `capabilities/projectiles/src/projectile.rs`, `capabilities/core/actions/src/effect_list_book.rs`,
-`capabilities/core/actions/src/checked_action.rs`, `capabilities/core/actions/src/action_slots/mod.rs`,
-`capabilities/core/actions/src/action_slots/slots_mut.rs`, `capabilities/items/src/inventory.rs`,
-`apps/client/src/orders/mod.rs`, `apps/client/src/inventory_bar.rs`, `capabilities/core/values/src/track_id.rs`,
-`capabilities/core/values/src/relations.rs`, `capabilities/core/values/src/item_id.rs`
-Needs: nothing
-What a snapshot or a caller can hand the partition is refused where it enters, for a server that restores a match.
-- [ ] `capabilities/projectiles/src/projectile.rs:261-266`. **Bug.** The restore check of `Payload::Action` binds
-  `launch` to `..`, where an area's asks `has_launch` (`capabilities/areas/src/area.rs:99-103`); a snapshot's projectile
-  of a launch past the book restores and panics at `capabilities/core/actions/src/effect_list_book.rs:177` on its first
-  hit. Target: the check adds `launch.is_none_or(|launch| lists.has_launch(launch))`, with `EffectListBook` read as the
-  area reads it; `of` takes the launch by `.get(…).expect("a launch the restore checked")`. Test: in
-  `capabilities/capabilities/tests/projectiles/mod.rs`, `a_projectile_carries_the_launch_its_delivery_belongs_to`, a
-  projectile of `LaunchId::nth(n)`, `n` the count of the book's launches, fails `check` and one of `None` passes.
-- [ ] `capabilities/core/actions/src/action_slots/mod.rs:316-319`. **(suspected)** `first_of` gives 256 for a kind after
-  the last slot of a unit of 256 slots and panics on `u8::try_from`; a caller that asks for a kind the full unit holds
-  no slot of was not found. First the test: `ActionSlots::new` of 256 slots of kind 0, then
-  `first_of(SlotKind::new(1))`. Target: `first_of -> Option<u8>`, `None` there, `Some(0)` for kind 0; the callers
-  (`capabilities/items/src/inventory.rs:197,224,267`, `apps/client/src/orders/mod.rs:151`,
-  `apps/client/src/inventory_bar.rs:113`) return or draw nothing on `None`.
-- [ ] `capabilities/core/actions/src/action_slots/mod.rs:247-312,383`. `new`, `with_empty`, `with_granted` and `grant`
-  check no limit; past it `indexed()` drops slots silently and `slots_added` panics. Target: the asserts of
-  `ActionSlots::new` and `insert`. Test: a `with_granted` of one action onto 256 slots panics with the limit's message;
-  onto 255 it holds 256 and `indexed().count() == 256`.
-- [ ] `capabilities/core/actions/src/action_slots/mod.rs:22-24,361-407`. `SlotsMut` ties `action_slots` to its three
-  children in a cycle. Target: `SlotsMut` in a file of its own, as LAYOUT gives it, with `insert`, `granted`,
-  `set_action`, `swap` as `pub(super)` on `ActionSlots`. Test: none, a move.
-- [ ] `capabilities/core/actions/src/checked_action.rs:79-85`. The circle's arm walks back 2^-24 m a turn with no bound,
-  one exact reach test a turn. Target: the box's bisection for both shapes, the `match` on the shape gone. Test: in
-  `capabilities/capabilities/tests/abilities/reach.rs`, a caster of a circle of radius 1 and one of a box of half-extent
-  1 at the origin, range 5, a point at `(30, 0, 0)`: each clamps to exactly `(6, 0, 0)`; no golden of the Zero Hour
-  check moves.
-- [ ] `capabilities/core/values/src/track_id.rs:7-9`. `TrackId` derives `Deserialize` over any `u8`, while `at` and
-  `new` assert below 32 and `TrackSet` shifts by it. Target: the checked `Deserialize`. Test: 31 reads, 32 fails with "a
-  track is below 32".
-- [ ] `capabilities/core/values/src/relations.rs:71`. `set` guards `of != other` with `debug_assert_ne!`; a release
-  build stores a pair the type's own `Deserialize` refuses. Target: `assert_ne!`. Test: `set` of a default pair removes
-  it, and `between` of a team with itself is `Friendly` with no pair held.
-- [ ] `capabilities/core/values/src/item_id.rs:34`, `capabilities/core/actions/src/effect_list_book.rs:274`. The raw
-  constructor behind `internals` is `new` on six ids and `nth` on `ItemId` and `LaunchId`; `index` is `self.0 as usize`
-  on the ids of `u8` and `u16`, where `usize::from` is lossless. Target: `new` on both, 14 call sites renamed;
-  `usize::from(self.0)` in `ModifierId`, `ResourceId`, `TrackId`, `Tag`, `DamageKind`, `UnitType`, `Team` and
-  `SlotKind`. Test: none, a rename.
-
-## Batch 26: The log sees every event
-
-Area: Files, packages and the base crates. Removes: R4, R8, R5.
-
-Files: `base/logging/src/{logging.rs,log_tap/mod.rs,log_tap/tests.rs,panic_log.rs,lib.rs}`,
-`base/log/src/json_layer.rs`
-Needs: Batch 15 (Workers bound their waits)
-What a console or a bug report reads of a run is complete: events before the tap, and the panic that ended it.
-- [ ] `base/logging/src/logging.rs:87-91`. **Bug.** The tap's `filter_fn` answer is cached a callsite
-  (`$CARGO_HOME/registry/src/<index>/tracing-subscriber-0.3.23/src/filter/filter_fn.rs:293-314`), so with no log
-  file a callsite the terminal refuses and that fired before `LogTap::start` is never seen by the tap. Target:
-  `LogTap::start`, `Logging::subscriber`. Test: through `Logging::subscriber` with no file, one `debug!` callsite of
-  a target the file's filter passes, hit once before `start` and once after: the taker holds exactly 1 record.
-- [ ] `base/logging/src/logging.rs:61-113`. No crate sets a panic hook (no `set_hook` or `take_hook` under
-  `source`), and the release profile aborts, so a panic's message never reaches the JSON file and the worker's
-  buffered lines are lost with it. Target: `PanicLog::install`, `Panicked`. Test: with a captured subscriber and a
-  stand-in stream, a thread that panics with "boom" logs one `Panicked` whose `message` is "boom" and whose `thread`
-  is the thread's name, and the stream holds its line when the hook returns.
-- [ ] `base/log/src/json_layer.rs:17-18`. Each line carries its leaf span as `span` and again in `spans`, an estimated
-  90 bytes a line of a server, formatted on the thread that logs. Target: `with_current_span(false)`. Test: a line
-  logged in a span parses with one entry in `spans` and no key `span`.
-- [ ] `base/logging/src/logging.rs:63-64`, `83-84`. Both filter variables are read and parsed twice, the second time
-  to copy a filter that is not `Clone`. Target: `LogFilters`. Test: none new.
-
-## Batch 27: Durable and secret writes
-
-Area: Files, packages and the base crates. Removes: R2, R4, R8.
-
-Files: `base/store/src/durable_file/{mod.rs,tests.rs}`, `base/store/src/secret_file/mod.rs`,
-`base/common/src/secret.rs`, `base/common/Cargo.toml`
-Needs: nothing
-A key file is the one place where a stray copy or a timing leak is a security defect.
-- [ ] `base/store/src/durable_file/mod.rs:128`. **Bug.** `SecretFile::create_new` and `replace` write through
-  `BufWriter`, which copies a key into a heap buffer it frees unzeroed, against the read side's promise at
-  `secret_file/mod.rs:27-30`. Target: `DurableFile::write_beside`, `create_temporary`. Test: `write_beside` into a
-  stand-in file records exactly one `write_all` of the bytes given.
-- [ ] `base/store/src/durable_file/mod.rs:42-61`. `write_with` and `write_case` repeat the rename, `named = true`
-  and `sync_dir`. Target: `DurableFile::name`. Test: a stale `.part` beside an old file, as a crash between the
-  temporary's sync and its rename leaves, is removed by the next write, and the old file reads whole before it.
-- [ ] `base/common/src/secret.rs:28-36`. `PartialEq` promises a time that does not depend on the bytes and rests on
-  `hint::black_box`. Target: `Secret` through `subtle::ConstantTimeEq`, `subtle` a dependency of `common`. Test:
-  equal, differing in the first byte and differing in the last byte give `true`, `false`, `false`.
-
-## Batch 28: Variations bound
-
-Area: Units, players and visibility. Removes: R2, R8.
-
-Files: `capabilities/core/units/src/variations.rs`, `capabilities/core/units/src/body_shape.rs`,
-`capabilities/core/units/src/error.rs`, `capabilities/capabilities/tests/units/mod.rs`,
-`apps/client/src/view/tests.rs`, `apps/client/src/view/unit_looks/tests.rs`,
-`docs/design/04-capabilities/00-overview.md`
-Needs: nothing
-Gives a spawn's room and a build's footprint a body every drawn variation fits.
-- [ ] `capabilities/core/units/src/variations.rs:37-45,51-79`. **Bug.** `bound` returns the variation of the greatest
-  bounding radius, which need not hold the others: a box 20 by 2 wins over a box 12 by 12, a box 6 by 6 over a
-  circle of radius 4. A script's spawn tests its room with that body (`capabilities/mode/src/mode_api.rs:680-690`),
-  so a wider draw spawns into a neighbour or a wall; that shipped data holds such a pair is assumed. Target:
-  `Variations::new`, `Variations::bound`, `BodyShape::covering`, `UnitTypeError::VariationBound`; `book` calls `new`
-  and maps its error by `BookError::rule`; the two client tests build with `new`. Test, extending the variations
-  test at `capabilities/capabilities/tests/units/mod.rs:774`: circles 1, 2, 3 give a circle of 3; boxes 20 by 2 and
-  12 by 12 give a box 20 by 12; a box 6 by 6 and a circle of 4 give a box 8 by 8; heights 1 and 3 give 3; a circle
-  of radius 2048 beside a box gives `Err(UnitTypeError::VariationBound)`, as a box 4096 by 4096 is past
-  `BodyBox::MAX_DIAGONAL`; no body gives `VariationCount(0)`.
-- [ ] `docs/design/04-capabilities/00-overview.md:104`. The decision reads "the largest of its variations, which
-  every variation fits", which no variation need satisfy. Target: "the least body that holds each of its
-  variations", with the pick by radius and the refusal at the load as its refused options.
-
-## Batch 29: A handle reads its modifier's spec by id
-
-Area: Stats, items and abilities. Removes: R1, R2, R7.
-
-Files: `capabilities/stats/src/{modifier_handle.rs,stats_column.rs,modifier_spec.rs,modifier_book.rs,error.rs,modifiers/mod.rs,lib.rs}`,
-`session/runner/tests/mode/modifiers.rs`, `capabilities/capabilities/tests/stats/{modifier_book,modifier_spec}.rs`
-Needs: nothing
-Holds a script's and a snapshot's stacks to the modifier's limit, and leaves package data one owner.
-- [ ] `capabilities/stats/src/modifier_handle.rs:145-153`, `modifiers/mod.rs:245-273`. **Bug.** The setter of `m.stacks`
-  refuses a negative value alone and `set_stacks` writes what it is given: `m.stacks = 99` on a modifier of `max_stacks
-  = 5` counts each per-stack change 99 times. Assumed: the limit binds a script's write. Target: the setter reads
-  `StatsColumn::with_spec(view, id, |spec| spec.max_stacks)` and fails with `StatsRefusal::StacksAboveMax`. Test: in
-  `session/runner/tests/mode/modifiers.rs`, `a_mode_applies_a_modifier_writes_its_handle_and_sees_it_end`, with
-  `blessing` given `max_stacks = 3`: `m.stacks = 3` holds 3, `m.stacks = 4` fails the call and the instance keeps its
-  stacks; `m.stacks = 4294967296`, which `u32::try_from` refuses and the setter names `NegativeStacks` today, fails
-  with `StacksAboveMax`.
-
-- [ ] `capabilities/stats/src/modifiers/mod.rs`, `SimComponent::check`. The check does not bound an instance's stacks.
-  Target: it refuses stacks above the spec's `max_stacks` of the world's `ModifierBook`. Test: in
-  `session/runner/tests/mode/restore.rs`, a snapshot whose instance of a modifier of `max_stacks = 3` holds 4 stacks is
-  refused.
-- [ ] `capabilities/stats/src/modifier_spec.rs:41,160`, `stats_column.rs:359,404,427`, `modifier_handle.rs:30,53`. Each
-  spec holds its schema by an `Arc` so that each handle can hold a clone, beside the view that reaches the book. Target:
-  `ModifierSpec.state: StateSchema`, `HandleSetup { of, view }`, and the state's reads and writes of
-  `modifier_handle.rs:160-190` through `with_spec`.
-- [ ] `capabilities/stats/src/modifier_book.rs:36-40,163-165,179-181`. Three `Arc`s and three `ptr_eq` for one book.
-  Target: `ModifierBook(Arc<ModifierTables>)`. Test: `capabilities/capabilities/tests/stats/modifier_book.rs`: a clone
-  is `same`, a book built again from the same data is not.
-
-## Batch 30: A flight and its state by kind
-
-Area: Combat, projectiles and interaction. Removes: R2, R3, R4, R8.
-
-Files: `capabilities/projectiles/src/{projectile_data.rs,projectile_spec.rs,projectile_books.rs,flight_state.rs}`,
-`capabilities/projectiles/src/{flights.rs,flying.rs,launching.rs,lib.rs,error.rs,projectiles_effect.rs}`,
-`apps/import/src/zero_hour/object_flight/mod.rs`, `capabilities/capabilities/tests/projectiles/*.rs`,
-`docs/design/04-capabilities/actions.md`, `docs/design/04-capabilities/combat.md`
-Needs: nothing
-One wrong damage and the two types that let a flight be said wrongly; the launch check of
-`capabilities/projectiles/src/projectile.rs:261` is not part of it.
-- [ ] `capabilities/projectiles/src/flights.rs:188-208`, `:402-407`, `:526-530`,
-  `capabilities/combat/src/attacks.rs:136-151`, `:182`. **Bug.** A homing flight keeps its launch height and ends
-  at `moved`; a curve and a steered flight end at their sphere's point, up to half their width from the volume they
-  met. The splash measures in space from that end, and the hit itself deals nothing: a flier above the radius, or a
-  unit met by a projectile wider than the radius, takes no damage from the shot that struck it. Target:
-  `TickFlights::end_on`, called by `homing`, `curve` and `steered` in place of their two `reach` calls; the end's
-  position is `targets.map().position(volume.center())` of `targets.volume_of(struck)`, the hit's stays. Test: in
-  `capabilities/capabilities/tests/projectiles/curves.rs` beside `:370`, a homing type of splash radius 5 fired from
-  the ground at a unit 20 m up deals its amount to it and to a unit 4 m beside it in the air, and nothing to a unit
-  on the ground under it; a shell of width 4 and splash radius 1 deals its amount to the unit it met.
-- [ ] `capabilities/projectiles/src/projectile_data.rs:19-32`, `:174-204`, `:291-298`,
-  `capabilities/projectiles/src/projectile_spec.rs:95-129`, `capabilities/projectiles/src/projectile_books.rs:32-38`,
-  `:91-99`. The section is `homing`, `curve`, `steer` and three fields of a straight flight alone, all public, read
-  back by tests of pairs of them; a literal passes by `build` to `expect("the decode bounds a projectile's width")`.
-  Target: `ProjectileData`, `FlightData`, `StraightData`; the importer's sites at
-  `apps/import/src/zero_hour/object_flight/mod.rs:72`, `:115`, `:178` call `new`. Test: the texts of the round trip
-  at `capabilities/projectiles/src/projectile_data.rs:722-728` write back unchanged and each reads to its
-  `FlightData` case; each mix of keys keeps its present error; `new` refuses a speed of 0.
-- [ ] `capabilities/projectiles/src/flight_state.rs:88-101`, `:112-135`,
-  `capabilities/projectiles/src/flights.rs:122-157`, `:351`, `:450`, `capabilities/projectiles/src/launching.rs:65-73`.
-  Three state cases serve four flights, so a line that lost a unit can be built, and four `panic!`s guard the
-  pairing; the arm `Homing | Line` of `take_shots` builds a homing flight for a line type. Target: `FlightState`
-  with its four structs; `fly` matches `(flight, state)` once, with one `unreachable!` arm; `is_homing` becomes
-  `homing`, `disjoint` becomes `lose_target`; the `Line` arm of `take_shots` panics as its neighbours do. Test:
-  `a_restored_curve_holds_its_points_and_its_state_within_them` and the checks at
-  `capabilities/capabilities/tests/projectiles/mod.rs:436-442` refuse each state of another kind than its flight.
-- [ ] `capabilities/projectiles/src/error.rs:90-104`, `capabilities/projectiles/src/projectiles_effect.rs:26-32`.
-  `ProjectilesRefusal::OtherFlight` tells a script's author that a curve flies at a unit and never names a steered
-  type, where `launch` takes a unit or a point for both. Target: the message "a homing projectile flies at a unit,
-  a curve or a steered one at a unit or a point, and a line projectile along a direction"; `Toward`'s doc names its
-  three cases. Test: `a_script_launches_a_projectile_only_in_the_form_its_type_flies` compares the message.
-- [ ] `docs/design/04-capabilities/combat.md`, `docs/design/04-capabilities/actions.md`. *An attack may splash* gains
-  the end at the struck unit's center; *A steer is a section like the curve* gains that the type holds one flight.
-
-## Batch 31: An order is announced where it is given
-
-Area: Production, progression and orders. Removes: R3, R4.
-
-Files: `capabilities/orders/src/{unit_order,unit_orders,orders_effect,attack_move,acquiring}.rs`,
-`capabilities/capabilities/tests/orders/mod.rs`
-Needs: nothing
-Makes a reset hold whichever path gives it; after the crashes, as it is a wrong state and no loss.
-- [ ] `capabilities/orders/src/orders_effect.rs:51-56`, `unit_order.rs:139-148`, `:203`, `unit_orders.rs:261-273`.
-  **Bug.** `OrdersEffect::apply` inserts `Resetting` only when `give` returns an order; a reset given during a
-  wind-down is held and returns none, and `release_held` later gives it with no mark, so the unit takes player orders
-  on its way home and its pools never fill. Target: `GivenOrder` and `announce`, called by the three callers of
-  `give`; the stale `expect` text at `:203` reads "a unit holds its spawn point". Test: beside
-  `tests/orders/mod.rs:1339`, a unit whose channel winds down for 3 ticks is ordered `ctx.order_reset()`: no
-  `Resetting` while the order is held; in the tick it is released the unit has `Resetting` and a player's move to it
-  drops as `NoUnit`; on arrival its pools are full and the mark is gone.
-- [ ] `capabilities/orders/src/attack_move.rs:22-25`, `:116-118`. `goal: Option<Vec3>` beside `stopped: bool` builds a
-  stop with no goal, which a snapshot may restore and which compares unequal to `NONE`. Target: the enum of DATA; its
-  encoding changes, so the pinned files are written again in this batch. Test: `walk_on` turns a standing
-  `Stopped { goal }` into `Walking { goal }` with a walk to `goal`, and a standing `Walking { goal }` into `None`;
-  each variant round-trips through the codec; `check` refuses a goal out of the world's bound.
-
-## Batch 32: Server messages and client state
-
-Area: The session: protocol, host, runner, bots, console. Removes: R1, R3, R4.
-
-Files: `session/host/src/{session_times.rs,client/join_state/,events/input_message_refused.rs}`,
-`session/protocol/src/session_log/error.rs`, `apps/server/src/command_line/mod.rs`,
-`network/net/src/sim_server/{mod.rs,door.rs}`, `test/net-harness/tests/prototype.rs`
-Needs: Batch 3 (Checked counts); the networking plan's Server session state
-It closes the last crash a server's message causes in a client and removes dead client state; after the two
-batches that edit `JoinState` and `messages/`.
-- [ ] `session/host/src/session_times.rs:8-12`, `session/host/src/client/join_state/mod.rs:569-570`. **Bug.**
-  `SessionTimes` derives `Deserialize` over two `Duration`s; a server's `grace` near `u64::MAX` s decodes, and after
-  a lost link `JoinState::retry` panics on `times.grace + times.restore_window`, each frame's call. Target:
-  `SessionTimes` of two `u32` of seconds; `--grace` and `--restore-window` are `u32`
-  (`apps/server/src/command_line/mod.rs:48-52,101-104`). Test: `SessionTimes::new(u32::MAX, u32::MAX).patience()
-  == Duration::from_secs(8_589_934_590)`; `retry` at `lost_at + 8_589_934_590 s` does not give up, and one second
-  later gives `Retry::GiveUp`.
-- [ ] `session/host/src/client/join_state/mod.rs:58-60,223,227-231,419-422`. `JoinState.player_slot_picks` is
-  copied from each offer and read by no code but two assertions of `join_state/tests.rs:139,146`; it also outlives
-  the session it came from. Target: the field, `player_slot_picks()` and the two assertions are deleted.
-- [ ] `session/host/src/events/input_message_refused.rs:8-13`, `network/net/src/sim_server/mod.rs:438-442`.
-  The event carries the rendered text of an `InputError`, where `JoinRefused` carries its enum. Target:
-  `InputMessageRefused { error: InputError }`. Test: the event's round trip holds `InputError::BadSignature`, and
-  `test/net-harness/tests/prototype.rs:195-196` compares the case.
-
-## Batch 33: The client's start
-
-Area: The client's UI and the small apps. Removes: R3, R4, R7.
-
-Files: `apps/client/src/lib.rs`, `connection.rs`, `client_module.rs`, `client_packages.rs`, `apps/client/tests/console.rs`
-Needs: nothing
-A client that cannot start says why over its console, and a window's end cannot be built wrong.
-- [ ] `apps/client/src/lib.rs:101-114`. **Bug.** The console opens after the mode's load, the bot's script, the
-  key and the role, so each of their failures ends the client before its opening line; the server opens it first
-  (`apps/server/src/main.rs:77-81`). Target: `ConsoleStdio::open` right after `Args::try_from`. Test:
-  `tests/console.rs` starts `CARGO_BIN_EXE_campfire-client` with `--console stdio`, a local match and a mode
-  directory that does not exist: the first line of its output is `Output::opening(GameRole::Client)`, a later line
-  is an `Output::Event` of level `Error`, and its exit code is 1.
-- [ ] `apps/client/src/client_module.rs:112-116`, `:263-267`, `:304-313`, `lib.rs:118-121`. `local` and `data`
-  are two `Option`s for three cases; a pace with no data selects the report's plugin and panics in it. Target:
-  `WindowKeeps` with its data, `Connection::keeps`, `WindowCx::keeps`; `Connection::pace` deleted. Test: the
-  list's test takes each of the three `WindowKeeps`: `LocalKeys` joins `Local` alone, `Report` joins `Remote` and
-  `Local`.
-- [ ] `apps/client/src/client_packages.rs:8-21`. `Arc<Texts>` and `Clone` serve no second holder. Target:
-  `texts: Texts`, no `Clone`. Test: none, a type change the build checks.
-
-## Batch 34: Stated sizes
-
-Area: The importer's file formats. Removes: R1, R6, R8.
-
-Files: `apps/import/src/zero_hour/format/ref_pack/mod.rs`, `.../ref_pack/error.rs`, `.../map/map_file/mod.rs`, `.../map/map_file/tests.rs`, `.../map/error.rs`, `.../map/map_object.rs`, `.../big/big_archive.rs`, `.../big/error.rs`, `apps/import/src/zero_hour/install/tests.rs`, `docs/design/09-zero-hour.md`
-Needs: nothing
-A hostile map or archive cannot ask for gigabytes; third, as it needs a file of megabytes where the first needs a
-hundred bytes.
-- [ ] `apps/import/src/zero_hour/format/map/map_file/mod.rs:163-187`,
-  `apps/import/src/zero_hour/format/ref_pack/mod.rs:13-84`. **Bug.** `b"EAR\0" => ref_pack::decode(stream)` has no
-  limit but the stream's own header and the zlib arm's limit is the file's own `u32`; a 16 MiB stream of
-  four-byte copies writes 4 GiB (estimated, 1,028 bytes a command) before `PackedSize` is compared. Target:
-  `MOST_UNPACKED_BYTES`, `MapReadError::Unpacked`, `decode(stream, len)` with `RefPackError::Header`, one reserve
-  of `len`. Test: a header size of `64 << 20` plus 1 gives `Err(MapReadError::Unpacked { len })` for both tags;
-  `decode(&stream, 4)` of the present test's stream, whose header says 5, gives `Header { stated: 5, len: 4 }`;
-  its present `TooLong(4)` and `TooShort { written: 5, len: 9 }` cases pass with `len` given as the header's.
-- [ ] `apps/import/src/zero_hour/format/big/big_archive.rs:34-44`. The header is read twice and its length is
-  bounded only by the archive's, so an archive may have itself read whole into memory. `ArchiveError::NotAscii` is
-  asserted nowhere. Target: `MOST_HEADER_BYTES`, `ArchiveError::Header`, the list read once from `HEADER`. Test: in
-  `install/tests.rs`, beside the three present cases, a header length of `16 << 20` plus 1 gives
-  `ArchiveError::Header { len }` and a path of byte `0xE9` gives `ArchiveError::NotAscii`.
-- [ ] `apps/import/src/zero_hour/format/map/map_object.rs:167-183`. `normalized` steps by one turn until a step
-  no longer changes the bits: about 10^7 steps for an angle near 2^26 (estimated). Target: `MOST_TURNS`; `None`
-  past it, as for an angle no turn moves. Test: `normalized(33.0 * 2π)` is `None`; `normalized(31.25 * 2π)` equals
-  the 31 subtractions done in `f32`; the present cases pass.
-- [ ] `docs/design/09-zero-hour.md`. No decision states the bounds. Target: a bullet "A size a file states has a
-  named bound" with the three values and their derivations. Test: the `rules` test of citations passes.
-
-## Batch 35: What the gate and CI hold
-
-Area: The rules tests, the checks and the workspace. Removes: R8.
-
-Files: `source/checks/xtask/src/lanes/mod.rs`, `lanes/tests.rs`, `source/rust-toolchain.toml`, `source/Cargo.toml`,
-`docs/design/02-engine-core.md`, `AGENTS.md` at the repository's root
-Needs: nothing
-A stale lockfile and a broken document fail before they reach the main branch.
-- [ ] `source/.cargo/config.toml:11`, `source/checks/xtask/src/lanes/mod.rs:64-71, 204-211`. **Bug.** The workflow
-  runs `cargo xtask gate`; the alias's `cargo run` has no `--locked` and writes a stale `Cargo.lock` up to date before
-  the xtask starts, so every inner `--locked` step passes and a manifest committed without its lockfile passes CI.
-  Target: `Lanes::lockfile`, first in `gate` and in `check` where `ci`. Test: in `lanes/tests.rs`, CI's gate names
-  start `["lock", "fmt", "lint", ...]`, the step's line is `git diff --exit-code -- Cargo.lock`, and a local gate
-  holds no `lock`.
-- [ ] `AGENTS.md`, Checks. Nothing runs the document rules for a change to documents or notes alone, so such a
-  commit can break the gate, as two did. Target: one sentence after the table: a change to a document, a note or a
-  manifest alone ends with `cargo xtask test the_workspace_keeps_every_rule`.
-- [ ] `source/rust-toolchain.toml`. The pin is `beta-2026-10-14`, past the date 02-engine-core.md, *A dated beta
-  until stable 1.100, planned* gives for the move, and no plan step holds it. Target: the channel becomes the stable
-  1.100 release, the decision loses "planned" and its date, and until then `.notes/ISSUES.md`, Ready, holds:
-  "**Toolchain.** `source/rust-toolchain.toml` pins a dated beta past the date the design gives for stable 1.100."
-- [ ] `source/Cargo.toml:421-424`. `[workspace.lints.rustdoc]` sets lints only rustdoc runs, and
-  02-engine-core.md, *No docs lane* says no task runs it. Target: the table is deleted.
-
-## Batch 36: The Zero Hour check's bench and plays
-
-Area: The rules tests, the checks and the workspace. Removes: R4, R7.
-
-Files: `source/checks/zero-hour-check/src/bench.rs`, `match_play.rs`
-Needs: nothing
-A stale import fails the bench with its reason, and a play borrows what its session owns.
-- [ ] `source/checks/zero-hour-check/src/bench.rs:103-113, 148-154`. **Bug.** `and_then(Result::ok)` turns every
-  error of `ModePackages::at` into "no import", so an import that no longer loads ends the bench with no case and
-  no error. Target: `DirEntries::read` of the packages' directory decides: `ReadError::Missing` calls `skipped()`,
-  and any load error after it panics with `ErrorReport::of(&error)`, a bench binary's one way to fail. Test: a
-  private `fn import_held(dir: &Path) -> bool` over a `TestDir`: false for no directory, true for an empty one.
-- [ ] `source/checks/zero-hour-check/src/match_play.rs:2, 98, 278`. `books: Arc<Books>` counts a pointer the play
-  already borrows. Target: `books: &'p Books`, from `packages.load_books()`; `use std::sync::Arc` goes.
-- [ ] `source/checks/zero-hour-check/src/match_play.rs:200-223, 244-268`. `AgainstAmerica::play` and
-  `BaseStarts::play` end in the same six lines, where the order of the two errors is the rule. Target:
-  `MatchPlay::play`; `BaseStarts::play` gives it `|play, _| steps(play)`.
-
-## Batch 37: Restore and role checks
-
-Area: Units, players and visibility. Removes: R4, R8.
-
-Files: `capabilities/core/players/src/player.rs`, `capabilities/core/values/src/team.rs`,
-`capabilities/core/units/src/units.rs`, `capabilities/capabilities/tests/players.rs`,
-`capabilities/capabilities/tests/units/mod.rs`
-Needs: nothing
-Closes two holes a later module would inherit; each is one line once its test shows it.
-- [ ] `capabilities/core/players/src/player.rs:44-48`. **(suspected).** A player's `Team` is state on its entity and a
-  row of the names' teams; `Player::check` compares the id, the slot and the kind, and `Team::check` returns `true`,
-  so a snapshot whose player holds another team passes, and vision fills that player's sight by the entity's team.
-  First the test: in a match of two teams, insert the other team on the player of slot 0, take a snapshot, restore
-  it into a fresh match; the restore must fail, naming `players.player`. Target: `Player::check` holds
-  `world.get::<Team>(entity).is_some_and(|&team| names.plays_for(self.0, team))` in place of `has_player`; the
-  comment at `capabilities/core/values/src/team.rs:60` names `players`, which declares the host.
-- [ ] `capabilities/core/units/src/units.rs:216`. **(suspected).** `end_lifespans` is installed by `cx.scripted`, so a
-  match of `Role::Rules` fills the due index and never ends a timed life; today only a script's effect gives one.
-  First the test: `a_timed_life_ends_with_the_tick_before_its_end_also_after_a_restore` runs its `lived` over
-  `units_match()` and over `Match::builder(&[]).role(Role::Rules)`, each expecting `[true, true, false, false]`.
-  Target: `cx.server(UnitsSystems::End, UnitTicks::end_lifespans)`.
-
-## Batch 38: Progress as one aim and strict transitions
-
-Area: Actions and value types. Removes: R2, R3.
-
-Files: the four files of `capabilities/core/actions/src/action_slots/action_progress/`,
-`capabilities/combat/src/attacks.rs`, `capabilities/abilities/src/channels.rs`,
-`capabilities/capabilities/tests/abilities/timing.rs`, `capabilities/capabilities/tests/combat/mod.rs`,
-`sim/sim/src/state_registry/mod.rs`
-Needs: Batch 25 (Gates and bounds)
-The unit's action state cannot hold what its restore refuses, and a wrong transition is seen; after the gates, as both
-rewrite `action_slots`.
-- [ ] `capabilities/core/actions/src/action_slots/action_progress/mod.rs:42-49,453-538,735-749`. Four options carry one
-  aim, and their three rules live in the restore check and two `debug_assert!`s, so a release build can store a turret
-  target beside an attack target. Target: `Aiming`, `AimedAt`, `PreAttack` without `target`;
-  `capabilities/combat/src/attacks.rs:507` compares the slot alone and `:527` passes no target;
-  `StateRegistry::DATA_VERSION` rises by one, as the bytes of `actions.progress` change. Test: in the new test file,
-  from each of no aim, `Attack(a)` and `Turret(a)`: `set_attack_target(Some(b))` clears weapon and pre-attack and
-  cancels an attack in its windup; `set_attack_target(Some(a))` over `Turret(a)` keeps both; `set_turret_target(None)`
-  over `Attack(a)` changes nothing; `set_turret_target(Some(b))` over `Attack(a)` panics.
-- [ ] `capabilities/core/actions/src/action_slots/action_progress/mod.rs:96-205`. `schedule`, `approach`, `charge` and
-  `release` do nothing in the wrong state, and `schedule` still makes the unit due. Target: the panics of
-  `ActionProgress`; `charge` private. Test: `approach` with nothing under way panics; a charge from tick 10, full at 40,
-  released at 25 starts with `charge == Some(Num::HALF)`, unreleased at 39 it stays a charge and at 40 it starts with
-  `Some(Num::ONE)`; one from 10, full at 13, released at 11 gives `Num::from_bits(5_592_405)`.
-- [ ] `capabilities/core/actions/src/action_slots/action_progress/mod.rs:360-395`,
-  `capabilities/abilities/src/channels.rs:177,267,288-294`. The caller reads the rule's tick and hands it in. Target:
-  `step_channel(now, book, dues)`; `Channeling::channel_tick` goes. Test: a channel with `next == ends == 5` stepped at
-  5 ticks once and ends; a wind-down until 7 stepped at 6 stays and at 7 ends.
-- [ ] `capabilities/core/actions/src/action_slots/action_progress/mod.rs:292-297`. **(suspected)** `cut` writes
-  `self.interrupted` over a cut that waits; a second channel cut before the step of the same tick would lose the first
-  `on_interrupt`. First the test, in `capabilities/capabilities/tests/abilities/timing.rs`: unit X channels A, in one
-  tick takes an order of an instant channel B that damage cuts, and unit Y, of the higher id, resolves a cast that
-  damages X; `on_interrupt` must run for A and for B. If it runs once: `interrupted` becomes two places, `cut` fills the
-  first free and asserts one is, and `ChannelStep::interrupted` gives both in order, the bound being one cut from Inputs
-  and one from the Cast set a tick.
-- [ ] `capabilities/core/actions/src/action_slots/action_progress/mod.rs:549-613`. No test moves the four holders of a
-  slot index. Test: with an order of slot 1, weapon 0, a pre-attack of slot 2 and a cut channel of slot 1,
-  `slots_added(1, 2)` gives 3, 0, 4, 3; `slots_swapped(1, 2)` gives 2, 0, 1, 2; `slot_emptied(1)` ends the order and
-  keeps the rest.
-
-## Batch 39: An attack keeps its start
-
-Area: Combat, projectiles and interaction. Removes: R1, R2.
-
-Files: `capabilities/core/actions/src/in_progress.rs`,
-`capabilities/core/actions/src/action_slots/action_progress/{mod.rs,progress_dues.rs}`,
-`capabilities/combat/src/attacks.rs`, `capabilities/capabilities/src/match_probe/mod.rs`,
-`capabilities/production/src/activity.rs`, `apps/client/src/view/slot_shots/mod.rs`,
-`capabilities/capabilities/tests/combat/mod.rs`, `docs/design/04-capabilities/combat.md`
-Needs: Batch 38 (Progress as one aim and strict transitions)
-A wrong cooldown or an abort for a weapon learned during its windup; apart, as it changes a type of `core/actions`.
-- [ ] `capabilities/combat/src/attacks.rs:541`, `:756`,
-  `capabilities/core/actions/src/action_slots/action_progress/mod.rs:212-220`, `:678-686`. **Bug.** The start
-  schedules by the windup of the rank then; the strike computes `resolves_at.get() - values.windup.get()` with the
-  rank now, which `LearnOrders::learn_ranks` may have raised: the weapon is ready early or late by the difference,
-  and the subtraction underflows in the first ticks of a match. The restore's test of `resolves_at` against the
-  present windup refuses the same legal state. Target: `InProgress::Attack` with `started`; `strike` reads
-  `InProgress::started`; `fits` tests `started <= resolves_at`; the other sites that match the variant add `..`.
-  Test: a weapon of a 30-tick period and windups of 2 and 10 ticks by rank, begun at tick 0 and learned at tick 1,
-  strikes at tick 2 and is ready at tick 30, where today it aborts; with windups of 10 and 2 it strikes at tick 10
-  and is ready at tick 30, where today it is ready at tick 38; `every_combat_type_is_state_and_restores` refuses
-  `started` past `resolves_at`.
-- [ ] `docs/design/04-capabilities/combat.md`. *The chosen weapon is the attack's* gains that the attack keeps its
-  start, with the options refused above.
-
-## Batch 40: One route adds a modifier
-
-Area: Stats, items and abilities. Removes: R4, R9.
-
-Files: `capabilities/stats/src/{modifier_adds.rs,stats_effect.rs,stats_call.rs,lib.rs,carried_mut.rs}`,
-`capabilities/capabilities/tests/interaction/riding.rs`
-Needs: Batch 22 (A hold joins by its own operation)
-Gives a script's add and a research's add one rule of which units take it.
-- [ ] `capabilities/stats/src/lib.rs:472-499`, `modifier_adds.rs:57-89`. **(suspected)** `Stats::add_modifier` tests
-  `Dead` alone and allocates its shares; `HeldModifierAdds::add` queries `(Without<Dead>, Allow<Unpredicted>)`, which by
-  Bevy's default filters skips a `Disabled` carrier. First step, the test that shows it: in
-  `capabilities/capabilities/tests/interaction/riding.rs`, a rider given one modifier by `Stats::apply_unending` and
-  another by a script's `ctx.add_modifier` holds both or neither. Target: `HeldModifierAdds` a scratch resource declared
-  at `lib.rs:305-306`, its query allowing `Disabled`; `Stats::add_modifier` by `resource_scope`; `StatsEffect::apply_by`
-  loses its `adds` parameter and `StatsCall` its field. Test: the rider holds both.
-- [ ] `capabilities/stats/src/lib.rs:460-525`. `purge`, `remove_modifier` and `write_handle` each wrap `entity_of` and
-  `CarriedMut::with`, in the crate root their callers are listed by. Target: `CarriedMut::with_unit`, called from
-  `stats_effect.rs` and `stats_call.rs`; `purge` reads the book's tags through a clone of the one `Arc`.
-
-## Batch 41: The server and a prediction share a cast
-
-Area: Stats, items and abilities. Removes: R4, R2, R8.
-
-Files: `capabilities/abilities/src/{cast_reads.rs,casts.rs,channels.rs,toggles.rs,lib.rs,abilities_api.rs,error.rs}`,
-`capabilities/core/actions/src/{action_call.rs,in_progress.rs,action_slots/action_progress/mod.rs,action_slots/slot_times.rs}`,
-`capabilities/capabilities/tests/abilities/{casts,timing}.rs`, `docs/design/04-capabilities/actions.md`
-Needs: Batch 38 (Progress as one aim and strict transitions)
-Keeps a client's predicted cast the server's; last, as it meets the combat part in `core/actions`, where a strike's
-rank is recorded: the second of the two to land rebases on the first.
-- [ ] `capabilities/abilities/src/casts.rs:188-206,386-405,556-576`, `channels.rs:165-185,255-274`. The checks of a cast
-  are assembled three times and a channel's step twice. Target: `CastReads`, `ChannelRead`. Test: in
-  `capabilities/capabilities/tests/abilities/casts.rs`, one table of casts (a stunned caster, a dead one, a cost beyond
-  the pool, a target that died) run through a scripted match and through a match without scripts, each row with one
-  expected progress and cooldown.
-- [ ] `capabilities/abilities/src/casts.rs:231-232,576,453`. **(suspected)** A started cast records no rank, and its
-  resolve reads the slot's: a rank learned in the windup gives the cast the new rank's cost, cooldown and script params.
-  First step, the test that shows it: in `capabilities/capabilities/tests/abilities/timing.rs`, an ability of cooldowns
-  10 s and 6 s and costs 50 and 80, started at rank 1, its rank learned in its windup, its caster holding 60 mana.
-  Target: `StartedOrder.rank`, `CheckRank`; the test then expects the cast to resolve, 50 paid, ready 10 s after. Also a
-  sentence in actions.md under the decision that holds a channel's rank.
-- [ ] `capabilities/abilities/src/toggles.rs:47-51`. The units with a toggle on are kept in a `Local`. Target:
-  `ToggledOn`, declared by `d.cache` in `lib.rs`. Test: the tests of the toggles in
-  `capabilities/capabilities/tests/abilities/timing.rs` hold.
-- [ ] `capabilities/abilities/src/abilities_api.rs:63-65`, `error.rs:20`. `add_charge(unit, id)` names an action `id`
-  where `cut_cooldown(unit, action, ms)` names it `action`, and a comment says `ctx.charge` for `charged`. Target:
-  `&["unit", "action"]`, which changes the generated reference and no call; the comment takes the name.
-
-## Batch 42: Scene names resolved once
-
-Area: The client's view. Removes: R3, R5, R7.
-
-Files: `apps/client/src/view/unit_looks/`, `apps/client/src/view/unit_models/`, `apps/client/src/view/look_states/`,
-`apps/client/src/view/effects/mod.rs`, `apps/client/src/view/effects/muzzle_flashes/mod.rs`,
-`apps/client/src/view/shot_dress.rs`, `apps/client/src/build_preview.rs:210-211`
-Needs: nothing
-Removes the name walks, allocations and archetype moves a battle pays at every state change of every firing unit;
-second, as the effects' batches read barrels by place.
-- [ ] `apps/client/src/view/unit_looks/mod.rs:890-935`, `apps/client/src/view/look_states/draw_show.rs:379-388`,
-  `apps/client/src/view/unit_models/mod.rs:415-452,690-692`. Each model of each state owns a name list, and "same list"
-  is `Arc::ptr_eq`, so every kept model of every state change takes `Redress` on and off (two archetype moves), walks
-  its whole scene comparing names, allocates three vectors and queues two commands a hidden node: hundreds of walks a
-  second for 100 firing units (estimated). Target: `LookScenes`, `LookModel`, `LookNodes`, `Dressed`, `NamedNodes`,
-  `redress` as DATA gives them; `ShowCx::swap` inserts `held_nodes` alone; the four callers of `bundle` pass a
-  `ModelSpawn`. Test: replace the two `Redress` assertions (`apps/client/src/view/unit_models/tests.rs:175`,
-  `apps/client/src/view/look_states/tests.rs:128`) by one: a kept model across two states of one scene that hide
-  `["A"]` then `["B"]` keeps `Dressed.nodes` equal, and exactly the nodes of `A` and `B` change `Visibility`; two looks
-  of one file share one `SceneId`; a 257th name of a scene is logged and masks nothing.
-- [ ] `apps/client/src/view/effects/mod.rs:715-732`, `apps/client/src/view/effects/muzzle_flashes/mod.rs:44-70`,
-  `apps/client/src/view/unit_models/mod.rs:373-384`, `apps/client/src/view/look_states/draw_show.rs:391-392`. Each shot
-  walks its model's tree up to twice by name, and a kept model at a bone is given a new `AtBone` at each state change,
-  which searches its host again. Target: `StateBarrels`, `BarrelAt`, `FlashAt`, `AtBone` as DATA gives them;
-  `MuzzleFlashes::show(&mut self, nodes: &[Entity], until: Duration, visibilities: &mut Query<&mut Visibility>)`;
-  `MatchEffects::bone`, both `open` scratch lists and `FlashParts` go. Test: a shot of a barrel whose bone and flash
-  are places 3 and 5 of its scene plays at `nodes_at(3)[0]` and shows every node of `nodes_at(5)`; a kept model at a
-  bone keeps `BoneNode::At` across a state change of a kept host.
-- [ ] `apps/client/src/view/unit_models/mod.rs:340-353`, `apps/client/src/view/unit_looks/mod.rs:926-927`.
-  **(suspected)** `dress` writes the root's whole `TurretNodes` from the model it dresses, so a look whose angle node
-  is in one model and pitch node in another keeps the pair of the model dressed last, and a state that replaces the
-  turret's model leaves the root naming despawned nodes. First step, the test, in the tests of `unit_models`: a look of
-  two models, `Turret` in the first and `Barrel` in the second, and an aim of 90° and 10°: both nodes turn; then a
-  state whose model holds neither: no `TurretNodes` remains. Target: `TurretNodes` on the model, `turn_turrets` as
-  DATA gives it.
-- [ ] `apps/client/src/view/unit_models/mod.rs:260-267,294-300,310-327,606`. `dress` walks the spawned scene three
-  times and queues an `insert` of `MeshTag` a mesh, an archetype move each; `repaint` queues the same insert where the
-  component already is. Target: `ExtrasHandler::on_spawn_mesh_and_material` gives each mesh node `MeshTag(0)` in the
-  scene; `dress` is one `iter_descendants` that writes each tag through `Query<&mut MeshTag>`, places each name and
-  targets each pivot; `repaint` writes through the same query. Test: a dressed model of three meshes holds its
-  paint's tag on each with no `insert` queued for a mesh; a repaint changes the three tags in the same frame.
-- [ ] `apps/client/src/view/unit_models/bench.rs`, new. Target: bench `client/unit_models/redress`, 300 dressed models
-  of 40 named nodes, each given a new mask of 4 changed names.
-
-## Batch 43: Effects as owned parts
-
-Area: The client's view. Removes: R2, R4, R6, R7, R9.
-
-Files: `apps/client/src/view/effects/`, `apps/client/src/view/slot_shots/`, which goes,
-`apps/client/src/view/look_states/mod.rs`, `apps/client/src/view/sounds/mod.rs`, `apps/client/src/view/mod.rs`,
-`apps/client/src/view/shot_stand_ins/mod.rs`, `docs/design/02-engine-core.md`
-Needs: Batch 42 (Scene names resolved once)
-Makes each run schedulable and testable apart and gives a shot one tick; before the particle batch, which changes the
-run and the meshes this batch separates.
-- [ ] `apps/client/src/view/effects/mod.rs:76-96,127-129,348,449,568,622,645,746,854`,
-  `apps/client/src/view/sounds/mod.rs:284,336,410`. One resource of 16 fields holds nine runs, twelve systems take it
-  as `Option<ResMut>` and return on none, against 02-engine-core.md, *A client module list*, and the deaths under way
-  live in a system's `Local`. Target: the resources of DATA, `EffectSystems`, `EffectSteps`, `DeathsUnderWay`; the
-  revive pass of `play_deaths` becomes `EffectsPlugin::redraw_revived`, outside the set, and `SeenDeaths` is dropped
-  unplayed by a system `run_if(not(resource_exists::<EffectBook>))`; the sounds' `voice`, `play` and `mix` join a set
-  with the same condition; `apps/client/src/view/effects/death_keeps.rs` takes `ResMut<EffectPlays>` and orders by
-  `EffectSystems::Load`. Test: an app with no effects file runs a frame with a seen death and a seen shot: no panic,
-  `SeenDeaths` empty, the flash shown.
-- [ ] `apps/client/src/view/effects/mod.rs:622-640,710-712`. **(suspected)** A follower is dropped only when its
-  root goes, so each system an effect attached to a unit stays listed after it ended, and the list `follow` walks
-  each frame grows by every shot of a weapon whose fire attaches one. First step, the test: a root that plays a list
-  of one attached system of 2 steps 100 times, 3 steps apart, holds 100 followers today and at most 1 after. Target:
-  `ParticleRun::place -> Placed`, `DrawingFollows`.
-- [ ] `apps/client/src/view/effects/fire_seen/mod.rs:36-40,153-166`,
-  `apps/client/src/view/slot_shots/mod.rs:14-18,52-67`. Two detectors hold a slot's last ready tick with different
-  rules, so after a rollback the effect and the `Firing` phase of one shot can name different ticks, and `FireSeen` is
-  inserted on a root a moment after its spawn. Target: `FireSeen` with `fired`, `SeenShots`, `FiredShot`,
-  `FireSeen::fire`, `AttackParts::slot(&FireSeen, ..)`; `draw_new` spawns it; 02-engine-core.md, *The client derives
-  an attack's phase* says the shot's tick is the one `A shot plays in its tick's first prediction` takes. Test: a
-  slot whose ready tick rises in tick 10 under `Sight::Plays` gives one `ShotSeen` and `fired(0) == Some(10)`; the
-  same rise moved to tick 11 under `Sight::Holds` gives no shot and leaves `fired(0) == Some(10)`; a root spawned for
-  a unit with two slots holds `FireSeen` in its spawn's archetype.
-- [ ] `apps/client/src/view/effects/effect_plays/mod.rs:22-31`. Ten `BTreeMap`s by type or action are searched a
-  shot, a death and a step, beside the dense tables the looks and voices use. Target: `EffectPlays`, `TypePlays`,
-  `ActionPlays`. Test: the present `effect_plays` tests through `of_type` and `of_action`; a type of another package
-  and an action past the table give none.
-- [ ] `apps/client/src/view/effects/mod.rs`. No test runs a system of the effects. Target:
-  `apps/client/src/view/effects/tests.rs`, new, a scripted frame on a book of two systems and one list: a seen shot
-  plays its fire list at its barrel's node and adds one follower; a death plays its start list, and its end list once
-  the unit is gone; a despawned projectile root ends its trail and plays its end list where it stood; after `draw` a
-  group of 3 particles holds a mesh of 12 vertices and 18 indices.
-
-## Batch 44: Particles within the frame
-
-Area: The client's view. Removes: R5, R6, R8.
-
-Files: `apps/client/src/view/effects/particle_run/`, `apps/client/src/view/effects/particle_quads/`,
-`apps/client/src/view/effects/group_mesh.rs`, `apps/client/src/view/effects/wreck_run/mod.rs`,
-`apps/client/src/view/effects/fall_run/mod.rs`, `apps/client/src/view/effects/effect_steps.rs`,
-`docs/design/02-engine-core.md`
-Needs: Batch 43 (Effects as owned parts)
-Bounds the step at the cap and makes what the player sees of particles smooth and ordered; after the split, which
-gives the run and the meshes their own files.
-- [ ] `apps/client/src/view/effects/particle_run/mod.rs:500-511`. Past the cap each ranked particle made scans every
-  slot: at Zero Hour's cap of 2,500 and 500 emissions a step, 1.25 million slot visits in the one frame that steps
-  (estimated). Target: `RankList`, `Particle::{older, newer}`, `ParticleRun::new(seed, ranks)`. Test: at a cap of 6
-  with ranks 0, 1, 2 holding two particles each, a new particle of rank 2 removes the oldest of rank 0, the next the
-  second of rank 0, the next the oldest of rank 1; a new particle of rank 0 removes none and is not made past the
-  cap; 1,000 random emissions and deaths evict the same particles as the scan, kept in the test as the oracle.
-- [ ] `apps/client/src/view/effects/particle_run/bench.rs`, new. Target: bench `client/particle_run/step`, a run held
-  at a cap of 2,500 that emits 500 particles of mixed ranks a step.
-- [ ] `apps/client/src/view/effects/mod.rs:853-958`. Each frame `show` copies four buffers a group into its mesh, and
-  `drawn: Option<DrawnGroup>` beside `shown: bool` holds one state too many: about 0.4 MB copied at the cap
-  (estimated). Target: `GroupMesh::show` by swap, `GroupDrawn`. Test: after two frames of 3 then 5 particles the
-  mesh holds 20 vertices, the scratch 12, and neither buffer's capacity grew in a third frame of 5; a group that
-  empties is `Hidden` and shown again is `Shown` with the same entity.
-- [ ] `apps/client/src/view/effects/mod.rs:821-832,862`, `apps/client/src/view/effects/particle_quads/mod.rs:49`.
-  Particles, wreck pieces and falling aircraft are drawn at their last step's place, so at 120 frames a second they
-  hold three frames and jump on the fourth beside units that move every frame. Target: `before` on `Particle`,
-  `WreckPiece` and `Falling`, `ParticleQuads::build(.., fraction)`, the decision *Particles, wreck pieces and falls
-  are drawn between their last two steps* added to `docs/design/02-engine-core.md` beside
-  `A system steps as its file says`. Test: a particle that moved from `x = 0` to `x = 4` in its last step is drawn
-  about `x = 1` at a fraction of 0.25 and about `x = 4` at 1; one made in the step is drawn at its place at any
-  fraction; a wreck piece's transform at 0.5 is the midpoint.
-- [ ] `apps/client/src/view/effects/mod.rs:893-896`. **(suspected)** A group's entity has no bounds, so the
-  transparent phase sorts every group at the world's origin and a unit's blended part draws before or after all smoke
-  by where the unit stands, not where the smoke is. First step: the test below, which fails today, and a look in the
-  client at a blended model part inside smoke on each side of the map's origin. Target: `Aabb` and `NoAutoAabb` on a
-  `Particles` group, written by `show`; the chosen order added to
-  02-engine-core.md, *The ground's overlays draw first of the blended meshes*. Test: a group whose particles lie
-  about `(100, 0, 50)` holds an `Aabb` whose centre is within its quads' box and whose half extents enclose every
-  vertex; a `Marks` group holds `NoFrustumCulling` and no `Aabb`.
-- [ ] `apps/client/src/view/effects/particle_quads/bench.rs`, new. Target: bench `client/particle_quads/build`, 2,500
-  particles in 8 groups, half ground-aligned.
-- [ ] `docs/design/02-engine-core.md`, A tread lays track marks. The decision says a track's mesh is "written in
-  place as edges come and go"; `TrackRun::lay` fades every edge by its age each frame, so the mesh is rightly written
-  each frame a track holds a visible edge. Target: the sentence reads "written in place each frame an edge fades".
-
-## Batch 45: W3D mesh types
-
-Area: The importer's file formats. Removes: R2, R3.
-
-Files: `apps/import/src/zero_hour/format/w3d/` (`error.rs`, `w3d_chunks.rs`, `w3d_fields/mod.rs`, `w3d_file.rs`, `hierarchy.rs`, `hlod.rs`, `w3d_mesh/mod.rs`, `w3d_mesh/shader.rs`, `w3d_mesh/material_pass.rs`, `w3d_mesh/samples.rs`, `w3d_mesh/tests.rs`, `w3d_animation/mod.rs`); consumers `apps/import/src/zero_hour/model_import/w3d_material/mod.rs`, `.../model_import/samples.rs`, `.../model_import/tests.rs`, `apps/import/src/zero_hour/error.rs`, `apps/import/src/lib.rs`
-Needs: Batch 6 (Animation frames and keys)
-A dropped model's loss says which chunk or list failed, and a blend cannot be matched against the wrong enum;
-after the animation batch, which adds `W3dError::Frames` to the same enum.
-- [ ] `apps/import/src/zero_hour/format/w3d/w3d_mesh/mod.rs:27-40`, `:124-149`, `:345-360`. A shader's four codes
-  are `u8`, and `SRC_ALPHA: u8 = 2` of the source enum stands beside `SRC_COLOR: u8 = 2` of the destination enum.
-  Target: `SrcBlend`, `DestBlend`, `PrimaryGradient`, `DetailColor` in `shader.rs`; consumer
-  `model_import/w3d_material/mod.rs:20-21`, `:105-106`, `:242-249`, `:284-288` matches on variants and its
-  unknown-blend error carries the two enums; `model_import/samples.rs:117`. Test: `SrcBlend::of` of 0 to 3 gives
-  the four variants and of 4 `Other(4)`; `DestBlend::of(4)` is `SrcAlpha` and of 6 `Other(6)`; a shader record
-  with byte 7 of 2 and byte 3 of 5 reads `SrcAlpha` and `OneMinusSrcAlpha`.
-- [ ] `apps/import/src/zero_hour/format/w3d/error.rs:9-22` and the fifteen places that return `Missing`, `Index`,
-  `Counts` or `NotFinite` (`w3d_chunks.rs:32`, `w3d_mesh/mod.rs:211`, `:230`, `:275`, `:284`, `:294`, `:326`,
-  `:409`, `:485`, `hierarchy.rs:71`, `:88`, `:102`, `hlod.rs:55`, `w3d_animation/mod.rs:367`, `:376`). Four
-  variants stand for fifteen cases, and `W3dMesh::check` answers one `Index` for a vertex, a material, a shader
-  and a texture id. Target: `W3dPart`, `W3dList`, the variants of DATA; `check` returns at the first list that
-  fails with its list and index; `channel_frames` gives `ChannelEnds`. Consumers that only wrap or print the
-  error, `apps/import/src/zero_hour/error.rs` and `apps/import/src/lib.rs`, re-export the two enums. Test: the
-  present refusals of `w3d_mesh/tests.rs`, `hierarchy.rs`, `hlod.rs` and `w3d_file.rs` name their case, as
-  `Err(W3dError::Index { list: W3dList::Triangles, index: 3 })` for a triangle of vertex 3 in a mesh of 3,
-  `Err(W3dError::Missing(W3dPart::HlodHeader))` for `Hlod::read(&[])`, and
-  `Err(W3dError::ChannelEnds { first: 2, last: 0 })` for the animation test's backwards channel.
-- [ ] `apps/import/src/zero_hour/format/w3d/w3d_mesh/mod.rs:462`, checked at `:297-326`. **(suspected)** A stage
-  with no `TEXTURE_IDS` reads as `Indexing::One(0)` in every pass and stage, where the game installs texture 0 for
-  the first stage of the first pass alone and only when the mesh holds a texture; no shipped mesh that shows the
-  difference is known. First step, the test: in `w3d_mesh/tests.rs`, a mesh of one texture whose first pass has a
-  second stage with no id chunk reads today with the detail stage's `textures` of `One(0)`. Target:
-  `Stage::textures: Option<Indexing>`, `None` there and for any stage of a mesh of no texture; `check` passes
-  `None`; consumer `model_import/w3d_material/mod.rs` reads `None` as it reads a face of `Stage::NONE`. Test: the
-  same mesh reads `detail.textures == None` and `stage.textures == Some(One(0))`; a mesh of no texture and one
-  stage with no id chunk reads, where today it is `Err(Index)`.
-- [ ] `apps/import/src/zero_hour/format/w3d/w3d_fields/mod.rs:40-42`. `records` is
-  `self.cursor.rest_records::<N>()?.to_vec()`, a copy of each list that its caller maps and collects again.
-  Target: `records` returns `&'a [[u8; N]]`. Test: none new; the mesh, hierarchy and hlod tests pass unchanged.
-- [ ] `apps/import/src/zero_hour/format/error.rs`. `WavError` stands with the cursor's errors where each other
-  format has an `error.rs`. Target: `apps/import/src/zero_hour/format/wav/error.rs`. Test: none new.
-
-## Batch 46: Checked builders
-
-Area: The importer's file formats. Removes: R2.
-
-Files: `apps/import/src/gltf/glb_builder/mod.rs`, `.../glb_builder/tests.rs`, `apps/import/src/gltf/model_bounds.rs`, `apps/import/src/zero_hour/format/map/terrain/mod.rs`, `.../map/terrain/tests.rs`, `.../map/error.rs`; consumers `apps/import/src/zero_hour/pivot_nodes.rs`, `.../model_import/model_builder.rs`, `.../model_converter.rs`, `.../model_import/tests.rs`, `.../animation_import/tests.rs`
-Needs: Batch 6 (Animation frames and keys)
-Two types hold the facts their users rely on; last, as no known input breaks them today.
-- [ ] `apps/import/src/gltf/glb_builder/mod.rs:17`, `:394-398`, `:522`. `pub(crate) document: Root` is pushed
-  into from `pivot_nodes.rs:24` and `model_import/model_builder.rs:106`, `:149`, `:169`, `:323`, while one run for
-  each buffer view is held by `debug_assert_eq!` alone. Target: the private field and `node`, `mesh`, `skin`,
-  `document`; readers `model_builder.rs:124-132`, `model_converter.rs:95` and the tests take `document()`;
-  `encode` asserts the runs with `assert_eq!`. Test: in `glb_builder/tests.rs`, `node`, `mesh` and `skin` return
-  indices 0 then 1 and `document()` holds what was pushed.
-- [ ] `apps/import/src/zero_hour/format/map/terrain/mod.rs:82-140`,
-  `apps/import/src/zero_hour/format/map/map_file/mod.rs:377-389`. **(suspected)** `Terrain::new` does not check an
-  edge class's width, that a class's `tiles` is its `width` squared, or that a cliff's corners are finite; the
-  atlas writes `width` squared corners from `first_tile`
-  (`apps/import/src/zero_hour/terrain_atlas/mod.rs:132-141`), so a class of fewer tiles would write over the next
-  class's. First step, the test: in `terrain/tests.rs`, two classes, the first of width 2 and 3 tiles, are held
-  by `Terrain::new` today. Target: `TerrainError::ClassTiles`, `EdgeClassWidth`, `CliffUvNotFinite`. Test: that
-  terrain gives `Err(TerrainError::ClassTiles(0))`; an edge class of width 29 gives `EdgeClassWidth(0)`; a cliff
-  with a corner of NaN gives `CliffUvNotFinite(0)`; `cargo zero-hour` still imports every map of the install, and
-  a rule a shipped map breaks is not added, the reader's comment naming the map.
-
-## Batch 47: OS constants behind platform
-
-Area: The rules tests, the checks and the workspace. Removes: R4, R8.
-
-Files: `test/rules/src/platform.rs`, `base/platform/src/executable_name.rs`, `base/platform/src/lib.rs`,
-`source/checks/xtask/src/lanes/mod.rs`, `lanes/tests.rs`, `source/checks/lan-check/src/binaries/mod.rs`,
-`source/checks/lan-check/Cargo.toml`, `apps/mcp/src/game_kind.rs`, `apps/mcp/src/game_tools/tests.rs`,
-`apps/mcp/Cargo.toml`, `test/measure/src/alloc_trace/mod.rs`, `alloc_trace/tests.rs`
-Needs: nothing
-The platform rule sees every way std differs by OS; its rule item is last, after the code it would fail on.
-- [ ] `base/platform/src/executable_name.rs`. Six files join `EXE_SUFFIX` to a name by hand. Target:
-  `ExecutableName::of`. Test: `ExecutableName::of("a")` ends with `std::env::consts::EXE_SUFFIX` and starts with
-  `a`, in `platform`'s own tests.
-- [ ] `source/checks/xtask/src/lanes/mod.rs:1, 102, 132`, `lanes/tests.rs:1`,
-  `source/checks/lan-check/src/binaries/mod.rs:2, 27`, `apps/mcp/src/game_kind.rs:1, 37`,
-  `apps/mcp/src/game_tools/tests.rs:2, 172, 385, 389`. Target: each `format!("{name}{EXE_SUFFIX}")` is
-  `ExecutableName::of(name)`, and each import of `EXE_SUFFIX` goes; the manifests of the LAN check and of `mcp` gain
-  `campfire-platform`. Test: the existing tests of the three crates, their expected paths unchanged.
-- [ ] `test/measure/src/alloc_trace/mod.rs:179-189`, `alloc_trace/tests.rs:2, 9`. `relative` replaces
-  `path::MAIN_SEPARATOR` by `/` and trims `./` by hand. Target: the `Component::Normal` parts of
-  `Path::new(relative)` joined by `/`, as `Workspace::read` joins a crate's path; the test builds its OS path with
-  `Path::join`. Test: the existing cases, their expected values unchanged.
-- [ ] `test/rules/src/platform.rs:9-40`. **(suspected)** `os_names` finds `cfg` words and paths through `std::os`,
-  not `std::env::consts` or the separator constants. First: the sample `use std::env::consts::EXE_SUFFIX;`, which
-  gives no line. Target: a path with the segments `env::consts`, or the leaf `MAIN_SEPARATOR` or
-  `MAIN_SEPARATOR_STR`, is an OS name. Test: that sample and `path::MAIN_SEPARATOR` each give line 1; `consts::PI`
-  gives none.
-
-## Batch 48: An order script's ticks are read checked
-
-Area: The workspace. Removes: R1.
-
-Files: `session/bots/src/order_script/mod.rs`, `session/bots/src/order_script/tests.rs`
-Needs: nothing
-A bot's order script is a file, and its ticks enter through the one constructor that checks nothing.
-- [ ] `session/bots/src/order_script/mod.rs:124,135,142`. **(suspected).** The script's file reads each `tick` and
-  its `end` as a `u64` and builds them by `Tick::new`, which takes any value, while `Tick`'s own `Deserialize`
-  (`base/common/src/tick.rs:44-52`) refuses one past `Tick::LIMIT` so that "no state holds one" and no sum of two
-  overflows. A script's tick near `u64::MAX` is then held by the bots' driver; which sum it reaches was not traced.
-  First step, the test: a script whose one order has `tick = 18446744073709551615` loads today; stepped by
-  `TickBots`, it shows whether a `Tick::after` panics. Target: the private `File`, `Entry` and `InputEntry` hold
-  `tick: Tick` and `end: Option<Tick>`, so the TOML read refuses the value as `OrderScriptError::Toml`, and the
-  three `Tick::new` go; `OrderScriptError::Unordered` and `EndsEarly` keep their `u64` fields by `Tick::get`.
-  Test: `tick = 4611686018427387904` (2⁶²) loads and `tick = 4611686018427387905` gives `OrderScriptError::Toml`.
-
-## Batch 49: Distance in math
-
-Area: The deterministic core and the test harness. Removes: R2, R4.
-
-Files: `sim/math/src/distance.rs`, `sim/math/src/lib.rs`, `capabilities/core/values/src/{distance.rs, lib.rs}`,
-`capabilities/core/script/src/scripts/`, `capabilities/core/actions/src/`, `capabilities/combat/src/lib.rs`,
-`capabilities/production/src/`, `capabilities/core/units/src/units_api.rs`, `capabilities/vision/src/vision_api.rs`,
-`apps/import/src/zero_hour/`
-Needs: nothing
-One length type below every crate that measures; it stands early because later batches here and elsewhere take it.
-- [ ] `capabilities/core/values/src/distance.rs:8`. Three types hold "a number from 0": this one, `ScriptRadius` and,
-  bounded, `Radius`; `math` and `geometry` sit below it and state the rule in `debug_assert!`s. Target: `Distance` as
-  DATA gives it, in `campfire_math`; the file and its two lines of `values/src/lib.rs:17`, `:68` are deleted; each of
-  the 11 other files that name `campfire_values::Distance` imports `campfire_math::Distance`. Test:
-  `a_distance_is_from_0` moves with it unchanged: `read(-1)` gives "a distance is a number from 0" and
-  `read(1 << 40)` gives "1099511627776 is past what a number holds"; one case added,
-  `Num::from(Distance::new(Num::EPSILON).unwrap())` is `Num::EPSILON`.
-- [ ] `capabilities/core/script/src/scripts/script_radius.rs:12`. `ScriptRadius` is a second non-negative `Num`.
-  Target: `impl ScriptArg for Distance` in `distance_arg.rs`, `take` and `take_int` as today's; the 12 lines of
-  `view_api.rs`, `units_api.rs` and `vision_api.rs` name `Distance`; `lib.rs:69` loses the export. Test: the script
-  API's reference is written again with no change; the existing refusal case of a negative radius still gives
-  `ApiError::NegativeRadius`.
-
-## Batch 50: Checked draws and lengths
-
-Area: The deterministic core and the test harness. Removes: R1, R2, R6.
-
-Files: `sim/math/src/{rng/, num/mod.rs, vec3/mod.rs, tick_rate/mod.rs, direction/mod.rs}`, `sim/geometry/src/`,
-`sim/sim/src/{stable_id/mod.rs, due_index/mod.rs, match_rate/mod.rs}`, `sim/sim/tests/golden.rs`,
-`test/measure/src/run_cost.rs`, `capabilities/core/units/src/variation.rs`, each caller of the changed signatures
-Needs: Batch 49 (Distance in math)
-What a release build drops becomes a type or a check in every build, for whoever ships a package with a bad number.
-- [ ] `sim/math/src/rng/mod.rs:72`, `:105`; `sim/math/src/rng/split_mix64.rs:28`. **Bug.** `below` holds
-  `bound != 0` by `debug_assert!`; a release build returns 0 for a bound of 0, and `pick(0)` an index into nothing.
-  `Variation::draw` at `capabilities/core/units/src/variation.rs:43` passes a list's length. Target: the signatures
-  of *Draws with a bound*; `Variation::draw` takes `NonZeroU64::new(count)?`, its doc's "none for a type of no
-  variations"; the script API's `pick` builds its `NonZeroUsize` where it already refuses an empty list; each literal
-  bound of the callers in `sim/geometry/src/kernel_scene.rs`, `sim/sim/src/state_registry/internals.rs`,
-  `network/net-bytes`, `network/net-stack`, `network/net-emulator` and `apps/client/src/view/` is a named `const`.
-  Test: `Variation::draw` of a type with an empty list is `None`; the draws of the golden in `sim/sim/tests/golden.rs`
-  keep their digest.
-- [ ] `sim/math/src/rng/mod.rs:94` to `:98`. `chance_ratio` has no caller but `rng/bench.rs:86` and
-  `sim/sim/tests/golden.rs:153`. Target: deleted with both; the golden's digest moves and the commit says so.
-- [ ] `sim/geometry/src/metric/mod.rs:61`, `:72`; `placed/mod.rs:33`; `volume/mod.rs:18`, `:39`, `:48`;
-  `body_box/mod.rs:125`; `shape.rs:31`. A range, reach, height and growth are `Num`s with `debug_assert!(.. >= 0)`;
-  a release build computes with the negative number. Target: the signatures of *Lengths of geometry*, the asserts
-  deleted, `impl From<Radius> for Distance`; a caller passes the `Distance` it holds, and one that holds a computed
-  `Num` converts as *A negative range reaches nothing* says. Test: `Metric::order` with `Distance::ZERO` between two
-  touching circles is `Equal`; `Volume::new(base, Distance::ZERO).reaches(point, Distance::ZERO)` holds for a point of
-  the base and not for one a bit above.
-- [ ] `sim/geometry/src/cell_levels/mod.rs:38` to `:46`. The level is found by a loop whose only bound is the shift's
-  overflow, and `reach.to_bits() * 2` aborts a release for a reach past 2⁶² bits. Target: the closed form of DATA,
-  in `u128`, no loop and no assert. Test: for `base = MIN_BASE`, reaches of `−1`, `0`, `2²⁰`, `2²⁰ + 1`, `2²¹` bits
-  give levels 0, 0, 0, 1, 1; `Num::MAX` gives 43; a sweep of 0 to 2³⁰ by 2¹⁷ + 1 equals the loop kept in the test.
-- [ ] `sim/math/src/vec3/mod.rs:214`; `tick_rate/mod.rs:73`; `direction/mod.rs:35`; `num/mod.rs:124` to `:137`;
-  `sim/geometry/src/cell_key.rs:22` to `:24`; `sim/sim/src/due_index/mod.rs:90`; `test/measure/src/run_cost.rs:19`.
-  Seven contracts of public functions are `debug_assert!`s: in a release a negative step moves a unit away, `MIN.abs()`
-  is negative, a row past its bits writes its neighbour's, and a placeholder entity grows `places` to about 2³²
-  entries. Target: `assert!` in each, compound ones split; `Num::abs` matches on `i64::checked_abs` and panics on
-  `None`, and `Num::checked_abs`, which has no caller, is deleted; `RunCost::of` takes `NonZeroU64`. Test: one
-  `#[should_panic]` each with the assert's text for the step, the tick count, `MIN.abs()`, the row and the
-  placeholder.
-- [ ] `sim/sim/src/stable_id/mod.rs:69` to `:76`. **(suspected)** A second entity with a held `StableId` replaces the
-  first in `EntityIndex`, and only a `debug_assert!` says so; `From<StableNumber>` at `:40` makes an id from a plain
-  number. Whether a restore, a script or a replicated spawn can repeat an id is not established. First the test: two
-  spawns with one id panic with "is already in use". Target: `assert!`.
-- [ ] `sim/sim/src/match_rate/mod.rs:54` to `:68`, with `base/common/src/tick.rs` outside these crates.
-  **(suspected)** `window` and `cut` return `Ticks::new(u64::MAX)`, a value `Ticks`' own `Deserialize` refuses past
-  `LIMIT`, 2⁶², and `Tick::after` aborts on; `Tick::new` and `Ticks::new` take any `u64`. Whether a state type keeps
-  such a value is not established. First the test: `MatchRate::window(u64::MAX)` and `cut(u64::MAX)`, encoded,
-  decode again. Target: both return `Ticks::LIMIT`; the docs of `Tick::new` and `Ticks::new` name the two bounds, a
-  stored value at most `LIMIT` and a sum of two at most `2 · LIMIT`.
-
-## Batch 51: A sale has its rule
-
-Area: Stats, items and abilities. Removes: R4, R2, R8.
-
-Files: `capabilities/items/src/{shopping.rs,shop.rs,shop_data.rs,trade_orders.rs,inventory.rs,item_book.rs,item_books.rs,lib.rs}`,
-`capabilities/capabilities/tests/items.rs`, `test/test-packages/tests/items.rs`, `docs/design/04-capabilities/items.md`
-Needs: Batch 49 (Distance in math)
-Stops a sale from taking an item for nothing and from refunding spent uses.
-- [ ] `capabilities/items/src/trade_orders.rs:88-109`. **Bug.** `Sell` refunds `cost_in(shop.resource())`, 0 for an item
-  of another resource, and takes the stack; it reads `count` and never `uses`. Assumed: neither is meant. Target:
-  `Shopping::sale`, the order dropped on `None`. Test: in `capabilities/capabilities/tests/items.rs`,
-  `a_hero_buys_and_sells_at_its_shop_for_exactly_the_price_and_the_share`: an item of 300 gold sold at a shop that takes
-  wood stays in its slot and pays nothing; a stack of two three-use items of 150 at a share of 0.7, the top one used
-  once, refunds 105; a single used one refunds 0 and leaves.
-- [ ] `docs/design/04-capabilities/items.md`. No decision says what a shop buys back. Target: a bullet beside *A sale
-  returns an exact share*: *What a sale refunds*, with its refused options.
-
-- [ ] `capabilities/items/src/trade_orders.rs:51-69`. Each unit of each order reads its player's resources and notes its
-  inventory before the directive is known, so a swap is dropped in a match with no resources. Target: the `Swap` arm
-  first; the row and `inventory.note` after it. Test: in `capabilities/capabilities/tests/items.rs`, a swap in a match
-  whose mode declares no resources moves the stacks.
-- [ ] `capabilities/items/src/shop_data.rs:13-48`, `shop.rs:18,71-73`. A decode by hand to refuse a negative reach.
-  Target: `reach: Distance` in both, the derive on `ShopData`, `serves` passing `self.reach.get()`. Test:
-  `test/test-packages/tests/items.rs`, `every_flaw_of_the_items_fails_the_load_with_its_own_problem`: a reach of -1
-  fails with the distance's message.
-- [ ] `capabilities/items/src/item_books.rs`. `impl Items` in a file named after no type. Target: the file goes, as
-  LAYOUT places its two functions.
-
-## Batch 52: An owned search order
-
-Area: The deterministic core and the test harness. Removes: R7, R5.
-
-Files: `sim/geometry/src/{grid_search.rs, grid_order.rs, lib.rs}`, `capabilities/navigation/src/{search_order.rs,
-navigation_book.rs, navigation_column.rs, lib.rs}`, `capabilities/mode/src/mode_api.rs`,
-`capabilities/production/src/build_places.rs`
-Needs: nothing
-No tick sorts the search table and no state is global; it stands apart as it crosses three capabilities.
-- [ ] `sim/geometry/src/grid_search.rs:11`, `:58` to `:60`. A global `LazyLock` holds 51,433 steps, 206 KB estimated,
-  sorted on first use; `navigation_book.rs:46` calls `prepare`, and a match with no navigation book that runs the
-  script call of `mode_api.rs:738` sorts inside a tick. Target: `GridOrder` and `SearchOrder`; `nearest` takes the
-  order; `NavigationColumn::room_near` gains `order: &GridOrder` before `search`; the mode's call frame carries the
-  borrow beside its `bodies`; `BuildPlaces` gains `Res<SearchOrder>`; `prepare` and its call are deleted. Test: the
-  global's test moves: `GridOrder::new().steps().len() == 51_433`, the first step `[0, 0]`; the flood test of
-  `navigation_column.rs:320` passes an order it builds.
-
-## Batch 53: Harness matches pay for what they check
-
-Area: The deterministic core and the test harness. Removes: R5, R8.
-
-Files: `test/harness/tests/runner/`, `test/harness/src/{moba_3v3/mod.rs, golden/mod.rs, bench/}`,
-`sim/sim/src/state_registry/mod.rs`, `docs/design/02-engine-core.md`
-Needs: nothing
-The harness's suite takes 26.0 s of a bound of 30 s; each test plays the ticks and loads its rule needs, for whoever
-waits on `cargo xtask test`.
-- [ ] `test/harness/tests/runner/match_3v3/mod.rs:43`, `:305` to `:319`; `test/harness/src/moba_3v3/mod.rs:192`,
-  `:206` to `:213`. The scripted match plays 15,200 ticks, 22.4 s in a shared run, and 12,000 of them farm to level 6
-  for `assert_farm`, a rule the showcase's setup reaches in its tick 21. Target: `TICKS = 4_000`, `SEGMENTS = 4`,
-  `log.segment() == 3`; `FARM_END`, the farm's and its learns' stamps, and `assert_farm` at
-  `match_3v3/showcase.rs:140` are deleted; the golden `3v3` is blessed; 02-engine-core.md, *A match's replay test
-  replays its segments* drops "its play of 15 s" for the new measure. Test: the match's own asserts of the start,
-  the skirmish, the camp, the gold and the learning hold unchanged.
-- [ ] `test/harness/tests/runner/proving_match/mod.rs:219`, `:358`. The proving mode's golden play of 600 ticks sits
-  outside a `scripted_match` module, 1.58 s, and its twin pays two hashes by type and a delta each tick to compare one
-  golden, 1.15 s. Target: the first moves into `proving_match::scripted_match`; the twin holds a `Golden`, public,
-  and records `game.state_hash()`. Test: both compare the golden `proving` unchanged.
-- [ ] `test/harness/tests/runner/joins.rs:31` to `:63`. One test loads the 3v3 three times and plays 3,700 ticks,
-  1.78 s; the first match only names Veil's type. Target: two tests, a joiner of an open slot and a taker of a bot's,
-  each one load and 1,251 ticks, Veil's type read from the packages' unit names. Test: the asserts as they are.
-- [ ] `test/harness/tests/runner/late_rules.rs:21`; `test/harness/tests/runner/match_3v3/showcase.rs:162`. One match
-  each, 1.47 s and 1.09 s in a shared run, which the nextest configuration's own note puts at over 2.6 times a run
-  alone; the first plays 1,200 ticks of an empty pick before its first rule. Target: each is timed alone; the late
-  rules' test, when over 1 s there, starts from `Moba3v3::quick_pick()`, the 3v3 with the showcase's edit of
-  `params.pick_ms` to 1000, and each tick number of its asserts and comments falls by 1,180, as its timers start at
-  the pick's end. Test: the asserts as they are, at the moved ticks.
-- [ ] `test/harness/tests/runner/resume.rs:83` to `:110`. Each resume replays its segment in turn, 1.77 s and 1.19 s.
-  Target: `Checkpointed::check` maps its checkpoints through the `Parallel::map` that
-  `ReplayRecord::assert_segments_replay` uses, so the three resumes run on the cores the run leaves. Test: the
-  asserts as they are.
-- [ ] `sim/sim/src/state_registry/mod.rs:655` to `:673`. A hash costs held types times entities lookups, estimated
-  30,000 for 500 entities and 60 held types, and every recorded match pays it twice a tick. Target: first the bench
-  `integration/state_hash/3v3_wave`, the 3v3 at tick 2,800, with the walk and the holders' route as two functions in
-  one build; then *State hash by holders* with the measured share, and `docs/research/state-hash-walk.md` and the
-  decision gain the result. Test: `hash_by_type` by each route is equal on `varied_world` and on each tick of the
-  proving match.
-- [ ] `test/harness/src/bench/allocations.rs:123`. The doc cites "the architecture review's decision D30", a number
-  of no document. Target: the sentence ends at "started", citing 02-engine-core.md, *No allocation on a hot path*.
-  Test: the `rules` test of citations passes.
-
-## Batch 54: Core housekeeping
-
-Area: The deterministic core and the test harness. Removes: R9, R4, R8.
-
-Files: `sim/sim/src/state_registry/`, `sim/geometry/src/polygon/mod.rs`, `sim/math/src/` test files,
-`sim/schedule/` to `base/schedule/`, `source/Cargo.toml`
-Needs: Batch 53 (Harness matches pay for what they check)
-Structure with no change of behaviour; last, and after the batch that edits `state_registry/mod.rs`.
-- [ ] `sim/sim/src/state_registry/mod.rs:1` to `:895`. One file holds the hash, the snapshot, the restore with its
-  checks, the delta and the table of types. Target: the four files of LAYOUT; no item changes its body. Test: none
-  added; the crate's tests pass.
-- [ ] `sim/geometry/src/polygon/mod.rs:60` to `:91`. `holds_inside` tests every edge for the point, then `holds`
-  walks them again, up to 4,096 edges twice. Target: `Side` and `side`. Test: on a square, its center is `Inside`, a
-  corner and an edge's middle `Edge`, a point a bit outside `Outside`; `holds` and `holds_inside` agree with it.
-- [ ] `sim/math/src/num/tests.rs:420`, `:545`, and the nine other `ProptestConfig::with_cases(CASES)`. Each run draws
-  a new seed and a failure is written under the crate by proptest. Target: `cases::config()`; each case of
-  `sim/math/proptest-regressions/vec3/tests.txt` becomes a written case of `vec3/tests.rs` and the folder is deleted.
-  Test: the written cases; two runs draw the same inputs.
-- [ ] `sim/schedule/src/schedule_ext/mod.rs:18`, `:27`. `make_strict` is public and has one caller, `strict`. Target:
-  its body moves into `strict`. Test: the three tests of the crate pass.
-- [ ] `source/crates/sim/schedule/`. The proxy sits under `sim/` and is used by `base/app-threads` and
-  `network/net-stepper`; the five other proxies sit in `base/`. Target: the folder moves to `base/schedule/` with its
-  path in `source/Cargo.toml`; its root's float lint states its own reason. Test: the `rules` tests of the layers pass.
-
-## Batch 55: Disk paths and platform files
-
-Area: Files, packages and the base crates. Removes: R5, R4, R9, R8.
-
-Files: `session/package-disk/src/{package_dir/mod.rs,package_writer/mod.rs,tree_dir.rs}`,
-`session/package-format/src/{file_index/mod.rs,content_hash.rs}`, `base/common/src/content_hasher.rs`,
-`base/store/src/input_file/mod.rs`, `base/platform/src/{unix.rs,linux.rs,macos.rs,windows.rs,no_follow.rs,
-shared_port/mod.rs}`, `docs/design/05-protocol-spec.md`
-Needs: Batch 17 (The mode is built whole)
-Each read and each written file costs the calls it needs and no more; it follows the batch that edits `package_dir`.
-- [ ] `session/package-disk/src/package_dir/mod.rs:63-67`, `146-151`, `package_writer/mod.rs:49-52`,
-  `tree_dir.rs:83-87`, `129-133`. One fold of a path's names onto a root is written five times, a `PathBuf` a name.
-  Target: `PackageDir::path_of`, one buffer reserved for the path's length. Test: `path_of("root", "a/b/c.toml")` is
-  `root/a/b/c.toml` by `Path::join` of each name.
-- [ ] `session/package-format/src/file_index/mod.rs:198`. `check_paths` lowercases every prefix of every path, an
-  estimated N·(d + 1) `String`s for N files at depth d. Target: a prefix equal to the previous path's prefix of the
-  same length is skipped. Test: the existing case tests; an index of `a/b/x` and `a/b/y` still refuses `A/b/z`.
-- [ ] `base/store/src/input_file/mod.rs:139-162`. Each read of a file makes `lstat`, `open`, `fstat`, one call more
-  than the no-follow open needs on Unix. Target: `NoFollowOpen`. Test: per OS, a link gives `ReadError::Link`, a
-  directory and a pipe `ReadError::NotFile`, a file its metadata.
-- [ ] `base/platform/src/unix.rs:43-111`. The macOS debug split sits under `cfg(target_os)` inside the Unix file.
-  Target: `linux.rs`, `macos.rs`. Test: none new.
-- [ ] `base/platform/src/windows.rs:122-141`. Each created file opens the process token and parses an SDDL string,
-  five Win32 calls, counted in the code, for each file an import writes. Target: `UserOnlyDescriptors`. Test: two
-  files created in a row carry the same owner-only descriptor.
-- [ ] `base/platform/src/shared_port/mod.rs`. `SharedPort` wraps its socket behind `socket()` while `DualStack::bind`
-  returns the socket. Target: `SharedPort::bind` returning `UdpSocket`. Test: the existing bind tests.
-- [ ] `docs/design/05-protocol-spec.md:25`. The specification's path grammar is narrower than `PackagePath::parse`,
-  so a writer built from it makes indexes this reader refuses. Target: the bullet states the code's grammar:
-  printable ASCII, none of `\ : * ? " < > |`, no name ending in a dot or a space, no Windows device name. Test: none.
-- [ ] `session/package-format/src/content_hash.rs:24-31`. The streaming SHA-256 lives apart from `common`, which
-  states it holds the hashers. Target: `common::ContentHasher`. Test: its digest of three pieces equals
-  `ContentHash::of` of their concatenation.
-
-## Batch 56: Checked ways in
-
-Area: Files, packages and the base crates. Removes: R2, R4.
-
-Files: `session/client-files/src/{ktx2_image.rs,texture_levels.rs,terrain_file/mod.rs,client_units/mod.rs,
-effects_file/mod.rs,keys_file.rs}`, `base/codec/src/{toml_table/mod.rs,toml_value.rs}`,
-`base/log/src/{log_line/mod.rs,log_record/mod.rs}`, and their callers in `apps/import`, `apps/client`,
-`capabilities/core/declarations`, `session/host`
-Needs: nothing
-Wide and mechanical, so it goes last: each public way in fails the same way in every build and exists once.
-- [ ] `session/client-files/src/ktx2_image.rs:41-46`, `texture_levels.rs:41`, `terrain_file/mod.rs:187-190`. Three
-  public functions check their input by `debug_assert!` alone: a release build writes wrong offsets, returns a
-  texture of no level, or wraps `columns - 1`. Target: `assert_eq!` in `encode`, `levels: NonZeroU32`,
-  `checked_sub` in `TerrainQuads::fits`. Test: `fits(0, 5)` and `fits(5, 0)` are `false`; `encode` of a level one
-  byte short panics.
-- [ ] `session/client-files/src/client_units/mod.rs:36-73`. `new` checks three maps and `with_actions` adds a fourth
-  unchecked. Target: `ClientUnitsFields`. Test: the cases of `new`, built from one fields value.
-- [ ] `session/client-files/src/effects_file/mod.rs:54-147`. A file's validity is spread over `new`, `set_wrecks`,
-  `set_treads` and `add_sounds`, which `Deserialize` and the importer call in order. Target: `EffectsFields`,
-  `Deserialize` through it. Test: each refusal of the four functions, from `EffectsFile::new` alone.
-- [ ] `base/codec/src/toml_table/mod.rs:25`, `base/log/src/log_line/mod.rs:42`, `log_record/mod.rs:99`. Three
-  lookups return `Option<Result<…>>`. Target: `Result<Option<T>, E>`. Test: an absent key gives `Ok(None)`, a
-  present key of the wrong type its error.
-- [ ] `session/client-files/src/keys_file.rs:169-206`. A `keys!` macro declares `Key::ALL` and `Key::name`, which the
-  derives `EnumAll` and `EnumIdents` already give. Target: the two derives. Test: `Key::ALL.len()` and each name, as
-  the macro's tests state them.
-- [ ] `session/client-files/src/texture_levels.rs:71-84`. `data` regrows a level at a time though the sum of the
-  levels' lengths is known. Target: one `reserve_exact` before the loop. Test: none new.
-- [ ] `base/codec/src/toml_value.rs:25-27`. `strings` carries the doc line of `read`, which has none. Target: the line
-  moves to `read`. Test: none.
-
-## Batch 57: Script state owns its values
+## Batch 35: Script state owns its values
 
 Area: The script host and the declarations. Removes: R7, R5, R6, R4.
 
@@ -7863,1143 +8929,30 @@ because the mode's and the workspace's batches build on the new `StateValue`.
   into the buffer it replaces* as DECISIONS gives them, and the comment says the value is owned. Test: the `rules` test
   of citations passes.
 
-## Batch 58: Script limits are built checked
-
-Area: The script host and the declarations. Removes: R2, R4.
-
-Files: `capabilities/core/script/src/scripts/script_limits.rs`,
-`capabilities/core/script/src/scripts/script_budgets.rs`, `capabilities/core/script/src/lib.rs`,
-`capabilities/core/units/src/scripts.rs`, `session/package/src/mode_packages/mode_base.rs`,
-`session/host/src/server/bot_driver.rs`, `apps/import/src/zero_hour/rules_package/mod.rs`,
-`test/harness/src/bench/match_build.rs`, the test files of the second item
-Needs: nothing
-It makes "each budget holds a whole call" true of every `ScriptLimits`, for the importer and the tests as for a
-manifest; it touches no file of the two batches before it.
-- [ ] `capabilities/core/script/src/scripts/script_limits.rs:13-22,30-33,36-86,96-101`. The four fields are public and
-  the rule its doc states is checked by the hand-written `Deserialize` alone, so a literal builds limits whose budget
-  cannot hold a call its limit allows, which the doc says no limits do. Target: `ScriptLimits`, `ScriptLimitsData` and
-  `LimitsError` as DATA gives them, `ROOMY` a `const` through `new`, `capabilities/core/script/src/lib.rs` exporting the
-  two new names. Test: a unit test in the file: `new` of `per_call` 10 with `player` 10, `think` 10, `mode` 10 is `Ok`,
-  and with each budget at 9 in turn is `Err(LimitsError::BudgetUnderCall)`, three cases;
-  `test/test-packages/tests/mode_package/data.rs:264,273` hold unchanged.
-- [ ] `apps/import/src/zero_hour/rules_package/mod.rs:171`, `session/runner/tests/mode/damage.rs:248`,
-  `session/runner/tests/mode/rules_scripts.rs:122`, `session/runner/tests/mode/budgets.rs:23,62,115,205`,
-  `capabilities/capabilities/src/release/tests/mod.rs:106,157`,
-  `capabilities/capabilities/tests/abilities/timing.rs:636`, `capabilities/capabilities/tests/orders/mod.rs:1185`,
-  `session/runner/tests/mode/mod.rs:321`. One production literal and ten test literals build the limits field by field,
-  and one test destructures them. Target: each is `ScriptLimits::new(ScriptLimitsData { … })` with `expect` or `unwrap`,
-  a literal that had `..ScriptLimits::ROOMY` has `..ScriptLimits::ROOMY.into()`, and the destructuring reads
-  `ScriptLimitsData::from(limits)`; the readers at `capabilities/core/script/src/scripts/script_budgets.rs:26-36`,
-  `capabilities/core/units/src/scripts.rs:68`, `session/package/src/mode_packages/mode_base.rs:59`,
-  `session/host/src/server/bot_driver.rs:55`, `test/harness/src/bench/match_build.rs:27`,
-  `capabilities/capabilities/tests/abilities/casts.rs:733` and
-  `capabilities/capabilities/tests/abilities/timing.rs:637,686,695` call the accessors. Test: none new; every literal
-  holds whole calls today, so each `unwrap` passes.
-
-## Batch 59: A match's host is made by its ctx
-
-Area: The script host and the declarations. Removes: R7, R8.
-
-Files: `capabilities/core/script/src/script_host/mod.rs`, `capabilities/core/script/src/script_host/call_meter.rs`,
-`capabilities/core/script/src/script_host/call_charge.rs`, `capabilities/core/script/src/script_host/tests.rs`,
-`capabilities/core/script/src/scripts/ctx.rs`, `capabilities/core/script/src/scripts/view/mod.rs`,
-`capabilities/core/script/src/scripts/view/target_index/mod.rs`,
-`capabilities/core/script/src/scripts/view/target_index/tests.rs`, `capabilities/core/script/src/scripts/bench.rs`,
-`capabilities/core/script/src/lib.rs`, `capabilities/core/units/src/scripts.rs`, `docs/design/02-engine-core.md`
-Needs: Batch 57 (Script state owns its values); Batch 58 (Script limits are built checked)
-It gives a call's count one owner shape and measures the host a match runs; it follows the two batches that edit
-`capabilities/core/script/src/scripts/view/mod.rs` and `capabilities/core/units/src/scripts.rs`.
-- [ ] `capabilities/core/script/src/script_host/mod.rs:79,89-107,163-178,193-195`,
-  `capabilities/core/script/src/script_host/call_charge.rs:8`, `capabilities/core/script/src/scripts/ctx.rs:45-51`,
-  `capabilities/core/script/src/scripts/view/mod.rs:74,100,122-125`. A call's count sits in two `Rc`s joined after
-  construction: the host is built with an empty `RefCell<CallCharge>` and `Ctx::tag` swaps the view's counter in, so a
-  host can be tagged and count nothing of its lists, and each progress callback borrows a cell to reach a cell. Target:
-  `CallMeter`, `ScriptHost::metered`, `Ctx::host`, `View::meter`; `TargetIndex::find`, `visit` and `each_reached` take
-  `&CallMeter`; `capabilities/core/units/src/scripts.rs:66-71` is `role.budgets().map(|setup|
-  world.non_send::<Ctx>().host(setup.limits.per_call()))`. Test: in `capabilities/core/script/src/script_host/tests.rs`,
-  a host of `ScriptHost::metered` with `per_call` 100 and a registered function that charges 60 steps on a clone of its
-  meter: a hook that calls it twice and then binds a variable fails with the call limit, and a budget of 1000 has 900
-  left, the call's limit and no more; `capabilities/core/script/src/scripts/view/target_index/tests.rs:128,197-200` read
-  `meter.start(u64::MAX)` and `meter.spent()`.
-- [ ] `capabilities/core/script/src/script_host/bench.rs:36-54`. The bench calls a host with no tag and an integer for
-  `ctx`, so no case pays what each call of a match pays: the copy of the tag and a `Ctx` argument, two boxes each
-  (estimated from the engine's value layout). Target: `capabilities/core/script/src/scripts/bench.rs` with the group
-  `script_ctx` and the cases `call` and `handle`, the two of `script_host` on a host of `Ctx::host` with `(ctx.clone(),
-  unit)` as arguments; ids `atomic/script_ctx/call` and `atomic/script_ctx/handle`. Test: none; `cargo benches --list`
-  names both.
-- [ ] `docs/design/02-engine-core.md:286`. After *A list costs a step a row*, the design does not say who owns a call's
-  count or in what order the three script resources are built. Target: the bullet *A match's host is made by its ctx* as
-  DECISIONS gives it. Test: the `rules` test of citations passes.
-
-## Batch 60: A member's argument kinds are one field
-
-Area: The script host and the declarations. Removes: R4.
-
-Files: `capabilities/core/script/src/scripts/member_decl.rs`, `capabilities/core/script/src/scripts/script_api/mod.rs`,
-`capabilities/core/script/src/scripts/script_api/api_member.rs`,
-`capabilities/core/script/src/scripts/script_facts/mod.rs`, `capabilities/capabilities/tests/scripts/script_api.rs`
-Needs: Batch 24 (Script facts follow the script)
-It leaves one spelling of what a form's arguments name; it is last as the smallest, after the batch that moves a file it
-edits.
-- [ ] `capabilities/core/script/src/scripts/member_decl.rs:29-30,53-56,117-118,163-175`. `MemberDecl` holds `names` and
-  `enums` as two fields beside `ArgKinds`, the struct of exactly those two, and converts between them with `with_args`
-  and `args()`, so each reader picks a spelling. Target: `MemberDecl.args`;
-  `capabilities/core/script/src/scripts/script_api/mod.rs:274-275` merges `held.decl.args.names` and `.enums`,
-  `:278,:289` stand, `capabilities/core/script/src/scripts/script_api/api_member.rs:62,68` read `spec.args.names` and
-  `spec.args.enums`, `capabilities/core/script/src/scripts/script_facts.rs:361` and
-  `capabilities/capabilities/tests/scripts/script_api.rs:392,549` read `.args`. Test: none new, a rename the bindings'
-  agreement assert at `capabilities/core/script/src/scripts/script_api/mod.rs:277-282` and the generated API reference
-  hold.
-
-## Batch 61: One spawn value
-
-Area: Units, players and visibility. Removes: R2, R4.
-
-Files: `capabilities/core/units/src/spawn_at.rs`, `capabilities/core/units/src/unit_core.rs`,
-`capabilities/core/units/src/spawner.rs`, `capabilities/core/units/src/spawn.rs`,
-`capabilities/core/units/src/tag_book/mod.rs`, `capabilities/core/units/src/lib.rs`,
-`capabilities/core/deliveries/src/delivery_spawner.rs`, `capabilities/core/actions/src/spawn_effect_data.rs`,
-`capabilities/mode/src/lib.rs`, `capabilities/mode/src/spawn_group.rs`, `capabilities/mode/src/mode_api.rs`,
-`capabilities/production/src/trains.rs`, `capabilities/production/src/construction/mod.rs`,
-`capabilities/interaction/src/containers.rs`, `capabilities/capabilities/src/bench/gather.rs`,
-`capabilities/capabilities/tests/units/`, `docs/design/04-capabilities/00-overview.md`
-Needs: nothing
-Holds the rule that an owner plays for its team at every spawn; after the bugs, as seven crates call the signature.
-- [ ] `capabilities/core/units/src/spawn_at.rs:14-40`, `capabilities/core/units/src/unit_core.rs:26-104`. `SpawnAt`
-  and `UnitCore` are the same seven fields but the owner's type, and `Allegiance` is the pair a third time; the
-  rule that an owner plays for its team is checked at one script call and at a restore, so a capability that takes
-  the team from one unit and the owner from another spawns a pair only the next restore refuses. Target: `SpawnAt`
-  with `side` and `SpawnAt::spawn`; `Spawner::place` and `DeliverySpawner::spawn` call it; each caller passes the
-  `Allegiance` it holds or builds one from the two parts it read; `ModeRefusal::PlayerOffTeam` stays, as a script's
-  input is an error; line 103 of 00-overview.md names `SpawnAt::spawn`. Test: a spawn of an owner of slot 0 on the
-  other team panics with "a unit's owner plays for its team"; a fixture that spawned such a pair names the slot's
-  own team.
-- [ ] `capabilities/core/units/src/unit_core.rs:62-65`, `capabilities/core/units/src/tag_book/mod.rs:37-57`. The
-  spawn builds a whole `UnitTags` to learn "is an avatar", and the hook of the same write builds it again and holds
-  the rule a second time. Target: `TagBook::is_avatar`, as `self.own(unit_type).contains(Avatar::TAG.tag())`,
-  called by both. Test, extending `capabilities/capabilities/tests/units/tag_book.rs`: a type tagged `avatar` gives
-  `true`, a type of other tags `false`, a type the book was not given `false`.
-
-## Batch 62: Value contracts
-
-Area: Units, players and visibility. Removes: R2.
-
-Files: `capabilities/core/units/src/meter.rs`, `capabilities/core/units/src/pool_cost.rs`,
-`capabilities/core/units/src/unit_types.rs`, `capabilities/core/units/src/unit_type_book.rs`,
-`capabilities/core/players/src/player_resources.rs`, `session/host/src/console/match_console/mod.rs`,
-`capabilities/capabilities/src/match_probe/mod.rs`
-Needs: nothing
-Makes a caller's sign error the same in every build, for the five crates that hold a `Meter`.
-- [ ] `capabilities/core/units/src/meter.rs:53-62,79-101`. `add` and `take` check "not negative" in debug only; in
-  the builds that ship `add` of a negative skips the lower clamp and `take` of a negative the upper, so
-  `0 <= current <= max` breaks and the next restore refuses the server's own snapshot. Target: `Meter::add` as
-  `checked_add` then `clamp(0, max)`, an overflow giving `max`; `Meter::take` as `checked_sub` then the same;
-  `set_max` asserts in every build. Test, in `a_meter_holds_0_to_its_positive_max`: from 5 of 10, `add(-3)` leaves
-  2 and `add(-9)` leaves 0; from 5 of 10, `take(-3)` returns -3 and leaves 8, `take(-9)` returns -2 and leaves 10,
-  `take(Num::MIN)` leaves 10; `set_max(Num::ZERO)` panics.
-- [ ] `capabilities/core/units/src/pool_cost.rs:12-20`, `capabilities/core/players/src/player_resources.rs:53-57,
-  74-80`. A negative cost, a pool named twice, a payment not afforded and a negative gain are checked in debug only,
-  and each leaves a silent wrong amount where it ships. Target: `assert!` in each. Test: one `should_panic` case
-  each, with "a cost is not negative", "a pool is named once", "the player affords the cost", "a gain is none or
-  more".
-- [ ] `capabilities/core/units/src/unit_types.rs:80-94`, `capabilities/core/units/src/unit_type_book.rs:51`.
-  `UnitTypes::load` is public in every build, called only by tests, and copies the shared name table through
-  `Arc::make_mut`; `UnitTypeBook::types` hands out the pointer where callers read the table. Target: `load` inside
-  the file's `internals` module; `types() -> &Names<UnitType>`, and a caller that names the pointer's type follows.
-  Test: none, as no behavior changes.
-
-## Batch 63: Orders and lookups
-
-Area: Units, players and visibility. Removes: R2, R5.
-
-Files: `capabilities/core/players/src/tick_commands.rs`, `capabilities/core/players/src/ordered_units.rs`,
-`capabilities/core/units/src/player_units.rs`, `capabilities/capabilities/tests/players.rs`
-Needs: nothing
-Holds an order's owner check by visibility, and ends two searches that grow with the match.
-- [ ] `capabilities/core/players/src/tick_commands.rs:43`, `capabilities/core/players/src/ordered_units.rs:70-80`.
-  `TickCommand::units` is public beside `OrderedUnits`, whose doc says no system forgets whose the units are;
-  `carriers` searches the rising `named` slice linearly for each spawn of each leader. Target: `pub(crate) units`;
-  `named.binary_search(spawn).is_err()`. Test: a leader `l` with living spawns `s1 < s2` and an order that names
-  `[l, s1]` gives `controlled` the ids `[s2, s1]`.
-- [ ] `capabilities/core/units/src/player_units.rs:83-97`. `listed` is given the ids it wants and scans every living
-  owned unit, testing each by `binary_search`: with U units and n ids, U log n where n lookups answer. Target:
-  `PlayerUnits::index` and `listed` as a lookup of each id, then `out.dedup()`. Test: units `a < b < c < d`, `a` and
-  `d` of slot 0, `b` of slot 1, `c` of slot 0 and `Dead`; `listed` of slot 0 with `[a, b, c, d, d]` and the id of no
-  unit gives `[a, d]`.
-
-## Batch 64: Step types
-
-Area: Units, players and visibility. Removes: R4.
-
-Files: `capabilities/core/units/src/move_step.rs`, `capabilities/core/units/src/turn_step.rs`,
-`capabilities/core/units/src/accel_step.rs`, `capabilities/core/units/src/error.rs`,
-`capabilities/core/units/src/unit_steps.rs`
-Needs: Batch 49 (Distance in math)
-Leaves one form for a checked number that a snapshot holds; it waits for the type `MoveStep` wraps.
-- [ ] `capabilities/core/units/src/move_step.rs:17-87`, `capabilities/core/units/src/turn_step.rs`,
-  `capabilities/core/units/src/accel_step.rs`. Each writes `new`, `get`, a hand-made `Deserialize` that refuses a
-  negative, and the same test of it. Target: `MoveStep(Distance)` with a derived, transparent `Deserialize`;
-  `TurnStep` and `AccelStep` keep their `Num` and take `serde(try_from = "Num", into = "Num")` over `new`, with
-  `NegativeStep` as the error; `new` and `get` keep their signatures in all three. Test: one table in
-  `capabilities/core/units/src/unit_steps.rs` in place of the three: for each type, the bytes of `-Num::EPSILON`
-  decode to `BinaryError::REFUSED`, those of `Num::ONE` to `new(Num::ONE)`, and `new(Num::ONE)` encodes to the
-  bytes of `Num::ONE`.
-
-## Batch 65: Books of one pointer
-
-Area: Actions and value types. Removes: R7.
-
-Files: `capabilities/core/actions/src/action_book.rs`, `capabilities/core/actions/src/effect_list_book.rs`,
-`capabilities/core/actions/src/actions_column.rs`, `session/bots/src/bot_script/bot_names.rs`
-Needs: Batch 25 (Gates and bounds)
-Each book is one table behind one pointer; last, as nothing a player sees changes.
-- [ ] `capabilities/core/actions/src/action_book.rs:21-32,100-140`. Three `Arc`s and one more for each name hold what
-  one load made, and `same` compares two of them. Costs 16 bytes of counts and an allocation for each named action
-  (estimated), and three atomic increments a clone. Target: `ActionBook(Arc<ActionTable>)`, `NamedRun`;
-  `session/bots/src/bot_script/bot_names.rs:143-145` makes its own list with `Arc::from(actions)` and takes an empty
-  slice as the unknown name; `reopen` becomes `Arc::unwrap_or_clone`. Test: beside `ActionBook`, a book of `strike` and
-  `bolt` in package 0 and `strike` in package 1: `actions_named("strike")` is ids `[0, 2]`, `"bolt"` is `[1]`, `"none"`
-  is empty; a clone is `same`, a book built again from the same actions is not.
-- [ ] `capabilities/core/actions/src/effect_list_book.rs:33-35,256-267`. Three `Arc`s hold the lists of one load.
-  Target: `EffectListBook(Arc<EffectLists>)`; `pushed` clones the table once. Test: the lists of the existing
-  `test/test-packages/tests/uses.rs:407` read the same.
-
-## Batch 66: The stats' small shapes
-
-Area: Stats, items and abilities. Removes: R3, R4, R5, R8.
-
-Files: `capabilities/stats/src/{type_upgrades.rs,upgrade_grants.rs,player_grants.rs,refresh.rs,level.rs,stats_api.rs,stats_effect.rs}`,
-`docs/design/04-capabilities/stats.md`
-Needs: nothing
-Removes a flag, a repeated block and a walk that finds nothing; after the batches that change behaviour.
-- [ ] `capabilities/stats/src/type_upgrades.rs:20-28,96-126`. An upgrade is `triggers`, an `all` flag and an optional
-  `below`; a hurt is written as all of no trigger. Target: `UpgradeTest`. Test: the crate's
-  `an_upgrade_is_met_by_any_trigger_or_all_by_no_conflict_and_by_its_tags` over the three cases, `Any` of none never
-  met, `All` of none met.
-- [ ] `capabilities/stats/src/player_grants.rs:68-78`, `upgrade_grants.rs:60-70`. The same block opens both systems.
-  Target: `Revisits::read_into`.
-- [ ] `capabilities/stats/src/refresh.rs:122-133`. `LiveCarriers::forget` searches, reads the index and the query for
-  each live change at each of a tick's refreshes, with or without a visit; estimated 2,000 such reads a tick for 200
-  carried live changes. Target: `if visits.is_empty() { return; }` after `join_sources`; a gone source or carrier is
-  forgotten at the next refresh that visits a unit. Test: none; the refresh's tests hold its results.
-- [ ] `capabilities/stats/src/level.rs:109-114`. A decode by hand of a `NonZeroU32`. Target: `#[derive(Deserialize)]`
-  beside `Serialize`, both transparent. Test: the crate's decode of level 0 still fails.
-- [ ] `docs/design/04-capabilities/stats.md:36`, `capabilities/stats/src/stats_api.rs:15`, `stats_effect.rs:47`. The
-  decision refuses a hold for want of room in "the eight bits", and `HoldSet` is a `u16` of nine holds; two doc comments
-  name `ctx.remove`, registered as `remove_modifier`. Target: the document keeps its other reason, the repeated pass,
-  and the comments take the registered name. The code stands.
-
-## Batch 67: A weapon by its cases
-
-Area: Combat, projectiles and interaction. Removes: R3, R4, R7.
-
-Files: `capabilities/combat/src/{weapon/mod.rs,weapon/tests.rs,per_rank.rs,weapon_names.rs,combat_books.rs,lib.rs}`,
-`capabilities/combat/src/{armor_book.rs,armor.rs,type_armor.rs,attacks.rs,damage_pass.rs,combat_effect.rs,armed.rs}`
-Needs: Batch 1 (Bounds on streaks, riders and payloads)
-A weapon the load's rule refuses can no longer be built; after the first batch, which changes the same file.
-- [ ] `capabilities/combat/src/weapon/mod.rs:25-41`, `capabilities/combat/src/weapon_names.rs:204-236`. Nine options
-  whose legal pairs a rule lists, and five loose `Box<[T]>` by rank. Target: `Weapon`, `Rate`, `WeaponDamage`,
-  `WeaponDelivery`, `PerRank`; `rule` keeps `Delivery`, `Scatter` and `OuterBesideStat`, and `Splash`, `Speed`,
-  `RateBonus` and `DamageBonus` are returned where `WeaponNames::weapon` builds the case each belongs to. Test:
-  `weapon/tests.rs` builds each case and keeps its exact periods and amounts; each of those four data is still
-  refused with its `CombatDataError`.
-- [ ] `capabilities/combat/src/combat_books.rs:139-149`, `capabilities/combat/src/lib.rs:267`. The range bonus has
-  two homes, the weapon's field and the book cloned from it. Target: `RangeBonus::book` from `AttackData`;
-  `Weapon::range_bonuses` and the field go. Test: the range-bonus cases of the scan and the chase pass unchanged.
-- [ ] `capabilities/combat/src/armor.rs:16`, `capabilities/combat/src/type_armor.rs:19-53`,
-  `capabilities/combat/src/lib.rs:288`. Each armor is an `Arc<[Num]>` cloned into every unit type that names it,
-  where the book is its one owner. Target: `ArmorBook`; `armored`, `choose_weapons`, `CombatEffect` and
-  `Weapon::estimate` take `Armor<'_>`. Test: the armor cases of `armor.rs` and of
-  `capabilities/capabilities/tests/combat/mod.rs` pass unchanged; two types of one armor hold one `ArmorId`.
-
-## Batch 68: Riders and boarders apart
-
-Area: Combat, projectiles and interaction. Removes: R2, R4, R5.
-
-Files: `capabilities/interaction/src/{riders.rs,boarding.rs,containers.rs,entering.rs,use_orders.rs}`,
-`capabilities/interaction/src/{enter_spec.rs,lib.rs}`,
-`capabilities/capabilities/tests/interaction/riding.rs`, `docs/design/04-capabilities/interaction.md`
-Needs: Batch 1 (Bounds on streaks, riders and payloads)
-A replicated part stops carrying the server's landing notes; after the first batch, which rewrites `Riders::check`.
-- [ ] `capabilities/interaction/src/riders.rs:31-37`, `:170-207`, `capabilities/interaction/src/containers.rs:425-481`,
-  `capabilities/interaction/src/use_orders.rs:42-51`. `boarders` and `lands` live in `Riders`, so `land` writes
-  through `bypass_change_detection` and keeps `changed` by hand over six branches, so that the part is not sent
-  each tick. Target: `Boarding`, declared as `Riders` is at `capabilities/interaction/src/lib.rs:185-187` but not
-  timed; `land` writes it plainly, and a flier wants the ground when `!boarding.is_empty() || riders.any_leaves()`.
-  Test: `a_flier_lands_for_its_riders_and_climbs_once_none_waits` also finds `Riders` unchanged, by its change
-  tick, while a boarder walks to the flier; a restore keeps `Boarding`, and refuses one boarder twice. The decision
-  joins interaction.md.
-- [ ] `capabilities/interaction/src/containers.rs:200-208`. An attack order to an assault transport collects a
-  `Vec<StableId>` to call `let_out` for each. Target: `Riders::let_out_each`. Test:
-  `an_assault_transports_attack_lets_out_each_rider_above_its_share_of_life` passes unchanged.
-- [ ] `capabilities/interaction/src/enter_spec.rs:79-97`, `:137-231`, `:289-305`. `EnterSpec::book` fills the struct
-  by a literal and only tests use the builder, whose `build` asserts what `enter_rule` returns as an error.
-  Target: `EnterSpecBuilder` in a gated `internals` of its file, its `debug_assert!` removed. Test: none new.
-
-## Batch 69: The passes' repeated work
-
-Area: Combat, projectiles and interaction. Removes: R5, R6.
-
-Files: `capabilities/combat/src/{damage_pass.rs,attacks.rs,combat_column.rs,recent_attackers.rs,combat_api.rs}`,
-`capabilities/combat/src/{combat_book/mod.rs,mode_combat_data.rs}`, `docs/design/04-capabilities/combat.md`
-Needs: Batch 67 (A weapon by its cases)
-Work done again for each damage, attacker or read, and one list with no bound; after the batch that edits the same
-systems.
-- [ ] `capabilities/combat/src/damage_pass.rs:81-91`, `:444-452`. The attacker's record builds and keeps a
-  `SystemState` to borrow one resource and one part. Target: the record inside
-  `World::resource_scope::<EntityIndex, _>`, as `:402` scopes `ModifierBook`, with `world.get_mut::<RecentAttackers>`,
-  and `DamageScratch` without `records`. Test: `the_pass_deals_damage_in_its_order_and_credits_the_kill` passes
-  unchanged.
-- [ ] `capabilities/combat/src/attacks.rs:403-413`, `:446`, `:502`, `:537`. `held_fit()` runs at three sites: an
-  attacker that aims its body runs the exact reach test twice a tick, three times with a pre-attack. Target:
-  `let held_fit = std::cell::LazyCell::new(|| …)`, read as `*held_fit`. Test: none new; the pre-attack and aim
-  cases pass unchanged.
-- [ ] `capabilities/combat/src/combat_column.rs:33-40`, `:59-66`, `:123-128`. `begin` rebuilds a sorted `Vec` of the
-  types that stay, from a book that cannot change. Target: the column holds `deaths: Option<ById<UnitType,
-  OnDeath>>`, cloned as `lives` is, and `stays` tests `deaths.get(unit_type) == Some(&OnDeath::Stay)`. Test: the
-  script's `stays` case passes unchanged.
-- [ ] `capabilities/combat/src/recent_attackers.rs:30-39`. The list drops an attacker only once it is gone, so a
-  unit that lives long keeps every living unit that ever struck it, in state. Target, once the decision *A mode may
-  bound how long a strike is remembered* is taken: `CombatBook::attackers_kept: Option<Ticks>`,
-  `record(source, tick, index, kept)`, which drops the strikes older than `kept`, and a `CombatRefusal` for a longer
-  window. Test: with `attackers_ms = 1000` at 30 Hz, a strike of tick 0 is kept as another attacker records at tick
-  30 and gone as one records at tick 31; `recent_attackers(1001)` fails; with no bound both stay as today.
-
-## Batch 70: One spawn batch, one static take
-
-Area: Navigation, vision, areas and airfields. Removes: R5.
-
-Files: `capabilities/core/units/src/{spawner.rs,spawn_callbacks.rs}`, `capabilities/mode/src/lib.rs`,
-`capabilities/navigation/src/{lib.rs,room_making.rs,bench.rs}`,
-`capabilities/{production,progression,stats,interaction,airfields}/src/` for each one's spawn callback,
-`capabilities/capabilities/tests/navigation/boxes.rs`, `docs/design/02-engine-core.md`
-Needs: nothing
-A map of thousands of placed bodies starts with one update of the static index, not one a body.
-- [ ] `capabilities/mode/src/lib.rs:472-491`, `capabilities/navigation/src/room_making.rs:39-98`,
-  `capabilities/navigation/src/static_tracking.rs:62-91`. Each placed body that stands runs the whole tracking
-  system: every static body copied, sorted and diffed, each walker kind's grid updated, every walker read.
-  Estimated for 3,000 placed bodies: 4.5 million body copies and 3,000 sorts. Target: `SpawnBatch`; `Mode::start`
-  wraps its loop in `Spawner::spawn_all` and takes each id through `batch.world()`; the six callbacks take
-  `&[Entity]`, five as a loop over today's body; `Navigation::make_room` runs `StaticTrackingRun` once when the
-  slice holds a body that stands, and `RoomMaking::make_room` moves, in stable-id order, each walker that
-  `BodyIndex::any_near` finds a body of the slice to overlap. Test: a batch of a walker at `(0, 0, 0)` and boxes of
-  half edge 1 at `(0.5, 0, 0)` and `(-0.5, 0, 0)` leaves the walker outside both with `BodyIndex::len() == 2`; a
-  unit a placed body's callback spawns stands clear of a body placed after it. A new bench case
-  `integration/pathing_grid/start`: 3,000 scattered boxes in one batch.
-- [ ] `docs/design/02-engine-core.md`. *Spawn reactions run on the spawner's path* gains: a batch's reactions run
-  after its last unit stands, each capability's once over the batch. No test.
-
-## Batch 71: Static index on the body grid, line tests by row
-
-Area: Navigation, vision, areas and airfields. Removes: R4, R5, R6.
-
-Files: `sim/geometry/src/body_grid/{mod.rs,tests.rs,bench.rs}`,
-`capabilities/navigation/src/body_index/{mod.rs,tests.rs,bench.rs}`,
-`capabilities/navigation/src/{broadphase.rs,walk_check.rs,lib.rs,bench.rs,forced_moves.rs,fliers.rs,routing.rs}`,
-`capabilities/navigation/src/{steering,route_planner,pathing_grid,collider}/mod.rs`
-Needs: nothing
-A line across the map costs its length and counts as work; one leveled grid of bodies in place of two.
-- [ ] `capabilities/navigation/src/body_index/mod.rs:361-438`,
-  `capabilities/navigation/src/route_planner/mod.rs:186-197`. A line test asks for the square round its whole
-  segment, so a diagonal tests every static body of the layer, and `blocks_counting` adds nothing for it: a
-  plan's first test, each smoothing test and each party member's tests cost up to every body for no work.
-  Estimated at 3,000 bodies: 0.1 ms a map-wide line. Target:
-  `BodyGrid::visit_along`, `Visited`, `LineTest`; `blocks_counting` adds `LineTest::work`. Test: in
-  `sim/geometry/src/body_grid/tests.rs`, for seeded segments over circles and boxes of three sizes `visit_along`
-  visits every body a check of all finds within `reach`, each once; over 4,096 circles of radius 1 on a 64 × 64
-  lattice of 4 m the diagonal from `(0, 0)` to `(256, 256)` at reach 1 visits at most 192 bodies; a segment of one
-  point visits what `visit_near` visits. In `capabilities/capabilities/tests/navigation/routing.rs`, beside
-  `routes_wait_past_the_limit_of_work_in_the_order_asked`: a line past 40 bodies spends at least 40 of the limit.
-- [ ] `capabilities/navigation/src/body_index/mod.rs:27-110`, `:205-294`. `BodyIndex` is a second leveled grid: its
-  own 128-bit key, a whole body copied into up to four buckets, a row search without the guard of
-  `sim/geometry/src/body_grid/mod.rs:164-179`, and a merge of every entry at each change. Target: `BodyIndex` over
-  `BodyGrid`. Test: `capabilities/navigation/src/body_index/tests.rs` keeps its cases,
-  `a_search_meets_exactly_the_bodies_whose_buckets_it_covers` restated as: `near` meets every body whose shape
-  comes within `reach`, by a check of all; a new case fills a second index with the same bodies in two updates and
-  compares each `near` as a sorted set. The cases `atomic/body_index/*`, `atomic/steering/*` and
-  `integration/collision/*` run before and after, from two worktrees.
-
-## Batch 72: A route budget every spender holds
-
-Area: Navigation, vision, areas and airfields. Removes: R6, R7.
-
-Files: `capabilities/navigation/src/{route_budget.rs,lib.rs,walking.rs,routing.rs,route_asks.rs,fliers.rs,forced_moves.rs,room_making.rs,navigation_effect.rs,navigation_book.rs,route.rs}`,
-`capabilities/navigation/src/route_planner/{mod.rs,tests.rs,bench.rs}`, `capabilities/navigation/src/steering/mod.rs`,
-`capabilities/capabilities/tests/navigation/{routing.rs,steering.rs}`, `docs/design/04-capabilities/navigation.md`
-Needs: Batch 71 (Static index on the body grid, line tests by row)
-The tick's route work has one counter with named spenders, and the steps aside stop at it.
-- [ ] `capabilities/navigation/src/route_planner/mod.rs:59`, `:261-268`; `capabilities/navigation/src/lib.rs:421-438`;
-  `capabilities/navigation/src/fliers.rs:201`, `:212`. `spent: AtomicU64` lets any holder of `&RoutePlanner` move
-  the tick's counter, so no signature names a spender. Target: `RouteBudget`, `Scan`; `open_cell_of` takes
-  `ResMut<RouteBudget>`, and `Navigation::open_cell` takes `&mut World`. Test:
-  `routes_wait_past_the_limit_of_work_in_the_order_asked` passes unchanged; `RouteBudget::new(32)` after
-  `count(31)` is not spent, and after `count(1)` more is.
-- [ ] `capabilities/navigation/src/walking.rs:311-372`. The loop over `asides` floods up to 33 × 33 cells a friend,
-  twice when the first place does not lead on, with no check of the limit: estimated at most 2,178 cell tests a
-  friend, the friends without bound. `asides.sort_by_key(|aside| aside.id)` leaves ties in push order, which
-  nothing states. Target: `if budget.is_spent() { break; }` before each aside;
-  `sort_unstable_by_key(|aside| (aside.id, aside.by))`. Test: in
-  `capabilities/capabilities/tests/navigation/steering.rs`, on a grid of 16 × 2 cells, so a limit of 32, with two
-  idle friends on a walker's way: the first steps aside in the tick the limit is met and the second in the next.
-- [ ] `capabilities/navigation/src/navigation_book.rs:28-30`. `Arc::new(…names().clone())` makes a second copy of
-  the path names. Target: `paths.shared_names()`. Test: `Arc::ptr_eq` of the builder's result and
-  `paths.shared_names()`.
-- [ ] `capabilities/navigation/src/route.rs:518-539`. A restored route's places are checked and their count is
-  not, and each mover reads every leg each tick. Target: `Route::check` also holds `waypoints.len()` at most the
-  pathing grid's cells, where the match has one. Test: a snapshot whose route holds 17 waypoints on a 4 × 4 grid
-  fails its restore, and one of 16 passes.
-- [ ] `docs/design/04-capabilities/navigation.md`. *One work limit for every route* gains the line tests' work and
-  the steps aside. No test.
-
-## Batch 73: Collision pairs of a walker and another
-
-Area: Navigation, vision, areas and airfields. Removes: R2, R3, R5.
-
-Files: `capabilities/navigation/src/collider/{mod.rs,contact.rs,tests.rs}`,
-`capabilities/navigation/src/{broadphase.rs,walking.rs,routing.rs,static_tracking.rs,forced_moves.rs,fliers.rs}`,
-`capabilities/capabilities/tests/navigation/mod.rs`
-Needs: Batch 71 (Static index on the body grid, line tests by row)
-The collide stage's struct says what it holds, and its order comes from sorted keys.
-- [ ] `capabilities/navigation/src/collider/mod.rs:27-44`, `:259-278`, `:308-313`;
-  `capabilities/navigation/src/broadphase.rs:65`, `:130-131`. `movable` is true for every collider of the stage and
-  false only in `Collider::fixed`, a whole collider with `Entity::PLACEHOLDER` and a made-up weight, team and gait
-  for a static body; `radius()` panics for the box it may hold. Target: `Other`, `Collider::part`,
-  `Collider::near(Placed, space)`. Test: `capabilities/navigation/src/collider/tests.rs` keeps its expected pushes,
-  each static case through `Other::Fixed`; a walker of radius 1 at `(0, 0, 0)` against a fixed box of half edge 1
-  at `(1.5, 0, 0)` moves 0.5 along −x.
-- [ ] `capabilities/navigation/src/walking.rs:790-835`. `colliders.sort_unstable_by_key(|collider| collider.id)`
-  swaps structs of about 200 bytes each tick, estimated. Target: `Ordered::sort` of the walkers' `Keyed`, then
-  `colliders.extend` through `units.get(entity)`, as `capabilities/navigation/src/walking.rs:204` orders the steer.
-  Test: none new; the collision tests hold the order, and `integration/collision/*` runs before and after.
-- [ ] `capabilities/navigation/src/routing.rs:60`, `:99-102`, and the queries like them. Parts that `MoveStep`
-  requires (`capabilities/navigation/src/lib.rs:229-235`) are read as `Option` and unwrapped by twelve
-  `expect("a walker carries …")`. Target: `&mut AsideDepth`, `&mut Hemmed`, `&BrakedStep` and `&Leaving` in the
-  query data, the queries filtered `With<MoveStep>`. Test: in `capabilities/capabilities/tests/navigation/mod.rs`,
-  a spawned unit of a type that walks holds `ArrivedAt`, `AsideDepth`, `Hemmed`, `BrakedStep` and `Leaving`.
-
-## Batch 74: Bounded script calls and the neutral scan
-
-Area: Navigation, vision, areas and airfields. Removes: R5, R6.
-
-Files: `capabilities/vision/src/{reveals.rs,refused_reveals.rs,vision_effect.rs,seeing.rs,lib.rs}`,
-`capabilities/vision/src/fog/mod.rs`, `capabilities/navigation/src/navigation_column.rs`,
-`capabilities/capabilities/tests/vision.rs`, `docs/design/04-capabilities/vision.md`
-Needs: nothing
-What a script can grow or ask without limit gets its bound.
-- [ ] `capabilities/vision/src/reveals.rs:14`, `:26-28`; `capabilities/vision/src/vision_effect.rs:22-35`.
-  `Reveals` grows by one a `ctx.reveal` with no most, and each tick scans all of them. Target: `Reveals::MOST`,
-  `RefusedReveals`, set to 0 as `Seeing::see` starts. Test: 4,097 reveals queued in one tick leave 4,096 under way
-  and `RefusedReveals` at 1; a snapshot of 4,097 fails `Reveals::check`.
-- [ ] `capabilities/vision/src/seeing.rs:101-111`. For each unit that does not walk, each neutral viewer scans the
-  players' query, and the unit's cell is computed twice: estimated up to 192,000 query items a tick for 3,000
-  bodies, 8 teams and 8 players. Target: one pass of the players a unit folds the teams whose `ExploredCells` hold
-  its cell into a `TeamSet`, which filters `neutral[team]`; `Fog::seen_by` returns the cell with the teams. Test:
-  `a_neutral_unit_that_does_not_walk_is_seen_by_a_neutral_team_where_it_explored` gains a second player of the
-  viewing team that explored nothing: the unit is still seen.
-- [ ] `capabilities/navigation/src/navigation_column.rs:237-285`. `SearchFlood::of` tests `room` at every point of
-  the disc, about 51,000 at 128 steps, and allocates two grids and a queue a call. Target: `SearchFlood`. Test:
-  `a_flood_reaches_the_rooms_that_connect_to_the_searchs_edge` keeps its expectations through `connects`; on open
-  ground at 8 steps a counter in `room` reads at most 9 for the center; a center walled one step out does not
-  connect, and a second `connects` of it tests no room.
-- [ ] `docs/design/04-capabilities/vision.md`. Add *The reveals have a most*, and to *A stage that costs what
-  changed* that each unit's `SeenBy` is derived each stage, with its measurement. No test.
-
-## Batch 75: Files by job, the sortie's step as a function
-
-Area: Navigation, vision, areas and airfields. Removes: R8, R9.
-
-Files: `capabilities/navigation/src/{walking.rs,steerings.rs,collisions.rs,lib.rs}`,
-`capabilities/navigation/src/route_planner/{mod.rs,scans.rs,yield_place.rs}`,
-`capabilities/airfields/src/{sortie.rs,sorties.rs}`, `capabilities/airfields/src/sortie/tests.rs`
-Needs: Batch 5 (Airfield data checked at the load); Batch 72 (A route budget every spender holds); Batch 73 (Collision pairs of a walker and another)
-Last, as it moves the code the batches before it change.
-- [ ] `capabilities/navigation/src/walking.rs`, 985 lines; `capabilities/navigation/src/route_planner/mod.rs`, 856.
-  One file holds pricing, steering, the step, collision and the bounds; the other the A*, three scans, the flood
-  of a step aside and smoothing. Target: the files of LAYOUT. Test: none new, a move.
-- [ ] `capabilities/airfields/src/sorties.rs:205-505`. `Sorties::step` is 300 lines that rehome, strand and step
-  fifteen states, tested only through whole matches; no test names a state. Target: `SortieInputs`, `Home`,
-  `SortieStep`, `Sortie::next`. Test: a table in `capabilities/airfields/src/sortie/tests.rs`, a row a transition:
-  `Parked` with an order gives `Waiting`; `Waiting` with `runway_free` gives `ToPrep`, `RunwayAsk::Take` and a
-  `Taxi` to `prep` at the taxi step, and without it stays; `Pause { until: 5 }` stays at tick 4 and gives `Roll` at
-  5, and stays with no `move_step`; `Roll` not moving gives `FLYING` and `RunwayAsk::Release`; `Home` with
-  `Home::Gone` gives `Stranded { at }`; `Flying`, empty, with a field gives `Home` and `route_to` its approach.
-
-## Batch 76: Every capability reports its dropped orders
-
-Area: Production, progression and orders. Removes: R4.
-
-Files: `capabilities/core/players/src/{dropped_orders,lib}.rs`,
-`capabilities/orders/src/{dropped_orders,order_drop_cause,unit_orders,lib}.rs`,
-`capabilities/production/src/{production_orders,production_drop_cause,production_directive,sales,lib}.rs`,
-`capabilities/progression/src/{learn_orders,progression_drop_cause,lib}.rs`,
-`source/checks/zero-hour-check/src/{match_play,pins}.rs`, `docs/design/04-capabilities/control.md`,
-`capabilities/capabilities/tests/{orders/mod.rs,production/orders.rs,progression.rs}`
-Needs: Batch 13 (A unit leaves by one door)
-Gives a host and a check the drops of every capability's orders, and one order of application; after the removal
-batch, which rewrites the sale and the cancel it merges.
-- [ ] `capabilities/orders/src/dropped_orders.rs:12-146`. The report of dropped orders lives in `orders`, so the two
-  other capabilities that take a player's orders cannot write one. Target: `DroppedOrders<C>` in `players`, with
-  `take` in place of the count of queued orders; `orders` keeps `OrderDropCause` and declares
-  `d.report::<DroppedOrders<OrderDropCause>>()`. Test: in `players`, with `C = u8`: `open(p0, 0)`, `refuse(None, 7)`,
-  `open(p0, 1)`, `take()`, `refuse(Some(id), 9)`, `close()` gives the entries `(0, None, 7, untaken)` and
-  `(1, Some(id), 9, taken)`, and `untaken()` yields the first alone.
-- [ ] `capabilities/production/src/production_orders.rs:90-193`, `sales.rs:47-107`. Three systems each walk the
-  tick's commands and skip the others' variants; their refusals are silent `return`s, and two directives of one tick
-  apply in the systems' order. Target: `ProductionOrders::apply::<S: TeamSight>`, added by `cx.by_role`, which
-  matches the directive once and calls one associated function per variant, each returning
-  `Result<(), ProductionDropCause>` per unit; `ProductionDirective::is_servers` names `Rally` and `Sell`, which a
-  predicting form skips before it opens. Test: `[Sell, CancelTrain { place: 0 }]` in one tick on a producer with one
-  entry of 30: its player gains 30 once and the cancel drops as `NoEntry`; `CancelTrain { place: 5 }` on a queue of
-  one: `NoEntry`; a cancel at `i64::MAX`: `NoRoom` and the entry stays; a rally to an unseen unit: `Hidden`; a sale
-  of a site: `NoSale`; an order none of whose units its player controls: `(None, NoUnit)`, untaken.
-- [ ] `capabilities/progression/src/learn_orders.rs:33-94`. Two systems walk the commands, and a failed learn leaves
-  no trace. Target: `LearnOrders::learn::<F: RoleForm>`, added by `cx.by_role`, whose perk arm a predicting form
-  skips. Test: a `Learn` by a unit with no point: `(Some(unit), NotLearnable)`; two `LearnPerk` of a perk of cost 1
-  in one tick with 1 point: the first is learned and the second drops as `(None, PerkRefused)`; a perk the mode
-  lacks: `NoPerk`.
-- [ ] `capabilities/orders/src/unit_orders.rs:105-113`. A group's walk leaves out each unit that does not walk with
-  no drop, though the report holds a drop for each unit that drops its order. Target:
-  `refuse(Some(id), OrderDropCause::NoWalker)` for each. Test: a move to a walker and a building orders the walker
-  and gives `(Some(building), NoWalker)`, taken.
-- [ ] `docs/design/04-capabilities/control.md`. The design names no report of drops. Target: the two bullets of
-  DECISIONS on the report and the one system. Test: the citations test of `rules` passes.
-
-## Batch 77: Supply has one count
-
-Area: Production, progression and orders. Removes: R4, R5, R7.
-
-Files: `capabilities/production/src/{production_column,supply_cost_book,lib}.rs`,
-`capabilities/capabilities/tests/production/supply.rs`, `docs/design/04-capabilities/production.md`
-Needs: Batch 2 (The queue's closed set and production's restored state)
-Leaves `Holdings` the one counter of supply; after the batch that changes the same column.
-- [ ] `capabilities/production/src/production_column.rs:171-184`, `:245-260`, `:304-324`,
-  `supply_cost_book.rs:18-20`, `:59`. Supply is counted by `Holdings`, written to `PlayerSupply`, and counted again
-  by the script column from its rows and a scan of every rider at each view's `begin`, with a copy of the costs that
-  `Arc::ptr_eq` tells from another load's; power on the same column is read from `PlayerPower`. Target: the
-  `ProductionColumn` and the `SupplyCostBook` of DATA. Test: in a mode whose unit costs 2 and whose train costs 1, a
-  script's `supply_used` in the tick after a train queues is 3 and equals `PlayerSupply::used()`; the rider's case
-  keeps its numbers; a mode of no supply reads `()`.
-- [ ] `docs/design/04-capabilities/production.md`. Its supply decisions say the script reads a count of its own.
-  Target: the decision *A script reads the supply its player holds*. Test: the citations test of `rules` passes.
-
-## Batch 78: Lengths are distances
-
-Area: Production, progression and orders. Removes: R1, R3.
-
-Files: `capabilities/orders/src/{retaliate_data,mode_retaliation_data,retaliate,retaliation_book,retaliating,error}.rs`,
-`capabilities/progression/src/{experience_data,experience_book}.rs`
-Needs: Batch 49 (Distance in math)
-Refuses a negative length where its text enters; late, as it waits for the type's move.
-- [ ] `capabilities/orders/src/retaliate.rs:38`, `retaliation_book.rs:49-50`, `retaliate_data.rs:12-23`,
-  `mode_retaliation_data.rs:13-27`. Four lengths are `Num`s that two books refuse below 0 with
-  `RetaliationError::Negative`. Target: `Distance` in the data, the patches and the resolved rules. Test: a
-  `[retaliation]` with `distance = -1` fails to decode and names the field; `distance = 0` loads.
-- [ ] `capabilities/progression/src/experience_data.rs:129-134`, `experience_book.rs:46`. A share's `radius` is a
-  `Num` refused below 0 by a guard in its `Deserialize`. Target: `Near { radius: Distance, .. }`. Test:
-  `radius = -1` fails to decode; `radius = 0` gives a share to the units that touch the point.
-
-## Batch 79: Production and progression laid out by concept
-
-Area: Production, progression and orders. Removes: R8, R9.
-
-Files: every file of `capabilities/production/src/` and `capabilities/progression/src/` that moves,
-`capabilities/capabilities/tests/orders/*.rs`
-Needs: Batch 2 (The queue's closed set and production's restored state); Batch 10 (Progression's totals and restored state); Batch 13 (A unit leaves by one door); Batch 31 (An order is announced where it is given); Batch 76 (Every capability reports its dropped orders); Batch 77 (Supply has one count); Batch 78 (Lengths are distances)
-Moves files only, so it stands last and conflicts with nothing.
-- [ ] `capabilities/production/src/lib.rs` (698 lines, 240 of them test helpers) and its 77 flat modules. The root
-  holds the module's type, which nine modules name back, and no directory shows the four concepts the design names.
-  Target: LAYOUT's `production.rs`, the four directories and the helpers beside their types. Test: the cycles test
-  of `rules` passes with no entry for the crate.
-- [ ] `capabilities/progression/src/{track_book,track_modifier_book,track_set,type_tracks,type_tracks_data}.rs`,
-  `track_data/`. Two books and four files of one table lie among thirty others. Target: `tracks/`. Test: none.
-- [ ] `capabilities/capabilities/tests/orders/mod.rs` (1,905 lines, 24 tests). Target: the four files of LAYOUT.
-  Test: the same 24 tests run under their new paths.
-
-## Batch 80: The mode's test seams take their names
-
-Area: The mode and the capabilities facade. Removes: R2, R3, R4.
-
-Files: `capabilities/mode/src/lib.rs`, `player_state.rs`, `mode_state.rs`, `session/runner/tests/mode/start.rs`,
-`unit_state.rs`, `inputs.rs`, `progression.rs`, `match_end.rs`, `roles.rs`
-Needs: nothing
-Takes one test package's names out of a capability crate; small, and apart from the rules batch so each reviews alone.
-- [ ] `capabilities/mode/src/lib.rs:578-580,649-650,723-767`. `Mode::pick` holds the choice `"hero"`,
-  `tracked_state` the fields `phase`, `seen`, `count`, `inputs`, and `probe_as` the action `"strike"` and the
-  modifier `"blessing"`, all names of `source/packages/test/engine/modes/hooks`. Target: `Mode::pick` with its
-  choice, `ProbeRole`, `tracked_state` deleted with its callers on `Mode::field`. Test: none new; the callers in
-  `session/runner/tests/mode/` pass `"hero"`, `ProbeRole::Action("strike")` and `ProbeRole::Modifier("blessing")`
-  and assert what they asserted.
-- [ ] `capabilities/mode/src/lib.rs:668`. `placed_units` returns `Vec<(u64, Vec3, usize, Option<PathEnd>)>`, a
-  tuple of four that its tests write and slice by position, under a name that is the map's `PlacedUnit`. Target:
-  `SpawnedUnit`, `Mode::spawned_units`. Test: none new; `start.rs`, `inputs.rs` and `match_end.rs` compare the
-  same values as `SpawnedUnit`s.
-- [ ] `capabilities/mode/src/lib.rs:252-296`. Six closures repeat one body for the two classes of the mode's state
-  and the four of a player's, the player's `All` class forty lines below the other three. Target:
-  `ModeState::spawned`, `PlayerState::spawned`, declared in one run. Test: none, a refactor the declaration audit
-  and the mode's tests already hold.
-
-## Batch 81: A call's working state follows the store in place
-
-Area: The mode and the capabilities facade. Removes: R5.
-
-Files: `capabilities/mode/src/mode_schema.rs`, `player_states.rs`, `mode_call.rs`
-Needs: Batch 57 (Script state owns its values)
-Keeps a script batch from allocating for the state it copies, once a stored text or list is a `String` or a `Vec`.
-- [ ] `capabilities/mode/src/player_states.rs` in `read`, `capabilities/mode/src/mode_call.rs:53-58`. Each script
-  batch clears the copy of every player's every field and clones it again from the components, which drops each
-  buffer and allocates it again: one allocation for each text and list field of each player, each batch. Target:
-  `mode_schema::refresh`, `PlayerStates::refresh`, each kept value copied by `StateValue::clone_from` and by no
-  other method. Test: a unit test of `refresh` in `mode_schema.rs`: a kept `[Text("abc"), Int(1)]` refreshed from
-  `[Text("xyz"), Int(1)]` of another allocation equals it and keeps the pointer of its text's buffer, as
-  `clone_from` reuses it; refreshed from a list of three it has three equal values, and from a list of one, one.
-- [ ] `capabilities/mode/src/mode_schema.rs:67-101`, `capabilities/mode/src/mode_call.rs:72-78,96-99`.
-  `merge_state` clears and clones every field of the mode's state at the start of each call of the mode's own
-  script, and `split_state` each again at its commit. Target: both through `mode_schema::refresh`, so each field
-  is copied by `StateValue::clone_from` into buffers that keep their length; `PlayerStates::commit` and
-  `World::commit_mode_fields` already copy by `clone_from` and `clone_from_slice`. Test: the same unit test covers
-  the function; an existing test of the mode's state in
-  `session/runner/tests/mode/unit_state.rs` holds the behaviour, including that a failed call's writes are gone
-  at the next call.
-
-## Batch 82: A consumer names the declarations it ignores
-
-Area: The mode and the capabilities facade. Removes: R4, R9.
-
-Files: `capabilities/core/declarations/src/declarations.rs`, the ten consumer files of LAYOUT,
-`docs/design/02-engine-core.md`
-Needs: nothing
-Makes a new kind of declaration one decision a consumer, not a signature a consumer.
-- [ ] `capabilities/capabilities/src/release/state_only.rs:53-145` and the nine other consumers. Each implements
-  all 45 methods of `Declarations` and its supertraits and leaves most empty: 326 of 450 bodies, with the imports
-  their signatures need. Target: `ignored!`. Each consumer keeps the methods it reads: `StateOnly` the five of
-  `StateTypes`; `KindsOnly` `kind`, `state`; `StateClear` `scratch`, `cache`, `report`, `removals`;
-  `PredictedParts` `server_part`; `BookCells` `book`, `fact`, `names`, `extend`, `rule`; `ApiBinder` `module`,
-  `section`, `listed`, `api`, `hook`, `plan_hook`; `ReleaseCatalog` `module`, `section`, `listed`, `sets`,
-  `calls`, `callback`, `engine_tags`, `hook`, `plan_hook`; `DeclaredResources`, `Installer` and the audit as
-  they read today. Test: in `declarations.rs`, a test type that implements the four traits with `ignored!` naming
-  all 45 methods, so a method with no arm fails the build; the declaration audit and
-  `a_unit_holds_only_parts_the_declarations_list` pass unchanged.
-- [ ] `docs/design/02-engine-core.md`, Modules. Add the decision *A consumer names the declarations it ignores*
-  with its refused options as DECISIONS gives them; the Structural rules row keeps its check.
-
-## Batch 83: A package test reads its tree once
-
-Area: The mode and the capabilities facade. Removes: R5, R7.
-
-Files: `test/test-packages/src/package_tree.rs`, `test/test-packages/tests/moba.rs`, `flaws.rs`, `defaults.rs`,
-`items.rs`, `uses.rs`, `rules.rs`, `mode_package/`, `session/package-disk/src/tree_dir.rs`
-Needs: nothing
-Cuts the package tests' disk reads and hashing to what a case changes; it grows in worth with each imported game.
-- [ ] `session/package-disk/src/tree_dir.rs:34-49`. `reindexed` wraps the files in an `Arc` to index every
-  package through a `TreeDir`, then unwraps it. Target: `TreeDir::index_at`, with `index_files` and `reindexed`
-  through it. Test: the tests of `package_dir/tests.rs` that call `reindexed` pass unchanged.
-- [ ] `test/test-packages/src/package_tree.rs:26-29,87,119,124-129`. `dir` clones every file and indexes every
-  package of the tree after any edit, behind a `OnceLock`, though the disk's indexes are current and an edit
-  reaches one package. Target: `PackageTree` with the invariant on its indexes. Test: in its unit tests, the lane
-  tree with `heroes/walker/locale/en.ftl` edited has a `heroes/walker/package.index` that differs from the
-  base's, a `modes/lane/package.index` equal to the base's, and loads.
-- [ ] `test/test-packages/tests/moba.rs:26-39`, `flaws.rs:38-56`, and each `fails_each` call. Each of about 388
-  flaws and 36 single cases reads the 162 files of the tree again: about 71,000 reads and 100 MB copied a run
-  (estimated). Target: `moba::tree()` read once in a test and `edited(&base, edits)`; each table's loader is
-  `|edits| base.clone().edit_all(edits.iter().copied()).load()`, with the uses' and entries' edits made to the
-  base first. Test: the flaw tables and the single cases pass unchanged; 02-engine-core.md, *Package tests share
-  one table of flaws* holds as written, the runner still taking its table's loader.
-
-## Batch 84: Tests hold what the packages ship
-
-Area: The mode and the capabilities facade. Removes: R8.
-
-Files: `test/harness/tests/runner/lane_match.rs`, `capabilities/capabilities/tests/mod.rs`, `orders/mod.rs`,
-`navigation/mod.rs`, `stats/mod.rs`, `items.rs`, `units/tag_book.rs`, `abilities/modifiers.rs`,
-`stats/stats_call.rs`, `navigation/groups.rs`, `combat/mod.rs`
-Needs: nothing
-Closes the gap between the AI the tests pin and the AI the packages ship; last, as it changes tests alone.
-- [ ] `capabilities/capabilities/tests/orders/mod.rs:49-172`,
-  `source/packages/test/engine/ai/scripts/creep_ai.rhai`. The orders tests pin the target order of frozen copies
-  of the AI scripts; the shipped `creep_ai.rhai` has since gained `avatars_first` and tries a structure before an
-  avatar without it, and only the goldens hold that order. Target: a case of its own in `lane_match.rs`, outside
-  `scripted_match`: the lane's mode script edited to spawn one west creep within its 6.0 of aggro range of the
-  east tower and of an east hero, with no east creep near. Test: after the creep's first think its attack target
-  is the tower with the data as shipped, `avatars_first = 0`, and the hero with
-  `Edit::Replace("avatars_first = 0", "avatars_first = 1")` in `modes/lane/data/units.toml`.
-- [ ] `capabilities/capabilities/tests/items.rs:259`, `stats/mod.rs:570,571,587,715,724`, `units/tag_book.rs:64`,
-  `abilities/modifiers.rs:68`, `stats/stats_call.rs:50`, `navigation/groups.rs:108,242`,
-  `combat/mod.rs:1053,1072,1278,1723`, `orders/mod.rs:1238`. Sixteen asserts join conditions with `&&`, so a
-  failure does not say which half broke. Target: one assert a condition, each with the value it read.
-- [ ] `capabilities/capabilities/tests/orders/mod.rs:49`, `navigation/mod.rs:25`, `stats/mod.rs:233`. `ONE` is
-  defined twice and `name` once beside the shared helpers. Target: both in `tests/mod.rs`, once.
-
-## Batch 85: Session log room and layout
-
-Area: The session: protocol, host, runner, bots, console. Removes: R2, R4, R6, R9.
-
-Files: `session/protocol/src/session_log/` (every file), the tests of `protocol`,
-`apps/verifier/tests/session_logs.rs`, `test/net-harness/tests/{checkpoints.rs,saves.rs}`
-Needs: Batch 3 (Checked counts); Batch 11 (Report seed and restore checks)
-It bounds what a decoded log costs a verifier and gives each job of the log one file; after the batches that fix
-bugs in the same files.
-- [ ] `session/protocol/src/session_log/mod.rs:347,418,459,984,1085,1191,1218,1276,1333`, `segments.rs:46,173`.
-  The file's length is adjusted by varint arithmetic at nine sites away from the encoder and compared with it only
-  by a `debug_assert_eq!`; its bound at a seal, a checkpoint, the seed and the result is a `debug_assert!`. Target:
-  `LogRoom`. Test: `tests/format.rs`: a table takes one of each step, a start at a checkpoint and a load among them,
-  and after each `encode(&mut out)` gives `out.len() == room.file_len()`.
-- [ ] `session/protocol/src/session_log/file.rs:105-112`. `decode` takes bytes of any length and leaves the 4 GiB
-  bound to its callers' reads; past it `offset` panics. Target: `LogError::PastFileBound` before the tag is read.
-  Test: a header-only file of `n` bytes is refused within a bound of `n − 1` and decodes within `n`.
-- [ ] `session/protocol/src/session_log/log_entries.rs:25-29,104-176,196-215`. A decoded log holds 4 bytes for
-  each sealed tick, and an empty tick is one byte of the file with no signature: a hostile 4 GiB file costs a
-  verifier 16 GiB of index (estimated). Target: the `TickEnd` index. Test: ticks sealed at ends 0, 0, 2, 2 hold one
-  `TickEnd { tick: 2, end: 2 }`; `tick_end` gives 0, 0, 2, 2; `tick_range(Tick::new(2)) == 0..2`; 1,000,000 empty
-  ticks hold no `TickEnd`; a truncate to the `EntriesAt` taken after tick 1 gives `next_tick() == Tick::new(2)`.
-- [ ] `session/protocol/src/session_log/mod.rs:879,1009,1446-1480`, `paged_bytes.rs:1`, `log_entries.rs:10`,
-  `segments.rs:9`, `journal_shape.rs:8`. The wire helpers live in the root, so four leaf containers import their
-  parent; the root holds six jobs in 1,513 lines; the three signed records name their entry points by three
-  schemes. Target: `wire.rs` and the files of LAYOUT; `record_*` for a signature checked, `serve_*` for one made
-  here, a private `take_*` under both, so `log_server` becomes `take_server` and `record_checkpoint_in`
-  `record_checkpoint`. Test: none, moves and renames.
-- [ ] `session/protocol/src/session_log/journal/journal_frames.rs:29-58,146-163`. `JournalFrames::new`, `whole`
-  and the `Iterator` are a second parser of the framing that only tests call. Target: `JournalFrames` as a unit
-  type and `JournalRecords` behind `internals`, which the 14 test callers read through. Test:
-  `journal/tests.rs:87-142` keeps its cases on `stream` alone: a short frame, a frame past `MAX_RECORD` and a
-  failed hash each end the read at the same `whole`.
-
-## Batch 86: Host single owners
-
-Area: The session: protocol, host, runner, bots, console. Removes: R4, R6, R7, R9.
-
-Files: `session/host/src/console/console_stdio.rs`, `session/host/src/server/bot_driver.rs`, `session/bots/src/`,
-`network/net/src/sim_client/client_console.rs`, `network/net/src/sim_server/server_console.rs`
-Needs: nothing
-It bounds the console's memory against its parent process and gives the driver's bots one holder; independent.
-- [ ] `session/host/src/console/console_stdio.rs:30-31,58-83,92-118`. The reader reads a line of any length into
-  a `Vec` and queues it on an unbounded channel that the frame drains once a frame, so a parent that writes no
-  newline, or writes faster than a frame, grows the game without limit; one system reads it, through a locked
-  receiver and an atomic flag. Target: `ConsoleStdio`; its two callers take `ResMut`
-  (`network/net/src/sim_client/client_console.rs:157`, `network/net/src/sim_server/server_console.rs:17`). Test:
-  `read_lines` over `b"a\n"`, 70,000 bytes of `x`, `b"\nb\n"` queues `a` and `b` alone; with a channel of bound 1
-  three lines arrive in order; the reader's end sets `is_ended()` after the last line is taken.
-- [ ] `session/host/src/server/bot_driver.rs:30-75,141,151`. `BotDriver` holds the takeover script and the books
-  twice, in `plan` and in fields of its own, and `new` and `load` clone the whole plan. Target: `BotDriver { plan,
-  bots, followed }`; `new` clones only the scripts it plays, `load` removes the driver and moves its plan. Test:
-  after `load` a leaver's slot still plays the takeover script from its leave's tick.
-- [ ] `session/bots/src/bot_script/mod.rs:47-92`. The file holds the script, the sink trait and the step's buffers.
-  Target: `bot_sink.rs` and `bot_buffers.rs`. Test: none, a move.
-
-## Batch 87: Protocol specification
-
-Area: The session: protocol, host, runner, bots, console. Removes: R8.
-
-Files: `docs/design/05-protocol-spec.md`, `docs/design/08-sessions.md`,
-`session/protocol/src/delegation/seed_contribution.rs`, `session/protocol/src/session_log/tests/format.rs`
-Needs: Batch 3 (Checked counts); Batch 85 (Session log room and layout)
-It lets a second implementation accept and refuse the files this one does; after the batches that settle the bounds.
-- [ ] `docs/design/05-protocol-spec.md:114-115`. A file that starts at a checkpoint cannot be read without the log
-  carry, of which the specification says only that it is the log's state. Target: the carry's byte layout, from
-  `session/protocol/src/checkpoint/log_carry.rs`, and the rules `CheckedCarry` holds it to.
-- [ ] `docs/design/05-protocol-spec.md:110,134-141,147`. The six server inputs have fields and no tag numbers, and
-  the refusal rules and bounds are not stated: stamps never go back, the most inputs of a stamp and of a packet, the
-  total by a tick, the spill's window, 4 GiB a file, 1,024 segments. Target: the table gains each input's tag as
-  `session/protocol/src/server_input/mod.rs` encodes it, *Player inputs* a bullet *A reader refuses*, and *File*
-  the two bounds. Test: `tests/format.rs` pins the first byte of each server input's encoding.
-- [ ] `docs/design/05-protocol-spec.md:94,98,127`, `session/protocol/src/delegation/seed_contribution.rs:3`. The
-  header block lists a protocol version, which only the tag carries; the terms' list omits the player slot picks,
-  which the session id hashes; the seed is said to take every contribution, where the code takes those of the
-  header's players and never a later join's. Target: the three corrected, and the comment says the header's players.
-- [ ] `docs/design/08-sessions.md:61`. *A log file may start at a checkpoint* names no writer, and only tests and
-  `test/harness/src/replay_record.rs:53` call `encode_from` with a later segment. Target: the decision marks the
-  host's pruning that writes such a file as planned.
-
-## Batch 88: Early inputs are refused
-
-Area: The session: protocol, host, runner, bots, console. Removes: R3, R8.
-
-Files: `docs/design/05-protocol-spec.md`, `session/protocol/src/session_log/`, `session/runner/src/session/mod.rs`,
-`session/host/src/{messages/input_ack.rs,client/sent_inputs/,client/known_commanded/,events/}`,
-`network/net/src/sim_server/mod.rs`
-Needs: Batch 3 (Checked counts); Batch 32 (Server messages and client state); Batch 85 (Session log room and layout); Batch 87 (Protocol specification)
-It makes the specification and the code say one thing of an input stamped past the lead; last, as it moves the
-tags of the log and the journal.
-- [ ] `docs/design/05-protocol-spec.md:151-152`, `session/protocol/src/session_log/input_schedule.rs:49-104`.
-  Line 151 logs and never applies an input the max lead ahead, line 152 refuses its packet so that every logged
-  input applies, and the code does the first (`Applied::Early => true`). Target: the applied ticks of DATA: `admits`
-  refuses a stamp past the lead, `record` gives `InputError::AheadOfTime`, line 151 loses its last clause, and the
-  tags become `campfire/session-log/v14` and the next journal tag. Test: a packet stamped `next + max_lead + 1` is
-  refused as `AheadOfTime` and leaves the log unchanged; one stamped `next + max_lead` applies at that tick.
-- [ ] `session/host/src/messages/input_ack.rs:12-49`, `session/host/src/client/sent_inputs/mod.rs:36-44,155-170`,
-  `session/host/src/client/known_commanded/mod.rs:55-80`, `network/net/src/sim_server/mod.rs:458-473`. The ack, the
-  client's sent inputs, its known selection and the server's events each carry the case of an input that never
-  applies. Target: `InputAck.applied: Vec<Tick>`, `Landing { Expected, Applied }`, `acknowledge(first, &[Tick])`,
-  and the event `InputNeverApplied` deleted. Test: `input_ack.rs:59`'s table loses its `None` rows and keeps the
-  refusal of ticks out of order.
-
-## Batch 89: Passes that visit what moved
-
-Area: The client's view. Removes: R5.
-
-Files: `apps/client/src/view/look_states/`,
-`apps/client/src/view/tag_marks/mod.rs`, `apps/client/src/view/sounds/mod.rs`
-Needs: Batch 42 (Scene names resolved once); Batch 43 (Effects as owned parts)
-Takes the per-frame cost of drawings at rest out of a large match; after the batches that rewrite the same systems.
-- [ ] `apps/client/src/view/look_states/mod.rs:488-583`. `play` reads about six components of every drawn model
-  every frame and seeks its clip whether or not the clock moved, and Bevy then evaluates every pivot's curve and
-  propagates its tree: 6,000 evaluations a frame for 300 units of 20 pivots at rest (estimated). Target: `ClipRun`,
-  `DrawShow::moves`; `advance` sets `Settling` in the frame a `Once` clip ends, a `Manual` clip is posed or its speed
-  is 0, and `Held` with `AnimationPlayer::stop` in the next; `start_clip` plays again. Test: a `Once` clip of 1 s
-  after 1.1 s holds no active animation, and three more frames leave its pivots' `Transform` change ticks where they
-  were; a new state's clip plays from 0; a turret on a held model still turns.
-- [ ] `apps/client/src/view/look_states/bench.rs`, new. Target: bench `client/look_states/pick_play`, 300 drawings,
-  half attacking and half at rest on a held clip.
-- [ ] `apps/client/src/view/tag_marks/mod.rs:85-125`. `fade` reads the tags of every drawn unit every frame, boxes a
-  slice and moves the root's archetype as a mark starts and ends. Target: `TagMarks::{fading, fades}`; a unit joins
-  from `Or<(Changed<UnitTags>, Added<Drawing>)>` when it holds a mark's tag and is not listed, and leaves by
-  `swap_remove` of its root and its fades when every fade is 0 and it holds none, or its root is gone. Test: of 3
-  drawn units one takes the tag: `fading` holds its root alone and its paint is tinted; the tag removed, the fade
-  reaches 0 after the mark's time and `fading` is empty; a root despawned while fading leaves the list.
-- [ ] `apps/client/src/view/sounds/mod.rs:250-273,346-351,422-424`. `listen` casts the listener's ray every frame
-  though the camera stood, `play` builds its list of playing sounds before it knows a sound was heard, and `mix`
-  sets every flat sink's volume every frame to a product fixed at its start. Target: `listen` returns unless the
-  camera's `Ref<GlobalTransform>` changed; `play` returns first when nothing was heard; `mix`'s flat query is
-  `Added<AudioSink>`. Test: two frames with a still camera leave `Hearing`'s change tick alone; a flat sound's sink
-  holds `play.volume * volumes.flat` the frame after it starts.
-
-## Batch 90: Loading and asset memory
-
-Area: The client's view. Removes: R4, R5, R7.
-
-Files: `apps/client/src/view/package_source/`, `apps/client/src/client_module.rs:288-294`,
-`apps/client/src/view/client_data/mod.rs`, `apps/client/src/view/terrain_view.rs`,
-`apps/client/src/view/model_scenes.rs`, `apps/client/src/view/effects/mod.rs`,
-`apps/client/src/view/sounds/`, `docs/design/02-engine-core.md`
-Needs: Batch 17 (The mode is built whole); Batch 43 (Effects as owned parts); Batch 89 (Passes that visit what moved)
-Cuts the start's read burst and the texels and sound bytes held twice or never used; late, as it is independent of
-the frame's cost and shares the sounds' file with the batch before.
-- [ ] `apps/client/src/view/model_scenes.rs:28-33`, `apps/client/src/view/effects/mod.rs:283,300`. Every model and
-  effect texture keeps its texels in the main world for the match, which nothing reads: tens to low hundreds of MB
-  for an import of a few thousand compressed textures (estimated). Target: `settings.load_materials =
-  RenderAssetUsages::RENDER_WORLD`; the effects' textures load `with_settings` of the same usage. Test: a model
-  loaded through `ModelScenes::scene` in `test_app::assets` has its texture's `asset_usage` equal to `RENDER_WORLD`
-  and its mesh's equal to `all()`.
-- [ ] `apps/client/src/view/sounds/mod.rs:66,236-245,463-464`. Every track of the playlist is asked for as the match
-  starts and held for the match, about 80 MB for 20 tracks of 4 MB (estimated), most of it tracks not yet playing.
-  Target: `Playlist`; the effects' files load as today; the decision *The effects load as the match starts, a
-  track at its first play* added beside 02-engine-core.md, *The client plays by Bevy's audio*. Test: a playlist of
-  3 tracks asks for no track at load, holds one handle after its first track starts, the same handle when that
-  track is asked for again, and three after a round; `Playlist::of(&[]).len()` is 0.
-
-
-- [ ] `apps/client/src/view/package_source/mod.rs:36-39,112-124`, `apps/client/src/client_module.rs:288-294`.
-  `PackageAssets` is `Clone` with an `Arc<Semaphore>` for a builder closure Bevy calls once. Target: `PackageAssets`
-  over each package's `Arc<PackageReader>`,
-  `HeldReader<'a>`; the closure in `apps/client/src/client_module.rs` and the one in the tests become
-  `move || Box::new(source.take().expect("an asset source builds its reader once"))` over `Some(source)`. Test: the
-  present test of four loads at a time asserts the peak its loader counts, 4 of 9 model files, with no reach into
-  the semaphore; a texture read takes no permit while four models hold theirs.
-- [ ] `apps/client/src/view/terrain_view.rs:41-43`, `apps/client/src/view/client_data/mod.rs:84-135`.
-  `TerrainViewPlugin::draw` clones the packages' `Arc` to hold it across `resource_scope` and reads the terrain's
-  source textures in `Startup`, the one start-up read outside `ClientLoad::read`. Target: `ClientLoad::terrain_image`
-  composed by `read`; `draw` takes it and names no package. Test: `ClientLoad::read` of the test package with a
-  terrain holds an image of the file's size, and of one without holds none; a `Startup` of the terrain view spawns
-  the ground and one entity an overlay, which no test covers today.
-- [ ] `apps/client/src/view/sounds/mod.rs:176-487`. No test runs a system of the sounds. Target: in the tests of
-  `sounds`, two plays of a sound whose limit is 1 in two frames leave one `PlayingSound`; `voice` for a unit another
-  player trained plays nothing; a positional sound past its range has volume 0.
-
-## Batch 91: The view's root and its untested systems
-
-Area: The client's view. Removes: R8, R9.
-
-Files: `apps/client/src/view/mod.rs`, split as LAYOUT gives it, every file of the view that imports from it,
-`apps/client/src/view/view_console.rs`, `apps/client/src/view/player_camera.rs`
-Needs: Batch 23 (Bounded map geometry); Batch 42 (Scene names resolved once); Batch 43 (Effects as owned parts); Batch 44 (Particles within the frame); Batch 89 (Passes that visit what moved); Batch 90 (Loading and asset memory)
-Ends the one cycle of the view and covers the systems only the client runs; last, as it moves files the others edit.
-- [ ] `apps/client/src/view/mod.rs:102-230`. The root is 777 lines of a plugin, eleven systems, six types, two sets
-  and three free functions, and eight of its children import from it: the view's one cycle. Target: the files of
-  LAYOUT; the root's tests move with `unit_drawings`. Test: none new, a move; the present tests pass from their new
-  modules.
-- [ ] `apps/client/src/view/view_console.rs`. The console's answers have no test. Target: in a test module of the
-  file, a `Units` region of two units answers the rectangle of their on-screen corners rounded out to whole pixels;
-  an ask whose frame is late answers `ConsoleRefusal::NoFrame`.
-- [ ] `apps/client/src/view/player_camera.rs:124-275`. `home`, `steer` and `place` have no test; only `CameraRig`'s
-  arithmetic has. Target: in a test module of the file, `home` stands the rig over the own player's start once and
-  not again after a steer; a press with the orbit's modifiers begins an orbit and one without them a pan; `place`
-  gives the camera the rig's pose in the frame the rig changed.
-
-## Batch 92: A cast takes what its action takes
-
-Area: The client's UI and the small apps. Removes: R4.
-
-Files: `apps/client/src/orders/mod.rs`, `orders/takes.rs`, `command_panel/aimed_command.rs`, `command_panel/mod.rs`, `command_panel/tests.rs`, `docs/design/02-engine-core.md`
-Needs: nothing
-A player's cast button works for every kind of target; first, as it is the one defect a player meets in play.
-- [ ] `apps/client/src/command_panel/aimed_command.rs:33-36`, `command_panel/mod.rs:843-847`, `:942`. **Bug,
-  verified.** Every cast button aims at the ground and sends `ActionTarget::Point`, which the sim refuses for an
-  action aimed at a unit, and which an action of no aim does not need. Target: `Takes` in `orders/takes.rs`;
-  `Making::Cast(Takes)` from `Making::cast(action, tags)`; `Button::pressed` gives `Pressed::Order` with
-  `ActionTarget::None` for `Takes::Nothing`, else `Pressed::Aim(AimedCommand::cast(..))`; `CommandPanelPlugin::aim`
-  matches `AimedCommand`: `Point(command)` as today, `Unit { unit, slot }` orders
-  `OrdersDirective::Slot { slot, target: ActionTarget::Unit(id) }` at `pointer.unit_under(slice::from_ref(&unit))`
-  and stays aiming on a click that meets none. Test: in `command_panel/tests.rs`, three cast buttons of one unit:
-  no aim gives `Pressed::Order(Order::one(unit, Slot { slot, target: ActionTarget::None }))`; a unit's aim gives
-  `Pressed::Aim(AimedCommand::Unit { unit, slot })`; a point's gives
-  `Pressed::Aim(AimedCommand::Point(PointCommand::Cast { unit, slot }))`, and the three differ.
-- [ ] `docs/design/02-engine-core.md`, *The command panel shows casts*. The text says each cast is aimed at the
-  ground. Target: "aimed as its action takes: at once with no target, at the ground for a point, at a unit for a
-  unit". Test: none, a document.
-
-## Batch 93: The client's command line
-
-Area: The client's UI and the small apps. Removes: R2, R3.
-
-Files: `apps/client/src/command_line/mod.rs`, `command_line/tests.rs`, `apps/client/src/main.rs`, `apps/server/src/main.rs`, `apps/mcp/src/game_tools/mod.rs`, `apps/mcp/src/tool_params.rs`, `apps/mcp/src/game_kind.rs`, `source/checks/lan-check/src/lan_match.rs`, `docs/design/02-engine-core.md`
-Needs: Batch 7 (The MCP server's game task); Batch 33 (The client's start)
-What the client does is named once, by a subcommand; after the two batches that touch the same files.
-- [ ] `apps/client/src/command_line/mod.rs:85-90`, `:102-103`, `:114`, `:160-164`, `:186`, `:229-234`,
-  `:240-242`. A join is four positionals, a local match a flag, a report a subcommand; `local` is never read, and
-  two `expect`s state what the attributes imply. Target: `CommandLine`, `Play`, `Player`, `Join`, `Local`,
-  `Report`. Test: the sweep of `command_line/tests.rs` rewritten on the new lines: `join mode 10.0.0.2:4433 <tls>
-  <key> 30` reads `PlayedServer::Remote`; `local --data d mode` reads `PlayedServer::Local`; `local mode` is
-  `MissingRequiredArgument`; `join mode` is `MissingRequiredArgument`; `local --data d --watch west mode` is
-  `UnknownArgument`; `mode` alone is `InvalidSubcommand`.
-- [ ] `apps/server/src/main.rs:210-214`, `apps/mcp/src/game_tools/mod.rs:68-74`, `tool_params.rs:17-21`,
-  `game_kind.rs:11`, `apps/client/src/main.rs:1-14`, `source/checks/lan-check/src/lan_match.rs:180-182`,
-  `:342-348`. Each names or builds the old line. Target: `campfire-client join …` and `local --data <dir> <mode>`.
-  Test: the LAN check, which starts both.
-- [ ] `docs/design/02-engine-core.md`, beside *A binary's command line*. Target: the bullet *The client's jobs are
-  subcommands*. Test: none, a document.
-
-## Batch 94: The verifier's output and its slow test
-
-Area: The client's UI and the small apps. Removes: R5, R8.
-
-Files: `apps/verifier/src/main.rs`, `log_text/mod.rs`, `report_replay/mod.rs`, `apps/verifier/tests/session_logs.rs`
-Needs: nothing
-`show` writes a long log in few writes, and no test of the verifier passes its second.
-- [ ] `apps/verifier/src/main.rs:47`, `log_text/mod.rs:18`, `:29`, `:64`. Each line is one write through the
-  standard output's line buffer, 54,000 ticks for a match of 30 minutes at 30 ticks a second, and a title is
-  formatted for each tick with no entry. Target: `BufWriter::new(io::stdout().lock())` in `main`, flushed there
-  into `ShowError::Write`; `write_entries(title: fmt::Arguments<'_>, ..)`; `show_file` and `show_log` take
-  `impl Write` over a non-generic inner function, as `replay_report` takes it. Test: the existing texts.
-- [ ] `apps/verifier/tests/session_logs.rs:565-622`. The test plays the scripted 3v3 to tick 1900 and replays it,
-  1.267 s measured, outside the one exempt module. Target: `Moba3v3::showcase()`, whose heroes learn from tick 21,
-  played through tick 60 with the checkpoint at 40 as now; the ranks asserted are each hero's ultimate at 1 and
-  six ranks in all. Estimated 0.1 s.
-
-## Batch 95: INI closed sets and shared readers
-
-Area: The importer's file formats. Removes: R3, R4, R8.
-
-Files: `apps/import/src/zero_hour/format/ini/` (`ini_text.rs`, `weapon_slot.rs`, `weapon_bonus.rs`, `weapon_ini/mod.rs`, `game_data_ini/mod.rs`, `particle_system_ini.rs`, `command_button_ini.rs`, `locomotor_ini.rs`, `upgrade_ini.rs`, `fx_list_ini.rs`, `creation_list_ini.rs`, `roads_ini.rs`, `armor_ini.rs`, `player_template_ini.rs`, `object_ini/`), `apps/import/src/zero_hour/format/latin_1.rs`, `.../format/csf/string_table.rs`, `.../format/map/map_object.rs`; consumers `apps/import/src/zero_hour/combat_import/mod.rs`, `.../combat_import/weapon_gate/mod.rs`, `.../map_import/mod.rs`, `.../map_roads/mod.rs`
-Needs: Batch 12 (Object INI module classes)
-One lookup and one enum for each set of names the INI files hold; after the module classes, which rewrite the
-same reader.
-- [ ] `apps/import/src/zero_hour/format/ini/object_ini/mod.rs:68`, `.../object_ini/fight_data.rs:139-146`,
-  `:496-518`, `.../object_ini/object_reading.rs:311`, `.../object_ini/draw_module.rs:288`. A weapon slot is its
-  place in `SLOTS: [&str; 3]`, found by name in four places beside `WeaponSet::SLOTS`. Target: `WeaponSlot`;
-  consumers `combat_import/mod.rs:260-320` and `combat_import/weapon_gate/mod.rs:56` take
-  `WeaponSlot::ALL.len()` and `slot.index()`. Test: `WeaponSlot::of("SECONDARY")` is `Some(Secondary)`, of
-  `"fourth"` is `None`, and `index` of `ALL` is 0, 1, 2.
-- [ ] `apps/import/src/zero_hour/format/ini/weapon_bonus.rs:6-73`, `.../ini/weapon_ini/mod.rs:348-366`,
-  `.../ini/game_data_ini/mod.rs:222-248`. A bonus line is two `usize` and readers do
-  `condition.checked_sub(VETERAN).filter(|&level| level < 3)` against hand-counted constants. Target:
-  `BonusCondition`, `BonusField`; arrays indexed by `field as usize` of `BonusField::ALL.len()`; a `match` on
-  `Veteran | Elite | Hero` and on `ContinuousFireMean | ContinuousFireFast`. Test: each of the 27 names and the 5
-  field names reads to its variant in lower case; the present weapon and game-data tests pass unchanged.
-- [ ] `apps/import/src/zero_hour/format/ini/particle_system_ini.rs:338-346`, `.../ini/weapon_ini/mod.rs:139-147`,
-  `.../ini/command_button_ini.rs:88-102`, `.../ini/locomotor_ini.rs:223-241`, `.../ini/upgrade_ini.rs:56-60`,
-  `.../object_ini/ini_upgrade_module.rs:154-159`, `.../object_ini/ini_death.rs:126-130`,
-  `.../object_ini/ini_experience.rs:49-54`. A name is turned to its enum eight ways, three of which allocate a
-  copy a line, and `NONE` to absent by a closure in five files. Target: `IniLine::listed` and `IniLine::named`,
-  each enum a `const NAMED` table; `Appearance` and `ButtonCommand` read `Other` for a name not listed, as now,
-  and still fail on a line of no value.
-  Test: in `ini_text.rs`, `listed` finds `b` of `[("a", 1), ("B", 2)]` for the value `b` and gives
-  `NotListed { line }` for `c`; `named` gives `None` for `none` and `Some("X")` for `X`.
-- [ ] `apps/import/src/zero_hour/format/ini/fx_list_ini.rs:56-133`, `.../ini/creation_list_ini.rs:65-149`. The
-  two readers are one state machine written twice, each with a private `Open` enum that mirrors its nuggets.
-  Target: `IniLines::lists`; `FxListIni::read` calls `lists("fxlist", |_| false)` and `CreationListIni::read`
-  calls `lists("objectcreationlist", decal)`, each turning an `IniBlock` to its nugget by its own table; both
-  `Open` enums go; an unknown field stays an error for a particle nugget and passed over for a creation, as now.
-  Test: in `ini_text.rs`, a list with two nuggets and an inner block gives one `IniList` of two blocks, the inner
-  block's field among its nugget's; a stray `End`, an unclosed list, a head with no name and a line outside a list
-  give `StrayEnd`, `Unclosed`, `NoName` and `NotBlock` with their lines; both files' present tests pass unchanged.
-- [ ] `apps/import/src/zero_hour/format/ini/ini_text.rs:85`, `.../ini/roads_ini.rs:96-99`,
-  `.../ini/object_ini/mod.rs:213-218`, `apps/import/src/zero_hour/format/csf/string_table.rs:44`,
-  `apps/import/src/zero_hour/format/map/map_object.rs`. One-byte text is turned to a `String` by the same
-  expression in five places, and a map object's `template: Vec<u8>` again at each lookup. Target: `latin_1`;
-  `MapObject::template: String`; `ObjectIni::object` goes for `named`, `RoadsIni::road(&self, name: &str)`;
-  consumers `map_import/mod.rs:229`, `map_roads/mod.rs:69-74`, `:123`. Test: `latin_1(&[0x41, 0xE9])` is `"Aé"`.
-- [ ] `apps/import/src/zero_hour/format/ini/armor_ini.rs:123`, `.../ini/player_template_ini.rs:197`, three in
-  `.../ini/game_data_ini/tests.rs`, two in `.../ini/weapon_ini/tests.rs`. Seven assertions check `is_err()` where
-  the case and its line are known. Target: each names its variant and line, as `roads_ini.rs:207` does. Test: the
-  seven assertions, each as `assert_eq!(.., Err(IniError::NotListed { line }))` with the line its text gives.
-
-## Batch 96: One store for what every stage writes
-
-Area: The importer's conversion. Removes: R4, R2.
-
-Files: `apps/import/src/zero_hour/loss_log.rs`, `apps/import/src/zero_hour/dropped.rs`,
-`apps/import/src/zero_hour/import_loss.rs`, `apps/import/src/zero_hour/modifiers.rs`,
-`apps/import/src/zero_hour/stores.rs`, `apps/import/src/zero_hour/mod.rs`,
-`apps/import/src/zero_hour/game_write/mod.rs`, `apps/import/src/zero_hour/rules_package/mod.rs`, the `mod.rs` of each
-stage beside them, `session/client-files/src/effects_file/mod.rs`,
-`source/checks/zero-hour-check/src/import_check.rs`, `docs/design/09-zero-hour.md`
-Needs: Batch 14 (Identity before content in weapons and buttons); Batch 20 (A fault of one object is a drop cause)
-A new stage then cannot forget its losses, its modifiers' clash or its entry shape; it follows the two batches
-whose stage code it rewrites.
-- [ ] `apps/import/src/zero_hour/game_write/mod.rs:267-282`, `:362-367`, `:445-460`,
-  `apps/import/src/zero_hour/dropped.rs`. A stage reports a loss by one of seven carriers, and `write` wraps them
-  by twelve `extend` calls in an order that is not the stages', which `Imported`'s doc promises
-  (`apps/import/src/zero_hour/mod.rs:106-108`); each `Losses` removes repeats alone. Target: `LossLog` in
-  `Stores`; `Losses<C>` deleted. Test: `drop(a)`, `drop(b)`, `drop(a)` then `finish()` is `[a, b]`; the fixture
-  import's losses name its looks' before its maps' before its buttons'.
-- [ ] `apps/import/src/zero_hour/upgrade_import/mod.rs:158`. A dropped module's loss packs the object and the
-  module's class into one name by `format!`. Target: `ImportLoss::UpgradeModule`. Test: the case of a dropped
-  module expects its object, its class and its cause as three fields.
-- [ ] `apps/import/src/zero_hour/combat_import/mod.rs:127`, `apps/import/src/zero_hour/upgrade_import/mod.rs:46`,
-  `apps/import/src/zero_hour/contain_import/mod.rs:53`,
-  `apps/import/src/zero_hour/production_import/power_cast.rs:43`,
-  `apps/import/src/zero_hour/veterancy_import/mod.rs:53`, `apps/import/src/zero_hour/mover_import/mod.rs:56`,
-  `apps/import/src/zero_hour/second_life_import/mod.rs:24`, `apps/import/src/zero_hour/energy_import/mod.rs:34`,
-  `apps/import/src/zero_hour/propaganda_import/mod.rs:46`,
-  `apps/import/src/zero_hour/rules_package/mod.rs:431-501`. Nine write-only structs repeat fields of
-  `ModifierData`, and their clash is found last, after every other file is written, by a ten-way chain with a
-  label string for each source. Target: `ImportedModifier` and `Modifiers`;
-  a science's modifier is its power's, which `ScienceImport` inserts from production's, or an empty one. Test: an
-  upgrade and a science of one name give `ModifierClash` of that name, `Upgrade` and `Science`;
-  `ImportedModifier::default()` writes an empty table, and one of a tag alone writes `tags` alone.
-- [ ] `apps/import/src/zero_hour/rules_package/mod.rs:233-240`, `:394-400`, `:475-494`. The actions of five
-  sources merge by `collect`, where a second id replaces the first, under a `debug_assert!` that covers four of
-  them. Target: the decision *Actions merge by one checked insert*. Test: two sources of one id panic with "an
-  action id is one kind's".
-- [ ] `apps/import/src/zero_hour/production_import/mod.rs:157`, `apps/import/src/zero_hour/combat_import/mod.rs:181`,
-  `apps/import/src/zero_hour/upgrade_import/mod.rs:113`, `apps/import/src/zero_hour/propaganda_import/mod.rs:81`,
-  `apps/import/src/zero_hour/energy_import/mod.rs:47`, `apps/import/src/zero_hour/veterancy_import/mod.rs:81`,
-  `apps/import/src/zero_hour/contain_import/mod.rs:71`, `apps/import/src/zero_hour/science_import/mod.rs:92`.
-  Eight stages do one job through six shapes: a context struct, loose arguments, a sources struct,
-  `impl IntoIterator` once and `impl Iterator` four times for the types. Target: the entry of
-  `Stores`; `ProductionCx` holds `rules`, `names` and `stores`. No new test.
-- [ ] `apps/import/src/zero_hour/effects_import/mod.rs:186`, `apps/import/src/zero_hour/game_write/mod.rs:697`.
-  The effects file takes a copy of the sounds known when it is built, and `add_sounds` adds all of them again
-  later. Target: `EffectsImport::finish(self, sounds) -> Result<EffectsFile, EffectsError>` builds the file once;
-  `EffectsFile::add_sounds` (`session/client-files/src/effects_file/mod.rs:112`), then with no caller, is deleted.
-- [ ] `docs/design/09-zero-hour.md`. *The stages give a type's sections to one store* names the additions alone.
-  Target: it names the losses and the modifiers too.
-
-## Batch 97: A name is claimed once
-
-Area: The importer's conversion. Removes: R4, R3, R8.
-
-Files: `apps/import/src/zero_hour/name_book.rs`, `apps/import/src/zero_hour/error.rs`,
-`apps/import/src/zero_hour/upgrade_tag.rs`, `apps/import/src/zero_hour/portable_structure.rs`,
-`apps/import/src/zero_hour/import_name/mod.rs`, `apps/import/src/zero_hour/science_import/mod.rs`,
-`apps/import/src/zero_hour/combat_import/mod.rs`, `apps/import/src/zero_hour/upgrade_import/mod.rs`,
-`apps/import/src/zero_hour/propaganda_import/mod.rs`, `apps/import/src/zero_hour/effects_import/mod.rs`,
-`apps/import/src/zero_hour/sound_import/mod.rs`, `apps/import/src/zero_hour/veterancy_import/mod.rs`,
-`apps/import/src/zero_hour/production_import/mod.rs`, `docs/design/09-zero-hour.md`
-Needs: Batch 96 (One store for what every stage writes)
-It makes the clash of two folded names one check no stage can skip; `Stores` carries the book.
-- [ ] `apps/import/src/zero_hour/science_import/mod.rs:156`. **(suspected)** `ScienceIni` keys its sciences by
-  their exact names, and `if import.perks.contains_key(&perk) { continue; }` merges two that fold to one declared
-  name into the first, where every other kind fails the import. First step, the test: sciences `SCIENCE_Red-Guard`
-  and `SCIENCE_Red_Guard`, both needed, give one perk today. Target: `NameBook::sciences`. Test: the same input
-  gives `NameClash` of `NameKind::Science` with both originals.
-- [ ] `apps/import/src/zero_hour/combat_import/mod.rs:203`, `:335`,
-  `apps/import/src/zero_hour/upgrade_import/mod.rs:127`, `:174`,
-  `apps/import/src/zero_hour/effects_import/mod.rs:400`,
-  `apps/import/src/zero_hour/sound_import/mod.rs:202`.
-  Names of seven kinds are converted at some forty call sites of `ImportName::latin` and checked at six, by four
-  error shapes; an upgrade's name is converted in four files. Target: `Names::claim`; `ArmorName`, `UpgradeName` and
-  `WeaponName` leave `ZeroHourError`; the weapon insert, whose key now holds all that decides it, asserts. Test:
-  for each `NameKind`, two originals that differ in case, and two that differ in `-` against `_`, give
-  `NameClash` of that kind with both; one original claimed twice gives one name.
-- [ ] `docs/design/09-zero-hour.md`. No decision says where a name is converted. Target: the decision *A name is
-  claimed once*.
-
-## Batch 98: Types that state what the code knows
-
-Area: The importer's conversion. Removes: R3, R4.
-
-Files: `apps/import/src/zero_hour/imported_type/mod.rs` and its eight readers,
-`apps/import/src/zero_hour/road_buffer/junctions.rs`, `apps/import/src/zero_hour/mover_import/mod.rs`,
-`apps/import/src/zero_hour/production_import/mod.rs`, `apps/import/src/zero_hour/tests.rs`,
-`apps/import/src/zero_hour/combat_import/tests.rs`, `apps/import/Cargo.toml`
-Needs: Batch 96 (One store for what every stage writes)
-Small changes to files the earlier batches rewrote, so they follow them.
-- [ ] `apps/import/src/zero_hour/imported_type/mod.rs:64-97`, `:475-498`, `:664-687`, `:567`. One struct of some
-  twenty options, `leads: bool` and `projectile` holds three kinds, two built by constructors that set every
-  other field to `None`; a doc line of another field is glued to `places`' at `:567`. Target: `ImportedType` as
-  an enum. Test: a leader's object converts to `Leader` and a projectile's to `Projectile`.
-- [ ] `apps/import/src/zero_hour/road_buffer/junctions.rs:36-39`. `count: i32` of a road's end is also a mark,
-  `MET = -2`, `THREE = -3`, `FOUR = -4`. Target: `EndState`. No new test.
-- [ ] `apps/import/src/zero_hour/mover_import/mod.rs:106`. The damage threshold becomes a `Share` through its
-  decimal text, where `apps/import/src/zero_hour/format/game_float/mod.rs:10` rounds the `f32` itself; 0.1 gives
-  100,000,000 and 100,000,001 billionths. Target: `game_float::to_share`, the one conversion. Test: a threshold
-  of 0.1 gives the `Share` of 100,000,001 billionths.
-- [ ] `apps/import/src/zero_hour/production_import/mod.rs:421`, `:571`, `:634`. An action's message id is built
-  by the same `format!` three times. Target: one function of the id.
-- [ ] `apps/import/src/zero_hour/tests.rs:1797` and `apps/import/src/zero_hour/combat_import/tests.rs`.
-  `every_rate()` exists twice, and `DeclaredName::new(..).unwrap()` as four functions and seventeen closures.
-  Target: one of each in a `samples` module.
-- [ ] `apps/import/Cargo.toml:93`. serde's `rc` feature is listed and nothing serializes through a pointer.
-  Target: the feature leaves the line.
-
-## Batch 99: The written files are named, held and kept by one owner each
-
-Area: The importer's conversion. Removes: R4, R5, R6, R8.
-
-Files: `apps/import/src/zero_hour/converted_models.rs`, `apps/import/src/zero_hour/model_converter.rs`,
-`apps/import/src/zero_hour/model_writer.rs`, `apps/import/src/zero_hour/model_assets.rs`,
-`apps/import/src/zero_hour/mod.rs`, `apps/import/src/zero_hour/game_write/mod.rs`,
-`session/client-files/src/client_units/mod.rs`, `session/client-files/src/effects_file/mod.rs`,
-`session/package-disk/src/package_writer/mod.rs`, `session/package-disk/src/package_writer/kept_source.rs`,
-`session/package-disk/src/package_writer/tests.rs`, `docs/design/09-zero-hour.md`
-Needs: Batch 96 (One store for what every stage writes)
-It removes the second serialization and the read-back of every import, after the batch that rewrites the write.
-- [ ] `apps/import/src/zero_hour/game_write/mod.rs:767-793`. `write_models` serializes `ClientUnits` and
-  `EffectsFile` a second time and scans every string for one that parses as a path, so a file named by another
-  type is not written and fails at the client's load. Target: `ClientUnits::files` and `EffectsFile::files`.
-  Test: a units file of one model, one state animation and one wreck model gives those three paths; the pinned
-  fingerprint does not move.
-- [ ] `apps/import/src/zero_hour/model_converter.rs:44-50`, `apps/import/src/zero_hour/model_assets.rs:10-48`,
-  `apps/import/src/zero_hour/game_write/mod.rs:333-378`. The encoded files pass through three bundles under two
-  names, `Converter`'s public fields, `ModelReport` and `ConvertedFiles`, and neither they nor the parsed files
-  state a bound; about 0.33 GiB stays for most of the run and 0.7 GiB at the end of the looks (estimated).
-  Target: `ConvertedModels`, and the decision *The converted models stay in memory until the write*, once the
-  user chose; `ModelAssets` states its bound, one entry for each stem asked. Test: `take` of a held path gives
-  the file once and `None` after.
-- [ ] `apps/import/src/zero_hour/mod.rs:157-170`. The load check reads the manifest, the data, the scripts and
-  each of 150 maps' files back from the directory just written. Target: `WrittenPackage`, `KeptSource` and
-  `ModeRead::found`; a `StoreError` other than `Load` is the importer's own fault and panics. Test, in
-  `session/package-disk`: a writer of `manifest.toml`, `data/a.toml`, `map/m/map.toml` and `client/x.glb` gives
-  a source that reads the first three as written and `Missing` for the fourth, and
-  `PackageFiles::read(source)` has the writer's fingerprint; in the importer, the case of a package that does
-  not load on a map keeps `ZeroHourError::Load` of that map.
-- [ ] `docs/design/09-zero-hour.md`. Target: *The stages give a type's sections to one store* says the converted
-  models stay until the write.
-
-## Batch 100: Serde without rc
+## Batch 36: Serde without rc
 
 Area: The workspace. Removes: R7.
 
-Files: the 37 `Cargo.toml` files outside `source/crates/network` that give serde the `rc` feature, `.notes/ISSUES.md`
-Needs: Batch 57 (Script state owns its values); the networking plan's Server session state
-Once no serialized type holds a shared pointer, the switch that would hide the next one goes; last of the shared
-ownership work, as Cargo unifies the feature on for every crate while one manifest asks for it.
-- [ ] `capabilities/core/script/Cargo.toml:37`, `session/host/Cargo.toml:58` and the 35 other manifests that write
-  `serde = { workspace = true, features = ["derive", "rc", "std"] }`. The review found two serialized holders of a
-  shared pointer outside the network crates, `StateValue` with `StateDecl` and `SessionOffer`; with both changed,
+Files: the 44 `Cargo.toml` files of the workspace that give serde the `rc` feature, `.notes/ISSUES.md`
+Needs: Batch 18 (Server session state); Batch 35 (Script state owns its values)
+Once no serialized type holds a shared pointer, the switch that would hide the next one goes; one batch, as Cargo
+unifies the feature on for every crate while one manifest asks for it.
+- [ ] `capabilities/core/script/Cargo.toml:37`, `session/host/Cargo.toml:58`, `network/net/Cargo.toml:98` and the 41
+  other manifests that write `serde = { workspace = true, features = ["derive", "rc", "std"] }`. The review found
+  two serialized holders of a shared pointer, `StateValue` with `StateDecl` and `SessionOffer`; with both changed,
   `rc` serializes nothing, and while it is on a new `Arc` in a serialized type compiles, writes its value once for
-  each holder and reads back unshared. Target: `rc` removed from each of the 37; a type that then fails to compile
-  holds a shared pointer and is changed, never the feature restored. The networking plan removes it from its own
-  seven manifests. Test: the rule of *Rules the manifests keep*, which fails on a manifest that names the feature.
+  each holder and reads back unshared. Target: `rc` removed from each of the 44; a type that then fails to compile
+  holds a shared pointer and is changed, never the feature restored. Test: none of its own;
+  *Rules the manifests keep* adds the rule that fails on a manifest that names the feature.
 - [ ] `.notes/ISSUES.md`, Research, the item that begins "**Workspace.** 37 manifests outside
   `source/crates/network` enable serde's `rc` feature". Target: deleted with the item above.
 
-## Batch 101: Rules the manifests keep
+## Batch 37: Rules the manifests keep
 
 Area: The rules tests, the checks and the workspace. Removes: R4, R5, R8.
 
 Files: `test/rules/src/workspace.rs`, `manifest.rs`, `manifests.rs`, `bans.rs`, `every_rule.rs`
-Needs: Batch 100 (Serde without rc)
+Needs: Batch 36 (Serde without rc)
 Each manifest and configuration file is read once, by one walk that misses none.
 - [ ] `test/rules/src/workspace.rs:270-320`, `manifests.rs:321, 852`, `bans.rs:683, 803`. `source/Cargo.toml` and
   `source/clippy.toml` are each read twice and `.cargo/config.toml` by its rule; three constants state one bound.
@@ -9021,13 +8974,13 @@ Each manifest and configuration file is read once, by one walk that misses none.
   dependencies and dev-dependencies, an entry of `RULES`. Test: a sample `serde = { workspace = true, features =
   ["derive", "rc"] }` gives `"x: serde rc"`, and without `rc` gives none.
 
-## Batch 102: Rules that read syntax
+## Batch 38: Rules that read syntax
 
 Area: The rules tests, the checks and the workspace. Removes: R4, R8.
 
 Files: `test/rules/src/errors.rs`, `bans.rs`, `world.rs`, `cycles.rs`, `re_exports.rs`, `named_crates.rs`,
 `source_file.rs`, `file_findings.rs`, `manifests.rs`, `test_homes.rs`, `source/checks/zero-hour-check/src/lib.rs`
-Needs: Batch 101 (Rules the manifests keep)
+Needs: Batch 37 (Rules the manifests keep)
 Each rule a rename, an alias or a name in another crate slips past reads the tokens the crate already holds.
 - [ ] `test/rules/src/errors.rs:25-41, 119-134`. **Bug.** `writes_alone` sees an error only under the name `error`.
   Three lines write one alone under `problem`: `apps/client/src/view/unit_models/mod.rs:526, 572` and
@@ -9071,12 +9024,2411 @@ Each rule a rename, an alias or a name in another crate slips past reads the tok
   `findings` builds one `ParsedCode` and fills `analysis` from it; the float ban takes the root from
   `workspace.sources_of(krate)`.
 
-## Batch 103: Rules the documents keep
+## Batch 39: Distance in math
+
+Area: The deterministic core and the test harness. Removes: R2, R4.
+
+Files: `sim/math/src/distance.rs`, `sim/math/src/lib.rs`, `capabilities/core/values/src/{distance.rs, lib.rs}`,
+`capabilities/core/script/src/scripts/`, `capabilities/core/actions/src/`, `capabilities/combat/src/lib.rs`,
+`capabilities/production/src/`, `capabilities/core/units/src/units_api.rs`, `capabilities/vision/src/vision_api.rs`,
+`apps/import/src/zero_hour/`
+Needs: nothing
+One length type below every crate that measures; it stands early because later batches here and elsewhere take it.
+- [ ] `capabilities/core/values/src/distance.rs:8`. Three types hold "a number from 0": this one, `ScriptRadius` and,
+  bounded, `Radius`; `math` and `geometry` sit below it and state the rule in `debug_assert!`s. Target: `Distance` as
+  DATA gives it, in `campfire_math`; the file and its two lines of `values/src/lib.rs:17`, `:68` are deleted; each of
+  the 11 other files that name `campfire_values::Distance` imports `campfire_math::Distance`. Test:
+  `a_distance_is_from_0` moves with it unchanged: `read(-1)` gives "a distance is a number from 0" and
+  `read(1 << 40)` gives "1099511627776 is past what a number holds"; one case added,
+  `Num::from(Distance::new(Num::EPSILON).unwrap())` is `Num::EPSILON`.
+- [ ] `capabilities/core/script/src/scripts/script_radius.rs:12`. `ScriptRadius` is a second non-negative `Num`.
+  Target: `impl ScriptArg for Distance` in `distance_arg.rs`, `take` and `take_int` as today's; the 12 lines of
+  `view_api.rs`, `units_api.rs` and `vision_api.rs` name `Distance`; `lib.rs:69` loses the export. Test: the script
+  API's reference is written again with no change; the existing refusal case of a negative radius still gives
+  `ApiError::NegativeRadius`.
+
+## Batch 40: Checked draws and lengths
+
+Area: The deterministic core and the test harness. Removes: R1, R2, R6.
+
+Files: `sim/math/src/{rng/, num/mod.rs, vec3/mod.rs, tick_rate/mod.rs, direction/mod.rs}`, `sim/geometry/src/`,
+`sim/sim/src/{stable_id/mod.rs, due_index/mod.rs, match_rate/mod.rs}`, `sim/sim/tests/golden.rs`,
+`test/measure/src/run_cost.rs`, `capabilities/core/units/src/variation.rs`, each caller of the changed signatures
+Needs: Batch 39 (Distance in math)
+What a release build drops becomes a type or a check in every build, for whoever ships a package with a bad number.
+- [ ] `sim/math/src/rng/mod.rs:72`, `:105`; `sim/math/src/rng/split_mix64.rs:28`. **Bug.** `below` holds
+  `bound != 0` by `debug_assert!`; a release build returns 0 for a bound of 0, and `pick(0)` an index into nothing.
+  `Variation::draw` at `capabilities/core/units/src/variation.rs:43` passes a list's length. Target: the signatures
+  of *Draws with a bound*; `Variation::draw` takes `NonZeroU64::new(count)?`, its doc's "none for a type of no
+  variations"; the script API's `pick` builds its `NonZeroUsize` where it already refuses an empty list; each literal
+  bound of the callers in `sim/geometry/src/kernel_scene.rs`, `sim/sim/src/state_registry/internals.rs`,
+  `network/net-bytes`, `network/net-stack`, `network/net-emulator` and `apps/client/src/view/` is a named `const`.
+  Test: `Variation::draw` of a type with an empty list is `None`; the draws of the golden in `sim/sim/tests/golden.rs`
+  keep their digest.
+- [ ] `sim/math/src/rng/mod.rs:94` to `:98`. `chance_ratio` has no caller but `rng/bench.rs:86` and
+  `sim/sim/tests/golden.rs:153`. Target: deleted with both; the golden's digest moves and the commit says so.
+- [ ] `sim/geometry/src/metric/mod.rs:61`, `:72`; `placed/mod.rs:33`; `volume/mod.rs:18`, `:39`, `:48`;
+  `body_box/mod.rs:125`; `shape.rs:31`. A range, reach, height and growth are `Num`s with `debug_assert!(.. >= 0)`;
+  a release build computes with the negative number. Target: the signatures of *Lengths of geometry*, the asserts
+  deleted, `impl From<Radius> for Distance`; a caller passes the `Distance` it holds, and one that holds a computed
+  `Num` converts as *A negative range reaches nothing* says. Test: `Metric::order` with `Distance::ZERO` between two
+  touching circles is `Equal`; `Volume::new(base, Distance::ZERO).reaches(point, Distance::ZERO)` holds for a point of
+  the base and not for one a bit above.
+- [ ] `sim/geometry/src/cell_levels/mod.rs:38` to `:46`. The level is found by a loop whose only bound is the shift's
+  overflow, and `reach.to_bits() * 2` aborts a release for a reach past 2⁶² bits. Target: the closed form of DATA,
+  in `u128`, no loop and no assert. Test: for `base = MIN_BASE`, reaches of `−1`, `0`, `2²⁰`, `2²⁰ + 1`, `2²¹` bits
+  give levels 0, 0, 0, 1, 1; `Num::MAX` gives 43; a sweep of 0 to 2³⁰ by 2¹⁷ + 1 equals the loop kept in the test.
+- [ ] `sim/math/src/vec3/mod.rs:214`; `tick_rate/mod.rs:73`; `direction/mod.rs:35`; `num/mod.rs:124` to `:137`;
+  `sim/geometry/src/cell_key.rs:22` to `:24`; `sim/sim/src/due_index/mod.rs:90`; `test/measure/src/run_cost.rs:19`.
+  Seven contracts of public functions are `debug_assert!`s: in a release a negative step moves a unit away, `MIN.abs()`
+  is negative, a row past its bits writes its neighbour's, and a placeholder entity grows `places` to about 2³²
+  entries. Target: `assert!` in each, compound ones split; `Num::abs` matches on `i64::checked_abs` and panics on
+  `None`, and `Num::checked_abs`, which has no caller, is deleted; `RunCost::of` takes `NonZeroU64`. Test: one
+  `#[should_panic]` each with the assert's text for the step, the tick count, `MIN.abs()`, the row and the
+  placeholder.
+- [ ] `sim/sim/src/stable_id/mod.rs:69` to `:76`. **(suspected)** A second entity with a held `StableId` replaces the
+  first in `EntityIndex`, and only a `debug_assert!` says so; `From<StableNumber>` at `:40` makes an id from a plain
+  number. Whether a restore, a script or a replicated spawn can repeat an id is not established. First the test: two
+  spawns with one id panic with "is already in use". Target: `assert!`.
+- [ ] `sim/sim/src/match_rate/mod.rs:54` to `:68`, with `base/common/src/tick.rs` outside these crates.
+  **(suspected)** `window` and `cut` return `Ticks::new(u64::MAX)`, a value `Ticks`' own `Deserialize` refuses past
+  `LIMIT`, 2⁶², and `Tick::after` aborts on; `Tick::new` and `Ticks::new` take any `u64`. Whether a state type keeps
+  such a value is not established. First the test: `MatchRate::window(u64::MAX)` and `cut(u64::MAX)`, encoded,
+  decode again. Target: both return `Ticks::LIMIT`; the docs of `Tick::new` and `Ticks::new` name the two bounds, a
+  stored value at most `LIMIT` and a sum of two at most `2 · LIMIT`.
+
+## Batch 41: Script facts follow the script
+
+Area: The script host and the declarations. Removes: R8, R4, R9.
+
+Files: `capabilities/core/script/src/scripts/script_facts.rs` as
+`capabilities/core/script/src/scripts/script_facts/mod.rs`,
+`capabilities/core/script/src/scripts/script_facts/function_scopes.rs`,
+`capabilities/core/script/src/scripts/script_facts/walk.rs`, `capabilities/capabilities/tests/scripts/script_facts.rs`
+Needs: nothing
+It makes the first problem a package load reports the same on every machine, for package authors; it stands second as
+the partition's bug.
+- [ ] `capabilities/core/script/src/scripts/script_facts.rs:154-244`. **Bug.** The lists documented at `:38,:40,:46` as
+  "in the script's order" and `ctx_misuse`, "the first use" at `:55`, are filled in the order `AST::walk` visits the
+  functions, which is the order of a hash map whose hasher depends on the target's AES feature; the load check reports
+  the first entry of each, so one package names a different first problem on two machines. Every test keeps its facts in
+  one function, so none sees it. Target: `ScriptFacts::of` reads each node into the part of `FunctionScopes::place` and
+  appends the parts in order by `ScriptFacts::append`; the field docs say "each function's together, the functions by
+  where their bodies start". Test: a script of the functions `h`, `g`, `f`, `e`, `d`, `c`, `b`, `a` in that order, each
+  `fn x(ctx) { ctx.params.x; }` with its own name, gives `facts.params` equal to `["h", "g", "f", "e", "d", "c", "b",
+  "a"]`; a script whose first function is `fn h(ctx) { let ctx = 1; }` and whose seven later ones are `fn x(ctx) { let
+  kept = ctx; }` gives `ctx_misuse == Some(CtxMisuse::Bound)`.
+- [ ] `capabilities/core/script/src/scripts/script_facts.rs:752-762`. **(suspected).** `Scopes::place` takes the first
+  function, in the table's order, whose span holds a statement. The body of an expression closure has a span with no
+  end, so no statement is ever inside it, and the body of a block closure lies inside its enclosing function's span:
+  either way the statement is read with the enclosing hook's parameters, and a closure parameter named as a hook's is
+  checked as that hook's names. First step, the test: `fn on_timer(ctx, name, data) { let a = |name| name == "wave"; let
+  b = |name| { name == "dusk" }; }` gives `facts.compared == []`; today it is expected to hold `compared("name",
+  TimerId::NAMES, "wave")`. Target: `FunctionScopes::place` as DATA gives it. Test: the case above, and the same hook
+  with `if name == "wave" {}` after the two closures gives exactly that one compared name.
+- [ ] `capabilities/core/script/src/scripts/script_facts.rs:1-816`. One file holds the facts and their records, the
+  expression walk with its four private types, and the scopes: three responsibilities in 816 lines. Target: the three
+  files of LAYOUT, each item moved whole. Test: none, a move.
+
+## Batch 42: Gates and bounds
+
+Area: Actions and value types. Removes: R1, R2, R6, R9.
+
+Files: `capabilities/projectiles/src/projectile.rs`, `capabilities/core/actions/src/effect_list_book.rs`,
+`capabilities/core/actions/src/checked_action.rs`, `capabilities/core/actions/src/action_slots/mod.rs`,
+`capabilities/core/actions/src/action_slots/slots_mut.rs`, `capabilities/items/src/inventory.rs`,
+`apps/client/src/orders/mod.rs`, `apps/client/src/inventory_bar.rs`, `capabilities/core/values/src/track_id.rs`,
+`capabilities/core/values/src/relations.rs`, `capabilities/core/values/src/item_id.rs`
+Needs: nothing
+What a snapshot or a caller can hand the partition is refused where it enters, for a server that restores a match.
+- [ ] `capabilities/projectiles/src/projectile.rs:261-266`. **Bug.** The restore check of `Payload::Action` binds
+  `launch` to `..`, where an area's asks `has_launch` (`capabilities/areas/src/area.rs:99-103`); a snapshot's projectile
+  of a launch past the book restores and panics at `capabilities/core/actions/src/effect_list_book.rs:177` on its first
+  hit. Target: the check adds `launch.is_none_or(|launch| lists.has_launch(launch))`, with `EffectListBook` read as the
+  area reads it; `of` takes the launch by `.get(…).expect("a launch the restore checked")`. Test: in
+  `capabilities/capabilities/tests/projectiles/mod.rs`, `a_projectile_carries_the_launch_its_delivery_belongs_to`, a
+  projectile of `LaunchId::nth(n)`, `n` the count of the book's launches, fails `check` and one of `None` passes.
+- [ ] `capabilities/core/actions/src/action_slots/mod.rs:316-319`. **(suspected)** `first_of` gives 256 for a kind after
+  the last slot of a unit of 256 slots and panics on `u8::try_from`; a caller that asks for a kind the full unit holds
+  no slot of was not found. First the test: `ActionSlots::new` of 256 slots of kind 0, then
+  `first_of(SlotKind::new(1))`. Target: `first_of -> Option<u8>`, `None` there, `Some(0)` for kind 0; the callers
+  (`capabilities/items/src/inventory.rs:197,224,267`, `apps/client/src/orders/mod.rs:151`,
+  `apps/client/src/inventory_bar.rs:113`) return or draw nothing on `None`.
+- [ ] `capabilities/core/actions/src/action_slots/mod.rs:247-312,383`. `new`, `with_empty`, `with_granted` and `grant`
+  check no limit; past it `indexed()` drops slots silently and `slots_added` panics. Target: the asserts of
+  `ActionSlots::new` and `insert`. Test: a `with_granted` of one action onto 256 slots panics with the limit's message;
+  onto 255 it holds 256 and `indexed().count() == 256`.
+- [ ] `capabilities/core/actions/src/action_slots/mod.rs:22-24,361-407`. `SlotsMut` ties `action_slots` to its three
+  children in a cycle. Target: `SlotsMut` in a file of its own, as LAYOUT gives it, with `insert`, `granted`,
+  `set_action`, `swap` as `pub(super)` on `ActionSlots`. Test: none, a move.
+- [ ] `capabilities/core/actions/src/checked_action.rs:79-85`. The circle's arm walks back 2^-24 m a turn with no bound,
+  one exact reach test a turn. Target: the box's bisection for both shapes, the `match` on the shape gone. Test: in
+  `capabilities/capabilities/tests/abilities/reach.rs`, a caster of a circle of radius 1 and one of a box of half-extent
+  1 at the origin, range 5, a point at `(30, 0, 0)`: each clamps to exactly `(6, 0, 0)`; no golden of the Zero Hour
+  check moves.
+- [ ] `capabilities/core/values/src/track_id.rs:7-9`. `TrackId` derives `Deserialize` over any `u8`, while `at` and
+  `new` assert below 32 and `TrackSet` shifts by it. Target: the checked `Deserialize`. Test: 31 reads, 32 fails with "a
+  track is below 32".
+- [ ] `capabilities/core/values/src/relations.rs:71`. `set` guards `of != other` with `debug_assert_ne!`; a release
+  build stores a pair the type's own `Deserialize` refuses. Target: `assert_ne!`. Test: `set` of a default pair removes
+  it, and `between` of a team with itself is `Friendly` with no pair held.
+- [ ] `capabilities/core/values/src/item_id.rs:34`, `capabilities/core/actions/src/effect_list_book.rs:274`. The raw
+  constructor behind `internals` is `new` on six ids and `nth` on `ItemId` and `LaunchId`; `index` is `self.0 as usize`
+  on the ids of `u8` and `u16`, where `usize::from` is lossless. Target: `new` on both, 14 call sites renamed;
+  `usize::from(self.0)` in `ModifierId`, `ResourceId`, `TrackId`, `Tag`, `DamageKind`, `UnitType`, `Team` and
+  `SlotKind`. Test: none, a rename.
+
+## Batch 43: The pass owns the IO
+
+Area: Networking. Removes: R7.
+
+Files:
+`network/net-packets/src/{datagram_io,endpoint_runtime,endpoint_core,emulated_wires,close_packet_session,fixtures/plain_host}`,
+`network/net-socket/src/udp_io.rs`, `network/net-endpoint/src/{endpoint,packet_session_link,frame_wake}`,
+`network/net-emulator/src/{emulated_network,emulated_direction,link_conditioner,wire_clock}`,
+`network/net/src/udp_links.rs`, the endpoint tests and benches, `docs/design/11-net-stack/packet-session.md`
+Needs: Batch 22 (Establishment)
+This batch carries out packet-session.md, "The IO thread sends, planned". After *Establishment* (it adds
+`EndpointCore::stop`).
+- [ ] `network/net-packets/src/datagram_io.rs:27-52`, `network/net-socket/src/udp_io.rs:35-42,99,129-160,173`,
+  `network/net-packets/src/emulated_wires.rs:23-27,77-81`. `DatagramIo` is `&self` and `Sync` for a value one thread
+  drives: `UdpIo` holds `Mutex<Reads>`, `Mutex<Events>`, `Mutex<Vec<u8>>`, `EmulatedWires` a `Mutex<ByteArena>`, and
+  the frame's send and the IO thread's send wait on `joined` across every `sendmsg` of a batch (160 items at 2–5 µs,
+  0.3–0.8 ms, estimated). Target: `DatagramIo` with `&mut self` and `type Handle: IoHandle`; `Pass<Io>` owns the
+  IO; `UdpIo` and `EmulatedWires` hold no mutex but `EmulatedWiresHandle.added`.
+- [ ] `network/net-packets/src/endpoint_core/mod.rs:75-87,178,232,270-276` and readers `:281,317,650,668,684,727`;
+  setters `network/net-endpoint/src/endpoint/mod.rs:101,220,252,262-263`,
+  `network/net-packets/src/fixtures/plain_host.rs:67,110,143,150`. The core stores a clock eight call sites set; on
+  the OS clock `hand_over` and `take_over` read it once a link under the lock. Target: every `EndpointCore` entry
+  takes `now`; `EndpointTime` goes.
+- [ ] `network/net-packets/src/endpoint_runtime/mod.rs:26,43,49-51,85-88,131-137`,
+  `network/net-endpoint/src/endpoint/mod.rs:253`. `host_wake: OnceLock<Arc<Signal>>` is set on the line before its
+  only reader starts, and read under a second lock a hold. Target: `EndpointRuntime::run(origin, pass, host_wake)`,
+  `HoldRest.host_due`.
+- [ ] `network/net-packets/src/endpoint_core/mod.rs:102-109,549-560,622-630`. `Peer` holds its carry as `carrier:
+  Option<C>`, `carried: bool`, `mtu: usize`, builds `(Some, true, 0)` for a client, and is right only because both
+  hosts read the news before the hand-overs. Target: `Carry<C>`, `Peer.mtu` from the pass, `News::Linked.mtu`.
+- [ ] `network/net-endpoint/src/endpoint/mod.rs:53-57,244-262`. The driver is an `Option` filled at the first frame,
+  and the pass's scratch sits beside it whichever thread runs the pass. Target: `Driver::{Frame(Pass),
+  Thread(Worker)}`.
+- [ ] `network/net-packets/src/endpoint_core/mod.rs:36-40,66-70,206-215,441-453`, `establish.rs:82-91`. The routing
+  mode is stated three times; an establishment with a path check that hands over `route: None` makes a session no
+  datagram finds. Target: `Routes`.
+- [ ] `network/net-packets/src/fixtures/plain_host.rs:147-226` against
+  `network/net-endpoint/src/endpoint/mod.rs:126-244`. The frame's steps are written twice and already differ (the
+  engine hands a new server link over at once). Target: `Host<C>`, `EndpointRuntime::frame_start` / `frame_end`;
+  `PlainHost` and `EndpointHost` implement `Host` and hold no step of their own.
+- [ ] `network/net-endpoint/src/endpoint/mod.rs:206-244`,
+  `network/net-packets/src/endpoint_runtime/mod.rs:97-109,153-161`. The frame thread sends: a `sendmsg` a peer on the
+  frame (1.5–3 ms of a 16.7 ms tick at a thousand clients, the design's own figure), and `close` allocates a `Vec` a
+  call. Target: `frame_end` and `close` seal into the core's `outbound` and wake; the pass sends.
+- [ ] `network/net-emulator/src/emulated_network/mod.rs:34-39,89-98,194-200`, `emulated_direction.rs:51,75,87-109`. The
+  wire's time is three fields guarded by an `assert_eq!`, and a `Duration` in the API against an `Instant` inside,
+  four conversions in one file. Target: `WireClock`, `Instant` throughout.
+- [ ] `network/net-emulator/src/link_conditioner.rs:15-48`, `emulated_direction.rs:19-21,60-70,96-119`. Both wrap a
+  `LinkModelRun` and a `ReadyBuffer` and repeat admit-push-copy and pop-due. Target: `EmulatedDirection.queue:
+  LinkConditioner<Bytes>`, `Admitted`.
+- [ ] `network/net-endpoint/src/endpoint/tests.rs:452-468`. `a_stalled_app_keeps_its_link` sleeps 400 ms and passes
+  only if two threads were each scheduled within 200 ms. Target: both endpoints on a driven clock stepped past the
+  idle timeout; `a_real_clock_runs_the_pass_on_a_thread` keeps the OS clock's case.
+- [ ] `network/net-packets/src/endpoint_core/tests.rs:35-130,362-393`,
+  `network/net-packets/src/endpoint_runtime/tests.rs:103-130`, and `Bound` in net-endpoint's tests: five test
+  establishments spell six methods to vary one. Target: one scripted establishment in
+  `network/net-packets/src/fixtures` (what `unknown` establishes, what `poll` establishes, whether it checks paths,
+  the read cost).
+- [ ] `docs/design/11-net-stack/packet-session.md`: "The IO thread sends, planned" becomes the decisions *The pass
+  owns the IO*, *The endpoint core takes `now`* and *The frame holds the pass until a thread takes it* of this
+  proposal.
+
+## Batch 44: Link and connection lifecycle
+
+Area: Networking. Removes: R3, R4.
+
+Files: `network/net-link/src/{server,link_state}.rs`,
+`network/net-connection/src/{client_connection_plugin,server_connection_plugin,client,connection_state}`,
+`network/net-endpoint/src/endpoint/mod.rs` (`EndpointHost::linked`), `network/net-core/src/peer_id.rs`, callers of
+`Server`'s link list, `docs/design/11-net-stack/connection.md`
+Needs: Batch 43 (The pass owns the IO)
+After *The pass owns the IO* (`Host::linked`, `Host::moved`), for its PeerId item alone.
+- [ ] `network/net-connection/src/client_connection_plugin/mod.rs:82-94` against
+  `network/net-connection/src/server_connection_plugin/mod.rs:166-186`. **Bug.** `Disconnect` on a `ClientOf` waits
+  for `Last` "so that the packets sent this frame leave first"; on a `Client` it unlinks at once and
+  `Unlinked::on_insert` clears the queues, so a client's last payloads of the frame never leave. `Disconnecting` is a
+  state no code gives a client. Target: `ConnectionPlugin`'s one `Disconnect` observer and one `Last` system for both
+  sides. Test: a client sends and disconnects in one frame; the server receives the message.
+- [ ] `network/net-connection/src/client_connection_plugin/mod.rs:35-50`,
+  `network/net-connection/src/server_connection_plugin/mod.rs:58-92,115-143`, `client.rs:16-27`,
+  `network/net-link/src/server.rs:38-49`. A `LinkOf`'s lifecycle is driven by two plugins, one named for the other
+  side; the first state comes by a hook, a hook plus a system, and an observer that inserts the same value again; link
+  markers exclude each other in `on_insert`, connection markers in `on_add`. Target: `ConnectionPlugin`,
+  `ClientPlugin`, `ServerPlugin`; `exclusive<S>`; one observer a layer for the first state.
+- [ ] `network/net-link/src/server.rs:29-35,75-127`. `Server` is the marker and the relationship target, so `LinkOf`
+  implements `Relationship` by hand through `set_risky` and `collection_mut_risky`, a copy of Bevy's hook less one
+  line. Target: `Server`, `Links`, derived `LinkOf`.
+- [ ] `network/net-connection/src/server_connection_plugin/mod.rs:125-141`,
+  `network/net-endpoint/src/endpoint/mod.rs:164-169`. (suspected) A server link is named `PeerId::Address` of the
+  address it first came from, which a NAT rebinding makes untrue and a second client behind the same NAT can repeat:
+  `Connected::on_add` overwrites the first's `peer_map` entry. Target: `PeerId::Session`, `Host::moved` from
+  `Peer.told`. Tests: two sessions from one address, two peers in the map; a validated move writes `RemoteAddress` at
+  the next frame, once.
+- [ ] `docs/design/11-net-stack/connection.md`: add the decisions *`Server` is a marker and `Links` the relationship
+  target*, *The markers stay the one state; one hook excludes…* and *A move is not news* of this proposal.
+
+## Batch 45: The log sees every event
+
+Area: Files, packages and the base crates. Removes: R4, R8, R5.
+
+Files: `base/logging/src/{logging.rs,log_tap/mod.rs,log_tap/tests.rs,panic_log.rs,lib.rs}`,
+`base/log/src/json_layer.rs`
+Needs: Batch 16 (Workers bound their waits)
+What a console or a bug report reads of a run is complete: events before the tap, and the panic that ended it.
+- [ ] `base/logging/src/logging.rs:87-91`. **Bug.** The tap's `filter_fn` answer is cached a callsite
+  (`$CARGO_HOME/registry/src/<index>/tracing-subscriber-0.3.23/src/filter/filter_fn.rs:293-314`), so with no log
+  file a callsite the terminal refuses and that fired before `LogTap::start` is never seen by the tap. Target:
+  `LogTap::start`, `Logging::subscriber`. Test: through `Logging::subscriber` with no file, one `debug!` callsite of
+  a target the file's filter passes, hit once before `start` and once after: the taker holds exactly 1 record.
+- [ ] `base/logging/src/logging.rs:61-113`. No crate sets a panic hook (no `set_hook` or `take_hook` under
+  `source`), and the release profile aborts, so a panic's message never reaches the JSON file and the worker's
+  buffered lines are lost with it. Target: `PanicLog::install`, `Panicked`. Test: with a captured subscriber and a
+  stand-in stream, a thread that panics with "boom" logs one `Panicked` whose `message` is "boom" and whose `thread`
+  is the thread's name, and the stream holds its line when the hook returns.
+- [ ] `base/log/src/json_layer.rs:17-18`. Each line carries its leaf span as `span` and again in `spans`, an estimated
+  90 bytes a line of a server, formatted on the thread that logs. Target: `with_current_span(false)`. Test: a line
+  logged in a span parses with one entry in `spans` and no key `span`.
+- [ ] `base/logging/src/logging.rs:63-64`, `83-84`. Both filter variables are read and parsed twice, the second time
+  to copy a filter that is not `Clone`. Target: `LogFilters`. Test: none new.
+
+## Batch 46: Durable and secret writes
+
+Area: Files, packages and the base crates. Removes: R2, R4, R8.
+
+Files: `base/store/src/durable_file/{mod.rs,tests.rs}`, `base/store/src/secret_file/mod.rs`,
+`base/common/src/secret.rs`, `base/common/Cargo.toml`
+Needs: nothing
+A key file is the one place where a stray copy or a timing leak is a security defect.
+- [ ] `base/store/src/durable_file/mod.rs:128`. **Bug.** `SecretFile::create_new` and `replace` write through
+  `BufWriter`, which copies a key into a heap buffer it frees unzeroed, against the read side's promise at
+  `secret_file/mod.rs:27-30`. Target: `DurableFile::write_beside`, `create_temporary`. Test: `write_beside` into a
+  stand-in file records exactly one `write_all` of the bytes given.
+- [ ] `base/store/src/durable_file/mod.rs:42-61`. `write_with` and `write_case` repeat the rename, `named = true`
+  and `sync_dir`. Target: `DurableFile::name`. Test: a stale `.part` beside an old file, as a crash between the
+  temporary's sync and its rename leaves, is removed by the next write, and the old file reads whole before it.
+- [ ] `base/common/src/secret.rs:28-36`. `PartialEq` promises a time that does not depend on the bytes and rests on
+  `hint::black_box`. Target: `Secret` through `subtle::ConstantTimeEq`, `subtle` a dependency of `common`. Test:
+  equal, differing in the first byte and differing in the last byte give `true`, `false`, `false`.
+
+## Batch 47: Variations bound
+
+Area: Units, players and visibility. Removes: R2, R8.
+
+Files: `capabilities/core/units/src/variations.rs`, `capabilities/core/units/src/body_shape.rs`,
+`capabilities/core/units/src/error.rs`, `capabilities/capabilities/tests/units/mod.rs`,
+`apps/client/src/view/tests.rs`, `apps/client/src/view/unit_looks/tests.rs`,
+`docs/design/04-capabilities/00-overview.md`
+Needs: nothing
+Gives a spawn's room and a build's footprint a body every drawn variation fits.
+- [ ] `capabilities/core/units/src/variations.rs:37-45,51-79`. **Bug.** `bound` returns the variation of the greatest
+  bounding radius, which need not hold the others: a box 20 by 2 wins over a box 12 by 12, a box 6 by 6 over a
+  circle of radius 4. A script's spawn tests its room with that body (`capabilities/mode/src/mode_api.rs:680-690`),
+  so a wider draw spawns into a neighbour or a wall; that shipped data holds such a pair is assumed. Target:
+  `Variations::new`, `Variations::bound`, `BodyShape::covering`, `UnitTypeError::VariationBound`; `book` calls `new`
+  and maps its error by `BookError::rule`; the two client tests build with `new`. Test, extending the variations
+  test at `capabilities/capabilities/tests/units/mod.rs:774`: circles 1, 2, 3 give a circle of 3; boxes 20 by 2 and
+  12 by 12 give a box 20 by 12; a box 6 by 6 and a circle of 4 give a box 8 by 8; heights 1 and 3 give 3; a circle
+  of radius 2048 beside a box gives `Err(UnitTypeError::VariationBound)`, as a box 4096 by 4096 is past
+  `BodyBox::MAX_DIAGONAL`; no body gives `VariationCount(0)`.
+- [ ] `docs/design/04-capabilities/00-overview.md:104`. The decision reads "the largest of its variations, which
+  every variation fits", which no variation need satisfy. Target: "the least body that holds each of its
+  variations", with the pick by radius and the refusal at the load as its refused options.
+
+## Batch 48: A handle reads its modifier's spec by id
+
+Area: Stats, items and abilities. Removes: R1, R2, R7.
+
+Files: `capabilities/stats/src/{modifier_handle.rs,stats_column.rs,modifier_spec.rs,modifier_book.rs,error.rs,modifiers/mod.rs,lib.rs}`,
+`session/runner/tests/mode/modifiers.rs`, `capabilities/capabilities/tests/stats/{modifier_book,modifier_spec}.rs`
+Needs: nothing
+Holds a script's and a snapshot's stacks to the modifier's limit, and leaves package data one owner.
+- [ ] `capabilities/stats/src/modifier_handle.rs:145-153`, `modifiers/mod.rs:245-273`. **Bug.** The setter of `m.stacks`
+  refuses a negative value alone and `set_stacks` writes what it is given: `m.stacks = 99` on a modifier of `max_stacks
+  = 5` counts each per-stack change 99 times. Assumed: the limit binds a script's write. Target: the setter reads
+  `StatsColumn::with_spec(view, id, |spec| spec.max_stacks)` and fails with `StatsRefusal::StacksAboveMax`. Test: in
+  `session/runner/tests/mode/modifiers.rs`, `a_mode_applies_a_modifier_writes_its_handle_and_sees_it_end`, with
+  `blessing` given `max_stacks = 3`: `m.stacks = 3` holds 3, `m.stacks = 4` fails the call and the instance keeps its
+  stacks; `m.stacks = 4294967296`, which `u32::try_from` refuses and the setter names `NegativeStacks` today, fails
+  with `StacksAboveMax`.
+
+- [ ] `capabilities/stats/src/modifiers/mod.rs`, `SimComponent::check`. The check does not bound an instance's stacks.
+  Target: it refuses stacks above the spec's `max_stacks` of the world's `ModifierBook`. Test: in
+  `session/runner/tests/mode/restore.rs`, a snapshot whose instance of a modifier of `max_stacks = 3` holds 4 stacks is
+  refused.
+- [ ] `capabilities/stats/src/modifier_spec.rs:41,160`, `stats_column.rs:359,404,427`, `modifier_handle.rs:30,53`. Each
+  spec holds its schema by an `Arc` so that each handle can hold a clone, beside the view that reaches the book. Target:
+  `ModifierSpec.state: StateSchema`, `HandleSetup { of, view }`, and the state's reads and writes of
+  `modifier_handle.rs:160-190` through `with_spec`.
+- [ ] `capabilities/stats/src/modifier_book.rs:36-40,163-165,179-181`. Three `Arc`s and three `ptr_eq` for one book.
+  Target: `ModifierBook(Arc<ModifierTables>)`. Test: `capabilities/capabilities/tests/stats/modifier_book.rs`: a clone
+  is `same`, a book built again from the same data is not.
+
+## Batch 49: A sale has its rule
+
+Area: Stats, items and abilities. Removes: R4, R2, R8.
+
+Files: `capabilities/items/src/{shopping.rs,shop.rs,shop_data.rs,trade_orders.rs,inventory.rs,item_book.rs,item_books.rs,lib.rs}`,
+`capabilities/capabilities/tests/items.rs`, `test/test-packages/tests/items.rs`, `docs/design/04-capabilities/items.md`
+Needs: Batch 39 (Distance in math)
+Stops a sale from taking an item for nothing and from refunding spent uses.
+- [ ] `capabilities/items/src/trade_orders.rs:88-109`. **Bug.** `Sell` refunds `cost_in(shop.resource())`, 0 for an item
+  of another resource, and takes the stack; it reads `count` and never `uses`. Assumed: neither is meant. Target:
+  `Shopping::sale`, the order dropped on `None`. Test: in `capabilities/capabilities/tests/items.rs`,
+  `a_hero_buys_and_sells_at_its_shop_for_exactly_the_price_and_the_share`: an item of 300 gold sold at a shop that takes
+  wood stays in its slot and pays nothing; a stack of two three-use items of 150 at a share of 0.7, the top one used
+  once, refunds 105; a single used one refunds 0 and leaves.
+- [ ] `docs/design/04-capabilities/items.md`. No decision says what a shop buys back. Target: a bullet beside *A sale
+  returns an exact share*: *What a sale refunds*, with its refused options.
+
+- [ ] `capabilities/items/src/trade_orders.rs:51-69`. Each unit of each order reads its player's resources and notes its
+  inventory before the directive is known, so a swap is dropped in a match with no resources. Target: the `Swap` arm
+  first; the row and `inventory.note` after it. Test: in `capabilities/capabilities/tests/items.rs`, a swap in a match
+  whose mode declares no resources moves the stacks.
+- [ ] `capabilities/items/src/shop_data.rs:13-48`, `shop.rs:18,71-73`. A decode by hand to refuse a negative reach.
+  Target: `reach: Distance` in both, the derive on `ShopData`, `serves` passing `self.reach.get()`. Test:
+  `test/test-packages/tests/items.rs`, `every_flaw_of_the_items_fails_the_load_with_its_own_problem`: a reach of -1
+  fails with the distance's message.
+- [ ] `capabilities/items/src/item_books.rs`. `impl Items` in a file named after no type. Target: the file goes, as
+  LAYOUT places its two functions.
+
+## Batch 50: A flight and its state by kind
+
+Area: Combat, projectiles and interaction. Removes: R2, R3, R4, R8.
+
+Files: `capabilities/projectiles/src/{projectile_data.rs,projectile_spec.rs,projectile_books.rs,flight_state.rs}`,
+`capabilities/projectiles/src/{flights.rs,flying.rs,launching.rs,lib.rs,error.rs,projectiles_effect.rs}`,
+`apps/import/src/zero_hour/object_flight/mod.rs`, `capabilities/capabilities/tests/projectiles/*.rs`,
+`docs/design/04-capabilities/actions.md`, `docs/design/04-capabilities/combat.md`
+Needs: nothing
+One wrong damage and the two types that let a flight be said wrongly; the launch check of
+`capabilities/projectiles/src/projectile.rs:261` is not part of it.
+- [ ] `capabilities/projectiles/src/flights.rs:188-208`, `:402-407`, `:526-530`,
+  `capabilities/combat/src/attacks.rs:136-151`, `:182`. **Bug.** A homing flight keeps its launch height and ends
+  at `moved`; a curve and a steered flight end at their sphere's point, up to half their width from the volume they
+  met. The splash measures in space from that end, and the hit itself deals nothing: a flier above the radius, or a
+  unit met by a projectile wider than the radius, takes no damage from the shot that struck it. Target:
+  `TickFlights::end_on`, called by `homing`, `curve` and `steered` in place of their two `reach` calls; the end's
+  position is `targets.map().position(volume.center())` of `targets.volume_of(struck)`, the hit's stays. Test: in
+  `capabilities/capabilities/tests/projectiles/curves.rs` beside `:370`, a homing type of splash radius 5 fired from
+  the ground at a unit 20 m up deals its amount to it and to a unit 4 m beside it in the air, and nothing to a unit
+  on the ground under it; a shell of width 4 and splash radius 1 deals its amount to the unit it met.
+- [ ] `capabilities/projectiles/src/projectile_data.rs:19-32`, `:174-204`, `:291-298`,
+  `capabilities/projectiles/src/projectile_spec.rs:95-129`, `capabilities/projectiles/src/projectile_books.rs:32-38`,
+  `:91-99`. The section is `homing`, `curve`, `steer` and three fields of a straight flight alone, all public, read
+  back by tests of pairs of them; a literal passes by `build` to `expect("the decode bounds a projectile's width")`.
+  Target: `ProjectileData`, `FlightData`, `StraightData`; the importer's sites at
+  `apps/import/src/zero_hour/object_flight/mod.rs:72`, `:115`, `:178` call `new`. Test: the texts of the round trip
+  at `capabilities/projectiles/src/projectile_data.rs:722-728` write back unchanged and each reads to its
+  `FlightData` case; each mix of keys keeps its present error; `new` refuses a speed of 0.
+- [ ] `capabilities/projectiles/src/flight_state.rs:88-101`, `:112-135`,
+  `capabilities/projectiles/src/flights.rs:122-157`, `:351`, `:450`, `capabilities/projectiles/src/launching.rs:65-73`.
+  Three state cases serve four flights, so a line that lost a unit can be built, and four `panic!`s guard the
+  pairing; the arm `Homing | Line` of `take_shots` builds a homing flight for a line type. Target: `FlightState`
+  with its four structs; `fly` matches `(flight, state)` once, with one `unreachable!` arm; `is_homing` becomes
+  `homing`, `disjoint` becomes `lose_target`; the `Line` arm of `take_shots` panics as its neighbours do. Test:
+  `a_restored_curve_holds_its_points_and_its_state_within_them` and the checks at
+  `capabilities/capabilities/tests/projectiles/mod.rs:436-442` refuse each state of another kind than its flight.
+- [ ] `capabilities/projectiles/src/error.rs:90-104`, `capabilities/projectiles/src/projectiles_effect.rs:26-32`.
+  `ProjectilesRefusal::OtherFlight` tells a script's author that a curve flies at a unit and never names a steered
+  type, where `launch` takes a unit or a point for both. Target: the message "a homing projectile flies at a unit,
+  a curve or a steered one at a unit or a point, and a line projectile along a direction"; `Toward`'s doc names its
+  three cases. Test: `a_script_launches_a_projectile_only_in_the_form_its_type_flies` compares the message.
+- [ ] `docs/design/04-capabilities/combat.md`, `docs/design/04-capabilities/actions.md`. *An attack may splash* gains
+  the end at the struck unit's center; *A steer is a section like the curve* gains that the type holds one flight.
+
+## Batch 51: An order is announced where it is given
+
+Area: Production, progression and orders. Removes: R3, R4.
+
+Files: `capabilities/orders/src/{unit_order,unit_orders,orders_effect,attack_move,acquiring}.rs`,
+`capabilities/capabilities/tests/orders/mod.rs`
+Needs: nothing
+Makes a reset hold whichever path gives it; after the crashes, as it is a wrong state and no loss.
+- [ ] `capabilities/orders/src/orders_effect.rs:51-56`, `unit_order.rs:139-148`, `:203`, `unit_orders.rs:261-273`.
+  **Bug.** `OrdersEffect::apply` inserts `Resetting` only when `give` returns an order; a reset given during a
+  wind-down is held and returns none, and `release_held` later gives it with no mark, so the unit takes player orders
+  on its way home and its pools never fill. Target: `GivenOrder` and `announce`, called by the three callers of
+  `give`; the stale `expect` text at `:203` reads "a unit holds its spawn point". Test: beside
+  `tests/orders/mod.rs:1339`, a unit whose channel winds down for 3 ticks is ordered `ctx.order_reset()`: no
+  `Resetting` while the order is held; in the tick it is released the unit has `Resetting` and a player's move to it
+  drops as `NoUnit`; on arrival its pools are full and the mark is gone.
+- [ ] `capabilities/orders/src/attack_move.rs:22-25`, `:116-118`. `goal: Option<Vec3>` beside `stopped: bool` builds a
+  stop with no goal, which a snapshot may restore and which compares unequal to `NONE`. Target: the enum of DATA; its
+  encoding changes, so the pinned files are written again in this batch. Test: `walk_on` turns a standing
+  `Stopped { goal }` into `Walking { goal }` with a walk to `goal`, and a standing `Walking { goal }` into `None`;
+  each variant round-trips through the codec; `check` refuses a goal out of the world's bound.
+
+## Batch 52: Server messages and client state
+
+Area: The session: protocol, host, runner, bots, console. Removes: R1, R3, R4.
+
+Files: `session/host/src/{session_times.rs,client/join_state/,events/input_message_refused.rs}`,
+`session/protocol/src/session_log/error.rs`, `apps/server/src/command_line/mod.rs`,
+`network/net/src/sim_server/{mod.rs,door.rs}`, `test/net-harness/tests/prototype.rs`
+Needs: Batch 4 (Checked counts); Batch 18 (Server session state)
+It closes the last crash a server's message causes in a client and removes dead client state; after the two
+batches that edit `JoinState` and `messages/`.
+- [ ] `session/host/src/session_times.rs:8-12`, `session/host/src/client/join_state/mod.rs:569-570`. **Bug.**
+  `SessionTimes` derives `Deserialize` over two `Duration`s; a server's `grace` near `u64::MAX` s decodes, and after
+  a lost link `JoinState::retry` panics on `times.grace + times.restore_window`, each frame's call. Target:
+  `SessionTimes` of two `u32` of seconds; `--grace` and `--restore-window` are `u32`
+  (`apps/server/src/command_line/mod.rs:48-52,101-104`). Test: `SessionTimes::new(u32::MAX, u32::MAX).patience()
+  == Duration::from_secs(8_589_934_590)`; `retry` at `lost_at + 8_589_934_590 s` does not give up, and one second
+  later gives `Retry::GiveUp`.
+- [ ] `session/host/src/client/join_state/mod.rs:58-60,223,227-231,419-422`. `JoinState.player_slot_picks` is
+  copied from each offer and read by no code but two assertions of `join_state/tests.rs:139,146`; it also outlives
+  the session it came from. Target: the field, `player_slot_picks()` and the two assertions are deleted.
+- [ ] `session/host/src/events/input_message_refused.rs:8-13`, `network/net/src/sim_server/mod.rs:438-442`.
+  The event carries the rendered text of an `InputError`, where `JoinRefused` carries its enum. Target:
+  `InputMessageRefused { error: InputError }`. Test: the event's round trip holds `InputError::BadSignature`, and
+  `test/net-harness/tests/prototype.rs:195-196` compares the case.
+
+## Batch 53: The client's start
+
+Area: The client's UI and the small apps. Removes: R3, R4, R7.
+
+Files: `apps/client/src/lib.rs`, `connection.rs`, `client_module.rs`, `client_packages.rs`, `apps/client/tests/console.rs`
+Needs: nothing
+A client that cannot start says why over its console, and a window's end cannot be built wrong.
+- [ ] `apps/client/src/lib.rs:101-114`. **Bug.** The console opens after the mode's load, the bot's script, the
+  key and the role, so each of their failures ends the client before its opening line; the server opens it first
+  (`apps/server/src/main.rs:77-81`). Target: `ConsoleStdio::open` right after `Args::try_from`. Test:
+  `tests/console.rs` starts `CARGO_BIN_EXE_campfire-client` with `--console stdio`, a local match and a mode
+  directory that does not exist: the first line of its output is `Output::opening(GameRole::Client)`, a later line
+  is an `Output::Event` of level `Error`, and its exit code is 1.
+- [ ] `apps/client/src/client_module.rs:112-116`, `:263-267`, `:304-313`, `lib.rs:118-121`. `local` and `data`
+  are two `Option`s for three cases; a pace with no data selects the report's plugin and panics in it. Target:
+  `WindowKeeps` with its data, `Connection::keeps`, `WindowCx::keeps`; `Connection::pace` deleted. Test: the
+  list's test takes each of the three `WindowKeeps`: `LocalKeys` joins `Local` alone, `Report` joins `Remote` and
+  `Local`.
+- [ ] `apps/client/src/client_packages.rs:8-21`. `Arc<Texts>` and `Clone` serve no second holder. Target:
+  `texts: Texts`, no `Clone`. Test: none, a type change the build checks.
+
+## Batch 54: Stated sizes
+
+Area: The importer's file formats. Removes: R1, R6, R8.
+
+Files: `apps/import/src/zero_hour/format/ref_pack/mod.rs`, `.../ref_pack/error.rs`, `.../map/map_file/mod.rs`, `.../map/map_file/tests.rs`, `.../map/error.rs`, `.../map/map_object.rs`, `.../big/big_archive.rs`, `.../big/error.rs`, `apps/import/src/zero_hour/install/tests.rs`, `docs/design/09-zero-hour.md`
+Needs: nothing
+A hostile map or archive cannot ask for gigabytes; third, as it needs a file of megabytes where the first needs a
+hundred bytes.
+- [ ] `apps/import/src/zero_hour/format/map/map_file/mod.rs:163-187`,
+  `apps/import/src/zero_hour/format/ref_pack/mod.rs:13-84`. **Bug.** `b"EAR\0" => ref_pack::decode(stream)` has no
+  limit but the stream's own header and the zlib arm's limit is the file's own `u32`; a 16 MiB stream of
+  four-byte copies writes 4 GiB (estimated, 1,028 bytes a command) before `PackedSize` is compared. Target:
+  `MOST_UNPACKED_BYTES`, `MapReadError::Unpacked`, `decode(stream, len)` with `RefPackError::Header`, one reserve
+  of `len`. Test: a header size of `64 << 20` plus 1 gives `Err(MapReadError::Unpacked { len })` for both tags;
+  `decode(&stream, 4)` of the present test's stream, whose header says 5, gives `Header { stated: 5, len: 4 }`;
+  its present `TooLong(4)` and `TooShort { written: 5, len: 9 }` cases pass with `len` given as the header's.
+- [ ] `apps/import/src/zero_hour/format/big/big_archive.rs:34-44`. The header is read twice and its length is
+  bounded only by the archive's, so an archive may have itself read whole into memory. `ArchiveError::NotAscii` is
+  asserted nowhere. Target: `MOST_HEADER_BYTES`, `ArchiveError::Header`, the list read once from `HEADER`. Test: in
+  `install/tests.rs`, beside the three present cases, a header length of `16 << 20` plus 1 gives
+  `ArchiveError::Header { len }` and a path of byte `0xE9` gives `ArchiveError::NotAscii`.
+- [ ] `apps/import/src/zero_hour/format/map/map_object.rs:167-183`. `normalized` steps by one turn until a step
+  no longer changes the bits: about 10^7 steps for an angle near 2^26 (estimated). Target: `MOST_TURNS`; `None`
+  past it, as for an angle no turn moves. Test: `normalized(33.0 * 2π)` is `None`; `normalized(31.25 * 2π)` equals
+  the 31 subtractions done in `f32`; the present cases pass.
+- [ ] `docs/design/09-zero-hour.md`. No decision states the bounds. Target: a bullet "A size a file states has a
+  named bound" with the three values and their derivations. Test: the `rules` test of citations passes.
+
+## Batch 55: What the gate and CI hold
+
+Area: The rules tests, the checks and the workspace. Removes: R8.
+
+Files: `source/checks/xtask/src/lanes/mod.rs`, `lanes/tests.rs`, `source/rust-toolchain.toml`, `source/Cargo.toml`,
+`docs/design/02-engine-core.md`, `AGENTS.md` at the repository's root
+Needs: nothing
+A stale lockfile and a broken document fail before they reach the main branch.
+- [ ] `source/.cargo/config.toml:11`, `source/checks/xtask/src/lanes/mod.rs:64-71, 204-211`. **Bug.** The workflow
+  runs `cargo xtask gate`; the alias's `cargo run` has no `--locked` and writes a stale `Cargo.lock` up to date before
+  the xtask starts, so every inner `--locked` step passes and a manifest committed without its lockfile passes CI.
+  Target: `Lanes::lockfile`, first in `gate` and in `check` where `ci`. Test: in `lanes/tests.rs`, CI's gate names
+  start `["lock", "fmt", "lint", ...]`, the step's line is `git diff --exit-code -- Cargo.lock`, and a local gate
+  holds no `lock`.
+- [ ] `AGENTS.md`, Checks. Nothing runs the document rules for a change to documents or notes alone, so such a
+  commit can break the gate, as two did. Target: one sentence after the table: a change to a document, a note or a
+  manifest alone ends with `cargo xtask test the_workspace_keeps_every_rule`.
+- [ ] `source/rust-toolchain.toml`. The pin is `beta-2026-10-14`, past the date 02-engine-core.md, *A dated beta
+  until stable 1.100, planned* gives for the move, and no plan step holds it. Target: the channel becomes the stable
+  1.100 release, the decision loses "planned" and its date, and until then `.notes/ISSUES.md`, Ready, holds:
+  "**Toolchain.** `source/rust-toolchain.toml` pins a dated beta past the date the design gives for stable 1.100."
+- [ ] `source/Cargo.toml:421-424`. `[workspace.lints.rustdoc]` sets lints only rustdoc runs, and
+  02-engine-core.md, *No docs lane* says no task runs it. Target: the table is deleted.
+
+## Batch 56: The Zero Hour check's bench and plays
+
+Area: The rules tests, the checks and the workspace. Removes: R4, R7.
+
+Files: `source/checks/zero-hour-check/src/bench.rs`, `match_play.rs`
+Needs: nothing
+A stale import fails the bench with its reason, and a play borrows what its session owns.
+- [ ] `source/checks/zero-hour-check/src/bench.rs:103-113, 148-154`. **Bug.** `and_then(Result::ok)` turns every
+  error of `ModePackages::at` into "no import", so an import that no longer loads ends the bench with no case and
+  no error. Target: `DirEntries::read` of the packages' directory decides: `ReadError::Missing` calls `skipped()`,
+  and any load error after it panics with `ErrorReport::of(&error)`, a bench binary's one way to fail. Test: a
+  private `fn import_held(dir: &Path) -> bool` over a `TestDir`: false for no directory, true for an empty one.
+- [ ] `source/checks/zero-hour-check/src/match_play.rs:2, 98, 278`. `books: Arc<Books>` counts a pointer the play
+  already borrows. Target: `books: &'p Books`, from `packages.load_books()`; `use std::sync::Arc` goes.
+- [ ] `source/checks/zero-hour-check/src/match_play.rs:200-223, 244-268`. `AgainstAmerica::play` and
+  `BaseStarts::play` end in the same six lines, where the order of the two errors is the rule. Target:
+  `MatchPlay::play`; `BaseStarts::play` gives it `|play, _| steps(play)`.
+
+## Batch 57: Progress as one aim and strict transitions
+
+Area: Actions and value types. Removes: R2, R3.
+
+Files: the four files of `capabilities/core/actions/src/action_slots/action_progress/`,
+`capabilities/combat/src/attacks.rs`, `capabilities/abilities/src/channels.rs`,
+`capabilities/capabilities/tests/abilities/timing.rs`, `capabilities/capabilities/tests/combat/mod.rs`,
+`sim/sim/src/state_registry/mod.rs`
+Needs: Batch 42 (Gates and bounds)
+The unit's action state cannot hold what its restore refuses, and a wrong transition is seen; after the gates, as both
+rewrite `action_slots`.
+- [ ] `capabilities/core/actions/src/action_slots/action_progress/mod.rs:42-49,453-538,735-749`. Four options carry one
+  aim, and their three rules live in the restore check and two `debug_assert!`s, so a release build can store a turret
+  target beside an attack target. Target: `Aiming`, `AimedAt`, `PreAttack` without `target`;
+  `capabilities/combat/src/attacks.rs:507` compares the slot alone and `:527` passes no target;
+  `StateRegistry::DATA_VERSION` rises by one, as the bytes of `actions.progress` change. Test: in the new test file,
+  from each of no aim, `Attack(a)` and `Turret(a)`: `set_attack_target(Some(b))` clears weapon and pre-attack and
+  cancels an attack in its windup; `set_attack_target(Some(a))` over `Turret(a)` keeps both; `set_turret_target(None)`
+  over `Attack(a)` changes nothing; `set_turret_target(Some(b))` over `Attack(a)` panics.
+- [ ] `capabilities/core/actions/src/action_slots/action_progress/mod.rs:96-205`. `schedule`, `approach`, `charge` and
+  `release` do nothing in the wrong state, and `schedule` still makes the unit due. Target: the panics of
+  `ActionProgress`; `charge` private. Test: `approach` with nothing under way panics; a charge from tick 10, full at 40,
+  released at 25 starts with `charge == Some(Num::HALF)`, unreleased at 39 it stays a charge and at 40 it starts with
+  `Some(Num::ONE)`; one from 10, full at 13, released at 11 gives `Num::from_bits(5_592_405)`.
+- [ ] `capabilities/core/actions/src/action_slots/action_progress/mod.rs:360-395`,
+  `capabilities/abilities/src/channels.rs:177,267,288-294`. The caller reads the rule's tick and hands it in. Target:
+  `step_channel(now, book, dues)`; `Channeling::channel_tick` goes. Test: a channel with `next == ends == 5` stepped at
+  5 ticks once and ends; a wind-down until 7 stepped at 6 stays and at 7 ends.
+- [ ] `capabilities/core/actions/src/action_slots/action_progress/mod.rs:292-297`. **(suspected)** `cut` writes
+  `self.interrupted` over a cut that waits; a second channel cut before the step of the same tick would lose the first
+  `on_interrupt`. First the test, in `capabilities/capabilities/tests/abilities/timing.rs`: unit X channels A, in one
+  tick takes an order of an instant channel B that damage cuts, and unit Y, of the higher id, resolves a cast that
+  damages X; `on_interrupt` must run for A and for B. If it runs once: `interrupted` becomes two places, `cut` fills the
+  first free and asserts one is, and `ChannelStep::interrupted` gives both in order, the bound being one cut from Inputs
+  and one from the Cast set a tick.
+- [ ] `capabilities/core/actions/src/action_slots/action_progress/mod.rs:549-613`. No test moves the four holders of a
+  slot index. Test: with an order of slot 1, weapon 0, a pre-attack of slot 2 and a cut channel of slot 1,
+  `slots_added(1, 2)` gives 3, 0, 4, 3; `slots_swapped(1, 2)` gives 2, 0, 1, 2; `slot_emptied(1)` ends the order and
+  keeps the rest.
+
+## Batch 58: An attack keeps its start
+
+Area: Combat, projectiles and interaction. Removes: R1, R2.
+
+Files: `capabilities/core/actions/src/in_progress.rs`,
+`capabilities/core/actions/src/action_slots/action_progress/{mod.rs,progress_dues.rs}`,
+`capabilities/combat/src/attacks.rs`, `capabilities/capabilities/src/match_probe/mod.rs`,
+`capabilities/production/src/activity.rs`, `apps/client/src/view/slot_shots/mod.rs`,
+`capabilities/capabilities/tests/combat/mod.rs`, `docs/design/04-capabilities/combat.md`
+Needs: Batch 57 (Progress as one aim and strict transitions)
+A wrong cooldown or an abort for a weapon learned during its windup; apart, as it changes a type of `core/actions`.
+- [ ] `capabilities/combat/src/attacks.rs:541`, `:756`,
+  `capabilities/core/actions/src/action_slots/action_progress/mod.rs:212-220`, `:678-686`. **Bug.** The start
+  schedules by the windup of the rank then; the strike computes `resolves_at.get() - values.windup.get()` with the
+  rank now, which `LearnOrders::learn_ranks` may have raised: the weapon is ready early or late by the difference,
+  and the subtraction underflows in the first ticks of a match. The restore's test of `resolves_at` against the
+  present windup refuses the same legal state. Target: `InProgress::Attack` with `started`; `strike` reads
+  `InProgress::started`; `fits` tests `started <= resolves_at`; the other sites that match the variant add `..`.
+  Test: a weapon of a 30-tick period and windups of 2 and 10 ticks by rank, begun at tick 0 and learned at tick 1,
+  strikes at tick 2 and is ready at tick 30, where today it aborts; with windups of 10 and 2 it strikes at tick 10
+  and is ready at tick 30, where today it is ready at tick 38; `every_combat_type_is_state_and_restores` refuses
+  `started` past `resolves_at`.
+- [ ] `docs/design/04-capabilities/combat.md`. *The chosen weapon is the attack's* gains that the attack keeps its
+  start, with the options refused above.
+
+## Batch 59: Restore and role checks
+
+Area: Units, players and visibility. Removes: R4, R8.
+
+Files: `capabilities/core/players/src/player.rs`, `capabilities/core/values/src/team.rs`,
+`capabilities/core/units/src/units.rs`, `capabilities/capabilities/tests/players.rs`,
+`capabilities/capabilities/tests/units/mod.rs`
+Needs: nothing
+Closes two holes a later module would inherit; each is one line once its test shows it.
+- [ ] `capabilities/core/players/src/player.rs:44-48`. **(suspected).** A player's `Team` is state on its entity and a
+  row of the names' teams; `Player::check` compares the id, the slot and the kind, and `Team::check` returns `true`,
+  so a snapshot whose player holds another team passes, and vision fills that player's sight by the entity's team.
+  First the test: in a match of two teams, insert the other team on the player of slot 0, take a snapshot, restore
+  it into a fresh match; the restore must fail, naming `players.player`. Target: `Player::check` holds
+  `world.get::<Team>(entity).is_some_and(|&team| names.plays_for(self.0, team))` in place of `has_player`; the
+  comment at `capabilities/core/values/src/team.rs:60` names `players`, which declares the host.
+- [ ] `capabilities/core/units/src/units.rs:216`. **(suspected).** `end_lifespans` is installed by `cx.scripted`, so a
+  match of `Role::Rules` fills the due index and never ends a timed life; today only a script's effect gives one.
+  First the test: `a_timed_life_ends_with_the_tick_before_its_end_also_after_a_restore` runs its `lived` over
+  `units_match()` and over `Match::builder(&[]).role(Role::Rules)`, each expecting `[true, true, false, false]`.
+  Target: `cx.server(UnitsSystems::End, UnitTicks::end_lifespans)`.
+
+## Batch 60: One route adds a modifier
+
+Area: Stats, items and abilities. Removes: R4, R9.
+
+Files: `capabilities/stats/src/{modifier_adds.rs,stats_effect.rs,stats_call.rs,lib.rs,carried_mut.rs}`,
+`capabilities/capabilities/tests/interaction/riding.rs`
+Needs: Batch 33 (A hold joins by its own operation)
+Gives a script's add and a research's add one rule of which units take it.
+- [ ] `capabilities/stats/src/lib.rs:472-499`, `modifier_adds.rs:57-89`. **(suspected)** `Stats::add_modifier` tests
+  `Dead` alone and allocates its shares; `HeldModifierAdds::add` queries `(Without<Dead>, Allow<Unpredicted>)`, which by
+  Bevy's default filters skips a `Disabled` carrier. First step, the test that shows it: in
+  `capabilities/capabilities/tests/interaction/riding.rs`, a rider given one modifier by `Stats::apply_unending` and
+  another by a script's `ctx.add_modifier` holds both or neither. Target: `HeldModifierAdds` a scratch resource declared
+  at `lib.rs:305-306`, its query allowing `Disabled`; `Stats::add_modifier` by `resource_scope`; `StatsEffect::apply_by`
+  loses its `adds` parameter and `StatsCall` its field. Test: the rider holds both.
+- [ ] `capabilities/stats/src/lib.rs:460-525`. `purge`, `remove_modifier` and `write_handle` each wrap `entity_of` and
+  `CarriedMut::with`, in the crate root their callers are listed by. Target: `CarriedMut::with_unit`, called from
+  `stats_effect.rs` and `stats_call.rs`; `purge` reads the book's tags through a clone of the one `Arc`.
+
+## Batch 61: The server and a prediction share a cast
+
+Area: Stats, items and abilities. Removes: R4, R2, R8.
+
+Files: `capabilities/abilities/src/{cast_reads.rs,casts.rs,channels.rs,toggles.rs,lib.rs,abilities_api.rs,error.rs}`,
+`capabilities/core/actions/src/{action_call.rs,in_progress.rs,action_slots/action_progress/mod.rs,action_slots/slot_times.rs}`,
+`capabilities/capabilities/tests/abilities/{casts,timing}.rs`, `docs/design/04-capabilities/actions.md`
+Needs: Batch 57 (Progress as one aim and strict transitions)
+Keeps a client's predicted cast the server's; last, as it meets the combat part in `core/actions`, where a strike's
+rank is recorded: the second of the two to land rebases on the first.
+- [ ] `capabilities/abilities/src/casts.rs:188-206,386-405,556-576`, `channels.rs:165-185,255-274`. The checks of a cast
+  are assembled three times and a channel's step twice. Target: `CastReads`, `ChannelRead`. Test: in
+  `capabilities/capabilities/tests/abilities/casts.rs`, one table of casts (a stunned caster, a dead one, a cost beyond
+  the pool, a target that died) run through a scripted match and through a match without scripts, each row with one
+  expected progress and cooldown.
+- [ ] `capabilities/abilities/src/casts.rs:231-232,576,453`. **(suspected)** A started cast records no rank, and its
+  resolve reads the slot's: a rank learned in the windup gives the cast the new rank's cost, cooldown and script params.
+  First step, the test that shows it: in `capabilities/capabilities/tests/abilities/timing.rs`, an ability of cooldowns
+  10 s and 6 s and costs 50 and 80, started at rank 1, its rank learned in its windup, its caster holding 60 mana.
+  Target: `StartedOrder.rank`, `CheckRank`; the test then expects the cast to resolve, 50 paid, ready 10 s after. Also a
+  sentence in actions.md under the decision that holds a channel's rank.
+- [ ] `capabilities/abilities/src/toggles.rs:47-51`. The units with a toggle on are kept in a `Local`. Target:
+  `ToggledOn`, declared by `d.cache` in `lib.rs`. Test: the tests of the toggles in
+  `capabilities/capabilities/tests/abilities/timing.rs` hold.
+- [ ] `capabilities/abilities/src/abilities_api.rs:63-65`, `error.rs:20`. `add_charge(unit, id)` names an action `id`
+  where `cut_cooldown(unit, action, ms)` names it `action`, and a comment says `ctx.charge` for `charged`. Target:
+  `&["unit", "action"]`, which changes the generated reference and no call; the comment takes the name.
+
+## Batch 62: Scene names resolved once
+
+Area: The client's view. Removes: R3, R5, R7.
+
+Files: `apps/client/src/view/unit_looks/`, `apps/client/src/view/unit_models/`, `apps/client/src/view/look_states/`,
+`apps/client/src/view/effects/mod.rs`, `apps/client/src/view/effects/muzzle_flashes/mod.rs`,
+`apps/client/src/view/shot_dress.rs`, `apps/client/src/build_preview.rs:210-211`
+Needs: nothing
+Removes the name walks, allocations and archetype moves a battle pays at every state change of every firing unit;
+second, as the effects' batches read barrels by place.
+- [ ] `apps/client/src/view/unit_looks/mod.rs:890-935`, `apps/client/src/view/look_states/draw_show.rs:379-388`,
+  `apps/client/src/view/unit_models/mod.rs:415-452,690-692`. Each model of each state owns a name list, and "same list"
+  is `Arc::ptr_eq`, so every kept model of every state change takes `Redress` on and off (two archetype moves), walks
+  its whole scene comparing names, allocates three vectors and queues two commands a hidden node: hundreds of walks a
+  second for 100 firing units (estimated). Target: `LookScenes`, `LookModel`, `LookNodes`, `Dressed`, `NamedNodes`,
+  `redress` as DATA gives them; `ShowCx::swap` inserts `held_nodes` alone; the four callers of `bundle` pass a
+  `ModelSpawn`. Test: replace the two `Redress` assertions (`apps/client/src/view/unit_models/tests.rs:175`,
+  `apps/client/src/view/look_states/tests.rs:128`) by one: a kept model across two states of one scene that hide
+  `["A"]` then `["B"]` keeps `Dressed.nodes` equal, and exactly the nodes of `A` and `B` change `Visibility`; two looks
+  of one file share one `SceneId`; a 257th name of a scene is logged and masks nothing.
+- [ ] `apps/client/src/view/effects/mod.rs:715-732`, `apps/client/src/view/effects/muzzle_flashes/mod.rs:44-70`,
+  `apps/client/src/view/unit_models/mod.rs:373-384`, `apps/client/src/view/look_states/draw_show.rs:391-392`. Each shot
+  walks its model's tree up to twice by name, and a kept model at a bone is given a new `AtBone` at each state change,
+  which searches its host again. Target: `StateBarrels`, `BarrelAt`, `FlashAt`, `AtBone` as DATA gives them;
+  `MuzzleFlashes::show(&mut self, nodes: &[Entity], until: Duration, visibilities: &mut Query<&mut Visibility>)`;
+  `MatchEffects::bone`, both `open` scratch lists and `FlashParts` go. Test: a shot of a barrel whose bone and flash
+  are places 3 and 5 of its scene plays at `nodes_at(3)[0]` and shows every node of `nodes_at(5)`; a kept model at a
+  bone keeps `BoneNode::At` across a state change of a kept host.
+- [ ] `apps/client/src/view/unit_models/mod.rs:340-353`, `apps/client/src/view/unit_looks/mod.rs:926-927`.
+  **(suspected)** `dress` writes the root's whole `TurretNodes` from the model it dresses, so a look whose angle node
+  is in one model and pitch node in another keeps the pair of the model dressed last, and a state that replaces the
+  turret's model leaves the root naming despawned nodes. First step, the test, in the tests of `unit_models`: a look of
+  two models, `Turret` in the first and `Barrel` in the second, and an aim of 90° and 10°: both nodes turn; then a
+  state whose model holds neither: no `TurretNodes` remains. Target: `TurretNodes` on the model, `turn_turrets` as
+  DATA gives it.
+- [ ] `apps/client/src/view/unit_models/mod.rs:260-267,294-300,310-327,606`. `dress` walks the spawned scene three
+  times and queues an `insert` of `MeshTag` a mesh, an archetype move each; `repaint` queues the same insert where the
+  component already is. Target: `ExtrasHandler::on_spawn_mesh_and_material` gives each mesh node `MeshTag(0)` in the
+  scene; `dress` is one `iter_descendants` that writes each tag through `Query<&mut MeshTag>`, places each name and
+  targets each pivot; `repaint` writes through the same query. Test: a dressed model of three meshes holds its
+  paint's tag on each with no `insert` queued for a mesh; a repaint changes the three tags in the same frame.
+- [ ] `apps/client/src/view/unit_models/bench.rs`, new. Target: bench `client/unit_models/redress`, 300 dressed models
+  of 40 named nodes, each given a new mask of 4 changed names.
+
+## Batch 63: Effects as owned parts
+
+Area: The client's view. Removes: R2, R4, R6, R7, R9.
+
+Files: `apps/client/src/view/effects/`, `apps/client/src/view/slot_shots/`, which goes,
+`apps/client/src/view/look_states/mod.rs`, `apps/client/src/view/sounds/mod.rs`, `apps/client/src/view/mod.rs`,
+`apps/client/src/view/shot_stand_ins/mod.rs`, `docs/design/02-engine-core.md`
+Needs: Batch 62 (Scene names resolved once)
+Makes each run schedulable and testable apart and gives a shot one tick; before the particle batch, which changes the
+run and the meshes this batch separates.
+- [ ] `apps/client/src/view/effects/mod.rs:76-96,127-129,348,449,568,622,645,746,854`,
+  `apps/client/src/view/sounds/mod.rs:284,336,410`. One resource of 16 fields holds nine runs, twelve systems take it
+  as `Option<ResMut>` and return on none, against 02-engine-core.md, *A client module list*, and the deaths under way
+  live in a system's `Local`. Target: the resources of DATA, `EffectSystems`, `EffectSteps`, `DeathsUnderWay`; the
+  revive pass of `play_deaths` becomes `EffectsPlugin::redraw_revived`, outside the set, and `SeenDeaths` is dropped
+  unplayed by a system `run_if(not(resource_exists::<EffectBook>))`; the sounds' `voice`, `play` and `mix` join a set
+  with the same condition; `apps/client/src/view/effects/death_keeps.rs` takes `ResMut<EffectPlays>` and orders by
+  `EffectSystems::Load`. Test: an app with no effects file runs a frame with a seen death and a seen shot: no panic,
+  `SeenDeaths` empty, the flash shown.
+- [ ] `apps/client/src/view/effects/mod.rs:622-640,710-712`. **(suspected)** A follower is dropped only when its
+  root goes, so each system an effect attached to a unit stays listed after it ended, and the list `follow` walks
+  each frame grows by every shot of a weapon whose fire attaches one. First step, the test: a root that plays a list
+  of one attached system of 2 steps 100 times, 3 steps apart, holds 100 followers today and at most 1 after. Target:
+  `ParticleRun::place -> Placed`, `DrawingFollows`.
+- [ ] `apps/client/src/view/effects/fire_seen/mod.rs:36-40,153-166`,
+  `apps/client/src/view/slot_shots/mod.rs:14-18,52-67`. Two detectors hold a slot's last ready tick with different
+  rules, so after a rollback the effect and the `Firing` phase of one shot can name different ticks, and `FireSeen` is
+  inserted on a root a moment after its spawn. Target: `FireSeen` with `fired`, `SeenShots`, `FiredShot`,
+  `FireSeen::fire`, `AttackParts::slot(&FireSeen, ..)`; `draw_new` spawns it; 02-engine-core.md, *The client derives
+  an attack's phase* says the shot's tick is the one `A shot plays in its tick's first prediction` takes. Test: a
+  slot whose ready tick rises in tick 10 under `Sight::Plays` gives one `ShotSeen` and `fired(0) == Some(10)`; the
+  same rise moved to tick 11 under `Sight::Holds` gives no shot and leaves `fired(0) == Some(10)`; a root spawned for
+  a unit with two slots holds `FireSeen` in its spawn's archetype.
+- [ ] `apps/client/src/view/effects/effect_plays/mod.rs:22-31`. Ten `BTreeMap`s by type or action are searched a
+  shot, a death and a step, beside the dense tables the looks and voices use. Target: `EffectPlays`, `TypePlays`,
+  `ActionPlays`. Test: the present `effect_plays` tests through `of_type` and `of_action`; a type of another package
+  and an action past the table give none.
+- [ ] `apps/client/src/view/effects/mod.rs`. No test runs a system of the effects. Target:
+  `apps/client/src/view/effects/tests.rs`, new, a scripted frame on a book of two systems and one list: a seen shot
+  plays its fire list at its barrel's node and adds one follower; a death plays its start list, and its end list once
+  the unit is gone; a despawned projectile root ends its trail and plays its end list where it stood; after `draw` a
+  group of 3 particles holds a mesh of 12 vertices and 18 indices.
+
+## Batch 64: Particles within the frame
+
+Area: The client's view. Removes: R5, R6, R8.
+
+Files: `apps/client/src/view/effects/particle_run/`, `apps/client/src/view/effects/particle_quads/`,
+`apps/client/src/view/effects/group_mesh.rs`, `apps/client/src/view/effects/wreck_run/mod.rs`,
+`apps/client/src/view/effects/fall_run/mod.rs`, `apps/client/src/view/effects/effect_steps.rs`,
+`docs/design/02-engine-core.md`
+Needs: Batch 63 (Effects as owned parts)
+Bounds the step at the cap and makes what the player sees of particles smooth and ordered; after the split, which
+gives the run and the meshes their own files.
+- [ ] `apps/client/src/view/effects/particle_run/mod.rs:500-511`. Past the cap each ranked particle made scans every
+  slot: at Zero Hour's cap of 2,500 and 500 emissions a step, 1.25 million slot visits in the one frame that steps
+  (estimated). Target: `RankList`, `Particle::{older, newer}`, `ParticleRun::new(seed, ranks)`. Test: at a cap of 6
+  with ranks 0, 1, 2 holding two particles each, a new particle of rank 2 removes the oldest of rank 0, the next the
+  second of rank 0, the next the oldest of rank 1; a new particle of rank 0 removes none and is not made past the
+  cap; 1,000 random emissions and deaths evict the same particles as the scan, kept in the test as the oracle.
+- [ ] `apps/client/src/view/effects/particle_run/bench.rs`, new. Target: bench `client/particle_run/step`, a run held
+  at a cap of 2,500 that emits 500 particles of mixed ranks a step.
+- [ ] `apps/client/src/view/effects/mod.rs:853-958`. Each frame `show` copies four buffers a group into its mesh, and
+  `drawn: Option<DrawnGroup>` beside `shown: bool` holds one state too many: about 0.4 MB copied at the cap
+  (estimated). Target: `GroupMesh::show` by swap, `GroupDrawn`. Test: after two frames of 3 then 5 particles the
+  mesh holds 20 vertices, the scratch 12, and neither buffer's capacity grew in a third frame of 5; a group that
+  empties is `Hidden` and shown again is `Shown` with the same entity.
+- [ ] `apps/client/src/view/effects/mod.rs:821-832,862`, `apps/client/src/view/effects/particle_quads/mod.rs:49`.
+  Particles, wreck pieces and falling aircraft are drawn at their last step's place, so at 120 frames a second they
+  hold three frames and jump on the fourth beside units that move every frame. Target: `before` on `Particle`,
+  `WreckPiece` and `Falling`, `ParticleQuads::build(.., fraction)`, the decision *Particles, wreck pieces and falls
+  are drawn between their last two steps* added to `docs/design/02-engine-core.md` beside
+  `A system steps as its file says`. Test: a particle that moved from `x = 0` to `x = 4` in its last step is drawn
+  about `x = 1` at a fraction of 0.25 and about `x = 4` at 1; one made in the step is drawn at its place at any
+  fraction; a wreck piece's transform at 0.5 is the midpoint.
+- [ ] `apps/client/src/view/effects/mod.rs:893-896`. **(suspected)** A group's entity has no bounds, so the
+  transparent phase sorts every group at the world's origin and a unit's blended part draws before or after all smoke
+  by where the unit stands, not where the smoke is. First step: the test below, which fails today, and a look in the
+  client at a blended model part inside smoke on each side of the map's origin. Target: `Aabb` and `NoAutoAabb` on a
+  `Particles` group, written by `show`; the chosen order added to
+  02-engine-core.md, *The ground's overlays draw first of the blended meshes*. Test: a group whose particles lie
+  about `(100, 0, 50)` holds an `Aabb` whose centre is within its quads' box and whose half extents enclose every
+  vertex; a `Marks` group holds `NoFrustumCulling` and no `Aabb`.
+- [ ] `apps/client/src/view/effects/particle_quads/bench.rs`, new. Target: bench `client/particle_quads/build`, 2,500
+  particles in 8 groups, half ground-aligned.
+- [ ] `docs/design/02-engine-core.md`, A tread lays track marks. The decision says a track's mesh is "written in
+  place as edges come and go"; `TrackRun::lay` fades every edge by its age each frame, so the mesh is rightly written
+  each frame a track holds a visible edge. Target: the sentence reads "written in place each frame an edge fades".
+
+## Batch 65: W3D mesh types
+
+Area: The importer's file formats. Removes: R2, R3.
+
+Files: `apps/import/src/zero_hour/format/w3d/` (`error.rs`, `w3d_chunks.rs`, `w3d_fields/mod.rs`, `w3d_file.rs`, `hierarchy.rs`, `hlod.rs`, `w3d_mesh/mod.rs`, `w3d_mesh/shader.rs`, `w3d_mesh/material_pass.rs`, `w3d_mesh/samples.rs`, `w3d_mesh/tests.rs`, `w3d_animation/mod.rs`); consumers `apps/import/src/zero_hour/model_import/w3d_material/mod.rs`, `.../model_import/samples.rs`, `.../model_import/tests.rs`, `apps/import/src/zero_hour/error.rs`, `apps/import/src/lib.rs`
+Needs: Batch 9 (Animation frames and keys)
+A dropped model's loss says which chunk or list failed, and a blend cannot be matched against the wrong enum;
+after the animation batch, which adds `W3dError::Frames` to the same enum.
+- [ ] `apps/import/src/zero_hour/format/w3d/w3d_mesh/mod.rs:27-40`, `:124-149`, `:345-360`. A shader's four codes
+  are `u8`, and `SRC_ALPHA: u8 = 2` of the source enum stands beside `SRC_COLOR: u8 = 2` of the destination enum.
+  Target: `SrcBlend`, `DestBlend`, `PrimaryGradient`, `DetailColor` in `shader.rs`; consumer
+  `model_import/w3d_material/mod.rs:20-21`, `:105-106`, `:242-249`, `:284-288` matches on variants and its
+  unknown-blend error carries the two enums; `model_import/samples.rs:117`. Test: `SrcBlend::of` of 0 to 3 gives
+  the four variants and of 4 `Other(4)`; `DestBlend::of(4)` is `SrcAlpha` and of 6 `Other(6)`; a shader record
+  with byte 7 of 2 and byte 3 of 5 reads `SrcAlpha` and `OneMinusSrcAlpha`.
+- [ ] `apps/import/src/zero_hour/format/w3d/error.rs:9-22` and the fifteen places that return `Missing`, `Index`,
+  `Counts` or `NotFinite` (`w3d_chunks.rs:32`, `w3d_mesh/mod.rs:211`, `:230`, `:275`, `:284`, `:294`, `:326`,
+  `:409`, `:485`, `hierarchy.rs:71`, `:88`, `:102`, `hlod.rs:55`, `w3d_animation/mod.rs:367`, `:376`). Four
+  variants stand for fifteen cases, and `W3dMesh::check` answers one `Index` for a vertex, a material, a shader
+  and a texture id. Target: `W3dPart`, `W3dList`, the variants of DATA; `check` returns at the first list that
+  fails with its list and index; `channel_frames` gives `ChannelEnds`. Consumers that only wrap or print the
+  error, `apps/import/src/zero_hour/error.rs` and `apps/import/src/lib.rs`, re-export the two enums. Test: the
+  present refusals of `w3d_mesh/tests.rs`, `hierarchy.rs`, `hlod.rs` and `w3d_file.rs` name their case, as
+  `Err(W3dError::Index { list: W3dList::Triangles, index: 3 })` for a triangle of vertex 3 in a mesh of 3,
+  `Err(W3dError::Missing(W3dPart::HlodHeader))` for `Hlod::read(&[])`, and
+  `Err(W3dError::ChannelEnds { first: 2, last: 0 })` for the animation test's backwards channel.
+- [ ] `apps/import/src/zero_hour/format/w3d/w3d_mesh/mod.rs:462`, checked at `:297-326`. **(suspected)** A stage
+  with no `TEXTURE_IDS` reads as `Indexing::One(0)` in every pass and stage, where the game installs texture 0 for
+  the first stage of the first pass alone and only when the mesh holds a texture; no shipped mesh that shows the
+  difference is known. First step, the test: in `w3d_mesh/tests.rs`, a mesh of one texture whose first pass has a
+  second stage with no id chunk reads today with the detail stage's `textures` of `One(0)`. Target:
+  `Stage::textures: Option<Indexing>`, `None` there and for any stage of a mesh of no texture; `check` passes
+  `None`; consumer `model_import/w3d_material/mod.rs` reads `None` as it reads a face of `Stage::NONE`. Test: the
+  same mesh reads `detail.textures == None` and `stage.textures == Some(One(0))`; a mesh of no texture and one
+  stage with no id chunk reads, where today it is `Err(Index)`.
+- [ ] `apps/import/src/zero_hour/format/w3d/w3d_fields/mod.rs:40-42`. `records` is
+  `self.cursor.rest_records::<N>()?.to_vec()`, a copy of each list that its caller maps and collects again.
+  Target: `records` returns `&'a [[u8; N]]`. Test: none new; the mesh, hierarchy and hlod tests pass unchanged.
+- [ ] `apps/import/src/zero_hour/format/error.rs`. `WavError` stands with the cursor's errors where each other
+  format has an `error.rs`. Target: `apps/import/src/zero_hour/format/wav/error.rs`. Test: none new.
+
+## Batch 66: Checked builders
+
+Area: The importer's file formats. Removes: R2.
+
+Files: `apps/import/src/gltf/glb_builder/mod.rs`, `.../glb_builder/tests.rs`, `apps/import/src/gltf/model_bounds.rs`, `apps/import/src/zero_hour/format/map/terrain/mod.rs`, `.../map/terrain/tests.rs`, `.../map/error.rs`; consumers `apps/import/src/zero_hour/pivot_nodes.rs`, `.../model_import/model_builder.rs`, `.../model_converter.rs`, `.../model_import/tests.rs`, `.../animation_import/tests.rs`
+Needs: Batch 9 (Animation frames and keys)
+Two types hold the facts their users rely on; last, as no known input breaks them today.
+- [ ] `apps/import/src/gltf/glb_builder/mod.rs:17`, `:394-398`, `:522`. `pub(crate) document: Root` is pushed
+  into from `pivot_nodes.rs:24` and `model_import/model_builder.rs:106`, `:149`, `:169`, `:323`, while one run for
+  each buffer view is held by `debug_assert_eq!` alone. Target: the private field and `node`, `mesh`, `skin`,
+  `document`; readers `model_builder.rs:124-132`, `model_converter.rs:95` and the tests take `document()`;
+  `encode` asserts the runs with `assert_eq!`. Test: in `glb_builder/tests.rs`, `node`, `mesh` and `skin` return
+  indices 0 then 1 and `document()` holds what was pushed.
+- [ ] `apps/import/src/zero_hour/format/map/terrain/mod.rs:82-140`,
+  `apps/import/src/zero_hour/format/map/map_file/mod.rs:377-389`. **(suspected)** `Terrain::new` does not check an
+  edge class's width, that a class's `tiles` is its `width` squared, or that a cliff's corners are finite; the
+  atlas writes `width` squared corners from `first_tile`
+  (`apps/import/src/zero_hour/terrain_atlas/mod.rs:132-141`), so a class of fewer tiles would write over the next
+  class's. First step, the test: in `terrain/tests.rs`, two classes, the first of width 2 and 3 tiles, are held
+  by `Terrain::new` today. Target: `TerrainError::ClassTiles`, `EdgeClassWidth`, `CliffUvNotFinite`. Test: that
+  terrain gives `Err(TerrainError::ClassTiles(0))`; an edge class of width 29 gives `EdgeClassWidth(0)`; a cliff
+  with a corner of NaN gives `CliffUvNotFinite(0)`; `cargo zero-hour` still imports every map of the install, and
+  a rule a shipped map breaks is not added, the reader's comment naming the map.
+
+## Batch 67: OS constants behind platform
+
+Area: The rules tests, the checks and the workspace. Removes: R4, R8.
+
+Files: `test/rules/src/platform.rs`, `base/platform/src/executable_name.rs`, `base/platform/src/lib.rs`,
+`source/checks/xtask/src/lanes/mod.rs`, `lanes/tests.rs`, `source/checks/lan-check/src/binaries/mod.rs`,
+`source/checks/lan-check/Cargo.toml`, `apps/mcp/src/game_kind.rs`, `apps/mcp/src/game_tools/tests.rs`,
+`apps/mcp/Cargo.toml`, `test/measure/src/alloc_trace/mod.rs`, `alloc_trace/tests.rs`
+Needs: nothing
+The platform rule sees every way std differs by OS; its rule item is last, after the code it would fail on.
+- [ ] `base/platform/src/executable_name.rs`. Six files join `EXE_SUFFIX` to a name by hand. Target:
+  `ExecutableName::of`. Test: `ExecutableName::of("a")` ends with `std::env::consts::EXE_SUFFIX` and starts with
+  `a`, in `platform`'s own tests.
+- [ ] `source/checks/xtask/src/lanes/mod.rs:1, 102, 132`, `lanes/tests.rs:1`,
+  `source/checks/lan-check/src/binaries/mod.rs:2, 27`, `apps/mcp/src/game_kind.rs:1, 37`,
+  `apps/mcp/src/game_tools/tests.rs:2, 172, 385, 389`. Target: each `format!("{name}{EXE_SUFFIX}")` is
+  `ExecutableName::of(name)`, and each import of `EXE_SUFFIX` goes; the manifests of the LAN check and of `mcp` gain
+  `campfire-platform`. Test: the existing tests of the three crates, their expected paths unchanged.
+- [ ] `test/measure/src/alloc_trace/mod.rs:179-189`, `alloc_trace/tests.rs:2, 9`. `relative` replaces
+  `path::MAIN_SEPARATOR` by `/` and trims `./` by hand. Target: the `Component::Normal` parts of
+  `Path::new(relative)` joined by `/`, as `Workspace::read` joins a crate's path; the test builds its OS path with
+  `Path::join`. Test: the existing cases, their expected values unchanged.
+- [ ] `test/rules/src/platform.rs:9-40`. **(suspected)** `os_names` finds `cfg` words and paths through `std::os`,
+  not `std::env::consts` or the separator constants. First: the sample `use std::env::consts::EXE_SUFFIX;`, which
+  gives no line. Target: a path with the segments `env::consts`, or the leaf `MAIN_SEPARATOR` or
+  `MAIN_SEPARATOR_STR`, is an OS name. Test: that sample and `path::MAIN_SEPARATOR` each give line 1; `consts::PI`
+  gives none.
+
+## Batch 68: An order script's ticks are read checked
+
+Area: The workspace. Removes: R1.
+
+Files: `session/bots/src/order_script/mod.rs`, `session/bots/src/order_script/tests.rs`
+Needs: nothing
+A bot's order script is a file, and its ticks enter through the one constructor that checks nothing.
+- [ ] `session/bots/src/order_script/mod.rs:124,135,142`. **(suspected).** The script's file reads each `tick` and
+  its `end` as a `u64` and builds them by `Tick::new`, which takes any value, while `Tick`'s own `Deserialize`
+  (`base/common/src/tick.rs:44-52`) refuses one past `Tick::LIMIT` so that "no state holds one" and no sum of two
+  overflows. A script's tick near `u64::MAX` is then held by the bots' driver; which sum it reaches was not traced.
+  First step, the test: a script whose one order has `tick = 18446744073709551615` loads today; stepped by
+  `TickBots`, it shows whether a `Tick::after` panics. Target: the private `File`, `Entry` and `InputEntry` hold
+  `tick: Tick` and `end: Option<Tick>`, so the TOML read refuses the value as `OrderScriptError::Toml`, and the
+  three `Tick::new` go; `OrderScriptError::Unordered` and `EndsEarly` keep their `u64` fields by `Tick::get`.
+  Test: `tick = 4611686018427387904` (2⁶²) loads and `tick = 4611686018427387905` gives `OrderScriptError::Toml`.
+
+## Batch 69: Session log room and layout
+
+Area: The session: protocol, host, runner, bots, console. Removes: R2, R4, R6, R9.
+
+Files: `session/protocol/src/session_log/` (every file), the tests of `protocol`,
+`apps/verifier/tests/session_logs.rs`, `test/net-harness/tests/{checkpoints.rs,saves.rs}`
+Needs: Batch 4 (Checked counts); Batch 14 (Report seed and restore checks)
+It bounds what a decoded log costs a verifier and gives each job of the log one file; after the batches that fix
+bugs in the same files.
+- [ ] `session/protocol/src/session_log/mod.rs:347,418,459,984,1085,1191,1218,1276,1333`, `segments.rs:46,173`.
+  The file's length is adjusted by varint arithmetic at nine sites away from the encoder and compared with it only
+  by a `debug_assert_eq!`; its bound at a seal, a checkpoint, the seed and the result is a `debug_assert!`. Target:
+  `LogRoom`. Test: `tests/format.rs`: a table takes one of each step, a start at a checkpoint and a load among them,
+  and after each `encode(&mut out)` gives `out.len() == room.file_len()`.
+- [ ] `session/protocol/src/session_log/file.rs:105-112`. `decode` takes bytes of any length and leaves the 4 GiB
+  bound to its callers' reads; past it `offset` panics. Target: `LogError::PastFileBound` before the tag is read.
+  Test: a header-only file of `n` bytes is refused within a bound of `n − 1` and decodes within `n`.
+- [ ] `session/protocol/src/session_log/log_entries.rs:25-29,104-176,196-215`. A decoded log holds 4 bytes for
+  each sealed tick, and an empty tick is one byte of the file with no signature: a hostile 4 GiB file costs a
+  verifier 16 GiB of index (estimated). Target: the `TickEnd` index. Test: ticks sealed at ends 0, 0, 2, 2 hold one
+  `TickEnd { tick: 2, end: 2 }`; `tick_end` gives 0, 0, 2, 2; `tick_range(Tick::new(2)) == 0..2`; 1,000,000 empty
+  ticks hold no `TickEnd`; a truncate to the `EntriesAt` taken after tick 1 gives `next_tick() == Tick::new(2)`.
+- [ ] `session/protocol/src/session_log/mod.rs:879,1009,1446-1480`, `paged_bytes.rs:1`, `log_entries.rs:10`,
+  `segments.rs:9`, `journal_shape.rs:8`. The wire helpers live in the root, so four leaf containers import their
+  parent; the root holds six jobs in 1,513 lines; the three signed records name their entry points by three
+  schemes. Target: `wire.rs` and the files of LAYOUT; `record_*` for a signature checked, `serve_*` for one made
+  here, a private `take_*` under both, so `log_server` becomes `take_server` and `record_checkpoint_in`
+  `record_checkpoint`. Test: none, moves and renames.
+- [ ] `session/protocol/src/session_log/journal/journal_frames.rs:29-58,146-163`. `JournalFrames::new`, `whole`
+  and the `Iterator` are a second parser of the framing that only tests call. Target: `JournalFrames` as a unit
+  type and `JournalRecords` behind `internals`, which the 14 test callers read through. Test:
+  `journal/tests.rs:87-142` keeps its cases on `stream` alone: a short frame, a frame past `MAX_RECORD` and a
+  failed hash each end the read at the same `whole`.
+
+## Batch 70: Protocol specification
+
+Area: The session: protocol, host, runner, bots, console. Removes: R8.
+
+Files: `docs/design/05-protocol-spec.md`, `docs/design/08-sessions.md`,
+`session/protocol/src/delegation/seed_contribution.rs`, `session/protocol/src/session_log/tests/format.rs`
+Needs: Batch 4 (Checked counts); Batch 69 (Session log room and layout)
+It lets a second implementation accept and refuse the files this one does; after the batches that settle the bounds.
+- [ ] `docs/design/05-protocol-spec.md:114-115`. A file that starts at a checkpoint cannot be read without the log
+  carry, of which the specification says only that it is the log's state. Target: the carry's byte layout, from
+  `session/protocol/src/checkpoint/log_carry.rs`, and the rules `CheckedCarry` holds it to.
+- [ ] `docs/design/05-protocol-spec.md:110,134-141,147`. The six server inputs have fields and no tag numbers, and
+  the refusal rules and bounds are not stated: stamps never go back, the most inputs of a stamp and of a packet, the
+  total by a tick, the spill's window, 4 GiB a file, 1,024 segments. Target: the table gains each input's tag as
+  `session/protocol/src/server_input/mod.rs` encodes it, *Player inputs* a bullet *A reader refuses*, and *File*
+  the two bounds. Test: `tests/format.rs` pins the first byte of each server input's encoding.
+- [ ] `docs/design/05-protocol-spec.md:94,98,127`, `session/protocol/src/delegation/seed_contribution.rs:3`. The
+  header block lists a protocol version, which only the tag carries; the terms' list omits the player slot picks,
+  which the session id hashes; the seed is said to take every contribution, where the code takes those of the
+  header's players and never a later join's. Target: the three corrected, and the comment says the header's players.
+- [ ] `docs/design/08-sessions.md:61`. *A log file may start at a checkpoint* names no writer, and only tests and
+  `test/harness/src/replay_record.rs:53` call `encode_from` with a later segment. Target: the decision marks the
+  host's pruning that writes such a file as planned.
+
+## Batch 71: Early inputs are refused
+
+Area: The session: protocol, host, runner, bots, console. Removes: R3, R8.
+
+Files: `docs/design/05-protocol-spec.md`, `session/protocol/src/session_log/`, `session/runner/src/session/mod.rs`,
+`session/host/src/{messages/input_ack.rs,client/sent_inputs/,client/known_commanded/,events/}`,
+`network/net/src/{sim_server,sim_client}/mod.rs`
+Needs: Batch 4 (Checked counts); Batch 52 (Server messages and client state); Batch 69 (Session log room and layout); Batch 70 (Protocol specification)
+It makes the specification and the code say one thing of an input stamped past the lead; last, as it moves the
+tags of the log and the journal.
+- [ ] `docs/design/05-protocol-spec.md:151-152`, `session/protocol/src/session_log/input_schedule.rs:49-104`.
+  Line 151 logs and never applies an input the max lead ahead, line 152 refuses its packet so that every logged
+  input applies, and the code does the first (`Applied::Early => true`). Target: the applied ticks of DATA: `admits`
+  refuses a stamp past the lead, `record` gives `InputError::AheadOfTime`, line 151 loses its last clause, and the
+  tags become `campfire/session-log/v14` and the next journal tag. Test: a packet stamped `next + max_lead + 1` is
+  refused as `AheadOfTime` and leaves the log unchanged; one stamped `next + max_lead` applies at that tick.
+- [ ] `session/host/src/messages/input_ack.rs:12-49`, `session/host/src/client/sent_inputs/mod.rs:36-44,155-170`,
+  `session/host/src/client/known_commanded/mod.rs:55-80`, `network/net/src/sim_server/mod.rs:458-473`. The ack, the
+  client's sent inputs, its known selection and the server's events each carry the case of an input that never
+  applies. Target: `InputAck.applied: Vec<Tick>`, `Landing { Expected, Applied }`, `acknowledge(first, &[Tick])`,
+  and the event `InputNeverApplied` deleted. Test: `input_ack.rs:59`'s table loses its `None` rows and keeps the
+  refusal of ticks out of order.
+- [ ] `network/net/src/sim_client/mod.rs:805-808`. The comment on the client's hold of an input past the lead says
+  such an input "is logged as early and never applies". Target: the comment says the server refuses its packet and
+  ends the link, so the orders wait for the server; the hold stays as it is.
+
+## Batch 72: Session files and edges
+
+Area: Networking. Removes: R2, R7, R8, R9.
+
+Files: `network/net/src/sim_client/mod.rs` → `join_link.rs`, `pending_orders.rs`, `predicted_tick.rs`,
+`received_tick.rs`, `client_reports.rs`; `network/net/src/sim_server/mod.rs` → `input_record.rs`, `sim_tick_run.rs`,
+`journal_commands.rs`, `server_reports.rs`; `network/net/src/{local_pace,udp_links}.rs`,
+`network/net/src/local/local_server`
+Needs: Batch 4 (Checked counts); Batch 18 (Server session state); Batch 52 (Server messages and client state); Batch 71 (Early inputs are refused)
+It splits the two files, so it follows every batch that edits them by line.
+- [ ] `network/net/src/sim_client/mod.rs` (998 lines), `network/net/src/sim_server/mod.rs` (593 lines). Each holds six
+  or seven responsibilities; a child reaches into its parent's private items (`use crate::sim_server::{FrameStart,
+  SimServerPlugin, replayed}`), the crate's one cycle; `send_orders` takes fourteen parameters under an `expect`;
+  about twenty systems are free functions where the project's rule makes them associated functions of their module's
+  type. Target: the files above, each one type with its systems; `OrderSend`; `mod.rs` keeps the plugin's wiring.
+- [ ] `network/net/src/sim_client/mod.rs:141,163,204-276,798-815`. (suspected) `PendingOrders(Vec<Pending>)` has no
+  bound and fills while the client watches or waits to rejoin, so a rejoin sends orders issued up to three minutes
+  before. Target: `PendingOrders` with its `max`; the UI's push systems in a set gated by `is_playing`. Tests: no
+  order is pushed while the client watches; a push past `max` drops the oldest.
+- [ ] `network/net/src/local_pace.rs:65-74`, `network/net/src/sim_server/server_match.rs:259-272`.
+  `Time<Virtual>::max_delta` has two writers, one scaling the other's result in integer nanoseconds: on the client the
+  bound is Bevy's 250 ms scaled (7.5 ticks at 30 Hz, and 250,000,000 → 124,999,995 → 249,999,997 over one round trip
+  of speed), so it differs from the server's nine ticks. Target: `frame_most(rate)`, called at the begin, by
+  `Paced::apply` and by the client plugin. Test: the bound after a change of speed and back, as an exact duration,
+  equal on both ends.
+- [ ] `network/net/src/local/local_server/tests.rs:46-51,131-147,185-221`, `mod.rs:104-160`,
+  `network/net/src/udp_links.rs:71`. The local server's one test (0.76 s) sleeps 2 ms a frame under a 10 s wall-clock
+  deadline, because `LocalServer::start` always spawns a thread on real time. Target: `LocalServer::app`; the play
+  test steps it on a driven source; one short test keeps the thread, the stop flag and the drop.
+
+## Batch 73: One store for what every stage writes
+
+Area: The importer's conversion. Removes: R4, R2.
+
+Files: `apps/import/src/zero_hour/loss_log.rs`, `apps/import/src/zero_hour/dropped.rs`,
+`apps/import/src/zero_hour/import_loss.rs`, `apps/import/src/zero_hour/modifiers.rs`,
+`apps/import/src/zero_hour/stores.rs`, `apps/import/src/zero_hour/mod.rs`,
+`apps/import/src/zero_hour/game_write/mod.rs`, `apps/import/src/zero_hour/rules_package/mod.rs`, the `mod.rs` of each
+stage beside them, `session/client-files/src/effects_file/mod.rs`,
+`source/checks/zero-hour-check/src/import_check.rs`, `docs/design/09-zero-hour.md`
+Needs: Batch 30 (Identity before content in weapons and buttons); Batch 31 (A fault of one object is a drop cause)
+A new stage then cannot forget its losses, its modifiers' clash or its entry shape; it follows the two batches
+whose stage code it rewrites.
+- [ ] `apps/import/src/zero_hour/game_write/mod.rs:267-282`, `:362-367`, `:445-460`,
+  `apps/import/src/zero_hour/dropped.rs`. A stage reports a loss by one of seven carriers, and `write` wraps them
+  by twelve `extend` calls in an order that is not the stages', which `Imported`'s doc promises
+  (`apps/import/src/zero_hour/mod.rs:106-108`); each `Losses` removes repeats alone. Target: `LossLog` in
+  `Stores`; `Losses<C>` deleted. Test: `drop(a)`, `drop(b)`, `drop(a)` then `finish()` is `[a, b]`; the fixture
+  import's losses name its looks' before its maps' before its buttons'.
+- [ ] `apps/import/src/zero_hour/upgrade_import/mod.rs:158`. A dropped module's loss packs the object and the
+  module's class into one name by `format!`. Target: `ImportLoss::UpgradeModule`. Test: the case of a dropped
+  module expects its object, its class and its cause as three fields.
+- [ ] `apps/import/src/zero_hour/combat_import/mod.rs:127`, `apps/import/src/zero_hour/upgrade_import/mod.rs:46`,
+  `apps/import/src/zero_hour/contain_import/mod.rs:53`,
+  `apps/import/src/zero_hour/production_import/power_cast.rs:43`,
+  `apps/import/src/zero_hour/veterancy_import/mod.rs:53`, `apps/import/src/zero_hour/mover_import/mod.rs:56`,
+  `apps/import/src/zero_hour/second_life_import/mod.rs:24`, `apps/import/src/zero_hour/energy_import/mod.rs:34`,
+  `apps/import/src/zero_hour/propaganda_import/mod.rs:46`,
+  `apps/import/src/zero_hour/rules_package/mod.rs:431-501`. Nine write-only structs repeat fields of
+  `ModifierData`, and their clash is found last, after every other file is written, by a ten-way chain with a
+  label string for each source. Target: `ImportedModifier` and `Modifiers`;
+  a science's modifier is its power's, which `ScienceImport` inserts from production's, or an empty one. Test: an
+  upgrade and a science of one name give `ModifierClash` of that name, `Upgrade` and `Science`;
+  `ImportedModifier::default()` writes an empty table, and one of a tag alone writes `tags` alone.
+- [ ] `apps/import/src/zero_hour/rules_package/mod.rs:233-240`, `:394-400`, `:475-494`. The actions of five
+  sources merge by `collect`, where a second id replaces the first, under a `debug_assert!` that covers four of
+  them. Target: the decision *Actions merge by one checked insert*. Test: two sources of one id panic with "an
+  action id is one kind's".
+- [ ] `apps/import/src/zero_hour/production_import/mod.rs:157`, `apps/import/src/zero_hour/combat_import/mod.rs:181`,
+  `apps/import/src/zero_hour/upgrade_import/mod.rs:113`, `apps/import/src/zero_hour/propaganda_import/mod.rs:81`,
+  `apps/import/src/zero_hour/energy_import/mod.rs:47`, `apps/import/src/zero_hour/veterancy_import/mod.rs:81`,
+  `apps/import/src/zero_hour/contain_import/mod.rs:71`, `apps/import/src/zero_hour/science_import/mod.rs:92`.
+  Eight stages do one job through six shapes: a context struct, loose arguments, a sources struct,
+  `impl IntoIterator` once and `impl Iterator` four times for the types. Target: the entry of
+  `Stores`; `ProductionCx` holds `rules`, `names` and `stores`. No new test.
+- [ ] `apps/import/src/zero_hour/effects_import/mod.rs:186`, `apps/import/src/zero_hour/game_write/mod.rs:697`.
+  The effects file takes a copy of the sounds known when it is built, and `add_sounds` adds all of them again
+  later. Target: `EffectsImport::finish(self, sounds) -> Result<EffectsFile, EffectsError>` builds the file once;
+  `EffectsFile::add_sounds` (`session/client-files/src/effects_file/mod.rs:112`), then with no caller, is deleted.
+- [ ] `docs/design/09-zero-hour.md`. *The stages give a type's sections to one store* names the additions alone.
+  Target: it names the losses and the modifiers too.
+
+## Batch 74: A name is claimed once
+
+Area: The importer's conversion. Removes: R4, R3, R8.
+
+Files: `apps/import/src/zero_hour/name_book.rs`, `apps/import/src/zero_hour/error.rs`,
+`apps/import/src/zero_hour/upgrade_tag.rs`, `apps/import/src/zero_hour/portable_structure.rs`,
+`apps/import/src/zero_hour/import_name/mod.rs`, `apps/import/src/zero_hour/science_import/mod.rs`,
+`apps/import/src/zero_hour/combat_import/mod.rs`, `apps/import/src/zero_hour/upgrade_import/mod.rs`,
+`apps/import/src/zero_hour/propaganda_import/mod.rs`, `apps/import/src/zero_hour/effects_import/mod.rs`,
+`apps/import/src/zero_hour/sound_import/mod.rs`, `apps/import/src/zero_hour/veterancy_import/mod.rs`,
+`apps/import/src/zero_hour/production_import/mod.rs`, `docs/design/09-zero-hour.md`
+Needs: Batch 73 (One store for what every stage writes)
+It makes the clash of two folded names one check no stage can skip; `Stores` carries the book.
+- [ ] `apps/import/src/zero_hour/science_import/mod.rs:156`. **(suspected)** `ScienceIni` keys its sciences by
+  their exact names, and `if import.perks.contains_key(&perk) { continue; }` merges two that fold to one declared
+  name into the first, where every other kind fails the import. First step, the test: sciences `SCIENCE_Red-Guard`
+  and `SCIENCE_Red_Guard`, both needed, give one perk today. Target: `NameBook::sciences`. Test: the same input
+  gives `NameClash` of `NameKind::Science` with both originals.
+- [ ] `apps/import/src/zero_hour/combat_import/mod.rs:203`, `:335`,
+  `apps/import/src/zero_hour/upgrade_import/mod.rs:127`, `:174`,
+  `apps/import/src/zero_hour/effects_import/mod.rs:400`,
+  `apps/import/src/zero_hour/sound_import/mod.rs:202`.
+  Names of seven kinds are converted at some forty call sites of `ImportName::latin` and checked at six, by four
+  error shapes; an upgrade's name is converted in four files. Target: `Names::claim`; `ArmorName`, `UpgradeName` and
+  `WeaponName` leave `ZeroHourError`; the weapon insert, whose key now holds all that decides it, asserts. Test:
+  for each `NameKind`, two originals that differ in case, and two that differ in `-` against `_`, give
+  `NameClash` of that kind with both; one original claimed twice gives one name.
+- [ ] `docs/design/09-zero-hour.md`. No decision says where a name is converted. Target: the decision *A name is
+  claimed once*.
+
+## Batch 75: An owned search order
+
+Area: The deterministic core and the test harness. Removes: R7, R5.
+
+Files: `sim/geometry/src/{grid_search.rs, grid_order.rs, lib.rs}`, `capabilities/navigation/src/{search_order.rs,
+navigation_book.rs, navigation_column.rs, lib.rs}`, `capabilities/mode/src/mode_api.rs`,
+`capabilities/production/src/build_places.rs`
+Needs: nothing
+No tick sorts the search table and no state is global; it stands apart as it crosses three capabilities.
+- [ ] `sim/geometry/src/grid_search.rs:11`, `:58` to `:60`. A global `LazyLock` holds 51,433 steps, 206 KB estimated,
+  sorted on first use; `navigation_book.rs:46` calls `prepare`, and a match with no navigation book that runs the
+  script call of `mode_api.rs:738` sorts inside a tick. Target: `GridOrder` and `SearchOrder`; `nearest` takes the
+  order; `NavigationColumn::room_near` gains `order: &GridOrder` before `search`; the mode's call frame carries the
+  borrow beside its `bodies`; `BuildPlaces` gains `Res<SearchOrder>`; `prepare` and its call are deleted. Test: the
+  global's test moves: `GridOrder::new().steps().len() == 51_433`, the first step `[0, 0]`; the flood test of
+  `navigation_column.rs:320` passes an order it builds.
+
+## Batch 76: Core housekeeping
+
+Area: The deterministic core and the test harness. Removes: R9, R4, R8.
+
+Files: `sim/sim/src/state_registry/`, `sim/geometry/src/polygon/mod.rs`, `sim/math/src/` test files,
+`sim/schedule/` to `base/schedule/`, `source/Cargo.toml`
+Needs: Batch 1 (Harness matches pay for what they check)
+Structure with no change of behaviour; last, and after the batch that edits `state_registry/mod.rs`.
+- [ ] `sim/sim/src/state_registry/mod.rs:1` to `:895`. One file holds the hash, the snapshot, the restore with its
+  checks, the delta and the table of types. Target: the four files of LAYOUT; no item changes its body. Test: none
+  added; the crate's tests pass.
+- [ ] `sim/geometry/src/polygon/mod.rs:60` to `:91`. `holds_inside` tests every edge for the point, then `holds`
+  walks them again, up to 4,096 edges twice. Target: `Side` and `side`. Test: on a square, its center is `Inside`, a
+  corner and an edge's middle `Edge`, a point a bit outside `Outside`; `holds` and `holds_inside` agree with it.
+- [ ] `sim/math/src/num/tests.rs:420`, `:545`, and the nine other `ProptestConfig::with_cases(CASES)`. Each run draws
+  a new seed and a failure is written under the crate by proptest. Target: `cases::config()`; each case of
+  `sim/math/proptest-regressions/vec3/tests.txt` becomes a written case of `vec3/tests.rs` and the folder is deleted.
+  Test: the written cases; two runs draw the same inputs.
+- [ ] `sim/schedule/src/schedule_ext/mod.rs:18`, `:27`. `make_strict` is public and has one caller, `strict`. Target:
+  its body moves into `strict`. Test: the three tests of the crate pass.
+- [ ] `source/crates/sim/schedule/`. The proxy sits under `sim/` and is used by `base/app-threads` and
+  `network/net-stepper`; the five other proxies sit in `base/`. Target: the folder moves to `base/schedule/` with its
+  path in `source/Cargo.toml`; its root's float lint states its own reason. Test: the `rules` tests of the layers pass.
+
+## Batch 77: Disk paths and platform files
+
+Area: Files, packages and the base crates. Removes: R5, R4, R9, R8.
+
+Files: `session/package-disk/src/{package_dir/mod.rs,package_writer/mod.rs,tree_dir.rs}`,
+`session/package-format/src/{file_index/mod.rs,content_hash.rs}`, `base/common/src/content_hasher.rs`,
+`base/store/src/input_file/mod.rs`, `base/platform/src/{unix.rs,linux.rs,macos.rs,windows.rs,no_follow.rs,
+shared_port/mod.rs}`, `docs/design/05-protocol-spec.md`
+Needs: Batch 20 (The mode is built whole)
+Each read and each written file costs the calls it needs and no more; it follows the batch that edits `package_dir`.
+- [ ] `session/package-disk/src/package_dir/mod.rs:63-67`, `146-151`, `package_writer/mod.rs:49-52`,
+  `tree_dir.rs:83-87`, `129-133`. One fold of a path's names onto a root is written five times, a `PathBuf` a name.
+  Target: `PackageDir::path_of`, one buffer reserved for the path's length. Test: `path_of("root", "a/b/c.toml")` is
+  `root/a/b/c.toml` by `Path::join` of each name.
+- [ ] `session/package-format/src/file_index/mod.rs:198`. `check_paths` lowercases every prefix of every path, an
+  estimated N·(d + 1) `String`s for N files at depth d. Target: a prefix equal to the previous path's prefix of the
+  same length is skipped. Test: the existing case tests; an index of `a/b/x` and `a/b/y` still refuses `A/b/z`.
+- [ ] `base/store/src/input_file/mod.rs:139-162`. Each read of a file makes `lstat`, `open`, `fstat`, one call more
+  than the no-follow open needs on Unix. Target: `NoFollowOpen`. Test: per OS, a link gives `ReadError::Link`, a
+  directory and a pipe `ReadError::NotFile`, a file its metadata.
+- [ ] `base/platform/src/unix.rs:43-111`. The macOS debug split sits under `cfg(target_os)` inside the Unix file.
+  Target: `linux.rs`, `macos.rs`. Test: none new.
+- [ ] `base/platform/src/windows.rs:122-141`. Each created file opens the process token and parses an SDDL string,
+  five Win32 calls, counted in the code, for each file an import writes. Target: `UserOnlyDescriptors`. Test: two
+  files created in a row carry the same owner-only descriptor.
+- [ ] `base/platform/src/shared_port/mod.rs`. `SharedPort` wraps its socket behind `socket()` while `DualStack::bind`
+  returns the socket. Target: `SharedPort::bind` returning `UdpSocket`. Test: the existing bind tests.
+- [ ] `docs/design/05-protocol-spec.md:25`. The specification's path grammar is narrower than `PackagePath::parse`,
+  so a writer built from it makes indexes this reader refuses. Target: the bullet states the code's grammar:
+  printable ASCII, none of `\ : * ? " < > |`, no name ending in a dot or a space, no Windows device name. Test: none.
+- [ ] `session/package-format/src/content_hash.rs:24-31`. The streaming SHA-256 lives apart from `common`, which
+  states it holds the hashers. Target: `common::ContentHasher`. Test: its digest of three pieces equals
+  `ContentHash::of` of their concatenation.
+
+## Batch 78: Checked ways in
+
+Area: Files, packages and the base crates. Removes: R2, R4.
+
+Files: `session/client-files/src/{ktx2_image.rs,texture_levels.rs,terrain_file/mod.rs,client_units/mod.rs,
+effects_file/mod.rs,keys_file.rs}`, `base/codec/src/{toml_table/mod.rs,toml_value.rs}`,
+`base/log/src/{log_line/mod.rs,log_record/mod.rs}`, and their callers in `apps/import`, `apps/client`,
+`capabilities/core/declarations`, `session/host`
+Needs: nothing
+Wide and mechanical, so it goes last: each public way in fails the same way in every build and exists once.
+- [ ] `session/client-files/src/ktx2_image.rs:41-46`, `texture_levels.rs:41`, `terrain_file/mod.rs:187-190`. Three
+  public functions check their input by `debug_assert!` alone: a release build writes wrong offsets, returns a
+  texture of no level, or wraps `columns - 1`. Target: `assert_eq!` in `encode`, `levels: NonZeroU32`,
+  `checked_sub` in `TerrainQuads::fits`. Test: `fits(0, 5)` and `fits(5, 0)` are `false`; `encode` of a level one
+  byte short panics.
+- [ ] `session/client-files/src/client_units/mod.rs:36-73`. `new` checks three maps and `with_actions` adds a fourth
+  unchecked. Target: `ClientUnitsFields`. Test: the cases of `new`, built from one fields value.
+- [ ] `session/client-files/src/effects_file/mod.rs:54-147`. A file's validity is spread over `new`, `set_wrecks`,
+  `set_treads` and `add_sounds`, which `Deserialize` and the importer call in order. Target: `EffectsFields`,
+  `Deserialize` through it. Test: each refusal of the four functions, from `EffectsFile::new` alone.
+- [ ] `base/codec/src/toml_table/mod.rs:25`, `base/log/src/log_line/mod.rs:42`, `log_record/mod.rs:99`. Three
+  lookups return `Option<Result<…>>`. Target: `Result<Option<T>, E>`. Test: an absent key gives `Ok(None)`, a
+  present key of the wrong type its error.
+- [ ] `session/client-files/src/keys_file.rs:169-206`. A `keys!` macro declares `Key::ALL` and `Key::name`, which the
+  derives `EnumAll` and `EnumIdents` already give. Target: the two derives. Test: `Key::ALL.len()` and each name, as
+  the macro's tests state them.
+- [ ] `session/client-files/src/texture_levels.rs:71-84`. `data` regrows a level at a time though the sum of the
+  levels' lengths is known. Target: one `reserve_exact` before the loop. Test: none new.
+- [ ] `base/codec/src/toml_value.rs:25-27`. `strings` carries the doc line of `read`, which has none. Target: the line
+  moves to `read`. Test: none.
+
+## Batch 79: Script limits are built checked
+
+Area: The script host and the declarations. Removes: R2, R4.
+
+Files: `capabilities/core/script/src/scripts/script_limits.rs`,
+`capabilities/core/script/src/scripts/script_budgets.rs`, `capabilities/core/script/src/lib.rs`,
+`capabilities/core/units/src/scripts.rs`, `session/package/src/mode_packages/mode_base.rs`,
+`session/host/src/server/bot_driver.rs`, `apps/import/src/zero_hour/rules_package/mod.rs`,
+`test/harness/src/bench/match_build.rs`, the test files of the second item
+Needs: nothing
+It makes "each budget holds a whole call" true of every `ScriptLimits`, for the importer and the tests as for a
+manifest; it touches no file of the two batches before it.
+- [ ] `capabilities/core/script/src/scripts/script_limits.rs:13-22,30-33,36-86,96-101`. The four fields are public and
+  the rule its doc states is checked by the hand-written `Deserialize` alone, so a literal builds limits whose budget
+  cannot hold a call its limit allows, which the doc says no limits do. Target: `ScriptLimits`, `ScriptLimitsData` and
+  `LimitsError` as DATA gives them, `ROOMY` a `const` through `new`, `capabilities/core/script/src/lib.rs` exporting the
+  two new names. Test: a unit test in the file: `new` of `per_call` 10 with `player` 10, `think` 10, `mode` 10 is `Ok`,
+  and with each budget at 9 in turn is `Err(LimitsError::BudgetUnderCall)`, three cases;
+  `test/test-packages/tests/mode_package/data.rs:264,273` hold unchanged.
+- [ ] `apps/import/src/zero_hour/rules_package/mod.rs:171`, `session/runner/tests/mode/damage.rs:248`,
+  `session/runner/tests/mode/rules_scripts.rs:122`, `session/runner/tests/mode/budgets.rs:23,62,115,205`,
+  `capabilities/capabilities/src/release/tests/mod.rs:106,157`,
+  `capabilities/capabilities/tests/abilities/timing.rs:636`, `capabilities/capabilities/tests/orders/mod.rs:1185`,
+  `session/runner/tests/mode/mod.rs:321`. One production literal and ten test literals build the limits field by field,
+  and one test destructures them. Target: each is `ScriptLimits::new(ScriptLimitsData { … })` with `expect` or `unwrap`,
+  a literal that had `..ScriptLimits::ROOMY` has `..ScriptLimits::ROOMY.into()`, and the destructuring reads
+  `ScriptLimitsData::from(limits)`; the readers at `capabilities/core/script/src/scripts/script_budgets.rs:26-36`,
+  `capabilities/core/units/src/scripts.rs:68`, `session/package/src/mode_packages/mode_base.rs:59`,
+  `session/host/src/server/bot_driver.rs:55`, `test/harness/src/bench/match_build.rs:27`,
+  `capabilities/capabilities/tests/abilities/casts.rs:733` and
+  `capabilities/capabilities/tests/abilities/timing.rs:637,686,695` call the accessors. Test: none new; every literal
+  holds whole calls today, so each `unwrap` passes.
+
+## Batch 80: A match's host is made by its ctx
+
+Area: The script host and the declarations. Removes: R7, R8.
+
+Files: `capabilities/core/script/src/script_host/mod.rs`, `capabilities/core/script/src/script_host/call_meter.rs`,
+`capabilities/core/script/src/script_host/call_charge.rs`, `capabilities/core/script/src/script_host/tests.rs`,
+`capabilities/core/script/src/scripts/ctx.rs`, `capabilities/core/script/src/scripts/view/mod.rs`,
+`capabilities/core/script/src/scripts/view/target_index/mod.rs`,
+`capabilities/core/script/src/scripts/view/target_index/tests.rs`, `capabilities/core/script/src/scripts/bench.rs`,
+`capabilities/core/script/src/lib.rs`, `capabilities/core/units/src/scripts.rs`, `docs/design/02-engine-core.md`
+Needs: Batch 35 (Script state owns its values); Batch 79 (Script limits are built checked)
+It gives a call's count one owner shape and measures the host a match runs; it follows the two batches that edit
+`capabilities/core/script/src/scripts/view/mod.rs` and `capabilities/core/units/src/scripts.rs`.
+- [ ] `capabilities/core/script/src/script_host/mod.rs:79,89-107,163-178,193-195`,
+  `capabilities/core/script/src/script_host/call_charge.rs:8`, `capabilities/core/script/src/scripts/ctx.rs:45-51`,
+  `capabilities/core/script/src/scripts/view/mod.rs:74,100,122-125`. A call's count sits in two `Rc`s joined after
+  construction: the host is built with an empty `RefCell<CallCharge>` and `Ctx::tag` swaps the view's counter in, so a
+  host can be tagged and count nothing of its lists, and each progress callback borrows a cell to reach a cell. Target:
+  `CallMeter`, `ScriptHost::metered`, `Ctx::host`, `View::meter`; `TargetIndex::find`, `visit` and `each_reached` take
+  `&CallMeter`; `capabilities/core/units/src/scripts.rs:66-71` is `role.budgets().map(|setup|
+  world.non_send::<Ctx>().host(setup.limits.per_call()))`. Test: in `capabilities/core/script/src/script_host/tests.rs`,
+  a host of `ScriptHost::metered` with `per_call` 100 and a registered function that charges 60 steps on a clone of its
+  meter: a hook that calls it twice and then binds a variable fails with the call limit, and a budget of 1000 has 900
+  left, the call's limit and no more; `capabilities/core/script/src/scripts/view/target_index/tests.rs:128,197-200` read
+  `meter.start(u64::MAX)` and `meter.spent()`.
+- [ ] `capabilities/core/script/src/script_host/bench.rs:36-54`. The bench calls a host with no tag and an integer for
+  `ctx`, so no case pays what each call of a match pays: the copy of the tag and a `Ctx` argument, two boxes each
+  (estimated from the engine's value layout). Target: `capabilities/core/script/src/scripts/bench.rs` with the group
+  `script_ctx` and the cases `call` and `handle`, the two of `script_host` on a host of `Ctx::host` with `(ctx.clone(),
+  unit)` as arguments; ids `atomic/script_ctx/call` and `atomic/script_ctx/handle`. Test: none; `cargo benches --list`
+  names both.
+- [ ] `docs/design/02-engine-core.md:286`. After *A list costs a step a row*, the design does not say who owns a call's
+  count or in what order the three script resources are built. Target: the bullet *A match's host is made by its ctx* as
+  DECISIONS gives it. Test: the `rules` test of citations passes.
+
+## Batch 81: A member's argument kinds are one field
+
+Area: The script host and the declarations. Removes: R4.
+
+Files: `capabilities/core/script/src/scripts/member_decl.rs`, `capabilities/core/script/src/scripts/script_api/mod.rs`,
+`capabilities/core/script/src/scripts/script_api/api_member.rs`,
+`capabilities/core/script/src/scripts/script_facts/mod.rs`, `capabilities/capabilities/tests/scripts/script_api.rs`
+Needs: Batch 41 (Script facts follow the script)
+It leaves one spelling of what a form's arguments name; it is last as the smallest, after the batch that moves a file it
+edits.
+- [ ] `capabilities/core/script/src/scripts/member_decl.rs:29-30,53-56,117-118,163-175`. `MemberDecl` holds `names` and
+  `enums` as two fields beside `ArgKinds`, the struct of exactly those two, and converts between them with `with_args`
+  and `args()`, so each reader picks a spelling. Target: `MemberDecl.args`;
+  `capabilities/core/script/src/scripts/script_api/mod.rs:274-275` merges `held.decl.args.names` and `.enums`,
+  `:278,:289` stand, `capabilities/core/script/src/scripts/script_api/api_member.rs:62,68` read `spec.args.names` and
+  `spec.args.enums`, `capabilities/core/script/src/scripts/script_facts.rs:361` and
+  `capabilities/capabilities/tests/scripts/script_api.rs:392,549` read `.args`. Test: none new, a rename the bindings'
+  agreement assert at `capabilities/core/script/src/scripts/script_api/mod.rs:277-282` and the generated API reference
+  hold.
+
+## Batch 82: One spawn value
+
+Area: Units, players and visibility. Removes: R2, R4.
+
+Files: `capabilities/core/units/src/spawn_at.rs`, `capabilities/core/units/src/unit_core.rs`,
+`capabilities/core/units/src/spawner.rs`, `capabilities/core/units/src/spawn.rs`,
+`capabilities/core/units/src/tag_book/mod.rs`, `capabilities/core/units/src/lib.rs`,
+`capabilities/core/deliveries/src/delivery_spawner.rs`, `capabilities/core/actions/src/spawn_effect_data.rs`,
+`capabilities/mode/src/lib.rs`, `capabilities/mode/src/spawn_group.rs`, `capabilities/mode/src/mode_api.rs`,
+`capabilities/production/src/trains.rs`, `capabilities/production/src/construction/mod.rs`,
+`capabilities/interaction/src/containers.rs`, `capabilities/capabilities/src/bench/gather.rs`,
+`capabilities/capabilities/tests/units/`, `docs/design/04-capabilities/00-overview.md`
+Needs: nothing
+Holds the rule that an owner plays for its team at every spawn; after the bugs, as seven crates call the signature.
+- [ ] `capabilities/core/units/src/spawn_at.rs:14-40`, `capabilities/core/units/src/unit_core.rs:26-104`. `SpawnAt`
+  and `UnitCore` are the same seven fields but the owner's type, and `Allegiance` is the pair a third time; the
+  rule that an owner plays for its team is checked at one script call and at a restore, so a capability that takes
+  the team from one unit and the owner from another spawns a pair only the next restore refuses. Target: `SpawnAt`
+  with `side` and `SpawnAt::spawn`; `Spawner::place` and `DeliverySpawner::spawn` call it; each caller passes the
+  `Allegiance` it holds or builds one from the two parts it read; `ModeRefusal::PlayerOffTeam` stays, as a script's
+  input is an error; line 103 of 00-overview.md names `SpawnAt::spawn`. Test: a spawn of an owner of slot 0 on the
+  other team panics with "a unit's owner plays for its team"; a fixture that spawned such a pair names the slot's
+  own team.
+- [ ] `capabilities/core/units/src/unit_core.rs:62-65`, `capabilities/core/units/src/tag_book/mod.rs:37-57`. The
+  spawn builds a whole `UnitTags` to learn "is an avatar", and the hook of the same write builds it again and holds
+  the rule a second time. Target: `TagBook::is_avatar`, as `self.own(unit_type).contains(Avatar::TAG.tag())`,
+  called by both. Test, extending `capabilities/capabilities/tests/units/tag_book.rs`: a type tagged `avatar` gives
+  `true`, a type of other tags `false`, a type the book was not given `false`.
+
+## Batch 83: Value contracts
+
+Area: Units, players and visibility. Removes: R2.
+
+Files: `capabilities/core/units/src/meter.rs`, `capabilities/core/units/src/pool_cost.rs`,
+`capabilities/core/units/src/unit_types.rs`, `capabilities/core/units/src/unit_type_book.rs`,
+`capabilities/core/players/src/player_resources.rs`, `session/host/src/console/match_console/mod.rs`,
+`capabilities/capabilities/src/match_probe/mod.rs`
+Needs: nothing
+Makes a caller's sign error the same in every build, for the five crates that hold a `Meter`.
+- [ ] `capabilities/core/units/src/meter.rs:53-62,79-101`. `add` and `take` check "not negative" in debug only; in
+  the builds that ship `add` of a negative skips the lower clamp and `take` of a negative the upper, so
+  `0 <= current <= max` breaks and the next restore refuses the server's own snapshot. Target: `Meter::add` as
+  `checked_add` then `clamp(0, max)`, an overflow giving `max`; `Meter::take` as `checked_sub` then the same;
+  `set_max` asserts in every build. Test, in `a_meter_holds_0_to_its_positive_max`: from 5 of 10, `add(-3)` leaves
+  2 and `add(-9)` leaves 0; from 5 of 10, `take(-3)` returns -3 and leaves 8, `take(-9)` returns -2 and leaves 10,
+  `take(Num::MIN)` leaves 10; `set_max(Num::ZERO)` panics.
+- [ ] `capabilities/core/units/src/pool_cost.rs:12-20`, `capabilities/core/players/src/player_resources.rs:53-57,
+  74-80`. A negative cost, a pool named twice, a payment not afforded and a negative gain are checked in debug only,
+  and each leaves a silent wrong amount where it ships. Target: `assert!` in each. Test: one `should_panic` case
+  each, with "a cost is not negative", "a pool is named once", "the player affords the cost", "a gain is none or
+  more".
+- [ ] `capabilities/core/units/src/unit_types.rs:80-94`, `capabilities/core/units/src/unit_type_book.rs:51`.
+  `UnitTypes::load` is public in every build, called only by tests, and copies the shared name table through
+  `Arc::make_mut`; `UnitTypeBook::types` hands out the pointer where callers read the table. Target: `load` inside
+  the file's `internals` module; `types() -> &Names<UnitType>`, and a caller that names the pointer's type follows.
+  Test: none, as no behavior changes.
+
+## Batch 84: Orders and lookups
+
+Area: Units, players and visibility. Removes: R2, R5.
+
+Files: `capabilities/core/players/src/tick_commands.rs`, `capabilities/core/players/src/ordered_units.rs`,
+`capabilities/core/units/src/player_units.rs`, `capabilities/capabilities/tests/players.rs`
+Needs: nothing
+Holds an order's owner check by visibility, and ends two searches that grow with the match.
+- [ ] `capabilities/core/players/src/tick_commands.rs:43`, `capabilities/core/players/src/ordered_units.rs:70-80`.
+  `TickCommand::units` is public beside `OrderedUnits`, whose doc says no system forgets whose the units are;
+  `carriers` searches the rising `named` slice linearly for each spawn of each leader. Target: `pub(crate) units`;
+  `named.binary_search(spawn).is_err()`. Test: a leader `l` with living spawns `s1 < s2` and an order that names
+  `[l, s1]` gives `controlled` the ids `[s2, s1]`.
+- [ ] `capabilities/core/units/src/player_units.rs:83-97`. `listed` is given the ids it wants and scans every living
+  owned unit, testing each by `binary_search`: with U units and n ids, U log n where n lookups answer. Target:
+  `PlayerUnits::index` and `listed` as a lookup of each id, then `out.dedup()`. Test: units `a < b < c < d`, `a` and
+  `d` of slot 0, `b` of slot 1, `c` of slot 0 and `Dead`; `listed` of slot 0 with `[a, b, c, d, d]` and the id of no
+  unit gives `[a, d]`.
+
+## Batch 85: Step types
+
+Area: Units, players and visibility. Removes: R4.
+
+Files: `capabilities/core/units/src/move_step.rs`, `capabilities/core/units/src/turn_step.rs`,
+`capabilities/core/units/src/accel_step.rs`, `capabilities/core/units/src/error.rs`,
+`capabilities/core/units/src/unit_steps.rs`
+Needs: Batch 39 (Distance in math)
+Leaves one form for a checked number that a snapshot holds; it waits for the type `MoveStep` wraps.
+- [ ] `capabilities/core/units/src/move_step.rs:17-87`, `capabilities/core/units/src/turn_step.rs`,
+  `capabilities/core/units/src/accel_step.rs`. Each writes `new`, `get`, a hand-made `Deserialize` that refuses a
+  negative, and the same test of it. Target: `MoveStep(Distance)` with a derived, transparent `Deserialize`;
+  `TurnStep` and `AccelStep` keep their `Num` and take `serde(try_from = "Num", into = "Num")` over `new`, with
+  `NegativeStep` as the error; `new` and `get` keep their signatures in all three. Test: one table in
+  `capabilities/core/units/src/unit_steps.rs` in place of the three: for each type, the bytes of `-Num::EPSILON`
+  decode to `BinaryError::REFUSED`, those of `Num::ONE` to `new(Num::ONE)`, and `new(Num::ONE)` encodes to the
+  bytes of `Num::ONE`.
+
+## Batch 86: Books of one pointer
+
+Area: Actions and value types. Removes: R7.
+
+Files: `capabilities/core/actions/src/action_book.rs`, `capabilities/core/actions/src/effect_list_book.rs`,
+`capabilities/core/actions/src/actions_column.rs`, `session/bots/src/bot_script/bot_names.rs`
+Needs: Batch 42 (Gates and bounds)
+Each book is one table behind one pointer; last, as nothing a player sees changes.
+- [ ] `capabilities/core/actions/src/action_book.rs:21-32,100-140`. Three `Arc`s and one more for each name hold what
+  one load made, and `same` compares two of them. Costs 16 bytes of counts and an allocation for each named action
+  (estimated), and three atomic increments a clone. Target: `ActionBook(Arc<ActionTable>)`, `NamedRun`;
+  `session/bots/src/bot_script/bot_names.rs:143-145` makes its own list with `Arc::from(actions)` and takes an empty
+  slice as the unknown name; `reopen` becomes `Arc::unwrap_or_clone`. Test: beside `ActionBook`, a book of `strike` and
+  `bolt` in package 0 and `strike` in package 1: `actions_named("strike")` is ids `[0, 2]`, `"bolt"` is `[1]`, `"none"`
+  is empty; a clone is `same`, a book built again from the same actions is not.
+- [ ] `capabilities/core/actions/src/effect_list_book.rs:33-35,256-267`. Three `Arc`s hold the lists of one load.
+  Target: `EffectListBook(Arc<EffectLists>)`; `pushed` clones the table once. Test: the lists of the existing
+  `test/test-packages/tests/uses.rs:407` read the same.
+
+## Batch 87: The stats' small shapes
+
+Area: Stats, items and abilities. Removes: R3, R4, R5, R8.
+
+Files: `capabilities/stats/src/{type_upgrades.rs,upgrade_grants.rs,player_grants.rs,refresh.rs,level.rs,stats_api.rs,stats_effect.rs}`,
+`docs/design/04-capabilities/stats.md`
+Needs: nothing
+Removes a flag, a repeated block and a walk that finds nothing; after the batches that change behaviour.
+- [ ] `capabilities/stats/src/type_upgrades.rs:20-28,96-126`. An upgrade is `triggers`, an `all` flag and an optional
+  `below`; a hurt is written as all of no trigger. Target: `UpgradeTest`. Test: the crate's
+  `an_upgrade_is_met_by_any_trigger_or_all_by_no_conflict_and_by_its_tags` over the three cases, `Any` of none never
+  met, `All` of none met.
+- [ ] `capabilities/stats/src/player_grants.rs:68-78`, `upgrade_grants.rs:60-70`. The same block opens both systems.
+  Target: `Revisits::read_into`.
+- [ ] `capabilities/stats/src/refresh.rs:122-133`. `LiveCarriers::forget` searches, reads the index and the query for
+  each live change at each of a tick's refreshes, with or without a visit; estimated 2,000 such reads a tick for 200
+  carried live changes. Target: `if visits.is_empty() { return; }` after `join_sources`; a gone source or carrier is
+  forgotten at the next refresh that visits a unit. Test: none; the refresh's tests hold its results.
+- [ ] `capabilities/stats/src/level.rs:109-114`. A decode by hand of a `NonZeroU32`. Target: `#[derive(Deserialize)]`
+  beside `Serialize`, both transparent. Test: the crate's decode of level 0 still fails.
+- [ ] `docs/design/04-capabilities/stats.md:36`, `capabilities/stats/src/stats_api.rs:15`, `stats_effect.rs:47`. The
+  decision refuses a hold for want of room in "the eight bits", and `HoldSet` is a `u16` of nine holds; two doc comments
+  name `ctx.remove`, registered as `remove_modifier`. Target: the document keeps its other reason, the repeated pass,
+  and the comments take the registered name. The code stands.
+
+## Batch 88: A weapon by its cases
+
+Area: Combat, projectiles and interaction. Removes: R3, R4, R7.
+
+Files: `capabilities/combat/src/{weapon/mod.rs,weapon/tests.rs,per_rank.rs,weapon_names.rs,combat_books.rs,lib.rs}`,
+`capabilities/combat/src/{armor_book.rs,armor.rs,type_armor.rs,attacks.rs,damage_pass.rs,combat_effect.rs,armed.rs}`
+Needs: Batch 2 (Bounds on streaks, riders and payloads)
+A weapon the load's rule refuses can no longer be built; after the first batch, which changes the same file.
+- [ ] `capabilities/combat/src/weapon/mod.rs:25-41`, `capabilities/combat/src/weapon_names.rs:204-236`. Nine options
+  whose legal pairs a rule lists, and five loose `Box<[T]>` by rank. Target: `Weapon`, `Rate`, `WeaponDamage`,
+  `WeaponDelivery`, `PerRank`; `rule` keeps `Delivery`, `Scatter` and `OuterBesideStat`, and `Splash`, `Speed`,
+  `RateBonus` and `DamageBonus` are returned where `WeaponNames::weapon` builds the case each belongs to. Test:
+  `weapon/tests.rs` builds each case and keeps its exact periods and amounts; each of those four data is still
+  refused with its `CombatDataError`.
+- [ ] `capabilities/combat/src/combat_books.rs:139-149`, `capabilities/combat/src/lib.rs:267`. The range bonus has
+  two homes, the weapon's field and the book cloned from it. Target: `RangeBonus::book` from `AttackData`;
+  `Weapon::range_bonuses` and the field go. Test: the range-bonus cases of the scan and the chase pass unchanged.
+- [ ] `capabilities/combat/src/armor.rs:16`, `capabilities/combat/src/type_armor.rs:19-53`,
+  `capabilities/combat/src/lib.rs:288`. Each armor is an `Arc<[Num]>` cloned into every unit type that names it,
+  where the book is its one owner. Target: `ArmorBook`; `armored`, `choose_weapons`, `CombatEffect` and
+  `Weapon::estimate` take `Armor<'_>`. Test: the armor cases of `armor.rs` and of
+  `capabilities/capabilities/tests/combat/mod.rs` pass unchanged; two types of one armor hold one `ArmorId`.
+
+## Batch 89: Riders and boarders apart
+
+Area: Combat, projectiles and interaction. Removes: R2, R4, R5.
+
+Files: `capabilities/interaction/src/{riders.rs,boarding.rs,containers.rs,entering.rs,use_orders.rs}`,
+`capabilities/interaction/src/{enter_spec.rs,lib.rs}`,
+`capabilities/capabilities/tests/interaction/riding.rs`, `docs/design/04-capabilities/interaction.md`
+Needs: Batch 2 (Bounds on streaks, riders and payloads)
+A replicated part stops carrying the server's landing notes; after the first batch, which rewrites `Riders::check`.
+- [ ] `capabilities/interaction/src/riders.rs:31-37`, `:170-207`, `capabilities/interaction/src/containers.rs:425-481`,
+  `capabilities/interaction/src/use_orders.rs:42-51`. `boarders` and `lands` live in `Riders`, so `land` writes
+  through `bypass_change_detection` and keeps `changed` by hand over six branches, so that the part is not sent
+  each tick. Target: `Boarding`, declared as `Riders` is at `capabilities/interaction/src/lib.rs:185-187` but not
+  timed; `land` writes it plainly, and a flier wants the ground when `!boarding.is_empty() || riders.any_leaves()`.
+  Test: `a_flier_lands_for_its_riders_and_climbs_once_none_waits` also finds `Riders` unchanged, by its change
+  tick, while a boarder walks to the flier; a restore keeps `Boarding`, and refuses one boarder twice. The decision
+  joins interaction.md.
+- [ ] `capabilities/interaction/src/containers.rs:200-208`. An attack order to an assault transport collects a
+  `Vec<StableId>` to call `let_out` for each. Target: `Riders::let_out_each`. Test:
+  `an_assault_transports_attack_lets_out_each_rider_above_its_share_of_life` passes unchanged.
+- [ ] `capabilities/interaction/src/enter_spec.rs:79-97`, `:137-231`, `:289-305`. `EnterSpec::book` fills the struct
+  by a literal and only tests use the builder, whose `build` asserts what `enter_rule` returns as an error.
+  Target: `EnterSpecBuilder` in a gated `internals` of its file, its `debug_assert!` removed. Test: none new.
+
+## Batch 90: The passes' repeated work
+
+Area: Combat, projectiles and interaction. Removes: R5, R6.
+
+Files: `capabilities/combat/src/{damage_pass.rs,attacks.rs,combat_column.rs,recent_attackers.rs,combat_api.rs}`,
+`capabilities/combat/src/{combat_book/mod.rs,mode_combat_data.rs}`, `docs/design/04-capabilities/combat.md`
+Needs: Batch 88 (A weapon by its cases)
+Work done again for each damage, attacker or read, and one list with no bound; after the batch that edits the same
+systems.
+- [ ] `capabilities/combat/src/damage_pass.rs:81-91`, `:444-452`. The attacker's record builds and keeps a
+  `SystemState` to borrow one resource and one part. Target: the record inside
+  `World::resource_scope::<EntityIndex, _>`, as `:402` scopes `ModifierBook`, with `world.get_mut::<RecentAttackers>`,
+  and `DamageScratch` without `records`. Test: `the_pass_deals_damage_in_its_order_and_credits_the_kill` passes
+  unchanged.
+- [ ] `capabilities/combat/src/attacks.rs:403-413`, `:446`, `:502`, `:537`. `held_fit()` runs at three sites: an
+  attacker that aims its body runs the exact reach test twice a tick, three times with a pre-attack. Target:
+  `let held_fit = std::cell::LazyCell::new(|| …)`, read as `*held_fit`. Test: none new; the pre-attack and aim
+  cases pass unchanged.
+- [ ] `capabilities/combat/src/combat_column.rs:33-40`, `:59-66`, `:123-128`. `begin` rebuilds a sorted `Vec` of the
+  types that stay, from a book that cannot change. Target: the column holds `deaths: Option<ById<UnitType,
+  OnDeath>>`, cloned as `lives` is, and `stays` tests `deaths.get(unit_type) == Some(&OnDeath::Stay)`. Test: the
+  script's `stays` case passes unchanged.
+- [ ] `capabilities/combat/src/recent_attackers.rs:30-39`. The list drops an attacker only once it is gone, so a
+  unit that lives long keeps every living unit that ever struck it, in state. Target, once the decision *A mode may
+  bound how long a strike is remembered* is taken: `CombatBook::attackers_kept: Option<Ticks>`,
+  `record(source, tick, index, kept)`, which drops the strikes older than `kept`, and a `CombatRefusal` for a longer
+  window. Test: with `attackers_ms = 1000` at 30 Hz, a strike of tick 0 is kept as another attacker records at tick
+  30 and gone as one records at tick 31; `recent_attackers(1001)` fails; with no bound both stay as today.
+
+## Batch 91: One spawn batch, one static take
+
+Area: Navigation, vision, areas and airfields. Removes: R5.
+
+Files: `capabilities/core/units/src/{spawner.rs,spawn_callbacks.rs}`, `capabilities/mode/src/lib.rs`,
+`capabilities/navigation/src/{lib.rs,room_making.rs,bench.rs}`,
+`capabilities/{production,progression,stats,interaction,airfields}/src/` for each one's spawn callback,
+`capabilities/capabilities/tests/navigation/boxes.rs`, `docs/design/02-engine-core.md`
+Needs: nothing
+A map of thousands of placed bodies starts with one update of the static index, not one a body.
+- [ ] `capabilities/mode/src/lib.rs:472-491`, `capabilities/navigation/src/room_making.rs:39-98`,
+  `capabilities/navigation/src/static_tracking.rs:62-91`. Each placed body that stands runs the whole tracking
+  system: every static body copied, sorted and diffed, each walker kind's grid updated, every walker read.
+  Estimated for 3,000 placed bodies: 4.5 million body copies and 3,000 sorts. Target: `SpawnBatch`; `Mode::start`
+  wraps its loop in `Spawner::spawn_all` and takes each id through `batch.world()`; the six callbacks take
+  `&[Entity]`, five as a loop over today's body; `Navigation::make_room` runs `StaticTrackingRun` once when the
+  slice holds a body that stands, and `RoomMaking::make_room` moves, in stable-id order, each walker that
+  `BodyIndex::any_near` finds a body of the slice to overlap. Test: a batch of a walker at `(0, 0, 0)` and boxes of
+  half edge 1 at `(0.5, 0, 0)` and `(-0.5, 0, 0)` leaves the walker outside both with `BodyIndex::len() == 2`; a
+  unit a placed body's callback spawns stands clear of a body placed after it. A new bench case
+  `integration/pathing_grid/start`: 3,000 scattered boxes in one batch.
+- [ ] `docs/design/02-engine-core.md`. *Spawn reactions run on the spawner's path* gains: a batch's reactions run
+  after its last unit stands, each capability's once over the batch. No test.
+
+## Batch 92: Static index on the body grid, line tests by row
+
+Area: Navigation, vision, areas and airfields. Removes: R4, R5, R6.
+
+Files: `sim/geometry/src/body_grid/{mod.rs,tests.rs,bench.rs}`,
+`capabilities/navigation/src/body_index/{mod.rs,tests.rs,bench.rs}`,
+`capabilities/navigation/src/{broadphase.rs,walk_check.rs,lib.rs,bench.rs,forced_moves.rs,fliers.rs,routing.rs}`,
+`capabilities/navigation/src/{steering,route_planner,pathing_grid,collider}/mod.rs`
+Needs: nothing
+A line across the map costs its length and counts as work; one leveled grid of bodies in place of two.
+- [ ] `capabilities/navigation/src/body_index/mod.rs:361-438`,
+  `capabilities/navigation/src/route_planner/mod.rs:186-197`. A line test asks for the square round its whole
+  segment, so a diagonal tests every static body of the layer, and `blocks_counting` adds nothing for it: a
+  plan's first test, each smoothing test and each party member's tests cost up to every body for no work.
+  Estimated at 3,000 bodies: 0.1 ms a map-wide line. Target:
+  `BodyGrid::visit_along`, `Visited`, `LineTest`; `blocks_counting` adds `LineTest::work`. Test: in
+  `sim/geometry/src/body_grid/tests.rs`, for seeded segments over circles and boxes of three sizes `visit_along`
+  visits every body a check of all finds within `reach`, each once; over 4,096 circles of radius 1 on a 64 × 64
+  lattice of 4 m the diagonal from `(0, 0)` to `(256, 256)` at reach 1 visits at most 192 bodies; a segment of one
+  point visits what `visit_near` visits. In `capabilities/capabilities/tests/navigation/routing.rs`, beside
+  `routes_wait_past_the_limit_of_work_in_the_order_asked`: a line past 40 bodies spends at least 40 of the limit.
+- [ ] `capabilities/navigation/src/body_index/mod.rs:27-110`, `:205-294`. `BodyIndex` is a second leveled grid: its
+  own 128-bit key, a whole body copied into up to four buckets, a row search without the guard of
+  `sim/geometry/src/body_grid/mod.rs:164-179`, and a merge of every entry at each change. Target: `BodyIndex` over
+  `BodyGrid`. Test: `capabilities/navigation/src/body_index/tests.rs` keeps its cases,
+  `a_search_meets_exactly_the_bodies_whose_buckets_it_covers` restated as: `near` meets every body whose shape
+  comes within `reach`, by a check of all; a new case fills a second index with the same bodies in two updates and
+  compares each `near` as a sorted set. The cases `atomic/body_index/*`, `atomic/steering/*` and
+  `integration/collision/*` run before and after, from two worktrees.
+
+## Batch 93: A route budget every spender holds
+
+Area: Navigation, vision, areas and airfields. Removes: R6, R7.
+
+Files: `capabilities/navigation/src/{route_budget.rs,lib.rs,walking.rs,routing.rs,route_asks.rs,fliers.rs,forced_moves.rs,room_making.rs,navigation_effect.rs,navigation_book.rs,route.rs}`,
+`capabilities/navigation/src/route_planner/{mod.rs,tests.rs,bench.rs}`, `capabilities/navigation/src/steering/mod.rs`,
+`capabilities/capabilities/tests/navigation/{routing.rs,steering.rs}`, `docs/design/04-capabilities/navigation.md`
+Needs: Batch 92 (Static index on the body grid, line tests by row)
+The tick's route work has one counter with named spenders, and the steps aside stop at it.
+- [ ] `capabilities/navigation/src/route_planner/mod.rs:59`, `:261-268`; `capabilities/navigation/src/lib.rs:421-438`;
+  `capabilities/navigation/src/fliers.rs:201`, `:212`. `spent: AtomicU64` lets any holder of `&RoutePlanner` move
+  the tick's counter, so no signature names a spender. Target: `RouteBudget`, `Scan`; `open_cell_of` takes
+  `ResMut<RouteBudget>`, and `Navigation::open_cell` takes `&mut World`. Test:
+  `routes_wait_past_the_limit_of_work_in_the_order_asked` passes unchanged; `RouteBudget::new(32)` after
+  `count(31)` is not spent, and after `count(1)` more is.
+- [ ] `capabilities/navigation/src/walking.rs:311-372`. The loop over `asides` floods up to 33 × 33 cells a friend,
+  twice when the first place does not lead on, with no check of the limit: estimated at most 2,178 cell tests a
+  friend, the friends without bound. `asides.sort_by_key(|aside| aside.id)` leaves ties in push order, which
+  nothing states. Target: `if budget.is_spent() { break; }` before each aside;
+  `sort_unstable_by_key(|aside| (aside.id, aside.by))`. Test: in
+  `capabilities/capabilities/tests/navigation/steering.rs`, on a grid of 16 × 2 cells, so a limit of 32, with two
+  idle friends on a walker's way: the first steps aside in the tick the limit is met and the second in the next.
+- [ ] `capabilities/navigation/src/navigation_book.rs:28-30`. `Arc::new(…names().clone())` makes a second copy of
+  the path names. Target: `paths.shared_names()`. Test: `Arc::ptr_eq` of the builder's result and
+  `paths.shared_names()`.
+- [ ] `capabilities/navigation/src/route.rs:518-539`. A restored route's places are checked and their count is
+  not, and each mover reads every leg each tick. Target: `Route::check` also holds `waypoints.len()` at most the
+  pathing grid's cells, where the match has one. Test: a snapshot whose route holds 17 waypoints on a 4 × 4 grid
+  fails its restore, and one of 16 passes.
+- [ ] `docs/design/04-capabilities/navigation.md`. *One work limit for every route* gains the line tests' work and
+  the steps aside. No test.
+
+## Batch 94: Collision pairs of a walker and another
+
+Area: Navigation, vision, areas and airfields. Removes: R2, R3, R5.
+
+Files: `capabilities/navigation/src/collider/{mod.rs,contact.rs,tests.rs}`,
+`capabilities/navigation/src/{broadphase.rs,walking.rs,routing.rs,static_tracking.rs,forced_moves.rs,fliers.rs}`,
+`capabilities/capabilities/tests/navigation/mod.rs`
+Needs: Batch 92 (Static index on the body grid, line tests by row)
+The collide stage's struct says what it holds, and its order comes from sorted keys.
+- [ ] `capabilities/navigation/src/collider/mod.rs:27-44`, `:259-278`, `:308-313`;
+  `capabilities/navigation/src/broadphase.rs:65`, `:130-131`. `movable` is true for every collider of the stage and
+  false only in `Collider::fixed`, a whole collider with `Entity::PLACEHOLDER` and a made-up weight, team and gait
+  for a static body; `radius()` panics for the box it may hold. Target: `Other`, `Collider::part`,
+  `Collider::near(Placed, space)`. Test: `capabilities/navigation/src/collider/tests.rs` keeps its expected pushes,
+  each static case through `Other::Fixed`; a walker of radius 1 at `(0, 0, 0)` against a fixed box of half edge 1
+  at `(1.5, 0, 0)` moves 0.5 along −x.
+- [ ] `capabilities/navigation/src/walking.rs:790-835`. `colliders.sort_unstable_by_key(|collider| collider.id)`
+  swaps structs of about 200 bytes each tick, estimated. Target: `Ordered::sort` of the walkers' `Keyed`, then
+  `colliders.extend` through `units.get(entity)`, as `capabilities/navigation/src/walking.rs:204` orders the steer.
+  Test: none new; the collision tests hold the order, and `integration/collision/*` runs before and after.
+- [ ] `capabilities/navigation/src/routing.rs:60`, `:99-102`, and the queries like them. Parts that `MoveStep`
+  requires (`capabilities/navigation/src/lib.rs:229-235`) are read as `Option` and unwrapped by twelve
+  `expect("a walker carries …")`. Target: `&mut AsideDepth`, `&mut Hemmed`, `&BrakedStep` and `&Leaving` in the
+  query data, the queries filtered `With<MoveStep>`. Test: in `capabilities/capabilities/tests/navigation/mod.rs`,
+  a spawned unit of a type that walks holds `ArrivedAt`, `AsideDepth`, `Hemmed`, `BrakedStep` and `Leaving`.
+
+## Batch 95: Bounded script calls and the neutral scan
+
+Area: Navigation, vision, areas and airfields. Removes: R5, R6.
+
+Files: `capabilities/vision/src/{reveals.rs,refused_reveals.rs,vision_effect.rs,seeing.rs,lib.rs}`,
+`capabilities/vision/src/fog/mod.rs`, `capabilities/navigation/src/navigation_column.rs`,
+`capabilities/capabilities/tests/vision.rs`, `docs/design/04-capabilities/vision.md`
+Needs: nothing
+What a script can grow or ask without limit gets its bound.
+- [ ] `capabilities/vision/src/reveals.rs:14`, `:26-28`; `capabilities/vision/src/vision_effect.rs:22-35`.
+  `Reveals` grows by one a `ctx.reveal` with no most, and each tick scans all of them. Target: `Reveals::MOST`,
+  `RefusedReveals`, set to 0 as `Seeing::see` starts. Test: 4,097 reveals queued in one tick leave 4,096 under way
+  and `RefusedReveals` at 1; a snapshot of 4,097 fails `Reveals::check`.
+- [ ] `capabilities/vision/src/seeing.rs:101-111`. For each unit that does not walk, each neutral viewer scans the
+  players' query, and the unit's cell is computed twice: estimated up to 192,000 query items a tick for 3,000
+  bodies, 8 teams and 8 players. Target: one pass of the players a unit folds the teams whose `ExploredCells` hold
+  its cell into a `TeamSet`, which filters `neutral[team]`; `Fog::seen_by` returns the cell with the teams. Test:
+  `a_neutral_unit_that_does_not_walk_is_seen_by_a_neutral_team_where_it_explored` gains a second player of the
+  viewing team that explored nothing: the unit is still seen.
+- [ ] `capabilities/navigation/src/navigation_column.rs:237-285`. `SearchFlood::of` tests `room` at every point of
+  the disc, about 51,000 at 128 steps, and allocates two grids and a queue a call. Target: `SearchFlood`. Test:
+  `a_flood_reaches_the_rooms_that_connect_to_the_searchs_edge` keeps its expectations through `connects`; on open
+  ground at 8 steps a counter in `room` reads at most 9 for the center; a center walled one step out does not
+  connect, and a second `connects` of it tests no room.
+- [ ] `docs/design/04-capabilities/vision.md`. Add *The reveals have a most*, and to *A stage that costs what
+  changed* that each unit's `SeenBy` is derived each stage, with its measurement. No test.
+
+## Batch 96: Files by job, the sortie's step as a function
+
+Area: Navigation, vision, areas and airfields. Removes: R8, R9.
+
+Files: `capabilities/navigation/src/{walking.rs,steerings.rs,collisions.rs,lib.rs}`,
+`capabilities/navigation/src/route_planner/{mod.rs,scans.rs,yield_place.rs}`,
+`capabilities/airfields/src/{sortie.rs,sorties.rs}`, `capabilities/airfields/src/sortie/tests.rs`
+Needs: Batch 7 (Airfield data checked at the load); Batch 93 (A route budget every spender holds); Batch 94 (Collision pairs of a walker and another)
+Last, as it moves the code the batches before it change.
+- [ ] `capabilities/navigation/src/walking.rs`, 985 lines; `capabilities/navigation/src/route_planner/mod.rs`, 856.
+  One file holds pricing, steering, the step, collision and the bounds; the other the A*, three scans, the flood
+  of a step aside and smoothing. Target: the files of LAYOUT. Test: none new, a move.
+- [ ] `capabilities/airfields/src/sorties.rs:205-505`. `Sorties::step` is 300 lines that rehome, strand and step
+  fifteen states, tested only through whole matches; no test names a state. Target: `SortieInputs`, `Home`,
+  `SortieStep`, `Sortie::next`. Test: a table in `capabilities/airfields/src/sortie/tests.rs`, a row a transition:
+  `Parked` with an order gives `Waiting`; `Waiting` with `runway_free` gives `ToPrep`, `RunwayAsk::Take` and a
+  `Taxi` to `prep` at the taxi step, and without it stays; `Pause { until: 5 }` stays at tick 4 and gives `Roll` at
+  5, and stays with no `move_step`; `Roll` not moving gives `FLYING` and `RunwayAsk::Release`; `Home` with
+  `Home::Gone` gives `Stranded { at }`; `Flying`, empty, with a field gives `Home` and `route_to` its approach.
+
+## Batch 97: Every capability reports its dropped orders
+
+Area: Production, progression and orders. Removes: R4.
+
+Files: `capabilities/core/players/src/{dropped_orders,lib}.rs`,
+`capabilities/orders/src/{dropped_orders,order_drop_cause,unit_orders,lib}.rs`,
+`capabilities/production/src/{production_orders,production_drop_cause,production_directive,sales,lib}.rs`,
+`capabilities/progression/src/{learn_orders,progression_drop_cause,lib}.rs`,
+`source/checks/zero-hour-check/src/{match_play,pins}.rs`, `docs/design/04-capabilities/control.md`,
+`capabilities/capabilities/tests/{orders/mod.rs,production/orders.rs,progression.rs}`
+Needs: Batch 28 (A unit leaves by one door)
+Gives a host and a check the drops of every capability's orders, and one order of application; after the removal
+batch, which rewrites the sale and the cancel it merges.
+- [ ] `capabilities/orders/src/dropped_orders.rs:12-146`. The report of dropped orders lives in `orders`, so the two
+  other capabilities that take a player's orders cannot write one. Target: `DroppedOrders<C>` in `players`, with
+  `take` in place of the count of queued orders; `orders` keeps `OrderDropCause` and declares
+  `d.report::<DroppedOrders<OrderDropCause>>()`. Test: in `players`, with `C = u8`: `open(p0, 0)`, `refuse(None, 7)`,
+  `open(p0, 1)`, `take()`, `refuse(Some(id), 9)`, `close()` gives the entries `(0, None, 7, untaken)` and
+  `(1, Some(id), 9, taken)`, and `untaken()` yields the first alone.
+- [ ] `capabilities/production/src/production_orders.rs:90-193`, `sales.rs:47-107`. Three systems each walk the
+  tick's commands and skip the others' variants; their refusals are silent `return`s, and two directives of one tick
+  apply in the systems' order. Target: `ProductionOrders::apply::<S: TeamSight>`, added by `cx.by_role`, which
+  matches the directive once and calls one associated function per variant, each returning
+  `Result<(), ProductionDropCause>` per unit; `ProductionDirective::is_servers` names `Rally` and `Sell`, which a
+  predicting form skips before it opens. Test: `[Sell, CancelTrain { place: 0 }]` in one tick on a producer with one
+  entry of 30: its player gains 30 once and the cancel drops as `NoEntry`; `CancelTrain { place: 5 }` on a queue of
+  one: `NoEntry`; a cancel at `i64::MAX`: `NoRoom` and the entry stays; a rally to an unseen unit: `Hidden`; a sale
+  of a site: `NoSale`; an order none of whose units its player controls: `(None, NoUnit)`, untaken.
+- [ ] `capabilities/progression/src/learn_orders.rs:33-94`. Two systems walk the commands, and a failed learn leaves
+  no trace. Target: `LearnOrders::learn::<F: RoleForm>`, added by `cx.by_role`, whose perk arm a predicting form
+  skips. Test: a `Learn` by a unit with no point: `(Some(unit), NotLearnable)`; two `LearnPerk` of a perk of cost 1
+  in one tick with 1 point: the first is learned and the second drops as `(None, PerkRefused)`; a perk the mode
+  lacks: `NoPerk`.
+- [ ] `capabilities/orders/src/unit_orders.rs:105-113`. A group's walk leaves out each unit that does not walk with
+  no drop, though the report holds a drop for each unit that drops its order. Target:
+  `refuse(Some(id), OrderDropCause::NoWalker)` for each. Test: a move to a walker and a building orders the walker
+  and gives `(Some(building), NoWalker)`, taken.
+- [ ] `docs/design/04-capabilities/control.md`. The design names no report of drops. Target: the two bullets of
+  DECISIONS on the report and the one system. Test: the citations test of `rules` passes.
+
+## Batch 98: Supply has one count
+
+Area: Production, progression and orders. Removes: R4, R5, R7.
+
+Files: `capabilities/production/src/{production_column,supply_cost_book,lib}.rs`,
+`capabilities/capabilities/tests/production/supply.rs`, `docs/design/04-capabilities/production.md`
+Needs: Batch 3 (The queue's closed set and production's restored state)
+Leaves `Holdings` the one counter of supply; after the batch that changes the same column.
+- [ ] `capabilities/production/src/production_column.rs:171-184`, `:245-260`, `:304-324`,
+  `supply_cost_book.rs:18-20`, `:59`. Supply is counted by `Holdings`, written to `PlayerSupply`, and counted again
+  by the script column from its rows and a scan of every rider at each view's `begin`, with a copy of the costs that
+  `Arc::ptr_eq` tells from another load's; power on the same column is read from `PlayerPower`. Target: the
+  `ProductionColumn` and the `SupplyCostBook` of DATA. Test: in a mode whose unit costs 2 and whose train costs 1, a
+  script's `supply_used` in the tick after a train queues is 3 and equals `PlayerSupply::used()`; the rider's case
+  keeps its numbers; a mode of no supply reads `()`.
+- [ ] `docs/design/04-capabilities/production.md`. Its supply decisions say the script reads a count of its own.
+  Target: the decision *A script reads the supply its player holds*. Test: the citations test of `rules` passes.
+
+## Batch 99: Lengths are distances
+
+Area: Production, progression and orders. Removes: R1, R3.
+
+Files: `capabilities/orders/src/{retaliate_data,mode_retaliation_data,retaliate,retaliation_book,retaliating,error}.rs`,
+`capabilities/progression/src/{experience_data,experience_book}.rs`
+Needs: Batch 39 (Distance in math)
+Refuses a negative length where its text enters; late, as it waits for the type's move.
+- [ ] `capabilities/orders/src/retaliate.rs:38`, `retaliation_book.rs:49-50`, `retaliate_data.rs:12-23`,
+  `mode_retaliation_data.rs:13-27`. Four lengths are `Num`s that two books refuse below 0 with
+  `RetaliationError::Negative`. Target: `Distance` in the data, the patches and the resolved rules. Test: a
+  `[retaliation]` with `distance = -1` fails to decode and names the field; `distance = 0` loads.
+- [ ] `capabilities/progression/src/experience_data.rs:129-134`, `experience_book.rs:46`. A share's `radius` is a
+  `Num` refused below 0 by a guard in its `Deserialize`. Target: `Near { radius: Distance, .. }`. Test:
+  `radius = -1` fails to decode; `radius = 0` gives a share to the units that touch the point.
+
+## Batch 100: Production and progression laid out by concept
+
+Area: Production, progression and orders. Removes: R8, R9.
+
+Files: every file of `capabilities/production/src/` and `capabilities/progression/src/` that moves,
+`capabilities/capabilities/tests/orders/*.rs`
+Needs: Batch 3 (The queue's closed set and production's restored state); Batch 13 (Progression's totals and restored state); Batch 28 (A unit leaves by one door); Batch 51 (An order is announced where it is given); Batch 97 (Every capability reports its dropped orders); Batch 98 (Supply has one count); Batch 99 (Lengths are distances)
+Moves files only, so it stands last and conflicts with nothing.
+- [ ] `capabilities/production/src/lib.rs` (698 lines, 240 of them test helpers) and its 77 flat modules. The root
+  holds the module's type, which nine modules name back, and no directory shows the four concepts the design names.
+  Target: LAYOUT's `production.rs`, the four directories and the helpers beside their types. Test: the cycles test
+  of `rules` passes with no entry for the crate.
+- [ ] `capabilities/progression/src/{track_book,track_modifier_book,track_set,type_tracks,type_tracks_data}.rs`,
+  `track_data/`. Two books and four files of one table lie among thirty others. Target: `tracks/`. Test: none.
+- [ ] `capabilities/capabilities/tests/orders/mod.rs` (1,905 lines, 24 tests). Target: the four files of LAYOUT.
+  Test: the same 24 tests run under their new paths.
+
+## Batch 101: The mode's test seams take their names
+
+Area: The mode and the capabilities facade. Removes: R2, R3, R4.
+
+Files: `capabilities/mode/src/lib.rs`, `player_state.rs`, `mode_state.rs`, `session/runner/tests/mode/start.rs`,
+`unit_state.rs`, `inputs.rs`, `progression.rs`, `match_end.rs`, `roles.rs`
+Needs: nothing
+Takes one test package's names out of a capability crate; small, and apart from the rules batch so each reviews alone.
+- [ ] `capabilities/mode/src/lib.rs:578-580,649-650,723-767`. `Mode::pick` holds the choice `"hero"`,
+  `tracked_state` the fields `phase`, `seen`, `count`, `inputs`, and `probe_as` the action `"strike"` and the
+  modifier `"blessing"`, all names of `source/packages/test/engine/modes/hooks`. Target: `Mode::pick` with its
+  choice, `ProbeRole`, `tracked_state` deleted with its callers on `Mode::field`. Test: none new; the callers in
+  `session/runner/tests/mode/` pass `"hero"`, `ProbeRole::Action("strike")` and `ProbeRole::Modifier("blessing")`
+  and assert what they asserted.
+- [ ] `capabilities/mode/src/lib.rs:668`. `placed_units` returns `Vec<(u64, Vec3, usize, Option<PathEnd>)>`, a
+  tuple of four that its tests write and slice by position, under a name that is the map's `PlacedUnit`. Target:
+  `SpawnedUnit`, `Mode::spawned_units`. Test: none new; `start.rs`, `inputs.rs` and `match_end.rs` compare the
+  same values as `SpawnedUnit`s.
+- [ ] `capabilities/mode/src/lib.rs:252-296`. Six closures repeat one body for the two classes of the mode's state
+  and the four of a player's, the player's `All` class forty lines below the other three. Target:
+  `ModeState::spawned`, `PlayerState::spawned`, declared in one run. Test: none, a refactor the declaration audit
+  and the mode's tests already hold.
+
+## Batch 102: A call's working state follows the store in place
+
+Area: The mode and the capabilities facade. Removes: R5.
+
+Files: `capabilities/mode/src/mode_schema.rs`, `player_states.rs`, `mode_call.rs`
+Needs: Batch 35 (Script state owns its values)
+Keeps a script batch from allocating for the state it copies, once a stored text or list is a `String` or a `Vec`.
+- [ ] `capabilities/mode/src/player_states.rs` in `read`, `capabilities/mode/src/mode_call.rs:53-58`. Each script
+  batch clears the copy of every player's every field and clones it again from the components, which drops each
+  buffer and allocates it again: one allocation for each text and list field of each player, each batch. Target:
+  `mode_schema::refresh`, `PlayerStates::refresh`, each kept value copied by `StateValue::clone_from` and by no
+  other method. Test: a unit test of `refresh` in `mode_schema.rs`: a kept `[Text("abc"), Int(1)]` refreshed from
+  `[Text("xyz"), Int(1)]` of another allocation equals it and keeps the pointer of its text's buffer, as
+  `clone_from` reuses it; refreshed from a list of three it has three equal values, and from a list of one, one.
+- [ ] `capabilities/mode/src/mode_schema.rs:67-101`, `capabilities/mode/src/mode_call.rs:72-78,96-99`.
+  `merge_state` clears and clones every field of the mode's state at the start of each call of the mode's own
+  script, and `split_state` each again at its commit. Target: both through `mode_schema::refresh`, so each field
+  is copied by `StateValue::clone_from` into buffers that keep their length; `PlayerStates::commit` and
+  `World::commit_mode_fields` already copy by `clone_from` and `clone_from_slice`. Test: the same unit test covers
+  the function; an existing test of the mode's state in
+  `session/runner/tests/mode/unit_state.rs` holds the behaviour, including that a failed call's writes are gone
+  at the next call.
+
+## Batch 103: A consumer names the declarations it ignores
+
+Area: The mode and the capabilities facade. Removes: R4, R9.
+
+Files: `capabilities/core/declarations/src/declarations.rs`, the ten consumer files of LAYOUT,
+`docs/design/02-engine-core.md`
+Needs: nothing
+Makes a new kind of declaration one decision a consumer, not a signature a consumer.
+- [ ] `capabilities/capabilities/src/release/state_only.rs:53-145` and the nine other consumers. Each implements
+  all 45 methods of `Declarations` and its supertraits and leaves most empty: 326 of 450 bodies, with the imports
+  their signatures need. Target: `ignored!`. Each consumer keeps the methods it reads: `StateOnly` the five of
+  `StateTypes`; `KindsOnly` `kind`, `state`; `StateClear` `scratch`, `cache`, `report`, `removals`;
+  `PredictedParts` `server_part`; `BookCells` `book`, `fact`, `names`, `extend`, `rule`; `ApiBinder` `module`,
+  `section`, `listed`, `api`, `hook`, `plan_hook`; `ReleaseCatalog` `module`, `section`, `listed`, `sets`,
+  `calls`, `callback`, `engine_tags`, `hook`, `plan_hook`; `DeclaredResources`, `Installer` and the audit as
+  they read today. Test: in `declarations.rs`, a test type that implements the four traits with `ignored!` naming
+  all 45 methods, so a method with no arm fails the build; the declaration audit and
+  `a_unit_holds_only_parts_the_declarations_list` pass unchanged.
+- [ ] `docs/design/02-engine-core.md`, Modules. Add the decision *A consumer names the declarations it ignores*
+  with its refused options as DECISIONS gives them; the Structural rules row keeps its check.
+
+## Batch 104: A package test reads its tree once
+
+Area: The mode and the capabilities facade. Removes: R5, R7.
+
+Files: `test/test-packages/src/package_tree.rs`, `test/test-packages/tests/moba.rs`, `flaws.rs`, `defaults.rs`,
+`items.rs`, `uses.rs`, `rules.rs`, `mode_package/`, `session/package-disk/src/tree_dir.rs`
+Needs: nothing
+Cuts the package tests' disk reads and hashing to what a case changes; it grows in worth with each imported game.
+- [ ] `session/package-disk/src/tree_dir.rs:34-49`. `reindexed` wraps the files in an `Arc` to index every
+  package through a `TreeDir`, then unwraps it. Target: `TreeDir::index_at`, with `index_files` and `reindexed`
+  through it. Test: the tests of `package_dir/tests.rs` that call `reindexed` pass unchanged.
+- [ ] `test/test-packages/src/package_tree.rs:26-29,87,119,124-129`. `dir` clones every file and indexes every
+  package of the tree after any edit, behind a `OnceLock`, though the disk's indexes are current and an edit
+  reaches one package. Target: `PackageTree` with the invariant on its indexes. Test: in its unit tests, the lane
+  tree with `heroes/walker/locale/en.ftl` edited has a `heroes/walker/package.index` that differs from the
+  base's, a `modes/lane/package.index` equal to the base's, and loads.
+- [ ] `test/test-packages/tests/moba.rs:26-39`, `flaws.rs:38-56`, and each `fails_each` call. Each of about 388
+  flaws and 36 single cases reads the 162 files of the tree again: about 71,000 reads and 100 MB copied a run
+  (estimated). Target: `moba::tree()` read once in a test and `edited(&base, edits)`; each table's loader is
+  `|edits| base.clone().edit_all(edits.iter().copied()).load()`, with the uses' and entries' edits made to the
+  base first. Test: the flaw tables and the single cases pass unchanged; 02-engine-core.md, *Package tests share
+  one table of flaws* holds as written, the runner still taking its table's loader.
+
+## Batch 105: Tests hold what the packages ship
+
+Area: The mode and the capabilities facade. Removes: R8.
+
+Files: `test/harness/tests/runner/lane_match.rs`, `capabilities/capabilities/tests/mod.rs`, `orders/mod.rs`,
+`navigation/mod.rs`, `stats/mod.rs`, `items.rs`, `units/tag_book.rs`, `abilities/modifiers.rs`,
+`stats/stats_call.rs`, `navigation/groups.rs`, `combat/mod.rs`
+Needs: nothing
+Closes the gap between the AI the tests pin and the AI the packages ship; last, as it changes tests alone.
+- [ ] `capabilities/capabilities/tests/orders/mod.rs:49-172`,
+  `source/packages/test/engine/ai/scripts/creep_ai.rhai`. The orders tests pin the target order of frozen copies
+  of the AI scripts; the shipped `creep_ai.rhai` has since gained `avatars_first` and tries a structure before an
+  avatar without it, and only the goldens hold that order. Target: a case of its own in `lane_match.rs`, outside
+  `scripted_match`: the lane's mode script edited to spawn one west creep within its 6.0 of aggro range of the
+  east tower and of an east hero, with no east creep near. Test: after the creep's first think its attack target
+  is the tower with the data as shipped, `avatars_first = 0`, and the hero with
+  `Edit::Replace("avatars_first = 0", "avatars_first = 1")` in `modes/lane/data/units.toml`.
+- [ ] `capabilities/capabilities/tests/items.rs:259`, `stats/mod.rs:570,571,587,715,724`, `units/tag_book.rs:64`,
+  `abilities/modifiers.rs:68`, `stats/stats_call.rs:50`, `navigation/groups.rs:108,242`,
+  `combat/mod.rs:1053,1072,1278,1723`, `orders/mod.rs:1238`. Sixteen asserts join conditions with `&&`, so a
+  failure does not say which half broke. Target: one assert a condition, each with the value it read.
+- [ ] `capabilities/capabilities/tests/orders/mod.rs:49`, `navigation/mod.rs:25`, `stats/mod.rs:233`. `ONE` is
+  defined twice and `name` once beside the shared helpers. Target: both in `tests/mod.rs`, once.
+
+## Batch 106: Host single owners
+
+Area: The session: protocol, host, runner, bots, console. Removes: R4, R6, R7, R9.
+
+Files: `session/host/src/console/console_stdio.rs`, `session/host/src/server/bot_driver.rs`, `session/bots/src/`,
+`network/net/src/sim_client/client_console.rs`, `network/net/src/sim_server/server_console.rs`
+Needs: nothing
+It bounds the console's memory against its parent process and gives the driver's bots one holder; independent.
+- [ ] `session/host/src/console/console_stdio.rs:30-31,58-83,92-118`. The reader reads a line of any length into
+  a `Vec` and queues it on an unbounded channel that the frame drains once a frame, so a parent that writes no
+  newline, or writes faster than a frame, grows the game without limit; one system reads it, through a locked
+  receiver and an atomic flag. Target: `ConsoleStdio`; its two callers take `ResMut`
+  (`network/net/src/sim_client/client_console.rs:157`, `network/net/src/sim_server/server_console.rs:17`). Test:
+  `read_lines` over `b"a\n"`, 70,000 bytes of `x`, `b"\nb\n"` queues `a` and `b` alone; with a channel of bound 1
+  three lines arrive in order; the reader's end sets `is_ended()` after the last line is taken.
+- [ ] `session/host/src/server/bot_driver.rs:30-75,141,151`. `BotDriver` holds the takeover script and the books
+  twice, in `plan` and in fields of its own, and `new` and `load` clone the whole plan. Target: `BotDriver { plan,
+  bots, followed }`; `new` clones only the scripts it plays, `load` removes the driver and moves its plan. Test:
+  after `load` a leaver's slot still plays the takeover script from its leave's tick.
+- [ ] `session/bots/src/bot_script/mod.rs:47-92`. The file holds the script, the sink trait and the step's buffers.
+  Target: `bot_sink.rs` and `bot_buffers.rs`. Test: none, a move.
+
+## Batch 107: One send route for messages
+
+Area: Networking. Removes: R4, R11.
+
+Files: `network/net-messages/src/*`, `network/net-transport/src/{transport,transport_plugin,protocol_check}`,
+`network/net-core/src/type_mapper.rs`, `network/net-replication/src/component_registry.rs`, every caller of
+`MessageSender`, `EventSender`, `MultiMessageSender` (`network/net/src/sim_server/*`, `network/net/src/sim_client/*`,
+`source/crates/session`), `docs/design/11-net-stack/{transport,api}.md`
+Needs: Batch 8 (Receive budget and the two sides of `Channels`)
+- [ ] `network/net-messages/src/message_plugin/mod.rs:429-448`, `link_messages.rs:58-61`,
+  `network/net-messages/src/multi_message_sender/mod.rs:114`, `send_queue.rs:70-76,97-121`. **Bug, by trace.** On one
+  channel the wire order is not the call order: senders drain type by type in list order, and `MultiMessageSender`
+  stages at the call while `MessageSender` waits for `PostUpdate`. `MatchChannel` (ordered reliable) carries seven
+  types through one and `InputAck` through the other. Target: `MessageSender` the system param, the one route, staging
+  at the call. Test: two types, and one type by what were the two routes, on one ordered channel in one frame arrive
+  in call order.
+- [ ] `send_queue.rs:19`, `network/net-channels/src/channels/mod.rs:185,859-867`. A message crosses three queues, the
+  first a queue of its type, and tests and benches enter by `send_mut`, a route production never takes. Target: the
+  typed `SendQueue<M>` goes, so a message is staged once and buffered once; the tests send through `Channels::send`
+  and a flush.
+- [ ] `message_sender.rs`, `event_sender.rs`, `send_queue.rs:63-67`. `EventSender` and `MessageSender` are one type
+  twice, joined by a trait that exists for that; the multi sender differs from both in its writer, its direction
+  check and what it does with a link that is not connected. Target: one `MessageSender`, `Delivery` on the type.
+- [ ] `message_registration.rs:42-53`, `network/net-messages/src/message_receiver/mod.rs:73-87,105-113`,
+  `network/net-messages/src/message_plugin/mod.rs:195-205`, `network/net-messages/src/message_registry/mod.rs:135`. A
+  receiver is inserted by a boxed command at the first message of its type (an archetype move a type at an
+  unpredictable frame, a second delivery path, an `Arc<[ComponentId]>` to remove them at disconnect). Target: the
+  receiver a required component of the receiving side; disconnect clears through `message_clear_fn`.
+  `a_direction_adds_the_senders_and_not_the_receivers` becomes "…adds the receivers".
+- [ ] `network/net-transport/src/protocol_check.rs`, `network/net-transport/src/transport/mod.rs:59-61,77-80`,
+  `network/net-transport/src/transport_plugin/mod.rs:72-73,124-127,158-160`,
+  `network/net-channels/src/channels/mod.rs:192,262`. The protocol check is held twice (the component and
+  `Channels.send_gate`), each transition writes both, and two observers each start it. Target: `Transport.check`,
+  `Transport::gate`.
+- [ ] `network/net-transport/src/transport/mod.rs:21-24`. `Transport(pub Channels)` with `DerefMut` hands `link`,
+  `reset`, `open_send`, `set_heartbeat` to every app system that wants `send`. Target: `Transport`'s private fields
+  and four methods.
+- [ ] `serialize_fns.rs:17-22`, `app_message_ext.rs:54-55`, `app_event_ext.rs:47-48`. `Arc<dyn Any>` for a `Clone`
+  no production code calls, and two fn pointers that are the same constant at both construction sites. Target:
+  `MessageCodec<M>`, `ErasedCodec` over a `Box`; `MessageRegistry` and `ChannelRegistry` lose `Clone`.
+- [ ] `network/net-transport/src/channel_registry/mod.rs:30-35,99-105,139-152,204-206`,
+  `network/net-messages/src/message_registry/mod.rs:129-137,220-222,283`,
+  `network/net-replication/src/component_registry.rs:18`. Each registry is two parallel arrays zipped by position, and
+  `name()` answers `"Unknown"` for an id every caller took from the same registry. Target: `TypeMapper<K, V>`.
+- [ ] `entity_check.rs:11-19`, `replicon_map_param.rs:49`. `dyn EntityCheck` has one implementation, in this crate,
+  whose filter the doc says the crate cannot name. Target: `ReceiveMapView::Checked { replicated }`; the test spawns
+  one entity with `Replicated` and one without.
+- [ ] `link_messages.rs:20-33`. `LinkMessages` holds the endpoint lists, a `Writer` and a `pub` entity map. Target:
+  `LinkEntities`.
+- [ ] `wire_entity.rs`, `network/net-messages/src/message_receiver/mod.rs:35-45,61-63,114-128`,
+  `remote_event.rs:30-32`, `network/net-messages/src/multi_message_sender/mod.rs:30-32`. Dead and stale: `WireEntity`
+  has no caller; private accessors of a private field; `has_messages` beside `is_empty`; a `# Safety` section on a
+  safe fn; a doc that says a release build drops what the code asserts; two traces for one event. Target: deleted or
+  corrected.
+- [ ] `network/net-messages/Cargo.toml:51`: `bevy_utils/debug` for five log lines where the same files use
+  `core::any::type_name`. Target: `type_name`, the feature goes.
+- [ ] `network/net-messages/src/message_plugin/tests.rs:60,101,176,256`: an `App` built by hand four times beside the
+  `MessagesStack` stepper. Target: the stepper.
+- [ ] `docs/design/11-net-stack/transport.md`: "A queued message keeps its channel's type until the flush" is
+  replaced by the decision *One send route, at the call* of this proposal; "A link's `Channels` queue its sends in a
+  `Vec`" stays. `api.md` gains *A receiver is a required component of its side*.
+
+## Batch 108: The test stack and the stepper
+
+Area: Networking. Removes: R4, R8.
+
+Files: `network/net-stepper/src/{stack,stepper,connection_stack,app_schedule,stepper_setup}`, each
+`fixtures/*_stack.rs` of `net-transport`, `net-messages`, `net-replication`, `net-sync`, `net-prediction`,
+`net-interpolation`, `network/net-stack/src/fixtures/full_stack`, `network/net-stack/tests/alloc`,
+`docs/design/11-net-stack/testing.md`
+Needs: Batch 23 (Seeds and the swarm); Batch 43 (The pass owns the IO)
+After *Seeds and the swarm* (`Stepper.seed: Seed`), *The pass owns the IO* (`PlainHost` is its `Host`).
+- [ ] `network/net-stack/src/layers/mod.rs:37-74` against
+  `network/net-prediction/src/fixtures/prediction_stack.rs:20-40`,
+  `network/net-interpolation/src/fixtures/interpolation_stack.rs:22`,
+  `network/net-stepper/src/connection_stack/mod.rs:16-32`, `network/net-stepper/src/stepper/mod.rs:166-179`. **Bug in
+  the tests.** The stack is declared a second time by seven delegating fixtures, and the copies parted:
+  `PredictionStack::add_server` lacks the `PredictionRegistryPlugin` production adds on both sides, so
+  net-prediction's 146 tests run a server production never builds; the plugin order differs; link parts are inserted
+  by hand where production requires them; a diamond needs 21 `is_plugin_added` guards, the form api.md refuses for
+  production. Target: `Layer`, the `*Layer` types, stacks as tuples, link parts as required components.
+- [ ] `network/net-sync/src/fixtures/sync_stack.rs:32-41`. Every full-stack test (the swarm, the canary, the outage
+  test, all ten allocation audits) runs with the estimator's sample interval and the heartbeat at zero, ten times
+  production's cadence at the stepper's 100 Hz: the `idle` audit measures a link that is never idle, and no fault that
+  needs 100 ms between samples can occur. Target: `SyncPace`; `FullStack` takes `Production`.
+- [ ] `network/net-stepper/src/stepper/mod.rs:126-128,146-148,433-437,514,529-531`. The server is `App::new()` and
+  `Entity::PLACEHOLDER` until built and again once stopped, and every accessor answers in that state. Target:
+  `ServerSlot`.
+- [ ] `network/net-stepper/src/stepper/mod.rs:333-363`, `test/net-harness/src/in_process_match/mod.rs:215-229`,
+  `match_stack.rs:123-127`, and about ten hand-written bounded loops (`prototype.rs:302-313,394-399`,
+  `leak.rs:296-302`, the alloc audit's `replicate_to_client`). "Step until ready" has three forms with three bounds,
+  one of them dead. Target: `Stepper::step_until`, `StepperSetup.ready_frames`; `MatchStack::is_ready` the one
+  statement of a match's readiness.
+- [ ] `network/net-stepper/src/stepper/mod.rs:535-542`, `test/net-harness/src/in_process_match/mod.rs:577-589`. Every
+  step of every test reads `Instant::now()` twice an app and keeps a maximum that three benches read. Target: the
+  bench times `Stepper::frame(app)` itself.
+- [ ] `network/net-stepper/src/stepper/mod.rs:405,616-621,644-646`,
+  `test/net-harness/src/in_process_match/mod.rs:77-81`. `Stepper::flush` and `Stepper::stack` have no caller;
+  `start_server` is `pub` for two callers in its own file; `End` is `AppId` under a second name, 113 uses. Target:
+  deleted; private; `AppId`.
+- [ ] `network/net-stepper/src/connection_stack/tests.rs:20-93`. The connection layer's two tests run on a 70-line
+  harness of their own, client and server in one world. Target: `Stepper::new(ConnectionLayer, ..)` with
+  `stop_server`.
+- [ ] `docs/design/11-net-stack/testing.md`: "Each layer's `internals` gives its stack on the one below" becomes
+  the decision *A test stack is a flat list of layers* of this proposal, and gains *A stream's seed is drawn from
+  its parent's, and a seed is spent once*.
+- [ ] `network/net-stack/tests/alloc/fixtures/*`. The allocation audit has no rollback, no interpolated entity, no
+  payload, fragment or entity in a message, no lost packet, one client; its budgets name sites by
+  `bevy_replicon-0.45.11/src/…`, so a patch bump fails every audit. Target: fixtures for a forced misprediction every
+  k ticks, an interpolated entity, a seeded lossy link and two clients; a site is a crate name and a path inside the
+  crate.
+
+## Batch 109: Rule registries and interpolation files
+
+Area: Networking. Removes: R4, R9, R11.
+
+Files:
+`network/net-interpolation/src/{interpolation_rule,interpolation_fns,interpolation_fn,into_interpolation_fn,member_mode,confirmed_history_fns,interpolation_mode,registered_rule,interpolation_rule_component,interpolation_rule_id,rule_resolution,rule_building,interpolation_registry,interpolation_holders,interpolation_bundle,interpolate}`,
+`network/net-frame-interpolation/src/{frame_registry,frame_holders,frame_source,frame_systems,frame_rule,archetype_set,app_frame_interpolation_ext}`,
+`network/net-prediction/src/prediction_registry/mod.rs`, `network/net-replication/src/rule_installs.rs`
+Needs: nothing
+- [ ] `network/net-interpolation/src/registered_rule.rs:9,35-38,51-57`, `rule_building.rs:152`,
+  `network/net-interpolation/src/interpolation_registry/mod.rs:28-34,50-56,130-170`, `interpolation_holders.rs:15`;
+  `network/net-frame-interpolation/src/frame_registry/mod.rs:12,25-26,185-205`, `frame_holders.rs:12,58-60,74-112`,
+  `app_frame_interpolation_ext.rs:42`; `network/net-prediction/src/prediction_registry/mod.rs`. The two rule
+  registries write five mechanical pieces twice (the filter fn, the filter-state init, the archetype walk, the
+  per-rule sets with a `static NOWHERE`, the deferred-install pair), the last a third time in prediction, and one
+  resolution has two homes. Target: `RuleFilter`, `ArchetypeSet::EMPTY`, `RuleSets`, `NewArchetypes`, `RuleInstalls`;
+  the refresh a method of each holders type.
+- [ ] `interpolation_fns.rs:27-31,54-105`, `interpolation_rule.rs:12-15`, `rule_building.rs:136-140`,
+  `network/net-interpolation/src/interpolation_bundle/mod.rs:142`. `InterpolationFns { interpolation: Option<_>,
+  pipeline }` states one choice twice and both users `expect` what the type could give; three wrappers carry one rule.
+  Target: `InterpolationRule<S>`, `RuleWork<S>`; `.interpolate(rule)`.
+- [ ] `interpolation_fn.rs:16-19,43-50`, `network/net-frame-interpolation/src/frame_source.rs:17-21`,
+  `app_frame_interpolation_ext.rs:51`, `network/net-prediction/src/prediction_registry/mod.rs:30,38,51,147,182`. Four
+  `Arc<dyn Any + Send + Sync>` with one holder each. Target: `Box<dyn Any + Send + Sync>`, no `Clone`; the frame
+  install reads `Option<(ComponentId, FrameSamplesFn<C>)>` from the registry by reference.
+- [ ] The twelve files of one delayed rule (`interpolation_rule.rs` … `rule_building.rs`). Target: five files,
+  as the module layout lists; `rule_building.rs`'s seven free functions become
+  `InterpolationRegistry::build_component_rule` / `build_bundle_rule`.
+- [ ] `network/net-interpolation/src/confirmed_history_fns.rs:93-132`,
+  `network/net-frame-interpolation/src/frame_systems.rs:116-143`. (suspected; the bench was not run) Both pipelines
+  visit entities whose inputs did not change: at 120 frames and 30 ticks a second three history passes of four are
+  no-ops (3,000 visits a frame at E = 1,000, C = 3), and the visual write maps `(live, live)` each frame for an
+  unframed entity. Target: the history system under a run condition on its two inputs; the unframed write a system
+  over `Changed<C>`.
+- [ ] `network/net-interpolation/src/interpolation_registry/mod.rs:256-261`: candidates sorted by priority for each new
+  archetype. Target: rules kept in priority order at the seal.
+- [ ] `network/net-interpolation/src/interpolate/tests.rs:63-64,187-283,801-802`,
+  `network/net-interpolation/src/interpolation_registry/tests.rs:88,500`,
+  `network/net-interpolation/src/fixtures/interpolation_stack.rs:64-87`. Five ways to build an interpolation test app;
+  two `static AtomicUsize` call counters where the lerps' values already differ; `both_timelines_sync` asserts the
+  predicate `Stepper::new` returned on. Target: one builder with its three options; the values asserted; the assertion
+  deleted.
+
+## Batch 110: Match tests
+
+Area: Networking. Removes: R8.
+
+Files: `test/net-harness/{src/in_process_match,tests/*}`
+Needs: Batch 108 (The test stack and the stepper)
+- [ ] `tests/{scenario,prototype,leak,spectators,checkpoints,receipts,auras}.rs`. Eighteen of 61 tests run past the
+  1 s bound (2.35 s the slowest; the binary sums to 48.9 s), none of them a `scripted_match`: scenarios play 600
+  ticks for a claim settled at tick 64; `checkpointed()` is built in three tests; a join burst builds two matches
+  identical until the join; `receipts.rs:79,133` sleeps in polls. Target: each scenario cut to the tick of its last
+  assertion; the three checkpoint continuations in one test from one fixture; the burst's second rate branched at the
+  join; the polls on `step_until`.
+- [ ] `test/net-harness/tests/scenario.rs` (`a_1v1_through_perfect_links` / `_delayed_links`; the stall test's end
+  positions), `test/net-harness/tests/prototype.rs` (`a_dead_hero_stays…`), `test/net-harness/tests/leak.rs` (both).
+  Pairs that run one script and one set of assertions over one parameter. Target: one table-driven test a pair, or the
+  stricter case alone.
+- [ ] `test/net-harness/src/in_process_match/mod.rs:153-164`. Each match reads its package tree from disk and wraps it
+  in a new `Arc`: five reads in `prototype::server_and_replay…`, again at each `restart_server`. Target:
+  `of_mode(setup, packages: Arc<ModePackages>)`.
+- [ ] `test/net-harness/src/in_process_match/in_process_setup.rs:39-45`,
+  `test/net-harness/src/in_process_match/mod.rs:347-362,475-480`. `bots`, `takeover` and `visibility` are `&'static
+  str` parsed at each use. Target: the setters parse.
+- [ ] `test/net-harness/src/in_process_match/bench.rs:36`: `static PICKS_3V3` with no need of an address. Target:
+  `const`.
+
+## Batch 111: Value types and dead API
+
+Area: Networking. Removes: R2, R11.
+
+Files: `network/net-bytes/src/{var_int,writer,reader,byte_arena}`, `network/net-core/src/{net_tick,instant}.rs`,
+`network/net-emulator/src/{link_model,probability}.rs`, callers of `NetTick(..)`, `write_varint` and the tests' `at`
+Needs: nothing
+- [ ] `network/net-bytes/src/var_int/mod.rs:12-15`, `network/net-bytes/src/writer/mod.rs:91-96`. `VarInt::new` checks
+  in debug builds only, and `write_varint(u64)` ORs the length tag over the value's top bits: in a release build `2^62
+  + 2^40` is written and read back as `2^40` with no error. No caller passes such a value today; nine call sites state
+  each value twice, once for `encoded_len` and once for the write. Target: `VarInt` with `From<u32>` and
+  `TryFrom<u64>`; `write_varint(VarInt)`. Test: `2^62 − 1` round-trips; `2^62` is `VarIntRange`.
+- [ ] `network/net-bytes/src/byte_arena/mod.rs:141-171`. `chunked == false` means "no chunk yet" and "the buffer is an
+  oversize view's own allocation": a small view after an oversize one abandons its part-used chunk and allocates a
+  spare and a chunk though a spare waits (8 KiB every second large message with `Writer`'s 4,096 B chunks), and
+  `allocations` counts an oversize `reserve` whether or not it allocated. Target: `Current`. Test:
+  `a_message_above_a_chunk_gets_its_own_allocation` asserts the allocation count across large-small alternations.
+- [ ] `network/net-core/src/net_tick.rs:19-33,44-64`. `pub struct NetTick(pub u32)` with `From<u32>` and `Deref<Target =
+  u32>`: three ways to the number, every `u32` method leaked (wrapping arithmetic among them, which the type exists
+  to forbid), an uneven operator set; 62 non-test lines build `NetTick(expr)` outside the file. Target: `NetTick`
+  with a private field, `new`, `get`, the closed operator set.
+- [ ] `network/net-emulator/src/link_model.rs:17-45,86-90,98-101,121-124,215-226`. The builders `debug_assert!` that a
+  `Num` is a probability while the same fields are `pub`. Target: `Probability`, private fields.
+- [ ] `network/net-bytes/src/writer/mod.rs:32-36,59-61,85-88`,
+  `network/net-bytes/src/byte_arena/mod.rs:48-52,135-137`, `network/net-bytes/src/reader/mod.rs:90-92`.
+  `Writer::with_capacity`, `Writer::into_bytes`, `ByteArena::with_capacity`, `ByteArena::into_written`, `write_u64`,
+  `read_u64` are called by tests and benches alone. Target: deleted, or behind `internals` where a bench needs one.
+- [ ] `fn at(millis: u64) -> Instant` in six test modules of net-packets (`received_window.rs:196`,
+  `network/net-packets/src/endpoint_core/tests.rs:22`, `network/net-packets/src/sent_packets/tests.rs:4`,
+  `network/net-packets/src/bandwidth_limiter/tests.rs:5`, `network/net-packets/src/packet_session/tests.rs:10`,
+  `network/net-packets/src/new_reno/tests.rs:15`); `network/net-packets/src/packet_session/tests.rs:57-64`,
+  `outgoing(token, data)` with a dead parameter beside `OutgoingPayload::buffer`. Target: `Instant::from_millis`;
+  `OutgoingPayload::buffer`.
+- [ ] `network/net-stepper/src/fixed_run.rs:11`: `Mutex<Option<Run>>` only makes a `Send` closure `Sync`. Target:
+  `bevy_platform`'s `SyncCell` through `resource_mut`.
+
+## Batch 112: Passes that visit what moved
+
+Area: The client's view. Removes: R5.
+
+Files: `apps/client/src/view/look_states/`,
+`apps/client/src/view/tag_marks/mod.rs`, `apps/client/src/view/sounds/mod.rs`
+Needs: Batch 62 (Scene names resolved once); Batch 63 (Effects as owned parts)
+Takes the per-frame cost of drawings at rest out of a large match; after the batches that rewrite the same systems.
+- [ ] `apps/client/src/view/look_states/mod.rs:488-583`. `play` reads about six components of every drawn model
+  every frame and seeks its clip whether or not the clock moved, and Bevy then evaluates every pivot's curve and
+  propagates its tree: 6,000 evaluations a frame for 300 units of 20 pivots at rest (estimated). Target: `ClipRun`,
+  `DrawShow::moves`; `advance` sets `Settling` in the frame a `Once` clip ends, a `Manual` clip is posed or its speed
+  is 0, and `Held` with `AnimationPlayer::stop` in the next; `start_clip` plays again. Test: a `Once` clip of 1 s
+  after 1.1 s holds no active animation, and three more frames leave its pivots' `Transform` change ticks where they
+  were; a new state's clip plays from 0; a turret on a held model still turns.
+- [ ] `apps/client/src/view/look_states/bench.rs`, new. Target: bench `client/look_states/pick_play`, 300 drawings,
+  half attacking and half at rest on a held clip.
+- [ ] `apps/client/src/view/tag_marks/mod.rs:85-125`. `fade` reads the tags of every drawn unit every frame, boxes a
+  slice and moves the root's archetype as a mark starts and ends. Target: `TagMarks::{fading, fades}`; a unit joins
+  from `Or<(Changed<UnitTags>, Added<Drawing>)>` when it holds a mark's tag and is not listed, and leaves by
+  `swap_remove` of its root and its fades when every fade is 0 and it holds none, or its root is gone. Test: of 3
+  drawn units one takes the tag: `fading` holds its root alone and its paint is tinted; the tag removed, the fade
+  reaches 0 after the mark's time and `fading` is empty; a root despawned while fading leaves the list.
+- [ ] `apps/client/src/view/sounds/mod.rs:250-273,346-351,422-424`. `listen` casts the listener's ray every frame
+  though the camera stood, `play` builds its list of playing sounds before it knows a sound was heard, and `mix`
+  sets every flat sink's volume every frame to a product fixed at its start. Target: `listen` returns unless the
+  camera's `Ref<GlobalTransform>` changed; `play` returns first when nothing was heard; `mix`'s flat query is
+  `Added<AudioSink>`. Test: two frames with a still camera leave `Hearing`'s change tick alone; a flat sound's sink
+  holds `play.volume * volumes.flat` the frame after it starts.
+
+## Batch 113: Loading and asset memory
+
+Area: The client's view. Removes: R4, R5, R7.
+
+Files: `apps/client/src/view/package_source/`, `apps/client/src/client_module.rs:288-294`,
+`apps/client/src/view/client_data/mod.rs`, `apps/client/src/view/terrain_view.rs`,
+`apps/client/src/view/model_scenes.rs`, `apps/client/src/view/effects/mod.rs`,
+`apps/client/src/view/sounds/`, `docs/design/02-engine-core.md`
+Needs: Batch 20 (The mode is built whole); Batch 63 (Effects as owned parts); Batch 112 (Passes that visit what moved)
+Cuts the start's read burst and the texels and sound bytes held twice or never used; late, as it is independent of
+the frame's cost and shares the sounds' file with the batch before.
+- [ ] `apps/client/src/view/model_scenes.rs:28-33`, `apps/client/src/view/effects/mod.rs:283,300`. Every model and
+  effect texture keeps its texels in the main world for the match, which nothing reads: tens to low hundreds of MB
+  for an import of a few thousand compressed textures (estimated). Target: `settings.load_materials =
+  RenderAssetUsages::RENDER_WORLD`; the effects' textures load `with_settings` of the same usage. Test: a model
+  loaded through `ModelScenes::scene` in `test_app::assets` has its texture's `asset_usage` equal to `RENDER_WORLD`
+  and its mesh's equal to `all()`.
+- [ ] `apps/client/src/view/sounds/mod.rs:66,236-245,463-464`. Every track of the playlist is asked for as the match
+  starts and held for the match, about 80 MB for 20 tracks of 4 MB (estimated), most of it tracks not yet playing.
+  Target: `Playlist`; the effects' files load as today; the decision *The effects load as the match starts, a
+  track at its first play* added beside 02-engine-core.md, *The client plays by Bevy's audio*. Test: a playlist of
+  3 tracks asks for no track at load, holds one handle after its first track starts, the same handle when that
+  track is asked for again, and three after a round; `Playlist::of(&[]).len()` is 0.
+
+- [ ] `apps/client/src/view/package_source/mod.rs:36-39,112-124`, `apps/client/src/client_module.rs:288-294`.
+  `PackageAssets` is `Clone` with an `Arc<Semaphore>` for a builder closure Bevy calls once. Target: `PackageAssets`
+  over each package's `Arc<PackageReader>`,
+  `HeldReader<'a>`; the closure in `apps/client/src/client_module.rs` and the one in the tests become
+  `move || Box::new(source.take().expect("an asset source builds its reader once"))` over `Some(source)`. Test: the
+  present test of four loads at a time asserts the peak its loader counts, 4 of 9 model files, with no reach into
+  the semaphore; a texture read takes no permit while four models hold theirs.
+- [ ] `apps/client/src/view/terrain_view.rs:41-43`, `apps/client/src/view/client_data/mod.rs:84-135`.
+  `TerrainViewPlugin::draw` clones the packages' `Arc` to hold it across `resource_scope` and reads the terrain's
+  source textures in `Startup`, the one start-up read outside `ClientLoad::read`. Target: `ClientLoad::terrain_image`
+  composed by `read`; `draw` takes it and names no package. Test: `ClientLoad::read` of the test package with a
+  terrain holds an image of the file's size, and of one without holds none; a `Startup` of the terrain view spawns
+  the ground and one entity an overlay, which no test covers today.
+- [ ] `apps/client/src/view/sounds/mod.rs:176-487`. No test runs a system of the sounds. Target: in the tests of
+  `sounds`, two plays of a sound whose limit is 1 in two frames leave one `PlayingSound`; `voice` for a unit another
+  player trained plays nothing; a positional sound past its range has volume 0.
+
+## Batch 114: The view's root and its untested systems
+
+Area: The client's view. Removes: R8, R9.
+
+Files: `apps/client/src/view/mod.rs`, split as LAYOUT gives it, every file of the view that imports from it,
+`apps/client/src/view/view_console.rs`, `apps/client/src/view/player_camera.rs`
+Needs: Batch 34 (Bounded map geometry); Batch 62 (Scene names resolved once); Batch 63 (Effects as owned parts); Batch 64 (Particles within the frame); Batch 112 (Passes that visit what moved); Batch 113 (Loading and asset memory)
+Ends the one cycle of the view and covers the systems only the client runs; last, as it moves files the others edit.
+- [ ] `apps/client/src/view/mod.rs:102-230`. The root is 777 lines of a plugin, eleven systems, six types, two sets
+  and three free functions, and eight of its children import from it: the view's one cycle. Target: the files of
+  LAYOUT; the root's tests move with `unit_drawings`. Test: none new, a move; the present tests pass from their new
+  modules.
+- [ ] `apps/client/src/view/view_console.rs`. The console's answers have no test. Target: in a test module of the
+  file, a `Units` region of two units answers the rectangle of their on-screen corners rounded out to whole pixels;
+  an ask whose frame is late answers `ConsoleRefusal::NoFrame`.
+- [ ] `apps/client/src/view/player_camera.rs:124-275`. `home`, `steer` and `place` have no test; only `CameraRig`'s
+  arithmetic has. Target: in a test module of the file, `home` stands the rig over the own player's start once and
+  not again after a steer; a press with the orbit's modifiers begins an orbit and one without them a pan; `place`
+  gives the camera the rig's pose in the frame the rig changed.
+
+## Batch 115: A cast takes what its action takes
+
+Area: The client's UI and the small apps. Removes: R4.
+
+Files: `apps/client/src/orders/mod.rs`, `orders/takes.rs`, `command_panel/aimed_command.rs`, `command_panel/mod.rs`, `command_panel/tests.rs`, `docs/design/02-engine-core.md`
+Needs: nothing
+A player's cast button works for every kind of target; first, as it is the one defect a player meets in play.
+- [ ] `apps/client/src/command_panel/aimed_command.rs:33-36`, `command_panel/mod.rs:843-847`, `:942`. **Bug,
+  verified.** Every cast button aims at the ground and sends `ActionTarget::Point`, which the sim refuses for an
+  action aimed at a unit, and which an action of no aim does not need. Target: `Takes` in `orders/takes.rs`;
+  `Making::Cast(Takes)` from `Making::cast(action, tags)`; `Button::pressed` gives `Pressed::Order` with
+  `ActionTarget::None` for `Takes::Nothing`, else `Pressed::Aim(AimedCommand::cast(..))`; `CommandPanelPlugin::aim`
+  matches `AimedCommand`: `Point(command)` as today, `Unit { unit, slot }` orders
+  `OrdersDirective::Slot { slot, target: ActionTarget::Unit(id) }` at `pointer.unit_under(slice::from_ref(&unit))`
+  and stays aiming on a click that meets none. Test: in `command_panel/tests.rs`, three cast buttons of one unit:
+  no aim gives `Pressed::Order(Order::one(unit, Slot { slot, target: ActionTarget::None }))`; a unit's aim gives
+  `Pressed::Aim(AimedCommand::Unit { unit, slot })`; a point's gives
+  `Pressed::Aim(AimedCommand::Point(PointCommand::Cast { unit, slot }))`, and the three differ.
+- [ ] `docs/design/02-engine-core.md`, *The command panel shows casts*. The text says each cast is aimed at the
+  ground. Target: "aimed as its action takes: at once with no target, at the ground for a point, at a unit for a
+  unit". Test: none, a document.
+
+## Batch 116: The client's command line
+
+Area: The client's UI and the small apps. Removes: R2, R3.
+
+Files: `apps/client/src/command_line/mod.rs`, `command_line/tests.rs`, `apps/client/src/main.rs`, `apps/server/src/main.rs`, `apps/mcp/src/game_tools/mod.rs`, `apps/mcp/src/tool_params.rs`, `apps/mcp/src/game_kind.rs`, `source/checks/lan-check/src/lan_match.rs`, `docs/design/02-engine-core.md`
+Needs: Batch 10 (The MCP server's game task); Batch 53 (The client's start)
+What the client does is named once, by a subcommand; after the two batches that touch the same files.
+- [ ] `apps/client/src/command_line/mod.rs:85-90`, `:102-103`, `:114`, `:160-164`, `:186`, `:229-234`,
+  `:240-242`. A join is four positionals, a local match a flag, a report a subcommand; `local` is never read, and
+  two `expect`s state what the attributes imply. Target: `CommandLine`, `Play`, `Player`, `Join`, `Local`,
+  `Report`. Test: the sweep of `command_line/tests.rs` rewritten on the new lines: `join mode 10.0.0.2:4433 <tls>
+  <key> 30` reads `PlayedServer::Remote`; `local --data d mode` reads `PlayedServer::Local`; `local mode` is
+  `MissingRequiredArgument`; `join mode` is `MissingRequiredArgument`; `local --data d --watch west mode` is
+  `UnknownArgument`; `mode` alone is `InvalidSubcommand`.
+- [ ] `apps/server/src/main.rs:210-214`, `apps/mcp/src/game_tools/mod.rs:68-74`, `tool_params.rs:17-21`,
+  `game_kind.rs:11`, `apps/client/src/main.rs:1-14`, `source/checks/lan-check/src/lan_match.rs:180-182`,
+  `:342-348`. Each names or builds the old line. Target: `campfire-client join …` and `local --data <dir> <mode>`.
+  Test: the LAN check, which starts both.
+- [ ] `docs/design/02-engine-core.md`, beside *A binary's command line*. Target: the bullet *The client's jobs are
+  subcommands*. Test: none, a document.
+
+## Batch 117: The verifier's output and its slow test
+
+Area: The client's UI and the small apps. Removes: R5, R8.
+
+Files: `apps/verifier/src/main.rs`, `log_text/mod.rs`, `report_replay/mod.rs`, `apps/verifier/tests/session_logs.rs`
+Needs: nothing
+`show` writes a long log in few writes, and no test of the verifier passes its second.
+- [ ] `apps/verifier/src/main.rs:47`, `log_text/mod.rs:18`, `:29`, `:64`. Each line is one write through the
+  standard output's line buffer, 54,000 ticks for a match of 30 minutes at 30 ticks a second, and a title is
+  formatted for each tick with no entry. Target: `BufWriter::new(io::stdout().lock())` in `main`, flushed there
+  into `ShowError::Write`; `write_entries(title: fmt::Arguments<'_>, ..)`; `show_file` and `show_log` take
+  `impl Write` over a non-generic inner function, as `replay_report` takes it. Test: the existing texts.
+- [ ] `apps/verifier/tests/session_logs.rs:565-622`. The test plays the scripted 3v3 to tick 1900 and replays it,
+  1.267 s measured, outside the one exempt module. Target: `Moba3v3::showcase()`, whose heroes learn from tick 21,
+  played through tick 60 with the checkpoint at 40 as now; the ranks asserted are each hero's ultimate at 1 and
+  six ranks in all. Estimated 0.1 s.
+
+## Batch 118: INI closed sets and shared readers
+
+Area: The importer's file formats. Removes: R3, R4, R8.
+
+Files: `apps/import/src/zero_hour/format/ini/` (`ini_text.rs`, `weapon_slot.rs`, `weapon_bonus.rs`, `weapon_ini/mod.rs`, `game_data_ini/mod.rs`, `particle_system_ini.rs`, `command_button_ini.rs`, `locomotor_ini.rs`, `upgrade_ini.rs`, `fx_list_ini.rs`, `creation_list_ini.rs`, `roads_ini.rs`, `armor_ini.rs`, `player_template_ini.rs`, `object_ini/`), `apps/import/src/zero_hour/format/latin_1.rs`, `.../format/csf/string_table.rs`, `.../format/map/map_object.rs`; consumers `apps/import/src/zero_hour/combat_import/mod.rs`, `.../combat_import/weapon_gate/mod.rs`, `.../map_import/mod.rs`, `.../map_roads/mod.rs`
+Needs: Batch 15 (Object INI module classes)
+One lookup and one enum for each set of names the INI files hold; after the module classes, which rewrite the
+same reader.
+- [ ] `apps/import/src/zero_hour/format/ini/object_ini/mod.rs:68`, `.../object_ini/fight_data.rs:139-146`,
+  `:496-518`, `.../object_ini/object_reading.rs:311`, `.../object_ini/draw_module.rs:288`. A weapon slot is its
+  place in `SLOTS: [&str; 3]`, found by name in four places beside `WeaponSet::SLOTS`. Target: `WeaponSlot`;
+  consumers `combat_import/mod.rs:260-320` and `combat_import/weapon_gate/mod.rs:56` take
+  `WeaponSlot::ALL.len()` and `slot.index()`. Test: `WeaponSlot::of("SECONDARY")` is `Some(Secondary)`, of
+  `"fourth"` is `None`, and `index` of `ALL` is 0, 1, 2.
+- [ ] `apps/import/src/zero_hour/format/ini/weapon_bonus.rs:6-73`, `.../ini/weapon_ini/mod.rs:348-366`,
+  `.../ini/game_data_ini/mod.rs:222-248`. A bonus line is two `usize` and readers do
+  `condition.checked_sub(VETERAN).filter(|&level| level < 3)` against hand-counted constants. Target:
+  `BonusCondition`, `BonusField`; arrays indexed by `field as usize` of `BonusField::ALL.len()`; a `match` on
+  `Veteran | Elite | Hero` and on `ContinuousFireMean | ContinuousFireFast`. Test: each of the 27 names and the 5
+  field names reads to its variant in lower case; the present weapon and game-data tests pass unchanged.
+- [ ] `apps/import/src/zero_hour/format/ini/particle_system_ini.rs:338-346`, `.../ini/weapon_ini/mod.rs:139-147`,
+  `.../ini/command_button_ini.rs:88-102`, `.../ini/locomotor_ini.rs:223-241`, `.../ini/upgrade_ini.rs:56-60`,
+  `.../object_ini/ini_upgrade_module.rs:154-159`, `.../object_ini/ini_death.rs:126-130`,
+  `.../object_ini/ini_experience.rs:49-54`. A name is turned to its enum eight ways, three of which allocate a
+  copy a line, and `NONE` to absent by a closure in five files. Target: `IniLine::listed` and `IniLine::named`,
+  each enum a `const NAMED` table; `Appearance` and `ButtonCommand` read `Other` for a name not listed, as now,
+  and still fail on a line of no value.
+  Test: in `ini_text.rs`, `listed` finds `b` of `[("a", 1), ("B", 2)]` for the value `b` and gives
+  `NotListed { line }` for `c`; `named` gives `None` for `none` and `Some("X")` for `X`.
+- [ ] `apps/import/src/zero_hour/format/ini/fx_list_ini.rs:56-133`, `.../ini/creation_list_ini.rs:65-149`. The
+  two readers are one state machine written twice, each with a private `Open` enum that mirrors its nuggets.
+  Target: `IniLines::lists`; `FxListIni::read` calls `lists("fxlist", |_| false)` and `CreationListIni::read`
+  calls `lists("objectcreationlist", decal)`, each turning an `IniBlock` to its nugget by its own table; both
+  `Open` enums go; an unknown field stays an error for a particle nugget and passed over for a creation, as now.
+  Test: in `ini_text.rs`, a list with two nuggets and an inner block gives one `IniList` of two blocks, the inner
+  block's field among its nugget's; a stray `End`, an unclosed list, a head with no name and a line outside a list
+  give `StrayEnd`, `Unclosed`, `NoName` and `NotBlock` with their lines; both files' present tests pass unchanged.
+- [ ] `apps/import/src/zero_hour/format/ini/ini_text.rs:85`, `.../ini/roads_ini.rs:96-99`,
+  `.../ini/object_ini/mod.rs:213-218`, `apps/import/src/zero_hour/format/csf/string_table.rs:44`,
+  `apps/import/src/zero_hour/format/map/map_object.rs`. One-byte text is turned to a `String` by the same
+  expression in five places, and a map object's `template: Vec<u8>` again at each lookup. Target: `latin_1`;
+  `MapObject::template: String`; `ObjectIni::object` goes for `named`, `RoadsIni::road(&self, name: &str)`;
+  consumers `map_import/mod.rs:229`, `map_roads/mod.rs:69-74`, `:123`. Test: `latin_1(&[0x41, 0xE9])` is `"Aé"`.
+- [ ] `apps/import/src/zero_hour/format/ini/armor_ini.rs:123`, `.../ini/player_template_ini.rs:197`, three in
+  `.../ini/game_data_ini/tests.rs`, two in `.../ini/weapon_ini/tests.rs`. Seven assertions check `is_err()` where
+  the case and its line are known. Target: each names its variant and line, as `roads_ini.rs:207` does. Test: the
+  seven assertions, each as `assert_eq!(.., Err(IniError::NotListed { line }))` with the line its text gives.
+
+## Batch 119: Types that state what the code knows
+
+Area: The importer's conversion. Removes: R3, R4.
+
+Files: `apps/import/src/zero_hour/imported_type/mod.rs` and its eight readers,
+`apps/import/src/zero_hour/road_buffer/junctions.rs`, `apps/import/src/zero_hour/mover_import/mod.rs`,
+`apps/import/src/zero_hour/production_import/mod.rs`, `apps/import/src/zero_hour/tests.rs`,
+`apps/import/src/zero_hour/combat_import/tests.rs`, `apps/import/Cargo.toml`
+Needs: Batch 73 (One store for what every stage writes)
+Small changes to files the earlier batches rewrote, so they follow them.
+- [ ] `apps/import/src/zero_hour/imported_type/mod.rs:64-97`, `:475-498`, `:664-687`, `:567`. One struct of some
+  twenty options, `leads: bool` and `projectile` holds three kinds, two built by constructors that set every
+  other field to `None`; a doc line of another field is glued to `places`' at `:567`. Target: `ImportedType` as
+  an enum. Test: a leader's object converts to `Leader` and a projectile's to `Projectile`.
+- [ ] `apps/import/src/zero_hour/road_buffer/junctions.rs:36-39`. `count: i32` of a road's end is also a mark,
+  `MET = -2`, `THREE = -3`, `FOUR = -4`. Target: `EndState`. No new test.
+- [ ] `apps/import/src/zero_hour/mover_import/mod.rs:106`. The damage threshold becomes a `Share` through its
+  decimal text, where `apps/import/src/zero_hour/format/game_float/mod.rs:10` rounds the `f32` itself; 0.1 gives
+  100,000,000 and 100,000,001 billionths. Target: `game_float::to_share`, the one conversion. Test: a threshold
+  of 0.1 gives the `Share` of 100,000,001 billionths.
+- [ ] `apps/import/src/zero_hour/production_import/mod.rs:421`, `:571`, `:634`. An action's message id is built
+  by the same `format!` three times. Target: one function of the id.
+- [ ] `apps/import/src/zero_hour/tests.rs:1797` and `apps/import/src/zero_hour/combat_import/tests.rs`.
+  `every_rate()` exists twice, and `DeclaredName::new(..).unwrap()` as four functions and seventeen closures.
+  Target: one of each in a `samples` module.
+
+## Batch 120: The written files are named, held and kept by one owner each
+
+Area: The importer's conversion. Removes: R4, R5, R6, R8.
+
+Files: `apps/import/src/zero_hour/converted_models.rs`, `apps/import/src/zero_hour/model_converter.rs`,
+`apps/import/src/zero_hour/model_writer.rs`, `apps/import/src/zero_hour/model_assets.rs`,
+`apps/import/src/zero_hour/mod.rs`, `apps/import/src/zero_hour/game_write/mod.rs`,
+`session/client-files/src/client_units/mod.rs`, `session/client-files/src/effects_file/mod.rs`,
+`session/package-disk/src/package_writer/mod.rs`, `session/package-disk/src/package_writer/kept_source.rs`,
+`session/package-disk/src/package_writer/tests.rs`, `docs/design/09-zero-hour.md`
+Needs: Batch 73 (One store for what every stage writes)
+It removes the second serialization and the read-back of every import, after the batch that rewrites the write.
+- [ ] `apps/import/src/zero_hour/game_write/mod.rs:767-793`. `write_models` serializes `ClientUnits` and
+  `EffectsFile` a second time and scans every string for one that parses as a path, so a file named by another
+  type is not written and fails at the client's load. Target: `ClientUnits::files` and `EffectsFile::files`.
+  Test: a units file of one model, one state animation and one wreck model gives those three paths; the pinned
+  fingerprint does not move.
+- [ ] `apps/import/src/zero_hour/model_converter.rs:44-50`, `apps/import/src/zero_hour/model_assets.rs:10-48`,
+  `apps/import/src/zero_hour/game_write/mod.rs:333-378`. The encoded files pass through three bundles under two
+  names, `Converter`'s public fields, `ModelReport` and `ConvertedFiles`, and neither they nor the parsed files
+  state a bound; about 0.33 GiB stays for most of the run and 0.7 GiB at the end of the looks (estimated).
+  Target: `ConvertedModels`, and the decision *The converted models stay in memory until the write*, once the
+  user chose; `ModelAssets` states its bound, one entry for each stem asked. Test: `take` of a held path gives
+  the file once and `None` after.
+- [ ] `apps/import/src/zero_hour/mod.rs:157-170`. The load check reads the manifest, the data, the scripts and
+  each of 150 maps' files back from the directory just written. Target: `WrittenPackage`, `KeptSource` and
+  `ModeRead::found`; a `StoreError` other than `Load` is the importer's own fault and panics. Test, in
+  `session/package-disk`: a writer of `manifest.toml`, `data/a.toml`, `map/m/map.toml` and `client/x.glb` gives
+  a source that reads the first three as written and `Missing` for the fourth, and
+  `PackageFiles::read(source)` has the writer's fingerprint; in the importer, the case of a package that does
+  not load on a map keeps `ZeroHourError::Load` of that map.
+- [ ] `docs/design/09-zero-hour.md`. Target: *The stages give a type's sections to one store* says the converted
+  models stay until the write.
+
+## Batch 121: Rules the documents keep
 
 Area: The rules tests, the checks and the workspace. Removes: R5, R8.
 
 Files: `test/rules/src/citations.rs`, `manifests.rs`, `workspace.rs`, `docs/design/02-engine-core.md`
-Needs: Batch 101 (Rules the manifests keep)
+Needs: Batch 37 (Rules the manifests keep)
 A document's link to a heading, and the layer decision, say what the tests hold.
 - [ ] `test/rules/src/citations.rs:196-230, 254, 319`, `manifests.rs:107-110`. `repository_texts()` walks and reads
   the repository's 321 text files, 2.6 MB, once for each citation rule, and a manifest rule reads
@@ -9100,24 +11452,24 @@ A document's link to a heading, and the layer decision, say what the tests hold.
   `rules` lists, a crate in no layer fails, and the refused option is a layer derived from the manifests, which can
   only agree with what Cargo already allows.
 
-## Batch 104: units in folders
+## Batch 122: units in folders
 
 Area: Units, players and visibility. Removes: R9.
 
 Files: `capabilities/core/units/src/lib.rs`, every file of `capabilities/core/units/src/`
-Needs: Batch 13 (A unit leaves by one door); Batch 18 (View reader reads the rows the view holds); Batch 28 (Variations bound); Batch 37 (Restore and role checks); Batch 61 (One spawn value); Batch 62 (Value contracts); Batch 63 (Orders and lookups); Batch 64 (Step types)
+Needs: Batch 21 (View reader reads the rows the view holds); Batch 28 (A unit leaves by one door); Batch 47 (Variations bound); Batch 59 (Restore and role checks); Batch 82 (One spawn value); Batch 83 (Value contracts); Batch 84 (Orders and lookups); Batch 85 (Step types)
 Shows which of 100 files are one subject; last, as it moves every file the other batches edit.
 - [ ] `capabilities/core/units/src/lib.rs`. The crate root lists every module flat: kinds, the spawn, the type books,
   the script runtime, the map, the derived indexes and some thirty contract parts. Target: the folders of LAYOUT,
   each a module file of `pub(crate) mod` lines; `use crate::` paths follow; the root keeps each `pub use`. A file
   another batch adds to `units` goes into the folder of its subject. Test: none, a move alone.
 
-## Batch 105: Combat's files
+## Batch 123: Combat's files
 
 Area: Combat, projectiles and interaction. Removes: R9.
 
 Files: `capabilities/combat/src/{lib.rs,attacks.rs,attacks/*.rs,armed.rs,pass_queue.rs,respawn.rs,weapon/mod.rs}`
-Needs: Batch 39 (An attack keeps its start); Batch 67 (A weapon by its cases); Batch 69 (The passes' repeated work)
+Needs: Batch 58 (An attack keeps its start); Batch 88 (A weapon by its cases); Batch 90 (The passes' repeated work)
 Moves only; last, so the batches before it edit the files as they stand.
 - [ ] `capabilities/combat/src/lib.rs:394-959`. One `pub mod internals` of 565 lines holds every test helper of the
   crate. Target: each helper in a gated `internals` at the end of the file of the type it builds, and `lib.rs`
@@ -9127,12 +11479,12 @@ Moves only; last, so the batches before it edit the files as they stand.
   and calls `pre_attack`, `turned` and `started`, one for each of its three branches. Test: none new.
 - [ ] `capabilities/combat/src/respawn.rs:20`. `impl Respawn {}` is empty. Target: deleted.
 
-## Batch 106: Split the HUD and the command panel
+## Batch 124: Split the HUD and the command panel
 
 Area: The client's UI and the small apps. Removes: R9.
 
 Files: `apps/client/src/hud/*`, `apps/client/src/command_panel/*`
-Needs: Batch 19 (Panels and bars by state); Batch 92 (A cast takes what its action takes)
+Needs: Batch 24 (Panels and bars by state); Batch 115 (A cast takes what its action takes)
 Two files of 1,109 and 1,271 lines become one type a file; last, as it moves the code the other batches edit.
 - [ ] `apps/client/src/hud/mod.rs`. Gauges, level badges, rings and the marked units are 14 systems of one unit
   type. Target: the files of LAYOUT, each system an associated function of its file's type, the chain's order
@@ -9140,12 +11492,12 @@ Two files of 1,109 and 1,271 lines become one type a file; last, as it moves the
 - [ ] `apps/client/src/command_panel/mod.rs`. Target: `shown.rs`, `button.rs`, `presses.rs` as LAYOUT gives
   them. Test: the existing tests.
 
-## Batch 107: The directory says the order of work
+## Batch 125: The directory says the order of work
 
 Area: The importer's conversion. Removes: R9.
 
 Files: every file of `apps/import/src/zero_hour/` beside `format/`, moved; `docs/design/` where a link names one
-Needs: Batch 97 (A name is claimed once); Batch 98 (Types that state what the code knows); Batch 99 (The written files are named, held and kept by one owner each)
+Needs: Batch 74 (A name is claimed once); Batch 119 (Types that state what the code knows); Batch 120 (The written files are named, held and kept by one owner each)
 Moves and renames alone, last so no other batch edits a file that moves.
 - [ ] `apps/import/src/zero_hour/model_writer.rs`, 1,173 lines. `ModelWriter` writes nothing and holds the
   model cache, unit looks, variation looks, object looks, bones, fire points, carried models and draw keys;
