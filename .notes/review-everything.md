@@ -6409,16 +6409,6 @@ governs, as the batch's own item says.
   `LatestWriter` already holds them. Refused: a lock a datum, whose order `check_hung` has to keep.
 - **A deadline's time is a parameter.** `check_hung(now)` and `note_sync(took)` take the time, so a test states an
   exact instant. Refused: a clock of `fn() -> Instant` in `AppendBounds`, a second source of time; tests that sleep.
-- **The tap's start rebuilds the interest cache.** Source:
-  `$CARGO_HOME/registry/src/<index>/tracing-core-0.1.36/src/callsite.rs:222`, which
-  `tracing-subscriber-0.3.23/src/reload.rs:319` calls on each change of a filter. Refused: `dynamic_filter_fn`
-  (`tracing-subscriber-0.3.23/src/filter/filter_fn.rs:175`), whose interest is `sometimes` for every callsite, a
-  filter call an event for the whole run with no tap.
-- **A panic is a log event.** A hook chained before std's logs `Panicked` and drains the file for at most two
-  seconds, since the release profile aborts and loses up to the buffer's megabyte. Source: `std::panic::take_hook`
-  and `set_hook`; the `tracing-panic` crate does the same with a dependency, both *unverified*. Refused: that
-  dependency, for a hook of ten lines.
-- **A log line names its spans once.** `with_current_span(false)`: `LogLine` reads `spans`, and nothing reads `span`.
 - **A secret is written with no buffer.** Source: `BufWriter` copies a piece smaller than its buffer and frees the
   buffer unzeroed, std's documentation, *unverified*; `02-engine-core.md`, *Secret files*.
 - **The no-follow open answers the kind.** `NoFollowOpen` carries file, link or not a file, so each OS makes only the
@@ -7288,30 +7278,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 45: The log sees every event
-
-Area: Files, packages and the base crates. Removes: R4, R8, R5.
-
-Files: `base/logging/src/{logging.rs,log_tap/mod.rs,log_tap/tests.rs,panic_log.rs,lib.rs}`,
-`base/log/src/json_layer.rs`
-Needs: Batch 16 (Workers bound their waits)
-What a console or a bug report reads of a run is complete: events before the tap, and the panic that ended it.
-- [ ] `base/logging/src/logging.rs:87-91`. **Bug.** The tap's `filter_fn` answer is cached a callsite
-  (`$CARGO_HOME/registry/src/<index>/tracing-subscriber-0.3.23/src/filter/filter_fn.rs:293-314`), so with no log
-  file a callsite the terminal refuses and that fired before `LogTap::start` is never seen by the tap. Target:
-  `LogTap::start`, `Logging::subscriber`. Test: through `Logging::subscriber` with no file, one `debug!` callsite of
-  a target the file's filter passes, hit once before `start` and once after: the taker holds exactly 1 record.
-- [ ] `base/logging/src/logging.rs:61-113`. No crate sets a panic hook (no `set_hook` or `take_hook` under
-  `source`), and the release profile aborts, so a panic's message never reaches the JSON file and the worker's
-  buffered lines are lost with it. Target: `PanicLog::install`, `Panicked`. Test: with a captured subscriber and a
-  stand-in stream, a thread that panics with "boom" logs one `Panicked` whose `message` is "boom" and whose `thread`
-  is the thread's name, and the stream holds its line when the hook returns.
-- [ ] `base/log/src/json_layer.rs:17-18`. Each line carries its leaf span as `span` and again in `spans`, an estimated
-  90 bytes a line of a server, formatted on the thread that logs. Target: `with_current_span(false)`. Test: a line
-  logged in a span parses with one entry in `spans` and no key `span`.
-- [ ] `base/logging/src/logging.rs:63-64`, `83-84`. Both filter variables are read and parsed twice, the second time
-  to copy a filter that is not `Clone`. Target: `LogFilters`. Test: none new.
 
 ## Batch 46: Durable and secret writes
 
@@ -10014,6 +9980,19 @@ Moves and renames alone, last so no other batch edits a file that moves.
   place of the target's "the server receives the message". Why: a payload that arrives in the pass of its sender's
   close is not read, and a typed message queued in the frame of its `Disconnect` is dropped before the transport;
   both are in the issue log, the second with batch 107's tag.
+
+- **Batch 45, the log's stack** (`base/logging/src/logging/mod.rs`). Built: `Logging::subscriber` stacks a `Vec` of
+  the boxed layers the binary has, in place of an `Option` of each, beside the target's rebuild at `LogTap::start`.
+  Why: the item's defect did not show as the code stood: an absent `Option` layer answers every callsite `always`
+  (`tracing-subscriber-0.3.23/src/layer/mod.rs:1579-1583`), which with a refusal under it is `sometimes`
+  (`layer/layered.rs:470-472`), so the tap saw each event and every refused event walked each layer's filter. With
+  the absent layers gone tracing keeps a refusal, and the rebuild is what the tap then needs; the item's test fails
+  without it. The decision is 02-engine-core.md's *The log stacks the layers it has*.
+- **Batch 45, the panic's event** (`base/logging/src/panic_log/mod.rs`). Built: `Panicked { text, at, thread }`, in a
+  `panic_log/` of two files, its test over a `StreamWriter` of a file in the test's directory. Why: `message` is the
+  field tracing gives an event's message, which names a `LogEvent`, so the panic's own text takes another name;
+  `StreamWriter` starts over a stand-in `Write` only inside `store`. Not taken: a console's taker that holds its lock
+  as its thread panics, which is in the issue log.
 
 
 ## Declined

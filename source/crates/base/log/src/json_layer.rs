@@ -6,7 +6,7 @@ use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::{Layer, Registry};
 
 /// The layer of a binary's JSON lines and of a test's capture of them: an event a line, as JSON,
-/// with its spans.
+/// with its spans, each once: `LogLine` reads `spans`, whose last is the event's own.
 pub fn json_lines<S, W>(writer: W) -> fmt::Layer<S, JsonFields, Format<Json>, W>
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
@@ -14,7 +14,7 @@ where
 {
     fmt::layer()
         .json()
-        .with_current_span(true)
+        .with_current_span(false)
         .with_span_list(true)
         .with_writer(writer)
 }

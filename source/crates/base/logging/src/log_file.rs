@@ -13,7 +13,8 @@ use campfire_common::ErrorReport;
 /// `Logging`'s buffer full is dropped and counted, and `LinesLost` says how many once room is
 /// back (02-engine-core.md, Every thread is a job of one list). The binary holds it from
 /// `Logging::start` to the end of `main`: dropped, it writes the lines its worker still holds,
-/// and logs a write that failed. A crash that aborts loses the lines its worker held.
+/// and logs a write that failed. A panic waits for its worker to write them (`PanicLog`); a crash
+/// of another kind, as a signal's, loses the lines its worker held.
 #[must_use = "dropping it ends the file's worker, and the lines after that are lost"]
 #[derive(Debug, Default)]
 pub struct LogFile(Option<StreamWriter>);

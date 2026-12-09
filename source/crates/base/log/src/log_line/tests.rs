@@ -64,6 +64,11 @@ fn a_line_reads_as_the_event_of_its_message_only() {
         info!("ran");
     });
     let ran = LogLine::parse(&lines[0]).unwrap();
+    // Each span once: the list holds the event's own last, so the line names it under no key
+    // of its own.
+    let names: Vec<_> = ran.spans.iter().map(|span| span.text("name")).collect();
+    assert_eq!(names, [Some("session"), Some("tick")]);
+    assert!(!lines[0].contains(r#""span":"#), "{}", lines[0]);
     assert_eq!(ran.span_text("session", "id"), Some("s1"));
     assert_eq!(ran.span_text("tick", "id"), None);
     assert_eq!(ran.span_text("frame", "id"), None);
