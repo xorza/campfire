@@ -2,9 +2,9 @@ use std::cmp::Ordering;
 
 use campfire_math::{Direction, FloorRoot, Num, RoundedRoot, Vec3};
 
-/// How near a straight path comes to a body: its nearest distance against a reach, and the place
-/// along the path of its nearest point, both to the nearest bit (07-determinism-core.md, Exact
-/// where it fits).
+/// How near a straight path comes to a body: its nearest distance against a reach, an end's
+/// exactly, by squares, and the path's line's to the nearest bit, and the place along the path of
+/// its nearest point, to the nearest bit (07-determinism-core.md, Exact where it fits).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Approach {
     pub(crate) nearest: Ordering,
@@ -36,8 +36,9 @@ impl Approach {
 
     /// The approach of the path `path`, the offset from its start to its end, to the point `off`
     /// from its start, against `reach`; a negative reach is nearer than any distance. Beyond an
-    /// end the distance is the end's, its nearest root measured against the reach with no root;
-    /// between them it is the distance from the path's line.
+    /// end the distance is the end's, its square against the reach's, as `point_order` has it,
+    /// so a path of no length orders as `Vec3::distance_order` does; between them it is the
+    /// distance from the path's line.
     pub(crate) fn of(path: Vec3, off: Vec3, reach: Num) -> Self {
         let Some(reach) = Self::units(reach) else {
             return Self {
@@ -48,11 +49,11 @@ impl Approach {
         let place = |bits: i128| Num::from_bits(i64::try_from(bits).expect("a place on a path"));
         match Self::stretch(path, off) {
             Stretch::Start => Self {
-                nearest: off.length_squared_bits().nearest_root_cmp(reach),
+                nearest: Self::point_order(off.length_squared_bits(), reach),
                 place: Num::ZERO,
             },
             Stretch::End => Self {
-                nearest: (off - path).length_squared_bits().nearest_root_cmp(reach),
+                nearest: Self::point_order((off - path).length_squared_bits(), reach),
                 place: place(path.length_squared_bits().nearest_root().cast_signed()),
             },
             Stretch::Between => {
@@ -71,9 +72,24 @@ impl Approach {
             return Ordering::Greater;
         };
         match Self::stretch(path, off) {
-            Stretch::Start => off.length_squared_bits().nearest_root_cmp(reach),
-            Stretch::End => (off - path).length_squared_bits().nearest_root_cmp(reach),
+            Stretch::Start => Self::point_order(off.length_squared_bits(), reach),
+            Stretch::End => Self::point_order((off - path).length_squared_bits(), reach),
             Stretch::Between => Self::between(path, off, reach),
+        }
+    }
+
+    /// How a point's square distance `square` orders against `reach`, exactly, with no root:
+    /// `Less` when `square < reach²`, `Equal` when they are equal. A reach is at most 2⁶³, so its
+    /// square fits, and the wrapping step skips the check a release build makes.
+    const fn point_order(square: u128, reach: u128) -> Ordering {
+        debug_assert!(reach <= 1 << 63);
+        let reach = reach.wrapping_mul(reach);
+        if square < reach {
+            Ordering::Less
+        } else if square == reach {
+            Ordering::Equal
+        } else {
+            Ordering::Greater
         }
     }
 
@@ -131,7 +147,7 @@ impl Approach {
         }
     }
 
-    /// `reach` in bits, as a distance's nearest root orders against it; `None` when negative.
+    /// `reach` in bits, as a distance in bits orders against it; `None` when negative.
     fn units(reach: Num) -> Option<u128> {
         (reach >= Num::ZERO).then(|| u128::from(reach.to_bits().cast_unsigned()))
     }
@@ -164,60 +180,4 @@ pub(crate) mod internals {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_order_near_the_reach_between_the_ends_is_the_directions() {
-        // Points within 2 bits on each axis of the point the reach straight out from each path's
-        // middle, at reaches either side of its distance: where the bounds leave the order to the
-        // path's direction, and either side of them, against the full approach's.
-        let paths: [[i128; 3]; 3] = [
-            [1 << 20, 0, 0],
-            [5 << 18, 0, -(3 << 18)],
-            [700_001, 300_007, -123_457],
-        ];
-        for path in paths {
-            let [px, py, pz] = path;
-            // Perpendicular to the path: its cross product with the vertical, or with x.
-            let normal = if px == 0 && pz == 0 {
-                [0, pz, -py]
-            } else {
-                [-pz, 0, px]
-            };
-            let length = normal
-                .iter()
-                .map(|&axis| (axis * axis).cast_unsigned())
-                .sum::<u128>()
-                .floor_root()
-                .cast_signed();
-            for distance in [3, 1000, 1 << 20] {
-                let target =
-                    [0, 1, 2].map(|axis| path[axis] / 2 + normal[axis] * distance / length);
-                for corner in 0..125 {
-                    let shift = [corner % 5, corner / 5 % 5, corner / 25].map(|step| step - 2);
-                    let off = [0, 1, 2].map(|axis| target[axis] + shift[axis]);
-                    let vector = |bits: [i128; 3]| {
-                        let num = |axis: i128| Num::from_bits(i64::try_from(axis).unwrap());
-                        Vec3::new(num(bits[0]), num(bits[1]), num(bits[2]))
-                    };
-                    let (path, off) = (vector(path), vector(off));
-                    for reach in [
-                        distance - 3,
-                        distance - 1,
-                        distance,
-                        distance + 1,
-                        distance + 3,
-                    ] {
-                        let reach = Num::from_bits(i64::try_from(reach).unwrap());
-                        assert_eq!(
-                            Approach::nearest_of(path, off, reach),
-                            Approach::of(path, off, reach).nearest,
-                            "{path:?} {off:?} {reach:?}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-}
+mod tests;

@@ -110,9 +110,10 @@ impl Metric {
         }
     }
 
-    /// Whether the straight path from `from` to `to` comes within `reach` of `body`, each
-    /// distance to the nearest bit; and if it does, the place along the path of its point nearest
-    /// the body, the first where it enters a box, its distance from `from`.
+    /// Whether the straight path from `from` to `to` comes within `reach` of `body`, a circle's
+    /// center at the path's end exactly and each other distance to the nearest bit; and if it
+    /// does, the place along the path of its point nearest the body, the first where it enters a
+    /// box, its distance from `from`.
     pub fn meets(self, from: Vec3, to: Vec3, body: Placed, reach: Num) -> Option<Num> {
         let approach = self.approach(body, from, to, reach);
         (approach.nearest != Ordering::Greater).then_some(approach.place)

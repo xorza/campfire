@@ -637,14 +637,26 @@ impl Draws {
 }
 
 /// How the nearest of `paths`' approaches, each a path and an offset from its start, lies
-/// against `reach`, by `Approach`, which knows nothing of boxes.
+/// against `reach`, each to the nearest bit, as a box measures: between a path's ends by
+/// `Approach`, which knows nothing of boxes, and at an end by the nearest root of the end's
+/// square distance, as a box measures a corner, where `Approach` orders an end exactly.
 fn by_approaches(paths: impl Iterator<Item = (Flat, Flat)>, reach: Num) -> Ordering {
     paths
         .map(|(path, off)| {
-            let (path, off) = (flat_vec3(path), flat_vec3(off));
-            let nearest = Approach::of(path, off, reach).nearest;
-            assert_eq!(Approach::nearest_of(path, off, reach), nearest);
-            nearest
+            let along = off.dot(path);
+            let end = if along <= 0 {
+                off
+            } else if along >= path.dot(path) {
+                off - path
+            } else {
+                let (path, off) = (flat_vec3(path), flat_vec3(off));
+                let nearest = Approach::of(path, off, reach).nearest;
+                assert_eq!(Approach::nearest_of(path, off, reach), nearest);
+                return nearest;
+            };
+            u64::try_from(reach.to_bits()).map_or(Ordering::Greater, |reach| {
+                end.length_squared().nearest_root_cmp(u128::from(reach))
+            })
         })
         .min()
         .unwrap()

@@ -7311,22 +7311,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 19: Exact ends of an approach
-
-Area: The deterministic core and the test harness. Removes: R8.
-
-Files: `sim/geometry/src/approach.rs`, `sim/geometry/src/placed/mod.rs`, their tests
-Needs: nothing
-A hit test of a moving body misses what it passes within its reach; it is first as the one verified wrong result.
-- [ ] `sim/geometry/src/approach.rs:50`, `:54`, `:74`, `:75`. **Bug, verified.** At a path's start and end the square
-  distance goes through `nearest_root_cmp`, which orders the rounded root: `Less` only for `d² ≤ r² − r`. A path of
-  `(10, 0, 0)` bits, a center at offset `(−2, 0, 2)` and a reach of 3 bits give `d² = 8`, `Equal`, so
-  `Placed::comes_closer` is false though `√8 < 3`, against its contract at `sim/geometry/src/placed/mod.rs:29`.
-  Target: `Approach::point_order` in `of` and `nearest_of` for `Stretch::Start` and `Stretch::End`. A golden that
-  moves is blessed and named in the commit. Test: a table at each end for `r = 3` and `r = 2⁴⁰` with
-  `d² ∈ {r² − r, r² − r + 1, r² − 1, r², r² + 1}`, expecting `Less`, `Less`, `Less`, `Equal`, `Greater`; the example
-  above gives `comes_closer == true`; a path of no length agrees with `overlaps` for two circles.
-
 ## Batch 20: The mode is built whole
 
 Area: Files, packages and the base crates. Removes: R7, R2, R4, R5, R8.

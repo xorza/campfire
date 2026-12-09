@@ -6,6 +6,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Research
 
+- **Geometry.** A box orders the distance to its corner by the distance's nearest root, so a point closer than a reach by under half a bit is at it, not closer, where a path's end to a circle's center and two circles order by squares (07-determinism-core.md, Exact where it fits); `BodyBox::approach` takes the nearest of its edges' and corners' distances, each rounded, as one measure.
 - **Import.** A model file's JSON is 41 % of its bytes, 127 of the install's 310 MiB: each accessor, node and material is written out, 76,143 of the 265,503 nodes with a rotation of identity ([Model meshes](../docs/research/model-meshes.md#the-zero-hour-import)).
 - **Net.** On the Windows runner of CI run 48320042700, the match start the restarted server sent reached each of the two bots that joined it again 509 and 489 ms after the server logged its send, where five other runs on Windows and the same run on Linux and macOS take 1 to 3 ms; neither bot logged a send pass in between. The second bot's first frame of play then sent its scripted order stamped tick 83 where the server stood at 89, so the server applied it 6 ticks late and the LAN check failed on it.
 - **Store.** A journal whose disk stalls as its holder drops it, before its write ran two minutes, joins its worker with no bound, as does the log file at its close: a server that shuts down then, or one whose log disk stalled, does not exit until the disk answers.
