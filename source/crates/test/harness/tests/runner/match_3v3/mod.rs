@@ -11,8 +11,6 @@
 
 mod showcase;
 
-use std::num::NonZeroU32;
-
 use bevy_ecs::world::World;
 use campfire_actions::{ActionProgress, ActionSlot, ActionSlots, SlotKind};
 use campfire_capabilities::Match;
@@ -26,6 +24,7 @@ use campfire_mode::ModeParam;
 use campfire_mode::internals::ModeWorldInternals;
 use campfire_navigation::PathWalker;
 use campfire_progression::Points;
+use campfire_protocol::SegmentCount;
 use campfire_runner::SessionWorld;
 use campfire_script::{ScriptHost, StateValue};
 use campfire_sim::internals::SimWorldInternals;
@@ -46,7 +45,7 @@ const TICKS: u64 = 4_000;
 const CHECKPOINT_EVERY: u64 = 1000;
 /// The segments the match's seed chain holds: one before its first checkpoint and one after
 /// each.
-const SEGMENTS: NonZeroU32 = NonZeroU32::new(4).unwrap();
+const SEGMENTS: SegmentCount = SegmentCount::new(4).unwrap();
 
 #[derive(Debug)]
 struct Run<'p> {

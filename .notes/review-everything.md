@@ -2123,21 +2123,22 @@ builds the `Arc` that `TreeDir` owns.
 #### The session: protocol, host, runner, bots, console
 
 ##### Input counts: `InputSeq`, `InputRules` (R1, R2, R4)
-`session/protocol/src/input_seq.rs`, `session/protocol/src/input_rules.rs`
+`session/protocol/src/input_seq.rs`, `session/protocol/src/input_rules/mod.rs`
 ```rust
-/// An input's place in its player's chain, and the count of the inputs before it. At most `LIMIT`.
+/// An input's place in its player's chain, and the count of the inputs before it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct InputSeq(u64);
 impl InputSeq {
     pub const ZERO: Self;
     pub const LIMIT: Self;                               // 1 << 62, the value of Tick::LIMIT
-    pub const fn new(seq: u64) -> Option<Self>;          // None past LIMIT
+    pub const fn new(seq: u64) -> Self;                  // any u64, as Tick::new
     pub const fn get(self) -> u64;
     pub const fn next(self) -> Self;                     // plus(1)
     pub const fn plus(self, count: u64) -> Self;         // checked: a logic error past u64
+    pub const fn back(self, count: u64) -> Option<Self>;
     pub const fn since(self, earlier: Self) -> Option<u64>;
 }
-impl<'de> Deserialize<'de> for InputSeq;                 // through `new`, as Tick's
+impl<'de> Deserialize<'de> for InputSeq;                 // refuses a seq past LIMIT, as Tick's
 impl InputRules {
     /// The max per tick for each tick up to the max lead past `next`; saturates, and then bounds nothing.
     pub const fn most_inputs_by(self, next: Tick) -> u64;
@@ -2156,8 +2157,9 @@ that `SessionLog::record`, `CheckedCarry` and the client's send each wrote for t
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct SegmentCount(NonZeroU32);
 impl SegmentCount {
+    pub const MIN: Self;                                 // 1
     pub const MAX: Self;                                 // 1,024
-    pub const fn new(len: NonZeroU32) -> Option<Self>;   // None past MAX
+    pub const fn new(len: u32) -> Option<Self>;          // None for 0 and past MAX
     pub const fn get(self) -> u32;
 }
 impl<'de> Deserialize<'de> for SegmentCount;             // through `new`
@@ -6905,11 +6907,6 @@ governs, as the batch's own item says.
 
 #### The session: protocol, host, runner, bots, console
 
-- **The input window has one formula.** `InputRules` computes the most inputs by a tick and the window, saturating.
-  Refused: the three copies, of which the client's multiplies unchecked. Source:
-  `session/protocol/src/session_log/mod.rs:659-664`, `checked_carry.rs:70-75`.
-- **A seed chain's length is checked as it decodes.** `SegmentCount` holds 1 to 1,024, so a corrupt private record
-  is refused before a hash. Refused: a check in `SessionDir::restore`, a rule at one of the type's users.
 - **A published log asks its seed by its shape.** `Session::seed_for(&shape)` reads the segment from the shape the
   file is written from. Refused: a segment stored in `PendingReport` beside the shape, a second copy of one fact.
 - **A load keeps the check of the record it goes back to.** A load goes back to the latest checkpoint recorded,
@@ -6926,11 +6923,6 @@ governs, as the batch's own item says.
 - **The console's input is bounded by its pipe.** A bounded channel blocks the reader, and so the pipe's writer,
   at 64 lines of at most 64 KiB. Refused: dropping lines at the bound, which loses a request without a reply.
   Source: `std::sync::mpsc::sync_channel`, `BufRead::skip_until`, *unverified*.
-- **A seq is a bounded count.** A seq decodes only up to 2^62, as a `Tick` does, so no count a
-  file or a message carries overflows by what follows it, and the specification states the bound. Refused: a
-  checked addition at each of the nine users, the present shape, which missed the carry one short of `u64::MAX`.
-  Cost: a file whose seq passes 2^62, which no session reaches, no longer decodes. Source:
-  `base/common/src/tick.rs:20,44-52`.
 - **An input refusal's event carries its case.** `InputMessageRefused.error` is the `InputError`,
   logged as JSON as `JoinRefused` logs its own; the line's text changes from prose to the case's name.
   Alternative: the text kept, and a test that waits for one refusal compares prose.
@@ -7395,47 +7387,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 4: Checked counts
-
-Area: The session: protocol, host, runner, bots, console. Removes: R1, R2, R4.
-
-Files: `session/protocol/src/{input_seq.rs,input_rules.rs,input_chain/,stamp_count/,receipt/,seed_chain/}`,
-`session/protocol/src/session_log/{checked_carry.rs,mod.rs,durable_head.rs,file.rs}`,
-`session/host/src/{messages,client}/`, `network/net/src/{sim_client,sim_server}/`, `docs/design/05-protocol-spec.md`,
-`docs/design/08-sessions.md`
-Needs: nothing
-It stops a hostile file from aborting a verifier and a hostile server from aborting a client; first, as the other
-batches build on its types.
-- [ ] `session/protocol/src/session_log/checked_carry.rs:70-75,96`. **Bug, verified.** A carry at tick 2^62 with
-  `max_per_tick >= 4` saturates `most` to `u64::MAX`, so `stamps.total = u64::MAX - 1` passes; the next packet of two
-  inputs overflows `self.total += 1` at `session/protocol/src/stamp_count/mod.rs:34` before any signature check, and
-  the release profile aborts. Target: `InputSeq` in `StampCount.total` and `InputChain.next_seq`; the check is
-  `total.get() > rules.most_inputs_by(record.tick)`, and the case `== u64::MAX` goes. Test: `new(1 << 62)` is
-  `Some`, `new((1 << 62) + 1)` is `None`, and postcard of `(1 << 62) + 1` fails to decode; in
-  `session_log/tests/segments.rs` a file that starts at a checkpoint of tick 2^62 with `total = (1 << 62) + 1` is
-  refused as `LogError::Malformed`, and one with `total = 1 << 62` takes a packet of two inputs.
-- [ ] `session/protocol/src/session_log/mod.rs:659-664`, `network/net/src/sim_client/mod.rs:845`. **Bug.** The
-  client computes `(lead.get() + 1) * u64::from(max_per_tick)` unchecked from the offered terms, whose `max_lead`
-  decodes up to 2^62 and which `JoinState::fits` does not bound: `max_lead = 2^62` with `max_per_tick = 4` aborts
-  the client in its first `send_orders`. Target: `InputRules::most_inputs_by` and `window` at the three sites.
-  Test: `InputRules::LAN.window() == 124` (31 ticks of 4), `LAN.most_inputs_by(Tick::new(10)) == 164`, and
-  `window()` of `max_lead = 1 << 62`, `max_per_tick = 4` is `u64::MAX`.
-- [ ] `session/protocol/src/seed_chain/mod.rs:12-33,44-46`. **Bug, verified.** `SeedChain` derives `Deserialize`
-  past its constructor's assert of 1,024, and the private record has no checksum, so a corrupt length makes
-  `SessionDir::restore` hash up to 2^32 − 2 times, 7 to 20 minutes (estimated), before it answers
-  `OtherSeedChain`. Target: `SegmentCount`, and `SegmentCount::MAX` at `session/protocol/src/session_log/file.rs:123`
-  and `network/net/src/sim_server/lobby/mod.rs:123`. Test: `session_private/tests.rs`: a record of length 1,025,
-  and of `u32::MAX`, fails to decode; 1,024 decodes.
-- [ ] `session/host/src/messages/match_start.rs:35-40`, `session/host/src/client/join_state/mod.rs:457-471,623`.
-  **Bug.** `ChainHead.next_seq` is a bare `u64` from the server: `u64::MAX` reaches `InputChain::resume`, and the
-  client's first input panics at `session/protocol/src/input_chain/mod.rs:86`. Target: `InputSeq` in every seq of
-  `host`; `InputAck`'s decode keeps its check of the ticks' order and drops the one of the seqs. Test: a
-  `MatchStart` with `Held(ChainHead { next_seq: (1 << 62) + 1, .. })` fails to decode, and one at `1 << 62` starts
-  a chain whose next input has seq `1 << 62`.
-- [ ] `docs/design/05-protocol-spec.md:146-147`, `docs/design/08-sessions.md:13`. The specification gives a seq no
-  bound, and the decision names the panic at `u64::MAX` as fixed. Target: *Chain* states the bound of 2^62 and that
-  a reader refuses a larger seq; *A log takes a carry only once checked* names the bounded type.
 
 ## Batch 5: Port map
 
@@ -9323,7 +9274,7 @@ Area: The session: protocol, host, runner, bots, console. Removes: R1, R3, R4.
 Files: `session/host/src/{session_times.rs,client/join_state/,events/input_message_refused.rs}`,
 `session/protocol/src/session_log/error.rs`, `apps/server/src/command_line/mod.rs`,
 `network/net/src/sim_server/{mod.rs,door.rs}`, `test/net-harness/tests/prototype.rs`
-Needs: Batch 4 (Checked counts); Batch 18 (Server session state)
+Needs: Batch 18 (Server session state)
 It closes the last crash a server's message causes in a client and removes dead client state; after the two
 batches that edit `JoinState` and `messages/`.
 - [ ] `session/host/src/session_times.rs:8-12`, `session/host/src/client/join_state/mod.rs:569-570`. **Bug.**
@@ -9815,7 +9766,7 @@ Area: The session: protocol, host, runner, bots, console. Removes: R2, R4, R6, R
 
 Files: `session/protocol/src/session_log/` (every file), the tests of `protocol`,
 `apps/verifier/tests/session_logs.rs`, `test/net-harness/tests/{checkpoints.rs,saves.rs}`
-Needs: Batch 4 (Checked counts); Batch 14 (Report seed and restore checks)
+Needs: Batch 14 (Report seed and restore checks)
 It bounds what a decoded log costs a verifier and gives each job of the log one file; after the batches that fix
 bugs in the same files.
 - [ ] `session/protocol/src/session_log/mod.rs:347,418,459,984,1085,1191,1218,1276,1333`, `segments.rs:46,173`.
@@ -9849,7 +9800,7 @@ Area: The session: protocol, host, runner, bots, console. Removes: R8.
 
 Files: `docs/design/05-protocol-spec.md`, `docs/design/08-sessions.md`,
 `session/protocol/src/delegation/seed_contribution.rs`, `session/protocol/src/session_log/tests/format.rs`
-Needs: Batch 4 (Checked counts); Batch 69 (Session log room and layout)
+Needs: Batch 69 (Session log room and layout)
 It lets a second implementation accept and refuse the files this one does; after the batches that settle the bounds.
 - [ ] `docs/design/05-protocol-spec.md:114-115`. A file that starts at a checkpoint cannot be read without the log
   carry, of which the specification says only that it is the log's state. Target: the carry's byte layout, from
@@ -9874,7 +9825,7 @@ Area: The session: protocol, host, runner, bots, console. Removes: R3, R8.
 Files: `docs/design/05-protocol-spec.md`, `session/protocol/src/session_log/`, `session/runner/src/session/mod.rs`,
 `session/host/src/{messages/input_ack.rs,client/sent_inputs/,client/known_commanded/,events/}`,
 `network/net/src/{sim_server,sim_client}/mod.rs`
-Needs: Batch 4 (Checked counts); Batch 52 (Server messages and client state); Batch 69 (Session log room and layout); Batch 70 (Protocol specification)
+Needs: Batch 52 (Server messages and client state); Batch 69 (Session log room and layout); Batch 70 (Protocol specification)
 It makes the specification and the code say one thing of an input stamped past the lead; last, as it moves the
 tags of the log and the journal.
 - [ ] `docs/design/05-protocol-spec.md:151-152`, `session/protocol/src/session_log/input_schedule.rs:49-104`.
@@ -9901,7 +9852,7 @@ Files: `network/net/src/sim_client/mod.rs` → `join_link.rs`, `pending_orders.r
 `received_tick.rs`, `client_reports.rs`; `network/net/src/sim_server/mod.rs` → `input_record.rs`, `sim_tick_run.rs`,
 `journal_commands.rs`, `server_reports.rs`; `network/net/src/{local_pace,udp_links}.rs`,
 `network/net/src/local/local_server`
-Needs: Batch 4 (Checked counts); Batch 18 (Server session state); Batch 52 (Server messages and client state); Batch 71 (Early inputs are refused)
+Needs: Batch 18 (Server session state); Batch 52 (Server messages and client state); Batch 71 (Early inputs are refused)
 It splits the two files, so it follows every batch that edits them by line.
 - [ ] `network/net/src/sim_client/mod.rs` (998 lines), `network/net/src/sim_server/mod.rs` (593 lines). Each holds six
   or seven responsibilities; a child reaches into its parent's private items (`use crate::sim_server::{FrameStart,
@@ -11368,6 +11319,17 @@ Moves and renames alone, last so no other batch edits a file that moves.
   one walk is faster for a dense type and a sparse one, 28 % and 49 %, so it needs no share and no sort. Measured in
   the test build, not by a bench build: the case `integration/state_hash/all_3v3` is added for the release's figure,
   in place of `3v3_wave` with two routes ([State hash walk](../docs/research/state-hash-walk.md)).
+
+- **Batch 4, a seq's constructor** (`session/protocol/src/input_seq.rs`). Built: `InputSeq::new(u64) -> Self`, which
+  takes any number as `Tick::new` does, in place of the target's `Option` past the limit, and `back(count)` beside
+  `since`: `plus` passes the limit in memory, as a chain that decoded at it and takes an input does, so the limit is
+  the decode's rule alone and a constructor that refused past it stated one the type does not hold.
+- **Batch 4, a segment count's constructor** (`session/protocol/src/seed_chain/segment_count.rs`). Built:
+  `SegmentCount::new(u32)`, none for 0 and past 1,024, with `MIN`, in place of the target's `new(NonZeroU32)`: one
+  check where two types checked a half each, and the decode calls it.
+- **Batch 4, a carry past the limit** (`session/protocol/src/session_log/tests/segments.rs`). A file whose
+  checkpoint counts 2⁶² + 1 inputs is refused as `LogError::CheckpointDecode` of `Malformed`, the case a record
+  that does not decode has, where the item named `LogError::Malformed`.
 
 - **Batch 3, a unit's place past its producer's** (`capabilities/production/src/{made_at,held_places}.rs`). Built:
   `HeldPlaces::release` by `get_mut`, as the target, and `MadeAt::check`, which refuses a restored unit whose place

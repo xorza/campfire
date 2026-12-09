@@ -656,12 +656,7 @@ impl SessionLog {
             }
             stamps.add(stamp, terms.inputs.max_per_tick)?;
         }
-        let ticks = self
-            .next_tick()
-            .get()
-            .saturating_add(terms.inputs.max_lead.get())
-            .saturating_add(1);
-        if stamps.total > ticks.saturating_mul(u64::from(terms.inputs.max_per_tick))
+        if stamps.total.get() > terms.inputs.most_inputs_by(self.next_tick())
             || !self.schedule.admits(
                 player_slot,
                 inputs.clone().map(|(stamp, _)| stamp),
@@ -715,7 +710,7 @@ impl SessionLog {
         if let Some(journal) = journal {
             let head = DurableHead {
                 delegation: *self.entries.delegation(delegation).id(),
-                seq: chain.next_seq() - 1,
+                seq: chain.next_seq().back(1).expect("a packet holds an input"),
                 head: chain.head(),
             };
             let record = journal.written() - 1;

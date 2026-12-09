@@ -1,11 +1,10 @@
-use std::num::NonZeroU32;
-
 use super::*;
 use crate::seed_chain::SeedChain;
+use crate::seed_chain::segment_count::SegmentCount;
 
 #[test]
 fn the_seeds_from_a_segment_are_the_chains_up_to_it() {
-    let chain = SeedChain::new([5; 32], NonZeroU32::new(3).unwrap());
+    let chain = SeedChain::new([5; 32], SegmentCount::new(3).unwrap());
     let all = chain.seeds();
     assert_eq!(all.last(), 2);
     assert_eq!(
@@ -14,7 +13,7 @@ fn the_seeds_from_a_segment_are_the_chains_up_to_it() {
     );
     assert_eq!(all.seed(3).cloned(), None);
     // A chain of the lobby's length, each seed the chain's own, which hashes from the root.
-    let long = SeedChain::new([7; 32], NonZeroU32::new(1024).unwrap());
+    let long = SeedChain::new([7; 32], SegmentCount::new(1024).unwrap());
     let seeds = long.seeds();
     assert_eq!(seeds.last(), 1023);
     assert!((0..1024).all(|segment| seeds.seed(segment).cloned() == Some(long.seed(segment))));

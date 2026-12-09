@@ -1,10 +1,12 @@
 use std::num::NonZeroU32;
 
+use campfire_codec::Binary;
 use campfire_common::{PackageFingerprint, Version};
 use campfire_mode::HostPicks;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{
-    ConnectChallenge, Entropy, InputHash, MainKey, PlayerSlotPlan, Receipt, SeedChain,
+    ConnectChallenge, Entropy, InputHash, InputSeq, MainKey, PlayerSlotPlan, Receipt, SeedChain,
+    SegmentCount,
 };
 use campfire_runner::{HostChoices, TermsError};
 use campfire_test_packages::TestMode;
@@ -48,7 +50,7 @@ fn offer(change: impl FnOnce(&mut SessionTerms)) -> SessionOffer {
     let mut terms = rules
         .terms(HostChoices {
             server_key: x_only(8),
-            seed_commitment: SeedChain::new([7; 32], NonZeroU32::MIN).commitment(),
+            seed_commitment: SeedChain::new([7; 32], SegmentCount::MIN).commitment(),
             tick_hz: TICK_HZ,
             inputs: InputRules::LAN,
             player_slots: vec![PlayerSlotPlan::Player; 2],
@@ -252,7 +254,7 @@ fn a_client_whose_link_failed_takes_its_chain_up_again_from_the_servers_copy() {
     // The server's copy holds 2 of its 3 inputs: the third never applies, and the chain goes on
     // from the second, at sim tick 500, network tick 7. The log holds its last stamp, 503.
     let head = ChainHead {
-        next_seq: 2,
+        next_seq: InputSeq::new(2),
         head: heads[2],
         last_stamp: Some(Tick::new(503)),
     };
@@ -268,7 +270,7 @@ fn a_client_whose_link_failed_takes_its_chain_up_again_from_the_servers_copy() {
     let playing = state.playing().unwrap();
     assert_eq!(
         playing.chain,
-        InputChain::resume(PlayerSlot::new(1), heads[2], 2)
+        InputChain::resume(PlayerSlot::new(1), heads[2], InputSeq::new(2))
     );
     assert_eq!(playing.clock.sim_tick(NetTick(8)), Some(Tick::new(501)));
     // Its next input, predicted in 501, takes the log's last stamp, 503, as the log refuses a
@@ -309,7 +311,7 @@ fn a_client_whose_link_failed_takes_its_chain_up_again_from_the_servers_copy() {
         .unwrap()
         .unwrap();
     let rewritten = ChainHead {
-        next_seq: 1,
+        next_seq: InputSeq::new(1),
         head: heads[1],
         last_stamp: None,
     };
@@ -385,6 +387,39 @@ fn each_wait_is_drawn_below_a_bound_that_doubles_to_8_s() {
     assert_eq!(JoinState::wait(1, half), Duration::from_secs(1));
 }
 
+#[test]
+fn a_held_chain_decodes_up_to_the_last_seq_and_goes_on_from_it() {
+    // The server's copy of the chain holds 2⁶² inputs, the most a start decodes; one more does
+    // not decode.
+    let held = |next_seq| MatchStart {
+        chain: PlayerSlotChain::Held(ChainHead {
+            next_seq,
+            head: ROOT,
+            last_stamp: None,
+        }),
+        ..START
+    };
+    let decoded = |start: &MatchStart| Binary::decode::<MatchStart>(&Binary::encode(start)).ok();
+    let last = held(InputSeq::LIMIT);
+    assert_eq!(decoded(&last), Some(last));
+    assert_eq!(decoded(&held(InputSeq::LIMIT.next())), None);
+    // A client with no history of its own goes on from it: its next input has seq 2⁶², and the
+    // one after it the seq past it.
+    let mut state = waiting(TICK_HZ);
+    state
+        .answer(&offer(|_| {}), &BINDING, &mut signer(), TestKey::NOW)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        state.start(last, Hosting::Remote),
+        StartEffect::Playing { discarded: 0 }
+    );
+    let playing = state.playing_mut().unwrap();
+    assert_eq!(playing.chain.next_seq().get(), 1 << 62);
+    playing.extend(Tick::new(0), b"a");
+    assert_eq!(playing.chain.next_seq().get(), (1 << 62) + 1);
+}
+
 /// `receipt` with the server key's signature over it.
 fn signed(receipt: Receipt) -> SignedReceipt {
     let server = TestKey::of(8);
@@ -403,7 +438,7 @@ fn receipted() -> (JoinState, Signer, Vec<InputHash>, Delegation, Receipt) {
         player_slot: PlayerSlot::new(1),
         delegation: *delegation.id(),
         tick: Tick::new(5),
-        seq: 1,
+        seq: InputSeq::new(1),
         head: heads[2],
     };
     (state, signer, heads, delegation, receipt)
@@ -418,7 +453,11 @@ fn a_client_refuses_a_receipt_not_signed_over_its_own_chain() {
         Err(ReceiptRefusal::NotPlaying)
     );
     let forged = SignedReceipt {
-        signature: signed(Receipt { seq: 0, ..receipt }).signature,
+        signature: signed(Receipt {
+            seq: InputSeq::new(0),
+            ..receipt
+        })
+        .signature,
         ..signed(receipt)
     };
     let refused = [
@@ -454,15 +493,16 @@ fn a_client_refuses_a_receipt_not_signed_over_its_own_chain() {
         // Seq 3 is past the chain's last input.
         (
             signed(Receipt {
-                seq: 3,
+                seq: InputSeq::new(3),
                 head: heads[3],
                 ..receipt
             }),
             ReceiptRefusal::OtherHead,
         ),
+        // The last seq a receipt decodes with, 2⁶².
         (
             signed(Receipt {
-                seq: u64::MAX,
+                seq: InputSeq::LIMIT,
                 ..receipt
             }),
             ReceiptRefusal::OtherHead,
@@ -497,7 +537,7 @@ fn only_a_client_of_a_local_server_takes_a_loaded_chain_as_the_server_holds_it()
             .unwrap();
         let loaded = MatchStart {
             chain: PlayerSlotChain::Held(ChainHead {
-                next_seq: 1,
+                next_seq: InputSeq::new(1),
                 head: heads[3],
                 last_stamp: None,
             }),
@@ -512,7 +552,7 @@ fn only_a_client_of_a_local_server_takes_a_loaded_chain_as_the_server_holds_it()
             let playing = state.playing().unwrap();
             assert_eq!(
                 playing.chain,
-                InputChain::resume(PlayerSlot::new(1), heads[3], 1)
+                InputChain::resume(PlayerSlot::new(1), heads[3], InputSeq::new(1))
             );
             assert_eq!(state.receipt(), None);
         } else {
@@ -544,7 +584,7 @@ fn a_client_keeps_its_newest_receipt_through_a_rejoin_and_a_renewal() {
         Err(ReceiptRefusal::OtherHead)
     );
     let first = Receipt {
-        seq: 0,
+        seq: InputSeq::new(0),
         head: heads[1],
         ..receipt
     };
@@ -554,7 +594,7 @@ fn a_client_keeps_its_newest_receipt_through_a_rejoin_and_a_renewal() {
     );
     let third = Receipt {
         tick: Tick::new(6),
-        seq: 2,
+        seq: InputSeq::new(2),
         head: heads[3],
         ..receipt
     };
@@ -579,7 +619,7 @@ fn a_client_keeps_its_newest_receipt_through_a_rejoin_and_a_renewal() {
     assert_ne!(delegation.id(), renewed.id());
     let resumed = MatchStart {
         chain: PlayerSlotChain::Held(ChainHead {
-            next_seq: 3,
+            next_seq: InputSeq::new(3),
             head: heads[3],
             last_stamp: None,
         }),
@@ -596,7 +636,7 @@ fn a_client_keeps_its_newest_receipt_through_a_rejoin_and_a_renewal() {
     let playing = state.playing_mut().unwrap();
     playing.extend(Tick::new(0), b"d");
     let fourth = Receipt {
-        seq: 3,
+        seq: InputSeq::new(3),
         head: playing.chain.head(),
         ..third
     };
@@ -613,7 +653,7 @@ fn a_client_keeps_its_newest_receipt_through_a_rejoin_and_a_renewal() {
     playing.extend(Tick::new(0), b"e");
     let fifth = Receipt {
         delegation: *renewed.id(),
-        seq: 4,
+        seq: InputSeq::new(4),
         head: playing.chain.head(),
         ..fourth
     };
@@ -628,7 +668,7 @@ fn a_client_keeps_its_newest_receipt_through_a_rejoin_and_a_renewal() {
         .unwrap();
     let start = MatchStart {
         chain: PlayerSlotChain::Held(ChainHead {
-            next_seq: 4,
+            next_seq: InputSeq::new(4),
             head: fourth.head,
             last_stamp: None,
         }),
@@ -648,7 +688,7 @@ fn a_client_that_left_takes_a_receipt_until_its_link_closes() {
     state.leave();
     assert!(state.is_left());
     let last = Receipt {
-        seq: 2,
+        seq: InputSeq::new(2),
         head: heads[3],
         ..receipt
     };

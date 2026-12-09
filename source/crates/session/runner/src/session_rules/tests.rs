@@ -1,6 +1,6 @@
 use campfire_common::{MapName, PackageFingerprint, Ticks};
 use campfire_mode::{PickError, PlayerSlotPickError};
-use campfire_protocol::SeedChain;
+use campfire_protocol::{SeedChain, SegmentCount};
 use campfire_test_packages::TestMode;
 use campfire_visibility::VisibilityDecodeError;
 
@@ -14,7 +14,7 @@ fn the_rules_build_terms_of_the_packages_and_refuse_terms_of_others() {
     let packages = TestMode::Moba3v3.packages();
     let rules = SessionRules::of(&packages);
     let key = XOnlyPublicKey::from_byte_array(&[8; 32]).unwrap();
-    let commitment = SeedChain::new([7; 32], NonZeroU32::MIN).commitment();
+    let commitment = SeedChain::new([7; 32], SegmentCount::MIN).commitment();
     let inputs = InputRules {
         max_lead: Ticks::new(5),
         max_payload_len: 256,

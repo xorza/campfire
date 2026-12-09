@@ -1,10 +1,11 @@
-use std::num::NonZeroU32;
-
 use serde::{Deserialize, Serialize};
 
+use crate::seed_chain::segment_count::SegmentCount;
 use crate::seed_commitment::SeedCommitment;
 use crate::server_seed::ServerSeed;
 use crate::server_seeds::ServerSeeds;
+
+pub(crate) mod segment_count;
 
 /// Every segment's server seed, fixed when the server opens the session, as a one-way hash chain:
 /// segment `k`'s seed is the root hashed `N − 1 − k` times, so each seed is the hash of the next.
@@ -14,19 +15,11 @@ pub struct SeedChain {
     /// `s_(N−1)`, the last segment's seed. It is random, and the server keeps it secret.
     root: ServerSeed,
     /// `N`, the most segments the session may have.
-    len: NonZeroU32,
+    len: SegmentCount,
 }
 
 impl SeedChain {
-    /// The most segments a session has, so a verifier bounds the seeds a log's segments take
-    /// before it hashes or holds any.
-    pub const MAX_LEN: NonZeroU32 = NonZeroU32::new(1024).unwrap();
-
-    pub const fn new(root: [u8; 32], len: NonZeroU32) -> Self {
-        assert!(
-            len.get() <= Self::MAX_LEN.get(),
-            "a seed chain has at most `MAX_LEN` segments"
-        );
+    pub const fn new(root: [u8; 32], len: SegmentCount) -> Self {
         Self {
             root: ServerSeed::new(root),
             len,
@@ -38,7 +31,7 @@ impl SeedChain {
         assert!(
             segment < self.len.get(),
             "segment {segment} is past the chain's {} segments",
-            self.len
+            self.len.get()
         );
         let mut seed = self.root.clone();
         for _ in segment + 1..self.len.get() {

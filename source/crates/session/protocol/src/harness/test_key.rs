@@ -1,11 +1,11 @@
 use std::array;
-use std::num::NonZeroU32;
 
 use secp256k1::{Keypair, Secp256k1, SecretKey};
 
 use crate::delegation::{Delegation, DelegationTerms};
 use crate::entropy::Entropy;
 use crate::seed_chain::SeedChain;
+use crate::seed_chain::segment_count::SegmentCount;
 use crate::signer::Signer;
 
 /// The tests' fixed identities: the key of one byte repeated, the keys of the tests' server, of
@@ -91,7 +91,7 @@ impl TestKey {
     }
 
     /// The seed chain the tests' servers commit to, of room for `room` segments.
-    pub const fn seed_chain(room: NonZeroU32) -> SeedChain {
+    pub const fn seed_chain(room: SegmentCount) -> SeedChain {
         SeedChain::new([9; 32], room)
     }
 

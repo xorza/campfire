@@ -1,5 +1,6 @@
 use campfire_common::{PlayerSlot, Tick};
 use campfire_host::MatchStarted;
+use campfire_protocol::InputSeq;
 
 use super::*;
 
@@ -93,7 +94,7 @@ fn a_bot_keeps_the_orders_it_sent_but_the_last_each_resume_discarded() {
     .unwrap();
     let kept = |seq, stamp, orders| OrdersSent {
         player_slot: PlayerSlot::new(0),
-        seq,
+        seq: InputSeq::new(seq),
         stamp: Tick::new(stamp),
         orders,
     };

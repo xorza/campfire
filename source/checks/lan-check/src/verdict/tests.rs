@@ -7,7 +7,7 @@ use campfire_codec::Json;
 use campfire_common::StateHash;
 use campfire_host::SessionEnd;
 use campfire_net_core::TlsKey;
-use campfire_protocol::SessionId;
+use campfire_protocol::{InputSeq, SessionId};
 
 use super::*;
 
@@ -26,7 +26,7 @@ fn orders_sent(player_slot: Option<u32>, sent: &[(u64, usize)]) -> Vec<OrdersSen
         .map(|&(stamp, orders)| {
             let message = OrdersSent {
                 player_slot: PlayerSlot::new(player_slot.unwrap_or(0)),
-                seq,
+                seq: InputSeq::new(seq),
                 stamp: Tick::new(stamp),
                 orders,
             };

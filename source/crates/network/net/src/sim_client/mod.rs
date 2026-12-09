@@ -68,7 +68,7 @@ use campfire_net_stack::ClientPlugins;
 use campfire_net_sync::{InputTimelineSetup, RemoteTimeline, SyncedLocalTimeline};
 use campfire_net_timeline::{Clock, LocalTimeline, Rollback};
 use campfire_package::ModePackages;
-use campfire_protocol::{SignedReceipt, Signer, Verifier};
+use campfire_protocol::{InputSeq, SignedReceipt, Signer, Verifier};
 use campfire_runner::{SessionRules, TermsError};
 use campfire_sim::{
     MatchRate, PredictionStarted, SimTick, SimUpdate, StableId, StateRewritten, TickInput,
@@ -173,7 +173,7 @@ enum Pending {
 #[derive(Debug)]
 struct Stamping<'a> {
     stamp: Tick,
-    next_seq: u64,
+    next_seq: InputSeq,
     room: u32,
     max_len: u32,
     sent: &'a mut SentInputs,
@@ -212,8 +212,9 @@ impl PendingOrders {
             payloads,
         } = stamping;
         let first = sent.len();
-        let seq =
-            |sent: &SentInputs| next_seq + u64::try_from(sent.len() - first).expect("a count fits");
+        let seq = |sent: &SentInputs| {
+            next_seq.plus(u64::try_from(sent.len() - first).expect("a count fits"))
+        };
         let mut left = usize::try_from(room).expect("a u32 fits usize");
         let mut done = 0;
         let mut carried = Vec::new();
@@ -842,7 +843,7 @@ fn send_orders(
     // The server refuses a packet whose inputs would apply past the max lead, as the inputs
     // before them fill each tick up to it, and ends the link: the inputs wait here while the
     // server may hold that many (05-protocol-spec.md, A late input applies at the next tick).
-    let window = (lead.get() + 1) * u64::from(session.inputs.max_per_tick);
+    let window = session.inputs.window();
     let held = u64::try_from(sent.pending(server.unwrap_or(Tick::ZERO))).expect("a count fits");
     let room = window
         .saturating_sub(held)

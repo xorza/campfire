@@ -1,8 +1,9 @@
-use campfire_common::{PlayerSlot, Ticks};
+use campfire_common::PlayerSlot;
 
 use crate::checkpoint::Checkpoint;
 use crate::checkpoint::log_carry::{CarriedInput, CarriedPlayerSlot, LogCarry};
 use crate::control::Control;
+use crate::input_seq::InputSeq;
 use crate::main_key::MainKey;
 use crate::session_id::SessionId;
 use crate::session_log::error::CarryFlaw;
@@ -65,14 +66,6 @@ impl CheckedCarry {
     ) -> Result<(), CarryFlaw> {
         let rules = cx.terms.inputs;
         let stamps = carried.stamps;
-        // The most inputs a player sends by the boundary: its ticks to the max lead past it fill,
-        // as a packet's `AheadOfTime` bounds them.
-        let most = record
-            .tick
-            .after(rules.max_lead)
-            .after(Ticks::new(1))
-            .get()
-            .saturating_mul(u64::from(rules.max_per_tick));
         let past = carried
             .spill
             .tick
@@ -91,10 +84,11 @@ impl CheckedCarry {
                 }
                 let counted = match stamps.last {
                     Some(_) => (1..=rules.max_per_tick).contains(&stamps.at_last),
-                    None => stamps.at_last == 0 && stamps.total == 0,
+                    None => stamps.at_last == 0 && stamps.total == InputSeq::ZERO,
                 };
-                let past = stamps.total > most || stamps.total == u64::MAX;
-                if !counted || u64::from(stamps.at_last) > stamps.total || past {
+                let total = stamps.total.get();
+                let past = total > rules.most_inputs_by(record.tick);
+                if !counted || u64::from(stamps.at_last) > total || past {
                     return Err(CarryFlaw::Stamps(player_slot));
                 }
             }

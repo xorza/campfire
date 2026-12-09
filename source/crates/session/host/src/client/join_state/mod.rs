@@ -454,7 +454,7 @@ impl JoinState {
             // The session went back to a save: the player's chain stands where the save left it,
             // and the inputs after it never apply.
             (PlayerSlotChain::Held(head), Some(history)) if loaded => {
-                let discarded = history.next_seq().saturating_sub(head.next_seq);
+                let discarded = history.next_seq().since(head.next_seq).unwrap_or(0);
                 let chain = InputChain::resume(start.player_slot, head.head, head.next_seq);
                 (chain, ChainHistory::of(&chain), discarded, head.last_stamp)
             }
@@ -620,7 +620,7 @@ impl JoinState {
         {
             return Err(ReceiptRefusal::Older);
         }
-        let next_seq = signed.seq.checked_add(1).ok_or(ReceiptRefusal::OtherHead)?;
+        let next_seq = signed.seq.next();
         if history.head_at(next_seq) != Some(signed.head) {
             return Err(ReceiptRefusal::OtherHead);
         }

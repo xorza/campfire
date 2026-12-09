@@ -453,13 +453,16 @@ fn record_inputs(
             else {
                 unreachable!("a packet the log took is of a player slot a player controls");
             };
-            let first_seq = chain.next_seq() - u64::try_from(applied.len()).expect("a count fits");
+            let first_seq = chain
+                .next_seq()
+                .back(u64::try_from(applied.len()).expect("a count fits"))
+                .expect("the chain holds the packet's inputs");
             acks.send(entity, first_seq, &applied);
-            for (((stamp, _), &outcome), seq) in inputs.zip(applied.iter()).zip(first_seq..) {
+            for (((stamp, _), &outcome), after) in inputs.zip(applied.iter()).zip(0..) {
                 match outcome {
                     Applied::At(tick) => InputLogged {
                         player_slot: link.player_slot(),
-                        seq,
+                        seq: first_seq.plus(after),
                         stamp,
                         tick,
                     }

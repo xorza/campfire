@@ -40,7 +40,7 @@ fn pending_orders_stamp_up_to_a_ticks_inputs_and_a_split_selects_parts_wait_in_t
     let mut known = KnownCommanded::default();
     let mut buffer = OrderPayloads::default();
     let mut stamp = |pending: &mut PendingOrders, known: &mut KnownCommanded, tick, room| {
-        let next_seq = u64::try_from(sent.len()).unwrap();
+        let next_seq = InputSeq::new(u64::try_from(sent.len()).unwrap());
         pending.stamp(Stamping {
             stamp: Tick::new(tick),
             next_seq,
@@ -68,7 +68,10 @@ fn pending_orders_stamp_up_to_a_ticks_inputs_and_a_split_selects_parts_wait_in_t
     assert!(pending.0.is_empty());
     // The server applied all four: it commands unit 3, so another stop to it goes with no select.
     let applied = |tick| Some(Tick::new(tick));
-    known.acknowledge(0, &[applied(1), applied(2), applied(2), applied(2)]);
+    known.acknowledge(
+        InputSeq::ZERO,
+        &[applied(1), applied(2), applied(2), applied(2)],
+    );
     pending.push(one.clone());
     let mut alone = Vec::new();
     one.write_commanded_payload(&mut Vec::new(), &mut alone);

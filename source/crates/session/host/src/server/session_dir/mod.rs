@@ -558,7 +558,7 @@ mod tests {
 
     use campfire_common::{MapName, PackageFingerprint, Ticks};
     use campfire_protocol::internals::TestKey;
-    use campfire_protocol::{InputRules, PlayerSlotPlan, SeedChain};
+    use campfire_protocol::{InputRules, PlayerSlotPlan, SeedChain, SegmentCount};
     use campfire_store::internals::TestDir;
     use campfire_visibility::Visibility;
 
@@ -570,7 +570,7 @@ mod tests {
         let root = test_dir.path("data");
         let data = ServerDir::open(&root).unwrap();
         let key = TestKey::of(8);
-        let seed_chain = SeedChain::new([9; 32], NonZeroU32::MIN);
+        let seed_chain = SeedChain::new([9; 32], SegmentCount::MIN);
         let terms = SessionTerms {
             server_key: key.x_only_public_key().0,
             tick_hz: NonZeroU32::new(30).unwrap(),

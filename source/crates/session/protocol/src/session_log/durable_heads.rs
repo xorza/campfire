@@ -86,16 +86,17 @@ impl DurableHeads {
 mod tests {
     use crate::delegation::delegation_id::DelegationId;
     use crate::input_hash::InputHash;
+    use crate::input_seq::InputSeq;
 
     use super::*;
 
     #[test]
     fn a_head_is_durable_once_its_record_is_synced_and_forgotten_with_its_player_slot() {
         // Player slot 0's packets in records 2 and 5, player slot 1's in record 3.
-        let head = |seq| DurableHead {
+        let head = |seq: u8| DurableHead {
             delegation: DelegationId::new([1; 32]),
-            seq,
-            head: InputHash::new([seq as u8; 32]),
+            seq: InputSeq::new(u64::from(seq)),
+            head: InputHash::new([seq; 32]),
         };
         let player_slot = PlayerSlot::new;
         let mut heads = DurableHeads::new(2);

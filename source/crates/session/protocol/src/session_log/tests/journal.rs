@@ -141,12 +141,12 @@ fn the_log_follows_where_each_chain_stands_in_the_synced_records() {
     assert_eq!(journal.durable_head(player_slot), None);
     journal.advance_durable(2);
     assert_eq!(
-        journal.durable_head(player_slot).map(|head| head.seq),
+        journal.durable_head(player_slot).map(|head| head.seq.get()),
         Some(1)
     );
     journal.advance_durable(6);
     assert_eq!(
-        journal.durable_head(player_slot).map(|head| head.seq),
+        journal.durable_head(player_slot).map(|head| head.seq.get()),
         Some(1)
     );
     journal.advance_durable(8);
@@ -156,7 +156,7 @@ fn the_log_follows_where_each_chain_stands_in_the_synced_records() {
     }
     let head = DurableHead {
         delegation: *delegation(1).id(),
-        seq: 2,
+        seq: InputSeq::new(2),
         head: chain.head(),
     };
     assert_eq!(journal.durable_head(player_slot), Some(head));
@@ -185,7 +185,7 @@ fn a_renewal_forgets_where_the_chain_stands_durably() {
     journal.advance_durable(2);
     let player_slot = PlayerSlot::new(1);
     assert_eq!(
-        journal.durable_head(player_slot).map(|head| head.seq),
+        journal.durable_head(player_slot).map(|head| head.seq.get()),
         Some(1)
     );
 

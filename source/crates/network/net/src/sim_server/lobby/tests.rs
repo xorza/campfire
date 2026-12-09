@@ -31,7 +31,7 @@ use crate::sim_server::offering::Offered;
 fn setup(bots: &[u32], open: &[u32]) -> LobbySetup {
     LobbySetup {
         opening: opening(bots, open),
-        seed_chain: SeedChain::new([7; 32], NonZeroU32::MIN),
+        seed_chain: SeedChain::new([7; 32], SegmentCount::MIN),
         tick_hz: NonZeroU32::new(30).unwrap(),
         inputs: InputRules::LAN,
         player_slots: 2,
@@ -348,7 +348,7 @@ fn a_servers_new_session_opens_every_player_slot_by_the_lan_rules_and_keeps_its_
     );
     assert_eq!(terms.tick_hz.get(), 30);
     assert_eq!(terms.inputs, InputRules::LAN);
-    let seed_chain = SeedChain::new([5; 32], NonZeroU32::new(1024).unwrap());
+    let seed_chain = SeedChain::new([5; 32], SegmentCount::new(1024).unwrap());
     assert_eq!(terms.seed_commitment, seed_chain.commitment());
     assert!(lobby.files.is_some());
     // A bot of a player slot the mode does not have opens no session.

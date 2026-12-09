@@ -1,4 +1,3 @@
-use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,7 +34,7 @@ use campfire_net_sync::{LocalTimelineSync, TimelineSync};
 use campfire_net_udp::ServerIdentity;
 use campfire_package::ModePackages;
 use campfire_protocol::internals::TestKey;
-use campfire_protocol::{AppliedInput, InputRules, SeedChain, ServerInput};
+use campfire_protocol::{AppliedInput, InputRules, SeedChain, SegmentCount, ServerInput};
 use campfire_runner::Session;
 use campfire_sim::{EntityIndex, MatchRate, SimTick, SimWorld, StableId};
 use campfire_test_packages::{PackageTree, TestMode};
@@ -132,7 +131,7 @@ impl InProcessMatch {
     }
 
     /// The seed chain the tests' servers commit to.
-    pub const SEED_CHAIN: SeedChain = TestKey::seed_chain(NonZeroU32::MIN);
+    pub const SEED_CHAIN: SeedChain = TestKey::seed_chain(SegmentCount::MIN);
 
     /// The match scenario's orders by team, the west then the east: each avatar walks 4 m toward
     /// the enemy tower, which kills it there; after it respawns, it walks to a point near the

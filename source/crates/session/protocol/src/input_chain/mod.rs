@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::delegation::delegation_id::DelegationId;
 use crate::input_hash::InputHash;
+use crate::input_seq::InputSeq;
 use crate::player_input::PlayerInput;
 use crate::server_input::InputPlace;
 use crate::session_id::SessionId;
@@ -20,7 +21,7 @@ const JOIN_DOMAIN: HashDomain<InputHash> = HashDomain::new("campfire/join-root/v
 pub struct InputChain {
     player_slot: PlayerSlot,
     head: InputHash,
-    next_seq: u64,
+    next_seq: InputSeq,
 }
 
 impl InputChain {
@@ -29,7 +30,7 @@ impl InputChain {
         Self {
             player_slot,
             head: root,
-            next_seq: 0,
+            next_seq: InputSeq::ZERO,
         }
     }
 
@@ -49,7 +50,7 @@ impl InputChain {
 
     /// A chain whose next input is the `next_seq`th, linking to `head`: as the log holds it, for
     /// a player who takes their chain up again from there.
-    pub const fn resume(player_slot: PlayerSlot, head: InputHash, next_seq: u64) -> Self {
+    pub const fn resume(player_slot: PlayerSlot, head: InputHash, next_seq: InputSeq) -> Self {
         Self {
             player_slot,
             head,
@@ -58,7 +59,7 @@ impl InputChain {
     }
 
     /// How many inputs the chain holds: the seq of its next.
-    pub const fn next_seq(&self) -> u64 {
+    pub const fn next_seq(&self) -> InputSeq {
         self.next_seq
     }
 
@@ -79,11 +80,11 @@ impl InputChain {
         hasher
             .update(self.head.as_bytes())
             .update(&self.player_slot.get().to_le_bytes())
-            .update(&self.next_seq.to_le_bytes())
+            .update(&self.next_seq.get().to_le_bytes())
             .update(&stamp.get().to_le_bytes())
             .update(payload);
         self.head = hasher.finish();
-        self.next_seq = self.next_seq.checked_add(1).expect("input seq exhausted");
+        self.next_seq = self.next_seq.next();
         PlayerInput {
             player_slot: self.player_slot,
             stamp,
@@ -118,11 +119,11 @@ impl Signed for SignedHead<'_> {
         let chain = self.chain;
         let seq = chain
             .next_seq
-            .checked_sub(1)
+            .back(1)
             .expect("a signed chain head follows an input");
         message.extend_from_slice(self.session_id.as_bytes());
         message.extend_from_slice(&chain.player_slot.get().to_le_bytes());
-        message.extend_from_slice(&seq.to_le_bytes());
+        message.extend_from_slice(&seq.get().to_le_bytes());
         message.extend_from_slice(chain.head.as_bytes());
     }
 }

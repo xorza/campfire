@@ -20,8 +20,8 @@ use campfire_mode::{HostPicks, OptionPicks, OptionValue, PlayerSlotPick, PlayerS
 use campfire_net_connection::Connected;
 use campfire_package::ModePackages;
 use campfire_protocol::{
-    Delegation, InputRules, PlayerSlotPlan, PlayerSlotStart, SeedChain, SessionHeader, SessionLog,
-    SessionPrivate, SessionTerms,
+    Delegation, InputRules, PlayerSlotPlan, PlayerSlotStart, SeedChain, SegmentCount,
+    SessionHeader, SessionLog, SessionPrivate, SessionTerms,
 };
 use campfire_runner::{CheckedTerms, HostChoices, OfferedTerms, SessionRules};
 use campfire_values::TeamSet;
@@ -120,7 +120,7 @@ impl Lobby {
         let tick_hz = manifest.tick_hz.default();
         let mut lobby = Self::new(LobbySetup {
             opening,
-            seed_chain: SeedChain::new(root, SeedChain::MAX_LEN),
+            seed_chain: SeedChain::new(root, SegmentCount::MAX),
             tick_hz,
             inputs: InputRules::LAN,
             player_slots,

@@ -4,7 +4,7 @@
 //! checkpoint past the seed chain's last segment ends the session aborted, and one whose
 //! snapshot is not written ends the server.
 
-use std::num::{NonZeroU8, NonZeroU32};
+use std::num::NonZeroU8;
 use std::sync::Arc;
 
 use bevy_app::AppExit;
@@ -19,7 +19,9 @@ use campfire_net::{SimServerWorld, StopRequest};
 use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
 use campfire_protocol::internals::TestKey;
-use campfire_protocol::{Entropy, JournalFrames, Outcome, SeedChain, SessionLog, Signer};
+use campfire_protocol::{
+    Entropy, JournalFrames, Outcome, SeedChain, SegmentCount, SessionLog, Signer,
+};
 use campfire_runner::SessionWorld;
 use campfire_store::internals::TestDir;
 use campfire_store::{EntryKind, InputFile};
@@ -27,7 +29,7 @@ use campfire_store::{EntryKind, InputFile};
 use crate::{PlayedMatch, published_replay, session_log, snapshots};
 
 /// The chain of the scenario's sessions, of room for three checkpoints.
-const SEED_CHAIN: SeedChain = SeedChain::new([9; 32], NonZeroU32::new(4).unwrap());
+const SEED_CHAIN: SeedChain = SeedChain::new([9; 32], SegmentCount::new(4).unwrap());
 
 /// The scenario's match, its server's data in `scratch`, checkpointed before ticks 30 and 160,
 /// after 180 steps with both records logged; with the state hash after each tick the server ran.

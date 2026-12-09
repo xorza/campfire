@@ -1,4 +1,4 @@
-use campfire_common::Ticks;
+use campfire_common::{Tick, Ticks};
 use serde::{Deserialize, Serialize};
 
 /// The limits of a session's terms on its inputs. They encode field by field, in the terms. An
@@ -25,4 +25,23 @@ impl InputRules {
         max_payload_len: 1024,
         max_per_tick: 4,
     };
+
+    /// The most inputs a player has sent once the server's next tick is `next`: the max per tick
+    /// for each tick from the first to the max lead past `next`, as a packet's `AheadOfTime`
+    /// bounds them. Terms whose product passes a `u64` give its most, and then bound nothing.
+    pub const fn most_inputs_by(self, next: Tick) -> u64 {
+        next.get()
+            .saturating_add(self.max_lead.get())
+            .saturating_add(1)
+            .saturating_mul(self.max_per_tick as u64)
+    }
+
+    /// The most inputs of a player the server holds still to apply: the max per tick for the
+    /// next tick and each to the max lead past it.
+    pub const fn window(self) -> u64 {
+        self.most_inputs_by(Tick::ZERO)
+    }
 }
+
+#[cfg(test)]
+mod tests;

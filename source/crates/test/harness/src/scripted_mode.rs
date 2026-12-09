@@ -1,6 +1,5 @@
-use std::num::NonZeroU32;
-
 use campfire_package::ModePackages;
+use campfire_protocol::SegmentCount;
 
 use crate::fixed_session::FixedSession;
 use crate::fixed_session::fixed_match::FixedMatch;
@@ -29,7 +28,7 @@ impl<P: Plan> ScriptedMode<P> {
 
     /// The mode on a seed chain of `segments` segments, as `FixedSession::segments` gives it.
     #[must_use]
-    pub fn segments(mut self, segments: NonZeroU32) -> Self {
+    pub fn segments(mut self, segments: SegmentCount) -> Self {
         self.session = self.session.segments(segments);
         self
     }

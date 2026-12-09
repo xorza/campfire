@@ -1,5 +1,5 @@
 use campfire_common::{PlayerSlot, Tick};
-use campfire_protocol::{Controller, InputHash, SessionLog};
+use campfire_protocol::{Controller, InputHash, InputSeq, SessionLog};
 use campfire_values::Team;
 use serde::{Deserialize, Serialize};
 
@@ -34,7 +34,7 @@ pub enum PlayerSlotChain {
 /// to, and the last stamp, below which the log refuses the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChainHead {
-    pub next_seq: u64,
+    pub next_seq: InputSeq,
     pub head: InputHash,
     pub last_stamp: Option<Tick>,
 }
@@ -45,7 +45,11 @@ impl PlayerSlotChain {
         let Some(Controller::Player { chain, .. }) = log.controller(player_slot) else {
             panic!("a player controls the player slot placed");
         };
-        debug_assert_eq!(chain.next_seq(), 0, "a new chain holds no input");
+        debug_assert_eq!(
+            chain.next_seq(),
+            InputSeq::ZERO,
+            "a new chain holds no input"
+        );
         Self::New { root: chain.head() }
     }
 }

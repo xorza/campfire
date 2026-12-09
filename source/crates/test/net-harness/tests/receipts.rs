@@ -97,7 +97,7 @@ fn each_player_keeps_a_receipt_of_inputs_the_journal_holds() {
         else {
             panic!("player slot {} has no player", receipt.player_slot.get());
         };
-        assert_eq!(chain.next_seq(), receipt.seq + 1, "{receipt:?}");
+        assert_eq!(chain.next_seq(), receipt.seq.next(), "{receipt:?}");
         let (_, delegation) = restored
             .log
             .header()
@@ -183,7 +183,7 @@ fn a_client_that_left_keeps_a_receipt_that_crosses_its_leave() {
     let Some(Controller::Player { chain, .. }) = session.log().controller(player_slot) else {
         panic!("player slot {} has no player", player_slot.get());
     };
-    let last = chain.next_seq() - 1;
+    let last = chain.next_seq().back(1).unwrap();
     let receipt = |local: &InProcessMatch| {
         let state = local.client(0).world().resource::<JoinState>();
         state.receipt().map(|kept| kept.receipt.seq)

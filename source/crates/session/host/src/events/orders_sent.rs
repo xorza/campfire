@@ -1,5 +1,6 @@
 use campfire_common::{PlayerSlot, Tick};
 use campfire_log::LogEvent;
+use campfire_protocol::InputSeq;
 use serde::Deserialize;
 use tracing::debug;
 
@@ -8,7 +9,7 @@ use tracing::debug;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct OrdersSent {
     pub player_slot: PlayerSlot,
-    pub seq: u64,
+    pub seq: InputSeq,
     pub stamp: Tick,
     pub orders: usize,
 }
@@ -19,7 +20,7 @@ impl LogEvent for OrdersSent {
     fn log(&self) {
         debug!(
             player_slot = self.player_slot.get(),
-            seq = self.seq,
+            seq = self.seq.get(),
             stamp = self.stamp.get(),
             orders = self.orders,
             "{}",
@@ -38,7 +39,7 @@ mod tests {
     fn the_event_reads_back_what_it_logs() {
         round_trip(&OrdersSent {
             player_slot: PlayerSlot::new(1),
-            seq: 7,
+            seq: InputSeq::new(7),
             stamp: Tick::new(20),
             orders: 2,
         });

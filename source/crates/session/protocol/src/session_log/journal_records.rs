@@ -168,7 +168,7 @@ impl SessionLog {
             if held.head_signer != Some(delegation) {
                 continue;
             }
-            let head = chain.next_seq().checked_sub(1).map(|seq| DurableHead {
+            let head = chain.next_seq().back(1).map(|seq| DurableHead {
                 delegation: *self.entries.delegation(delegation).id(),
                 seq,
                 head: chain.head(),

@@ -2,6 +2,7 @@ use std::ops::Range;
 
 use bevy_ecs::resource::Resource;
 use campfire_common::Tick;
+use campfire_protocol::InputSeq;
 
 use crate::events::input_ack_refused::InputAckRefused;
 
@@ -17,12 +18,12 @@ pub struct SentInputs {
     body: Vec<u8>,
     /// The seqs sent that the server has not acknowledged, which it may hold still to apply
     /// whether or not the client still keeps them.
-    unacknowledged: Range<u64>,
+    unacknowledged: Range<InputSeq>,
 }
 
 #[derive(Debug)]
 struct SentInput {
-    seq: u64,
+    seq: InputSeq,
     stamp: Tick,
     /// The tick it takes effect in, as the server acknowledged it, or as the client expects it
     /// to: its stamp, or later, behind the input before it, as the server applies a player's
@@ -57,7 +58,8 @@ impl SentInputs {
     /// the client knows is `server`: those it has not acknowledged, and those it applies in
     /// `server` or later. The server's next tick is past `server`, so it holds no more.
     pub fn pending(&self, server: Tick) -> usize {
-        let unacknowledged = self.unacknowledged.end - self.unacknowledged.start;
+        let Range { start, end } = self.unacknowledged;
+        let unacknowledged = end.since(start).expect("a range's end after its start");
         let ahead = self.inputs.partition_point(|input| input.tick < server);
         let applied = self.inputs[ahead..]
             .iter()
@@ -89,14 +91,14 @@ impl SentInputs {
     /// input): a longer one is a logic error, which the server would refuse and end the link for.
     pub fn push(
         &mut self,
-        seq: u64,
+        seq: InputSeq,
         stamp: Tick,
         max_payload_len: u32,
         write: impl FnOnce(&mut Vec<u8>, &mut Vec<u8>),
     ) {
         let last = self.inputs.last();
         debug_assert!(
-            last.is_none_or(|last| last.stamp <= stamp && last.seq + 1 == seq),
+            last.is_none_or(|last| last.stamp <= stamp && last.seq.next() == seq),
             "seqs follow each other, and stamps never decrease"
         );
         let tick = last.map_or(stamp, |last| last.tick.max(stamp));
@@ -104,7 +106,7 @@ impl SentInputs {
             self.unacknowledged = seq..seq;
         }
         debug_assert_eq!(self.unacknowledged.end, seq, "seqs follow each other");
-        self.unacknowledged.end = seq + 1;
+        self.unacknowledged.end = seq.next();
         let start = self.payloads.len();
         write(&mut self.body, &mut self.payloads);
         let len = self.payloads.len() - start;
@@ -125,27 +127,25 @@ impl SentInputs {
     /// tick `applied` gives, or never; and expects each input it has not acknowledged yet behind
     /// them. An input the client no longer keeps, or never sent, is passed over. An ack that
     /// places an input before one ahead of it, the ticks of the kept inputs then out of order, is
-    /// refused, the inputs as they were; `InputAck` decodes only seqs a `u64` holds.
+    /// refused, the inputs as they were.
     pub fn acknowledge(
         &mut self,
-        first: u64,
+        first: InputSeq,
         applied: &[Option<Tick>],
     ) -> Result<(), InputAckRefused> {
         if !self.keeps_order(first, applied) {
             return Err(InputAckRefused { first });
         }
-        let acknowledged = first + u64::try_from(applied.len()).expect("a count fits u64");
+        let acknowledged = first.plus(u64::try_from(applied.len()).expect("a count fits u64"));
         self.unacknowledged.start =
             acknowledged.clamp(self.unacknowledged.start, self.unacknowledged.end);
         let Some(oldest) = self.inputs.first().map(|input| input.seq) else {
             return Ok(());
         };
         let mut changed = self.inputs.len();
-        for (seq, &tick) in (first..).zip(applied) {
-            let Some(at) = seq
-                .checked_sub(oldest)
-                .and_then(|at| usize::try_from(at).ok())
-            else {
+        for (after, &tick) in (0..).zip(applied) {
+            let kept = first.plus(after).since(oldest);
+            let Some(at) = kept.and_then(|at| usize::try_from(at).ok()) else {
                 continue;
             };
             let Some(input) = self.inputs.get_mut(at) else {
@@ -175,12 +175,12 @@ impl SentInputs {
 
     /// Whether the kept inputs' applied ticks stay in order once the ack from seq `first` of
     /// `applied` places its own.
-    fn keeps_order(&self, first: u64, applied: &[Option<Tick>]) -> bool {
+    fn keeps_order(&self, first: InputSeq, applied: &[Option<Tick>]) -> bool {
         let mut previous = None;
         for input in &self.inputs {
             let acked = input
                 .seq
-                .checked_sub(first)
+                .since(first)
                 .and_then(|at| usize::try_from(at).ok())
                 .and_then(|at| applied.get(at));
             let tick = match acked {
@@ -201,7 +201,7 @@ impl SentInputs {
     pub fn clear(&mut self) {
         self.inputs.clear();
         self.payloads.clear();
-        self.unacknowledged = 0..0;
+        self.unacknowledged = InputSeq::ZERO..InputSeq::ZERO;
     }
 
     /// Drops the inputs that take effect before `oldest`, which no rollback replays.

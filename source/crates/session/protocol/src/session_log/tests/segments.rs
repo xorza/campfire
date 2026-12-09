@@ -23,6 +23,16 @@ fn signed_by(record: &Checkpoint, key: &Keypair) -> Signature {
     })
 }
 
+/// Sets player 1's chain in `record` to hold `inputs` inputs, and their stamps to count as many.
+fn count_inputs(record: &mut Checkpoint, inputs: InputSeq) {
+    let carried = &mut record.carry.player_slots[1];
+    let Control::Player { chain, .. } = &mut carried.control else {
+        panic!("player 1 holds player slot 1");
+    };
+    *chain = InputChain::resume(chain.player_slot(), chain.head(), inputs);
+    carried.stamps.total = inputs;
+}
+
 /// The result of `log` that stops before its next tick, ended as `outcome`.
 fn result(log: &SessionLog, outcome: Outcome) -> SessionResult {
     SessionResult {
@@ -73,7 +83,7 @@ fn a_checkpoint_carries_the_logs_own_state_and_starts_the_next_segment() {
                 stamps: StampCount {
                     last: Some(Tick::new(2)),
                     at_last: 1,
-                    total: 2,
+                    total: InputSeq::new(2),
                 },
                 spill: Spill {
                     tick: Tick::new(2),
@@ -346,7 +356,7 @@ fn flawed_segments_in_a_log_file_are_refused() {
     );
     // Its first segment numbered 1,024, the most a seed chain has, or u32::MAX, the file is
     // refused before a seed is hashed or held.
-    for first in [SeedChain::MAX_LEN.get(), u32::MAX] {
+    for first in [SegmentCount::MAX.get(), u32::MAX] {
         let mut number = Vec::new();
         put(&mut number, &first);
         let past = [&based[..based_at - 2], &number, &based[based_at - 1..]].concat();
@@ -378,14 +388,52 @@ fn flawed_segments_in_a_log_file_are_refused() {
     }))
     .unwrap();
     assert_eq!(far.next_tick(), Tick::new(1 << 40));
+    // A checkpoint at tick 2⁶², the latest, with player 1's chain of 2⁶² inputs, the most a
+    // reader takes: the file decodes, and its log takes a packet of two more, which no count of
+    // theirs overflows on. With one input more the record does not decode.
+    let limit: Forge = |record| {
+        record.tick = Tick::LIMIT;
+        record.carry.pending[0].tick = record.tick;
+        count_inputs(record, InputSeq::LIMIT);
+    };
+    let mut latest = SessionLog::decode(&forge(limit)).unwrap();
+    assert_eq!(latest.next_tick(), Tick::LIMIT);
+    let Some(Controller::Player { mut chain, .. }) = latest.controller(PlayerSlot::new(1)) else {
+        panic!("player 1 holds player slot 1");
+    };
+    let inputs = vec![
+        chain.extend(Tick::LIMIT, b"p"),
+        chain.extend(Tick::LIMIT, b"q"),
+    ];
+    let signature = TestKey::signer(session_key(1)).sign(&chain.signed_head(session_id()));
+    let mut applied = Vec::new();
+    Sent { inputs, signature }
+        .submit(&mut latest, &mut applied)
+        .unwrap();
+    assert_eq!(applied, [Applied::At(Tick::LIMIT); 2]);
+    let Some(Controller::Player { chain, .. }) = latest.controller(PlayerSlot::new(1)) else {
+        panic!("player 1 holds player slot 1");
+    };
+    assert_eq!(chain.next_seq().get(), (1 << 62) + 2);
+    let past = forged(|record| count_inputs(record, InputSeq::LIMIT.next()));
+    assert!(matches!(
+        past,
+        Some(LogError::CheckpointDecode {
+            segment: 1,
+            error: CheckpointDecodeError::Malformed(BinaryError::Malformed(_)),
+        })
+    ));
+    // By the boundary at tick 2, with a lead of 2 and 2 inputs a tick, a player has sent at most
+    // (2 + 2 + 1) × 2 = 10 inputs: a chain of 10 decodes, and one of 11 is the flaw below.
+    assert!(SessionLog::decode(&forge(|record| count_inputs(record, InputSeq::new(10)))).is_ok());
     // Each flaw of a carry the server key signs is refused with its own: an input due before the
-    // boundary; one player slot of the header's two; player 1's stamps counting u64::MAX inputs,
-    // past the 2 of its chain, or 3 of one stamp, past the max of 2 a tick; player 0's main key on
-    // player slot 1 too; a spill of 3; an input of player slot 0 after one of player slot 1 in the
-    // same tick; a payload past the max; three inputs of one player slot in one tick; and an input
-    // of an open player slot.
+    // boundary; one player slot of the header's two; player 1's stamps counting 3 inputs, past
+    // the 2 of its chain, or 11 with a chain of as many, past the 10 its ticks hold, or 3 of one
+    // stamp, past the max of 2 a tick; player 0's main key on player slot 1 too; a spill of 3;
+    // an input of player slot 0 after one of player slot 1 in the same tick; a payload past the
+    // max; three inputs of one player slot in one tick; and an input of an open player slot.
     let player_slot = PlayerSlot::new;
-    let flaws: [(Forge, CarryFlaw); 12] = [
+    let flaws: [(Forge, CarryFlaw); 13] = [
         (
             |record| record.carry.pending[0].tick = Tick::new(1),
             CarryFlaw::Pending(0),
@@ -410,8 +458,12 @@ fn flawed_segments_in_a_log_file_are_refused() {
             CarryFlaw::PlayerSlots,
         ),
         (
-            |record| record.carry.player_slots[1].stamps.total = u64::MAX,
+            |record| record.carry.player_slots[1].stamps.total = InputSeq::new(3),
             CarryFlaw::Chain(player_slot(1)),
+        ),
+        (
+            |record| count_inputs(record, InputSeq::new(11)),
+            CarryFlaw::Stamps(player_slot(1)),
         ),
         (
             |record| record.carry.player_slots[1].stamps.at_last = MAX_INPUTS_PER_TICK + 1,
@@ -579,7 +631,7 @@ fn a_load_goes_back_to_its_checkpoint_and_the_journal_follows_it() {
         journal
             .durable_head(player_slot)
             .map(|head| (head.seq, head.head)),
-        Some((chain.next_seq() - 1, chain.head()))
+        Some((chain.next_seq().back(1).unwrap(), chain.head()))
     );
     // The journal publishes the log loaded and gone on, z once after the load: its twin's file.
     twin.reveal_seed(SEED_CHAIN.seed(1));

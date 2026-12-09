@@ -3,6 +3,7 @@ use std::ops::Range;
 
 use bevy_ecs::resource::Resource;
 use campfire_common::Tick;
+use campfire_protocol::InputSeq;
 use campfire_sim::StableId;
 
 /// What the client knows of the units the server commands for its player: those of the last of
@@ -31,7 +32,7 @@ struct SelectQueue {
 /// one payload, which leaves the server commanding what the client cannot tell alone.
 #[derive(Debug)]
 struct WaitingSelect {
-    seq: u64,
+    seq: InputSeq,
     units: Option<Range<usize>>,
 }
 
@@ -43,12 +44,12 @@ impl KnownCommanded {
     }
 
     /// Keeps that the input of `seq` holds a whole select of `units`.
-    pub fn sent(&mut self, seq: u64, units: &[StableId]) {
+    pub fn sent(&mut self, seq: InputSeq, units: &[StableId]) {
         self.waiting.push(seq, Some(units));
     }
 
     /// Keeps that the input of `seq` holds a part of a select past one payload.
-    pub fn sent_part(&mut self, seq: u64) {
+    pub fn sent_part(&mut self, seq: InputSeq) {
         self.waiting.push(seq, None);
     }
 
@@ -56,17 +57,15 @@ impl KnownCommanded {
     /// `applied` gives or never: a whole select applied leaves its units commanded, a part applied
     /// leaves the client not knowing, and one never applied changes nothing. The server answers in
     /// the order of the seqs, so a select before them that waits never applied.
-    pub fn acknowledge(&mut self, first: u64, applied: &[Option<Tick>]) {
-        let end = first + u64::try_from(applied.len()).expect("a count fits u64");
+    pub fn acknowledge(&mut self, first: InputSeq, applied: &[Option<Tick>]) {
+        let end = first.plus(u64::try_from(applied.len()).expect("a count fits u64"));
         let Self {
             applied: held,
             known,
             waiting,
         } = self;
         waiting.pop_before(end, |seq, units| {
-            let at = seq
-                .checked_sub(first)
-                .and_then(|at| usize::try_from(at).ok());
+            let at = seq.since(first).and_then(|at| usize::try_from(at).ok());
             if at.and_then(|at| applied[at]).is_none() {
                 return;
             }
@@ -93,7 +92,7 @@ impl KnownCommanded {
 
 impl SelectQueue {
     /// Keeps the select of `seq`, of `units` or of a part.
-    fn push(&mut self, seq: u64, units: Option<&[StableId]>) {
+    fn push(&mut self, seq: InputSeq, units: Option<&[StableId]>) {
         debug_assert!(
             self.selects.back().is_none_or(|last| last.seq < seq),
             "selects are sent in the order of their seqs"
@@ -108,7 +107,7 @@ impl SelectQueue {
 
     /// Takes out each select of a seq before `end`, first to last, with its units, and drops
     /// their units.
-    fn pop_before(&mut self, end: u64, mut each: impl FnMut(u64, Option<&[StableId]>)) {
+    fn pop_before(&mut self, end: InputSeq, mut each: impl FnMut(InputSeq, Option<&[StableId]>)) {
         while let Some(select) = self.selects.front()
             && select.seq < end
         {

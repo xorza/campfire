@@ -5,8 +5,6 @@
 //! checkpoint's copy of the state still equals it and the published log replays to the hash the
 //! console gave.
 
-use std::num::NonZeroU32;
-
 use bevy_app::FixedPostUpdate;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
@@ -24,7 +22,7 @@ use campfire_net::ClientConsole;
 use campfire_net::internals::SimServerWorldInternals;
 use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
 use campfire_net_prediction::RollbackMode;
-use campfire_protocol::SeedChain;
+use campfire_protocol::{SeedChain, SegmentCount};
 use campfire_runner::Session;
 use campfire_sim::{SimTick, SimWorld};
 use campfire_store::internals::TestDir;
@@ -35,7 +33,7 @@ use crate::{published_replay, snapshots};
 const PATIENCE: usize = 400;
 
 /// The chain of the session, of room for a checkpoint.
-const SEED_CHAIN: SeedChain = SeedChain::new([9; 32], NonZeroU32::new(2).unwrap());
+const SEED_CHAIN: SeedChain = SeedChain::new([9; 32], SegmentCount::new(2).unwrap());
 
 /// After each tick the server ran, whether the walker of player slot 0 walked and stood idle.
 #[derive(Resource, Debug, Default)]

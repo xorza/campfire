@@ -2,8 +2,6 @@
 //! window it replays its log and plays on; past it, it ends the session aborted and publishes
 //! its log; it cuts a torn journal at its first bad frame; and it refuses a journal of another
 //! session than its directory's, and a seed chain the session's terms do not commit to.
-
-use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use campfire_common::Tick;
@@ -14,7 +12,9 @@ use campfire_log::internals::LogCheck;
 use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
 use campfire_protocol::internals::TestKey;
-use campfire_protocol::{Entropy, Outcome, SeedChain, SessionLog, SessionPrivate, Signer};
+use campfire_protocol::{
+    Entropy, Outcome, SeedChain, SegmentCount, SessionLog, SessionPrivate, Signer,
+};
 use campfire_runner::{Replay, Session};
 use campfire_store::DurableDir;
 use campfire_store::internals::TestDir;
@@ -98,7 +98,7 @@ fn a_session_past_its_window_ends_aborted_its_journal_cut_at_a_tear() {
     let path = session_dir.join("private");
     let ours = test_dir.read(&path);
     let mut bytes = Vec::new();
-    let seed_chain = SeedChain::new([7; 32], NonZeroU32::MIN);
+    let seed_chain = SeedChain::new([7; 32], SegmentCount::MIN);
     SessionPrivate { seed_chain }.encode(&mut bytes);
     test_dir.write(&path, bytes);
     let dir = SessionDir::find(&stopped).unwrap().unwrap();

@@ -8,14 +8,17 @@ use campfire_threads::Parallel;
 use secp256k1::{Keypair, XOnlyPublicKey};
 
 use super::*;
+use crate::checkpoint::error::CheckpointDecodeError;
 use crate::delegation::DelegationTerms;
 use crate::delegation::error::{DelegationError, ScopeError};
 use crate::delegation::seed_contribution::SeedContribution;
 use crate::harness::test_key::TestKey;
 use crate::input_hash::InputHash;
 use crate::input_rules::InputRules;
+use crate::input_seq::InputSeq;
 use crate::player_slot_plan::PlayerSlotPlan;
 use crate::seed_chain::SeedChain;
+use crate::seed_chain::segment_count::SegmentCount;
 use crate::server_input::LeaveReason;
 use crate::server_input::error::ServerInputDecodeError;
 use crate::session_log::error::{JournalReplayError, PublishError, PublishWriteError, WalkStopped};
@@ -36,7 +39,7 @@ const MAX_INPUTS_PER_TICK: u32 = 2;
 /// Above 127, so its varint takes two bytes.
 const TICK_HZ: NonZeroU32 = NonZeroU32::new(300).unwrap();
 /// Two segments: the root `[5; 32]` is segment 1's seed, and its hash segment 0's.
-const SEED_CHAIN: SeedChain = SeedChain::new([5; 32], NonZeroU32::new(2).unwrap());
+const SEED_CHAIN: SeedChain = SeedChain::new([5; 32], SegmentCount::new(2).unwrap());
 const CONTRIBUTIONS: [[u8; 32]; 2] = [[6; 32], [7; 32]];
 const RELEASE: Version = Version::new(0, 1, 0);
 /// What the terms carry of the visibility, which the protocol does not read.
@@ -807,7 +810,7 @@ fn a_delegation_for_another_server_or_session_is_refused() {
         |terms| terms.inputs.max_lead = Ticks::new(terms.inputs.max_lead.get() + 1),
         |terms| terms.inputs.max_payload_len += 1,
         |terms| terms.inputs.max_per_tick += 1,
-        |terms| terms.seed_commitment = SeedChain::new([6; 32], NonZeroU32::MIN).commitment(),
+        |terms| terms.seed_commitment = SeedChain::new([6; 32], SegmentCount::MIN).commitment(),
         |terms| terms.release = Version::new(0, 1, 1),
         |terms| terms.mode = PackageFingerprint::new([50; 32]),
         |terms| terms.map = MapName::parse("lanes").unwrap(),

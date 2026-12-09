@@ -2,7 +2,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::system::{Local, SystemParam};
 use campfire_host::InputAck;
 use campfire_net_messages::MultiMessageSender;
-use campfire_protocol::Applied;
+use campfire_protocol::{Applied, InputSeq};
 
 use crate::net_protocol::MatchChannel;
 
@@ -17,7 +17,7 @@ pub(crate) struct AckSender<'w, 's> {
 
 impl AckSender<'_, '_> {
     /// Acknowledges to `link` the inputs from seq `first` on, as the log placed them.
-    pub(crate) fn send(&mut self, link: Entity, first: u64, applied: &[Applied]) {
+    pub(crate) fn send(&mut self, link: Entity, first: InputSeq, applied: &[Applied]) {
         self.ack.fill(first, applied);
         self.sender
             .send::<InputAck, MatchChannel>(&self.ack, [link]);

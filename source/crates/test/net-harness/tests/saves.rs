@@ -22,7 +22,7 @@ use campfire_net_connection::Connected;
 use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
 use campfire_net_timeline::TimelineRate;
-use campfire_protocol::{JournalFrames, SeedChain, SessionLog};
+use campfire_protocol::{JournalFrames, SeedChain, SegmentCount, SessionLog};
 use campfire_runner::{Replay, SessionWorld};
 use campfire_sim::{MatchRate, SimWorld};
 use campfire_store::InputFile;
@@ -31,7 +31,7 @@ use campfire_store::internals::TestDir;
 use crate::session_log;
 
 /// A chain of room for three checkpoints.
-const SEED_CHAIN: SeedChain = SeedChain::new([9; 32], NonZeroU32::new(4).unwrap());
+const SEED_CHAIN: SeedChain = SeedChain::new([9; 32], SegmentCount::new(4).unwrap());
 
 /// The scenario's match, its mode's `[saves] by` `save_by`, its server keeping its data in
 /// `scratch`, after 30 steps.
