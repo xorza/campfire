@@ -17,6 +17,7 @@ use campfire_geometry::{BodyBox, Bounds, Metric};
 use campfire_math::{Num, Vec3};
 use campfire_names::{Filter, MatchNames};
 use campfire_navigation::OnPath;
+use campfire_script::internals::ScriptsWorldInternals;
 use campfire_script::{
     ApiError, CapabilityRefusal, FailureKind, NumError, ScriptList, ScriptValue, Unit, View,
 };
@@ -450,6 +451,48 @@ fn a_read_fills_again_the_rows_whose_parts_changed_came_or_went() {
     assert!(game.check_change_ticks().is_none());
     let moved = value(&mut game, loose, "of.position");
     assert_eq!(moved.cast::<Vec3>(), Vec3::from((2, 0, 0)));
+}
+
+#[test]
+fn a_load_in_place_drops_the_rows_of_units_the_save_lacks() {
+    // Each read here is one of a build with no debug assertions, whose reader is the one a
+    // server runs: `b` comes into the view in the last read before the load, the save lacks it,
+    // and the read after the load visits the rows the view holds, so its row goes.
+    let mut game = units_match();
+    let ids = |game: &Match| -> Vec<StableId> {
+        let view = game.non_send::<View>();
+        view.rows().units().iter().map(|row| row.id).collect()
+    };
+    let a = melee(&mut game, (0, 0, 0), Team::new(0), ());
+    ViewReader::read_plain(&mut game);
+    let mut snapshot = Vec::new();
+    game.snapshot(&mut snapshot);
+    let b = melee(&mut game, (3, 0, 4), Team::new(1), ());
+    ViewReader::read_plain(&mut game);
+    assert_eq!(ids(&game), [a, b]);
+    Release::clear(&mut game);
+    game.restore(&snapshot).unwrap();
+    ViewReader::read_plain(&mut game);
+    assert_eq!(ids(&game), [a]);
+    assert!(game.non_send::<View>().row(b).is_none());
+    // A read with its check agrees, and leaves the reader as the plain one does.
+    game.read_view();
+    assert_eq!(ids(&game), [a]);
+
+    // A unit that despawns is recorded once, whatever count of its parts the sources read, and
+    // two in the order they went; the next read drops their rows.
+    let c = melee(&mut game, (1, 0, 1), Team::new(1), ());
+    ViewReader::read_plain(&mut game);
+    assert_eq!(ids(&game), [a, c]);
+    assert_eq!(ViewReader::pending_removals(&game), []);
+    for unit in [c, a] {
+        let entity = game.unit_entity(unit);
+        game.despawn(entity);
+    }
+    assert_eq!(ViewReader::pending_removals(&game), [c, a]);
+    ViewReader::read_plain(&mut game);
+    assert_eq!(ids(&game), []);
+    assert_eq!(ViewReader::pending_removals(&game), []);
 }
 
 #[test]

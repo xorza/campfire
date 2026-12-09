@@ -7311,36 +7311,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 21: View reader reads the rows the view holds
-
-Area: Units, players and visibility. Removes: R2, R5, R8.
-
-Files: `capabilities/core/units/src/view_reader.rs`, `capabilities/capabilities/tests/units/mod.rs`,
-`docs/design/02-engine-core.md`
-Needs: nothing
-Ends rows of units that are gone in a server's script view after a load in place; first, as it is the verified bug.
-- [ ] `capabilities/core/units/src/view_reader.rs:213-236,269-287`. **Bug, verified.** `touch` runs before the swap
-  at line 286, so `kept_units` holds the rows of the read before last, and a full read's pass over them (line 233)
-  misses a unit that entered the view in the last read. After a load in place such a unit, when the save lacks it,
-  keeps its row: a server's scripts read a unit that does not exist, and a verifier's fresh replay reads none.
-  Builds with debug assertions hide it, as their check read leaves `kept_units` equal to the view. Target:
-  `ViewReader::touch` with `held = rows.units()`, `Fill`, and line 218 reading `held.len()`. Test:
-  `a_load_in_place_drops_the_rows_of_units_the_save_lacks`: in `units_match()` spawn `a`, `read_plain`, take a
-  snapshot, spawn `b`, `read_plain`, `Release::clear`, restore the snapshot, `read_plain`; the ids of the view's
-  `rows().units()` are `[a]` and `row(b)` is `None`.
-- [ ] `capabilities/core/units/src/view_reader.rs:170-179`. The check read of a debug build rewrites `kept_units`,
-  so the reader's state after a read differs by build, which is how the bug above passed every test. Target:
-  `before`, cleared as `read_into` ends in every build; `ViewReader::read_plain`. Test: the case above, which fails
-  on today's code only through `read_plain`.
-- [ ] `capabilities/core/units/src/view_reader.rs:118-126,157-165,368-370,401-412`. `observe_removals` spawns an
-  observer per component of each source with no look at those that stand, so `Life` and `UnitTags` have two, and
-  every observer a despawned unit meets pushes the same id: estimated a dozen or more pushes a despawn. Target:
-  `ViewReader::observed` and `observe_removals(&mut self, …)`, called inside the `resource_scope` of `add_source`
-  and beside `CoreSource::new`; the three observers skip a repeat of the last id. Test: in `units_match()` despawn
-  one unit; `ViewReader::pending_removals` is `[id]`.
-- [ ] `docs/design/02-engine-core.md:293`. The decision says a debug build reads twice, and not what the second read
-  may leave. Target: its sentence gains "and the second read leaves nothing a later read uses".
-
 ## Batch 22: Establishment
 
 Area: Networking. Removes: R3, R4.
@@ -10789,6 +10759,9 @@ Moves and renames alone, last so no other batch edits a file that moves.
   from the scan's own listing, as `read_index` lists nothing now.
 - **Batch 20: two runner tests named a modifier in the script.** `mode/modifiers.rs` wrote `"ral" + "ly"`, which Rhai
   folds to a literal, so the fixed load refused their mode; they now name the modifier by the input alone.
+- **Batch 21, the view reader: the check read.** The check is `ViewReader::check_read`, which `read` calls after
+  `read_into` in a debug build, and `read_rows` says whether it wrote the rows: a read of every row that visits no
+  unit swaps no column, so there the columns' kept rows are of an older read and nothing is compared.
 
 ## Declined
 
