@@ -31,22 +31,9 @@ fn a_slot_whose_weapon_the_upgrade_set_keeps_serves_both_and_each_other_serves_i
             gated(2, "Flamer", WeaponGate::Upgraded, &upgrade),
         ]
     );
-    let id = DeclaredName::new("weapon_rifle").unwrap();
-    let ids = [WeaponGate::Both, WeaponGate::Starting, WeaponGate::Upgraded]
-        .map(|gate| gate.id(&id).unwrap().as_str().to_owned());
-    assert_eq!(
-        ids,
-        [
-            "weapon_rifle",
-            "weapon_rifle_starting",
-            "weapon_rifle_upgraded"
-        ]
-    );
-    let long = DeclaredName::new(&"w".repeat(DeclaredName::MAX_LEN)).unwrap();
-    assert_eq!(
-        WeaponGate::Upgraded.id(&long),
-        Err(WeaponDropCause::LongName)
-    );
+    let suffixes =
+        [WeaponGate::Both, WeaponGate::Starting, WeaponGate::Upgraded].map(WeaponGate::suffix);
+    assert_eq!(suffixes, [None, Some("starting"), Some("upgraded")]);
     let names = RulesNames::default();
     assert_eq!(WeaponGate::Both.when(&names), None);
     assert_eq!(

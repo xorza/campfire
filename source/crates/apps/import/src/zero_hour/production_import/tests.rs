@@ -1,16 +1,21 @@
-use std::num::NonZeroU32;
+use std::num::{NonZeroU8, NonZeroU32};
 
 use campfire_actions::{ChannelData, ChannelPaysData};
+use campfire_airfields::{AirfieldData, AirfieldPlace, ApproachData, RunwayData};
 use campfire_codec::Toml;
 use campfire_interaction::{EnterData, FireData, RiderCount};
-use campfire_production::{DropOffData, EmptyNode, GatherData, NodeData, SpawnsData};
+use campfire_production::{
+    DropOffData, EmptyNode, FramePoint, GatherData, NodeData, PlaceData, SpawnsData,
+};
 use campfire_values::{Distance, Scalar};
 
 use super::*;
+use crate::zero_hour::airfield_bones::{AirfieldBones, PlaceBones};
 use crate::zero_hour::combat_import::CombatImport;
 use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
+use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
 use crate::zero_hour::import_names::ImportNames;
 use crate::zero_hour::production_import::faction_base::BaseSources;
 use crate::zero_hour::production_import::faction_base::FactionBase;
@@ -36,7 +41,7 @@ impl Produced {
             additions: &mut additions,
         };
         Self {
-            import: ProductionImport::of(cx),
+            import: ProductionImport::of(cx).unwrap(),
             additions,
         }
     }
@@ -637,6 +642,138 @@ fn a_variation_and_a_prerequisite_convert_their_own_command_sets_and_a_sale_its_
     assert_eq!(sells, [("center", &sale(500)), ("lab", &sale(300))]);
 }
 
+/// A button the import drops leaves nothing of its plan: the type it makes and those it requires
+/// are no unit types, so no producers, its action has no text, and its sciences no perk; and a
+/// set that holds a button twice has its action once.
+#[test]
+fn a_dropped_button_leaves_no_type_text_or_science_and_a_button_twice_gives_its_action_once() {
+    const SETS: &str = "CommandSet CenterSet\n 1 = Command_Long\n 2 = Command_Jeep\n\
+                         3 = Command_Jeep\n 4 = Command_Slow\nEnd\n\
+                        CommandSet LabSet\n 1 = Command_Ghost\nEnd\n";
+    let name = |text: &str| DeclaredName::new(text).unwrap();
+    // A name of 60 bytes is a unit type's, and `train_` before it passes the 64 a name holds.
+    let long = format!("T{}", "x".repeat(59));
+    assert_eq!(long.len() + "train_".len(), DeclaredName::MAX_LEN + 2);
+    let objects = format!(
+        "Object Center\n CommandSet = CenterSet\n Behavior = ProductionUpdate M1\n End\nEnd\n\
+         Object {long}\n Locomotor = SET_NORMAL TankTreads\n BuildTime = 1.0\n\
+          Prerequisites\n  Object = Lab\n  Science = SCIENCE_Long\n End\nEnd\n\
+         Object Lab\n CommandSet = LabSet\n Behavior = ProductionUpdate M1\n End\nEnd\n\
+         Object Jeep\n Locomotor = SET_NORMAL TankTreads\n BuildTime = 1.0\n\
+          Prerequisites\n  Science = SCIENCE_Jeep\n End\nEnd\n\
+         Object Ghost\n Locomotor = SET_NORMAL TankTreads\n BuildTime = 1.0\nEnd\n"
+    );
+    let buttons = format!(
+        "CommandButton Command_Long\n Command = UNIT_BUILD\n Object = {long}\nEnd\n\
+         CommandButton Command_Jeep\n Command = UNIT_BUILD\n Object = Jeep\nEnd\n\
+         CommandButton Command_Ghost\n Command = UNIT_BUILD\n Object = Ghost\nEnd\n\
+         CommandButton Command_Slow\n Command = PLAYER_UPGRADE\n Upgrade = Upgrade_Slow\n\
+          Science = SCIENCE_Slow\nEnd\n"
+    );
+    let mut rules = ZeroHourRules {
+        ..ZeroHourRules::of_objects(ObjectIni::of(&[&objects]))
+    };
+    rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(buttons.as_bytes()).unwrap();
+    // An upgrade of a build time below 0 drops its research, after its sciences read.
+    let upgrades = "Upgrade Upgrade_Slow\n BuildTime = -1.0\nEnd\n";
+    rules.upgrades.read(upgrades.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    let center = rules.objects.object(b"Center").unwrap();
+    names.unit_type(center, &rules).unwrap();
+    let mut names = names.into_production();
+    let mut additions = Additions::default();
+    let cx = ProductionCx {
+        rules: &rules,
+        names: &mut names,
+        additions: &mut additions,
+    };
+    let import = ProductionImport::of(cx).unwrap();
+    let dropped: Vec<(&str, ButtonDropCause)> = (&import.dropped)
+        .into_iter()
+        .map(|dropped| (dropped.name.as_str(), dropped.cause))
+        .collect();
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Long", ButtonDropCause::LongName),
+            ("Command_Slow", ButtonDropCause::BadTime)
+        ]
+    );
+    // Neither the long object nor the lab it requires is a type, so the lab's set, which makes
+    // the ghost, is never read.
+    let types: Vec<String> = names
+        .typed_objects()
+        .into_iter()
+        .map(|named| named.name.to_string())
+        .collect();
+    assert_eq!(types, ["center", "jeep"]);
+    let actions: Vec<&str> = import.actions.keys().map(DeclaredName::as_str).collect();
+    assert_eq!(actions, ["train_jeep"]);
+    let texts: Vec<&str> = import.texts.keys().map(String::as_str).collect();
+    assert_eq!(texts, ["action-train-jeep"]);
+    assert_eq!(import.sciences, BTreeSet::from(["SCIENCE_Jeep".to_owned()]));
+    let center = TypeName::named("center");
+    assert_eq!(additions.commands(&center), [name("train_jeep")]);
+
+    // The jeep's button gives its action the first time its producer's set holds it, and none
+    // the second.
+    let mut names = ImportNames::default().into_production();
+    let mut additions = Additions::default();
+    let mut cx = ProductionCx {
+        rules: &rules,
+        names: &mut names,
+        additions: &mut additions,
+    };
+    let producer = NamedObject {
+        name: center,
+        object: rules.objects.object(b"Center").unwrap(),
+    };
+    let mut import = ProductionImport::default();
+    let mut made = || {
+        let made = import.button(&mut cx, &producer, "Command_Jeep").unwrap();
+        (made.action, made.unit.map(|unit| unit.name.to_string()))
+    };
+    let jeep = Some("jeep".to_owned());
+    assert_eq!(made(), (Some(name("train_jeep")), jeep.clone()));
+    assert_eq!(made(), (None, jeep));
+}
+
+/// A type a button makes whose name another object took stops the import, as a second object of
+/// a name does wherever a type is made.
+#[test]
+fn a_button_of_a_type_whose_name_another_object_took_stops_the_import() {
+    const OBJECTS: &str = "\
+        Object Center\n CommandSet = CenterSet\n Behavior = ProductionUpdate M1\n End\nEnd\n\
+        Object Jeep\n Locomotor = SET_NORMAL TankTreads\n BuildTime = 1.0\nEnd\n\
+        Object JEEP\nEnd\n";
+    let mut rules = ZeroHourRules {
+        ..ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]))
+    };
+    rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    let sets = "CommandSet CenterSet\n 1 = Command_Jeep\nEnd\n";
+    rules.sets.read(sets.as_bytes()).unwrap();
+    let buttons = "CommandButton Command_Jeep\n Command = UNIT_BUILD\n Object = Jeep\nEnd\n";
+    rules.buttons.read(buttons.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    names.take(rules.objects.object(b"JEEP").unwrap()).unwrap();
+    let center = rules.objects.object(b"Center").unwrap();
+    names.unit_type(center, &rules).unwrap();
+    let mut names = names.into_production();
+    let cx = ProductionCx {
+        rules: &rules,
+        names: &mut names,
+        additions: &mut Additions::default(),
+    };
+    let clash = ProductionImport::of(cx).unwrap_err();
+    assert!(matches!(
+        clash,
+        ZeroHourError::Name(NameError::Clash(NameClash { first, second }))
+            if first == "JEEP" && second == "Jeep"
+    ));
+}
+
 #[test]
 fn an_airfield_of_no_exit_module_makes_its_trains_at_its_helipad_and_its_jets_at_its_places() {
     // A queue and a parking, of no exit module: its helipad at (5, 10) on the game's axes is its
@@ -669,7 +806,7 @@ fn an_airfield_of_no_exit_module_makes_its_trains_at_its_helipad_and_its_jets_at
         helipad: Some([5.0, 10.0]),
         airfield: Some(bones.clone()),
     };
-    let section = ProductionImport::section(&airfield, points.clone()).unwrap();
+    let section = points.clone().section(&airfield).unwrap();
     let frame = |x: i64, z: i64| FramePoint::new([Num::int(x), Num::int(z)]).unwrap();
     assert_eq!(section.exit, Some(frame(5, -10)));
     assert_eq!(section.rally, None);
@@ -727,7 +864,7 @@ fn an_airfield_of_no_exit_module_makes_its_trains_at_its_helipad_and_its_jets_at
         parking: None,
         ..airfield
     };
-    let section = ProductionImport::section(&plain, points).unwrap();
+    let section = points.section(&plain).unwrap();
     assert_eq!((section.exit, section.places), (None, Vec::new()));
 }
 

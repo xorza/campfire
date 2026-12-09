@@ -2,12 +2,10 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use campfire_client_files::ClientUnit;
-use campfire_codec::TomlValue;
-use campfire_combat::{ArmorShare, BarrelData, BarrelsData, StreakData};
+use campfire_combat::{ArmorShare, BarrelData, BarrelsData};
 use campfire_common::DeclaredName;
-use campfire_projectiles::{ProjectileData, ProjectileDeliveryData};
-use campfire_values::{FilterTag, Number, Stat, TagFilterData};
-use serde::Serialize;
+use campfire_projectiles::ProjectileDeliveryData;
+use campfire_values::{Number, Stat};
 
 use crate::zero_hour::additions::Additions;
 use crate::zero_hour::carried_look::CarriedLook;
@@ -16,24 +14,28 @@ use crate::zero_hour::dropped::Losses;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
-use crate::zero_hour::format::ini::object_ini::fight_data::{PreferredKinds, WeaponSet};
-use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::format::ini::object_ini::fight_data::WeaponSet;
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::import_name::ImportName;
 use crate::zero_hour::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::imported_type::ImportedType;
 use crate::zero_hour::portable_structure;
-use crate::zero_hour::rules_names::RulesNames;
 use crate::zero_hour::type_name::TypeName;
 use crate::zero_hour::weapon_drop_cause::WeaponDropCause;
 use crate::zero_hour::zero_hour_rules::ZeroHourRules;
 
 pub(crate) mod converted_shot;
+pub(crate) mod converted_weapon;
 pub(crate) mod imported_weapon;
 mod weapon_gate;
+mod weapon_key;
 
+use crate::zero_hour::combat_import::converted_weapon::{
+    ConvertedWeapon, DamageBonus, FiredProjectile, StageModifier,
+};
 use crate::zero_hour::combat_import::imported_weapon::ImportedWeapon;
 use crate::zero_hour::combat_import::weapon_gate::{GatedWeapon, WeaponGate};
+use crate::zero_hour::combat_import::weapon_key::{CarriedWeapons, WeaponForm, WeaponKey};
 
 /// Zero Hour's combat (04-capabilities/combat.md, Armor by damage kind; 09-zero-hour.md, Life is
 /// the original's; 09-zero-hour.md, A weapon converts when it hits one target at once;
@@ -66,104 +68,13 @@ pub(crate) struct CombatImport {
     projectile_looks: Vec<ProjectileLook>,
 }
 
-/// The weapons of a portable structure its carrier holds: the structure's name, which each of its
-/// actions takes after the weapon's, and the tag of the upgrade that makes it, which arms them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct CarriedWeapons {
-    by: DeclaredName,
-    tag: DeclaredName,
-}
-
-impl CarriedWeapons {
-    /// The action of the weapon of the action `id` it carries: `id` suffixed by the structure's
-    /// name; a long name for one past the bytes a name holds.
-    fn id(&self, id: &DeclaredName) -> Result<DeclaredName, WeaponDropCause> {
-        let name = ImportName::of(id.as_str().as_bytes());
-        name.suffixed(self.by.as_str())
-            .map_err(|_| WeaponDropCause::LongName)
-    }
-
-    /// The test of its carrier's tags each of its actions takes: the upgrade's tag.
-    fn when(&self) -> TagFilterData {
-        TagFilterData::new([FilterTag {
-            name: self.tag.clone(),
-            negated: false,
-        }])
-    }
-}
-
-/// A projectile type named for its weapon, and the object whose look it takes.
+/// A projectile type named for one of the ways its object is fired, and the object whose look it
+/// takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ProjectileLook {
     unit_type: TypeName,
     object: TypeName,
 }
-
-/// A weapon the import converts, the projectile it fires, if it fires one, the modifiers of its
-/// stages of continuous fire, by their names, and its upgrade's damage bonus.
-#[derive(Debug, Clone)]
-struct ConvertedWeapon<'a> {
-    weapon: ImportedWeapon,
-    fired: Option<FiredProjectile<'a>>,
-    modifiers: Vec<(DeclaredName, StageModifier)>,
-    bonus: Option<DamageBonus>,
-}
-
-/// The stat a weapon's damage bonus of `PLAYER_UPGRADE` names, `upgrade_damage_<percent>`, one for
-/// each percent of the install's, and what a `WeaponBonusUpgrade` adds to it: the bonus less 1, as
-/// `WeaponBonus::appendBonuses` adds it, in the game's `f32` (09-zero-hour.md, Zero Hour's upgrade
-/// flags are tags and stats).
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct DamageBonus {
-    stat: Stat,
-    added: Number,
-}
-
-/// A stage of a weapon's continuous fire, or its fall, as the mode's data writes it,
-/// `[modifiers.<weapon>_mean]`, `_fast` or `_slow`: what it adds to the rate of fire, a stage's
-/// bonus less 1, as `WeaponBonus::appendBonuses` adds it, none for the fall; and the tag of its
-/// condition (09-zero-hour.md, Continuous fire converts).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct StageModifier {
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) stats: BTreeMap<Stat, Number>,
-    pub(crate) tags: Vec<DeclaredName>,
-}
-
-impl StageModifier {
-    /// Its table under `[modifiers]`.
-    pub(crate) fn table(&self) -> TomlValue {
-        TomlValue::of(self)
-    }
-}
-
-/// The names of a weapon's stages of continuous fire, after `CONTINUOUS_FIRE_MEAN` and
-/// `CONTINUOUS_FIRE_FAST`.
-const STAGES: [&str; 2] = ["mean", "fast"];
-
-/// The name of a weapon's fall from a stage, after `CONTINUOUS_FIRE_SLOW`.
-const FALL: &str = "slow";
-
-/// The frames a fall past the coast holds, `LOGICFRAMES_PER_SECOND`, as `FiringTracker::update`
-/// sets its next cool-down a second on.
-const FALL_FRAMES: u64 = 30;
-
-/// The object a weapon fires, and its projectile as that weapon fires it.
-#[derive(Debug, Clone)]
-struct FiredProjectile<'a> {
-    object: &'a IniObject,
-    projectile: ProjectileData,
-}
-
-/// A weapon's streak of continuous fire, and the modifiers of its stages, by their names.
-#[derive(Debug, Clone)]
-struct Stages {
-    streak: StreakData,
-    modifiers: Vec<(DeclaredName, StageModifier)>,
-}
-
-/// A quarter turn, the steepest pitch, in degrees.
-const QUARTER_DEG: f32 = 90.0;
 
 impl CombatImport {
     /// Whether a weapon it converted arms `unit` as it starts, before any upgrade: one of its
@@ -203,8 +114,8 @@ impl CombatImport {
                 return Err(ZeroHourError::ArmorName(name.to_owned()));
             }
         }
-        // Each converted weapon's projectile, by its action and with its weapon's name.
-        let mut fired = BTreeMap::<DeclaredName, (&str, FiredProjectile<'_>)>::new();
+        // Each converted weapon's projectile, by its action.
+        let mut fired = BTreeMap::<DeclaredName, FiredProjectile<'_>>::new();
         for NamedType {
             name: type_name,
             object,
@@ -294,52 +205,44 @@ impl CombatImport {
                     import.dropped.drop(weapon, WeaponDropCause::Locked);
                     continue;
                 }
-                let named = ImportName::latin(weapon).id("weapon")?;
+                let form = match carried {
+                    Some(carried) => WeaponForm::Carried(carried),
+                    None => WeaponForm::Gated(gate),
+                };
+                let key = WeaponKey::new(weapon, form, set.preferred[slot]);
                 let converted = rules
                     .weapons
                     .get(weapon)
                     .ok_or(WeaponDropCause::NoWeapon)
-                    .and_then(|ini| ImportedWeapon::of(ini, rules, &named))
+                    .and_then(|ini| ConvertedWeapon::of(&key, ini, rules))
                     .and_then(|converted| {
-                        let id = match carried {
-                            Some(carried) => carried.id(&named)?,
-                            None => gate.id(&named)?,
-                        };
-                        Ok((id, converted))
-                    })
-                    .and_then(|(id, converted)| {
                         import.take_bonus(converted.bonus.as_ref())?;
-                        Ok((id, converted))
+                        Ok(converted)
                     });
                 match converted {
-                    Ok((id, mut converted)) => {
-                        converted.weapon.keys.when = match carried {
-                            Some(carried) => Some(carried.when()),
-                            None => gate.when(&rules.names),
-                        };
-                        if let Some(kinds) = set.preferred[slot] {
-                            converted.weapon.attack.prefers = Self::preference(kinds, &rules.names);
-                            if kinds.other {
-                                import.unpreferred.insert(weapon.to_owned());
-                            }
+                    Ok(converted) => {
+                        let id = converted.id;
+                        if set.preferred[slot].is_some_and(|kinds| kinds.other) {
+                            import.unpreferred.insert(weapon.to_owned());
                         }
-                        // Weapons whose names differ only in case would share one action.
+                        // One key converts to one action. Two keys give one id where their names
+                        // differ only in what a name drops, as their case, which the import
+                        // refuses unless they convert alike.
                         match import.actions.entry(id.clone()) {
-                            Entry::Occupied(held)
-                                if *held.get() != converted.weapon
-                                    || !FiredProjectile::alike(
-                                        fired.get(&id).map(|(_, held)| held),
-                                        converted.fired.as_ref(),
-                                    ) =>
-                            {
-                                return Err(ZeroHourError::WeaponName(weapon.to_owned()));
+                            Entry::Occupied(held) => {
+                                let alike = match (fired.get(&id), &converted.fired) {
+                                    (Some(held), Some(fired)) => held.alike(fired),
+                                    (held, fired) => held.is_none() && fired.is_none(),
+                                };
+                                if *held.get() != converted.weapon || !alike {
+                                    return Err(ZeroHourError::WeaponName(weapon.to_owned()));
+                                }
                             }
-                            Entry::Occupied(_) => {}
                             Entry::Vacant(new) => {
                                 new.insert(converted.weapon);
                                 import.sources.insert(id.clone(), weapon.to_owned());
                                 if let Some(projectile) = converted.fired {
-                                    fired.insert(id.clone(), (weapon, projectile));
+                                    fired.insert(id.clone(), projectile);
                                 }
                                 import.modifiers.extend(converted.modifiers);
                             }
@@ -369,33 +272,6 @@ impl CombatImport {
         Ok(import)
     }
 
-    /// The filter of the targets of all of `kinds`, a weapon set's `PreferredAgainst`, by their
-    /// tags of `names`; none for a kind of no tag, as `BALLISTIC_MISSILE`, which no unit of the
-    /// engine's is (09-zero-hour.md, The import converts what the choice and the answer read).
-    fn preference(kinds: PreferredKinds, names: &RulesNames) -> Option<TagFilterData> {
-        let PreferredKinds {
-            infantry,
-            vehicle,
-            structure,
-            aircraft,
-            other,
-        } = kinds;
-        let tags = [
-            (infantry, &names.infantry),
-            (vehicle, &names.vehicle),
-            (structure, &names.structure),
-            (aircraft, &names.aircraft),
-        ];
-        let tags = tags
-            .into_iter()
-            .filter(|&(holds, _)| holds)
-            .map(|(_, tag)| FilterTag {
-                name: tag.clone(),
-                negated: false,
-            });
-        (!other).then(|| TagFilterData::new(tags))
-    }
-
     /// Keeps the stat of `bonus`, a weapon's, with what an upgrade adds to it; a bad number for a
     /// stat another weapon's bonus of another percent named, as two percents round to one name.
     fn take_bonus(&mut self, bonus: Option<&DamageBonus>) -> Result<(), WeaponDropCause> {
@@ -413,55 +289,58 @@ impl CombatImport {
     }
 
     /// Names the projectile type of each of `fired`, by its action, in `names`, and delivers it
-    /// from its action: an object's own name when every weapon that fires it fires it alike, else
-    /// for each weapon one of the object's name and the weapon's, which takes the object's look.
+    /// from its action: an object's own name when every action that fires it fires it alike, else
+    /// the object's name and a number for each way it is fired, from 1 in the order of the
+    /// actions' names, which takes the object's look (09-zero-hour.md, The import converts shells,
+    /// splash, scatter, pitch, turrets and slow weapons).
     fn name_projectiles<'r>(
         &mut self,
-        fired: BTreeMap<DeclaredName, (&str, FiredProjectile<'r>)>,
+        fired: BTreeMap<DeclaredName, FiredProjectile<'r>>,
         names: &mut ProjectileNames<'r>,
     ) -> Result<(), ZeroHourError> {
-        let mut by_object = BTreeMap::<&str, Vec<(DeclaredName, &str, FiredProjectile<'_>)>>::new();
-        for (action, (weapon, projectile)) in fired {
-            by_object
-                .entry(projectile.object.name.as_str())
-                .or_default()
-                .push((action, weapon, projectile));
+        // The ways each object is fired, each with the actions that fire it so.
+        let mut by_object = BTreeMap::<&str, Vec<(FiredProjectile<'_>, Vec<DeclaredName>)>>::new();
+        for (action, projectile) in fired {
+            let ways = by_object.entry(&projectile.object.name).or_default();
+            match ways.iter_mut().find(|(way, _)| way.alike(&projectile)) {
+                Some((_, actions)) => actions.push(action),
+                None => ways.push((projectile, vec![action])),
+            }
         }
-        for group in by_object.into_values() {
-            let alike = group
-                .windows(2)
-                .all(|pair| pair[0].2.projectile == pair[1].2.projectile);
-            let mut own_type: Option<TypeName> = None;
-            for (action, weapon, FiredProjectile { object, projectile }) in group {
+        for ways in by_object.into_values() {
+            let one = ways.len() == 1;
+            for (number, (fired, actions)) in (1..).zip(ways) {
+                let FiredProjectile {
+                    object,
+                    projectile,
+                    fx: _,
+                } = fired;
                 let own = TypeName::of(object)?;
-                let unit_type = if let Some(named) = &own_type {
-                    named.clone()
-                } else if alike {
-                    let named =
-                        names.projectile(own, object, ImportedType::of_projectile(projectile))?;
-                    own_type.insert(named).clone()
+                let imported = ImportedType::of_projectile(projectile);
+                let unit_type = if one {
+                    names.projectile(own, object, imported)?
                 } else {
-                    let name =
-                        TypeName::new(&ImportName::latin(&format!("{}_{weapon}", object.name)))?;
-                    let named =
-                        names.projectile(name, object, ImportedType::of_projectile(projectile))?;
+                    let name = format!("{}_{number}", object.name);
+                    let name = TypeName::new(&ImportName::latin(&name))?;
+                    let named = names.projectile(name, object, imported)?;
                     self.projectile_looks.push(ProjectileLook {
                         unit_type: named.clone(),
                         object: own,
                     });
                     named
                 };
-                let held = self
-                    .actions
-                    .get_mut(&action)
-                    .expect("a projectile's action is converted");
-                held.delivery = Some(ProjectileDeliveryData::one(unit_type.into()));
+                for action in actions {
+                    let held = self.actions.get_mut(&action);
+                    let held = held.expect("a projectile's action is converted");
+                    let unit_type = unit_type.declared().clone();
+                    held.delivery = Some(ProjectileDeliveryData::one(unit_type));
+                }
             }
         }
         Ok(())
     }
 
-    /// Gives each projectile type named for its weapon, in the unit looks `looks`, the look of the
+    /// Gives each projectile type named by a number, in the unit looks `looks`, the look of the
     /// object it fires, when that object has one; then each type's look its weapons by the places
     /// of their slots in `additions`, which its attack conditions test (09-zero-hour.md, A
     /// condition is the game's name for a test), and the barrels and rounds of its carried
@@ -563,16 +442,6 @@ impl CombatImport {
             if !of_type.0.is_empty() {
                 added.barrels = Some(of_type);
             }
-        }
-    }
-}
-
-impl FiredProjectile<'_> {
-    /// Whether `a` and `b` are one object fired as one projectile, or both none.
-    fn alike(a: Option<&Self>, b: Option<&Self>) -> bool {
-        match (a, b) {
-            (Some(a), Some(b)) => a.object.id == b.object.id && a.projectile == b.projectile,
-            (a, b) => a.is_none() && b.is_none(),
         }
     }
 }

@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "5acfe48255471c0a72badc9631a842632239179f6da27692ede9da6de5279a4f"
+game = "0b121dc07ed33a29290c866a4798812c0139fc8724f8a4003c58420148884970"
 rules = "2cb8e2728274f24abd60f38dea83277819dc51833af34a0a6672737e56e77e6a"
 
 [map]
@@ -40,9 +40,9 @@ joins = 16
 dropped = [0, 0, 0, 0, 0]
 
 [looks]
-varied = 894
+varied = 895
 empty = 142
-states = 17193
+states = 17203
 untested = 190
 night = 15
 snowy = 17
@@ -89,8 +89,8 @@ lists = 398
 textures = 46
 fires = 73
 hits = 0
-trails = 4
-ends = 32
+trails = 5
+ends = 41
 deaths = 866
 bones = 1883
 dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 42, 1, 9, 3, 0, 14, 77, 0, 0]
@@ -123,7 +123,7 @@ wounded = 0
 second_lives = 4
 preferring = 8
 unpreferred = 9
-retaliating = 165
+retaliating = 170
 
 [driven]
 movers = [65, 145, 158, 9]
@@ -223,12 +223,12 @@ built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517
 
 [base]
-ended = 15073
+ended = 21984
 standing = [0, 9]
-ranks = [2, 5]
-perks = [3, 8]
-think_ops = 18885
-stalls = 379
+ranks = [3, 5]
+perks = [4, 8]
+think_ops = 20690
+stalls = 889
 
 [base.result]
 Won = 1
@@ -266,7 +266,7 @@ untaken = 0
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 8
+no_target = 26
 no_place = 0
 no_stack = 0
 
@@ -284,7 +284,7 @@ no_build = 0
 unusable = 0
 
 [base.sight]
-seen = [3741, 5373]
+seen = [4398, 8755]
 explored = [0, 0]
 words = 91
 

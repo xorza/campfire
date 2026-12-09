@@ -13,7 +13,7 @@ use campfire_stats::StatOp;
 use campfire_values::{Number, Share, Stat};
 
 use super::*;
-use crate::zero_hour::combat_import::StageModifier;
+use crate::zero_hour::combat_import::converted_weapon::StageModifier;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 
 #[test]

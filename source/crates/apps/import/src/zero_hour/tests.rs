@@ -1125,7 +1125,7 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
         names: &mut names,
         additions: &mut additions,
     };
-    let production = ProductionImport::of(cx);
+    let production = ProductionImport::of(cx).unwrap();
     let mut names = names.into_projectiles();
     let combat = CombatImport::of(&rules, &mut names, &mut additions).unwrap();
     let sources = UpgradeSources {

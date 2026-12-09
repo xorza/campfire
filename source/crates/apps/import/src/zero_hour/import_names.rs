@@ -45,6 +45,17 @@ pub(crate) struct NamedObject<'r> {
     pub(crate) object: &'r IniObject,
 }
 
+/// A unit type converted from reads alone, not yet a type of the import: the object that names
+/// it, its name, the fields its object gives, and the object that fields it. What converts it
+/// changes nothing, so a stage may drop what it planned and leave no type behind.
+#[derive(Debug)]
+pub(crate) struct PlannedType<'r> {
+    object: &'r IniObject,
+    name: TypeName,
+    imported: ImportedType,
+    fielded: &'r IniObject,
+}
+
 /// The names as combat names the projectiles its weapons fire, every other type made.
 #[derive(Debug)]
 pub(crate) struct ProjectileNames<'r>(ImportNames<'r>);
@@ -152,6 +163,32 @@ impl<'r> ImportNames<'r> {
     }
 }
 
+impl<'r> PlannedType<'r> {
+    /// The unit type of `object`, of the fields `rules` give it; an error for a name past the
+    /// bytes a declared name holds, and for an object that gives no unit type.
+    pub(crate) fn of(object: &'r IniObject, rules: &'r ZeroHourRules) -> Result<Self, TypeError> {
+        Ok(Self {
+            object,
+            name: TypeName::of(object)?,
+            imported: ImportedType::of(object, rules)?,
+            fielded: rules.variations.fielded(&rules.objects, object),
+        })
+    }
+
+    /// The object that names it.
+    pub(crate) const fn object(&self) -> &'r IniObject {
+        self.object
+    }
+
+    pub(crate) const fn name(&self) -> &TypeName {
+        &self.name
+    }
+
+    pub(crate) const fn imported(&self) -> &ImportedType {
+        &self.imported
+    }
+}
+
 impl<'r> ProductionNames<'r> {
     /// The objects of the placed types, and those production made so far, in the order of their
     /// names.
@@ -159,23 +196,49 @@ impl<'r> ProductionNames<'r> {
         self.names.typed_objects()
     }
 
-    /// The unit type of `object`, which a command set makes or its prerequisites name, as
-    /// `ImportNames::unit_type` makes it; an object typed for the first time
-    /// joins the ones `take_fresh` gives, by the object that fields it.
+    /// The unit type of `object`, which a command set makes or its prerequisites name: planned,
+    /// then admitted.
     pub(crate) fn unit_type(
         &mut self,
         object: &'r IniObject,
         rules: &'r ZeroHourRules,
     ) -> Result<NamedType<'_, 'r>, TypeError> {
-        let typed = TypeName::of(object).is_ok_and(|name| self.names.types.contains_key(&name));
-        let named = self.names.unit_type(object, rules)?;
-        if !typed {
+        let planned = PlannedType::of(object, rules)?;
+        Ok(self.admit(planned).map_err(NameError::from)?)
+    }
+
+    /// Makes `planned` a unit type, the one way production makes one: claims its name for its
+    /// object, and, when no stage made the type before, keeps its fields and gives it to
+    /// `take_fresh`, by the object that fields it. An error when another object took the name,
+    /// which changes nothing.
+    pub(crate) fn admit(
+        &mut self,
+        planned: PlannedType<'r>,
+    ) -> Result<NamedType<'_, 'r>, NameClash> {
+        let PlannedType {
+            object,
+            name,
+            imported,
+            fielded,
+        } = planned;
+        self.names.claim(&name, object)?;
+        if let Entry::Vacant(new) = self.names.types.entry(name.clone()) {
             self.fresh.push(NamedObject {
-                name: named.name.clone(),
-                object: named.object,
+                name: name.clone(),
+                object: fielded,
+            });
+            new.insert(TypeEntry {
+                imported,
+                object: fielded,
             });
         }
-        Ok(named)
+        let types = &self.names.types;
+        let (name, entry) = types.get_key_value(&name).expect("the type is made");
+        Ok(NamedType {
+            name,
+            imported: &entry.imported,
+            object: entry.object,
+        })
     }
 
     /// The fields of the unit type `name`, which production typed or a map placed.
@@ -229,11 +292,11 @@ mod tests {
     #[test]
     fn an_objects_name_is_its_own_unless_another_took_it() {
         let mut ini = ObjectFiles::default();
-        let objects =
-            "Object Rocks1\nEnd\nObject AmericaTank\nEnd\nObject ROCKS1\nEnd\nObject Oak\nEnd\n";
+        let objects = "Object Rocks1\nEnd\nObject AmericaTank\nEnd\nObject ROCKS1\nEnd\nObject Oak\nEnd\nObject Elm\nEnd\n";
         ini.read(objects.as_bytes()).unwrap();
         let ini = ini.finish();
         let object = |name: &str| ini.object(name.as_bytes()).unwrap();
+        let object_of = object;
         let rules = ZeroHourRules::default();
         let mut names = ImportNames::default();
         // A look's name, then the same object placed: one name. Another object placed.
@@ -249,13 +312,47 @@ mod tests {
         };
         assert_eq!(names.take(object("ROCKS1")), Err(clash.clone().into()));
         let refused = names.unit_type(object("ROCKS1"), &rules).unwrap_err();
-        assert_eq!(refused, TypeError::Name(clash.into()));
+        assert_eq!(refused, TypeError::Name(clash.clone().into()));
         // A look alone is no unit type: the file lists the placed types, which neither drive nor
         // block, so no speed bounds them.
         names.take(object("Oak")).unwrap();
         let tank = names.unit_type(object("AmericaTank"), &rules).unwrap();
         let (name, object, imported) = (tank.name.clone(), tank.object, tank.imported.clone());
-        let mut projectiles = names.into_production().into_projectiles();
+        // Production admits a planned type once, and gives it as fresh the first time; a plan
+        // changes nothing, and a type another object named is refused and changes nothing.
+        let mut production = names.into_production();
+        let planned = |name: &str| PlannedType::of(object_of(name), &rules).unwrap();
+        let oak = planned("Elm");
+        assert_eq!(
+            (oak.name().as_str(), oak.object().name.as_str()),
+            ("elm", "Elm")
+        );
+        let typed = |production: &ProductionNames<'_>| {
+            let typed = production.typed_objects().into_iter();
+            typed
+                .map(|named| named.name.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(typed(&production), ["americatank", "rocks1"]);
+        for fresh in [&["elm"][..], &[]] {
+            assert_eq!(
+                production.admit(planned("Elm")).unwrap().name.as_str(),
+                "elm"
+            );
+            let taken: Vec<String> = production
+                .take_fresh()
+                .map(|named| named.name.to_string())
+                .collect();
+            assert_eq!(taken, fresh);
+        }
+        assert_eq!(production.admit(planned("ROCKS1")).unwrap_err(), clash);
+        let refused = production
+            .unit_type(object_of("ROCKS1"), &rules)
+            .unwrap_err();
+        assert_eq!(refused, TypeError::Name(clash.into()));
+        assert_eq!(typed(&production), ["americatank", "elm", "rocks1"]);
+        assert_eq!(production.take_fresh().count(), 0);
+        let mut projectiles = production.into_projectiles();
         // A projectile of the tank's that gives the tank's own name is refused, naming both.
         let own = projectiles.projectile(name, object, imported);
         let refused = NameError::ProjectileOfType {
@@ -266,13 +363,16 @@ mod tests {
         let file = projectiles.close().bare_file();
         assert_eq!(file.max_speed, None);
         let toml = file.text;
-        assert_eq!(toml, "[units.americatank]\n\n[units.rocks1]\n");
+        assert_eq!(
+            toml,
+            "[units.americatank]\n\n[units.elm]\n\n[units.rocks1]\n"
+        );
         // Each type's section reads by its name as the engine's unit type, where the import's
         // package loads.
         let mut file: TomlTable = Toml::parse(&toml).unwrap();
         let units = file.take::<BTreeMap<DeclaredName, TomlTable>>("units");
         let units = units.unwrap().unwrap();
         let read: Vec<&str> = units.keys().map(DeclaredName::as_str).collect();
-        assert_eq!(read, ["americatank", "rocks1"]);
+        assert_eq!(read, ["americatank", "elm", "rocks1"]);
     }
 }

@@ -190,7 +190,7 @@ impl<'r> GameWrite<'r> {
             names: &mut names,
             additions: &mut additions,
         };
-        let production = ProductionImport::of(cx);
+        let production = ProductionImport::of(cx)?;
         let panel = self.write_panels(&production, &mut looks.units)?;
         let mut names = names.into_projectiles();
         let combat = CombatImport::of(game, &mut names, &mut additions)?;

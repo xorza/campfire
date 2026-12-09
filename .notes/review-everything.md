@@ -7319,47 +7319,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 30: Identity before content in weapons and buttons
-
-Area: The importer's conversion. Removes: R4, R2, R7, R9.
-
-Files: `apps/import/src/zero_hour/combat_import/mod.rs`, `apps/import/src/zero_hour/combat_import/imported_weapon.rs`,
-`apps/import/src/zero_hour/combat_import/converted_weapon.rs`, `apps/import/src/zero_hour/combat_import/tests.rs`,
-`apps/import/src/zero_hour/combat_import/weapon_gate/mod.rs`, `apps/import/src/zero_hour/effects_import/mod.rs`,
-`apps/import/src/zero_hour/production_import/mod.rs`, `apps/import/src/zero_hour/production_import/button_plan.rs`,
-`apps/import/src/zero_hour/production_import/tests.rs`, `apps/import/src/zero_hour/import_names.rs`,
-`docs/design/09-zero-hour.md`
-Needs: nothing
-It ends three cases where what a thing is called was decided before what it holds; apart from the first batch.
-- [ ] `apps/import/src/zero_hour/combat_import/mod.rs:303-336`. **Bug.** An action's id is its weapon and gate,
-  and its `prefers` comes from the holder's weapon set, so a second holder of the weapon with another
-  `PreferredAgainst` differs and the import stops with `WeaponName`, the error of names that differ in case.
-  Target: `WeaponKey`; the insert asserts an equal value. Test: `Gunship` and `Tank` both hold `Cannon`, the
-  first with `PreferredAgainst = PRIMARY INFANTRY`: the import is `Ok` with `weapon_cannon_vs_i`, whose `prefers`
-  is the filter of `infantry`, and `weapon_cannon`, of none; two holders of one preference share one action.
-- [ ] `apps/import/src/zero_hour/effects_import/mod.rs:352-356`,
-  `apps/import/src/zero_hour/combat_import/mod.rs:431-442`. **Bug.** Weapons of one `ProjectileObject` and equal
-  flight share one unit type, and `action_looks` writes that type's `end` and `trail` once for each weapon, so
-  the last weapon by name wins and one with no detonation effect clears another's. That an install holds such a
-  pair is assumed. Target: `FiredProjectile::alike` with `ProjectileFx`. Test: `GunA` and `GunB` fire `Shell`
-  with equal flight, `GunA` with `ProjectileDetonationFX = FX_A`, `GunB` with none: two types, `shell_guna` with
-  `end` of `fx_a` and `shell_gunb` with none; with equal effects, the one type `shell`.
-- [ ] `apps/import/src/zero_hour/combat_import/mod.rs:35`,
-  `apps/import/src/zero_hour/combat_import/imported_weapon.rs:14-22`. The parent imports its child's
-  `ImportedWeapon` and the child nine items of the parent. Target: `converted_weapon.rs` below both.
-- [ ] `apps/import/src/zero_hour/production_import/mod.rs:404`, `:411`, `:418`, `:422-427`, `:378`. **Bug.**
-  `button` declares the made type and its prerequisites, which also queues them as producers, and inserts the
-  action's text, before the `LongName` checks that drop it; a dropped button so leaves unit types, their looks'
-  models and a text with no action. `ImportedType::of` runs twice for the made type. Target: `ButtonPlan`, then
-  `ProductionNames::admit`. Test: a `UnitBuild` button of an object with a name of 60 bytes, so `train_` and the
-  name pass 64, and a prerequisite no other button names: one `Button` loss of `LongName`, neither object a unit
-  type, and no text `action-train-…`.
-- [ ] `apps/import/src/zero_hour/production_import/mod.rs:171-177`. The walk learns a button's action by the
-  length of its producer's commands before and after the call. Target: `ButtonMade`. Test: a set that holds one
-  button twice gives its action the first time and `None` the second.
-- [ ] `docs/design/09-zero-hour.md`. *The import converts what the choice and the answer read* says nothing of
-  two holders. Target: the decision *A weapon action's id holds all that decides it*.
-
 ## Batch 31: A fault of one object is a drop cause
 
 Area: The importer's conversion. Removes: R1, R2, R6, R8.
@@ -10478,6 +10437,34 @@ Moves and renames alone, last so no other batch edits a file that moves.
   keeps two intervals of 33.333333 ms exact where `mul_f32` gave 4 ns more.
 - **Batch 29, the timeline holds no `tick` or `overstep`.** Built: `InterpolationTimeline::now()` alone, whose
   instant gives both, in place of three readers of one value.
+- **Batch 30, the conversion is `ConvertedWeapon::of`.** Built: `combat_import/converted_weapon.rs` holds
+  `ConvertedWeapon` with its constructor `of(key, weapon, rules)`, its parts and the stages' constants, and
+  `imported_weapon.rs` only the action's data and its table, in place of `ImportedWeapon::of` beside a file of its
+  result: the result holds an `ImportedWeapon`, so the two files would import each other.
+- **Batch 30, the key is `weapon_key/`.** Built: `WeaponKey`, `WeaponForm` and `CarriedWeapons` in a file of their
+  own, the key's fields private behind `WeaponKey::new`, which keeps only a preference of tagged kinds, with `base`
+  for the name the stages' modifiers take; `WeaponGate::suffix` replaces `WeaponGate::id`.
+- **Batch 30, an id held twice is compared.** Built: the insert refuses an action that differs from the one its id
+  holds, as `WeaponName`, in place of an assert: two keys give one id where their names differ in what a package's
+  name drops, as their case, and a carried weapon's tag is no part of its id.
+- **Batch 30, `PlannedType` is the names'.** Built: `PlannedType` in `import_names.rs` beside
+  `ProductionNames::admit`, which takes it, with the object that names it and the one that fields it, in place of
+  `button_plan.rs`: `import_names` would import the stage that imports it. `ProductionNames::unit_type` is
+  `PlannedType::of` then `admit`, so a type that fails claims no name.
+- **Batch 30, the plan takes its kind.** Built: `ButtonPlan::of(rules, producer, (making, button), points)`, the
+  walk telling a train or a build from a research and a power before it; `ProductionImport::make` admits and
+  writes a plan; `ButtonMade { action, unit: Option<NamedObject> }`, as a button makes one unit type at most.
+- **Batch 30, the exit points are a file below both.** Built: `production_import/exit_points.rs` with
+  `ExitPoints::of`, `ExitPoints::section`, `frame` and `airfield`, which the plan and the walk read, so
+  `button_plan.rs` imports nothing of its parent.
+- **Batch 30, a research and a shared projectile.** Built beside the items: a research that drops leaves no science
+  either, the same defect in the function the item changed; and a weapon of two actions fires one projectile
+  type, where the second action's type of the same name stopped the import as `ProjectileOfType`.
+- **Batch 30, an object fired several ways gives numbered types.** Built: `<object>_1` on, one for each way the
+  object is fired, in the order of its actions' names, in place of `<object>_<weapon>` for each weapon: with a
+  type's end and trail part of the way, the install's `GC_Chem_StingerMissile` is fired two ways, and its name
+  with a weapon's passes the bytes a name holds, which stopped the import. Weapons that fire an object alike
+  share its type, also among other ways.
 
 ## Declined
 
@@ -10613,3 +10600,24 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **RFC 6298's bound is §2.2.** The decision *The remote estimate steps past a threshold and slews inside it* cited
   §2.3 from memory: the text was read, `RTO <- SRTT + max (G, K*RTTVAR)` "where K = 4" is §2.2, repeated in §2.3
   ([RFC 6298](https://www.rfc-editor.org/rfc/rfc6298)), and the design document cites §2.2.
+- **A line of `PreferredAgainst` of no kind prefers nothing.** `WeaponKey::new` keeps a preference only of a tagged
+  kind, so `PreferredAgainst = PRIMARY NONE` gives the action no `prefers` and no `_vs_` suffix. Source: the game's
+  `WeaponSet::chooseBestWeaponForTarget` tests `KINDOFMASK_ANY_SET(preferredAgainst)` before the kinds
+  (`GeneralsMD/Code/GameEngine/Source/GameLogic/Object/WeaponSet.cpp`). Refused: the filter of no tag the import
+  wrote before, which every target passes. It is in `docs/design/09-zero-hour.md`, "The import converts what the
+  choice and the answer read".
+- **A weapon whose name passes the bytes of an id is dropped.** `WeaponKey::base` gives `WeaponDropCause::LongName`,
+  the cause its gate's and its stages' long names already had. Refused: the import's error it was, which stops an
+  install for one weapon no rule of the game refuses.
+- **A button's type whose name another object took stops the import.** `ProductionImport::of` returns the
+  `NameClash` of `ProductionNames::admit` as `ZeroHourError::Name`, as the proposal's target says, and as a look's
+  and a placed type's clash already do. Refused: the drop `NoType` it was, which a plan cannot give without the
+  names, and which would leave the types admitted before the clash.
+- **An importer batch raises the output's version and runs the Zero Hour check.** A batch that changes what the
+  import writes raises `ZeroHour::OUTPUT_VERSION`, as *A check keeps an unchanged import* asks, runs `cargo zero-hour`
+  on the install `GENERALSZH_DATA` names, which CI cannot run, and writes the golden file again when only what the
+  batch intends moved: the unit tests pin the conversion's rules, and only the install shows a rule that stops the
+  import on the game's own data, as batch 30's first run did. Batch 30 raised the version to 101; its golden file
+  also holds what the earlier batches moved with no run of the check: 170 retaliating types for 165, the Helix
+  and the combat Chinook, whose `ChinookAIUpdate` marks an AI since *read an object's module class once*, and the
+  bots' match, which ends at tick 21984.

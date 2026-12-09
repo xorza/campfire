@@ -1,41 +1,37 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::num::NonZeroU8;
 
 use campfire_actions::{ActionKeys, ActionKind, ActionRange, RangeField, Targeting};
-use campfire_airfields::{AirfieldData, AirfieldPlace, ApproachData, RunwayData};
 use campfire_codec::TomlTable;
 use campfire_common::DeclaredName;
 use campfire_math::{Num, Rounding};
 use campfire_production::{
-    BuildData, BuildStart, ConstructData, DoorsData, FramePoint, PlaceData, ProductionData,
-    RequiredUnit, RequiresData, ResearchData, ResearchHolder, SellData, TrainData,
+    BuildData, BuildStart, ConstructData, RequiredUnit, RequiresData, ResearchData, ResearchHolder,
+    SellData, TrainData,
 };
 use campfire_values::{FilterData, Number, Ranked, Share, Stat, TextId};
 
 use crate::zero_hour::additions::{Additions, TypeAdditions};
-use crate::zero_hour::airfield_bones::{AirfieldBones, PlaceBones};
 use crate::zero_hour::area_write::AreaWrite;
-use crate::zero_hour::axes;
 use crate::zero_hour::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::dropped::Losses;
-use crate::zero_hour::error::NameError;
+use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
 use crate::zero_hour::format::csf::string_table::StringTable;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::command_button_ini::{ButtonCommand, CommandButton};
 use crate::zero_hour::format::ini::creation_list_ini::CreationNugget;
-use crate::zero_hour::format::ini::object_ini::ini_build::{IniBuild, IniParking, Prerequisite};
-use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::format::ini::object_ini::ini_build::IniParking;
 use crate::zero_hour::format::ini::object_ini::ini_power::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
 use crate::zero_hour::format::ini::upgrade_ini::UpgradeKind;
 use crate::zero_hour::game_time;
 use crate::zero_hour::import_name::ImportName;
 use crate::zero_hour::import_names::NamedObject;
-use crate::zero_hour::imported_type::ImportedType;
 use crate::zero_hour::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::panel_import::PanelButtons;
 use crate::zero_hour::power_drop_cause::PowerDropCause;
 use crate::zero_hour::production_cx::ProductionCx;
+use crate::zero_hour::production_import::button_plan::{ButtonPlan, Making};
+use crate::zero_hour::production_import::exit_points::ExitPoints;
 use crate::zero_hour::production_import::power_cast::{PowerCast, PowerModifier, PowerNames};
 use crate::zero_hour::supply_import::{DOCK_RANGE, Spawning, SupplyImport};
 use crate::zero_hour::type_name::TypeName;
@@ -81,11 +77,14 @@ struct NamedButton<'b> {
     button: &'b CommandButton,
 }
 
-/// Where a producer's units leave it: its helipad, and its airfield's places and runways.
-#[derive(Debug, Clone, Default)]
-struct ExitPoints {
-    helipad: Option<[f32; 2]>,
-    airfield: Option<AirfieldBones>,
+/// What a button of a producer's set made.
+#[derive(Debug, Default)]
+struct ButtonMade<'r> {
+    /// The action the button added to its producer's commands; none when it added none, as for a
+    /// button its set holds twice.
+    action: Option<DeclaredName>,
+    /// The object of the unit type its action makes, or of the area its power lands.
+    unit: Option<NamedObject<'r>>,
 }
 
 /// A train, a build or a research as the mode's data writes it, `[actions.<id>]`: the
@@ -125,36 +124,18 @@ impl ImportedAction {
     }
 }
 
-/// What a train's or a build's prerequisites require: the objects of each line of objects, any one
-/// of which passes it, and the sciences of its lines of a science.
-#[derive(Debug, Default)]
-struct Required<'a> {
-    units: Vec<Vec<&'a IniObject>>,
-    sciences: Vec<&'a str>,
-}
-
-/// A button's kind, of those the import converts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Making {
-    Train,
-    Build,
-}
-
 impl ProductionImport {
     /// A sale's milliseconds, as `BuildAssistant::update` runs one at the game's 30 frames a
     /// second: 45 frames of scaffold, then its construction percent down from 99.9 by 100 over
     /// 90 frames until −50, 135 frames, 180 in all.
     const SELL_MS: u32 = 6_000;
 
-    /// How far past a runway's end its approach lies, as a share of the runway's length, as
-    /// `ParkingPlaceBehavior::calcPPInfo`'s `APPROACH_DIST` places it.
-    const APPROACH_PAST: Num = Num::from_bits(3 << (Num::FRAC_BITS - 2));
-
     /// The trains, builds and supply of `cx`'s rules, from the unit types its names hold, each type
     /// a converted button makes or its variations hold, a building frees, or its object's
     /// prerequisites name, named there, and its own command set's buttons and supply converted in
-    /// turn, of the points its additions give.
-    pub(crate) fn of<'r>(mut cx: ProductionCx<'r, '_>) -> Self {
+    /// turn, of the points its additions give. An error for a type a button makes or requires
+    /// whose name another object took.
+    pub(crate) fn of<'r>(mut cx: ProductionCx<'r, '_>) -> Result<Self, ZeroHourError> {
         let rules = cx.rules;
         let mut import = Self::default();
         let mut queued: VecDeque<NamedObject<'r>> = cx.names.typed_objects().into();
@@ -168,13 +149,10 @@ impl ProductionImport {
             let buttons = set.and_then(|set| rules.sets.buttons(set));
             let mut made: Vec<NamedObject<'r>> = Vec::new();
             for (place, button_name) in buttons.into_iter().flatten() {
-                let before = cx.additions.commands(&producer.name).len();
-                made.extend(import.button(&mut cx, &producer, button_name));
-                // The action the button made, when it made one its producer did not hold.
-                let after = cx.additions.commands(&producer.name);
-                let action = (after.len() > before)
-                    .then(|| after.last().cloned())
-                    .flatten();
+                let ButtonMade { action, unit } = import
+                    .button(&mut cx, &producer, button_name)
+                    .map_err(NameError::from)?;
+                made.extend(unit);
                 if let Some(button) = rules.buttons.get(button_name) {
                     if button.command == ButtonCommand::Sell {
                         import.sell(&mut cx, &producer);
@@ -198,7 +176,7 @@ impl ProductionImport {
             }
         }
         import.airfields(cx.additions);
-        import
+        Ok(import)
     }
 
     /// Places the panel of each `CommandSetUpgrade` of `producer` that names its set, which the
@@ -265,7 +243,8 @@ impl ProductionImport {
     ) -> Vec<NamedObject<'r>> {
         let rules = cx.rules;
         let dock = (cx.additions.get(&named.name)).and_then(|added| added.dock);
-        self.supply.dock(cx, named, dock.and_then(Self::frame));
+        self.supply
+            .dock(cx, named, dock.and_then(exit_points::frame));
         let NamedObject {
             name,
             object: producer,
@@ -290,7 +269,7 @@ impl ProductionImport {
         };
         if (kept || supply.one_shots().next().is_some())
             && !produces(cx.additions)
-            && let Some(section) = Self::section(producer.build(), Self::points(cx.additions, name))
+            && let Some(section) = ExitPoints::of(cx.additions, name).section(producer.build())
         {
             cx.additions.type_mut(name).production = Some(section);
         }
@@ -314,42 +293,34 @@ impl ProductionImport {
     }
 
     /// Converts the button `button_name` of the set of `producer`: its action, made once, and
-    /// the producer's slot; the name of the object it makes, unless it drops the button or the
-    /// button is no train or build.
+    /// the producer's slot; what it made, nothing for a button it drops and for one that is no
+    /// train, build, research or power. An error for a train or a build whose type's name, or a
+    /// required type's, another object took.
     fn button<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
         producer: &NamedObject<'r>,
         button_name: &str,
-    ) -> Option<NamedObject<'r>> {
+    ) -> Result<ButtonMade<'r>, NameClash> {
         let rules = cx.rules;
-        // A button in several sets is reported once for each cause it drops by.
-        let points = Self::points(cx.additions, &producer.name);
-        let mut drop = |cause| {
-            self.dropped.drop(button_name, cause);
-            None
-        };
         let Some(button) = rules.buttons.get(button_name) else {
-            return drop(ButtonDropCause::NoObject);
+            self.dropped.drop(button_name, ButtonDropCause::NoObject);
+            return Ok(ButtonMade::default());
+        };
+        let named = NamedButton {
+            name: button_name,
+            button,
         };
         let making = match button.command {
             ButtonCommand::UnitBuild => Making::Train,
             ButtonCommand::DozerConstruct => Making::Build,
             ButtonCommand::PlayerUpgrade | ButtonCommand::ObjectUpgrade => {
-                let named = NamedButton {
-                    name: button_name,
-                    button,
-                };
-                self.research(cx, producer, named);
-                return None;
+                return Ok(ButtonMade {
+                    action: self.research(cx, producer, named),
+                    unit: None,
+                });
             }
-            ButtonCommand::SpecialPower => {
-                let named = NamedButton {
-                    name: button_name,
-                    button,
-                };
-                return self.power(cx, producer, named);
-            }
+            ButtonCommand::SpecialPower => return Ok(self.power(cx, producer, named)),
             // The panel's commands make nothing; the panel places them, and drops a purchase.
             ButtonCommand::Sell
             | ButtonCommand::Stop
@@ -358,74 +329,56 @@ impl ProductionImport {
             | ButtonCommand::ExitContainer
             | ButtonCommand::Evacuate
             | ButtonCommand::PurchaseScience
-            | ButtonCommand::Other => return None,
+            | ButtonCommand::Other => return Ok(ButtonMade::default()),
         };
-        let made = button
-            .object
-            .as_deref()
-            .and_then(|object| rules.objects.object(object.as_bytes()));
-        let Some(made) = made else {
-            return drop(ButtonDropCause::NoObject);
-        };
-        let build = made.build();
-        let Required {
-            units: requires,
-            sciences,
-        } = match Self::requires(rules, build) {
-            Ok(requires) => requires,
-            Err(cause) => return drop(cause),
-        };
-        let Ok(imported) = ImportedType::of(made, rules) else {
-            return drop(ButtonDropCause::NoType);
-        };
-        match making {
-            // A leader walks by its spawns (04-capabilities/production.md, A unit may lead its
-            // spawns).
-            Making::Train if !imported.walks() && !imported.leads() => {
-                return drop(ButtonDropCause::NoWalker);
+        let points = ExitPoints::of(cx.additions, &producer.name);
+        // A button in several sets is reported once for each cause it drops by.
+        match ButtonPlan::of(rules, producer, (making, button), points) {
+            Ok(plan) => self.make(cx, producer, button, plan),
+            Err(cause) => {
+                self.dropped.drop(button_name, cause);
+                Ok(ButtonMade::default())
             }
-            Making::Build if !imported.has_body() => return drop(ButtonDropCause::NoBody),
-            _ => {}
         }
-        let section = match making {
-            Making::Train => match Self::section(producer.object.build(), points) {
-                Some(section) => Some(section),
-                None => return drop(ButtonDropCause::NoQueue),
-            },
-            Making::Build => None,
-        };
-        let Ok(windup_ms) = game_time::of_build_seconds(build.time) else {
-            return drop(ButtonDropCause::BadTime);
-        };
+    }
+
+    /// Makes what `plan` planned of `button`, of the set of `producer`: its unit type and those it
+    /// requires, its action, made once, with its text, the sciences it needs, and the producer's
+    /// slot and section. An error for a type whose name another object took.
+    fn make<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        producer: &NamedObject<'r>,
+        button: &CommandButton,
+        plan: ButtonPlan<'r>,
+    ) -> Result<ButtonMade<'r>, NameClash> {
+        let rules = cx.rules;
+        let ButtonPlan {
+            making,
+            id,
+            made,
+            requires,
+            sciences,
+            modifiers,
+            section,
+            windup_ms,
+        } = plan;
         let mut units = Vec::with_capacity(requires.len());
         for line in requires {
             let mut any = Vec::with_capacity(line.len());
             for required in line {
-                let Ok(typed) = cx.names.unit_type(required, rules) else {
-                    return drop(ButtonDropCause::NoType);
-                };
-                any.push(typed.name.declared().clone());
+                any.push(cx.names.admit(required)?.name.declared().clone());
             }
             units.push(RequiredUnit::any_of(any).expect("a prerequisite line names an object"));
         }
-        let Ok(typed) = cx.names.unit_type(made, rules) else {
-            return drop(ButtonDropCause::NoType);
-        };
-        let kind = match making {
-            Making::Train => ActionKind::Train,
-            Making::Build => ActionKind::Build,
-        };
-        let Ok(id) = typed.name.id(kind.name()) else {
-            return drop(ButtonDropCause::LongName);
-        };
+        let object = made.object();
+        let typed = cx.names.admit(made)?;
         let message = format!("action-{}", id.as_str().replace('_', "-"));
         self.texts
             .entry(message.clone())
-            .or_insert_with(|| Self::text(&rules.strings, button, &made.name));
-        let Ok(modifiers) = Self::science_modifiers(&mut self.sciences, sciences.into_iter())
-        else {
-            return drop(ButtonDropCause::LongName);
-        };
+            .or_insert_with(|| Self::text(&rules.strings, button, &object.name));
+        self.sciences
+            .extend(sciences.into_iter().map(str::to_owned));
         let requires = (!units.is_empty() || !modifiers.is_empty())
             .then_some(RequiresData { units, modifiers });
         let made_section = match making {
@@ -447,8 +400,8 @@ impl ProductionImport {
             }),
         };
         let money = rules.names.money.clone();
-        let cost = (build.cost > 0).then(|| (money, Self::number(i64::from(build.cost))));
-        let windup_ms = i64::try_from(windup_ms).expect("a windup of an `Int` of frames fits");
+        let cost = object.build().cost;
+        let cost = (cost > 0).then(|| (money, Self::number(i64::from(cost))));
         self.actions.entry(id.clone()).or_insert_with(|| {
             let targeting = match making {
                 Making::Train => Targeting::None,
@@ -467,14 +420,17 @@ impl ProductionImport {
                 made: made_section,
             }
         });
+        let unit = NamedObject {
+            name: typed.name.clone(),
+            object: typed.object,
+        };
         let added = cx.additions.type_mut(&producer.name);
-        Self::command(added, id);
         if let Some(section) = section {
             added.production = Some(section);
         }
-        Some(NamedObject {
-            name: typed.name.clone(),
-            object: typed.object,
+        Ok(ButtonMade {
+            action: Self::command(added, id),
+            unit: Some(unit),
         })
     }
 
@@ -483,18 +439,18 @@ impl ProductionImport {
     /// `OCLSpecialPower` of its power made where its player aims, each of whose lists makes one
     /// object of a single-burst `AutoHealBehavior` of vehicles, the first list's object the area
     /// it lands, and of the power's science, whose perk's modifier gives the producer the cast's
-    /// tag and the heal, each `UpgradeOCL` science's what its list heals past the one below; the
-    /// marker's object, which the cast's area is, unless it drops the button.
+    /// tag and the heal, each `UpgradeOCL` science's what its list heals past the one below; its
+    /// action and the marker's object, which the cast's area is, unless it drops the button.
     fn power<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
         producer: &NamedObject<'r>,
         named: NamedButton<'_>,
-    ) -> Option<NamedObject<'r>> {
+    ) -> ButtonMade<'r> {
         let (rules, button) = (cx.rules, named.button);
         let mut drop = |cause| {
             self.powers_dropped.drop(named.name, cause);
-            None
+            ButtonMade::default()
         };
         let power = button.power.as_deref();
         let held = power.and_then(|name| Some((name, rules.powers.named(name)?)));
@@ -589,48 +545,56 @@ impl ProductionImport {
                 keys: PowerCast::keys(&power_names, power.reload_ms, &message),
                 made: MadeSection::Cast(PowerCast::new(area)),
             });
-        Self::command(cx.additions.type_mut(&producer.name), id);
-        Some(NamedObject {
-            name: typed.name.clone(),
-            object: typed.object,
-        })
+        ButtonMade {
+            action: Self::command(cx.additions.type_mut(&producer.name), id),
+            unit: Some(NamedObject {
+                name: typed.name.clone(),
+                object: typed.object,
+            }),
+        }
     }
 
     /// Converts the research button `named` of the set of `producer`: its action,
     /// made once, of the modifier its upgrade's name gives, for its producer's player or for its
     /// producer as the upgrade's type says, at its cost and after its time, and the producer's
-    /// slot, unless it drops the button (04-capabilities/production.md, Research is an action kind
-    /// of production).
+    /// slot, unless it drops the button, which then leaves nothing (04-capabilities/production.md,
+    /// Research is an action kind of production); the action, when the producer did not hold it.
     fn research(
         &mut self,
         cx: &mut ProductionCx<'_, '_>,
         producer: &NamedObject<'_>,
         named: NamedButton<'_>,
-    ) {
+    ) -> Option<DeclaredName> {
         let (rules, button_name, button) = (cx.rules, named.name, named.button);
+        let mut drop = |cause| {
+            self.dropped.drop(button_name, cause);
+            None
+        };
         let named = button.upgrade.as_deref();
         let upgrade = named.and_then(|name| Some((name, rules.upgrades.get(name)?)));
         let Some((name, upgrade)) = upgrade else {
-            return self.dropped.drop(button_name, ButtonDropCause::NoObject);
+            return drop(ButtonDropCause::NoObject);
         };
-        let sciences = button.sciences.iter().map(String::as_str);
-        let Ok(modifiers) = Self::science_modifiers(&mut self.sciences, sciences) else {
-            return self.dropped.drop(button_name, ButtonDropCause::LongName);
+        let modifiers = button.sciences.iter();
+        let modifiers = modifiers.map(|science| ImportName::latin(science).declared());
+        let Ok(modifiers) = modifiers.collect::<Result<Vec<_>, NameError>>() else {
+            return drop(ButtonDropCause::LongName);
         };
-        let points = Self::points(cx.additions, &producer.name);
-        let Some(section) = Self::section(producer.object.build(), points) else {
-            return self.dropped.drop(button_name, ButtonDropCause::NoQueue);
+        let points = ExitPoints::of(cx.additions, &producer.name);
+        let Some(section) = points.section(producer.object.build()) else {
+            return drop(ButtonDropCause::NoQueue);
         };
         let Ok(windup_ms) = game_time::of_build_seconds(upgrade.time) else {
-            return self.dropped.drop(button_name, ButtonDropCause::BadTime);
+            return drop(ButtonDropCause::BadTime);
         };
         let upgrade_name = ImportName::latin(name);
         let (Ok(id), Ok(modifier)) = (
             upgrade_name.id(ActionKind::Research.name()),
             upgrade_name.declared(),
         ) else {
-            return self.dropped.drop(button_name, ButtonDropCause::LongName);
+            return drop(ButtonDropCause::LongName);
         };
+        self.sciences.extend(button.sciences.iter().cloned());
         let message = format!("action-{}", id.as_str().replace('_', "-"));
         self.texts
             .entry(message.clone())
@@ -661,155 +625,18 @@ impl ProductionImport {
                 }),
             });
         let added = cx.additions.type_mut(&producer.name);
-        Self::command(added, id);
         added.production = Some(section);
+        Self::command(added, id)
     }
 
-    /// Gives `added`, a producer's, the action `id` of its slot kind `command`, once.
-    fn command(added: &mut TypeAdditions, id: DeclaredName) {
-        if !added.commands.contains(&id) {
-            added.commands.push(id);
+    /// Gives `added`, a producer's, the action `id` of its slot kind `command`, once; the action,
+    /// when the producer did not hold it.
+    fn command(added: &mut TypeAdditions, id: DeclaredName) -> Option<DeclaredName> {
+        if added.commands.contains(&id) {
+            return None;
         }
-    }
-
-    /// The objects `build`'s prerequisites require, each line the objects any one of which passes
-    /// it, as `ProductionPrerequisite::isSatisfied` reads a line (09-zero-hour.md, A prerequisite
-    /// line converts to a list), and the sciences its lines of a science need; a cause for a line
-    /// of an object no file defines.
-    fn requires<'a>(
-        rules: &'a ZeroHourRules,
-        build: &'a IniBuild,
-    ) -> Result<Required<'a>, ButtonDropCause> {
-        let mut required = Required::default();
-        for line in &build.prerequisites {
-            match line {
-                Prerequisite::Science(science) => required.sciences.push(science),
-                Prerequisite::Objects(objects) => {
-                    let objects = objects.iter().map(|object| {
-                        let object = rules.objects.object(object.as_bytes());
-                        object.ok_or(ButtonDropCause::NoObject)
-                    });
-                    required.units.push(objects.collect::<Result<_, _>>()?);
-                }
-            }
-        }
-        Ok(required)
-    }
-
-    /// The modifiers of the perks of `sciences`, each of which `kept` keeps; an error for a name
-    /// past the most a name holds.
-    fn science_modifiers<'s>(
-        kept: &mut BTreeSet<String>,
-        sciences: impl Iterator<Item = &'s str>,
-    ) -> Result<Vec<DeclaredName>, NameError> {
-        sciences
-            .map(|science| {
-                kept.insert(science.to_owned());
-                ImportName::latin(science).declared()
-            })
-            .collect()
-    }
-
-    /// The `production` section of a producer of `build`: its queue, its exit's points in the
-    /// engine's frame, the game's `y` its `−z`, as a map's places turn, each none for a number the
-    /// engine does not hold or a point past its bound, and whether its exit starts its gatherers;
-    /// none for no `ProductionUpdate`, or a queue past 1 to 255; an airfield of no exit module
-    /// makes its units at its `helipad`, with no rally point of its own (09-zero-hour.md, A helipad
-    /// is an exit), and its jets at its places, each facing as its bone does and made in its
-    /// hangar, none when one is past what the engine holds (09-zero-hour.md, The import flies a
-    /// winged locomotor; 04-capabilities/production.md, A hangar is a jet's start), and its doors,
-    /// of a module of door animations (04-capabilities/production.md, A producer's door opens
-    /// before its unit leaves). The supply's conversion gives it its free units.
-    fn section(build: &IniBuild, points: ExitPoints) -> Option<ProductionData> {
-        let queue = u8::try_from(build.queue?).ok().and_then(NonZeroU8::new)?;
-        let frame = Self::frame;
-        let exit = build.exit;
-        let helipad = points
-            .helipad
-            .filter(|_| build.parking.is_some() && exit.is_none());
-        let place = |place: &PlaceBones| {
-            Some(PlaceData {
-                at: frame(place.at)?,
-                angle: game_float::to_num(place.angle).ok()?,
-                exit: match place.hangar {
-                    Some(hangar) => Some(frame(hangar)?),
-                    None => None,
-                },
-            })
-        };
-        let parked = (points.airfield).filter(|airfield| {
-            build
-                .parking
-                .is_some_and(|parking| Self::airfield(airfield, parking).is_some())
-        });
-        let places: Option<Vec<PlaceData>> =
-            parked.and_then(|airfield| airfield.places.iter().map(place).collect());
-        Some(ProductionData {
-            queue,
-            exit: match helipad {
-                Some(helipad) => frame(helipad),
-                None => exit.and_then(|exit| frame(exit.create)),
-            },
-            rally: exit.and_then(|exit| frame(exit.rally)),
-            gathers: exit.is_some_and(|exit| exit.starts_gatherers),
-            free: Vec::new(),
-            places: places.unwrap_or_default(),
-            doors: NonZeroU8::new(build.doors.count).map(|count| DoorsData {
-                count,
-                opening_ms: build.doors.opening_ms,
-                open_ms: build.doors.open_ms,
-                closing_ms: build.doors.closing_ms,
-            }),
-        })
-    }
-
-    /// The helipad and the places of the airfield `name`, of its `additions`, none for another.
-    fn points(additions: &Additions, name: &TypeName) -> ExitPoints {
-        let added = additions.get(name);
-        ExitPoints {
-            helipad: added.and_then(|added| added.helipad),
-            airfield: added.and_then(|added| added.airfield_bones.clone()),
-        }
-    }
-
-    /// The point `point` of an object's frame, the game's axes, in the engine's, none past what the
-    /// engine holds.
-    fn frame(point: [f32; 2]) -> Option<FramePoint> {
-        let [x, y] = point.map(|axis| game_float::to_num(axis).ok());
-        FramePoint::new(axes::ground([x?, y?])?)
-    }
-
-    /// The `airfield` of `bones` and of `parking`: each place's prep point and runway, each
-    /// runway's start and end, in the engine's frame, its approach at its `ApproachHeight`, past
-    /// each runway's end by `APPROACH_PAST` of its length, and its heal, its `HealAmountPerSecond`,
-    /// none of 0 or less; none when a point, the height or the heal is past what the engine holds,
-    /// so its production makes no unit at a place either.
-    fn airfield(bones: &AirfieldBones, parking: IniParking) -> Option<AirfieldData> {
-        let places = bones.places.iter().map(|place| {
-            Some(AirfieldPlace {
-                prep: Self::frame(place.prep)?,
-                runway: place.runway,
-            })
-        });
-        let runways = bones.runways.iter().map(|&[start, end]| {
-            Some(RunwayData {
-                start: Self::frame(start)?,
-                end: Self::frame(end)?,
-            })
-        });
-        let heal = match game_float::to_num(parking.heal).ok()? {
-            heal if heal > Num::ZERO => Some(heal),
-            _ => None,
-        };
-        Some(AirfieldData {
-            places: places.collect::<Option<_>>()?,
-            runways: runways.collect::<Option<_>>()?,
-            approach: ApproachData {
-                height: game_float::to_num(parking.approach_height).ok()?,
-                past: Self::APPROACH_PAST,
-            },
-            heal,
-        })
+        added.commands.push(id.clone());
+        Some(id)
     }
 
     /// Gives each producer of `additions` whose production makes units at places its `airfield`
@@ -824,7 +651,7 @@ impl ProductionImport {
                 continue;
             };
             let parking = self.parkings.get(name).copied().unwrap_or_default();
-            added.airfield = Self::airfield(bones, parking);
+            added.airfield = exit_points::airfield(bones, parking);
         }
     }
 
@@ -868,6 +695,8 @@ impl ProductionImport {
     }
 }
 
+mod button_plan;
+mod exit_points;
 pub(crate) mod faction_base;
 pub(crate) mod power_cast;
 

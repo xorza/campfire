@@ -19,10 +19,11 @@ use campfire_combat::PreAttackEach;
 use campfire_combat::ScatterData;
 use campfire_combat::SplashData;
 use campfire_combat::StageData;
+use campfire_combat::StreakData;
 use campfire_combat::UnitOffset;
 use campfire_combat::WeaponValue;
 use campfire_math::Num;
-use campfire_projectiles::{CruiseData, ProjectileHits, SteerData};
+use campfire_projectiles::{CruiseData, ProjectileData, ProjectileHits, SteerData};
 use campfire_values::FilterData;
 use campfire_values::PackagePath;
 use campfire_values::Ranked;
@@ -42,6 +43,7 @@ use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::import_names::ImportNames;
 use crate::zero_hour::model_bones::ModelBones;
 use crate::zero_hour::object_flight::samples::shell_projectile;
+use crate::zero_hour::rules_names::RulesNames;
 
 /// A rocket of a `MissileAIUpdate` and no locomotor that thrusts, which the import flies not.
 const ROCKET: &str = "Object Rocket\n  Behavior = MissileAIUpdate ModuleTag_01\n  End\nEnd\n";
@@ -117,6 +119,16 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     Weapon NoReload\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ClipSize = 1\nEnd\n";
 
+/// The weapon `name` of `ini` as a type holds it in both its sets, of no preference.
+fn converted<'a>(
+    ini: &'a WeaponIni,
+    rules: &'a ZeroHourRules,
+    name: &str,
+) -> Result<ConvertedWeapon<'a>, WeaponDropCause> {
+    let key = WeaponKey::new(name, WeaponForm::Gated(WeaponGate::Both), None);
+    ConvertedWeapon::of(&key, ini.get(name).unwrap(), rules)
+}
+
 #[test]
 fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_its_first_cause() {
     let mut ini = WeaponIni::default();
@@ -124,15 +136,12 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     let rules = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[DEFAULT_OBJECTS, OBJECTS, ROCKET]))
     };
-    let of = |name: &str| {
-        let id = DeclaredName::new(&format!("weapon_{}", name.to_lowercase())).unwrap();
-        ImportedWeapon::of(ini.get(name).unwrap(), &rules, &id)
-    };
+    let of = |name: &str| converted(&ini, &rules, name);
     let weapon = |name: &str| of(name).map(|converted| converted.weapon);
     // The rifle's 100 ms are ⌈100 × 0.03⌉ = 3 frames, written back as ⌊3 × 100 / 3⌋ = 100;
     // its reload's 700 ms are 21 frames, 700; of no aim delta, it aims within the least, 0.035
     // radians.
-    let own = ImportedWeapon::own;
+    let own = ConvertedWeapon::own;
     let decimal = |value: i64| Ranked::One(Number::Value(Scalar::Decimal(Num::int(value))));
     let range = |meters: i64| Ranked::One(RangeField::Range(ActionRange::meters(Num::int(meters))));
     let enemies = Targeting::Unit(FilterData::parse("enemies:!air_target").unwrap());
@@ -160,7 +169,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             speed: None,
             streak: None,
             pre_attack: None,
-            aim_deg: Some(ImportedWeapon::least_aim()),
+            aim_deg: Some(ConvertedWeapon::least_aim()),
         },
         delivery: None,
     };
@@ -225,7 +234,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     assert_eq!(
         weapon("Knife").map(|knife| knife.attack.pre_attack),
         Ok(Some(PreAttackData {
-            ms: ImportedWeapon::own(833),
+            ms: ConvertedWeapon::own(833),
             each: PreAttackEach::Target,
         }))
     );
@@ -336,10 +345,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         ..ZeroHourRules::of_objects(ObjectIni::of(&[DEFAULT_OBJECTS, MISSILES]))
     };
     rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
-    let of = |name: &str| {
-        let id = DeclaredName::new(&format!("weapon_{}", name.to_lowercase())).unwrap();
-        ImportedWeapon::of(ini.get(name).unwrap(), &rules, &id)
-    };
+    let of = |name: &str| converted(&ini, &rules, name);
     let int = |value: i64| Num::int(value);
     let decimal = |value: i64| Ranked::One(Number::Value(Scalar::Decimal(Num::int(value))));
     // The Tank Hunter's missile: its locomotor's 225 u/s, 675 u/s² and 100 °/s, its own launch of
@@ -440,7 +446,7 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     }
     // A clip of one shot stays a clip, of its reload, 2,000 ms, 60 frames, and 1,000 ms, 30, its
     // period the reload, as no shot of it waits for its delay, of 0 ms or drawn from a range.
-    let own = ImportedWeapon::own;
+    let own = ConvertedWeapon::own;
     for (name, reload) in [("OneShot", 2000), ("RandomShot", 1000)] {
         let attack = of(name).unwrap().weapon.attack;
         let clip = ClipData {
@@ -460,8 +466,7 @@ fn a_continuous_fire_converts_with_a_rate_for_each_stage_or_drops() {
         let text =
             format!("Weapon W\n  PrimaryDamage = 5\n  DelayBetweenShots = 100\n{lines}End\n");
         ini.read(text.as_bytes()).unwrap();
-        let id = DeclaredName::new("weapon_w").unwrap();
-        ImportedWeapon::of(ini.get("W").unwrap(), &ZeroHourRules::default(), &id)
+        converted(&ini, &ZeroHourRules::default(), "W")
             .map(|converted| converted.weapon.attack.streak.map(|streak| streak.coast_ms))
     };
     let rates = "  WeaponBonus = CONTINUOUS_FIRE_MEAN RATE_OF_FIRE 150%\n  \
@@ -494,8 +499,7 @@ fn a_pitch_bound_reads_within_a_quarter_turn_and_a_radius_its_relations() {
         let text =
             format!("Weapon W\n  PrimaryDamage = 5\n  DelayBetweenShots = 100\n{lines}End\n");
         ini.read(text.as_bytes()).unwrap();
-        let id = DeclaredName::new("weapon_w").unwrap();
-        ImportedWeapon::of(ini.get("W").unwrap(), &ZeroHourRules::default(), &id)
+        converted(&ini, &ZeroHourRules::default(), "W")
             .map(|converted| converted.weapon.attack.pitch_deg)
     };
     // A bound of the defaults, a turn either way, is none; one side's bound keeps the
@@ -545,7 +549,7 @@ fn a_pitch_bound_reads_within_a_quarter_turn_and_a_radius_its_relations() {
             ..affects(true, true, true)
         },
     ]
-    .map(ImportedWeapon::relations);
+    .map(ConvertedWeapon::relations);
     assert_eq!(
         relations,
         [
@@ -644,8 +648,9 @@ fn weapons_of_one_name_but_case_share_an_action_only_of_the_same_numbers() {
 
 /// A gunship of a cannon preferred against infantry, missiles against a vehicle that is a
 /// structure too, and an assist weapon no source chooses, as the Comanche's and the Patriot
-/// battery's sets; and a battery of flak preferred against an aircraft that is a ballistic
-/// missile too.
+/// battery's sets; a battery of flak preferred against an aircraft that is a ballistic
+/// missile too; a raider of the gunship's cannon and preference, and of missiles preferred
+/// against no kind; and a tank of the cannon with no preference, in its upgrade set alone.
 const PREFERRING: &str = "Object Gunship
   WeaponSet
     Conditions = None
@@ -664,6 +669,24 @@ Object Battery
     PreferredAgainst = PRIMARY BALLISTIC_MISSILE AIRCRAFT
   End
 End
+Object Raider
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Cannon
+    Weapon = SECONDARY Missiles
+    PreferredAgainst = PRIMARY INFANTRY
+    PreferredAgainst = SECONDARY NONE
+  End
+End
+Object Tank
+  WeaponSet
+    Conditions = None
+  End
+  WeaponSet
+    Conditions = PLAYER_UPGRADE
+    Weapon = PRIMARY Cannon
+  End
+End
 ";
 
 #[test]
@@ -677,36 +700,53 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
     let guns: String = ["Cannon", "Missiles", "Assist", "Flak"].map(gun).concat();
     rules.weapons.read(guns.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    for object in ["Gunship", "Battery"] {
+    for object in ["Gunship", "Battery", "Raider", "Tank"] {
         let object = rules.objects.object(object.as_bytes()).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut Additions::default()).unwrap();
-    let prefers = |weapon: &str| {
-        let weapon = import.actions.get(&DeclaredName::new(weapon).unwrap());
-        weapon.map(|weapon| {
-            weapon
-                .attack
-                .prefers
-                .as_ref()
-                .map(|prefers| prefers.filter().to_string())
+    let mut additions = Additions::default();
+    let import = CombatImport::of(&rules, &mut names, &mut additions).unwrap();
+    let prefers: Vec<(&str, Option<String>)> = import
+        .actions
+        .iter()
+        .map(|(id, weapon)| {
+            let prefers = weapon.attack.prefers.as_ref();
+            (
+                id.as_str(),
+                prefers.map(|prefers| prefers.filter().to_string()),
+            )
         })
+        .collect();
+    // A weapon is an action for each preference its holders hold it with (09-zero-hour.md, A
+    // weapon action's id holds all that decides it): the cannon prefers infantry for the gunship
+    // and the raider, which share that action, and nothing for the tank, in its upgrade set
+    // alone; the missiles prefer a target of both kinds for the gunship, as `isKindOfMulti` tests
+    // the mask, and nothing for the raider, whose line names no kind; the flak's ballistic
+    // missile is a kind of no tag, and it prefers none.
+    let all = |tags: &str| Some(format!("all:{tags}"));
+    assert_eq!(
+        prefers,
+        [
+            ("weapon_cannon_upgraded", None),
+            ("weapon_cannon_vs_i", all("infantry")),
+            ("weapon_flak", None),
+            ("weapon_missiles", None),
+            ("weapon_missiles_vs_vs", all("vehicle:structure")),
+        ]
+    );
+    let weapons = |unit: &str| {
+        let held = &additions.get(&TypeName::named(unit)).unwrap().weapons;
+        held.iter().map(DeclaredName::as_str).collect::<Vec<_>>()
     };
-    // The cannon prefers infantry and the missiles a target of both kinds, as `isKindOfMulti`
-    // tests the mask; the flak's ballistic missile is a kind of no tag, and it prefers none.
     assert_eq!(
-        prefers("weapon_cannon"),
-        Some(Some("all:infantry".to_owned()))
+        weapons("gunship"),
+        ["weapon_cannon_vs_i", "weapon_missiles_vs_vs"]
     );
-    assert_eq!(
-        prefers("weapon_missiles"),
-        Some(Some("all:vehicle:structure".to_owned()))
-    );
-    assert_eq!(prefers("weapon_flak"), Some(None));
+    assert_eq!(weapons("raider"), ["weapon_cannon_vs_i", "weapon_missiles"]);
+    assert_eq!(weapons("tank"), ["weapon_cannon_upgraded"]);
     assert_eq!(import.unpreferred, BTreeSet::from(["Flak".to_owned()]));
     // The assist weapon, which no source chooses, is dropped.
-    assert_eq!(prefers("weapon_assist"), None);
     let dropped: Vec<(String, WeaponDropCause)> = (&import.dropped)
         .into_iter()
         .map(|dropped| (dropped.name.clone(), dropped.cause))
@@ -743,20 +783,23 @@ fn a_living_type_takes_its_armor_by_the_name_of_its_case() {
 
 #[test]
 fn a_shell_takes_its_objects_name_when_its_weapons_fire_it_alike_and_else_one_of_each() {
+    // The raider holds the gunner's cannon, preferred against infantry: a second action of it.
     let tanks = |second: &str| {
         format!(
             "Object Gunner\n  WeaponSet\n    Weapon = PRIMARY Cannon\n  End\nEnd\n\
-                 Object Tower\n  WeaponSet\n    Weapon = PRIMARY {second}\n  End\nEnd\n"
+                 Object Tower\n  WeaponSet\n    Weapon = PRIMARY {second}\n  End\nEnd\n\
+                 Object Raider\n  WeaponSet\n    Weapon = PRIMARY Cannon\n    \
+                 PreferredAgainst = PRIMARY INFANTRY\n  End\nEnd\n"
         )
     };
-    let gun = |name: &str, speed: u16| {
+    let gun = |name: &str, (speed, plays): (u16, &str)| {
         format!(
             "Weapon {name}\n  PrimaryDamage = 60\n  DelayBetweenShots = 100\n  \
                  WeaponSpeed = {speed}\n  ProjectileObject = TankShell\n  \
-                 ProjectileCollidesWith = STRUCTURES WALLS\nEnd\n"
+                 ProjectileCollidesWith = STRUCTURES WALLS\n{plays}End\n"
         )
     };
-    let import = |second: &str, speeds: [u16; 2], extra: &str| {
+    let import = |second: &str, guns: [(u16, &str); 2], extra: &str| {
         let mut rules = ZeroHourRules {
             ..ZeroHourRules::of_objects(ObjectIni::of(&[
                 DEFAULT_OBJECTS,
@@ -764,13 +807,13 @@ fn a_shell_takes_its_objects_name_when_its_weapons_fire_it_alike_and_else_one_of
                 &(tanks(second) + extra),
             ]))
         };
-        let text = gun("Cannon", speeds[0]) + gun("Howitzer", speeds[1]).as_str();
+        let text = gun("Cannon", guns[0]) + gun("Howitzer", guns[1]).as_str();
         rules.weapons.read(text.as_bytes()).unwrap();
         let mut names = ImportNames::default();
         for object in rules.objects.objects() {
             names.take(object).unwrap();
         }
-        for object in ["Gunner", "Tower"] {
+        for object in ["Gunner", "Tower", "Raider"] {
             let object = rules.objects.object(object.as_bytes()).unwrap();
             names.unit_type(object, &rules).unwrap();
         }
@@ -802,41 +845,53 @@ fn a_shell_takes_its_objects_name_when_its_weapons_fire_it_alike_and_else_one_of
         )
     };
     // Two weapons of one speed fire one type, of the object's name, which keeps its look.
-    let (deliveries, shells, looks) = import("Howitzer", [400, 400], "").unwrap();
+    let (deliveries, shells, looks) = import("Howitzer", [(400, ""), (400, "")], "").unwrap();
     assert_eq!(
         deliveries,
         [
             pair("weapon_cannon", "tankshell"),
+            pair("weapon_cannon_vs_i", "tankshell"),
             pair("weapon_howitzer", "tankshell")
         ]
     );
     assert_eq!(shells, [shell("tankshell", 400)]);
     assert_eq!(looks, []);
-    // Of two speeds, each fires a type of its own, named for it, which takes the object's
-    // look.
-    let (deliveries, shells, looks) = import("Howitzer", [400, 300], "").unwrap();
-    assert_eq!(
-        deliveries,
-        [
-            pair("weapon_cannon", "tankshell_cannon"),
-            pair("weapon_howitzer", "tankshell_howitzer")
-        ]
-    );
+    // Of two speeds, each fires a type of its own, the object's name numbered in the order of the
+    // actions, which takes the object's look; both actions of the cannon fire its one type.
+    let (deliveries, shells, looks) = import("Howitzer", [(400, ""), (300, "")], "").unwrap();
+    let each = [
+        pair("weapon_cannon", "tankshell_1"),
+        pair("weapon_cannon_vs_i", "tankshell_1"),
+        pair("weapon_howitzer", "tankshell_2"),
+    ];
+    assert_eq!(deliveries, each);
     assert_eq!(
         shells,
-        [
-            shell("tankshell_cannon", 400),
-            shell("tankshell_howitzer", 300)
-        ]
+        [shell("tankshell_1", 400), shell("tankshell_2", 300)]
     );
+    // Of one speed and two effects, a hit's or an exhaust's, each fires a type of its own too,
+    // as a type plays one end and one trail; of the same effects, they fire the one.
+    let hit = "  ProjectileDetonationFX = FX_Hit\n";
+    let exhaust = "  ProjectileExhaust = Smoke\n";
+    for plays in [[hit, ""], ["", exhaust], [hit, exhaust]] {
+        let guns = plays.map(|plays| (400, plays));
+        let (deliveries, shells, _) = import("Howitzer", guns, "").unwrap();
+        assert_eq!(deliveries, each, "{plays:?}");
+        assert_eq!(
+            shells,
+            [shell("tankshell_1", 400), shell("tankshell_2", 400)],
+            "{plays:?}"
+        );
+    }
+    let both = format!("{hit}{exhaust}");
+    let guns = [(400, both.as_str()); 2];
+    let (_, shells, _) = import("Howitzer", guns, "").unwrap();
+    assert_eq!(shells, [shell("tankshell", 400)]);
     let look = |unit_type: &str| ProjectileLook {
         unit_type: TypeName::named(unit_type),
         object: TypeName::named("tankshell"),
     };
-    assert_eq!(
-        looks,
-        [look("tankshell_cannon"), look("tankshell_howitzer")]
-    );
+    assert_eq!(looks, [look("tankshell_1"), look("tankshell_2")]);
     let own = ClientUnit::new(Vec::new());
     let mut client = BTreeMap::from([(DeclaredName::new("tankshell").unwrap(), own)]);
     // Were the shell armed of a cannon in its secondary slot, its own look would take that group
@@ -853,18 +908,19 @@ fn a_shell_takes_its_objects_name_when_its_weapons_fire_it_alike_and_else_one_of
     }
     .complete_looks(&additions, &mut client);
     let named: Vec<&str> = client.keys().map(DeclaredName::as_str).collect();
-    assert_eq!(
-        named,
-        ["tankshell", "tankshell_cannon", "tankshell_howitzer"]
-    );
+    assert_eq!(named, ["tankshell", "tankshell_1", "tankshell_2"]);
     let weapons: Vec<&Vec<Vec<DeclaredName>>> = client.values().map(|look| &look.weapons).collect();
     assert_eq!(weapons, [&slots, &Vec::new(), &Vec::new()]);
     // A name of a weapon's shell that an object took is refused.
-    let clash = import("Howitzer", [400, 300], "Object TankShell_Cannon\nEnd\n");
+    let clash = import(
+        "Howitzer",
+        [(400, ""), (300, "")],
+        "Object TankShell_1\nEnd\n",
+    );
     assert!(matches!(
         clash,
         Err(ZeroHourError::Name(NameError::Clash(NameClash { first, second })))
-            if first == "TankShell_Cannon" && second == "TankShell"
+            if first == "TankShell_1" && second == "TankShell"
     ));
 }
 
@@ -885,9 +941,7 @@ fn a_types_weapons_that_fire_a_projectile_take_their_slots_barrels() {
     rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
     let id = |name: &str| DeclaredName::new(&format!("weapon_{}", name.to_lowercase())).unwrap();
     let delivered = |name: &str, delivers: bool| {
-        let mut weapon = ImportedWeapon::of(ini.get(name).unwrap(), &rules, &id(name))
-            .unwrap()
-            .weapon;
+        let mut weapon = converted(&ini, &rules, name).unwrap().weapon;
         weapon.delivery =
             delivers.then(|| ProjectileDeliveryData::one(DeclaredName::new("missile").unwrap()));
         (id(name), weapon)
@@ -1142,11 +1196,7 @@ fn the_exhausts_are_of_every_action_a_weapon_converts_to_that_fires_a_projectile
     ini.read(text.as_bytes()).unwrap();
     let rules = ZeroHourRules::default();
     let id = |name: &str| DeclaredName::new(name).unwrap();
-    let weapon = |name: &str| {
-        ImportedWeapon::of(ini.get(name).unwrap(), &rules, &id("weapon"))
-            .unwrap()
-            .weapon
-    };
+    let weapon = |name: &str| converted(&ini, &rules, name).unwrap().weapon;
     let mut hunter = weapon("TankHunter");
     hunter.delivery = Some(ProjectileDeliveryData::one(id("missile")));
     let combat = CombatImport {

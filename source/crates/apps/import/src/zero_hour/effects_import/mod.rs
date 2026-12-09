@@ -1,3 +1,4 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_math::{Quat, Vec3};
@@ -315,6 +316,10 @@ impl EffectsImport {
         W: FnMut(&PackagePath, &[u8]) -> Result<(), ZeroHourError>,
     {
         let mut looks = BTreeMap::new();
+        // What each projectile type plays where it ends and as it flies. Every weapon of one type
+        // plays the same, as combat gives weapons that play otherwise types of their own
+        // (09-zero-hour.md, A weapon action's id holds all that decides it).
+        let mut flights = BTreeMap::new();
         for (name, weapon) in weapons.weapons() {
             let shots = converted(name);
             if shots.is_empty() {
@@ -347,13 +352,23 @@ impl EffectsImport {
                                 self.file.systems().contains_key(&name).then_some(name),
                             )
                         });
-                        let trail = trail.transpose()?.flatten();
-                        if hit.is_some() || trail.is_some() {
-                            let look = units
-                                .entry(projectile.clone())
-                                .or_insert_with(|| ClientUnit::new(Vec::new()));
-                            look.end.clone_from(&hit);
-                            look.trail = trail;
+                        let flight = (hit.clone(), trail.transpose()?.flatten());
+                        match flights.entry(projectile) {
+                            Entry::Occupied(held) => assert_eq!(
+                                *held.get(),
+                                flight,
+                                "the weapons of the projectile type {projectile} play alike"
+                            ),
+                            Entry::Vacant(new) => {
+                                let (end, trail) = new.insert(flight);
+                                if end.is_some() || trail.is_some() {
+                                    let look = units
+                                        .entry(projectile.clone())
+                                        .or_insert_with(|| ClientUnit::new(Vec::new()));
+                                    look.end.clone_from(end);
+                                    look.trail.clone_from(trail);
+                                }
+                            }
                         }
                         ActionLook {
                             fire: fire.clone(),

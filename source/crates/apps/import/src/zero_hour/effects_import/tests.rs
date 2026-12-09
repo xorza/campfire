@@ -369,9 +369,16 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         action: &rifle,
         shot: WeaponShot::Shot,
     }];
+    // The launcher's rocket, a type of its own, plays nothing, and gains no look.
+    let [launcher, rocket] = ["weapon_launcher", "rocket"].map(name);
+    let fired_rocket = [ConvertedShot {
+        action: &launcher,
+        shot: WeaponShot::Projectile(&rocket),
+    }];
     let projectile = |weapon: &str| match weapon {
         "TankCannon" => &fired_shells[..],
         "RangerRifle" => &rifle_shot[..],
+        "Launcher" => &fired_rocket[..],
         _ => &[],
     };
     let mut units = BTreeMap::new();
@@ -391,6 +398,7 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         (&units[&shell].end, &units[&shell].trail),
         (&Some(name("fx_tankhit")), &None)
     );
+    assert_eq!(units.keys().collect::<Vec<_>>(), [&shell]);
     // A shot of no projectile names its hit on its action; a weapon the import does not
     // convert names none.
     let cannon_shots = [&starting, &upgraded].map(|action| ConvertedShot {

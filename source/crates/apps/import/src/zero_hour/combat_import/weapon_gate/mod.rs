@@ -1,10 +1,7 @@
-use campfire_common::DeclaredName;
 use campfire_values::TagFilterData;
 
 use crate::zero_hour::format::ini::object_ini::fight_data::WeaponSet;
-use crate::zero_hour::import_name::ImportName;
 use crate::zero_hour::rules_names::RulesNames;
-use crate::zero_hour::weapon_drop_cause::WeaponDropCause;
 
 /// Which of its unit's weapon sets a weapon of a slot serves, as the tag of `PLAYER_UPGRADE`
 /// chooses between them (04-capabilities/actions.md, An action may need tags): each weapon's action
@@ -64,16 +61,14 @@ impl WeaponGate {
         gated
     }
 
-    /// The action of the weapon of the action `id` that serves it: `id` for both sets, else of
-    /// `_starting` or `_upgraded` after it; a long name for one past the bytes a name holds.
-    pub(super) fn id(self, id: &DeclaredName) -> Result<DeclaredName, WeaponDropCause> {
-        let suffix = match self {
-            Self::Both => return Ok(id.clone()),
-            Self::Starting => "starting",
-            Self::Upgraded => "upgraded",
-        };
-        let name = ImportName::of(id.as_str().as_bytes());
-        name.suffixed(suffix).map_err(|_| WeaponDropCause::LongName)
+    /// What the action of a weapon that serves it takes after the weapon's name: nothing for both
+    /// sets, else `starting` or `upgraded`.
+    pub(super) const fn suffix(self) -> Option<&'static str> {
+        match self {
+            Self::Both => None,
+            Self::Starting => Some("starting"),
+            Self::Upgraded => Some("upgraded"),
+        }
     }
 
     /// The test of its unit's tags its action takes, of `names`' tag of the weapon set's
