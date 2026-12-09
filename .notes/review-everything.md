@@ -7310,44 +7310,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 12: Cooldowns through one writer
-
-Area: Actions and value types. Removes: R4, R2.
-
-Files: `capabilities/core/actions/src/cooldowns.rs`, `capabilities/core/actions/src/action_slots/slot_times.rs`,
-`capabilities/core/actions/src/player_cooldowns.rs`, `capabilities/core/actions/src/cooldown_holder.rs`,
-`capabilities/core/actions/src/lib.rs`, `capabilities/abilities/src/casts.rs`,
-`capabilities/abilities/src/abilities_effect.rs`, `capabilities/combat/src/attacks.rs`,
-`capabilities/production/src/trains.rs`, `capabilities/production/src/construction/mod.rs`,
-`docs/design/04-capabilities/actions.md`
-Needs: nothing
-A cooldown cut and a toggle's cooldown reach the player that keeps the cooldown; first, as it is the one defect of the
-partition a player meets in a normal match.
-- [ ] `capabilities/core/actions/src/action_slots/slot_times.rs:422-432`. **Bug, verified.** `cut` writes
-  `time.ready_at` only, while the start check at `:257` also needs `now >= player.ready_at(id)` and `PlayerCooldowns`
-  has no cut: `ctx.cut_cooldown` and `reduce_cooldowns` change nothing for an action with `cooldown_holder = "player"`.
-  Target: `Cooldowns::cut`, `PlayerCooldowns::cut`; `capabilities/abilities/src/abilities_effect.rs:40-44` calls it
-  through `Cooldowns::with` and clones the book only in the arms that read it. Test: in the tests of `Cooldowns`, slots
-  `[K, U, K]` of one kind, `K` player-kept, each ready at tick 30, the player's `K` at 30: `cut(…,
-  SlotSelect::Kind(kind), Cut::By(10 ticks), now = 5)` leaves the slots at `[20, 20, 20]` and the player's `K` at 20,
-  not 10; with `player: None` the slots alone. In `capabilities/capabilities/tests/abilities/timing.rs:852`, after the
-  first unit's cast at tick 0 a cut of 15 ticks on it leaves `ready_at(power) == Tick::new(15)`, and the second unit
-  casts at tick 15 and not at 14.
-- [ ] `capabilities/abilities/src/casts.rs:183`. **Bug.** A toggle turned off calls `times.cool_down(aim.slot, …)`, the
-  unit's slot alone; a cast takes every pipeline field, so a toggle its player keeps lets the player's other units start
-  it at once. Target: `Cooldowns::cool_down` with `CooldownHolder::kept`. Test: in the tests of `Cooldowns`,
-  `cool_down(0, Some(K), Tick 40)` sets slot 0 and the player's `K` to 40; `cool_down(1, None, Tick 40)` leaves the
-  player's.
-- [ ] `capabilities/core/actions/src/action_slots/slot_times.rs:189-217`. `commit` is the one holder-aware writer,
-  beside two that are not. Target: `Cooldowns::commit`; the six callers
-  (`capabilities/abilities/src/casts.rs:409,461,466`, `capabilities/combat/src/attacks.rs:765`,
-  `capabilities/production/src/trains.rs:249`, `capabilities/production/src/construction/mod.rs:237`) build a
-  `Cooldowns`, and the two-arm match at `capabilities/abilities/src/casts.rs:454-467` becomes one `Cooldowns::with`.
-  Test: the existing `a_commit_spends_its_cooldown_a_charge_and_turns_its_toggle_on` moves beside `Cooldowns`, its
-  values unchanged.
-- [ ] `docs/design/04-capabilities/actions.md`, section Cooldown cuts. The document does not say what a cut does to a
-  cooldown its player keeps. Target: one bullet, the decision *A cut reaches the holder of the cooldown*.
-
 ## Batch 13: Progression's totals and restored state
 
 Area: Production, progression and orders. Removes: R1, R7.
@@ -11062,6 +11024,12 @@ Moves and renames alone, last so no other batch edits a file that moves.
   is by the project's rule, and `BountyShare::of_cost` is not `const`, as it narrows through `i64::try_from` where a
   `const fn` would cast. The scripted timer test uses the test mode's rate of 10 ticks a second and its timers
   `every` and `late`: 3 ticks apart and 10 ticks from the start.
+
+- **Batch 12, the cut of a cooldown** (`capabilities/core/actions/src/cooldowns/mod.rs`, `cut.rs`). Built:
+  `Cooldowns::cut` takes no `ActionBook`, and `PlayerCooldowns::cut` takes the test of an action and cuts each time
+  it holds once, as the player's list holds only the actions a player keeps, each once, so the list is the record of
+  who keeps a cooldown and of "once an action". `Cut` has a file of its own, which both the writer and the player's
+  list read, where a `Cut` beside `Cooldowns` made the two modules import each other.
 
 ## Declined
 

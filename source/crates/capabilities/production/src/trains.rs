@@ -5,7 +5,7 @@ use bevy_ecs::query::{Added, Allow, QueryState, Without};
 use bevy_ecs::system::{Local, ParamSet, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{
-    ActionBook, ActionCheck, ActionKind, ActionProgress, ActionSlots, Caster, Payer,
+    ActionBook, ActionCheck, ActionKind, ActionProgress, ActionSlots, Caster, Cooldowns, Payer,
     ProgressIndexes, Purse, SlotCommit, SlotTimes, StartChecked,
 };
 use campfire_common::Tick;
@@ -193,17 +193,14 @@ impl Trains {
                 time: values.windup,
                 paid: u8::try_from(paid.len()).expect("a cost names at most a mode's resources"),
             };
-            times.commit(
-                SlotCommit {
-                    slot: ordered.slot,
-                    now,
-                    ready_at: now.after(values.cooldown),
-                    charges: values.charges,
-                    toggle: None,
-                    player: None,
-                },
-                None,
-            );
+            Cooldowns::of(&mut times, None).commit(SlotCommit {
+                slot: ordered.slot,
+                now,
+                ready_at: now.after(values.cooldown),
+                charges: values.charges,
+                toggle: None,
+                player: None,
+            });
             let pace = paces.of(owner);
             queue.push(queued, paid, now, pace, &mut queues.of(id, entity));
             if let TrainAdmission::Holds { owner, supply } = admission {

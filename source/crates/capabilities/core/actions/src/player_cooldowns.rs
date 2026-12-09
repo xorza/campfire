@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::action_book::ActionBook;
 use crate::cooldown_holder::CooldownHolder;
+use crate::cut::Cut;
 
 /// The first tick each action of a player's cooldown may start again, on its entity, by action,
 /// each once, in order: none held is ready (04-capabilities/actions.md, A power's cooldown may be
@@ -38,6 +39,16 @@ impl PlayerCooldowns {
         match self.0.binary_search_by_key(&action, |held| held.action) {
             Ok(at) => self.0[at].ready_at = ready_at,
             Err(at) => self.0.insert(at, PlayerCooldown { action, ready_at }),
+        }
+    }
+
+    /// Takes `cut` off what is left at `now` of the cooldown of each action `picked` picks; one
+    /// held by none is ready, with nothing to cut.
+    pub(crate) fn cut(&mut self, picked: impl Fn(ActionId) -> bool, cut: Cut, now: Tick) {
+        for held in &mut self.0 {
+            if picked(held.action) {
+                held.ready_at = cut.of(held.ready_at, now);
+            }
         }
     }
 

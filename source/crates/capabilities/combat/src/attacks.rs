@@ -6,9 +6,9 @@ use bevy_ecs::query::{Has, QueryEntityError, With, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{
-    ActionBook, ActionCheck, ActionProgress, ActionSlots, ActionTarget, Caster, InProgress, Payer,
-    ProgressIndexes, Purse, RangeBonus, RangeFit, Reached, Shot, ShotDamage, Shots, SlotAim,
-    SlotCommit, SlotTimes, StartFrom, Stretch, Targets,
+    ActionBook, ActionCheck, ActionProgress, ActionSlots, ActionTarget, Caster, Cooldowns,
+    InProgress, Payer, ProgressIndexes, Purse, RangeBonus, RangeFit, Reached, Shot, ShotDamage,
+    Shots, SlotAim, SlotCommit, SlotTimes, StartFrom, Stretch, Targets,
 };
 use campfire_common::Tick;
 use campfire_declarations::{ById, RoleForm};
@@ -762,17 +762,14 @@ impl Attacks {
                 _ => period,
             };
             let ready_at = started.after(ready);
-            times.commit(
-                SlotCommit {
-                    slot: wielded.slot,
-                    now,
-                    ready_at,
-                    charges: values.charges,
-                    toggle: None,
-                    player: None,
-                },
-                None,
-            );
+            Cooldowns::of(&mut times, None).commit(SlotCommit {
+                slot: wielded.slot,
+                now,
+                ready_at,
+                charges: values.charges,
+                toggle: None,
+                player: None,
+            });
             progress.end(dues);
             if F::PREDICTS {
                 continue;

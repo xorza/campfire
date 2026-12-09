@@ -1,6 +1,6 @@
 use bevy::ecs::system::SystemId;
 use bevy::ecs::world::World;
-use campfire_actions::{SlotCommit, SlotKind};
+use campfire_actions::{Cooldowns, SlotKind};
 use campfire_values::Rank;
 
 use super::*;
@@ -43,17 +43,8 @@ impl Sighting {
     fn tick(&mut self, run: TickRun, tick: u64, ready: u64) -> Vec<ShotSeen> {
         self.world.insert_resource(run);
         self.world.insert_resource(SimTick::new(Tick::new(tick)));
-        self.world.get_mut::<SlotTimes>(self.unit).unwrap().commit(
-            SlotCommit {
-                slot: 0,
-                now: Tick::new(tick),
-                ready_at: Tick::new(ready),
-                charges: None,
-                toggle: None,
-                player: None,
-            },
-            None,
-        );
+        let mut times = self.world.get_mut::<SlotTimes>(self.unit).unwrap();
+        Cooldowns::of(&mut times, None).cool_down(0, None, Tick::new(ready));
         self.world.run_system(self.predicted).unwrap();
         self.world.run_system(self.received).unwrap();
         std::mem::take(&mut self.world.resource_mut::<SeenShots>().0)

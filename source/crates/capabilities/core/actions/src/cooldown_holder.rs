@@ -1,3 +1,4 @@
+use campfire_values::ActionId;
 use serde::{Deserialize, Serialize};
 
 /// Who keeps an action's cooldown: its unit, in its slot, or its unit's player, shared by every
@@ -19,5 +20,13 @@ impl CooldownHolder {
     )]
     pub(crate) const fn is_unit(&self) -> bool {
         matches!(self, Self::Unit)
+    }
+
+    /// `action`, when its player keeps its cooldown.
+    pub const fn kept(self, action: ActionId) -> Option<ActionId> {
+        match self {
+            Self::Unit => None,
+            Self::Player => Some(action),
+        }
     }
 }

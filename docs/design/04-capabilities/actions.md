@@ -34,6 +34,7 @@
 
 - **A cut never ends a wait early.** A cut of a cooldown or a share of one rounds so that no ready tick is earlier than now, as Master Yi's takedowns cut his cooldowns.
 - **A power's cooldown may be its player's.** An action's `cooldown_holder = "player"` keeps its ready tick on its player's entity, shared by every unit of the player that holds the action, and none yet held is ready, as Zero Hour's `SharedSyncedTimer` and OpenRA's `SupportPowerManager` share one timer among a player's buildings, and a purchase readies its power. Refused: each building's own timer, under which a second command center fires twice.
+- **A cut reaches the holder of the cooldown.** A cut of an action its player keeps shortens the player's shared time, once a call however many of the unit's slots hold the action, as well as the unit's slots, and a toggle turned off cools down on its holder; A cut never ends a wait early holds for both times. Refused: refusing `ctx.cut_cooldown` of such an action, which costs each package a branch on who keeps a cooldown; leaving the cut with no effect on the player's time, which a script cannot detect.
 
 ## Kinds
 

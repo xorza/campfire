@@ -1,6 +1,5 @@
-use bevy_ecs::change_detection::Mut;
-use bevy_ecs::world::{EntityWorldMut, World};
-use campfire_actions::{ActionBook, ActionSlots, Cut, SlotSelect, SlotTimes};
+use bevy_ecs::world::World;
+use campfire_actions::{ActionBook, ActionSlots, Cooldowns, Cut, SlotSelect, SlotTimes};
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{SimWorld, StableId};
 use campfire_values::ActionId;
@@ -33,31 +32,29 @@ impl Effect for AbilitiesEffect {
         let Some(entity) = world.entity_of(unit) else {
             return;
         };
-        let book = world.resource::<ActionBook>().clone();
-        let mut held = world.entity_mut(entity);
         match self {
             Self::CutCooldown {
                 slots: select, cut, ..
             } => {
-                let (slots, mut times) = timed(&mut held);
-                times.cut(slots, select, cut, now);
+                Cooldowns::with(world, entity, |slots, mut cooldowns| {
+                    cooldowns.cut(slots, select, cut, now);
+                })
+                .expect("a unit the view held with the ability has slots");
             }
             Self::AddCharge { action, .. } => {
-                let (slots, mut times) = timed(&mut held);
+                let book = world.resource::<ActionBook>().clone();
+                let mut held = world.entity_mut(entity);
+                let (slots, mut times) = held
+                    .get_components_mut::<(&ActionSlots, &mut SlotTimes)>()
+                    .expect("a unit the view held with the ability has slots");
                 times.add_charge(slots, action, &book);
             }
             Self::Learn { slot, .. } => {
-                let slots = held.get_mut::<ActionSlots>();
-                slots
+                world
+                    .get_mut::<ActionSlots>(entity)
                     .expect("a unit the view held the slot of has slots")
                     .learn(slot);
             }
         }
     }
-}
-
-/// The slots and their times of a unit the view held with an ability.
-fn timed<'w>(held: &'w mut EntityWorldMut<'_>) -> (&'w ActionSlots, Mut<'w, SlotTimes>) {
-    held.get_components_mut::<(&ActionSlots, &mut SlotTimes)>()
-        .expect("a unit the view held with the ability has slots")
 }

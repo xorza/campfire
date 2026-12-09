@@ -11,8 +11,8 @@ use bevy_ecs::system::{ResMut, RunSystemOnce};
 use bevy_ecs::world::World;
 use campfire_actions::internals::LooseDues;
 use campfire_actions::{
-    ActionProgress, ActionRange, ActionSlot, ActionSlots, Actions, AttackTarget, InProgress,
-    ProgressDues, SlotKind, SlotTimes, Targets, TimedSlots,
+    ActionProgress, ActionRange, ActionSlot, ActionSlots, Actions, AttackTarget, Cooldowns,
+    InProgress, ProgressDues, SlotKind, SlotTimes, Targets, TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
@@ -1046,7 +1046,7 @@ fn every_combat_type_is_state_and_restores() {
         progress.set_attack_target(Some(AttackTarget::ordered(doomed)), &mut loose.dues());
         progress.schedule_attack(0, Tick::new(resolves_at), &mut loose.dues());
         let mut times = restored.part::<SlotTimes>(fighter).clone();
-        times.cool_down(0, Tick::new(ready_at));
+        Cooldowns::of(&mut times, None).cool_down(0, None, Tick::new(ready_at));
         let checked = slots.check(&restored, entity) && progress.check_against(&slots, &restored);
         Binary::decodes_again(&progress) && checked && Binary::decodes_again(&times)
     };

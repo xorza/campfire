@@ -6,7 +6,7 @@ use bevy_ecs::world::Mut;
 use campfire_abilities::internals::MANA;
 use campfire_abilities::*;
 use campfire_actions::{
-    ActionData, ActionKeys, ActionRange, ActionSlots, ActionTarget, Actions, EffectTo,
+    ActionData, ActionKeys, ActionRange, ActionSlots, ActionTarget, Actions, Cooldowns, EffectTo,
     ListedEffect, RangeField, SlotKind, SlotTimes, Targeting, TimedSlots,
 };
 use campfire_capabilities::internals::*;
@@ -94,9 +94,8 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     // not only as the cooldown ends, though the times kept the change tick they had then.
     game.entity_mut(entity).insert(Unpredicted);
     let now = game.now();
-    game.get_mut::<SlotTimes>(entity)
-        .unwrap()
-        .cool_down(0, now.after(Ticks::new(100)));
+    let mut times = game.get_mut::<SlotTimes>(entity).unwrap();
+    Cooldowns::of(&mut times, None).cool_down(0, None, now.after(Ticks::new(100)));
     game.step();
     assert_eq!(shield(&game), Some(Num::int(100)));
     game.entity_mut(entity).remove::<Unpredicted>();
@@ -188,8 +187,9 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     let now = game.now();
     {
         let mut times = game.get_mut::<SlotTimes>(entity).unwrap();
-        times.cool_down(0, now.after(Ticks::new(10)));
-        times.cool_down(1, now.after(Ticks::new(50)));
+        let mut cooldowns = Cooldowns::of(&mut times, None);
+        cooldowns.cool_down(0, None, now.after(Ticks::new(10)));
+        cooldowns.cool_down(1, None, now.after(Ticks::new(50)));
     }
     game.step();
     assert!(!held(&game, guard) && !held(&game, ward));

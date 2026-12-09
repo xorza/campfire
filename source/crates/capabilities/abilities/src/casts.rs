@@ -10,9 +10,10 @@ use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::{Mut, World};
 use campfire_actions::{
     ActionBook, ActionCall, ActionCheck, ActionKind, ActionProgress, ActionSlots, ActionTarget,
-    CastSpends, Caster, CheckedAction, EffectListBook, InProgress, ListCall, ListHook, ListsOf,
-    OnResolve, OrderPhase, PlayerCooldowns, ProgressDues, ProgressIndexes, Purse, RangeFit,
-    ResolveKind, ResolvedCast, SlotCommit, SlotTimes, StartChecked, StartFrom, Targets, UseGroup,
+    CastSpends, Caster, CheckedAction, Cooldowns, EffectListBook, InProgress, ListCall, ListHook,
+    ListsOf, OnResolve, OrderPhase, PlayerCooldowns, ProgressDues, ProgressIndexes, Purse,
+    RangeFit, ResolveKind, ResolvedCast, SlotCommit, SlotTimes, StartChecked, StartFrom, Targets,
+    UseGroup,
 };
 use campfire_common::{PlayerSlot, Tick, Ticks};
 use campfire_deliveries::{Deliverers, Delivering, Launcher};
@@ -84,7 +85,7 @@ impl Casts {
         (tick, rng): (Res<'_, SimTick>, Res<'_, SimRng>),
         book: Res<'_, ActionBook>,
         (resources, life): (PlayerRows<'_, '_, PlayerResources>, Res<'_, PoolBook>),
-        cooldowns: PlayerRows<'_, '_, PlayerCooldowns>,
+        mut cooldowns: PlayerRowsMut<'_, '_, PlayerCooldowns>,
         targets: Targets<'_, '_>,
         mut units: Query<
             '_,
@@ -154,11 +155,13 @@ impl Casts {
                 .expect("an order of a slot the unit has");
             let approached = phase == OrderPhase::Approaching;
             // An item sold in the tick of its order leaves its slot with no action to start.
-            let Some(action) = slot.action else {
+            let Some(slot_action) = slot.action else {
                 Self::drop_cast(&mut progress, walk.as_mut(), approached, dues);
                 continue;
             };
-            let action = book.get(action).expect("a slot's action is in the book");
+            let action = book
+                .get(slot_action)
+                .expect("a slot's action is in the book");
             if !matches!(
                 action.kind,
                 ActionKind::Cast | ActionKind::Use | ActionKind::Enter
@@ -180,7 +183,12 @@ impl Casts {
                 if now >= time.ready_at {
                     times.toggle_off(aim.slot);
                     let rank = slot.rank.expect("a slot whose toggle is on is learned");
-                    times.cool_down(aim.slot, now.after(action.values(rank).cooldown));
+                    let player = cooldowns.of_mut(owner).map(Mut::into_inner);
+                    Cooldowns::of(&mut times, player).cool_down(
+                        aim.slot,
+                        action.cooldown_holder.kept(slot_action),
+                        now.after(action.values(rank).cooldown),
+                    );
                 }
                 progress.end(dues);
                 continue;
@@ -405,11 +413,8 @@ impl Casts {
             });
             progress.complete_cast(slots, now, resolved.as_ref(), dues);
             if let Some(resolved) = &resolved {
-                let player = cooldowns.of_mut(owner);
-                times.commit(
-                    SlotCommit::cast(resolved, now, second),
-                    player.map(Mut::into_inner),
-                );
+                let player = cooldowns.of_mut(owner).map(Mut::into_inner);
+                Cooldowns::of(&mut times, player).commit(SlotCommit::cast(resolved, now, second));
             }
         }
     }
@@ -447,24 +452,9 @@ impl Casts {
             progress.complete_cast(slots, now, resolved.as_ref(), dues);
         });
         if let Some(resolved) = &resolved {
-            let owner = world.get::<Owner>(entity).map(|owner| owner.player_slot());
-            let player = owner.and_then(|owner| world.player_entity(owner));
-            let player = player.filter(|&player| world.get::<PlayerCooldowns>(player).is_some());
             let commit = SlotCommit::cast(resolved, now, second);
-            match player {
-                Some(player) => {
-                    let [mut unit, mut player] = world.entity_mut([entity, player]);
-                    let mut times = unit
-                        .get_mut::<SlotTimes>()
-                        .expect("a caster has slot times");
-                    let held = player.get_mut::<PlayerCooldowns>();
-                    times.commit(commit, held.map(Mut::into_inner));
-                }
-                None => world
-                    .get_mut::<SlotTimes>(entity)
-                    .expect("a caster has slot times")
-                    .commit(commit, None),
-            }
+            Cooldowns::with(world, entity, |_, mut cooldowns| cooldowns.commit(commit))
+                .expect("a caster has slot times");
             CastSpends::spend(world, entity, resolved.call.aim.slot);
         }
     }

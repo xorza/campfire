@@ -849,7 +849,7 @@ fn a_channel_with_no_end_pays_by_its_level_until_an_order_waits_out_its_wind_dow
 }
 
 #[test]
-fn a_cooldown_its_player_keeps_is_shared_by_its_units_alone_and_a_restore_keeps_it() {
+fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_and_a_toggle() {
     // Power: a cooldown of 1000 ms, 30 ticks, its player's, at 10 mana a cast. Player 0's two
     // casters share it, and player 1's caster has its own: in tick 0 the first of player 0 casts,
     // in tick 1 its second may not and player 1's may, and in tick 30 player 0's second may.
@@ -874,6 +874,28 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_alone_and_a_restore_keeps_
         &power,
         "fn on_resolve(ctx, caster, target) {}",
     );
+    // Trim takes 500 ms, 15 ticks, off its caster's Power; Aura is a toggle at no cost, its
+    // cooldown of 1000 ms its player's too.
+    let plain = ActionData {
+        keys: ActionKeys {
+            script: Some(PackagePath::parse("cast.rhai").unwrap()),
+            ..ActionData::of(Targeting::None, CastData::default()).keys
+        },
+        ..ActionData::of(Targeting::None, CastData::default())
+    };
+    let trim = r#"fn on_resolve(ctx, caster, target) { ctx.cut_cooldown(caster, "power", 500); }"#;
+    let trim = Abilities::load(&mut game, "trim", &plain, trim);
+    let aura = ActionData {
+        keys: ActionKeys {
+            toggle: Some(Toggle::CostPerSecond(BTreeMap::new())),
+            cooldown_ms: Some(Ranked::One(int(1000))),
+            cooldown_holder: CooldownHolder::Player,
+            ..plain.clone().keys
+        },
+        ..plain
+    };
+    let idle = "fn on_resolve(ctx, caster, target) {}";
+    let aura = Abilities::load(&mut game, "aura", &aura, idle);
     for player_slot in [0, 1] {
         let player = game.player_entity(PlayerSlot::new(player_slot)).unwrap();
         game.entity_mut(player).insert(PlayerCooldowns::default());
@@ -882,7 +904,9 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_alone_and_a_restore_keeps_
         Spawn::named(game, "caster", (x, 0, 0))
             .parts((
                 Owner::new(PlayerSlot::new(player_slot)),
-                TimedSlots::new(ActionSlots::new([(power, SlotKind::new(0), Rank::new(1))])),
+                TimedSlots::new(ActionSlots::new(
+                    [power, trim, aura].map(|action| (action, SlotKind::new(0), Rank::new(1))),
+                )),
             ))
             .place(game)
     };
@@ -913,4 +937,39 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_alone_and_a_restore_keeps_
     game.entity_mut(player).insert(PlayerCooldowns::default());
     game.restore_in_place(&snapshot).unwrap();
     assert_eq!(held(&game), kept);
+    // Tick 31: the first's Trim cuts 15 ticks off the 29 left of the player's Power, which the
+    // second's cast started, to tick 45: in tick 44 the first may not cast it, in tick 45 it does.
+    let order = |game: &mut Match, unit, slot| {
+        ProgressDues::change_unit(game, unit, |progress, dues| {
+            progress.order(slot, ActionTarget::None, dues);
+        });
+        game.step();
+    };
+    assert_eq!(game.now(), Tick::new(31));
+    order(&mut game, first, 1);
+    assert_eq!(held(&game).ready_at(power), Tick::new(45));
+    game.run_until(44);
+    Abilities::cast(&mut game, first, ActionTarget::None);
+    assert_eq!(mana(&game), [90, 90, 90]);
+    Abilities::cast(&mut game, first, ActionTarget::None);
+    assert_eq!(mana(&game), [80, 90, 90]);
+    assert_eq!(held(&game).ready_at(power), Tick::new(75));
+    // Tick 46: the first turns Aura on, which cools down to tick 76 for its player. Turned off
+    // in tick 76, it cools down again, to tick 106, for the player too: the second may not turn
+    // it on in tick 77, and does in tick 106, to pay from a second on.
+    let aura_on = |game: &Match, unit| game.part::<SlotTimes>(unit).slot(2).unwrap().toggle;
+    order(&mut game, first, 2);
+    assert_eq!(aura_on(&game, first), Some(Tick::new(76)));
+    assert_eq!(held(&game).ready_at(aura), Tick::new(76));
+    game.run_until(76);
+    order(&mut game, first, 2);
+    assert_eq!(aura_on(&game, first), None);
+    assert_eq!(held(&game).ready_at(aura), Tick::new(106));
+    order(&mut game, second, 2);
+    assert_eq!(aura_on(&game, second), None);
+    game.run_until(106);
+    order(&mut game, second, 2);
+    assert_eq!(aura_on(&game, second), Some(Tick::new(136)));
+    assert_eq!(held(&game).ready_at(aura), Tick::new(136));
+    assert_eq!(Abilities::failed_calls(&mut game), []);
 }

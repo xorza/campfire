@@ -3,7 +3,9 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Added, QueryState, Without};
 use bevy_ecs::system::{Commands, Local, ParamSet, Query, Res, ResMut, SystemState};
 use bevy_ecs::world::{EntityMut, World};
-use campfire_actions::{ActionBook, ActionKind, ActionSlots, Payer, SlotCommit, SlotTimes};
+use campfire_actions::{
+    ActionBook, ActionKind, ActionSlots, Cooldowns, Payer, SlotCommit, SlotTimes,
+};
 use campfire_common::Tick;
 use campfire_declarations::{ById, RoleForm};
 use campfire_geometry::Placed;
@@ -234,17 +236,14 @@ impl Construction {
         let mut times = world
             .get_mut::<SlotTimes>(entity)
             .expect("a builder has slot times");
-        times.commit(
-            SlotCommit {
-                slot: order.slot,
-                now,
-                ready_at: now.after(start.cooldown),
-                charges: start.charges,
-                toggle: None,
-                player: None,
-            },
-            None,
-        );
+        Cooldowns::of(&mut times, None).commit(SlotCommit {
+            slot: order.slot,
+            now,
+            ready_at: now.after(start.cooldown),
+            charges: start.charges,
+            toggle: None,
+            player: None,
+        });
         // The site is the server's, which a client predicts no spawn of: the order ends, so the
         // build starts once, and the server's, turned to the site, comes back by replication.
         if F::PREDICTS {
