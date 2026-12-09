@@ -7310,45 +7310,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 11: A mode's timers, bounty and holders hold against scripts and data
-
-Area: The mode and the capabilities facade. Removes: R1, R2.
-
-Files: `capabilities/mode/src/timers.rs`, `mode_hooks.rs`, `bounty_share.rs`, `bounty_book.rs`, `victory.rs`,
-`sim/math/src/num/mod.rs`, `session/runner/tests/mode/start.rs`, `match_end.rs`
-Needs: nothing
-Stops a package script from crashing or corrupting the sim; first, as its first item is the one verified bug.
-- [ ] `capabilities/mode/src/mode_hooks.rs:191-203`, `capabilities/mode/src/timers.rs:87-101`. **Bug, verified.**
-  `run_timers` runs a due timer's `on_timer`, whose effects apply inside the call, then `Timers::fire()` pops the
-  last timer. A script that calls `ctx.cancel_timer(name)` for the running timer removed it already, so `fire()`
-  pops another timer, dropped unanswered or set again though never due, or panics on
-  `expect("a timer fires once due")` when none is left. Target: `Firing`, `Timer::firing`, `Timers::fire(firing)`;
-  `fire_timers` passes each due timer's own `Firing`. Test: a unit test of `Timers` beside it, with A set at tick
-  0 `after` 3 ticks `every` 3 and B `after` 30 ticks once: at tick 3, `due` is A; after `cancel` of A then
-  `fire(firing of A)`, `due(Tick 3)` is none and `due(Tick 30)` is B; with A alone, the same steps leave no timer
-  and do not panic; `cancel` of A, a new `set` of A at tick 3 and `fire(old firing)` leave one A due at tick 6;
-  with no cancel, `fire` leaves A due at tick 6. In `start.rs`, a mode whose `on_match_start` calls
-  `ctx.every("tick", 100)` and `ctx.after("late", 1000)` and whose `on_timer` counts `tick` and cancels it at the
-  third, both names declared by the mode: at 30 ticks a second `tick` runs three times, 3 ticks apart, and never
-  after its cancel, and `late` runs once, 30 ticks after the start's call, by the ticks the neighbouring timer
-  test derives.
-- [ ] `capabilities/mode/src/bounty_book.rs:173`, `capabilities/mode/src/mode_api.rs:888-896`. **Bug.**
-  `share.checked_mul_int(i64::from(cost)).map(Num::ceil)` is `None` once `share × cost` passes 2^39, and the death
-  then pays nothing; `set_bounty_share` bounds the share only below. 04-capabilities/games.md, *A gain stops at the
-  most an amount holds* refuses a gain lost whole. Target: `BountyShare::of_cost`, `Num::mul_int_ceil`. Test: a
-  unit test of `of_cost`: share 0.5 of cost 3 is 2; share 600 of cost 1,000,000,000 is 600,000,000,000, where the
-  code pays nothing today; `Num::MAX` of `u32::MAX` is `i64::MAX`; share 0 of any cost is 0. `mul_int_ceil` joins
-  the nearby test of `checked_mul_int` with −0.5 × 3 = −1 and `Num::MAX` × `i64::MAX` exact in `i128`.
-- [ ] `capabilities/mode/src/victory.rs:104-106,111-127,156-161,199-204`. **(suspected)** `count` dedups by player
-  slot and team, and the holders are its slots, so a slot with living units of the tag on two teams is listed
-  twice, a list `Deserialize` refuses; no path that gives one owner two teams was found, as a spawn and a
-  container's change of side set both together. First step, the test, in
-  `session/runner/tests/mode/match_end.rs`: a match with a `[victory]` in which slot 0 owns two living units of
-  the counted tag, spawned by the units fixture `Spawn::of(…).team(…).owner(…)` on teams 0 and 1; after
-  `Victory::start`,
-  `VictoryHolders` is `[0]` and decodes again from its own bytes, where today it is `[0, 0]` and does not. Target:
-  `Victory::holders`, `VictoryHolders::new`.
-
 ## Batch 12: Cooldowns through one writer
 
 Area: Actions and value types. Removes: R4, R2.
@@ -11095,6 +11056,12 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 10, the fake games** (`apps/mcp/src/fake_games.rs`). Built: the games the tests start are an enum one test
   of `game_client` plays by the name among its arguments, where a test each would be a file of tests that reads
   nothing of its crate, which the rule of test homes sends to `campfire-console`.
+
+- **Batch 11, the holders and the share** (`capabilities/mode/src/victory.rs`, `bounty_share.rs`). Built: the
+  target's `Victory::holders` is the free function `holders`, as a function with no receiver that constructs nothing
+  is by the project's rule, and `BountyShare::of_cost` is not `const`, as it narrows through `i64::try_from` where a
+  `const fn` would cast. The scripted timer test uses the test mode's rate of 10 ticks a second and its timers
+  `every` and `late`: 3 ticks apart and 10 ticks from the start.
 
 ## Declined
 

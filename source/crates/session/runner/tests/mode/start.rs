@@ -514,3 +514,43 @@ fn on_input(ctx, player, name, value) {
     assert_eq!(Mode::field(&game, "seen"), StateValue::Int(5));
     assert!(game.resource::<Timers>().due(Tick::new(u64::MAX)).is_none());
 }
+
+#[test]
+fn a_timer_its_own_call_cancels_ends_alone() {
+    // `every` repeats each 3 ticks, and `late` is due once, 10 ticks from the start; the third
+    // call of `every` cancels it, as the last timer of the list is `late`.
+    let script = r#"
+fn on_match_start(ctx) {
+    ctx.every("every", 300);
+    ctx.after("late", 1000);
+}
+
+fn on_timer(ctx, name, data) {
+    if name == "every" {
+        ctx.state.count += 1;
+        if ctx.state.count == 3 {
+            ctx.cancel_timer("every");
+        }
+    } else {
+        ctx.state.seen += 1;
+    }
+}
+"#;
+    let mut game = mode_match(script, ScriptLimits::ROOMY);
+    // A timer due n ticks from the start fires at the end of tick n − 1, as the timers of the
+    // test before: `every` at the ends of ticks 2, 5 and 8 and never after its cancel, and
+    // `late` once, at the end of tick 9.
+    let mut ran = Vec::new();
+    for _ in 0..13 {
+        Mode::tick_inputs(&mut game, &[]);
+        ran.push(["count", "seen"].map(|name| Mode::field(&game, name)));
+    }
+    let every = [0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3];
+    let late = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1];
+    let expected: Vec<_> = (every.into_iter().zip(late))
+        .map(|(count, seen)| [count, seen].map(StateValue::Int))
+        .collect();
+    assert_eq!(ran, expected);
+    assert_eq!(Mode::failures(&mut game), []);
+    assert!(game.resource::<Timers>().due(Tick::new(u64::MAX)).is_none());
+}

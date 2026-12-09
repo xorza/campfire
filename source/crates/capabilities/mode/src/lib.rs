@@ -167,7 +167,7 @@ pub use crate::saves_data::{SaveBy, SavesData};
 pub use crate::team_data::TeamData;
 pub use crate::team_manifest::TeamManifest;
 pub use crate::timer_id::TimerId;
-pub use crate::timers::{Timer, TimerStart, Timers};
+pub use crate::timers::{Firing, Timer, TimerStart, Timers};
 pub use crate::unanswered_player_slot_events::UnansweredPlayerSlotEvents;
 pub use crate::victory::{VictoryBook, VictoryHolders};
 pub use crate::victory_data::{Defeat, VictoryData};

@@ -1,6 +1,7 @@
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::ResMut;
 use bevy_ecs::world::Mut;
+use campfire_codec::Binary;
 use campfire_combat::CombatRefusal;
 use campfire_common::Tick;
 use campfire_script::CapabilityRefusal;
@@ -275,4 +276,27 @@ fn a_bounty_share_is_0_or_more_and_of_a_mode_of_a_bounty() {
         start("num(1) / 2"),
         FailureKind::Api(ModeRefusal::NoBounty.refused())
     );
+}
+
+#[test]
+fn a_player_whose_units_are_on_two_teams_holds_once() {
+    // A mode whose victory counts grunts, and player slot 0 with a living grunt on each of two
+    // teams as the match starts.
+    let mut tree = mode_packages(SCRIPT);
+    tree.edit(DATA, Edit::Append("[victory]\ncounts = \"grunt\"\n"));
+    let mut game = installed(&tree, ScriptLimits::ROOMY);
+    for team in [0, 1] {
+        Spawn::named(&game, "grunt", (20, 0, 20))
+            .team(Team::new(team))
+            .owner(PlayerSlot::new(0))
+            .place(&mut game);
+    }
+    Mode::start_held(&mut game).unwrap();
+    // The list holds the slot once, so it decodes again, where a slot twice does not.
+    let holders = game.resource::<VictoryHolders>();
+    let once = vec![PlayerSlot::new(0)];
+    assert_eq!(Binary::encode(holders), Binary::encode(&once));
+    assert!(Binary::decodes_again(holders));
+    let twice = Binary::encode(&vec![PlayerSlot::new(0); 2]);
+    assert!(Binary::decode::<VictoryHolders>(&twice).is_err());
 }

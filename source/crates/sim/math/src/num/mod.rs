@@ -253,6 +253,11 @@ impl Num {
         }
     }
 
+    /// `⌈self × rhs⌉` as a whole number, exact: the product of 64 bits by 64 bits fits 128.
+    pub const fn mul_int_ceil(self, rhs: i64) -> i128 {
+        Rounding::Ceiling.shift_right(self.0 as i128 * rhs as i128, Self::FRAC_BITS)
+    }
+
     /// `self ÷ rhs` for a whole `rhs`, rounded once by `rounding`; `None` for a divisor of 0 or
     /// a result that does not fit.
     pub fn checked_div_int(self, rhs: i64, rounding: Rounding) -> Option<Self> {

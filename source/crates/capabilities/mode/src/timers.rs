@@ -36,6 +36,11 @@ pub struct Timer {
     pub data: Option<StateValue>,
 }
 
+/// Which timer a call runs for: its number among all the match set, which no other timer takes.
+/// Not state: it lives for the one call (03-game-scripting.md, A timer fires by its own number).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Firing(u64);
+
 /// A timer a call sets: the place in the mode's list of the call's script, the name and data its
 /// `on_timer` receives, the ticks until it is first due, and its period, when it repeats.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +51,13 @@ pub struct TimerStart {
     pub every: Option<Ticks>,
     /// `None` for `()`.
     pub data: Option<StateValue>,
+}
+
+impl Timer {
+    /// What names this timer to `Timers::fire`.
+    pub const fn firing(&self) -> Firing {
+        Firing(self.seq)
+    }
 }
 
 impl Timers {
@@ -89,9 +101,17 @@ impl Timers {
             .retain(|timer| (timer.script, timer.name) != (script, name));
     }
 
-    /// Ends the earliest timer, which sets itself again when it repeats.
-    pub fn fire(&mut self) {
-        let mut timer = self.timers.pop().expect("a timer fires once due");
+    /// Ends the timer `firing` names once its call ran, and sets it again when it repeats;
+    /// nothing for a timer its own call cancelled. A timer its call left set is still the
+    /// earliest: a call sets timers due now or later, which go before those due with them.
+    pub fn fire(&mut self, firing: Firing) {
+        let Some(mut timer) = self.timers.pop_if(|timer| timer.seq == firing.0) else {
+            debug_assert!(
+                self.timers.iter().all(|timer| timer.seq != firing.0),
+                "a timer its call left set is the earliest"
+            );
+            return;
+        };
         if let Some(every) = timer.every {
             timer.due = timer.due.after(every);
             timer.seq = self.next_seq;
@@ -139,5 +159,70 @@ pub(crate) mod internals {
         pub const fn next_seq_mut(&mut self) -> &mut u64 {
             &mut self.next_seq
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The timer `name` a call of tick `now` sets, due `after` ticks on.
+    fn set(timers: &mut Timers, now: u64, name: TimerId, after: u64, every: Option<u64>) {
+        let start = TimerStart {
+            script: ListPlace::FIRST,
+            name,
+            after: Ticks::new(after),
+            every: every.map(Ticks::new),
+            data: None,
+        };
+        timers.set(Tick::new(now), start);
+    }
+
+    /// The name and the due tick of each timer, the earliest first.
+    fn held(timers: &Timers) -> Vec<(TimerId, u64)> {
+        (timers.timers.iter().rev())
+            .map(|timer| (timer.name, timer.due.get()))
+            .collect()
+    }
+
+    #[test]
+    fn a_timer_fires_by_its_own_number_whatever_its_call_did() {
+        // A repeats every 3 ticks from tick 3, and B is due once at tick 30.
+        let [a, b] = [0, 1].map(TimerId::at);
+        let mut timers = Timers::default();
+        set(&mut timers, 0, a, 3, Some(3));
+        set(&mut timers, 0, b, 30, None);
+        assert!(timers.due(Tick::new(2)).is_none());
+        let firing = timers.due(Tick::new(3)).unwrap().firing();
+        assert_eq!(timers.due(Tick::new(3)).unwrap().name, a);
+
+        // With no cancel, its fire sets it again a period on.
+        let mut fired = timers.clone();
+        fired.fire(firing);
+        assert_eq!(held(&fired), [(a, 6), (b, 30)]);
+
+        // Its own call cancelled it: its fire ends no other timer.
+        let mut cancelled = timers.clone();
+        cancelled.cancel(ListPlace::FIRST, a);
+        cancelled.fire(firing);
+        assert_eq!(held(&cancelled), [(b, 30)]);
+        assert!(cancelled.due(Tick::new(3)).is_none());
+        assert_eq!(cancelled.due(Tick::new(30)).unwrap().name, b);
+
+        // Its call cancelled it and set it again: the new timer is another, which stays.
+        let mut set_again = timers.clone();
+        set_again.cancel(ListPlace::FIRST, a);
+        set(&mut set_again, 3, a, 3, Some(3));
+        set_again.fire(firing);
+        assert_eq!(held(&set_again), [(a, 6), (b, 30)]);
+
+        // The only timer, cancelled by its call, leaves none, where a pop of the last had none
+        // to take.
+        let mut alone = Timers::default();
+        set(&mut alone, 0, a, 3, Some(3));
+        let firing = alone.due(Tick::new(3)).unwrap().firing();
+        alone.cancel(ListPlace::FIRST, a);
+        alone.fire(firing);
+        assert_eq!(held(&alone), []);
     }
 }

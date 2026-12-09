@@ -247,6 +247,17 @@ fn int_operands() {
     // 1.5 · 3 = 4.5 exactly; ε/2 ties to 0, 3ε/2 and 5ε/2 tie to 2ε.
     assert_eq!(n(ONE + HALF) * 3, n(4 * ONE + HALF));
     assert_eq!(Num::MAX.checked_mul_int(2), None);
+    // A product's ceiling is whole and exact past what a `Num` holds: 0.5 · 3 = 1.5 up to 2,
+    // −0.5 · 3 = −1.5 up to −1, a whole product itself, and (2⁶³ − 1)² ÷ 2²⁴, 2¹⁰² − 2⁴⁰ and a
+    // bit, up to the next.
+    assert_eq!(n(HALF).mul_int_ceil(3), 2);
+    assert_eq!(n(-HALF).mul_int_ceil(3), -1);
+    assert_eq!(n(3 * ONE).mul_int_ceil(-4), -12);
+    assert_eq!(Num::ZERO.mul_int_ceil(i64::MAX), 0);
+    assert_eq!(
+        Num::MAX.mul_int_ceil(i64::MAX),
+        (1_i128 << 102) - (1 << 40) + 1
+    );
     assert_eq!(n(1) / 2, n(0));
     assert_eq!(n(3) / 2, n(2));
     assert_eq!(n(5) / 2, n(2));

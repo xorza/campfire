@@ -13,7 +13,7 @@ use campfire_sim::{SimTick, TickInputs, UnreadCause, UnreadCommands};
 use crate::calls::Calls;
 use crate::mode_input::{InputValue, ModeInput};
 use crate::timer_id::TimerId;
-use crate::timers::Timers;
+use crate::timers::{Timer, Timers};
 
 /// One mode input of the tick: its player's player slot, and its body in the scratch buffer.
 #[derive(Debug)]
@@ -196,11 +196,13 @@ impl ModeHooks {
                     .as_ref()
                     .map_or(ScriptValue::UNIT, |data| data.to_value(call.ctx.view()));
                 let script = timer.script;
+                let firing = timer.firing();
                 let args = |ctx: &Ctx| (ctx.clone(), IdName::new(name.clone()), data.clone());
                 if call.answer_in::<OnTimer>(script, args).is_break() {
                     break;
                 }
-                call.batch.world().resource_mut::<Timers>().fire();
+                // The call's effects applied within it, a cancel of this timer among them.
+                call.batch.world().resource_mut::<Timers>().fire(firing);
             }
         });
     }
@@ -210,8 +212,8 @@ impl ModeHooks {
     pub(super) fn fire_timers(mut timers: ResMut<'_, Timers>, tick: Res<'_, SimTick>) {
         let now = tick.end();
         // A write marks the timers changed, so a tick with none due writes nothing.
-        while timers.due(now).is_some() {
-            timers.fire();
+        while let Some(firing) = timers.due(now).map(Timer::firing) {
+            timers.fire(firing);
         }
     }
 

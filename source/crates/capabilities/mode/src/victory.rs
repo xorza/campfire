@@ -102,8 +102,8 @@ impl Victory {
         let mut units = world.query_filtered::<LivingUnit, NotDead>();
         let mut holding = Vec::new();
         Self::count(world, &mut units, counts, &mut holding);
-        let player_slots = holding.iter().map(|holds| holds.player_slot).collect();
-        world.insert_resource(VictoryHolders(player_slots));
+        let holders = VictoryHolders::new(holders(&holding).collect());
+        world.insert_resource(holders.expect("the slots of sorted runs ascend, each once"));
     }
 
     /// The players that hold a living unit of `counts`, each with its team, into `holding`, by
@@ -144,20 +144,21 @@ impl Victory {
         let Self { counts, defeat } = victory.expect("the pass installs with a victory");
         Self::count(world, &mut units, counts, &mut holding);
         let held = |player_slot| holding.iter().any(|holds| holds.player_slot == player_slot);
-        let holders = world.resource::<VictoryHolders>();
+        let held_before = world.resource::<VictoryHolders>();
         fallen.clear();
         fallen.extend(
-            holders
+            held_before
                 .0
                 .iter()
                 .copied()
                 .filter(|&player_slot| !held(player_slot)),
         );
-        let now = holding.iter().map(|holds| holds.player_slot);
-        if !holders.0.iter().copied().eq(now.clone()) {
-            let mut holders = world.resource_mut::<VictoryHolders>();
-            holders.0.clear();
-            holders.0.extend(now);
+        let now = holders(&holding);
+        if !held_before.0.iter().copied().eq(now.clone()) {
+            let mut held_now = world.resource_mut::<VictoryHolders>();
+            held_now.0.clear();
+            held_now.0.extend(now);
+            debug_assert!(ascend(&held_now.0), "the slots of sorted runs ascend");
         }
         if fallen.is_empty() {
             return;
@@ -195,14 +196,31 @@ impl Victory {
     }
 }
 
+/// The player slots of `holding`, which is sorted: each slot once, whatever teams its units are
+/// on (04-capabilities/games.md, The holders are listed once a player slot).
+fn holders(holding: &[Holding]) -> impl Iterator<Item = PlayerSlot> + Clone {
+    holding
+        .chunk_by(|a, b| a.player_slot == b.player_slot)
+        .map(|of_slot| of_slot[0].player_slot)
+}
+
+impl VictoryHolders {
+    /// The holders `player_slots` list; none unless they ascend, each once.
+    fn new(player_slots: Vec<PlayerSlot>) -> Option<Self> {
+        ascend(&player_slots).then_some(Self(player_slots))
+    }
+}
+
+/// Whether `player_slots` ascend, each once.
+fn ascend(player_slots: &[PlayerSlot]) -> bool {
+    player_slots.is_sorted_by(|a, b| a < b)
+}
+
 /// A snapshot is untrusted, so player slots out of order or twice fail to decode.
 impl<'de> Deserialize<'de> for VictoryHolders {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let player_slots = Vec::<PlayerSlot>::deserialize(deserializer)?;
-        if !player_slots.is_sorted_by(|a, b| a < b) {
-            return Err(D::Error::custom("player slots in order, each once"));
-        }
-        Ok(Self(player_slots))
+        Self::new(player_slots).ok_or_else(|| D::Error::custom("player slots in order, each once"))
     }
 }
 
