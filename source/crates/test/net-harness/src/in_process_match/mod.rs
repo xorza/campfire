@@ -13,8 +13,8 @@ use campfire_harness::HashTrail;
 use campfire_host::internals::SimClientWorldInternals;
 use campfire_host::internals::TickHashes;
 use campfire_host::{
-    ClientDir, JoinState, MatchClock, MatchConsole, Os, Pace, PlannedBot, ServerBots, ServerDir,
-    ServerSetup, SessionDir, UnixClock,
+    ClientDir, JoinState, MatchConsole, Os, Pace, PlannedBot, ServerBots, ServerDir, ServerSetup,
+    SessionDir, UnixClock,
 };
 use campfire_log::internals::LogCheck;
 use campfire_net::internals::SimServerWorldInternals;
@@ -365,10 +365,7 @@ impl InProcessMatch {
     /// client `client-<index>` in it, where it writes its receipts.
     pub fn keep_data(&mut self, dir: PathBuf) {
         assert!(
-            !self
-                .stepper
-                .server_world()
-                .contains_resource::<MatchClock>(),
+            self.stepper.server_world().match_clock().is_none(),
             "a server keeps its data from before the match"
         );
         for client in 0..self.stepper.client_count() {
@@ -423,9 +420,7 @@ impl InProcessMatch {
         self.lay_out_links();
         self.stepper.frame(AppId::Server);
         assert!(
-            self.stepper
-                .server_world()
-                .contains_resource::<MatchClock>(),
+            self.stepper.server_world().match_clock().is_some(),
             "the session restores in the server's first frame"
         );
     }
@@ -448,10 +443,7 @@ impl InProcessMatch {
                 let state = self.stepper.client_world(client).resource::<JoinState>();
                 state.playing_clock().is_some() || state.watching_clock().is_some()
             };
-            if self
-                .stepper
-                .server_world()
-                .contains_resource::<MatchClock>()
+            if self.stepper.server_world().match_clock().is_some()
                 && (0..self.stepper.client_count()).all(playing)
             {
                 return;

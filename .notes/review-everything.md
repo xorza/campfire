@@ -7311,71 +7311,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 18: Server session state
-
-Area: Networking. Removes: R2, R3, R4, R7.
-
-Files:
-`network/net/src/sim_server/{mod,offering,door,replay_door,lobby,spectators,server_match,pending_restore,pending_replay,sim_server_world,receipts,server_console}`,
-new `seat.rs`, `server_session.rs`, `admission.rs`;
-`session/host/src/{server/player_link,server/player_slots,server/server_phase,match_clock,messages/offer}.rs`,
-`docs/design/08-sessions.md`
-Needs: nothing
-(`SessionOffer` goes by reference through `MultiMessageSender` until *One send route for messages* renames it.)
-- [ ] `session/host/src/match_clock.rs:63-66`, `session/host/src/client/join_state/mod.rs:433-503`,
-  `base/common/src/tick.rs:31-33`, `network/net/src/sim_client/mod.rs:801`. **Bug, verified.** `MatchClock`
-  derives `Deserialize` unchecked and `sim_tick` adds through `expect("tick numbers exhausted")`: a server that
-  sends `MatchStart { clock: MatchClock { start: 0, first: Tick(u64::MAX) } }` aborts each client at its first fixed
-  tick. Target: `MatchClock::new`, `Deserialize` through it; `JoinState::start` refuses a `player_slot` or `team`
-  outside the answered terms with a `Loss` case. Tests: the clock at `u64::MAX − u32::MAX` and one past; a
-  `MatchStart` with a slot outside the terms.
-- [ ] `network/net/src/sim_server/offering.rs:62-82,104,150-171`, `door.rs:200,245,280,297`,
-  `network/net/src/sim_server/lobby/mod.rs:349,405,419`, `replay_door.rs:138`,
-  `network/net/src/sim_server/spectators/mod.rs:80,97`, `mod.rs:483`. A link's seat is seven components and two table
-  entries, each transition removing its own subset, so states no document names are built (a failed player link keeps
-  `Joined` and `Offered`; a refused link keeps `Offered`). Target: `Seat`, set through its `EntityCommand`;
-  `Seat::derive` and `Seat::retire` write what follows, `Seat::tell` sends the start. Tests: each transition leaves
-  exactly the components its seat implies; a link that despawns leaves no entry in `PlayerSlotLinks`.
-- [ ] `network/net/src/sim_server/mod.rs:148-149,169-176,186-189,200-213,263-264,294-308,511-534`,
-  `network/net/src/sim_server/sim_server_world/mod.rs:113-129,170`. The phase is a Bevy state plus fourteen optional
-  resources, gated twice; an ended session is `Running` with a result in the log, so six systems carry
-  `session_running` and `sim_tick_due` takes two `Option<Res<_>>`. Target: `ServerSession`.
-- [ ] `network/net/src/sim_server/door.rs:82-100,372-412`, `network/net/src/sim_server/lobby/mod.rs:262-277,382-426`,
-  `replay_door.rs:40-57,89-151`, `offering.rs:290-297`, `session/host/src/server/player_slots.rs:10`. The door exists
-  three times behind a trait for a closed set, declared in `host` with every implementation in `net`. Target:
-  `Admission`, `Places`.
-- [ ] `network/net/src/sim_server/door.rs:270-287`, `network/net/src/sim_client/mod.rs:127,655-665`. `LeaveMatch` is
-  read from placed players alone: a spectator's, a lobby player's or a replay viewer's is decoded and dropped; and
-  only a bot sends it, so a player who closes the window holds the slot for the 60 s grace. Target: any seated link's
-  `LeaveMatch` is answered (`Seat::Player` logs `Leave`, any other closes with `CloseCode::Left`); the window client's
-  exit inserts `LeaveRequest` and waits a frame (the client's side is in the issue log). Test: a
-  spectator's `LeaveMatch` closes its link.
-- [ ] `network/net/src/sim_server/server_match.rs:38,116-209,216-252,280-332`, `pending_restore.rs:69-99`,
-  `pending_replay.rs:42-73`. `ServerMatch` lives for one call; the clock's start is written three times,
-  `Receipts::new` twice, the "gone from now" loop twice, and the two `run`s are one function around two begins.
-  Target: `LiveMatch::begin`, `ReplayMatch::begin`, `ServerSession::open_waiting`, `LiveMatch::gone_from_now`,
-  `MatchClock::rebase`.
-- [ ] `network/net/src/sim_server/mod.rs:519-546`, `pending_replay.rs:76-99`. The sim tick has three sources held by a
-  `debug_assert_eq!`, and a replay at its end runs `ReplayEnd::hold` each fixed step and each frame, forcing the
-  shared `Pace` sixty times a second. Target: `SimTick` written from `MatchClock`; `ReplayMatch.ended`.
-- [ ] `session/host/src/messages/offer.rs:12-17`, `network/net/src/sim_server/offering.rs:52,238,280-284`.
-  `SessionOffer` serializes an `Arc<SessionTerms>` through serde's `rc` feature: the sharing the type states does
-  not survive the wire. Target: `SessionOffer { terms: SessionTerms }`, `Offering.offer`; the feature leaves every manifest in *Serde
-  without rc*.
-- [ ] `network/net/src/sim_server/offering.rs:37-39,246-284`. (suspected) The offer is sent again every second on an
-  ordered reliable channel, against a loss its comment names and the stack does not show. Target: first a stack test,
-  "a message sent on a reliable channel of a `Connected` link arrives", with the packet arriving before the client's
-  protocol check passes; if it holds, `Offered.sent`, `resends_at` and
-  `an_unanswered_offer_goes_again_a_second_after_it_went` go; if it fails, the defect is the stack's and is fixed
-  there.
-- [ ] `network/net/src/sim_server/server_match.rs:250`: `FrameStart` inserted by `begin_replay` is never read (it goes
-  with `LiveMatch.frame_start`). `apps/client/src/connection.rs`, `Connection::link`: its doc says a new link after
-  each load; a load keeps the link.
-- [ ] Gaps: `record_inputs` on `InputError::LogFull` (`mod.rs:445-447`); `ServerConsole::refuse_links` for a link
-  that never joined. Target: a case each.
-- [ ] `docs/design/08-sessions.md`: add the decisions *A link's seat and the server's phase are each one enum* and
-  *What follows from a seat is written by its hooks, and told by an observer* of this proposal.
-
 ## Batch 19: Exact ends of an approach
 
 Area: The deterministic core and the test harness. Removes: R8.
@@ -10877,6 +10812,29 @@ Moves and renames alone, last so no other batch edits a file that moves.
   runs. The two tests of a `ConfirmHistory` with no mapping are one, over both entities, and assert that no rollback
   ran. One stepper test runs a switch in each direction.
 
+- **Server session state: `Seat`.** Batch 18. The seat's hooks are `on_insert` and `on_remove` with a diff against
+  what the link holds, not `on_replace`, and there is no `Seat::tell` observer: who seats a link tells its client
+  the start in the same call (`Seat::play`, `Seat::watch`, `Seat::dismiss`). A `MatchStart` names the player's
+  chain, new or held, which the one who seats knows and a seat would carry for one message; retiring a seat as it
+  is replaced takes a spectator out of its rooms and back as the match starts. No `Inputs::Refused` either: a
+  refused link is disconnected, and its seat goes with `Connected`.
+- **Server session state: `PlayerSlotLinks`.** Batch 18. The table is gone, not kept in step by the seat's hooks:
+  a link's `Seat::Player` is the one record of who plays a player slot, found by a scan of the links, at most the
+  session's player slots and spectators, and the door seats each join through the world at once, so two logins in
+  one frame read each other. The lobby's `joined` list went the same way: a lobby player's seat holds its place.
+- **Server session state: `ServerSession`.** Batch 18. The resource always exists, `Opening` before a session, so
+  a run condition reads it in every phase, where the target had it absent until a session opens.
+- **Server session state: `Admission`, `Places`.** Batch 18. Neither type exists: the door is a unit type `Door`
+  with `offer_links` and `take_joins`, and `ServerSession::seat_player` and `seat_spectator` match on the phase,
+  which each hold their own places. `net-udp` declares an `Admission` already, and the rule of one name a type
+  refuses a second; a `Places` type would hold what each phase's variant already does.
+- **Server session state: `ReplayMatch.ended`.** Batch 18. `ended` replaces `ReplayEnd.told`, but `hold` still
+  pauses the shared pace in each step at the log's end: a console's play there would else run a step with no sim
+  tick, which moves the stack's tick past the log's end.
+- **Server session state: the full log's test fill.** Batch 18. `SessionLog::fill` and `Session::fill_log`, both
+  `internals`, take the room they leave, as the gap's case needs a log with no room for a packet, where a full
+  log by its definition still takes one smaller than its largest record.
+
 ## Declined
 
 ## Decisions
@@ -10910,3 +10868,29 @@ Moves and renames alone, last so no other batch edits a file that moves.
   `cleanup_signature_removals`, called from `apply_entity_mapping` with the note "Inserting Remote for the previous
   mapping can trigger signature removal observers"). Refused too: a skip of the copy's signature where a matched
   entity holds the hash, which needs Replicon's map, private to its crate.
+
+- **A link's seat and the server's phase are each one enum.** `Seat` is an immutable component set through its
+  `EntityCommand`, and `ServerSession` a resource that always exists, `Opening` before a session and `Ended`
+  after its result. Refused: a Bevy state for the phase, which changes at the next transition, so a session that
+  ends within a frame needed a second check of the log's result in six systems
+  ([Bevy's states](https://docs.rs/bevy_state/latest/bevy_state/)); a resource absent before a session, as a run
+  condition's parameters are checked in every phase. Source:
+  [Bevy's immutable components](https://docs.rs/bevy_ecs/latest/bevy_ecs/component/trait.Component.html#immutable-components),
+  whose hooks see every change of the value.
+- **A seat tells its start where it is taken.** The one who seats a link sends its `MatchStart` or `WatchStart`
+  in the same call, and a dismissal its `Dismissed`. Refused: the proposal's observer `Seat::tell`, for which a
+  player's seat would carry the kind of its chain, new or held, for the one message; and `on_replace` to retire
+  what a seat wrote, which removes and inserts a spectator's rooms as the match starts, where a diff in
+  `on_insert` leaves an equal view alone.
+- **A player slot's link is found by its seat.** No table of each player slot's link: a scan of the links' seats
+  finds it, and the door seats through the world at once, so the frame's later join reads the earlier. Refused:
+  the proposal's table kept in step by the seat's hooks, a second record, whose stale entry was the bug the batch
+  removes; a Bevy relationship from the player's entity, which a load rebuilds. The scan is bounded by the links,
+  the session's player slots and spectators.
+- **A `LeaveMatch` of a spectator's, a lobby's or an offered link ends the link.** With `CloseCode::Left`; a
+  player's is the log's `Leave`, and a dismissed link keeps its dismissal's code. The client's side, a window
+  client that sends it as it exits, stays in the issue log.
+- **The MCP tests' games that must open keep the default waits.** A test whose fake game must open, or end with
+  its input, runs under `GameLimits::DEFAULT`, which it never reaches, as a loaded CI machine took more than the
+  50 ms the tests allowed to start a process (run 48333673725, macOS); only the tests whose game the OS ends keep
+  a short patience, and the one that tests the opening wait a short opening wait.

@@ -642,9 +642,9 @@ pub(crate) mod internals {
             Self::resume_match(source, at)
         }
 
-        /// Fills the session's log, as `SessionLog::fill` does.
-        pub fn fill_log(&mut self) {
-            self.log.fill();
+        /// Fills the session's log but for `room` bytes, as `SessionLog::fill` does.
+        pub fn fill_log(&mut self, room: u64) {
+            self.log.fill(room);
         }
     }
 }

@@ -69,7 +69,10 @@ fn offer(change: impl FnOnce(&mut SessionTerms)) -> SessionOffer {
 
 /// The clock of a match whose sim tick `first` is the stack's tick `start`.
 const fn clock(start: u32, first: u64) -> MatchClock {
-    MatchClock::new(NetTick(start), Tick::new(first)).expect("a first under the latest")
+    match MatchClock::new(NetTick(start), Tick::new(first)) {
+        Ok(clock) => clock,
+        Err(_) => panic!("a first under the latest"),
+    }
 }
 
 /// The root the server names for a new chain.

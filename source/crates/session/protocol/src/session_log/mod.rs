@@ -1491,11 +1491,11 @@ pub(crate) mod internals {
                 .map(|logged| self.entries.server_input(logged.served))
         }
 
-        /// Bounds the log's file to what it holds and the room the session's end takes after a
-        /// record of the most bytes, less a byte: the log is full, as a session of weeks leaves
-        /// it.
-        pub fn fill(&mut self) {
-            self.bounds.file = self.file_len + self.unit + self.kept() - 1;
+        /// Bounds the log's file to what it holds, `room` bytes, at most a byte less than a
+        /// record of the most bytes, and the room the session's end takes: the log is full, as a
+        /// session of weeks leaves it, and takes an entry only of `room` bytes or fewer.
+        pub fn fill(&mut self, room: u64) {
+            self.bounds.file = self.file_len + room.min(self.unit - 1) + self.kept();
             debug_assert!(self.is_full(None), "the log is full");
         }
     }

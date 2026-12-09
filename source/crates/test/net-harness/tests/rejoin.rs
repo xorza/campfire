@@ -191,7 +191,7 @@ fn of_two_logins_in_one_frame_the_later_takes_the_slot() {
     let slot = slot_of(&local, 0);
     // Two more clients of the same player log in through equal links, so the server checks both
     // answers in one frame: the later one in its order takes the slot and dismisses the earlier,
-    // which it placed in the same frame, as `PlayerSlotLinks` records the link it placed last.
+    // which it seated in the same frame, as a seat is taken in the world at once.
     let logins = [local.add_client(0), local.add_client(0)];
     let placed = |local: &InProcessMatch, client: usize| {
         local.server().world().link_player_slot(local.link(client))

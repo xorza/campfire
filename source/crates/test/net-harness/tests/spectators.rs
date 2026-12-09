@@ -10,7 +10,8 @@ use std::collections::BTreeSet;
 use bevy_app::{App, AppExit};
 use bevy_ecs::query::With;
 use campfire_bots::OrderScript;
-use campfire_host::{JoinError, JoinRefused, JoinState, Loss, MatchClock, SessionEnd};
+use campfire_host::{JoinError, JoinRefused, JoinState, Loss, SessionEnd};
+use campfire_net::internals::SimServerWorldInternals;
 use campfire_net::{CloseCode, LinkLossCause, LinkLost, LobbyStart, SimServerWorld, StopRequest};
 use campfire_net_core::LinkDirection;
 use campfire_net_emulator::{LinkModel, RateLimit};
@@ -124,7 +125,7 @@ fn a_watched_session_of_bots_alone_starts_as_its_watcher_joins_and_runs_on_until
     for _ in 0..JOIN_STEPS {
         local.step();
     }
-    assert!(!local.server().world().contains_resource::<MatchClock>());
+    assert_eq!(local.server().world().match_clock(), None);
 
     // The match starts as the watcher joins, which watches as the server played tick 0 alone,
     // and holds every entity, both sides' heroes among them.

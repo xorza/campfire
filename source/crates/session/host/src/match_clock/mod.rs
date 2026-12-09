@@ -1,31 +1,36 @@
-use bevy_ecs::resource::Resource;
 use campfire_common::{Tick, Ticks};
 use campfire_net_core::NetTick;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
+use thiserror::Error;
 
 /// Maps the stack's ticks to sim ticks: sim tick `first` is the stack's tick `start`, the tick
 /// the match started in, or ran on in after a restore, so the ticks a crash lost take no time in
 /// the sim. Its `first` leaves room for every tick the stack counts, so no sim tick it gives
 /// passes `Tick::LIMIT`.
-#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct MatchClock {
     start: NetTick,
     first: Tick,
 }
+
+/// A clock's first sim tick leaves no room for the stack's ticks under the latest a match makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("a clock whose ticks pass the latest a match makes")]
+pub struct MatchClockRange;
 
 impl MatchClock {
     /// The latest `first` of a clock: 2³² ticks before `Tick::LIMIT`, the stack's ticks and the
     /// one after its last.
     const FIRST_MAX: u64 = Tick::LIMIT.get() - (1 << 32);
 
-    /// The clock of a match that runs sim tick `first` in `start`; `None` for a `first` past
+    /// The clock of a match that runs sim tick `first` in `start`; an error for a `first` past
     /// the latest that leaves the stack's ticks room, which no match reaches.
-    pub const fn new(start: NetTick, first: Tick) -> Option<Self> {
+    pub const fn new(start: NetTick, first: Tick) -> Result<Self, MatchClockRange> {
         if first.get() > Self::FIRST_MAX {
-            return None;
+            return Err(MatchClockRange);
         }
-        Some(Self { start, first })
+        Ok(Self { start, first })
     }
 
     /// The clock of a match whose next sim tick, `next`, runs in the stack's tick after `now`,
@@ -91,8 +96,7 @@ impl<'de> Deserialize<'de> for MatchClock {
             first: Tick,
         }
         let Unchecked { start, first } = Unchecked::deserialize(deserializer)?;
-        Self::new(start, first)
-            .ok_or_else(|| D::Error::custom("a clock whose ticks pass the latest a match makes"))
+        Self::new(start, first).map_err(D::Error::custom)
     }
 }
 

@@ -1,17 +1,18 @@
 use std::mem;
 use std::time::Duration;
 
-use bevy_ecs::system::RunSystemOnce;
+use bevy_app::App;
 use campfire_bots::OrderScript;
 use campfire_common::{ChannelBinding, DeclaredName};
 use campfire_host::Os;
 use campfire_host::PlannedBot;
 use campfire_host::SessionTimes;
 use campfire_host::UnixClock;
-use campfire_host::{Join, JoinRole};
+use campfire_host::{Join, JoinRole, Joined};
 use campfire_mode::{PickError, PlayerSlotPickError};
-use campfire_net_connection::RemoteId;
+use campfire_net_connection::{Connected, RemoteId};
 use campfire_net_core::PeerId;
+use campfire_net_timeline::Clock;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{
     ConnectAnswer, ConnectChallenge, ConnectError, DelegationError, DelegationTerms, Entropy,
@@ -24,7 +25,8 @@ use campfire_visibility::DataKind;
 use campfire_visibility::{OutView, Setting, SpectatorFog, Visibility, VisibilityError};
 
 use super::*;
-use crate::sim_server::offering::Offered;
+use crate::sim_server::offering::CheckedJoins;
+use crate::sim_server::seat::Offered;
 
 /// A session of the lane mode's 2 player slots, with bots in player slots `bots` and player slots
 /// `open` open.
@@ -234,7 +236,7 @@ impl Joining {
 fn links(world: &mut World) -> [Entity; 4] {
     [1, 2, 3, 4].map(|peer| {
         let remote = RemoteId(PeerId::Entity(peer));
-        world.spawn((remote, Connected, Joined)).id()
+        world.spawn((remote, Connected)).id()
     })
 }
 
@@ -281,7 +283,7 @@ fn the_lobby_takes_a_join_only_with_a_delegation_and_an_answer_for_it() {
     let mut lobby = Lobby::new(setup(&[], &[])).unwrap();
     let joining = Joining::new(&lobby);
     let offered = joining.offered;
-    assert_eq!((lobby.players, lobby.joined()), (2, 0));
+    assert_eq!(lobby.players, 2);
     let delegation = joining.delegation(1, 2);
     let join = |binding: u8, json: &str| joining.join(json, 2, binding);
     assert_eq!(
@@ -298,38 +300,95 @@ fn the_lobby_takes_a_join_only_with_a_delegation_and_an_answer_for_it() {
         lobby.offering.check(&offered, &join(3, "{}")),
         Err(JoinError::Delegation(DelegationError::NotEvent(_)))
     ));
+}
 
-    // Two player slots: a refused join takes none; a second join of one main key, from another
-    // link, takes its player slot back, and gives its older link; and a third player finds both
-    // taken.
-    let take = |lobby: &mut Lobby, link: Entity, join: &Join| {
-        let delegation = lobby.offering.check(&offered, join)?;
-        lobby.player_slot(link, delegation)
+/// The place of the lobby's player seated at `link` in `world`, and whether the link joined; no
+/// place of a link that is no lobby's player.
+fn place(world: &World, link: Entity) -> (Option<u64>, bool) {
+    let place = match world.get::<Seat>(link) {
+        Some(Seat::Lobby(LobbySeat::Player { place, .. })) => Some(*place),
+        _ => None,
     };
-    let mut world = World::new();
-    let links = links(&mut world);
-    let good = join(3, delegation.json());
-    let player = |main: u8| joining.signed(main, 2);
-    assert!(take(&mut lobby, links[0], &join(4, delegation.json())).is_err());
-    assert_eq!(lobby.joined(), 0);
-    assert_eq!(take(&mut lobby, links[2], &good), Ok(None));
-    assert_eq!(take(&mut lobby, links[0], &good), Ok(Some(links[2])));
-    assert_eq!(take(&mut lobby, links[1], &player(3)), Ok(None));
-    assert_eq!(take(&mut lobby, links[2], &player(4)), Err(JoinError::Full));
-    let held =
-        |lobby: &Lobby| -> Vec<Entity> { lobby.joined.iter().map(|&(link, _)| link).collect() };
-    assert_eq!(held(&lobby), links[..2]);
+    (place, world.entity(link).contains::<Joined>())
+}
 
-    // The first player's link disconnects: their player slot is free, their link no longer joined,
-    // and a fourth player takes the player slot.
+#[test]
+fn the_lobbys_players_take_its_player_slots_in_the_order_of_their_places() {
+    // Two player slots. Each player takes the next place; a second join of one main key, from
+    // another link, takes its place back, and dismisses its older link; a third player finds both
+    // taken, and holds no seat.
+    let lobby = Lobby::new(setup(&[], &[])).unwrap();
+    let joining = Joining::new(&lobby);
+    let mut app = App::new();
+    Seat::follow(&mut app);
+    app.init_resource::<Clock>();
+    let world = app.world_mut();
+    let links = links(world);
+    let take = |world: &mut World, link: Entity, main: u8| {
+        lobby.seat_player(world, link, joining.delegation(main, main + 20))
+    };
+    assert_eq!(take(world, links[2], 1), Ok(()));
+    assert_eq!(place(world, links[2]), (Some(0), true));
+    assert_eq!(take(world, links[0], 1), Ok(()));
+    assert_eq!(place(world, links[0]), (Some(0), true));
+    assert!(matches!(
+        world.get::<Seat>(links[2]),
+        Some(Seat::Dismissed(_))
+    ));
+    assert_eq!(place(world, links[2]), (None, false));
+    assert_eq!(take(world, links[1], 3), Ok(()));
+    assert_eq!(place(world, links[1]), (Some(1), true));
+    assert_eq!(take(world, links[3], 4), Err(JoinError::Full));
+    assert_eq!(world.get::<Seat>(links[3]), None);
+    assert!(lobby.is_full(2, 0));
+    assert!(!lobby.is_full(1, 0));
+
+    // The first player's link disconnects: it holds no seat and is no longer joined, so their
+    // place is free, and a fourth player takes the next one, after every place still held.
     world.entity_mut(links[0]).remove::<Connected>();
-    world.insert_resource(lobby);
-    world.run_system_once(Lobby::free_player_slots).unwrap();
-    assert!(!world.entity(links[0]).contains::<Joined>());
-    let mut lobby = world.remove_resource::<Lobby>().unwrap();
-    assert_eq!(held(&lobby), [links[1]]);
-    assert_eq!(take(&mut lobby, links[3], &player(5)), Ok(None));
-    assert_eq!(held(&lobby), [links[1], links[3]]);
+    assert_eq!(world.get::<Seat>(links[0]), None);
+    assert_eq!(place(world, links[0]), (None, false));
+    assert_eq!(take(world, links[3], 5), Ok(()));
+    assert_eq!(place(world, links[3]), (Some(2), true));
+
+    // The match starts with the players in the order of their places, whatever order the world
+    // gives their links in: the link of place 1 takes player slot 0, and the one of place 2
+    // player slot 1.
+    let mut seats = world.query::<(Entity, &Seat)>();
+    let mut held: Vec<(Entity, &Seat)> = seats.iter(world).collect();
+    held.reverse();
+    let started = lobby.start(held);
+    assert_eq!(
+        started.clients,
+        [
+            (PlayerSlot::new(0), links[1]),
+            (PlayerSlot::new(1), links[3])
+        ]
+    );
+    let players: Vec<(PlayerSlot, Delegation)> = started
+        .log
+        .header()
+        .players()
+        .map(|(player_slot, delegation)| (player_slot, delegation.clone()))
+        .collect();
+    assert_eq!(
+        players,
+        [
+            (PlayerSlot::new(0), joining.delegation(3, 23)),
+            (PlayerSlot::new(1), joining.delegation(5, 25))
+        ]
+    );
+}
+
+#[test]
+fn a_watched_lobby_starts_only_with_its_watcher() {
+    let mut watched = setup(&[0], &[1]);
+    watched.opening.start = LobbyStart::Watched;
+    let lobby = Lobby::new(watched).unwrap();
+    assert_eq!(lobby.players, 0);
+    assert!(!lobby.is_full(0, 0));
+    assert!(lobby.is_full(0, 1));
+    assert!(!lobby.is_full(1, 1));
 }
 
 #[test]

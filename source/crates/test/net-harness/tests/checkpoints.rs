@@ -8,23 +8,27 @@ use std::num::NonZeroU8;
 use std::sync::Arc;
 
 use bevy_app::AppExit;
-use campfire_common::{ExitStatus, Tick};
+use campfire_common::{ExitStatus, PlayerSlot, Tick};
 use campfire_host::internals::TickHashes;
 use campfire_host::{
-    AbortError, CheckpointFailed, LogFilled, MatchBeginError, Publisher, SeedsRanOut, ServerDir,
-    SessionDir,
+    AbortError, CheckpointFailed, InputMessageRefused, LogFilled, MatchBeginError, Publisher,
+    SeedsRanOut, ServerDir, SessionDir,
 };
+use campfire_math::Num;
 use campfire_net::internals::SimServerWorldInternals;
 use campfire_net::{SimServerWorld, StopRequest};
+use campfire_net_connection::Connected;
 use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
+use campfire_orders::OrdersDirective;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{
-    Entropy, JournalFrames, Outcome, SeedChain, SegmentCount, SessionLog, Signer,
+    Entropy, InputError, JournalFrames, Outcome, SeedChain, SegmentCount, SessionLog, Signer,
 };
 use campfire_runner::SessionWorld;
 use campfire_store::internals::TestDir;
 use campfire_store::{EntryKind, InputFile};
+use campfire_units::GroundPoint;
 
 use crate::{PlayedMatch, published_replay, session_log, snapshots};
 
@@ -223,41 +227,71 @@ fn a_checkpoint_past_the_seed_chain_or_a_full_log_ends_the_session() {
 
     // A log full once tick 9 ran, as weeks of play would leave it, past the frame that passed the
     // boundary before tick 10: the session ends at the next boundary, before tick 11, and its
-    // log, within its file's bound, decodes.
-    let test_dir = TestDir::new();
-    let mut local = InProcessMatch::new(InProcessSetup::duo(LinkModel::perfect(), SEED_CHAIN));
-    local.keep_data(test_dir.path("data"));
-    local.start_match();
-    while local.next_tick(End::Server) < 10 {
-        local.step();
+    // log, within its file's bound, decodes. With the most room a full log has, a byte less than
+    // its largest record, it takes the order a player gives then; with none it refuses the
+    // order's packet, which is not their client's doing, so their link stays, as their seat does,
+    // where a packet their client forged ends both.
+    let full = InputMessageRefused {
+        player_slot: PlayerSlot::new(0),
+        next_tick: Tick::new(10),
+        error: InputError::LogFull.to_string(),
+    };
+    for (room, refused) in [(u64::MAX, vec![]), (0, vec![full])] {
+        let test_dir = TestDir::new();
+        let mut local = InProcessMatch::new(InProcessSetup::duo(LinkModel::perfect(), SEED_CHAIN));
+        local.keep_data(test_dir.path("data"));
+        local.start_match();
+        while local.next_tick(End::Server) < 10 {
+            local.step();
+        }
+        local.server_mut().world_mut().session_mut().fill_log(room);
+        let to = GroundPoint {
+            x: Num::int(1),
+            z: Num::int(1),
+        };
+        local.order(0, OrdersDirective::Move { to });
+        for _ in 0..30 {
+            local.step();
+        }
+        assert_eq!(
+            local.log_check().take::<InputMessageRefused>(),
+            refused,
+            "{room}"
+        );
+        let link = local.link(0);
+        let server_world = local.server().world();
+        assert_eq!(
+            server_world.link_player_slot(link),
+            Some(PlayerSlot::new(0)),
+            "{room}"
+        );
+        assert!(server_world.entity(link).contains::<Connected>(), "{room}");
+        let result = *session_log(&local).result().unwrap();
+        assert_eq!(
+            (result.tick, result.outcome),
+            (Tick::new(11), Outcome::Aborted),
+            "{room}"
+        );
+        assert_eq!(
+            local.log_check().take::<LogFilled>(),
+            [LogFilled {
+                tick: Tick::new(11)
+            }],
+            "{room}"
+        );
+        let shape = local
+            .server_mut()
+            .world_mut()
+            .session_mut()
+            .close_journal()
+            .unwrap();
+        let held = session_log(&local);
+        let revealed = held.revealed_seeds().unwrap();
+        let last = revealed.seed(held.segment()).unwrap().clone();
+        let data = local.server().world().resource::<ServerDir>();
+        let file = SessionDir::publish(data, held.session_id(), &shape, &last).unwrap();
+        SessionLog::decode(&InputFile::read(&file, SessionLog::MAX_FILE_LEN).unwrap()).unwrap();
     }
-    local.server_mut().world_mut().session_mut().fill_log();
-    for _ in 0..30 {
-        local.step();
-    }
-    let result = *session_log(&local).result().unwrap();
-    assert_eq!(
-        (result.tick, result.outcome),
-        (Tick::new(11), Outcome::Aborted)
-    );
-    assert_eq!(
-        local.log_check().take::<LogFilled>(),
-        [LogFilled {
-            tick: Tick::new(11)
-        }]
-    );
-    let shape = local
-        .server_mut()
-        .world_mut()
-        .session_mut()
-        .close_journal()
-        .unwrap();
-    let held = session_log(&local);
-    let revealed = held.revealed_seeds().unwrap();
-    let last = revealed.seed(held.segment()).unwrap().clone();
-    let data = local.server().world().resource::<ServerDir>();
-    let file = SessionDir::publish(data, held.session_id(), &shape, &last).unwrap();
-    SessionLog::decode(&InputFile::read(&file, SessionLog::MAX_FILE_LEN).unwrap()).unwrap();
 }
 
 #[test]

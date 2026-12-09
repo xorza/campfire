@@ -7,9 +7,10 @@ use crate::process_exit::ProcessExit;
 
 use super::*;
 
-/// The limits of a test: a wait of 50 ms where the default takes seconds.
-const QUICK: GameLimits = GameLimits {
-    opening_wait: Duration::from_millis(50),
+/// The limits of a test whose game the OS ends: a patience of 50 ms where the default takes
+/// seconds. A game that must open, or end with its input, keeps the default's waits, which it
+/// never reaches: a loaded machine starts a process, and ends one, slower than any short wait.
+const IMPATIENT: GameLimits = GameLimits {
     patience: Duration::from_millis(50),
     ..GameLimits::DEFAULT
 };
@@ -34,7 +35,11 @@ fn was_killed(status: ProcessExit) -> bool {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_game_that_never_opens_is_stopped_after_its_wait() {
-    let started = start(FakeGame::NeverOpens, QUICK).await;
+    let limits = GameLimits {
+        opening_wait: Duration::from_millis(50),
+        ..GameLimits::DEFAULT
+    };
+    let started = start(FakeGame::NeverOpens, limits).await;
     let Err(GameFailure::NoOpening { waited, .. }) = started else {
         panic!("{started:?}");
     };
@@ -46,7 +51,7 @@ async fn a_game_that_reads_no_input_takes_its_bound_of_requests_and_is_ended_by_
     // A status's request is 24 bytes: one byte short, the game takes none.
     let limits = GameLimits {
         input_len: 23,
-        ..QUICK
+        ..IMPATIENT
     };
     let game = start(FakeGame::IgnoresItsInput, limits).await.unwrap().game;
     let busy = game.ask(ConsoleAsk::Status).await;
@@ -71,7 +76,7 @@ async fn a_game_that_reads_no_input_takes_its_bound_of_requests_and_is_ended_by_
 async fn a_game_holds_its_bound_of_calls_and_its_end_fails_them() {
     let limits = GameLimits {
         pending: 2,
-        ..QUICK
+        ..GameLimits::DEFAULT
     };
     let game = start(FakeGame::IsSilent, limits).await.unwrap().game;
     let third = async {
@@ -107,7 +112,7 @@ async fn a_game_holds_its_bound_of_calls_and_its_end_fails_them() {
 async fn a_line_past_its_bound_ends_the_game_and_its_end_names_it() {
     let limits = GameLimits {
         line_len: 1024,
-        ..QUICK
+        ..IMPATIENT
     };
     let game = start(FakeGame::WritesALongLine, limits).await.unwrap().game;
     let exited = game.ask(ConsoleAsk::Status).await;
@@ -133,7 +138,10 @@ async fn a_line_past_its_bound_ends_the_game_and_its_end_names_it() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_cancelled_call_gives_up_its_reply_and_asks_the_game_to_end_its_run() {
-    let game = start(FakeGame::HoldsARun, QUICK).await.unwrap().game;
+    let game = start(FakeGame::HoldsARun, GameLimits::DEFAULT)
+        .await
+        .unwrap()
+        .game;
     let run = ConsoleAsk::Run(RunAsk {
         to: RunTo::Tick(9),
         wall_seconds: None,

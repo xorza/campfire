@@ -7,9 +7,10 @@ use bevy_replicon::client::confirm_history::ConfirmHistory;
 use campfire_common::Tick;
 use campfire_harness::MatchUnits;
 use campfire_host::internals::TickHashes;
-use campfire_host::{JoinError, JoinRefused, JoinState, MatchClock};
+use campfire_host::{JoinError, JoinRefused, JoinState};
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{Progress, Route};
+use campfire_net::internals::SimServerWorldInternals;
 use campfire_net::{CloseCode, LinkLossCause, LinkLost};
 use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
@@ -232,7 +233,7 @@ fn sent_in(local: &InProcessMatch, entity: Entity) -> Tick {
         .resource::<ConfirmedTickMap>()
         .message_tick(history.last_tick())
         .unwrap();
-    let clock = local.server().world().resource::<MatchClock>();
+    let clock = local.server().world().match_clock().unwrap();
     clock.sim_tick(net_tick).unwrap()
 }
 

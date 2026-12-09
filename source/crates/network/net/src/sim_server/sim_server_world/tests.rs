@@ -1,6 +1,5 @@
 use std::num::NonZeroU8;
 
-use bevy_state::state::{NextState, State};
 use campfire_bots::{BotNames, BotScript, OrderScript};
 use campfire_common::{AfterLeave, ExitStatus, PlayerSlot, Tick};
 use campfire_harness::{FixedMatch, FixedSession};
@@ -47,8 +46,7 @@ fn a_failed_journal_ends_the_server_with_its_exit_code() {
     let journal = SessionJournal::of(AppendWriter::failing_sync(ThreadName::fixture("journal")));
     let mut world = World::new();
     world.init_resource::<WorkerFaults>();
-    world.insert_resource(State::new(ServerPhase::Lobby));
-    world.init_resource::<NextState<ServerPhase>>();
+    world.init_resource::<ServerSession>();
     world.insert_resource(JournalWatch(journal.watch()));
     assert_eq!(world.exit_due(StopRequest::NotAsked), None);
     let journal = Journal::start(&log, Box::new(journal));

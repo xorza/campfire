@@ -2,14 +2,14 @@ use campfire_codec::Binary;
 
 use super::*;
 
-fn clock(start: u32, first: u64) -> Option<MatchClock> {
+fn clock(start: u32, first: u64) -> Result<MatchClock, MatchClockRange> {
     MatchClock::new(NetTick(start), Tick::new(first))
 }
 
 #[test]
 fn a_clock_holds_only_a_first_that_leaves_the_stacks_ticks_room() {
     // The latest first is 2⁶² − 2³²: the stack's last tick, 2³² − 1, is then sim tick
-    // 2⁶² − 1, and the one after it the limit, 2⁶². One tick later, the clock is none.
+    // 2⁶² − 1, and the one after it the limit, 2⁶². One tick later, there is no clock.
     let latest = (1 << 62) - (1 << 32);
     let last = clock(0, latest).unwrap();
     assert_eq!(
@@ -17,8 +17,8 @@ fn a_clock_holds_only_a_first_that_leaves_the_stacks_ticks_room() {
         Some(Tick::new((1 << 62) - 1))
     );
     assert_eq!(last.next_after(NetTick(u32::MAX)), Tick::LIMIT);
-    assert_eq!(clock(0, latest + 1), None);
-    assert_eq!(clock(u32::MAX, latest + 1), None);
+    assert_eq!(clock(0, latest + 1), Err(MatchClockRange));
+    assert_eq!(clock(u32::MAX, latest + 1), Err(MatchClockRange));
     // The stack's last tick has a next sim tick whatever the clock's start.
     let late = clock(u32::MAX, 5).unwrap();
     assert_eq!(late.next_after(NetTick(u32::MAX)), Tick::new(6));
@@ -26,11 +26,11 @@ fn a_clock_holds_only_a_first_that_leaves_the_stacks_ticks_room() {
     // A clock decodes through the same check: the bytes of the latest first read back, and
     // those of one tick later are refused.
     let decoded = |first: u64| Binary::decode::<MatchClock>(&Binary::encode(&(NetTick(7), first)));
-    assert_eq!(decoded(latest).ok(), clock(7, latest));
+    assert_eq!(decoded(latest).ok(), clock(7, latest).ok());
     assert!(decoded(latest + 1).is_err());
     // The clock of a match whose next sim tick, 500, runs after the stack's tick 6.
     assert_eq!(
-        Some(MatchClock::rebase(NetTick(6), Tick::new(500))),
+        Ok(MatchClock::rebase(NetTick(6), Tick::new(500))),
         clock(7, 500)
     );
 }

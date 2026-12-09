@@ -122,8 +122,12 @@ fn server_and_replay_agree_on_every_tick() {
         assert_eq!(rollbacks, expected, "{case}");
 
         let link = local.link(0);
-        let server_world = local.server_mut().world_mut();
-        assert!(!server_world.link_refused(link).unwrap(), "{case}");
+        let server_world = local.server().world();
+        assert_eq!(
+            server_world.link_player_slot(link),
+            Some(PlayerSlot::new(0)),
+            "{case}"
+        );
         let record = local.server_record();
         let ticks = started + u64::try_from(MATCH_FRAMES).unwrap();
         assert_eq!(
@@ -169,13 +173,13 @@ fn a_burst_of_orders_waits_for_later_stamps_and_a_forged_message_ends_its_link()
     let refused = |local: &InProcessMatch| {
         let world = local.server().world();
         (
-            world.link_refused(link),
+            world.link_player_slot(link),
             world
                 .get_entity(link)
                 .is_ok_and(|link| link.contains::<Connected>()),
         )
     };
-    assert_eq!(refused(&local), (Some(false), true));
+    assert_eq!(refused(&local), (Some(PlayerSlot::new(0)), true));
 
     // A message whose signature the player's session key did not make, stamped for the next tick
     // so that only its signature is wrong: the server refuses it, and ends the link.

@@ -7,7 +7,6 @@ use campfire_host::Checkpoints;
 use campfire_host::Fault;
 use campfire_host::JournalWatch;
 use campfire_host::ServerDir;
-use campfire_host::ServerPhase;
 use campfire_host::ServerSetup;
 use campfire_host::SessionDir;
 use campfire_host::SnapshotWriteError;
@@ -21,10 +20,11 @@ use campfire_runner::{Session, SessionWorld};
 use campfire_sim::SimWorld;
 use tracing::{Span, error, info_span};
 
-use crate::sim_server::door::Door;
 use crate::sim_server::lobby::Lobby;
 use crate::sim_server::pending_replay::PendingReplay;
 use crate::sim_server::pending_restore::PendingRestore;
+use crate::sim_server::server_session::ServerSession;
+use crate::sim_server::server_session::live_match::LiveMatch;
 
 /// What the sim server module gives a world, for every crate.
 pub trait SimServerWorld {
@@ -111,21 +111,11 @@ pub enum StopRequest {
 
 impl SimServerWorld for World {
     fn open_session(&mut self, opening: SessionOpening) {
-        let phase = match opening {
-            SessionOpening::New(lobby) => {
-                self.insert_resource(*lobby);
-                ServerPhase::Lobby
-            }
-            SessionOpening::Restored(restore) => {
-                self.insert_resource(*restore);
-                ServerPhase::Restoring
-            }
-            SessionOpening::Replayed(replay) => {
-                self.insert_resource(*replay);
-                ServerPhase::Replaying
-            }
+        *self.resource_mut::<ServerSession>() = match opening {
+            SessionOpening::New(lobby) => ServerSession::Lobby(lobby),
+            SessionOpening::Restored(restore) => ServerSession::Restoring(restore),
+            SessionOpening::Replayed(replay) => ServerSession::ReplayWaiting(replay),
         };
-        phase.go(self);
     }
 
     fn end_session(&mut self) -> Result<(), SnapshotWriteError> {
@@ -139,6 +129,7 @@ impl SimServerWorld for World {
             .serve_result(result)
             .expect("the server's own result holds");
         session.reveal_seed();
+        *self.resource_mut::<ServerSession>() = ServerSession::Ended;
         Ok(())
     }
 
@@ -149,7 +140,7 @@ impl SimServerWorld for World {
             // bots alone runs on until its match ends or a stop (08-sessions.md, A local session
             // may hold bots alone).
             let bots_alone = !log.header().terms.places_a_player();
-            if stop == StopRequest::NotAsked && (bots_alone || !Door::is_empty(self)) {
+            if stop == StopRequest::NotAsked && (bots_alone || !LiveMatch::is_empty(self)) {
                 return None;
             }
         }
@@ -167,7 +158,7 @@ impl SimServerWorld for World {
         if let Some(exit) = WorkerFaults::apply(self) {
             return Some(exit);
         }
-        if ServerPhase::now(self) != ServerPhase::Running {
+        if !self.resource::<ServerSession>().is_started() {
             return (stop == StopRequest::Asked).then_some(AppExit::Success);
         }
         let end = self.session_end(stop)?;
@@ -217,16 +208,17 @@ pub(crate) mod internals {
     use bevy_ecs::entity::Entity;
     use bevy_ecs::world::World;
     use campfire_common::{PlayerSlot, Tick};
-    use campfire_runner::SessionWorld;
-    use campfire_sim::MatchRate;
-
-    use crate::sim_server::receipts::Receipts;
     use campfire_host::BotDriver;
     use campfire_host::Checkpoints;
     use campfire_host::Fault;
-    use campfire_host::PlayerLink;
+    use campfire_host::MatchClock;
     use campfire_host::PlayerSlotBot;
     use campfire_host::WorkerFaults;
+    use campfire_runner::SessionWorld;
+    use campfire_sim::MatchRate;
+
+    use crate::sim_server::seat::Seat;
+    use crate::sim_server::server_session::ServerSession;
 
     /// What a server's world gives the tests and benches of any crate.
     pub trait SimServerWorldInternals {
@@ -253,18 +245,21 @@ pub(crate) mod internals {
         /// link of no player.
         fn link_player_slot(&self, link: Entity) -> Option<PlayerSlot>;
 
-        /// Whether the log refused one of the messages of the client link `link`; none for a
-        /// link of no player.
-        fn link_refused(&self, link: Entity) -> Option<bool>;
+        /// The clock of the server's match, while one runs.
+        fn match_clock(&self) -> Option<MatchClock>;
     }
 
     impl SimServerWorldInternals for World {
         fn give_receipts(&mut self) {
-            self.resource_mut::<Receipts>().due_now();
+            self.resource_mut::<ServerSession>()
+                .live_mut()
+                .give_receipts_now();
         }
 
         fn hold_receipts(&mut self) {
-            self.resource_mut::<Receipts>().hold();
+            self.resource_mut::<ServerSession>()
+                .live_mut()
+                .hold_receipts();
         }
 
         fn planned_bots(&self, player_slots: Vec<PlayerSlotBot>, next: Tick) -> Vec<PlayerSlot> {
@@ -285,11 +280,11 @@ pub(crate) mod internals {
         }
 
         fn link_player_slot(&self, link: Entity) -> Option<PlayerSlot> {
-            self.get::<PlayerLink>(link).map(|link| link.player_slot())
+            self.get::<Seat>(link).and_then(Seat::player_slot)
         }
 
-        fn link_refused(&self, link: Entity) -> Option<bool> {
-            self.get::<PlayerLink>(link).map(|link| link.is_refused())
+        fn match_clock(&self) -> Option<MatchClock> {
+            self.resource::<ServerSession>().clock()
         }
     }
 }

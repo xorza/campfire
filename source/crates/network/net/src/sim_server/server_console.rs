@@ -1,9 +1,11 @@
 use bevy_ecs::system::{Local, Query, Res};
+use bevy_ecs::world::World;
 use campfire_console::{ConsoleAnswer, ConsoleRefusal, Reply, Request};
 use campfire_host::{ConsoleStdio, Hosting, MatchConsole};
 use campfire_net_messages::{MessageReceiver, MessageSender};
 
 use crate::net_protocol::MatchChannel;
+use crate::sim_server::server_session::ServerSession;
 
 /// The transports of a server's console: a dedicated server's standard streams, and a local
 /// server's link to its client, whose console forwards its requests (02-engine-core.md, A game's
@@ -40,6 +42,12 @@ impl ServerConsole {
         for mut receiver in &mut links {
             console.push(receiver.receive());
         }
+    }
+
+    /// Answers the queued requests between the ticks, as `MatchConsole::answer` does, of the
+    /// session in its phase.
+    pub(crate) fn answer(world: &World) {
+        MatchConsole::answer(world, world.resource::<ServerSession>().phase());
     }
 
     /// Sends the console's replies to a local server's client, the one link it holds.

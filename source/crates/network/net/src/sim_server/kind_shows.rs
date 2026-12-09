@@ -5,7 +5,7 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::entity_disabling::Disabled;
-use bevy_ecs::lifecycle::{Add, RemovedComponents};
+use bevy_ecs::lifecycle::{Add, Insert, RemovedComponents};
 use bevy_ecs::observer::On;
 use bevy_ecs::query::{Allow, Changed, With};
 use bevy_ecs::resource::Resource;
@@ -13,13 +13,13 @@ use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::system::{Commands, If, Query, Res, ResMut, SystemParam};
 use campfire_capabilities::Release;
 use campfire_declarations::{EntityKind, KindAudience, KindVisitor, MatchFacts};
-use campfire_host::PlayerLink;
 use campfire_net_connection::NetworkTarget;
 use campfire_net_replication::{PredictionTarget, Replicate, Rooms};
 use campfire_sim::StableId;
 use campfire_units::{Owner, SeenBy};
 use tracing::debug;
 
+use crate::sim_server::seat::Seat;
 use crate::sim_server::team_rooms::TeamRooms;
 
 /// The entities of the kind `K` a show takes, with their owner and the teams that see them, a rider
@@ -120,7 +120,7 @@ impl KindShows<'_> {
     fn show<K: EntityKind>(
         rooms: Res<'_, TeamRooms>,
         If(facts): If<Res<'_, MatchFacts>>,
-        links: Query<'_, '_, (Entity, &PlayerLink)>,
+        links: Query<'_, '_, (Entity, &Seat)>,
         (mut unshown, new): (ResMut<'_, Unshown<K>>, NewOfKind<'_, '_, K>),
         changed: SeersChanged<'_, '_, K>,
         mut owners: OwnerChanges<'_, '_, K>,
@@ -169,24 +169,27 @@ impl KindShows<'_> {
         }
     }
 
-    /// The link placed in the player slot of `owner`, if one is.
-    fn link_of(links: &Query<'_, '_, (Entity, &PlayerLink)>, owner: Owner) -> Option<Entity> {
+    /// The link seated in the player slot of `owner`, if one is.
+    fn link_of(links: &Query<'_, '_, (Entity, &Seat)>, owner: Owner) -> Option<Entity> {
         links
             .iter()
-            .find(|(_, link)| link.player_slot() == owner.player_slot())
+            .find(|(_, seat)| seat.player_slot() == Some(owner.player_slot()))
             .map(|(link, _)| link)
     }
 
-    /// Makes the link placed as `added` says the client that predicts each replicated entity of
+    /// Makes the link seated as `seated` says the client that predicts each replicated entity of
     /// `K` its player slot owns, as a player takes their player slot again.
     fn predict_held<K: EntityKind>(
-        added: On<'_, '_, Add<PlayerLink>>,
-        links: Query<'_, '_, &PlayerLink>,
+        seated: On<'_, '_, Insert<Seat>>,
+        seats: Query<'_, '_, &Seat>,
         owned: OwnedOfKind<'_, '_, K>,
         mut commands: Commands<'_, '_>,
     ) {
-        let link = added.entity;
-        let player_slot = links.get(link).expect("an added link").player_slot();
+        let link = seated.entity;
+        let seat = seats.get(link).expect("an insert's own component");
+        let Some(player_slot) = seat.player_slot() else {
+            return;
+        };
         for (entity, owner) in &owned {
             if owner.player_slot() == player_slot {
                 commands
