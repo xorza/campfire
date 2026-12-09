@@ -7320,33 +7320,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 37: Rules the manifests keep
-
-Area: The rules tests, the checks and the workspace. Removes: R4, R5, R8.
-
-Files: `test/rules/src/workspace.rs`, `manifest.rs`, `manifests.rs`, `bans.rs`, `every_rule.rs`
-Needs: Batch 36 (Serde without rc)
-Each manifest and configuration file is read once, by one walk that misses none.
-- [ ] `test/rules/src/workspace.rs:270-320`, `manifests.rs:321, 852`, `bans.rs:683, 803`. `source/Cargo.toml` and
-  `source/clippy.toml` are each read twice and `.cargo/config.toml` by its rule; three constants state one bound.
-  Target: `Workspace` as DATA has it, `FILE_LEN` the one bound; each rule takes `workspace.root()`,
-  `cargo_config()`, `clippy()`. Test: the rules pass unchanged.
-- [ ] `test/rules/src/bans.rs:760-764, 818`. **Bug.** `crate_clippy` looks under `source/crates/<dir>` only, so a
-  `clippy.toml` in a check's directory, in a group directory, or a `.clippy.toml` anywhere replaces the workspace's
-  bans for the crates below it and no rule sees it. Target: `ClippyFiles::own`; the rule asserts its keys equal the
-  owned files, and `crate_clippy` goes. Test: `Workspace::read` over a sample tree in a `TestDir` with
-  `checks/a/clippy.toml` and `crates/g/.clippy.toml` gives both keys.
-- [ ] `test/rules/src/manifest.rs:95-99, 211-216`. **Bug.** `TargetDependencies` reads `dependencies` alone and
-  refuses no field, so `[target.'cfg(unix)'.dev-dependencies]` parses and is dropped: the dev-dependency rule, the
-  test build and the unused-dependency rule never see it. Target: `TargetDependencies` as DATA has it. Test: a
-  manifest with `[target.'cfg(unix)'.dev-dependencies]\nproptest.workspace = true` lists `proptest` in
-  `dev_dependencies()`; one with `[target.'cfg(unix)'.build-dependencies]` fails to parse.
-- [ ] `test/rules/src/manifests.rs`, beside `a_version_is_the_workspaces_and_a_feature_its_users`. No rule keeps
-  serde's `rc` feature out once it is removed; the rule lands with that removal, as it fails while any manifest
-  still turns the feature on. Target: `no_manifest_turns_on_a_refused_feature` over each crate's
-  dependencies and dev-dependencies, an entry of `RULES`. Test: a sample `serde = { workspace = true, features =
-  ["derive", "rc"] }` gives `"x: serde rc"`, and without `rc` gives none.
-
 ## Batch 38: Rules that read syntax
 
 Area: The rules tests, the checks and the workspace. Removes: R4, R8.
@@ -10287,6 +10260,12 @@ Moves and renames alone, last so no other batch edits a file that moves.
   builds; the target had it fail in every build. Why: `rmcp` 3.12.1, which `apps/mcp` depends on, turns the feature
   on with no switch, and Cargo unifies it for every crate of a build that holds the MCP server. The LAN build built
   the server, the client, the verifier and the LAN check again without the feature and passed.
+- **Batch 37, Clippy's files.** Built: the rule asserts that no file the walk found is one its bans do not name, and
+  each named file is held by its pin; the target asserted the keys equal the owned files. Why: the workspace is read
+  before the pins write, so on a run of `CAMPFIRE_BLESS=1` that writes a new crate's file the keys lack it, and the
+  equal sets would fail the run that made them true.
+- **Batch 37, the one bound.** Built: `NEXTEST_LEN` of `test/rules/src/nextest_filters.rs` goes too, a fourth
+  constant of the same bound the item did not list.
 
 ## Declined
 

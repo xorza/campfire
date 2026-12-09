@@ -5,10 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use campfire_store::{DirEntries, EntryKind, InputFile, PathError, ReadError};
 
 use crate::source_file::SourceFile;
-use crate::workspace::{Workspace, source};
-
-/// The most bytes a test reads of a design document: far past any the design holds.
-const DOC_LEN: usize = 1 << 20;
+use crate::workspace::{FILE_LEN, Workspace, source};
 
 /// The kinds of text file outside the Rust sources a citation may stand in, by extension.
 const TEXT_KINDS: [&str; 5] = ["md", "toml", "rhai", "yml", "txt"];
@@ -209,7 +206,7 @@ fn repository_texts() -> Vec<SourceFile> {
             match entry.kind {
                 EntryKind::Dir if !SKIPPED_DIRS.contains(&name) => dirs.push(path),
                 EntryKind::File if extension.is_some_and(|ext| TEXT_KINDS.contains(&ext)) => {
-                    let text = InputFile::read_text(&root.join(&path), DOC_LEN).unwrap();
+                    let text = InputFile::read_text(&root.join(&path), FILE_LEN).unwrap();
                     let text = if extension == Some("md") {
                         text.lines()
                             .map(str::trim_start)
@@ -237,7 +234,7 @@ fn document(document: &str) -> Option<Titles> {
     } else {
         root.join("docs/design").join(document)
     };
-    match InputFile::read_text(&path, DOC_LEN) {
+    match InputFile::read_text(&path, FILE_LEN) {
         Ok(text) => Some(titles(&text)),
         Err(PathError {
             error: ReadError::Missing,

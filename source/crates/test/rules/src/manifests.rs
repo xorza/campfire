@@ -7,7 +7,7 @@ use crate::manifest::{CargoConfig, CargoManifest, CrateKind, WorkspaceManifest};
 use crate::parsed_code::ParsedCode;
 use crate::source_file::{SourceFile, names_crate};
 use crate::workspace::{
-    Crate, DevEdges, Workspace, holder, read, required_closure, sim_closure, source, test_build,
+    Crate, DevEdges, Workspace, holder, read, required_closure, sim_closure, test_build,
 };
 
 pub(crate) fn common_and_each_proxy_depend_on_their_listed_crates_alone(workspace: &Workspace) {
@@ -318,8 +318,7 @@ pub(crate) fn a_version_is_the_workspaces_and_a_feature_its_users(workspace: &Wo
         })
         .collect();
     assert_eq!(own, Vec::<String>::new());
-    let manifest = WorkspaceManifest::parse(&read(source().join("Cargo.toml").to_str().unwrap()));
-    assert_eq!(manifest.shared_features(), Vec::<&str>::new());
+    assert_eq!(workspace.root().shared_features(), Vec::<&str>::new());
 }
 
 #[test]
@@ -353,6 +352,50 @@ fn a_members_own_dependency_settings_are_not_inherited() {
         "d = { path = \"d\" }\n",
     ));
     assert_eq!(table.shared_features(), ["a", "c"]);
+}
+
+/// A feature no member's manifest turns on: the dependency, the feature, and why.
+const REFUSED_FEATURES: [(&str, &str, &str); 1] =
+    [("serde", "rc", "a shared pointer is never serialized")];
+
+/// No manifest turns on a feature the workspace refuses, as serde's `rc`, which writes what a
+/// shared pointer holds once for each holder and reads each holder its own (02-engine-core.md,
+/// Script state owns its texts and lists).
+pub(crate) fn no_manifest_turns_on_a_refused_feature(workspace: &Workspace) {
+    assert_eq!(refused_features(workspace.crates()), Vec::<String>::new());
+}
+
+/// Each refused feature a crate of `crates` turns on, of a dependency or a dev-dependency, as
+/// its crate, the dependency and the feature.
+fn refused_features(crates: &[Crate]) -> Vec<String> {
+    let mut found = Vec::new();
+    for krate in crates {
+        let manifest = &krate.manifest;
+        for (name, dependency) in manifest.dependencies().chain(manifest.dev_dependencies()) {
+            for (refused, feature, _) in REFUSED_FEATURES {
+                if name == refused && dependency.features.iter().any(|held| held == feature) {
+                    found.push(format!("{}: {name} {feature}", krate.name));
+                }
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_manifest_that_turns_on_a_refused_feature_is_found() {
+    let sample = |features: &str, section: &str| {
+        let manifest = format!(
+            "[package]\nname = \"x\"\n\n[{section}]\nserde = {{ workspace = true, features = [{features}] }}\nrc = {{ workspace = true, features = [\"rc\"] }}\n"
+        );
+        refused_features(&[Crate::sample("x", &manifest)])
+    };
+    assert_eq!(
+        sample("\"derive\", \"rc\"", "dependencies"),
+        ["x: serde rc"]
+    );
+    assert_eq!(sample("\"rc\"", "dev-dependencies"), ["x: serde rc"]);
+    assert_eq!(sample("\"derive\"", "dependencies"), Vec::<String>::new());
 }
 
 pub(crate) fn each_crates_dir_is_its_package_name_without_the_prefix(workspace: &Workspace) {
@@ -849,17 +892,15 @@ pub(crate) fn the_default_members_are_the_build_that_ships(workspace: &Workspace
         .map(|krate| krate.path.as_str())
         .collect();
     expected.sort_unstable();
-    let manifest = WorkspaceManifest::parse(&read(source().join("Cargo.toml").to_str().unwrap()));
-    assert_eq!(manifest.default_members(), expected);
+    assert_eq!(workspace.root().default_members(), expected);
     assert!(unifying.contains("campfire-harness"));
 }
 
 pub(crate) fn the_benches_alias_names_each_crate_with_a_bench(workspace: &Workspace) {
     // The `benches` alias selects exactly the crates with a `[[bench]]`, so a case builds with the
     // same features whichever cases run (02-engine-core.md, One selection for every run).
-    let config = CargoConfig::parse(&read(source().join(".cargo/config.toml").to_str().unwrap()));
     let benched = crates_with_a_bench(workspace.crates());
-    assert_eq!(config.packages_of("benches"), benched);
+    assert_eq!(workspace.cargo_config().packages_of("benches"), benched);
     assert!(benched.contains(&"campfire-sim"));
 }
 

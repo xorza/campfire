@@ -1,16 +1,17 @@
-use std::collections::BTreeSet;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use campfire_store::internals::TestDir;
 use campfire_store::{DirEntries, DirEntry, EntryKind, InputFile};
 use campfire_threads::Parallel;
 
-use crate::manifest::{CargoDependency, CargoManifest};
+use crate::manifest::{CargoConfig, CargoDependency, CargoManifest, WorkspaceManifest};
 use crate::source_file::SourceFile;
 use crate::source_files::SourceFiles;
 
-/// The most bytes a test reads of a file of the workspace's own: far past any it holds.
-const FILE_LEN: usize = 1 << 20;
+/// The most bytes a rule reads of a file of the repository's own: far past any it holds.
+pub(crate) const FILE_LEN: usize = 1 << 20;
 
 /// The text of the workspace's file at `path`.
 pub(crate) fn read(path: &str) -> String {
@@ -264,39 +265,91 @@ impl Crate {
     }
 }
 
-/// The workspace as the rules read it: its crates, each with its manifest, read once, and its
+/// The workspace as the rules read it: its crates, each with its manifest, its own manifest and
+/// its configuration files, each read once, by one walk, so a rule opens none of them; and its
 /// Rust sources, read once on the first rule that asks.
 #[derive(Debug)]
 pub(crate) struct Workspace {
+    /// Its `source/` directory.
+    source: PathBuf,
     crates: Vec<Crate>,
+    root: WorkspaceManifest,
+    cargo_config: CargoConfig,
+    clippy: ClippyFiles,
     sources: OnceLock<Vec<SourceFile>>,
 }
 
+/// Clippy's configuration files of the workspace. Clippy reads the nearest of a crate's directory
+/// and those over it alone, so one of a crate's or a group's own replaces the workspace's for the
+/// crates below it.
+#[derive(Debug)]
+pub(crate) struct ClippyFiles {
+    /// The text of `source/clippy.toml`.
+    pub(crate) workspace: String,
+    /// Every other `clippy.toml` and `.clippy.toml`: `source/.clippy.toml`, and each in a
+    /// directory the walk of the crates passed, by its path under `source/`, with its text.
+    pub(crate) own: BTreeMap<String, String>,
+}
+
+impl ClippyFiles {
+    /// The names Clippy reads a configuration file by.
+    const NAMES: [&str; 2] = ["clippy.toml", ".clippy.toml"];
+
+    /// Adds each configuration file among `entries`, those of the directory `dir`, by `path`, the
+    /// directory's under `source/`, empty for `source/` itself; the workspace's own is none.
+    fn add(&mut self, dir: &Path, path: &str, entries: &[DirEntry]) {
+        for name in Self::NAMES {
+            let own = if path.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{path}/{name}")
+            };
+            let held = entries
+                .iter()
+                .any(|entry| entry.kind == EntryKind::File && entry.name == name);
+            if held && own != Self::NAMES[0] {
+                self.own.insert(own, read(dir.join(name).to_str().unwrap()));
+            }
+        }
+    }
+}
+
 impl Workspace {
-    /// The crates of the workspace, by their packages' names: each directory of `crates/` and
-    /// `checks/` that holds a `Cargo.toml`, at any depth of the groups; the walk goes on into a
-    /// crate's directory, so a test finds a crate that one holds.
+    /// The workspace this crate is of.
     pub(crate) fn read() -> Self {
+        Self::under(source())
+    }
+
+    /// The workspace whose `source/` directory is `source`. Its crates, by their packages' names:
+    /// each directory of `crates/` and `checks/` that holds a `Cargo.toml`, at any depth of the
+    /// groups; the walk goes on into a crate's directory, so a test finds a crate that one holds,
+    /// and takes each of Clippy's files of a directory it passes.
+    fn under(source: &Path) -> Self {
+        let text = |path: &str| read(source.join(path).to_str().unwrap());
+        let mut clippy = ClippyFiles {
+            workspace: text("clippy.toml"),
+            own: BTreeMap::new(),
+        };
+        clippy.add(source, "", &DirEntries::read(source).unwrap());
         let mut found = Vec::new();
-        let mut dirs = vec![source().join("crates"), source().join("checks")];
+        let mut dirs = vec![source.join("crates"), source.join("checks")];
         while let Some(dir) = dirs.pop() {
             let entries = DirEntries::read(&dir).unwrap();
-            if entries
-                .iter()
-                .any(|inner: &DirEntry| inner.name == "Cargo.toml")
-            {
+            // Joined by `/` on every OS, as a source file's path is.
+            let path: Vec<&str> = dir
+                .strip_prefix(source)
+                .unwrap()
+                .components()
+                .map(|part| part.as_os_str().to_str().unwrap())
+                .collect();
+            let path = path.join("/");
+            clippy.add(&dir, &path, &entries);
+            if entries.iter().any(|inner| inner.name == "Cargo.toml") {
                 let manifest =
                     CargoManifest::parse(&read(dir.join("Cargo.toml").to_str().unwrap()));
-                // Joined by `/` on every OS, as a source file's path is.
-                let path: Vec<&str> = dir
-                    .strip_prefix(source())
-                    .unwrap()
-                    .components()
-                    .map(|part| part.as_os_str().to_str().unwrap())
-                    .collect();
                 found.push(Crate {
                     dir_name: dir.file_name().unwrap().to_str().unwrap().to_owned(),
-                    path: path.join("/"),
+                    path,
                     name: manifest.name().to_owned(),
                     manifest,
                 });
@@ -312,13 +365,31 @@ impl Workspace {
         }
         found.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         Self {
+            source: source.to_owned(),
             crates: found,
+            root: WorkspaceManifest::parse(&text("Cargo.toml")),
+            cargo_config: CargoConfig::parse(&text(".cargo/config.toml")),
+            clippy,
             sources: OnceLock::new(),
         }
     }
 
     pub(crate) fn crates(&self) -> &[Crate] {
         &self.crates
+    }
+
+    /// The workspace's own manifest, `source/Cargo.toml`.
+    pub(crate) const fn root(&self) -> &WorkspaceManifest {
+        &self.root
+    }
+
+    /// The workspace's `source/.cargo/config.toml`.
+    pub(crate) const fn cargo_config(&self) -> &CargoConfig {
+        &self.cargo_config
+    }
+
+    pub(crate) const fn clippy(&self) -> &ClippyFiles {
+        &self.clippy
     }
 
     /// The crate of the directory `dir`, under `source/crates/`.
@@ -336,7 +407,7 @@ impl Workspace {
         self.sources.get_or_init(|| {
             let mut read = Vec::new();
             for dir_name in ["crates", "checks"] {
-                for mut file in SourceFiles::under(&source().join(dir_name)) {
+                for mut file in SourceFiles::under(&self.source.join(dir_name)) {
                     file.path = format!("{dir_name}/{}", file.path);
                     read.push(file);
                 }
@@ -395,4 +466,43 @@ pub(crate) fn holder(crates: &[Crate], path: &str) -> Option<usize> {
         .filter(|(_, krate)| holds(krate))
         .max_by_key(|(_, krate)| krate.path.len())
         .map(|(at, _)| at)
+}
+
+#[test]
+fn a_workspace_reads_its_crates_and_each_of_clippys_files_its_walk_passes() {
+    // A crate in a group and a check, with one of Clippy's files beside the workspace's own, in
+    // the group, in the check and in a crate's sources, which Clippy reads for no crate.
+    let dir = TestDir::new();
+    dir.write(
+        "Cargo.toml",
+        "[workspace]\ndefault-members = [\"checks/a\"]\n",
+    );
+    dir.write(
+        ".cargo/config.toml",
+        "[alias]\nrun-a = [\"run\", \"-p\", \"a\"]\n",
+    );
+    dir.write("clippy.toml", "shared");
+    dir.write(".clippy.toml", "dotted");
+    dir.write("crates/g/.clippy.toml", "group");
+    dir.write("crates/g/x/Cargo.toml", "[package]\nname = \"x\"\n");
+    dir.write("crates/g/x/src/clippy.toml", "unread");
+    dir.write("checks/a/Cargo.toml", "[package]\nname = \"a\"\n");
+    dir.write("checks/a/clippy.toml", "check");
+    let workspace = Workspace::under(dir.root());
+    let crates: Vec<(&str, &str)> = (workspace.crates().iter())
+        .map(|krate| (krate.name.as_str(), krate.path.as_str()))
+        .collect();
+    assert_eq!(crates, [("a", "checks/a"), ("x", "crates/g/x")]);
+    assert_eq!(workspace.clippy().workspace, "shared");
+    let own: Vec<(&str, &str)> = (workspace.clippy().own.iter())
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    let expected = [
+        (".clippy.toml", "dotted"),
+        ("checks/a/clippy.toml", "check"),
+        ("crates/g/.clippy.toml", "group"),
+    ];
+    assert_eq!(own, expected);
+    assert_eq!(workspace.root().default_members(), ["checks/a"]);
+    assert_eq!(workspace.cargo_config().packages_of("run-a"), ["a"]);
 }

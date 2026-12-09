@@ -8,14 +8,13 @@ use syn::visit::Visit;
 use syn::{AttrStyle, Attribute, Meta, Path, Token};
 
 use campfire_codec::Toml;
-use campfire_store::InputFile;
 use campfire_store::internals::PinnedFile;
 
 use crate::allowlist::Allowlist;
 use crate::named_path::NamedPath;
 use crate::parsed_code::ParsedCode;
 use crate::source_file::SourceFile;
-use crate::workspace::{Workspace, read, sim_closure, source};
+use crate::workspace::{ClippyFiles, FILE_LEN, Workspace, read, sim_closure, source};
 
 /// A proxy crate: the one crate that makes the calls of its group of `clippy.toml`'s bans, through
 /// an `expect` of the lints at its crate root alone, and gives every other crate what it needs
@@ -680,13 +679,16 @@ pub(crate) fn foreign_names(proxy: &Proxy, text: &ParsedCode<'_>) -> Vec<&'stati
 }
 
 pub(crate) fn each_banned_call_goes_through_its_proxy_alone(workspace: &Workspace) {
-    let clippy = ClippyBans::of(&read(source().join("clippy.toml").to_str().unwrap()));
+    let files = workspace.clippy();
+    let clippy = ClippyBans::of(&files.workspace);
     let sources = workspace.sources();
     for proxy in &PROXIES {
         let own: Vec<ClippyBans> = (proxy.crates.iter())
             .flat_map(|crates| crates.dirs)
-            .map(|dir| crate_clippy(dir).expect("a proxy's crate has its own clippy.toml"))
-            .map(|text| ClippyBans::of(&text))
+            .map(|dir| {
+                let text = files.own.get(&format!("crates/{dir}/clippy.toml"));
+                ClippyBans::of(text.expect("a proxy's crate has its own clippy.toml"))
+            })
             .collect();
         let bans = if own.is_empty() {
             std::slice::from_ref(&clippy)
@@ -756,16 +758,6 @@ pub(crate) fn each_banned_call_goes_through_its_proxy_alone(workspace: &Workspac
     assert_eq!(misplaced, Vec::<String>::new());
 }
 
-/// The text of the `clippy.toml` of the crate at `dir`, under `source/crates/`, when it has one.
-fn crate_clippy(dir: &str) -> Option<String> {
-    let path = source().join("crates").join(dir).join("clippy.toml");
-    let bytes = InputFile::read_if_present(&path, CLIPPY_LEN).unwrap()?;
-    Some(String::from_utf8(bytes).expect("a clippy.toml is text"))
-}
-
-/// The most bytes a `clippy.toml` holds: far past the workspace's.
-const CLIPPY_LEN: usize = 1 << 16;
-
 /// The `clippy.toml` of a crate that `bans` names: `workspace`'s, with its methods and types
 /// added at the end of their lists, under its comment, each of its reason.
 fn with_crate_bans(workspace: &str, bans: &CrateBans) -> String {
@@ -799,27 +791,29 @@ fn with_crate_bans(workspace: &str, bans: &CrateBans) -> String {
 
 pub(crate) fn a_crates_clippy_toml_is_the_workspaces_with_its_own_entries(workspace: &Workspace) {
     // Each crate's own `clippy.toml` is the workspace's with its bans, a proxy's or a group's,
-    // written again with `CAMPFIRE_BLESS=1`, and those bans name every crate that has one.
-    let shared = read(source().join("clippy.toml").to_str().unwrap());
+    // written again with `CAMPFIRE_BLESS=1`, and no other file of Clippy's stands anywhere it
+    // would replace the workspace's for a crate: a pin holds each file the bans name, so the
+    // files the walk found hold no other.
+    let files = workspace.clippy();
     let mut owned = Vec::new();
     let proxied = PROXIES.iter().filter_map(|proxy| proxy.crates.as_ref());
     for bans in proxied.chain(&CRATE_BANS) {
-        let text = with_crate_bans(&shared, bans);
+        let text = with_crate_bans(&files.workspace, bans);
         for dir in bans.dirs {
             let path = source().join("crates").join(dir).join("clippy.toml");
-            PinnedFile::new(&path).pin(text.as_bytes(), CLIPPY_LEN);
-            owned.push(format!("crates/{dir}"));
+            PinnedFile::new(&path).pin(text.as_bytes(), FILE_LEN);
+            owned.push(format!("crates/{dir}/clippy.toml"));
         }
     }
-    owned.sort_unstable();
-    let mut found: Vec<String> = workspace
-        .crates()
-        .iter()
-        .filter(|krate| crate_clippy(krate.path.trim_start_matches("crates/")).is_some())
-        .map(|krate| krate.path.clone())
-        .collect();
-    found.sort_unstable();
-    assert_eq!(found, owned);
+    assert_eq!(stray_clippy_files(files, &owned), Vec::<&str>::new());
+}
+
+/// The files of `files` that `owned` does not name, by their paths.
+fn stray_clippy_files<'a>(files: &'a ClippyFiles, owned: &[String]) -> Vec<&'a str> {
+    let named = |path: &str| owned.iter().any(|owned| owned == path);
+    (files.own.keys().map(String::as_str))
+        .filter(|path| !named(path))
+        .collect()
 }
 
 #[test]

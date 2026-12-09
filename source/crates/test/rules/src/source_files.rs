@@ -11,10 +11,7 @@ use syn::{Attribute, Item, Meta};
 
 use crate::parsed_code::ParsedCode;
 use crate::source_file::{Gate, SourceFile, quote_text};
-use crate::workspace::Workspace;
-
-/// The most bytes a test reads of a source file: far past any the workspace holds.
-const MAX_LEN: usize = 1 << 20;
+use crate::workspace::{FILE_LEN, Workspace};
 
 /// The workspace's Rust sources, as a test of the code's own rules reads them.
 #[derive(Debug)]
@@ -64,7 +61,7 @@ impl SourceFiles {
                     Self::walk(&dir.join(name), &path, found);
                 }
                 EntryKind::File if Path::new(name).extension().is_some_and(|ext| ext == "rs") => {
-                    let text = InputFile::read_text(&dir.join(name), MAX_LEN)
+                    let text = InputFile::read_text(&dir.join(name), FILE_LEN)
                         .unwrap_or_else(|error| panic!("{error:?}"));
                     found.push(SourceFile::new(path, text));
                 }

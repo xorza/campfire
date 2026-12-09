@@ -30,7 +30,7 @@ macro_rules! rules {
     };
 }
 
-const RULES: [Rule; 54] = rules![
+const RULES: [Rule; 55] = rules![
     bans::each_banned_call_goes_through_its_proxy_alone,
     bans::a_crates_clippy_toml_is_the_workspaces_with_its_own_entries,
     bans::no_tick_reads_removals_that_age_with_the_app,
@@ -58,6 +58,7 @@ const RULES: [Rule; 54] = rules![
     manifests::the_sim_reads_no_file_and_logs_nothing_and_the_protocol_reads_no_file,
     manifests::each_crate_takes_the_workspaces_lints,
     manifests::a_version_is_the_workspaces_and_a_feature_its_users,
+    manifests::no_manifest_turns_on_a_refused_feature,
     manifests::each_crates_dir_is_its_package_name_without_the_prefix,
     manifests::a_test_build_turns_internals_on_and_code_has_one_gate_for_it,
     manifests::a_required_dependency_is_named_by_production_code,
