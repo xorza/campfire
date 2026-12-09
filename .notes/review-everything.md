@@ -4090,31 +4090,6 @@ every import at its load check with `Missing`, which each fixture import of the 
 
 #### The rules tests, the checks and the workspace
 
-##### ProcessGroup, Process::spawn, RunVerifier, RunnerSpeed (R4, R6)
-`source/checks/lan-check/src/process_group.rs`, `process.rs`, `main.rs`, `lan_match.rs`
-```rust
-impl ProcessGroup {                                     // fields unchanged: running, replaced
-    /// Ends `old` and starts `child` as `new`. `old`'s own outcome is recorded when it had exited
-    /// by itself, `ProcessOutcome::Stopped` only when the group killed it.
-    pub(crate) fn replace(&mut self, old: Process, new: Process,
-        child: impl FnOnce() -> Result<Child, CheckError>) -> Result<(), CheckError>;
-    pub(crate) fn wait(&mut self, deadline: Instant) -> Result<BTreeMap<Process, ProcessOutcome>, CheckError>;
-}
-impl Process {
-    /// Starts `command` in `dir`: `CAMPFIRE_LOG` its JSON log, stdin and stdout null, stderr its
-    /// text log `<stem>.log`. The one way a process of the check starts.
-    pub(crate) fn spawn(self, dir: &Path, command: &mut Command) -> Result<Child, CheckError>;
-}
-struct RunVerifier<'a> { executable: &'a Path, dir: &'a Path, deadline: Duration }
-impl RunnerSpeed {
-    pub(crate) const fn of(ci: bool) -> Self;           // `CI` set, whatever its value
-    pub(crate) const fn deadline(self) -> Duration;
-}
-```
-`replace` holds "`Stopped` means the check ended it" by asking `try_wait` before `kill`. No `Child` lives outside a
-`ProcessGroup`, so each wait has the run's deadline and `Drop` stops what still runs. `start` of `lan_match.rs`
-keeps the two log-filter variables and calls `Process::spawn`.
-
 ##### Lanes::lockfile (R8)
 `source/checks/xtask/src/lanes/mod.rs`
 ```rust
@@ -5893,13 +5868,12 @@ campfire-lan-check <root> | verify <dir>
    ├─ RunnerSpeed::of(env::var_os("CI").is_some()) -> RunnerSpeed          one read, for play and verify
    ├─ play(dir, speed) -> Verdict ! CheckError
    │  └─ LanMatch::play -> Played ! CheckError
-   │     ├─ start(dir, process, &mut Command) -> Child ! CheckError        filter variables, then
-   │     │  └─ Process::spawn(dir, &mut Command) -> Child ! CheckError     [I/O] text log, spawn
-   │     ├─ ProcessGroup::replace(old, new, child) ! CheckError            try_wait, then kill only what runs
+   │     ├─ framed(executable) -> Command                                  the frames' filter variable
+   │     ├─ ProcessGroup::spawn(process, dir, &mut Command) ! CheckError   [I/O] text log, spawn
+   │     ├─ ProcessGroup::replace(old, new, dir, &mut Command) ! CheckError   try_wait, then kill only what runs
    │     └─ ProcessGroup::wait(deadline) -> BTreeMap<Process, ProcessOutcome> ! CheckError
    └─ RunVerifier::verify(session, written, &mut Verdict) ! CheckError
-      ├─ Process::spawn(dir, &mut Command) -> Child ! CheckError
-      ├─ ProcessGroup::start(replayer, child)
+      ├─ ProcessGroup::spawn(replayer, dir, &mut Command) ! CheckError
       └─ ProcessGroup::wait(Instant::now() + deadline) ! CheckError        Overran at the deadline
 
 cargo xtask gate, where CI is set
@@ -6312,8 +6286,6 @@ reads neither. `pose/` and `quaternion.rs` stay at the crate root: they name no 
 
 #### The rules tests, the checks and the workspace
 
-- `source/checks/lan-check/src/process.rs` gains `Process::spawn`; `lan_match.rs` keeps `start` as the two filter
-  variables over it; `main.rs` reads `CI` once. No new module, no new edge: `process` already names `CheckError`.
 - `source/checks/xtask/src/lanes/mod.rs` gains `lockfile`; `gate` and the CI form of `check` start with it.
 - `test/rules/src/workspace.rs` holds `Workspace`, `ClippyFiles`, `FILE_LEN`; `named_crates.rs` is new and depends on
   `parsed_code` and `named_path` alone; `source_file.rs` loses `names_crate`; `manifests.rs`, `bans.rs` and
@@ -7379,34 +7351,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 6: The LAN check ends every process it starts
-
-Area: The rules tests, the checks and the workspace. Removes: R4, R6.
-
-Files: `source/checks/lan-check/src/process_group.rs`, `process.rs`, `lan_match.rs`, `main.rs`
-Needs: nothing
-A crash or a hang of a process the check starts is reported as what it is; first, as it is the gate's own verdict.
-- [ ] `source/checks/lan-check/src/process_group.rs:54-66, 145-151`. **Bug, verified.** `replace` kills `old`, drops
-  the status `wait` gives and records `ProcessOutcome::Stopped`; `Child::kill` succeeds on a process that already
-  exited, so a server or a bot that crashed before its replacement is reported as stopped as planned. Target:
-  `ProcessGroup::replace` as DATA has it: `try_wait` first, its `ProcessOutcome::of(status)` recorded when it gives
-  one, else `kill` and `Stopped`. Test: in `a_group_stops_what_still_runs_and_leaves_what_ended`, start
-  `sleeper(false)` as `Process::Server`, loop `try_wait` until it is `Some`, `replace` it by `sleeper(true)`, then
-  `wait(Instant::now() + POLL)` gives `(Server, Succeeded)` and `(ServerAgain, Overran)`; the case of a running
-  process stays `Stopped`.
-- [ ] `source/checks/lan-check/src/main.rs:258-280`, `lan_match.rs:378-391`. **Bug, verified.** The verifier runs by
-  `Command::status()` with stdout and stderr null: a verifier that hangs holds the `lan` step until the CI job's
-  limit of 90 or 150 minutes, and a panic's message is lost. Target: `Process::spawn` holds what `start` does but the
-  two filter variables; `RunVerifier` gains `deadline` and runs the verifier through a `ProcessGroup` of its own,
-  `wait(Instant::now() + deadline)`, its outcome to `Verdict::process`; `verify_run` and `play` give it
-  `speed.deadline()`. Test: in a `TestDir`, `Process::Verifier.spawn(dir, &mut command)` of this test binary with
-  `--exact process_group::tests::sleeps_when_asked` succeeds and leaves the text log `<stem>.log` in `dir`; the
-  group's wait at a deadline is held by the existing `Overran` case.
-- [ ] `source/checks/lan-check/src/lan_match.rs:98-107`, `main.rs:148`. **Bug.** The LAN check takes the CI speed only
-  for `CI == "true"`, the xtask for `CI` set: with `CI=1` the gate runs as CI and the match keeps the 30 s deadline in
-  place of 180 s. Target: `RunnerSpeed::of(ci: bool)`, read once in `main` and given to `play` and `verify_run`.
-  Test: `a_ci_runner_scales_the_deadline` over `(false, Local, 30)` and `(true, Ci, 180)`.
 
 ## Batch 7: Airfield data checked at the load
 
@@ -11314,6 +11258,15 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 5, a NAT-PMP refusal** (`network/net-port-map/src/gateway/mod.rs`). Built: a PCP reply is matched by nonce
   and port on every result, and takes its whole body; a NAT-PMP refusal stays read by its header alone, as RFC 6886
   §3.5 gives its refusal of a version as the header and no more.
+
+- **Batch 6, a process's start** (`source/checks/lan-check/src/process_group/mod.rs`,
+  `base/store/src/output_file/mod.rs`). Built: `ProcessGroup::spawn(process, dir, &mut Command)`, and `replace`
+  over it, in place of the target's `Process::spawn` that gives a `Child`: `error` names `Process`, so a `process`
+  that named `CheckError` would import it in a cycle, and with the group as the one start no `Child` is held outside
+  one. It also takes the check's file filter off, which the target left to the servers' and clients' start, as the
+  verdict reads the verifier's `Verified` as it reads their events; and `OutputFile::stdio` empties a file that is
+  there, where it refused one: `verify` runs a verifier again in the directory of a run that was played, as CI's
+  `cross-verify` does, where the first verifier's text log is.
 
 ## Declined
 

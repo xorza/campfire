@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
-use std::process::Child;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use campfire_common::ErrorReport;
+use campfire_store::OutputFile;
 use tracing::error;
 
 use crate::error::CheckError;
@@ -14,9 +16,10 @@ use crate::process_outcome::ProcessOutcome;
 /// How often the check looks at the processes while it waits.
 pub(crate) const POLL: Duration = Duration::from_millis(50);
 
-/// The processes a run started, each by its role, and how each ended that the check killed to
-/// start another in its place: whatever way the run ends, an error that returns early among them,
-/// each that still runs is stopped and waited for, so no process outlives the check.
+/// The processes a run started, each by its role, and how each ended in whose place the check
+/// started another. It is the one way a process of the check starts, so whatever way the run
+/// ends, an error that returns early among them, each that still runs is stopped and waited for,
+/// and no process outlives the check.
 #[derive(Debug, Default)]
 pub(crate) struct ProcessGroup {
     running: BTreeMap<Process, Child>,
@@ -24,10 +27,38 @@ pub(crate) struct ProcessGroup {
 }
 
 impl ProcessGroup {
-    /// Adds `child`, started as `process`, a role no other process of the group has had.
-    pub(crate) fn start(&mut self, process: Process, child: Child) {
+    /// Starts `command` as `process`, a role no other process of the group has had, in the run's
+    /// directory `dir`, with no input and no output but its JSON log, its file there, and its
+    /// standard error, a text file beside it. Its file filter is the binary's own, whatever the
+    /// check's environment says, as the verdict reads its events.
+    pub(crate) fn spawn(
+        &mut self,
+        process: Process,
+        dir: &Path,
+        command: &mut Command,
+    ) -> Result<(), CheckError> {
+        let text = dir.join(format!("{}.log", process.file_stem()));
+        let text = OutputFile::stdio(&text).map_err(CheckError::TextLog)?;
+        let child = command
+            .current_dir(dir)
+            .env("CAMPFIRE_LOG", process.log_path(dir))
+            .env_remove("CAMPFIRE_LOG_FILTER")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(text)
+            .spawn()
+            .map_err(|error| CheckError::Start { process, error })?;
+        self.hold(process, child);
+        Ok(())
+    }
+
+    fn hold(&mut self, process: Process, child: Child) {
         debug_assert!(
-            !self.running.contains_key(&process) && !self.replaced.contains_key(&process),
+            !self.running.contains_key(&process),
+            "{process} starts once"
+        );
+        debug_assert!(
+            !self.replaced.contains_key(&process),
             "{process} starts once"
         );
         self.running.insert(process, child);
@@ -50,22 +81,29 @@ impl ProcessGroup {
         stop(process, self.child(process))
     }
 
-    /// Kills `old`, as a crash ends a process, and starts `child` as `new` in its place.
+    /// Ends `old` and starts `command` as `new` in its place, in `dir`: `old` is killed, as a
+    /// crash ends a process, and was stopped, but one that had ended by itself keeps the outcome
+    /// it had, as a kill of a process that ended succeeds and says nothing of how it did.
     pub(crate) fn replace(
         &mut self,
         old: Process,
         new: Process,
-        child: impl FnOnce() -> Result<Child, CheckError>,
+        dir: &Path,
+        command: &mut Command,
     ) -> Result<(), CheckError> {
-        kill(old, self.child(old))?;
+        let outcome = if let Some(ended) = self.try_wait(old)? {
+            ended
+        } else {
+            kill(old, self.child(old))?;
+            ProcessOutcome::Stopped
+        };
         self.running.remove(&old);
-        self.replaced.insert(old, ProcessOutcome::Stopped);
-        self.start(new, child()?);
-        Ok(())
+        self.replaced.insert(old, outcome);
+        self.spawn(new, dir, command)
     }
 
     /// How each process ended, by its role, waiting until each did or `deadline` passed, when
-    /// the check stops each that still runs; each it replaced was stopped.
+    /// the check stops each that still runs; each it replaced ended as `replace` found it.
     pub(crate) fn wait(
         &mut self,
         deadline: Instant,
@@ -151,71 +189,4 @@ fn kill(process: Process, child: &mut Child) -> Result<(), CheckError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::env;
-    use std::process::{Command, Stdio};
-
-    use super::*;
-
-    /// Set, the test `sleeps_when_asked` sleeps a minute: a process that runs on.
-    const SLEEP: &str = "CAMPFIRE_LAN_CHECK_SLEEP";
-
-    #[test]
-    fn sleeps_when_asked() {
-        if env::var_os(SLEEP).is_some() {
-            thread::sleep(Duration::from_secs(60));
-        }
-    }
-
-    /// This test binary, running `sleeps_when_asked` alone, which sleeps if `sleep`.
-    fn sleeper(sleep: bool) -> Child {
-        let mut command = Command::new(env::current_exe().unwrap());
-        command
-            .args(["--exact", "process_group::tests::sleeps_when_asked"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        if sleep {
-            command.env(SLEEP, "1");
-        }
-        command.spawn().unwrap()
-    }
-
-    #[test]
-    fn a_group_stops_what_still_runs_and_leaves_what_ended() {
-        let mut group = ProcessGroup::default();
-        group.start(Process::Server, sleeper(true));
-        let mut done = sleeper(false);
-        assert!(done.wait().unwrap().success());
-        group.start(Process::Local, done);
-        assert_eq!(group.try_wait(Process::Server).unwrap(), None);
-        // One still runs: the group stops it, and waits for it; a second end stops none.
-        assert_eq!(group.stop_all().unwrap(), 1);
-        assert!(group.try_wait(Process::Server).unwrap().is_some());
-        assert_eq!(group.stop_all().unwrap(), 0);
-        // A replacement kills the process it replaces, so an end stops only the new one.
-        let mut group = ProcessGroup::default();
-        group.start(Process::Server, sleeper(true));
-        group
-            .replace(Process::Server, Process::ServerAgain, || Ok(sleeper(true)))
-            .unwrap();
-        assert_eq!(group.stop_all().unwrap(), 1);
-        // How each ended, by its role: the one replaced stopped, the one that ran on overran.
-        let mut group = ProcessGroup::default();
-        group.start(Process::Server, sleeper(true));
-        let mut done = sleeper(false);
-        done.wait().unwrap();
-        group.start(Process::Local, done);
-        group
-            .replace(Process::Server, Process::ServerAgain, || Ok(sleeper(true)))
-            .unwrap();
-        let outcomes = group.wait(Instant::now() + POLL).unwrap();
-        assert_eq!(
-            outcomes.into_iter().collect::<Vec<_>>(),
-            [
-                (Process::Server, ProcessOutcome::Stopped),
-                (Process::ServerAgain, ProcessOutcome::Overran),
-                (Process::Local, ProcessOutcome::Succeeded),
-            ]
-        );
-    }
-}
+mod tests;

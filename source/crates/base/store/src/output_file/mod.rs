@@ -8,18 +8,24 @@ use crate::durable_dir::DurableDir;
 use crate::durable_dir::error::DurableDirError;
 use crate::path_error::PathError;
 
-/// A new file, written once, its user's only, as every file `store` makes: one a child process
+/// A file written once, its user's only, as every file `store` makes: one a child process
 /// writes to, as a check keeps a process's standard error, given as the `Stdio` the child takes,
-/// so no `File` leaves this crate; or one whose bytes a later check proves, as a package's
+/// so no `File` leaves this crate; or a new one whose bytes a later check proves, as a package's
 /// against its index.
 #[derive(Debug)]
 pub struct OutputFile;
 
 impl OutputFile {
-    /// A new file at `path`, as a child's `Stdio`; an error when one is there.
+    /// The file at `path` emptied, or a new one, as a child's `Stdio`: a process run again where
+    /// it ran writes its text again, as `StreamWriter::create` has it write its log. A file it
+    /// empties keeps the access it had.
     pub fn stdio(path: &Path) -> Result<Stdio, PathError<io::Error>> {
-        let file = UserOnly::create_new(path).map_err(PathError::at(path))?;
-        Ok(Stdio::from(file))
+        let open = || {
+            let file = UserOnly::open_or_create(path)?;
+            file.set_len(0)?;
+            Ok(file)
+        };
+        Ok(Stdio::from(open().map_err(PathError::at(path))?))
     }
 
     /// A new file at `path` holding `bytes`, with no sync: for a file whose integrity a read

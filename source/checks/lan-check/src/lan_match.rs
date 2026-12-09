@@ -1,14 +1,12 @@
 use std::collections::BTreeMap;
-use std::ffi::OsStr;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use campfire_common::{Bytes32, PlayerSlot, Tick};
 use campfire_host::{ClientFrame, InputLogged, Listening, MatchStarted, OrdersSent, ServerFrame};
-use campfire_store::OutputFile;
 
 use crate::binaries::Binaries;
 use crate::error::CheckError;
@@ -96,17 +94,14 @@ impl Played {
 }
 
 impl RunnerSpeed {
-    /// The speed that `ci`, the value of `CI`, names: a CI runner's for `true`, which GitHub
-    /// Actions, as most CI services, sets in every job.
-    pub(crate) fn of(ci: Option<&OsStr>) -> Self {
-        if ci == Some(OsStr::new("true")) {
-            Self::Ci
-        } else {
-            Self::Local
-        }
+    /// A CI runner's speed when `ci`: whether `CI` is set, as the xtask reads it
+    /// (02-engine-core.md, CI is read from `CI`).
+    pub(crate) const fn of(ci: bool) -> Self {
+        if ci { Self::Ci } else { Self::Local }
     }
 
-    const fn deadline(self) -> Duration {
+    /// How long a match, or a verifier, gets before the check stops what still runs.
+    pub(crate) const fn deadline(self) -> Duration {
         match self {
             Self::Local => DEADLINE,
             Self::Ci => DEADLINE.saturating_mul(CI_SCALE),
@@ -155,7 +150,7 @@ impl<'a> LanMatch<'a> {
         let deadline = Instant::now() + self.deadline;
         let mut children = ProcessGroup::default();
         let any_port = SocketAddr::from(([127, 0, 0, 1], 0));
-        children.start(Process::Server, self.server(Process::Server, any_port)?);
+        children.spawn(Process::Server, self.dir, &mut self.server(any_port))?;
         let Listening {
             address,
             tls_key,
@@ -176,8 +171,8 @@ impl<'a> LanMatch<'a> {
             scripts,
             ..
         } = *self;
-        let bot = |process: Process, key: Process, script: &Path, tls_key: &str| {
-            let mut command = Command::new(&binaries.client);
+        let bot = |key: Process, script: &Path, tls_key: &str| {
+            let mut command = framed(&binaries.client);
             command
                 .arg("--bot")
                 .arg(script)
@@ -188,27 +183,26 @@ impl<'a> LanMatch<'a> {
                 .arg(tls_key)
                 .arg(server_key.to_string())
                 .arg(tick_hz.to_string());
-            start(dir, process, &mut command)
+            command
         };
         let impostor = Process::Impostor;
-        children.start(impostor, bot(impostor, impostor, &scripts[0], &wrong)?);
+        children.spawn(impostor, dir, &mut bot(impostor, &scripts[0], &wrong))?;
         while children.try_wait(impostor)?.is_none() && Instant::now() < deadline {
             thread::sleep(POLL);
         }
         for (index, script) in scripts.iter().enumerate() {
             let process = Process::Bot(index);
-            children.start(process, bot(process, process, script, &tls_key)?);
+            children.spawn(process, dir, &mut bot(process, script, &tls_key))?;
         }
         if self.first_orders_logged(deadline)? {
             let restarted = Process::Bot(RESTARTED);
             let again = Process::Rejoined(RESTARTED);
-            let script = &scripts[RESTARTED];
-            children.replace(restarted, again, || bot(again, restarted, script, &tls_key))?;
+            let mut command = bot(restarted, &scripts[RESTARTED], &tls_key);
+            children.replace(restarted, again, dir, &mut command)?;
         }
         if self.logged_by(SERVER_STOP, deadline)? {
-            children.replace(Process::Server, Process::ServerAgain, || {
-                self.server(Process::ServerAgain, address)
-            })?;
+            let mut command = self.server(address);
+            children.replace(Process::Server, Process::ServerAgain, dir, &mut command)?;
         }
         let mut ended = children.wait(deadline)?;
         let mut outcome = |process| ended.remove(&process).unwrap_or(ProcessOutcome::NotStarted);
@@ -246,17 +240,15 @@ impl<'a> LanMatch<'a> {
         }
     }
 
-    /// Starts the server as `process`, on its data directory, listening on `address`.
-    fn server(&self, process: Process, address: SocketAddr) -> Result<Child, CheckError> {
-        start(
-            self.dir,
-            process,
-            Command::new(&self.binaries.server)
-                .arg("--data")
-                .arg(self.dir.join(SERVER_DATA))
-                .arg(self.mode)
-                .arg(address.to_string()),
-        )
+    /// The server on its data directory, listening on `address`.
+    fn server(&self, address: SocketAddr) -> Command {
+        let mut command = framed(&self.binaries.server);
+        command
+            .arg("--data")
+            .arg(self.dir.join(SERVER_DATA))
+            .arg(self.mode)
+            .arg(address.to_string());
+        command
     }
 
     /// Waits until the server logged an input stamped `stamp` or later, or the deadline passed;
@@ -336,25 +328,22 @@ impl<'a> LanMatch<'a> {
     pub(crate) fn play_local(&self) -> Result<ProcessOutcome, CheckError> {
         let deadline = Instant::now() + self.deadline;
         let mut children = ProcessGroup::default();
-        let client = start(
-            self.dir,
-            Process::Local,
-            Command::new(&self.binaries.client)
-                .arg("--local")
-                .arg("--data")
-                .arg(self.dir.join(LOCAL_DATA))
-                .arg("--server-orders")
-                .arg(format!("1={}", self.scripts[1].display()))
-                .arg("--bot")
-                .arg(&self.scripts[0])
-                .arg("--key")
-                .arg(
-                    self.dir
-                        .join(format!("{}.nsec", Process::Local.file_stem())),
-                )
-                .arg(self.mode),
-        )?;
-        children.start(Process::Local, client);
+        let mut client = framed(&self.binaries.client);
+        client
+            .arg("--local")
+            .arg("--data")
+            .arg(self.dir.join(LOCAL_DATA))
+            .arg("--server-orders")
+            .arg(format!("1={}", self.scripts[1].display()))
+            .arg("--bot")
+            .arg(&self.scripts[0])
+            .arg("--key")
+            .arg(
+                self.dir
+                    .join(format!("{}.nsec", Process::Local.file_stem())),
+            )
+            .arg(self.mode);
+        children.spawn(Process::Local, self.dir, &mut client)?;
         let mut ended = children.wait(deadline)?;
         Ok(ended.remove(&Process::Local).expect("the local client ran"))
     }
@@ -372,22 +361,12 @@ fn log_extra() -> String {
     )
 }
 
-/// Starts `command` as `process`, in the run's directory `dir`, logging JSON to its file and text
-/// to a file beside it. Its file filter is the binary's own, whatever the check's environment says,
-/// as the verdict reads its events at Debug.
-fn start(dir: &Path, process: Process, command: &mut Command) -> Result<Child, CheckError> {
-    let text = dir.join(format!("{}.log", process.file_stem()));
-    let text = OutputFile::stdio(&text).map_err(CheckError::TextLog)?;
+/// A command of `executable`, a server or a client, whose JSON file holds each frame's start
+/// beyond its own file filter.
+fn framed(executable: &Path) -> Command {
+    let mut command = Command::new(executable);
+    command.env("CAMPFIRE_LOG_FILTER_EXTRA", log_extra());
     command
-        .current_dir(dir)
-        .env("CAMPFIRE_LOG", process.log_path(dir))
-        .env_remove("CAMPFIRE_LOG_FILTER")
-        .env("CAMPFIRE_LOG_FILTER_EXTRA", log_extra())
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(text)
-        .spawn()
-        .map_err(|error| CheckError::Start { process, error })
 }
 
 #[cfg(test)]
@@ -424,13 +403,12 @@ mod tests {
 
     #[test]
     fn a_ci_runner_scales_the_deadline() {
-        // 30 s on a machine of its own, 6 × 30 s = 180 s on CI's runners, which set `CI=true`.
+        // 30 s on a machine of its own, 6 × 30 s = 180 s on CI's runners, which set `CI`.
         for (ci, speed, deadline) in [
-            (None, RunnerSpeed::Local, 30),
-            (Some("false"), RunnerSpeed::Local, 30),
-            (Some("true"), RunnerSpeed::Ci, 180),
+            (false, RunnerSpeed::Local, 30),
+            (true, RunnerSpeed::Ci, 180),
         ] {
-            let read = RunnerSpeed::of(ci.map(OsStr::new));
+            let read = RunnerSpeed::of(ci);
             assert_eq!(read, speed);
             assert_eq!(read.deadline(), Duration::from_secs(deadline));
         }

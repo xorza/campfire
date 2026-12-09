@@ -13,8 +13,8 @@
 use std::env;
 use std::num::NonZeroUsize;
 use std::path::{self, Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
-use std::time::SystemTime;
+use std::process::{Command, ExitCode};
+use std::time::{Duration, Instant, SystemTime};
 
 use campfire_bots::OrderScript;
 use campfire_common::ErrorReport;
@@ -32,8 +32,8 @@ use crate::command_line::Args;
 use crate::error::CheckError;
 use crate::lan_match::{LOCAL_DATA, LanMatch, RESTARTED, RunnerSpeed, SERVER_DATA};
 use crate::process::Process;
+use crate::process_group::ProcessGroup;
 use crate::process_log::ProcessLog;
-use crate::process_outcome::ProcessOutcome;
 use crate::session_kind::SessionKind;
 use crate::verdict::{BotEvents, Verdict};
 
@@ -96,9 +96,10 @@ fn main() -> ExitCode {
         },
         Args::Verify { dir, .. } => dir.clone(),
     };
+    let speed = RunnerSpeed::of(env::var_os("CI").is_some());
     let result = match args {
-        Args::Play { .. } => play(&dir),
-        Args::Verify { verifier, .. } => verify_run(&dir, verifier),
+        Args::Play { .. } => play(&dir, speed),
+        Args::Verify { verifier, .. } => verify_run(&dir, verifier, speed),
     };
     report(result, &dir)
 }
@@ -126,8 +127,9 @@ fn report(result: Result<Verdict, CheckError>, dir: &Path) -> ExitCode {
     }
 }
 
-/// Plays a LAN match with its logs in `dir`, a new run's directory, and checks it.
-fn play(dir: &Path) -> Result<Verdict, CheckError> {
+/// Plays a LAN match with its logs in `dir`, a new run's directory, at the deadlines of `speed`,
+/// and checks it.
+fn play(dir: &Path, speed: RunnerSpeed) -> Result<Verdict, CheckError> {
     let binaries = Binaries::beside_check()?;
     info!(dir = %dir.display(), "the run's logs go here");
     let mut scripts = Vec::with_capacity(SCRIPTS.len());
@@ -145,7 +147,6 @@ fn play(dir: &Path) -> Result<Verdict, CheckError> {
     }
 
     let mode = Path::new(PACKAGES_DIR).join(MODE);
-    let speed = RunnerSpeed::of(env::var_os("CI").as_deref());
     let mut lan = LanMatch::new(&binaries, dir, &mode, &scripts, speed);
     let played = lan.play()?;
     let mut verdict = Verdict::default();
@@ -179,6 +180,7 @@ fn play(dir: &Path) -> Result<Verdict, CheckError> {
     let verifier = RunVerifier {
         executable: &binaries.verifier,
         dir,
+        deadline: speed.deadline(),
     };
     verifier.verify(SessionKind::Lan, written.as_ref(), &mut verdict)?;
 
@@ -218,8 +220,12 @@ fn host_layout(dir: &Path, session: SessionKind) -> ServerLayout {
 }
 
 /// Verifies the session logs of the matches played in `dir` with `verifier`, or the one beside
-/// the check when none is given, and compares each host's final hash.
-fn verify_run(dir: &Path, verifier: Option<PathBuf>) -> Result<Verdict, CheckError> {
+/// the check when none is given, at the deadline of `speed`, and compares each host's final hash.
+fn verify_run(
+    dir: &Path,
+    verifier: Option<PathBuf>,
+    speed: RunnerSpeed,
+) -> Result<Verdict, CheckError> {
     let verifier = match verifier {
         // The verifier runs in the run's directory, where a relative path would name another file.
         Some(verifier) => path::absolute(verifier).map_err(CheckError::WorkingDir)?,
@@ -229,6 +235,7 @@ fn verify_run(dir: &Path, verifier: Option<PathBuf>) -> Result<Verdict, CheckErr
     let verifier = RunVerifier {
         executable: &verifier,
         dir,
+        deadline: speed.deadline(),
     };
     for session in [SessionKind::Lan, SessionKind::Local] {
         let host = session.host();
@@ -238,46 +245,46 @@ fn verify_run(dir: &Path, verifier: Option<PathBuf>) -> Result<Verdict, CheckErr
     Ok(verdict)
 }
 
-/// The verifier `executable`, which checks the logs of the run in `dir`.
+/// The verifier `executable`, which checks the logs of the run in `dir`, each within `deadline`.
 #[derive(Debug, Clone, Copy)]
 struct RunVerifier<'a> {
     executable: &'a Path,
     dir: &'a Path,
+    deadline: Duration,
 }
 
 impl RunVerifier<'_> {
     /// Checks that the host of `session` wrote the session log into the run's directory, as
-    /// `written`, its line of the host's log, names it, and that the verifier ends without
-    /// failure or warning, at the host's final hash, into `verdict`.
+    /// `written`, its line of the host's log, names it, and that the verifier ends within the
+    /// deadline without failure or warning, at the host's final hash, into `verdict`.
     fn verify(
         self,
         session: SessionKind,
         written: Option<&SessionWritten>,
         verdict: &mut Verdict,
     ) -> Result<(), CheckError> {
-        let RunVerifier { executable, dir } = self;
+        let RunVerifier {
+            executable,
+            dir,
+            deadline,
+        } = self;
         let replayer = session.verifier();
         let verified = match written {
             Some(written) => {
                 // The log in the run's directory: `written.file` is a path on the machine that
                 // played the run, in that system's syntax, which another may not read.
                 let file = host_layout(dir, session).published_log(written.session);
-                let path = replayer.log_path(dir);
-                let status = Command::new(executable)
+                let mut command = Command::new(executable);
+                command
                     .arg("verify")
                     .arg(Path::new(PACKAGES_DIR).join(PACKAGES))
-                    .arg(file)
-                    .current_dir(dir)
-                    .env("CAMPFIRE_LOG", &path)
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()
-                    .map_err(|error| CheckError::Start {
-                        process: replayer,
-                        error,
-                    })?;
-                let log = ProcessLog::read(replayer, &path)?;
-                verdict.process(replayer, ProcessOutcome::of(status), &log);
+                    .arg(file);
+                let mut verifiers = ProcessGroup::default();
+                verifiers.spawn(replayer, dir, &mut command)?;
+                let mut ended = verifiers.wait(Instant::now() + deadline)?;
+                let outcome = ended.remove(&replayer).expect("the verifier ran");
+                let log = ProcessLog::read(replayer, &replayer.log_path(dir))?;
+                verdict.process(replayer, outcome, &log);
                 log.first::<Verified>()?
             }
             None => None,
