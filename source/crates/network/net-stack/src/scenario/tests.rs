@@ -14,6 +14,7 @@ use campfire_net_core::LinkDirection;
 use campfire_net_emulator::internals::per_mille;
 use campfire_net_emulator::{Phase, RateLimit, StreamSeed};
 use campfire_net_link::{Link, Server, Unlink};
+use campfire_net_packets::PacketSessionSetup;
 use campfire_net_payload::{AppCode, OpenedPayload, PacketNumber, PayloadKind, UnlinkReason};
 use campfire_net_stepper::AppId;
 use campfire_net_stepper::ClientKind;
@@ -267,8 +268,8 @@ fn one_seed_repeats_exactly_under_every_fault() {
 #[test]
 fn a_full_outage_times_out_and_the_client_connects_again_over_a_new_link() {
     let mut setup = StepperSetup::single();
-    setup.packet_session.keep_alive = Duration::from_millis(250);
-    setup.packet_session.idle_timeout = Duration::from_secs(1);
+    setup.packet_session =
+        PacketSessionSetup::new(Duration::from_millis(250), Duration::from_secs(1));
     let mut stepper = Stepper::new(FullStack, setup);
     let link = stepper.client_link(0);
     let old_client_of = stepper.client_of_entity(0);

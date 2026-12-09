@@ -24,6 +24,8 @@ pub struct PacketSessionQueues {
     room: usize,
     /// The bytes each packet adds on the wire to its payload.
     overhead: usize,
+    /// The payloads the packet session takes now, whatever their bytes.
+    payloads: usize,
     max_payload: usize,
 }
 
@@ -74,6 +76,7 @@ impl PacketSessionQueues {
         );
         let wire = payload.len() - OutgoingPayload::HEADROOM + self.overhead;
         self.room = self.room.saturating_sub(wire);
+        self.payloads = self.payloads.saturating_sub(1);
         self.sends.push_back(OutgoingPayload {
             token,
             kind,
@@ -109,8 +112,11 @@ impl PacketSessionQueues {
     }
 
     /// The data one more packet may carry in this frame: the packet session's room less the
-    /// packet's overhead.
+    /// packet's overhead, and none once it takes no more payloads.
     pub const fn budget(&self) -> usize {
+        if self.payloads == 0 {
+            return 0;
+        }
         self.room.saturating_sub(self.overhead)
     }
 
@@ -143,10 +149,12 @@ impl PacketSessionQueues {
         self.rtt_samples.extend(samples);
     }
 
-    /// Sets the bytes on the wire the packet session takes now, and those each packet adds.
-    pub const fn set_room(&mut self, room: usize, overhead: usize) {
+    /// Sets the bytes on the wire the packet session takes now, those each packet adds, and the
+    /// payloads it takes, whatever their bytes.
+    pub const fn set_room(&mut self, room: usize, overhead: usize, payloads: usize) {
         self.room = room;
         self.overhead = overhead;
+        self.payloads = payloads;
     }
 
     pub const fn set_max_payload(&mut self, max_payload: usize) {
@@ -162,6 +170,7 @@ impl PacketSessionQueues {
         self.fates.clear();
         self.rtt_samples.clear();
         self.room = 0;
+        self.payloads = 0;
     }
 }
 
@@ -187,7 +196,7 @@ pub(crate) mod internals {
         /// payload of a datagram of [`DEFAULT_MTU`].
         pub fn unbounded() -> Self {
             let mut queues = Self::default();
-            queues.set_room(usize::MAX, 0);
+            queues.set_room(usize::MAX, 0, usize::MAX);
             queues.set_max_payload(OutgoingPayload::max_payload(DEFAULT_MTU));
             queues
         }
@@ -215,11 +224,11 @@ mod tests {
 
     /// A send takes its data and the packet's overhead off the room: with a room of 50 and an
     /// overhead of 12, the budget is 38; 4 bytes take 16, leaving 34 and a budget of 22; 30 bytes
-    /// take 42, leaving none.
+    /// take 42, leaving none. One byte takes 13 of 50, leaving a budget of 25.
     #[test]
     fn a_send_takes_its_data_and_overhead_from_the_room() {
         let mut queues = PacketSessionQueues::default();
-        queues.set_room(50, 12);
+        queues.set_room(50, 12, 3);
         assert_eq!(queues.budget(), 38);
         let kind = PayloadKind::new(1);
         queues.send(PayloadToken(1), kind, OutgoingPayload::buffer(b"abcd"));
@@ -232,6 +241,15 @@ mod tests {
             sends.iter().map(|send| send.token).collect::<Vec<_>>(),
             [PayloadToken(1), PayloadToken(2)]
         );
+        // A packet session that takes 2 payloads has no budget after the second, whatever its
+        // room, and none from the start once it takes no payload.
+        queues.set_room(50, 12, 2);
+        queues.send(PayloadToken(3), kind, OutgoingPayload::buffer(b"a"));
+        assert_eq!(queues.budget(), 25);
+        queues.send(PayloadToken(4), kind, OutgoingPayload::buffer(b"b"));
+        assert_eq!(queues.budget(), 0);
+        queues.set_room(50, 12, 0);
+        assert_eq!(queues.budget(), 0);
     }
 
     /// A clear empties both directions and the room, and keeps the largest payload, which the
@@ -239,7 +257,7 @@ mod tests {
     #[test]
     fn a_clear_empties_both_directions() {
         let mut queues = PacketSessionQueues::default();
-        queues.set_room(100, 10);
+        queues.set_room(100, 10, usize::MAX);
         queues.set_max_payload(1000);
         queues.send(
             PayloadToken(1),

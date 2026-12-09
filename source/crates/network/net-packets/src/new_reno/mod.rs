@@ -22,6 +22,10 @@ pub(crate) struct NewReno {
     acked: usize,
     /// When the last congestion event began: a loss of a packet sent before it starts no other.
     recovery_start: Option<Instant>,
+    /// Whether the last frame's send left a datagram of the window unused: its acknowledgements
+    /// grow no window (11-net-stack/packet-session.md, Whether the sender was limited is a fact
+    /// of the send).
+    app_limited: bool,
 }
 
 impl Default for NewReno {
@@ -32,6 +36,8 @@ impl Default for NewReno {
             bytes_in_flight: 0,
             acked: 0,
             recovery_start: None,
+            // A sender that sent nothing yet left its whole window unused.
+            app_limited: true,
         }
     }
 }
@@ -47,16 +53,34 @@ impl NewReno {
         self.bytes_in_flight += bytes;
     }
 
+    /// A frame's send ended. A send that left a datagram of the window unused is an app-limited
+    /// sender's, whatever held it back, and no acknowledgement grows its window until the next
+    /// frame's: each packet of one ACK reads the same answer, where the bytes in flight fall
+    /// with each (RFC 9002 §7.8).
+    pub(crate) const fn on_frame_sent(&mut self) {
+        self.app_limited = self.room() >= MAX_DATAGRAM;
+    }
+
+    /// The controller of a path that takes over at `now` and that nothing is known of yet, with
+    /// the bytes this one has in flight: a recovery that starts at `now` takes neither a growth
+    /// nor a halving from the packets sent before.
+    pub(crate) fn restarted(&self, now: Instant) -> Self {
+        Self {
+            bytes_in_flight: self.bytes_in_flight,
+            recovery_start: Some(now),
+            ..Self::default()
+        }
+    }
+
     /// A packet of `bytes` in flight, sent at `sent_at`, was acknowledged. The window grows by
     /// the bytes in slow start, and in congestion avoidance by `MAX_DATAGRAM` for each window's
     /// bytes acknowledged, counted whole, so small packets grow it as large ones do (RFC 9002
     /// §7.3.3; quinn's NewReno), where `MAX_DATAGRAM · bytes / window` for each acknowledgement
-    /// truncates; not for a packet sent in the current recovery, nor while the sender left a
-    /// datagram's room unused, as an app-limited sender does (RFC 9002 §7.8).
+    /// truncates; not for a packet sent in the current recovery, nor while the sender is
+    /// app-limited (RFC 9002 §7.8 and Appendix B.5).
     pub(crate) fn on_acked(&mut self, bytes: usize, sent_at: Instant) {
-        let limited = self.bytes_in_flight + MAX_DATAGRAM > self.window;
         self.bytes_in_flight -= bytes;
-        if self.is_in_recovery(sent_at) || !limited {
+        if self.is_in_recovery(sent_at) || self.app_limited {
             return;
         }
         if self.window < self.slow_start_threshold {

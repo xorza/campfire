@@ -27,7 +27,7 @@ impl UdpClient {
         let establishment = ClientSide::new(
             self.trust.tls_config(&self.setup.alpn),
             self.trust.name(),
-            self.setup.packet_session.idle_timeout,
+            self.setup.packet_session.idle_timeout(),
             random,
         );
         EndpointPieces::client(io, server, Box::new(establishment), self.setup.endpoint())

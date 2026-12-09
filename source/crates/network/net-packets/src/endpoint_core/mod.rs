@@ -199,10 +199,6 @@ impl<C: Carrier> EndpointCore<C> {
         mut side: EndpointSide,
         conditioner: Option<LinkConditioner<Datagram>>,
     ) -> Self {
-        assert!(
-            setup.keep_alive < setup.idle_timeout,
-            "a keep-alive less often than the idle timeout lets a quiet packet session time out"
-        );
         let routing = match &mut side {
             EndpointSide::Server { establish } => {
                 if establish.path_check().is_some() {
@@ -410,7 +406,7 @@ impl<C: Carrier> EndpointCore<C> {
             };
             peer.scheduled = None;
             peer.packet_session.poll(now, &mut self.transmits);
-            Self::check_path(peer);
+            Self::check_path(peer, now);
             Self::flush(peer, &mut self.transmits, out);
             if let Some(reason) = peer.packet_session.ended() {
                 if let Some(carrier) = peer.carrier {
@@ -532,7 +528,7 @@ impl<C: Carrier> EndpointCore<C> {
             peer.packet_session
                 .start_challenge(now, data, &mut self.transmits);
         }
-        Self::check_path(peer);
+        Self::check_path(peer, now);
         Self::flush(peer, &mut self.transmits, out);
         Self::schedule(peer, &mut self.timers, now);
     }
@@ -607,10 +603,16 @@ impl<C: Carrier> EndpointCore<C> {
 
     /// Takes what the peer's path check came to: an answered candidate is its address now, and a
     /// silent one goes.
-    const fn check_path(peer: &mut Peer<C>) {
+    fn check_path(peer: &mut Peer<C>, now: Instant) {
         match peer.packet_session.take_path_outcome() {
             Some(PathOutcome::Validated) => {
                 if let Some(candidate) = peer.candidate.take() {
+                    // Another port of the same host is the same path, as a NAT's new mapping
+                    // (11-net-stack/packet-session.md, A path to another host starts its RTT
+                    // and window again).
+                    if candidate.ip() != peer.address.ip() {
+                        peer.packet_session.restart_path(now);
+                    }
                     peer.address = candidate;
                 }
             }

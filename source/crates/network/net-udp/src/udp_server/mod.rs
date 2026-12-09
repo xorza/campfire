@@ -41,7 +41,7 @@ impl UdpServer {
             self.identity.reset_key(),
             &token_secret,
             admission,
-            self.setup.packet_session.idle_timeout,
+            self.setup.packet_session.idle_timeout(),
             random,
         );
         EndpointPieces::server(io, Box::new(establishment), self.setup.endpoint())

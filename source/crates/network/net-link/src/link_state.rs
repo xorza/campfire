@@ -79,7 +79,7 @@ mod tests {
         let mut world = World::new();
         let queued = || {
             let mut link = Link::default();
-            link.packet_session.set_room(100, 0);
+            link.packet_session.set_room(100, 0, usize::MAX);
             link.packet_session.send(
                 PayloadToken(1),
                 PayloadKind::new(0),

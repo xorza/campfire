@@ -156,7 +156,7 @@ fn a_pass_reads_a_burst_in_bounded_batches() {
     );
     assert_eq!(clock.iter().count(), 5);
     assert_eq!(runtime.io().sent.load(Ordering::Relaxed), 600);
-    let keep_alive = EndpointSetup::default().packet_session.keep_alive;
+    let keep_alive = EndpointSetup::default().packet_session.keep_alive();
     runtime
         .lock()
         .set_time(EndpointTime::Driven(Instant::ZERO + keep_alive));

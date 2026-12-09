@@ -198,7 +198,7 @@ impl ServerLoad {
     /// long: the longest hold of that pass. Each client then answers with its ACK, which the
     /// server reads.
     fn keep_alives(&mut self) -> Duration {
-        let keep_alive = TestLink::setup().packet_session.keep_alive;
+        let keep_alive = TestLink::setup().packet_session.keep_alive();
         self.advance(keep_alive - ANSWER);
         let sent = self.counts(LinkDirection::ServerToClient, |counts| counts.sent);
         let longest = self.timed_pass();

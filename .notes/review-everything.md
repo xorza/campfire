@@ -6879,14 +6879,16 @@ governs, as the batch's own item says.
   advertised receive room as QUIC's `MAX_DATA` (RFC 9000 §4), which bounds the receiver's memory but not what one
   64-bit ACK can name; ACK ranges, which packet-session.md already refuses, and which is the option to reopen if a
   measured bulk transfer needs more.
-- **Whether the sender was limited is a fact of the send.** `set_app_limited` at the end of each `take_over`, read by
-  `on_acked` for each acknowledged packet. Refused: the test inside `on_acked`, which reads the bytes in flight as one
-  ACK lowers them; one summed event an ACK, which neither RFC 9002's `OnPacketAcked` nor quinn does, and which would
-  have to split an ACK that crosses the slow start threshold. Source: [RFC
-  9002](https://www.rfc-editor.org/rfc/rfc9002) §7.8 ("When bytes in flight is smaller than the congestion window and
-  sending is not pacing limited, the congestion window is underutilized") and Appendix B.5 (`if
-  (IsAppOrFlowControlLimited()) return`, for each packet); quinn-proto, whose `poll_transmit` sets `self.app_limited =
-  buf.is_empty() && !congestion_blocked` and whose acknowledgement of each packet passes it to `congestion.on_ack`
+- **Whether the sender was limited is a fact of the send.** `NewReno::on_frame_sent` at the end of each `take_over`
+  reads the window's room, and `on_acked` reads its answer for each acknowledged packet. Refused: the test inside
+  `on_acked`, which reads the bytes in flight as one ACK lowers them; a flag the packet session sets from the frame's
+  budget, which calls a frame the app's rate or the window of 64 held back window-limited; one summed event an ACK,
+  which neither RFC 9002's `OnPacketAcked` nor quinn does, and which would have to split an ACK that crosses the slow
+  start threshold. Source: [RFC 9002](https://www.rfc-editor.org/rfc/rfc9002) §7.8 ("When bytes in flight is smaller
+  than the congestion window and sending is not pacing limited, the congestion window is underutilized") and Appendix
+  B.5 (`if (IsAppOrFlowControlLimited()) return`, for each packet); quinn-proto, whose `poll_transmit` sets
+  `self.app_limited = buf.is_empty() && !congestion_blocked` and whose acknowledgement of each packet passes it to
+  `congestion.on_ack`
   ([connection/mod.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/connection/mod.rs)).
 - **A path to another host starts its RTT and window again.** Refused: keeping both across any move, which calls
   packets lost on a slower path before their ACKs can arrive. Source: [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000)
@@ -7316,66 +7318,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 27: Packet session recovery
-
-Area: Networking. Removes: R2, R10.
-
-Files: `network/net-packets/src/{new_reno,sent_packets,packet_session,rtt_estimator,packet_session_setup,path_state}`,
-`network/net-packets/src/endpoint_core/mod.rs` (`check_path`, `new`), their tests;
-`docs/design/11-net-stack/packet-session.md`
-Needs: nothing
-- [ ] `network/net-packets/src/new_reno/mod.rs:56-71`, called per packet from
-  `network/net-packets/src/sent_packets/mod.rs:171`. **Bug.** `on_acked` tests "window-limited" against the bytes in
-  flight as they fall inside one ACK, so an ACK of ten 1,200-byte packets at a window of 12,000 grows it to 13,200
-  where RFC 9002 §7.3.1 gives 24,000; slow start is linear in ACKs. Target: `NewReno::set_app_limited` at the end of
-  `take_over`; `on_acked` reads it for each packet and no longer the bytes in flight. Test: ten packets, one ACK,
-  window 24,000; the same with the frame app-limited, 12,000.
-- [ ] `network/net-packets/src/packet_session/mod.rs:462-466`, `received_window.rs:19,95-104`,
-  `network/net-payload/src/packet_session_queues.rs:70-82`, `network/net-channels/src/channels/mod.rs:629-650`.
-  **Bug.** The receiver keeps the payloads of 64 numbers a frame; the sender bounds a frame by bytes alone, so the
-  65th packet of a burst (a window past 78 kB, or three 60 Hz sender frames inside one 20 Hz receiver frame) is
-  dropped unacknowledged, found lost, and halves the window. Target: `SentPackets::payload_span`, `room()` 0 at
-  `WINDOW`. Test: a 100-packet send against a receiver that runs one frame; every fate is `Delivered`, the window
-  never halves.
-- [ ] `network/net-packets/src/endpoint_core/mod.rs:580-590`, `network/net-packets/src/packet_session/mod.rs:325-328`.
-  **Bug.** A validated new path moves the address and keeps the old path's window and RTT (RFC 9000 §9.4 resets both
-  unless only the port changed), and an unanswered `PathChallenge` to a candidate counts as a loss on the path that
-  works. Target: `PathState`, `PacketSession::on_path_validated(same_host)`, `Sent.counted`. Test: extend
-  `a_moved_peer_is_checked_under_loss_reorder_and_duplicates` with the RTT and window after a move to another host
-  (initial values) and to another port (kept); an unanswered challenge leaves the window.
-- [ ] `packet_session_setup.rs:9-17`, `network/net-packets/src/endpoint_core/mod.rs:202-205`,
-  `network/net-packets/src/packet_session/mod.rs:540,584-601`. **Bug.** `keep_alive: Duration::ZERO` makes
-  `pass_holding` loop for good in a release build (a `Ping` flood) and poisons the mutex in a debug build;
-  `idle_timeout: Duration::MAX` panics in `Instant::add`. Target: `PacketSessionSetup::new`, a `const fn` that panics,
-  private fields. Test: each bound builds, and the value one past it panics.
-- [ ] `network/net-packets/src/packet_session/mod.rs:191-195,300-339`,
-  `network/net-packets/src/sent_packets/mod.rs:93`. **Bug.** The packet-number reach binds payloads only; control
-  packets walk past 2^15 against a peer that never acknowledges, and `SentPackets.packets` has no bound. Target: a
-  control send past the reach ends the session with `UnlinkReason::ProtocolViolation`. Test: a peer that opens and
-  never acks; the session ends at the reach and `packets` holds 2^15 entries at most.
-- [ ] `network/net-packets/src/packet_session/mod.rs:239-247`. (suspected) `take_over` skips an accept it does not
-  find with `continue`: a frame that broke the accept order has consumed a payload the session never acknowledges.
-  Target: `debug_assert!` on the miss.
-- [ ] `network/net-packets/src/packet_session/mod.rs:594-605`, `:511-513`. Two departures from RFC 9002 and RFC 9000
-  the design does not state: the probe timer runs while the loss timer is set (RFC 9002 §6.2.1: "The PTO timer MUST
-  NOT be set if a timer is set for time threshold loss detection"), and an ACK of a number never sent is dropped (RFC
-  9000 §13.1 makes it a violation). Target: the probe timer armed only when no loss timer is;
-  `UnlinkReason::ProtocolViolation` for an ACK past `next_number`. Tests: a pending loss timer leaves no probe
-  deadline; an ACK of `next_number` ends the session.
-- [ ] `rtt_estimator.rs:84,98-100`, `docs/design/11-net-stack/packet-session.md:145`. The 25 ms cap on a peer's ACK
-  delay is a constant, though a peer acknowledges only what its frame accepted: against a peer whose frame is longer
-  the smoothed RTT is long by the mean of `max(delay − 25 ms, 0)`, about 1 ms at 30 Hz, 6 ms at 20 Hz, 28 ms at
-  10 Hz. Target: no code change; packet-session.md gains the decision *The ACK delay's cap is 25 ms* of this
-  proposal.
-- [ ] `network/net-packets/src/packet_session/tests.rs:282-316`. `an_accept_behind_the_window_is_skipped` passes 40
-  `Ping`s over a 64-number window, so it runs the accepted branch; the `false` arm of `is_new` has no test. Target: 65
-  `Ping`s, and the sender's fate is `Lost`.
-- [ ] `network/net-packets/src/new_reno/tests.rs`, `network/net-packets/src/sent_packets/tests.rs`: recovery is driven
-  one packet a call. Target: each growth and loss test also runs as one ACK of several packets (the two tests above
-  are the first rows of that table).
-- [ ] `docs/design/11-net-stack/packet-session.md`, "One window of 64 packets…": add the sender's bound as the
-  decision *The sender keeps its payloads inside the window* of this proposal.
 
 ## Batch 28: A unit leaves by one door
 
@@ -10609,6 +10551,21 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 26, the scope bound is a `const` assertion.** `DataFilters::KINDS + STACK_FILTER_SCOPES +
   RoomPlugin::FILTER_SCOPES <= 32` fails the build as a kind too many is added, where an `assert!` in
   `DataFilters::register` failed a server's start; its message holds no counts, as a `const` panic formats none.
+- **Batch 27, the controller reads its own room for the app-limited flag.** Built: `NewReno::on_frame_sent()`, which
+  sets the flag from the window's room as the frame's send ends, in place of `set_app_limited(bool)`: a flag from the
+  frame's budget calls a frame that the app's rate or the window of 64 held back window-limited, and grows a window
+  it does not fill.
+- **Batch 27, the frame reads a room in payloads beside its room in bytes.** Built:
+  `PacketSessionQueues::set_room(room, overhead, payloads)` and a `budget()` of 0 once no payload has room, in place
+  of a `room()` of 0 at `WINDOW`: a room in bytes cannot say that 63 more payloads fit and the 64th does not. A
+  payload queued past it, as a `Ping` took a number since, is `Lost` before its send.
+- **Batch 27, a path that starts again, with no `Sent.counted` and no `same_host` parameter.** Built:
+  `PacketSession::restart_path(now)`, which the endpoint calls only for a candidate at another host, as it compares
+  the addresses; a challenge of a candidate is not recorded in `SentPackets` at all, so no flag marks it; and
+  `PathState` keeps when it took over, so a packet sent before neither samples the new RTT nor grows or halves the
+  new window (RFC 9000 §9.4), without which the old path's losses halve the fresh window at once. The RTT after a
+  move is asserted in `a_peer_that_moves_is_checked_at_its_new_address_and_then_followed`, which has exact times,
+  and not in the test of 32 seeds.
 
 ## Declined
 
@@ -10695,3 +10652,17 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **A scenario's workload goes on past the heal, and a refused rollback is no failure until a run settles.** Both
   are in `docs/design/11-net-stack/testing.md` under those titles. Refused: holding a run to no refused rollback
   only when its faults hold a stall, as a one-way latency of 67 ms with jitter refuses some too.
+- **A packet session's idle timeout is a day at most, and its keep-alive 1 ms at least.** `PacketSessionSetup::new`
+  panics outside `GRANULARITY <= keep_alive < idle_timeout <= MAX_IDLE`, with `MAX_IDLE` 24 hours: past every pause
+  a link is meant to outlast, and far under the 584 years an `Instant` of nanoseconds spans, so a deadline of it
+  never overflows. It is in `docs/design/11-net-stack/packet-session.md`, "A setup's times are checked as it is
+  made". Refused: the bound of QUIC's `max_idle_timeout`, 2^62 ms, which quinn's `IdleTimeout` checks through
+  `VarInt::try_from(timeout.as_millis())`
+  ([config/transport.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/config/transport.rs), read) and
+  which a deadline in nanoseconds does not hold; no idle timeout, quinn's `None`, which its own documentation warns
+  leaves a link hung for good when a peer or its path fails.
+- **A sender's own packets still take numbers past a full payload window.** The window of 64 bounds payloads; a
+  probe's `Ping` or an ACK-only packet sent while 64 payloads wait pushes the oldest out of a stalled receiver's
+  wait, and it is lost. Recorded as a cost in packet-session.md, "The sender keeps its payloads inside the window":
+  holding the session's own packets back would hold the ACKs its peer waits for, and ACK ranges are the option the
+  design names to reopen.

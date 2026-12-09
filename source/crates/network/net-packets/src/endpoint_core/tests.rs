@@ -17,6 +17,12 @@ impl<C: Carrier> EndpointCore<C> {
     fn address(&mut self, key: PeerKey) -> Option<SocketAddr> {
         self.peer(key).map(|peer| peer.address)
     }
+
+    /// The smoothed RTT of the path to packet session `key`'s peer.
+    fn smoothed_rtt(&mut self, key: PeerKey) -> Option<Duration> {
+        self.peer(key)
+            .map(|peer| peer.packet_session.path().rtt.smoothed())
+    }
 }
 
 fn at(millis: u64) -> Instant {
@@ -276,90 +282,106 @@ fn a_server_routed_by_address_takes_a_new_address_as_a_new_peer_and_challenges_n
 
 /// A peer routed by its ID whose newer packet comes from a new address is checked there: the
 /// challenge goes to the candidate, the answer from it moves the peer's address, and the
-/// server's next packets go there.
+/// server's next packets go there. The server's first `Ping`, which the peer's packet from the
+/// new address acknowledges 10 ms after its send, gave its path an RTT of 10 ms: a candidate at
+/// another port of the peer's host keeps it, and one at another host starts from the initial
+/// 333 ms.
 #[test]
 fn a_peer_that_moves_is_checked_at_its_new_address_and_then_followed() {
-    let mut core = EndpointCore::<u32>::new(
-        PacketSessionSetup::default(),
-        EndpointSide::Server {
-            establish: Box::new(RoutedEstablishment),
-        },
-        None,
-    );
-    let mut client = PacketSession::new(
-        Protection::Plain,
-        Some(ID),
-        PacketSessionSetup::default(),
-        at(0),
-    );
-    let mut out = Vec::new();
-    let first = client_payload(&mut client, at(0));
-    core.set_time(EndpointTime::Driven(at(0)));
-    core.pass(
-        &mut vec![Datagram {
-            from: address(1),
-            local: None,
-            payload: first,
-        }],
-        &mut out,
-    );
-    let key = match core.next_news() {
-        Some(News::Linked {
-            key, address: from, ..
-        }) => {
-            assert_eq!(from, address(1));
-            key
-        }
-        news => panic!("the first packet opens a packet session: {news:?}"),
-    };
+    let other_host = SocketAddr::from(([10, 0, 0, 2], 1));
+    for (candidate, smoothed) in [(address(2), 10), (other_host, 333)] {
+        let mut core = EndpointCore::<u32>::new(
+            PacketSessionSetup::default(),
+            EndpointSide::Server {
+                establish: Box::new(RoutedEstablishment),
+            },
+            None,
+        );
+        let mut client = PacketSession::new(
+            Protection::Plain,
+            Some(ID),
+            PacketSessionSetup::default(),
+            at(0),
+        );
+        let mut out = Vec::new();
+        let first = client_payload(&mut client, at(0));
+        core.set_time(EndpointTime::Driven(at(0)));
+        core.pass(
+            &mut vec![Datagram {
+                from: address(1),
+                local: None,
+                payload: first,
+            }],
+            &mut out,
+        );
+        let key = match core.next_news() {
+            Some(News::Linked {
+                key, address: from, ..
+            }) => {
+                assert_eq!(from, address(1));
+                key
+            }
+            news => panic!("the first packet opens a packet session: {news:?}"),
+        };
+        let ping = BytesMut::from(&*out.pop().unwrap().datagram);
+        assert_eq!(
+            client.receive(at(5), ping, Path::Peer, &mut Vec::new()),
+            Received::Read { largest: true }
+        );
 
-    let moved = client_payload(&mut client, at(10));
-    core.set_time(EndpointTime::Driven(at(10)));
-    core.pass(
-        &mut vec![Datagram {
-            from: address(2),
-            local: None,
-            payload: moved,
-        }],
-        &mut out,
-    );
-    let challenge = out.pop().unwrap();
-    assert_eq!(
-        challenge.to,
-        address(2),
-        "the challenge goes to the candidate"
-    );
-    assert_eq!(core.address(key), Some(address(1)));
+        let moved = client_payload(&mut client, at(10));
+        core.set_time(EndpointTime::Driven(at(10)));
+        core.pass(
+            &mut vec![Datagram {
+                from: candidate,
+                local: None,
+                payload: moved,
+            }],
+            &mut out,
+        );
+        let challenge = out.pop().unwrap();
+        assert_eq!(
+            challenge.to, candidate,
+            "the challenge goes to the candidate"
+        );
+        assert_eq!(core.address(key), Some(address(1)));
+        assert_eq!(core.smoothed_rtt(key), Some(Duration::from_millis(10)));
 
-    let mut answers = Vec::new();
-    let challenge = BytesMut::from(&*challenge.datagram);
-    client.receive(at(11), challenge, Path::Peer, &mut answers);
-    let answer = answers.pop().unwrap().datagram;
-    core.set_time(EndpointTime::Driven(at(12)));
-    core.pass(
-        &mut vec![Datagram {
-            from: address(2),
-            local: None,
-            payload: answer,
-        }],
-        &mut out,
-    );
-    assert_eq!(
-        core.address(key),
-        Some(address(2)),
-        "the answer moved the peer"
-    );
+        let mut answers = Vec::new();
+        let challenge = BytesMut::from(&*challenge.datagram);
+        client.receive(at(11), challenge, Path::Peer, &mut answers);
+        let answer = answers.pop().unwrap().datagram;
+        core.set_time(EndpointTime::Driven(at(12)));
+        core.pass(
+            &mut vec![Datagram {
+                from: candidate,
+                local: None,
+                payload: answer,
+            }],
+            &mut out,
+        );
+        assert_eq!(
+            core.address(key),
+            Some(candidate),
+            "the answer moved the peer"
+        );
+        assert_eq!(
+            core.smoothed_rtt(key),
+            Some(Duration::from_millis(smoothed)),
+            "{candidate}"
+        );
 
-    let mut queues = PacketSessionQueues::default();
-    queues.send(
-        PayloadToken(1),
-        PayloadKind::new(0),
-        OutgoingPayload::buffer(&[]),
-    );
-    out.clear();
-    core.set_time(EndpointTime::Driven(at(13)));
-    core.take_over(key, &mut queues, &mut out);
-    assert_eq!(out.pop().unwrap().to, address(2));
+        let mut queues = PacketSessionQueues::default();
+        queues.send(
+            PayloadToken(1),
+            PayloadKind::new(0),
+            OutgoingPayload::buffer(&[]),
+        );
+        out.clear();
+        core.set_time(EndpointTime::Driven(at(13)));
+        core.take_over(key, &mut queues, &mut out);
+        assert_eq!(out.pop().unwrap().to, candidate);
+    }
 }
 
 /// A client's establishment that opens a plain packet session at its connect, whose server's resets
@@ -691,11 +713,14 @@ fn a_moved_peer_is_checked_under_loss_reorder_and_duplicates() {
         let mut payloads_after_the_move = 0;
         for frame in 1..=500_u64 {
             let now = at(frame * 10);
+            // The client's frame has a payload each time, which goes out while its window of 64
+            // has room: with no ACK from the address its server still sends to, its timers'
+            // packets alone show where it is.
             let mut transmits = Vec::new();
-            transmits.push(Transmit {
-                path: Path::Peer,
-                datagram: client_payload(&mut client, now),
-            });
+            let mut queues = PacketSessionQueues::default();
+            let payload = OutgoingPayload::buffer(b"data");
+            queues.send(PayloadToken(frame), PayloadKind::new(0), payload);
+            client.take_over(&mut queues, now, &mut transmits);
             client.poll(now, &mut transmits);
             for transmit in transmits {
                 wire.send(now, SERVER, &transmit.datagram);
@@ -762,25 +787,6 @@ fn a_moved_peer_is_checked_under_loss_reorder_and_duplicates() {
 
 /// Where the test's client sends: its server.
 const SERVER: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 1);
-
-/// A keep-alive as long as the idle timeout lets a quiet packet session time out, so the endpoint
-/// refuses it when it is made, not at its first packet session.
-#[test]
-#[should_panic(expected = "a keep-alive less often than the idle timeout")]
-fn an_endpoint_refuses_a_keep_alive_as_long_as_its_idle_timeout() {
-    let setup = PacketSessionSetup {
-        keep_alive: Duration::from_secs(5),
-        ..PacketSessionSetup::default()
-    };
-    let _ = EndpointCore::<u32>::new(
-        setup,
-        EndpointSide::Client {
-            server: address(1),
-            establish: Box::new(ResetEstablishment),
-        },
-        None,
-    );
-}
 
 /// A pass polls a packet session only once its timer is due. A client's packet session pings at its
 /// open at 0, so its first deadline is the keep-alive at 1 s, before the probe at 1,024 ms: a pass

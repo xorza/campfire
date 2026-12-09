@@ -31,7 +31,7 @@ impl Channel for UnorderedChannel {}
 /// `budget`.
 pub(crate) fn queues(budget: usize) -> PacketSessionQueues {
     let mut queues = PacketSessionQueues::default();
-    queues.set_room(budget, 0);
+    queues.set_room(budget, 0, usize::MAX);
     queues.set_max_payload(DEFAULT_MAX_PAYLOAD);
     queues
 }

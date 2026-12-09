@@ -28,11 +28,10 @@ impl TestLink {
     /// Times short enough that an idle timeout passes inside a test: 4 keep-alives to it.
     pub fn short() -> UdpSetup {
         UdpSetup {
-            packet_session: PacketSessionSetup {
-                keep_alive: Duration::from_millis(50),
-                idle_timeout: Duration::from_millis(200),
-                bandwidth: None,
-            },
+            packet_session: PacketSessionSetup::new(
+                Duration::from_millis(50),
+                Duration::from_millis(200),
+            ),
             ..Self::setup()
         }
     }

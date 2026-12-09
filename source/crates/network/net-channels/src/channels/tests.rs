@@ -205,7 +205,7 @@ fn a_limited_flush_applies_each_channels_retry_policy() {
             ..ChannelSetup::default()
         };
         let mut linked = LinkedChannels::new(setup, setup);
-        linked.queues.set_room(1_100, 0);
+        linked.queues.set_room(1_100, 0, usize::MAX);
         let unordered = linked.unordered;
         for value in [1, 2] {
             linked.send(unordered, vec![value; 1000]);
