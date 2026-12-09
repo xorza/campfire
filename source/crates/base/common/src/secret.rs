@@ -1,10 +1,10 @@
 use std::fmt;
-use std::hint;
 use std::marker::PhantomData;
 
 use serde::de::{Error, SeqAccess, Visitor};
 use serde::ser::SerializeTuple;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
 
 /// Bytes that stay secret, such as a seed before its segment is published: its `Debug` writes
@@ -25,13 +25,11 @@ impl<const N: usize> Secret<N> {
     }
 }
 
-/// Each byte's difference goes through `black_box`, so the compiler cannot stop at the first
-/// one, as the `constant_time_eq` crate keeps a comparison from leaving early.
+/// Through `subtle`'s comparison, whose time does not depend on the bytes, by a barrier the
+/// compiler does not see through (02-engine-core.md, Secrets compare through `subtle`).
 impl<const N: usize> PartialEq for Secret<N> {
     fn eq(&self, other: &Self) -> bool {
-        let differ = (self.0.iter().zip(&other.0))
-            .fold(0, |differ, (a, b)| hint::black_box(differ | (a ^ b)));
-        differ == 0
+        self.0.as_slice().ct_eq(other.0.as_slice()).into()
     }
 }
 

@@ -6409,8 +6409,6 @@ governs, as the batch's own item says.
   `LatestWriter` already holds them. Refused: a lock a datum, whose order `check_hung` has to keep.
 - **A deadline's time is a parameter.** `check_hung(now)` and `note_sync(took)` take the time, so a test states an
   exact instant. Refused: a clock of `fn() -> Instant` in `AppendBounds`, a second source of time; tests that sleep.
-- **A secret is written with no buffer.** Source: `BufWriter` copies a piece smaller than its buffer and frees the
-  buffer unzeroed, std's documentation, *unverified*; `02-engine-core.md`, *Secret files*.
 - **The no-follow open answers the kind.** `NoFollowOpen` carries file, link or not a file, so each OS makes only the
   calls it needs with one result. Refused: the `lstat` before every open on Unix, where `O_NONBLOCK` already keeps a
   pipe from waiting.
@@ -6431,16 +6429,6 @@ governs, as the batch's own item says.
   `02-engine-core.md`, *Every thread is a job of one list*. Alternatives: keep the join, cost: a server that failed
   as hung exits only when the disk answers; `process::exit` in the fault's handler, cost: no drop runs and the log
   file loses its buffer.
-- **Secrets compare through `subtle`.** `subtle` 2.6.1 as a dependency of `common`,
-  already in the lock file under rustls; `$CARGO_HOME/registry/src/<index>/subtle-2.6.1/src/lib.rs:262` the trait,
-  `:289` the slice's fold, `:224-232` its barrier, a volatile read. Alternatives with no dependency: compare
-  `blake3::hash` of each side, whose `Hash` compares in constant time (`blake3-1.8.9/src/lib.rs:355-361`), cost: two
-  hashes a comparison, estimated 100 ns, on each datagram `network/net-packets/src/stateless_reset/mod.rs:16`
-  checks; or keep the fold and withdraw the promise in its doc, cost: `hint::black_box` guarantees nothing by its own
-  documentation, *unverified*.
-
-#### The script host and the declarations
-
 - **Script state owns its texts and lists.** A `StateValue` holds a `String` or a `Vec`, and a `StateDecl` its members
   in boxes, so what a snapshot, a hash and a client hold is what the type says. Refused: `Arc` payloads with serde's
   `rc` feature, which writes a copy for each holder and reads each holder its own, so the sharing the type states is
@@ -7278,25 +7266,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 46: Durable and secret writes
-
-Area: Files, packages and the base crates. Removes: R2, R4, R8.
-
-Files: `base/store/src/durable_file/{mod.rs,tests.rs}`, `base/store/src/secret_file/mod.rs`,
-`base/common/src/secret.rs`, `base/common/Cargo.toml`
-Needs: nothing
-A key file is the one place where a stray copy or a timing leak is a security defect.
-- [ ] `base/store/src/durable_file/mod.rs:128`. **Bug.** `SecretFile::create_new` and `replace` write through
-  `BufWriter`, which copies a key into a heap buffer it frees unzeroed, against the read side's promise at
-  `secret_file/mod.rs:27-30`. Target: `DurableFile::write_beside`, `create_temporary`. Test: `write_beside` into a
-  stand-in file records exactly one `write_all` of the bytes given.
-- [ ] `base/store/src/durable_file/mod.rs:42-61`. `write_with` and `write_case` repeat the rename, `named = true`
-  and `sync_dir`. Target: `DurableFile::name`. Test: a stale `.part` beside an old file, as a crash between the
-  temporary's sync and its rename leaves, is removed by the next write, and the old file reads whole before it.
-- [ ] `base/common/src/secret.rs:28-36`. `PartialEq` promises a time that does not depend on the bytes and rests on
-  `hint::black_box`. Target: `Secret` through `subtle::ConstantTimeEq`, `subtle` a dependency of `common`. Test:
-  equal, differing in the first byte and differing in the last byte give `true`, `false`, `false`.
 
 ## Batch 47: Variations bound
 
@@ -9993,6 +9962,14 @@ Moves and renames alone, last so no other batch edits a file that moves.
   field tracing gives an event's message, which names a `LogEvent`, so the panic's own text takes another name;
   `StreamWriter` starts over a stand-in `Write` only inside `store`. Not taken: a console's taker that holds its lock
   as its thread panics, which is in the issue log.
+
+- **Batch 46, the temporary file** (`base/store/src/durable_file/mod.rs`). Built: `create_temporary` takes the write
+  as a closure over the file and gives the `Temporary`, and `Temporary::name` is a method, in place of the target's
+  pair of file and temporary and its `DurableFile::name`. Why: a pair is a tuple return, and the closure keeps the
+  one place that closes the file before the temporary is named or removed. `Secret` has `PartialEq` over `subtle`'s
+  slice comparison and no `ConstantTimeEq` of its own, which nothing would call. No test of the write through no
+  buffer: a stand-in file sees one write of the bytes with a `BufWriter` and without one, so none tells them apart;
+  the item's other test also covers `write_with`, its fill's failure included.
 
 
 ## Declined

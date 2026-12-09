@@ -13,8 +13,8 @@ use crate::workspace::{
 
 pub(crate) fn common_and_each_proxy_depend_on_their_listed_crates_alone(workspace: &Workspace) {
     // `common` holds plain values, so it needs serde and its derives, its own derives' crate,
-    // the two hashes that make its 32-byte values, SHA-256 and BLAKE3, and `zeroize`, which
-    // erases a secret as it drops; a proxy reaches only its own group's crates, so its exemption
+    // the two hashes that make its 32-byte values, SHA-256 and BLAKE3, `zeroize`, which erases
+    // a secret as it drops, and `subtle`, which compares two; a proxy reaches only its own group's crates, so its exemption
     // covers no call of another group.
     assert_eq!(
         workspace.crate_at("base/common").dependencies(),
@@ -24,6 +24,7 @@ pub(crate) fn common_and_each_proxy_depend_on_their_listed_crates_alone(workspac
             "derive_more",
             "serde",
             "sha2",
+            "subtle",
             "zeroize"
         ]
     );

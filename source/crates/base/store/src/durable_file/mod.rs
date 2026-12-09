@@ -1,4 +1,4 @@
-use std::fs;
+use std::fs::{self, File};
 use std::io::{self, BufWriter, IntoInnerError, Write};
 use std::path::{Path, PathBuf};
 
@@ -43,21 +43,14 @@ impl DurableFile {
         path: &Path,
         fill: &mut dyn FnMut(&mut dyn Write) -> io::Result<()>,
     ) -> Result<(), PathError<DurableError>> {
-        let mut durable = || {
-            let mut temporary = Self::fill_beside(path, ".part", fill)?;
-            DurableName::rename(&temporary.path, path).map_err(DurableError::Rename)?;
-            temporary.named = true;
-            DurableName::sync_dir(temporary.directory).map_err(DurableError::SyncDir)
-        };
-        durable().map_err(PathError::at(path))
+        Self::fill_beside(path, ".part", fill)
+            .and_then(|temporary| temporary.name(path))
+            .map_err(PathError::at(path))
     }
 
     /// `write`, whose error its caller names the path of.
     pub(crate) fn write_case(path: &Path, bytes: &[u8]) -> Result<(), DurableError> {
-        let mut temporary = Self::write_beside(path, ".part", bytes)?;
-        DurableName::rename(&temporary.path, path).map_err(DurableError::Rename)?;
-        temporary.named = true;
-        DurableName::sync_dir(temporary.directory).map_err(DurableError::SyncDir)
+        Self::write_beside(path, ".part", bytes)?.name(path)
     }
 
     /// Makes the file at `path` with `bytes` only when no file holds its name, and leaves one
@@ -97,12 +90,17 @@ impl DurableFile {
 
     /// Writes `bytes` to a new temporary file beside `path`, whose name is `path`'s with
     /// `suffix`, and syncs it; a stale one of that name, which a crash left, is removed first.
+    /// The bytes go to the file in one write, through no buffer, so a secret's stay in no heap
+    /// but its holder's own, which zeroes it (02-engine-core.md, Secret files).
     fn write_beside<'a>(
         path: &'a Path,
         suffix: &str,
         bytes: &[u8],
     ) -> Result<Temporary<'a>, DurableError> {
-        Self::fill_beside(path, suffix, &mut |file| file.write_all(bytes))
+        Self::create_temporary(path, suffix, |mut file| {
+            file.write_all(bytes)?;
+            Ok(file)
+        })
     }
 
     /// Writes what `fill` writes, through a buffer, to a new temporary file beside `path`, as
@@ -111,6 +109,22 @@ impl DurableFile {
         path: &'a Path,
         suffix: &str,
         fill: &mut dyn FnMut(&mut dyn Write) -> io::Result<()>,
+    ) -> Result<Temporary<'a>, DurableError> {
+        Self::create_temporary(path, suffix, |file| {
+            let mut buffered = BufWriter::new(file);
+            fill(&mut buffered)?;
+            buffered.into_inner().map_err(IntoInnerError::into_error)
+        })
+    }
+
+    /// Makes the temporary file beside `path` whose name is `path`'s with `suffix`, new, a stale
+    /// one removed first, has `write` write it, and syncs it. The file closes as its sync ends,
+    /// or inside a `write` that fails, before the temporary is named or removed, so no handle of
+    /// it is open then.
+    fn create_temporary<'a>(
+        path: &'a Path,
+        suffix: &str,
+        write: impl FnOnce(File) -> io::Result<File>,
     ) -> Result<Temporary<'a>, DurableError> {
         let directory = path.parent().ok_or(DurableError::NoName)?;
         let temporary = Self::beside(path, suffix)?;
@@ -125,15 +139,19 @@ impl DurableFile {
             path: temporary,
             named: false,
         };
-        let mut buffered = BufWriter::new(file);
-        // The file closes as its sync ends, or with the buffer on an error, before the temporary
-        // is named or removed, so no handle of it is open then.
-        let written = fill(&mut buffered)
-            .and_then(|()| buffered.into_inner().map_err(IntoInnerError::into_error))
-            .map_err(DurableError::Write)
-            .and_then(|file| file.sync_all().map_err(DurableError::Sync));
-        written?;
+        let file = write(file).map_err(DurableError::Write)?;
+        file.sync_all().map_err(DurableError::Sync)?;
         Ok(temporary)
+    }
+}
+
+impl Temporary<'_> {
+    /// Gives the temporary the name `path`, in place of a file that holds it, and syncs its
+    /// directory, so the name outlasts a crash.
+    fn name(mut self, path: &Path) -> Result<(), DurableError> {
+        DurableName::rename(&self.path, path).map_err(DurableError::Rename)?;
+        self.named = true;
+        DurableName::sync_dir(self.directory).map_err(DurableError::SyncDir)
     }
 }
 
