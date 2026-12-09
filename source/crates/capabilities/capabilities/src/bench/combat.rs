@@ -1,3 +1,5 @@
+use std::num::NonZeroU64;
+
 use campfire_combat::Combat;
 use campfire_combat::internals::Armed;
 use campfire_declarations::Role;
@@ -18,7 +20,7 @@ const LINE: usize = KernelScene::UNITS / 2;
 /// The ticks of a run: each unit takes 10 strikes to fall, one each second, so the first foes fall
 /// by tick 300, and those that found a next foe fight on until tick 400, when the rest stand with no
 /// foe in reach.
-const TICKS: u64 = 400;
+const TICKS: NonZeroU64 = NonZeroU64::new(400).unwrap();
 
 /// A melee battle of two lines of `LINE` units of teams 0 and 1, each unit a meter from the next
 /// and 1.5 m from the other line, so each finds a foe within its weapon's 2 m at its first scan:

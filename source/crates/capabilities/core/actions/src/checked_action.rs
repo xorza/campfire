@@ -59,7 +59,6 @@ impl CheckedAction<'_> {
         else {
             return;
         };
-        let range = range.get();
         if targets.reaches_point(Placed::new(from, shape), range, at) {
             return;
         }
@@ -70,7 +69,7 @@ impl CheckedAction<'_> {
                 targets.toward(from, at, step),
             )
         };
-        let most = range
+        let most = (range.get())
             .checked_add(shape.bound())
             .expect("a reach past every number reaches every point");
         let step = match shape {

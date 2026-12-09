@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use campfire_abilities::Abilities;
@@ -26,7 +27,7 @@ const CASTERS: usize = 100;
 /// The ticks between a caster's casts: its cooldown of 1,001 ms is 31 ticks at 30 a second.
 const PERIOD: u64 = 31;
 /// The ticks of a run: 20 casts of each caster.
-const TICKS: u64 = 20 * PERIOD;
+const TICKS: NonZeroU64 = NonZeroU64::new(20 * PERIOD).unwrap();
 
 const _: () = assert!(
     CASTERS * 10 == KernelScene::UNITS,

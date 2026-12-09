@@ -2,7 +2,7 @@ use bevy_ecs::query::{Allow, Has, Without};
 use bevy_ecs::system::{Query, Res, SystemParam};
 use campfire_declarations::ById;
 use campfire_geometry::Placed;
-use campfire_math::Vec3;
+use campfire_math::{Distance, Vec3};
 use campfire_players::OnMatch;
 use campfire_sim::{EntityIndex, Position, StableId, Unpredicted};
 use campfire_units::{Body, Dead, MapBook};
@@ -95,7 +95,7 @@ impl Shopping<'_, '_> {
         spec.serves(buyer, |reach| {
             let from = Placed::new(at.get(), Body::shape_of(body));
             let to = Placed::new(visitor.position, Body::shape_of(visitor.body));
-            self.map.metric().reaches(from, reach, to)
+            Distance::new(reach).is_some_and(|reach| self.map.metric().reaches(from, reach, to))
         })
         .then_some(spec)
     }

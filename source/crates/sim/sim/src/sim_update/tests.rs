@@ -1,4 +1,4 @@
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::panic;
 
 use bevy_ecs::component::Component;
@@ -31,7 +31,7 @@ const SEED: SegmentSeed = SegmentSeed::new([7; 32]);
 const OTHER_SEED: SegmentSeed = SegmentSeed::new([8; 32]);
 const TICKS: u64 = 5;
 /// Each tick moves a unit by a draw below this many raw units.
-const STEP_BOUND: u64 = 1000;
+const STEP_BOUND: NonZeroU64 = NonZeroU64::new(1000).unwrap();
 
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct Offset(Num);

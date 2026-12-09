@@ -7320,56 +7320,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 40: Checked draws and lengths
-
-Area: The deterministic core and the test harness. Removes: R1, R2, R6.
-
-Files: `sim/math/src/{rng/, num/mod.rs, vec3/mod.rs, tick_rate/mod.rs, direction/mod.rs}`, `sim/geometry/src/`,
-`sim/sim/src/{stable_id/mod.rs, due_index/mod.rs, match_rate/mod.rs}`, `sim/sim/tests/golden.rs`,
-`test/measure/src/run_cost.rs`, `capabilities/core/units/src/variation.rs`, each caller of the changed signatures
-Needs: Batch 39 (Distance in math)
-What a release build drops becomes a type or a check in every build, for whoever ships a package with a bad number.
-- [ ] `sim/math/src/rng/mod.rs:72`, `:105`; `sim/math/src/rng/split_mix64.rs:28`. **Bug.** `below` holds
-  `bound != 0` by `debug_assert!`; a release build returns 0 for a bound of 0, and `pick(0)` an index into nothing.
-  `Variation::draw` at `capabilities/core/units/src/variation.rs:43` passes a list's length. Target: the signatures
-  of *Draws with a bound*; `Variation::draw` takes `NonZeroU64::new(count)?`, its doc's "none for a type of no
-  variations"; the script API's `pick` builds its `NonZeroUsize` where it already refuses an empty list; each literal
-  bound of the callers in `sim/geometry/src/kernel_scene.rs`, `sim/sim/src/state_registry/internals.rs`,
-  `network/net-bytes`, `network/net-stack`, `network/net-emulator` and `apps/client/src/view/` is a named `const`.
-  Test: `Variation::draw` of a type with an empty list is `None`; the draws of the golden in `sim/sim/tests/golden.rs`
-  keep their digest.
-- [ ] `sim/math/src/rng/mod.rs:94` to `:98`. `chance_ratio` has no caller but `rng/bench.rs:86` and
-  `sim/sim/tests/golden.rs:153`. Target: deleted with both; the golden's digest moves and the commit says so.
-- [ ] `sim/geometry/src/metric/mod.rs:61`, `:72`; `placed/mod.rs:33`; `volume/mod.rs:18`, `:39`, `:48`;
-  `body_box/mod.rs:125`; `shape.rs:31`. A range, reach, height and growth are `Num`s with `debug_assert!(.. >= 0)`;
-  a release build computes with the negative number. Target: the signatures of *Lengths of geometry*, the asserts
-  deleted, `impl From<Radius> for Distance`; a caller passes the `Distance` it holds, and one that holds a computed
-  `Num` converts as *A negative range reaches nothing* says. Test: `Metric::order` with `Distance::ZERO` between two
-  touching circles is `Equal`; `Volume::new(base, Distance::ZERO).reaches(point, Distance::ZERO)` holds for a point of
-  the base and not for one a bit above.
-- [ ] `sim/geometry/src/cell_levels/mod.rs:38` to `:46`. The level is found by a loop whose only bound is the shift's
-  overflow, and `reach.to_bits() * 2` aborts a release for a reach past 2⁶² bits. Target: the closed form of DATA,
-  in `u128`, no loop and no assert. Test: for `base = MIN_BASE`, reaches of `−1`, `0`, `2²⁰`, `2²⁰ + 1`, `2²¹` bits
-  give levels 0, 0, 0, 1, 1; `Num::MAX` gives 43; a sweep of 0 to 2³⁰ by 2¹⁷ + 1 equals the loop kept in the test.
-- [ ] `sim/math/src/vec3/mod.rs:214`; `tick_rate/mod.rs:73`; `direction/mod.rs:35`; `num/mod.rs:124` to `:137`;
-  `sim/geometry/src/cell_key.rs:22` to `:24`; `sim/sim/src/due_index/mod.rs:90`; `test/measure/src/run_cost.rs:19`.
-  Seven contracts of public functions are `debug_assert!`s: in a release a negative step moves a unit away, `MIN.abs()`
-  is negative, a row past its bits writes its neighbour's, and a placeholder entity grows `places` to about 2³²
-  entries. Target: `assert!` in each, compound ones split; `Num::abs` matches on `i64::checked_abs` and panics on
-  `None`, and `Num::checked_abs`, which has no caller, is deleted; `RunCost::of` takes `NonZeroU64`. Test: one
-  `#[should_panic]` each with the assert's text for the step, the tick count, `MIN.abs()`, the row and the
-  placeholder.
-- [ ] `sim/sim/src/stable_id/mod.rs:69` to `:76`. **(suspected)** A second entity with a held `StableId` replaces the
-  first in `EntityIndex`, and only a `debug_assert!` says so; `From<StableNumber>` at `:40` makes an id from a plain
-  number. Whether a restore, a script or a replicated spawn can repeat an id is not established. First the test: two
-  spawns with one id panic with "is already in use". Target: `assert!`.
-- [ ] `sim/sim/src/match_rate/mod.rs:54` to `:68`, with `base/common/src/tick.rs` outside these crates.
-  **(suspected)** `window` and `cut` return `Ticks::new(u64::MAX)`, a value `Ticks`' own `Deserialize` refuses past
-  `LIMIT`, 2⁶², and `Tick::after` aborts on; `Tick::new` and `Ticks::new` take any `u64`. Whether a state type keeps
-  such a value is not established. First the test: `MatchRate::window(u64::MAX)` and `cut(u64::MAX)`, encoded,
-  decode again. Target: both return `Ticks::LIMIT`; the docs of `Tick::new` and `Ticks::new` name the two bounds, a
-  stored value at most `LIMIT` and a sum of two at most `2 · LIMIT`.
-
 ## Batch 41: Script facts follow the script
 
 Area: The script host and the declarations. Removes: R8, R4, R9.
@@ -10207,6 +10157,14 @@ Moves and renames alone, last so no other batch edits a file that moves.
   which the calling crate resolves and which can go through the root alone.
 - **Batch 38, one lex a file.** Half done before the batch: `SourceFile::findings` already built one `ParsedCode`
   and filled the analysis from it; the float ban's root now comes from the sources.
+- **Batch 40, a draw's bound is not zero.** Built: a fixture that takes a plain bound, as `KernelScene::below`,
+  `Mutations::below`, the scenario's faults and the tests' closures, converts it once with an `expect`, and only the
+  production draws and the golden's are named constants. Why: the fixtures hold some thirty literal bounds, each used
+  once, and a constant apiece names nothing.
+- **Batch 40, lengths of geometry.** Built: `Targets::reaches`, `IndexedBody::comes_closer`, `ActionSlots::meters_in`,
+  the script's `TargetQuery` and production's ranges take or hold a `Distance` too, and a caller that holds a number
+  converts it once above its loop. Why: each stands between a `Distance` its data read and the reach test, so a `Num`
+  there only converted twice; the lengths that data still holds as numbers are in the issue log.
 
 ## Declined
 

@@ -1,3 +1,5 @@
+use campfire_codec::Binary;
+
 use super::*;
 
 #[test]
@@ -25,12 +27,26 @@ fn milliseconds_become_whole_ticks_up_or_down() {
         assert_eq!(rate.duration(u64::MAX), None);
         assert_eq!(rate.window(0), Ticks::new(0));
         assert_eq!(rate.window(2000), rate.ticks(2000).unwrap());
-        assert_eq!(rate.window(u64::MAX), Ticks::new(u64::MAX));
+        assert_eq!(rate.window(u64::MAX), Ticks::LIMIT);
         // A cut rounds down: 0 is none, 1 ms is under a tick, 2000 ms the same as up.
         assert_eq!(rate.cut(0), Ticks::new(0));
         assert_eq!(rate.cut(1), Ticks::new(0));
         assert_eq!(rate.cut(2000), rate.ticks(2000).unwrap());
-        assert_eq!(rate.cut(u64::MAX), Ticks::new(u64::MAX));
+        assert_eq!(rate.cut(u64::MAX), Ticks::LIMIT);
+        // The longest of each is a length a state holds: it decodes as it was written.
+        for longest in [rate.window(u64::MAX), rate.cut(u64::MAX)] {
+            let read = Binary::decode::<Ticks>(&Binary::encode(&longest));
+            assert_eq!(read.ok(), Some(longest));
+        }
+        // The most milliseconds whose product fits are far below the limit, up or down.
+        let most = u64::MAX / u64::from(hz);
+        assert_eq!(
+            rate.window(most),
+            Ticks::new((most * u64::from(hz)).div_ceil(1000))
+        );
+        assert_eq!(rate.cut(most), Ticks::new(most * u64::from(hz) / 1000));
+        assert!(rate.window(most) < Ticks::LIMIT);
+        assert_eq!(rate.cut(most + 1), Ticks::LIMIT);
     }
     // At 30 Hz 250 ms is 7.5 ticks, down to 7; at 20 Hz exactly 5.
     let cut = |hz, ms| MatchRate::new(NonZeroU32::new(hz).unwrap()).cut(ms);

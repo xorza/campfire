@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use campfire_math::{Rng, RngStream};
 use campfire_sim::SimRng;
 
@@ -28,7 +30,8 @@ fn take_input(ctx, player, name, value) {
 "#;
     let mut game = picking_match(drawer, ScriptLimits::ROOMY);
     let entries = [10, 20, 30];
-    let draw = |rng: &mut Rng| format!("{} {};", entries[rng.pick(3)], rng.chance(Num::HALF));
+    let count = NonZeroUsize::new(entries.len()).unwrap();
+    let draw = |rng: &mut Rng| format!("{} {};", entries[rng.pick(count)], rng.chance(Num::HALF));
     // Two calls in one tick draw on from one sequence; the next tick's call from a new one.
     Mode::tick_inputs(
         &mut game,

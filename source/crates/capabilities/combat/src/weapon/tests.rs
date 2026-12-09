@@ -1,6 +1,7 @@
 use std::str::FromStr;
 
 use campfire_geometry::Placed;
+use campfire_math::Distance;
 
 use super::*;
 
@@ -247,7 +248,7 @@ fn a_pitch_bound_reaches_a_target_whose_pitches_from_bottom_to_top_meet_it() {
     let from = Vec3::from((1, 2, 3));
     let volume = |along: i32, up: i32, height: i64| {
         let base = Placed::point(from + Vec3::from((along, up, 0)));
-        Volume::new(base, Num::int(height))
+        Volume::new(base, Distance::new(Num::int(height)).unwrap())
     };
     let reached = [(4, 3), (3, 4), (5, 5), (4, -1), (4, 0)]
         .map(|(along, up)| pitch.reaches(from, &volume(along, up, 0)));

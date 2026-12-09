@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 
 use crate::approach::Approach;
 use crate::polygon::Polygon;
@@ -30,8 +30,9 @@ impl Placed {
     /// `reach` to it, exactly: closer than `reach` and its radius to a circle's center, or than
     /// `reach` to a box, which a path into its open inside is at any reach, 0 too, as a circle's
     /// center is. Touching at `reach` is not closer.
-    pub fn comes_closer(self, from: Vec3, to: Vec3, reach: Num) -> bool {
+    pub fn comes_closer(self, from: Vec3, to: Vec3, reach: Distance) -> bool {
         let Self { position, shape } = self;
+        let reach = reach.get();
         // A path whose span along an axis lies at least `reach` beyond the shape's comes no
         // closer: most shapes a search of buckets finds lie so, and take no exact test. A reach
         // past every number saturates, and no span lies beyond it.
@@ -105,7 +106,7 @@ impl Placed {
                 polygon.holds_inside([self.position.x, self.position.z])
                     || (0..points.len()).any(|at| {
                         let next = points[(at + 1) % points.len()];
-                        center.comes_closer(ground(points[at]), ground(next), radius.get())
+                        center.comes_closer(ground(points[at]), ground(next), radius.into())
                     })
             }
         }

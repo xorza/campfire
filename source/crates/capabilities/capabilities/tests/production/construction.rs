@@ -1035,7 +1035,7 @@ fn a_placement_refuses_walls_static_bodies_seen_enemies_the_bounds_and_its_rules
     };
     let rule = |relation| PlacementCheck {
         filter: Filter::of_release_relations(relation),
-        distance: Num::int(2),
+        distance: Distance::new(Num::int(2)).unwrap(),
     };
     let cases: [Case<'_>; 6] = [
         (

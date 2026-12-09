@@ -128,7 +128,7 @@ impl ViewApi {
             |unit: Unit, other: Unit, range: Distance| {
                 let placed = |unit: &Unit| unit.read(|row| Placed::new(row.position, row.shape));
                 let (from, to) = (placed(&unit)?, placed(&other)?);
-                Ok(unit.view().metric().reaches(from, range.get(), to))
+                Ok(unit.view().metric().reaches(from, range, to))
             },
         )
         .method(
@@ -164,7 +164,7 @@ impl ViewApi {
              radius: Distance,
              filter: Filter| {
                 ctx.view()
-                    .find(&of, position.get(), radius.get(), &filter, |_, _| true)
+                    .find(&of, position.get(), radius, &filter, |_, _| true)
             },
         );
         let visible = MemberDecl::call(
@@ -182,13 +182,10 @@ impl ViewApi {
              filter: Filter| {
                 let team = of.read(|row| row.team)?;
                 ctx.view().admit_sight(team)?;
-                ctx.view().find(
-                    &of,
-                    position.get(),
-                    radius.get(),
-                    &filter,
-                    |columns, row| columns.sees(row, team),
-                )
+                ctx.view()
+                    .find(&of, position.get(), radius, &filter, |columns, row| {
+                        columns.sees(row, team)
+                    })
             },
         );
         let nearest = MemberDecl::call(
@@ -203,9 +200,7 @@ impl ViewApi {
                 let team = of.read(|row| row.team)?;
                 ctx.view().admit_sight(team)?;
                 ctx.view()
-                    .nearest(&of, radius.get(), &filter, |columns, row| {
-                        columns.sees(row, team)
-                    })
+                    .nearest(&of, radius, &filter, |columns, row| columns.sees(row, team))
             },
         );
     }

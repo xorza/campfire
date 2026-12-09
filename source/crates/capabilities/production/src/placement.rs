@@ -89,7 +89,7 @@ impl<S: TeamSight> Placement<'_, '_, S> {
         // A rule's unit is one its filter selects for a builder of `team`, of those `team` sees,
         // that comes within its distance of the body by the reach rule.
         let mut meets = |rule: &PlacementCheck| {
-            let reach = bound.checked_add(rule.distance).unwrap_or(Num::MAX);
+            let reach = (bound.checked_add(rule.distance.get())).unwrap_or(Num::MAX);
             seen.any(position, reach, |unit| {
                 rule.filter
                     .selects(relations.between(team, unit.team), unit.tags)

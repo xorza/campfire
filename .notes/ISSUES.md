@@ -18,6 +18,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 ## Ready
 
 - **Airfields.** The jets an airfield holds die, and a jet's runway frees, only as a death is added (`source/crates/capabilities/airfields/src/sorties.rs:88`, `:546`): a sold airfield, which leaves with no death, leaves its parked jets alive, and a jet whose lifespan ends keeps its runway held.
+- **Capabilities.** A length that data reads as a number and checks by hand, as a shop's reach, an area's radius, a retaliation's leash, reach, distance and radius, an experience share's radius, a splash's radii and a walker's radius, stays a `Num` past its read, so each reach test converts it to a `Distance` again and holds a branch for a negative one that its reader already refused.
 - **Client.** A player who closes the window sends no `LeaveMatch`: the server logs `Disconnected` and holds the player slot for the grace period, where a bot's leave is logged at once.
 - **Client.** A unit disabled by power shows no `Disabled` animation over its bars, as Zero Hour draws: the HUD draws no tag's icon, and the import reads no `Animation2D.ini`.
 - **Import.** China's power plants have no Overcharge (`OverchargeBehavior`): no toggle on their panel, no `EnergyBonus` while it is on, and no drain of their life.

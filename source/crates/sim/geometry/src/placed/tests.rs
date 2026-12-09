@@ -45,7 +45,11 @@ fn a_path_comes_closer_to_a_circle_exactly_at_its_ends_as_two_circles_overlap() 
     let three = Num::from_bits(3);
     for (x, z, closer) in [(98, 102, true), (112, 98, true), (97, 100, false)] {
         let point = Placed::point(bits(x, z));
-        assert_eq!(point.comes_closer(from, to, three), closer, "{x} {z}");
+        assert_eq!(
+            point.comes_closer(from, to, three.try_into().unwrap()),
+            closer,
+            "{x} {z}"
+        );
     }
     // A path of no length comes closer than a circle's radius to another circle exactly when
     // the two overlap: centers `√8`, 3 and `√10` bits apart, with radii of 1 and 2 bits.
@@ -58,7 +62,7 @@ fn a_path_comes_closer_to_a_circle_exactly_at_its_ends_as_two_circles_overlap() 
         let (small, large) = (circle(1, here), circle(2, there));
         assert_eq!(small.overlaps(large), overlaps, "{x} {z}");
         assert_eq!(large.overlaps(small), overlaps, "{x} {z}");
-        let stands = large.comes_closer(here, here, Num::from_bits(1));
+        let stands = large.comes_closer(here, here, Num::from_bits(1).try_into().unwrap());
         assert_eq!(stands, overlaps, "{x} {z}");
     }
 }

@@ -92,7 +92,7 @@ impl Mine {
             resource: gold,
             take: NonZeroU32::new(5).unwrap(),
             unit: NonZeroU32::new(pace.unit).unwrap(),
-            bounce: Num::int(4),
+            bounce: Distance::new(Num::int(4)).unwrap(),
             deliver: Ticks::new(pace.deliver),
         };
         let all = Filter::of_release_relations(RelationSet::All);
@@ -181,7 +181,7 @@ impl Wood {
             resource,
             take: NonZeroU32::new(5).unwrap(),
             unit: NonZeroU32::new(5).unwrap(),
-            bounce: Num::int(4),
+            bounce: Distance::new(Num::int(4)).unwrap(),
             deliver: Ticks::ZERO,
         };
         let all = Filter::of_release_relations(RelationSet::All);

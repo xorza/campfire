@@ -3,7 +3,7 @@
 //! change only when a release changes results on purpose.
 
 use std::fmt::Write;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
@@ -141,17 +141,18 @@ fn vec3_section(hasher: &mut Hasher) {
 }
 
 fn rng_section(hasher: &mut Hasher) {
+    const THOUSAND: NonZeroU64 = NonZeroU64::new(1000).unwrap();
+    const SEVEN: NonZeroUsize = NonZeroUsize::new(7).unwrap();
     let seed = SegmentSeed::new(*b"campfire golden test seed, 32 by");
     for tick in 0..50 {
         for entity in 0..8 {
             let mut rng = Rng::new(&seed, RngStream::new("golden"), entity, Tick::new(tick));
             let draws = [
                 rng.next_u64(),
-                rng.below(1000),
-                rng.below(u64::MAX),
+                rng.below(THOUSAND),
+                rng.below(NonZeroU64::MAX),
                 u64::from(rng.chance(Num::ONE / 3)),
-                u64::from(rng.chance_ratio(1, 1_000_000)),
-                rng.pick(7) as u64,
+                rng.pick(SEVEN) as u64,
             ];
             for draw in draws {
                 hasher.update(&draw.to_le_bytes());
@@ -239,9 +240,11 @@ fn arrive(
 }
 
 fn drift(rng: Res<'_, SimRng>, mut units: Query<'_, '_, (&StableId, &mut Place)>) {
+    /// A draw's bits: a number below 2, which less 1 is a step from -1 up to 1.
+    const TWO_UNITS: NonZeroU64 = NonZeroU64::new(1 << 25).unwrap();
     for (&id, mut place) in &mut units {
         let mut rng = rng.open(RngStream::new("golden.drift"), id);
-        let mut axis = || Num::from_bits(rng.below(1 << 25).cast_signed()) - Num::ONE;
+        let mut axis = || Num::from_bits(rng.below(TWO_UNITS).cast_signed()) - Num::ONE;
         place.0 += Vec3::new(axis(), axis(), axis());
     }
 }
@@ -315,7 +318,7 @@ fn golden_digests() {
         Section {
             name: "rng",
             run: rng_section,
-            digest: "3eb5a377b6a9d8b1dd05f4a11e437737655d55d42390aa05624e350f45fa586d",
+            digest: "94519a896996492a01b994ebd04ef1b1ed01a3e7a8307b2cd6a39809ab2312fc",
         },
         Section {
             name: "state",

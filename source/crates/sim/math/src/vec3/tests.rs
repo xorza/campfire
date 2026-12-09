@@ -431,3 +431,9 @@ fn a_place_lies_within_the_bound_up_to_it() {
     // Eight times the bound is the widest offset a direction takes, 2⁴⁷ bits.
     assert_eq!(coordinate::WIDEST, 1 << 47);
 }
+
+#[test]
+#[should_panic(expected = "Vec3::step_toward with a negative step")]
+fn a_negative_step_is_refused_in_every_build() {
+    let _ = Vec3::ZERO.checked_step_toward(Vec3::from((1, 0, 0)), -Num::EPSILON);
+}

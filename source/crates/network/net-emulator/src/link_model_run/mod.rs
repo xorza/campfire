@@ -1,5 +1,5 @@
 //! The state a [`LinkModel`] carries from packet to packet on one direction.
-use core::num::NonZeroU128;
+use core::num::{NonZeroU64, NonZeroU128};
 use core::time::Duration;
 
 use campfire_math::{Num, SplitMix64};
@@ -103,11 +103,11 @@ impl LinkModelRun {
 
     /// The latency moved by a uniform draw in `[-jitter, jitter)`, at least zero.
     fn delay(&mut self, model: &LinkModel) -> Duration {
-        if model.jitter.is_zero() {
-            return model.latency;
-        }
         let jitter = u64::try_from(model.jitter.as_nanos()).expect("a jitter below 584 years");
-        let offset = i128::from(self.rng.below(2 * jitter)) - i128::from(jitter);
+        let Some(span) = NonZeroU64::new(2 * jitter) else {
+            return model.latency;
+        };
+        let offset = i128::from(self.rng.below(span)) - i128::from(jitter);
         let delay = i128::try_from(model.latency.as_nanos()).expect("a latency fits") + offset;
         Duration::from_nanos(u64::try_from(delay.max(0)).expect("a delay below 584 years"))
     }

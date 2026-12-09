@@ -1,3 +1,4 @@
+use core::num::NonZeroU64;
 use core::time::Duration;
 
 use campfire_math::{Num, Rounding, SplitMix64};
@@ -69,7 +70,7 @@ impl Faults {
     /// first packets are padded to.
     pub(crate) fn from_seed(seed: StreamSeed, kind: ClientKind) -> Self {
         let mut rng = seed.into_rng();
-        let flags = [(); 9].map(|()| rng.below(2) == 0);
+        let flags = [(); 9].map(|()| below(&mut rng, 2) == 0);
         let latency = flags[0].then(|| Latency {
             latency: millis(&mut rng, 10, 150),
             jitter: millis(&mut rng, 0, 30),
@@ -81,13 +82,13 @@ impl Faults {
         let duplicate = flags[2].then(|| upto(&mut rng, per_mille(50)));
         let reorder = flags[3].then(|| upto(&mut rng, per_mille(100)));
         let rate = flags[4].then(|| {
-            let bytes_per_second = 30_000 + u32::try_from(rng.below(170_000)).unwrap();
+            let bytes_per_second = 30_000 + u32::try_from(below(&mut rng, 170_000)).unwrap();
             RateLimit::new(bytes_per_second, bytes_per_second)
         });
         let outage = flags[5].then(|| Outage {
             start: millis(&mut rng, 200, 1200),
             length: millis(&mut rng, 100, 800),
-            direction: match rng.below(3) {
+            direction: match below(&mut rng, 3) {
                 0 => Some(LinkDirection::ClientToServer),
                 1 => Some(LinkDirection::ServerToClient),
                 _ => None,
@@ -98,13 +99,13 @@ impl Faults {
                 ClientKind::Plain => MIN_MTU,
                 ClientKind::Udp => u64::try_from(DEFAULT_MTU).unwrap(),
             };
-            usize::try_from(least + rng.below(MAX_MTU + 1 - least)).unwrap()
+            usize::try_from(least + below(&mut rng, MAX_MTU + 1 - least)).unwrap()
         });
-        let drift_ppm = flags[7].then(|| i32::try_from(rng.below(2001)).unwrap() - 1000);
+        let drift_ppm = flags[7].then(|| i32::try_from(below(&mut rng, 2001)).unwrap() - 1000);
         let stall = flags[8].then(|| Stall {
             start: millis(&mut rng, 200, 1200),
             length: millis(&mut rng, 100, 800),
-            app: match rng.below(2) {
+            app: match below(&mut rng, 2) {
                 0 => AppId::Server,
                 _ => AppId::Client(0),
             },
@@ -165,13 +166,18 @@ impl Faults {
     }
 }
 
+/// A draw below `bound`, which is above 0.
+fn below(rng: &mut SplitMix64, bound: u64) -> u64 {
+    rng.below(NonZeroU64::new(bound).expect("a bound above 0"))
+}
+
 /// A value in `[0, max]`, in 10,000 even steps, each to the nearest 2^-24.
 fn upto(rng: &mut SplitMix64, max: Num) -> Num {
-    let step = i64::try_from(rng.below(10_001)).unwrap();
+    let step = i64::try_from(below(rng, 10_001)).unwrap();
     max.checked_mul_div_int(step, 10_000, Rounding::NearestEven)
         .expect("a share of a probability fits")
 }
 
 fn millis(rng: &mut SplitMix64, low: u64, high: u64) -> Duration {
-    Duration::from_millis(low + rng.below(high - low))
+    Duration::from_millis(low + below(rng, high - low))
 }

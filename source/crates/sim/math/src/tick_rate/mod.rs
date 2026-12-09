@@ -70,7 +70,7 @@ impl TickRate {
     /// The time `ticks` take, `ticks · seconds · 10⁹ / rate ticks` ns rounded to the nearest
     /// nanosecond, and saturated at [`Duration::MAX`]. `ticks` is not negative.
     pub fn duration_of(self, ticks: Num) -> Duration {
-        debug_assert!(ticks >= Num::ZERO, "a duration of {ticks} ticks");
+        assert!(ticks >= Num::ZERO, "a duration of {ticks} ticks");
         // `ticks` is under 2^63 bits, `seconds` under 2^32 and 10⁹ under 2^30, so the product
         // stays below 2^125.
         let numerator = i128::from(ticks.to_bits())

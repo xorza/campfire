@@ -6,7 +6,7 @@ use campfire_actions::{Reached, Targets};
 use campfire_common::{PlayerSlot, StableNumber};
 use campfire_deliveries::{AttackShot, Delivered, DeliveredPayload, Delivering, DeliveryQueue};
 use campfire_geometry::{BodyGrid, Metric, Placed, Shape, Volume};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_names::Filters;
 use campfire_sim::{Position, StableId};
 use campfire_values::{Allegiance, Hit, Team};
@@ -51,7 +51,7 @@ pub(crate) struct SteeredFlight {
 #[derive(Debug, Clone, Copy)]
 struct Sphere<'a> {
     point: Vec3,
-    half: Num,
+    half: Distance,
     team: Team,
     source: StableId,
     aimed: Option<StableId>,
@@ -190,7 +190,7 @@ impl TickFlights<'_> {
         let flown = flown + offset.length();
         if !metric.reaches(
             Placed::new(moved, Shape::Circle(spec.half_width)),
-            Num::ZERO,
+            Distance::ZERO,
             Placed::new(unit.position, unit.shape),
         ) {
             *position = Position::from(moved);
@@ -393,7 +393,7 @@ impl TickFlights<'_> {
         };
         let sphere = Sphere {
             point,
-            half: spec.half_width.get(),
+            half: spec.half_width.into(),
             team,
             source: projectile.source(),
             aimed,
@@ -516,7 +516,7 @@ impl TickFlights<'_> {
         };
         let sphere = Sphere {
             point,
-            half: spec.half_width.get(),
+            half: spec.half_width.into(),
             team,
             source: projectile.source(),
             aimed: tracks,
@@ -552,7 +552,7 @@ impl TickFlights<'_> {
         let mut met = aimed.filter(|&aimed| aimed != source && meets(targets.volume_of(aimed)));
         if !hits.is_empty() {
             let grid = self.grid.expect("a curve finds the units near");
-            grid.visit_near(point, half, |body| {
+            grid.visit_near(point, half.get(), |body| {
                 let Some(unit) = targets.target_at(body.key) else {
                     return ControlFlow::Continue(());
                 };

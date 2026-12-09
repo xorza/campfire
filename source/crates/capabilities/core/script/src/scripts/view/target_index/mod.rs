@@ -1,7 +1,7 @@
 use std::ops::ControlFlow;
 
 use campfire_geometry::{BodyGrid, Indexed, Placed, Shape};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_names::Filter;
 use campfire_sim::StableId;
 use campfire_values::{TagSet, Team};
@@ -35,15 +35,14 @@ struct TargetClass {
     bodies: BodyGrid<usize, StableId>,
 }
 
-/// What a query of the targets asks: those whose bodies `radius`, not negative, from the edge of
-/// a body of `shape` at `from` reaches in the map's metric, and that `filter` selects relative to
-/// `team`.
+/// What a query of the targets asks: those whose bodies `radius` from the edge of a body of
+/// `shape` at `from` reaches in the map's metric, and that `filter` selects relative to `team`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TargetQuery<'a> {
     pub(crate) team: Team,
     pub(crate) from: Vec3,
     pub(crate) shape: Shape,
-    pub(crate) radius: Num,
+    pub(crate) radius: Distance,
     pub(crate) filter: &'a Filter,
 }
 
@@ -141,7 +140,7 @@ impl TargetIndex {
             radius,
             filter,
         } = query;
-        let reach = shape.bound().checked_add(radius).unwrap_or(Num::MAX);
+        let reach = (shape.bound().checked_add(radius.get())).unwrap_or(Num::MAX);
         let metric = rows.metric();
         let from = Placed::new(from, shape);
         for class in classes {

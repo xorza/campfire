@@ -275,3 +275,10 @@ fn the_heap_gives_what_a_sorted_model_gives() {
         }
     }
 }
+
+#[test]
+#[should_panic(expected = "a unit's entity")]
+fn a_push_of_the_placeholder_entity_is_refused_in_every_build() {
+    let mut index = DueIndex::<Probe>::default();
+    index.push(Tick::new(1), StableId::new(1), Entity::PLACEHOLDER);
+}

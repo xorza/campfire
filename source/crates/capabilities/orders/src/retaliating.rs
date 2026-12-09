@@ -1,5 +1,4 @@
 use core::ops::ControlFlow;
-use std::cmp::Ordering;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::Without;
@@ -10,7 +9,7 @@ use campfire_actions::{
 };
 use campfire_declarations::ById;
 use campfire_geometry::Placed;
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use campfire_sim::{EntityIndex, Position, SimTick, StableId};
 use campfire_units::{Body, DamageHits, Dead, Destination, UnitsNear};
 use campfire_values::{Relation, TagSet, Team, UnitTags, UnitType};
@@ -83,6 +82,7 @@ impl Retaliating {
                 .radius
                 .checked_add(from.shape.bound())
                 .unwrap_or(Num::MAX);
+            let radius = Distance::new(rule.radius);
             near.current().visit_near(position.get(), bound, |entry| {
                 let Ok(((at, &ally, &unit_type), (slots, progress), (walk, attack_move), tags)) =
                     units.get(entry.key)
@@ -90,7 +90,6 @@ impl Retaliating {
                     return ControlFlow::Continue(());
                 };
                 let friend = targets.relation(team, ally) == Relation::Friendly;
-                let within = metric.order(from, rule.radius, Placed::point(at.get()));
                 let moves = attack_move.is_some_and(|attack_move| attack_move.goal().is_some());
                 let walks = walk.is_some_and(|walk| walk.get().is_some());
                 let idle = progress.in_progress().is_none()
@@ -100,7 +99,8 @@ impl Retaliating {
                 let selected = (targets.relation(ally, aggressor.team), aggressor.tags);
                 let armed = slots.weapon_in(&actions, holder, Some(selected)).is_some();
                 if friend
-                    && within != Ordering::Greater
+                    && radius
+                        .is_some_and(|radius| metric.reaches(from, radius, Placed::point(at.get())))
                     && idle
                     && armed
                     && retaliates.get(unit_type).is_some()

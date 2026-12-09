@@ -8,7 +8,7 @@ fn a_volume_reaches_from_its_sides_top_and_bottom_in_space() {
     // A cylinder of radius 1 and height 2 at the origin: 2 m beside it at mid height, 3 m
     // above its top and 3 m below its bottom, and 3 m out and 4 m up from its top edge, 5 m.
     let circle = Shape::Circle(Radius::new(Num::ONE).unwrap());
-    let cylinder = Volume::new(Placed::new(Vec3::ZERO, circle), num(2));
+    let cylinder = Volume::new(Placed::new(Vec3::ZERO, circle), num(2).try_into().unwrap());
     let beside = Vec3::from((3, 1, 0));
     let above = Vec3::from((0, 5, 0));
     let below = Vec3::from((0, -3, 0));
@@ -27,14 +27,17 @@ fn a_volume_reaches_from_its_sides_top_and_bottom_in_space() {
             "{point:?}"
         );
         // A reach of exactly the distance reaches it, and one a bit short does not.
-        assert!(cylinder.reaches(point, num(distance)), "{point:?}");
         assert!(
-            !cylinder.reaches(point, num(distance) - Num::EPSILON),
+            cylinder.reaches(point, num(distance).try_into().unwrap()),
+            "{point:?}"
+        );
+        assert!(
+            !cylinder.reaches(point, (num(distance) - Num::EPSILON).try_into().unwrap()),
             "{point:?}"
         );
     }
     // Its height counts: 4 m tall, the point 5 m up lies 1 m above it.
-    let taller = Volume::new(cylinder.base, num(4));
+    let taller = Volume::new(cylinder.base, num(4).try_into().unwrap());
     assert_eq!(taller.nearest(above, Num::ONE), Ordering::Equal);
     // Inside it is closer than every reach; on its top, at 0, as on a planar edge.
     assert_eq!(
@@ -45,15 +48,21 @@ fn a_volume_reaches_from_its_sides_top_and_bottom_in_space() {
     assert_eq!(cylinder.nearest(top, Num::ZERO), Ordering::Equal);
     assert_eq!(cylinder.nearest(top, Num::EPSILON), Ordering::Less);
     // A flat volume is its shape at its base's height.
-    let flat = Volume::new(cylinder.base, Num::ZERO);
+    let flat = Volume::new(cylinder.base, Distance::ZERO);
     assert_eq!(flat.nearest(Vec3::from((0, 3, 0)), num(3)), Ordering::Equal);
+    // At no reach it reaches a point of its base, and not one a bit above it.
+    assert!(flat.reaches(Vec3::ZERO, Distance::ZERO));
+    assert!(!flat.reaches(
+        Vec3::new(Num::ZERO, Num::EPSILON, Num::ZERO),
+        Distance::ZERO
+    ));
 
     // A box 4 × 2 m, height 3, at (10, 1, 0): its side 2 m from its base's x. From (15, 8, 0),
     // 3 m past that side and 4 m above its top at 4 m, 5 m; from (13, 2, 0), 1 m beside it.
     let body = BodyBox::new([num(4), num(2)], Num::ZERO).unwrap();
     let boxed = Volume::new(
         Placed::new(Vec3::from((10, 1, 0)), Shape::Box(body)),
-        num(3),
+        num(3).try_into().unwrap(),
     );
     assert_eq!(
         boxed.nearest(Vec3::from((15, 8, 0)), num(5)),

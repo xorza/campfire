@@ -1,3 +1,5 @@
+use std::num::{NonZeroU64, NonZeroUsize};
+
 use blake3::{Hasher, OutputReader};
 use campfire_common::{SegmentSeed, Tick};
 
@@ -68,11 +70,10 @@ impl Rng {
         u64::from_le_bytes(word)
     }
 
-    /// A uniform integer in `[0, bound)`, by Lemire's multiply-and-reject; `bound` is not zero.
-    pub fn below(&mut self, bound: u64) -> u64 {
-        debug_assert!(bound != 0, "Rng::below(0)");
+    /// A uniform integer in `[0, bound)`, by Lemire's multiply-and-reject.
+    pub fn below(&mut self, bound: NonZeroU64) -> u64 {
         loop {
-            if let Some(value) = lemire_step::<64>(self.next_u64(), bound) {
+            if let Some(value) = lemire_step::<64>(self.next_u64(), bound.get()) {
                 return value;
             }
         }
@@ -91,24 +92,15 @@ impl Rng {
         fraction_of_word(self.next_u64())
     }
 
-    /// True with probability exactly `numerator / denominator`, for chances too small for the
-    /// 24 fractional bits of `Num`; `denominator` is not zero.
-    pub fn chance_ratio(&mut self, numerator: u64, denominator: u64) -> bool {
-        self.below(denominator) < numerator
-    }
-
-    /// A uniform index into `len` items; `len` is not zero.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the index is below len, a usize"
-    )]
-    pub fn pick(&mut self, len: usize) -> usize {
-        self.below(len as u64) as usize
+    /// A uniform index into `len` items.
+    pub fn pick(&mut self, len: NonZeroUsize) -> usize {
+        let bound = NonZeroU64::try_from(len).expect("a usize fits u64");
+        usize::try_from(self.below(bound)).expect("an index below a usize")
     }
 }
 
 /// One draw of Lemire's method with `BITS`-bit words: the value below `bound`, or `None` when
-/// this word must be rejected. `bound` is at most 2^`BITS`.
+/// this word must be rejected. `bound` is from 1 to 2^`BITS`.
 pub(crate) const fn lemire_step<const BITS: u32>(word: u64, bound: u64) -> Option<u64> {
     let product = word as u128 * bound as u128;
     let low = product & ((1 << BITS) - 1);

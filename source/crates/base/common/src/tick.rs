@@ -19,6 +19,8 @@ impl Tick {
     /// match reaches, so no sum of two restored values overflows.
     pub const LIMIT: Self = Self(1 << 62);
 
+    /// The time `tick`: one a state holds is at most `LIMIT`, and a sum of two such, at most
+    /// twice it, which a `u64` holds.
     pub const fn new(tick: u64) -> Self {
         Self(tick)
     }
@@ -70,6 +72,8 @@ impl Ticks {
     /// The longest time a match makes: `Tick::LIMIT`'s.
     pub const LIMIT: Self = Self(Tick::LIMIT.0);
 
+    /// A length of `ticks`: one a state holds is at most `LIMIT`, and a sum of two such, at most
+    /// twice it, which a `u64` holds.
     pub const fn new(ticks: u64) -> Self {
         Self(ticks)
     }

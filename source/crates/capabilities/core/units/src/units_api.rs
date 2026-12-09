@@ -162,6 +162,6 @@ impl UnitsApi {
     /// between two points, which have no bodies.
     fn within(ctx: &Ctx, from: Vec3, to: Vec3, radius: Distance) -> bool {
         let metric = ctx.view().metric();
-        metric.reaches(Placed::point(from), radius.get(), Placed::point(to))
+        metric.reaches(Placed::point(from), radius, Placed::point(to))
     }
 }

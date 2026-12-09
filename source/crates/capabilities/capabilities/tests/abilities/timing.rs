@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroUsize};
 
 use campfire_abilities::*;
 use campfire_actions::internals::LooseDues;
@@ -612,8 +612,9 @@ fn on_resolve(ctx, caster, target) {
     let opener = game.resource::<SimRng>().opener();
     let sequence = |caster: StableId| opener.open(RngStream::new("script.draw"), caster);
     let damage = |mut rng: Rng| {
-        let tens = i64::try_from(rng.pick(9)).unwrap() + 1;
-        let ones = i64::try_from(rng.pick(9)).unwrap() + 1;
+        let digits = NonZeroUsize::new(9).unwrap();
+        let tens = i64::try_from(rng.pick(digits)).unwrap() + 1;
+        let ones = i64::try_from(rng.pick(digits)).unwrap() + 1;
         tens * 10 + ones
     };
     let expected = [first, second].map(|caster| 500 - damage(sequence(caster)));

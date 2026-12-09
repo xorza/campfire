@@ -400,7 +400,7 @@ fn a_fixture_loads_what_a_queue_holds_as_the_load_resolves_it() {
         resource: shop.gold,
         take: NonZeroU32::new(5).unwrap(),
         unit: NonZeroU32::new(5).unwrap(),
-        bounce: Num::int(4),
+        bounce: Distance::new(Num::int(4)).unwrap(),
         deliver: Ticks::ZERO,
     };
     let all = Filter::of_release_relations(RelationSet::All);

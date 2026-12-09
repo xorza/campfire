@@ -85,11 +85,9 @@ impl WreckRun {
         ground: &impl Fn(f32, f32) -> f32,
         spawn: impl FnMut(&AssetPath<'static>, Transform) -> Entity,
     ) {
-        if lists.is_empty() {
-            return;
+        if let Some(list) = self.rng.pick(lists) {
+            self.throw(list, at, ground, spawn);
         }
-        let at_list = self.rng.below(lists.len());
-        self.throw(&lists[at_list], at, ground, spawn);
     }
 
     /// Throws the pieces of `plays` from a drawing at `at`, over a ground of `ground`'s heights,
@@ -188,8 +186,7 @@ impl WreckRun {
 
     /// One of `scenes`, drawn at random; none of none.
     fn pick(&mut self, scenes: &[AssetPath<'static>]) -> Option<AssetPath<'static>> {
-        let at = (!scenes.is_empty()).then(|| self.rng.below(scenes.len()))?;
-        scenes.get(at).cloned()
+        self.rng.pick(scenes).cloned()
     }
 }
 

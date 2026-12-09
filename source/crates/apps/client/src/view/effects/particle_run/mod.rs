@@ -1,4 +1,5 @@
 use std::f32::consts::{PI, TAU};
+use std::num::NonZeroUsize;
 
 use bevy::math::{Affine3A, Vec2, Vec3};
 use campfire_client_files::{
@@ -153,6 +154,8 @@ const MOST_SIZE_BONUS: f32 = 50.0;
 /// The alpha below which, and the shares of a color past which, a particle past its last key
 /// draws nothing, and goes (`Particle::isInvisible`).
 const UNSEEN: f32 = 0.01;
+/// The sides of a hollow box, each as likely to emit.
+const BOX_SIDES: NonZeroUsize = NonZeroUsize::new(6).unwrap();
 
 impl ParticleRun {
     /// A run of no system, drawing from `seed`.
@@ -190,11 +193,9 @@ impl ParticleRun {
         source: Affine3A,
         ground: impl Fn(f32, f32) -> f32,
     ) {
-        if lists.is_empty() {
-            return;
+        if let Some(&list) = self.rng.pick(lists) {
+            self.play(book, list, source, ground);
         }
-        let at = self.rng.below(lists.len());
-        self.play(book, lists[at], source, ground);
     }
 
     /// Plays the list `list` of `book` from `source`, the place and the turn of what plays it
@@ -849,7 +850,7 @@ impl ParticleRun {
                 if spec.hollow {
                     // A side of the six alike, where the game draws one of seven numbers for them
                     // and puts the side of `x` at `y`'s half size.
-                    let side = self.rng.below(6);
+                    let side = self.rng.below(BOX_SIDES);
                     let axis = side % 3;
                     let mut point = Vec3::new(
                         self.rng.between(-half.x, half.x),

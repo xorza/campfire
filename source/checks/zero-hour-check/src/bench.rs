@@ -3,7 +3,7 @@
 //! and no CI runs them.
 
 use std::env;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::time::Duration;
 
 use campfire_common::MapName;
@@ -24,7 +24,7 @@ use crate::pins::{HZ, MAP};
 
 /// The ticks of a run: 200 s at the plays' 30 ticks a second, as long as the 3v3's server tick
 /// runs, through each play's building and its first fights.
-const TICKS: u64 = 6000;
+const TICKS: NonZeroU64 = NonZeroU64::new(6000).unwrap();
 
 /// A play of the check whose ticks a case times.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

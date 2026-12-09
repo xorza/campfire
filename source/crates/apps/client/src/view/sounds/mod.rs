@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
 
 use bevy::app::{App, Plugin, PostStartup, Update};
 use bevy::asset::{AssetPath, AssetServer, Handle};
@@ -355,6 +356,10 @@ impl SoundsPlugin {
             if !hears(event.heard_by, heard.source, own.player_slot(), relation) {
                 continue;
             }
+            // A sound of no file plays nothing, and takes no play's room.
+            let Some(count) = NonZeroUsize::new(sounds.files[heard.sound.index()].len()) else {
+                continue;
+            };
             let same = live
                 .iter()
                 .enumerate()
@@ -370,8 +375,8 @@ impl SoundsPlugin {
             let sounds = &mut *sounds;
             let files = &sounds.files[heard.sound.index()];
             let pick = &mut sounds.picks[heard.sound.index()];
-            let drawn = sounds.dice.below(files.len());
-            let at = pick.next(event.pick, files.len(), drawn);
+            let drawn = sounds.dice.below(count);
+            let at = pick.next(event.pick, count.get(), drawn);
             let loss = sounds.dice.share();
             let volume = event.volume * (1.0 - event.loss * loss);
             let rate = sounds.dice.share();

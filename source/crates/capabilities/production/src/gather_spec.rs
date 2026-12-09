@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use campfire_actions::LoadedAction;
 use campfire_common::Ticks;
 use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
-use campfire_math::{Distance, Num};
+use campfire_math::Distance;
 use campfire_players::ResourceBook;
 use campfire_sim::MatchRate;
 use campfire_values::{ActionId, ResourceId, TimeTooLarge};
@@ -20,7 +20,7 @@ pub struct GatherSpec {
     pub resource: ResourceId,
     pub take: NonZeroU32,
     pub unit: NonZeroU32,
-    pub bounce: Num,
+    pub bounce: Distance,
     pub deliver: Ticks,
 }
 
@@ -63,7 +63,7 @@ impl GatherSpec {
             resource: resource.map_err(|name| action.unknown(name))?,
             take: data.take,
             unit,
-            bounce: data.bounce.map_or(Num::ZERO, Distance::get),
+            bounce: data.bounce.unwrap_or_default(),
             deliver: deliver.ok_or_else(|| action.broken(TimeTooLarge))?,
         }))
     }

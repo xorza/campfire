@@ -2,7 +2,7 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use campfire_geometry::{BodyBox, MAX_BOUND, Metric, Placed, Radius, Shape, Volume};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_sim::SimComponent;
 use campfire_states::{Replication, SentOnce};
 use campfire_visibility::DataKind;
@@ -112,7 +112,10 @@ impl Body {
     /// position's point in space up by its height; a unit with no body is a point there.
     pub fn volume(body: Option<&Self>, position: Vec3, map: &MapBook) -> Volume {
         let base = Placed::new(map.point(position), Self::shape_of(body));
-        Volume::new(base, body.map_or(Num::ZERO, |body| body.height))
+        let height = body.map_or(Distance::ZERO, |body| {
+            Distance::new(body.height).expect("a body's height is from 0")
+        });
+        Volume::new(base, height)
     }
 
     /// The center of a unit with `body` at `position`, on the map of `map`: the position's point in
@@ -172,7 +175,7 @@ impl<'de> Deserialize<'de> for Body {
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
     use campfire_geometry::{Metric, Placed, Radius, Shape};
-    use campfire_math::{Num, Vec3};
+    use campfire_math::{Distance, Vec3};
 
     use crate::body::Body;
 
@@ -182,7 +185,7 @@ pub(crate) mod internals {
         pub fn reaches(
             from: Vec3,
             from_body: Option<&Self>,
-            range: Num,
+            range: Distance,
             to: Vec3,
             to_body: Option<&Self>,
         ) -> bool {
@@ -195,7 +198,7 @@ pub(crate) mod internals {
         pub fn reaches_bound(
             from: Vec3,
             from_body: Option<&Self>,
-            range: Num,
+            range: Distance,
             to: Vec3,
             to_body: Option<&Self>,
         ) -> bool {

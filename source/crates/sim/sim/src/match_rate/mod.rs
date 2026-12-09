@@ -48,21 +48,22 @@ impl MatchRate {
         }
     }
 
-    /// `ms` as a window back from now: in ticks, rounded up; every tick there is when `ms` times
-    /// the rate does not fit a `u64`.
+    /// `ms` as a window back from now: in ticks, rounded up; every tick a match makes,
+    /// `Ticks::LIMIT`, when `ms` times the rate does not fit a `u64`, so the window is a length a
+    /// state may hold. A product that fits is under 2⁵⁵ ticks, below the limit.
     pub const fn window(self, ms: u64) -> Ticks {
         match self.ticks(ms) {
             Some(ticks) => ticks,
-            None => Ticks::new(u64::MAX),
+            None => Ticks::LIMIT,
         }
     }
 
     /// `ms` as a cut of a wait: in ticks, rounded down, so a cut ends no wait before its time;
-    /// every tick there is when `ms` times the rate does not fit a `u64`.
+    /// every tick a match makes, `Ticks::LIMIT`, when `ms` times the rate does not fit a `u64`.
     pub const fn cut(self, ms: u64) -> Ticks {
         match ms.checked_mul(self.hz().get() as u64) {
             Some(scaled) => Ticks::new(scaled / 1000),
-            None => Ticks::new(u64::MAX),
+            None => Ticks::LIMIT,
         }
     }
 }

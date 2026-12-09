@@ -11,7 +11,7 @@ use campfire_capabilities::{MatchKind, MatchSetup, Release};
 use campfire_common::SegmentSeed;
 use campfire_declarations::{CapabilitySet, MatchFacts, Role};
 use campfire_harness::{ArchetypeWatch, FixedMatch, Golden, MatchRecord, MatchUnits, ProvingMatch};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_mode::internals::ModeWorldInternals;
 use campfire_navigation::UnpartedPairs;
 use campfire_production::TrainQueue;
@@ -80,7 +80,7 @@ impl Removals {
 }
 
 /// The lancer's weapon's range, its `attack` action's in its package.
-const LANCER_RANGE: Num = Num::int(4);
+const LANCER_RANGE: Distance = Distance::new(Num::int(4)).unwrap();
 
 /// The hero of player `player_slot` in `world`, by its stable id.
 fn hero(world: &World, player_slot: u32) -> (StableId, EntityRef<'_>) {

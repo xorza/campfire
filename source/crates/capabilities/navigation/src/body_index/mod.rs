@@ -6,7 +6,7 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use campfire_declarations::Cache;
 use campfire_geometry::{CellLevels, Grid, MAX_BOUND, Placed, RowEntries, RowIndex, Shape};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_sim::StableId;
 use campfire_units::{Body, Layer};
 
@@ -150,7 +150,7 @@ impl IndexedBody {
 
     /// Whether `segment` comes closer than `reach` to the body: a walker of that radius along
     /// it would overlap it. Touching is not closer.
-    pub(crate) fn comes_closer(&self, segment: Segment, reach: Num) -> bool {
+    pub(crate) fn comes_closer(&self, segment: Segment, reach: Distance) -> bool {
         Placed::new(self.position, self.shape).comes_closer(segment.start(), segment.end(), reach)
     }
 
@@ -364,6 +364,10 @@ impl BodyIndex {
         walker: Walker,
         counts: impl Fn(&IndexedBody) -> bool,
     ) -> bool {
+        // A walker of a negative radius comes closer to nothing.
+        let Some(reach) = Distance::new(walker.radius) else {
+            return false;
+        };
         let radius = walker.radius;
         let (from, to) = (segment.start(), segment.end());
         let span = |a: Num, b: Num| [(a.min(b) - radius).to_bits(), (a.max(b) + radius).to_bits()];
@@ -373,7 +377,7 @@ impl BodyIndex {
             high: [high_x, high_z],
         };
         let met = self.meeting(walker.layer, square, |body| {
-            if counts(body) && body.comes_closer(segment, radius) {
+            if counts(body) && body.comes_closer(segment, reach) {
                 ControlFlow::Break(())
             } else {
                 ControlFlow::Continue(())
@@ -385,9 +389,10 @@ impl BodyIndex {
     /// Whether a body the last update put in blocks `walker` along `segment`, as `blocks` says:
     /// a test of those bodies alone, which are few.
     pub(crate) fn added_blocks(&self, segment: Segment, walker: Walker) -> bool {
-        self.added
-            .iter()
-            .any(|body| body.layer == walker.layer && body.comes_closer(segment, walker.radius))
+        Distance::new(walker.radius).is_some_and(|reach| {
+            (self.added.iter())
+                .any(|body| body.layer == walker.layer && body.comes_closer(segment, reach))
+        })
     }
 
     /// Calls `visit` once with each body of `layer` in the buckets `square` covers at the body's

@@ -32,7 +32,12 @@ impl<const N: usize> Direction<N> {
     /// Its length is a root with as many bits of fraction as 126 bits leave beside its square, at
     /// least 62, so the unit's axes lie within 2⁻⁶² of the true ones.
     pub fn of(vector: [i128; N]) -> Option<Self> {
-        debug_assert!(vector.iter().all(|axis| axis.abs() < WIDEST));
+        for axis in vector {
+            assert!(
+                axis.abs() < WIDEST,
+                "an axis of a direction lies within ±2⁴⁷"
+            );
+        }
         let square = Self::square(vector);
         if square == 0 {
             return None;

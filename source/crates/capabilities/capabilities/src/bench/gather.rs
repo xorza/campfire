@@ -7,7 +7,7 @@ use campfire_actions::{ActionSlots, SlotKind, TimedSlots};
 use campfire_common::{PlayerSlot, Ticks};
 use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_measure::{Kind, Scale};
 use campfire_names::Filter;
 use campfire_players::{Players, PlayersWorld};
@@ -87,7 +87,7 @@ fn two_fields() -> Match {
         resource: gold,
         take,
         unit: take,
-        bounce: Num::int(4),
+        bounce: Distance::new(Num::int(4)).unwrap(),
         deliver: Ticks::ZERO,
     };
     let all = Filter::of_match_relations(&world, RelationSet::All);

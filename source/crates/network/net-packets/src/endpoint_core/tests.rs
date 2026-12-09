@@ -1,4 +1,5 @@
 use core::net::Ipv4Addr;
+use core::num::NonZeroU64;
 use core::time::Duration;
 
 use bytes::BytesMut;
@@ -646,13 +647,18 @@ struct FaultyWire {
 }
 
 impl FaultyWire {
+    /// A draw below `bound`, which is above 0.
+    fn below(&mut self, bound: u64) -> u64 {
+        self.random.below(NonZeroU64::new(bound).unwrap())
+    }
+
     fn send(&mut self, now: Instant, to: SocketAddr, datagram: &[u8]) {
-        if self.random.below(5) == 0 {
+        if self.below(5) == 0 {
             return;
         }
-        let copies = if self.random.below(10) == 0 { 2 } else { 1 };
+        let copies = if self.below(10) == 0 { 2 } else { 1 };
         for _ in 0..copies {
-            let delay = Duration::from_millis(10 + self.random.below(31));
+            let delay = Duration::from_millis(10 + self.below(31));
             self.in_flight
                 .push((now + delay, to, BytesMut::from(datagram)));
         }

@@ -14,6 +14,7 @@ use campfire_common::Tick;
 use campfire_declarations::{ById, RoleForm};
 use campfire_deliveries::{AttackShot, Delivered, DeliveredPayload, DeliveryQueue};
 use campfire_geometry::Placed;
+use campfire_math::Distance;
 use campfire_players::{PlayerResources, PlayerRows, PlayerRowsMut};
 use campfire_script::ScriptsWorld;
 use campfire_sim::{DueUnit, EntityIndex, Position, SimRng, SimTick, StableId, TickClock};
@@ -136,6 +137,9 @@ impl Attacks {
                 (Reached::End, Some(splash)) => {
                     let point = targets.map().point(hit.position);
                     splashed.clear();
+                    let inner = Distance::new(splash.radius);
+                    let outer = (splash.outer.as_ref().zip(shot.outer))
+                        .and_then(|(ring, _)| Distance::new(ring.radius));
                     near.current().visit_near(point, splash.reach(), |body| {
                         let Some(unit) = targets.living_at(body.key) else {
                             return ControlFlow::Continue(());
@@ -148,13 +152,10 @@ impl Attacks {
                                 .selects(targets.relation(allegiance.team, unit.team))
                         };
                         let ring = targets.volume_at(body.key).and_then(|volume| {
-                            if volume.reaches(point, splash.radius) {
+                            if inner.is_some_and(|inner| volume.reaches(point, inner)) {
                                 Some(SplashRing::Inner)
                             } else {
-                                let outer = splash.outer.as_ref().zip(shot.outer)?;
-                                volume
-                                    .reaches(point, outer.0.radius)
-                                    .then_some(SplashRing::Outer)
+                                volume.reaches(point, outer?).then_some(SplashRing::Outer)
                             }
                         });
                         if let Some(ring) = ring.filter(|_| affects) {

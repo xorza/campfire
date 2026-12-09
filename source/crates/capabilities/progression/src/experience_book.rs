@@ -7,7 +7,7 @@ use bevy_ecs::world::World;
 use campfire_actions::Targets;
 use campfire_declarations::{Book, BookCx, BookError, BookPlace, ById, ByIdBuilder, Section};
 use campfire_geometry::Placed;
-use campfire_math::{Num, Rounding};
+use campfire_math::{Distance, Num, Rounding};
 use campfire_names::{Filter, MatchNames, UnknownName};
 use campfire_sim::{EntityIndex, Position, StableId};
 use campfire_stats::Level;
@@ -286,6 +286,7 @@ impl ExperienceShare {
                         To::Near { radius, filter } => {
                             near.clear();
                             let from = Placed::point(position.get());
+                            let reach = Distance::new(radius);
                             units_near
                                 .current()
                                 .visit_near(position.get(), radius, |body| {
@@ -293,7 +294,8 @@ impl ExperienceShare {
                                         return ControlFlow::Continue(());
                                     };
                                     let relation = targets.relation(team, unit.team);
-                                    if targets.reaches(from, radius, &unit)
+                                    if reach
+                                        .is_some_and(|reach| targets.reaches(from, reach, &unit))
                                         && filter.selects(relation, unit.tags)
                                         && holds(body.key)
                                     {

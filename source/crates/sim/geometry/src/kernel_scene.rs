@@ -1,3 +1,5 @@
+use std::num::NonZeroU64;
+
 use campfire_common::{EnumAll, SegmentSeed, Tick};
 use campfire_math::{Num, Rng, RngStream, Vec3};
 
@@ -65,7 +67,7 @@ impl KernelScene {
     /// axes.
     pub fn point(&mut self, span: u64) -> Vec3 {
         let mut coordinate = || {
-            let cm = self.rng.below(span * 200).cast_signed();
+            let cm = self.below(span * 200).cast_signed();
             Self::centimeters(cm - span.cast_signed() * 100)
         };
         let x = coordinate();
@@ -105,9 +107,10 @@ impl KernelScene {
             .collect()
     }
 
-    /// A draw below `bound`.
+    /// A draw below `bound`, which is above 0.
     pub fn below(&mut self, bound: u64) -> u64 {
-        self.rng.below(bound)
+        self.rng
+            .below(NonZeroU64::new(bound).expect("a bound above 0"))
     }
 
     /// `cm` centimeters.

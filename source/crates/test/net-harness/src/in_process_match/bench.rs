@@ -1,3 +1,4 @@
+use std::num::NonZeroU64;
 use std::time::Duration;
 
 use campfire_bots::OrderScript;
@@ -18,9 +19,9 @@ use crate::in_process_match::{CONNECT_FRAMES, End, InProcessMatch, StepCost};
 /// order every 40 frames keeps the avatar walking and the server sending updates.
 const LEG_FRAMES: u64 = 40;
 /// The ticks of the lane 1v1 a run plays.
-pub(crate) const MATCH_TICKS: u64 = 600;
+pub(crate) const MATCH_TICKS: NonZeroU64 = NonZeroU64::new(600).unwrap();
 /// The frames of a run of a walk: 10 legs.
-pub(crate) const WALK_FRAMES: u64 = 10 * LEG_FRAMES;
+pub(crate) const WALK_FRAMES: NonZeroU64 = NonZeroU64::new(10 * LEG_FRAMES).unwrap();
 
 /// How each player's client of the walking 3v3 rolls back: only on a misprediction, on
 /// every confirmed update, and never.

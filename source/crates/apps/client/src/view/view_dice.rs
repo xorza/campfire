@@ -1,3 +1,5 @@
+use std::num::{NonZeroU64, NonZeroUsize};
+
 use campfire_math::SplitMix64;
 
 /// What the client draws for what it shows from a seed, as a look's pick, an effect's spread or
@@ -10,10 +12,16 @@ impl ViewDice {
         Self(SplitMix64::new(seed))
     }
 
-    /// A whole number below `count`, which is above 0, uniformly, as `SplitMix64::below` draws.
-    pub(crate) fn below(&mut self, count: usize) -> usize {
-        let count = u64::try_from(count).expect("a usize fits u64");
+    /// A whole number below `count`, uniformly, as `SplitMix64::below` draws.
+    pub(crate) fn below(&mut self, count: NonZeroUsize) -> usize {
+        let count = NonZeroU64::try_from(count).expect("a usize fits u64");
         usize::try_from(self.0.below(count)).expect("below a usize")
+    }
+
+    /// One of `items`, each as likely; none of none, which draws nothing.
+    pub(crate) fn pick<'a, T>(&mut self, items: &'a [T]) -> Option<&'a T> {
+        let count = NonZeroUsize::new(items.len())?;
+        Some(&items[self.below(count)])
     }
 
     /// A share from 0 up to 1, 1 not among them, of 24 bits of a draw, which an `f32` holds whole.
@@ -39,12 +47,15 @@ mod tests {
         let mut dice = ViewDice::new(0);
         assert_eq!(dice.share(), 14_819_496.0 / 16_777_216.0);
         // Seed 7's first three words, times 3, fall in thirds 1, 0 and 2 of 2⁶⁴, none rejected.
+        let three = NonZeroUsize::new(3).unwrap();
         let mut dice = ViewDice::new(7);
-        assert_eq!([(); 3].map(|()| dice.below(3)), [1, 0, 2]);
-        let mut dice = ViewDice::new(0);
-        assert_eq!(
-            dice.between(2.0, 4.0),
-            2.0 + 2.0 * (14_819_496.0 / 16_777_216.0)
-        );
+        assert_eq!([(); 3].map(|()| dice.below(three)), [1, 0, 2]);
+        // A pick is the item at the place drawn, and of no item none, with no draw.
+        let mut dice = ViewDice::new(7);
+        assert_eq!(dice.pick::<u8>(&[]), None);
+        let picked = [(); 3].map(|()| dice.pick(&[10, 20, 30]).copied());
+        assert_eq!(picked, [Some(20), Some(10), Some(30)]);
+        let share = 14_819_496.0 / 16_777_216.0;
+        assert_eq!(ViewDice::new(0).between(2.0, 4.0), 2.0 + 2.0 * share);
     }
 }

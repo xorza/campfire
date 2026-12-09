@@ -11,7 +11,7 @@ use campfire_common::{PlayerSlot, Tick, Ticks};
 use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
 use campfire_declarations::{ById, PerId};
-use campfire_math::{Num, Rounding, Vec3};
+use campfire_math::{Distance, Num, Rounding, Vec3};
 use campfire_players::{Players, PlayersWorld, ResourceAmount};
 use campfire_production::*;
 use campfire_sim::internals::SimWorldInternals;

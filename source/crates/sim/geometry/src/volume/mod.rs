@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 
-use campfire_math::{Num, RoundedRoot, Vec3};
+use campfire_math::{Distance, Num, RoundedRoot, Vec3};
 
 use crate::placed::Placed;
 use crate::shape::Shape;
@@ -15,9 +15,11 @@ pub struct Volume {
 }
 
 impl Volume {
-    pub fn new(base: Placed, height: Num) -> Self {
-        debug_assert!(height >= Num::ZERO, "a volume's height is at least 0");
-        Self { base, height }
+    pub const fn new(base: Placed, height: Distance) -> Self {
+        Self {
+            base,
+            height: height.get(),
+        }
     }
 
     pub const fn base(&self) -> Placed {
@@ -36,17 +38,16 @@ impl Volume {
 
     /// Whether `reach` from `point` reaches it in space: the distance at most it, as `nearest`
     /// gives it (04-capabilities/00-overview.md, One reach rule).
-    pub fn reaches(&self, point: Vec3, reach: Num) -> bool {
-        self.nearest(point, reach) != Ordering::Greater
+    pub fn reaches(&self, point: Vec3, reach: Distance) -> bool {
+        self.nearest(point, reach.get()) != Ordering::Greater
     }
 
-    /// How the distance in space from `point` to it lies against `reach`, at least 0: a point
+    /// How the distance in space from `point` to it lies against `reach`, a length: a point
     /// inside it is closer than every reach. Within its heights, as the planar reach rule
     /// measures, exactly; above or below them, from its gap on the ground plane, to the nearest
     /// bit, and the gap in height, their squares exactly (07-determinism-core.md, Exact where it
     /// fits).
     fn nearest(&self, point: Vec3, reach: Num) -> Ordering {
-        debug_assert!(reach >= Num::ZERO, "a reach is at least 0");
         let Placed { position, shape } = self.base;
         let [low, high, at] =
             [position.y, position.y + self.height, point.y].map(|y| i128::from(y.to_bits()));

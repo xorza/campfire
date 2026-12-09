@@ -79,7 +79,7 @@ impl Targets<'_, '_> {
 
     /// Whether `range` from the body `from` reaches `target`: within range in the map's metric,
     /// exactly, from the edge of the one body to the edge of the other.
-    pub fn reaches(&self, from: Placed, range: Num, target: &LivingUnit) -> bool {
+    pub fn reaches(&self, from: Placed, range: Distance, target: &LivingUnit) -> bool {
         let target = Placed::new(target.position, target.shape);
         self.map.metric().reaches(from, range, target)
     }
@@ -95,11 +95,11 @@ impl Targets<'_, '_> {
     ) -> RangeFit {
         let metric = self.map.metric();
         if let ActionRange::Meters(range) = range
-            && metric.order(from, range.get(), to) == Ordering::Greater
+            && metric.order(from, range, to) == Ordering::Greater
         {
             return RangeFit::Far;
         }
-        if min_range.is_some_and(|min| metric.order(from, min.get(), to) == Ordering::Less) {
+        if min_range.is_some_and(|min| metric.order(from, min, to) == Ordering::Less) {
             return RangeFit::Near;
         }
         RangeFit::Within
@@ -135,7 +135,7 @@ impl Targets<'_, '_> {
 
     /// Whether `range` from the body `from` reaches the point `position`, from the edge of the
     /// body, exactly.
-    pub(crate) fn reaches_point(&self, from: Placed, range: Num, position: Vec3) -> bool {
+    pub(crate) fn reaches_point(&self, from: Placed, range: Distance, position: Vec3) -> bool {
         self.map
             .metric()
             .reaches(from, range, Placed::point(position))

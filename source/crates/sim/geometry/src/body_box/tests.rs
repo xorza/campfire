@@ -211,16 +211,16 @@ fn a_grown_box_grows_each_side_by_its_growth() {
     // A box of 4 by 2 grown by 1 is 6 by 4, exactly, as its half edges are whole; by 0, a box at
     // any angle is itself.
     assert_eq!(
-        made("4", "2", "0").grown(num("1")),
+        made("4", "2", "0").grown(num("1").try_into().unwrap()),
         Some(made("6", "4", "0"))
     );
     let turned = made("4", "2", "30");
-    assert_eq!(turned.grown(Num::ZERO), Some(turned));
+    assert_eq!(turned.grown(Distance::ZERO), Some(turned));
     // Turned by 30°, each side moves out by 1 m and at most 4 bits, which its two rounded
     // components and its length rounded down give: a point 1 m and 4 bits out from a side's
     // middle lies outside it.
     let center = at("10", "5");
-    let grown = turned.grown(num("1")).unwrap();
+    let grown = turned.grown(num("1").try_into().unwrap()).unwrap();
     for edge in turned.half_edges() {
         let length = edge.map(|num| i128::from(num.to_bits()));
         let length = (length[0] * length[0] + length[1] * length[1])
@@ -240,7 +240,7 @@ fn a_grown_box_grows_each_side_by_its_growth() {
     }
     // Past the bound, none.
     let widest = BodyBox::new([num("2000"), num("2000")], Num::ZERO).unwrap();
-    assert_eq!(widest.grown(MAX_BOUND), None);
+    assert_eq!(widest.grown(MAX_BOUND.try_into().unwrap()), None);
 }
 
 #[test]
@@ -385,7 +385,7 @@ fn a_path_comes_nearest_where_it_enters_or_at_its_first_nearest_point() {
     // x = 2, the spans alone tell.
     let as_shape = Shape::Box(body);
     let comes = |from: Vec3, to: Vec3, reach: Num| {
-        let comes = Placed::new(center, as_shape).comes_closer(from, to, reach);
+        let comes = Placed::new(center, as_shape).comes_closer(from, to, reach.try_into().unwrap());
         assert_eq!(comes, body.comes_closer(center, from, to, reach));
         comes
     };
@@ -704,7 +704,7 @@ fn check_point(body: &BodyBox, center: Vec3, probe: Vec3, reach: Num) {
     assert_eq!(within, expected == Ordering::Less, "{body:?} {probe:?}");
     // The box grown by the reach holds every point closer than it; a grown box is none only past
     // the bound, which its corner, at most √2 times the reach farther, would pass.
-    match body.grown(reach) {
+    match body.grown(reach.try_into().unwrap()) {
         Some(grown) if within => {
             assert!(grown.holds(center, probe), "{body:?} {probe:?} {reach:?}");
         }
@@ -833,7 +833,8 @@ fn check_path(body: &BodyBox, center: Vec3, from: Vec3, to: Vec3, reach: Num) {
     let case = format!("{body:?} {from:?} {to:?} {reach:?}");
     let comes_closer = body.comes_closer(center, from, to, reach);
     assert_eq!(comes_closer, approach.nearest == Ordering::Less, "{case}");
-    let by_shape = Placed::new(center, Shape::Box(*body)).comes_closer(from, to, reach);
+    let by_shape =
+        Placed::new(center, Shape::Box(*body)).comes_closer(from, to, reach.try_into().unwrap());
     assert_eq!(by_shape, comes_closer, "{case}");
     let length = Direction::of(path.to_array()).map_or(0, |direction| direction.length());
     let meets = body.frame().meets_path(start, path, Closure::Closed);

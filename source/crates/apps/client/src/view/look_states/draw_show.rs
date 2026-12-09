@@ -1,4 +1,5 @@
 use std::fmt::{self, Debug, Formatter};
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use bevy::animation::graph::AnimationGraph;
@@ -311,9 +312,12 @@ impl DrawShow {
         let Some(animation) = &draw.shown(shown).animation else {
             return;
         };
-        let count = animation.clips.len();
+        // An animation of no clip plays none.
+        let Some(count) = NonZeroUsize::new(animation.clips.len()) else {
+            return;
+        };
         let at = match (&self.play, before == Some(shown)) {
-            _ if count == 1 => 0,
+            _ if count.get() == 1 => 0,
             (Some(play), true) => loop {
                 let at = cx.dice.below(count);
                 if at != play.at {
@@ -352,8 +356,11 @@ impl PlayStart {
             Self::Frame(StartFrame::First) => ClipStart::First,
             Self::Frame(StartFrame::Last) => ClipStart::Last,
             Self::Frame(StartFrame::Random) => {
-                let frame = dice.below(usize::try_from(frames).expect("a u32 fits usize"));
-                ClipStart::At(u32::try_from(frame).expect("below a u32"))
+                let frames = usize::try_from(frames).expect("a u32 fits usize");
+                // A clip of no frame starts at its first, the only place it has.
+                NonZeroUsize::new(frames).map_or(ClipStart::First, |frames| {
+                    ClipStart::At(u32::try_from(dice.below(frames)).expect("below a u32"))
+                })
             }
             Self::Kept(share) => ClipStart::Kept(share),
         }

@@ -6,7 +6,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::world::World;
 use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_math::Num;
+use campfire_math::Distance;
 use campfire_names::UnknownName;
 use campfire_sim::{SimComponent, StableId};
 use campfire_states::{Replication, SentPredicted};
@@ -226,9 +226,9 @@ impl ActionSlots {
 
     /// The range in meters of the learned action in `slot`, of `book`; none for a global one, or
     /// a slot it has not learned. A build's and a gather's reach in meters at every rank.
-    pub fn meters_in(&self, book: &ActionBook, slot: u8) -> Option<Num> {
+    pub fn meters_in(&self, book: &ActionBook, slot: u8) -> Option<Distance> {
         match self.range_in(book, slot)? {
-            ActionRange::Meters(range) => Some(range.get()),
+            ActionRange::Meters(range) => Some(range),
             ActionRange::Global => None,
         }
     }

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 
 use campfire_common::{SegmentSeed, Tick};
 use campfire_geometry::Bounds;
@@ -18,6 +19,7 @@ fn blocked_at(blocked: &[u64], cell: usize) -> bool {
 
 /// Cells blocked at random, one in `odds` on average, from `seed`.
 fn scatter(cells: usize, seed: u64, odds: u64) -> Vec<u64> {
+    let odds = NonZeroU64::new(odds).unwrap();
     let stream = RngStream::new("scatter");
     let mut rng = Rng::new(&SegmentSeed::ZERO, stream, seed, Tick::ZERO);
     let mut blocked = vec![0; cells.div_ceil(64)];

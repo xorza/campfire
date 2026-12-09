@@ -19,9 +19,11 @@ impl CellKey {
 
     /// The cell of `row` and `column` of `level` of the layer `layer`, each within its bits.
     pub const fn new(layer: u8, level: u8, row: i64, column: i64) -> Self {
-        debug_assert!(level < 1 << 6, "a level fits 6 bits");
-        debug_assert!(-Self::MIDDLE <= row && row < Self::MIDDLE);
-        debug_assert!(-Self::MIDDLE <= column && column < Self::MIDDLE);
+        assert!(level < 1 << 6, "a level fits 6 bits");
+        assert!(-Self::MIDDLE <= row, "a row fits 25 bits");
+        assert!(row < Self::MIDDLE, "a row fits 25 bits");
+        assert!(-Self::MIDDLE <= column, "a column fits 25 bits");
+        assert!(column < Self::MIDDLE, "a column fits 25 bits");
         Self::pack(layer, level, row, column)
     }
 
@@ -114,6 +116,12 @@ impl CellKey {
 #[cfg(test)]
 mod tests {
     use crate::cell_key::CellKey;
+
+    #[test]
+    #[should_panic(expected = "a row fits 25 bits")]
+    fn a_row_past_its_bits_is_refused_in_every_build() {
+        let _ = CellKey::new(0, 0, CellKey::MIDDLE, 0);
+    }
 
     #[test]
     fn a_key_orders_as_its_layer_level_row_and_column_and_reads_them_back() {

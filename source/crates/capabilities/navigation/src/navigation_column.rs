@@ -4,7 +4,7 @@ use std::ops::ControlFlow;
 use bevy_ecs::query::{Has, ROQueryItem};
 use bevy_ecs::world::World;
 use campfire_geometry::{BodyGrid, GridSearch, Indexed, Placed, Shape};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_script::{AnyKeptRows, Checked, KeptRows, MaybeName, RowFill, Unit, View, ViewColumn};
 use campfire_sim::StableId;
 use campfire_units::{Body, Layer, MoveStep, WallBook};
@@ -137,7 +137,7 @@ impl NavigationColumn {
         if !view.bounds().holds(position, &shape) {
             return false;
         }
-        let Some(grown) = shape.grown(gap) else {
+        let Some(grown) = Distance::new(gap).and_then(|gap| shape.grown(gap)) else {
             return false;
         };
         let placed = Placed::new(position, grown);

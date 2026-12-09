@@ -6,7 +6,7 @@ use std::rc::Rc;
 use bevy_ecs::world::World;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_geometry::{Bounds, Metric, Shape};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Vec3};
 use campfire_names::Filter;
 use campfire_names::MatchNames;
 use campfire_sim::{MatchRate, StableId};
@@ -346,11 +346,10 @@ impl View {
         &self,
         of: &Unit,
         position: Vec3,
-        radius: Num,
+        radius: Distance,
         filter: &Filter,
         seen: impl Fn(&ViewColumns, usize) -> bool,
     ) -> Checked<ScriptList> {
-        debug_assert!(radius >= Num::ZERO, "a script's radius is not negative");
         let rows = self.rows();
         let units = rows.units();
         let query = TargetQuery {
@@ -375,11 +374,10 @@ impl View {
     pub fn nearest(
         &self,
         of: &Unit,
-        radius: Num,
+        radius: Distance,
         filter: &Filter,
         seen: impl Fn(&ViewColumns, usize) -> bool,
     ) -> Checked<ScriptValue> {
-        debug_assert!(radius >= Num::ZERO, "a script's radius is not negative");
         let rows = self.rows();
         let of = rows.units()[of.row_index()?];
         let query = TargetQuery {

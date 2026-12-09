@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+use std::num::NonZeroU64;
 
 use campfire_common::{SegmentSeed, Tick};
 use campfire_geometry::{Bounds, Radius, Shape};
@@ -468,7 +469,7 @@ fn a_route_costs_what_a_search_of_every_cell_finds() {
     // a route is clear of every post, and a search expands no more cells than are open.
     let stream = RngStream::new("posts");
     let mut rng = Rng::new(&SegmentSeed::ZERO, stream, 7, Tick::ZERO);
-    let mut draw = |bound: u64| rng.below(bound);
+    let mut draw = |bound: u64| rng.below(NonZeroU64::new(bound).unwrap());
     for odds in [6, 4, 3] {
         let rows: Vec<String> = (0..12)
             .map(|_| {

@@ -6,7 +6,7 @@ use bevy_ecs::system::ResMut;
 use bevy_ecs::world::World;
 use campfire_declarations::Cache;
 use campfire_geometry::Grid;
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 
 use crate::body_index::{BodyIndex, IndexedBody};
 use crate::crowd_costs::CrowdPrice;
@@ -185,14 +185,11 @@ impl<'a> Walkable<'a> {
     /// test visits adds to `work`.
     fn blocks_counting(&self, segment: Segment, work: &mut u32) -> bool {
         let walker = self.clearance.walker();
-        let radius = walker.radius;
+        let radius = Distance::new(walker.radius);
         self.statics.blocks(segment, walker)
             || self.clearance.is_walled(segment, self.crowd, work)
-            || self.short.is_some_and(|short| {
-                short
-                    .blockers
-                    .iter()
-                    .any(|body| body.comes_closer(segment, radius))
+            || self.short.zip(radius).is_some_and(|(short, radius)| {
+                (short.blockers.iter()).any(|body| body.comes_closer(segment, radius))
             })
     }
 }
@@ -211,9 +208,10 @@ impl Passage<'_> {
     /// Whether `body` comes no closer to any leg of the passage than the walker's radius, so the
     /// walker passes it.
     pub(crate) fn clears(&self, body: IndexedBody) -> bool {
-        self.points
-            .windows(2)
-            .all(|leg| !body.comes_closer(Segment::new(leg[0], leg[1]), self.radius))
+        Distance::new(self.radius).is_none_or(|radius| {
+            (self.points.windows(2))
+                .all(|leg| !body.comes_closer(Segment::new(leg[0], leg[1]), radius))
+        })
     }
 }
 

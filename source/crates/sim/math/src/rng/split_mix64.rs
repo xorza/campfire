@@ -1,3 +1,5 @@
+use std::num::NonZeroU64;
+
 use crate::num::Num;
 use crate::rng::{chance_from_word, fraction_of_word, lemire_step};
 
@@ -23,12 +25,10 @@ impl SplitMix64 {
         mixed ^ (mixed >> 31)
     }
 
-    /// A uniform integer in `[0, bound)`, by Lemire's multiply-and-reject, as `Rng::below` draws;
-    /// `bound` is not zero.
-    pub fn below(&mut self, bound: u64) -> u64 {
-        debug_assert!(bound != 0, "SplitMix64::below(0)");
+    /// A uniform integer in `[0, bound)`, by Lemire's multiply-and-reject, as `Rng::below` draws.
+    pub const fn below(&mut self, bound: NonZeroU64) -> u64 {
         loop {
-            if let Some(value) = lemire_step::<64>(self.next_u64(), bound) {
+            if let Some(value) = lemire_step::<64>(self.next_u64(), bound.get()) {
                 return value;
             }
         }
@@ -62,8 +62,9 @@ mod tests {
     fn a_draw_reads_its_word_as_rng_reads_one() {
         // Seed 0's first word is 0xE220A8397B1DCDAF, 0.883… of 2^64: its product with 10 is
         // 8.83… · 2^64, so `below(10)` is 8, and its low 64 bits are far from the rejection band.
-        assert_eq!(SplitMix64::new(0).below(10), 8);
-        assert_eq!(SplitMix64::new(0).below(1), 0);
+        let below = |bound| SplitMix64::new(0).below(NonZeroU64::new(bound).unwrap());
+        assert_eq!(below(10), 8);
+        assert_eq!(below(1), 0);
         // Its top 24 bits are 0xE220A8, 14_819_496 of 2^24, the fraction's bits.
         assert_eq!(SplitMix64::new(0).fraction(), Num::from_bits(0xE2_20A8));
         assert!(SplitMix64::new(0).chance(Num::from_bits(0xE2_20A9)));
