@@ -53,33 +53,9 @@ pub(crate) struct IniPayload {
     pub(crate) count: i32,
 }
 
-impl ContainClass {
-    /// Each class, by its name in lowercase.
-    const NAMED: [(&str, Self); 13] = [
-        ("transportcontain", Self::Transport),
-        ("garrisoncontain", Self::Garrison),
-        ("opencontain", Self::Open),
-        ("cavecontain", Self::Cave),
-        ("healcontain", Self::Heal),
-        ("internethackcontain", Self::InternetHack),
-        ("railedtransportcontain", Self::RailedTransport),
-        ("riderchangecontain", Self::RiderChange),
-        ("mobnexuscontain", Self::MobNexus),
-        ("tunnelcontain", Self::Tunnel),
-        ("overlordcontain", Self::Overlord),
-        ("helixcontain", Self::Helix),
-        ("parachutecontain", Self::Parachute),
-    ];
-}
-
 impl IniContain {
-    /// The module a `Behavior` line of the class `class`, of either case, opens, as the game makes
-    /// it; none for a class of no contain module.
-    pub(crate) fn module(class: &str) -> Option<Self> {
-        let class = class.to_ascii_lowercase();
-        let (_, class) = ContainClass::NAMED
-            .into_iter()
-            .find(|&(name, _)| name == class)?;
+    /// The module a `Behavior` line of the class `class` opens, as the game makes it.
+    pub(crate) fn new(class: ContainClass) -> Self {
         let allow = match class {
             ContainClass::Transport | ContainClass::Garrison => {
                 KindMask::of(ObjectKinds::of(&[ObjectKind::Infantry]))
@@ -89,7 +65,7 @@ impl IniContain {
                 unread: true,
             },
         };
-        Some(Self {
+        Self {
             class,
             capacity: 0,
             allow,
@@ -103,7 +79,7 @@ impl IniContain {
             payload: None,
             heal: 0.0,
             enclosing: true,
-        })
+        }
     }
 
     /// Takes the module's line of `word`, a field it reads or another.

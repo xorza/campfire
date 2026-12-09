@@ -34,6 +34,7 @@ pub(crate) mod ini_recoil;
 pub(crate) mod ini_supply;
 pub(crate) mod ini_upgrade_module;
 pub(crate) mod ini_voices;
+pub(crate) mod module_class;
 pub(crate) mod object_kinds;
 pub(crate) mod object_reading;
 

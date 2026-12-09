@@ -954,6 +954,70 @@ End
         (alone.starting_armor(), alone.upgrade_armor()),
         (Some("X"), None)
     );
+    // A set is unconverted once whatever takes it. An armor set of `SECOND_LIFE` alone is its
+    // second life's, also when the object starts with it as it has no other, or as it comes
+    // before one of `PLAYER_UPGRADE` alone, which an upgrade then takes; beside a set of no
+    // condition, which it starts with, only one of `VETERAN` is left.
+    let armor_sets = |conditions: &[&str]| {
+        let set = |flags| format!(" ArmorSet\n  Conditions = {flags}\n  Armor = X\n End\n");
+        let sets: String = conditions.iter().map(set).collect();
+        let mut ini = ObjectFiles::default();
+        ini.read(format!("Object A\n{sets}End\n").as_bytes())
+            .unwrap();
+        ini.named("A").unwrap().fight().clone()
+    };
+    let unconverted = [
+        &["SECOND_LIFE"][..],
+        &["SECOND_LIFE", "PLAYER_UPGRADE"],
+        &["NONE", "SECOND_LIFE", "VETERAN"],
+        &["NONE", "VETERAN", "VETERAN ELITE"],
+    ]
+    .map(|conditions| armor_sets(conditions).unconverted_sets());
+    assert_eq!(unconverted, [0, 0, 1, 2]);
+    let second = armor_sets(&["SECOND_LIFE", "PLAYER_UPGRADE"]);
+    assert_eq!(
+        (second.starting_armor(), second.upgrade_armor()),
+        (Some("X"), Some("X"))
+    );
+    assert_eq!(second.second_life_armor(), Some("X"));
+    // An object of an AI module answers by itself, whatever else reads the module's fields: a
+    // gatherer's, a hacker's and a Chinook's, which supply reads, a jet's, and one of no fields
+    // of its own. A missile's module is no such module, and an object may have none.
+    let classes = [
+        "SupplyTruckAIUpdate",
+        "WorkerAIUpdate",
+        "ChinookAIUpdate",
+        "HackInternetAIUpdate",
+        "JetAIUpdate",
+        "AIUpdateInterface",
+        "MissileAIUpdate",
+        "PhysicsBehavior",
+    ];
+    let ai = classes.map(|class| {
+        let mut ini = ObjectFiles::default();
+        let text = format!("Object A\n Behavior = {class} M\n End\nEnd\n");
+        ini.read(text.as_bytes()).unwrap();
+        let object = ini.named("A").unwrap();
+        let supply = object.supply();
+        (
+            object.fight().ai,
+            supply.gatherer.is_some(),
+            supply.hacker.is_some(),
+        )
+    });
+    assert_eq!(
+        ai,
+        [
+            (true, true, false),
+            (true, true, false),
+            (true, true, false),
+            (true, false, true),
+            (true, false, false),
+            (true, false, false),
+            (false, false, false),
+            (false, false, false),
+        ]
+    );
     // Each upgrade module in its order, of its triggers, conflicts and effect; any other class
     // of the name's ending by its name.
     let names = |names: &[&str]| {

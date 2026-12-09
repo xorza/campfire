@@ -1,6 +1,7 @@
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
-use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
+use crate::zero_hour::format::ini::object_ini::ini_fall::{FallKind, IniFall};
+use crate::zero_hour::format::ini::object_ini::module_class::DeathClass;
 
 /// An object's `SlowDeathBehavior`, the jet's and the helicopter's that extend it, or
 /// `FXListDie`, as its module data and its `DieMuxData` read it: the time its object stays dead
@@ -71,20 +72,17 @@ impl IniDeath {
     /// The levels a `VeterancyLevels` line names, `TheVeterancyNames`.
     const VETERANCY_LEVELS: [&str; 4] = ["regular", "veteran", "elite", "heroic"];
 
-    /// The module a `Behavior` line of the class `class`, of either case, opens, as the game
-    /// makes it: no delay, a weight of 10, no effect, no phase and no sink, every death, level and
-    /// status; none for a class that is no slow death, an aircraft's or its own, nor an
-    /// `FXListDie`.
-    pub(crate) fn module(class: &str) -> Option<Self> {
-        let fall = IniFall::module(class);
-        let effect = if class.eq_ignore_ascii_case("slowdeathbehavior") || fall.is_some() {
-            None
-        } else if class.eq_ignore_ascii_case("fxlistdie") {
-            Some(String::new())
-        } else {
-            return None;
+    /// The module a `Behavior` line of the class `class` opens, as the game makes it: no delay, a
+    /// weight of 10, no phase and no sink, every death, level and status; an aircraft's with its
+    /// fall, and an `FXListDie` with its effect, none named yet.
+    pub(crate) fn new(class: DeathClass) -> Self {
+        let fall = match class {
+            DeathClass::JetSlowDeath => Some(IniFall::new(FallKind::Jet)),
+            DeathClass::HelicopterSlowDeath => Some(IniFall::new(FallKind::Helicopter)),
+            DeathClass::SlowDeath | DeathClass::FxListDie => None,
         };
-        Some(Self {
+        let effect = (class == DeathClass::FxListDie).then(String::new);
+        Self {
             delay_ms: 0.0,
             weight: 10,
             effect,
@@ -95,7 +93,7 @@ impl IniDeath {
             normal: true,
             regular: true,
             requires: false,
-        })
+        }
     }
 
     /// Whether it applies to a normal death of an object of the first veterancy that holds no

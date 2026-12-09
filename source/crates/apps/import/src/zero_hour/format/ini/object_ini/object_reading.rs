@@ -5,7 +5,7 @@ use crate::zero_hour::format::ini::ini_text::IniLine;
 use crate::zero_hour::format::ini::object_ini::draw_module::{
     ConditionSet, DrawKind, DrawModule, DrawState, DrawTransition, StateLook, state_field,
 };
-use crate::zero_hour::format::ini::object_ini::fight_data::FightBlock;
+use crate::zero_hour::format::ini::object_ini::fight_data::{FightBlock, IniMissile, IniShell};
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_build::ProductionModule;
 use crate::zero_hour::format::ini::object_ini::ini_contain::IniContain;
@@ -16,6 +16,7 @@ use crate::zero_hour::format::ini::object_ini::ini_power::PowerModule;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_supply::SupplyModule;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
+use crate::zero_hour::format::ini::object_ini::module_class::{AiClass, ModuleClass};
 use crate::zero_hour::format::ini::object_ini::{ObjectFiles, SLOTS};
 
 /// The draw modules of the `W3DModelDraw` family, whose default state names the model.
@@ -138,6 +139,94 @@ pub(super) struct OpenObject {
     pub(super) object: IniObject,
     pub(super) reskin: bool,
     pub(super) copied_draws: bool,
+}
+
+impl OpenObject {
+    /// Starts the module of `class` that a `Behavior` line of its own block names by `token`, as
+    /// the game starts it; the block its fields are read in, none for a class that opens none
+    /// of its own, whose line reads as any other of the object's.
+    fn behavior(&mut self, class: ModuleClass, token: &str) -> Option<ReadBlock> {
+        Some(match class {
+            ModuleClass::SupplyWarehouseDock => self.supply(SupplyModule::Dock),
+            ModuleClass::SupplyCenterDock => {
+                self.object.supply.center = true;
+                return None;
+            }
+            ModuleClass::OclUpdate => {
+                self.object.supply.creates_over_time = true;
+                return None;
+            }
+            ModuleClass::Spawn => self.supply(SupplyModule::Spawn),
+            ModuleClass::AutoDeposit => self.supply(SupplyModule::Deposit),
+            ModuleClass::OclSpecialPower => self.power(PowerModule::Ocl),
+            ModuleClass::AutoHeal => self.power(PowerModule::Heal),
+            ModuleClass::Upgrade(class) => {
+                self.object
+                    .upgrades
+                    .push(IniUpgradeModule::new(class, token));
+                ReadBlock::Upgrade
+            }
+            ModuleClass::Physics => ReadBlock::Physics,
+            ModuleClass::Lifetime => ReadBlock::Lifetime,
+            ModuleClass::PropagandaTower => {
+                self.object.propaganda = Some(IniPropaganda::default());
+                ReadBlock::Propaganda
+            }
+            ModuleClass::GrantUpgradeCreate => ReadBlock::GrantUpgrade,
+            ModuleClass::VeterancyGainCreate => {
+                self.object.experience.starts.push(IniStart::default());
+                ReadBlock::VeterancyGain
+            }
+            ModuleClass::Contain(class) => {
+                self.object.contain = Some(IniContain::new(class));
+                ReadBlock::Contain
+            }
+            ModuleClass::Death(class) => {
+                self.object.deaths.push(IniDeath::new(class));
+                ReadBlock::Death
+            }
+            ModuleClass::DumbProjectile => {
+                self.object.fight.shell = Some(IniShell::DEFAULT);
+                ReadBlock::Fight(FightBlock::Shell)
+            }
+            ModuleClass::Missile => {
+                self.object.fight.missile = Some(IniMissile::DEFAULT);
+                ReadBlock::Fight(FightBlock::Missile)
+            }
+            ModuleClass::Ai(class) => {
+                self.object.fight.open_ai(class);
+                // A gatherer's or a hacker's module is an AI module, whose own fields supply
+                // reads beside the turret combat reads.
+                match class {
+                    AiClass::SupplyTruck | AiClass::Worker | AiClass::Chinook => {
+                        self.supply(SupplyModule::Gatherer)
+                    }
+                    AiClass::HackInternet => self.supply(SupplyModule::Hacker),
+                    AiClass::Jet | AiClass::AssaultTransport | AiClass::Other => {
+                        ReadBlock::Fight(FightBlock::Ai)
+                    }
+                }
+            }
+            ModuleClass::Production => self.production(ProductionModule::Queue),
+            ModuleClass::ProductionExit(class) => self.production(ProductionModule::Exit(class)),
+            ModuleClass::ParkingPlace => self.production(ProductionModule::Parking),
+        })
+    }
+
+    fn supply(&mut self, module: SupplyModule) -> ReadBlock {
+        self.object.supply.open(module);
+        ReadBlock::Supply(module)
+    }
+
+    fn power(&mut self, module: PowerModule) -> ReadBlock {
+        self.object.powers.open(module);
+        ReadBlock::Power(module)
+    }
+
+    fn production(&mut self, module: ProductionModule) -> ReadBlock {
+        self.object.build.open(module);
+        ReadBlock::Production(module)
+    }
 }
 
 impl Reading {
@@ -508,68 +597,16 @@ impl Reading {
                     .object
                     .as_mut()
                     .expect("an object block holds an object");
-                let build = &mut open.object.build;
                 // A reskin's table sets none of these, so it keeps its base's.
-                if build.field(word, at)? {
-                    return Ok(());
-                }
-                let module = tokens.get(1).map(|module| module.to_ascii_lowercase());
-                if word == "behavior"
-                    && let Some(module) = module
-                        .as_deref()
-                        .and_then(|module| open.object.supply.module(module))
-                {
-                    self.stack.push(ReadBlock::Supply(module));
+                if open.object.build.field(word, at)? {
                     return Ok(());
                 }
                 if word == "behavior"
-                    && let Some(module) = module
-                        .as_deref()
-                        .and_then(|module| open.object.powers.module(module))
-                {
-                    self.stack.push(ReadBlock::Power(module));
-                    return Ok(());
-                }
-                if word == "behavior"
-                    && let Some(module) = tokens
-                        .get(1)
-                        .and_then(|class| IniUpgradeModule::module(class))
-                {
-                    open.object.upgrades.push(module);
-                    self.stack.push(ReadBlock::Upgrade);
-                    return Ok(());
-                }
-                if word == "behavior"
-                    && let Some(block) = module.as_deref().and_then(|module| match module {
-                        "physicsbehavior" => Some(ReadBlock::Physics),
-                        "lifetimeupdate" => Some(ReadBlock::Lifetime),
-                        "propagandatowerbehavior" => {
-                            open.object.propaganda = Some(IniPropaganda::default());
-                            Some(ReadBlock::Propaganda)
-                        }
-                        "grantupgradecreate" => Some(ReadBlock::GrantUpgrade),
-                        "veterancygaincreate" => {
-                            open.object.experience.starts.push(IniStart::default());
-                            Some(ReadBlock::VeterancyGain)
-                        }
-                        _ => None,
-                    })
+                    && let Some(&token) = tokens.get(1)
+                    && let Some(class) = ModuleClass::of(token)
+                    && let Some(block) = open.behavior(class, token)
                 {
                     self.stack.push(block);
-                    return Ok(());
-                }
-                if word == "behavior"
-                    && let Some(contain) = tokens.get(1).and_then(|class| IniContain::module(class))
-                {
-                    open.object.contain = Some(contain);
-                    self.stack.push(ReadBlock::Contain);
-                    return Ok(());
-                }
-                if word == "behavior"
-                    && let Some(module) = tokens.get(1).and_then(|class| IniDeath::module(class))
-                {
-                    open.object.deaths.push(module);
-                    self.stack.push(ReadBlock::Death);
                     return Ok(());
                 }
                 if let Some(block) = open.object.fight.open(word, tokens) {
@@ -585,14 +622,8 @@ impl Reading {
                 }
                 if word == "prerequisites" && tokens.len() == 1 {
                     // `parsePrerequisites` starts the list again.
-                    build.prerequisites.clear();
+                    open.object.build.prerequisites.clear();
                     self.stack.push(ReadBlock::Prerequisites);
-                    return Ok(());
-                }
-                if word == "behavior"
-                    && let Some(module) = module.and_then(|module| build.module(&module))
-                {
-                    self.stack.push(ReadBlock::Production(module));
                     return Ok(());
                 }
                 self.object_field(word, at)?;

@@ -1,0 +1,226 @@
+use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
+
+/// The class a `Behavior` line of an object names, of those the import reads: the one reader of
+/// the line's token, so a class has one meaning whatever module reads its fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ModuleClass {
+    SupplyWarehouseDock,
+    SupplyCenterDock,
+    OclUpdate,
+    Spawn,
+    AutoDeposit,
+    OclSpecialPower,
+    AutoHeal,
+    Upgrade(UpgradeClass),
+    Physics,
+    Lifetime,
+    PropagandaTower,
+    GrantUpgradeCreate,
+    VeterancyGainCreate,
+    Contain(ContainClass),
+    Death(DeathClass),
+    DumbProjectile,
+    /// A `MissileAIUpdate`, which is no AI module of an object that fights.
+    Missile,
+    Ai(AiClass),
+    Production,
+    ProductionExit(ExitClass),
+    ParkingPlace,
+}
+
+/// An AI module's class: those whose own fields the import reads, and `Other` for every other
+/// class whose name ends in `AIUpdate` or `AIUpdateInterface`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AiClass {
+    SupplyTruck,
+    Worker,
+    Chinook,
+    HackInternet,
+    Jet,
+    AssaultTransport,
+    Other,
+}
+
+/// An upgrade module's class: those whose effect the import reads, and `Other` for every other
+/// class whose name ends in `Upgrade`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UpgradeClass {
+    Armor,
+    WeaponSet,
+    WeaponBonus,
+    MaxHealth,
+    PowerPlant,
+    Radar,
+    ModelCondition,
+    SubObjects,
+    ObjectCreation,
+    PassengersFire,
+    CommandSet,
+    Other,
+}
+
+/// A death module's class: a slow death, an aircraft's, or an `FXListDie`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DeathClass {
+    SlowDeath,
+    JetSlowDeath,
+    HelicopterSlowDeath,
+    FxListDie,
+}
+
+/// A production exit module's class, of those that name their points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExitClass {
+    Default,
+    Queue,
+    SupplyCenter,
+}
+
+impl ModuleClass {
+    /// Each class of a fixed name, by that name in lowercase, each once.
+    const NAMED: &[(&str, Self)] = &[
+        ("supplywarehousedockupdate", Self::SupplyWarehouseDock),
+        ("supplycenterdockupdate", Self::SupplyCenterDock),
+        ("oclupdate", Self::OclUpdate),
+        ("spawnbehavior", Self::Spawn),
+        ("autodepositupdate", Self::AutoDeposit),
+        ("oclspecialpower", Self::OclSpecialPower),
+        ("autohealbehavior", Self::AutoHeal),
+        ("armorupgrade", Self::Upgrade(UpgradeClass::Armor)),
+        ("weaponsetupgrade", Self::Upgrade(UpgradeClass::WeaponSet)),
+        (
+            "weaponbonusupgrade",
+            Self::Upgrade(UpgradeClass::WeaponBonus),
+        ),
+        ("maxhealthupgrade", Self::Upgrade(UpgradeClass::MaxHealth)),
+        ("powerplantupgrade", Self::Upgrade(UpgradeClass::PowerPlant)),
+        ("radarupgrade", Self::Upgrade(UpgradeClass::Radar)),
+        (
+            "modelconditionupgrade",
+            Self::Upgrade(UpgradeClass::ModelCondition),
+        ),
+        ("subobjectsupgrade", Self::Upgrade(UpgradeClass::SubObjects)),
+        (
+            "objectcreationupgrade",
+            Self::Upgrade(UpgradeClass::ObjectCreation),
+        ),
+        (
+            "passengersfireupgrade",
+            Self::Upgrade(UpgradeClass::PassengersFire),
+        ),
+        ("commandsetupgrade", Self::Upgrade(UpgradeClass::CommandSet)),
+        ("physicsbehavior", Self::Physics),
+        ("lifetimeupdate", Self::Lifetime),
+        ("propagandatowerbehavior", Self::PropagandaTower),
+        ("grantupgradecreate", Self::GrantUpgradeCreate),
+        ("veterancygaincreate", Self::VeterancyGainCreate),
+        ("transportcontain", Self::Contain(ContainClass::Transport)),
+        ("garrisoncontain", Self::Contain(ContainClass::Garrison)),
+        ("opencontain", Self::Contain(ContainClass::Open)),
+        ("cavecontain", Self::Contain(ContainClass::Cave)),
+        ("healcontain", Self::Contain(ContainClass::Heal)),
+        (
+            "internethackcontain",
+            Self::Contain(ContainClass::InternetHack),
+        ),
+        (
+            "railedtransportcontain",
+            Self::Contain(ContainClass::RailedTransport),
+        ),
+        (
+            "riderchangecontain",
+            Self::Contain(ContainClass::RiderChange),
+        ),
+        ("mobnexuscontain", Self::Contain(ContainClass::MobNexus)),
+        ("tunnelcontain", Self::Contain(ContainClass::Tunnel)),
+        ("overlordcontain", Self::Contain(ContainClass::Overlord)),
+        ("helixcontain", Self::Contain(ContainClass::Helix)),
+        ("parachutecontain", Self::Contain(ContainClass::Parachute)),
+        ("slowdeathbehavior", Self::Death(DeathClass::SlowDeath)),
+        (
+            "jetslowdeathbehavior",
+            Self::Death(DeathClass::JetSlowDeath),
+        ),
+        (
+            "helicopterslowdeathbehavior",
+            Self::Death(DeathClass::HelicopterSlowDeath),
+        ),
+        ("fxlistdie", Self::Death(DeathClass::FxListDie)),
+        ("dumbprojectilebehavior", Self::DumbProjectile),
+        ("missileaiupdate", Self::Missile),
+        ("supplytruckaiupdate", Self::Ai(AiClass::SupplyTruck)),
+        ("workeraiupdate", Self::Ai(AiClass::Worker)),
+        ("chinookaiupdate", Self::Ai(AiClass::Chinook)),
+        ("hackinternetaiupdate", Self::Ai(AiClass::HackInternet)),
+        ("jetaiupdate", Self::Ai(AiClass::Jet)),
+        (
+            "assaulttransportaiupdate",
+            Self::Ai(AiClass::AssaultTransport),
+        ),
+        ("productionupdate", Self::Production),
+        (
+            "defaultproductionexitupdate",
+            Self::ProductionExit(ExitClass::Default),
+        ),
+        (
+            "queueproductionexitupdate",
+            Self::ProductionExit(ExitClass::Queue),
+        ),
+        (
+            "supplycenterproductionexitupdate",
+            Self::ProductionExit(ExitClass::SupplyCenter),
+        ),
+        ("parkingplacebehavior", Self::ParkingPlace),
+    ];
+
+    /// The class `token` names, of either case: the one of its name, else an AI module of no
+    /// fields of its own for a name that ends in `AIUpdate` or `AIUpdateInterface`, else an
+    /// upgrade module of no effect the import reads for one that ends in `Upgrade`; none for a
+    /// class the import does not read.
+    pub(crate) fn of(token: &str) -> Option<Self> {
+        let name = token.to_ascii_lowercase();
+        let named = Self::NAMED.iter().find(|(named, _)| *named == name);
+        if let Some(&(_, class)) = named {
+            Some(class)
+        } else if name.ends_with("aiupdate") || name.ends_with("aiupdateinterface") {
+            Some(Self::Ai(AiClass::Other))
+        } else if name.ends_with("upgrade") {
+            Some(Self::Upgrade(UpgradeClass::Other))
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_class_token_of_either_case_names_one_class() {
+        // Each fixed name is lowercase, names one class, and reads back to it in upper case.
+        for (at, &(name, class)) in ModuleClass::NAMED.iter().enumerate() {
+            assert_eq!(name, name.to_ascii_lowercase());
+            let again = ModuleClass::NAMED
+                .iter()
+                .position(|&(other, _)| other == name);
+            assert_eq!(again, Some(at), "{name}");
+            let classes = ModuleClass::NAMED
+                .iter()
+                .filter(|&&(_, other)| other == class);
+            assert_eq!(classes.count(), 1, "{name}");
+            assert_eq!(ModuleClass::of(&name.to_ascii_uppercase()), Some(class));
+        }
+        // A name of no class ends as an AI module's, as an upgrade module's, or as neither; a
+        // missile's module ends as an AI module's and is none.
+        let read =
+            ["FooAIUpdate", "AIUpdateInterface", "FooUpgrade", "Foo", ""].map(ModuleClass::of);
+        let ai = Some(ModuleClass::Ai(AiClass::Other));
+        let upgrade = Some(ModuleClass::Upgrade(UpgradeClass::Other));
+        assert_eq!(read, [ai, ai, upgrade, None, None]);
+        assert_eq!(
+            ModuleClass::of("MissileAIUpdate"),
+            Some(ModuleClass::Missile)
+        );
+    }
+}

@@ -2,6 +2,7 @@ use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{FlagSet, IniLine};
 use crate::zero_hour::format::ini::object_ini::SLOTS;
+use crate::zero_hour::format::ini::object_ini::module_class::AiClass;
 
 /// What an object gives combat, as `ThingTemplate` and its modules read it: its body, none with
 /// none, its weapon sets and armor sets in the order it gives them, each appended as
@@ -308,8 +309,8 @@ const fn percent(percent: f32) -> f32 {
 
 impl FightData {
     /// The block a line of an object's own block of `word` and `tokens` opens, of those combat
-    /// reads, once it began it; none for another line. `Body` opens with its module's name,
-    /// `WeaponSet` and `ArmorSet` alone on their line.
+    /// reads that are no behavior module's, once it began it; none for another line. `Body` opens
+    /// with its module's name, `WeaponSet` and `ArmorSet` alone on their line.
     pub(crate) fn open(&mut self, word: &str, tokens: &[&str]) -> Option<FightBlock> {
         match word {
             "body" => {
@@ -340,28 +341,22 @@ impl FightData {
                 self.armor_sets.push(ArmorSet::default());
                 Some(FightBlock::ArmorSet)
             }
-            "behavior" => {
-                let module = tokens.get(1)?.to_ascii_lowercase();
-                if module == "dumbprojectilebehavior" {
-                    self.shell = Some(IniShell::DEFAULT);
-                    Some(FightBlock::Shell)
-                } else if module == "missileaiupdate" {
-                    self.missile = Some(IniMissile::DEFAULT);
-                    Some(FightBlock::Missile)
-                } else if module.ends_with("aiupdate") || module.ends_with("aiupdateinterface") {
-                    self.ai = true;
-                    if module == "jetaiupdate" {
-                        self.jet = Some(IniJet::default());
-                    }
-                    if module == "assaulttransportaiupdate" {
-                        self.assault = Some(0.0);
-                    }
-                    Some(FightBlock::Ai)
-                } else {
-                    None
-                }
-            }
             _ => None,
+        }
+    }
+
+    /// Starts its AI module of `class`, as the game starts it: an object of one answers by
+    /// itself, a jet's holds its sortie, and an assault transport's its riders' share of life.
+    pub(crate) fn open_ai(&mut self, class: AiClass) {
+        self.ai = true;
+        match class {
+            AiClass::Jet => self.jet = Some(IniJet::default()),
+            AiClass::AssaultTransport => self.assault = Some(0.0),
+            AiClass::SupplyTruck
+            | AiClass::Worker
+            | AiClass::Chinook
+            | AiClass::HackInternet
+            | AiClass::Other => {}
         }
     }
 
@@ -569,20 +564,19 @@ impl FightData {
 
     /// How many of its weapon sets and armor sets it neither starts with nor takes by an upgrade,
     /// nor, of an armor set, in its second life, as each is of a condition the import does not
-    /// convert.
+    /// convert. A set is counted once whatever takes it: an armor set of `SECOND_LIFE` alone that
+    /// the object also starts with is converted once.
     pub(crate) fn unconverted_sets(&self) -> usize {
-        let unconverted = |conditions: Vec<SetConditions>| {
-            let chosen = SetConditions::chosen(conditions.iter().copied());
-            conditions.len() - chosen.iter().flatten().count()
-        };
-        let second_lives = self
-            .armor_sets
-            .iter()
-            .filter(|set| set.conditions.second_life_alone())
-            .count();
-        unconverted(self.weapon_sets.iter().map(|set| set.conditions).collect())
-            + unconverted(self.armor_sets.iter().map(|set| set.conditions).collect())
-            - second_lives
+        fn count(sets: impl Iterator<Item = (SetConditions, bool)> + Clone) -> usize {
+            let chosen = SetConditions::chosen(sets.clone().map(|(conditions, _)| conditions));
+            sets.enumerate()
+                .filter(|&(at, (_, converted))| !converted && !chosen.contains(&Some(at)))
+                .count()
+        }
+        let weapons = self.weapon_sets.iter().map(|set| (set.conditions, false));
+        let armors = self.armor_sets.iter();
+        count(weapons)
+            + count(armors.map(|set| (set.conditions, set.conditions.second_life_alone())))
     }
 
     const fn body_mut(&mut self) -> &mut IniBody {

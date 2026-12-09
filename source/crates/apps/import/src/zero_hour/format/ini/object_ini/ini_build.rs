@@ -3,6 +3,7 @@ use campfire_math::Num;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
+use crate::zero_hour::format::ini::object_ini::module_class::ExitClass;
 
 /// An airfield's `ParkingPlaceBehavior`: its `NumRows` and `NumCols` of places, whether it
 /// `ParkInHangars`, its `HealAmountPerSecond` and its `ApproachHeight`, each 0 or no by default, as
@@ -75,7 +76,7 @@ pub(crate) struct ProductionExit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProductionModule {
     Queue,
-    Exit,
+    Exit(ExitClass),
     Parking,
 }
 
@@ -110,28 +111,17 @@ impl IniBuild {
         u16::try_from(at.int()?).map_err(|_| IniError::Range { line: at.number })
     }
 
-    /// Opens the behavior module `module`, of the name its line gives in lowercase: the one of
-    /// those production reads, which starts as the game starts it.
-    pub(crate) fn module(&mut self, module: &str) -> Option<ProductionModule> {
+    /// Starts the behavior module `module`, as the game starts it.
+    pub(crate) fn open(&mut self, module: ProductionModule) {
         match module {
-            "productionupdate" => {
-                self.queue = Some(Self::QUEUE);
-                Some(ProductionModule::Queue)
-            }
-            "defaultproductionexitupdate"
-            | "queueproductionexitupdate"
-            | "supplycenterproductionexitupdate" => {
+            ProductionModule::Queue => self.queue = Some(Self::QUEUE),
+            ProductionModule::Exit(class) => {
                 self.exit = Some(ProductionExit {
-                    starts_gatherers: module == "supplycenterproductionexitupdate",
+                    starts_gatherers: class == ExitClass::SupplyCenter,
                     ..ProductionExit::default()
                 });
-                Some(ProductionModule::Exit)
             }
-            "parkingplacebehavior" => {
-                self.parking = Some(IniParking::default());
-                Some(ProductionModule::Parking)
-            }
-            _ => None,
+            ProductionModule::Parking => self.parking = Some(IniParking::default()),
         }
     }
 
@@ -157,10 +147,10 @@ impl IniBuild {
             (ProductionModule::Queue, "dooropeningtime") => self.doors.opening_ms = ms()?,
             (ProductionModule::Queue, "doorwaitopentime") => self.doors.open_ms = ms()?,
             (ProductionModule::Queue, "doorclosetime") => self.doors.closing_ms = ms()?,
-            (ProductionModule::Exit, "unitcreatepoint") => {
+            (ProductionModule::Exit(_), "unitcreatepoint") => {
                 self.exit.get_or_insert_default().create = point()?;
             }
-            (ProductionModule::Exit, "naturalrallypoint") => {
+            (ProductionModule::Exit(_), "naturalrallypoint") => {
                 self.exit.get_or_insert_default().rally = point()?;
             }
             (ProductionModule::Parking, "numrows") => {

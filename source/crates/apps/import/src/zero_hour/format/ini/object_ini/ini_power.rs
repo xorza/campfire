@@ -46,19 +46,11 @@ pub(crate) enum PowerModule {
 }
 
 impl IniPowers {
-    /// Opens the behavior module `module`, of the name its line gives in lowercase, when it is one
-    /// it reads.
-    pub(crate) fn module(&mut self, module: &str) -> Option<PowerModule> {
+    /// Starts the behavior module `module`, as the game starts it.
+    pub(crate) fn open(&mut self, module: PowerModule) {
         match module {
-            "oclspecialpower" => {
-                self.ocl.push(IniOclPower::default());
-                Some(PowerModule::Ocl)
-            }
-            "autohealbehavior" => {
-                self.heal = Some(IniAutoHeal::default());
-                Some(PowerModule::Heal)
-            }
-            _ => None,
+            PowerModule::Ocl => self.ocl.push(IniOclPower::default()),
+            PowerModule::Heal => self.heal = Some(IniAutoHeal::default()),
         }
     }
 

@@ -7310,39 +7310,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 15: Object INI module classes
-
-Area: The importer's file formats. Removes: R1, R3, R4, R9.
-
-Files: `apps/import/src/zero_hour/format/ini/object_ini/` (`module_class.rs`, `object_reading.rs`, `fight_data.rs`, `ini_supply.rs`, `ini_power.rs`, `ini_build.rs`, `ini_upgrade_module.rs`, `ini_contain.rs`, `ini_death.rs`, `ini_fall.rs`, `mod.rs`, `tests.rs`)
-Needs: nothing
-Valid INI text no longer aborts the import and an object's AI is read whatever module gives it; second, as both
-faults are reached by a mod's data.
-- [ ] `apps/import/src/zero_hour/format/ini/object_ini/fight_data.rs:573-586`. **Bug, verified.** The count is
-  `unconverted(weapons) + unconverted(armors) - second_lives`; when the `SECOND_LIFE` set is also the starting
-  pick of `chosen`, it is taken out twice, and `0 + 0 - 1` aborts under the release profile's overflow checks.
-  Caller: `apps/import/src/zero_hour/upgrade_import/mod.rs:145`. Target: the count of the sets that `chosen` does
-  not name and, of armor sets, that are not of `SECOND_LIFE` alone, by one filter over each list. Test: in
-  `object_ini/tests.rs`, an object whose one armor set is `Conditions = SECOND_LIFE` gives 0; `SECOND_LIFE` then
-  `PLAYER_UPGRADE` gives 0; no condition, `SECOND_LIFE` and `VETERAN` gives 1.
-- [ ] `apps/import/src/zero_hour/format/ini/object_ini/object_reading.rs:513-593`,
-  `.../object_ini/fight_data.rs:345-362`, `.../object_ini/ini_supply.rs:100-140`. **Bug.** `supply.module` takes
-  `SupplyTruckAIUpdate`, `WorkerAIUpdate`, `ChinookAIUpdate` and `HackInternetAIUpdate` before `fight.open`, the
-  one place that sets `ai`, so `FightData::ai` is false for an object of those modules and
-  `apps/import/src/zero_hour/imported_type/mod.rs:394` gives it no `retaliate`. Target: `ModuleClass`;
-  `Reading::behavior` sets `fight.ai` from `is_ai()` and opens the supply block and the AI fields as the
-  `ReadBlock::Supply` arm does today; a class that opens no block of its own, as `SupplyCenterDock` and
-  `OclUpdate`, and a token `of` does not read fall to `object_field` as now. Test: one object of each of the
-  four classes, of `JetAIUpdate`, of `AIUpdateInterface`, of `MissileAIUpdate` and of no AI module give `ai` of
-  true six times, then false twice.
-- [ ] `apps/import/src/zero_hour/format/ini/object_ini/object_reading.rs:214-621` and each `module(class: &str)`
-  of the directory. One function of 400 lines offers the class token to eight parsers in turn, two of which
-  lowercase it again. Target: `ModuleClass::of` called once in `Reading::line`; the constructors of DATA;
-  `UpgradeEffect::Other(String)` keeps its token, given by the caller; one method for each arm. Test: every name
-  of `ModuleClass::NAMED` is lowercase and unique and reads back to its class in upper case; `FooAIUpdate` reads
-  `Ai(AiClass::Other)`, `FooUpgrade` reads `Upgrade(UpgradeClass::Other)`, `Foo` reads `None`; the directory's
-  present tests pass unchanged.
-
 ## Batch 16: Workers bound their waits
 
 Area: Files, packages and the base crates. Removes: R6, R7, R4, R8.
@@ -10988,6 +10955,14 @@ Moves and renames alone, last so no other batch edits a file that moves.
   and a journal cut inside its last frame. The report's test drives `SessionDir::publish_reports` itself, which
   calls `Reports::mark` and `due`, on a `FixedSession` the host now takes from `campfire-harness` as a
   dev-dependency.
+- **Batch 15, the module classes.** `ModuleClass` has no `is_ai` and its classes derive no `EnumAll`:
+  `OpenObject::behavior` is one exhaustive match on the class, whose `Ai` arm alone starts the AI module, and a
+  class no name constructs fails the lint as dead code. Each parser's opener takes its own closed set,
+  `IniSupply::open(SupplyModule)`, `IniPowers::open(PowerModule)`, `IniBuild::open(ProductionModule)` and
+  `FightData::open_ai(AiClass)`, not the whole class with an `Option` for one that is not its own, so no class is
+  offered to a parser in turn; `ProductionModule::Exit` holds its `ExitClass`. Of `Reading::line`, only the
+  object's own arm changed: each other arm is one match over its block's words that pushes on the stack it borrows
+  its block from, so a method an arm would take the block's state as a struct of borrows for no shorter code.
 
 ## Declined
 
