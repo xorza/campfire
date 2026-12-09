@@ -126,6 +126,13 @@ visibility.
   rollback past the window, which would restore a state the histories no longer hold; a public
   field, as lightyear's `Rollback` resource has
   (`crates/replication/prediction/src/rollback.rs` at `54e6be2`), which each maker must check.
+- **The check's decision is a pure function.** Whether a frame scans, rolls back or does nothing is
+  `CheckInputs::decide`, a function of plain values the check's first stage gathers and of what the
+  surveys of the predicted components report, tested as a table on no app; the stages hand one value
+  on, each replacing it, so no stage reads what another may have left unset. Refused: the decision
+  inside the systems that read the world, the port's form, whose every case needed a connected
+  client and server made inert by fake completions; one system for the whole check, as each
+  predicted component's survey and scan is a system of its own, which a registration adds.
 - **Absence is seeded in both histories when a component is predicted on a server-held entity.**
   The predicted one holds it through the tick before the insert, and the confirmed one at the
   entity's latest confirmation, so the check compares the insert and a rollback removes one the

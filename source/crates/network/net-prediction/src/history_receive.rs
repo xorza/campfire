@@ -145,7 +145,7 @@ fn materialize<C: HistoryComponent>(
 ///
 /// Normally `PredictionHistory<C>` is added when live `C` is added. A confirmed insertion on a
 /// predicted entity is instead stored in `ConfirmedHistory<C>`, so the `Add<C>` observer does not
-/// run, while `RollbackPlugin::prepare_rollback<C>` needs the history to include the entity. It is
+/// run, while `PredictionHistory::restore` needs the history to include the entity. It is
 /// seeded with the state the client predicted, absent, so a rollback reads the confirmed value and
 /// inserts `C`, even when this update finds no mismatch, as another component may already have.
 fn seed_unpredicted_insert<C: HistoryComponent>(

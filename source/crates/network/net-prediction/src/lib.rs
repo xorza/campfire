@@ -6,6 +6,7 @@
     reason = "a Bevy query names its data and its filters in one type"
 )]
 
+mod check_inputs;
 mod correction;
 mod correction_ease;
 mod correction_policy;
@@ -38,14 +39,18 @@ mod prediction_registry_plugin;
 mod prediction_setup;
 mod prediction_systems;
 mod previous_visual;
+mod replay_spawns;
+mod rollback_check;
 mod rollback_check_state;
 mod rollback_check_systems;
+mod rollback_kind;
 mod rollback_mode;
 mod rollback_plugin;
 mod rollback_refused;
-mod rollback_scan;
+mod rollback_replay;
 mod rollback_setup;
 mod rollback_systems;
+mod rollback_window;
 mod switch_blend;
 mod switch_direction;
 mod switch_refused;

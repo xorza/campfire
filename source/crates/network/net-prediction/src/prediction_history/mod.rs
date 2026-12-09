@@ -6,7 +6,7 @@
 use core::fmt::{self, Debug, Display};
 use core::iter::FilterMap;
 
-use bevy_ecs::component::ComponentIdFor;
+use bevy_ecs::component::{ComponentIdFor, Mutable};
 use bevy_ecs::prelude::*;
 use bevy_ecs::resource::IsResource;
 use bevy_ecs::world::DeferredWorld;
@@ -25,16 +25,21 @@ use campfire_net_replication::DeferredEntityCommands;
 use campfire_net_replication::HistoryComponent;
 use campfire_net_replication::HistoryDiffReceiver;
 use campfire_net_replication::HistoryState;
+use campfire_net_replication::Interpolated;
 use campfire_net_replication::PreSpawned;
 use campfire_net_replication::Predicted;
 use campfire_net_replication::{LiveValue, Seed};
 use campfire_net_sync::{InputTimelineSetup, SyncedLocalTimeline};
 use campfire_net_timeline::LocalTimeline;
 use campfire_net_timeline::LocalTimelineShift;
+use campfire_net_timeline::Rollback;
 use tracing::{debug, trace};
 
+use crate::disable_rollback::DisableRollback;
 use crate::locally_predicted::LocallyPredicted;
+use crate::prediction_registry::PredictionRegistry;
 use crate::prediction_setup::PredictionSetup;
+use crate::previous_visual::PreviousVisual;
 use crate::unseeded_histories::UnseededHistories;
 
 /// Holds the history of locally predicted component states, to allow for rollback.
@@ -322,6 +327,144 @@ impl<C: Component + Clone> PredictionHistory<C> {
                 entity_mut.insert_if_new(Self::default());
             }
         });
+    }
+}
+
+impl<C: Component<Mutability = Mutable> + Clone> PredictionHistory<C> {
+    /// Restores `C` to its state at the rollback's tick, on each entity that keeps its history
+    /// and is not kept out of rollbacks: the confirmed state at or before the tick where the
+    /// server replicates the component, else the predicted one. The predicted entries after the
+    /// tick go, as the replay writes them again, and the confirmed ones stay, as the replay
+    /// snaps to them. Neither history is marked changed, as their types define.
+    pub(crate) fn restore(
+        timeline: Res<'_, LocalTimeline>,
+        rollback: Res<'_, Rollback>,
+        registry: Res<'_, PredictionRegistry>,
+        mut query: Query<
+            '_,
+            '_,
+            (
+                Entity,
+                Option<&mut C>,
+                Option<&ConfirmedHistory<C>>,
+                &mut Self,
+                Has<Interpolated>,
+            ),
+            Without<DisableRollback>,
+        >,
+        mut deferred: Deferred<'_, DeferredEntityCommands>,
+    ) {
+        let current_tick = timeline.tick();
+        let rollback_tick = rollback.tick();
+        let kind = DebugName::type_name::<C>();
+        // Interpolated visuals are presentation-owned: rollback must still rewind these components
+        // for replay consistency, but it must not capture them for a correction. The stack's own
+        // correction saves the visual it shows in a system of its own.
+        let corrected = registry.corrects_custom::<C>();
+        for (entity_id, mut live, confirmed_history, mut predicted_history, interpolated) in
+            &mut query
+        {
+            let predicted_history = predicted_history.bypass_change_detection();
+            let restore_state = if let Some(confirmed_history) = confirmed_history {
+                // The policy's rollback is to a completed confirmed tick, whose completion proves
+                // that a component with no update there is unchanged since its confirmed state
+                // before, even where the check wrote no anchor as it stopped at the first
+                // mismatch. A forced rollback's caller seeded the confirmed history at its tick.
+                confirmed_history
+                    .get_state_at_or_before(rollback_tick)
+                    .cloned()
+            } else {
+                // State rollback can also cover predicted-only local components
+                // that have no authoritative history yet.
+                predicted_history
+                    .get_state_at_or_before(rollback_tick)
+                    .cloned()
+            };
+            // Only the entries past the target go, as the replay writes them again: those at or
+            // before it are the floor a deeper rollback in the same frame needs, which would
+            // otherwise seed the history with the current tick's live value, a future value in
+            // the past that no later update mends.
+            predicted_history.clear_after_tick(rollback_tick);
+            if let Some(state) = restore_state.clone() {
+                predicted_history.add_state(rollback_tick, state);
+            } else if let Some(live) = &live {
+                // No state exists at rollback_tick (e.g. the entity was revealed to
+                // this client after the rollback target). Prefer the oldest present
+                // confirmed sample when one exists: it is the nearest known data
+                // to the target (its interval to any tick in the youth gap is a
+                // subset of the live value's), so a later restore that floors onto
+                // this seed starts from real data instead of a future value. The
+                // live component is still left in place either way, and replay
+                // snap-corrects onto confirmed samples tick by tick as it reaches
+                // them. Without any confirmed data, the replay starts from the
+                // current component value, so seed the history with it.
+                let seed = confirmed_history
+                    .and_then(ConfirmedHistory::start_present)
+                    .map_or_else(|| (**live).clone(), |entry| entry.value.clone());
+                predicted_history.add_state(rollback_tick, HistoryState::Updated(seed));
+            }
+            trace!(
+                target: "campfire_net_debug::prediction",
+                kind = "prepare_rollback_component",
+                entity = ?entity_id,
+                component = ?kind,
+                local_tick = current_tick.0,
+                rollback_tick = rollback_tick.0,
+                history_len = predicted_history.len(),
+                "prepared component rollback"
+            );
+
+            // Keep track of the value before the rollback so the app's correction can smooth
+            // the jump from it, whatever the rollback is about to do to the component: it may
+            // leave the value alone, remove it, or replace it. The component may also be
+            // removed now and re-added later in the replay, and the saved value is what the
+            // correction is measured against when it comes back.
+            if corrected
+                && !interpolated
+                && let Some(predicted_component) = live.as_deref().cloned()
+            {
+                // The slot came with the history, so the write moves no table.
+                deferred.insert(entity_id, PreviousVisual(Some(predicted_component)));
+                trace!(
+                    target: "campfire_net_debug::prediction",
+                    kind = "previous_visual_stored",
+                    entity = ?entity_id,
+                    component = ?kind,
+                    local_tick = current_tick.0,
+                    rollback_tick = rollback_tick.0,
+                    "stored previous visual for correction"
+                );
+            }
+
+            match restore_state {
+                // No state exists at rollback_tick. This is not an explicit
+                // removal, so leave the current component value in place.
+                None => {
+                    trace!(
+                        entity = ?entity_id,
+                        ?kind,
+                        ?rollback_tick,
+                        "No history entry for component at rollback tick; leaving current value in place"
+                    );
+                }
+                // An explicit removal means the component was authoritatively removed at
+                // rollback_tick.
+                Some(HistoryState::Removed) => {
+                    if live.is_some() {
+                        deferred.remove::<C>(entity_id);
+                    }
+                    trace!("Removing component from predicted entity for rollback");
+                }
+                Some(HistoryState::Updated(correct)) => {
+                    if let Some(live) = &mut live {
+                        **live = correct;
+                    } else {
+                        debug!("Re-adding deleted component to predicted");
+                        deferred.insert(entity_id, correct);
+                    }
+                }
+            }
+        }
     }
 }
 

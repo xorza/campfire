@@ -36,7 +36,7 @@ use crate::prediction_counts::PredictionCounts;
 use crate::prediction_despawn_commands_ext::PredictionDespawnCommandsExt;
 use crate::prediction_despawned::PredictionDespawned;
 use crate::prediction_history::PredictionHistory;
-use crate::rollback_check_state::RollbackCheckState;
+use crate::replay_spawns::ReplaySpawns;
 
 #[test]
 fn distinct_salts_give_distinct_hashes_on_one_tick() {
@@ -275,10 +275,7 @@ fn a_matched_pre_spawn_survives_a_rollback_to_before_its_spawn_tick() {
         client_pre_spawn
     );
     assert_eq!(
-        stepper
-            .client_world(0)
-            .resource::<RollbackCheckState>()
-            .replay_despawn,
+        stepper.client_world(0).resource::<ReplaySpawns>().despawn(),
         []
     );
     // The server's applied state reaches the spawn tick, which the client simulated ahead of
@@ -327,7 +324,7 @@ fn a_matched_pre_spawn_survives_a_rollback_to_before_its_spawn_tick() {
     assert_eq!(holders, [client_pre_spawn]);
     let world = stepper.client_world(0);
     assert_eq!(world.resource::<PreSpawnedReceiver>().unmatched(), []);
-    assert_eq!(world.resource::<RollbackCheckState>().replay_despawn, []);
+    assert_eq!(world.resource::<ReplaySpawns>().despawn(), []);
 }
 
 /// A matched PreSpawned entity that already existed at the rollback tick should

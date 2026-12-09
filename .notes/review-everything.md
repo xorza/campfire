@@ -7319,19 +7319,6 @@ Files: `network/net-timeline/src/rollback.rs`,
 `network/net-prediction/src/{rollback_plugin,rollback_scan,rollback_check_state,rollback_systems,rollback_setup,locally_predicted,prediction_history,history_receive,tick_period_history,prediction_plugin,prediction_registration,prediction_gate,correction_policy,timeline_switch_plugin,correction,prediction_marker_plugin,prediction_setup,fixtures/steps.rs}`,
 new `rollback_check.rs`, `replay_spawns.rs`, `rollback_replay.rs`; `docs/design/11-net-stack/replication.md`
 Needs: nothing
-- [ ] `rollback_scan.rs:24-44`, `rollback_check_state.rs:35-61`,
-  `network/net-prediction/src/rollback_plugin/mod.rs:427,502-503,711-714,753`. The check's state is ten fields of
-  options and flags across three resources; each stage `expect`s what the stage before should have set, and the kind
-  is stored twice. Target: `RollbackCheck`, `RollbackRequest`, `RollbackCheckState` of two fields.
-- [ ] `network/net-prediction/src/rollback_plugin/mod.rs:476-715`,
-  `network/net-prediction/src/rollback_plugin/tests/mod.rs:239-285,724-1500`. The decision reads nine values through
-  seven system parameters in three systems, so ten tests build a client and a server and then neutralize them with
-  fake completions and reset resources. Target: `CheckInputs`, `RollbackCheck::decide`; the ten tests become one table
-  of `(CheckInputs, Decision, last_processed)` on no app, and one stepper test keeps the wiring.
-- [ ] `network/net-prediction/src/rollback_plugin/mod.rs:140-845` (848 lines, 13 systems, five responsibilities),
-  `rollback_check_state.rs:23-62`. Target: `rollback_check.rs`, `replay_spawns.rs` (`ReplaySpawns` and its six
-  systems, `finalize_local_despawns` among them), `rollback_replay.rs`, `prediction_history/restore`,
-  `rollback_plugin.rs` with `build` alone.
 - [ ] `network/net-prediction/src/prediction_history/mod.rs:209-221,233-250`, `prediction_plugin.rs:52-55,77-82`,
   `network/net-prediction/src/rollback_plugin/mod.rs:218-233`. `prune_predicted::<C>` visits every history each frame
   (8,000 binary searches a frame at 400 units and 10 components, about 0.1 ms, estimated) though a stale front is
@@ -7352,23 +7339,16 @@ Needs: nothing
 - [ ] `network/net-prediction/src/rollback_plugin/tests/mod.rs:204` and the eight restore tests
   (`:291,340,476,522,597,1496,1652,1689`),
   `network/net-prediction/src/timeline_switch_plugin/tests.rs:466-513,694-725`,
-  `network/net-prediction/src/prediction_marker_plugin/tests.rs:359`,
-  `network/net-prediction/src/prediction_setup/tests.rs:23,34`. 24 of 34 tests start from a connected pair the
+  `network/net-prediction/src/prediction_marker_plugin/tests.rs:359`. 24 of 34 tests start from a connected pair the
   assertions never read; the restores that assert one value are rows of one table on the bare `rollback_world`; two
-  helpers differ in three lines; three tests sit in the wrong crate or test a dependency. Target: the table; one
-  helper; `reinserting_replicate_creates_no_duplicate_entity` to net-replication; the `ServerMutateTicks` test
-  deleted.
-- [ ] `rollback_systems.rs:9-18`, `network/net-prediction/src/rollback_plugin/mod.rs:209-210,271,705-710`,
-  `rollback_setup.rs:7,13`, `network/net-prediction/src/prediction_registry/mod.rs:94`,
-  `rollback_check_state.rs:96-100`, `network/net-prediction/src/prediction_history/tests.rs:366-367,461-462`. Docs
-  that describe code that moved. Target: corrected or deleted.
+  helpers differ in three lines; one test sits in the wrong crate. Target: the table; one helper;
+  `reinserting_replicate_creates_no_duplicate_entity` to net-replication.
+- [ ] `network/net-prediction/src/prediction_history/tests.rs:366-367,461-462`. Comments that describe code that
+  moved. Target: corrected or deleted.
 - [ ] `correction_policy.rs:57-69`, `prediction_registration.rs:62-109`,
   `network/net-prediction/src/prediction_gate/mod.rs:6`. Two names for one constructor; the same three
   `set_marker_fns` calls twice; a forwarder with one caller; a module directory for a three-line `const fn`. Target:
   `CorrectionPolicy::exponential` alone; `set_receive_fns<C>(app, history, initial)`; `PredictionSetup::predicts`.
-- [ ] `docs/design/11-net-stack/replication.md`: add the decisions *A rollback is made inside its window, and the
-  check's decision is a pure function*, *Absence is seeded in both histories…* and *A matched pre-spawn is the
-  server's entity* of this proposal.
 
 ## Batch 18: Server session state
 
@@ -10913,6 +10893,18 @@ Moves and renames alone, last so no other batch edits a file that moves.
   the entity's confirmation resolves to a tick, with a `debug` line where it does not, as an absence at a guessed
   tick is no fact. The decision *A rollback is made inside its window* stands alone in replication.md, and the
   check's pure function takes its own title with the batch that builds it.
+- **Batch 17, the rollback's check and its files.** Differences from the target. `CheckInputs` is gathered before
+  the surveys, which read it, so the pure function is `CheckInputs::decide(Surveyed)`, the surveys' two findings its
+  argument, and one predicate, `CheckInputs::surveyed`, tells the surveys and the decision alike which candidate the
+  policy looks at. Three of the ten stepper tests, whose content was the decision alone, are rows of the table of 22;
+  seven stay, as they assert how the surveys and the scan read an entity's histories, which no table of plain values
+  holds, and one stepper test of the policy that rolls back on each new state replaces the one that faked the
+  received flag. The undo of predicted despawns and `finalize_local` are `PredictionDespawned`'s, which also shifts its
+  own ticks, and not `ReplaySpawns`': neither reads the lists. `LocallyPredicted` lists itself through the observer
+  `ReplaySpawns::list_locally_predicted` in place of its component hook, which made its module and the lists' import
+  each other. `RollbackWindow`, `RollbackKind` and `CheckInputs` have files of their own, and `rollback_plugin` stays
+  a directory for its stepper tests, its `mod.rs` holding `build` alone.
+
 ## Declined
 
 ## Decisions

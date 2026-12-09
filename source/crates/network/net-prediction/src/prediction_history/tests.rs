@@ -25,7 +25,6 @@ use crate::fixtures::prediction_stack::PredictionStack;
 use crate::fixtures::protocol::CompCorr;
 use crate::fixtures::steps::trigger_state_rollback;
 use crate::fixtures::steps::{RollbackObserved, record_rollback};
-use crate::prediction_registry::PredictionRegistry;
 use crate::rollback_setup::RollbackSetup;
 use crate::rollback_systems::RollbackSystems;
 

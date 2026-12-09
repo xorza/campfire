@@ -13,8 +13,7 @@ use crate::mismatch_fn::MismatchFn;
 /// when a network replicates it.
 #[derive(Debug, Clone)]
 pub(crate) struct ComponentFns {
-    /// Id of the [`PredictionHistory<C>`](crate::prediction_history::PredictionHistory)
-    /// component.
+    /// Id of the `PredictionHistory<C>` component.
     pub(crate) prediction_history_id: ComponentId,
     /// `None` for a component that rolls back locally, with no confirmed value to check.
     pub(crate) prediction: Option<PredictionFns>,
@@ -91,7 +90,7 @@ pub(crate) fn install(app: &mut App) {
 }
 
 impl PredictionRegistry {
-    /// Queues `install` for [`finish`].
+    /// Queues a registration's `install`, which [`install`] runs.
     pub(crate) fn defer(&mut self, install: fn(&mut App)) {
         self.installs.push(install);
     }
@@ -114,8 +113,7 @@ impl PredictionRegistry {
             });
     }
 
-    /// The ids of the [`PredictionHistory`](crate::prediction_history::PredictionHistory)
-    /// components of the networked predicted components.
+    /// The ids of the `PredictionHistory` components of the networked predicted components.
     pub(crate) fn prediction_history_ids(&self) -> impl Iterator<Item = ComponentId> + '_ {
         self.components
             .iter()

@@ -25,7 +25,6 @@ use crate::prediction_history::PredictionHistory;
 use crate::prediction_marker_plugin::PredictionMarkerPlugin;
 use crate::prediction_registration_ext::PredictionRegistrationExt;
 use crate::previous_visual::PreviousVisual;
-use crate::rollback_plugin::RollbackPlugin;
 use crate::timeline_switch::SwitchRejection;
 use crate::visual_correction::VisualCorrection;
 
@@ -116,10 +115,10 @@ fn prepare_rollback(app: &mut App) {
         .run_system_once(CorrectionFn::<SimRot, TestRot, TestRot>::save_rollback_visual)
         .unwrap();
     app.world_mut()
-        .run_system_once(RollbackPlugin::prepare_rollback::<SimPos>)
+        .run_system_once(PredictionHistory::<SimPos>::restore)
         .unwrap();
     app.world_mut()
-        .run_system_once(RollbackPlugin::prepare_rollback::<SimRot>)
+        .run_system_once(PredictionHistory::<SimRot>::restore)
         .unwrap();
     app.world_mut().flush();
 }
@@ -1434,7 +1433,7 @@ fn forced_rollback_is_requested_only_for_to_predicted_with_a_scanned_tick() {
         if let Some(tick) = scanned {
             app.world_mut()
                 .resource_mut::<RollbackCheckState>()
-                .set_last_processed_confirmed_tick(tick);
+                .last_processed = Some(tick);
         }
         let entity = match direction {
             SwitchDirection::ToPredicted => app
