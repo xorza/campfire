@@ -43,6 +43,24 @@ enum ViewKind {
     Data,
 }
 
+impl ViewKind {
+    const fn target(self) -> Option<Target> {
+        match self {
+            Self::Attributes { .. } => Some(Target::ArrayBuffer),
+            Self::Indices => Some(Target::ElementArrayBuffer),
+            Self::Data => None,
+        }
+    }
+
+    /// The stride glTF asks of a view whose accessors share it: a vertex attribute's alone.
+    const fn stride(self) -> Option<Stride> {
+        match self {
+            Self::Attributes { stride } => Some(Stride(stride)),
+            Self::Indices | Self::Data => None,
+        }
+    }
+}
+
 /// A buffer view's bytes: those of every accessor of its kind, one after another.
 #[derive(Debug)]
 struct ViewRun {
@@ -108,12 +126,15 @@ impl Elements {
         self.component.size() * self.kind.multiplicity()
     }
 
-    /// The kind of view that holds them.
+    /// The kind of view that holds them. A vertex attribute's element is whole words of 4 bytes,
+    /// as glTF starts each on one; a narrower one would need padding to its stride.
     fn view_kind(self) -> ViewKind {
         match self.target {
-            Some(Target::ArrayBuffer) => ViewKind::Attributes {
-                stride: self.size(),
-            },
+            Some(Target::ArrayBuffer) => {
+                let stride = self.size();
+                debug_assert_eq!(stride % 4, 0, "an attribute of whole words");
+                ViewKind::Attributes { stride }
+            }
             Some(Target::ElementArrayBuffer) => ViewKind::Indices,
             None => ViewKind::Data,
         }
@@ -256,12 +277,10 @@ impl GlbBuilder {
     /// 16-bit indices, and in 32 otherwise (model-meshes.md, Indices take 16 bits when each is
     /// below 65,535).
     pub(crate) fn indices(&mut self, indices: &[u32]) -> Index<Accessor> {
-        let narrow: Option<Vec<u16>> = indices
-            .iter()
-            .map(|&index| u16::try_from(index).ok().filter(|&index| index < u16::MAX))
-            .collect();
-        if let Some(narrow) = narrow {
-            let bytes = narrow.iter().map(|index| index.to_le_bytes());
+        if indices.iter().all(|&index| index < u32::from(u16::MAX)) {
+            let bytes = indices
+                .iter()
+                .map(|&index| u16::try_from(index).expect("below 65,535").to_le_bytes());
             let elements = Elements::indices(ComponentType::U16);
             self.accessor(bytes, indices.len(), elements)
         } else {
@@ -372,6 +391,11 @@ impl GlbBuilder {
                 .map(|run| run.bytes.len().next_multiple_of(4))
                 .sum(),
         );
+        debug_assert_eq!(
+            self.runs.len(),
+            self.document.buffer_views.len(),
+            "a run for each view"
+        );
         for (run, view) in self.runs.iter().zip(&mut self.document.buffer_views) {
             buffer.resize(buffer.len().next_multiple_of(4), 0);
             view.byte_offset = Some(USize64::from(buffer.len()));
@@ -441,7 +465,7 @@ impl GlbBuilder {
         elements: Elements,
     ) -> Index<Accessor> {
         debug_assert_eq!(items.len() * N, count * elements.size(), "whole elements");
-        let view = self.view(elements);
+        let view = self.view(elements.view_kind());
         let bytes = &mut self.runs[view.value()].bytes;
         bytes.resize(bytes.len().next_multiple_of(4), 0);
         let offset = bytes.len();
@@ -465,44 +489,38 @@ impl GlbBuilder {
         })
     }
 
-    /// The view of `elements`' kind: the document's, or a new one of an empty run, whose place and
-    /// length `encode` sets, with its stride for vertex attributes, as glTF asks of a view that
-    /// accessors share. The first adds the one buffer.
-    fn view(&mut self, elements: Elements) -> Index<View> {
-        let kind = elements.view_kind();
-        let at = self.runs.iter().position(|run| run.kind == kind);
-        let at = at.unwrap_or_else(|| {
-            if self.document.buffers.is_empty() {
-                self.document.push(Buffer {
-                    byte_length: USize64(0),
-                    name: None,
-                    uri: None,
-                    extensions: None,
-                    extras: Extras::default(),
-                });
-            }
-            let stride = match kind {
-                ViewKind::Attributes { stride } => Some(Stride(stride)),
-                ViewKind::Indices | ViewKind::Data => None,
-            };
-            let view = self.document.push(View {
-                buffer: Index::new(0),
+    /// The view of `kind`: the document's, or a new one of an empty run, whose place and length
+    /// `encode` sets. The first adds the one buffer.
+    fn view(&mut self, kind: ViewKind) -> Index<View> {
+        let index = |at: usize| Index::new(u32::try_from(at).expect("a few views"));
+        if let Some(at) = self.runs.iter().position(|run| run.kind == kind) {
+            return index(at);
+        }
+        if self.document.buffers.is_empty() {
+            self.document.push(Buffer {
                 byte_length: USize64(0),
-                byte_offset: None,
-                byte_stride: stride,
                 name: None,
-                target: elements.target.map(Checked::Valid),
+                uri: None,
                 extensions: None,
                 extras: Extras::default(),
             });
-            self.runs.push(ViewRun {
-                kind,
-                bytes: Vec::new(),
-            });
-            debug_assert_eq!(view.value(), self.runs.len() - 1, "a run is its view's");
-            view.value()
+        }
+        let view = self.document.push(View {
+            buffer: Index::new(0),
+            byte_length: USize64(0),
+            byte_offset: None,
+            byte_stride: kind.stride(),
+            name: None,
+            target: kind.target().map(Checked::Valid),
+            extensions: None,
+            extras: Extras::default(),
         });
-        Index::new(u32::try_from(at).expect("a few views"))
+        self.runs.push(ViewRun {
+            kind,
+            bytes: Vec::new(),
+        });
+        debug_assert_eq!(view.value(), self.runs.len() - 1, "a run is its view's");
+        view
     }
 }
 
@@ -516,15 +534,9 @@ pub(crate) mod reach_in {
             let accessor = &self.document.accessors[accessor.value()];
             let view = accessor.buffer_view.expect("an accessor of a view");
             let start = usize::try_from(accessor.byte_offset.unwrap_or_default().0).unwrap();
-            let Checked::Valid(component) = accessor.component_type else {
-                panic!("a component type");
-            };
-            let Checked::Valid(kind) = accessor.type_ else {
-                panic!("a type");
-            };
             let len = usize::try_from(accessor.count.0).unwrap()
-                * component.0.size()
-                * kind.multiplicity();
+                * accessor.component_type.unwrap().0.size()
+                * accessor.type_.unwrap().multiplicity();
             &self.runs[view.value()].bytes[start..start + len]
         }
 
@@ -537,11 +549,8 @@ pub(crate) mod reach_in {
         /// The indices of `accessor`, of 16 or 32 bits.
         pub(crate) fn indices_of(&self, accessor: Index<Accessor>) -> Vec<u32> {
             let bytes = self.bytes_of(accessor);
-            let component = self.document.accessors[accessor.value()].component_type;
-            if matches!(
-                component,
-                Checked::Valid(GenericComponentType(ComponentType::U16))
-            ) {
+            let accessor = &self.document.accessors[accessor.value()];
+            if accessor.component_type.unwrap().0 == ComponentType::U16 {
                 let (words, rest) = bytes.as_chunks::<2>();
                 assert!(rest.is_empty());
                 let index = |word: &[u8; 2]| u32::from(u16::from_le_bytes(*word));

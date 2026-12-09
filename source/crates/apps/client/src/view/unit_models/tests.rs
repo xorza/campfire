@@ -155,6 +155,19 @@ fn bevy_s_gltf_loader_reads_the_import_s_model_each_primitive_a_mesh_of_16_bit_i
     assert_eq!(primitives("tank.turret"), [(4, Some(3))]);
     assert_eq!(primitives("tank.flash"), [(3, Some(3))]);
     assert_eq!(primitives("tank.skin"), [(3, Some(3))]);
+    // The flash's positions, at an offset of the view every position shares: W3D's (1, 0, 0)
+    // and (0, 1, 0), `(x, y, z)` as `(x, z, −y)`.
+    let flash = world
+        .resource::<Assets<GltfMesh>>()
+        .get(&model.named_meshes["tank.flash"]);
+    let flash = world
+        .resource::<Assets<Mesh>>()
+        .get(&flash.unwrap().primitives[0].mesh);
+    let positions = flash.unwrap().attribute(Mesh::ATTRIBUTE_POSITION).unwrap();
+    assert_eq!(
+        positions.as_float3().unwrap(),
+        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]
+    );
 }
 
 #[test]

@@ -58,15 +58,16 @@ type Place = (usize, Option<u64>, u64);
 #[test]
 fn accessors_of_one_kind_share_a_view_at_their_offsets() {
     // Positions, 24 bytes; coordinates, 16; positions again, 12, at 24 of their view;
-    // indices of 16 bits, 6 bytes, then of 32, from the next multiple of 4, 8, to 20;
-    // weights, of 16 bytes an element; joints, 8 bytes an element as coordinates are, at 16
-    // of their view; times, data of no target.
+    // indices of 16 bits, 6 bytes, then of 32, from the next multiple of 4, 8, to 20, then
+    // of 16 again, to 26; weights, of 16 bytes an element; joints, 8 bytes an element as
+    // coordinates are, at 16 of their view; times, data of no target.
     let mut glb = GlbBuilder::new();
     let first = glb.positions(&[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]);
     let coordinates = glb.coordinates(&[[0.0, 1.0], [1.0, 0.0]]);
     let second = glb.vectors(&[[7.0, 8.0, 9.0]]);
     let narrow = glb.indices(&[0, 1, 65_534]);
     let wide = glb.indices(&[0, 1, 65_535]);
+    let last = glb.indices(&[2, 1, 0]);
     let weights = glb.weights(&[[1.0, 0.0, 0.0, 0.0]]);
     let joints = glb.joints(&[[1, 2, 3, 4]]);
     let times = glb.times(&[0.0, 0.5]);
@@ -84,6 +85,7 @@ fn accessors_of_one_kind_share_a_view_at_their_offsets() {
         second,
         narrow,
         wide,
+        last,
         weights,
         joints,
         times,
@@ -96,6 +98,7 @@ fn accessors_of_one_kind_share_a_view_at_their_offsets() {
             (0, Some(24), 1),
             (2, None, 3),
             (2, Some(8), 3),
+            (2, Some(20), 3),
             (3, None, 1),
             (1, Some(16), 1),
             (4, None, 2),
@@ -104,6 +107,7 @@ fn accessors_of_one_kind_share_a_view_at_their_offsets() {
     assert_eq!(glb.floats_of(second), [7.0, 8.0, 9.0]);
     assert_eq!(glb.indices_of(narrow), [0, 1, 65_534]);
     assert_eq!(glb.indices_of(wide), [0, 1, 65_535]);
+    assert_eq!(glb.indices_of(last), [2, 1, 0]);
     assert_eq!(glb.joints_of(joints), [1, 2, 3, 4]);
     let component = |accessor: Index<Accessor>| {
         glb.document.accessors[accessor.value()]
@@ -117,17 +121,18 @@ fn accessors_of_one_kind_share_a_view_at_their_offsets() {
     );
 
     // The views, each from a multiple of 4: 36 bytes of positions; 24 of coordinates and
-    // joints, from 36; 20 of indices, from 60; 16 of weights, from 80; 8 of times, from 96.
+    // joints, from 36; 26 of indices, from 60; 16 of weights, from 88, past 2 bytes of padding;
+    // 8 of times, from 104.
     let bytes = glb.encode();
     let length = usize::try_from(u32::from_le_bytes(bytes[12..16].try_into().unwrap())).unwrap();
     let json = str::from_utf8(&bytes[20..20 + length]).unwrap();
     let views = concat!(
-        r#""buffers":[{"byteLength":104}],"bufferViews":["#,
+        r#""buffers":[{"byteLength":112}],"bufferViews":["#,
         r#"{"buffer":0,"byteLength":36,"byteOffset":0,"byteStride":12,"target":34962},"#,
         r#"{"buffer":0,"byteLength":24,"byteOffset":36,"byteStride":8,"target":34962},"#,
-        r#"{"buffer":0,"byteLength":20,"byteOffset":60,"target":34963},"#,
-        r#"{"buffer":0,"byteLength":16,"byteOffset":80,"byteStride":16,"target":34962},"#,
-        r#"{"buffer":0,"byteLength":8,"byteOffset":96}]"#,
+        r#"{"buffer":0,"byteLength":26,"byteOffset":60,"target":34963},"#,
+        r#"{"buffer":0,"byteLength":16,"byteOffset":88,"byteStride":16,"target":34962},"#,
+        r#"{"buffer":0,"byteLength":8,"byteOffset":104}]"#,
     );
     assert!(json.contains(views), "{json}");
     // The wide indices' third, 65,535 in 32 bits, at 8 of the indices' view.
