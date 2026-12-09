@@ -23,7 +23,7 @@ criterion = { workspace = true, features = ["cargo_bench_support"], optional = t
 getrandom.workspace = true
 nostr = { workspace = true, features = ["std"] }
 secp256k1 = { workspace = true, features = ["serde", "std"] }
-serde = { workspace = true, features = ["derive", "rc", "std"] }
+serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 zeroize = { workspace = true, features = ["alloc"] }
 

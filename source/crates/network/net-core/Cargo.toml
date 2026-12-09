@@ -16,7 +16,7 @@ campfire-math.workspace = true
 campfire-net-bytes.workspace = true
 
 getrandom.workspace = true
-serde = { workspace = true, features = ["derive", "rc", "std"] }
+serde = { workspace = true, features = ["derive", "std"] }
 
 bevy_platform = { workspace = true, features = ["std"] }
 bevy_reflect = { workspace = true, features = ["smallvec", "std"], optional = true }

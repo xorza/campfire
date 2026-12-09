@@ -24,7 +24,7 @@ thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 campfire-package-disk = { workspace = true, features = ["internals"] }
-serde = { workspace = true, features = ["derive", "rc", "std"] }
+serde = { workspace = true, features = ["derive", "std"] }
 
 [lints]
 workspace = true

@@ -7320,24 +7320,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 36: Serde without rc
-
-Area: The workspace. Removes: R7.
-
-Files: the 44 `Cargo.toml` files of the workspace that give serde the `rc` feature, `.notes/ISSUES.md`
-Needs: Batch 18 (Server session state); Batch 35 (Script state owns its values)
-Once no serialized type holds a shared pointer, the switch that would hide the next one goes; one batch, as Cargo
-unifies the feature on for every crate while one manifest asks for it.
-- [ ] `capabilities/core/script/Cargo.toml:37`, `session/host/Cargo.toml:58`, `network/net/Cargo.toml:98` and the 41
-  other manifests that write `serde = { workspace = true, features = ["derive", "rc", "std"] }`. The review found
-  two serialized holders of a shared pointer, `StateValue` with `StateDecl` and `SessionOffer`; with both changed,
-  `rc` serializes nothing, and while it is on a new `Arc` in a serialized type compiles, writes its value once for
-  each holder and reads back unshared. Target: `rc` removed from each of the 44; a type that then fails to compile
-  holds a shared pointer and is changed, never the feature restored. Test: none of its own;
-  *Rules the manifests keep* adds the rule that fails on a manifest that names the feature.
-- [ ] `.notes/ISSUES.md`, Research, the item that begins "**Workspace.** 37 manifests outside
-  `source/crates/network` enable serde's `rc` feature". Target: deleted with the item above.
-
 ## Batch 37: Rules the manifests keep
 
 Area: The rules tests, the checks and the workspace. Removes: R4, R5, R8.
@@ -10300,6 +10282,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   values in, and `UnitsColumn::read` reads its value in place. Why: each read that changes rows cleared both columns
   and copied every unit's and every modifier's state again, a count with `Arc` and an allocation for each text and
   list with owned values; the item named the two copies of a call and not these.
+- **Batch 36, serde's `rc`.** Built: the feature is gone from the 44 manifests, and a serialized shared pointer fails
+  to compile in each build by package, the gate's LAN build among them, but not in the workspace's lint and test
+  builds; the target had it fail in every build. Why: `rmcp` 3.12.1, which `apps/mcp` depends on, turns the feature
+  on with no switch, and Cargo unifies it for every crate of a build that holds the MCP server. The LAN build built
+  the server, the client, the verifier and the LAN check again without the feature and passed.
 
 ## Declined
 
@@ -10487,3 +10474,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   and list at every read; one shared refill function for the buffer and a spare modifier handle, which truncates
   where the buffer keeps its tail. Source: `Vec::clear` "has no effect on the allocated capacity of the vector" but
   drops its values (https://doc.rust-lang.org/std/vec/struct.Vec.html#method.clear).
+- **A serialized shared pointer fails the builds by package.** No manifest of the workspace gives serde `rc`; `rmcp`
+  still does, so the builds that hold `apps/mcp`, the workspace's lint and tests, keep the impls, and the builds by
+  package, as `lan-build`, `cargo client`, `cargo server` and `cargo zero-hour`, have none (`cargo tree -e features
+  -i serde` over those packages names no `rc`). Refused: a rule of `rules` that reads each derive for a shared
+  pointer, a second check of what the compiler refuses in the gate's LAN build; a patched `rmcp`, a fork to keep
+  for a feature line. Source: Cargo unifies a dependency's features over the packages a command builds
+  (https://doc.rust-lang.org/cargo/reference/features.html#feature-unification), and `rmcp`'s manifest asks serde
+  for `derive` and `rc` unconditionally (`rmcp-3.12.1/Cargo.toml`, `[dependencies.serde]`).

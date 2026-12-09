@@ -34,7 +34,7 @@ campfire-measure = { workspace = true, optional = true }
 criterion = { workspace = true, features = ["cargo_bench_support"], optional = true }
 derive_more = { workspace = true, features = ["display"] }
 rhai = { workspace = true, features = ["internals", "no_closure", "no_float", "no_time", "std"] }
-serde = { workspace = true, features = ["derive", "rc", "std"] }
+serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]

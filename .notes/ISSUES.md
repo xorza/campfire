@@ -14,7 +14,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 - **Net.** A replication message that Replicon's own decode refuses, as an entity mapping, an array's length or a rule's id cut short, or a diff of a component with no history marker, which Replicon's own functions read, is dropped from the fault on with one error and counts no fault: the client stays linked with a world that differs from the server's.
 - **Net.** `port_map::tests::an_announcement_cuts_the_wait_after_a_turn_that_mapped_nothing` failed once in a gate run and passed in six runs alone: the last call it read after the wait for `AddPortMapping` was `GetExternalIPAddress`.
 - **Store.** A journal whose disk stalls as its holder drops it, before its write ran two minutes, joins its worker with no bound, as does the log file at its close: a server that shuts down then, or one whose log disk stalled, does not exit until the disk answers.
-- **Workspace.** 37 manifests outside `source/crates/network` enable serde's `rc` feature, which serializes a value through a shared pointer once for each holder; whether a serialized type of those crates holds an `Rc` or an `Arc` is not known.
 
 ## Ready
 
