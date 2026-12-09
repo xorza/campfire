@@ -475,7 +475,8 @@ fn answer_offer(
 }
 
 /// Plays the match the server's start names, for a client that answered; see
-/// `JoinState::start`. A client whose chain the server rewrote ends its link.
+/// `JoinState::start`. A client whose chain the server rewrote, or whose start names a player
+/// slot or a team the session does not hold, ends its link.
 fn receive_match_start(
     mut receivers: Query<'_, '_, (Entity, &mut MessageReceiver<MatchStart>), With<Client>>,
     hosting: Res<'_, Hosting>,
@@ -484,6 +485,16 @@ fn receive_match_start(
 ) {
     for (client, mut receiver) in &mut receivers {
         for start in receiver.receive() {
+            let mut close = |code: CloseCode| {
+                LinkLost {
+                    cause: LinkLossCause::ClientClosed(code),
+                }
+                .log();
+                commands.trigger(Disconnect {
+                    entity: client,
+                    reason: code.app(),
+                });
+            };
             match state.start(start, *hosting) {
                 StartEffect::No => {}
                 StartEffect::Playing { discarded } => {
@@ -500,16 +511,8 @@ fn receive_match_start(
                         .log();
                     }
                 }
-                StartEffect::Rewritten => {
-                    LinkLost {
-                        cause: LinkLossCause::ClientClosed(CloseCode::ChainRewritten),
-                    }
-                    .log();
-                    commands.trigger(Disconnect {
-                        entity: client,
-                        reason: CloseCode::ChainRewritten.app(),
-                    });
-                }
+                StartEffect::Rewritten => close(CloseCode::ChainRewritten),
+                StartEffect::Unfit => close(CloseCode::StartUnfit),
             }
         }
     }

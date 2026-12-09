@@ -156,8 +156,8 @@ impl Connection {
 
     /// Links `client`, the client entity of `app`, to the server: over the stack's sealed UDP to a
     /// remote one, which takes only the TLS key the pin names; over the sealed emulated link to a
-    /// local one, whose pace the app then follows, at the session's rate, and whose new link after
-    /// each load it takes; an error when the client's socket does not open.
+    /// local one, whose pace the app then follows, at the session's rate, and whose link a load
+    /// keeps; an error when the client's socket does not open.
     pub(crate) fn link(&mut self, app: &mut App, client: Entity) -> Result<(), BindError> {
         match self {
             Self::Remote { pin, address, .. } => {

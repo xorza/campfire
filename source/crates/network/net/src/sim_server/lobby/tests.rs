@@ -198,7 +198,6 @@ impl Joining {
                 challenge: ConnectChallenge::new([9; 32]),
                 binding: ChannelBinding::new([3; 32]),
                 sent: Duration::ZERO,
-                first: Duration::ZERO,
             },
         }
     }

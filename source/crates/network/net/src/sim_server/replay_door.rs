@@ -45,9 +45,9 @@ struct ReplayPlaces<'a, 'w, 's, 'qw, 'qs> {
     watching: usize,
 }
 
-impl AsRef<Offering> for ReplayDoor {
-    fn as_ref(&self) -> &Offering {
-        &self.offering
+impl AsMut<Offering> for ReplayDoor {
+    fn as_mut(&mut self) -> &mut Offering {
+        &mut self.offering
     }
 }
 

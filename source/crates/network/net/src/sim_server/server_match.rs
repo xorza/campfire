@@ -245,8 +245,8 @@ impl ServerMatch {
             .unwrap_or_else(|never| match never {});
         world.insert_resource(ReplayDoor::new(offering));
         let next = world.resource::<Session>().next_tick();
-        let start = world.resource::<LocalTimeline>().tick() + 1;
-        world.insert_resource(MatchClock::new(start, next));
+        let now = world.resource::<LocalTimeline>().tick();
+        world.insert_resource(MatchClock::rebase(now, next));
         world.insert_resource(FrameStart(next));
         Ok(())
     }
@@ -282,8 +282,8 @@ impl ServerMatch {
         let (id, player_slots, next) = (log.session_id(), log.player_slot_count(), log.next_tick());
         let players: Vec<PlayerSlot> = log.played_player_slots().collect();
         world.insert_resource(Receipts::new(player_slots));
-        let start = world.resource::<LocalTimeline>().tick() + 1;
-        world.insert_resource(MatchClock::new(start, next));
+        let now = world.resource::<LocalTimeline>().tick();
+        world.insert_resource(MatchClock::rebase(now, next));
         world.insert_resource(FrameStart(next));
         BotDriver::load(world, next);
         let now = world.resource::<Clock>().now().elapsed();
@@ -324,8 +324,8 @@ impl ServerMatch {
         let (player_slots, next) = (log.player_slot_count(), log.next_tick());
         world.insert_resource(player_slot_links);
         world.insert_resource(Receipts::new(player_slots));
-        let start = world.resource::<LocalTimeline>().tick() + 1;
-        world.insert_resource(MatchClock::new(start, next));
+        let now = world.resource::<LocalTimeline>().tick();
+        world.insert_resource(MatchClock::rebase(now, next));
         world.insert_resource(FrameStart(next));
         let driver = BotDriver::new(bots, next, world);
         world.insert_resource(driver);

@@ -520,6 +520,65 @@ fn messages_cross_both_ways_for_each_client_kind() {
     }
 }
 
+/// A message a server sends on a reliable channel in the frame its link connects reaches the
+/// client, once, for each kind of remote client: the link's send gate holds it until the
+/// protocol check passed, and the client reads what arrives from the frame it is linked. So a
+/// server that greets a new link, as a session offers its terms, sends its word once.
+#[test]
+fn a_message_sent_as_its_link_connects_arrives_once() {
+    use bevy_app::Update;
+    use campfire_net_connection::ClientOf;
+    use campfire_net_stepper::Init;
+    use campfire_net_transport::internals::ChannelOrderedReliable;
+
+    /// The links the server greeted, in the order they connected.
+    #[derive(Resource, Debug, Default)]
+    struct Greeted(Vec<Entity>);
+
+    for kind in KINDS {
+        let setup = StepperSetup {
+            init: Init::Deferred,
+            ..StepperSetup::with_clients(kind, 1)
+        };
+        let mut stepper = Stepper::new(MessagesStack, setup);
+        ReceivedMessages::<StringMessage>::collect_in(stepper.client_app_mut(0));
+        let server = stepper.server_app_mut();
+        server.init_resource::<Greeted>();
+        server.add_systems(
+            Update,
+            |links: Query<'_, '_, Entity, (With<Connected>, With<ClientOf>)>,
+             mut greeted: ResMut<'_, Greeted>,
+             mut sender: MultiMessageSender<'_, '_>| {
+                for link in &links {
+                    if !greeted.0.contains(&link) {
+                        greeted.0.push(link);
+                        let hello = StringMessage("Hello".to_string());
+                        sender.send::<_, ChannelOrderedReliable>(
+                            &hello,
+                            UniqueEntityArray::from([link]),
+                        );
+                    }
+                }
+            },
+        );
+        stepper.init();
+        stepper.frame_step(10);
+        let link = stepper.client_of_entity(0);
+        let client = stepper.client_entity(0);
+        assert_eq!(
+            stepper.server_world().resource::<Greeted>().0,
+            [link],
+            "{kind:?}"
+        );
+        let received = &stepper
+            .client_world(0)
+            .resource::<ReceivedMessages<StringMessage>>()
+            .0;
+        let hello = StringMessage("Hello".to_string());
+        assert_eq!(received, &[(client, hello)], "{kind:?}");
+    }
+}
+
 /// Only a client maps the entities a message names: the client writes its entities as the
 /// server's, and the server reads and writes its own, which the client reads back as its own. The
 /// server accepts from the client only an entity it replicates or the link's own, so a stale or

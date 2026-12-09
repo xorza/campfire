@@ -102,9 +102,9 @@ pub struct LobbySetup {
     pub player_slots: usize,
 }
 
-impl AsRef<Offering> for Lobby {
-    fn as_ref(&self) -> &Offering {
-        &self.offering
+impl AsMut<Offering> for Lobby {
+    fn as_mut(&mut self) -> &mut Offering {
+        &mut self.offering
     }
 }
 
@@ -236,8 +236,8 @@ impl Lobby {
         &self.checked
     }
 
-    pub fn terms(&self) -> &SessionTerms {
-        &self.offering.terms
+    pub const fn terms(&self) -> &SessionTerms {
+        self.offering.terms()
     }
 
     /// The packages of the session's mode.
@@ -290,7 +290,7 @@ impl Lobby {
             }
         }
         let lobby = world.remove_resource::<Self>().expect("the lobby is open");
-        let terms = SessionTerms::clone(&lobby.offering.terms);
+        let terms = lobby.offering.terms().clone();
         let mut joined = lobby.joined.into_iter();
         let mut links = Vec::with_capacity(lobby.players);
         let mut player_slots = Vec::with_capacity(terms.player_slots.len());

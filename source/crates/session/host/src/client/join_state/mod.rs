@@ -99,6 +99,8 @@ pub enum Loss {
     Superseded,
     /// The server refused the player's join; its log says why.
     JoinRefused,
+    /// The server's match start names a player slot or a team the session does not hold.
+    StartUnfit,
 }
 
 /// What answers the server's offer: the player's identity, which signs the delegation, the server
@@ -111,12 +113,13 @@ pub struct Joining {
     pub packages: Arc<ModePackages>,
 }
 
-/// What the player's join fixed: the session its signatures name, and the terms' limits on its
-/// inputs.
+/// What the player's join fixed: the session its signatures name, the terms' limits on its
+/// inputs, and how many player slots the session plays.
 #[derive(Debug, Clone, Copy)]
 pub struct JoinedSession {
     pub id: SessionId,
     pub inputs: InputRules,
+    pub player_slot_count: usize,
 }
 
 /// What a player holds from their first answer on, through each link: the session, their
@@ -192,6 +195,9 @@ pub enum StartEffect {
     Playing { discarded: u64 },
     /// The server's copy of the chain is not the player's: the client stops.
     Rewritten,
+    /// The start names a player slot the session does not play or a team its mode does not
+    /// have: the client stops.
+    Unfit,
 }
 
 /// What a failed link did.
@@ -374,6 +380,7 @@ impl JoinState {
                         session: JoinedSession {
                             id: offer.terms.session_id(),
                             inputs: offer.terms.inputs,
+                            player_slot_count: offer.terms.player_slots.len(),
                         },
                         delegation: self.player.delegate(&offer.terms, signer, now),
                         renewed: None,
@@ -429,7 +436,9 @@ impl JoinState {
     /// copy, which a client with a history finds in it and cuts its own back to, and a client with
     /// none takes; after a load, which may drop inputs the client's history holds, every client of
     /// a local server takes it: only a local server loads a save, so only the match start of a
-    /// server `hosting` says is local is taken as a load. The client runs by `start.clock`.
+    /// server `hosting` says is local is taken as a load. The client runs by `start.clock`. A
+    /// start is untrusted: one that names a player slot the answered terms do not play, or a
+    /// team the mode does not have, stops the client, so nothing past here holds either.
     pub fn start(&mut self, start: MatchStart, hosting: Hosting) -> StartEffect {
         let answered = match mem::replace(&mut self.step, Step::Left) {
             Step::Answered(answered) if self.player.role == JoinRole::Play => answered,
@@ -438,6 +447,13 @@ impl JoinState {
                 return StartEffect::No;
             }
         };
+        let teams = self.player.packages.manifest().teams.len();
+        if start.player_slot.index() >= answered.member.session.player_slot_count
+            || usize::from(start.team.get()) >= teams
+        {
+            self.step = Step::Lost(Loss::StartUnfit);
+            return StartEffect::Unfit;
+        }
         let mut member = answered.member;
         // Any other server loads no save, so its word would let it rewrite the chain unseen.
         let loaded = start.loaded && hosting == Hosting::Local;

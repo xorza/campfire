@@ -23,6 +23,8 @@ pub enum CloseCode {
     Unanswered,
     /// The server refused the client's join, which its log names.
     JoinRefused,
+    /// The server's match start names a player slot or a team the session does not hold.
+    StartUnfit,
 }
 
 impl CloseCode {
@@ -55,10 +57,10 @@ mod tests {
         for close in CloseCode::ALL {
             assert_eq!(CloseCode::of(close.app()), Some(close));
         }
-        // Seven codes from 16: 16 to 22.
+        // Eight codes from 16: 16 to 23.
         let numbers: Vec<u64> = CloseCode::ALL.map(|close| close.app().get()).to_vec();
-        assert_eq!(numbers, [16, 17, 18, 19, 20, 21, 22]);
-        assert_eq!(CloseCode::of(AppCode::new(23)), None);
+        assert_eq!(numbers, [16, 17, 18, 19, 20, 21, 22, 23]);
+        assert_eq!(CloseCode::of(AppCode::new(24)), None);
         assert_eq!(CloseCode::of(AppCode::ENDED), None);
     }
 }

@@ -53,9 +53,9 @@ struct PlayerSlotIn {
     chain: PlayerSlotChain,
 }
 
-impl AsRef<Offering> for Door {
-    fn as_ref(&self) -> &Offering {
-        &self.offering
+impl AsMut<Offering> for Door {
+    fn as_mut(&mut self) -> &mut Offering {
+        &mut self.offering
     }
 }
 
@@ -265,7 +265,7 @@ impl Door {
         mut commands: Commands<'_, '_>,
     ) {
         let now = clock.now().elapsed();
-        let grace = door.offering.times.grace;
+        let grace = door.offering.times().grace;
         let player_slots = session.log().player_slot_count();
         for player_slot in (0..player_slots).map(PlayerSlot::new) {
             let player_slot_link = player_slot_links.get(player_slot);

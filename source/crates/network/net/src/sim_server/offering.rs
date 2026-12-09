@@ -1,11 +1,10 @@
-use std::sync::Arc;
 use std::time::Duration;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
+use bevy_ecs::component::{Component, Mutable};
+use bevy_ecs::entity::{Entity, UniqueEntityArray};
 use bevy_ecs::query::{With, Without};
 use bevy_ecs::resource::Resource;
-use bevy_ecs::system::{Commands, Query, Res};
+use bevy_ecs::system::{Commands, Query, Res, ResMut};
 use bevy_ecs::world::Mut;
 use campfire_common::ChannelBinding;
 use campfire_host::Dismissed;
@@ -23,7 +22,7 @@ use campfire_log::LogEvent;
 use campfire_net_connection::{ClientOf, Connected, Disconnect};
 use campfire_net_endpoint::LinkBinding;
 use campfire_net_link::Unlinked;
-use campfire_net_messages::{MessageReceiver, MessageSender};
+use campfire_net_messages::{MessageReceiver, MessageSender, MultiMessageSender};
 use campfire_net_timeline::Clock;
 use campfire_protocol::{
     ConnectAnswer, ConnectChallenge, Delegation, Entropy, SessionTerms, Verifier,
@@ -34,13 +33,9 @@ use tracing::debug;
 use crate::close_code::CloseCode;
 use crate::net_protocol::MatchChannel;
 
-/// How long an offer that got no answer waits before it goes again, in the server's real time, as
-/// the window to answer it is: a second, the 30 ticks it waited at 30 Hz.
-const RESEND_AFTER: Duration = Duration::from_secs(1);
-
-/// How long a link may stay silent after its first offer, which goes out as it connects, before
-/// the server closes it (05-protocol-spec.md, Connection): an honest client answers the first offer
-/// it receives, so a connection that only keeps itself alive holds no link.
+/// How long a link may stay silent after its offer, which goes out as it connects, before the
+/// server closes it (05-protocol-spec.md, Connection): an honest client answers the offer it
+/// receives, so a connection that only keeps itself alive holds no link.
 const ANSWER_WINDOW: Duration = Duration::from_secs(10);
 
 /// What the server offers each new link, and how it checks the answer: the session's terms, its
@@ -49,21 +44,22 @@ const ANSWER_WINDOW: Duration = Duration::from_secs(10);
 /// lobby offers it before the start, and the door after it.
 #[derive(Debug)]
 pub(crate) struct Offering {
-    pub(crate) terms: Arc<SessionTerms>,
-    pub(crate) times: SessionTimes,
+    /// What a link is offered: the terms and the times, every link's, and the challenge of the
+    /// link offered last, which each offer writes before it goes.
+    offer: SessionOffer,
     clock: UnixClock,
     entropy: Entropy,
     verifier: Verifier,
 }
 
 /// The challenge a link was offered, the channel binding of its TLS session, which its answer
-/// signs, and when the offer last and first went out, in the server's real time.
+/// signs, and when the offer went out, in the server's real time. The offer goes once: its
+/// channel is reliable, and a client reads what its link receives from the frame it is linked.
 #[derive(Component, Debug, Clone, Copy)]
 pub(crate) struct Offered {
     pub(crate) challenge: ConnectChallenge,
     pub(crate) binding: ChannelBinding,
     pub(crate) sent: Duration,
-    pub(crate) first: Duration,
 }
 
 /// Why the server refused a link's join, or took its player slot: the link receives nothing more,
@@ -146,19 +142,15 @@ impl Dismissing {
     }
 }
 
-/// The connected links still to answer, with their offer if one went out.
+/// The connected links no offer went to.
 pub(crate) type OfferLinks<'w, 's> = Query<
     'w,
     's,
-    (
-        Entity,
-        Option<&'static mut Offered>,
-        Option<&'static LinkBinding>,
-        &'static mut MessageSender<SessionOffer>,
-    ),
+    (Entity, Option<&'static LinkBinding>),
     (
         With<Connected>,
         With<ClientOf>,
+        Without<Offered>,
         Without<Joined>,
         Without<Refused>,
     ),
@@ -174,13 +166,7 @@ pub(crate) type ToAnswer = (Without<Joined>, Without<Refused>);
 pub(crate) type JoinLinks<'w, 's> = Query<'w, 's, JoinLink, ToAnswer>;
 
 impl Offered {
-    /// Whether the offer goes again at `now`, the server's real time: `RESEND_AFTER` or more
-    /// after it last went out.
-    fn resends_at(&self, now: Duration) -> bool {
-        now.saturating_sub(self.sent) >= RESEND_AFTER
-    }
-
-    /// Closes each offered link still to answer `ANSWER_WINDOW` after its first offer, with
+    /// Closes each offered link still to answer `ANSWER_WINDOW` after its offer, with
     /// `CloseCode::Unanswered`.
     pub(crate) fn close_silent(
         clock: Res<'_, Clock>,
@@ -189,7 +175,7 @@ impl Offered {
     ) {
         let now = clock.now().elapsed();
         for (link, offered) in &links {
-            if now.saturating_sub(offered.first) >= ANSWER_WINDOW {
+            if now.saturating_sub(offered.sent) >= ANSWER_WINDOW {
                 debug!(link = link.to_bits(), "the link left the offer unanswered");
                 commands.trigger(Disconnect {
                     entity: link,
@@ -235,65 +221,64 @@ impl Offering {
     /// The offering of a session of `terms` on the server of `server`.
     pub(crate) fn new(terms: SessionTerms, server: &ServerSetup) -> Self {
         Self {
-            terms: Arc::new(terms),
-            times: server.times,
+            offer: SessionOffer {
+                terms,
+                times: server.times,
+                challenge: ConnectChallenge::new([0; 32]),
+            },
             clock: server.os.clock.clone(),
             entropy: server.os.entropy,
             verifier: Verifier::new(),
         }
     }
 
-    /// Offers the terms and a fresh challenge to each connected link that has none, and the same
-    /// offer again every `RESEND_AFTER` until it answers, at `now`, the server's real time: a
-    /// client may not yet receive messages when the link connects, and then the first offer is
-    /// lost.
+    pub(crate) const fn terms(&self) -> &SessionTerms {
+        &self.offer.terms
+    }
+
+    pub(crate) const fn times(&self) -> SessionTimes {
+        self.offer.times
+    }
+
+    /// Offers the terms and a fresh challenge to each of `links`, the connected links no offer
+    /// went to, at `now`, the server's real time.
     pub(crate) fn offer(
-        &self,
+        &mut self,
         now: Duration,
-        links: &mut OfferLinks<'_, '_>,
+        links: &OfferLinks<'_, '_>,
+        sender: &mut MultiMessageSender<'_, '_>,
         commands: &mut Commands<'_, '_>,
     ) {
-        for (link, offered, binding, mut sender) in links {
-            let challenge = match offered {
-                Some(offered) if !offered.resends_at(now) => continue,
-                Some(mut offered) => {
-                    debug!(link = link.to_bits(), "sent the offer again");
-                    offered.sent = now;
-                    offered.challenge
-                }
-                None => {
-                    let mut challenge = [0; 32];
-                    self.entropy.fill(&mut challenge);
-                    let challenge = ConnectChallenge::new(challenge);
-                    let LinkBinding(binding) =
-                        *binding.expect("a connected link holds its session's binding");
-                    commands.entity(link).insert(Offered {
-                        challenge,
-                        binding,
-                        sent: now,
-                        first: now,
-                    });
-                    debug!(link = link.to_bits(), "offered the terms");
-                    challenge
-                }
-            };
-            sender.send::<MatchChannel>(SessionOffer {
-                terms: Arc::clone(&self.terms),
-                times: self.times,
-                challenge,
+        for (link, binding) in links {
+            let mut challenge = [0; 32];
+            self.entropy.fill(&mut challenge);
+            self.offer.challenge = ConnectChallenge::new(challenge);
+            let LinkBinding(binding) =
+                *binding.expect("a connected link holds its session's binding");
+            commands.entity(link).insert(Offered {
+                challenge: self.offer.challenge,
+                binding,
+                sent: now,
             });
+            sender.send::<_, MatchChannel>(&self.offer, UniqueEntityArray::from([link]));
+            debug!(link = link.to_bits(), "offered the terms");
         }
     }
 
     /// Offers the terms to each connected link that has no offer, as `offer` does, from the
     /// offering `H` holds: the lobby's before the start, the door's after it.
-    pub(crate) fn offer_links<H: Resource + AsRef<Self>>(
-        holder: Res<'_, H>,
+    pub(crate) fn offer_links<H: Resource<Mutability = Mutable> + AsMut<Self>>(
+        mut holder: ResMut<'_, H>,
         clock: Res<'_, Clock>,
-        mut links: OfferLinks<'_, '_>,
+        links: OfferLinks<'_, '_>,
+        mut sender: MultiMessageSender<'_, '_>,
         mut commands: Commands<'_, '_>,
     ) {
-        H::as_ref(&holder).offer(clock.now().elapsed(), &mut links, &mut commands);
+        // A frame with no new link changes nothing of the holder.
+        if links.is_empty() {
+            return;
+        }
+        H::as_mut(&mut *holder).offer(clock.now().elapsed(), &links, &mut sender, &mut commands);
     }
 
     /// The join an offered link sent, with the link and its offer; none when it sent none.
@@ -329,7 +314,7 @@ impl Offering {
         answer
             .check(
                 &mut self.verifier,
-                &self.terms,
+                &self.offer.terms,
                 &delegation,
                 &join.answer,
                 self.clock.unix_now(),
@@ -372,7 +357,6 @@ mod tests {
     use bevy_app::{App, Update};
     use bevy_ecs::observer::On;
     use bevy_ecs::resource::Resource;
-    use bevy_ecs::system::ResMut;
     use bevy_time::{TimePlugin, TimeUpdateStrategy};
     use campfire_net_payload::AppCode;
     use campfire_net_payload::UnlinkReason;
@@ -416,11 +400,10 @@ mod tests {
             dismissed,
             told: Some(Duration::from_secs(told)),
         };
-        let offered = |first| Offered {
+        let offered = |sent| Offered {
             challenge: ConnectChallenge::new([9; 32]),
             binding: ChannelBinding::new([3; 32]),
-            sent: first,
-            first,
+            sent,
         };
         let world = app.world_mut();
         let superseded = world.spawn(dismissing(Dismissed::Superseded, 1)).id();
@@ -464,22 +447,5 @@ mod tests {
         );
         assert!(app.world().get::<Dismissing>(superseded).is_none());
         assert!(app.world().get::<Dismissing>(untold).is_some());
-    }
-
-    /// An offer sent at 2 s goes again from 3 s on, a second after, by the server's real time
-    /// whatever its tick rate; a clock read before the send waits.
-    #[test]
-    fn an_unanswered_offer_goes_again_a_second_after_it_went() {
-        let offered = Offered {
-            challenge: ConnectChallenge::new([9; 32]),
-            binding: ChannelBinding::new([3; 32]),
-            sent: Duration::from_secs(2),
-            first: Duration::ZERO,
-        };
-        let at = |millis| offered.resends_at(Duration::from_millis(millis));
-        assert_eq!(
-            [at(1_000), at(2_999), at(3_000), at(9_000)],
-            [false, false, true, true]
-        );
     }
 }

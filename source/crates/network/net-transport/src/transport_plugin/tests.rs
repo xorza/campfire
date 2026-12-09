@@ -253,6 +253,43 @@ fn a_reliable_channel_that_refuses_a_message_unlinks_its_link() {
     assert_eq!(sends(true, largest, 2), []);
 }
 
+/// Only the sender's check holds a channel: a receiver reads a message whatever its own check,
+/// so one that arrives while its receiver still waits for the sender's hashes, as when the packet
+/// of those is lost and sent again, is read and not lost. The client's check is set back to
+/// waiting, as if the server's hashes had not come, and the server's message reaches it.
+#[test]
+fn a_message_reaches_a_receiver_whose_check_still_waits() {
+    use crate::fixtures::protocol::ChannelOrderedReliable;
+
+    for kind in [ClientKind::Plain, ClientKind::Udp] {
+        let mut stepper = Stepper::new(TransportStack, StepperSetup::with_clients(kind, 1));
+        let passed = |link: EntityRef<'_>| link.get::<ProtocolCheck>().copied();
+        for _ in 0..10 {
+            stepper.frame_step(1);
+        }
+        assert_eq!(passed(stepper.client_of(0)), Some(ProtocolCheck::Passed));
+        assert_eq!(passed(stepper.client(0)), Some(ProtocolCheck::Passed));
+        *stepper.client_mut(0).get_mut::<ProtocolCheck>().unwrap() = ProtocolCheck::Waiting;
+        let channel = channel_id::<ChannelOrderedReliable>(stepper.server_app());
+        let mut link = stepper.client_of_mut(0);
+        let mut transport = link.get_mut::<Transport>().unwrap();
+        transport.send(channel, Bytes::from_static(b"offer"), 1.0);
+        stepper.frame_step(2);
+        let channel = channel_id::<ChannelOrderedReliable>(stepper.client_app(0));
+        let mut client = stepper.client_mut(0);
+        assert_eq!(
+            client.get::<ProtocolCheck>(),
+            Some(&ProtocolCheck::Waiting),
+            "{kind:?}"
+        );
+        let mut transport = client.get_mut::<Transport>().unwrap();
+        let read = (transport.channel_receiver_mut(channel))
+            .and_then(ChannelReceiver::read_message)
+            .map(|message| message.bytes);
+        assert_eq!(read, Some(Bytes::from_static(b"offer")), "{kind:?}");
+    }
+}
+
 /// A client whose registry holds one more channel than its server's, the test protocol's own on
 /// top: another build.
 #[derive(Debug, Clone, Copy, Default)]

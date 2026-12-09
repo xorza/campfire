@@ -61,10 +61,15 @@ fn offer(change: impl FnOnce(&mut SessionTerms)) -> SessionOffer {
         .terms;
     change(&mut terms);
     SessionOffer {
-        terms: Arc::new(terms),
+        terms,
         times: SessionTimes::DEFAULT,
         challenge: ConnectChallenge::new([9; 32]),
     }
+}
+
+/// The clock of a match whose sim tick `first` is the stack's tick `start`.
+const fn clock(start: u32, first: u64) -> MatchClock {
+    MatchClock::new(NetTick(start), Tick::new(first)).expect("a first under the latest")
 }
 
 /// The root the server names for a new chain.
@@ -73,7 +78,7 @@ const ROOT: InputHash = InputHash::new([3; 32]);
 /// The start of the match in player slot 1, of team 1, at sim tick 0, network tick 40, with a new
 /// chain from `ROOT`.
 const START: MatchStart = MatchStart {
-    clock: MatchClock::new(NetTick(40), Tick::new(0)),
+    clock: clock(40, 0),
     player_slot: PlayerSlot::new(1),
     team: Team::new(1),
     chain: PlayerSlotChain::New { root: ROOT },
@@ -259,7 +264,7 @@ fn a_client_whose_link_failed_takes_its_chain_up_again_from_the_servers_copy() {
         last_stamp: Some(Tick::new(503)),
     };
     let resumed = MatchStart {
-        clock: MatchClock::new(NetTick(7), Tick::new(500)),
+        clock: clock(7, 500),
         chain: PlayerSlotChain::Held(head),
         ..START
     };
@@ -321,6 +326,38 @@ fn a_client_whose_link_failed_takes_its_chain_up_again_from_the_servers_copy() {
     };
     assert_eq!(state.start(start, Hosting::Remote), StartEffect::Rewritten);
     assert_eq!(state.loss(), Some(Loss::Rewritten));
+}
+
+#[test]
+fn a_start_outside_the_answered_terms_stops_the_client() {
+    // The terms play 2 player slots and the lane mode has its teams: the last player slot in
+    // the last team plays, and a player slot or a team one past the last stops the client, as
+    // the largest of each does.
+    let teams = u8::try_from(lane().manifest().teams.len()).unwrap();
+    let unfit = (StartEffect::Unfit, Some(Loss::StartUnfit));
+    let cases = [
+        (1, teams - 1, (StartEffect::Playing { discarded: 0 }, None)),
+        (2, teams - 1, unfit),
+        (1, teams, unfit),
+        (u32::MAX, 0, unfit),
+        (0, u8::MAX, unfit),
+    ];
+    for (player_slot, team, (effect, loss)) in cases {
+        let mut state = waiting(TICK_HZ);
+        state
+            .answer(&offer(|_| {}), &BINDING, &mut signer(), TestKey::NOW)
+            .unwrap()
+            .unwrap();
+        let start = MatchStart {
+            player_slot: PlayerSlot::new(player_slot),
+            team: Team::new(team),
+            ..START
+        };
+        let case = (player_slot, team);
+        assert_eq!(state.start(start, Hosting::Remote), effect, "{case:?}");
+        assert_eq!(state.loss(), loss, "{case:?}");
+        assert_eq!(state.playing().is_some(), loss.is_none(), "{case:?}");
+    }
 }
 
 #[test]
@@ -723,7 +760,7 @@ fn a_spectator_tells_the_teams_it_chose_once_and_each_join_carries_them() {
         join.unwrap().unwrap().role
     };
     let start = WatchStart {
-        clock: MatchClock::new(NetTick(40), Tick::new(0)),
+        clock: clock(40, 0),
     };
 
     // A choice before the join goes with it; the server then holds it as the client watches.
