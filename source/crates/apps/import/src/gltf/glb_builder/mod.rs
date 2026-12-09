@@ -1,7 +1,7 @@
 use campfire_codec::Json;
 use campfire_common::ErrorReport;
 use gltf_json::accessor::{ComponentType, GenericComponentType, Type};
-use gltf_json::buffer::{Target, View};
+use gltf_json::buffer::{Stride, Target, View};
 use gltf_json::texture::{Sampler, WrappingMode};
 use gltf_json::validation::{Checked, USize64, Validate};
 use gltf_json::{
@@ -15,7 +15,10 @@ use gltf_json::{
 #[derive(Debug)]
 pub(crate) struct GlbBuilder {
     pub(crate) document: Root,
-    buffer: Vec<u8>,
+    /// The buffer, a run of bytes for each kind of data it holds: the run of the document's
+    /// buffer view of the same place, in the order each kind first came (model-meshes.md, One
+    /// buffer view for each kind of data in a file).
+    runs: Vec<ViewRun>,
     /// Each texture pushed, by its image's URI and its wrap, so materials of one texture share
     /// its image, its sampler and itself.
     textures: Vec<PushedTexture>,
@@ -31,8 +34,23 @@ struct PushedTexture {
     texture: Index<Texture>,
 }
 
-/// What an accessor's elements are, and the target of their view: none for data no mesh draws,
-/// as an animation's keys and a skin's matrices.
+/// What a buffer view holds: vertex attributes of one element size, its stride; indices; or data
+/// no mesh draws, as an animation's keys and a skin's matrices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ViewKind {
+    Attributes { stride: usize },
+    Indices,
+    Data,
+}
+
+/// A buffer view's bytes: those of every accessor of its kind, one after another.
+#[derive(Debug)]
+struct ViewRun {
+    kind: ViewKind,
+    bytes: Vec<u8>,
+}
+
+/// What an accessor's elements are, and the target of their view: none for data no mesh draws.
 #[derive(Debug, Clone, Copy)]
 struct Elements {
     component: ComponentType,
@@ -58,12 +76,16 @@ impl Elements {
         normalized: false,
         target: Some(Target::ArrayBuffer),
     };
-    const INDICES: Self = Self {
-        component: ComponentType::U32,
-        kind: Type::Scalar,
-        normalized: false,
-        target: Some(Target::ElementArrayBuffer),
-    };
+
+    /// Indices of `component`.
+    const fn indices(component: ComponentType) -> Self {
+        Self {
+            component,
+            kind: Type::Scalar,
+            normalized: false,
+            target: Some(Target::ElementArrayBuffer),
+        }
+    }
 
     const fn floats(kind: Type) -> Self {
         Self {
@@ -78,6 +100,22 @@ impl Elements {
         Self {
             target: None,
             ..Self::floats(kind)
+        }
+    }
+
+    /// An element's bytes.
+    fn size(self) -> usize {
+        self.component.size() * self.kind.multiplicity()
+    }
+
+    /// The kind of view that holds them.
+    fn view_kind(self) -> ViewKind {
+        match self.target {
+            Some(Target::ArrayBuffer) => ViewKind::Attributes {
+                stride: self.size(),
+            },
+            Some(Target::ElementArrayBuffer) => ViewKind::Indices,
+            None => ViewKind::Data,
         }
     }
 }
@@ -107,7 +145,7 @@ impl GlbBuilder {
         document.scene = Some(scene);
         Self {
             document,
-            buffer: Vec::new(),
+            runs: Vec::new(),
             textures: Vec::new(),
         }
     }
@@ -214,9 +252,23 @@ impl GlbBuilder {
         )
     }
 
+    /// An accessor of `indices`, in 16 bits when each is below 65,535, the value glTF keeps from
+    /// 16-bit indices, and in 32 otherwise (model-meshes.md, Indices take 16 bits when each is
+    /// below 65,535).
     pub(crate) fn indices(&mut self, indices: &[u32]) -> Index<Accessor> {
-        let bytes = indices.iter().map(|index| index.to_le_bytes());
-        self.accessor(bytes, indices.len(), Elements::INDICES)
+        let narrow: Option<Vec<u16>> = indices
+            .iter()
+            .map(|&index| u16::try_from(index).ok().filter(|&index| index < u16::MAX))
+            .collect();
+        if let Some(narrow) = narrow {
+            let bytes = narrow.iter().map(|index| index.to_le_bytes());
+            let elements = Elements::indices(ComponentType::U16);
+            self.accessor(bytes, indices.len(), elements)
+        } else {
+            let bytes = indices.iter().map(|index| index.to_le_bytes());
+            let elements = Elements::indices(ComponentType::U32);
+            self.accessor(bytes, indices.len(), elements)
+        }
     }
 
     /// A texture of the image at `uri`, wrapped as `wrap_s` and `wrap_t`: the one the document
@@ -311,10 +363,23 @@ impl GlbBuilder {
         }
     }
 
-    /// The GLB file's bytes. A debug build checks the document against glTF's schema first.
+    /// The GLB file's bytes: the buffer is its runs in their views' order, each from a multiple of
+    /// 4 bytes. A debug build checks the document against glTF's schema first.
     pub(crate) fn encode(mut self) -> Vec<u8> {
-        if let Some(buffer) = self.document.buffers.first_mut() {
-            buffer.byte_length = USize64::from(self.buffer.len());
+        let mut buffer = Vec::with_capacity(
+            self.runs
+                .iter()
+                .map(|run| run.bytes.len().next_multiple_of(4))
+                .sum(),
+        );
+        for (run, view) in self.runs.iter().zip(&mut self.document.buffer_views) {
+            buffer.resize(buffer.len().next_multiple_of(4), 0);
+            view.byte_offset = Some(USize64::from(buffer.len()));
+            view.byte_length = USize64::from(run.bytes.len());
+            buffer.extend_from_slice(&run.bytes);
+        }
+        if let Some(whole) = self.document.buffers.first_mut() {
+            whole.byte_length = USize64::from(buffer.len());
         }
         debug_assert_eq!(
             Self::problems(&self.document),
@@ -323,7 +388,6 @@ impl GlbBuilder {
         );
         let mut json = Json::write(&self.document).into_bytes();
         json.resize(json.len().next_multiple_of(4), b' ');
-        let mut buffer = self.buffer;
         buffer.resize(buffer.len().next_multiple_of(4), 0);
         let word = |value: usize| {
             u32::try_from(value)
@@ -367,53 +431,27 @@ impl GlbBuilder {
         self.accessor(bytes, count, elements)
     }
 
-    /// An accessor of `count` `elements`, whose bytes, `items` in turn, its own view holds, at the
-    /// buffer's end aligned to 4, as every accessor's components need.
+    /// An accessor of `count` `elements`, whose bytes, `items` in turn, end the run of their kind
+    /// from a multiple of 4 bytes, as every accessor's components and a vertex attribute's
+    /// elements need.
     fn accessor<const N: usize>(
         &mut self,
         items: impl ExactSizeIterator<Item = [u8; N]>,
         count: usize,
         elements: Elements,
     ) -> Index<Accessor> {
-        let start = self.view_start();
-        self.buffer.reserve(items.len() * N);
+        debug_assert_eq!(items.len() * N, count * elements.size(), "whole elements");
+        let view = self.view(elements);
+        let bytes = &mut self.runs[view.value()].bytes;
+        bytes.resize(bytes.len().next_multiple_of(4), 0);
+        let offset = bytes.len();
+        bytes.reserve(items.len() * N);
         for item in items {
-            self.buffer.extend_from_slice(&item);
+            bytes.extend_from_slice(&item);
         }
-        self.view(start, count, elements)
-    }
-
-    /// Where the next view starts: the buffer's end aligned to 4. The first adds the one buffer,
-    /// whose length `encode` sets.
-    fn view_start(&mut self) -> usize {
-        if self.document.buffers.is_empty() {
-            self.document.push(Buffer {
-                byte_length: USize64(0),
-                name: None,
-                uri: None,
-                extensions: None,
-                extras: Extras::default(),
-            });
-        }
-        self.buffer.resize(self.buffer.len().next_multiple_of(4), 0);
-        self.buffer.len()
-    }
-
-    /// An accessor of `count` `elements`, whose view holds the buffer from `start` to its end.
-    fn view(&mut self, start: usize, count: usize, elements: Elements) -> Index<Accessor> {
-        let view = self.document.push(View {
-            buffer: Index::new(0),
-            byte_length: USize64::from(self.buffer.len() - start),
-            byte_offset: Some(USize64::from(start)),
-            byte_stride: None,
-            name: None,
-            target: elements.target.map(Checked::Valid),
-            extensions: None,
-            extras: Extras::default(),
-        });
         self.document.push(Accessor {
             buffer_view: Some(view),
-            byte_offset: None,
+            byte_offset: (offset > 0).then(|| USize64::from(offset)),
             count: USize64::from(count),
             component_type: Checked::Valid(GenericComponentType(elements.component)),
             extensions: None,
@@ -426,6 +464,46 @@ impl GlbBuilder {
             sparse: None,
         })
     }
+
+    /// The view of `elements`' kind: the document's, or a new one of an empty run, whose place and
+    /// length `encode` sets, with its stride for vertex attributes, as glTF asks of a view that
+    /// accessors share. The first adds the one buffer.
+    fn view(&mut self, elements: Elements) -> Index<View> {
+        let kind = elements.view_kind();
+        let at = self.runs.iter().position(|run| run.kind == kind);
+        let at = at.unwrap_or_else(|| {
+            if self.document.buffers.is_empty() {
+                self.document.push(Buffer {
+                    byte_length: USize64(0),
+                    name: None,
+                    uri: None,
+                    extensions: None,
+                    extras: Extras::default(),
+                });
+            }
+            let stride = match kind {
+                ViewKind::Attributes { stride } => Some(Stride(stride)),
+                ViewKind::Indices | ViewKind::Data => None,
+            };
+            let view = self.document.push(View {
+                buffer: Index::new(0),
+                byte_length: USize64(0),
+                byte_offset: None,
+                byte_stride: stride,
+                name: None,
+                target: elements.target.map(Checked::Valid),
+                extensions: None,
+                extras: Extras::default(),
+            });
+            self.runs.push(ViewRun {
+                kind,
+                bytes: Vec::new(),
+            });
+            debug_assert_eq!(view.value(), self.runs.len() - 1, "a run is its view's");
+            view.value()
+        });
+        Index::new(u32::try_from(at).expect("a few views"))
+    }
 }
 
 #[cfg(test)]
@@ -433,15 +511,21 @@ pub(crate) mod reach_in {
     use super::*;
 
     impl GlbBuilder {
-        /// The bytes of `accessor`, as its view holds them.
+        /// The bytes of `accessor`, as its view's run holds them.
         fn bytes_of(&self, accessor: Index<Accessor>) -> &[u8] {
-            let view = self.document.accessors[accessor.value()]
-                .buffer_view
-                .expect("an accessor of a view");
-            let view = &self.document.buffer_views[view.value()];
-            let start = usize::try_from(view.byte_offset.unwrap_or_default().0).unwrap();
-            let len = usize::try_from(view.byte_length.0).unwrap();
-            &self.buffer[start..start + len]
+            let accessor = &self.document.accessors[accessor.value()];
+            let view = accessor.buffer_view.expect("an accessor of a view");
+            let start = usize::try_from(accessor.byte_offset.unwrap_or_default().0).unwrap();
+            let Checked::Valid(component) = accessor.component_type else {
+                panic!("a component type");
+            };
+            let Checked::Valid(kind) = accessor.type_ else {
+                panic!("a type");
+            };
+            let len = usize::try_from(accessor.count.0).unwrap()
+                * component.0.size()
+                * kind.multiplicity();
+            &self.runs[view.value()].bytes[start..start + len]
         }
 
         pub(crate) fn floats_of(&self, accessor: Index<Accessor>) -> Vec<f32> {
@@ -450,10 +534,23 @@ pub(crate) mod reach_in {
             words.iter().copied().map(f32::from_le_bytes).collect()
         }
 
+        /// The indices of `accessor`, of 16 or 32 bits.
         pub(crate) fn indices_of(&self, accessor: Index<Accessor>) -> Vec<u32> {
-            let (words, rest) = self.bytes_of(accessor).as_chunks::<4>();
-            assert!(rest.is_empty());
-            words.iter().copied().map(u32::from_le_bytes).collect()
+            let bytes = self.bytes_of(accessor);
+            let component = self.document.accessors[accessor.value()].component_type;
+            if matches!(
+                component,
+                Checked::Valid(GenericComponentType(ComponentType::U16))
+            ) {
+                let (words, rest) = bytes.as_chunks::<2>();
+                assert!(rest.is_empty());
+                let index = |word: &[u8; 2]| u32::from(u16::from_le_bytes(*word));
+                words.iter().map(index).collect()
+            } else {
+                let (words, rest) = bytes.as_chunks::<4>();
+                assert!(rest.is_empty());
+                words.iter().copied().map(u32::from_le_bytes).collect()
+            }
         }
 
         pub(crate) fn joints_of(&self, accessor: Index<Accessor>) -> Vec<u16> {
@@ -469,101 +566,4 @@ pub(crate) mod reach_in {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_glb_holds_its_json_and_its_buffer_each_padded_to_4_bytes() {
-        let mut glb = GlbBuilder::new();
-        let position = glb.positions(&[[1.0, 2.0, 3.0], [4.0, -5.0, 6.0]]);
-        let color = glb.colors(&[[1, 2, 3, 4]]);
-        let texture = glb.texture(
-            "../a.ktx2".to_owned(),
-            WrappingMode::ClampToEdge,
-            WrappingMode::Repeat,
-        );
-        assert_eq!(
-            [position.value(), color.value(), texture.value()],
-            [0, 1, 0]
-        );
-        assert_eq!(glb.floats_of(position), [1.0, 2.0, 3.0, 4.0, -5.0, 6.0]);
-        assert_eq!(glb.colors_of(color), [1, 2, 3, 4]);
-        let json = concat!(
-            r#"{"accessors":[{"bufferView":0,"count":2,"componentType":5126,"type":"VEC3","min":[1.0,-5.0,3.0],"max":[4.0,2.0,6.0]},"#,
-            r#"{"bufferView":1,"count":1,"componentType":5121,"type":"VEC4","normalized":true}],"#,
-            r#""asset":{"generator":"campfire-import","version":"2.0"},"buffers":[{"byteLength":28}],"#,
-            r#""bufferViews":[{"buffer":0,"byteLength":24,"byteOffset":0,"target":34962},{"buffer":0,"byteLength":4,"byteOffset":24,"target":34962}],"#,
-            r#""scene":0,"images":[{"uri":"../a.ktx2"}],"samplers":[{"wrapS":33071,"wrapT":10497}],"scenes":[{}],"#,
-            r#""textures":[{"sampler":0,"source":0}]}"#,
-        );
-        // The JSON padded with spaces to 4 bytes; the buffer, 28 bytes, needs none.
-        let padded = json.len().next_multiple_of(4);
-        let word = |value: usize| u32::try_from(value).unwrap().to_le_bytes();
-        let bytes = glb.encode();
-        assert_eq!(bytes[..4], *b"glTF");
-        assert_eq!(bytes[4..8], word(2));
-        assert_eq!(bytes[8..12], word(bytes.len()));
-        assert_eq!(bytes[12..16], word(padded));
-        assert_eq!(bytes[16..20], *b"JSON");
-        let text = &bytes[20..20 + padded];
-        assert_eq!(str::from_utf8(&text[..json.len()]).unwrap(), json);
-        assert!(text[json.len()..].iter().all(|&byte| byte == b' '));
-        assert_eq!(bytes.len(), 12 + 8 + padded + 8 + 28);
-        let bin = &bytes[20 + padded..];
-        assert_eq!(bin[..4], word(28));
-        assert_eq!(bin[4..8], *b"BIN\0");
-        assert_eq!(bin[8..12], 1.0_f32.to_le_bytes());
-        assert_eq!(bin[32..], [1, 2, 3, 4]);
-        // A model of no buffer, as one of boxes alone, holds no buffer and no BIN chunk.
-        let empty = GlbBuilder::new().encode();
-        let json =
-            r#"{"asset":{"generator":"campfire-import","version":"2.0"},"scene":0,"scenes":[{}]}"#;
-        assert_eq!(empty.len(), 12 + 8 + json.len().next_multiple_of(4));
-        assert_eq!(str::from_utf8(&empty[20..20 + json.len()]).unwrap(), json);
-    }
-
-    /// Materials of one texture share it: one of the same image and wrap is the same texture; one
-    /// of another wrap is a texture of the same image with a sampler of its own; one of another
-    /// image with that wrap shares its sampler. Three textures, two images, two samplers.
-    #[test]
-    fn each_image_sampler_and_texture_is_pushed_once() {
-        use WrappingMode::{ClampToEdge, Repeat};
-        let mut glb = GlbBuilder::new();
-        let mut texture = |uri: &str, wrap_s, wrap_t| glb.texture(uri.to_owned(), wrap_s, wrap_t);
-        let first = texture("a", Repeat, Repeat);
-        let again = texture("a", Repeat, Repeat);
-        let clamped = texture("a", ClampToEdge, Repeat);
-        let other = texture("b", ClampToEdge, Repeat);
-        assert_eq!(
-            [first, again, clamped, other].map(|texture| texture.value()),
-            [0, 0, 1, 2]
-        );
-        let document = &glb.document;
-        assert_eq!(
-            [
-                document.images.len(),
-                document.samplers.len(),
-                document.textures.len()
-            ],
-            [2, 2, 3]
-        );
-        let parts = |at: usize| {
-            let texture = &document.textures[at];
-            [texture.source.value(), texture.sampler.unwrap().value()]
-        };
-        assert_eq!([parts(0), parts(1), parts(2)], [[0, 0], [0, 1], [1, 1]]);
-    }
-
-    /// A document that breaks glTF's schema, a primitive's accessor past the last, is found.
-    #[test]
-    fn a_document_against_gltf_s_schema_is_found() {
-        let mut glb = GlbBuilder::new();
-        glb.positions(&[[0.0; 3]]);
-        assert!(GlbBuilder::problems(&glb.document).is_empty());
-        glb.document.accessors[0].buffer_view = Some(Index::new(5));
-        assert_eq!(
-            GlbBuilder::problems(&glb.document),
-            ["accessors[0].bufferView: Index out of bounds"]
-        );
-    }
-}
+mod tests;

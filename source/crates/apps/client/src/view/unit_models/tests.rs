@@ -7,13 +7,13 @@ use bevy::asset::io::{AssetSourceBuilder, AssetSourceId};
 use bevy::asset::{Asset, AssetApp, LoadState};
 use bevy::ecs::system::In;
 use bevy::ecs::world::World;
-use bevy::gltf::{Gltf, GltfPlugin};
-use bevy::mesh::MeshPlugin;
-use bevy::mesh::MeshTag;
+use bevy::gltf::{Gltf, GltfMesh, GltfPlugin};
+use bevy::mesh::{Indices, Mesh, MeshPlugin, MeshTag};
 use bevy::world_serialization::{WorldAssetRoot, WorldSerializationPlugin};
 use campfire_client_files::{
     ClientModel, ClientObjects, ClientUnits, ModelScale, ObjectLook, TeamColors,
 };
+use campfire_store::InputFile;
 use campfire_units::HeightGrid;
 use campfire_values::PackagePath;
 
@@ -75,6 +75,11 @@ fn a_model_s_meshes_take_its_paint_s_tag_and_follow_its_unit_s_team() {
 fn gltf_app(text: &str) -> App {
     let dir = Dir::default();
     dir.insert_asset_text(Path::new("model.gltf"), text);
+    app_of(dir)
+}
+
+/// An app of Bevy's glTF loader and the import's extras, whose default source is `dir`.
+fn app_of(dir: Dir) -> App {
     let reader = MemoryAssetReader { root: dir };
     let source = AssetSourceBuilder::new(move || Box::new(reader.clone()));
     let mut app = test_app::assets_with(AssetSourceId::Default, source);
@@ -113,6 +118,43 @@ fn loaded(text: &str) -> (App, Handle<Gltf>) {
     let model: Handle<Gltf> = app.world().resource::<AssetServer>().load("model.gltf");
     wait(&mut app, &model);
     (app, model)
+}
+
+#[test]
+fn bevy_s_gltf_loader_reads_the_import_s_model_each_primitive_a_mesh_of_16_bit_indices() {
+    // The tank the import's test pins: its hull's two primitives, of the textured triangle and
+    // the untextured one, each of the hull's four vertices; its turret's triangle of its four,
+    // one no triangle draws; its flash's and its skin's of three. Every index is 16 bits.
+    let fixtures = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures"));
+    let dir = Dir::default();
+    let tank = InputFile::read(&fixtures.join("tank.glb"), 1 << 14).unwrap();
+    dir.insert_asset(Path::new("tank.glb"), tank);
+    let mut app = app_of(dir);
+    let model: Handle<Gltf> = app.world().resource::<AssetServer>().load("tank.glb");
+    wait(&mut app, &model);
+    let world = app.world();
+    let model = world.resource::<Assets<Gltf>>().get(&model).unwrap();
+    let primitives = |name: &str| -> Vec<(usize, Option<usize>)> {
+        let mesh = world
+            .resource::<Assets<GltfMesh>>()
+            .get(&model.named_meshes[name]);
+        let primitives = mesh.unwrap().primitives.iter().map(|primitive| {
+            let mesh = world
+                .resource::<Assets<Mesh>>()
+                .get(&primitive.mesh)
+                .unwrap();
+            let narrow = match mesh.indices() {
+                Some(Indices::U16(indices)) => Some(indices.len()),
+                _ => None,
+            };
+            (mesh.count_vertices(), narrow)
+        });
+        primitives.collect()
+    };
+    assert_eq!(primitives("tank.hull"), [(4, Some(3)), (4, Some(3))]);
+    assert_eq!(primitives("tank.turret"), [(4, Some(3))]);
+    assert_eq!(primitives("tank.flash"), [(3, Some(3))]);
+    assert_eq!(primitives("tank.skin"), [(3, Some(3))]);
 }
 
 #[test]

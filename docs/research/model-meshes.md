@@ -1,0 +1,60 @@
+# Model meshes — research
+
+How the import stores a model's meshes, how Bevy loads them, and what mesh tools do to a mesh before a GPU draws it, for [Model meshes](../design/model-meshes.md). Facts only.
+
+## The Zero Hour import
+
+Measured on 9 December 2026 in the package an import of 22 November 2026 wrote from the Steam install of Zero Hour and Generals, each GLB's JSON and buffer read by a script: 8,351 files of 310.5 MiB, 5,673 models and 2,678 animations.
+
+| Part | MiB |
+| --- | --- |
+| JSON chunks | 127.4 |
+| Animation keys and times | 67.6 |
+| Positions | 32.8 |
+| Normals | 32.8 |
+| Texture coordinates | 26.1 |
+| Indices | 22.9 |
+| Colors, joints, weights, inverse bind matrices | 0.7 |
+
+- **The JSON.** Its accessors are 34.1 MiB, its nodes 25.3, its buffer views 23.6, its animations 18.5, its materials 12.5 and its meshes 8.7; the files hold 440,498 accessors, each with a buffer view of its own.
+- **Meshes.** 58,309 meshes of 73,900 primitives: 50,434 meshes of one primitive, 6,818 of two, and 1,057 of more. The largest mesh holds 1,592 vertices, so every index fits 16 bits, and each is written in 32.
+- **A primitive's vertices.** A mesh's primitives share its position, normal and color accessors, 2,868,025 vertices in all. Counted for each primitive, those accessors hold 10,634,846 vertices, 325.1 MiB with their other attributes, of which its triangles draw 3,435,957, 105.2 MiB; 3,423,009, 104.8 MiB, once the vertices equal in every attribute are one. The largest primitive draws 1,260 vertices in 982 triangles; 71,240 primitives draw at most 255.
+- **Unused and repeated vertices.** No triangle of its mesh draws 5,294 vertices; 13,074 repeat another of their mesh in every attribute.
+- **Triangles.** 2,001,348. None repeats an index and none has two corners at one position; 181 have three positions in a line, an `f32` cross product of exactly zero; one repeats another of its primitive in the same winding.
+- **Normals.** All 2,868,025 are of length 1 within 10⁻⁴.
+- **Vertex cache.** A cache of 32 vertices, first in first out, misses 1.791 vertices a triangle in the 54,226 primitives of at most 32 vertices, their floor, a vertex drawn once; and 1.703 in the 19,674 larger ones, whose floor is 1.698. A cache of 16 misses 1.794 and 1.710.
+- **Layers.** 307 meshes hold two blended primitives or more. In none do two of different depth biases have bounds, each of the vertices its own triangles draw, whose centres lie further apart than their biases differ.
+- **Tops.** No model's highest position is a vertex that no triangle draws.
+- **The same files, laid out again.** A script that gave each primitive accessors of the vertices it draws, welded, wrote each index in 16 bits, and one buffer view for each kind of data in a file, counted 301.5 MiB: 117.2 of JSON and 184.1 of buffers.
+- **Nodes.** Of 265,503 nodes, 76,143 write a rotation of identity and 12,691 a translation of zero.
+- **Animation keys.** Of 182,006 channels, 154,212 hold one value in every key; of 4,750,273 keys, 267,728 are a constant channel's past its first, and 654,927 more lie between two keys equal to them.
+
+## Bevy
+
+Read from `bevy_gltf` 0.20.1 and `wgpu-types` 27.
+
+- **A primitive is a mesh.** The glTF loader makes one `Mesh` for each primitive and reads each of its attribute accessors whole into it, whatever its indices draw (`loader/mod.rs`, the loop over `gltf_mesh.primitives()`), so an accessor two primitives share is loaded twice.
+- **A primitive's bounds are its position accessor's.** The loader gives each primitive's entity an `Aabb` of its position accessor's `min` and `max` (`primitive.bounding_box()`).
+- **Indices.** The loader keeps 16-bit indices as `Indices::U16` and widens 8-bit ones to 16; `wgpu::IndexFormat` is `Uint16` or `Uint32` alone.
+- **No quantized or compressed meshes.** The loader's table of extensions marks `KHR_mesh_quantization`, `EXT_meshopt_compression` and `KHR_draco_mesh_compression` unsupported.
+- **The client keeps each mesh twice.** The client loads its models with `RenderAssetUsages::all()`, in the main world for picking and on the GPU ([Unit picking](unit-picking.md)).
+
+## glTF 2.0
+
+Read on 9 December 2026 from the [specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html), version 2.0.1.
+
+- **Shared buffer views.** "When two or more vertex attribute accessors use the same `bufferView`, its `byteStride` MUST be defined", a multiple of 4; a buffer view of other data must not define one, and "the same buffer view MUST NOT be used both for vertex indices and vertex attributes".
+- **Alignment.** An accessor's offset into its view and into its buffer is a multiple of its component's size, and each element of a vertex attribute starts on a 4-byte boundary.
+- **Indices.** An indices accessor "MUST NOT contain the maximum possible value for the component type used", 65535 for 16 bits, which some graphics APIs read as a primitive restart.
+- **Degenerate triangles.** "Mesh geometry SHOULD NOT contain degenerate lines or triangles."
+
+## Mesh tools
+
+Read on 9 December 2026.
+
+- **meshoptimizer's order.** Its README gives the steps in order, "the order is important": indexing, vertex cache optimization, overdraw optimization (optional), vertex fetch optimization, vertex quantization, index filtering ([README](https://github.com/zeux/meshoptimizer/blob/master/README.md)). gltfpack, its tool for glTF files, runs them.
+- **Indexing by bits.** `meshopt_generateVertexRemap` makes its table "based on binary equivalence of the input vertices"; a comparison with a tolerance is a second function a caller asks for. glTF-Transform's `weld` merges "bitwise identical vertices" ([weld](https://gltf-transform.dev/modules/functions/functions/weld)).
+- **Degenerate by position.** "If any two vertices of a triangle result in the same position after vertex shader, the triangle is degenerate and will be skipped by the rasterizer", and `meshopt_filterIndexBuffer` removes such triangles, with a second form for deformable meshes.
+- **Vertex cache.** `meshopt_optimizeVertexCache` orders triangles for the reuse of transformed vertices: "Historically, GPUs used a small fixed-size post-transform cache (16-32 vertices)", and "Modern GPUs still perform vertex reuse, but with substantially different mechanics". Its source builds on Forsyth's Linear-Speed Vertex Cache Optimisation (2006) and Sander, Nehab and Barczak's Fast Triangle Reordering (2007): each vertex scores by its place in a simulated cache of 16 and by the count of its triangles left, from two tables "tuned to minimize the ACMR of a GPU that has a cache profile similar to NVidia and AMD"; the triangle of the highest sum of its vertices' scores among those that touch the cache is drawn next, and the first one left in input order when none touches it ([`vcacheoptimizer.cpp`](https://github.com/zeux/meshoptimizer/blob/master/src/vcacheoptimizer.cpp)). The library is under the MIT license.
+- **Vertex fetch.** `meshopt_optimizeVertexFetch` "just orders vertices in the order of use".
+- **Crates.** `meshopt-rs`, MIT, ports the library to Rust at its version 0.15, last released as 0.1.2 on 12 November 2022 ([repository](https://github.com/yzsolt/meshopt-rs)); `meshopt`, 0.6.2 of 9 October 2025, binds the C++ library ([docs.rs](https://docs.rs/crate/meshopt/0.6.2)).

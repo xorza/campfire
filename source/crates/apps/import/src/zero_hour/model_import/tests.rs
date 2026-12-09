@@ -1,5 +1,8 @@
+use std::path::Path;
+
 use campfire_client_files::{Blend, MaterialExtras, TeamPaint};
 use campfire_codec::Json;
+use campfire_store::internals::PinnedFile;
 
 use gltf_json::material::AlphaMode;
 use gltf_json::mesh::{Primitive, Semantic};
@@ -67,6 +70,17 @@ fn tank() -> ModelImport {
     } = FixtureInstall::new();
     let mut assets = ModelAssets::new(&install);
     convert("Tank", &mut assets)
+}
+
+#[test]
+fn the_clients_fixture_is_the_model_the_import_writes() {
+    // The client's test of Bevy's glTF loader reads the tank, as it depends on no import.
+    // `CAMPFIRE_BLESS=1` writes it again.
+    let fixture = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../client/tests/fixtures/tank.glb"
+    ));
+    PinnedFile::new(fixture).pin(&tank().glb.encode(), 1 << 14);
 }
 
 #[test]
