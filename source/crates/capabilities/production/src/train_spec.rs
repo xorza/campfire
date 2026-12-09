@@ -1,7 +1,7 @@
 use campfire_actions::LoadedAction;
-use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
+use campfire_declarations::BookError;
 use campfire_names::UnknownName;
-use campfire_values::{ActionId, Named, TypeScope, UnitType};
+use campfire_values::{Named, TypeScope, UnitType};
 
 use crate::train_data::TrainData;
 
@@ -14,23 +14,7 @@ pub struct TrainSpec {
     pub at_place: bool,
 }
 
-impl PerId<ActionId> for TrainSpec {
-    const SCRIPTS_ONLY: bool = false;
-}
-
 impl TrainSpec {
-    /// What each train makes: a unit type of its package; an error for one it does not have.
-    pub fn book(cx: &BookCx<'_>) -> Result<ById<ActionId, Self>, BookError> {
-        let mut book = ByIdBuilder::default();
-        for action in LoadedAction::all(cx)? {
-            let spec = Self::of(&action, |scope, name| cx.type_named(scope, name))?;
-            if let Some(spec) = spec {
-                book.set(action.action, spec);
-            }
-        }
-        Ok(book.build())
-    }
-
     /// What `action` trains, its unit type by `unit_type`'s lookup of a name in a scope, when it
     /// is a train; an error for a unit type of its package that is none.
     pub(crate) fn of(

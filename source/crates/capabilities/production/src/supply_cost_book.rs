@@ -5,9 +5,9 @@ use campfire_declarations::{Book, BookCx, BookError, ById, ByIdBuilder};
 use campfire_names::MatchNames;
 use campfire_values::{ActionId, NameId, UnitType};
 
+use crate::queued_spec::QueuedSpec;
 use crate::supply_data::SupplyData;
 use crate::train_queue::TrainQueue;
-use crate::train_spec::TrainSpec;
 
 /// What each unit type uses and gives of supply, and what the unit each train makes uses, by
 /// the train's action: the one rule by which every count of supply reads a unit. Package data,
@@ -39,10 +39,13 @@ pub struct SupplyUnit<'a> {
 }
 
 impl SupplyCostBook {
-    /// The costs of `types`, and of `trains`.
-    pub fn new(types: ById<UnitType, SupplyData>, trains: &ById<ActionId, TrainSpec>) -> Self {
+    /// The costs of `types`, and of the trains among `queued`.
+    pub fn new(types: ById<UnitType, SupplyData>, queued: &ById<ActionId, QueuedSpec>) -> Self {
         let mut costs = Vec::new();
-        for (action, train) in trains {
+        for (action, queued) in queued {
+            let Some(train) = queued.train() else {
+                continue;
+            };
             costs.resize(action.index() + 1, 0);
             costs[action.index()] = types.get(train.unit_type).map_or(0, |supply| supply.cost);
         }
@@ -112,7 +115,7 @@ impl SupplyCostBook {
         }
         Ok(Self::new(
             supplies.build(),
-            cx.book::<ById<ActionId, TrainSpec>>()?,
+            cx.book::<ById<ActionId, QueuedSpec>>()?,
         ))
     }
 }

@@ -12,7 +12,7 @@ use campfire_math::Vec3;
 use campfire_names::TagNames;
 use campfire_production::internals::TestBuild;
 use campfire_production::{
-    BuildStart, NewBuild, Production, QueuePace, Queued, RallyTarget, SiteStart, Style,
+    BuildStart, NewBuild, Production, QueuePace, Queued, RallyTarget, SiteStart, Style, TrainSpec,
 };
 use campfire_sim::{Capability, IdAllocator, UnitDues};
 use campfire_stats::{TypeUpgrade, TypeUpgrades};
@@ -66,7 +66,7 @@ fn a_look_lays_its_buttons_at_its_places_and_one_of_none_its_trains_in_slot_orde
     let books = MakingBooks {
         actions: world.resource::<ActionBook>(),
         builds: world.resource::<BuildBook>(),
-        researches: world.resource::<ById<ActionId, ResearchSpec>>(),
+        queued: world.resource::<ById<ActionId, QueuedSpec>>(),
         sales: &sales,
     };
     let kind = SlotKind::new(0);
@@ -699,22 +699,16 @@ fn a_cast_shows_while_its_when_passes_and_dims_while_it_cools() {
 fn a_train_at_a_place_is_dimmed_while_no_place_is_free_of_units_and_queued_trains() {
     // A train at a place, action 0, and one at the exit, action 1; two places, one held by a unit.
     let at_place = ActionId::new(0);
-    let mut trains = ByIdBuilder::default();
-    trains.set(
-        at_place,
-        TrainSpec {
-            unit_type: UnitType::new(1),
-            at_place: true,
-        },
-    );
-    trains.set(
-        ActionId::new(1),
-        TrainSpec {
-            unit_type: UnitType::new(2),
-            at_place: false,
-        },
-    );
-    let trains = trains.build();
+    let train = |unit_type, at_place| {
+        QueuedSpec::Train(TrainSpec {
+            unit_type: UnitType::new(unit_type),
+            at_place,
+        })
+    };
+    let mut made = ByIdBuilder::default();
+    made.set(at_place, train(1, true));
+    made.set(ActionId::new(1), train(2, false));
+    let made = made.build();
     let held = HeldPlaces::of([Some(IdAllocator::default().allocate()), None]);
     let queued = |count: usize| {
         let mut queue = TrainQueue::default();
@@ -745,7 +739,7 @@ fn a_train_at_a_place_is_dimmed_while_no_place_is_free_of_units_and_queued_train
         key: None,
     };
     let has_place =
-        |action, queue: &TrainQueue| button(action).has_place(&trains, Some(&held), Some(queue));
+        |action, queue: &TrainQueue| button(action).has_place(&made, Some(&held), Some(queue));
     // One place free: pressed with an empty queue, dimmed once a train at a place waits for it;
     // a train at the exit needs none.
     assert!(has_place(at_place, &queued(0)));

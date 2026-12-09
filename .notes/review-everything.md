@@ -1785,6 +1785,9 @@ impl PerId<ActionId> for QueuedSpec { const SCRIPTS_ONLY: bool = false; }
 impl QueuedSpec {
     /// One entry for each action with a `train` or a `research` section, from one walk of `LoadedAction::all`.
     pub fn book(cx: &BookCx<'_>) -> Result<ById<ActionId, Self>, BookError>;
+    /// One action's entry, by `TrainSpec::of` then `ResearchSpec::of`; the book's walk and a test's load call it.
+    pub(crate) fn of(action: &LoadedAction<'_>, unit_type: impl Fn(TypeScope, &str) -> Option<UnitType>,
+        modifiers: Option<&ModifierBook>) -> Result<Option<Self>, BookError>;
     pub const fn train(self) -> Option<TrainSpec>;
     pub const fn research(self) -> Option<ResearchSpec>;
     pub const fn takes_place(self) -> bool;        // a train made at a place of its producer
@@ -1799,9 +1802,14 @@ and every reader matches on it; `TrainQueue::check` asks `book.get(action).is_so
 ```rust
 /// A trained unit's way out of its producer; it holds the associated functions `Trains` holds for it today.
 #[derive(Debug)]
-pub(crate) struct TrainExit;    // leave, leave_at, exit_spawn, bud_spawn, send_on, rally_point: signatures unchanged
+pub(crate) struct TrainExit;    // free_units, leave, leave_at, exit_spawn, bud_spawn, spawn_at, send_on,
+                                // gather_at_rally, rally_point: signatures unchanged
+impl Trains { fn make(world: &mut World, trainer: StableId, entity: Entity, spec: TrainSpec) -> Option<Tick>; }
+impl ProducerSpec { pub(crate) fn of_unit(world: &World, entity: Entity) -> Option<&Self>; }
 ```
-`Trains` keeps the start and the finish of a train; `KeptSpawns` calls `TrainExit` for a spawn's way out.
+`Trains` keeps the start and the finish of a train, `make` the finish of one train: none once its unit is made, else
+the tick its queue is due again; `KeptSpawns` calls `TrainExit` for a spawn's way out. `ProducerSpec::of_unit` is the
+one read of a unit's production by its type, which each restore check and the door took by two lookups.
 
 ##### Doors, HeldPlaces, SlowedKinds (R1 R6)
 `capabilities/production/src/doors.rs`, `held_places.rs`, `power_speed/mod.rs`
@@ -1812,7 +1820,8 @@ impl HeldPlaces { pub(crate) fn release(&mut self, place: u8, unit: StableId) ->
 struct SlowedKinds { train: bool, research: bool, build: bool }
 ```
 `pass` returns `Some(open_at)` only when `open_at > now`, so a queue is never due again in the tick it asks.
-`release` reads by `get_mut` and is `false` for a place its producer lacks. `SlowedKinds` casts no discriminant.
+`release` reads by `get_mut` and is `false` for a place its producer lacks, and `MadeAt::check` refuses a place its
+standing producer lacks. `SlowedKinds` casts no discriminant.
 
 ##### Tracks (R1)
 `capabilities/progression/src/track_book.rs`, `error.rs`
@@ -5513,6 +5522,7 @@ Trains::start_trains::<F> → per ordered unit: ById<ActionId, QueuedSpec>::get 
 Trains::finish_trains(world) → per due producer, while TrainQueue::done(now): match QueuedSpec
 ├─ Train(spec)    → HeldPlaces::free -> Option<u8>; Doors::pass -> Option<Tick>; TrainExit::leave [alloc: one entity]
 └─ Research(spec) → Trains::give(world, entity, producer, spec)
+   (the train's arm is Trains::make -> Option<Tick>, the tick its queue is due again while it waits)
 
 ViewColumn::begin for ProductionColumn → one query of the players: copies PlayerSupply and PlayerPower; false
 ProductionColumn::queue(unit) → the row's ActionIds → QueuedSpec::train → unit type names; a research is skipped
@@ -6807,14 +6817,8 @@ governs, as the batch's own item says.
   rollback and a match's teardown, the reason 02-engine-core.md, *Spawn reactions run on the spawner's path* refuses
   them for a spawn; an entity event as `RidersCalledOut`, whose observers take no `&mut World`
   (`bevy_ecs-0.20.1/src/observer/distributed_storage.rs:474`) and run in no stated order.
-- **What a queue holds is one book of a sum type.** `ById<ActionId, QueuedSpec>` replaces the two books that readers
-  probed in turn, and `unit.queue` lists the trains' unit types and skips a research, as
-  `docs/design/06-script-api-reference.md` already says. Refused: the resolved spec stored in `Queued`, a copy of
-  package data in state; the action's kind read from `ActionBook` before the spec, two lookups for one fact.
-- **A door that opens at once lets its unit through.** `Doors::pass` answers `None` when the door it opened is open at
-  `now`. Refused: a load error for times of 0, which refuses a door that data may mean. Source: `OpenedDoor::phase`
-  at `capabilities/production/src/doors.rs:48-59`, which already calls a door open in the tick its `left` names.
-- **A restore's check states what the code expects.** `HeldPlaces::release` takes any place; `PlayerExperience` and
+- **A restore's check states what the code expects.** `HeldPlaces::release` takes any place, and `MadeAt::check`
+  holds a unit's place to its producer's, as the airfields index it too; `PlayerExperience` and
   `Experience` check that they hold their tracks whole and the points part beside them; a queue's and a site's `paid`
   equal the book's cost. Refused: `paid` dropped for a read of the book at a cancel, which contradicts production.md,
   *A train pays at once* and would refund a later cost. Source: 02-engine-core.md, *A hook skips a restore's rules*.
@@ -6851,11 +6855,6 @@ governs, as the batch's own item says.
   making units the old one paid for; no change, which loses the money. Source: the reference's
   `ProductionUpdate::onDie` and `Object::defect`, which cancel and refund the whole queue; games.md, *A gain stops at
   the most an amount holds*; production.md, *No refund is lost* stays the cancel's rule, which a player can repeat.
-- **A worker delivers what it carries before it gathers another resource.** A load keeps its resource;
-  an order to a node of another one first sets out for a drop-off. Today the order drops the load
-  (`capabilities/production/src/gather_loop/gather_view.rs:525-533`), which no decision records. Alternatives: the
-  load dropped at the order, today's and as StarCraft II does, *unverified*, written down as its decision; a gather
-  order refused while the worker carries another resource.
 
 #### The mode and the capabilities facade
 
@@ -7396,68 +7395,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 3: The queue's closed set and production's restored state
-
-Area: Production, progression and orders. Removes: R1, R2, R3, R6, R9.
-
-Files: `capabilities/production/src/{queued_spec,train_spec,research_spec,trains,train_exit,research_check}.rs`,
-`capabilities/production/src/{production_books,held_places,production_column,supply_cost_book,lib,doors}.rs`,
-`capabilities/production/src/{made_at,train_queue,site,kept_spawns}.rs`, `power_speed/{mod,tests}.rs`,
-`gather_loop/{mod,gather_view}.rs`, `capabilities/capabilities/tests/{production/*.rs,scripts/script_facts.rs}`
-Needs: nothing
-Ends three panics a script, a package and a snapshot reach in a server, and the lookups that tell a queue's kinds
-apart; second, as each is a crash of the match.
-- [ ] `capabilities/production/src/production_column.rs:219`, `:347-351`. **Bug, verified.** `fill_row` copies every
-  queued action and `queue` resolves each with `column.trains.get(action).expect("a queue holds trains")`, while a
-  queue holds researches too (`trains.rs:72`): the first read of `unit.queue` on a producer with a research panics.
-  Target: the column's `queued: ById<ActionId, QueuedSpec>`; `queue` maps `QueuedSpec::train` and skips a research.
-  Test: in `script_facts.rs` beside `:192`, a queue of a grunt's train, a research and a grunt's train reads
-  `["grunt", "grunt"]`.
-- [ ] `capabilities/production/src/trains.rs:308-348`, `:401-405`, `:771-777`, `held_places.rs:44`, `:51`,
-  `production_books.rs:26-27`, `lib.rs:285-286`. A queue's two kinds are told apart by which of two books answers,
-  with two `expect`s for the other. Target: `QueuedSpec` and its book, matched by `finish_trains`, `Trains::give`,
-  `HeldPlaces::admits`, `ResearchCheck`, `SupplyCostBook::new` and `TrainQueue::check`; `trains.rs` splits as LAYOUT
-  says. Test: `QueuedSpec::book` over a train, a research and a cast gives `Train`, `Research` and no entry;
-  `TrainQueue::check` is false for an entry whose action is the cast.
-- [ ] `capabilities/production/src/doors.rs:116-130`. **Bug, verified.** `pass` on a closed door always returns
-  `Some(door.open_at)`; with an opening time of 0 that is `now`, the queue is due again next tick, and with open and
-  closing times that sum to at most 1 tick the door is closed by then and opens again, for ever; `doors_data.rs:11-16`
-  and the importer take zeros. Target: `Doors::pass` of DATA. Test: on a closed door with all three times
-  `Ticks::ZERO`, `pass(0, Tick::new(5), times)` is `None` and the door's `left` is `Tick::new(5)`; with an opening of
-  2 ticks it is `Some(Tick::new(7))`; a producer of such doors spawns a train of no time in the tick it is ordered.
-- [ ] `capabilities/production/src/made_at.rs:60`, `held_places.rs:75-76`. **Bug, verified.** `MadeAt::check` accepts
-  any place and `release` indexes `self.0[usize::from(place)]`, so a snapshot's unit of a place its producer lacks
-  panics the match as it dies. Target: `HeldPlaces::release` by `get_mut`. Test: for two places, `release(2, unit)`
-  is `false` and both stay; a restored unit with `MadeAt { place: 9 }` of that producer dies and the match runs on.
-- [ ] `capabilities/production/src/train_queue.rs:232-235`, `site.rs:164-168`. `paid` is a copy of
-  `action.resource_cost(rank)` that the check holds only to a known resource and an amount from 0, so a snapshot's
-  cancel refunds what it likes. Target: `TrainQueue::check` compares each entry's run, and `Site::check` its `paid`,
-  with the book's cost at the entry's rank. Test: with a cost of 30 gold, a queue whose entry paid `[gold 1]` fails
-  the check and one that paid `[gold 30]` passes; the same two for a site.
-- [ ] `capabilities/production/src/trains.rs:131`. **(suspected)** The research check's `Query<Queues>` has no
-  `Allow<Disabled>`, unlike `OwnedUnits.queues` at `holdings.rs:89`, so a research queued by a producer that rides
-  would be queued twice; no type that rides and researches is known. First the test: a producer with a queued player
-  research becomes a rider; a second producer's order of that research queues nothing and pays nothing. Target: the
-  filter of `holdings.rs:89` on that query.
-- [ ] `capabilities/production/src/gather_loop/gather_view.rs:525-533`,
-  `capabilities/production/src/gather_loop/mod.rs:117-118`. A worker that carries one resource and is ordered to a
-  node of another loses its load at the order: `resolve` keeps a load only of the ordered gather's resource and
-  the loop writes what `resolve` kept. No test shows it and no decision records it. Target, by *A worker delivers
-  what it carries before it gathers another resource*: `resolve` keeps every load and gives
-  `GatherStep::ToDropOff { drop_off: None }` for it, whose drop-off is sought by the load's own resource, as
-  `gather_view.rs:307` and `:433` already ask. Test: a worker with a gold and a wood gather that carries 3 gold is
-  ordered to a wood node; its player's gold rises by 3 before the first wood.
-- [ ] `capabilities/production/src/gather_loop/mod.rs:393-413`, `capabilities/production/src/gatherer.rs:142`.
-  **(suspected)** `collect` adds to the carried amount under the gather's resource, and only a `debug_assert_eq!`
-  holds that the load is of that resource; the restore check bounds the load's resource index alone, so a
-  snapshot of a worker at a node with a load of another resource would turn one resource into another in a
-  release. First the test: such a snapshot, restored and stepped. Target, if it does: `GatherView::step` gives
-
-  `Step::Deliver` for a load of another resource before a take.
-- [ ] `capabilities/production/src/power_speed/mod.rs:50`, `:63`, `power_speed/tests.rs:7`. A set of three kinds is a
-  `u8` built with `1 << kind as u8`, and the test's fixture is named `zero_hour`, a game's name in a capability.
-  Target: `SlowedKinds`; the fixture is named `halved_when_short`. Test: the existing ones pass.
 
 ## Batch 4: Checked counts
 
@@ -10681,7 +10618,7 @@ Area: Production, progression and orders. Removes: R4, R5, R7.
 
 Files: `capabilities/production/src/{production_column,supply_cost_book,lib}.rs`,
 `capabilities/capabilities/tests/production/supply.rs`, `docs/design/04-capabilities/production.md`
-Needs: Batch 3 (The queue's closed set and production's restored state)
+Needs: nothing
 Leaves `Holdings` the one counter of supply; after the batch that changes the same column.
 - [ ] `capabilities/production/src/production_column.rs:171-184`, `:245-260`, `:304-324`,
   `supply_cost_book.rs:18-20`, `:59`. Supply is counted by `Holdings`, written to `PlayerSupply`, and counted again
@@ -10715,7 +10652,7 @@ Area: Production, progression and orders. Removes: R8, R9.
 
 Files: every file of `capabilities/production/src/` and `capabilities/progression/src/` that moves,
 `capabilities/capabilities/tests/orders/*.rs`
-Needs: Batch 3 (The queue's closed set and production's restored state); Batch 13 (Progression's totals and restored state); Batch 28 (A unit leaves by one door); Batch 51 (An order is announced where it is given); Batch 97 (Every capability reports its dropped orders); Batch 98 (Supply has one count); Batch 99 (Lengths are distances)
+Needs: Batch 13 (Progression's totals and restored state); Batch 28 (A unit leaves by one door); Batch 51 (An order is announced where it is given); Batch 97 (Every capability reports its dropped orders); Batch 98 (Supply has one count); Batch 99 (Lengths are distances)
 Moves files only, so it stands last and conflicts with nothing.
 - [ ] `capabilities/production/src/lib.rs` (698 lines, 240 of them test helpers) and its 77 flat modules. The root
   holds the module's type, which nine modules name back, and no directory shows the four concepts the design names.
@@ -11431,6 +11368,24 @@ Moves and renames alone, last so no other batch edits a file that moves.
   one walk is faster for a dense type and a sparse one, 28 % and 49 %, so it needs no share and no sort. Measured in
   the test build, not by a bench build: the case `integration/state_hash/all_3v3` is added for the release's figure,
   in place of `3v3_wave` with two routes ([State hash walk](../docs/research/state-hash-walk.md)).
+
+- **Batch 3, a unit's place past its producer's** (`capabilities/production/src/{made_at,held_places}.rs`). Built:
+  `HeldPlaces::release` by `get_mut`, as the target, and `MadeAt::check`, which refuses a restored unit whose place
+  its standing producer lacks, in place of the target's unit that dies and lets the match run on: the airfields
+  index a type's places by the same place (`capabilities/airfields/src/sorties.rs:159`, `:524`), so a release that
+  alone forgives it moves the panic there.
+- **Batch 3, a load of another resource at a node** (`capabilities/production/src/gather_loop/gather_view.rs`).
+  Built: `GatherView::step` sends a worker bound for a node, or waiting at one, to a drop-off of its load's resource
+  by `haul`, and ends the windup of one that gathers by `Step::Interrupt`, in place of the target's `Step::Deliver`
+  before a take: `Deliver` is the step that joins a load at a drop-off the worker reached, and this worker has yet to
+  walk to one. The suspected bug was not shown by a test before the fix: by the code, a debug build stopped on the
+  assert and a release counted the load as the gather's resource.
+- **Batch 3, the queue's reads** (`capabilities/production/src/trains.rs`). Beside the target: `start_trains` reads
+  the ordered slot by `ActionSlots::slot` where it read `learned` with an `expect`, which an order of a research not
+  learned reached, and `StartChecks.queues` takes the same `Allow<Disabled>` as the order's query, as the suspected
+  double research of a riding producer was real. The test of `unit.queue` is in
+  `session/runner/tests/mode/production.rs`, which runs a script on a queue; `script_facts.rs` reads a script's text
+  alone.
 
 ## Declined
 

@@ -15,7 +15,8 @@ pub(crate) enum Step {
     Stand,
     /// Its loop ends.
     Stop,
-    /// Its windup ends with nothing taken, as a tag blocks its `use` group, and its node frees.
+    /// Its windup ends with nothing taken, as a tag blocks its `use` group or it carries another
+    /// resource than its gather's, and its node frees.
     Interrupt(Entity),
     /// It goes on to this node.
     Retarget(NodeAt),

@@ -123,8 +123,7 @@ book areas ById<UnitType, AreaSpec>
 book production ById<UnitType, SellSpec>
 book production ById<UnitType, ProducerSpec>
 book production ById<UnitType, SpawnSpec>
-book production ById<ActionId, TrainSpec>
-book production ById<ActionId, ResearchSpec>
+book production ById<ActionId, QueuedSpec>
 book production ById<ActionId, GatherSpec>
 book production RequirementBook
 book production SupplyCostBook

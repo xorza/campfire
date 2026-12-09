@@ -76,9 +76,10 @@ impl GatherLoop {
 
     /// Checks each gather order that applied since the last run, in Inputs, after the orders
     /// apply, and each a rally gave a trained unit: one aimed at a node its gather gathers goes
-    /// to it, first to a drop-off with a load of its resource, and drops a load of another; one
-    /// aimed at a drop-off of its player that takes its load returns the load, then goes back to
-    /// the node it gathered last; any other ends.
+    /// to it, first to a drop-off with a load, of its resource or another
+    /// (04-capabilities/production.md, A worker delivers what it carries before it gathers another
+    /// resource); one aimed at a drop-off of its player that takes its load returns the load,
+    /// then goes back to the node it gathered last; any other ends. Its load stays either way.
     pub(crate) fn check_gathers(
         mut parts: ParamSet<
             '_,
@@ -105,17 +106,11 @@ impl GatherLoop {
             }
         }
         let mut gatherers = parts.p1();
-        for &CheckedGather {
-            entity,
-            order,
-            load,
-        } in &*checked
-        {
+        for &CheckedGather { entity, order } in &*checked {
             let (&id, mut gatherer) = gatherers
                 .get_mut(entity)
                 .expect("a gatherer read this tick");
             gatherer.set(order, &mut UnitDues::new(&mut index, id, entity));
-            gatherer.carry(load);
         }
     }
 
@@ -396,7 +391,7 @@ impl GatherLoop {
             .map_or(0, |load| {
                 debug_assert_eq!(
                     load.resource, spec.resource,
-                    "a worker gathers what it carries"
+                    "a load of another resource is delivered before a take"
                 );
                 load.amount
             });

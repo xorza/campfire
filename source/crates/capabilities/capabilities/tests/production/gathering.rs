@@ -2,13 +2,14 @@ use std::num::{NonZeroI64, NonZeroU32};
 
 use bevy_ecs::system::SystemState;
 
-use campfire_actions::ActionBook;
+use campfire_actions::{ActionBook, ActionTarget};
 use campfire_capabilities::Order;
 use campfire_declarations::ByIdBuilder;
 use campfire_geometry::{Bounds, Grid};
 use campfire_names::Filter;
 use campfire_navigation::{FlightData, Navigation, Walker};
 use campfire_orders::OrdersDirective;
+use campfire_players::PlayerResources;
 use campfire_sim::{EntityIndex, MatchRate, Position};
 use campfire_stats::Stats;
 use campfire_units::{GroundPoint, MapBook};
@@ -144,6 +145,57 @@ impl Mine {
             .team(Team::new(2))
             .parts(Node::new(amount))
             .place(game)
+    }
+}
+
+/// Wood in a mine's match: its resource, a gather of it, and the type of the trees it is
+/// gathered at.
+#[derive(Debug, Clone, Copy)]
+struct Wood {
+    resource: ResourceId,
+    gather: ActionId,
+    tree: UnitType,
+}
+
+impl Wood {
+    /// Adds wood to the match of `mine`: a second resource, of which player 0 holds none; trees,
+    /// nodes of it of a mineral's body; the hall, which takes it beside gold; and a gather of it
+    /// that goes as the mine's gather of gold does.
+    fn place(game: &mut Match, shop: Shop, mine: Mine) -> Self {
+        let resource = ResourceId::new(1);
+        let player = game.player_entity(PlayerSlot::new(0)).unwrap();
+        game.entity_mut(player).insert(PlayerResources::new(2));
+        let tree = Units::load_type(game, TypeScope::Mode, "tree", &UnitTypeCore::default());
+        let mut nodes = NodeBook::default();
+        for (unit_type, resource) in [(mine.mineral, shop.gold), (tree, resource)] {
+            let node = NodeSpec {
+                resource,
+                empty: EmptyNode::Goes,
+            };
+            nodes.nodes.set(unit_type, node);
+        }
+        let taken = ResourceSet::from([shop.gold, resource]);
+        nodes.drop_offs.set(shop.depot, taken);
+        game.insert_resource(nodes);
+        let spec = GatherSpec {
+            resource,
+            take: NonZeroU32::new(5).unwrap(),
+            unit: NonZeroU32::new(5).unwrap(),
+            bounce: Num::int(4),
+            deliver: Ticks::ZERO,
+        };
+        let all = Filter::of_release_relations(RelationSet::All);
+        let gather = Production::add_gather(game, spec, all, Num::ONE, Ticks::new(3));
+        let body = BodyForm::new(
+            BodyShape::box_sized([Num::int(2), Num::ONE]).unwrap(),
+            Layer::FIRST,
+        );
+        Units::give_type(game, tree, body);
+        Self {
+            resource,
+            gather,
+            tree,
+        }
     }
 }
 
@@ -561,7 +613,7 @@ fn a_load_past_what_an_amount_holds_stays_with_its_worker() {
 }
 
 #[test]
-fn a_worker_sent_to_a_drop_off_returns_its_load_then_goes_back_and_drops_another_resource() {
+fn a_worker_sent_to_a_drop_off_returns_its_load_then_goes_back_and_keeps_one_none_takes() {
     // A worker that gathered the mineral carries 5 when its loop is cut by a move. Sent to the
     // hall, in range, it delivers at once and goes back to the mineral it gathered last, 1.5 m
     // off, though a free one spans x 1.5 to 3.5 at z 4, 1 m off and within 4 m of it.
@@ -590,16 +642,119 @@ fn a_worker_sent_to_a_drop_off_returns_its_load_then_goes_back_and_drops_another
     assert_eq!(game.part::<Node>(nearer).holder(), None);
     assert_eq!(game.part::<Gatherer>(worker).load(), None);
 
-    // A load of another resource, sent to gather gold, is dropped.
-    let wood = ResourceId::new(1);
+    // A load no drop-off of its player takes, sent to gather gold, stays with its worker, which
+    // stands with it and takes no gold.
+    let stray = Load {
+        resource: ResourceId::new(1),
+        amount: 3,
+    };
     let mut gatherer = game.part_mut::<Gatherer>(worker);
     gatherer.set_unindexed(None);
-    gatherer.carry(Some(Load {
-        resource: wood,
-        amount: 3,
-    }));
+    gatherer.carry(Some(stray));
     Production::gather_at(&mut game, &[worker], node);
-    assert_eq!(game.part::<Gatherer>(worker).load(), None);
+    for _ in 0..4 {
+        game.step();
+    }
+    assert_eq!(game.part::<Gatherer>(worker).load(), Some(stray));
+    assert_eq!(
+        Production::gather_step(&game, worker),
+        Some(GatherStep::ToDropOff { drop_off: None })
+    );
+    assert_eq!(
+        (shop.gold(&game), game.part::<Node>(node).holder()),
+        (10, None)
+    );
+}
+
+#[test]
+fn a_worker_delivers_a_load_of_another_resource_before_it_gathers() {
+    // The hall spans z −1 to 1 at the origin, a tree of 100 wood z 5.5 to 6.5 at (0, 6); a worker
+    // of a gather of gold and one of wood, at (0.5, 3) with 3 gold, is ordered to the tree in
+    // tick 0, which walks it to the hall's reach, z = 2. Tick 1 delivers the 3 gold and walks
+    // back; tick 3 takes the tree, tick 6 carries 5 wood, and tick 8 delivers them: no gold became
+    // wood, and none was lost (04-capabilities/production.md, A worker delivers what it carries
+    // before it gathers another resource).
+    let Mining {
+        mut game,
+        shop,
+        mine,
+    } = Mining::new();
+    let wood = Wood::place(&mut game, shop, mine);
+    let hall = shop.hall(&mut game, halves(0, 0));
+    let tree = Spawn::of(wood.tree, halves(0, 12))
+        .team(Team::new(2))
+        .parts(Node::new(100))
+        .place(&mut game);
+    let learned = Rank::new(1);
+    let gathers = [mine.gather, wood.gather].map(|gather| (gather, SlotKind::new(0), learned));
+    let parts = (
+        Owner::new(PlayerSlot::new(0)),
+        TimedSlots::new(ActionSlots::new(gathers)),
+    );
+    let worker = Spawn::of(mine.worker, halves(1, 6))
+        .parts(parts)
+        .place(&mut game);
+    let gold = |amount| Load {
+        resource: shop.gold,
+        amount,
+    };
+    game.part_mut::<Gatherer>(worker).carry(Some(gold(3)));
+    let target = ActionTarget::Unit(tree);
+    let to_tree = OrdersDirective::Slot { slot: 1, target };
+    Production::tick_ordering(&mut game, 0, worker, to_tree);
+    assert_eq!(
+        (
+            game.part::<Gatherer>(worker).load(),
+            Production::gather_step(&game, worker)
+        ),
+        (
+            Some(gold(3)),
+            Some(GatherStep::ToDropOff {
+                drop_off: Some(hall)
+            })
+        )
+    );
+    // What player 0 holds of gold and of wood, and what the tree has left.
+    let seen = |game: &Match| {
+        let held = game.player_resources(PlayerSlot::new(0)).unwrap();
+        let left = game.part::<Node>(tree).amount();
+        (held.amount(shop.gold), held.amount(wood.resource), left)
+    };
+    let mut by_tick = vec![seen(&game)];
+    for tick in 1..=22 {
+        game.step();
+        by_tick.push(seen(&game));
+        // The worker took the tree again in tick 10. A load of gold it holds as its windup runs,
+        // as a restore or a slot whose gather changed leaves one, ends the windup with nothing
+        // taken in tick 12, which frees the tree; tick 13 sets out for the hall, tick 15 delivers
+        // the 2 gold, and tick 17 takes the tree again, for 5 wood in tick 20 that tick 22
+        // delivers.
+        if tick == 11 {
+            let since = Tick::new(10);
+            assert_eq!(
+                Production::gather_step(&game, worker),
+                Some(GatherStep::Gathering { since })
+            );
+            game.part_mut::<Gatherer>(worker).carry(Some(gold(2)));
+        }
+        if tick == 12 {
+            assert_eq!(
+                (
+                    game.part::<Node>(tree).holder(),
+                    game.part::<Gatherer>(worker).load(),
+                    Production::gather_step(&game, worker)
+                ),
+                (None, Some(gold(2)), Some(GatherStep::ToNode))
+            );
+        }
+    }
+    let at = |tick: usize| by_tick[tick];
+    assert_eq!([at(0), at(1)], [(0, 0, 100), (3, 0, 100)]);
+    assert_eq!([at(5), at(6)], [(3, 0, 100), (3, 0, 95)]);
+    assert_eq!([at(7), at(8)], [(3, 0, 95), (3, 5, 95)]);
+    assert_eq!([at(14), at(15)], [(3, 5, 95), (5, 5, 95)]);
+    assert_eq!([at(19), at(20)], [(5, 5, 95), (5, 5, 90)]);
+    assert_eq!([at(21), at(22)], [(5, 5, 90), (5, 10, 90)]);
 }
 
 #[test]

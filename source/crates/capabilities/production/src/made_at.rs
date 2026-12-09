@@ -3,7 +3,7 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use campfire_common::Tick;
-use campfire_sim::{SimComponent, StableId};
+use campfire_sim::{EntityIndex, SimComponent, StableId};
 use campfire_states::{Replication, SentPredicted};
 use campfire_units::UnitEntity;
 use campfire_visibility::DataKind;
@@ -56,9 +56,14 @@ impl SimComponent for MadeAt {
     const NAME: &'static str = "production.made_at";
     type Host = UnitEntity;
 
-    // Any producer and place: the producer may be gone.
-    fn check(&self, _: &World, _: Entity) -> bool {
-        true
+    // A place of its producer, which each later read of the place indexes; any place of a
+    // producer that is gone, which nothing reads.
+    fn check(&self, world: &World, _: Entity) -> bool {
+        let producer = world.resource::<EntityIndex>().get(self.producer);
+        producer.is_none_or(|producer| {
+            let held = world.get::<HeldPlaces>(producer);
+            held.is_some_and(|held| usize::from(self.place) < held.count())
+        })
     }
 }
 

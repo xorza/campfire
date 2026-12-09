@@ -20,12 +20,12 @@ use crate::mode_supply_data::ModeSupplyData;
 use crate::node::Node;
 use crate::player_power::PlayerPower;
 use crate::power_book::PowerBook;
+use crate::queued_spec::QueuedSpec;
 use crate::site::{Site, SiteProgress};
 use crate::supply::{SupplyParts, SupplySums};
 use crate::supply_book::SupplyBook;
 use crate::supply_cost_book::{SupplyCostBook, UnitSupply};
 use crate::train_queue::TrainQueue;
-use crate::train_spec::TrainSpec;
 
 /// The parts of a unit production adds to its row of the script view.
 pub(crate) type RowReads = (
@@ -43,7 +43,7 @@ pub(crate) type RowReads = (
 /// and its rows, count for, by player (04-capabilities/production.md, A rider counts for its
 /// player); the mode's supply rules and costs, by which scripts read each player's supply as the
 /// view read the match; each player's power as the view read the match, none in a mode that
-/// counts none; and the trains' unit types, by which they read a queue.
+/// counts none; and what each queued action makes, by which they read a queue.
 #[derive(Debug, Default)]
 pub struct ProductionColumn {
     rows: KeptRows<ProductionRows>,
@@ -53,7 +53,7 @@ pub struct ProductionColumn {
     players: Option<(WorldId, Powers)>,
     costs: SupplyCostBook,
     rules: Option<ModeSupplyData>,
-    trains: ById<ActionId, TrainSpec>,
+    queued: ById<ActionId, QueuedSpec>,
 }
 
 /// The riders, units that leave the world as `Disabled`, with what supply counts of each, of the
@@ -65,8 +65,8 @@ type Powers = QueryState<(&'static Player, &'static PlayerPower)>;
 
 /// A unit's row of the production column: its player, none for a unit no player owns, what it
 /// counts for, the amount it carries, the share of its site's time its progress reached, none
-/// for no site, its queue's run of the column's trains, and the amount it holds as a node, none
-/// for no node.
+/// for no site, its queue's run of the read's queued actions, and the amount it holds as a node,
+/// none for no node.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ProductionRow {
     owner: Option<PlayerSlot>,
@@ -77,8 +77,9 @@ struct ProductionRow {
     node: Option<u32>,
 }
 
-/// The rows of one read of the production column, the queued trains of all, one run for each
-/// row, and each player's sums of the rows, by slot, added as each row joins.
+/// The rows of one read of the production column, the queued actions of all, trains and
+/// researches, one run for each row, and each player's sums of the rows, by slot, added as each
+/// row joins.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct ProductionRows {
     rows: Vec<ProductionRow>,
@@ -170,9 +171,9 @@ impl ViewColumn for ProductionColumn {
 
     fn begin(&mut self, world: &World) -> bool {
         // A row holds what its unit counts for by the costs, so other costs fill every row again;
-        // it holds its queue by train, which the column's trains name at each read.
+        // it holds its queue by action, which the column's book resolves at each read.
         self.rules = world.resource::<SupplyBook>().0;
-        self.trains = world.resource::<ById<ActionId, TrainSpec>>().clone();
+        self.queued = world.resource::<ById<ActionId, QueuedSpec>>().clone();
         let costs = world.resource::<SupplyCostBook>();
         let refill = !costs.same(&self.costs);
         if refill {
@@ -209,17 +210,18 @@ impl ProductionColumn {
         Ok(site.flatten().map_or(ScriptValue::UNIT, ScriptValue::of))
     }
 
-    /// `unit.queue`: the unit types of the trains `unit` queued, by name, first the one under way;
-    /// none for no queue, or in a view with no production.
+    /// `unit.queue`: the unit types of the trains `unit` queued, by name, first the one under way,
+    /// a research it queued among them skipped; none for no queue, or in a view with no
+    /// production.
     pub(crate) fn queue(unit: &Unit) -> Checked<IdNames<UnitType>> {
         let row = unit.admit(TrainQueue::KIND)?;
         let view = unit.view();
         let queue = view.column(|column: &Self| {
-            let names = column.rows.now().queue(row).iter().map(|&action| {
-                let train = column.trains.get(action).expect("a queue holds trains");
-                ScriptText::from(view.names().name(train.unit_type))
-            });
-            names.collect()
+            let queued = column.rows.now().queue(row).iter();
+            let trains = queued.filter_map(|&action| column.queued.get(action)?.train());
+            trains
+                .map(|train| ScriptText::from(view.names().name(train.unit_type)))
+                .collect()
         });
         Ok(queue.unwrap_or_default())
     }

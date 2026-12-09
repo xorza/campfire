@@ -35,7 +35,7 @@ use crate::power_book::PowerBook;
 use crate::producer_spec::ProducerSpec;
 use crate::site::{Site, SiteProgress, SiteStart};
 use crate::spawn_spec::SpawnSpec;
-use crate::trains::Trains;
+use crate::train_exit::TrainExit;
 
 pub(crate) mod build_view;
 pub(crate) mod building_at;
@@ -58,7 +58,7 @@ impl Construction {
         let spawns = world.get_resource::<ById<UnitType, SpawnSpec>>();
         let keeps = spawns.is_some_and(|spawns| spawns.get(unit_type).is_some());
         if frees {
-            Trains::free_units(world, entity);
+            TrainExit::free_units(world, entity);
         }
         if keeps {
             KeptSpawns::send(world, entity);

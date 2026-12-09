@@ -77,10 +77,12 @@ mod production_data;
 mod production_directive;
 mod production_orders;
 mod queue_pace;
+mod queued_spec;
 mod rally;
 mod rally_target;
 mod requirement_book;
 mod requires_data;
+mod research_check;
 mod research_data;
 mod research_spec;
 mod resource_set;
@@ -96,6 +98,7 @@ mod supply_book;
 mod supply_cost_book;
 mod supply_data;
 mod train_data;
+mod train_exit;
 mod train_queue;
 mod train_spec;
 mod trained_units;
@@ -142,6 +145,7 @@ pub use crate::production_data::{PlaceData, ProductionData};
 pub use crate::production_directive::ProductionDirective;
 pub use crate::production_orders::ProductionOrders;
 pub use crate::queue_pace::QueuePace;
+pub use crate::queued_spec::QueuedSpec;
 pub use crate::rally::Rally;
 pub use crate::rally_target::RallyTarget;
 pub use crate::requirement_book::{Required, RequirementBook};
@@ -282,8 +286,7 @@ impl Module for Production {
         d.listed::<ResearchData>();
         d.listed::<BuildData>();
         d.listed::<GatherData>();
-        d.book::<ById<ActionId, TrainSpec>>(TrainSpec::book);
-        d.book::<ById<ActionId, ResearchSpec>>(ResearchSpec::book);
+        d.book::<ById<ActionId, QueuedSpec>>(QueuedSpec::book);
         d.extend::<ModifierAppliers>(ResearchSpec::applied_ways);
         d.extend::<ModifierAppliers>(PowerBook::applied_ways);
         d.book::<ById<ActionId, GatherSpec>>(GatherSpec::book);
@@ -485,6 +488,7 @@ pub mod internals {
     use crate::mode_supply_data::ModeSupplyData;
     use crate::power_book::{PowerBook, PowerRules};
     use crate::power_speed::PowerSpeed;
+    use crate::queued_spec::QueuedSpec;
     use crate::research_data::ResearchHolder;
     use crate::research_spec::ResearchSpec;
     use crate::site::SiteProgress;
@@ -519,12 +523,12 @@ pub mod internals {
                 ..TestAction::new(ActionKind::Train, Aim::None, ActionRange::Global, time)
             };
             let id = Actions::add(world, "train", action);
-            if world.contains_resource::<ById<ActionId, TrainSpec>>() {
-                let spec = TrainSpec {
+            if world.contains_resource::<ById<ActionId, QueuedSpec>>() {
+                let spec = QueuedSpec::Train(TrainSpec {
                     unit_type,
                     at_place: false,
-                };
-                ById::<ActionId, TrainSpec>::amend(world, |_, book| book.set(id, spec));
+                });
+                ById::<ActionId, QueuedSpec>::amend(world, |_, book| book.set(id, spec));
             }
             id
         }
@@ -533,16 +537,14 @@ pub mod internals {
         /// unit at a free place of its producer.
         pub fn add_train_at_place(world: &mut World, unit_type: UnitType, time: Ticks) -> ActionId {
             let id = Self::add_train(world, unit_type, time, None);
-            ById::<ActionId, TrainSpec>::amend(world, |_, book| {
+            let spec = QueuedSpec::Train(TrainSpec {
+                unit_type,
+                at_place: true,
+            });
+            ById::<ActionId, QueuedSpec>::amend(world, |_, book| {
                 let mut built = mem::take(book).reopen();
                 built.take(id);
-                built.set(
-                    id,
-                    TrainSpec {
-                        unit_type,
-                        at_place: true,
-                    },
-                );
+                built.set(id, spec);
                 *book = built.build();
             });
             id
@@ -563,8 +565,8 @@ pub mod internals {
                 ..TestAction::new(ActionKind::Research, Aim::None, ActionRange::Global, time)
             };
             let id = Actions::add(world, "research", action);
-            let spec = ResearchSpec { modifier, holder };
-            ById::<ActionId, ResearchSpec>::amend(world, |_, book| book.set(id, spec));
+            let spec = QueuedSpec::Research(ResearchSpec { modifier, holder });
+            ById::<ActionId, QueuedSpec>::amend(world, |_, book| book.set(id, spec));
             id
         }
 
@@ -573,21 +575,19 @@ pub mod internals {
         pub fn load_action(world: &mut World, loaded: &LoadedAction<'_>) {
             let action = loaded.action;
             let modifiers = world.get_resource::<ModifierBook>();
-            let research = ResearchSpec::of(loaded, modifiers).expect("a test's research resolves");
-            if let Some(spec) = research {
-                ById::<ActionId, ResearchSpec>::amend(world, |_, book| book.set(action, spec));
+            let names = world.resource::<MatchNames>();
+            let unit_type = |scope, name: &str| names.named((scope, name));
+            let queued = QueuedSpec::of(loaded, unit_type, modifiers).expect(
+                "a test's train makes a type of its package, its research gives a modifier",
+            );
+            if let Some(spec) = queued {
+                ById::<ActionId, QueuedSpec>::amend(world, |_, book| book.set(action, spec));
             }
             let resources = world.get_resource::<ResourceBook>();
             let rate = *world.resource::<MatchRate>();
             let gather = GatherSpec::of(loaded, resources, rate).expect("a test's gather resolves");
             if let Some(spec) = gather {
                 ById::<ActionId, GatherSpec>::amend(world, |_, book| book.set(action, spec));
-            }
-            let names = world.resource::<MatchNames>();
-            let train = TrainSpec::of(loaded, |scope, name| names.named((scope, name)))
-                .expect("a test's train makes a type of its package");
-            if let Some(spec) = train {
-                ById::<ActionId, TrainSpec>::amend(world, |_, book| book.set(action, spec));
             }
         }
 
@@ -634,8 +634,10 @@ pub mod internals {
             for &(unit_type, supply) in supplies {
                 types.set(unit_type, supply);
             }
-            let costs =
-                SupplyCostBook::new(types.build(), world.resource::<ById<ActionId, TrainSpec>>());
+            let costs = SupplyCostBook::new(
+                types.build(),
+                world.resource::<ById<ActionId, QueuedSpec>>(),
+            );
             costs.load_into(world);
             (SupplyBook(Some(ModeSupplyData { max }))).load_into(world);
         }

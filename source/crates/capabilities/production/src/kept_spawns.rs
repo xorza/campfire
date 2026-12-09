@@ -21,7 +21,7 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::spawn_spec::{SpawnSpec, SpawnTurn};
-use crate::trains::Trains;
+use crate::train_exit::TrainExit;
 
 /// A unit's kept spawns (04-capabilities/production.md, A building may keep spawns): the tick
 /// each that died comes back at, earliest first, and the place among its spec's unit types of the
@@ -137,12 +137,12 @@ impl KeptSpawns {
                 .expect("a leader stands")
                 .get();
             let near = Self::nearest(world, entity, place).unwrap_or(place);
-            Trains::bud_spawn(world, entity, next.unit_type, near)
+            TrainExit::bud_spawn(world, entity, next.unit_type, near)
         } else {
-            Trains::exit_spawn(world, entity, next.unit_type)
+            TrainExit::exit_spawn(world, entity, next.unit_type)
         };
         let unit = Spawner::spawn(world, exit.at, SpawnOf::new(spawner));
-        Trains::send_on(world, entity, unit, exit);
+        TrainExit::send_on(world, entity, unit, exit);
         world.get_mut::<Self>(entity).expect("its spawns").turn = next.next;
         let mut living = world
             .get_mut::<LivingSpawns>(entity)

@@ -1,8 +1,10 @@
 use bevy_ecs::entity_disabling::Disabled;
 use campfire_actions::ProgressDues;
+use campfire_declarations::ById;
 use campfire_navigation::{PathArrival, PathArrivals};
 use campfire_production::{
-    CompletedSites, Gatherer, Load, Node, ProductionRefusal, Site, SiteProgress, SiteStart,
+    CompletedSites, Gatherer, Load, Node, ProductionRefusal, QueuedSpec, ResearchHolder,
+    ResearchSpec, Site, SiteProgress, SiteStart, TrainSpec,
 };
 use campfire_script::CapabilityRefusal;
 use campfire_sim::Position;
@@ -118,6 +120,82 @@ fn on_unit_trained(ctx, unit, producer) {
             .is_empty()
     );
     assert_eq!(Mode::failures(&mut game), []);
+}
+
+#[test]
+fn a_units_queue_reads_its_trains_by_their_types_and_skips_a_research() {
+    let script = r#"
+fn on_input(ctx, player, name, value) {
+    if value == "queue" {
+        ctx.state.kind = `${ctx.all_units_tagged("grunt")[0].queue}`;
+    }
+}
+"#;
+    // A barracks of a queue of 3 trains a grunt and researches the drill, each in 1500 ms, 15
+    // ticks at 10 a second, so none ends here. Ordered a train, the research and a train, its
+    // queue reads the two trains' unit type and no name for the research, which makes none
+    // (04-capabilities/production.md, What a queue holds is one book of a sum type).
+    let mut set = mode_packages(script);
+    set.edit(
+        DATA,
+        Edit::Append(
+            "\n[actions.train_grunt]\nname = \"action-train-grunt\"\nkind = \"train\"\n\
+             targeting = \"none\"\nwindup_ms = 1500\nunit_type = \"grunt\"\n\n\
+             [actions.research_drill]\nname = \"action-research-drill\"\nkind = \"research\"\n\
+             targeting = \"none\"\nwindup_ms = 1500\nmodifier = \"drill\"\n",
+        ),
+    );
+    set.edit(
+        LOCALE,
+        Edit::Append("action-train-grunt = Grunt\naction-research-drill = Drill\n"),
+    );
+    set.edit(UNITS, Edit::Append(&stat_type("barracks", &[])));
+    set.edit(
+        UNITS,
+        Edit::Append(
+            "production = { queue = 3 }\nslots = { spell = [\"train_grunt\", \"research_drill\"] }\n",
+        ),
+    );
+    let mut game = started(&set, ScriptLimits::ROOMY).unwrap();
+    let owner = Owner::new(PlayerSlot::new(0));
+    let barracks = Spawn::named(&game, "barracks", Vec3::ZERO).parts(owner);
+    let barracks = barracks.place(&mut game);
+    let producer = game.unit_entity(barracks);
+    Mode::tick_inputs(&mut game, &[]);
+    for (slot, queued) in [
+        (0, r#"["grunt"]"#),
+        (1, r#"["grunt"]"#),
+        (0, r#"["grunt", "grunt"]"#),
+    ] {
+        ProgressDues::change(&mut game, barracks, producer, |progress, dues| {
+            progress.order(slot, ActionTarget::None, dues);
+        })
+        .unwrap();
+        Mode::tick_inputs(&mut game, &[]);
+        Mode::tick_inputs(&mut game, &[(0, input("phase", "queue"))]);
+        assert_eq!(Mode::field(&game, "kind"), StateValue::Text(queued.into()));
+    }
+    let queue = game.get::<TrainQueue>(producer).unwrap();
+    assert_eq!(queue.entries().len(), 3);
+    assert_eq!(Mode::failures(&mut game), []);
+    // The load's book holds the research and the train, by their ids, which go by name, and no
+    // other action of the mode, each a cast or an attack.
+    let grunt = Units::type_named(&game, "grunt").unwrap();
+    let drill = Stats::modifier(&game, PackageIndex::MODE, "drill").unwrap();
+    let book = game.resource::<ById<ActionId, QueuedSpec>>();
+    let held: Vec<QueuedSpec> = book.values().copied().collect();
+    let train = TrainSpec {
+        unit_type: grunt,
+        at_place: false,
+    };
+    let research = ResearchSpec {
+        modifier: drill,
+        holder: ResearchHolder::Player,
+    };
+    assert_eq!(
+        held,
+        [QueuedSpec::Research(research), QueuedSpec::Train(train)]
+    );
 }
 
 #[test]

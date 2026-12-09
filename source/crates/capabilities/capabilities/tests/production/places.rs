@@ -153,6 +153,17 @@ fn a_producer_of_places_makes_each_unit_at_a_free_one_and_its_next_waits_for_one
             place: 0
         }
     );
+    // A restored unit's place is one of its producer's two, which each read of it indexes; of a
+    // unit that holds no places it is none, and of a producer that is gone any, as nothing reads
+    // it.
+    let gone = Production::allocate_id(&mut game);
+    let entity = game.unit_entity(first);
+    let restores = |producer, place| MadeAt { producer, place }.check(&game, entity);
+    assert_eq!(
+        [(barracks, 1), (barracks, 2), (second, 0), (gone, 9)]
+            .map(|(producer, place)| restores(producer, place)),
+        [true, false, false, true]
+    );
     game.insert_parts(first, Dead);
     game.step();
     let made = places(&mut game);

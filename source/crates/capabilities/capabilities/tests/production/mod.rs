@@ -467,7 +467,12 @@ fn a_train_queue_is_state_and_restores() {
     // A queue of two trains, the first ordered at tick 0 to be done at tick 3.
     let mut game = shop_match();
     let shop = Shop::place(&mut game);
+    let gold = |amount| ResourceAmount {
+        resource: shop.gold,
+        amount,
+    };
     let train = Production::add_train(&mut game, shop.grunt, Ticks::new(3), None);
+    Production::add_train(&mut game, shop.grunt, Ticks::new(3), Some(gold(30)));
     let id = Production::allocate_id(&mut game);
     shop.producer(
         &mut game,
@@ -479,10 +484,11 @@ fn a_train_queue_is_state_and_restores() {
         queue(train, &[3, 3]),
     );
     game.step();
-    // A restore loads the match's books first: the same train.
+    // A restore loads the match's books first: the same train, and one of 30 gold after it.
     let mut restored = shop_match();
-    let restored_shop = Shop::place(&mut restored);
-    Production::add_train(&mut restored, restored_shop.grunt, Ticks::new(3), None);
+    let grunt = Shop::place(&mut restored).grunt;
+    Production::add_train(&mut restored, grunt, Ticks::new(3), None);
+    let costly = Production::add_train(&mut restored, grunt, Ticks::new(3), Some(gold(30)));
     Release::restore_into(&game, &mut restored);
     // A train of the longest time, pushed at tick 0, is done at the limit; pushed a tick later,
     // or a tick longer, it fails to decode.
@@ -512,6 +518,27 @@ fn a_train_queue_is_state_and_restores() {
     let now = restored.resource::<SimTick>().start().get();
     assert!(check(now, 3) && !check(now + 1, 3));
     assert_eq!(restored.part::<TrainQueue>(id), game.part::<TrainQueue>(id));
+    // An entry paid its action's cost at its rank, which a cancel refunds: of a train of 30 gold,
+    // one that paid the 30 holds, and one that paid 1, 31 or nothing fails.
+    let paying = |paid: &[ResourceAmount]| {
+        let mut queue = TrainQueue::default();
+        let queued = Queued {
+            action: costly,
+            rank: Rank::FIRST,
+            time: Ticks::new(3),
+            paid: u8::try_from(paid.len()).unwrap(),
+        };
+        queue.push(
+            queued,
+            paid,
+            Tick::new(0),
+            QueuePace::Own,
+            &mut UnitDues::loose(),
+        );
+        queue.check(&restored, entity)
+    };
+    assert!(paying(&[gold(30)]));
+    assert!(!paying(&[gold(1)]) && !paying(&[gold(31)]) && !paying(&[]));
 }
 
 #[test]
@@ -623,6 +650,42 @@ fn a_producers_door_opens_before_its_unit_leaves_and_closes_after_its_open_time(
         held: false,
     };
     assert!(!Doors::of([Some(early)]).check(&restored, entity));
+    // Doors of no time let a unit through in the tick it is done: a train of no time ordered in
+    // tick 0 leaves in it, where a wait for the door's tick, the same one, would never end
+    // (04-capabilities/production.md, A door that opens at once lets its unit through).
+    let mut instant = shop_match();
+    let instant_shop = Shop::place(&mut instant);
+    let mut spec = instant
+        .resource::<ById<UnitType, ProducerSpec>>()
+        .get(instant_shop.barracks)
+        .unwrap()
+        .clone();
+    spec.doors = Some(DoorTimes {
+        count: 1,
+        opening: Ticks::ZERO,
+        open: Ticks::ZERO,
+        closing: Ticks::ZERO,
+    });
+    Shop::regive(&mut instant, instant_shop.barracks, spec);
+    let train = Production::add_train(&mut instant, instant_shop.grunt, Ticks::ZERO, None);
+    let quick = Production::allocate_id(&mut instant);
+    instant_shop.producer(
+        &mut instant,
+        quick,
+        10,
+        Team::new(1),
+        None,
+        train,
+        queue(train, &[0, 0]),
+    );
+    instant.step();
+    assert_eq!(instant_shop.spawns(&mut instant).len(), 2);
+    let left = OpenedDoor {
+        open_at: Tick::new(1),
+        left: Tick::new(1),
+        held: false,
+    };
+    assert_eq!(instant.part::<Doors>(quick).get(0), Some(left));
     // Closed from time 9, the door begins to open again for a third train ordered in tick 9, done
     // at its end, time 10: its unit leaves at time 12.
     for _ in 0..5 {

@@ -45,8 +45,8 @@ use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
 use campfire_players::{PlayerRows, ResourceAmount};
 use campfire_production::{
-    BuildBook, HeadTimes, HeldPlaces, ProductionDirective, RequirementBook, ResearchHolder,
-    ResearchSpec, SellSpec, Site, SiteProgress, TrainQueue, TrainSpec,
+    BuildBook, HeadTimes, HeldPlaces, ProductionDirective, QueuedSpec, RequirementBook,
+    ResearchHolder, ResearchSpec, SellSpec, Site, SiteProgress, TrainQueue,
 };
 use campfire_sim::{EntityIndex, MatchRate, SimTick, StableId, Unpredicted};
 use campfire_stats::Modifiers;
@@ -187,12 +187,12 @@ enum Making {
 }
 
 /// The books the panel tells a train, a build and a research apart by, a build's building, and a
-/// research's modifier; and the sales.
+/// research's modifier, of what each queued action makes; and the sales.
 #[derive(Debug, Clone, Copy)]
 struct MakingBooks<'a> {
     actions: &'a ActionBook,
     builds: &'a BuildBook,
-    researches: &'a ById<ActionId, ResearchSpec>,
+    queued: &'a ById<ActionId, QueuedSpec>,
     sales: &'a ById<UnitType, SellSpec>,
 }
 
@@ -247,15 +247,14 @@ type PanelNodes<'w, 's> = (
     Single<'w, 's, Entity, With<PanelFunds<CommandPanelPlugin>>>,
 );
 
-/// The books the panel reads: production's actions, builds, researches and sales, the actions'
-/// names, production's trains, and the conflicts of the unit types' upgrades.
+/// The books the panel reads: production's actions, builds, what each queued action makes and
+/// sales, the actions' names, and the conflicts of the unit types' upgrades.
 type PanelBooks<'w> = (
     Res<'w, ActionBook>,
     Res<'w, BuildBook>,
-    Res<'w, ById<ActionId, ResearchSpec>>,
+    Res<'w, ById<ActionId, QueuedSpec>>,
     Res<'w, ById<UnitType, SellSpec>>,
     Res<'w, NameTexts<ActionId>>,
-    Res<'w, ById<ActionId, TrainSpec>>,
     Res<'w, UpgradeConflicts>,
 );
 
@@ -427,7 +426,7 @@ impl CommandPanelPlugin {
             PanelUnits<'_, '_>,
             RiderTypes<'_, '_>,
         ),
-        (book, builds, researches, sales, names, trains, conflicts): PanelBooks<'_>,
+        (book, builds, queued, sales, names, conflicts): PanelBooks<'_>,
         (looks, hovered, mut pressable): (
             Res<'_, PanelLooks>,
             Res<'_, Hovered>,
@@ -450,7 +449,7 @@ impl CommandPanelPlugin {
         let books = MakingBooks {
             actions: &book,
             builds: &builds,
-            researches: &researches,
+            queued: &queued,
             sales: &sales,
         };
         next.clear();
@@ -559,7 +558,10 @@ impl CommandPanelPlugin {
             making.held_back(&conflicts, unit_type, |spec| {
                 let queued = queue.is_some_and(|queue| {
                     let mut entries = queue.entries().iter();
-                    entries.any(|entry| researches.get(entry.action) == Some(&spec))
+                    entries.any(|entry| {
+                        let research = queued.get(entry.action).and_then(|made| made.research());
+                        research == Some(spec)
+                    })
                 });
                 queued || Making::Research(spec).done(id, player_holds, unit_holds)
             })
@@ -568,7 +570,7 @@ impl CommandPanelPlugin {
             !held_back(button)
                 && button.meets(&requirements, |held| own.holds(held))
                 && button.enabled(value(button), |costs| own.affords(costs))
-                && button.has_place(&trains, places, queue)
+                && button.has_place(&queued, places, queue)
         }));
         let mut tip = None;
         for (entity, cell) in cells.iter().filter(|_| !remade) {
@@ -786,11 +788,11 @@ impl Button {
     }
 
     /// Whether its unit, of `places` and `queue`, has a place free for its train at a place, as
-    /// `trains` says it is one; any other button needs none (04-capabilities/production.md, A train
+    /// `queued` says it is one; any other button needs none (04-capabilities/production.md, A train
     /// at a place reserves it as it queues).
     fn has_place(
         self,
-        trains: &ById<ActionId, TrainSpec>,
+        queued: &ById<ActionId, QueuedSpec>,
         places: Option<&HeldPlaces>,
         queue: Option<&TrainQueue>,
     ) -> bool {
@@ -803,7 +805,7 @@ impl Button {
             return true;
         };
         match (places, queue) {
-            (Some(places), Some(queue)) => places.admits(action, queue, trains),
+            (Some(places), Some(queue)) => places.admits(action, queue, queued),
             _ => true,
         }
     }
@@ -938,7 +940,7 @@ impl Shown {
                 let making = match books.actions.get(action)?.kind {
                     ActionKind::Train => Making::Train,
                     ActionKind::Build => Making::Build(books.builds.of(action)?.unit_type),
-                    ActionKind::Research => Making::Research(*books.researches.get(action)?),
+                    ActionKind::Research => Making::Research(books.queued.get(action)?.research()?),
                     ActionKind::Cast => Making::cast(books.actions.get(action)?.when, tags)?,
                     _ => return None,
                 };

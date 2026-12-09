@@ -1,8 +1,8 @@
 use campfire_actions::{ActionsData, LoadedAction};
-use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
+use campfire_declarations::{BookCx, BookError};
 use campfire_names::UnknownName;
 use campfire_stats::{ModifierAppliers, ModifierBook, Way};
-use campfire_values::{ActionId, ModifierId, Named};
+use campfire_values::{ModifierId, Named};
 
 use crate::research_data::{ResearchData, ResearchHolder};
 
@@ -13,24 +13,7 @@ pub struct ResearchSpec {
     pub holder: ResearchHolder,
 }
 
-impl PerId<ActionId> for ResearchSpec {
-    const SCRIPTS_ONLY: bool = false;
-}
-
 impl ResearchSpec {
-    /// What each research gives: a modifier of its package, and who holds it; an error for one it
-    /// does not have. A match with no stats holds no research, as its section needs them.
-    pub fn book(cx: &BookCx<'_>) -> Result<ById<ActionId, Self>, BookError> {
-        let modifiers = cx.book_if::<ModifierBook>()?;
-        let mut book = ByIdBuilder::default();
-        for action in LoadedAction::all(cx)? {
-            if let Some(spec) = Self::of(&action, modifiers)? {
-                book.set(action.action, spec);
-            }
-        }
-        Ok(book.build())
-    }
-
     /// What `action` gives, of the modifiers `modifiers`, when it is a research; an error for a
     /// modifier of its package it does not have.
     pub(crate) fn of(

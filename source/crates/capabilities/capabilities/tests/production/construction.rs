@@ -201,19 +201,29 @@ fn a_build_walks_into_range_pays_and_places_a_site_that_grows_to_its_life() {
             // passes, and one a bit past it fails.
             let site = game.part::<Site>(depot);
             let entity = game.unit_entity(depot);
-            let of_time = |time| {
+            let gold = |amount| ResourceAmount {
+                resource: shop.gold,
+                amount,
+            };
+            let of = |time, paid: &[ResourceAmount]| {
                 Site::new(SiteStart {
                     action: site.action(),
                     rank: site.rank(),
                     time,
                     gain: Num::ZERO,
-                    paid: &[],
+                    paid,
                     holder: None,
                 })
             };
+            let of_time = |time| of(time, &[gold(15)]);
             assert_eq!(site.time(), Num::int(4));
             assert!(of_time(Num::int(4)).check(&game, entity));
             assert!(!of_time(Num::int(5)).check(&game, entity));
+            // A site paid its build's cost, the 15 gold a cancel refunds: one that paid 1, 16 or
+            // nothing fails.
+            for paid in [&[gold(1)][..], &[gold(16)], &[]] {
+                assert!(!of(Num::int(4), paid).check(&game, entity));
+            }
             let longer = of_time(Num::int(8));
             let mut restored = SiteProgress::default();
             restored.grow(&longer, Num::int(4));

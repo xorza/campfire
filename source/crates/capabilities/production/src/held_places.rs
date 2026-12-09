@@ -5,13 +5,13 @@ use campfire_declarations::ById;
 use campfire_sim::{SimComponent, StableId};
 use campfire_states::{Replication, SentPredicted};
 use campfire_units::UnitEntity;
-use campfire_values::{ActionId, UnitType};
+use campfire_values::ActionId;
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::producer_spec::ProducerSpec;
+use crate::queued_spec::QueuedSpec;
 use crate::train_queue::TrainQueue;
-use crate::train_spec::TrainSpec;
 
 /// The unit each of a producer's places holds, by place: the unit its train made there, while it
 /// lives (04-capabilities/production.md, A jet holds a place).
@@ -25,32 +25,34 @@ impl HeldPlaces {
         Self(vec![None; count].into())
     }
 
+    /// How many places it has, held or free.
+    pub(crate) const fn count(&self) -> usize {
+        self.0.len()
+    }
+
     /// The first free place, none while each holds a unit.
     pub fn free(&self) -> Option<u8> {
         let at = self.0.iter().position(Option::is_none)?;
         Some(u8::try_from(at).expect("a producer's places fit u8"))
     }
 
-    /// Whether a train of `action` may join `queue`: one `trains` says is not at a place always,
-    /// and one at a place while a place is free of a unit and of each train at a place the queue
-    /// holds, as Zero Hour reserves a place as the train queues (04-capabilities/production.md, A
-    /// train at a place reserves it as it queues).
+    /// Whether `action` may join `queue`: one `queued` says takes no place always, and a train at
+    /// a place while a place is free of a unit and of each train at a place the queue holds, as
+    /// Zero Hour reserves a place as the train queues (04-capabilities/production.md, A train at a
+    /// place reserves it as it queues).
     pub fn admits(
         &self,
         action: ActionId,
         queue: &TrainQueue,
-        trains: &ById<ActionId, TrainSpec>,
+        queued: &ById<ActionId, QueuedSpec>,
     ) -> bool {
-        if !trains.get(action).is_some_and(|spec| spec.at_place) {
+        let takes_place = |action| queued.get(action).is_some_and(|spec| spec.takes_place());
+        if !takes_place(action) {
             return true;
         }
         let free = self.0.iter().filter(|held| held.is_none()).count();
-        let queued = queue
-            .entries()
-            .iter()
-            .filter(|queued| trains.get(queued.action).is_some_and(|spec| spec.at_place))
-            .count();
-        free > queued
+        let reserved = queue.entries().iter();
+        free > reserved.filter(|entry| takes_place(entry.action)).count()
     }
 
     /// Each place that holds a unit.
@@ -71,9 +73,12 @@ impl HeldPlaces {
         *held = Some(unit);
     }
 
-    /// Frees the place `place` of `unit`; whether it held it.
+    /// Frees the place `place` of `unit`; whether it held it, which no unit does of a place the
+    /// producer lacks, as a restored unit may name one.
     pub(crate) fn release(&mut self, place: u8, unit: StableId) -> bool {
-        let held = &mut self.0[usize::from(place)];
+        let Some(held) = self.0.get_mut(usize::from(place)) else {
+            return false;
+        };
         let holds = *held == Some(unit);
         if holds {
             *held = None;
@@ -88,11 +93,7 @@ impl SimComponent for HeldPlaces {
 
     // As many places as its type's production names.
     fn check(&self, world: &World, entity: Entity) -> bool {
-        let specs = world.resource::<ById<UnitType, ProducerSpec>>();
-        world
-            .get::<UnitType>(entity)
-            .and_then(|&unit_type| specs.get(unit_type))
-            .is_some_and(|spec| spec.places.len() == self.0.len())
+        ProducerSpec::of_unit(world, entity).is_some_and(|spec| spec.places.len() == self.0.len())
     }
 }
 
@@ -112,5 +113,27 @@ pub(crate) mod internals {
         pub fn of(holders: impl IntoIterator<Item = Option<StableId>>) -> Self {
             Self(holders.into_iter().collect())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use campfire_sim::IdAllocator;
+
+    use super::*;
+
+    #[test]
+    fn a_place_frees_only_of_the_unit_that_holds_it() {
+        let mut ids = IdAllocator::default();
+        let [first, second] = [(); 2].map(|()| ids.allocate());
+        let both = || HeldPlaces::of([Some(first), Some(second)]);
+        let mut places = both();
+        // No unit holds a place the producer lacks, the third of two, nor another unit's.
+        assert!(!places.release(2, first));
+        assert!(!places.release(1, first));
+        assert_eq!(places, both());
+        assert!(places.release(1, second));
+        assert_eq!(places, HeldPlaces::of([Some(first), None]));
+        assert_eq!((places.count(), places.free()), (2, Some(1)));
     }
 }
