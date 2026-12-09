@@ -229,7 +229,7 @@ fn stock(game: &mut Match, [drink, flash]: [ActionId; 2], might: ModifierId) -> 
         )
         .unwrap(),
     );
-    let sells = [POTION, FLASH, CHARM].map(ItemId::nth).to_vec();
+    let sells = [POTION, FLASH, CHARM].map(ItemId::new).to_vec();
     Players::spawn(game, 1, 1);
     game.player_resources_mut(PlayerSlot::new(0))
         .unwrap()
@@ -255,7 +255,7 @@ fn spawn_shop(game: &mut Match, shop_type: UnitType) -> StableId {
 
 const fn buy(item: u32, shop: StableId) -> ItemsDirective {
     ItemsDirective::Buy {
-        item: ItemId::nth(item),
+        item: ItemId::new(item),
         shop,
     }
 }
@@ -288,7 +288,7 @@ fn an_items_action_sits_in_its_slot_and_spends_its_uses_in_the_use_group() {
     let restored = |item: u32, count: u32, uses: Option<u32>| {
         let mut inventory = Inventory::new(NonZeroU8::new(3).unwrap());
         let stack = ItemStack {
-            item: ItemId::nth(item),
+            item: ItemId::new(item),
             count: NonZeroU32::new(count).unwrap(),
             uses: uses.map(|uses| NonZeroU32::new(uses).unwrap()),
         };
@@ -500,7 +500,7 @@ fn item_shop() -> ShopMatch {
             resource: gold,
             amount: cost,
         }],
-        components: components.iter().map(|&at| ItemId::nth(at)).collect(),
+        components: components.iter().map(|&at| ItemId::new(at)).collect(),
         stack: NonZeroU32::new(stack).unwrap(),
         uses: None,
         modifiers: Vec::new(),
@@ -517,7 +517,7 @@ fn item_shop() -> ShopMatch {
         ],
     )
     .unwrap();
-    let sells = [0, 1, 2].map(ItemId::nth).to_vec();
+    let sells = [0, 1, 2].map(ItemId::new).to_vec();
     book.load_into(&mut game);
     Players::spawn(&mut game, 2, 1);
     game.player_resources_mut(PlayerSlot::new(0))
@@ -529,7 +529,7 @@ fn item_shop() -> ShopMatch {
     Units::give_type(&mut game, shopper, Inventory::new(three));
     Units::give_type(&mut game, shopper, UseGroup::new(SlotKind::new(0)));
     let shop = shop_type(&mut game, sells, "allies", share("0.7"));
-    let potion = vec![ItemId::nth(2)];
+    let potion = vec![ItemId::new(2)];
     let living = shop_type(&mut game, potion, "allies:!dead", share("0.7"));
     let shop = spawn_shop(&mut game, shop);
     ShopMatch {
@@ -589,7 +589,7 @@ fn a_hero_buys_and_sells_at_its_shop_for_exactly_the_price_and_the_share() {
     let held = |game: &Match| (player_gold(game), carried(game, hero));
     // The reader: the shop sells its three in its order; the edge costs its 1000 with no blade
     // held, a potion 50, and the charm, which it does not sell, nothing.
-    let read = |game: &mut Match, item: u32| ShopRead::of(game, shop, hero, ItemId::nth(item));
+    let read = |game: &mut Match, item: u32| ShopRead::of(game, shop, hero, ItemId::new(item));
     let sold: Vec<usize> = ShopRead::items(&mut game, shop)
         .iter()
         .map(|item| item.index())
@@ -697,7 +697,7 @@ fn a_hero_buys_and_sells_at_its_shop_for_exactly_the_price_and_the_share() {
         .team(Team::new(1))
         .parts(owner)
         .place(&mut game);
-    assert!(!ShopRead::of(&mut game, shop, other, ItemId::nth(0)).served);
+    assert!(!ShopRead::of(&mut game, shop, other, ItemId::new(0)).served);
     game.player_resources_mut(PlayerSlot::new(0))
         .unwrap()
         .add(resource, 300)

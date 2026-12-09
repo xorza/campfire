@@ -194,7 +194,9 @@ impl Inventory {
             mut dues,
             group,
         } = carrier;
-        let first = unit.slots().first_of(group.kind());
+        let Some(first) = unit.slots().first_of(group.kind()) else {
+            return;
+        };
         for (at, (slot, &was)) in self.slots.iter().zip(before).enumerate() {
             let item = slot.map(|carried| carried.item);
             if item != was {
@@ -222,8 +224,8 @@ impl Inventory {
             group,
         } = carrier;
         let first = unit.slots().first_of(group.kind());
-        let Some(at) = slot
-            .checked_sub(first)
+        let Some(at) = first
+            .and_then(|first| slot.checked_sub(first))
             .filter(|&at| usize::from(at) < self.slots.len())
         else {
             return;
@@ -264,8 +266,8 @@ impl Inventory {
         if let Some(CarrierSlots {
             mut unit, group, ..
         }) = carrier
+            && let Some(first) = unit.slots().first_of(group.kind())
         {
-            let first = unit.slots().first_of(group.kind());
             unit.swap(first + from, first + to);
         }
     }

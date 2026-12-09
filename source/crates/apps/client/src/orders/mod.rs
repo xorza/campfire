@@ -145,10 +145,10 @@ impl OrdersPlugin {
         let row = |row| Self::abilities(slots, &kinds.0).zip(input.row(row));
         let abilities = row(ChordRow::Cast);
         // An item chord past the inventory's slots casts nothing.
-        let inventory = group.map(|group| {
+        let inventory = group.and_then(|group| {
             let kind = group.kind();
             let count = slots.iter().filter(|held| held.kind == kind).count();
-            (slots.first_of(kind), count)
+            Some((slots.first_of(kind)?, count))
         });
         let items = inventory.into_iter().flat_map(|(first, count)| {
             let chords = input.row(ChordRow::Items);

@@ -7310,54 +7310,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 42: Gates and bounds
-
-Area: Actions and value types. Removes: R1, R2, R6, R9.
-
-Files: `capabilities/projectiles/src/projectile.rs`, `capabilities/core/actions/src/effect_list_book.rs`,
-`capabilities/core/actions/src/checked_action.rs`, `capabilities/core/actions/src/action_slots/mod.rs`,
-`capabilities/core/actions/src/action_slots/slots_mut.rs`, `capabilities/items/src/inventory.rs`,
-`apps/client/src/orders/mod.rs`, `apps/client/src/inventory_bar.rs`, `capabilities/core/values/src/track_id.rs`,
-`capabilities/core/values/src/relations.rs`, `capabilities/core/values/src/item_id.rs`
-Needs: nothing
-What a snapshot or a caller can hand the partition is refused where it enters, for a server that restores a match.
-- [ ] `capabilities/projectiles/src/projectile.rs:261-266`. **Bug.** The restore check of `Payload::Action` binds
-  `launch` to `..`, where an area's asks `has_launch` (`capabilities/areas/src/area.rs:99-103`); a snapshot's projectile
-  of a launch past the book restores and panics at `capabilities/core/actions/src/effect_list_book.rs:177` on its first
-  hit. Target: the check adds `launch.is_none_or(|launch| lists.has_launch(launch))`, with `EffectListBook` read as the
-  area reads it; `of` takes the launch by `.get(…).expect("a launch the restore checked")`. Test: in
-  `capabilities/capabilities/tests/projectiles/mod.rs`, `a_projectile_carries_the_launch_its_delivery_belongs_to`, a
-  projectile of `LaunchId::nth(n)`, `n` the count of the book's launches, fails `check` and one of `None` passes.
-- [ ] `capabilities/core/actions/src/action_slots/mod.rs:316-319`. **(suspected)** `first_of` gives 256 for a kind after
-  the last slot of a unit of 256 slots and panics on `u8::try_from`; a caller that asks for a kind the full unit holds
-  no slot of was not found. First the test: `ActionSlots::new` of 256 slots of kind 0, then
-  `first_of(SlotKind::new(1))`. Target: `first_of -> Option<u8>`, `None` there, `Some(0)` for kind 0; the callers
-  (`capabilities/items/src/inventory.rs:197,224,267`, `apps/client/src/orders/mod.rs:151`,
-  `apps/client/src/inventory_bar.rs:113`) return or draw nothing on `None`.
-- [ ] `capabilities/core/actions/src/action_slots/mod.rs:247-312,383`. `new`, `with_empty`, `with_granted` and `grant`
-  check no limit; past it `indexed()` drops slots silently and `slots_added` panics. Target: the asserts of
-  `ActionSlots::new` and `insert`. Test: a `with_granted` of one action onto 256 slots panics with the limit's message;
-  onto 255 it holds 256 and `indexed().count() == 256`.
-- [ ] `capabilities/core/actions/src/action_slots/mod.rs:22-24,361-407`. `SlotsMut` ties `action_slots` to its three
-  children in a cycle. Target: `SlotsMut` in a file of its own, as LAYOUT gives it, with `insert`, `granted`,
-  `set_action`, `swap` as `pub(super)` on `ActionSlots`. Test: none, a move.
-- [ ] `capabilities/core/actions/src/checked_action.rs:79-85`. The circle's arm walks back 2^-24 m a turn with no bound,
-  one exact reach test a turn. Target: the box's bisection for both shapes, the `match` on the shape gone. Test: in
-  `capabilities/capabilities/tests/abilities/reach.rs`, a caster of a circle of radius 1 and one of a box of half-extent
-  1 at the origin, range 5, a point at `(30, 0, 0)`: each clamps to exactly `(6, 0, 0)`; no golden of the Zero Hour
-  check moves.
-- [ ] `capabilities/core/values/src/track_id.rs:7-9`. `TrackId` derives `Deserialize` over any `u8`, while `at` and
-  `new` assert below 32 and `TrackSet` shifts by it. Target: the checked `Deserialize`. Test: 31 reads, 32 fails with "a
-  track is below 32".
-- [ ] `capabilities/core/values/src/relations.rs:71`. `set` guards `of != other` with `debug_assert_ne!`; a release
-  build stores a pair the type's own `Deserialize` refuses. Target: `assert_ne!`. Test: `set` of a default pair removes
-  it, and `between` of a team with itself is `Friendly` with no pair held.
-- [ ] `capabilities/core/values/src/item_id.rs:34`, `capabilities/core/actions/src/effect_list_book.rs:274`. The raw
-  constructor behind `internals` is `new` on six ids and `nth` on `ItemId` and `LaunchId`; `index` is `self.0 as usize`
-  on the ids of `u8` and `u16`, where `usize::from` is lossless. Target: `new` on both, 14 call sites renamed;
-  `usize::from(self.0)` in `ModifierId`, `ResourceId`, `TrackId`, `Tag`, `DamageKind`, `UnitType`, `Team` and
-  `SlotKind`. Test: none, a rename.
-
 ## Batch 43: The pass owns the IO
 
 Area: Networking. Removes: R7.
@@ -10126,6 +10078,15 @@ Moves and renames alone, last so no other batch edits a file that moves.
   `ChainLink`, not `Walk`, `Returned` and `Link`. Why: split from their file they are visible past their module, and
   `campfire-units`, `campfire-host` and `campfire-net-link` each declare one of those names, which the rule of one
   meaning a type name refuses.
+- **Batch 42, a kind's first slot.** Built: `insert`, `granted`, `set_action` and `swap` stay private to `action_slots`,
+  whose child `slots_mut` reads them, and `swap` asserts its two slots are of one kind; `Using::of` and `Using::entry`
+  give no use for a user with no slot of its use kind, in place of the debug assert of `use_slot`. Why: a child module
+  reads its parent's private items, so `pub(super)` would open them to the whole crate; a swap across kinds would break
+  kind after kind; `using.rs` and the harness call `first_of` too, which the item's list of callers left out.
+- **Batch 42, a track's checked decode.** Built: the test reads 31 and takes `BinaryError::REFUSED` for 32, and
+  `StateRegistry::DATA_VERSION` is 109. Why: the binary format keeps no message of a refused value, and a state type's
+  layout fingerprint follows the shape of its decode, which the hand-written one changed for the three state types that
+  hold a track.
 
 ## Declined
 

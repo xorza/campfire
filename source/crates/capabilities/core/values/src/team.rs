@@ -35,7 +35,7 @@ impl NameId for Team {
     }
 
     fn index(self) -> usize {
-        self.0 as usize
+        usize::from(self.0)
     }
 }
 

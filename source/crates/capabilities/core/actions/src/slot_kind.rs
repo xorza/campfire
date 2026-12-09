@@ -23,7 +23,7 @@ impl NameId for SlotKind {
     }
 
     fn index(self) -> usize {
-        self.0 as usize
+        usize::from(self.0)
     }
 }
 

@@ -110,7 +110,7 @@ impl InventoryBarPlugin {
     ) {
         let avatar = own.avatar();
         let carrier = avatar.and_then(|avatar| carriers.get(avatar.entity).ok());
-        let first = carrier.and_then(|(_, group, _, held)| Some(held?.first_of(group?.kind())));
+        let first = carrier.and_then(|(_, group, _, held)| held?.first_of(group?.kind()));
         let clock = BarClock {
             now: tick.start(),
             hz: rate.hz().get(),
@@ -244,7 +244,7 @@ mod tests {
             line
         };
         let potions = ItemStack {
-            item: ItemId::nth(0),
+            item: ItemId::new(0),
             count: NonZeroU32::new(3).unwrap(),
             uses: Some(NonZeroU32::new(1).unwrap()),
         };

@@ -556,12 +556,22 @@ fn a_projectile_carries_the_launch_its_delivery_belongs_to() {
         launch,
     };
     Projectiles::deliver_line(&mut game, by(None), volley.scout, ALONG_X);
-    Projectiles::deliver_line(&mut game, by(Some(LaunchId::nth(0))), volley.scout, ALONG_X);
+    Projectiles::deliver_line(&mut game, by(Some(LaunchId::new(0))), volley.scout, ALONG_X);
     game.step();
     assert_eq!(
         Projectiles::carried_launches(&game),
-        [None, Some(LaunchId::nth(0))]
+        [None, Some(LaunchId::new(0))]
     );
+    // The match lists no launch, so a snapshot's projectile of launch 0, past the book's, has no
+    // list to run at its hit and fails its check; the one of no launch passes.
+    let mut checks: Vec<(StableId, bool)> = game
+        .query::<(&StableId, Entity, &Projectile)>()
+        .iter(&game)
+        .map(|(&id, entity, projectile)| (id, projectile.check(&game, entity)))
+        .collect();
+    checks.sort_unstable();
+    let checks: Vec<bool> = checks.into_iter().map(|(_, held)| held).collect();
+    assert_eq!(checks, [true, false]);
 }
 
 #[test]

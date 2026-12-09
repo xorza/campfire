@@ -1,7 +1,7 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Allow, With, Without};
 use bevy_ecs::system::{Query, Res, SystemParam};
-use campfire_actions::{ActionProgress, ActionSlots, SlotKind, SlotTimes};
+use campfire_actions::{ActionProgress, ActionSlots, SlotTimes};
 use campfire_declarations::ById;
 use campfire_players::OnMatch;
 use campfire_sim::{EntityIndex, StableId, Unpredicted};
@@ -71,8 +71,8 @@ pub struct UnitUse {
 
 impl Using<'_, '_> {
     /// The use of the living unit `object` by the living unit of `user`: none when the object's
-    /// type has no `use`, the user's no `uses`, or the object's users do not select the user, by
-    /// how the object's team regards the user's and the user's tags.
+    /// type has no `use`, the user's no `uses` or no slot of its use kind, or the object's users
+    /// do not select the user, by how the object's team regards the user's and the user's tags.
     pub fn of(&self, user: Entity, object: StableId) -> Option<UnitUse> {
         let (specs, slots) = (&self.specs, &self.slots);
         let (&object_type, &object_team, ..) = self.objects.get(self.index.get(object)?).ok()?;
@@ -85,7 +85,7 @@ impl Using<'_, '_> {
             return None;
         }
         Some(UnitUse {
-            slot: Self::use_slot(held, kind),
+            slot: held.first_of(kind)?,
             action: spec.action(),
         })
     }
@@ -111,19 +111,12 @@ impl Using<'_, '_> {
         let kind = self.slots.get(rider_type)?.kind();
         let relation = self.relations.get().between(container_team, team);
         let tags = tags.map_or_else(TagSet::default, |tags| tags.tags);
-        spec.admits(relation, tags).then(|| UnitUse {
-            slot: Self::use_slot(held, kind),
+        if !spec.admits(relation, tags) {
+            return None;
+        }
+        Some(UnitUse {
+            slot: held.first_of(kind)?,
             action: spec.action,
         })
-    }
-
-    /// The slot of the use slot kind `kind` of a unit of `held` slots.
-    fn use_slot(held: &ActionSlots, kind: SlotKind) -> u8 {
-        let slot = held.first_of(kind);
-        debug_assert!(
-            held.slot(slot).is_some_and(|at| at.kind == kind),
-            "a user spawns with its use slot"
-        );
-        slot
     }
 }

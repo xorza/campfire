@@ -68,7 +68,7 @@ impl Relations {
     /// Sets how the two teams, which differ, regard each other, and whether, friendly, they
     /// share `vision`.
     pub fn set(&mut self, of: Team, other: Team, relation: Relation, vision: VisionShare) {
-        debug_assert_ne!(of, other, "a team's relation to itself is friendly");
+        assert_ne!(of, other, "a team's relation to itself is friendly");
         let (a, b) = (of.min(other), of.max(other));
         let default = relation == Relation::Hostile && vision == VisionShare::Shared;
         match (self.find(a, b), default) {
@@ -247,6 +247,8 @@ mod tests {
         assert!(!relations.see_as_one(a, c));
         relations.set(a, b, Relation::Hostile, VisionShare::Shared);
         assert_eq!(relations.pairs.len(), 1);
+        assert_eq!(relations.between(a, b), Relation::Hostile);
+        assert_eq!(relations.between(b, b), Relation::Friendly);
         // A snapshot that holds a default pair fails to decode.
         let bytes = Binary::encode(&vec![(a, b, Relation::Hostile, VisionShare::Shared)]);
         assert_eq!(

@@ -72,33 +72,20 @@ impl CheckedAction<'_> {
         let most = (range.get())
             .checked_add(shape.bound())
             .expect("a reach past every number reaches every point");
-        let step = match shape {
-            // The step rounds once in each coordinate, so it may end a last bit past the reach;
-            // stepping a bit shorter each time ends within it after a few.
-            Shape::Circle(_) => {
-                let mut step = most;
-                while !reaches(step) {
-                    step -= Num::from_bits(1);
-                }
-                step
+        // The body's edge lies anywhere within its bound along the line, and a step rounds once in
+        // each coordinate, so the farthest step that reaches is searched for, in at most a turn
+        // for each bit of a number: the position reaches, as it lies inside the body, and a step
+        // past the bound and the range does not.
+        let (mut reaching, mut past) = (Num::ZERO, most + Num::from_bits(1));
+        while past - reaching > Num::from_bits(1) {
+            let middle = Num::from_bits(i64::midpoint(reaching.to_bits(), past.to_bits()));
+            if reaches(middle) {
+                reaching = middle;
+            } else {
+                past = middle;
             }
-            // A box's edge lies anywhere within its bound along the line, so the farthest step
-            // that reaches is searched for: the position reaches, as it lies inside the box, and
-            // a step past the bound and the range does not.
-            Shape::Box(_) => {
-                let (mut reaching, mut past) = (Num::ZERO, most + Num::from_bits(1));
-                while past - reaching > Num::from_bits(1) {
-                    let middle = Num::from_bits(i64::midpoint(reaching.to_bits(), past.to_bits()));
-                    if reaches(middle) {
-                        reaching = middle;
-                    } else {
-                        past = middle;
-                    }
-                }
-                reaching
-            }
-        };
-        self.target = ActionTarget::Point(targets.toward(from, at, step));
+        }
+        self.target = ActionTarget::Point(targets.toward(from, at, reaching));
     }
 
     /// How its target lies from a unit at `from` with `body`, as `targets` measure reach: against

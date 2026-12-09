@@ -123,7 +123,7 @@ fn an_area_is_state_and_restores() {
     assert!(!Binary::decodes_again(&AreaTrigger::at(past)));
     // An area of a launch the match did not load has no lists to run.
     let launched = Delivering {
-        launch: Some(LaunchId::nth(0)),
+        launch: Some(LaunchId::new(0)),
         ..by
     };
     let area = Area::new(launched, None, Tick::LIMIT);

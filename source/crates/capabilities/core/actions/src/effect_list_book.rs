@@ -174,7 +174,10 @@ impl EffectListBook {
                 .runs
                 .get(action.index())
                 .map(|runs| &runs[hook.index()]),
-            ListsOf::Launch(launch, hook) => Some(&self.launches[launch.0 as usize][hook.index()]),
+            ListsOf::Launch(launch, hook) => {
+                let launch = self.launches.get(launch.0 as usize);
+                Some(&launch.expect("a launch the restore checked")[hook.index()])
+            }
         };
         run.map_or(&[], |run| {
             &self.effects[run.start as usize..run.end as usize]
@@ -271,7 +274,7 @@ pub(crate) mod internals {
 
     impl LaunchId {
         /// The launch at `at` among the match's launches.
-        pub const fn nth(at: u32) -> Self {
+        pub const fn new(at: u32) -> Self {
             Self(at)
         }
     }

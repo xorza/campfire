@@ -31,7 +31,7 @@ pub(crate) mod internals {
 
     impl ItemId {
         /// The item at `index` of the book.
-        pub const fn nth(index: u32) -> Self {
+        pub const fn new(index: u32) -> Self {
             Self(index)
         }
     }

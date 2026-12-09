@@ -472,7 +472,10 @@ fn carried_at(units: MatchUnits<'_>, hero: StableId, item: ItemId) -> u8 {
         .iter()
         .position(|carried| carried.is_some_and(|carried| carried.item == item));
     let at = u8::try_from(at.expect("the hero carries the item")).expect("an inventory slot");
-    slots.first_of(group.kind()) + at
+    slots
+        .first_of(group.kind())
+        .expect("a carrier has its inventory's slots")
+        + at
 }
 
 /// The living creep of `hero`'s enemies, a unit that walks a lane, of least life within
