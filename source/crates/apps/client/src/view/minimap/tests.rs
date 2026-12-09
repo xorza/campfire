@@ -20,8 +20,64 @@ fn a_frame_places_its_cells_on_the_ground_and_a_point_in_its_cell() {
     assert_eq!(frame.cell_of(4, Vec2::new(50.0, 0.0)), None);
     // A click halfway across and a quarter down names (30, −10).
     assert_eq!(frame.point_at(Vec2::new(0.5, 0.25)), Vec2::new(30.0, -10.0));
-    // A point past the grid keeps its cell outside, for a line to its edge.
-    assert_eq!(frame.cells_at(4, Vec2::new(-10.0, 60.0)), [-2, 8]);
+}
+
+#[test]
+fn a_segment_is_cut_at_the_grids_edge_before_it_becomes_cells() {
+    // 64 cells over x 0 to 640 by z 0 to 640: cells of 10 m, the centre at (320, 320).
+    let (side, frame) = (
+        64,
+        Frame {
+            corner: Vec2::ZERO,
+            size: Vec2::splat(640.0),
+        },
+    );
+    let centre = Vec2::splat(320.0);
+    // Within the grid, its ends' cells; an end on the far edge is the last cell's.
+    let within = frame.clip(side, Vec2::new(15.0, 25.0), Vec2::new(640.0, 635.0));
+    assert_eq!(within, Some([[1, 2], [63, 63]]));
+    // To a point 10⁹ m east, the cell of the east edge in the centre's row, and the same from
+    // there; to one 10⁹ m east and as far south, the far corner's cell.
+    let east = Vec2::new(1e9, 320.0);
+    assert_eq!(frame.clip(side, centre, east), Some([[32, 32], [63, 32]]));
+    assert_eq!(frame.clip(side, east, centre), Some([[63, 32], [32, 32]]));
+    let far = Vec2::new(1e9 + 320.0, 1e9 + 320.0);
+    assert_eq!(frame.clip(side, centre, far), Some([[32, 32], [63, 63]]));
+    // Across the whole grid from 10⁹ m west of it to 10⁹ m east, the row from edge to edge.
+    let west = Vec2::new(-1e9, 320.0);
+    assert_eq!(frame.clip(side, west, east), Some([[0, 32], [63, 32]]));
+    // A segment wholly outside misses, along an edge or past a corner, as one to no point does.
+    for (from, to) in [
+        (Vec2::new(-5.0, 0.0), Vec2::new(-5.0, 640.0)),
+        (Vec2::new(700.0, 320.0), east),
+        (Vec2::new(-10.0, 5.0), Vec2::new(5.0, -10.0)),
+        (centre, Vec2::new(f32::INFINITY, 320.0)),
+        (Vec2::new(f32::NAN, 0.0), centre),
+    ] {
+        assert_eq!(frame.clip(side, from, to), None, "{from} to {to}");
+    }
+    // An outline with a corner 10⁹ m away draws the texels of the same outline cut by hand
+    // where its two sides leave the grid: from (320, 100) and (320, 540) toward (10⁹, 320), a
+    // rise of 220 m over 10⁹ m, they leave at the east edge 2 × 10⁻⁴ m short of their rows.
+    let lit = |corners: [Vec2; 4]| {
+        let mut texels = vec![0; side * side * 4];
+        frame.outline(&mut texels, side, corners, [9, 9, 9]);
+        let lit: Vec<usize> = (0..side * side).filter(|&at| texels[at * 4] == 9).collect();
+        lit
+    };
+    let [north, south, inner] = [(320.0, 100.0), (320.0, 540.0), (100.0, 320.0)].map(Vec2::from);
+    let whole = lit([north, east, south, inner]);
+    let mut texels = vec![0; side * side * 4];
+    for (from, to) in [
+        ([32, 10], [63, 10]),
+        ([63, 53], [32, 54]),
+        ([32, 54], [10, 32]),
+        ([10, 32], [32, 10]),
+    ] {
+        line(&mut texels, side, from, to, [9, 9, 9]);
+    }
+    let cut: Vec<usize> = (0..side * side).filter(|&at| texels[at * 4] == 9).collect();
+    assert_eq!(whole, cut);
 }
 
 #[test]
@@ -31,14 +87,25 @@ fn a_square_and_a_line_fill_their_cells_within_the_grid() {
     // A square of 2 at the last column is cut at the grid's edge.
     square(&mut texels, 4, [3, 1], 2, [9, 9, 9]);
     assert_eq!(lit(&texels), [7, 11]);
-    // A line from (−1, 0) to (3, 0) fills the row's cells within the grid; one down a diagonal
-    // steps a cell each.
-    let mut texels = vec![0; 4 * 4 * 4];
-    line(&mut texels, 4, [-1, 0], [3, 0], [9, 9, 9]);
-    assert_eq!(lit(&texels), [0, 1, 2, 3]);
-    let mut texels = vec![0; 4 * 4 * 4];
-    line(&mut texels, 4, [0, 0], [3, 3], [9, 9, 9]);
-    assert_eq!(lit(&texels), [0, 5, 10, 15]);
+    // A line along a row fills its cells from end to end, either way; one down a diagonal steps
+    // a cell each; one of one cell fills it.
+    for (from, to, cells) in [
+        ([0, 0], [3, 0], vec![0, 1, 2, 3]),
+        ([3, 0], [0, 0], vec![0, 1, 2, 3]),
+        ([0, 0], [3, 3], vec![0, 5, 10, 15]),
+        ([3, 0], [0, 3], vec![3, 6, 9, 12]),
+        ([1, 0], [2, 3], vec![1, 5, 10, 14]),
+        ([2, 2], [2, 2], vec![10]),
+    ] {
+        let mut texels = vec![0; 4 * 4 * 4];
+        line(&mut texels, 4, from, to, [9, 9, 9]);
+        assert_eq!(lit(&texels), cells, "{from:?} to {to:?}");
+    }
+    // Between opposite corners of a grid of 64, one cell a column: 64 cells.
+    let mut texels = vec![0; 64 * 64 * 4];
+    line(&mut texels, 64, [0, 0], [63, 63], [9, 9, 9]);
+    let lit: Vec<usize> = (0..64 * 64).filter(|&at| texels[at * 4] == 9).collect();
+    assert_eq!(lit, (0..64).map(|at| at * 65).collect::<Vec<_>>());
 }
 
 #[test]

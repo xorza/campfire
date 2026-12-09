@@ -7084,8 +7084,9 @@ governs, as the batch's own item says.
 - **A segment is clipped before it becomes cells.** Liang-Barsky on the grid's rectangle, then Bresenham between two
   cells; the height grid is walked from its entry to its exit with one plane a region past its edge. Refused: clamping
   each end's cell, which `cells_at` promises and which bends the outline's slope. Source: Liang and Barsky, "A New
-  Concept and Method for Line Clipping", 1984; Amanatides and Woo, "A Fast Voxel Traversal Algorithm for Ray Tracing",
-  1987, both *unverified*.
+  Concept and Method for Line Clipping", ACM Transactions on Graphics 3(1), 1984, its method read in
+  https://en.wikipedia.org/wiki/Liang%E2%80%93Barsky_algorithm; Amanatides and Woo, "A Fast Voxel Traversal Algorithm
+  for Ray Tracing", 1987, *unverified*: the paper's host refused the fetch.
 - **A particle group sorts by its cloud's centre.** Each group's entity carries the bounds of its
   quads, so the transparent phase orders it against a unit's blended parts by where its particles are
   (`bevy_pbr-0.20.1/src/render/mesh.rs:1026-1031`, `bevy_core_pipeline-0.20.1/src/core_3d/mod.rs:441-449`).
@@ -7318,35 +7319,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 34: Bounded map geometry
-
-Area: The client's view. Removes: R6, R8.
-
-Files: `apps/client/src/view/minimap/mod.rs`, `apps/client/src/view/minimap/tests.rs`,
-`apps/client/src/view/minimap/bench.rs`, `apps/client/src/view/ground_heights.rs`
-Needs: nothing
-Ends two frames of unbounded length for the player who orbits the camera near the horizon; first, as both are bugs
-and touch nothing else.
-- [ ] `apps/client/src/view/minimap/mod.rs:269-272,519-524,604-628`. **Bug.** `cells_at` says "clamped" and does not
-  clamp, and `line` steps a cell at a time to its end with no clip. A view corner's ray is level at the pitch `atan(tan
-  30° / aspect)`, 18.0° at 16:9, inside the orbit's 10° to 89°; `1e-5` rad past it a line is 600,000 cells and at the
-  least `f32` slope 10¹¹, a frozen client (estimated); a debug build overflows `i64`. Target: `Frame::clip` and `line`
-  over grid cells; `cells_at` goes. Test: in `apps/client/src/view/minimap/tests.rs`, `clip` of a segment from the
-  grid's centre to a point 10⁹ m east ends at the cell `[side - 1, side / 2]`; a segment wholly outside gives none;
-  `line` between opposite corners of a grid of 64 writes exactly 64 cells; an outline with one corner 10⁹ m away draws
-  the same texels as the same outline cut by hand at the edge.
-- [ ] `apps/client/src/view/ground_heights.rs:148-228`. **Bug.** `hit` walks one cell a step until the ray reaches
-  the map's lowest height, inside the grid or far past it: `8 / ε` cells for a ray `ε` rad below level at 24 m, about
-  27,000 at the median each frame the cursor rests on the row nearest the horizon and 8 million once in 600
-  (estimated). The callers are `apps/client/src/view/sounds/mod.rs:260` and the pointer's ray under the cursor,
-  `apps/client/src/pointer/mod.rs:92`, which this fix covers with no change there. Target: `GroundHeights::hit` as
-  DATA gives it, the bound asserted. Test: in the file's tests, on a grid of 8 by 8, a ray with `direction.y = -1e-7`
-  returns a point whose height is the nearest sample's and visits at most 20 cells; a ray that starts 1,000 m outside
-  and crosses the grid hits where a march of 1 mm steps does, within 2 mm; a ray that never enters the box hits the
-  plane of its strip in closed form.
-- [ ] `apps/client/src/view/minimap/bench.rs`, new. The minimap's `draw` has no measurement. Target: bench
-  `client/minimap/draw`, a 256-cell minimap with 500 units and an outline that leaves the grid on two sides.
 
 ## Batch 35: Script state owns its values
 
@@ -10376,6 +10348,16 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 33, the fold is of a run, and the pass asserts it.** Built: `UnitRun::push` folds by `Grant::same_hold`
   within the open run, and the items test shows it through the pass, where the plan asked a table of pushes in
   `grants.rs` alone: both stand. `CarriedMut::with_unit` of the proposal is another batch's, and is not built here.
+- **Batch 34, the minimap's bench.** Built: `atomic/minimap/draw`, in `apps/client/src/view/minimap/bench.rs`, writes
+  the minimap through its ground's own steps, `MinimapGround::terrain`, `MinimapGround::unit` and `Frame::outline`,
+  which the system `MinimapView::draw` now calls, with no fog; the target named the system. Why: the system's
+  `OwnPlayer` reads a `JoinState`, which is built from a mode's packages, and the client's bench build holds none
+  (`campfire-test-packages` is a dev-dependency); the id's first part is the case's kind, as AGENTS.md gives an id.
+- **Batch 34, `Frame::clip`.** Built: the clip computes in `f64`; the target said floats. Why: an end 10⁹ m away
+  leaves an `f32` 64 m between neighbours, more than a cell, so the edge's cell came out wrong by rounding.
+- **Batch 34, `GroundHeights::hit`'s test.** Built: the test of the ray `1e-7` below level asserts its hit, and the
+  bound of `columns + rows + 4` slots is the walk's own, which panics past it in every build; the target's test
+  counted the cells visited. Why: a count the test could read would be state kept for the test alone.
 
 ## Declined
 
@@ -10552,3 +10534,7 @@ Moves and renames alone, last so no other batch edits a file that moves.
   aim by type whatever module gave it, so an area delivery of a projectile type loaded
   (`mode_package/data.rs`, the flaw of `fire_lance`); an `expect` in its place, which turns a module's missing rule
   into a crash on a package's data.
+- **A clipped segment's ends are computed in `f64`.** `Frame::clip` converts its two points to `f64` before it cuts
+  them: the cut's point is `from + way × share`, and with `way` near 10⁹ m an `f32` holds it to 64 m, several cells
+  of a minimap. Refused: `f32` with the far end pulled in first, a second clip before the clip. Source: IEEE 754
+  binary32 has 24 bits of significand, so its spacing at 10⁹ is 2⁶ (https://en.wikipedia.org/wiki/Single-precision_floating-point_format).

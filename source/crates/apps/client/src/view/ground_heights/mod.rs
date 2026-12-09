@@ -133,17 +133,21 @@ impl GroundHeights {
         }
     }
 
-    /// Where the ray from `origin` along `direction` first meets the ground, walking the cells it
-    /// crosses, on the grid and past it, from where it falls below the highest sample to where it
-    /// falls below the lowest: along a piece of the ray within one cell's triangle, or within one
-    /// cell past the grid, its height over the ground is linear, so the first piece whose far end
-    /// lies below the ground holds the crossing. `None` for a ray that does not fall.
+    /// Where the ray from `origin` along `direction` first meets the ground, from where it falls
+    /// below the highest sample to where it falls below the lowest; `None` for a ray that does
+    /// not fall, or falls too slowly to meet the ground at any number. It walks the slots the ray
+    /// crosses: on each axis, one before the first sample, one a cell of the grid, and one past
+    /// the last sample, so a slot past the grid runs on without end, one plane, as a point off the
+    /// grid takes its nearest point's height. Along a piece of the ray within one cell's
+    /// triangle, or within one slot past the grid, its height over the ground is linear, so the
+    /// first piece whose far end lies below the ground holds the crossing. A ray moves one way
+    /// along each axis, so it crosses at most a slot a column and a slot a row, however far it
+    /// runs (02-engine-core.md, A segment is clipped before it becomes cells).
     #[expect(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
         clippy::cast_sign_loss,
-        reason = "cells within the world's bound, an inner cell's of no sign, and a grid's columns and rows far below 2²⁴"
+        reason = "a slot clamped within the grid's, and a grid's columns and rows far below 2²⁴"
     )]
     pub(crate) fn hit(&self, origin: Vec3, direction: Vec3) -> Option<Vec3> {
         if direction.y >= 0.0 {
@@ -152,6 +156,9 @@ impl GroundHeights {
         let fall = |height: f32| (height - origin.y) / direction.y;
         let start = fall(self.highest).max(0.0);
         let end = fall(self.lowest).max(start);
+        if !end.is_finite() {
+            return None;
+        }
         // The ray on the grid's axes, in cells.
         let grid = |t: f32| {
             let at = origin + direction * t;
@@ -162,37 +169,42 @@ impl GroundHeights {
             let at = origin + direction * t;
             at.y - self.at(at.x, at.z)
         };
-        let first = grid(start).floor();
-        let mut cell = [first.x as i64, first.y as i64];
-        let inner = |[column, row]: [i64; 2]| {
-            (0..self.columns as i64 - 1).contains(&column)
-                && (0..self.rows as i64 - 1).contains(&row)
-        };
+        // The last slot of each axis, past its last sample; slot 0 lies before its first, and
+        // the slot `s` between is the cell `s - 1`.
+        let last = [self.columns, self.rows];
+        let first = grid(start);
+        let mut slot = [0, 1].map(|axis| {
+            let slot = (first[axis].floor() + 1.0).clamp(0.0, last[axis] as f32);
+            slot as usize
+        });
         let mut from = start;
-        loop {
-            // Where the ray leaves the cell: the nearest of its next edges on each axis.
+        for _ in 0..self.columns + self.rows + 4 {
+            // Where the ray leaves the slot: the nearest of its next edges on each axis, an edge
+            // `e` at the sample `e` of the axis; never, out of a slot past the grid.
             let leave = |axis: usize| {
-                if pace[axis] == 0.0 {
-                    return f32::INFINITY;
-                }
                 let edge = if pace[axis] > 0.0 {
-                    cell[axis] + 1
+                    (slot[axis] < last[axis]).then_some(slot[axis])
+                } else if pace[axis] < 0.0 {
+                    slot[axis].checked_sub(1)
                 } else {
-                    cell[axis]
-                } as f32;
-                (edge - grid(from)[axis]) / pace[axis] + from
+                    None
+                };
+                edge.map_or(f32::INFINITY, |edge| {
+                    (edge as f32 - grid(from)[axis]) / pace[axis] + from
+                })
             };
             let [across, along] = [leave(0), leave(1)];
-            // A float off at a cell's edge never steps the walk back.
+            // A float off at a slot's edge never steps the walk back.
             let to = across.min(along).min(end).max(from);
             if above(from) <= 0.0 {
                 return Some(origin + direction * from);
             }
             // A cell of the grid splits where the ray crosses its diagonal.
             let mut diagonal = None;
-            if inner(cell) {
-                let corner = Vec2::new(cell[0] as f32, cell[1] as f32);
-                let flip = self.flips[cell[1] as usize * (self.columns - 1) + cell[0] as usize];
+            if (1..last[0]).contains(&slot[0]) && (1..last[1]).contains(&slot[1]) {
+                let [column, row] = slot.map(|slot| slot - 1);
+                let corner = Vec2::new(column as f32, row as f32);
+                let flip = self.flips[row * (self.columns - 1) + column];
                 let side = |t: f32| {
                     let Vec2 { x: fu, y: fv } = grid(t) - corner;
                     if flip { fu + fv - 1.0 } else { fv - fu }
@@ -219,12 +231,15 @@ impl GroundHeights {
                 return None;
             }
             from = to;
-            if across <= along {
-                cell[0] += if pace[0] > 0.0 { 1 } else { -1 };
+            // The edge it leaves by is one it has, so the next slot is one of the axis.
+            let axis = usize::from(across > along);
+            slot[axis] = if pace[axis] > 0.0 {
+                slot[axis] + 1
             } else {
-                cell[1] += if pace[1] > 0.0 { 1 } else { -1 };
-            }
+                slot[axis] - 1
+            };
         }
+        unreachable!("a ray crosses each column and each row of the ground once at most")
     }
 
     fn sample(&self, column: usize, row: usize) -> f32 {
@@ -233,122 +248,4 @@ impl GroundHeights {
 }
 
 #[cfg(test)]
-mod tests {
-    use campfire_client_files::GroundQuad;
-    use campfire_math::Num;
-
-    use super::*;
-
-    /// 3 × 3 samples 10 m apart, a step of 0.625 m, the first at `x = −10`, `z = −20`: the sample
-    /// `[u, v]` lies at `x = −10 + 10u`, `z = −20 + 10v`. Its heights, in steps and in meters:
-    ///
-    /// ```text
-    /// v = 0:  0 16 32    0 10 20
-    /// v = 1:  0 16 32    0 10 20
-    /// v = 2:  0  0  0    0  0  0
-    /// ```
-    fn grid() -> HeightGrid {
-        HeightGrid::new(
-            [Num::int(-10), Num::int(-20)],
-            Num::int(10),
-            Num::from_bits(5 << (Num::FRAC_BITS - 3)),
-            3,
-            vec![0, 16, 32, 0, 16, 32, 0, 0, 0],
-        )
-        .unwrap()
-    }
-
-    /// The grid's four cells, those of `flipped` flipped.
-    fn quads(flipped: [bool; 4]) -> TerrainQuads {
-        TerrainQuads {
-            columns: 3,
-            ground: flipped
-                .into_iter()
-                .map(|flip| GroundQuad {
-                    uv: [Vec2::ZERO; 4],
-                    flip,
-                })
-                .collect(),
-            overlays: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn a_height_lies_on_the_triangle_its_cell_draws_and_the_grids_edge_runs_on_past_it() {
-        let grid = grid();
-        let unflipped = GroundHeights::of(grid.clone(), Some(&quads([false; 4])));
-        let flipped = GroundHeights::of(grid.clone(), Some(&quads([false, false, true, true])));
-        // Cell 2, of column 0 and row 1, has corners of 0, 10, 0 and 0 m. At (−5, −7.5), its
-        // fractions 0.5 and 0.25: split from corner 0 to 2, the lower triangle, 0 + 0.5 · 10 +
-        // 0.25 · (0 − 10) = 2.5; split from 1 to 3, the triangle of corner 0, 0 + 0.5 · 10 +
-        // 0.25 · 0 = 5.
-        assert_eq!(unflipped.at(-5.0, -7.5), 2.5);
-        assert_eq!(flipped.at(-5.0, -7.5), 5.0);
-        // Their triangles' normals: the lower rises 10 m along x and falls 10 m along z over the
-        // cell's 10 m, (−1, 1, 1)/√3; that of corner 0 rises along x alone, (−1, 1, 0)/√2.
-        let normal = |heights: &GroundHeights, expected: Vec3| {
-            let normal = heights.normal(-5.0, -7.5);
-            assert!(
-                (normal - expected.normalize()).length() < 1e-6,
-                "{normal:?}"
-            );
-        };
-        normal(&unflipped, Vec3::new(-1.0, 1.0, 1.0));
-        normal(&flipped, Vec3::new(-1.0, 1.0, 0.0));
-        // At (−2.5, −2.5), fractions 0.75 and 0.75: on the diagonal from 0 to 2, 0 + 7.5 + 0.75
-        // · (0 − 10) = 0; past the diagonal from 1 to 3, 0 + 0.25 · 0 + 0.25 · (10 − 0) = 2.5.
-        assert_eq!(unflipped.at(-2.5, -2.5), 0.0);
-        assert_eq!(flipped.at(-2.5, -2.5), 2.5);
-        // With no terrain, each cell splits from corner 0 to 2.
-        assert_eq!(GroundHeights::of(grid, None), unflipped);
-        // On a sample, its height: `[1, 1]`, at (0, −10), 10 m.
-        assert_eq!(flipped.at(0.0, -10.0), 10.0);
-        // Past the grid, the nearest point of its edge: east of it at `v = 1.5`, halfway from
-        // `[2, 1]`'s 20 m to `[2, 2]`'s 0, on either split; beyond a corner, the corner's sample.
-        assert_eq!(unflipped.at(100.0, -5.0), 10.0);
-        assert_eq!(flipped.at(100.0, -5.0), 10.0);
-        assert_eq!(unflipped.at(100.0, -100.0), 20.0);
-        assert_eq!(unflipped.at(-100.0, 100.0), 0.0);
-    }
-
-    #[test]
-    fn a_ray_meets_the_ground_where_it_first_falls_below_it() {
-        let grid = grid();
-        let close = |a: f32, b: f32| (a - b).abs() < 1e-3;
-        for flips in [[false; 4], [false, true, true, false]] {
-            let heights = GroundHeights::of(grid.clone(), Some(&quads(flips)));
-            // Straight down, the height beneath.
-            let hit = heights
-                .hit(Vec3::new(-5.0, 100.0, -7.5), Vec3::NEG_Y)
-                .unwrap();
-            assert_eq!((hit.x, hit.z), (-5.0, -7.5));
-            assert!(close(hit.y, heights.at(-5.0, -7.5)), "{hit}");
-            // Slanting across cells, their diagonals and the grid's edge: on the ground, and
-            // every point before it above it.
-            for (origin, direction) in [
-                (Vec3::new(-25.0, 40.0, -25.0), Vec3::new(0.7, -1.0, 0.9)),
-                (Vec3::new(30.0, 30.0, 10.0), Vec3::new(-1.0, -0.6, -0.8)),
-            ] {
-                let hit = heights.hit(origin, direction).unwrap();
-                assert!(close(hit.y, heights.at(hit.x, hit.z)), "{hit}");
-                let reach = (hit - origin).length() / direction.length();
-                for at in 0..1000 {
-                    #[expect(clippy::cast_precision_loss, reason = "a small count")]
-                    let point = origin + direction * (reach * at as f32 / 1000.0);
-                    assert!(
-                        point.y >= heights.at(point.x, point.z) - 1e-3,
-                        "{point} below the ground before {hit}"
-                    );
-                }
-            }
-            // Past the grid, its edge's height.
-            let hit = heights
-                .hit(Vec3::new(100.0, 50.0, -5.0), Vec3::NEG_Y)
-                .unwrap();
-            assert!(close(hit.y, 10.0), "{hit}");
-            // A ray that rises, or runs level, never meets it.
-            assert_eq!(heights.hit(Vec3::new(0.0, 50.0, 0.0), Vec3::Y), None);
-            assert_eq!(heights.hit(Vec3::new(0.0, 50.0, 0.0), Vec3::X), None);
-        }
-    }
-}
+mod tests;

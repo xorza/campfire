@@ -172,9 +172,11 @@ pub mod bench {
     use criterion::Criterion;
 
     use crate::pointer::unit_picking;
+    use crate::view::minimap;
 
     /// Runs each bench of the crate whose id criterion's filter takes.
     pub fn run(c: &mut Criterion) {
         unit_picking::bench::picking(c);
+        minimap::bench::draw(c);
     }
 }
