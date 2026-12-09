@@ -29,6 +29,16 @@ Measured on 9 December 2026 in the package an import of 22 November 2026 wrote f
 - **Nodes.** Of 265,503 nodes, 76,143 write a rotation of identity and 12,691 a translation of zero.
 - **Animation keys.** Of 182,006 channels, 154,212 hold one value in every key; of 4,750,273 keys, 267,728 are a constant channel's past its first, and 654,927 more lie between two keys equal to them.
 
+## The Zero Hour import, each primitive of its own vertices
+
+Measured on 9 December 2026 in the package of the import's output version 99, of the same install, by the same script: 8,351 files of 301.2 MiB, 117.0 of JSON and 184.0 of buffers.
+
+- **Vertices.** The primitives' accessors hold 3,423,032 vertices, 104.8 MiB with their attributes, each drawn by a triangle of its primitive, and no two primitives share an accessor; 23 equal another of their primitive in every value and differ from it in the sign of a zero.
+- **Indices.** Every primitive's are 16 bits, 11.45 MiB.
+- **Views and accessors.** 20,000 buffer views, five in a file at most, and 482,180 accessors.
+- **Triangles.** 2,001,348, as before; none has two corners at one position.
+- **The check.** The Zero Hour check's plays do not move; its golden moves by the game package's fingerprint alone.
+
 ## Bevy
 
 Read from `bevy_gltf` 0.20.1 and `wgpu-types` 27.

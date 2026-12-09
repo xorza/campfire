@@ -122,9 +122,10 @@ fn loaded(text: &str) -> (App, Handle<Gltf>) {
 
 #[test]
 fn bevy_s_gltf_loader_reads_the_import_s_model_each_primitive_a_mesh_of_16_bit_indices() {
-    // The tank the import's test pins: its hull's two primitives, of the textured triangle and
-    // the untextured one, each of the hull's four vertices; its turret's triangle of its four,
-    // one no triangle draws; its flash's and its skin's of three. Every index is 16 bits.
+    // The tank the import's test pins: its hull's two primitives, of the untextured triangle and
+    // the textured one, each a mesh of the three vertices it draws of the hull's four; its
+    // turret's triangle of three, without the vertex no triangle draws; its flash's and its
+    // skin's of three. Every index is 16 bits.
     let fixtures = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures"));
     let dir = Dir::default();
     let tank = InputFile::read(&fixtures.join("tank.glb"), 1 << 14).unwrap();
@@ -151,8 +152,8 @@ fn bevy_s_gltf_loader_reads_the_import_s_model_each_primitive_a_mesh_of_16_bit_i
         });
         primitives.collect()
     };
-    assert_eq!(primitives("tank.hull"), [(4, Some(3)), (4, Some(3))]);
-    assert_eq!(primitives("tank.turret"), [(4, Some(3))]);
+    assert_eq!(primitives("tank.hull"), [(3, Some(3)), (3, Some(3))]);
+    assert_eq!(primitives("tank.turret"), [(3, Some(3))]);
     assert_eq!(primitives("tank.flash"), [(3, Some(3))]);
     assert_eq!(primitives("tank.skin"), [(3, Some(3))]);
     // The flash's positions, at an offset of the view every position shares: W3D's (1, 0, 0)

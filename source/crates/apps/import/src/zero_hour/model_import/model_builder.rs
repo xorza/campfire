@@ -3,12 +3,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy_math::Vec3;
 use campfire_client_files::{Blend, TeamPaint};
 
-use gltf_json::mesh::{Mode, Primitive, Semantic};
+use gltf_json::mesh::{Mode, Primitive};
 use gltf_json::texture::Info;
 use gltf_json::validation::Checked;
-use gltf_json::{Accessor, Extras, Index, Material, Mesh, Node, Skin};
+use gltf_json::{Extras, Index, Material, Mesh, Node, Skin};
 
 use crate::gltf::glb_builder::GlbBuilder;
+use crate::gltf::mesh_geometry::{
+    MeshGeometry, PrimitiveAccessors, PrimitiveAttributes, VertexSkin,
+};
 use crate::pose::RigidPose;
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::axes;
@@ -34,6 +37,13 @@ pub(super) struct ModelBuilder {
     pub(super) missing_textures: BTreeSet<String>,
     /// The files of the textures its meshes draw with, which the import converts.
     pub(super) textures: BTreeSet<ArchivePath>,
+}
+
+/// The triangles of a detail stage that one texture and shader draw, and how they mix in.
+#[derive(Debug)]
+struct DetailGroup {
+    blend: Blend,
+    triangles: Vec<[u32; 3]>,
 }
 
 impl ModelBuilder {
@@ -174,20 +184,17 @@ impl ModelBuilder {
     }
 
     /// A glTF mesh of `mesh`: its vertices on glTF's axes, a skin's placed by each one's bone of
-    /// `poses` and bound to that bone alone, as W3D binds it; for each pass, one primitive for each texture, shader and vertex material its
-    /// triangles draw, and for its detail stage one for each texture and shader that mixes it in,
-    /// each a layer over what is drawn before it, all of the same vertices (09-zero-hour.md, A W3D
-    /// material becomes the one material).
+    /// `poses` and bound to that bone alone, as W3D binds it; for each pass, one primitive for each
+    /// texture, shader and vertex material its triangles draw, and for its detail stage one for
+    /// each texture and shader that mixes it in, each a layer over what is drawn before it, each
+    /// of the vertices its own triangles draw (09-zero-hour.md, A W3D material becomes the one
+    /// material; model-meshes.md, Each primitive holds the vertices its triangles draw).
     pub(super) fn mesh(
         &mut self,
         mesh: &W3dMesh,
         poses: Option<&[RigidPose]>,
         textures: &ModelTextures,
     ) -> Result<Index<Mesh>, ModelError> {
-        // A glTF mesh needs a primitive; none of the shipped meshes a model draws lacks one.
-        if mesh.triangles.is_empty() {
-            return Err(ModelError::Empty(mesh.name.clone()));
-        }
         let pose_of = |vertex: usize| -> Result<RigidPose, ModelError> {
             match (&mesh.bones, poses) {
                 (Some(bones), Some(poses)) => poses
@@ -208,33 +215,11 @@ impl ModelBuilder {
                 pose.rotate(Vec3::from_array(*normal)).to_array(),
             ));
         }
-        Self::fill_zero_normals(&positions, &mesh.triangles, &mut normals);
-        let position = self.glb.positions(&positions);
-        let normal = self.glb.vectors(&normals);
-        let [joints, weights] = match &mesh.bones {
-            Some(bones) => {
-                let joints: Vec<[u16; 4]> = bones.iter().map(|&bone| [bone, 0, 0, 0]).collect();
-                let weights = vec![[1.0, 0.0, 0.0, 0.0]; bones.len()];
-                [
-                    Some(self.glb.joints(&joints)),
-                    Some(self.glb.weights(&weights)),
-                ]
-            }
-            None => [None; 2],
-        };
-        let attributes = |texcoord: Option<Index<Accessor>>, color: Option<Index<Accessor>>| {
-            [
-                (Semantic::Positions, Some(position)),
-                (Semantic::Normals, Some(normal)),
-                (Semantic::TexCoords(0), texcoord),
-                (Semantic::Colors(0), color),
-                (Semantic::Joints(0), joints),
-                (Semantic::Weights(0), weights),
-            ]
-            .into_iter()
-            .filter_map(|(semantic, accessor)| Some((Checked::Valid(semantic), accessor?)))
-            .collect()
-        };
+        let skin = mesh.bones.as_ref().map(|bones| VertexSkin {
+            joints: bones.iter().map(|&bone| [bone, 0, 0, 0]).collect(),
+            weights: vec![[1.0, 0.0, 0.0, 0.0]; bones.len()],
+        });
+        let geometry = MeshGeometry::new(positions, normals, skin, &mesh.triangles);
         let mut primitives = Vec::new();
         // Each pass, and its detail stage, draws over what is drawn before it, one depth bias up.
         let mut depth_bias = 0;
@@ -245,9 +230,8 @@ impl ModelBuilder {
             if pass.colors.is_some() && lit && !Self::colors_are_diffuse(mesh, pass) {
                 return Err(ModelError::VertexColors);
             }
-            let texcoord = stage.map(|stage| self.coordinates(stage, mesh.positions.len()));
-            let color = pass.colors.as_ref().map(|colors| self.glb.colors(colors));
-            let mut groups: BTreeMap<(Option<u32>, u32, u32), Vec<u32>> = BTreeMap::new();
+            let coordinates = stage.map(|stage| Self::coordinates(stage, mesh.positions.len()));
+            let mut groups: BTreeMap<(Option<u32>, u32, u32), Vec<[u32; 3]>> = BTreeMap::new();
             for (at, triangle) in mesh.triangles.iter().enumerate() {
                 let shader = pass.shaders.get(at);
                 let material = pass
@@ -259,10 +243,17 @@ impl ModelBuilder {
                 groups
                     .entry((texture, shader, material))
                     .or_default()
-                    .extend(triangle);
+                    .push(*triangle);
             }
-            for ((texture, shader, material), indices) in groups {
+            for ((texture, shader, material), triangles) in groups {
                 let shader = *mesh.shader(shader);
+                let attributes = PrimitiveAttributes {
+                    coordinates: coordinates.as_deref(),
+                    colors: pass.colors.as_deref().filter(|_| !shader.is_unlit()),
+                };
+                let Some(drawn) = geometry.primitive(&triangles, attributes) else {
+                    continue;
+                };
                 let surface = self.surface(mesh, texture, textures);
                 let key = MaterialKey {
                     team: Self::team_paint(mesh, true, texture, &surface),
@@ -275,19 +266,13 @@ impl ModelBuilder {
                     depth_bias,
                 };
                 let material = self.material(key)?;
-                let indices = self.glb.indices(&indices);
-                let color = color.filter(|_| !shader.is_unlit());
-                primitives.push(Self::primitive(
-                    attributes(texcoord, color),
-                    indices,
-                    material,
-                ));
+                primitives.push(Self::primitive(drawn.write(&mut self.glb), material));
             }
             depth_bias += 1;
             let Some(detail) = &pass.detail else {
                 continue;
             };
-            let mut groups: BTreeMap<(Option<u32>, u32), (Blend, Vec<u32>)> = BTreeMap::new();
+            let mut groups: BTreeMap<(Option<u32>, u32), DetailGroup> = BTreeMap::new();
             for (at, triangle) in mesh.triangles.iter().enumerate() {
                 let shader = pass.shaders.get(at);
                 let blend = w3d_material::detail_blend(*mesh.shader(shader))
@@ -295,16 +280,26 @@ impl ModelBuilder {
                 if let Some(blend) = blend {
                     groups
                         .entry((detail.texture(at), shader))
-                        .or_insert_with(|| (blend, Vec::new()))
-                        .1
-                        .extend(triangle);
+                        .or_insert_with(|| DetailGroup {
+                            blend,
+                            triangles: Vec::new(),
+                        })
+                        .triangles
+                        .push(*triangle);
                 }
             }
             if groups.is_empty() {
                 continue;
             }
-            let texcoord = Some(self.coordinates(detail, mesh.positions.len()));
-            for ((texture, _), (blend, indices)) in groups {
+            let coordinates = Self::coordinates(detail, mesh.positions.len());
+            for ((texture, _), DetailGroup { blend, triangles }) in groups {
+                let attributes = PrimitiveAttributes {
+                    coordinates: Some(&coordinates),
+                    colors: None,
+                };
+                let Some(drawn) = geometry.primitive(&triangles, attributes) else {
+                    continue;
+                };
                 let surface = self.surface(mesh, texture, textures);
                 let key = MaterialKey {
                     team: Self::team_paint(mesh, false, texture, &surface),
@@ -314,14 +309,13 @@ impl ModelBuilder {
                     depth_bias,
                 };
                 let material = self.material(key)?;
-                let indices = self.glb.indices(&indices);
-                primitives.push(Self::primitive(
-                    attributes(texcoord, None),
-                    indices,
-                    material,
-                ));
+                primitives.push(Self::primitive(drawn.write(&mut self.glb), material));
             }
             depth_bias += 1;
+        }
+        // A glTF mesh needs a primitive; none of the shipped meshes a model draws lacks one.
+        if primitives.is_empty() {
+            return Err(ModelError::Empty(mesh.name.clone()));
         }
         Ok(self.glb.document.push(Mesh {
             extensions: None,
@@ -332,17 +326,13 @@ impl ModelBuilder {
         }))
     }
 
-    /// A primitive of triangles of `attributes`, drawn in the order of `indices` with `material`.
-    fn primitive(
-        attributes: BTreeMap<Checked<Semantic>, Index<Accessor>>,
-        indices: Index<Accessor>,
-        material: Index<Material>,
-    ) -> Primitive {
+    /// A primitive of triangles of `accessors`, drawn in their indices' order with `material`.
+    fn primitive(accessors: PrimitiveAccessors, material: Index<Material>) -> Primitive {
         Primitive {
-            attributes,
+            attributes: accessors.attributes,
             extensions: None,
             extras: Extras::default(),
-            indices: Some(indices),
+            indices: Some(accessors.indices),
             material: Some(material),
             mode: Checked::Valid(Mode::Triangles),
             targets: None,
@@ -365,20 +355,17 @@ impl ModelBuilder {
 
     /// The coordinates of `stage` over `vertices` vertices. The game reads `V` as `1 − V`, D3D's
     /// texture origin at the top, which is glTF's too. A stage with no coordinates samples `0, 0`
-    /// at every vertex, D3D's and glTF's alike; a coordinate that is not finite, which glTF
-    /// forbids and the game's GPU samples as it will, is 0 there too.
-    fn coordinates(&mut self, stage: &Stage, vertices: usize) -> Index<Accessor> {
-        let finite = |value: f32| if value.is_finite() { value } else { 0.0 };
-        let flipped: Vec<[f32; 2]> = if stage.coordinates.is_empty() {
+    /// at every vertex, D3D's and glTF's alike.
+    fn coordinates(stage: &Stage, vertices: usize) -> Vec<[f32; 2]> {
+        if stage.coordinates.is_empty() {
             vec![[0.0; 2]; vertices]
         } else {
             stage
                 .coordinates
                 .iter()
-                .map(|&[u, v]| [finite(u), finite(1.0 - v)])
+                .map(|&[u, v]| [u, 1.0 - v])
                 .collect()
-        };
-        self.glb.coordinates(&flipped)
+        }
     }
 
     /// How a team colors a material of `mesh`, of a pass's vertex materials if `pass`, of the
@@ -412,53 +399,6 @@ impl ModelBuilder {
         } else {
             self.missing_textures.insert(texture.name.clone());
             Surface::Missing
-        }
-    }
-
-    /// Gives each vertex whose normal is zero, which glTF forbids, the sum of its triangles'
-    /// normals by area, made unit; up if they sum to zero or it has none. The game lights such a
-    /// vertex by ambient and emissive alone, which no normal gives.
-    pub(super) fn fill_zero_normals(
-        positions: &[[f32; 3]],
-        triangles: &[[u32; 3]],
-        normals: &mut [[f32; 3]],
-    ) {
-        const UP: [f32; 3] = [0.0, 1.0, 0.0];
-        if !normals.contains(&[0.0; 3]) {
-            return;
-        }
-        let zero: Vec<bool> = normals
-            .iter()
-            .map(|normal| normal.iter().all(|&axis| axis == 0.0))
-            .collect();
-        for triangle in triangles {
-            let corners = triangle.map(|vertex| usize::try_from(vertex).expect("a u32 fits usize"));
-            if !corners.iter().any(|&corner| zero[corner]) {
-                continue;
-            }
-            let along = |to: usize| {
-                [0, 1, 2].map(|axis| positions[corners[to]][axis] - positions[corners[0]][axis])
-            };
-            let [first, second] = [along(1), along(2)];
-            let face = [
-                first[1] * second[2] - first[2] * second[1],
-                first[2] * second[0] - first[0] * second[2],
-                first[0] * second[1] - first[1] * second[0],
-            ];
-            for vertex in corners.into_iter().filter(|&vertex| zero[vertex]) {
-                for axis in 0..3 {
-                    normals[vertex][axis] += face[axis];
-                }
-            }
-        }
-        for (normal, _) in normals.iter_mut().zip(&zero).filter(|(_, zero)| **zero) {
-            let length =
-                (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
-            *normal = if length > 0.0 {
-                normal.map(|axis| axis / length)
-            } else {
-                UP
-            };
         }
     }
 

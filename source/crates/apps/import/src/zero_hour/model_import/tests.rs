@@ -141,43 +141,53 @@ fn an_hlod_becomes_nodes_on_its_pivots_with_meshes_on_glb_axes() {
         ["tank.hull", "tank.turret", "tank.flash", "tank.skin"]
     );
 
-    // The hull: its vertices on glTF's axes, `V` as `1 − V`; its untextured triangle first,
-    // as no texture sorts before one, then its textured one.
+    // The hull: its untextured triangle first, as no texture sorts before one, then its
+    // textured one, each of the three vertices it draws, in the order it draws them, on glTF's
+    // axes, `V` as `1 − V`: the untextured one's vertices 2, 1 and 3, the last one's `NaN` and
+    // infinite coordinates 0; the textured one's 0, 1 and 2.
     let glb = &tank.glb;
     let hull = &document.meshes[0].primitives;
-    let hull_of = |semantic| attribute(&hull[0], semantic).unwrap();
-    assert_eq!(
-        glb.floats_of(hull_of(Semantic::Positions)),
-        [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 1.0, 0.0, -1.0]
-    );
-    assert_eq!(
-        glb.floats_of(hull_of(Semantic::Normals)),
-        [0.0, 1.0, 0.0].repeat(4)
-    );
-    // The last vertex's `NaN` and infinite coordinates are 0.
-    assert_eq!(
-        glb.floats_of(hull_of(Semantic::TexCoords(0))),
-        [0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
-    );
-    assert_eq!(
-        glb.colors_of(hull_of(Semantic::Colors(0))),
-        [10, 20, 30, 40].repeat(4)
-    );
     assert_eq!(hull.len(), 2);
-    assert_eq!(glb.indices_of(hull[0].indices.unwrap()), [2, 1, 3]);
-    assert_eq!(glb.indices_of(hull[1].indices.unwrap()), [0, 1, 2]);
+    let hull_of = |at: usize, semantic| attribute(&hull[at], semantic).unwrap();
+    assert_eq!(
+        glb.floats_of(hull_of(0, Semantic::Positions)),
+        [0.0, 0.0, -1.0, 1.0, 0.0, 0.0, 1.0, 0.0, -1.0]
+    );
+    assert_eq!(
+        glb.floats_of(hull_of(0, Semantic::TexCoords(0))),
+        [0.0, 0.0, 1.0, 1.0, 0.0, 0.0]
+    );
+    assert_eq!(
+        glb.floats_of(hull_of(1, Semantic::Positions)),
+        [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0]
+    );
+    assert_eq!(
+        glb.floats_of(hull_of(1, Semantic::TexCoords(0))),
+        [0.0, 1.0, 1.0, 1.0, 0.0, 0.0]
+    );
+    for at in [0, 1] {
+        assert_eq!(
+            glb.floats_of(hull_of(at, Semantic::Normals)),
+            [0.0, 1.0, 0.0].repeat(3)
+        );
+        assert_eq!(
+            glb.colors_of(hull_of(at, Semantic::Colors(0))),
+            [10, 20, 30, 40].repeat(3)
+        );
+        assert_eq!(glb.indices_of(hull[at].indices.unwrap()), [0, 1, 2]);
+    }
     assert_eq!(
         places(hull.iter().flat_map(|primitive| &primitive.material)),
         [0, 1]
     );
 
-    // The turret's zero normals: the first vertex's from its triangle's corners (0, 0, 0),
-    // (1, 0, 0) and (0, 1, 0), whose normal is (0, 0, 1); the vertex no triangle uses, up.
-    // Its other normals, (0, −1, 0), are (0, 0, 1) on glTF's axes.
+    // The turret's zero normal: its first vertex's from its triangle's corners (0, 0, 0),
+    // (1, 0, 0) and (0, 5, 0), whose normal is (0, 0, 1). Its other normals, (0, −1, 0), are
+    // (0, 0, 1) on glTF's axes. The vertex no triangle draws is not written.
     let turret = &document.meshes[1].primitives[0];
     assert_eq!(
         glb.floats_of(attribute(turret, Semantic::Normals).unwrap()),
-        [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0]
+        [0.0, 0.0, 1.0].repeat(3)
     );
     assert_eq!(attribute(turret, Semantic::TexCoords(0)), None);
 
@@ -407,37 +417,6 @@ fn a_name_is_an_hlod_a_mesh_alone_or_a_render_object_that_draws_nothing() {
     assert_eq!(outcome("spray", &mut assets), "emitter");
     assert_eq!(outcome("absent", &mut assets), "missing");
     assert_eq!(outcome("tank.ghost", &mut assets), "missing");
-}
-
-#[test]
-fn a_zero_normal_takes_its_triangles_normals_by_area_or_up() {
-    // Vertex 0 lies on a triangle of area 2 facing `z` and one of area 1 facing `x`. Vertex 4
-    // lies on a triangle of no area: up.
-    let positions = [
-        [0.0, 0.0, 0.0],
-        [2.0, 0.0, 0.0],
-        [0.0, 2.0, 0.0],
-        [0.0, 0.0, 1.0],
-        [3.0, 3.0, 3.0],
-    ];
-    let triangles = [[0, 1, 2], [0, 2, 3], [4, 4, 4]];
-    let mut normals = [
-        [0.0; 3],
-        [0.0, 0.0, 1.0],
-        [0.0, 0.0, 1.0],
-        [1.0, 0.0, 0.0],
-        [0.0; 3],
-    ];
-    ModelBuilder::fill_zero_normals(&positions, &triangles, &mut normals);
-    // Each cross product is twice its triangle's area: (2, 0, 0) × (0, 2, 0) = (0, 0, 4) and
-    // (0, 2, 0) × (0, 0, 1) = (2, 0, 0); their sum, (2, 0, 4), made unit by √20.
-    let length = 20.0_f32.sqrt();
-    assert_eq!(normals[0], [2.0 / length, 0.0, 4.0 / length]);
-    assert_eq!(
-        normals[1..4],
-        [[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]
-    );
-    assert_eq!(normals[4], [0.0, 1.0, 0.0]);
 }
 
 #[test]
@@ -793,15 +772,26 @@ fn each_pass_and_detail_stage_is_a_layer_over_the_one_before() {
     builder.mesh(&fade_mesh, None, &textures).unwrap();
     let document = &builder.glb.document;
     let [glow, fade] = [0, 1].map(|at| &document.meshes[at].primitives);
-    // Each primitive of a mesh draws its one list of vertices.
-    for primitives in [glow, fade] {
-        let position = attribute(&primitives[0], Semantic::Positions);
-        assert!(
-            primitives
-                .iter()
-                .all(|primitive| attribute(primitive, Semantic::Positions) == position)
-        );
-    }
+    // Each primitive holds the vertices its own triangles draw, in accessors of its own: the
+    // glow's first pass and its detail stage a triangle of three for each shader, its second
+    // pass both triangles' four; the fade's each its triangle's three.
+    let vertices = |primitives: &[Primitive]| -> Vec<u64> {
+        let count = |primitive| {
+            let position = attribute(primitive, Semantic::Positions).unwrap();
+            document.accessors[position.value()].count.0
+        };
+        primitives.iter().map(count).collect()
+    };
+    assert_eq!(vertices(glow), [3, 3, 3, 3, 4]);
+    assert_eq!(vertices(fade), [3, 3]);
+    let mut positions = places(
+        [glow, fade]
+            .into_iter()
+            .flatten()
+            .map(|primitive| &primitive.attributes[&Checked::Valid(Semantic::Positions)]),
+    );
+    positions.dedup();
+    assert_eq!(positions.len(), 7);
     // The glow: its first pass by shader, then its detail stage by shader, then its second
     // pass; each layer's coordinates its own stage's, `V` read as `1 − V`.
     let texcoords: Vec<Vec<f32>> = glow
@@ -812,15 +802,15 @@ fn each_pass_and_detail_stage_is_a_layer_over_the_one_before() {
                 .floats_of(attribute(primitive, Semantic::TexCoords(0)).unwrap())
         })
         .collect();
-    let uv = |u: f32, v: f32| [u, v].repeat(4);
+    let uv = |u: f32, v: f32, vertices: usize| [u, v].repeat(vertices);
     assert_eq!(
         texcoords,
         [
-            uv(0.0, 1.0),
-            uv(0.0, 1.0),
-            uv(0.5, 0.75),
-            uv(0.5, 0.75),
-            uv(2.0, 1.0)
+            uv(0.0, 1.0, 3),
+            uv(0.0, 1.0, 3),
+            uv(0.5, 0.75, 3),
+            uv(0.5, 0.75, 3),
+            uv(2.0, 1.0, 4)
         ]
     );
     let triangles: Vec<usize> = glow
@@ -906,7 +896,7 @@ fn an_hlod_of_a_pivot_its_hierarchy_lacks_or_of_two_nodes_of_one_name_is_refused
         pivots: vec![pivot("root", None), pivot("h.part", Some(0))],
     };
     let mesh = W3dMesh {
-        positions: vec![[0.0; 3]; 3],
+        positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
         normals: vec![[0.0, 0.0, 1.0]; 3],
         triangles: vec![[0, 1, 2]],
         ..W3dMesh::named("h.part")
@@ -931,6 +921,15 @@ fn an_hlod_of_a_pivot_its_hierarchy_lacks_or_of_two_nodes_of_one_name_is_refused
     };
     assert_eq!(
         build(1, &empty).unwrap_err(),
+        ModelError::Empty("h.part".to_owned())
+    );
+    // One whose every triangle draws nothing, its corners at one position, is empty too.
+    let point = W3dMesh {
+        positions: vec![[0.0; 3]; 3],
+        ..mesh.clone()
+    };
+    assert_eq!(
+        build(1, &point).unwrap_err(),
         ModelError::Empty("h.part".to_owned())
     );
     // The pivot `h.part` and the sub-object `h.part` are two nodes of one name.

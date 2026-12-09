@@ -10,16 +10,9 @@ The open steps, in the order they are done, and the foundations. The rules are i
 
 The slice of [Model meshes](../docs/design/model-meshes.md): a player of a Zero Hour skirmish sees and picks every model as before, and the client holds a third of the vertices for them, each model file holding for each primitive only the vertices its triangles draw, cleaned, in 16-bit indices where they fit, in a few buffer views, whatever game the import reads. Its facts are [Model meshes](../docs/research/model-meshes.md); its checks are that document's.
 
-### Batch 2: a primitive's own vertices
-
-It touches the import's `gltf/` and Zero Hour's model builder, and stands before the triangles' order, which orders what it leaves. The import's output version rises.
-
-- [ ] **MM3. The geometry type and its repairs.** Zero Hour's model builder repairs a mesh itself: `fill_zero_normals` (`zero_hour/model_import/model_builder.rs:421`, called at `:211`) and the finite coordinates of `coordinates` (`:370`). A geometry type of `gltf/` takes a mesh's vertices and triangles as a format holds them and makes both repairs; the builder gives it W3D's, and holds neither (Direction: the importer takes a game's data as it is, and the engine reads it as it should be). Check: the design's geometry tests of the repairs; the model import's tests of zero normals and `NaN` coordinates hold their values.
-- [ ] **MM4. Each primitive its own cleaned vertices.** The builder writes one position, normal and color accessor for a mesh (`model_builder.rs:212`, `:249`) and each group of triangles indexes them whole (`:250`, `:290`), so Bevy loads 10.6 M vertices for the 3.4 M the install's triangles draw. The geometry type gives each primitive its triangles without those of two corners at one place, and the vertices they draw, those equal in every bit as one, in the order of first use; the builder writes each primitive's accessors from it, and a primitive left with no triangle is not written (Direction: one rendering pipeline for every game). Check: the design's geometry tests of what survives, of skins and of the corners written out; the model import's tests of two materials and a second pass; a model's top stays; the Zero Hour check passes with its golden unmoved; the package measured again gives the design's counts, and the research note takes them.
-
 ### Batch 3: the triangles' order
 
-It touches the geometry type alone, and stands last, as it orders what the batch before leaves and no step needs it.
+It touches the geometry type and Zero Hour's model builder, which says which primitives blend, and stands last, as no step needs it. The import's output version rises.
 
 - [ ] **MM5. Vertex cache order for an opaque primitive.** A primitive's triangles go in the game's order, which the install's meshes, 18 vertices at the median, lose under 0.7 % by. The geometry type orders the triangles of a primitive that blends nothing and holds more vertices than a cache of 16 by meshoptimizer's scores, in integers, then numbers its vertices by first use; the builder says which primitives blend, by their material's key (`model_builder.rs:267`). Check: the design's geometry test of the order.
 

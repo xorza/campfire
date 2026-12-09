@@ -1399,9 +1399,9 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
     );
     // Each model's top, at its scale, on glTF's axes, `(x, y, z)` as `(x, z, −y)`. The tank's:
     // its hull flat at 0; its turret's pivot 3 up, its half turn about `y` keeping heights, and
-    // its mesh's vertex no triangle uses 5 up in it, so 8; the flash on the turret's bone, 3 up,
-    // its triangle flat; its skin's vertices 3, 3 and 4 up. So 8 whole, and 4 of its turret and
-    // flash hidden. The rock's triangle is 1 m tall.
+    // its mesh's triangle 5 up in it, so 8, its vertex no triangle draws, 9 up, not written; the
+    // flash on the turret's bone, 3 up, its triangle flat; its skin's vertices 3, 3 and 4 up. So
+    // 8 whole, and 4 of its turret and flash hidden. The rock's triangle is 1 m tall.
     let scaled = |name: &str, scale: f32, hide: &[&str]| ClientModel {
         rounds: Vec::new(),
         model: PackagePath::parse(&format!("client/models/{name}.glb")).unwrap(),
