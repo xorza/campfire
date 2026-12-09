@@ -643,8 +643,11 @@ fn a_manual_predicted_marker_backfills_an_existing_replicated_component() {
     assert_eq!(world.get::<CompFull>(client_entity), Some(&CompFull(42.0)));
 }
 
+/// A component added with `Predicted` to an entity the server holds without it is a predicted
+/// insert, not the server's value: both histories take its absence, the confirmed one at the
+/// entity's confirmation.
 #[test]
-fn a_manual_predicted_marker_with_its_component_seeds_no_confirmed_history() {
+fn a_manual_predicted_marker_with_its_component_seeds_absence_not_its_value() {
     let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
     let server_entity = stepper
         .server_world_mut()
@@ -660,11 +663,25 @@ fn a_manual_predicted_marker_with_its_component_seeds_no_confirmed_history() {
         .entity_mut(client_entity)
         .insert((Predicted, CompFull(99.0)));
 
-    let entity = stepper.client_world(0).entity(client_entity);
-    assert!(entity.contains::<PredictionHistory<CompFull>>());
+    let world = stepper.client_world(0);
+    let entity = world.entity(client_entity);
+    let confirmation = world
+        .resource::<ConfirmedTickMap>()
+        .confirmed_state_tick(entity.get::<ConfirmHistory>().unwrap())
+        .unwrap();
+    let tick = stepper.client_tick(0);
     assert!(
-        !entity.contains::<ConfirmedHistory<CompFull>>(),
-        "a component added locally with Predicted is not authoritative"
+        entity
+            .get::<PredictionHistory<CompFull>>()
+            .unwrap()
+            .states()
+            .eq([Ticked::new(tick, &HistoryState::Removed)])
+    );
+    let confirmed = entity.get::<ConfirmedHistory<CompFull>>().unwrap();
+    assert_eq!(confirmed.len(), 1);
+    assert_eq!(
+        confirmed.get_state_at(confirmation),
+        Some(&HistoryState::Removed)
     );
 }
 
@@ -877,7 +894,7 @@ fn a_history_follows_each_update_and_removal_in_and_out_of_a_rollback() {
     stepper.frame_step(1);
     let rollback_tick = stepper.client_tick(0);
     stepper.frame_step(1); // advance so there's room for rollback
-    trigger_state_rollback(&mut stepper, rollback_tick);
+    trigger_state_rollback(stepper.client_world_mut(0), rollback_tick);
     stepper.frame_step(1);
     assert_eq!(
         stepper
@@ -902,7 +919,7 @@ fn a_history_follows_each_update_and_removal_in_and_out_of_a_rollback() {
     stepper.frame_step(1);
     let mid_tick = stepper.client_tick(0);
     stepper.frame_step(1);
-    trigger_state_rollback(&mut stepper, mid_tick);
+    trigger_state_rollback(stepper.client_world_mut(0), mid_tick);
     stepper.frame_step(1);
     assert_eq!(
         stepper

@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
 use bevy_replicon::client::confirm_history::ConfirmHistory;
 use bevy_replicon::prelude::Signature;
 use campfire_net_connection::Client;
@@ -105,22 +106,24 @@ impl PreSpawnedPlugin {
         }
     }
 
-    /// When a pre-spawned entity is matched with a server entity (ConfirmHistory added),
-    /// update the PreSpawnedReceiver resource.
+    /// A pre-spawn the server's entity matched, as its first confirmation tells, is the
+    /// server's from then on: it leaves the unmatched ones, and gives up its signature, so a
+    /// rollback's replay that pre-spawns it again takes the hash for a copy that expires
+    /// unmatched (11-net-stack/replication.md, A matched pre-spawn is the server's entity).
+    /// Replicon takes a signature removed while it receives off its map before the receive ends.
+    ///
+    /// The entity is read by its id, as a query would miss one a layer above disabled.
     fn cleanup_matched_pre_spawn(
         trigger: On<'_, '_, Add<ConfirmHistory>>,
-        query: Query<'_, '_, (), With<PreSpawned>>,
-        mut receiver: ResMut<'_, PreSpawnedReceiver>,
+        mut world: DeferredWorld<'_>,
     ) {
         let entity = trigger.entity;
-        if query.get(entity).is_ok() {
-            receiver.forget_unmatched(entity);
-            // Keep Signature attached for the rest of the entity lifetime.
-            // Replicon removes SignatureMap during receive_replication, so
-            // removing Signature during or shortly after the match can miss the
-            // private map update and leave a stale hash -> entity entry. With
-            // Signature kept on the matched entity, normal despawn always gives
-            // Replicon a live entity whose on-remove hook can clear the hash.
+        if !world.entity(entity).contains::<PreSpawned>() {
+            return;
         }
+        world
+            .resource_mut::<PreSpawnedReceiver>()
+            .forget_unmatched(entity);
+        world.commands().entity(entity).remove::<Signature>();
     }
 }

@@ -53,8 +53,8 @@ pub struct RollbackCheckState {
     pub(crate) rollback_kind: RollbackKind,
 
     /// The entities a rollback despawns when they spawned after its tick, as its replay spawns
-    /// them again: the locally predicted ones and the pre-spawned ones, matched or not, each once at
-    /// its spawn tick on the local timeline, in tick order.
+    /// them again: the locally predicted ones the simulation spawned and the pre-spawned ones no
+    /// server entity matched yet, each once at its spawn tick on the local timeline, in tick order.
     pub(crate) replay_despawn: Vec<(NetTick, Entity)>,
 
     /// Locally predicted entities protected from rollbacks until their tick, in tick order.
@@ -135,7 +135,7 @@ impl RollbackCheckState {
         self.replay_despawn.insert(at, (tick, entity));
     }
 
-    /// Takes `entity`, despawned, off the rollbacks' list.
+    /// Takes `entity`, despawned or matched to the server's, off the rollbacks' list.
     pub(crate) fn forget_replayed(&mut self, entity: Entity) {
         let list = &mut self.replay_despawn;
         if let Some(at) = list.iter().position(|&(_, listed)| listed == entity) {

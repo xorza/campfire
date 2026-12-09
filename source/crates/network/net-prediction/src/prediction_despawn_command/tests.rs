@@ -180,7 +180,7 @@ fn a_prediction_despawn_disables_where_the_app_predicts() {
     );
     // Outside `FixedMain`, which no replay runs, an entity this end alone predicts goes at once,
     // as no rollback must bring it back.
-    let local = world.spawn(LocallyPredicted::default()).id();
+    let local = world.spawn(LocallyPredicted::Protected { ticks: 0 }).id();
     PredictionDespawnCommand { entity: local }.apply(&mut world);
     assert!(world.get_entity(local).is_err());
 }

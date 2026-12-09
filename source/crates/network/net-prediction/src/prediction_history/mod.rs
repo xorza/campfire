@@ -31,7 +31,7 @@ use campfire_net_replication::{LiveValue, Seed};
 use campfire_net_sync::{InputTimelineSetup, SyncedLocalTimeline};
 use campfire_net_timeline::LocalTimeline;
 use campfire_net_timeline::LocalTimelineShift;
-use tracing::trace;
+use tracing::{debug, trace};
 
 use crate::locally_predicted::LocallyPredicted;
 use crate::prediction_setup::PredictionSetup;
@@ -326,6 +326,64 @@ impl<C: Component + Clone> PredictionHistory<C> {
 }
 
 impl<C: HistoryComponent> PredictionHistory<C> {
+    /// Records the absence of `C` before the prediction adds it to an entity the server holds and
+    /// sent no `C` for, in both histories, so the check compares the insert once a completed tick
+    /// reaches it and a rollback removes one the server did not make
+    /// (11-net-stack/replication.md, Absence is seeded in both histories when a component is
+    /// predicted on a server-held entity).
+    ///
+    /// The predicted absence holds through the tick before the one whose history records the
+    /// insert. The confirmed one holds at the tick of the entity's latest confirmation: each `C`
+    /// the server sends for a predicted entity goes into its confirmed history, so one with none
+    /// held no `C` there, and an insert the server makes later lands after it.
+    pub(crate) fn seed_absence(trigger: On<'_, '_, Add<C>>, mut world: DeferredWorld<'_>) {
+        let entity = trigger.entity;
+        let found = world.entity(entity);
+        let Some(confirm_history) = found.get::<ConfirmHistory>() else {
+            return;
+        };
+        if !found.contains::<Predicted>()
+            || found.contains::<Self>()
+            || found.contains::<ConfirmedHistory<C>>()
+        {
+            return;
+        }
+        let Some(confirmed_tick) = world
+            .get_resource::<ConfirmedTickMap>()
+            .and_then(|ticks| ticks.confirmed_state_tick(confirm_history))
+        else {
+            debug!(
+                ?entity,
+                component = ?DebugName::type_name::<C>(),
+                "no confirmation of the entity resolves to a tick; its absence is not seeded"
+            );
+            return;
+        };
+        let timeline = world.resource::<LocalTimeline>();
+        // In `FixedMain` the history records the insert at the simulated tick, and outside it
+        // at the next one.
+        let before = timeline
+            .simulated_tick()
+            .map_or_else(|| timeline.tick(), |simulated| simulated - 1);
+        trace!(
+            target: "campfire_net_debug::prediction",
+            kind = "seed_absence_for_predicted_insert",
+            ?entity,
+            component = ?DebugName::type_name::<C>(),
+            predicted_tick = before.0,
+            confirmed_tick = confirmed_tick.0,
+            "seeding both histories with absence for a predicted insert on a server-held entity"
+        );
+        let mut predicted = Self::default();
+        predicted.add_state(before, HistoryState::Removed);
+        let mut confirmed = ConfirmedHistory::<C>::default();
+        confirmed.insert_removed(confirmed_tick);
+        world
+            .commands()
+            .entity(entity)
+            .insert((predicted, confirmed));
+    }
+
     /// Seeds the last replicated value when [`Predicted`] is added manually to an
     /// already-replicated entity on the receiver.
     ///

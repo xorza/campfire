@@ -54,7 +54,7 @@ fn the_remote_timeline_advances_by_real_time() {
         })
         .in_set(TransportSystems::Receive),
     );
-    app.insert_resource(Rollback(NetTick(0)));
+    app.insert_resource(Rollback::within(NetTick(0), NetTick(0), 0).unwrap());
     app.update();
     assert_eq!(
         app.world().get::<RemoteTimeline>(e).unwrap().now,

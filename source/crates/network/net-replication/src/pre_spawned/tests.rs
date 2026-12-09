@@ -1,5 +1,7 @@
 use bevy_app::{App, FixedMain, FixedUpdate};
-use bevy_replicon::prelude::Signature;
+use bevy_ecs::entity_disabling::Disabled;
+use bevy_replicon::client::confirm_history::ConfirmHistory;
+use bevy_replicon::prelude::{RepliconTick, Signature};
 use campfire_math::TickRate;
 use campfire_net_connection::Client;
 use campfire_net_connection::Connected;
@@ -140,4 +142,35 @@ fn pre_spawns_without_a_client_receiver_are_not_lifecycle_tracked() {
     assert!(app.world().get::<Signature>(pre_spawned).is_some());
     let receiver = app.world().resource::<PreSpawnedReceiver>();
     assert!(receiver.unmatched.is_empty());
+}
+
+/// The first confirmation of a receiver's pre-spawn is its match: it leaves the unmatched ones
+/// and gives up its signature, and so does one that a disabling component hides from queries,
+/// as a predicted despawn's does.
+#[test]
+fn a_matched_pre_spawn_leaves_the_unmatched_and_gives_up_its_signature() {
+    for disabled in [false, true] {
+        let mut app = app();
+        connect_receiver(&mut app);
+        let pre_spawned = pre_spawn_at(&mut app, 3, PreSpawned::new(1));
+        let world = app.world_mut();
+        assert!(world.get::<Signature>(pre_spawned).is_some());
+        if disabled {
+            world.entity_mut(pre_spawned).insert(Disabled);
+        }
+
+        world
+            .entity_mut(pre_spawned)
+            .insert(ConfirmHistory::new(RepliconTick::new(1)));
+        world.flush();
+
+        assert!(
+            world.resource::<PreSpawnedReceiver>().unmatched.is_empty(),
+            "disabled: {disabled}"
+        );
+        assert!(
+            world.get::<Signature>(pre_spawned).is_none(),
+            "disabled: {disabled}"
+        );
+    }
 }

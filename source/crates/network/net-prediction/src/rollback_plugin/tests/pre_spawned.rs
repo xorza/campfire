@@ -5,7 +5,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::Commands;
 use bevy_ecs::system::EntityCommand;
-use bevy_ecs::system::Res;
+use bevy_ecs::system::{Res, ResMut};
 use bevy_replicon::prelude::Remote;
 use bevy_replicon::prelude::Signature;
 use campfire_net_connection::NetworkTarget;
@@ -15,6 +15,7 @@ use campfire_net_despawns::DespawnReplicated;
 use campfire_net_emulator::LinkModel;
 use campfire_net_interpolation::internals::CompFull;
 use campfire_net_replication::ConfirmedHistory;
+use campfire_net_replication::ConfirmedTickMap;
 use campfire_net_replication::HistoryState;
 use campfire_net_replication::PreSpawnedReceiver;
 use campfire_net_replication::Predicted;
@@ -216,33 +217,40 @@ fn a_matched_pre_spawn_hands_authority_to_the_server() {
         stepper.client_copy(0, server_pre_spawn).unwrap(),
         client_pre_spawn
     );
+    // The server's entity is no candidate of a match any more.
     assert!(
         stepper
             .client_world(0)
             .get::<Signature>(client_pre_spawn)
-            .is_some(),
-        "matched pre-spawn signatures should stay attached until despawn so Replicon can clear SignatureMap"
+            .is_none()
     );
 }
 
 #[derive(Debug, Resource)]
 struct ReplayPreSpawnTick(NetTick);
 
+/// The entities `replay_spawn_pre_spawn` made.
+#[derive(Debug, Resource, Default)]
+struct ReplayedPreSpawns(Vec<Entity>);
+
 fn replay_spawn_pre_spawn(
     tick: Res<'_, ReplayPreSpawnTick>,
     timeline: Res<'_, LocalTimeline>,
+    mut replayed: ResMut<'_, ReplayedPreSpawns>,
     mut commands: Commands<'_, '_>,
 ) {
     if timeline.tick() == tick.0 {
-        commands.spawn((PreSpawned::new(1), CompFull(2.0), CompSimple(2.0)));
+        let copy = commands.spawn((PreSpawned::new(1), CompFull(2.0), CompSimple(2.0)));
+        replayed.0.push(copy.id());
     }
 }
 
-/// A matched PreSpawned entity spawned after the rollback tick should be
-/// despawned before replay. The replayed fixed systems can then spawn a fresh
-/// matching entity instead of leaving a duplicate live entity behind.
+/// A matched pre-spawn is the server's entity, which a rollback to before its spawn tick keeps:
+/// the server spawns it once, so no replayed pre-spawn could match it again. The copy the replay
+/// pre-spawns takes the hash the match gave up and expires unmatched as the frame ends, the
+/// server's applied state being past its tick, so one entity holds the hash.
 #[test]
-fn a_matched_pre_spawn_is_despawned_on_a_rollback_before_its_spawn_tick() {
+fn a_matched_pre_spawn_survives_a_rollback_to_before_its_spawn_tick() {
     let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
 
     stepper.frame_step(1);
@@ -266,52 +274,60 @@ fn a_matched_pre_spawn_is_despawned_on_a_rollback_before_its_spawn_tick() {
         stepper.client_copy(0, server_pre_spawn).unwrap(),
         client_pre_spawn
     );
-    assert!(
+    assert_eq!(
         stepper
             .client_world(0)
             .resource::<RollbackCheckState>()
-            .replay_despawn
-            .iter()
-            .any(|(tick, entity)| *tick == spawn_tick && *entity == client_pre_spawn),
-        "matched pre-spawn should retain its spawn tick for rollback"
+            .replay_despawn,
+        []
     );
-    stepper
-        .client_world_mut(0)
-        .entity_mut(client_pre_spawn)
-        .remove::<PreSpawned>();
+    // The server's applied state reaches the spawn tick, which the client simulated ahead of
+    // it, some frames after the match.
+    let confirmed = |stepper: &Stepper<PredictionStack>| {
+        stepper
+            .client_world(0)
+            .resource::<ConfirmedTickMap>()
+            .last_confirmed_tick()
+    };
+    while confirmed(&stepper) < Some(spawn_tick) {
+        stepper.frame_step(1);
+    }
 
     stepper
         .client_world_mut(0)
         .insert_resource(ReplayPreSpawnTick(spawn_tick));
     stepper
+        .client_world_mut(0)
+        .init_resource::<ReplayedPreSpawns>();
+    stepper
         .client_app_mut(0)
         .add_systems(FixedUpdate, replay_spawn_pre_spawn);
 
-    trigger_state_rollback(&mut stepper, spawn_tick - 1);
+    trigger_state_rollback(stepper.client_world_mut(0), spawn_tick - 1);
     stepper.frame_step(1);
 
-    assert!(
+    assert_eq!(
         stepper
             .client_world(0)
-            .get_entity(client_pre_spawn)
-            .is_err(),
-        "matched PreSpawned entity should be despawned on rollback to before its spawn tick"
+            .resource::<ReplayedPreSpawns>()
+            .0
+            .len(),
+        1
     );
-
-    let replayed_entities = stepper
-        .client_world_mut(0)
-        .query_filtered::<Entity, (With<PreSpawned>, With<CompSimple>)>()
-        .iter(stepper.client_world(0))
-        .collect::<Vec<_>>();
     assert_eq!(
-        replayed_entities.len(),
-        1,
-        "rollback replay should spawn exactly one replacement pre-spawn"
+        stepper.client_copy(0, server_pre_spawn),
+        Some(client_pre_spawn)
     );
-    assert_ne!(
-        replayed_entities[0], client_pre_spawn,
-        "rollback replay should create a fresh pre-spawned entity"
-    );
+    let holders = stepper
+        .client_world_mut(0)
+        .query::<(Entity, &PreSpawned)>()
+        .iter(stepper.client_world(0))
+        .filter_map(|(entity, pre_spawn)| (pre_spawn.hash() == Some(1)).then_some(entity))
+        .collect::<Vec<_>>();
+    assert_eq!(holders, [client_pre_spawn]);
+    let world = stepper.client_world(0);
+    assert_eq!(world.resource::<PreSpawnedReceiver>().unmatched(), []);
+    assert_eq!(world.resource::<RollbackCheckState>().replay_despawn, []);
 }
 
 /// A matched PreSpawned entity that already existed at the rollback tick should
@@ -347,10 +363,13 @@ fn a_matched_pre_spawn_is_kept_on_a_rollback_at_or_after_its_spawn_tick() {
         .client_world_mut(0)
         .insert_resource(ReplayPreSpawnTick(spawn_tick));
     stepper
+        .client_world_mut(0)
+        .init_resource::<ReplayedPreSpawns>();
+    stepper
         .client_app_mut(0)
         .add_systems(FixedUpdate, replay_spawn_pre_spawn);
 
-    trigger_state_rollback(&mut stepper, spawn_tick);
+    trigger_state_rollback(stepper.client_world_mut(0), spawn_tick);
     stepper.frame_step(1);
 
     assert!(

@@ -470,7 +470,7 @@ fn rollback_env(app: &mut App) {
     app.init_resource::<LocalTimeline>();
     app.init_resource::<ComponentRegistry>();
     app.insert_resource(PredictionSetup::default());
-    app.insert_resource(Rollback(NetTick(5)));
+    app.insert_resource(Rollback::within(NetTick(5), NetTick(10), 5).unwrap());
     app.world_mut().resource_mut::<LocalTimeline>().shift(10);
 }
 
@@ -635,7 +635,7 @@ fn forced_rollback_captures_the_value_a_switch_blends_from() {
     app.init_resource::<LocalTimeline>();
     app.init_resource::<ComponentRegistry>();
     app.insert_resource(PredictionSetup::default());
-    app.insert_resource(Rollback(NetTick(5)));
+    app.insert_resource(Rollback::within(NetTick(5), NetTick(10), 5).unwrap());
     app.world_mut().resource_mut::<LocalTimeline>().shift(10);
     let mut history = PredictionHistory::<SimPos>::default();
     history.add(NetTick(5), Some(SimPos(5.0)));
@@ -697,7 +697,8 @@ fn frame_with_rollback(app: &mut App, replayed: f32) {
 
     app.world_mut().init_resource::<ComponentRegistry>();
     app.world_mut().init_resource::<PredictionSetup>();
-    app.world_mut().insert_resource(Rollback(NetTick(5)));
+    app.world_mut()
+        .insert_resource(Rollback::within(NetTick(5), NetTick(10), 5).unwrap());
     app.world_mut().resource_mut::<LocalTimeline>().shift(10);
     app.world_mut().flush();
 
@@ -1365,7 +1366,8 @@ fn a_switch_saves_no_visual_on_an_interpolated_entity() {
     let mut app = switch_app();
     app.world_mut().init_resource::<ComponentRegistry>();
     app.world_mut().insert_resource(PredictionSetup::default());
-    app.world_mut().insert_resource(Rollback(NetTick(5)));
+    app.world_mut()
+        .insert_resource(Rollback::within(NetTick(5), NetTick(10), 5).unwrap());
     app.world_mut().resource_mut::<LocalTimeline>().shift(10);
 
     let (predicted_history, predicted_confirmed) = history_at(5, 5.0);

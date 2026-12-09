@@ -8,6 +8,7 @@ use campfire_net_replication::ComponentTypeId;
 use campfire_net_replication::ConfirmedHistory;
 use campfire_net_replication::HistoryComponent;
 use campfire_net_replication::HistoryDiffReceiver;
+use campfire_net_timeline::Rollback;
 use tracing::trace;
 
 use crate::misprediction::CheckTarget;
@@ -39,7 +40,7 @@ pub(crate) struct RollbackScan {
     /// The first entity found mispredicted at the scan tick.
     pub(crate) mismatch: Option<Entity>,
     /// The rollback this frame asks for, and what it is for.
-    pub(crate) requested: Option<NetTick>,
+    pub(crate) requested: Option<Rollback>,
     pub(crate) kind: RollbackKind,
 }
 
@@ -69,7 +70,7 @@ impl RollbackScan {
             .tick
             .expect("a rollback is asked for once the timeline is synced");
         let delta = tick - rollback_tick;
-        if delta < 0 || delta > i32::from(max_rollback_ticks) {
+        let Some(rollback) = Rollback::within(rollback_tick, tick, max_rollback_ticks) else {
             RollbackRefused {
                 rollback_tick: rollback_tick.0,
                 tick: tick.0,
@@ -87,8 +88,8 @@ impl RollbackScan {
             );
             self.requested = None;
             return;
-        }
-        self.requested = Some(rollback_tick);
+        };
+        self.requested = Some(rollback);
         self.kind = kind;
         trace!(
             target: "campfire_net_debug::prediction",
@@ -203,7 +204,7 @@ mod tests {
                 ..RollbackScan::default()
             };
             scan.request(NetTick(rollback_tick), 16, RollbackKind::default());
-            scan.requested
+            scan.requested.map(|rollback| rollback.tick())
         };
         for within in [4, 20] {
             assert_eq!(scan(within), Some(NetTick(within)));

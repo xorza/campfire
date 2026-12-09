@@ -52,6 +52,29 @@ fn rewind_takes_each_tick_at_its_own_period() {
     );
 }
 
+/// A history whose first tick is 6 holds no period for ticks 4 and 5, which a replay runs at the
+/// timestep of `now`, 20 ms, as it runs ticks 6 to 8: a rewind to the end of tick 3 takes off
+/// 5 · 20 = 100 ms of 110 ms, and one that took nothing off for the two would leave 50 ms.
+#[test]
+fn rewind_takes_a_tick_with_no_period_at_the_timestep_of_now() {
+    let mut history = TickPeriodHistory::default();
+    for tick in 6..=8 {
+        history.record(NetTick(tick), MS_20);
+    }
+    let mut now = Time::<Fixed>::from_duration(MS_20);
+    now.advance_to(Duration::from_millis(110));
+    assert_eq!(history.period_or(NetTick(5), MS_10), MS_10);
+    assert_eq!(history.period_or(NetTick(6), MS_10), MS_20);
+
+    let rewound = history.rewind(&now, NetTick(3), NetTick(8));
+
+    assert_eq!(rewound.elapsed(), Duration::from_millis(10));
+    let replayed: Duration = (4..=8)
+        .map(|tick| history.period_or(NetTick(tick), now.timestep()))
+        .sum();
+    assert_eq!(rewound.elapsed() + replayed, now.elapsed());
+}
+
 /// The entry at or before the oldest tick stays, as ticks from it to the next entry read it.
 /// A shift moves each entry, and one that reaches tick 0 keeps it.
 #[test]

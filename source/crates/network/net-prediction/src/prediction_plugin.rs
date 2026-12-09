@@ -63,6 +63,7 @@ pub(crate) fn add_non_networked_rollback_systems<C: Component<Mutability = Mutab
 /// history's that it checks the prediction against.
 pub(crate) fn add_prediction_systems<C: HistoryComponent>(app: &mut App) {
     add_non_networked_rollback_systems::<C>(app);
+    app.add_observer(PredictionHistory::<C>::seed_absence);
     app.add_observer(PredictionHistory::<C>::backfill_confirmed);
     app.init_resource::<UnseededHistories<C>>();
     app.add_systems(
@@ -251,7 +252,7 @@ mod tests {
         app.world_mut().run_schedule(FixedPreUpdate);
         assert_eq!(app.world().resource::<SnapRuns>().0, 0);
 
-        app.insert_resource(Rollback(NetTick(0)));
+        app.insert_resource(Rollback::within(NetTick(0), NetTick(0), 0).unwrap());
         app.world_mut().run_schedule(FixedPreUpdate);
         assert_eq!(app.world().resource::<SnapRuns>().0, 1);
     }
@@ -303,7 +304,10 @@ mod tests {
         );
         let mut disabled_at = |tick| {
             world
-                .spawn((LocallyPredicted::default(), PredictionDespawned { tick }))
+                .spawn((
+                    LocallyPredicted::Protected { ticks: 0 },
+                    PredictionDespawned { tick },
+                ))
                 .id()
         };
         let gone = disabled_at(NetTick(100 - window - 1));

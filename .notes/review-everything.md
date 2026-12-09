@@ -7319,39 +7319,6 @@ Files: `network/net-timeline/src/rollback.rs`,
 `network/net-prediction/src/{rollback_plugin,rollback_scan,rollback_check_state,rollback_systems,rollback_setup,locally_predicted,prediction_history,history_receive,tick_period_history,prediction_plugin,prediction_registration,prediction_gate,correction_policy,timeline_switch_plugin,correction,prediction_marker_plugin,prediction_setup,fixtures/steps.rs}`,
 new `rollback_check.rs`, `replay_spawns.rs`, `rollback_replay.rs`; `docs/design/11-net-stack/replication.md`
 Needs: nothing
-- [ ] `network/net-timeline/src/rollback.rs:11`,
-  `network/net-prediction/src/rollback_plugin/mod.rs:326-327,361,417-418`,
-  `network/net-prediction/src/fixtures/steps.rs:50-52`. **Bug, verified.** `Rollback(pub NetTick)` is a public
-  resource with no check: a tick after the present makes `run_rollback` shift `LocalTimeline` forward and replay
-  nothing, for good (the crate's own `a_skip_despawn_entity_joins_rollback_after_its_spawn` does it and passes on an
-  unrelated assertion), and `Rollback(NetTick(0))` at tick 100,000 runs `FixedMain` 100,000 times in one frame.
-  Target: `Rollback::within`, `assert!(rollback.tick() <= now)` in the replay; `trigger_state_rollback` goes through
-  the constructor. Tests: `within` at `now + 1`, `now`, `now − max`, `now − max − 1`; the test above asks for a tick
-  in the window.
-- [ ] `rollback_scan.rs:152-157`, `network/net-prediction/src/rollback_plugin/mod.rs:208-227,284-294`,
-  `history_receive.rs:151-178`, `network/net-prediction/src/prediction_history/mod.rs:302-325`. **Bug, by trace.** A
-  predicted insert the server never makes gets an empty `PredictionHistory<C>` and no `ConfirmedHistory<C>`, so it is
-  never compared and a rollback leaves it: the component stays on the client for good. Target: `Removed` seeded in
-  both histories at `Add<C>` on a predicted, server-held entity. Test: an insert at tick 105 the server refuses is
-  removed by the scan's rollback; `a_rollback_keeps_an_insert_that_has_no_confirmed_history` keeps only the case of a
-  component no network replicates.
-- [ ] `network/net-prediction/src/rollback_plugin/mod.rs:772-788`, `rollback_check_state.rs:55-58`,
-  `network/net-prediction/src/rollback_plugin/tests/pre_spawned.rs:244-315`. (suspected, traced) A matched pre-spawn
-  stays on the replay list; a rollback to before its tick despawns the client's copy of a server entity, Replicon
-  drops the mapping, and the replayed pre-spawn cannot match a spawn already consumed: the entity never returns on
-  this client. Target: a match takes the entity off `ReplaySpawns`; the copy the replay spawns is expired by
-  `expire_unmatched`, scheduled after the replay (the decision *A matched pre-spawn is the server's entity*). Test:
-  the pinning test stops removing `PreSpawned` by hand, asserts `client_copy(0, server_pre_spawn)` after the rollback,
-  and asserts that one entity holds the hash at the frame's end.
-- [ ] `locally_predicted.rs`, `network/net-prediction/src/rollback_plugin/mod.rs:235-250,284-294`. `LocallyPredicted {
-  skip_despawn: bool, enable_rollback_after: u8 }` has a third outcome it does not name: one spawned outside
-  `FixedMain` is neither despawned nor protected, keeps its live value through a rollback and is simulated again (a
-  projectile at 3 ends at 8). Target: `LocallyPredicted::{Replayed, Protected}`; `Replayed` outside `FixedMain`
-  panics.
-- [ ] `network/net-prediction/src/tick_period_history/mod.rs:32-34`,
-  `network/net-prediction/src/rollback_plugin/mod.rs:375-379`. (suspected) The rewind takes nothing off for a tick
-  with no recorded period while the replay advances it by the current period, so `Time<Fixed>` runs up to five periods
-  ahead during a replay inside an app's first ticks. Target: `TickPeriodHistory::period_or`.
 - [ ] `rollback_scan.rs:24-44`, `rollback_check_state.rs:35-61`,
   `network/net-prediction/src/rollback_plugin/mod.rs:427,502-503,711-714,753`. The check's state is ten fields of
   options and flags across three resources; each stage `expect`s what the stage before should have set, and the kind
@@ -10938,6 +10905,14 @@ Moves and renames alone, last so no other batch edits a file that moves.
   nanosecond past it. `StreamSender::drain` is public with no caller in a binary until the panic hook's batch; the
   tests wait on it. Not taken: a bound on the join of a writer that is not stopped, which is in the issue log.
 
+- **Batch 17, the rollback's bugs.** Three differences from the target. A matched pre-spawn also gives up its
+  `Signature`, at the match: kept, as the code had it, the copy a replay pre-spawns collides with it in Replicon's
+  map, which logs an error at each such replay; given up, the copy takes the hash and expires. The match is read by
+  the entity's id, in `net-replication` as in prediction, as a query missed a pre-spawn a predicted despawn had
+  disabled, which then expired though the server held it. The absence of a predicted insert is seeded only where
+  the entity's confirmation resolves to a tick, with a `debug` line where it does not, as an absence at a guessed
+  tick is no fact. The decision *A rollback is made inside its window* stands alone in replication.md, and the
+  check's pure function takes its own title with the batch that builds it.
 ## Declined
 
 ## Decisions
@@ -10963,3 +10938,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   a writer task of its own, a second owner of the input that the stop must reach. Source: tokio's documentation of
   `AsyncWriteExt::write`, "if it is used as a branch in `tokio::select!` and another branch completes first, then
   it is guaranteed that no data was written", and of `Child::wait`, "This function is cancel safe".
+- **A matched pre-spawn gives up its signature.** Its first confirmation removes its `Signature`, so the hash is
+  free for the copy a rollback's replay pre-spawns, which expires unmatched. Refused: the signature kept for the
+  entity's life, the port's form, whose stated reason, a removal during a receive that Replicon's map would miss,
+  no longer holds: Replicon 0.45.11 records such a removal and takes it off its map before the receive ends
+  (`bevy_replicon-0.45.11/src/shared/replication/signature.rs`, `unregister_hash`; `src/client.rs`,
+  `cleanup_signature_removals`, called from `apply_entity_mapping` with the note "Inserting Remote for the previous
+  mapping can trigger signature removal observers"). Refused too: a skip of the copy's signature where a matched
+  entity holds the hash, which needs Replicon's map, private to its crate.

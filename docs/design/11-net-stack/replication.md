@@ -112,3 +112,25 @@ visibility.
   duplicate. Source: Netcode for Entities destroys an unclassified predicted spawn when the
   client's interpolation tick reaches its spawn tick, and its `ClientTickRate` docs note that
   snapshot congestion can make that too early, which a completed confirmed tick is not.
+- **A matched pre-spawn is the server's entity.** A match takes it off the list of the entities a
+  rollback despawns and its signature off Replicon's map, so the copy a replay pre-spawns again
+  takes the hash and expires unmatched once the server's applied state reaches its tick. Refused:
+  its despawn by a rollback to before its tick, today's form, which the server's one spawn never
+  brings back; a memory of matched hashes, which the expiry makes needless; the signature kept on
+  the match, which makes the copy's a collision that Replicon logs as an error. Source: Replicon's
+  receive takes a signature removed while it runs off its map before it ends
+  (`bevy_replicon-0.45.11/src/client.rs`, `cleanup_signature_removals`).
+- **A rollback is made inside its window.** `Rollback::within` is the one way to a rollback, and
+  gives none for a tick after the present or further back than the window, so a replay never
+  moves the timeline forward nor runs more ticks than the histories hold. Refused: a clamp of a
+  rollback past the window, which would restore a state the histories no longer hold; a public
+  field, as lightyear's `Rollback` resource has
+  (`crates/replication/prediction/src/rollback.rs` at `54e6be2`), which each maker must check.
+- **Absence is seeded in both histories when a component is predicted on a server-held entity.**
+  The predicted one holds it through the tick before the insert, and the confirmed one at the
+  entity's latest confirmation, so the check compares the insert and a rollback removes one the
+  server did not make. Refused: an empty history, which means both "absent before" and "unknown
+  before". Source: GGPO, whose `save_game_state` "should create a buffer containing enough
+  information to restore the current state of the game"
+  ([Developer guide](https://github.com/pond3r/ggpo/blob/master/doc/DeveloperGuide.md)): a
+  whole-state rollback gets absence for nothing, a rollback of each component must record it.

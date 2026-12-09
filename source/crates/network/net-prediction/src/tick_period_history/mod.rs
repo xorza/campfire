@@ -21,16 +21,24 @@ pub(crate) struct TickPeriodHistory {
 
 impl TickPeriodHistory {
     /// The period `tick` ran with, or `None` if it did not run.
-    pub(crate) fn period(&self, tick: NetTick) -> Option<Duration> {
+    fn period(&self, tick: NetTick) -> Option<Duration> {
         let index = self.periods.index_at_or_before(tick)?;
         self.periods.get(index).map(|entry| *entry.value)
     }
 
+    /// The period a replay runs `tick` with: the one it ran with, or `fallback` for a tick that
+    /// did not run, as one a resync skipped. The rewind and the replay both take it, so the
+    /// replay ends at the time the rewind started from.
+    pub(crate) fn period_or(&self, tick: NetTick, fallback: Duration) -> Duration {
+        self.period(tick).unwrap_or(fallback)
+    }
+
     /// The fixed time at the end of `start`, before a replay of the ticks after it up to `end`,
-    /// the tick of `now`: `now` less the period each of them ran with.
+    /// the tick of `now`: `now` less the period the replay runs each of them with, its own or
+    /// `now`'s timestep.
     pub(crate) fn rewind(&self, now: &Time<Fixed>, start: NetTick, end: NetTick) -> Time<Fixed> {
         let replayed: Duration = (1..=end - start)
-            .filter_map(|ticks| self.period(start + ticks))
+            .map(|ticks| self.period_or(start + ticks, now.timestep()))
             .sum();
         let mut time = Time::<Fixed>::from_duration(now.timestep());
         time.advance_to(now.elapsed().saturating_sub(replayed));

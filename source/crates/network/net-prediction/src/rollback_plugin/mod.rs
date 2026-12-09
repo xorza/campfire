@@ -16,6 +16,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::component::Mutable;
 use bevy_ecs::entity::EntityHashSet;
 use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
 use bevy_replicon::client::confirm_history::ConfirmHistory;
 use bevy_replicon::client::server_mutate_ticks::ServerMutateTicks;
 use bevy_replicon::prelude::{ClientMessages, ClientSystems, Remote};
@@ -73,6 +74,7 @@ impl Plugin for RollbackPlugin {
         app.add_observer(TickPeriodHistory::shift_with_local_timeline);
         app.add_observer(RollbackCheckState::shift_with_local_timeline);
         app.add_observer(Self::list_pre_spawn);
+        app.add_observer(Self::forget_matched);
         app.add_observer(Self::forget_despawned);
         app.add_systems(FixedPostUpdate, TickPeriodHistory::record_tick);
 
@@ -156,7 +158,7 @@ impl RollbackPlugin {
         >,
     ) {
         for (entity, disable, server_held) in &query {
-            if server_held || disable.tick > rollback.0 {
+            if server_held || disable.tick > rollback.tick() {
                 trace!(
                     ?entity,
                     "Removing PredictionDespawned marker before rollback preparation"
@@ -195,7 +197,7 @@ impl RollbackPlugin {
         mut deferred: Deferred<'_, DeferredEntityCommands>,
     ) {
         let current_tick = timeline.tick();
-        let rollback_tick = rollback.0;
+        let rollback_tick = rollback.tick();
         let kind = DebugName::type_name::<C>();
         // Interpolated visuals are presentation-owned: rollback must still rewind these components
         // for replay consistency, but it must not capture them for a correction. The stack's own
@@ -317,9 +319,14 @@ impl RollbackPlugin {
         disable_rollback: &mut QueryState<Entity, With<DisableRollback>>,
         mut disabled_entities: Local<'_, Vec<Entity>>,
     ) {
-        let local_timeline = world.resource_mut::<LocalTimeline>();
-        let current_tick = local_timeline.tick();
-        let rollback_start_tick = world.resource::<Rollback>().0;
+        let current_tick = world.resource::<LocalTimeline>().tick();
+        let rollback_start_tick = world.resource::<Rollback>().tick();
+        // A rollback is made within its window: one to a tick after the present would move the
+        // timeline forward for good and replay nothing.
+        assert!(
+            rollback_start_tick <= current_tick,
+            "a rollback restores {rollback_start_tick:?}, after the present {current_tick:?}"
+        );
 
         // The components hold their state at the end of `rollback_start_tick`, so the timeline goes
         // back there and the replay runs forward to the end of `current_tick`.
@@ -372,11 +379,9 @@ impl RollbackPlugin {
                 rollback_ticks,
                 "running rollback tick"
             );
-            // A tick that did not run, as one a resync skipped, runs now at the current period.
             let period = world
                 .resource::<TickPeriodHistory>()
-                .period(rollback_tick)
-                .unwrap_or(current_period);
+                .period_or(rollback_tick, current_period);
             let mut fixed_time = world.resource_mut::<Time<Fixed>>();
             fixed_time.set_timestep(period);
             fixed_time.advance_by(period);
@@ -414,9 +419,9 @@ impl RollbackPlugin {
 
         let mut counts = world.resource_mut::<PredictionCounts>();
         counts.rollbacks = counts.rollbacks.saturating_add(1);
-        // A start tick after the current tick replays no tick.
-        let replayed = rollback_ticks.max(0).unsigned_abs();
-        counts.rollback_ticks = counts.rollback_ticks.saturating_add(replayed);
+        counts.rollback_ticks = counts
+            .rollback_ticks
+            .saturating_add(rollback_ticks.unsigned_abs());
     }
 
     pub(crate) fn end_rollback(
@@ -428,7 +433,7 @@ impl RollbackPlugin {
         trace!(
             target: "campfire_net_debug::prediction",
             kind = "rollback_end",
-            rollback_tick = rollback.0.0,
+            rollback_tick = rollback.tick().0,
             "ending rollback"
         );
         commands.remove_resource::<Rollback>();
@@ -708,8 +713,8 @@ impl RollbackPlugin {
         // NOTE: if rollback happened at rollback_tick, then we will start running systems starting
         // from rollback_tick + 1. so if the entity was spawned at tick >= rollback_tick + 1, we
         // despawn it, and it can get respawned again
-        if let Some(rollback_tick) = scan.requested {
-            commands.insert_resource(Rollback(rollback_tick));
+        if let Some(rollback) = scan.requested {
+            commands.insert_resource(rollback);
             check_state.rollback_kind = scan.kind;
         }
     }
@@ -731,6 +736,19 @@ impl RollbackPlugin {
         }
     }
 
+    /// Takes a pre-spawn the server's entity matched, as its first confirmation tells, off the
+    /// rollbacks' list: it is the server's entity from then on, which no rollback despawns, as
+    /// the server spawns it once and no replayed pre-spawn could match it again
+    /// (11-net-stack/replication.md, A matched pre-spawn is the server's entity). The entity is
+    /// read by its id, as a query would miss one a predicted despawn disabled.
+    fn forget_matched(trigger: On<'_, '_, Add<ConfirmHistory>>, mut world: DeferredWorld<'_>) {
+        if world.entity(trigger.entity).contains::<PreSpawned>() {
+            world
+                .resource_mut::<RollbackCheckState>()
+                .forget_replayed(trigger.entity);
+        }
+    }
+
     /// Takes a despawned entity off the rollbacks' list.
     fn forget_despawned(
         trigger: On<'_, '_, Despawn<(PreSpawned, LocallyPredicted)>>,
@@ -749,7 +767,7 @@ impl RollbackPlugin {
         mut protected: Local<'_, EntityHashSet>,
         mut commands: Commands<'_, '_>,
     ) {
-        let rollback_tick = rollback.0;
+        let rollback_tick = rollback.tick();
         let ends_protection = check_state.rollback_kind == RollbackKind::Snapshot;
         debug!(
             ?rollback_tick,
@@ -765,9 +783,9 @@ impl RollbackPlugin {
         let kept = |entity| {
             protected.contains(&entity)
                 || (ends_protection
-                    && locally_predicted
-                        .get(entity)
-                        .is_ok_and(|predicted| predicted.skip_despawn))
+                    && locally_predicted.get(entity).is_ok_and(|predicted| {
+                        matches!(predicted, LocallyPredicted::Protected { .. })
+                    }))
         };
         let list = &mut check_state.replay_despawn;
         let first_after = list.partition_point(|(spawn_tick, _)| *spawn_tick <= rollback_tick);
@@ -787,13 +805,13 @@ impl RollbackPlugin {
         }
         list.truncate(stays);
 
-        // For skip_despawn, the tick is the first tick after which we should start enabling
-        // rollbacks on the entity: an entity whose tick the rollback is past is enabled again and
-        // leaves the list, and each remaining one gets `DisableRollback`.
+        // A protection's tick is the first one a rollback to which takes the entity again: an
+        // entity whose tick the rollback is at or past is enabled again and leaves the list, and
+        // each remaining one gets `DisableRollback`.
         //
         // A snapshot is an explicit one-shot reconcile (e.g. a late-join snapshot) where the caller
         // has already deposited authoritative confirmed state at `rollback_tick` for every relevant
-        // entity. Stamping `DisableRollback` on skip-despawn entities during such a reconcile would
+        // entity. Stamping `DisableRollback` on protected entities during such a reconcile would
         // exclude them from `RollbackPlugin::prepare_rollback` and leave their prediction history
         // out of sync with the rest of the world, so the snapshot ends the protection window of
         // every one.

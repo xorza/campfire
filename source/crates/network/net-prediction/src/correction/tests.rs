@@ -597,7 +597,7 @@ fn frame_interpolation_reads_the_replayed_prediction_history() {
         ))
         .id();
 
-    trigger_state_rollback(&mut stepper, rollback_tick);
+    trigger_state_rollback(stepper.client_world_mut(0), rollback_tick);
     stepper.client_world_mut(0).run_schedule(PreUpdate);
 
     let world = stepper.client_world_mut(0);
@@ -644,7 +644,7 @@ fn a_rollback_holds_the_visual_where_it_was_and_the_component_takes_the_replay()
         Some(&ShownCorr(0.0))
     );
 
-    trigger_state_rollback(&mut stepper, rollback_tick);
+    trigger_state_rollback(stepper.client_world_mut(0), rollback_tick);
     stepper.client_world_mut(0).run_schedule(PreUpdate);
     {
         let world = stepper.client_world(0);
