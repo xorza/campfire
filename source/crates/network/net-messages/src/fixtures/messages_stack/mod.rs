@@ -5,7 +5,6 @@ use campfire_net_stepper::Stack;
 use campfire_net_transport::internals::TransportStack;
 
 use crate::fixtures::protocol::MessagesProtocolPlugin;
-use crate::link_messages::LinkMessages;
 use crate::message_plugin::MessagePlugin;
 
 /// The transport layer with messages and events on each link, and the test messages.
@@ -40,12 +39,10 @@ impl Stack for MessagesStack {
 
     fn client_link(&self, link: &mut EntityWorldMut<'_>) {
         TransportStack.client_link(link);
-        link.insert_if_new(LinkMessages::default());
     }
 
     fn server_link(&self, link: &mut EntityWorldMut<'_>) {
         TransportStack.server_link(link);
-        link.insert_if_new(LinkMessages::default());
     }
 
     fn is_ready(&self, world: &World) -> bool {

@@ -164,27 +164,21 @@ impl Seat {
         let MatchStart {
             player_slot, team, ..
         } = start;
-        let mut link = world.entity_mut(link);
-        link.get_mut::<MessageSender<MatchStart>>()
-            .expect("a client link sends the match start")
-            .send::<MatchChannel>(start);
+        MessageSender::send_in::<_, MatchChannel>(world, link, start);
         info!(
             player_slot = player_slot.get(),
-            link = link.id().to_bits(),
+            link = link.to_bits(),
             "a player took their player slot"
         );
-        Self::Player { player_slot, team }.apply(link);
+        Self::Player { player_slot, team }.apply(world.entity_mut(link));
     }
 
     /// Seats `link` as a spectator that watches `watching`, and tells its client `start`, the
     /// match's clock from the next tick on.
     pub(crate) fn watch(world: &mut World, link: Entity, watching: Watching, start: WatchStart) {
-        let mut link = world.entity_mut(link);
-        link.get_mut::<MessageSender<WatchStart>>()
-            .expect("a client link sends the watch start")
-            .send::<MatchChannel>(start);
-        info!(link = link.id().to_bits(), "a spectator watches");
-        Self::Spectator(watching).apply(link);
+        MessageSender::send_in::<_, MatchChannel>(world, link, start);
+        info!(link = link.to_bits(), "a spectator watches");
+        Self::Spectator(watching).apply(world.entity_mut(link));
     }
 
     /// Dismisses `link` for `dismissed`, a join the server refused or a player slot a newer
@@ -192,13 +186,11 @@ impl Seat {
     /// it ends as `end_dismissed` has it. A link that is gone is left alone.
     pub(crate) fn dismiss(world: &mut World, link: Entity, dismissed: Dismissed) {
         let told = world.resource::<Clock>().now().elapsed();
-        let Ok(mut link) = world.get_entity_mut(link) else {
+        if world.get_entity(link).is_err() {
             return;
-        };
-        if let Some(mut sender) = link.get_mut::<MessageSender<Dismissed>>() {
-            sender.send::<MatchChannel>(dismissed);
         }
-        Self::Dismissed(Dismissing { dismissed, told }).apply(link);
+        MessageSender::send_in::<_, MatchChannel>(world, link, dismissed);
+        Self::Dismissed(Dismissing { dismissed, told }).apply(world.entity_mut(link));
     }
 
     /// Closes each offered link still to answer `ANSWER_WINDOW` after its offer, with

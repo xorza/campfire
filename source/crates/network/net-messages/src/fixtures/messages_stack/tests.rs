@@ -53,12 +53,9 @@ impl Stack for OwnedChannelStack {
 fn a_message_reaches_the_client() {
     let mut stepper = Stepper::new(MessagesStack, StepperSetup::single());
     ReceivedMessages::<StringMessage>::collect_in(stepper.client_app_mut(0));
-    stepper
-        .client_of_mut(0)
-        .insert(MessageSender::<StringMessage>::default())
-        .get_mut::<MessageSender<StringMessage>>()
-        .unwrap()
-        .send::<Channel1>(StringMessage("hello".to_string()));
+    let link = stepper.client_of_entity(0);
+    let hello = StringMessage("hello".to_string());
+    MessageSender::send_in::<_, Channel1>(stepper.server_world_mut(), link, hello);
     stepper.frame_step(2);
     let received = &stepper
         .client_world(0)
@@ -75,13 +72,12 @@ fn a_message_reaches_the_client() {
 fn the_message_layer_leaves_a_channel_its_owner_reads() {
     let mut stepper = Stepper::new(OwnedChannelStack, StepperSetup::single());
     ReceivedMessages::<StringMessage>::collect_in(stepper.client_app_mut(0));
-    let mut server_link = stepper.client_of_mut(0);
-    server_link.insert(MessageSender::<StringMessage>::default());
-    let mut sender = server_link
-        .get_mut::<MessageSender<StringMessage>>()
-        .unwrap();
-    sender.send::<Owned>(StringMessage("owned".to_string()));
-    sender.send::<Channel1>(StringMessage("read".to_string()));
+    let server_link = stepper.client_of_entity(0);
+    let server = stepper.server_world_mut();
+    let owned = StringMessage("owned".to_string());
+    MessageSender::send_in::<_, Owned>(server, server_link, owned);
+    let read = StringMessage("read".to_string());
+    MessageSender::send_in::<_, Channel1>(server, server_link, read);
     stepper.frame_step(2);
     let world = stepper.client_world(0);
     let link = stepper.client_entity(0);
@@ -93,7 +89,7 @@ fn the_message_layer_leaves_a_channel_its_owner_reads() {
         .unwrap();
     let mut client = stepper.client_mut(0);
     let mut transport = client.get_mut::<Transport>().unwrap();
-    let receiver = transport.channel_receiver_mut(owned).unwrap();
+    let receiver = transport.receiver_mut(owned).unwrap();
     assert!(receiver.read_message().is_some());
     assert!(receiver.read_message().is_none());
 }

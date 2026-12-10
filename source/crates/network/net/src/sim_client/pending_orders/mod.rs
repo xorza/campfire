@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 
+use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Local, Query, Res, ResMut, Single, SystemParam};
@@ -232,12 +233,10 @@ impl PendingOrders {
         (bot, view): (Option<ResMut<'_, BotScript>>, ClientBotView<'_, '_>),
         (mut scratch, mut orders, mut order_payloads): SendScratch<'_>,
         mut pending: ResMut<'_, Self>,
-        mut sender: Single<
-            '_,
-            '_,
-            (&mut MessageSender<InputMessage>, &RemoteTimeline),
-            With<Client>,
-        >,
+        (client, mut sender): (
+            Single<'_, '_, (Entity, &RemoteTimeline), With<Client>>,
+            MessageSender<'_, '_>,
+        ),
     ) {
         let OrderSend {
             timeline,
@@ -248,7 +247,7 @@ impl PendingOrders {
             mut sent,
             mut known,
         } = send;
-        let (ref mut sender, remote) = *sender;
+        let (client, remote) = *client;
         let Some(playing) = state.playing_mut() else {
             return;
         };
@@ -333,7 +332,8 @@ impl PendingOrders {
         }
         let inputs = payloads.map(|payload| (stamp, payload));
         let signature = signer.0.sign(&playing.chain.signed_head(session.id));
-        sender.send::<InputChannel>(InputMessage::new(inputs, signature));
+        let message = InputMessage::new(inputs, signature);
+        sender.send::<_, InputChannel>(&message, [client]);
     }
 
     /// Takes the server's word on where each of the player's inputs takes effect, so a rollback

@@ -12,7 +12,9 @@ use campfire_host::{Join, JoinRole, Joined};
 use campfire_mode::{PickError, PlayerSlotPickError};
 use campfire_net_connection::{Connected, RemoteId};
 use campfire_net_core::PeerId;
+use campfire_net_messages::MessagePlugin;
 use campfire_net_timeline::Clock;
+use campfire_net_transport::TransportPlugin;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{
     ConnectAnswer, ConnectChallenge, ConnectError, DelegationError, DelegationTerms, Entropy,
@@ -25,6 +27,7 @@ use campfire_visibility::DataKind;
 use campfire_visibility::{OutView, Setting, SpectatorFog, Visibility, VisibilityError};
 
 use super::*;
+use crate::net_protocol::NetProtocolPlugin;
 use crate::sim_server::offering::CheckedJoins;
 use crate::sim_server::seat::Offered;
 
@@ -321,6 +324,8 @@ fn the_lobbys_players_take_its_player_slots_in_the_order_of_their_places() {
     let joining = Joining::new(&lobby);
     let mut app = App::new();
     Seat::follow(&mut app);
+    app.add_plugins((TransportPlugin, MessagePlugin));
+    NetProtocolPlugin::register_messages(&mut app);
     app.init_resource::<Clock>();
     let world = app.world_mut();
     let links = links(world);

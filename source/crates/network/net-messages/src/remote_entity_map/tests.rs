@@ -1,7 +1,7 @@
-use bevy_ecs::component::Component;
 use bevy_ecs::entity::{EntityMapper, hash_map::EntityHashMap};
 use bevy_ecs::query::With;
 use bevy_ecs::world::World;
+use bevy_replicon::shared::replication::Replicated;
 
 use super::*;
 use crate::receive_map_view::ReceiveMapView;
@@ -75,20 +75,17 @@ fn a_receive_view_maps_only_on_a_client() {
     assert_eq!(view.get_mapped(remote), shared_local);
 }
 
-#[derive(Component)]
-struct Marked;
-
 /// A server's view keeps an entity the check holds or the link's map knows as its own, and makes
 /// any other the placeholder: an unmarked one, a despawned one, and the placeholder itself.
 #[test]
 fn a_checked_view_keeps_only_what_the_check_holds_or_the_link_knows() {
     let mut world = World::new();
-    let marked = world.spawn(Marked).id();
+    let marked = world.spawn(Replicated).id();
     let own = world.spawn_empty().id();
     let unmarked = world.spawn_empty().id();
-    let despawned = world.spawn(Marked).id();
+    let despawned = world.spawn(Replicated).id();
     world.despawn(despawned);
-    let mut state = world.query_filtered::<(), With<Marked>>();
+    let mut state = world.query_filtered::<(), With<Replicated>>();
     let query = state.query(&world);
 
     let mut view = ReceiveMapView::Checked {

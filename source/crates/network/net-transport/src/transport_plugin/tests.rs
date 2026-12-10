@@ -5,9 +5,9 @@ use bytes::{Bytes, BytesMut};
 use campfire_app_threads::OneThreadPlugins;
 use campfire_math::TickRate;
 use campfire_net_channels::ChannelTypeId;
-use campfire_net_channels::Channels;
 use campfire_net_channels::internals::whole_messages;
-use campfire_net_channels::{Channel, ChannelReceiver, ChannelSetup};
+use campfire_net_channels::{Channel, ChannelReceiver, ChannelSetup, SendGate};
+use campfire_net_connection::Connected;
 use campfire_net_core::Instant;
 use campfire_net_core::LinkDirection;
 use campfire_net_core::TickInstant;
@@ -18,6 +18,8 @@ use super::*;
 use crate::app_channel_ext::AppChannelExt;
 use crate::fixtures::protocol::{Channel1, channel_id};
 use crate::fixtures::transport_stack::TransportStack;
+use crate::protocol_channel::ProtocolChannel;
+use crate::protocol_check::ProtocolCheck;
 
 #[derive(Resource, Default)]
 struct Outcomes {
@@ -50,7 +52,7 @@ fn a_protocol_violation_unlinks_the_link_once() {
         kind: whole_messages(),
         payload: BytesMut::from(&[0_u8, 1][..]),
     });
-    world.spawn((link, Linked, Transport::from(Channels::default())));
+    world.spawn((link, Linked, Transport::default()));
     world
         .run_system_once(TransportPlugin::buffer_receive)
         .unwrap();
@@ -110,7 +112,7 @@ fn a_gated_channel_opens_to_a_link_once_admitted() {
         world
             .get_mut::<Transport>(link)
             .unwrap()
-            .channel_receiver_mut(channel)
+            .receiver_mut(channel)
             .is_some()
     };
     assert!(!receives(world));
@@ -125,7 +127,7 @@ fn a_gated_channel_opens_to_a_link_once_admitted() {
     let early_receives = world
         .get_mut::<Transport>(early)
         .unwrap()
-        .channel_receiver_mut(channel)
+        .receiver_mut(channel)
         .is_some();
     assert!(early_receives);
     let mut client_transport = world.get_mut::<Transport>(client).unwrap();
@@ -161,19 +163,19 @@ fn an_open_channel_comes_with_the_transport_and_keeps_its_state() {
     let client = world.spawn((Client, Transport::default())).id();
     let link = world.spawn((ClientOf, Transport::default())).id();
     let mut server = world.get_mut::<Transport>(link).unwrap();
-    assert!(server.channel_receiver_mut(channel).is_some());
+    assert!(server.receiver_mut(channel).is_some());
 
     let mut transport = world.get_mut::<Transport>(client).unwrap();
-    assert!(transport.channel_receiver_mut(channel).is_none());
+    assert!(transport.receiver_mut(channel).is_none());
     transport.send(channel, Bytes::from_static(b"m"), 1.0);
     transport.flush(
         &mut PacketSessionQueues::unbounded(),
-        SendGate::Open,
         TickInstant::ZERO,
         Instant::ZERO,
     );
     world.entity_mut(client).insert(Client);
-    let pending = world.get::<Transport>(client).unwrap().pending_reliable();
+    let transport = world.get::<Transport>(client).unwrap();
+    let pending = transport.channels().pending_reliable();
     assert_eq!(pending.len(), 1);
 }
 
@@ -206,13 +208,9 @@ fn a_reliable_channel_that_refuses_a_message_unlinks_its_link() {
         // The sends start once the server's check passed and the client acknowledged it.
         let settled = |stepper: &mut Stepper<TransportStack>| {
             let link = stepper.client_of(0);
-            let passed = link.get::<ProtocolCheck>() == Some(&ProtocolCheck::Passed);
-            passed
-                && link
-                    .get::<Transport>()
-                    .unwrap()
-                    .pending_reliable()
-                    .is_empty()
+            let transport = link.get::<Transport>().unwrap();
+            transport.check() == Some(ProtocolCheck::Passed)
+                && transport.channels().pending_reliable().is_empty()
         };
         for _ in 0..10 {
             if settled(&mut stepper) {
@@ -263,13 +261,14 @@ fn a_message_reaches_a_receiver_whose_check_still_waits() {
 
     for kind in [ClientKind::Plain, ClientKind::Udp] {
         let mut stepper = Stepper::new(TransportStack, StepperSetup::with_clients(kind, 1));
-        let passed = |link: EntityRef<'_>| link.get::<ProtocolCheck>().copied();
+        let passed = |link: EntityRef<'_>| link.get::<Transport>().unwrap().check();
         for _ in 0..10 {
             stepper.frame_step(1);
         }
         assert_eq!(passed(stepper.client_of(0)), Some(ProtocolCheck::Passed));
         assert_eq!(passed(stepper.client(0)), Some(ProtocolCheck::Passed));
-        *stepper.client_mut(0).get_mut::<ProtocolCheck>().unwrap() = ProtocolCheck::Waiting;
+        let mut client = stepper.client_mut(0);
+        client.get_mut::<Transport>().unwrap().wait_again();
         let channel = channel_id::<ChannelOrderedReliable>(stepper.server_app());
         let mut link = stepper.client_of_mut(0);
         let mut transport = link.get_mut::<Transport>().unwrap();
@@ -277,17 +276,45 @@ fn a_message_reaches_a_receiver_whose_check_still_waits() {
         stepper.frame_step(2);
         let channel = channel_id::<ChannelOrderedReliable>(stepper.client_app(0));
         let mut client = stepper.client_mut(0);
-        assert_eq!(
-            client.get::<ProtocolCheck>(),
-            Some(&ProtocolCheck::Waiting),
-            "{kind:?}"
-        );
         let mut transport = client.get_mut::<Transport>().unwrap();
-        let read = (transport.channel_receiver_mut(channel))
+        assert_eq!(transport.check(), Some(ProtocolCheck::Waiting), "{kind:?}");
+        let read = (transport.receiver_mut(channel))
             .and_then(ChannelReceiver::read_message)
             .map(|message| message.bytes);
         assert_eq!(read, Some(Bytes::from_static(b"offer")), "{kind:?}");
     }
+}
+
+/// A server's link sends from the observers of its connection: it took its side, and with it
+/// its channels, before it connected, so a greeting staged as `Connected` comes reaches its
+/// client.
+#[test]
+fn a_link_sends_from_the_observers_of_its_connection() {
+    use crate::fixtures::protocol::ChannelOrderedReliable;
+
+    let setup = StepperSetup {
+        init: Init::Deferred,
+        ..StepperSetup::single()
+    };
+    let mut stepper = Stepper::new(TransportStack, setup);
+    let channel = channel_id::<ChannelOrderedReliable>(stepper.server_app());
+    stepper.server_app_mut().add_observer(
+        move |connected: On<'_, '_, Add<Connected>>,
+              mut links: Query<'_, '_, &mut Transport, With<ClientOf>>| {
+            if let Ok(mut transport) = links.get_mut(connected.entity) {
+                transport.send(channel, Bytes::from_static(b"greeting"), 1.0);
+            }
+        },
+    );
+    stepper.init();
+    stepper.frame_step(4);
+    let channel = channel_id::<ChannelOrderedReliable>(stepper.client_app(0));
+    let mut client = stepper.client_mut(0);
+    let mut transport = client.get_mut::<Transport>().unwrap();
+    let read = (transport.receiver_mut(channel))
+        .and_then(ChannelReceiver::read_message)
+        .map(|message| message.bytes);
+    assert_eq!(read, Some(Bytes::from_static(b"greeting")));
 }
 
 /// A client whose registry holds one more channel than its server's, the test protocol's own on
@@ -360,10 +387,8 @@ fn play<S: Stack>(stack: S, kind: ClientKind) -> Played {
     stepper.init();
     let channel = channel_id::<Channel1>(stepper.client_app(0));
     let mut client = stepper.client_mut(0);
-    let gate = client
-        .get::<ProtocolCheck>()
-        .map_or(SendGate::Open, |check| check.gate());
     let mut transport = client.get_mut::<Transport>().unwrap();
+    let gate = transport.gate();
     transport.send(channel, Bytes::from_static(b"data"), 1.0);
     let channel = channel_id::<Channel1>(stepper.server_app());
     let mut received = false;
@@ -376,7 +401,7 @@ fn play<S: Stack>(stack: S, kind: ClientKind) -> Played {
         let Some(mut transport) = world.get_mut::<Transport>(link) else {
             continue;
         };
-        received |= (transport.channel_receiver_mut(channel))
+        received |= (transport.receiver_mut(channel))
             .and_then(ChannelReceiver::read_message)
             .is_some();
     }

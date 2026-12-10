@@ -29,16 +29,10 @@ fn received(app: &App) -> usize {
 }
 
 fn send_both_ways<C: Channel>(stepper: &mut Stepper<FullStack>) {
-    stepper
-        .client_of_mut(0)
-        .get_mut::<MessageSender<StringMessage>>()
-        .unwrap()
-        .send::<C>(StringMessage(String::new()));
-    stepper
-        .client_mut(0)
-        .get_mut::<MessageSender<StringMessage>>()
-        .unwrap()
-        .send::<C>(StringMessage(String::new()));
+    let (client, link) = (stepper.client_entity(0), stepper.client_of_entity(0));
+    let empty = StringMessage(String::new());
+    MessageSender::send_in::<_, C>(stepper.server_world_mut(), link, empty.clone());
+    MessageSender::send_in::<_, C>(stepper.client_world_mut(0), client, empty);
     stepper.frame_step(1);
 }
 

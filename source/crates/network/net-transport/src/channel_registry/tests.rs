@@ -161,13 +161,17 @@ fn a_registry_whose_links_could_hold_too_much_fails_the_seal() {
         registry
             .add_direction::<Ordered<N>>(LinkDirection::ClientToServer.into(), ChannelGate::Open);
     }
-    let mut registry = ChannelRegistry::default();
-    add::<0>(&mut registry);
-    add::<1>(&mut registry);
-    add::<2>(&mut registry);
-    add::<3>(&mut registry);
-    add::<4>(&mut registry);
-    registry.clone().seal();
+    let five = || {
+        let mut registry = ChannelRegistry::default();
+        add::<0>(&mut registry);
+        add::<1>(&mut registry);
+        add::<2>(&mut registry);
+        add::<3>(&mut registry);
+        add::<4>(&mut registry);
+        registry
+    };
+    five().seal();
+    let mut registry = five();
     add::<5>(&mut registry);
     registry.seal();
 }
@@ -181,7 +185,8 @@ fn a_channel_is_read_by_messages_until_its_owner_takes_it() {
     assert_eq!(registry.reader(chat), None);
     registry.register_channel::<Chat>(ChannelSetup::default());
     assert_eq!(registry.reader(chat), Some(ChannelReader::Messages));
-    let mut owned = registry.clone();
+    let mut owned = ChannelRegistry::default();
+    owned.register_channel::<Chat>(ChannelSetup::default());
     owned.read_by_owner::<Chat>();
     assert_eq!(owned.reader(chat), Some(ChannelReader::Owner));
     registry.seal();
@@ -211,6 +216,6 @@ impl ChannelRegistry {
     /// The layer that reads the channel `type_id`, if it is registered.
     fn reader(&self, type_id: ChannelTypeId) -> Option<ChannelReader> {
         let net_id = self.net_id(type_id)?;
-        Some(self.channels[usize::from(net_id.get())].reader)
+        Some(self.channels.get(net_id).value.reader)
     }
 }

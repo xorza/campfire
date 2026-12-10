@@ -62,9 +62,10 @@ impl MessageLog {
     }
 
     pub(crate) fn send(
-        mut ends: Query<'_, '_, (&mut Self, &mut MessageSender<SeqMessage>), With<Connected>>,
+        mut ends: Query<'_, '_, (Entity, &mut Self), With<Connected>>,
+        mut sender: MessageSender<'_, '_>,
     ) {
-        for (mut log, mut sender) in &mut ends {
+        for (end, mut log) in &mut ends {
             if !log.sending {
                 continue;
             }
@@ -76,11 +77,11 @@ impl MessageLog {
                     padding: vec![seq.to_le_bytes()[0]; Self::padding_len(channel, seq)],
                 };
                 match channel {
-                    0 => sender.send::<Channel1>(message),
-                    1 => sender.send::<ChannelSequencedUnreliable>(message),
-                    2 => sender.send::<ChannelUnorderedReliable>(message),
-                    3 => sender.send::<ChannelSequencedReliable>(message),
-                    4 => sender.send::<ChannelOrderedReliable>(message),
+                    0 => sender.send::<_, Channel1>(&message, [end]),
+                    1 => sender.send::<_, ChannelSequencedUnreliable>(&message, [end]),
+                    2 => sender.send::<_, ChannelUnorderedReliable>(&message, [end]),
+                    3 => sender.send::<_, ChannelSequencedReliable>(&message, [end]),
+                    4 => sender.send::<_, ChannelOrderedReliable>(&message, [end]),
                     _ => unreachable!("CHANNELS holds five channels"),
                 }
                 sent.push(seq);

@@ -158,11 +158,11 @@ impl WireCase {
 }
 
 fn send_each_tick<C: Channel>(
-    mut ends: Query<'_, '_, &mut MessageSender<StringMessage>, (With<Traffic>, With<Connected>)>,
+    ends: Query<'_, '_, Entity, (With<Traffic>, With<Connected>)>,
+    mut sender: MessageSender<'_, '_>,
 ) {
-    for mut sender in &mut ends {
-        sender.send::<C>(StringMessage("x".repeat(MESSAGE_BYTES)));
-    }
+    let message = StringMessage("x".repeat(MESSAGE_BYTES));
+    sender.send::<_, C>(&message, ends.iter());
 }
 
 /// The counts of both directions of client 0's link since it was made.
@@ -179,7 +179,7 @@ fn read(stepper: &Stepper<FullStack>) -> WireCost {
             .packet_session_counts(end.id())
             .unwrap();
         let transport = end.get::<Transport>().unwrap();
-        let counts = transport.counts();
+        let counts = transport.channels().counts();
         DirectionCost {
             datagrams: network.sent,
             bytes: network.sent_bytes,

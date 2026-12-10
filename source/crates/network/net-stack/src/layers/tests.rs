@@ -18,9 +18,9 @@ use campfire_net_endpoint::Endpoint;
 use campfire_net_interpolation::InterpolationRegistry;
 use campfire_net_interpolation::InterpolationTimeline;
 use campfire_net_link::{LocalAddress, RemoteAddress, Unlinked};
-use campfire_net_messages::LinkMessages;
+use campfire_net_messages::LinkEntities;
+use campfire_net_messages::MessageReceiver;
 use campfire_net_messages::internals::StringMessage;
-use campfire_net_messages::{MessageReceiver, MessageSender};
 use campfire_net_payload::UnlinkReason;
 use campfire_net_replication::{
     ControlPlugin, InterpolationTargetPlugin, NetworkVisibilityPlugin, ReplicationReceiver,
@@ -58,11 +58,9 @@ fn a_client_server_has_every_layers_components() {
     );
     assert!(!stepper.client(0).contains::<InterpolationTimeline>());
     assert!(stepper.client(0).contains::<Transport>());
-    assert!(stepper.client(0).contains::<LinkMessages>());
-    assert!(stepper.client(0).contains::<MessageSender<StringMessage>>());
-    // Message receivers are created lazily when the first payload arrives.
+    assert!(stepper.client(0).contains::<LinkEntities>());
     assert!(
-        !stepper
+        stepper
             .client(0)
             .contains::<MessageReceiver<StringMessage>>()
     );
@@ -79,14 +77,9 @@ fn a_client_server_has_every_layers_components() {
     assert!(stepper.server().contains::<Endpoint<EmulatedWires>>());
 
     assert!(stepper.client_of(0).contains::<Transport>());
-    assert!(stepper.client_of(0).contains::<LinkMessages>());
+    assert!(stepper.client_of(0).contains::<LinkEntities>());
     assert!(
         stepper
-            .client_of(0)
-            .contains::<MessageSender<StringMessage>>()
-    );
-    assert!(
-        !stepper
             .client_of(0)
             .contains::<MessageReceiver<StringMessage>>()
     );

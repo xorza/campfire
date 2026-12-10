@@ -12,7 +12,7 @@ use campfire_host::UnixClock;
 use campfire_host::{Join, JoinRole};
 use campfire_net_connection::{ClientOf, Connected};
 use campfire_net_endpoint::LinkBinding;
-use campfire_net_messages::{MessageReceiver, MultiMessageSender};
+use campfire_net_messages::{MessageReceiver, MessageSender};
 use campfire_protocol::{
     ConnectAnswer, ConnectChallenge, Delegation, Entropy, SessionTerms, Verifier,
 };
@@ -92,7 +92,7 @@ impl Offering {
         &mut self,
         now: Duration,
         links: &OfferLinks<'_, '_>,
-        sender: &mut MultiMessageSender<'_, '_>,
+        sender: &mut MessageSender<'_, '_>,
         commands: &mut Commands<'_, '_>,
     ) {
         for (link, binding) in links {

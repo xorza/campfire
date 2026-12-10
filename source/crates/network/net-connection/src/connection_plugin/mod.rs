@@ -53,7 +53,9 @@ impl ConnectionPlugin {
     }
 
     /// A server's linked link is connected to its client, which it names by the link's entity
-    /// (11-net-stack/connection.md, A server names a peer by its link's entity).
+    /// (11-net-stack/connection.md, A server names a peer by its link's entity). It takes its side
+    /// before it is connected, so what follows its side, as its channels, is there for each
+    /// observer of its connection (11-net-stack/transport.md, One send route, at the call).
     fn link_connected_on_linked(
         trigger: On<'_, '_, Add<Linked>>,
         links: Query<'_, '_, (), (With<LinkOf>, Without<Disconnecting>)>,
@@ -61,12 +63,12 @@ impl ConnectionPlugin {
     ) {
         let entity = trigger.entity;
         if links.contains(entity) {
-            commands.entity(entity).try_insert((
-                Connected,
+            let ids = (
                 LocalId(PeerId::Server),
                 RemoteId(PeerId::Entity(entity.to_bits())),
-                ClientOf,
-            ));
+            );
+            let mut link = commands.entity(entity);
+            link.try_insert((ids, ClientOf)).try_insert(Connected);
         }
     }
 

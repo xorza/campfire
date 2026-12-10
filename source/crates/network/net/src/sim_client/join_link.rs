@@ -7,8 +7,8 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Commands, Local, Query, Res, ResMut, Single, SystemParam};
 use campfire_common::ErrorReport;
 use campfire_host::{
-    Dismissed, Hosting, InputsDiscarded, Join, JoinState, JournalCommand, KnownCommanded,
-    LeaveMatch, LinkLoss, MatchLoaded, MatchStart, MatchStarted, Os, PlayerSigner, ReceiptRefused,
+    Dismissed, Hosting, InputsDiscarded, JoinState, JournalCommand, KnownCommanded, LeaveMatch,
+    LinkLoss, MatchLoaded, MatchStart, MatchStarted, Os, PlayerSigner, ReceiptRefused,
     ReceiptWriter, Retry, SentInputs, SessionOffer, SessionRefused, StartEffect, WatchStart,
     WatchTeams,
 };
@@ -64,26 +64,23 @@ impl HeldInputs<'_> {
     }
 }
 
-/// The client's entity as it answers an offer: its sender of joins, and its link's channel
-/// binding, which the answer signs.
-type Answering = (
-    Entity,
-    &'static mut MessageSender<Join>,
-    Option<&'static LinkBinding>,
-);
+/// The client's entity as it answers an offer, and its link's channel binding, which the answer
+/// signs.
+type Answering = (Entity, Option<&'static LinkBinding>);
 
 impl JoinLink {
     /// Answers the first offer, unless its terms do not fit: then the client ends its link, as it
     /// cannot play the session.
     pub(super) fn answer_offer(
         mut receivers: Query<'_, '_, &mut MessageReceiver<SessionOffer>, With<Client>>,
-        mut sender: Single<'_, '_, Answering, With<Client>>,
+        link: Single<'_, '_, Answering, With<Client>>,
+        mut sender: MessageSender<'_, '_>,
         mut signer: ResMut<'_, PlayerSigner>,
         os: Res<'_, Os>,
         mut state: ResMut<'_, JoinState>,
         mut commands: Commands<'_, '_>,
     ) {
-        let (client, ref mut sender, binding) = *sender;
+        let (client, binding) = *link;
         for mut receiver in &mut receivers {
             for offer in receiver.receive() {
                 let session = offer.terms.session_id();
@@ -92,7 +89,7 @@ impl JoinLink {
                 match state.answer(&offer, binding, &mut signer.0, os.clock.unix_now()) {
                     None => {}
                     Some(Ok(join)) => {
-                        sender.send::<JoinChannel>(join);
+                        sender.send::<_, JoinChannel>(&join, [client]);
                         info!(%session, "joined the offered session");
                     }
                     Some(Err(error)) => {
@@ -250,12 +247,13 @@ impl JoinLink {
 
     /// Tells the server the teams a spectator chose since its join, once it watches.
     pub(super) fn send_watch_teams(
-        mut sender: Single<'_, '_, &mut MessageSender<WatchTeams>, With<Client>>,
+        client: Single<'_, '_, Entity, With<Client>>,
+        mut sender: MessageSender<'_, '_>,
         mut state: ResMut<'_, JoinState>,
     ) {
         // The mark of what the server holds is no change a system reads, and would run this again.
         if let Some(teams) = state.bypass_change_detection().untold_teams() {
-            sender.send::<JoinChannel>(WatchTeams(teams));
+            sender.send::<_, JoinChannel>(&WatchTeams(teams), [*client]);
         }
     }
 
@@ -277,7 +275,8 @@ impl JoinLink {
     /// Sends the player's journal commands while the client plays or watches: a spectator's report asks
     /// a replay for the log it replays, and a server takes no other command of a spectator.
     pub(super) fn send_saves(
-        mut sender: Single<'_, '_, &mut MessageSender<JournalCommand>, With<Client>>,
+        client: Single<'_, '_, Entity, With<Client>>,
+        mut sender: MessageSender<'_, '_>,
         state: Res<'_, JoinState>,
         mut pending: ResMut<'_, PendingJournalCommands>,
     ) {
@@ -285,20 +284,21 @@ impl JoinLink {
             return;
         }
         for command in pending.0.drain(..) {
-            sender.send::<JoinChannel>(command);
+            sender.send::<_, JoinChannel>(&command, [*client]);
         }
     }
 
     /// Tells the server that the player leaves, once, and stops the client's tries.
     pub(super) fn send_leave(
-        mut sender: Single<'_, '_, &mut MessageSender<LeaveMatch>, With<Client>>,
+        client: Single<'_, '_, Entity, With<Client>>,
+        mut sender: MessageSender<'_, '_>,
         mut state: ResMut<'_, JoinState>,
     ) {
         if state.is_left() {
             return;
         }
         info!("leaving the match");
-        sender.send::<JoinChannel>(LeaveMatch);
+        sender.send::<_, JoinChannel>(&LeaveMatch, [*client]);
         state.leave();
     }
 

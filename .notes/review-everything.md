@@ -6725,18 +6725,6 @@ governs, as the batch's own item says.
   is today's four call sites and their one omission. Practice the design already cites for its budget:
   GameNetworkingSockets' `RecvBufferSize`, ENet's `maximumWaitingData`, QUIC's connection flow control; that each
   refuses a unit whole is *unverified*.
-- **One send route, at the call.** Chosen in review. `MessageSender` is a system param that serializes when called and
-  stages the bytes in the link's `Transport`, in call order, for one link or many: today's `MultiMessageSender`, the
-  batch, with the single link its special case. It replaces transport.md's "A queued message keeps its channel's type
-  until the flush", whose "A sender is a component, with no registry when it queues" no longer holds; transport.md's
-  "A link's `Channels` queue its sends in a `Vec`" stays, and that `Vec` is where a message waits for the flush.
-  Refused: typed senders with a stamp from a per-link counter, which makes each send borrow two components, merges
-  every queue a link each frame and keeps the second route; order within one type only, which is bevy_replicon's,
-  where a type is bound to one channel (`bevy_replicon-0.45.11/src/shared/message/client_message.rs:40`), and which
-  lets a new type on a shared channel break an order silently. That ENet and GameNetworkingSockets queue on the
-  connection at the call is *unverified*.
-- **A receiver is a required component of its side.** Refused: the insert at the first message, which costs an
-  archetype move a type at a frame a peer picks, against the Direction's "an entity spawns whole".
 - **Each gate of a link and an entity is a Replicon filter, and each query over replicated entities reads the
   disabled ones.** `ToSenders`, which `Replicated` requires, shows an entity on a link while the link holds its
   `ReplicationSender`; each query takes `Allow<Disabled>` beside its own filter. Source:
@@ -7064,69 +7052,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 107: One send route for messages
-
-Area: Networking. Removes: R4, R11.
-
-Files: `network/net-messages/src/*`, `network/net-transport/src/{transport,transport_plugin,protocol_check}`,
-`network/net-core/src/type_mapper.rs`, `network/net-replication/src/component_registry.rs`, every caller of
-`MessageSender`, `EventSender`, `MultiMessageSender` (`network/net/src/sim_server/*`, `network/net/src/sim_client/*`,
-`source/crates/session`), `docs/design/11-net-stack/{transport,api}.md`
-Needs: Batch 8 (Receive budget and the two sides of `Channels`)
-- [ ] `network/net-messages/src/message_plugin/mod.rs:429-448`, `link_messages.rs:58-61`,
-  `network/net-messages/src/multi_message_sender/mod.rs:114`, `send_queue.rs:70-76,97-121`. **Bug, by trace.** On one
-  channel the wire order is not the call order: senders drain type by type in list order, and `MultiMessageSender`
-  stages at the call while `MessageSender` waits for `PostUpdate`. `MatchChannel` (ordered reliable) carries seven
-  types through one and `InputAck` through the other. Target: `MessageSender` the system param, the one route, staging
-  at the call. Test: two types, and one type by what were the two routes, on one ordered channel in one frame arrive
-  in call order; a message sent before its link's `Disconnect` in one frame is in the link's `Transport`, which the
-  frame's send takes before the close (the issue log's item of this batch).
-- [ ] `send_queue.rs:19`, `network/net-channels/src/channels/mod.rs:185,859-867`. A message crosses three queues, the
-  first a queue of its type, and tests and benches enter by `send_mut`, a route production never takes. Target: the
-  typed `SendQueue<M>` goes, so a message is staged once and buffered once; the tests send through `Channels::send`
-  and a flush.
-- [ ] `message_sender.rs`, `event_sender.rs`, `send_queue.rs:63-67`. `EventSender` and `MessageSender` are one type
-  twice, joined by a trait that exists for that; the multi sender differs from both in its writer, its direction
-  check and what it does with a link that is not connected. Target: one `MessageSender`, `Delivery` on the type.
-- [ ] `message_registration.rs:42-53`, `network/net-messages/src/message_receiver/mod.rs:73-87,105-113`,
-  `network/net-messages/src/message_plugin/mod.rs:195-205`, `network/net-messages/src/message_registry/mod.rs:135`. A
-  receiver is inserted by a boxed command at the first message of its type (an archetype move a type at an
-  unpredictable frame, a second delivery path, an `Arc<[ComponentId]>` to remove them at disconnect). Target: the
-  receiver a required component of the receiving side; disconnect clears through `message_clear_fn`.
-  `a_direction_adds_the_senders_and_not_the_receivers` becomes "…adds the receivers".
-- [ ] `network/net-transport/src/protocol_check.rs`, `network/net-transport/src/transport/mod.rs:59-61,77-80`,
-  `network/net-transport/src/transport_plugin/mod.rs:72-73,124-127,158-160`,
-  `network/net-channels/src/channels/mod.rs:192,262`. The protocol check is held twice (the component and
-  `Channels.send_gate`), each transition writes both, and two observers each start it. Target: `Transport.check`,
-  `Transport::gate`.
-- [ ] `network/net-transport/src/transport/mod.rs:21-24`. `Transport(pub Channels)` with `DerefMut` hands `link`,
-  `reset`, `open_send`, `set_heartbeat` to every app system that wants `send`. Target: `Transport`'s private fields
-  and four methods.
-- [ ] `serialize_fns.rs:17-22`, `app_message_ext.rs:54-55`, `app_event_ext.rs:47-48`. `Arc<dyn Any>` for a `Clone`
-  no production code calls, and two fn pointers that are the same constant at both construction sites. Target:
-  `MessageCodec<M>`, `ErasedCodec` over a `Box`; `MessageRegistry` and `ChannelRegistry` lose `Clone`.
-- [ ] `network/net-transport/src/channel_registry/mod.rs:30-35,99-105,139-152,204-206`,
-  `network/net-messages/src/message_registry/mod.rs:129-137,220-222,283`,
-  `network/net-replication/src/component_registry.rs:18`. Each registry is two parallel arrays zipped by position, and
-  `name()` answers `"Unknown"` for an id every caller took from the same registry. Target: `TypeMapper<K, V>`.
-- [ ] `entity_check.rs:11-19`, `replicon_map_param.rs:49`. `dyn EntityCheck` has one implementation, in this crate,
-  whose filter the doc says the crate cannot name. Target: `ReceiveMapView::Checked { replicated }`; the test spawns
-  one entity with `Replicated` and one without.
-- [ ] `link_messages.rs:20-33`. `LinkMessages` holds the endpoint lists, a `Writer` and a `pub` entity map. Target:
-  `LinkEntities`.
-- [ ] `wire_entity.rs`, `network/net-messages/src/message_receiver/mod.rs:35-45,61-63,114-128`,
-  `remote_event.rs:30-32`, `network/net-messages/src/multi_message_sender/mod.rs:30-32`. Dead and stale: `WireEntity`
-  has no caller; private accessors of a private field; `has_messages` beside `is_empty`; a `# Safety` section on a
-  safe fn; a doc that says a release build drops what the code asserts; two traces for one event. Target: deleted or
-  corrected.
-- [ ] `network/net-messages/Cargo.toml:51`: `bevy_utils/debug` for five log lines where the same files use
-  `core::any::type_name`. Target: `type_name`, the feature goes.
-- [ ] `network/net-messages/src/message_plugin/tests.rs:60,101,176,256`: an `App` built by hand four times beside the
-  `MessagesStack` stepper. Target: the stepper.
-- [ ] `docs/design/11-net-stack/transport.md`: "A queued message keeps its channel's type until the flush" is
-  replaced by the decision *One send route, at the call* of this proposal; "A link's `Channels` queue its sends in a
-  `Vec`" stays. `api.md` gains *A receiver is a required component of its side*.
 
 ## Batch 108: The test stack and the stepper
 
@@ -8452,6 +8377,30 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 106, the bots' two files** (`session/bots/src/bot_script/{bot_sink,bot_buffers}.rs`). Built: the
   sink and the buffers lie under `bot_script/`, not beside it. Why: the sink names the script's errors, and the
   script the sink, so beside it the two modules would import each other in a cycle.
+- **Batch 107, the send route** (`network/net-messages/src/message_sender/mod.rs`,
+  `network/net-connection/src/connection_plugin/mod.rs`). Built: the param as targeted, with
+  `MessageSender::send_in(world, link, message)` through a cached system for a caller that holds the world, and a
+  server's link that takes `ClientOf` in an insert before `Connected`. Why: a seat and a load send from exclusive
+  code; the hello is sent by an observer of `Connected`, which ran before the observer that opens the side's channels
+  while both came in one insert, so a send at the call found no channel.
+- **Batch 107, the registry and the transport** (`network/net-messages/src/message_registry/mod.rs`,
+  `network/net-transport/src/transport/mod.rs`, `network/net-core/src/type_mapper.rs`). Built: `MessageDelivery {
+  Buffered { receiver, receive, clear }, Triggered { receive } }`; `Transport::send(channel: NetId, ..)`,
+  `receiver_mut`, `receivers_mut` and `refused`, with no `send::<C>(&registry, ..)`; `TypeMapper::find` beside `get`.
+  Why: `Delivery` is a type of `campfire-actions`, and the rules refuse a name two crates declare; each caller of the
+  transport holds the channel's id, so a typed send would be a second route with no caller, and the message layer
+  reads every receiver; a net id a peer sent is the peer's to choose, so its lookup answers `None`.
+- **Batch 107, a receiver at its link's disconnect** (`network/net-messages/src/message_plugin/mod.rs`,
+  `network/net-messages/src/message_registration.rs`). Built: no clear at the disconnect: the clear in `Last` reaches
+  every link's receivers, connected or not, and the disconnect forgets the link's pairs; a direction declared once a
+  link of its side exists panics. Why: only a connected link receives, so a receiver holds nothing past its frame, and
+  a clear at the disconnect needs a world command for a second path; a link spawned before its receiver was required
+  would hold none for what its peer sends.
+- **Batch 107, the tests of what a server tells** (`network/net/src/sim_server/seat/tests.rs`,
+  `network/net/src/net_protocol/mod.rs`). Built: a test counts a type's messages staged in a link's transport by
+  `MessageRegistry::staged`, over `Channels::staged`, both behind `internals`, in an app that registers the
+  protocol's own messages by `NetProtocolPlugin::register_messages`. Why: a bare world has no peer to flush to, and
+  the sender asserts each message's registered direction.
 
 ## Declined
 

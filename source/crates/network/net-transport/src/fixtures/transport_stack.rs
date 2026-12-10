@@ -76,7 +76,7 @@ mod tests {
         let mut client = stepper.client_mut(0);
         let mut transport = client.get_mut::<Transport>().unwrap();
         let received = transport
-            .channel_receivers_mut()
+            .receivers_mut()
             .find_map(ChannelReceiver::read_message)
             .map(|message| message.bytes);
         assert_eq!(received, Some(Bytes::from_static(b"hello")));

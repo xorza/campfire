@@ -1,6 +1,6 @@
 use campfire_net_connection::NetworkTarget;
 use campfire_net_despawns::DespawnReplicated;
-use campfire_net_messages::LinkMessages;
+use campfire_net_messages::LinkEntities;
 use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
 use tracing::info;
@@ -416,9 +416,8 @@ fn a_despawn_reaches_only_the_clients_that_see_the_entity() {
     // client_entity_1 This only works because the replication group is the same for both entities.
     stepper
         .client_mut(1)
-        .get_mut::<LinkMessages>()
+        .get_mut::<LinkEntities>()
         .unwrap()
-        .entity_mapper
         .insert(server_entity_0, client_entity_1);
 
     DespawnReplicated.apply(stepper.server_world_mut().entity_mut(server_entity_0));

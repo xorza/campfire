@@ -1,4 +1,5 @@
 use bevy_app::AppExit;
+use bevy_ecs::entity::Entity;
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::With;
 use bevy_ecs::resource::Resource;
@@ -95,7 +96,8 @@ impl ClientConsole {
     pub(crate) fn forward(
         mut console: ResMut<'_, Self>,
         (hosting, state): (Res<'_, Hosting>, Res<'_, JoinState>),
-        mut sender: Single<'_, '_, &mut MessageSender<Request>, With<Client>>,
+        client: Single<'_, '_, Entity, With<Client>>,
+        mut sender: MessageSender<'_, '_>,
     ) {
         let console = &mut *console;
         console.split_views();
@@ -112,7 +114,7 @@ impl ClientConsole {
             return;
         }
         for request in console.requests.drain(..) {
-            sender.send::<JoinChannel>(request);
+            sender.send::<_, JoinChannel>(&request, [*client]);
         }
     }
 

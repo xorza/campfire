@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use bevy_ecs::entity::Entity;
 use bevy_ecs::system::Query;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_host::JournalWatch;
@@ -48,7 +49,8 @@ impl Receipts {
         &mut self,
         session: &mut Session,
         journal: &JournalWatch,
-        links: &mut Query<'_, '_, (&Seat, &mut MessageSender<SignedReceipt>)>,
+        links: &Query<'_, '_, (Entity, &Seat)>,
+        sender: &mut MessageSender<'_, '_>,
     ) {
         session
             .journal_mut()
@@ -61,7 +63,7 @@ impl Receipts {
         let journal = session
             .journal()
             .expect("a session with a journal's watch keeps its journal");
-        for (seat, mut sender) in links {
+        for (link, seat) in links {
             let Some(player_slot) = seat.player_slot() else {
                 continue;
             };
@@ -73,10 +75,11 @@ impl Receipts {
                 continue;
             }
             let receipt = Self::receipt(log.session_id(), player_slot, log.next_tick(), head);
-            sender.send::<MatchChannel>(SignedReceipt {
+            let signed = SignedReceipt {
                 receipt,
                 signature: signer.sign(&receipt),
-            });
+            };
+            sender.send::<_, MatchChannel>(&signed, [link]);
             *given = Some(head);
         }
     }

@@ -173,7 +173,7 @@ impl ClientBridgePlugin {
                 continue;
             }
             for (idx, channel) in channel_map.server_channels.iter().enumerate() {
-                if let Some(receiver) = transport.channel_receiver_mut(*channel) {
+                if let Some(receiver) = transport.receiver_mut(*channel) {
                     while let Some(message) = receiver.read_message() {
                         if receives {
                             client_messages.insert_received(idx, message.bytes);

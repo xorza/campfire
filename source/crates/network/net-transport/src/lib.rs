@@ -2,11 +2,6 @@
 //! channel registry an app fills, the systems that run each link's receive and send steps in the
 //! frame, and the iteration over links that the layers above share.
 
-#![expect(
-    clippy::type_complexity,
-    reason = "a Bevy query names its data and its filters in one type"
-)]
-
 mod app_channel_ext;
 mod channel_registration;
 mod channel_registry;

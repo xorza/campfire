@@ -171,7 +171,7 @@ impl ServerBridgePlugin {
     ) {
         for (entity, mut transport) in transports.iter_mut() {
             for (idx, channel) in channel_map.client_channels.iter().enumerate() {
-                if let Some(receiver) = transport.channel_receiver_mut(*channel) {
+                if let Some(receiver) = transport.receiver_mut(*channel) {
                     while let Some(message) = receiver.read_message() {
                         server_messages.insert_received(entity, idx, message.bytes);
                     }

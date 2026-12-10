@@ -186,11 +186,9 @@ fn a_burst_of_orders_waits_for_later_stamps_and_a_forged_message_ends_its_link()
     let next_tick = Tick::new(local.next_tick(End::Server));
     let forged = InputMessage::new([(next_tick, &b""[..])], Signature::from_bytes([0; 64]));
     let world = local.client_mut(0).world_mut();
-    let mut senders = world.query_filtered::<&mut MessageSender<InputMessage>, With<Client>>();
-    senders
-        .single_mut(world)
-        .unwrap()
-        .send::<InputChannel>(forged);
+    let mut clients = world.query_filtered::<Entity, With<Client>>();
+    let client = clients.single(world).unwrap();
+    MessageSender::send_in::<_, InputChannel>(world, client, forged);
     // A perfect link carries it in the step it is sent. The ended link carries the slot no more,
     // the connection layer despawns it, and its player's grace period runs.
     local.step();

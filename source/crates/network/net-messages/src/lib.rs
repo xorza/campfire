@@ -9,13 +9,12 @@ mod app_event_ext;
 mod app_message_ext;
 #[cfg(feature = "internals")]
 pub mod bench;
-mod entity_check;
 mod event_registration;
-mod event_sender;
 #[cfg(feature = "internals")]
 mod fixtures;
-mod link_messages;
+mod link_entities;
 mod message;
+mod message_codec;
 mod message_error;
 mod message_plugin;
 mod message_receive_cx;
@@ -26,7 +25,6 @@ mod message_sender;
 mod message_systems;
 mod message_type_id;
 mod messages_unread;
-mod multi_message_sender;
 mod receive_entity_map;
 mod receive_map_view;
 mod received_message;
@@ -35,16 +33,11 @@ mod remote_event;
 mod replicon_map_param;
 mod send_entity_map;
 mod send_map_view;
-mod send_queue;
-mod serialize_fns;
-mod wire_entity;
 
 pub use crate::app_event_ext::AppEventExt;
 pub use crate::app_message_ext::AppMessageExt;
-pub use crate::entity_check::EntityCheck;
 pub use crate::event_registration::EventRegistration;
-pub use crate::event_sender::EventSender;
-pub use crate::link_messages::LinkMessages;
+pub use crate::link_entities::LinkEntities;
 pub use crate::message::Message;
 pub use crate::message_error::MessageError;
 pub use crate::message_plugin::MessagePlugin;
@@ -55,7 +48,6 @@ pub use crate::message_registry::MessageRegistry;
 pub use crate::message_sender::MessageSender;
 pub use crate::message_systems::MessageSystems;
 pub use crate::message_type_id::MessageTypeId;
-pub use crate::multi_message_sender::MultiMessageSender;
 pub use crate::receive_entity_map::ReceiveEntityMap;
 pub use crate::receive_map_view::ReceiveMapView;
 pub use crate::received_message::ReceivedMessage;
@@ -63,7 +55,6 @@ pub use crate::remote_entity_map::RemoteEntityMap;
 pub use crate::remote_event::RemoteEvent;
 pub use crate::send_entity_map::SendEntityMap;
 pub use crate::send_map_view::SendMapView;
-pub use crate::wire_entity::WireEntity;
 
 /// What the tests and benches of the layers above share: this layer's stack, test protocol,
 /// fixtures and measurements.

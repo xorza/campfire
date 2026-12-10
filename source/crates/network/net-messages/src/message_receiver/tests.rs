@@ -16,7 +16,7 @@ impl Channel for TestChannel {}
 fn received_messages_keep_their_order_and_metadata() {
     let mut receiver = MessageReceiver::<TestMessage>::default();
     for (message, tick) in [("first", 10), ("second", 10), ("third", 11)] {
-        receiver.push_received(ReceivedMessage {
+        receiver.ready.push(ReceivedMessage {
             data: TestMessage(message),
             header: ReceivedMessageHeader {
                 remote_tick: NetTick(tick),

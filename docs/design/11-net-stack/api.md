@@ -56,6 +56,11 @@ How an app registers its protocol and names what the stack publishes.
 - **The stack stays on Bevy's plugins.** Its layers are plugins in groups, as `net` is. Refused:
   the layers as Campfire's `Module`s, each one entry of a match's list with a capability, books and
   the sim's stages, which a network layer has none of.
+- **A receiver is a required component of its side.** A message's direction makes its
+  `MessageReceiver` a required component of each link of the side it arrives at, so a link spawns
+  with its receivers, and the frame's end clears them. Refused: the insert at the first message of
+  a type, which costs an archetype move a type at a frame a peer picks, against the Direction's
+  "an entity spawns whole".
 
 ## Surface
 

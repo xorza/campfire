@@ -6,7 +6,7 @@ use campfire_host::Dismissed;
 use campfire_host::JoinError;
 use campfire_host::JoinRefused;
 use campfire_log::LogEvent;
-use campfire_net_messages::MultiMessageSender;
+use campfire_net_messages::MessageSender;
 use campfire_net_timeline::Clock;
 
 use crate::sim_server::offering::{CheckedJoins, JoinLink, OfferLinks, Offering};
@@ -27,7 +27,7 @@ impl Door {
         mut session: ResMut<'_, ServerSession>,
         clock: Res<'_, Clock>,
         links: OfferLinks<'_, '_>,
-        mut sender: MultiMessageSender<'_, '_>,
+        mut sender: MessageSender<'_, '_>,
         mut commands: Commands<'_, '_>,
     ) {
         // A frame with no new link changes nothing of the session.
@@ -47,9 +47,9 @@ impl Door {
         links: &mut QueryState<JoinLink>,
         mut checked: Local<'_, CheckedJoins>,
     ) {
-        let mut answers = links.iter(world).filter(|(_, seat, receiver)| {
-            matches!(seat, Seat::Offered(_)) && receiver.has_messages()
-        });
+        let mut answers = links
+            .iter(world)
+            .filter(|(_, seat, receiver)| matches!(seat, Seat::Offered(_)) && !receiver.is_empty());
         if answers.next().is_none() {
             return;
         }

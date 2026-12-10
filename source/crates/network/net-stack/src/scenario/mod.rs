@@ -308,8 +308,8 @@ impl Scenario {
         let before = |stepper: &Stepper<FullStack>, client, direction| {
             Self::transport(stepper, client, direction).map(|transport| {
                 (
-                    transport.pending_reliable(),
-                    transport.counts().sent_packets,
+                    transport.channels().pending_reliable(),
+                    transport.channels().counts().sent_packets,
                 )
             })
         };
@@ -328,7 +328,7 @@ impl Scenario {
                 failures.push(format!("{label} holds no transport after the drain"));
                 continue;
             };
-            let still = transport.pending_reliable();
+            let still = transport.channels().pending_reliable();
             let stale: Vec<_> = owed
                 .iter()
                 .filter(|message| still.contains(message))
@@ -338,8 +338,8 @@ impl Scenario {
                     "{label} still owes {stale:?} two frames after the drain"
                 ));
             }
-            let backlog = transport.backlog();
-            let frame_sent = transport.counts().sent_packets - sent_before;
+            let backlog = transport.channels().backlog();
+            let frame_sent = transport.channels().counts().sent_packets - sent_before;
             let frame_sent = usize::try_from(frame_sent).unwrap();
             if backlog.partial_fragments != 0 || backlog.tracked_packet_acks > frame_sent {
                 failures.push(format!(

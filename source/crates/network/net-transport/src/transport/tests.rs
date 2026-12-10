@@ -1,4 +1,3 @@
-use bytes::Bytes;
 use campfire_net_channels::ChannelTypeId;
 use campfire_net_channels::internals::ChannelCounts;
 use campfire_net_stepper::Stepper;
@@ -20,7 +19,10 @@ fn one_message_counts_on_both_sides() {
         } else {
             stepper.client_of(0)
         };
-        link.get::<Transport>().unwrap().channel_counts(channel)
+        link.get::<Transport>()
+            .unwrap()
+            .channels()
+            .channel_counts(channel)
     };
     let (client_before, server_before) = (read(&stepper, true), read(&stepper, false));
 
@@ -49,4 +51,16 @@ fn one_message_counts_on_both_sides() {
             }
         )
     );
+}
+
+impl Transport {
+    /// Where the link's protocol check stands.
+    pub(crate) const fn check(&self) -> Option<ProtocolCheck> {
+        self.check
+    }
+
+    /// Sets a check back to waiting, as if the peer's hashes had not come.
+    pub(crate) const fn wait_again(&mut self) {
+        self.check = Some(ProtocolCheck::Waiting);
+    }
 }

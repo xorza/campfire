@@ -29,7 +29,7 @@ use campfire_net_timeline::{Clock, LocalTimeline};
 use campfire_package::ModePackages;
 use campfire_protocol::{
     Controller, Delegation, LeaveReason, ServerInput, ServerInputError, ServerSeeds, SessionLog,
-    SessionTerms, SignedReceipt,
+    SessionTerms,
 };
 use campfire_runner::{
     CheckedTerms, PlayerSlotFor, ServerInputRefusal, Session, SessionSource, SessionWorld,
@@ -394,13 +394,14 @@ impl LiveMatch {
         mut server: ResMut<'_, ServerSession>,
         mut session: ResMut<'_, Session>,
         journal: Option<Res<'_, JournalWatch>>,
-        mut links: Query<'_, '_, (&Seat, &mut MessageSender<SignedReceipt>)>,
+        links: Query<'_, '_, (Entity, &Seat)>,
+        mut sender: MessageSender<'_, '_>,
     ) {
         let receipts = &mut server.live_mut().receipts;
         if receipts.is_due(clock.now().elapsed())
             && let Some(journal) = journal
         {
-            receipts.give(&mut session, &journal, &mut links);
+            receipts.give(&mut session, &journal, &links, &mut sender);
         }
     }
 
@@ -414,16 +415,14 @@ impl LiveMatch {
         let log = world.resource::<Session>().log();
         let (id, player_slots, next) = (log.session_id(), log.player_slot_count(), log.next_tick());
         BotDriver::load(world, next);
-        let mut seated = world.query::<(Entity, &Seat, &mut MessageSender<MatchLoaded>)>();
+        let mut seated = world.query::<(Entity, &Seat)>();
         let joined: Vec<Entity> = seated
-            .iter_mut(world)
-            .filter(|(_, seat, _)| matches!(seat, Seat::Player { .. } | Seat::Spectator(_)))
-            .map(|(link, _, mut sender)| {
-                sender.send::<MatchChannel>(MatchLoaded { tick: next });
-                link
-            })
+            .iter(world)
+            .filter(|(_, seat)| matches!(seat, Seat::Player { .. } | Seat::Spectator(_)))
+            .map(|(link, _)| link)
             .collect();
         for link in joined {
+            MessageSender::send_in::<_, MatchChannel>(world, link, MatchLoaded { tick: next });
             world.entity_mut(link).remove::<Seat>();
         }
         let clock = MatchClock::rebase(world.resource::<LocalTimeline>().tick(), next);

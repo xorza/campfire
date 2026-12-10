@@ -48,11 +48,9 @@ bevy_derive.workspace = true
 bevy_ecs = { workspace = true, features = ["serialize", "std"] }
 bevy_reflect = { workspace = true, features = ["smallvec", "std"] }
 bevy_replicon.workspace = true
-bevy_utils = { workspace = true, features = ["debug"] }
 
 [dev-dependencies]
 campfire-net-messages = { workspace = true, features = ["internals"] }
-campfire-net-timeline = { workspace = true, features = ["internals"] }
 
 
 [[bench]]

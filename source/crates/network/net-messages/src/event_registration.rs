@@ -1,10 +1,11 @@
 use bevy_app::App;
 use bevy_ecs::{entity::MapEntities, event::Event};
 use campfire_net_core::LinkDirections;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
-use crate::event_sender::EventSender;
-use crate::message_registration;
-use crate::message_registry::{MessageRegistry, mapped_cx_deserialize, mapped_cx_serialize};
+use crate::message_codec::ErasedCodec;
+use crate::message_registry::MessageRegistry;
 
 #[derive(Debug)]
 pub struct EventRegistration<'a, M> {
@@ -13,20 +14,20 @@ pub struct EventRegistration<'a, M> {
 }
 
 impl<M: Event> EventRegistration<'_, M> {
-    /// Specify that the Event contains entities which should be mapped from the remote world to the
-    /// local world upon deserialization
+    /// Says that the event names entities, which a client maps between the server's world and
+    /// its own as it writes and reads them.
     pub fn add_map_entities(&mut self) -> &mut Self
     where
-        M: Clone + MapEntities + 'static,
+        M: Serialize + DeserializeOwned + Clone + MapEntities,
     {
         let mut registry = self.app.world_mut().resource_mut::<MessageRegistry>();
-        registry.add_map_entities::<M>(mapped_cx_serialize, mapped_cx_deserialize);
+        registry.map_entities::<M>(ErasedCodec::mapped::<M>());
         self
     }
 
-    /// Adds the event sender component on each side that sends this event.
+    /// Widens the directions the event travels in.
     pub fn add_direction(&mut self, directions: impl Into<LinkDirections>) -> &mut Self {
-        message_registration::add_senders::<M, EventSender<M>>(self.app, directions.into());
+        MessageRegistry::add_directions::<M>(self.app, directions.into());
         self
     }
 }

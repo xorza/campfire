@@ -10,10 +10,10 @@ use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
 use campfire_net_transport::internals::Channel1;
 
-use super::*;
 use crate::fixtures::messages_stack::MessagesStack;
 use crate::fixtures::protocol::{ClientMessage, StringEvent, StringMessage};
 use crate::fixtures::received_messages::ReceivedMessages;
+use crate::message_sender::MessageSender;
 use crate::remote_event::RemoteEvent;
 
 fn received(stepper: &Stepper<MessagesStack>, client: usize) -> &[(Entity, StringMessage)] {
@@ -36,7 +36,7 @@ fn a_message_reaches_each_listed_link() {
     let system =
         stepper
             .server_app_mut()
-            .register_system(move |mut sender: MultiMessageSender<'_, '_>| {
+            .register_system(move |mut sender: MessageSender<'_, '_>| {
                 let links = EntityIndexSet::from_iter(links);
                 sender.send::<_, Channel1>(&sent, &links);
             });
@@ -70,7 +70,7 @@ fn an_event_reaches_each_listed_link() {
     let system =
         stepper
             .server_app_mut()
-            .register_system(move |mut sender: MultiMessageSender<'_, '_>| {
+            .register_system(move |mut sender: MessageSender<'_, '_>| {
                 let links = EntityIndexSet::from_iter(links);
                 sender.send::<_, Channel1>(&sent, &links);
             });
@@ -102,7 +102,7 @@ fn all_reaches_only_connected_links() {
     let system =
         stepper
             .server_app_mut()
-            .register_system(move |mut sender: MultiMessageSender<'_, '_>| {
+            .register_system(move |mut sender: MessageSender<'_, '_>| {
                 let links = EntityIndexSet::from_iter(links);
                 sender.send::<_, Channel1>(&sent, &links);
             });
@@ -125,7 +125,7 @@ fn a_message_against_its_direction_is_a_bug() {
     let system =
         stepper
             .server_app_mut()
-            .register_system(move |mut sender: MultiMessageSender<'_, '_>| {
+            .register_system(move |mut sender: MessageSender<'_, '_>| {
                 let message = ClientMessage("Server".to_string());
                 sender.send::<_, Channel1>(&message, UniqueEntityArray::from([link]));
             });

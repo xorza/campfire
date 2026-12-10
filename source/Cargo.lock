@@ -3119,7 +3119,6 @@ dependencies = [
  "bevy_ecs",
  "bevy_reflect",
  "bevy_replicon",
- "bevy_utils",
  "bytes",
  "campfire-codec",
  "campfire-common",
@@ -3134,7 +3133,6 @@ dependencies = [
  "campfire-net-messages",
  "campfire-net-payload",
  "campfire-net-stepper",
- "campfire-net-timeline",
  "campfire-net-transport",
  "criterion",
  "serde",
@@ -3366,7 +3364,6 @@ name = "campfire-net-transport"
 version = "0.1.0"
 dependencies = [
  "bevy_app",
- "bevy_derive",
  "bevy_ecs",
  "bevy_reflect",
  "bevy_utils",

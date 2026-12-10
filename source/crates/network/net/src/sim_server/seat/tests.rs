@@ -5,19 +5,21 @@ use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use campfire_common::Tick;
 use campfire_host::MatchClock;
 use campfire_host::{ChainHead, PlayerSlotChain};
-use campfire_net_connection::RemoteId;
+use campfire_net_connection::{ClientOf, RemoteId};
 use campfire_net_core::{NetTick, PeerId};
-use campfire_net_messages::AppMessageExt;
+use campfire_net_messages::{MessagePlugin, MessageRegistry};
 use campfire_net_payload::AppCode;
 use campfire_net_payload::UnlinkReason;
 use campfire_net_replication::{RoomAllocator, Rooms};
 use campfire_net_timeline::ClockPlugin;
+use campfire_net_transport::{Transport, TransportPlugin};
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{DelegationTerms, InputHash, InputSeq, SeedContribution, SessionId};
 use campfire_sim::EntityIndex;
 use campfire_values::TeamSet;
 
 use super::*;
+use crate::net_protocol::NetProtocolPlugin;
 use crate::sim_server::team_rooms::TeamRooms;
 
 /// Each link the systems closed, with its code and when, by the app's clock.
@@ -37,10 +39,8 @@ struct Inserts {
 fn app() -> App {
     let mut app = App::new();
     Seat::follow(&mut app);
-    app.register_message::<MatchStart>();
-    app.register_message::<WatchStart>();
-    app.register_message::<Dismissed>();
-    app.register_message::<LeaveMatch>();
+    app.add_plugins((TransportPlugin, MessagePlugin));
+    NetProtocolPlugin::register_messages(&mut app);
     app.init_resource::<Clock>();
     app.init_resource::<EntityIndex>();
     app.init_resource::<Closes>();
@@ -69,15 +69,14 @@ fn app() -> App {
     app
 }
 
-/// A connected client link, with the senders of what a seat tells its client.
+/// A server's connected link to a client, whose transport takes what a seat tells it.
 fn link(world: &mut World) -> Entity {
     world
         .spawn((
+            ClientOf,
+            Transport::default(),
             RemoteId(PeerId::Entity(1)),
             Connected,
-            MessageSender::<MatchStart>::default(),
-            MessageSender::<WatchStart>::default(),
-            MessageSender::<Dismissed>::default(),
         ))
         .id()
 }
@@ -102,21 +101,17 @@ struct Parts {
 
 impl Parts {
     fn of(world: &World, link: Entity) -> Self {
+        let messages = world.resource::<MessageRegistry>();
         let link = world.entity(link);
+        let transport = link.get::<Transport>().unwrap();
         Self {
             joined: link.contains::<Joined>(),
             viewer: link.get::<Viewer>().copied(),
             rooms: link.get::<Rooms>().cloned(),
             told: [
-                link.get::<MessageSender<MatchStart>>()
-                    .unwrap()
-                    .bridge_queued(),
-                link.get::<MessageSender<WatchStart>>()
-                    .unwrap()
-                    .bridge_queued(),
-                link.get::<MessageSender<Dismissed>>()
-                    .unwrap()
-                    .bridge_queued(),
+                messages.staged::<MatchStart>(transport),
+                messages.staged::<WatchStart>(transport),
+                messages.staged::<Dismissed>(transport),
             ],
         }
     }

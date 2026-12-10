@@ -2,7 +2,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::system::{Local, SystemParam};
 use campfire_common::Tick;
 use campfire_host::InputAck;
-use campfire_net_messages::MultiMessageSender;
+use campfire_net_messages::MessageSender;
 use campfire_protocol::InputSeq;
 
 use crate::net_protocol::MatchChannel;
@@ -12,7 +12,7 @@ use crate::net_protocol::MatchChannel;
 /// the longest input message.
 #[derive(SystemParam, Debug)]
 pub(crate) struct AckSender<'w, 's> {
-    sender: MultiMessageSender<'w, 's>,
+    sender: MessageSender<'w, 's>,
     ack: Local<'s, InputAck>,
 }
 

@@ -101,6 +101,11 @@ send costs.
   and the local pair checks no ALPN; an event of the registries it checks, whose own ids shift in a
   build that differs and which the server sends beside the first data; fixed ids alone, which let
   data flow before the check (decided 2026-10-26).
+- **A link's `Transport` keeps its channels and its protocol check to itself.** Another layer
+  stages a message and reads a receiver; the packet session's start, the flush, the reset and the
+  check, from which each flush derives its gate, are the transport's plugin's. Refused: a `Deref`
+  to the channels, which hands `link`, `reset` and `open_send` to every system that sends; the
+  check as a component of its own, set and removed beside the transport it gates.
 - **Replicon's channels map from `RepliconChannels`,** one the stack channel for each replicon
   channel, each with one direction.
 
@@ -142,12 +147,18 @@ send costs.
   the tick, as RFC 9000 §A.2 writes a packet number. One byte of the sender's overstep follows it
   ([Time](time.md), A packet carries its sender's instant). Refused: a 4-byte tick in every
   packet; a short tick with no reference, which a receiver reads wrong after a gap.
-- **A queued message keeps its channel's type until the flush,** which maps it to the channel's
-  id there, at the type boundary where the registries keep their one map. A sender is a
-  component, with no registry when it queues. Refused: senders that take a channel id, which
-  break every `send::<C>`; one channel for each message type, bound at registration as
-  bevy_replicon binds it, which takes away sending one type on several channels; a cache of the
-  last channel, a branch to spare one lookup.
+- **One send route, at the call.** `MessageSender` is a system param that serializes a message or
+  an event when it is called and stages the bytes in each link's `Transport`, for one link or
+  many, so what one channel carries leaves in the order of the calls, and what a frame sends
+  before its link's `Disconnect` leaves before the close. A server's link takes its side, and with
+  it its channels, before it is `Connected`, so an observer of its connection sends. Refused:
+  typed sender components drained type by type at the frame's end beside a param that staged at
+  once, two routes whose order on one channel was neither's; typed senders with a stamp from a
+  counter of the link, which makes each send borrow two components, merges every queue of a link
+  each frame and keeps the second route; order within one type only, which is bevy_replicon's,
+  where a type is bound to one channel
+  (`bevy_replicon-0.45.11/src/shared/message/client_message.rs:40`), and which lets a new type on
+  a shared channel break an order silently.
 - **A network target holds its peers in one sorted, shared list,** so a set has one form, a clone
   shares it, and a lookup is a binary search. The resolver scans a small target and hashes a
   large one, as the connected clients come in link order. Refused: a merge of sorted lists,

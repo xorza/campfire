@@ -193,6 +193,8 @@ impl Channels {
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
+    use bytes::Bytes;
+
     use crate::channel_receiver::ChannelReceiver;
     use crate::channel_sender::ChannelSender;
     use crate::channel_type_id::ChannelTypeId;
@@ -320,6 +322,11 @@ pub(crate) mod internals {
                         .map(move |message| (channel, message))
                 })
                 .collect()
+        }
+
+        /// The bytes of each message staged for the next flush, in the order of the calls.
+        pub fn staged(&self) -> impl Iterator<Item = &Bytes> {
+            self.send.staged.iter().map(|message| &message.bytes)
         }
 
         /// What the transport still waits for.
