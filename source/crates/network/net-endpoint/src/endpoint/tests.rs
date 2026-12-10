@@ -6,7 +6,7 @@ use bevy_ecs::system::{ResMut, RunSystemOnce};
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use campfire_common::ChannelBinding;
 use campfire_net_core::TimeSource;
-use campfire_net_emulator::internals::per_mille;
+use campfire_net_emulator::Probability;
 use campfire_net_emulator::{
     DuplexModel, EmulatedIo, EmulatedNetwork, LinkConditioning, LinkModel, StreamSeed,
 };
@@ -291,7 +291,7 @@ fn each_payload_has_one_fate_and_a_seed_repeats_exactly() {
     let run = || {
         let model = LinkModel::perfect()
             .with_latency(Duration::from_millis(15))
-            .with_fixed_loss(per_mille(200));
+            .with_fixed_loss(Probability::per_mille(200));
         let mut harness = Harness::new(DuplexModel::symmetric(model));
         harness.frames(3);
         let client = harness.client_entity;

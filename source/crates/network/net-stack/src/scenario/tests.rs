@@ -10,7 +10,7 @@ use campfire_net_connection::Disconnected;
 use campfire_net_connection::DisconnectedReason;
 use campfire_net_connection::NetworkingState;
 use campfire_net_core::{Instant, LinkDirection};
-use campfire_net_emulator::internals::per_mille;
+use campfire_net_emulator::Probability;
 use campfire_net_emulator::{Phase, RateLimit, StreamSeed};
 use campfire_net_link::{Link, Links, Unlink};
 use campfire_net_packets::PacketSessionSetup;
@@ -214,11 +214,11 @@ fn every_fault() -> Faults {
             jitter: Duration::from_millis(15),
         }),
         loss: Some(GilbertLoss {
-            mean: per_mille(50),
+            mean: Probability::per_mille(50),
             burst: Num::int(3),
         }),
-        duplicate: Some(per_mille(20)),
-        reorder: Some(per_mille(50)),
+        duplicate: Some(Probability::per_mille(20)),
+        reorder: Some(Probability::per_mille(50)),
         rate: Some(RateLimit::new(100_000, 100_000)),
         outage: Some(Outage {
             start: Duration::from_millis(500),

@@ -176,7 +176,7 @@ fn each_seat_leaves_exactly_what_it_implies_and_a_link_that_ends_holds_none() {
 
     // The match starts: the spectator is told its clock, and keeps its view, which no seat
     // writes again; one that watches teams' views stands in their rooms.
-    let clock = MatchClock::new(NetTick(8), Tick::new(0)).unwrap();
+    let clock = MatchClock::new(NetTick::new(8), Tick::new(0)).unwrap();
     Seat::watch(world, link, everything, WatchStart { clock });
     assert_eq!(
         Parts::of(world, link),

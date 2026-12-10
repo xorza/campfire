@@ -80,7 +80,7 @@ fn a_message_round_trips() {
     let message = Message1(1.0);
     let mut writer = Writer::default();
     registry.serialize(&message, &mut writer, &SendMapView::AsIs);
-    let data = writer.into_bytes();
+    let data = writer.take_written();
 
     let mut reader = Reader::from(data);
     let read = registry

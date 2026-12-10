@@ -1,5 +1,5 @@
 use bytes::BytesMut;
-use campfire_net_bytes::{SerializationError, ToBytes};
+use campfire_net_bytes::{SerializationError, ToBytes, VarInt};
 use campfire_net_payload::{OpenedPayload, PacketNumber, PayloadFate, PayloadKind, PayloadToken};
 
 use super::*;
@@ -46,7 +46,7 @@ impl Channels {
 }
 
 fn at(millis: u64) -> Instant {
-    Instant::from_elapsed(Duration::from_millis(millis))
+    Instant::from_millis(millis)
 }
 
 /// A payload the frame got from its packet session, as `kind` after its headroom.
@@ -83,8 +83,8 @@ fn fragment_body(channel: NetId, id: u16, index: u64, count: u64, bytes: &[u8]) 
     channel.to_bytes(&mut body);
     FragmentBody {
         message_id: MessageId(id),
-        fragment_index: FragmentIndex(index),
-        fragments: FragmentCount(count),
+        fragment_index: FragmentIndex(VarInt::try_from(index).unwrap()),
+        fragments: FragmentCount(VarInt::try_from(count).unwrap()),
         bytes: Bytes::copy_from_slice(bytes),
     }
     .to_bytes(&mut body);

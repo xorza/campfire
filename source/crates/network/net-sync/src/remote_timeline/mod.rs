@@ -123,8 +123,8 @@ impl RemoteTimeline {
         trace!(
             target: "campfire_net_debug::sync",
             kind = "remote_estimate_update",
-            remote_tick = remote.tick().0,
-            estimated_tick = self.estimate.tick().0,
+            remote_tick = remote.tick().get(),
+            estimated_tick = self.estimate.tick().get(),
             ?link,
             ?sample,
             ?correction,
@@ -162,14 +162,14 @@ impl RemoteTimeline {
             target: "campfire_net_debug::timeline",
             kind = "packet_remote_tick",
             entity = ?trigger.entity,
-            remote_tick = trigger.remote.tick().0,
+            remote_tick = trigger.remote.tick().get(),
             "packet carried remote timeline tick"
         );
         let Some(link) = estimator.estimate() else {
             trace!(
                 target: "campfire_net_debug::sync",
                 kind = "remote_estimate_waiting_for_latency_samples",
-                remote_tick = trigger.remote.tick().0,
+                remote_tick = trigger.remote.tick().get(),
                 latency_samples = estimator.samples(),
                 "remote timeline estimate skipped until latency samples are available"
             );

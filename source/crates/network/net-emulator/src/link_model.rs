@@ -3,46 +3,46 @@ use core::time::Duration;
 
 use campfire_math::{Num, Rounding};
 
+use crate::probability::Probability;
 use crate::rate_limit::RateLimit;
 
 /// How one direction of a link carries packets, in the terms of `tc-netem(8)`: a latency with
 /// jitter, Gilbert–Elliott loss, duplication, reordering, and a rate limit with a finite queue
 /// (11-net-stack/testing.md, One `LinkModel` for emulated and real links, in netem's terms). The
-/// MTU is the link's, in a `DuplexModel`, and the seed its run's. Its probabilities
-/// are `Num`s, which a draw compares against 24 bits of a word, as `Rng::chance` does
-/// (11-net-stack/time.md, One number type).
+/// MTU is the link's, in a `DuplexModel`, and the seed its run's. Each of its fields is set by
+/// its builder, which holds the loss model's four to what one of its forms derives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkModel {
     /// One-way delay of every packet. For a symmetric link this is half the round-trip time.
-    pub latency: Duration,
+    pub(crate) latency: Duration,
 
     /// Each packet's delay moves by a uniform draw in `[-jitter, jitter)` around
     /// [`latency`](Self::latency), to the nanosecond; a delay below zero delivers at once. Two
     /// packets whose delays cross arrive in the other order, as in netem.
-    pub jitter: Duration,
+    pub(crate) jitter: Duration,
 
-    /// Probability that a packet is lost in the good state (`0..=1`).
-    pub good_loss: Num,
+    /// Probability that a packet is lost in the good state.
+    pub(crate) good_loss: Probability,
 
-    /// Probability that a packet is lost in the bad state (`0..=1`).
-    pub bad_loss: Num,
+    /// Probability that a packet is lost in the bad state.
+    pub(crate) bad_loss: Probability,
 
-    /// Probability of going from the good state to the bad after each packet (`0..=1`).
-    pub good_to_bad: Num,
+    /// Probability of going from the good state to the bad after each packet.
+    pub(crate) good_to_bad: Probability,
 
-    /// Probability of going from the bad state to the good after each packet (`0..=1`).
-    pub bad_to_good: Num,
+    /// Probability of going from the bad state to the good after each packet.
+    pub(crate) bad_to_good: Probability,
 
-    /// Probability that a delivered packet arrives twice, at the same moment (`0..=1`).
-    pub duplicate: Num,
+    /// Probability that a delivered packet arrives twice, at the same moment.
+    pub(crate) duplicate: Probability,
 
     /// Probability that a packet skips [`latency`](Self::latency) and its jitter and arrives as
-    /// soon as the rate limit lets it, ahead of the packets sent before it (`0..=1`), as
-    /// netem's `reorder` does.
-    pub reorder: Num,
+    /// soon as the rate limit lets it, ahead of the packets sent before it, as netem's `reorder`
+    /// does.
+    pub(crate) reorder: Probability,
 
     /// The link's speed and the queue in front of it, or `None` for no limit.
-    pub rate: Option<RateLimit>,
+    pub(crate) rate: Option<RateLimit>,
 }
 
 impl Default for LinkModel {
@@ -57,14 +57,24 @@ impl LinkModel {
         Self {
             latency: Duration::ZERO,
             jitter: Duration::ZERO,
-            good_loss: Num::ZERO,
-            bad_loss: Num::ZERO,
-            good_to_bad: Num::ZERO,
-            bad_to_good: Num::ZERO,
-            duplicate: Num::ZERO,
-            reorder: Num::ZERO,
+            good_loss: Probability::NEVER,
+            bad_loss: Probability::NEVER,
+            good_to_bad: Probability::NEVER,
+            bad_to_good: Probability::NEVER,
+            duplicate: Probability::NEVER,
+            reorder: Probability::NEVER,
             rate: None,
         }
+    }
+
+    /// One-way delay of every packet.
+    pub const fn latency(&self) -> Duration {
+        self.latency
+    }
+
+    /// The most a packet's delay moves from [`latency`](Self::latency), either way.
+    pub const fn jitter(&self) -> Duration {
+        self.jitter
     }
 
     /// Replaces [`latency`](Self::latency).
@@ -83,22 +93,14 @@ impl LinkModel {
 
     /// Replaces [`duplicate`](Self::duplicate).
     #[must_use]
-    pub fn with_duplicate(mut self, duplicate: Num) -> Self {
-        debug_assert!(
-            is_probability(duplicate),
-            "Duplicate probability must be in 0..=1, got {duplicate}"
-        );
+    pub const fn with_duplicate(mut self, duplicate: Probability) -> Self {
         self.duplicate = duplicate;
         self
     }
 
     /// Replaces [`reorder`](Self::reorder).
     #[must_use]
-    pub fn with_reorder(mut self, reorder: Num) -> Self {
-        debug_assert!(
-            is_probability(reorder),
-            "Reorder probability must be in 0..=1, got {reorder}"
-        );
+    pub const fn with_reorder(mut self, reorder: Probability) -> Self {
         self.reorder = reorder;
         self
     }
@@ -117,15 +119,11 @@ impl LinkModel {
     /// Pick this when only the overall loss rate matters, and a bursty form
     /// when consecutive-loss behavior does.
     #[must_use]
-    pub fn with_fixed_loss(mut self, loss_probability: Num) -> Self {
-        debug_assert!(
-            is_probability(loss_probability),
-            "Loss probability must be in 0..=1, got {loss_probability}"
-        );
+    pub const fn with_fixed_loss(mut self, loss_probability: Probability) -> Self {
         self.good_loss = loss_probability;
         self.bad_loss = loss_probability;
-        self.good_to_bad = Num::ZERO;
-        self.bad_to_good = Num::ZERO;
+        self.good_to_bad = Probability::NEVER;
+        self.bad_to_good = Probability::NEVER;
         self
     }
 
@@ -152,8 +150,9 @@ impl LinkModel {
     /// Equivalent to [`with_gilbert_loss`](Self::with_gilbert_loss) with
     /// `bad_loss = 1`.
     #[must_use]
-    pub fn with_simple_gilbert_loss(self, mean_loss: Num, mean_bad_len: Num) -> Self {
-        self.with_gilbert_elliott_loss(mean_loss, mean_bad_len, Num::ONE, Num::ZERO)
+    pub fn with_simple_gilbert_loss(self, mean_loss: Probability, mean_bad_len: Num) -> Self {
+        let (always, never) = (Probability::ALWAYS, Probability::NEVER);
+        self.with_gilbert_elliott_loss(mean_loss, mean_bad_len, always, never)
     }
 
     /// Replaces the packet-loss probability model with a Gilbert model
@@ -180,8 +179,13 @@ impl LinkModel {
     /// [`with_gilbert_elliott_loss`](Self::with_gilbert_elliott_loss) with
     /// `min_loss = 0`.
     #[must_use]
-    pub fn with_gilbert_loss(self, mean_loss: Num, mean_bad_len: Num, bad_loss: Num) -> Self {
-        self.with_gilbert_elliott_loss(mean_loss, mean_bad_len, bad_loss, Num::ZERO)
+    pub fn with_gilbert_loss(
+        self,
+        mean_loss: Probability,
+        mean_bad_len: Num,
+        bad_loss: Probability,
+    ) -> Self {
+        self.with_gilbert_elliott_loss(mean_loss, mean_bad_len, bad_loss, Probability::NEVER)
     }
 
     /// Replaces the packet-loss probability model with a full Gilbert–Elliott
@@ -204,25 +208,35 @@ impl LinkModel {
     ///
     /// `bad_loss` is the probability that a packet is lost while the chain
     /// is in bad.
+    ///
+    /// # Panics
+    ///
+    /// When `mean_loss` is outside `[min_loss, bad_loss)`, when `mean_bad_len` is below 1, or
+    /// when no chain gives the mean with visits that short: its good state would leave more
+    /// often than once a packet.
     #[must_use]
     pub fn with_gilbert_elliott_loss(
         mut self,
-        mean_loss: Num,
+        mean_loss: Probability,
         mean_bad_len: Num,
-        bad_loss: Num,
-        min_loss: Num,
+        bad_loss: Probability,
+        min_loss: Probability,
     ) -> Self {
-        debug_assert!(
-            is_probability(min_loss) && is_probability(bad_loss),
-            "Loss probabilities must be in 0..=1, got min_loss {min_loss}, bad_loss {bad_loss}"
+        assert!(
+            min_loss <= mean_loss,
+            "the mean loss, {}, is at least the good state's, {}",
+            mean_loss.get(),
+            min_loss.get()
         );
-        debug_assert!(
-            min_loss <= mean_loss && mean_loss < bad_loss,
-            "Mean loss must be in range [min_loss, bad_loss) = [{min_loss}, {bad_loss}), got {mean_loss}"
+        assert!(
+            mean_loss < bad_loss,
+            "the mean loss, {}, is below the bad state's, {}",
+            mean_loss.get(),
+            bad_loss.get()
         );
-        debug_assert!(
+        assert!(
             mean_bad_len >= Num::ONE,
-            "Mean bad-state visit length must be >= 1 (a visit is at least one packet), got {mean_bad_len}"
+            "a visit of the bad state is a packet at least, not {mean_bad_len}"
         );
 
         // A bad-state visit is a run of consecutive packets in the bad state, and that run
@@ -239,14 +253,17 @@ impl LinkModel {
         // min_loss)`; with `stationary_bad = good_to_bad / (good_to_bad + bad_to_good)`, the
         // transition is `bad_to_good · (mean_loss - min_loss) / (bad_loss - mean_loss)`, from its
         // exact product rounded once.
-        let good_to_bad = (mean_loss - min_loss)
-            .checked_mul_div(bad_to_good, bad_loss - mean_loss, Rounding::NearestEven)
+        let (mean, bad, min) = (mean_loss.get(), bad_loss.get(), min_loss.get());
+        let good_to_bad = (mean - min)
+            .checked_mul_div(bad_to_good, bad - mean, Rounding::NearestEven)
             .expect("a mean loss below the bad state's");
 
         self.good_loss = min_loss;
         self.bad_loss = bad_loss;
-        self.good_to_bad = good_to_bad;
-        self.bad_to_good = bad_to_good;
+        self.good_to_bad = Probability::try_from(good_to_bad)
+            .expect("a mean loss that visits of this length give");
+        self.bad_to_good =
+            Probability::try_from(bad_to_good).expect("one over a visit of a packet at least");
         self
     }
 
@@ -256,18 +273,15 @@ impl LinkModel {
     /// exact product rounded once (Gilbert-Elliott: Elliott, BSTJ 42(5), 1963; Hasslinger &
     /// Hohlfeld, MMB 2008, Eq. 2). With no transitions the chain never leaves the good state.
     pub fn mean_loss(&self) -> Num {
-        let transition = self.good_to_bad + self.bad_to_good;
+        let (good_loss, bad_loss) = (self.good_loss.get(), self.bad_loss.get());
+        let good_to_bad = self.good_to_bad.get();
+        let transition = good_to_bad + self.bad_to_good.get();
         if transition == Num::ZERO {
-            return self.good_loss;
+            return good_loss;
         }
-        self.good_loss
-            + self
-                .good_to_bad
-                .checked_mul_div(
-                    self.bad_loss - self.good_loss,
-                    transition,
-                    Rounding::NearestEven,
-                )
+        good_loss
+            + good_to_bad
+                .checked_mul_div(bad_loss - good_loss, transition, Rounding::NearestEven)
                 .expect("a weight of at most 1")
     }
 
@@ -279,8 +293,8 @@ impl LinkModel {
         Self {
             latency: self.latency / 2,
             jitter: self.jitter / 2,
-            good_loss: half(self.good_loss),
-            bad_loss: half(self.bad_loss),
+            good_loss: self.good_loss.half(),
+            bad_loss: self.bad_loss.half(),
             // Don't halve the state-transition probabilities. It would
             // only stretch the timescale of the bursts of packet loss.
             ..self
@@ -292,7 +306,7 @@ impl LinkModel {
         Self::default()
             .with_latency(Duration::from_millis(40))
             .with_jitter(Duration::from_millis(6))
-            .with_fixed_loss(per_mille(2))
+            .with_fixed_loss(Probability::per_mille(2))
     }
 
     /// A preset for a typical moderate-latency connection.
@@ -300,7 +314,7 @@ impl LinkModel {
         Self::default()
             .with_latency(Duration::from_millis(100))
             .with_jitter(Duration::from_millis(15))
-            .with_fixed_loss(per_mille(20))
+            .with_fixed_loss(Probability::per_mille(20))
     }
 
     /// A preset for a high-latency, lossy connection.
@@ -308,36 +322,7 @@ impl LinkModel {
         Self::default()
             .with_latency(Duration::from_millis(200))
             .with_jitter(Duration::from_millis(30))
-            .with_fixed_loss(per_mille(100))
-    }
-}
-
-/// Whether `value` is a probability, in `[0, 1]`.
-fn is_probability(value: Num) -> bool {
-    (Num::ZERO..=Num::ONE).contains(&value)
-}
-
-/// Half of `value`, to the nearest 2^-24, a tie to the even step.
-fn half(value: Num) -> Num {
-    value
-        .checked_div_int(2, Rounding::NearestEven)
-        .expect("a half fits")
-}
-
-/// `thousandths` / 1000, to the nearest 2^-24.
-pub(crate) fn per_mille(thousandths: i64) -> Num {
-    Num::int(thousandths)
-        .checked_div_int(1000, Rounding::NearestEven)
-        .expect("a share of a thousand fits")
-}
-
-#[cfg(feature = "internals")]
-pub(crate) mod internals {
-    use campfire_math::Num;
-
-    /// A test's probability of `thousandths` / 1000, for a crate that names no `Num`.
-    pub fn per_mille(thousandths: i64) -> Num {
-        super::per_mille(thousandths)
+            .with_fixed_loss(Probability::per_mille(100))
     }
 }
 
@@ -349,9 +334,13 @@ mod tests {
         text.parse().unwrap()
     }
 
+    fn probability(text: &str) -> Probability {
+        Probability::try_from(num(text)).unwrap()
+    }
+
     #[test]
     fn a_fixed_loss_is_the_same_in_each_state() {
-        let setup = LinkModel::default().with_fixed_loss(num("0.3"));
+        let setup = LinkModel::default().with_fixed_loss(probability("0.3"));
         // Both `LossState` states lose packets at the same rate, so the mean loss
         // is exactly the rate regardless of which state the chain sits in.
         assert_eq!(setup.mean_loss(), num("0.3"));
@@ -389,13 +378,17 @@ mod tests {
         ];
         for ((mean, visit, bad, min), (good_to_bad, bad_to_good, mean_loss)) in rows {
             let setup = LinkModel::default().with_gilbert_elliott_loss(
-                num(mean),
+                probability(mean),
                 num(visit),
-                num(bad),
-                num(min),
+                probability(bad),
+                probability(min),
             );
             assert_eq!(
-                (setup.good_to_bad, setup.bad_to_good, setup.mean_loss()),
+                (
+                    setup.good_to_bad.get(),
+                    setup.bad_to_good.get(),
+                    setup.mean_loss()
+                ),
                 (
                     Num::from_bits(good_to_bad),
                     Num::from_bits(bad_to_good),
@@ -403,7 +396,10 @@ mod tests {
                 ),
                 "{mean} over visits of {visit}, {bad} in bad and {min} in good"
             );
-            assert_eq!((setup.good_loss, setup.bad_loss), (num(min), num(bad)));
+            assert_eq!(
+                (setup.good_loss, setup.bad_loss),
+                (probability(min), probability(bad))
+            );
         }
     }
 
@@ -411,27 +407,71 @@ mod tests {
     fn each_loss_constructor_is_the_one_above_it_with_a_parameter_fixed() {
         // Each constructor with its extra knob pinned must produce exactly the
         // rung below it.
-        let (mean_loss, mean_bad_len) = (num("0.02"), Num::int(4));
+        let (mean_loss, mean_bad_len) = (probability("0.02"), Num::int(4));
+        let (half, never) = (Probability::per_mille(500), Probability::NEVER);
         let base = LinkModel::default;
         let simple = base().with_simple_gilbert_loss(mean_loss, mean_bad_len);
         assert_eq!(
             simple,
-            base().with_gilbert_loss(mean_loss, mean_bad_len, Num::ONE)
+            base().with_gilbert_loss(mean_loss, mean_bad_len, Probability::ALWAYS)
         );
         assert_eq!(
-            base().with_gilbert_loss(mean_loss, mean_bad_len, Num::HALF),
-            base().with_gilbert_elliott_loss(mean_loss, mean_bad_len, Num::HALF, Num::ZERO)
+            base().with_gilbert_loss(mean_loss, mean_bad_len, half),
+            base().with_gilbert_elliott_loss(mean_loss, mean_bad_len, half, never)
         );
     }
 
-    /// The presets' losses are their thousandths to the nearest step: 0.002 is 33,554.4… steps,
-    /// to 33,554. Half of 33,554 is 16,777, and half of 33,555 a tie, to the even 16,778.
+    /// A loss model takes a mean between its two states' losses, over visits of a packet at
+    /// least, that a chain gives: a mean of 0.9 over visits of 4 packets that lose all would have
+    /// the good state leave 2.25 times a packet, 1/4 · 0.9 / 0.1.
     #[test]
-    fn a_share_and_a_half_round_to_the_nearest_step() {
-        assert_eq!(per_mille(2), Num::from_bits(33_554));
-        assert_eq!(LinkModel::good_condition().good_loss, per_mille(2));
-        assert_eq!(half(Num::from_bits(33_554)), Num::from_bits(16_777));
-        assert_eq!(half(Num::from_bits(33_555)), Num::from_bits(16_778));
-        assert_eq!(half(Num::from_bits(33_557)), Num::from_bits(16_778));
+    fn a_loss_model_no_chain_gives_is_refused() {
+        type Case = (&'static str, &'static str, &'static str, &'static str);
+        let cases: [(Case, &str); 4] = [
+            (("0.3", "4", "0.3", "0"), "is below the bad state's"),
+            (("0.01", "4", "1", "0.02"), "is at least the good state's"),
+            (("0.02", "0.5", "1", "0"), "is a packet at least"),
+            (("0.9", "4", "1", "0"), "that visits of this length give"),
+        ];
+        for ((mean, visit, bad, min), message) in cases {
+            let refused = std::panic::catch_unwind(|| {
+                LinkModel::default().with_gilbert_elliott_loss(
+                    probability(mean),
+                    num(visit),
+                    probability(bad),
+                    probability(min),
+                )
+            });
+            let panic = refused.expect_err("the model is refused");
+            let text = panic
+                .downcast_ref::<String>()
+                .expect("a panic with a formatted text");
+            assert!(text.contains(message), "{mean} over {visit}: {text}");
+        }
+    }
+
+    /// A preset's loss is its thousandths to the nearest step, and a half of a model halves the
+    /// loss of each state, and leaves the transitions.
+    #[test]
+    fn a_half_halves_each_states_loss() {
+        let good = LinkModel::good_condition();
+        assert_eq!(good.good_loss, Probability::per_mille(2));
+        let burst = LinkModel::default()
+            .with_latency(Duration::from_millis(40))
+            .with_jitter(Duration::from_millis(6))
+            .with_gilbert_loss(probability("0.02"), Num::int(4), Probability::ALWAYS);
+        let half = burst.clone().half();
+        assert_eq!(
+            (half.latency(), half.jitter()),
+            (Duration::from_millis(20), Duration::from_millis(3))
+        );
+        assert_eq!(
+            (half.good_loss, half.bad_loss),
+            (Probability::NEVER, Probability::per_mille(500))
+        );
+        assert_eq!(
+            (half.good_to_bad, half.bad_to_good),
+            (burst.good_to_bad, burst.bad_to_good)
+        );
     }
 }

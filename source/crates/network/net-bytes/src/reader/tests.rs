@@ -8,14 +8,12 @@ fn an_integer_reads_back_as_it_was_written() {
     writer.write_u8(1);
     writer.write_u16(2);
     writer.write_u32(3);
-    writer.write_u64(4);
 
     let mut reader = Reader::from(writer);
 
     assert_eq!(reader.read_u8().unwrap(), 1);
     assert_eq!(reader.read_u16().unwrap(), 2);
     assert_eq!(reader.read_u32().unwrap(), 3);
-    assert_eq!(reader.read_u64().unwrap(), 4);
     assert_eq!(reader.remaining(), 0);
     assert!(reader.read_u8().is_err());
 }
@@ -38,7 +36,7 @@ fn a_split_takes_the_next_bytes() {
 fn read_count_allows_up_to_the_remaining_bytes() {
     for (count, fits) in [(0, true), (3, true), (4, false)] {
         let mut writer = vec![];
-        writer.write_varint(count);
+        writer.write_varint(VarInt::from_u32(count));
         writer.extend_from_slice(&[1, 2, 3]);
         let mut reader = Reader::from(writer);
         let read = reader.read_count();
@@ -65,11 +63,11 @@ fn a_varint_reads_back_without_seek() {
     ];
     let mut writer = vec![];
     for value in values {
-        writer.write_varint(value);
+        writer.write_varint(VarInt::try_from(value).unwrap());
     }
 
     let mut reader = Reader::from(writer);
     for value in values {
-        assert_eq!(reader.read_varint().unwrap(), value);
+        assert_eq!(reader.read_varint().unwrap().get(), value);
     }
 }

@@ -63,7 +63,7 @@ impl LocalTimelineSyncPlugin {
             target: "campfire_net_debug::sync",
             kind = "relative_speed",
             timeline = "LocalTimeline",
-            tick = local_timeline.tick().0,
+            tick = local_timeline.tick().get(),
             relative_speed = factor,
             "local timeline synchronization speed applied to Virtual time"
         );
@@ -111,7 +111,7 @@ impl LocalTimelineSyncPlugin {
             kind = "sync_sample",
             source = ?client,
             timeline = "LocalTimeline",
-            local_tick = local_now.tick().0,
+            local_tick = local_now.tick().get(),
             ?remote_estimate,
             ?objective,
             ?shift,
@@ -138,7 +138,7 @@ impl LocalTimelineSyncPlugin {
             kind = "local_timeline_shift_apply",
             timeline = "LocalTimeline",
             tick_span = trigger.delta,
-            local_tick = local_timeline.tick().0,
+            local_tick = local_timeline.tick().get(),
             "applied LocalTimelineShift to LocalTimeline"
         );
     }

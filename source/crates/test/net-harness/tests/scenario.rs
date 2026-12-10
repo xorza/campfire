@@ -133,7 +133,7 @@ fn play(setup: InProcessSetup, packages: Arc<ModePackages>) -> [u32; 2] {
     // The downlink's worst delay in whole ticks: its latency and its jitter.
     let tick = MatchRate::new(local.packages().manifest().tick_hz.default()).length();
     let worst = u64::try_from(
-        (link.latency + link.jitter)
+        (link.latency() + link.jitter())
             .as_nanos()
             .div_ceil(tick.as_nanos()),
     )

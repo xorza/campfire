@@ -1,3 +1,4 @@
+use campfire_net_bytes::VarInt;
 use campfire_net_core::Ticked;
 
 use super::*;
@@ -66,12 +67,12 @@ fn fragments_out_of_order_rebuild_the_message() -> Result<()> {
     let fragments = split(MessageId(0), message_bytes.clone(), FRAGMENT_LEN);
 
     assert_eq!(
-        receive(&mut receiver, fragments[1].clone(), NetTick(1), &CX)?,
+        receive(&mut receiver, fragments[1].clone(), NetTick::new(1), &CX)?,
         None
     );
     assert_eq!(
-        receive(&mut receiver, fragments[0].clone(), NetTick(0), &CX)?,
-        Some(Ticked::new(NetTick(1), message_bytes))
+        receive(&mut receiver, fragments[0].clone(), NetTick::new(0), &CX)?,
+        Some(Ticked::new(NetTick::new(1), message_bytes))
     );
     Ok(())
 }
@@ -113,13 +114,16 @@ fn fragments_of_any_sender_fragment_len_reassemble_in_any_order() -> Result<()> 
                 result = receive(
                     &mut receiver,
                     fragments[index].clone(),
-                    NetTick(index as u32),
+                    NetTick::new(index as u32),
                     &CX,
                 )?;
             }
             assert_eq!(
                 result,
-                Some(Ticked::new(NetTick(order[0] as u32), message_bytes.clone())),
+                Some(Ticked::new(
+                    NetTick::new(order[0] as u32),
+                    message_bytes.clone()
+                )),
                 "size {fragment_len}, order {order:?}"
             );
             assert_eq!(receiver.budget.held(), 0, "order {order:?}");
@@ -153,11 +157,11 @@ fn receive_bounded_fragments(
         assert!(matches!(result, Ok(None)), "{fragments:?}: {result:?}");
         let fragment = FragmentBody {
             message_id: MessageId(9),
-            fragment_index: FragmentIndex(index),
-            fragments: FragmentCount(count),
+            fragment_index: FragmentIndex(VarInt::try_from(index).unwrap()),
+            fragments: FragmentCount(VarInt::try_from(count).unwrap()),
             bytes: Bytes::from(vec![index as u8; len]),
         };
-        result = receive(&mut receiver, fragment, NetTick(0), &cx);
+        result = receive(&mut receiver, fragment, NetTick::new(0), &cx);
     }
     result
 }
@@ -273,10 +277,10 @@ fn fragment_sizes_must_match_the_first_non_final_fragment() {
 /// the count, a count that changes within a message, and an empty fragment, final or not.
 #[test]
 fn malformed_fragments_are_refused_with_their_error() {
-    let fragment = |index, count, len| FragmentBody {
+    let fragment = |index: u64, count: u64, len| FragmentBody {
         message_id: MessageId(0),
-        fragment_index: FragmentIndex(index),
-        fragments: FragmentCount(count),
+        fragment_index: FragmentIndex(VarInt::try_from(index).unwrap()),
+        fragments: FragmentCount(VarInt::try_from(count).unwrap()),
         bytes: Bytes::from(vec![7; len]),
     };
     let cases: [(&[FragmentBody], ReceiveError); 6] = [
@@ -309,11 +313,11 @@ fn malformed_fragments_are_refused_with_their_error() {
         let mut receiver = Reassembly::new();
         let (last, first) = fragments.split_last().unwrap();
         for fragment in first {
-            let pending = receive(&mut receiver, fragment.clone(), NetTick(0), &CX);
+            let pending = receive(&mut receiver, fragment.clone(), NetTick::new(0), &CX);
             assert_eq!(pending, Ok(None));
         }
         assert_eq!(
-            receive(&mut receiver, last.clone(), NetTick(0), &CX),
+            receive(&mut receiver, last.clone(), NetTick::new(0), &CX),
             Err(expected)
         );
         if first.is_empty() {
@@ -336,7 +340,7 @@ fn a_discard_drops_the_half_before_the_newest_across_the_wrap() {
         let mut receiver = FragmentReceiver::new();
         let mut budget = ReceiveBudget::new(usize::MAX);
         for &id in ids {
-            let mut constructor = FragmentConstructor::new(NetTick(0), 2);
+            let mut constructor = FragmentConstructor::new(NetTick::new(0), 2);
             constructor.charge = budget.reserve(Reservation::Limited, 3).unwrap();
             receiver.fragment_messages.insert(id, constructor);
         }

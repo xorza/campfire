@@ -45,7 +45,7 @@ mod tests {
     use super::*;
 
     fn at(millis: u64) -> Instant {
-        Instant::from_elapsed(Duration::from_millis(millis))
+        Instant::from_millis(millis)
     }
 
     /// From 0, the timer fires at 999 ms; each resend doubles the period, 1998 ms after the first

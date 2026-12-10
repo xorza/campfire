@@ -7034,42 +7034,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 111: Value types and dead API
-
-Area: Networking. Removes: R2, R11.
-
-Files: `network/net-bytes/src/{var_int,writer,reader,byte_arena}`, `network/net-core/src/{net_tick,instant}.rs`,
-`network/net-emulator/src/{link_model,probability}.rs`, callers of `NetTick(..)`, `write_varint` and the tests' `at`
-Needs: nothing
-- [ ] `network/net-bytes/src/var_int/mod.rs:12-15`, `network/net-bytes/src/writer/mod.rs:91-96`. `VarInt::new` checks
-  in debug builds only, and `write_varint(u64)` ORs the length tag over the value's top bits: in a release build `2^62
-  + 2^40` is written and read back as `2^40` with no error. No caller passes such a value today; nine call sites state
-  each value twice, once for `encoded_len` and once for the write. Target: `VarInt` with `From<u32>` and
-  `TryFrom<u64>`; `write_varint(VarInt)`. Test: `2^62 − 1` round-trips; `2^62` is `VarIntRange`.
-- [ ] `network/net-bytes/src/byte_arena/mod.rs:141-171`. `chunked == false` means "no chunk yet" and "the buffer is an
-  oversize view's own allocation": a small view after an oversize one abandons its part-used chunk and allocates a
-  spare and a chunk though a spare waits (8 KiB every second large message with `Writer`'s 4,096 B chunks), and
-  `allocations` counts an oversize `reserve` whether or not it allocated. Target: `Current`. Test:
-  `a_message_above_a_chunk_gets_its_own_allocation` asserts the allocation count across large-small alternations.
-- [ ] `network/net-core/src/net_tick.rs:19-33,44-64`. `pub struct NetTick(pub u32)` with `From<u32>` and `Deref<Target =
-  u32>`: three ways to the number, every `u32` method leaked (wrapping arithmetic among them, which the type exists
-  to forbid), an uneven operator set; 62 non-test lines build `NetTick(expr)` outside the file. Target: `NetTick`
-  with a private field, `new`, `get`, the closed operator set.
-- [ ] `network/net-emulator/src/link_model.rs:17-45,86-90,98-101,121-124,215-226`. The builders `debug_assert!` that a
-  `Num` is a probability while the same fields are `pub`. Target: `Probability`, private fields.
-- [ ] `network/net-bytes/src/writer/mod.rs:32-36,59-61,85-88`,
-  `network/net-bytes/src/byte_arena/mod.rs:48-52,135-137`, `network/net-bytes/src/reader/mod.rs:90-92`.
-  `Writer::with_capacity`, `Writer::into_bytes`, `ByteArena::with_capacity`, `ByteArena::into_written`, `write_u64`,
-  `read_u64` are called by tests and benches alone. Target: deleted, or behind `internals` where a bench needs one.
-- [ ] `fn at(millis: u64) -> Instant` in six test modules of net-packets (`received_window.rs:196`,
-  `network/net-packets/src/endpoint_core/tests.rs:22`, `network/net-packets/src/sent_packets/tests.rs:4`,
-  `network/net-packets/src/bandwidth_limiter/tests.rs:5`, `network/net-packets/src/packet_session/tests.rs:10`,
-  `network/net-packets/src/new_reno/tests.rs:15`); `network/net-packets/src/packet_session/tests.rs:57-64`,
-  `outgoing(token, data)` with a dead parameter beside `OutgoingPayload::buffer`. Target: `Instant::from_millis`;
-  `OutgoingPayload::buffer`.
-- [ ] `network/net-stepper/src/fixed_run.rs:11`: `Mutex<Option<Run>>` only makes a `Send` closure `Sync`. Target:
-  `bevy_platform`'s `SyncCell` through `resource_mut`.
-
 ## Batch 112: Passes that visit what moved
 
 Area: The client's view. Removes: R5.
@@ -8321,6 +8285,19 @@ Moves and renames alone, last so no other batch edits a file that moves.
   runs one table that pins every kind each setting shows; the stall's test ends at its orders' ticks, and the 1v1 at
   tick 465, its last assertion's; the setup parses its mode's bots' names too. Why: two matches in turn pass the
   bound of a test alone, where two threads keep it; `campfire-threads` is the tests' one new dependency.
+- **Batch 111, the varint and the tick** (`network/net-bytes/src/var_int/mod.rs`,
+  `network/net-core/src/net_tick.rs`). Built: `VarInt` also has `from_u32`, a `const fn` `From<u32>` delegates to,
+  `From<u16>` and `of_len(usize)`, which asserts in every build; `read_varint` gives a `VarInt`, and the fragment's
+  index and count hold one; `NetTick::offset(i32)` is the one signed step, in place of `Add<i32>`. Why: a constant
+  cannot call `From`; a buffer's length is below 2^62 by what memory holds, so each of its three writers would
+  `expect` the same; a value read as a varint is one, which its write then takes with no check.
+- **Batch 111, the arena and the probability** (`network/net-bytes/src/byte_arena/mod.rs`,
+  `network/net-emulator/src/{probability,link_model}.rs`). Built: `Current::{NoChunk, Chunk, Own { left }}` beside
+  the view's bytes, and a view split off its own buffer goes back to the chunk it left at once; `Probability` with
+  `per_mille`, `NEVER`, `ALWAYS` and `TryFrom<Num>`, public, in place of the tests' `per_mille`, the link model's
+  fields `pub(crate)` with `latency()` and `jitter()`, and a loss model no chain gives panics. Why: the run that
+  draws reads the fields in the model's own crate; a mean no chain gives with visits that short had its good
+  state's transition above 1, stored as a `Num` and drawn as always.
 
 ## Declined
 

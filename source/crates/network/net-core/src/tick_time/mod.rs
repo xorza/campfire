@@ -71,7 +71,7 @@ impl TickInstant {
     }
 
     pub const fn tick(self) -> NetTick {
-        NetTick((self.value.to_bits().cast_unsigned() >> Num::FRAC_BITS) as u32)
+        NetTick::new((self.value.to_bits().cast_unsigned() >> Num::FRAC_BITS) as u32)
     }
 
     /// The fraction of the next tick this instant has run.
@@ -82,7 +82,9 @@ impl TickInstant {
     /// The instant `overstep` into the tick after `tick`.
     pub const fn from_tick_and_overstep(tick: NetTick, overstep: Overstep) -> Self {
         Self {
-            value: Num::from_bits(((tick.0 as i64) << Num::FRAC_BITS) | overstep.value().to_bits()),
+            value: Num::from_bits(
+                ((tick.get() as i64) << Num::FRAC_BITS) | overstep.value().to_bits(),
+            ),
         }
     }
 
@@ -184,7 +186,7 @@ impl TryFrom<NetTick> for TickSpan {
     type Error = TickRangeError;
 
     fn try_from(value: NetTick) -> Result<Self, Self::Error> {
-        i32::try_from(value.0)
+        i32::try_from(value.get())
             .map(Self::from)
             .map_err(|_| TickRangeError)
     }

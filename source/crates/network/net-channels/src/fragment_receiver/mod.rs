@@ -150,8 +150,8 @@ impl FragmentReceiver {
         cx: &FragmentCx,
         budget: &mut ReceiveBudget,
     ) -> Result<FragmentOutcome> {
-        let fragments = fragment.fragments.0;
-        let fragment_index = fragment.fragment_index.0;
+        let fragments = fragment.fragments.0.get();
+        let fragment_index = fragment.fragment_index.0.get();
         if fragments < 2 {
             return Err(ReceiveError::InvalidFragmentCount { fragments });
         }

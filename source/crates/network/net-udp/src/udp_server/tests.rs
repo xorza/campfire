@@ -2,7 +2,7 @@ use core::time::Duration;
 
 use campfire_net_core::Instant;
 use campfire_net_core::TimeSource;
-use campfire_net_emulator::internals::per_mille;
+use campfire_net_emulator::Probability;
 use campfire_net_emulator::{DuplexModel, EmulatedNetwork, LinkModel, StreamSeed};
 use campfire_net_packets::EmulatedWires;
 use campfire_net_packets::internals::{CLIENT, PlainHost};
@@ -99,8 +99,8 @@ fn the_handshake_links_under_loss_reorder_and_duplicates() {
     let model = LinkModel::perfect()
         .with_latency(Duration::from_millis(20))
         .with_jitter(Duration::from_millis(20))
-        .with_fixed_loss(per_mille(100))
-        .with_duplicate(per_mille(100));
+        .with_fixed_loss(Probability::per_mille(100))
+        .with_duplicate(Probability::per_mille(100));
     for seed in 0..16 {
         let mut sim = Sim::with_models(
             &TestLink::pinned(),

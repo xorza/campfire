@@ -1,5 +1,3 @@
-use core::time::Duration;
-
 use super::*;
 
 /// A driven clock reads the instant it was last set to, zero before the first; the OS's
@@ -8,7 +6,7 @@ use super::*;
 fn a_driven_clock_reads_what_it_was_set_to() {
     let mut clock = WireClock::new(TimeSource::Driven);
     assert_eq!(clock.now(), Instant::ZERO);
-    let at = Instant::from_elapsed(Duration::from_millis(30));
+    let at = Instant::from_millis(30);
     clock.set(at);
     assert_eq!(clock.now(), at);
     clock.set(at);

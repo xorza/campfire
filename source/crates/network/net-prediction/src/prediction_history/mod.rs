@@ -196,7 +196,7 @@ impl<T: Component + Clone> PredictionHistory<T> {
                 kind = "prediction_history_predicted",
                 entity = ?entity,
                 component = ?DebugName::type_name::<T>(),
-                local_tick = tick.0,
+                local_tick = tick.get(),
                 history_len = history.len(),
                 "recorded predicted component history"
             );
@@ -268,7 +268,7 @@ impl<C: Component> PredictionHistory<C> {
                 kind = "prediction_history_removed",
                 entity = ?trigger.entity,
                 component = ?DebugName::type_name::<C>(),
-                local_tick = tick.0,
+                local_tick = tick.get(),
                 history_len = history.len(),
                 "recorded predicted component removal"
             );
@@ -390,8 +390,8 @@ impl<C: Component<Mutability = Mutable> + Clone> PredictionHistory<C> {
                 kind = "prepare_rollback_component",
                 entity = ?entity_id,
                 component = ?kind,
-                local_tick = current_tick.0,
-                rollback_tick = rollback_tick.0,
+                local_tick = current_tick.get(),
+                rollback_tick = rollback_tick.get(),
                 history_len = predicted_history.len(),
                 "prepared component rollback"
             );
@@ -412,8 +412,8 @@ impl<C: Component<Mutability = Mutable> + Clone> PredictionHistory<C> {
                     kind = "previous_visual_stored",
                     entity = ?entity_id,
                     component = ?kind,
-                    local_tick = current_tick.0,
-                    rollback_tick = rollback_tick.0,
+                    local_tick = current_tick.get(),
+                    rollback_tick = rollback_tick.get(),
                     "stored previous visual for correction"
                 );
             }
@@ -495,8 +495,8 @@ impl<C: HistoryComponent> PredictionHistory<C> {
             kind = "seed_absence_for_predicted_insert",
             ?entity,
             component = ?DebugName::type_name::<C>(),
-            predicted_tick = before.0,
-            confirmed_tick = confirmed_tick.0,
+            predicted_tick = before.get(),
+            confirmed_tick = confirmed_tick.get(),
             "seeding both histories with absence for a predicted insert on a server-held entity"
         );
         let mut predicted = Self::default();
@@ -606,8 +606,8 @@ impl<C: HistoryComponent> PredictionHistory<C> {
                                     kind = "PredictionHistory::snap_to_confirmed",
                                     entity = ?entity_id,
                                     component = ?DebugName::type_name::<C>(),
-                                    local_tick = tick.0,
-                                    confirmed_tick = (tick - 1).0,
+                                    local_tick = tick.get(),
+                                    confirmed_tick = (tick - 1).get(),
                                     value = ?confirmed_value,
                                     "snapped predicted component to confirmed value during rollback"
                                 );
@@ -619,8 +619,8 @@ impl<C: HistoryComponent> PredictionHistory<C> {
                                 kind = "snap_to_confirmed_insert",
                                 entity = ?entity_id,
                                 component = ?DebugName::type_name::<C>(),
-                                local_tick = tick.0,
-                                confirmed_tick = (tick - 1).0,
+                                local_tick = tick.get(),
+                                confirmed_tick = (tick - 1).get(),
                                 value = ?confirmed_value,
                                 "inserted confirmed component during rollback"
                             );
@@ -634,8 +634,8 @@ impl<C: HistoryComponent> PredictionHistory<C> {
                                 kind = "snap_to_confirmed_remove",
                                 entity = ?entity_id,
                                 component = ?DebugName::type_name::<C>(),
-                                local_tick = tick.0,
-                                confirmed_tick = (tick - 1).0,
+                                local_tick = tick.get(),
+                                confirmed_tick = (tick - 1).get(),
                                 "removed component for confirmed removal during rollback"
                             );
                             deferred.remove::<C>(entity_id);

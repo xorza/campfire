@@ -38,7 +38,7 @@ struct Spawned(Vec<Entity>);
 /// Runs `FixedMain` for `ticks` ticks, its `FixedUpdate` spawning `bundle` at the last one.
 fn pre_spawn_at(app: &mut App, ticks: u32, bundle: impl Bundle + Clone) -> Entity {
     app.init_resource::<Spawned>();
-    let last = NetTick(ticks);
+    let last = NetTick::new(ticks);
     app.add_systems(
         FixedUpdate,
         move |timeline: Res<'_, LocalTimeline>,
@@ -66,7 +66,7 @@ fn a_client_pre_spawn_is_listed_for_its_life() {
     assert!(app.world().get::<Signature>(pre_spawned).is_some());
 
     let receiver = app.world().resource::<PreSpawnedReceiver>();
-    assert_eq!(receiver.unmatched, [(NetTick(3), pre_spawned)]);
+    assert_eq!(receiver.unmatched, [(NetTick::new(3), pre_spawned)]);
 
     DespawnReplicated.apply(app.world_mut().entity_mut(pre_spawned));
     let receiver = app.world().resource::<PreSpawnedReceiver>();
@@ -111,10 +111,10 @@ fn a_default_hash_holds_the_simulated_tick() {
             )
         };
         let hash = world.get::<PreSpawned>(entity).unwrap().hash();
-        assert_eq!(hash, Some(hash_at(NetTick(5))));
+        assert_eq!(hash, Some(hash_at(NetTick::new(5))));
         assert_eq!(hash, Some(expected(salt)));
-        assert_ne!(hash_at(NetTick(4)), hash_at(NetTick(5)));
-        assert_ne!(hash_at(NetTick(6)), hash_at(NetTick(5)));
+        assert_ne!(hash_at(NetTick::new(4)), hash_at(NetTick::new(5)));
+        assert_ne!(hash_at(NetTick::new(6)), hash_at(NetTick::new(5)));
         hash
     };
     let unsalted = hashes(PreSpawned::default(), None);

@@ -119,7 +119,7 @@ fn the_frame_history_comes_with_the_marker_and_the_component_and_records_a_repla
     assert!(history(&app, marked_later));
     assert!(history(&app, component_later));
 
-    app.insert_resource(Rollback::within(NetTick(0), NetTick(0), 0).unwrap());
+    app.insert_resource(Rollback::within(NetTick::new(0), NetTick::new(0), 0).unwrap());
     for value in [2.0, 3.0] {
         app.world_mut().get_mut::<FrameA>(both).unwrap().0 = value;
         app.world_mut().run_schedule(FixedPostUpdate);
@@ -386,7 +386,7 @@ fn frame_a_samples<'w>(
     let Some(samples) = source.get::<FrameASamples>() else {
         return FrameSamples::NONE;
     };
-    if tick == NetTick(6) {
+    if tick == NetTick::new(6) {
         FrameSamples {
             previous: Some(&samples.previous),
             current: Some(&samples.current),
@@ -476,7 +476,7 @@ fn the_component_keeps_its_simulated_value_through_a_frame_and_a_replay() {
     // After ticks 2 and 3: 2 + (3 − 2) · 0.25.
     assert_eq!(app.world().get::<ShownA>(entity), Some(&ShownA(2.25)));
 
-    app.insert_resource(Rollback::within(NetTick(0), NetTick(0), 0).unwrap());
+    app.insert_resource(Rollback::within(NetTick::new(0), NetTick::new(0), 0).unwrap());
     tick(&mut app);
     app.world_mut().remove_resource::<Rollback>();
     assert_eq!(app.world().get::<FrameA>(entity), Some(&FrameA(4.0)));

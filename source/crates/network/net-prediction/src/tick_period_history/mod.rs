@@ -38,7 +38,7 @@ impl TickPeriodHistory {
     /// `now`'s timestep.
     pub(crate) fn rewind(&self, now: &Time<Fixed>, start: NetTick, end: NetTick) -> Time<Fixed> {
         let replayed: Duration = (1..=end - start)
-            .map(|ticks| self.period_or(start + ticks, now.timestep()))
+            .map(|ticks| self.period_or(start.offset(ticks), now.timestep()))
             .sum();
         let mut time = Time::<Fixed>::from_duration(now.timestep());
         time.advance_to(now.elapsed().saturating_sub(replayed));

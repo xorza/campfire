@@ -6,7 +6,7 @@ use super::*;
 use crate::rollback_check_state::ForcedRollback;
 
 const WINDOW: RollbackWindow = RollbackWindow {
-    now: NetTick(20),
+    now: NetTick::new(20),
     max_ticks: 16,
 };
 
@@ -17,7 +17,7 @@ const INPUTS: CheckInputs = CheckInputs {
     last_processed: None,
     received_state: false,
     forced: None,
-    candidate: Some(NetTick(18)),
+    candidate: Some(NetTick::new(18)),
     server_held_despawn_tick_min: None,
 };
 
@@ -47,7 +47,7 @@ fn the_stages_carry_the_decision_to_the_rollback() {
         *world.resource::<RollbackCheck>(),
         RollbackCheck::Scan {
             window: WINDOW,
-            at: NetTick(18),
+            at: NetTick::new(18),
             mismatch: None,
         }
     );
@@ -55,7 +55,7 @@ fn the_stages_carry_the_decision_to_the_rollback() {
         world
             .resource::<RollbackCheckState>()
             .last_processed_confirmed_tick(),
-        Some(NetTick(18))
+        Some(NetTick::new(18))
     );
 
     // A scan that found nothing ends the check with no rollback.
@@ -67,16 +67,18 @@ fn the_stages_carry_the_decision_to_the_rollback() {
     let mismatch = world.spawn_empty().id();
     world.insert_resource(RollbackCheck::Scan {
         window: WINDOW,
-        at: NetTick(18),
+        at: NetTick::new(18),
         mismatch: Some(mismatch),
     });
     world.run_system_once(RollbackCheck::end).unwrap();
-    let request = WINDOW.request(NetTick(18), RollbackKind::Policy).unwrap();
+    let request = WINDOW
+        .request(NetTick::new(18), RollbackKind::Policy)
+        .unwrap();
     assert_eq!(
         *world.resource::<RollbackCheck>(),
         RollbackCheck::Rollback(request)
     );
-    assert_eq!(world.resource::<Rollback>().tick(), NetTick(18));
+    assert_eq!(world.resource::<Rollback>().tick(), NetTick::new(18));
     assert_eq!(
         world.resource::<RollbackCheck>().kind(),
         RollbackKind::Policy
@@ -91,7 +93,7 @@ fn a_refused_rollback_runs_none_and_is_logged() {
     let scoped = LogCheck::scoped(|| {
         let mut world = deciding_world(CheckInputs {
             forced: Some(ForcedRollback {
-                tick: NetTick(3),
+                tick: NetTick::new(3),
                 kind: RollbackKind::Snapshot,
             }),
             ..INPUTS
@@ -102,7 +104,7 @@ fn a_refused_rollback_runs_none_and_is_logged() {
         let mismatch = world.spawn_empty().id();
         world.insert_resource(RollbackCheck::Scan {
             window: WINDOW,
-            at: NetTick(3),
+            at: NetTick::new(3),
             mismatch: Some(mismatch),
         });
         world.run_system_once(RollbackCheck::end).unwrap();
@@ -129,7 +131,7 @@ fn an_unsynced_timeline_checks_nothing_and_keeps_a_forced_rollback() {
     world.init_resource::<ConfirmedTickMap>();
     world.init_resource::<ServerMutateTicks>();
     let mut state = RollbackCheckState::default();
-    state.request_forced_rollback(NetTick(10));
+    state.request_forced_rollback(NetTick::new(10));
     world.insert_resource(state);
     world.insert_resource(RollbackCheck::Received);
 
@@ -140,6 +142,6 @@ fn an_unsynced_timeline_checks_nothing_and_keeps_a_forced_rollback() {
         world
             .resource::<RollbackCheckState>()
             .forced_rollback_tick(),
-        Some(NetTick(10))
+        Some(NetTick::new(10))
     );
 }

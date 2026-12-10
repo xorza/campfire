@@ -33,7 +33,7 @@ pub(crate) fn record_completed_mutate_tick(
 
 /// Completes the server's mutate tick of `tick`'s number, which confirms `tick`.
 pub(crate) fn record_completed_mutate_tick_for_rollback_check(world: &mut World, tick: NetTick) {
-    record_completed_mutate_tick(world, RepliconTick::new(tick.0), tick);
+    record_completed_mutate_tick(world, RepliconTick::new(tick.get()), tick);
 }
 
 /// Records a completed confirmed tick and requests the one-shot rollback, for tests of rollback

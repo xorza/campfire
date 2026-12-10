@@ -69,7 +69,7 @@ fn offer(change: impl FnOnce(&mut SessionTerms)) -> SessionOffer {
 
 /// The clock of a match whose sim tick `first` is the stack's tick `start`.
 const fn clock(start: u32, first: u64) -> MatchClock {
-    match MatchClock::new(NetTick(start), Tick::new(first)) {
+    match MatchClock::new(NetTick::new(start), Tick::new(first)) {
         Ok(clock) => clock,
         Err(_) => panic!("a first under the latest"),
     }
@@ -188,7 +188,7 @@ fn a_client_joins_only_the_session_its_server_offers_and_it_can_play() {
     assert!(check(ChannelBinding::new([4; 32])).is_err());
     assert_eq!(state.playing_clock(), None);
     assert_eq!((state.player_slot(), state.team()), (None, None));
-    assert_eq!(state.sim_tick(Some(NetTick(42))), None);
+    assert_eq!(state.sim_tick(Some(NetTick::new(42))), None);
 
     // The match starts once: sim tick 0 is network tick 40, and the player's chain in player slot 1
     // starts from the delegation's id.
@@ -203,11 +203,11 @@ fn a_client_joins_only_the_session_its_server_offers_and_it_can_play() {
     );
     let clock = state.playing_clock().unwrap();
     assert_eq!(
-        [39, 40, 42].map(|tick| clock.sim_tick(NetTick(tick))),
+        [39, 40, 42].map(|tick| clock.sim_tick(NetTick::new(tick))),
         [None, Some(Tick::new(0)), Some(Tick::new(2))]
     );
     // The client runs the clock's tick once its timeline syncs.
-    assert_eq!(state.sim_tick(Some(NetTick(42))), Some(Tick::new(2)));
+    assert_eq!(state.sim_tick(Some(NetTick::new(42))), Some(Tick::new(2)));
     assert_eq!(state.sim_tick(None), None);
     let playing = state.playing_mut().unwrap();
     assert_eq!(playing.member.session.id, offer.terms.session_id());
@@ -280,7 +280,10 @@ fn a_client_whose_link_failed_takes_its_chain_up_again_from_the_servers_copy() {
         playing.chain,
         InputChain::resume(PlayerSlot::new(1), heads[2], InputSeq::new(2))
     );
-    assert_eq!(playing.clock.sim_tick(NetTick(8)), Some(Tick::new(501)));
+    assert_eq!(
+        playing.clock.sim_tick(NetTick::new(8)),
+        Some(Tick::new(501))
+    );
     // Its next input, predicted in 501, takes the log's last stamp, 503, as the log refuses a
     // stamp that goes back; one predicted past it, in 504, keeps its own.
     assert_eq!(playing.stamp(Tick::new(501)), Tick::new(503));

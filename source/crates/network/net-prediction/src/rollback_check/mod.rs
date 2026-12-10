@@ -320,8 +320,8 @@ impl RollbackCheck {
         trace!(
             target: "campfire_net_debug::prediction",
             kind = "rollback_requested",
-            local_tick = window.now.0,
-            rollback_tick = request.rollback.tick().0,
+            local_tick = window.now.get(),
+            rollback_tick = request.rollback.tick().get(),
             rollback_kind = ?request.kind,
             "rollback requested"
         );

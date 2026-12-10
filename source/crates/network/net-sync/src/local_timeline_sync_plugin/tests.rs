@@ -15,7 +15,7 @@ const RATE: TickRate = TickRate::hertz(NonZeroU32::new(100).unwrap());
 const LOCALHOST: LinkEstimate = LinkEstimate::new(Duration::ZERO, Duration::ZERO);
 
 fn tick(tick: u32) -> TickInstant {
-    TickInstant::from(NetTick(tick))
+    TickInstant::from(NetTick::new(tick))
 }
 
 /// A client's app with the local timeline's sync, whose one link to its server holds a latency
@@ -62,7 +62,7 @@ impl SyncApp {
     }
 
     fn local_tick(&self) -> u32 {
-        self.app.world().resource::<LocalTimeline>().tick().0
+        self.app.world().resource::<LocalTimeline>().tick().get()
     }
 
     fn sync(&self) -> &LocalTimelineSync {

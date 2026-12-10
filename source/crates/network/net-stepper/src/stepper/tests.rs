@@ -109,7 +109,7 @@ fn step_until_steps_until_its_condition_or_names_it() {
 fn a_ready_stepper_of_no_client_has_stepped_its_server() {
     let stepper = Stepper::new(ConnectionLayer, StepperSetup::with_plain_clients(0));
     assert_eq!(stepper.now(), stepper.tick_rate().period());
-    assert_eq!(stepper.server_tick(), NetTick(1));
+    assert_eq!(stepper.server_tick(), NetTick::new(1));
 }
 
 /// A deferred stepper leaves its client unconnected until `init`.

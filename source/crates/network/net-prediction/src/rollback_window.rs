@@ -21,9 +21,9 @@ impl RollbackWindow {
     ) -> Result<RollbackRequest, RollbackRefused> {
         Rollback::within(to, self.now, self.max_ticks)
             .map(|rollback| RollbackRequest { rollback, kind })
-            .ok_or(RollbackRefused {
-                rollback_tick: to.0,
-                tick: self.now.0,
+            .ok_or_else(|| RollbackRefused {
+                rollback_tick: to.get(),
+                tick: self.now.get(),
                 max_rollback_ticks: self.max_ticks,
             })
     }

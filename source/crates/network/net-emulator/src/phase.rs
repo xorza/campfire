@@ -1,8 +1,8 @@
-use campfire_math::Num;
 use campfire_net_core::Instant;
 
 use crate::link_model::LinkModel;
 use crate::phase_mode::PhaseMode;
+use crate::probability::Probability;
 
 /// From `start` on the wire clock, a direction follows `model` in `mode`, until the next phase.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,10 +14,10 @@ pub struct Phase {
 
 impl Phase {
     /// No packet arrives from `start`.
-    pub fn outage(start: Instant) -> Self {
+    pub const fn outage(start: Instant) -> Self {
         Self {
             start,
-            model: LinkModel::perfect().with_fixed_loss(Num::ONE),
+            model: LinkModel::perfect().with_fixed_loss(Probability::ALWAYS),
             mode: PhaseMode::Pass,
         }
     }

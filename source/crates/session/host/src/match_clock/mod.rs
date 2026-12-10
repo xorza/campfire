@@ -62,9 +62,9 @@ impl MatchClock {
             .since(self.first)
             .expect("a tick at or after the clock's first");
         let since = u32::try_from(since.get()).expect("a match's ticks fit the stack's");
-        NetTick(
+        NetTick::new(
             self.start
-                .0
+                .get()
                 .checked_add(since)
                 .expect("a match's ticks fit the stack's"),
         )
@@ -80,7 +80,7 @@ impl MatchClock {
 
     /// The sim tick of `tick`; `None` before the match starts, or runs on.
     pub fn sim_tick(self, tick: NetTick) -> Option<Tick> {
-        let since = tick.0.checked_sub(self.start.0)?;
+        let since = tick.get().checked_sub(self.start.get())?;
         Some(self.first.after(Ticks::new(u64::from(since))))
     }
 }

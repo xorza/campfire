@@ -1,7 +1,7 @@
 use bevy::prelude::{App, EntityRef, Query, ResMut, Resource, Update};
 use campfire_net_channels::Channel;
 use campfire_net_core::{Instant, LinkDirection};
-use campfire_net_emulator::internals::per_mille;
+use campfire_net_emulator::Probability;
 use campfire_net_emulator::{DuplexModel, LinkModel, Phase};
 use campfire_net_messages::MessageReceiver;
 use campfire_net_messages::MessageSender;
@@ -126,7 +126,7 @@ const OUTAGE: usize = 20;
 /// arrived once the link is given the time to send the lost again.
 #[test]
 fn reliable_messages_over_a_lossy_link_stay_in_their_budget() {
-    let loss = LinkModel::perfect().with_fixed_loss(per_mille(50));
+    let loss = LinkModel::perfect().with_fixed_loss(Probability::per_mille(50));
     let setup = StepperSetup {
         link: DuplexModel::symmetric(loss),
         ..StepperSetup::single()
@@ -160,7 +160,10 @@ fn reliable_messages_over_a_lossy_link_stay_in_their_budget() {
         sent += 1;
     }
     phase(&stepper, |now| {
-        Phase::recovery(now, LinkModel::perfect().with_fixed_loss(per_mille(50)))
+        Phase::recovery(
+            now,
+            LinkModel::perfect().with_fixed_loss(Probability::per_mille(50)),
+        )
     });
     stepper.step_until(100, "the outage's messages arrived", |stepper| {
         arrived(stepper, sent)

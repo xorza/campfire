@@ -197,7 +197,7 @@ impl<E> TickBuffer<E> {
     pub fn shift(&mut self, delta: i32, mut collapse: impl FnMut(E, &mut E)) {
         let saturated = self
             .ticks
-            .partition_point(|tick| i64::from(tick.0) + i64::from(delta) <= 0);
+            .partition_point(|tick| i64::from(tick.get()) + i64::from(delta) <= 0);
         if saturated > 1 {
             self.ticks.drain(..saturated - 1);
             let mut kept = self.entries.remove(saturated - 1).unwrap();
@@ -207,7 +207,7 @@ impl<E> TickBuffer<E> {
             self.entries.push_front(kept);
         }
         for tick in &mut self.ticks {
-            *tick = *tick + delta;
+            *tick = tick.offset(delta);
         }
     }
 }
@@ -341,7 +341,7 @@ mod tests {
     fn entries(buffer: &TickBuffer<char>) -> Vec<(u32, char)> {
         buffer
             .iter()
-            .map(|entry| (entry.tick.0, *entry.value))
+            .map(|entry| (entry.tick.get(), *entry.value))
             .collect()
     }
 
@@ -351,7 +351,7 @@ mod tests {
     fn a_shift_keeps_keys_unique() {
         let mut buffer = TickBuffer::default();
         for (tick, entry) in [(1, 'a'), (2, 'b'), (5, 'c')] {
-            buffer.push(NetTick(tick), entry);
+            buffer.push(NetTick::new(tick), entry);
         }
         let mut folded = Vec::new();
         buffer.shift(-3, |older, kept| folded.push((older, *kept)));
@@ -370,31 +370,37 @@ mod tests {
     fn the_rings_stay_in_step() {
         let mut buffer = TickBuffer::default();
         for (tick, entry) in [(5, 'c'), (1, 'a'), (3, 'b'), (3, 'B'), (7, 'd')] {
-            buffer.insert(NetTick(tick), entry);
+            buffer.insert(NetTick::new(tick), entry);
         }
         assert_eq!(entries(&buffer), [(1, 'a'), (3, 'B'), (5, 'c'), (7, 'd')]);
         assert_eq!(
-            [0, 1, 3, 4, 8].map(|tick| buffer.index_at_or_before(NetTick(tick))),
+            [0, 1, 3, 4, 8].map(|tick| buffer.index_at_or_before(NetTick::new(tick))),
             [None, Some(0), Some(1), Some(1), Some(3)]
         );
-        assert_eq!(buffer.index_at(NetTick(4)), None);
-        assert_eq!(buffer.back(), Some(Ticked::new(NetTick(7), &'d')));
+        assert_eq!(buffer.index_at(NetTick::new(4)), None);
+        assert_eq!(buffer.back(), Some(Ticked::new(NetTick::new(7), &'d')));
         assert_eq!(buffer.iter().len(), 4);
-        assert_eq!(buffer.iter().nth(2), Some(Ticked::new(NetTick(5), &'c')));
+        assert_eq!(
+            buffer.iter().nth(2),
+            Some(Ticked::new(NetTick::new(5), &'c'))
+        );
         assert_eq!(buffer.iter().skip(3).len(), 1);
         assert_eq!(buffer.iter().next_back(), buffer.back());
 
         let drained: Vec<_> = buffer.drain_front(2).collect();
         assert_eq!(
             drained,
-            [Ticked::new(NetTick(1), 'a'), Ticked::new(NetTick(3), 'B')]
+            [
+                Ticked::new(NetTick::new(1), 'a'),
+                Ticked::new(NetTick::new(3), 'B')
+            ]
         );
-        buffer.retick_front(NetTick(6));
-        assert_eq!(buffer.remove(1), Some(Ticked::new(NetTick(7), 'd')));
+        buffer.retick_front(NetTick::new(6));
+        assert_eq!(buffer.remove(1), Some(Ticked::new(NetTick::new(7), 'd')));
         assert_eq!(buffer.remove(1), None);
-        buffer.truncate_after(NetTick(6));
+        buffer.truncate_after(NetTick::new(6));
         assert_eq!(entries(&buffer), [(6, 'c')]);
-        assert_eq!(buffer.pop_front(), Some(Ticked::new(NetTick(6), 'c')));
+        assert_eq!(buffer.pop_front(), Some(Ticked::new(NetTick::new(6), 'c')));
         assert!(buffer.is_empty() && buffer.front().is_none());
         assert_eq!(buffer.into_iter().len(), 0);
     }

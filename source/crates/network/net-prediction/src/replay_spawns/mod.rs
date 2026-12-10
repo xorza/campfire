@@ -70,7 +70,7 @@ impl ReplaySpawns {
     ) {
         let spawns = &mut *spawns;
         for (tick, _) in (spawns.despawn.iter_mut()).chain(&mut spawns.protected) {
-            *tick = *tick + trigger.delta;
+            *tick = tick.offset(trigger.delta);
         }
     }
 
@@ -118,7 +118,7 @@ impl ReplaySpawns {
                 spawns.list(simulated, entity);
             }
             LocallyPredicted::Protected { ticks } => {
-                spawns.protect(tick + i32::from(ticks), entity);
+                spawns.protect(tick.offset(i32::from(ticks)), entity);
             }
         }
     }

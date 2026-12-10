@@ -16,15 +16,27 @@ use bytes::BytesMut;
 pub struct ByteArena {
     chunk: usize,
     max_spares: usize,
-    /// The end of the current chunk: the view being written, then the room left.
-    current: BytesMut,
-    /// Whether `current` is the end of a chunk of `chunk` bytes, which can be reused.
-    chunked: bool,
+    /// The view being written, then the room left of what it lies in.
+    view: BytesMut,
+    /// What `view` lies in.
+    current: Current,
     /// The ends of earlier chunks, until the views split from them are dropped.
     spares: Vec<BytesMut>,
-    /// The chunks and the views of their hold the arena allocated.
+    /// The chunks and the larger views' own buffers the arena allocated.
     #[cfg(feature = "internals")]
     allocations: usize,
+}
+
+/// What the view being written lies in.
+#[derive(Debug)]
+enum Current {
+    /// No chunk: the arena made none yet, or none of its chunk's bytes.
+    NoChunk,
+    /// The end of a chunk, which is reused once its views drop.
+    Chunk,
+    /// An allocation of its own, for a view larger than a chunk, beside the end of the chunk the
+    /// view outgrew, if it left one, where the arena goes on once the view is split off.
+    Own { left: Option<BytesMut> },
 }
 
 impl ByteArena {
@@ -34,29 +46,20 @@ impl ByteArena {
         Self {
             chunk,
             max_spares,
-            current: BytesMut::new(),
-            chunked: false,
+            view: BytesMut::new(),
+            current: Current::NoChunk,
             spares: Vec::new(),
             #[cfg(feature = "internals")]
             allocations: 0,
         }
     }
 
-    /// The arena with the first view in an allocation of its own of `capacity` bytes, which
-    /// grows as a plain `BytesMut` does: for a one-off writer, which needs no chunk.
-    #[must_use]
-    pub fn with_capacity(mut self, capacity: usize) -> Self {
-        self.current = BytesMut::with_capacity(capacity);
-        self.chunked = false;
-        self
-    }
-
     /// An arena whose current chunk and `max_spares` spares are allocated now, so no later view
     /// pays for them.
     pub fn preallocated(chunk: usize, max_spares: usize) -> Self {
         let mut arena = Self::new(chunk, max_spares);
-        arena.current = arena.new_chunk();
-        arena.chunked = true;
+        arena.view = arena.new_chunk();
+        arena.current = Current::Chunk;
         while arena.spares.len() < max_spares {
             let spare = arena.new_chunk();
             arena.spares.push(spare);
@@ -77,29 +80,33 @@ impl ByteArena {
         }
         self.chunk = chunk;
         self.spares.clear();
-        if self.chunked {
-            let written = self.current.split();
-            self.current = written;
-            self.chunked = false;
+        match &mut self.current {
+            Current::NoChunk => {}
+            // The view being written leaves its chunk with what it holds.
+            Current::Chunk => {
+                self.view = self.view.split();
+                self.current = Current::NoChunk;
+            }
+            Current::Own { left } => *left = None,
         }
     }
 
     /// The bytes of the view being written.
     pub fn len(&self) -> usize {
-        self.current.len()
+        self.view.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.current.is_empty()
+        self.view.is_empty()
     }
 
     /// The view being written, with room for `additional` more bytes in its chunk: a write
     /// within that room neither allocates nor copies.
     pub fn reserve(&mut self, additional: usize) -> &mut BytesMut {
-        if self.current.capacity() - self.current.len() < additional {
+        if self.view.capacity() - self.view.len() < additional {
             self.make_room(additional);
         }
-        &mut self.current
+        &mut self.view
     }
 
     /// Appends `bytes` to the view being written.
@@ -109,7 +116,9 @@ impl ByteArena {
 
     /// Splits the view written so far off the arena. O(1): it shares the chunk.
     pub fn split(&mut self) -> BytesMut {
-        self.current.split()
+        let view = self.view.split();
+        self.leave_own();
+        view
     }
 
     /// A view holding a copy of `bytes`.
@@ -122,37 +131,46 @@ impl ByteArena {
     pub fn take(&mut self, capacity: usize) -> BytesMut {
         debug_assert!(self.is_empty(), "a view is taken between writes");
         self.reserve(capacity);
-        let rest = self.current.split_off(capacity);
-        core::mem::replace(&mut self.current, rest)
+        let rest = self.view.split_off(capacity);
+        let view = core::mem::replace(&mut self.view, rest);
+        self.leave_own();
+        view
     }
 
     /// Drops the view being written and keeps its room.
     pub fn reset(&mut self) {
-        self.current.clear();
+        self.view.clear();
     }
 
-    /// The view being written, as the arena gives it up.
-    pub fn into_written(self) -> BytesMut {
-        self.current
+    /// Goes back to the end of the chunk a larger view left, now that the view is split off its
+    /// own allocation, whose rest goes with it.
+    fn leave_own(&mut self) {
+        let Current::Own { left } = &mut self.current else {
+            return;
+        };
+        (self.view, self.current) = match left.take() {
+            Some(chunk) => (chunk, Current::Chunk),
+            None => (BytesMut::new(), Current::NoChunk),
+        };
     }
 
-    /// Makes room for `additional` more bytes of the view being written: in the current chunk
-    /// once its earlier views are dropped, else in a spare or a new chunk.
+    /// Makes room for `additional` more bytes of the view being written: in its chunk once the
+    /// chunk's earlier views are dropped, else in a spare or a new chunk; or, for a view larger
+    /// than a chunk, in an allocation of its own.
     fn make_room(&mut self, additional: usize) {
-        if self.chunked && self.current.try_reclaim(additional) {
-            return;
-        }
-        let needed = self.current.len() + additional;
+        let needed = self.view.len() + additional;
         if needed > self.chunk {
-            self.current.reserve(additional);
-            self.chunked = false;
-            #[cfg(feature = "internals")]
-            {
-                self.allocations += 1;
-            }
+            self.make_own(needed);
             return;
         }
-        let first = !core::mem::replace(&mut self.chunked, true);
+        let first = match self.current {
+            Current::Chunk if self.view.try_reclaim(additional) => return,
+            Current::Chunk => false,
+            Current::NoChunk => true,
+            Current::Own { .. } => {
+                unreachable!("a larger view's buffer has room for one that fits a chunk")
+            }
+        };
         let mut chunk = if first && self.spares.len() < self.max_spares {
             // A writer whose views live past the next chunk switch needs a second chunk: made
             // with the first, so no later view pays for it.
@@ -162,12 +180,35 @@ impl ByteArena {
         } else {
             self.reclaimed_chunk().unwrap_or_else(|| self.new_chunk())
         };
-        chunk.extend_from_slice(&self.current);
-        let mut retired = core::mem::replace(&mut self.current, chunk);
+        chunk.extend_from_slice(&self.view);
+        let mut retired = core::mem::replace(&mut self.view, chunk);
+        self.current = Current::Chunk;
         if !first && self.spares.len() < self.max_spares {
             retired.clear();
             self.spares.push(retired);
         }
+    }
+
+    /// Moves the view being written into an allocation of its own with room for `needed` bytes,
+    /// at least twice the one it outgrows, and keeps the end of the chunk it leaves.
+    fn make_own(&mut self, needed: usize) {
+        #[cfg(feature = "internals")]
+        {
+            self.allocations += 1;
+        }
+        let mut own = BytesMut::with_capacity(needed.max(2 * self.view.capacity()));
+        own.extend_from_slice(&self.view);
+        let mut outgrown = core::mem::replace(&mut self.view, own);
+        self.current = match core::mem::replace(&mut self.current, Current::NoChunk) {
+            Current::NoChunk => Current::Own { left: None },
+            Current::Chunk => {
+                outgrown.clear();
+                Current::Own {
+                    left: Some(outgrown),
+                }
+            }
+            own @ Current::Own { .. } => own,
+        };
     }
 
     /// A spare chunk whose views are all dropped, made whole again.
@@ -205,7 +246,7 @@ pub(crate) mod internals {
     use crate::byte_arena::ByteArena;
 
     impl ByteArena {
-        /// The chunks and the views of their hold the arena allocated.
+        /// The chunks and the larger views' own buffers the arena allocated.
         pub const fn allocations(&self) -> usize {
             self.allocations
         }

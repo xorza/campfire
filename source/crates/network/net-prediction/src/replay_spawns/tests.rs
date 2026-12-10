@@ -22,12 +22,12 @@ fn an_entity_is_listed_once_for_the_replay_and_leaves_as_it_despawns() {
     let mut world = World::new();
     let [a, b] = core::array::from_fn(|_| world.spawn_empty().id());
     let mut spawns = ReplaySpawns::default();
-    spawns.list(NetTick(7), a);
-    spawns.list(NetTick(5), b);
-    spawns.list(NetTick(7), a);
-    assert_eq!(spawns.despawn, [(NetTick(5), b), (NetTick(7), a)]);
+    spawns.list(NetTick::new(7), a);
+    spawns.list(NetTick::new(5), b);
+    spawns.list(NetTick::new(7), a);
+    assert_eq!(spawns.despawn, [(NetTick::new(5), b), (NetTick::new(7), a)]);
     spawns.forget(b);
-    assert_eq!(spawns.despawn, [(NetTick(7), a)]);
+    assert_eq!(spawns.despawn, [(NetTick::new(7), a)]);
 }
 
 /// The protections stay in tick order whatever order their entities spawn in: at tick 20, a
@@ -41,7 +41,7 @@ fn the_protections_stay_in_tick_order() {
 
     assert_eq!(
         world.resource::<ReplaySpawns>().protected,
-        [(NetTick(23), short), (NetTick(29), long)]
+        [(NetTick::new(23), short), (NetTick::new(29), long)]
     );
 }
 
@@ -53,15 +53,15 @@ fn a_shift_of_the_local_timeline_moves_both_lists() {
     world.add_observer(ReplaySpawns::shift_with_local_timeline);
     let entity = world.spawn_empty().id();
     *world.resource_mut::<ReplaySpawns>() = ReplaySpawns {
-        despawn: vec![(NetTick(5), entity)],
-        protected: vec![(NetTick(7), entity)],
+        despawn: vec![(NetTick::new(5), entity)],
+        protected: vec![(NetTick::new(7), entity)],
     };
 
     world.trigger(LocalTimelineShift { delta: 100 });
 
     let spawns = world.resource::<ReplaySpawns>();
-    assert_eq!(spawns.despawn, [(NetTick(105), entity)]);
-    assert_eq!(spawns.protected, [(NetTick(107), entity)]);
+    assert_eq!(spawns.despawn, [(NetTick::new(105), entity)]);
+    assert_eq!(spawns.protected, [(NetTick::new(107), entity)]);
 }
 
 /// A locally predicted entity that spawned before the oldest tick a rollback may restore leaves
@@ -74,17 +74,18 @@ fn the_lists_are_pruned_to_the_rollback_window() {
         .rollback_setup
         .max_rollback_ticks = 4;
     world.insert_resource(InputTimelineSetup::default());
-    let entities = [1, 16, 17].map(|tick| (NetTick(tick), world.spawn_empty().id()));
+    let entities = [1, 16, 17].map(|tick| (NetTick::new(tick), world.spawn_empty().id()));
     // Protections ending at ticks 15, 16 and 17: the one before tick 16 ends, rolled back
     // again, the other two stay; one ended for a unit gone ends with nothing to roll back.
-    let protected = [15, 16, 17].map(|tick| (NetTick(tick), world.spawn(DisableRollback).id()));
+    let protected =
+        [15, 16, 17].map(|tick| (NetTick::new(tick), world.spawn(DisableRollback).id()));
     let gone = world.spawn_empty().id();
     world
         .commands()
         .entity(gone)
         .queue_silenced(DespawnReplicated);
     world.flush();
-    let mut protections = vec![(NetTick(14), gone)];
+    let mut protections = vec![(NetTick::new(14), gone)];
     protections.extend(protected);
     *world.resource_mut::<ReplaySpawns>() = ReplaySpawns {
         despawn: entities.to_vec(),
@@ -105,7 +106,7 @@ fn the_lists_are_pruned_to_the_rollback_window() {
 #[test]
 fn only_a_snapshot_rollback_ends_spawn_protections() {
     let window = RollbackWindow {
-        now: NetTick(20),
+        now: NetTick::new(20),
         max_ticks: 16,
     };
     for (kind, protected) in [
@@ -115,8 +116,8 @@ fn only_a_snapshot_rollback_ends_spawn_protections() {
     ] {
         let mut world = spawns_world();
         let entity = world.spawn_empty().id();
-        world.resource_mut::<ReplaySpawns>().protected = vec![(NetTick(15), entity)];
-        let request = window.request(NetTick(10), kind).unwrap();
+        world.resource_mut::<ReplaySpawns>().protected = vec![(NetTick::new(15), entity)];
+        let request = window.request(NetTick::new(10), kind).unwrap();
         world.insert_resource(request.rollback);
         world.insert_resource(RollbackCheck::Rollback(request));
 
@@ -143,17 +144,24 @@ fn a_rollback_despawns_what_spawned_after_its_tick_but_the_protected() {
     let mut world = spawns_world();
     let [at, after, kept] = core::array::from_fn(|_| world.spawn_empty().id());
     *world.resource_mut::<ReplaySpawns>() = ReplaySpawns {
-        despawn: vec![(NetTick(10), at), (NetTick(11), after), (NetTick(12), kept)],
-        protected: vec![(NetTick(10), at), (NetTick(14), kept)],
+        despawn: vec![
+            (NetTick::new(10), at),
+            (NetTick::new(11), after),
+            (NetTick::new(12), kept),
+        ],
+        protected: vec![(NetTick::new(10), at), (NetTick::new(14), kept)],
     };
-    world.insert_resource(Rollback::within(NetTick(10), NetTick(20), 16).unwrap());
+    world.insert_resource(Rollback::within(NetTick::new(10), NetTick::new(20), 16).unwrap());
 
     world.run_system_once(ReplaySpawns::begin).unwrap();
     world.flush();
 
     let spawns = world.resource::<ReplaySpawns>();
-    assert_eq!(spawns.despawn, [(NetTick(10), at), (NetTick(12), kept)]);
-    assert_eq!(spawns.protected, [(NetTick(14), kept)]);
+    assert_eq!(
+        spawns.despawn,
+        [(NetTick::new(10), at), (NetTick::new(12), kept)]
+    );
+    assert_eq!(spawns.protected, [(NetTick::new(14), kept)]);
     assert!(world.get_entity(after).is_err());
     let disabled = [at, kept].map(|entity| world.entity(entity).contains::<DisableRollback>());
     assert_eq!(disabled, [false, true]);

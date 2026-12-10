@@ -26,8 +26,8 @@ fn setup_app(interpolation_tick: NetTick) -> App {
 /// server showed it again, loses its delayed despawn at once and lives past tick 10.
 #[test]
 fn a_delayed_despawn_waits_for_the_interpolation_tick_unless_a_later_message_revokes_it() {
-    let mut app = setup_app(NetTick(9));
-    let despawn = DelayedDespawn::at(NetTick(10), RepliconTick::new(5));
+    let mut app = setup_app(NetTick::new(9));
+    let despawn = DelayedDespawn::at(NetTick::new(10), RepliconTick::new(5));
     let confirmed = |tick| ConfirmHistory::new(RepliconTick::new(tick));
     let entity = app.world_mut().spawn(despawn).id();
     let remote_child = app.world_mut().spawn((Remote, ChildOf(entity))).id();
@@ -42,7 +42,7 @@ fn a_delayed_despawn_waits_for_the_interpolation_tick_unless_a_later_message_rev
 
     app.world_mut()
         .resource_mut::<InterpolationTimeline>()
-        .set_now(TickInstant::from(NetTick(10)));
+        .set_now(TickInstant::from(NetTick::new(10)));
     app.update();
     assert!(app.world().get_entity(entity).is_err());
     assert!(app.world().get_entity(local_child).is_err());

@@ -1,7 +1,7 @@
 use super::*;
 
 const WINDOW: RollbackWindow = RollbackWindow {
-    now: NetTick(20),
+    now: NetTick::new(20),
     max_ticks: 16,
 };
 
@@ -14,18 +14,18 @@ const fn inputs(mode: RollbackMode) -> CheckInputs {
         last_processed: None,
         received_state: false,
         forced: None,
-        candidate: Some(NetTick(18)),
+        candidate: Some(NetTick::new(18)),
         server_held_despawn_tick_min: None,
     }
 }
 
 const SURVEYED: Surveyed = Surveyed {
-    checkable: Some(NetTick(18)),
+    checkable: Some(NetTick::new(18)),
     has_check_entities: true,
 };
 
 fn rollback(to: u32, kind: RollbackKind) -> Decision {
-    Decision::Rollback(WINDOW.request(NetTick(to), kind).unwrap())
+    Decision::Rollback(WINDOW.request(NetTick::new(to), kind).unwrap())
 }
 
 fn refused(to: u32) -> Decision {
@@ -38,7 +38,7 @@ fn refused(to: u32) -> Decision {
 
 const fn forced(tick: u32, kind: RollbackKind) -> ForcedRollback {
     ForcedRollback {
-        tick: NetTick(tick),
+        tick: NetTick::new(tick),
         kind,
     }
 }
@@ -57,7 +57,7 @@ struct Case {
 #[test]
 fn the_decision_follows_its_inputs() {
     use RollbackMode::{Always, Check, Disabled};
-    let tick = |tick| Some(NetTick(tick));
+    let tick = |tick| Some(NetTick::new(tick));
     let checkable = |checkable| Surveyed {
         checkable,
         ..SURVEYED
@@ -68,7 +68,9 @@ fn the_decision_follows_its_inputs() {
             inputs: inputs(Check),
             surveyed: SURVEYED,
             looks_at: Some(18),
-            decision: Decision::Scan { at: NetTick(18) },
+            decision: Decision::Scan {
+                at: NetTick::new(18),
+            },
             last_processed: Some(18),
         },
         Case {
@@ -79,7 +81,9 @@ fn the_decision_follows_its_inputs() {
             },
             surveyed: SURVEYED,
             looks_at: Some(18),
-            decision: Decision::Scan { at: NetTick(18) },
+            decision: Decision::Scan {
+                at: NetTick::new(18),
+            },
             last_processed: Some(18),
         },
         Case {
@@ -98,7 +102,9 @@ fn the_decision_follows_its_inputs() {
             inputs: inputs(Check),
             surveyed: checkable(tick(15)),
             looks_at: Some(18),
-            decision: Decision::Scan { at: NetTick(15) },
+            decision: Decision::Scan {
+                at: NetTick::new(15),
+            },
             last_processed: Some(15),
         },
         Case {
@@ -150,7 +156,9 @@ fn the_decision_follows_its_inputs() {
             },
             surveyed: SURVEYED,
             looks_at: Some(18),
-            decision: Decision::Scan { at: NetTick(18) },
+            decision: Decision::Scan {
+                at: NetTick::new(18),
+            },
             last_processed: Some(18),
         },
         Case {
@@ -306,7 +314,7 @@ fn the_decision_follows_its_inputs() {
     for case in cases {
         assert_eq!(
             case.inputs.surveyed(),
-            case.looks_at.map(NetTick),
+            case.looks_at.map(NetTick::new),
             "{}",
             case.name
         );
@@ -314,7 +322,7 @@ fn the_decision_follows_its_inputs() {
             case.inputs.decide(case.surveyed),
             Decided {
                 decision: case.decision,
-                last_processed: case.last_processed.map(NetTick),
+                last_processed: case.last_processed.map(NetTick::new),
             },
             "{}",
             case.name

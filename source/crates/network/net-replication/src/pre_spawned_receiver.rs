@@ -103,22 +103,22 @@ mod tests {
         let mut world = World::new();
         let [nine, ten, eleven, eight] = core::array::from_fn(|_| world.spawn_empty().id());
         let mut receiver = PreSpawnedReceiver::default();
-        receiver.register_unmatched_entity(NetTick(9), nine);
-        receiver.register_unmatched_entity(NetTick(10), ten);
-        receiver.register_unmatched_entity(NetTick(11), eleven);
-        receiver.register_unmatched_entity(NetTick(8), eight);
+        receiver.register_unmatched_entity(NetTick::new(9), nine);
+        receiver.register_unmatched_entity(NetTick::new(10), ten);
+        receiver.register_unmatched_entity(NetTick::new(11), eleven);
+        receiver.register_unmatched_entity(NetTick::new(8), eight);
         assert_eq!(
             receiver.unmatched,
             [
-                (NetTick(8), eight),
-                (NetTick(9), nine),
-                (NetTick(10), ten),
-                (NetTick(11), eleven)
+                (NetTick::new(8), eight),
+                (NetTick::new(9), nine),
+                (NetTick::new(10), ten),
+                (NetTick::new(11), eleven)
             ]
         );
 
         let mut commands = world.commands();
-        receiver.expire_unmatched(NetTick(10), &mut commands);
+        receiver.expire_unmatched(NetTick::new(10), &mut commands);
         world.flush();
 
         let alive = |entity| world.get_entity(entity).is_ok();
@@ -126,6 +126,6 @@ mod tests {
             [eight, nine, ten, eleven].map(alive),
             [false, false, false, true]
         );
-        assert_eq!(receiver.unmatched, [(NetTick(11), eleven)]);
+        assert_eq!(receiver.unmatched, [(NetTick::new(11), eleven)]);
     }
 }

@@ -140,7 +140,7 @@ impl Arrived {
                 .0
                 .extend(receiver.receive_with_tick().map(|message| {
                     let header = message.header;
-                    (message.data.0, header.remote_tick.0, header.message_id)
+                    (message.data.0, header.remote_tick.get(), header.message_id)
                 }));
         }
         for mut receiver in &mut numbered {
@@ -149,7 +149,7 @@ impl Arrived {
                 .extend(receiver.receive_with_tick().map(|message| {
                     let header = message.header;
                     let number = message.data.seq.to_string();
-                    (number, header.remote_tick.0, header.message_id)
+                    (number, header.remote_tick.get(), header.message_id)
                 }));
         }
     }
@@ -168,7 +168,7 @@ fn a_message_carries_the_tick_its_sender_sent_it_at() {
     let sent_at = stepper.server_tick();
     stepper.frame_step(1);
     let arrived = &stepper.client_world(0).resource::<Arrived>().0;
-    assert_eq!(arrived, &[("hello".to_string(), sent_at.0, None)]);
+    assert_eq!(arrived, &[("hello".to_string(), sent_at.get(), None)]);
 }
 
 /// What one ordered channel carries in one frame arrives in the order of the calls
@@ -215,7 +215,7 @@ fn one_ordered_channel_carries_a_frames_sends_in_call_order() {
             });
     stepper.server_world_mut().run_system(system).unwrap();
     stepper.frame_step(1);
-    let sent_at = stepper.server_tick().0;
+    let sent_at = stepper.server_tick().get();
     stepper.frame_step(1);
 
     // Client 0 took all five, so its ids run from the channel's first: the strings read before

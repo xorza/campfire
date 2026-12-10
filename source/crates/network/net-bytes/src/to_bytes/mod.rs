@@ -18,11 +18,11 @@ pub trait ToBytes {
 /// When we read, instead of allocating we just create a new Bytes by slicing the buffer
 impl ToBytes for Bytes {
     fn bytes_len(&self) -> usize {
-        VarInt::new(self.len() as u64).encoded_len() + self.len()
+        VarInt::of_len(self.len()).encoded_len() + self.len()
     }
 
     fn to_bytes(&self, buffer: &mut impl WriteInteger) {
-        buffer.write_varint(self.len() as u64);
+        buffer.write_varint(VarInt::of_len(self.len()));
         buffer.write_bytes(self.as_ref());
     }
 

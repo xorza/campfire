@@ -202,7 +202,7 @@ fn removing_the_receiver_cleans_up_as_a_disconnect_does() {
             .insert(Persistent);
         world
             .resource_mut::<ConfirmedTickMap>()
-            .record(confirmed_tick, NetTick(456));
+            .record(confirmed_tick, NetTick::new(456));
         world.entity_mut(receiver).remove::<ReplicationReceiver>();
         world.flush();
     }
@@ -260,7 +260,7 @@ fn despawning_a_persistent_receiver_keeps_its_entities() {
         let world = stepper.client_world_mut(0);
         world
             .resource_mut::<ConfirmedTickMap>()
-            .record(confirmed_tick, NetTick(456));
+            .record(confirmed_tick, NetTick::new(456));
         world.entity_mut(receiver).insert(Persistent);
         DespawnReplicated.apply(world.entity_mut(receiver));
         world.flush();

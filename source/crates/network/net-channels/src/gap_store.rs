@@ -120,7 +120,7 @@ mod tests {
     #[test]
     fn a_message_costs_its_slot_and_its_bytes() {
         let message = ChannelMessage {
-            tick: NetTick(0),
+            tick: NetTick::new(0),
             bytes: Bytes::from_static(b"four"),
             message_id: Some(MessageId(1)),
         };

@@ -60,17 +60,17 @@ fn the_remote_timeline_advances_by_real_time() {
         })
         .in_set(TransportSystems::Receive),
     );
-    app.insert_resource(Rollback::within(NetTick(0), NetTick(0), 0).unwrap());
+    app.insert_resource(Rollback::within(NetTick::new(0), NetTick::new(0), 0).unwrap());
     app.update();
     assert_eq!(
         app.world()
             .get::<RemoteTimeline>(e)
             .unwrap()
             .current_estimate(),
-        TickInstant::from(NetTick(1))
+        TickInstant::from(NetTick::new(1))
     );
     assert_eq!(
         app.world().resource::<SeenAtReceive>().0,
-        Some(TickInstant::from(NetTick(1)))
+        Some(TickInstant::from(NetTick::new(1)))
     );
 }

@@ -20,12 +20,12 @@ impl TickDecoder {
             if first != LONG_TICK_MARK {
                 return Err(ReceiveError::MalformedTick);
             }
-            NetTick(reader.read_u32()?)
+            NetTick::new(reader.read_u32()?)
         } else {
             let second = reader.read_u8()?;
             let short = u32::from(u16::from_be_bytes([first, second]));
             let largest = self.largest.ok_or(ReceiveError::MalformedTick)?;
-            NetTick(nearest(largest.0, short))
+            NetTick::new(nearest(largest.get(), short))
         };
         self.largest = Some(self.largest.map_or(tick, |largest| largest.max(tick)));
         let overstep = Overstep::from_u8(reader.read_u8()?);

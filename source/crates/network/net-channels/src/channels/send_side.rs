@@ -292,7 +292,7 @@ impl SendSide {
                 target: "campfire_net_debug::transport",
                 kind = "packet_send",
                 ?token,
-                local_tick = tick.0,
+                local_tick = tick.get(),
                 bytes = packet_len,
                 messages = packet.messages.len(),
                 "sending transport packet"
@@ -323,7 +323,7 @@ impl SendSide {
                 let token = self.hand_over(queues, &mut packet, tick);
                 trace!(
                     ?token,
-                    local_tick = tick.0,
+                    local_tick = tick.get(),
                     "sending a heartbeat of the tick"
                 );
             }
@@ -335,7 +335,7 @@ impl SendSide {
             trace!(
                 target: "campfire_net_debug::transport",
                 kind = "send_flush",
-                local_tick = tick.0,
+                local_tick = tick.get(),
                 sent_bytes,
                 "flushed transport packets to the packet session"
             );
@@ -387,7 +387,7 @@ impl SendSide {
                 target: "campfire_net_debug::transport",
                 kind = "channel_send_buffer",
                 tick = ?tick,
-                tick_id = u64::from(tick.0),
+                tick_id = u64::from(tick.get()),
                 channel = %sender.name(),
                 bytes = bytes.len(),
                 priority = priority,

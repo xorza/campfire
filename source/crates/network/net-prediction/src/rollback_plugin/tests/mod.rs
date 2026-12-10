@@ -175,10 +175,10 @@ fn a_restore_takes_the_state_at_its_tick() {
         None => HistoryState::Removed,
     };
     for case in cases {
-        let mut world = rollback_world(NetTick(10));
+        let mut world = rollback_world(NetTick::new(10));
         let mut predicted = PredictionHistory::<TestComponent>::default();
         for &(tick, value) in case.predicted {
-            predicted.add(NetTick(tick), value.map(TestComponent));
+            predicted.add(NetTick::new(tick), value.map(TestComponent));
         }
         let mut entity = world.spawn((Predicted, predicted));
         if let Some(live) = case.live {
@@ -187,7 +187,7 @@ fn a_restore_takes_the_state_at_its_tick() {
         if let Some(states) = case.confirmed {
             let mut confirmed = ConfirmedHistory::<TestComponent>::default();
             for &(tick, value) in states {
-                confirmed.insert(NetTick(tick), state(value));
+                confirmed.insert(NetTick::new(tick), state(value));
             }
             entity.insert(confirmed);
         }
@@ -212,7 +212,7 @@ fn a_restore_takes_the_state_at_its_tick() {
         let expected = (case.predicted_after.iter()).map(|&(tick, value)| (tick, state(value)));
         assert!(
             (history.states())
-                .map(|entry| (entry.tick.0, entry.value.clone()))
+                .map(|entry| (entry.tick.get(), entry.value.clone()))
                 .eq(expected),
             "{}: {:?}",
             case.name,
@@ -229,11 +229,11 @@ fn a_restore_takes_the_state_at_its_tick() {
 /// the past and permanently diverge the replay.
 #[test]
 fn a_rollback_keeps_the_history_before_its_tick_for_a_deeper_one() {
-    let mut world = rollback_world(NetTick(13));
+    let mut world = rollback_world(NetTick::new(13));
 
     let mut history = PredictionHistory::<TestComponent>::default();
     for tick in [8, 10, 12, 15] {
-        history.add(NetTick(tick), Some(TestComponent(tick as f32)));
+        history.add(NetTick::new(tick), Some(TestComponent(tick as f32)));
     }
     let predicted = world.spawn((Predicted, TestComponent(15.0), history)).id();
     let states = |world: &World| -> Vec<(u32, f32)> {
@@ -241,7 +241,7 @@ fn a_rollback_keeps_the_history_before_its_tick_for_a_deeper_one() {
             .get::<PredictionHistory<TestComponent>>(predicted)
             .unwrap();
         (history.iter())
-            .map(|state| (state.tick.0, state.value.0))
+            .map(|state| (state.tick.get(), state.value.0))
             .collect()
     };
 
@@ -257,12 +257,12 @@ fn a_rollback_keeps_the_history_before_its_tick_for_a_deeper_one() {
         .get::<PredictionHistory<TestComponent>>(predicted)
         .unwrap();
     assert_eq!(
-        history.get_state_at_or_before(NetTick(8)),
+        history.get_state_at_or_before(NetTick::new(8)),
         Some(&HistoryState::Updated(TestComponent(8.0))),
         "an entry before the rollback target must be preserved"
     );
     assert_eq!(
-        history.get_state_at_or_before(NetTick(15)),
+        history.get_state_at_or_before(NetTick::new(15)),
         Some(&HistoryState::Updated(TestComponent(12.0))),
         "entries newer than the rollback target are discarded (the floor \
          sample at a later tick is the restored target value)"
@@ -276,7 +276,7 @@ fn a_rollback_keeps_the_history_before_its_tick_for_a_deeper_one() {
 
     // Second, DEEPER rollback to tick 8: restores from the preserved
     // per-tick sample, not from the live post-first-rollback value.
-    world.insert_resource(rollback_at(NetTick(8)));
+    world.insert_resource(rollback_at(NetTick::new(8)));
     world
         .run_system_once(PredictionHistory::<TestComponent>::restore)
         .unwrap();
@@ -376,7 +376,7 @@ fn insert_confirmed<C: Component + PartialEq>(
 /// The newest tick whose mutations the client received. A fake completion at or before it meets
 /// no server message still on its way, which would complete the tick a second time.
 fn last_received_tick(stepper: &Stepper<PredictionStack>) -> NetTick {
-    NetTick(
+    NetTick::new(
         stepper
             .client_world(0)
             .resource::<ServerMutateTicks>()
@@ -726,8 +726,8 @@ fn a_rollback_keeps_the_later_confirmed_values_of_other_entities() {
     let rollback_tick = current_tick - 3;
     let later_confirmed_tick = current_tick - 1;
 
-    let rollback_replicon_tick = RepliconTick::new(rollback_tick.0);
-    let later_replicon_tick = RepliconTick::new(later_confirmed_tick.0);
+    let rollback_replicon_tick = RepliconTick::new(rollback_tick.get());
+    let later_replicon_tick = RepliconTick::new(later_confirmed_tick.get());
 
     let world = stepper.client_world_mut(0);
     world
@@ -832,7 +832,7 @@ fn a_batch_of_confirmed_values_survives_an_older_rollback() {
 fn a_shift_of_the_local_timeline_leaves_the_confirmed_history() {
     let (mut stepper, predicted) = setup();
 
-    let confirmed_tick = NetTick(10);
+    let confirmed_tick = NetTick::new(10);
     insert_confirmed(
         stepper.client_world_mut(0),
         predicted,
@@ -840,7 +840,7 @@ fn a_shift_of_the_local_timeline_leaves_the_confirmed_history() {
         Some(CompFull(10.0)),
     );
 
-    let predicted_tick = NetTick(5);
+    let predicted_tick = NetTick::new(5);
     let mut prediction_history = PredictionHistory::<CompFull>::default();
     prediction_history.add(predicted_tick, Some(CompFull(5.0)));
     stepper
@@ -852,7 +852,9 @@ fn a_shift_of_the_local_timeline_leaves_the_confirmed_history() {
     // with it.
     let despawned = stepper
         .client_world_mut(0)
-        .spawn(PredictionDespawned { tick: NetTick(5) })
+        .spawn(PredictionDespawned {
+            tick: NetTick::new(5),
+        })
         .id();
     let replayed =
         stepper.client_fixed_update(0, |world| world.spawn(LocallyPredicted::Replayed).id());
@@ -871,7 +873,7 @@ fn a_shift_of_the_local_timeline_leaves_the_confirmed_history() {
         .entity(despawned)
         .get::<PredictionDespawned>()
         .unwrap();
-    assert_eq!(despawned.tick, NetTick(105));
+    assert_eq!(despawned.tick, NetTick::new(105));
     let confirmed_history = world
         .get::<ConfirmedHistory<CompFull>>(predicted)
         .expect("confirmed history should still be present");
@@ -1511,7 +1513,7 @@ fn a_future_diff_insert_starts_the_history_and_rolls_back_once_checkable() {
         .unwrap();
     history.add(
         later_prediction_tick,
-        Some(CompRepliconDiff(later_prediction_tick.0)),
+        Some(CompRepliconDiff(later_prediction_tick.get())),
     );
     assert_eq!(
         history.states().map(|entry| entry.tick).collect::<Vec<_>>(),
@@ -1594,9 +1596,9 @@ fn a_rollback_of_a_completed_mutate_tick_keeps_the_later_confirmed_values() {
     let later_confirmed_tick = current_tick - 1;
     assert!(rollback_tick < later_confirmed_tick);
 
-    let previous_replicon_tick = RepliconTick::new(previous_confirmed_tick.0);
-    let later_replicon_tick = RepliconTick::new(later_confirmed_tick.0);
-    let same_replicon_tick = RepliconTick::new(rollback_tick.0);
+    let previous_replicon_tick = RepliconTick::new(previous_confirmed_tick.get());
+    let later_replicon_tick = RepliconTick::new(later_confirmed_tick.get());
+    let same_replicon_tick = RepliconTick::new(rollback_tick.get());
 
     let world = stepper.client_world_mut(0);
     {

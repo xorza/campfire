@@ -77,10 +77,6 @@ impl EndpointCore<u32> {
     }
 }
 
-fn at(millis: u64) -> Instant {
-    Instant::from_elapsed(Duration::from_millis(millis))
-}
-
 const ID: ConnectionId = ConnectionId::from_random([0, 0, 0, 0, 0, 0, 0, 7]);
 
 fn address(port: u16) -> SocketAddr {
@@ -109,7 +105,7 @@ fn client_session(prefix: Option<ConnectionId>) -> PacketSession {
         Protection::Plain,
         prefix,
         PacketSessionSetup::default(),
-        at(0),
+        Instant::from_millis(0),
     )
 }
 
@@ -132,17 +128,20 @@ fn client_payload(client: &mut PacketSession, now: Instant) -> BytesMut {
 fn a_hand_over_sizes_its_payload_by_the_mtu_its_open_read() {
     for mtu in [600, 900] {
         let mut core = EndpointCore::server(routed());
-        core.start(at(0), 9);
+        core.start(Instant::from_millis(0), 9);
         let mut client = client_session(Some(ID));
-        let payload = client_payload(&mut client, at(0));
-        core.intake(at(0), &mut vec![datagram(address(1), payload)]);
+        let payload = client_payload(&mut client, Instant::from_millis(0));
+        core.intake(
+            Instant::from_millis(0),
+            &mut vec![datagram(address(1), payload)],
+        );
         let read = |peer| {
             assert_eq!(peer, address(1));
             NonZeroUsize::new(mtu).unwrap()
         };
-        core.pass(at(0), &read, &mut Vec::new());
+        core.pass(Instant::from_millis(0), &read, &mut Vec::new());
         let mut host = HostLinks::new(false);
-        core.frame_start(at(0), &mut host);
+        core.frame_start(Instant::from_millis(0), &mut host);
         let link = host
             .get(1)
             .expect("the first packet opens a packet session");
@@ -156,12 +155,12 @@ fn a_hand_over_sizes_its_payload_by_the_mtu_its_open_read() {
 #[test]
 fn a_packet_session_reads_the_datagrams_that_came_before_it() {
     let mut core = EndpointCore::server(routed().with_opens(Opens::AtNextPoll));
-    core.start(at(0), 9);
+    core.start(Instant::from_millis(0), 9);
     let mut client = client_session(Some(ID));
-    let payload = client_payload(&mut client, at(0));
-    core.pass_over(at(0), vec![datagram(address(1), payload)]);
+    let payload = client_payload(&mut client, Instant::from_millis(0));
+    core.pass_over(Instant::from_millis(0), vec![datagram(address(1), payload)]);
     let mut host = HostLinks::new(false);
-    core.frame_start(at(0), &mut host);
+    core.frame_start(Instant::from_millis(0), &mut host);
     let opened = |host: &mut HostLinks| -> Vec<Vec<u8>> {
         let queues = &mut host.get_mut(1).unwrap().queues;
         queues
@@ -170,11 +169,14 @@ fn a_packet_session_reads_the_datagrams_that_came_before_it() {
             .collect()
     };
     assert_eq!(opened(&mut host), [b"data".to_vec()]);
-    core.frame_start(at(0), &mut host);
+    core.frame_start(Instant::from_millis(0), &mut host);
     assert!(opened(&mut host).is_empty());
-    let payload = client_payload(&mut client, at(10));
-    core.pass_over(at(10), vec![datagram(address(1), payload)]);
-    core.frame_start(at(10), &mut host);
+    let payload = client_payload(&mut client, Instant::from_millis(10));
+    core.pass_over(
+        Instant::from_millis(10),
+        vec![datagram(address(1), payload)],
+    );
+    core.frame_start(Instant::from_millis(10), &mut host);
     assert_eq!(opened(&mut host), [b"data".to_vec()]);
 }
 
@@ -183,13 +185,13 @@ fn a_packet_session_reads_the_datagrams_that_came_before_it() {
 #[test]
 fn a_server_routed_by_address_takes_a_new_address_as_a_new_peer_and_challenges_none() {
     let mut core = EndpointCore::server(ScriptedEstablishment::default());
-    core.start(at(0), 9);
+    core.start(Instant::from_millis(0), 9);
     let mut client = client_session(None);
     let mut out = Vec::new();
     let mut linked = Vec::new();
     for (tick, from) in [(0, address(1)), (10, address(2))] {
-        let payload = client_payload(&mut client, at(tick));
-        out.append(&mut core.pass_over(at(tick), vec![datagram(from, payload)]));
+        let payload = client_payload(&mut client, Instant::from_millis(tick));
+        out.append(&mut core.pass_over(Instant::from_millis(tick), vec![datagram(from, payload)]));
         linked.append(&mut core.take_linked());
     }
     let addresses: Vec<SocketAddr> = linked.iter().map(|&(_, address)| address).collect();
@@ -209,10 +211,10 @@ fn a_server_routed_by_address_takes_a_new_address_as_a_new_peer_and_challenges_n
 #[should_panic(expected = "an establishment that checks paths routes each packet session by an ID")]
 fn a_checked_path_needs_a_route() {
     let mut core = EndpointCore::server(ScriptedEstablishment::default().with_path_check());
-    core.start(at(0), 9);
+    core.start(Instant::from_millis(0), 9);
     let mut client = client_session(Some(ID));
-    let payload = client_payload(&mut client, at(0));
-    core.pass_over(at(0), vec![datagram(address(1), payload)]);
+    let payload = client_payload(&mut client, Instant::from_millis(0));
+    core.pass_over(Instant::from_millis(0), vec![datagram(address(1), payload)]);
 }
 
 #[test]
@@ -221,10 +223,10 @@ fn a_checked_path_needs_a_route() {
 )]
 fn an_unchecked_path_takes_no_route() {
     let mut core = EndpointCore::server(ScriptedEstablishment::default().with_route(ID));
-    core.start(at(0), 9);
+    core.start(Instant::from_millis(0), 9);
     let mut client = client_session(None);
-    let payload = client_payload(&mut client, at(0));
-    core.pass_over(at(0), vec![datagram(address(1), payload)]);
+    let payload = client_payload(&mut client, Instant::from_millis(0));
+    core.pass_over(Instant::from_millis(0), vec![datagram(address(1), payload)]);
 }
 
 /// A peer routed by its ID whose newer packet comes from a new address is checked there: the
@@ -238,22 +240,22 @@ fn a_peer_that_moves_is_checked_at_its_new_address_and_then_followed() {
     let other_host = SocketAddr::from(([10, 0, 0, 2], 1));
     for (candidate, smoothed) in [(address(2), 10), (other_host, 333)] {
         let mut core = EndpointCore::server(routed());
-        core.start(at(0), 9);
+        core.start(Instant::from_millis(0), 9);
         let mut client = client_session(Some(ID));
-        let first = client_payload(&mut client, at(0));
-        let mut out = core.pass_over(at(0), vec![datagram(address(1), first)]);
+        let first = client_payload(&mut client, Instant::from_millis(0));
+        let mut out = core.pass_over(Instant::from_millis(0), vec![datagram(address(1), first)]);
         let mut host = HostLinks::new(false);
-        core.frame_start(at(0), &mut host);
+        core.frame_start(Instant::from_millis(0), &mut host);
         let key = core.peers[0].as_ref().unwrap().key;
         assert_eq!(core.address(key), Some(address(1)));
         let ping = BytesMut::from(&*out.pop().unwrap().datagram);
         assert_eq!(
-            client.receive(at(5), ping, Path::Peer, &mut Vec::new()),
+            client.receive(Instant::from_millis(5), ping, Path::Peer, &mut Vec::new()),
             Received::Read { largest: true }
         );
 
-        let moved = client_payload(&mut client, at(10));
-        let mut out = core.pass_over(at(10), vec![datagram(candidate, moved)]);
+        let moved = client_payload(&mut client, Instant::from_millis(10));
+        let mut out = core.pass_over(Instant::from_millis(10), vec![datagram(candidate, moved)]);
         let challenge = out.pop().unwrap();
         assert_eq!(
             challenge.to, candidate,
@@ -262,23 +264,28 @@ fn a_peer_that_moves_is_checked_at_its_new_address_and_then_followed() {
         assert_eq!(core.address(key), Some(address(1)));
         assert_eq!(core.smoothed_rtt(key), Some(Duration::from_millis(10)));
         // A candidate is no address yet, so the host hears no move of it.
-        core.frame_start(at(10), &mut host);
+        core.frame_start(Instant::from_millis(10), &mut host);
         assert_eq!(host.get(1).unwrap().moved, []);
 
         let mut answers = Vec::new();
         let challenge = BytesMut::from(&*challenge.datagram);
-        client.receive(at(11), challenge, Path::Peer, &mut answers);
+        client.receive(
+            Instant::from_millis(11),
+            challenge,
+            Path::Peer,
+            &mut answers,
+        );
         let answer = answers.pop().unwrap().datagram;
-        core.pass_over(at(12), vec![datagram(candidate, answer)]);
+        core.pass_over(Instant::from_millis(12), vec![datagram(candidate, answer)]);
         assert_eq!(
             core.address(key),
             Some(candidate),
             "the answer moved the peer"
         );
         // The host hears the move at its next frame, and once.
-        core.frame_start(at(12), &mut host);
+        core.frame_start(Instant::from_millis(12), &mut host);
         assert_eq!(host.get(1).unwrap().moved, [candidate]);
-        core.frame_start(at(12), &mut host);
+        core.frame_start(Instant::from_millis(12), &mut host);
         assert_eq!(host.get(1).unwrap().moved, [candidate]);
         assert_eq!(
             core.smoothed_rtt(key),
@@ -291,7 +298,7 @@ fn a_peer_that_moves_is_checked_at_its_new_address_and_then_followed() {
             PayloadKind::new(0),
             OutgoingPayload::buffer(&[]),
         );
-        core.frame_end(at(13), &mut host);
+        core.frame_end(Instant::from_millis(13), &mut host);
         let mut sealed = Vec::new();
         core.take_outbound(&mut sealed);
         assert_eq!(sealed.pop().unwrap().to, candidate);
@@ -316,20 +323,26 @@ fn a_reset_of_its_token_ends_a_clients_packet_session() {
     let mut core = EndpointCore::client(reset());
     let mut host = HostLinks::new(true);
     host.start();
-    core.start(at(0), CLIENT);
-    core.pass_over(at(0), Vec::new());
-    core.frame_start(at(0), &mut host);
+    core.start(Instant::from_millis(0), CLIENT);
+    core.pass_over(Instant::from_millis(0), Vec::new());
+    core.frame_start(Instant::from_millis(0), &mut host);
     assert!(host.get(CLIENT).unwrap().linked);
     let reset = |len: usize| {
         let mut payload = BytesMut::zeroed(len - TOKEN.len());
         payload.extend_from_slice(&TOKEN);
         datagram(server, payload)
     };
-    core.pass_over(at(1), vec![reset(stateless_reset::MIN_LEN - 1)]);
-    core.frame_start(at(1), &mut host);
+    core.pass_over(
+        Instant::from_millis(1),
+        vec![reset(stateless_reset::MIN_LEN - 1)],
+    );
+    core.frame_start(Instant::from_millis(1), &mut host);
     assert_eq!(host.get(CLIENT).unwrap().ended, None);
-    core.pass_over(at(2), vec![reset(stateless_reset::MIN_LEN)]);
-    core.frame_start(at(2), &mut host);
+    core.pass_over(
+        Instant::from_millis(2),
+        vec![reset(stateless_reset::MIN_LEN)],
+    );
+    core.frame_start(Instant::from_millis(2), &mut host);
     assert_eq!(host.get(CLIENT).unwrap().ended, Some(UnlinkReason::Reset));
     assert!(!host.get(CLIENT).unwrap().linked);
 }
@@ -343,25 +356,28 @@ fn a_reset_of_its_token_ends_a_clients_packet_session() {
 #[test]
 fn what_a_connect_made_opens_at_the_next_pass() {
     let mut core = EndpointCore::client(ScriptedEstablishment::default());
-    core.start(at(0), CLIENT);
+    core.start(Instant::from_millis(0), CLIENT);
     assert!(core.peers.is_empty());
     assert!(core.outbound.is_empty());
-    core.start(at(0), CLIENT);
-    let out = core.pass_over(at(0), Vec::new());
+    core.start(Instant::from_millis(0), CLIENT);
+    let out = core.pass_over(Instant::from_millis(0), Vec::new());
     assert_eq!(out.len(), 1, "the open's ping");
     assert_eq!(core.news.len(), 1);
     assert_eq!(core.peers.iter().flatten().count(), 1);
-    core.start(at(0), CLIENT);
+    core.start(Instant::from_millis(0), CLIENT);
     assert_eq!(core.news, []);
-    core.pass_over(at(0), Vec::new());
+    core.pass_over(Instant::from_millis(0), Vec::new());
     let live = core.peers.iter().flatten().map(|peer| peer.key);
     assert_eq!(live.collect::<Vec<PeerKey>>(), [core.take_linked()[0].0]);
     assert_eq!(core.news, []);
 
     let mut core = EndpointCore::client(ScriptedEstablishment::default());
-    core.start(at(0), CLIENT);
-    core.stop(at(0), AppCode::new(30));
-    assert!(core.pass_over(at(0), Vec::new()).is_empty());
+    core.start(Instant::from_millis(0), CLIENT);
+    core.stop(Instant::from_millis(0), AppCode::new(30));
+    assert!(
+        core.pass_over(Instant::from_millis(0), Vec::new())
+            .is_empty()
+    );
     assert_eq!(core.news, []);
     assert!(core.peers.is_empty());
 }
@@ -375,12 +391,12 @@ fn a_stop_leaves_nothing_to_link_after_it() {
     let slow = |stopped: bool| {
         let establish = ScriptedEstablishment::default().with_opens(Opens::AtNextPoll);
         let mut core = EndpointCore::client(establish);
-        core.start(at(0), 4);
+        core.start(Instant::from_millis(0), 4);
         assert_eq!(core.news, []);
         if stopped {
-            core.stop(at(0), AppCode::new(30));
+            core.stop(Instant::from_millis(0), AppCode::new(30));
         }
-        let out = core.pass_over(at(1), Vec::new());
+        let out = core.pass_over(Instant::from_millis(1), Vec::new());
         // A packet session's first packet goes as it opens.
         assert_eq!(out.len(), usize::from(!stopped));
         core.news.pop_front()
@@ -391,14 +407,14 @@ fn a_stop_leaves_nothing_to_link_after_it() {
     let mut core = EndpointCore::server(ScriptedEstablishment::default());
     let mut client = client_session(None);
     let mut first = |core: &mut EndpointCore<u32>, from: SocketAddr| {
-        let payload = client_payload(&mut client, at(0));
-        core.pass_over(at(0), vec![datagram(from, payload)])
+        let payload = client_payload(&mut client, Instant::from_millis(0));
+        core.pass_over(Instant::from_millis(0), vec![datagram(from, payload)])
     };
-    core.start(at(0), 9);
+    core.start(Instant::from_millis(0), 9);
     // The server's answer to the client's first packet; its `Linked` waits for the host.
     assert_eq!(first(&mut core, address(1)).len(), 1);
     let code = AppCode::new(30);
-    core.stop(at(0), code);
+    core.stop(Instant::from_millis(0), code);
     assert_eq!(core.news, []);
     let mut sealed = Vec::new();
     core.take_outbound(&mut sealed);
@@ -408,7 +424,7 @@ fn a_stop_leaves_nothing_to_link_after_it() {
     assert_eq!(close.to, address(1));
     let mut peer = client_session(None);
     peer.receive(
-        at(0),
+        Instant::from_millis(0),
         BytesMut::from(&*close.datagram),
         Path::Peer,
         &mut Vec::new(),
@@ -417,11 +433,11 @@ fn a_stop_leaves_nothing_to_link_after_it() {
     // Stopped, it takes no new peer; the closed packet session ends, with no reason kept.
     first(&mut core, address(2));
     assert_eq!(core.news, []);
-    core.pass_over(at(60_000), Vec::new());
+    core.pass_over(Instant::from_millis(60_000), Vec::new());
     assert_eq!(core.news, []);
     assert!(core.peers.iter().all(Option::is_none));
     assert!(core.ended_uncarried.is_empty());
-    core.start(at(60_000), 9);
+    core.start(Instant::from_millis(60_000), 9);
     first(&mut core, address(2));
     assert_eq!(
         core.take_linked(),
@@ -434,8 +450,8 @@ fn a_stop_leaves_nothing_to_link_after_it() {
 fn an_io_failure_ends_each_packet_session_and_the_pass() {
     let carrier = 4_u32;
     let mut core = EndpointCore::client(reset());
-    core.start(at(0), carrier);
-    core.pass_over(at(0), Vec::new());
+    core.start(Instant::from_millis(0), carrier);
+    core.pass_over(Instant::from_millis(0), Vec::new());
     assert_eq!(core.take_linked().len(), 1);
     assert!(!core.is_ended());
     core.fail();
@@ -500,12 +516,12 @@ impl FaultyWire {
 fn a_moved_peer_is_checked_under_loss_reorder_and_duplicates() {
     for seed in 0..32 {
         let mut core = EndpointCore::server(routed());
-        core.start(at(0), 9);
+        core.start(Instant::from_millis(0), 9);
         let mut client = client_session(Some(ID));
-        let first = client_payload(&mut client, at(0));
-        core.pass_over(at(0), vec![datagram(address(1), first)]);
+        let first = client_payload(&mut client, Instant::from_millis(0));
+        core.pass_over(Instant::from_millis(0), vec![datagram(address(1), first)]);
         let mut host = HostLinks::new(false);
-        core.frame_start(at(0), &mut host);
+        core.frame_start(Instant::from_millis(0), &mut host);
         let key = core.peers[0].as_ref().unwrap().key;
         let mut wire = FaultyWire {
             random: SplitMix64::new(seed),
@@ -514,7 +530,7 @@ fn a_moved_peer_is_checked_under_loss_reorder_and_duplicates() {
         let mut moved_at = None;
         let mut payloads_after_the_move = 0;
         for frame in 1..=500_u64 {
-            let now = at(frame * 10);
+            let now = Instant::from_millis(frame * 10);
             // The client's frame has a payload each time, which goes out while its window of 64
             // has room: with no ACK from the address its server still sends to, its timers'
             // packets alone show where it is.
@@ -590,17 +606,20 @@ const SERVER: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 1);
 #[test]
 fn a_pass_polls_a_packet_session_once_its_timer_is_due() {
     let mut core = EndpointCore::client(reset());
-    core.start(at(0), 4);
+    core.start(Instant::from_millis(0), 4);
     assert_eq!(
-        core.pass_over(at(0), Vec::new()).len(),
+        core.pass_over(Instant::from_millis(0), Vec::new()).len(),
         1,
         "the open's ping"
     );
-    assert_eq!(core.next_deadline(), Some(at(1_000)));
-    assert!(core.pass_over(at(999), Vec::new()).is_empty());
-    let keep_alive = core.pass_over(at(1_000), Vec::new());
+    assert_eq!(core.next_deadline(), Some(Instant::from_millis(1_000)));
+    assert!(
+        core.pass_over(Instant::from_millis(999), Vec::new())
+            .is_empty()
+    );
+    let keep_alive = core.pass_over(Instant::from_millis(1_000), Vec::new());
     assert_eq!(keep_alive.len(), 1, "the keep-alive");
-    assert_eq!(core.next_deadline(), Some(at(2_000)));
+    assert_eq!(core.next_deadline(), Some(Instant::from_millis(2_000)));
     assert_eq!(core.timers.len(), 1);
 }
 
@@ -612,11 +631,11 @@ fn a_pass_polls_a_packet_session_once_its_timer_is_due() {
 fn an_entry_runs_no_earlier_than_the_last_and_a_drop_closes_at_the_latest() {
     let closing_until = |last: u64, then: Option<u64>| {
         let mut core = EndpointCore::client(reset());
-        core.start(at(0), 4);
-        core.pass_over(at(0), Vec::new());
-        core.pass_over(at(last), Vec::new());
+        core.start(Instant::from_millis(0), 4);
+        core.pass_over(Instant::from_millis(0), Vec::new());
+        core.pass_over(Instant::from_millis(last), Vec::new());
         if let Some(then) = then {
-            core.pass_over(at(then), Vec::new());
+            core.pass_over(Instant::from_millis(then), Vec::new());
         }
         core.close_all();
         assert!(core.is_ended());
@@ -637,18 +656,18 @@ fn an_entry_runs_no_earlier_than_the_last_and_a_drop_closes_at_the_latest() {
 fn a_server_learns_its_io_failed_and_an_uncarried_end_reaches_its_carry() {
     let open_two = || {
         let mut core = EndpointCore::server(ScriptedEstablishment::default());
-        core.start(at(0), 9);
+        core.start(Instant::from_millis(0), 9);
         let mut client = client_session(None);
         for from in [address(1), address(2)] {
-            let payload = client_payload(&mut client, at(0));
-            core.pass_over(at(0), vec![datagram(from, payload)]);
+            let payload = client_payload(&mut client, Instant::from_millis(0));
+            core.pass_over(Instant::from_millis(0), vec![datagram(from, payload)]);
         }
         let keys = core.take_linked();
         (core, [keys[0].0, keys[1].0])
     };
 
     let (mut core, [carried, uncarried]) = open_two();
-    assert_eq!(core.carry(at(0), carried, 1), None);
+    assert_eq!(core.carry(Instant::from_millis(0), carried, 1), None);
     core.fail();
     let ended = |carrier| News::Ended {
         carrier,
@@ -656,19 +675,22 @@ fn a_server_learns_its_io_failed_and_an_uncarried_end_reaches_its_carry() {
     };
     assert_eq!(core.news, [ended(9), ended(1)]);
     assert_eq!(
-        core.carry(at(0), uncarried, 2),
+        core.carry(Instant::from_millis(0), uncarried, 2),
         Some(UnlinkReason::SocketFailed)
     );
     // The reason goes with its carry: a second finds none.
-    assert_eq!(core.carry(at(0), uncarried, 2), None);
+    assert_eq!(core.carry(Instant::from_millis(0), uncarried, 2), None);
 
     // Past the idle timeout, 5 s, both time out: the carried one's carrier learns it, and the
     // uncarried one's reason waits for its carry.
     let (mut core, [carried, uncarried]) = open_two();
-    assert_eq!(core.carry(at(0), carried, 1), None);
-    core.pass_over(at(5_001), Vec::new());
+    assert_eq!(core.carry(Instant::from_millis(0), carried, 1), None);
+    core.pass_over(Instant::from_millis(5_001), Vec::new());
     let [News::Ended { carrier: 1, reason }] = *core.news.make_contiguous() else {
         panic!("the carried packet session's carrier learns it ended");
     };
-    assert_eq!(core.carry(at(5_001), uncarried, 2), Some(reason));
+    assert_eq!(
+        core.carry(Instant::from_millis(5_001), uncarried, 2),
+        Some(reason)
+    );
 }

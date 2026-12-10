@@ -15,8 +15,9 @@ fn a_rollback_exists_only_within_its_window() {
         (u32::MAX, 0, u16::MAX, false),
     ] {
         assert_eq!(
-            Rollback::within(NetTick(to), NetTick(now), max_ticks).map(|rollback| rollback.tick()),
-            within.then_some(NetTick(to)),
+            Rollback::within(NetTick::new(to), NetTick::new(now), max_ticks)
+                .map(|rollback| rollback.tick()),
+            within.then_some(NetTick::new(to)),
             "{to} from {now} within {max_ticks}"
         );
     }

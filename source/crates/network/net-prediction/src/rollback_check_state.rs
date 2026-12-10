@@ -94,20 +94,20 @@ mod tests {
     fn requests_merge_to_the_earliest_tick_and_the_strongest_kind() {
         let forced = |tick, kind| {
             Some(ForcedRollback {
-                tick: NetTick(tick),
+                tick: NetTick::new(tick),
                 kind,
             })
         };
         let mut state = RollbackCheckState::default();
-        state.request_switch_rollback(NetTick(10));
+        state.request_switch_rollback(NetTick::new(10));
         assert_eq!(state.forced, forced(10, RollbackKind::Switch));
-        state.request_forced_rollback(NetTick(12));
-        assert_eq!(state.forced_rollback_tick(), Some(NetTick(10)));
+        state.request_forced_rollback(NetTick::new(12));
+        assert_eq!(state.forced_rollback_tick(), Some(NetTick::new(10)));
         assert_eq!(state.forced, forced(10, RollbackKind::Snapshot));
 
         let mut state = RollbackCheckState::default();
-        state.request_forced_rollback(NetTick(12));
-        state.request_switch_rollback(NetTick(10));
+        state.request_forced_rollback(NetTick::new(12));
+        state.request_switch_rollback(NetTick::new(10));
         assert_eq!(state.take_forced(), forced(10, RollbackKind::Snapshot));
         assert_eq!(state.take_forced(), None);
         assert_eq!(state.forced_rollback_tick(), None);

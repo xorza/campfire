@@ -166,9 +166,9 @@ fn seed_unpredicted_insert<C: HistoryComponent>(
         kind = "seed_prediction_history_for_unpredicted_insert",
         entity = ?entity.id(),
         component = ?DebugName::type_name::<C>(),
-        confirmed_tick = confirmed_tick.0,
-        current_tick = current_tick.0,
-        seed_tick = seed_tick.0,
+        confirmed_tick = confirmed_tick.get(),
+        current_tick = current_tick.get(),
+        seed_tick = seed_tick.get(),
         "seeding PredictionHistory with predicted absence for a confirmed insert of a never-predicted component"
     );
     let mut history = PredictionHistory::<C>::default();
@@ -184,7 +184,7 @@ fn trace_record<C: HistoryComponent>(entity: &DeferredEntity<'_>, tick: NetTick,
         kind = "confirmed_history_update",
         entity = ?entity.id(),
         component = ?DebugName::type_name::<C>(),
-        confirmed_tick = tick.0,
+        confirmed_tick = tick.get(),
         value = ?value,
         "recorded confirmed value in confirmed history"
     );

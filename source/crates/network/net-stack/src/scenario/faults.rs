@@ -3,7 +3,7 @@ use core::time::Duration;
 
 use campfire_math::{Num, Rounding, SplitMix64};
 use campfire_net_core::{Instant, LinkDirection};
-use campfire_net_emulator::internals::per_mille;
+use campfire_net_emulator::Probability;
 use campfire_net_emulator::{LinkModel, Phase, RateLimit, StreamSeed};
 use campfire_net_payload::DEFAULT_MTU;
 use campfire_net_stepper::{AppId, ClientKind};
@@ -14,8 +14,8 @@ use campfire_net_stepper::{AppId, ClientKind};
 pub(crate) struct Faults {
     pub(crate) latency: Option<Latency>,
     pub(crate) loss: Option<GilbertLoss>,
-    pub(crate) duplicate: Option<Num>,
-    pub(crate) reorder: Option<Num>,
+    pub(crate) duplicate: Option<Probability>,
+    pub(crate) reorder: Option<Probability>,
     pub(crate) rate: Option<RateLimit>,
     pub(crate) outage: Option<Outage>,
     /// The largest datagram each link carries, in bytes, from the run's start: a link's own,
@@ -30,7 +30,7 @@ pub(crate) struct Faults {
 /// The Simple Gilbert model's mean loss and mean burst length.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct GilbertLoss {
-    pub(crate) mean: Num,
+    pub(crate) mean: Probability,
     pub(crate) burst: Num,
 }
 
@@ -76,11 +76,11 @@ impl Faults {
             jitter: millis(&mut rng, 0, 30),
         });
         let loss = flags[1].then(|| GilbertLoss {
-            mean: upto(&mut rng, per_mille(100)),
+            mean: chance_upto(&mut rng, 100),
             burst: Num::ONE + upto(&mut rng, Num::int(7)),
         });
-        let duplicate = flags[2].then(|| upto(&mut rng, per_mille(50)));
-        let reorder = flags[3].then(|| upto(&mut rng, per_mille(100)));
+        let duplicate = flags[2].then(|| chance_upto(&mut rng, 50));
+        let reorder = flags[3].then(|| chance_upto(&mut rng, 100));
         let rate = flags[4].then(|| {
             let bytes_per_second = 30_000 + u32::try_from(below(&mut rng, 170_000)).unwrap();
             RateLimit::new(bytes_per_second, bytes_per_second)
@@ -180,6 +180,12 @@ fn upto(rng: &mut SplitMix64, max: Num) -> Num {
     let step = i64::try_from(below(rng, 10_001)).unwrap();
     max.checked_mul_div_int(step, 10_000, Rounding::NearestEven)
         .expect("a share of a probability fits")
+}
+
+/// A probability from 0 to `thousandths` / 1000, as `upto` draws a value.
+fn chance_upto(rng: &mut SplitMix64, thousandths: u16) -> Probability {
+    let most = Probability::per_mille(thousandths).get();
+    Probability::try_from(upto(rng, most)).expect("a share of a probability is one")
 }
 
 fn millis(rng: &mut SplitMix64, low: u64, high: u64) -> Duration {

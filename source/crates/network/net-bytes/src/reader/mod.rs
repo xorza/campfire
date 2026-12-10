@@ -35,8 +35,8 @@ impl Reader {
     /// Every `ToBytes` encoding takes at least one byte, so a count
     /// above the bytes left can not be honest: it is refused before anything is allocated for it.
     pub fn read_count(&mut self) -> Result<usize, SerializationError> {
-        let count =
-            usize::try_from(self.read_varint()?).map_err(|_| SerializationError::InvalidValue)?;
+        let count = usize::try_from(self.read_varint()?.get())
+            .map_err(|_| SerializationError::InvalidValue)?;
         if count > self.remaining() {
             return Err(SerializationError::Truncated);
         }
@@ -87,13 +87,9 @@ impl Reader {
         self.read_array().map(u32::from_be_bytes)
     }
 
-    pub fn read_u64(&mut self) -> Result<u64, SerializationError> {
-        self.read_array().map(u64::from_be_bytes)
-    }
-
     /// Reads an unsigned variable-length integer in network byte order, and refuses one longer
     /// than its value needs (11-net-stack/packet-session.md, A header decodes from one encoding).
-    pub fn read_varint(&mut self) -> Result<u64, SerializationError> {
+    pub fn read_varint(&mut self) -> Result<VarInt, SerializationError> {
         let first = self.read_u8()?;
         let len = var_int::encoded_len_of(first);
         let mut bytes = [0; size_of::<u64>()];
@@ -101,8 +97,9 @@ impl Reader {
         bytes[start] = first & 0x3f;
         let rest = self.split_len(len - 1)?;
         bytes[start + 1..].copy_from_slice(&rest);
-        let value = u64::from_be_bytes(bytes);
-        if VarInt::new(value).encoded_len() != len {
+        let value = VarInt::try_from(u64::from_be_bytes(bytes))
+            .expect("the 62 bits a varint's bytes hold past its length");
+        if value.encoded_len() != len {
             return Err(SerializationError::NotCanonical);
         }
         Ok(value)

@@ -15,7 +15,7 @@ fn instant(text: &str) -> TickInstant {
 }
 
 fn tick(tick: u32) -> TickInstant {
-    TickInstant::from(NetTick(tick))
+    TickInstant::from(NetTick::new(tick))
 }
 
 /// A 20 ms round trip is a 1-tick delay: the remote is one tick past the instant its packet
@@ -60,20 +60,20 @@ fn the_first_update_starts_the_estimate_and_an_older_instant_is_ignored() {
         timeline.update(tick(100), link(Duration::ZERO), RATE),
         Some(RemoteCorrection::First)
     );
-    assert_eq!(timeline.last_received_tick(), Some(NetTick(100)));
+    assert_eq!(timeline.last_received_tick(), Some(NetTick::new(100)));
     assert_eq!(timeline.current_estimate(), tick(101));
     assert!(timeline.has_received_packet());
 
     assert_eq!(timeline.update(tick(99), link(Duration::ZERO), RATE), None);
-    assert_eq!(timeline.last_received_tick(), Some(NetTick(100)));
+    assert_eq!(timeline.last_received_tick(), Some(NetTick::new(100)));
     assert_eq!(timeline.current_estimate(), tick(101));
 
     // A packet sent half a tick past tick 100 estimates the remote half a tick later: 101.5.
     let mut halfway = RemoteTimeline::default();
-    let sent = TickInstant::from_tick_and_overstep(NetTick(100), Overstep::from_u8(128));
+    let sent = TickInstant::from_tick_and_overstep(NetTick::new(100), Overstep::from_u8(128));
     halfway.update(sent, link(Duration::ZERO), RATE);
     assert_eq!(halfway.current_estimate(), instant("101.5"));
-    assert_eq!(halfway.last_received_tick(), Some(NetTick(100)));
+    assert_eq!(halfway.last_received_tick(), Some(NetTick::new(100)));
 
     let mut late = RemoteTimeline::default();
     late.update(tick(3_000_000_000), link(Duration::ZERO), RATE);
@@ -304,5 +304,5 @@ fn the_frame_s_packet_is_cleared_at_its_end() {
         .unwrap();
     let timeline = world.get::<RemoteTimeline>(entity).unwrap();
     assert!(!timeline.has_received_packet());
-    assert_eq!(timeline.last_received_tick(), Some(NetTick(100)));
+    assert_eq!(timeline.last_received_tick(), Some(NetTick::new(100)));
 }

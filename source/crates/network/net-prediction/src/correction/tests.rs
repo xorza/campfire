@@ -246,11 +246,11 @@ fn a_custom_correction_saves_the_value_a_rollback_moves() {
             registration.correct_custom();
         }
         app.init_resource::<LocalTimeline>();
-        app.insert_resource(rollback_at(NetTick(5)));
+        app.insert_resource(rollback_at(NetTick::new(5)));
         let [predicted, interpolated] = [false, true].map(|interpolated| {
             let mut entity = app.world_mut().spawn((
                 CompPredictionOnly(9.0),
-                history(NetTick(5), CompPredictionOnly(4.0)),
+                history(NetTick::new(5), CompPredictionOnly(4.0)),
             ));
             if interpolated {
                 entity.insert(Interpolated);

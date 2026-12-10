@@ -75,7 +75,7 @@ fn roomy() -> AdmissionSetup {
 }
 
 fn at(millis: u64) -> Instant {
-    Instant::from_elapsed(Duration::from_millis(millis))
+    Instant::from_millis(millis)
 }
 
 /// What a handshake packet is, by its first byte; a packet session's datagram has no type.

@@ -1,5 +1,5 @@
 use campfire_net_emulator::LinkModel;
-use campfire_net_emulator::internals::per_mille;
+use campfire_net_emulator::Probability;
 use campfire_threads::Parallel;
 
 use super::*;
@@ -49,7 +49,7 @@ fn each_case_puts_exact_counts_on_the_wire() {
         link: DuplexModel::symmetric(
             latency()
                 .with_jitter(Duration::from_millis(10))
-                .with_fixed_loss(per_mille(20)),
+                .with_fixed_loss(Probability::per_mille(20)),
         ),
     };
     let sealed = WireCase {

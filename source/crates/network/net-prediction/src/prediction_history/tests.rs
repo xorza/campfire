@@ -34,17 +34,17 @@ struct TestValue(f32);
 fn a_clear_after_a_tick_removes_the_later_predictions() {
     let mut history = PredictionHistory::<TestValue>::default();
 
-    history.add(NetTick(1), Some(TestValue(1.0)));
-    history.add(NetTick(5), Some(TestValue(5.0)));
-    history.add(NetTick(9), Some(TestValue(9.0)));
+    history.add(NetTick::new(1), Some(TestValue(1.0)));
+    history.add(NetTick::new(5), Some(TestValue(5.0)));
+    history.add(NetTick::new(9), Some(TestValue(9.0)));
 
-    let restore_value = history.get_at_or_before(NetTick(4)).cloned();
-    history.clear_after_tick(NetTick(4));
+    let restore_value = history.get_at_or_before(NetTick::new(4)).cloned();
+    history.clear_after_tick(NetTick::new(4));
 
     assert!(matches!(restore_value, Some(TestValue(v)) if v == 1.0));
 
-    let has_tick_5 = history.states().any(|entry| entry.tick == NetTick(5));
-    let has_tick_9 = history.states().any(|entry| entry.tick == NetTick(9));
+    let has_tick_5 = history.states().any(|entry| entry.tick == NetTick::new(5));
+    let has_tick_9 = history.states().any(|entry| entry.tick == NetTick::new(9));
     assert!(!has_tick_5);
     assert!(!has_tick_9);
 }
@@ -111,13 +111,16 @@ fn a_prediction_history_records_nothing_before_the_timeline_syncs() {
         .world()
         .get::<PredictionHistory<TestValue>>(entity)
         .unwrap();
-    assert_eq!(history.get_at_or_before(NetTick(0)), Some(&TestValue(2.0)));
+    assert_eq!(
+        history.get_at_or_before(NetTick::new(0)),
+        Some(&TestValue(2.0))
+    );
 }
 
 #[test]
 fn a_prediction_history_is_pruned_to_its_rollback_horizon() {
     let mut app = prediction_history_test_app(20, InputDelaySetup::balanced(), 100);
-    app.insert_resource(confirmed_through(NetTick(100)));
+    app.insert_resource(confirmed_through(NetTick::new(100)));
     app.add_systems(
         Update,
         (
@@ -130,13 +133,13 @@ fn a_prediction_history_is_pruned_to_its_rollback_horizon() {
     let history = || {
         let mut history = PredictionHistory::default();
         for tick in [80, 90, 95, 100] {
-            history.add(NetTick(tick), Some(TestValue(tick as f32)));
+            history.add(NetTick::new(tick), Some(TestValue(tick as f32)));
         }
         history
     };
     let mut confirmed_history = ConfirmedHistory::default();
     for tick in [80, 90, 95, 100] {
-        confirmed_history.insert_present(NetTick(tick), TestValue(tick as f32));
+        confirmed_history.insert_present(NetTick::new(tick), TestValue(tick as f32));
     }
     let entity = app
         .world_mut()
@@ -150,7 +153,7 @@ fn a_prediction_history_is_pruned_to_its_rollback_horizon() {
             .unwrap();
         history
             .iter()
-            .map(|state| (state.tick.0, state.value.0))
+            .map(|state| (state.tick.get(), state.value.0))
             .collect()
     };
 
@@ -188,11 +191,11 @@ fn confirmed_through(tick: NetTick) -> ConfirmedTickMap {
 fn confirmed_history_is_not_pruned_past_the_latest_confirmed_tick() {
     // Local tick 200, horizon 7, confirmed up to 100: the cut stops at 100, not 193.
     let mut app = prediction_history_test_app(20, InputDelaySetup::balanced(), 200);
-    app.insert_resource(confirmed_through(NetTick(100)));
+    app.insert_resource(confirmed_through(NetTick::new(100)));
     app.add_systems(Update, PredictionHistory::<TestValue>::prune_confirmed);
     let mut confirmed_history = ConfirmedHistory::default();
     for tick in [80, 90, 95, 100] {
-        confirmed_history.insert_present(NetTick(tick), TestValue(tick as f32));
+        confirmed_history.insert_present(NetTick::new(tick), TestValue(tick as f32));
     }
     let entity = app
         .world_mut()
@@ -225,30 +228,30 @@ fn confirmed_history_is_not_pruned_past_the_latest_confirmed_tick() {
             .unwrap();
         history.into_iter().map(|entry| entry.tick).collect()
     };
-    assert_eq!(ticks(&app), [NetTick(100)]);
+    assert_eq!(ticks(&app), [NetTick::new(100)]);
     // A late sample for 120 is then the newest state at 193.
     app.world_mut()
         .get_mut::<ConfirmedHistory<TestValue>>(entity)
         .unwrap()
-        .insert_present(NetTick(120), TestValue(120.0));
+        .insert_present(NetTick::new(120), TestValue(120.0));
     let history = app
         .world()
         .get::<ConfirmedHistory<TestValue>>(entity)
         .unwrap();
     assert_eq!(
         history
-            .get_state_at_or_before(NetTick(193))
+            .get_state_at_or_before(NetTick::new(193))
             .and_then(|state| state.value()),
         Some(&TestValue(120.0))
     );
-    assert_eq!(ticks(&app), [NetTick(100), NetTick(120)]);
+    assert_eq!(ticks(&app), [NetTick::new(100), NetTick::new(120)]);
 
     // No completed confirmed tick: nothing is pruned.
     let mut app = prediction_history_test_app(20, InputDelaySetup::balanced(), 200);
     app.insert_resource(ConfirmedTickMap::default());
     app.add_systems(Update, PredictionHistory::<TestValue>::prune_confirmed);
     let mut confirmed_history = ConfirmedHistory::default();
-    confirmed_history.insert_present(NetTick(80), TestValue(80.0));
+    confirmed_history.insert_present(NetTick::new(80), TestValue(80.0));
     let entity = app
         .world_mut()
         .spawn((
@@ -264,7 +267,7 @@ fn confirmed_history_is_not_pruned_past_the_latest_confirmed_tick() {
         .unwrap();
     assert_eq!(
         history.newest_present().map(|entry| entry.tick),
-        Some(NetTick(80))
+        Some(NetTick::new(80))
     );
 }
 
@@ -279,7 +282,7 @@ fn a_late_predicted_marker_backfills_a_confirmation_older_than_the_window() {
     for replicon_tick in 10..=12 {
         confirmed_ticks.bridge_record(
             RepliconTick::new(replicon_tick),
-            NetTick(replicon_tick * 10),
+            NetTick::new(replicon_tick * 10),
         );
     }
     world.insert_resource(confirmed_ticks);
@@ -295,7 +298,7 @@ fn a_late_predicted_marker_backfills_a_confirmation_older_than_the_window() {
     let history = world.get::<ConfirmedHistory<TestValue>>(entity).unwrap();
     assert_eq!(
         history.newest_present(),
-        Some(Ticked::new(NetTick(100), &TestValue(5.0)))
+        Some(Ticked::new(NetTick::new(100), &TestValue(5.0)))
     );
 }
 
@@ -322,14 +325,14 @@ fn a_late_predicted_marker_seeds_again_once_its_confirmation_resolves() {
 
     world
         .resource_mut::<ConfirmedTickMap>()
-        .bridge_record(RepliconTick::new(10), NetTick(100));
+        .bridge_record(RepliconTick::new(10), NetTick::new(100));
     world
         .run_system_once(PredictionHistory::<TestValue>::seed_unseeded)
         .unwrap();
     let history = world.get::<ConfirmedHistory<TestValue>>(entity).unwrap();
     assert_eq!(
         history.newest_present(),
-        Some(Ticked::new(NetTick(100), &TestValue(5.0)))
+        Some(Ticked::new(NetTick::new(100), &TestValue(5.0)))
     );
     assert_eq!(world.get::<TestValue>(entity), Some(&TestValue(5.0)));
     assert!(
@@ -342,7 +345,7 @@ fn a_late_predicted_marker_seeds_again_once_its_confirmation_resolves() {
 
 #[test]
 fn a_snap_to_the_confirmed_value_matches_the_typed_query() {
-    const TICK: NetTick = NetTick(10);
+    const TICK: NetTick = NetTick::new(10);
 
     let mut app = App::new();
     app.init_resource::<PredictionRegistry>();
@@ -359,7 +362,7 @@ fn a_snap_to_the_confirmed_value_matches_the_typed_query() {
     // The replay simulates the tick after `TICK`, which starts from the state at the end of
     // `TICK`.
     let mut timeline = LocalTimeline::default();
-    timeline.shift(TICK.0 as i32 + 1);
+    timeline.shift(TICK.get() as i32 + 1);
     app.insert_resource(timeline);
 
     let present_history = |value| {
@@ -951,8 +954,8 @@ fn a_history_follows_each_update_and_removal_in_and_out_of_a_rollback() {
 #[should_panic(expected = "a history is added to in tick order")]
 fn an_older_add_panics() {
     let mut history = PredictionHistory::<TestValue>::default();
-    history.add(NetTick(5), Some(TestValue(1.0)));
-    history.add(NetTick(4), Some(TestValue(2.0)));
+    history.add(NetTick::new(5), Some(TestValue(1.0)));
+    history.add(NetTick::new(4), Some(TestValue(2.0)));
 }
 
 /// With values at 1, 2 and 4 and a removal at 5, a lookup takes the newest entry at or before
@@ -961,13 +964,13 @@ fn an_older_add_panics() {
 #[test]
 fn a_history_reads_each_tick_from_the_newest_entry_at_or_before_it() {
     let mut history = PredictionHistory::<TestValue>::default();
-    history.add(NetTick(1), Some(TestValue(1.0)));
-    history.add(NetTick(2), Some(TestValue(2.0)));
-    history.add(NetTick(4), Some(TestValue(4.0)));
-    history.add(NetTick(5), None);
+    history.add(NetTick::new(1), Some(TestValue(1.0)));
+    history.add(NetTick::new(2), Some(TestValue(2.0)));
+    history.add(NetTick::new(4), Some(TestValue(4.0)));
+    history.add(NetTick::new(5), None);
 
     assert_eq!(
-        [0, 1, 2, 3, 4, 5].map(|tick| history.get_at_or_before(NetTick(tick)).cloned()),
+        [0, 1, 2, 3, 4, 5].map(|tick| history.get_at_or_before(NetTick::new(tick)).cloned()),
         [
             None,
             Some(TestValue(1.0)),
@@ -978,17 +981,17 @@ fn a_history_reads_each_tick_from_the_newest_entry_at_or_before_it() {
         ]
     );
     assert_eq!(
-        history.get_state_at_or_before(NetTick(6)),
+        history.get_state_at_or_before(NetTick::new(6)),
         Some(&HistoryState::Removed)
     );
 
-    history.clear_until_tick(NetTick(3));
+    history.clear_until_tick(NetTick::new(3));
     assert_eq!(
         history.states().map(Ticked::cloned).collect::<Vec<_>>(),
         [
-            Ticked::new(NetTick(3), HistoryState::Updated(TestValue(2.0))),
-            Ticked::new(NetTick(4), HistoryState::Updated(TestValue(4.0))),
-            Ticked::new(NetTick(5), HistoryState::Removed)
+            Ticked::new(NetTick::new(3), HistoryState::Updated(TestValue(2.0))),
+            Ticked::new(NetTick::new(4), HistoryState::Updated(TestValue(4.0))),
+            Ticked::new(NetTick::new(5), HistoryState::Removed)
         ]
     );
     assert_eq!(
@@ -996,6 +999,9 @@ fn a_history_reads_each_tick_from_the_newest_entry_at_or_before_it() {
             .iter()
             .map(|entry| (entry.tick, entry.value.clone()))
             .collect::<Vec<_>>(),
-        [(NetTick(3), TestValue(2.0)), (NetTick(4), TestValue(4.0))]
+        [
+            (NetTick::new(3), TestValue(2.0)),
+            (NetTick::new(4), TestValue(4.0))
+        ]
     );
 }

@@ -21,10 +21,6 @@ use crate::plain_establishment::PlainEstablishment;
 
 const MTU: NonZeroUsize = NonZeroUsize::new(1200).unwrap();
 
-fn at(millis: u64) -> Instant {
-    Instant::from_elapsed(Duration::from_millis(millis))
-}
-
 /// The handle of an IO of a test, which counts the wakes its pass is given, and whose signal a
 /// pass on a thread waits on.
 #[derive(Debug, Clone, Default)]
@@ -112,16 +108,26 @@ fn a_hold_leaves_the_host_work_while_it_has_news() {
         Box::new(PlainEstablishment::default()),
         EndpointSetup::default(),
     ));
-    runtime.start(at(0), 9);
-    assert!(runtime.hold(at(0), &mut pass, &mut ()).host_due);
+    runtime.start(Instant::from_millis(0), 9);
     assert!(
-        runtime.hold(at(0), &mut pass, &mut ()).host_due,
+        runtime
+            .hold(Instant::from_millis(0), &mut pass, &mut ())
+            .host_due
+    );
+    assert!(
+        runtime
+            .hold(Instant::from_millis(0), &mut pass, &mut ())
+            .host_due,
         "news the host has not taken are its work still"
     );
     let mut host = HostLinks::new(false);
-    runtime.frame_start(at(0), &mut host);
+    runtime.frame_start(Instant::from_millis(0), &mut host);
     assert!(host.get(1).unwrap().linked);
-    assert!(!runtime.hold(at(0), &mut pass, &mut ()).host_due);
+    assert!(
+        !runtime
+            .hold(Instant::from_millis(0), &mut pass, &mut ())
+            .host_due
+    );
 }
 
 /// One pass over a burst of 600 datagrams routes 120 of each hold's batch of 160, as a hold keeps
@@ -139,9 +145,9 @@ fn a_pass_reads_a_burst_in_bounded_batches() {
         Box::new(PlainEstablishment::default()),
         EndpointSetup::default(),
     ));
-    runtime.start(at(0), 9);
+    runtime.start(Instant::from_millis(0), 9);
     let mut clock = HoldClock::default();
-    runtime.pass_holding(at(0), &mut pass, &mut clock);
+    runtime.pass_holding(Instant::from_millis(0), &mut pass, &mut clock);
     assert_eq!(pass.io.reads, [160, 120, 120, 120, 80]);
     assert_eq!(clock.iter().count(), 5);
     assert_eq!(pass.io.sent, 600);
@@ -159,7 +165,7 @@ fn a_pass_reads_a_burst_in_bounded_batches() {
         EndpointSetup::default(),
     ));
     let mut clock = HoldClock::default();
-    runtime.pass_holding(at(0), &mut pass, &mut clock);
+    runtime.pass_holding(Instant::from_millis(0), &mut pass, &mut clock);
     let mut reads = vec![160];
     reads.extend([1; 140]);
     reads.extend([0; 159]);
@@ -279,8 +285,8 @@ impl Stepped {
 
     fn start(&mut self) {
         self.host.start();
-        self.runtime.start(at(0), CLIENT);
-        self.io_thread(at(0));
+        self.runtime.start(Instant::from_millis(0), CLIENT);
+        self.io_thread(Instant::from_millis(0));
     }
 
     /// The IO thread at `now`: a pass, where it does not sleep on.
@@ -357,22 +363,22 @@ fn a_stalled_host_keeps_its_link_while_its_pass_runs() {
         let [client, server] = Loopback::pair();
         let mut client = PlainHost::driven(client);
         let mut server = PlainHost::driven(server);
-        server.start(at(0));
-        client.start(at(0));
-        for now in (10..=50).step_by(10).map(at) {
+        server.start(Instant::from_millis(0));
+        client.start(Instant::from_millis(0));
+        for now in (10..=50).step_by(10).map(Instant::from_millis) {
             server.frame(now);
             client.frame(now);
         }
         assert!(client.link(CLIENT).unwrap().linked);
         assert_eq!(server.linked().collect::<Vec<u32>>(), [1]);
         if passes {
-            for now in (100..10_000).step_by(100).map(at) {
+            for now in (100..10_000).step_by(100).map(Instant::from_millis) {
                 server.pass(now);
                 client.pass(now);
             }
         }
-        server.frame(at(10_000));
-        client.frame(at(10_000));
+        server.frame(Instant::from_millis(10_000));
+        client.frame(Instant::from_millis(10_000));
         [
             client.link(CLIENT).unwrap().ended,
             server.link(1).unwrap().ended,
@@ -396,7 +402,7 @@ fn the_io_thread_wakes_the_host_and_sends_the_closes_as_it_ends() {
     let (runtime, pass) = EndpointRuntime::<Loopback, u32>::new(client);
     let runtime = Arc::new(runtime);
     let wake = Arc::new(Signal::default());
-    runtime.start(at(0), CLIENT);
+    runtime.start(Instant::from_millis(0), CLIENT);
     let origin = OsInstant::now();
     let worker = Worker::start(ThreadName::fixture("io"), {
         let runtime = Arc::clone(&runtime);

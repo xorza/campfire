@@ -8,13 +8,19 @@ use super::*;
 fn a_shift_of_the_local_timeline_moves_a_despawn_tick() {
     let mut world = World::new();
     world.add_observer(PredictionDespawned::shift_with_local_timeline);
-    let despawned = world.spawn(PredictionDespawned { tick: NetTick(5) }).id();
+    let despawned = world
+        .spawn(PredictionDespawned {
+            tick: NetTick::new(5),
+        })
+        .id();
 
     world.trigger(LocalTimelineShift { delta: 100 });
 
     assert_eq!(
         world.get::<PredictionDespawned>(despawned),
-        Some(&PredictionDespawned { tick: NetTick(105) })
+        Some(&PredictionDespawned {
+            tick: NetTick::new(105)
+        })
     );
 }
 
@@ -29,15 +35,21 @@ fn a_rollback_undoes_only_the_despawns_it_replays_or_the_server_overrides() {
             .spawn((
                 LocallyPredicted::Protected { ticks: 0 },
                 PredictionDespawned {
-                    tick: NetTick(tick),
+                    tick: NetTick::new(tick),
                 },
             ))
             .id()
     });
     let server_held = world
-        .spawn((Predicted, Remote, PredictionDespawned { tick: NetTick(9) }))
+        .spawn((
+            Predicted,
+            Remote,
+            PredictionDespawned {
+                tick: NetTick::new(9),
+            },
+        ))
         .id();
-    world.insert_resource(Rollback::within(NetTick(10), NetTick(20), 16).unwrap());
+    world.insert_resource(Rollback::within(NetTick::new(10), NetTick::new(20), 16).unwrap());
 
     world
         .run_system_once(PredictionDespawned::undo_for_rollback)
@@ -75,12 +87,12 @@ fn a_local_despawn_ends_once_it_leaves_the_rollback_window() {
             ))
             .id()
     };
-    let gone = despawned_at(NetTick(100 - window - 1));
-    let kept = despawned_at(NetTick(100 - window));
+    let gone = despawned_at(NetTick::new(100 - window - 1));
+    let kept = despawned_at(NetTick::new(100 - window));
     // Past the window too, a locally predicted entity the server holds, or a pre-spawn, waits
     // for confirmed replication.
-    let held = despawned_at(NetTick(100 - window - 1));
-    let pre_spawned = despawned_at(NetTick(100 - window - 1));
+    let held = despawned_at(NetTick::new(100 - window - 1));
+    let pre_spawned = despawned_at(NetTick::new(100 - window - 1));
     world.entity_mut(held).insert(Predicted);
     world.entity_mut(pre_spawned).insert(PreSpawned::new(1));
 

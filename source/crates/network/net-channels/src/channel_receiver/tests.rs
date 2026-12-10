@@ -1,5 +1,4 @@
 use core::ops::{Deref, DerefMut};
-use core::time::Duration;
 
 use super::*;
 use crate::fixtures::LoneChannel;
@@ -50,7 +49,7 @@ impl Receiving {
 
     /// Starts a frame at `millis`.
     fn update(&mut self, millis: u64) {
-        let now = Instant::from_elapsed(Duration::from_millis(millis));
+        let now = Instant::from_millis(millis);
         self.channel.update(now, &mut self.budget);
     }
 
@@ -63,7 +62,7 @@ impl Receiving {
 fn message(id: Option<u16>, tick: u32, bytes: &'static [u8]) -> Part {
     Part::Single(
         SingleBody::new(id.map(MessageId), Bytes::from_static(bytes)),
-        NetTick(tick),
+        NetTick::new(tick),
     )
 }
 
@@ -168,7 +167,7 @@ fn a_message_far_past_the_gap_holds_its_entry_and_a_copy_of_its_bytes() {
     let far = |id| {
         Part::Single(
             SingleBody::new(Some(MessageId(id)), packet.slice(10..14)),
-            NetTick(0),
+            NetTick::new(0),
         )
     };
     receive(&mut channel, far(16_383)).unwrap();
@@ -332,7 +331,7 @@ fn fragments(id: u16) -> [Part; 2] {
         FragmentedMessage::split(MessageId(id), bytes, FRAGMENT_LEN).fragment_body(),
     )
     .unwrap();
-    [first, second].map(|fragment| Part::Fragment(fragment, NetTick(u32::from(id))))
+    [first, second].map(|fragment| Part::Fragment(fragment, NetTick::new(u32::from(id))))
 }
 
 /// In both sequenced modes, message 2 supersedes the half-received message 1, whose partial is

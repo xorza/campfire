@@ -53,7 +53,10 @@ fn half_of_21_hz_runs_21_ticks_in_2_seconds() {
         app.world().resource::<Time<Virtual>>().elapsed(),
         core::time::Duration::from_secs(2)
     );
-    assert_eq!(app.world().resource::<LocalTimeline>().tick(), NetTick(21));
+    assert_eq!(
+        app.world().resource::<LocalTimeline>().tick(),
+        NetTick::new(21)
+    );
 }
 
 #[derive(Resource, Default)]
@@ -87,10 +90,10 @@ fn the_simulated_tick_is_the_one_fixed_main_runs() {
     assert_eq!(
         app.world().resource::<Seen>().0,
         [
-            Some(NetTick(1)),
-            Some(NetTick(1)),
-            Some(NetTick(2)),
-            Some(NetTick(2))
+            Some(NetTick::new(1)),
+            Some(NetTick::new(1)),
+            Some(NetTick::new(2)),
+            Some(NetTick::new(2))
         ]
     );
 }

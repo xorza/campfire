@@ -48,8 +48,8 @@ impl RollbackReplay {
         trace!(
             target: "campfire_net_debug::prediction",
             kind = "rollback_start",
-            local_tick = current_tick.0,
-            rollback_tick = rollback_start_tick.0,
+            local_tick = current_tick.get(),
+            rollback_tick = rollback_start_tick.get(),
             rollback_ticks,
             "starting rollback"
         );
@@ -76,14 +76,14 @@ impl RollbackReplay {
         // resource, as `bevy_time::fixed::run_fixed_main_schedule()` runs it.
         for i in 0..rollback_ticks {
             // A run of the fixed schedule starts by incrementing the tick.
-            let rollback_tick = rollback_start_tick + i + 1;
+            let rollback_tick = rollback_start_tick.offset(i) + 1;
             let _span = debug_span!("rollback", tick = ?rollback_tick).entered();
             debug!(?rollback_tick, "rollback");
             trace!(
                 target: "campfire_net_debug::prediction",
                 kind = "rollback_tick",
-                local_tick = rollback_tick.0,
-                rollback_tick = rollback_tick.0,
+                local_tick = rollback_tick.get(),
+                rollback_tick = rollback_tick.get(),
                 rollback_iteration = i,
                 rollback_ticks,
                 "running rollback tick"
@@ -120,8 +120,8 @@ impl RollbackReplay {
         trace!(
             target: "campfire_net_debug::prediction",
             kind = "rollback_finish",
-            local_tick = current_tick.0,
-            rollback_tick = rollback_start_tick.0,
+            local_tick = current_tick.get(),
+            rollback_tick = rollback_start_tick.get(),
             rollback_ticks,
             "finished rollback"
         );
@@ -143,7 +143,7 @@ impl RollbackReplay {
         trace!(
             target: "campfire_net_debug::prediction",
             kind = "rollback_end",
-            rollback_tick = rollback.tick().0,
+            rollback_tick = rollback.tick().get(),
             "ending rollback"
         );
         commands.remove_resource::<Rollback>();

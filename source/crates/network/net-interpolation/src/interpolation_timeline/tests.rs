@@ -10,7 +10,7 @@ use crate::interpolation_setup::InterpolationSetup;
 const RATE: TickRate = TickRate::hertz(NonZeroU32::new(100).unwrap());
 
 fn tick(tick: u32) -> TickInstant {
-    TickInstant::from(NetTick(tick))
+    TickInstant::from(NetTick::new(tick))
 }
 
 fn instant(text: &str) -> TickInstant {

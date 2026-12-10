@@ -176,7 +176,9 @@ fn a_prediction_despawn_disables_where_the_app_predicts() {
 
     assert_eq!(
         world.get::<PredictionDespawned>(entity),
-        Some(&PredictionDespawned { tick: NetTick(7) })
+        Some(&PredictionDespawned {
+            tick: NetTick::new(7)
+        })
     );
     // Outside `FixedMain`, which no replay runs, an entity this end alone predicts goes at once,
     // as no rollback must bring it back.

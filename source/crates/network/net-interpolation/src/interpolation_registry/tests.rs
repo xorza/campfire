@@ -95,7 +95,7 @@ fn sample_for_rule(
 }
 
 fn setup_interpolation_diff_app() -> (App, FnsId) {
-    let mut app = DelayedApp::at(NetTick(0)).build();
+    let mut app = DelayedApp::at(NetTick::new(0)).build();
     app.register_component::<CompRepliconDiff>()
         .replicate_diff()
         .interpolate(InterpolationRule::history_only());
@@ -113,16 +113,18 @@ fn setup_interpolation_diff_app() -> (App, FnsId) {
 
 #[test]
 fn a_diff_interpolation_applies_its_registered_sampler() {
-    let mut app = DelayedApp::at(NetTick(0)).build();
+    let mut app = DelayedApp::at(NetTick::new(0)).build();
     app.register_component::<CompRepliconDiff>()
         .replicate_diff()
         .interpolate(InterpolationRule::with(diff_lerp));
-    app.insert_resource(InterpolationTimeline::at(TickInstant::from(NetTick(15))));
+    app.insert_resource(InterpolationTimeline::at(TickInstant::from(NetTick::new(
+        15,
+    ))));
     app.finish();
 
     let mut history = ConfirmedHistory::<CompRepliconDiff>::default();
-    history.insert_present(NetTick(10), CompRepliconDiff(0));
-    history.insert_present(NetTick(20), CompRepliconDiff(10));
+    history.insert_present(NetTick::new(10), CompRepliconDiff(0));
+    history.insert_present(NetTick::new(20), CompRepliconDiff(10));
     let entity = app
         .world_mut()
         .spawn((Interpolated, CompRepliconDiff(99), history))
@@ -141,7 +143,7 @@ fn a_diff_interpolation_applies_its_registered_sampler() {
 /// Interpolation marker setup can be registered before replication metadata.
 #[test]
 fn the_marker_fns_can_come_before_the_replication_registration() {
-    let mut app = DelayedApp::at(NetTick(0)).build();
+    let mut app = DelayedApp::at(NetTick::new(0)).build();
 
     app.register_interpolation_rule::<TestComp, ()>(InterpolationRule::with(lerp));
     app.register_component::<TestComp>().replicate();
@@ -167,15 +169,15 @@ fn a_sealed_registry_refuses_a_rule() {
 #[test]
 fn a_sample_past_the_end_takes_the_newest_value() {
     let mut history = ConfirmedHistory::<TestComp>::default();
-    history.insert_present(NetTick(10), TestComp(0.0));
-    history.insert_present(NetTick(20), TestComp(10.0));
+    history.insert_present(NetTick::new(10), TestComp(0.0));
+    history.insert_present(NetTick::new(20), TestComp(10.0));
 
     assert_eq!(
-        sample_for_rule(&history, NetTick(30), 0.0),
+        sample_for_rule(&history, NetTick::new(30), 0.0),
         Some(HistoryState::Updated(TestComp(10.0)))
     );
     assert_eq!(
-        sample_for_rule(&history, NetTick(20), 0.5),
+        sample_for_rule(&history, NetTick::new(20), 0.5),
         Some(HistoryState::Updated(TestComp(10.0)))
     );
 }
@@ -183,22 +185,22 @@ fn a_sample_past_the_end_takes_the_newest_value() {
 #[test]
 fn a_sample_of_one_keyframe_takes_its_value() {
     let mut history = ConfirmedHistory::<TestComp>::default();
-    history.insert_present(NetTick(10), TestComp(42.0));
+    history.insert_present(NetTick::new(10), TestComp(42.0));
 
-    assert_eq!(sample_for_rule(&history, NetTick(5), 0.0), None);
+    assert_eq!(sample_for_rule(&history, NetTick::new(5), 0.0), None);
     assert_eq!(
-        sample_for_rule(&history, NetTick(10), 0.0),
+        sample_for_rule(&history, NetTick::new(10), 0.0),
         Some(HistoryState::Updated(TestComp(42.0)))
     );
     assert_eq!(
-        sample_for_rule(&history, NetTick(50), 0.5),
+        sample_for_rule(&history, NetTick::new(50), 0.5),
         Some(HistoryState::Updated(TestComp(42.0)))
     );
 }
 
 #[test]
 fn a_later_interpolated_marker_inserts_the_history_of_a_replicated_component() {
-    let mut app = DelayedApp::at(NetTick(0)).build();
+    let mut app = DelayedApp::at(NetTick::new(0)).build();
     app.register_component::<TestComp>()
         .replicate()
         .interpolate(InterpolationRule::history_only());
@@ -207,7 +209,7 @@ fn a_later_interpolated_marker_inserts_the_history_of_a_replicated_component() {
     let replicon_tick = RepliconTick::new(11);
     app.world_mut()
         .resource_mut::<ConfirmedTickMap>()
-        .bridge_record(replicon_tick, NetTick(42));
+        .bridge_record(replicon_tick, NetTick::new(42));
 
     let entity = app
         .world_mut()
@@ -232,7 +234,7 @@ fn a_later_interpolated_marker_inserts_the_history_of_a_replicated_component() {
         history
             .start_present()
             .map(|entry| (entry.tick, entry.value.clone())),
-        Some((NetTick(42), TestComp(2.0)))
+        Some((NetTick::new(42), TestComp(2.0)))
     );
     assert!(
         !app.world().entity(entity).contains::<TestComp>(),
@@ -243,7 +245,7 @@ fn a_later_interpolated_marker_inserts_the_history_of_a_replicated_component() {
 /// A winning disabled rule prevents lower-rule history initialization.
 #[test]
 fn a_winning_disabled_rule_initializes_no_lower_rule_history() {
-    let mut app = DelayedApp::at(NetTick(0)).build();
+    let mut app = DelayedApp::at(NetTick::new(0)).build();
     app.register_component::<TestComp>()
         .replicate()
         .interpolate(InterpolationRule::with(lerp));
@@ -424,7 +426,7 @@ fn a_diff_interpolation_buffers_a_newer_diff_until_its_older_base_arrives() {
         let history = entity_ref
             .get::<ConfirmedHistory<CompRepliconDiff>>()
             .unwrap();
-        assert!(history.get_state_at(NetTick(5)).is_none());
+        assert!(history.get_state_at(NetTick::new(5)).is_none());
     }
 
     let tick3 = record_confirmed_tick(&mut app, 3);
@@ -438,13 +440,13 @@ fn a_diff_interpolation_buffers_a_newer_diff_until_its_older_base_arrives() {
         .unwrap();
     assert_eq!(
         history
-            .get_state_at(NetTick(3))
+            .get_state_at(NetTick::new(3))
             .and_then(HistoryState::value),
         Some(&CompRepliconDiff(3))
     );
     assert_eq!(
         history
-            .get_state_at(NetTick(5))
+            .get_state_at(NetTick::new(5))
             .and_then(HistoryState::value),
         Some(&CompRepliconDiff(5))
     );
@@ -458,7 +460,7 @@ fn a_filtered_rule_wins_over_the_default_rule_registered_before_it() {
     #[derive(Component)]
     struct Filtered;
 
-    let mut app = DelayedApp::at(NetTick(0)).build();
+    let mut app = DelayedApp::at(NetTick::new(0)).build();
     app.register_component::<TestComp>()
         .replicate()
         .interpolate(InterpolationRule::with(lerp));
@@ -484,7 +486,7 @@ fn a_filtered_rule_wins_over_the_default_rule_registered_before_it() {
 /// own registration recorded, which the bundle's generic code cannot name.
 #[test]
 fn a_diff_bundle_member_writes_history_from_diffs() {
-    let mut app = DelayedApp::at(NetTick(0)).build();
+    let mut app = DelayedApp::at(NetTick::new(0)).build();
     app.register_component::<TestComp>().replicate();
     app.register_component::<CompRepliconDiff>()
         .replicate_diff()
@@ -519,14 +521,14 @@ fn a_diff_bundle_member_writes_history_from_diffs() {
         .unwrap();
     assert_eq!(
         history
-            .get_state_at(NetTick(0))
+            .get_state_at(NetTick::new(0))
             .and_then(HistoryState::value),
         Some(&CompRepliconDiff(7))
     );
     // Diffs 1 and 2 follow snapshot 0, and each replaces the value: 9 at tick 3.
     assert_eq!(
         history
-            .get_state_at(NetTick(3))
+            .get_state_at(NetTick::new(3))
             .and_then(HistoryState::value),
         Some(&CompRepliconDiff(9))
     );
@@ -535,7 +537,7 @@ fn a_diff_bundle_member_writes_history_from_diffs() {
 #[test]
 #[should_panic(expected = "replicates as diffs and takes part in an interpolation rule")]
 fn a_diff_bundle_member_without_a_recorded_mode_panics() {
-    let mut app = DelayedApp::at(NetTick(0)).build();
+    let mut app = DelayedApp::at(NetTick::new(0)).build();
     app.register_component::<TestComp>().replicate();
     app.register_component::<CompRepliconDiff>()
         .replicate_diff();
@@ -548,7 +550,7 @@ fn a_diff_bundle_member_without_a_recorded_mode_panics() {
 #[test]
 #[should_panic(expected = "which no network replicates")]
 fn a_history_rule_on_an_unreplicated_component_panics() {
-    let mut app = DelayedApp::at(NetTick(0)).build();
+    let mut app = DelayedApp::at(NetTick::new(0)).build();
     app.register_interpolation_rule::<TestComp2, ()>(InterpolationRule::history_only());
     app.finish();
 }
@@ -556,7 +558,7 @@ fn a_history_rule_on_an_unreplicated_component_panics() {
 #[test]
 #[should_panic(expected = "registers for interpolation in two modes")]
 fn a_component_interpolates_one_way() {
-    let mut app = DelayedApp::at(NetTick(0)).build();
+    let mut app = DelayedApp::at(NetTick::new(0)).build();
     app.register_component::<CompRepliconDiff>()
         .replicate_diff()
         .interpolate_in_rules();
@@ -569,7 +571,7 @@ fn a_component_interpolates_one_way() {
     expected = "the interpolation registry takes a registration after its plugin finished"
 )]
 fn a_rule_after_the_app_finishes_panics() {
-    let mut app = DelayedApp::at(NetTick(0)).build();
+    let mut app = DelayedApp::at(NetTick::new(0)).build();
     app.finish();
     app.register_interpolation_rule::<TestComp2, ()>(InterpolationRule::disabled());
 }
@@ -685,7 +687,7 @@ fn a_diff_interpolation_records_its_confirmed_history_from_replicon_diffs() {
 #[test]
 #[should_panic(expected = "TestComp takes no priority")]
 fn a_default_rule_with_a_priority_panics() {
-    let mut app = DelayedApp::at(NetTick(0)).build();
+    let mut app = DelayedApp::at(NetTick::new(0)).build();
     app.register_component::<TestComp>()
         .replicate()
         .interpolate(InterpolationRule::with(lerp).priority(3));

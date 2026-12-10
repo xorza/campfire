@@ -2,11 +2,12 @@
 use core::num::{NonZeroU64, NonZeroU128};
 use core::time::Duration;
 
-use campfire_math::{Num, SplitMix64};
+use campfire_math::SplitMix64;
 use campfire_net_core::Instant;
 
 use crate::link_model::LinkModel;
 use crate::loss_state::LossState;
+use crate::probability::Probability;
 use crate::stream_seed::StreamSeed;
 
 /// When the model delivers one packet, and when its duplicate arrives, if it has one.
@@ -53,23 +54,24 @@ impl LinkModelRun {
             LossState::Good => (model.good_loss, model.good_to_bad),
             LossState::Bad => (model.bad_loss, model.bad_to_good),
         };
-        if self.rng.chance(transition) {
+        if self.rng.chance(transition.get()) {
             self.loss_state = match self.loss_state {
                 LossState::Good => LossState::Bad,
                 LossState::Bad => LossState::Good,
             };
         }
-        if self.rng.chance(loss) {
+        if self.rng.chance(loss.get()) {
             return None;
         }
         let departure = self.depart(model, bytes, now)?;
-        let reordered = model.reorder > Num::ZERO && self.rng.chance(model.reorder);
+        let reordered = model.reorder > Probability::NEVER && self.rng.chance(model.reorder.get());
         let at = if reordered {
             departure
         } else {
             departure + self.delay(model)
         };
-        let duplicated = model.duplicate > Num::ZERO && self.rng.chance(model.duplicate);
+        let duplicated =
+            model.duplicate > Probability::NEVER && self.rng.chance(model.duplicate.get());
         let copy_at = if duplicated {
             self.depart(model, bytes, now)
                 .map(|departure| departure + self.delay(model))

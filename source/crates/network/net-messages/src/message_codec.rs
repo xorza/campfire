@@ -150,7 +150,7 @@ mod tests {
     fn values_encode_through_codec_and_decode_only_from_their_one_encoding() {
         // "ab", then 300, the varint 0xAC 0x02, as a packet carries two messages one after
         // another.
-        let mut writer = Writer::with_capacity(8);
+        let mut writer = Writer::default();
         message_codec::write("ab", &mut writer);
         message_codec::write(&300_u32, &mut writer);
         let written = writer.take_written();

@@ -1,4 +1,4 @@
-use campfire_math::Num;
+use crate::probability::Probability;
 
 use super::*;
 use crate::link_model::LinkModel;
@@ -225,7 +225,7 @@ fn a_read_over_many_ends_bounds_them_together() {
 #[test]
 fn a_duplicated_packet_arrives_twice() {
     let harness = Harness::new(DuplexModel::symmetric(
-        LinkModel::perfect().with_duplicate(Num::ONE),
+        LinkModel::perfect().with_duplicate(Probability::ALWAYS),
     ));
     harness.send_from_client(Bytes::from_static(b"a"));
     assert_eq!(
@@ -251,7 +251,8 @@ fn the_edge_preset_sends_at_its_rate_after_its_latency() {
 fn counts_follow_each_packets_fate() {
     const MTU: usize = 1_200;
     let harness = Harness::new(
-        DuplexModel::symmetric(LinkModel::perfect().with_duplicate(Num::ONE)).with_mtu(MTU),
+        DuplexModel::symmetric(LinkModel::perfect().with_duplicate(Probability::ALWAYS))
+            .with_mtu(MTU),
     );
     harness.send_from_client(Bytes::from_static(b"a"));
     harness.send_from_client(Bytes::from(vec![0_u8; MTU + 1]));

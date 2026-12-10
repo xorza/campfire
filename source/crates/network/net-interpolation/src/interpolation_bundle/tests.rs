@@ -32,10 +32,10 @@ fn history(entries: &[(u32, Entry)]) -> ConfirmedHistory<Value> {
     let mut history = ConfirmedHistory::default();
     for &(tick, entry) in entries {
         match entry {
-            Entry::Present(value) => history.insert_present(NetTick(tick), Value(value)),
-            Entry::Removed => history.insert_removed(NetTick(tick)),
+            Entry::Present(value) => history.insert_present(NetTick::new(tick), Value(value)),
+            Entry::Removed => history.insert_removed(NetTick::new(tick)),
             Entry::Unchanged => {
-                assert!(history.add_unchanged(NetTick(tick)));
+                assert!(history.add_unchanged(NetTick::new(tick)));
             }
         }
     }
@@ -78,8 +78,8 @@ fn a_bundle_brackets_each_shape_of_its_histories() {
             interpolation_tick: 17,
             expected: Some(SampledBracket {
                 bracket: PresentHistoryBracket {
-                    start_tick: NetTick(15),
-                    end_tick: Some(NetTick(20)),
+                    start_tick: NetTick::new(15),
+                    end_tick: Some(NetTick::new(20)),
                 },
                 start: (Value(1.0), Value(10.0)),
                 end: Some((Value(1.0), Value(20.0))),
@@ -92,8 +92,8 @@ fn a_bundle_brackets_each_shape_of_its_histories() {
             interpolation_tick: 15,
             expected: Some(SampledBracket {
                 bracket: PresentHistoryBracket {
-                    start_tick: NetTick(10),
-                    end_tick: Some(NetTick(20)),
+                    start_tick: NetTick::new(10),
+                    end_tick: Some(NetTick::new(20)),
                 },
                 start: (Value(0.0), Value(7.0)),
                 end: Some((Value(10.0), Value(7.0))),
@@ -106,8 +106,8 @@ fn a_bundle_brackets_each_shape_of_its_histories() {
             interpolation_tick: 15,
             expected: Some(SampledBracket {
                 bracket: PresentHistoryBracket {
-                    start_tick: NetTick(10),
-                    end_tick: Some(NetTick(20)),
+                    start_tick: NetTick::new(10),
+                    end_tick: Some(NetTick::new(20)),
                 },
                 start: (Value(0.0), Value(3.0)),
                 end: Some((Value(10.0), Value(3.0))),
@@ -120,7 +120,7 @@ fn a_bundle_brackets_each_shape_of_its_histories() {
             interpolation_tick: 15,
             expected: Some(SampledBracket {
                 bracket: PresentHistoryBracket {
-                    start_tick: NetTick(10),
+                    start_tick: NetTick::new(10),
                     end_tick: None,
                 },
                 start: (Value(2.0), Value(4.0)),
@@ -145,8 +145,8 @@ fn a_bundle_brackets_each_shape_of_its_histories() {
             interpolation_tick: 20,
             expected: Some(SampledBracket {
                 bracket: PresentHistoryBracket {
-                    start_tick: NetTick(20),
-                    end_tick: Some(NetTick(30)),
+                    start_tick: NetTick::new(20),
+                    end_tick: Some(NetTick::new(30)),
                 },
                 start: (Value(0.0), Value(4.0)),
                 end: Some((Value(20.0), Value(8.0))),
@@ -163,8 +163,8 @@ fn a_bundle_brackets_each_shape_of_its_histories() {
             interpolation_tick: 12,
             expected: Some(SampledBracket {
                 bracket: PresentHistoryBracket {
-                    start_tick: NetTick(10),
-                    end_tick: Some(NetTick(15)),
+                    start_tick: NetTick::new(10),
+                    end_tick: Some(NetTick::new(15)),
                 },
                 start: (Value(3.0), Value(0.0)),
                 end: Some((Value(3.0), Value(10.0))),
@@ -177,7 +177,7 @@ fn a_bundle_brackets_each_shape_of_its_histories() {
             sample_pair(
                 &history(case.first),
                 &history(case.second),
-                NetTick(case.interpolation_tick),
+                NetTick::new(case.interpolation_tick),
             ),
             case.expected,
             "{}",

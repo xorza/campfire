@@ -530,13 +530,13 @@ impl<S: StackLayer> Stepper<S> {
     ) -> R {
         let out = Arc::new(Mutex::new(None));
         let sink = Arc::clone(&out);
-        self.clients[client]
+        let mut fixed_run = self.clients[client]
             .app
-            .world()
-            .resource::<FixedRun>()
-            .set(Box::new(move |world: &mut World| {
-                *sink.lock().unwrap() = Some(run(world));
-            }));
+            .world_mut()
+            .resource_mut::<FixedRun>();
+        fixed_run.set(Box::new(move |world: &mut World| {
+            *sink.lock().unwrap() = Some(run(world));
+        }));
         self.frame_step(1);
         out.lock()
             .unwrap()
@@ -563,8 +563,8 @@ impl<S: StackLayer> Stepper<S> {
     /// as the sim changes its state in its tick, so the tick's systems read the change, which one
     /// made between ticks may never reach. The frames that follow run it; none runs here.
     pub fn server_fixed_update(&mut self, run: impl FnOnce(&mut World) + Send + 'static) {
-        let world = self.server_world();
-        world.resource::<FixedRun>().set(Box::new(run));
+        let world = self.server_world_mut();
+        world.resource_mut::<FixedRun>().set(Box::new(run));
     }
 
     fn update(&mut self, app: AppId) {

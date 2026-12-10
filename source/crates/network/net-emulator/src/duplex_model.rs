@@ -1,8 +1,7 @@
 use core::time::Duration;
 
-use campfire_math::Num;
-
-use crate::link_model::{LinkModel, per_mille};
+use crate::link_model::LinkModel;
+use crate::probability::Probability;
 use crate::rate_limit::RateLimit;
 
 /// The models of both directions of an `EmulatedIo` link (11-net-stack/testing.md, Presets are
@@ -40,7 +39,7 @@ impl DuplexModel {
         Self::preset(
             OneWay::new(6_250_000, 65),
             OneWay::new(6_250_000, 50),
-            Num::ZERO,
+            Probability::NEVER,
         )
     }
 
@@ -49,7 +48,7 @@ impl DuplexModel {
         Self::preset(
             OneWay::new(25_000, 440),
             OneWay::new(30_000, 400),
-            Num::ZERO,
+            Probability::NEVER,
         )
     }
 
@@ -58,11 +57,11 @@ impl DuplexModel {
         Self::preset(
             OneWay::new(125_000, 500),
             OneWay::new(125_000, 500),
-            per_mille(100),
+            Probability::per_mille(100),
         )
     }
 
-    fn preset(up: OneWay, down: OneWay, loss: Num) -> Self {
+    fn preset(up: OneWay, down: OneWay, loss: Probability) -> Self {
         let one_way = |direction: OneWay| {
             LinkModel::perfect()
                 .with_latency(Duration::from_millis(direction.millis))

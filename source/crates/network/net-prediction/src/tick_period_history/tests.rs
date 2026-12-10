@@ -13,7 +13,7 @@ fn history_and_time() -> (TickPeriodHistory, Time<Fixed>) {
         let period = if tick <= 5 { MS_10 } else { MS_20 };
         time.set_timestep(period);
         time.advance_by(period);
-        history.record(NetTick(tick), time.delta());
+        history.record(NetTick::new(tick), time.delta());
     }
     (history, time)
 }
@@ -23,15 +23,15 @@ fn history_and_time() -> (TickPeriodHistory, Time<Fixed>) {
 #[test]
 fn record_keeps_the_changes() {
     let (mut history, _) = history_and_time();
-    history.record(NetTick(3), MS_10);
+    history.record(NetTick::new(3), MS_10);
 
     assert!(history.periods.iter().eq([
-        Ticked::new(NetTick(1), &MS_10),
-        Ticked::new(NetTick(6), &MS_20)
+        Ticked::new(NetTick::new(1), &MS_10),
+        Ticked::new(NetTick::new(6), &MS_20)
     ]));
-    assert_eq!(history.period(NetTick(0)), None);
-    assert_eq!(history.period(NetTick(5)), Some(MS_10));
-    assert_eq!(history.period(NetTick(6)), Some(MS_20));
+    assert_eq!(history.period(NetTick::new(0)), None);
+    assert_eq!(history.period(NetTick::new(5)), Some(MS_10));
+    assert_eq!(history.period(NetTick::new(6)), Some(MS_20));
 }
 
 /// The time at the end of tick 8 is 5 · 10 + 3 · 20 = 110 ms. A rewind to the end of tick 4
@@ -42,12 +42,14 @@ fn rewind_takes_each_tick_at_its_own_period() {
     let (history, now) = history_and_time();
     assert_eq!(now.elapsed(), Duration::from_millis(110));
 
-    let rewound = history.rewind(&now, NetTick(4), NetTick(8));
+    let rewound = history.rewind(&now, NetTick::new(4), NetTick::new(8));
 
     assert_eq!(rewound.elapsed(), Duration::from_millis(40));
     assert_eq!(rewound.timestep(), MS_20);
     assert_eq!(
-        history.rewind(&now, NetTick(8), NetTick(8)).elapsed(),
+        history
+            .rewind(&now, NetTick::new(8), NetTick::new(8))
+            .elapsed(),
         Duration::from_millis(110)
     );
 }
@@ -59,18 +61,18 @@ fn rewind_takes_each_tick_at_its_own_period() {
 fn rewind_takes_a_tick_with_no_period_at_the_timestep_of_now() {
     let mut history = TickPeriodHistory::default();
     for tick in 6..=8 {
-        history.record(NetTick(tick), MS_20);
+        history.record(NetTick::new(tick), MS_20);
     }
     let mut now = Time::<Fixed>::from_duration(MS_20);
     now.advance_to(Duration::from_millis(110));
-    assert_eq!(history.period_or(NetTick(5), MS_10), MS_10);
-    assert_eq!(history.period_or(NetTick(6), MS_10), MS_20);
+    assert_eq!(history.period_or(NetTick::new(5), MS_10), MS_10);
+    assert_eq!(history.period_or(NetTick::new(6), MS_10), MS_20);
 
-    let rewound = history.rewind(&now, NetTick(3), NetTick(8));
+    let rewound = history.rewind(&now, NetTick::new(3), NetTick::new(8));
 
     assert_eq!(rewound.elapsed(), Duration::from_millis(10));
     let replayed: Duration = (4..=8)
-        .map(|tick| history.period_or(NetTick(tick), now.timestep()))
+        .map(|tick| history.period_or(NetTick::new(tick), now.timestep()))
         .sum();
     assert_eq!(rewound.elapsed() + replayed, now.elapsed());
 }
@@ -80,23 +82,28 @@ fn rewind_takes_a_tick_with_no_period_at_the_timestep_of_now() {
 #[test]
 fn forget_and_shift_keep_what_the_window_reads() {
     let (mut history, _) = history_and_time();
-    history.forget_before(NetTick(5));
+    history.forget_before(NetTick::new(5));
     assert!(history.periods.iter().eq([
-        Ticked::new(NetTick(1), &MS_10),
-        Ticked::new(NetTick(6), &MS_20)
+        Ticked::new(NetTick::new(1), &MS_10),
+        Ticked::new(NetTick::new(6), &MS_20)
     ]));
-    history.forget_before(NetTick(6));
-    assert!(history.periods.iter().eq([Ticked::new(NetTick(6), &MS_20)]));
+    history.forget_before(NetTick::new(6));
+    assert!(
+        history
+            .periods
+            .iter()
+            .eq([Ticked::new(NetTick::new(6), &MS_20)])
+    );
 
     let (mut history, _) = history_and_time();
     history.shift(3);
     assert!(history.periods.iter().eq([
-        Ticked::new(NetTick(4), &MS_10),
-        Ticked::new(NetTick(9), &MS_20)
+        Ticked::new(NetTick::new(4), &MS_10),
+        Ticked::new(NetTick::new(9), &MS_20)
     ]));
     history.shift(-8);
     assert!(history.periods.iter().eq([
-        Ticked::new(NetTick(0), &MS_10),
-        Ticked::new(NetTick(1), &MS_20)
+        Ticked::new(NetTick::new(0), &MS_10),
+        Ticked::new(NetTick::new(1), &MS_20)
     ]));
 }

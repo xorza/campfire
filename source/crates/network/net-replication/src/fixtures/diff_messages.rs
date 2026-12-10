@@ -45,7 +45,7 @@ pub fn record_confirmed_tick(app: &mut App, tick: u32) -> RepliconTick {
     let replicon_tick = RepliconTick::new(tick);
     app.world_mut()
         .resource_mut::<ConfirmedTickMap>()
-        .record(replicon_tick, NetTick(tick));
+        .record(replicon_tick, NetTick::new(tick));
     replicon_tick
 }
 

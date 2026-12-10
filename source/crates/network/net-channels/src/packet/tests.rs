@@ -57,12 +57,12 @@ fn the_fragment_len_counts_its_own_encoding_and_is_the_largest() {
 
     let fragment_len = fragment_len_for_max_payload(DEFAULT_MAX_PAYLOAD).unwrap();
     let packet_len =
-        FIXED_FRAGMENT_PACKET_BYTES + VarInt::new(fragment_len as u64).encoded_len() + fragment_len;
+        FIXED_FRAGMENT_PACKET_BYTES + VarInt::of_len(fragment_len).encoded_len() + fragment_len;
     assert!(packet_len <= DEFAULT_MAX_PAYLOAD);
 
     let next_fragment_len = fragment_len + 1;
     let next_packet_len = FIXED_FRAGMENT_PACKET_BYTES
-        + VarInt::new(next_fragment_len as u64).encoded_len()
+        + VarInt::of_len(next_fragment_len).encoded_len()
         + next_fragment_len;
     assert!(next_packet_len > DEFAULT_MAX_PAYLOAD);
 }

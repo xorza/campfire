@@ -1,97 +1,44 @@
 use crate::reader::Reader;
 use crate::serialization_error::SerializationError;
+use crate::var_int::{VarInt, VarIntRange};
 use crate::writer::WriteInteger;
 
-#[test]
-fn a_one_byte_varint_round_trips() {
-    let mut writer = vec![];
-
-    let val = 1;
-    writer.write_varint(val);
-    assert_eq!(writer.len(), 1);
-
-    let mut reader = Reader::from(writer);
-    let read_val = reader.read_varint().unwrap();
-    assert_eq!(val, read_val);
-
-    let mut writer = vec![];
-
-    let val = 63;
-    writer.write_varint(val);
-    assert_eq!(writer.len(), 1);
-
-    let mut reader = Reader::from(writer);
-    let read_val = reader.read_varint().unwrap();
-    assert_eq!(val, read_val);
+/// The value `encoded` reads as.
+fn read(encoded: &[u8]) -> Result<u64, SerializationError> {
+    let mut reader = Reader::from(encoded.to_vec());
+    reader.read_varint().map(VarInt::get)
 }
 
+/// The smallest and the largest value of each length is written in that length and reads back,
+/// 2^62 - 1, the largest of all, among them; 2^62 and every value past it is no varint, so none
+/// is written with its top bits lost.
 #[test]
-fn a_two_byte_varint_round_trips() {
-    let mut writer = vec![];
-
-    let val = 64;
-    writer.write_varint(val);
-    assert_eq!(writer.len(), 2);
-
-    let mut reader = Reader::from(writer);
-    let read_val = reader.read_varint().unwrap();
-    assert_eq!(val, read_val);
-
-    let mut writer = vec![];
-
-    let val = 16383;
-    writer.write_varint(val);
-    assert_eq!(writer.len(), 2);
-
-    let mut reader = Reader::from(writer);
-    let read_val = reader.read_varint().unwrap();
-    assert_eq!(val, read_val);
-}
-
-#[test]
-fn a_four_byte_varint_round_trips() {
-    let mut writer = vec![];
-
-    let val = 16384;
-    writer.write_varint(val);
-    assert_eq!(writer.len(), 4);
-
-    let mut reader = Reader::from(writer);
-    let read_val = reader.read_varint().unwrap();
-    assert_eq!(val, read_val);
-
-    let mut writer = vec![];
-
-    let val = 1_073_741_823;
-    writer.write_varint(val);
-    assert_eq!(writer.len(), 4);
-
-    let mut reader = Reader::from(writer);
-    let read_val = reader.read_varint().unwrap();
-    assert_eq!(val, read_val);
-}
-
-#[test]
-fn an_eight_byte_varint_round_trips() {
-    let mut writer = vec![];
-
-    let val = 1_073_741_828;
-    writer.write_varint(val);
-    assert_eq!(writer.len(), 8);
-
-    let mut reader = Reader::from(writer);
-    let read_val = reader.read_varint().unwrap();
-    assert_eq!(val, read_val);
-
-    let mut writer = vec![];
-
-    let val = 4_611_686_018_427_387_903;
-    writer.write_varint(val);
-    assert_eq!(writer.len(), 8);
-
-    let mut reader = Reader::from(writer);
-    let read_val = reader.read_varint().unwrap();
-    assert_eq!(val, read_val);
+fn each_lengths_bounds_round_trip_and_a_value_past_the_most_is_refused() {
+    let bounds: [(u64, u64, usize); 4] = [
+        (0, 63, 1),
+        (64, 16_383, 2),
+        (16_384, (1 << 30) - 1, 4),
+        (1 << 30, (1 << 62) - 1, 8),
+    ];
+    for (smallest, largest, len) in bounds {
+        for value in [smallest, largest] {
+            let varint = VarInt::try_from(value).unwrap();
+            assert_eq!(varint.encoded_len(), len, "{value}");
+            let mut writer = vec![];
+            writer.write_varint(varint);
+            assert_eq!(writer.len(), len, "{value}");
+            assert_eq!(read(&writer), Ok(value));
+        }
+    }
+    assert_eq!(VarInt::try_from((1_u64 << 62) - 1), Ok(VarInt::MAX));
+    for past in [1_u64 << 62, (1 << 62) + (1 << 40), u64::MAX] {
+        assert_eq!(VarInt::try_from(past), Err(VarIntRange), "{past}");
+    }
+    // A width below 64 bits is a varint whole, and a buffer's length one.
+    assert_eq!(VarInt::from(u16::MAX).get(), 65_535);
+    assert_eq!(VarInt::from(u32::MAX).get(), 4_294_967_295);
+    assert_eq!(VarInt::from_u32(7), VarInt::from(7_u32));
+    assert_eq!(VarInt::of_len(300).get(), 300);
 }
 
 /// The sample encodings of RFC 9000, appendix A.1, whose variable-length integer this is. RFC
@@ -111,9 +58,9 @@ fn each_encoding_matches_the_one_of_rfc_9000() {
     ];
     for (encoded, value) in samples {
         let mut writer = vec![];
-        writer.write_varint(value);
+        writer.write_varint(VarInt::try_from(value).unwrap());
         assert_eq!(writer, encoded, "{value}");
-        assert_eq!(Reader::from(encoded.to_vec()).read_varint().unwrap(), value);
+        assert_eq!(read(encoded), Ok(value));
     }
     let longer: [&[u8]; 4] = [
         &[0x40, 0x25],
@@ -122,11 +69,9 @@ fn each_encoding_matches_the_one_of_rfc_9000() {
         &[0xc0, 0x00, 0x00, 0x00, 0x3f, 0xff, 0xff, 0xff],
     ];
     for encoded in longer {
-        assert!(
-            matches!(
-                Reader::from(encoded.to_vec()).read_varint(),
-                Err(SerializationError::NotCanonical)
-            ),
+        assert_eq!(
+            read(encoded),
+            Err(SerializationError::NotCanonical),
             "{encoded:x?}"
         );
     }
@@ -139,6 +84,6 @@ fn each_encoding_matches_the_one_of_rfc_9000() {
         ),
     ];
     for (encoded, value) in smallest {
-        assert_eq!(Reader::from(encoded.to_vec()).read_varint().unwrap(), value);
+        assert_eq!(read(encoded), Ok(value));
     }
 }

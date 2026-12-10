@@ -281,7 +281,7 @@ impl Scenario {
                     "{label} replicated {client_state:?}, the server holds {server_state:?}"
                 ));
             }
-            stepper.client_tick(client).0.hash(&mut digest);
+            stepper.client_tick(client).get().hash(&mut digest);
             let link = stepper.client_link(client);
             for direction in DIRECTIONS {
                 let counts = stepper.network().counts(link, direction);
@@ -289,7 +289,7 @@ impl Scenario {
                 dropped += counts.dropped;
             }
         }
-        stepper.server_tick().0.hash(&mut digest);
+        stepper.server_tick().get().hash(&mut digest);
         ScenarioOutcome {
             failures,
             digest: digest.finish(),

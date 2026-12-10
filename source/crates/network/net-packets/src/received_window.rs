@@ -193,10 +193,6 @@ impl ReceivedWindow {
 mod tests {
     use super::*;
 
-    fn at(millis: u64) -> Instant {
-        Instant::from_elapsed(Duration::from_millis(millis))
-    }
-
     /// Accepting 5, then 7, then 6, then 104 leaves the largest 104 and the bits of 7, 6 and 5,
     /// which are 97 to 99 below 104, past the window: none. Before 104, the bits were 5 → bit 1
     /// (7 − 5 − 1) and 6 → bit 0.
@@ -204,15 +200,15 @@ mod tests {
     fn the_bits_name_each_accepted_number_below_the_largest() {
         let mut window = ReceivedWindow::default();
         for number in [5, 7, 6] {
-            window.accept(PacketNumber(number), at(number), true);
+            window.accept(PacketNumber(number), Instant::from_millis(number), true);
         }
-        let acks = window.ack_fields(at(10)).unwrap();
+        let acks = window.ack_fields(Instant::from_millis(10)).unwrap();
         assert_eq!(acks.largest, 7);
         assert_eq!(acks.bits, 0b11);
         // 7 arrived at 7 ms, so it waited 3 ms by 10 ms.
         assert_eq!(acks.delay(), Some(Duration::from_millis(3)));
-        window.accept(PacketNumber(104), at(104), true);
-        let acks = window.ack_fields(at(104)).unwrap();
+        window.accept(PacketNumber(104), Instant::from_millis(104), true);
+        let acks = window.ack_fields(Instant::from_millis(104)).unwrap();
         assert_eq!([u64::from(acks.largest), acks.bits], [104, 0]);
         // 103 is new; 40 is 64 below 104, the window's last bit, and new; 39 is 65 below, too old.
         for (number, new) in [(103, true), (40, true), (39, false), (104, false)] {
@@ -225,11 +221,14 @@ mod tests {
     #[test]
     fn a_jump_of_64_keeps_the_old_largest_and_65_drops_it() {
         let mut window = ReceivedWindow::default();
-        window.accept(PacketNumber(0), at(0), false);
-        window.accept(PacketNumber(64), at(1), false);
-        assert_eq!(window.ack_fields(at(1)).unwrap().bits, 1 << 63);
-        window.accept(PacketNumber(129), at(2), false);
-        assert_eq!(window.ack_fields(at(2)).unwrap().bits, 0);
+        window.accept(PacketNumber(0), Instant::from_millis(0), false);
+        window.accept(PacketNumber(64), Instant::from_millis(1), false);
+        assert_eq!(
+            window.ack_fields(Instant::from_millis(1)).unwrap().bits,
+            1 << 63
+        );
+        window.accept(PacketNumber(129), Instant::from_millis(2), false);
+        assert_eq!(window.ack_fields(Instant::from_millis(2)).unwrap().bits, 0);
     }
 
     /// Only a packet that needs an ACK starts the delay, at its arrival, and a later one does not
@@ -237,11 +236,14 @@ mod tests {
     #[test]
     fn the_ack_delay_runs_from_the_oldest_unacknowledged_packet() {
         let mut window = ReceivedWindow::default();
-        window.accept(PacketNumber(1), at(1), false);
+        window.accept(PacketNumber(1), Instant::from_millis(1), false);
         assert_eq!(window.ack_deadline(), None);
-        window.accept(PacketNumber(2), at(2), true);
-        window.accept(PacketNumber(3), at(9), true);
-        assert_eq!(window.ack_deadline(), Some(at(2) + MAX_ACK_DELAY));
+        window.accept(PacketNumber(2), Instant::from_millis(2), true);
+        window.accept(PacketNumber(3), Instant::from_millis(9), true);
+        assert_eq!(
+            window.ack_deadline(),
+            Some(Instant::from_millis(2) + MAX_ACK_DELAY)
+        );
         window.acks_sent();
         assert_eq!(window.ack_deadline(), None);
     }

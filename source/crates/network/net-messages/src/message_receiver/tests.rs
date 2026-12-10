@@ -19,7 +19,7 @@ fn received_messages_keep_their_order_and_metadata() {
         receiver.ready.push(ReceivedMessage {
             data: TestMessage(message),
             header: ReceivedMessageHeader {
-                remote_tick: NetTick(tick),
+                remote_tick: NetTick::new(tick),
                 channel_type_id: ChannelTypeId::of::<TestChannel>(),
                 message_id: None,
             },
@@ -33,9 +33,9 @@ fn received_messages_keep_their_order_and_metadata() {
             .map(|m| (m.data.0, m.header.remote_tick))
             .collect::<Vec<_>>(),
         vec![
-            ("first", NetTick(10)),
-            ("second", NetTick(10)),
-            ("third", NetTick(11))
+            ("first", NetTick::new(10)),
+            ("second", NetTick::new(10)),
+            ("third", NetTick::new(11))
         ]
     );
     assert!(receiver.is_empty());

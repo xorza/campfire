@@ -36,7 +36,7 @@ impl PredictionDespawned {
         mut despawned: Query<'_, '_, &mut Self>,
     ) {
         for mut despawned in &mut despawned {
-            despawned.tick = despawned.tick + trigger.delta;
+            despawned.tick = despawned.tick.offset(trigger.delta);
         }
     }
 

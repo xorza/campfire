@@ -68,7 +68,7 @@ impl<M: Message> MessageReceiver<M> {
             kind = "message_receive_typed",
             message_name = core::any::type_name::<M>(),
             channel = channel_name,
-            remote_tick = header.remote_tick.0,
+            remote_tick = header.remote_tick.get(),
             message_id = ?header.message_id,
             "deserialized message into receiver"
         );
@@ -105,7 +105,7 @@ pub(crate) mod internals {
             self.ready.push(ReceivedMessage {
                 data,
                 header: ReceivedMessageHeader {
-                    remote_tick: NetTick(0),
+                    remote_tick: NetTick::new(0),
                     channel_type_id: ChannelTypeId::of::<C>(),
                     message_id: None,
                 },

@@ -26,6 +26,7 @@ tracing = { workspace = true, features = ["attributes", "std"] }
 
 bevy_app.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
+bevy_platform = { workspace = true, features = ["std"] }
 bevy_time.workspace = true
 
 [dev-dependencies]

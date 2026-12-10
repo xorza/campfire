@@ -134,7 +134,7 @@ impl JoinLink {
                     StartEffect::Playing { discarded } => {
                         MatchStarted {
                             player_slot: start.player_slot,
-                            start_tick: start.clock.start().0,
+                            start_tick: start.clock.start().get(),
                         }
                         .log();
                         if discarded > 0 {

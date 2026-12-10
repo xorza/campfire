@@ -313,7 +313,7 @@ fn a_local_rollback_resource_gives_an_existing_resource_its_history() {
         app.world()
             .get::<PredictionHistory<LocalRollbackOnlyResource>>(resource_entity)
             .unwrap()
-            .get_state_at_or_before(NetTick(0)),
+            .get_state_at_or_before(NetTick::new(0)),
         Some(&HistoryState::Updated(LocalRollbackOnlyResource(42)))
     );
 }
@@ -349,7 +349,7 @@ fn a_local_rollback_resource_gives_a_later_resource_its_history() {
         app.world()
             .get::<PredictionHistory<LocalRollbackOnlyResource>>(resource_entity)
             .unwrap()
-            .get_state_at_or_before(NetTick(0)),
+            .get_state_at_or_before(NetTick::new(0)),
         Some(&HistoryState::Updated(LocalRollbackOnlyResource(42)))
     );
 }
@@ -377,7 +377,7 @@ fn a_diff_prediction_buffers_a_newer_diff_until_its_older_base_arrives() {
         let history = entity_ref
             .get::<ConfirmedHistory<CompRepliconDiff>>()
             .unwrap();
-        assert!(history.get_state_at(NetTick(5)).is_none());
+        assert!(history.get_state_at(NetTick::new(5)).is_none());
     }
 
     let tick3 = record_confirmed_tick(&mut app, 3);
@@ -391,13 +391,13 @@ fn a_diff_prediction_buffers_a_newer_diff_until_its_older_base_arrives() {
         .unwrap();
     assert_eq!(
         history
-            .get_state_at(NetTick(3))
+            .get_state_at(NetTick::new(3))
             .and_then(HistoryState::value),
         Some(&CompRepliconDiff(3))
     );
     assert_eq!(
         history
-            .get_state_at(NetTick(5))
+            .get_state_at(NetTick::new(5))
             .and_then(HistoryState::value),
         Some(&CompRepliconDiff(5))
     );

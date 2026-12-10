@@ -28,13 +28,6 @@ impl Default for Writer {
 }
 
 impl Writer {
-    /// A writer with one buffer of `capacity` bytes, which grows as plain [`BytesMut`] does.
-    pub fn with_capacity(capacity: usize) -> Self {
-        Self {
-            arena: ByteArena::new(CHUNK, MAX_SPARE_CHUNKS).with_capacity(capacity),
-        }
-    }
-
     /// The bytes of the message being written.
     pub fn len(&self) -> usize {
         self.arena.len()
@@ -53,11 +46,6 @@ impl Writer {
     /// Drops the message being written and keeps the allocation.
     pub fn reset(&mut self) {
         self.arena.reset();
-    }
-
-    /// Consumes the writer and returns its written bytes as immutable storage.
-    pub fn into_bytes(self) -> Bytes {
-        self.arena.into_written().freeze()
     }
 }
 
@@ -81,17 +69,13 @@ pub trait WriteInteger {
         self.write_bytes(&n.to_be_bytes());
     }
 
-    #[inline]
-    fn write_u64(&mut self, n: u64) {
-        self.write_bytes(&n.to_be_bytes());
-    }
-
     /// Writes `value` as a variable-length integer in network byte order, in the fewest bytes
-    /// that hold it: the top two bits of the first byte hold the base-2 logarithm of the length.
-    fn write_varint(&mut self, value: u64) {
-        let len = VarInt::new(value).encoded_len();
+    /// that hold it: the top two bits of the first byte hold the base-2 logarithm of the length,
+    /// which a `VarInt`'s value leaves free.
+    fn write_varint(&mut self, value: VarInt) {
+        let len = value.encoded_len();
         let tag = u64::from(len.trailing_zeros());
-        let encoded = (value | (tag << (8 * len - 2))).to_be_bytes();
+        let encoded = (value.get() | (tag << (8 * len - 2))).to_be_bytes();
         self.write_bytes(&encoded[size_of::<u64>() - len..]);
     }
 }

@@ -43,7 +43,7 @@ fn an_instant_orders_by_its_tick_then_its_overstep() {
 fn an_instant_splits_into_its_tick_and_its_overstep() {
     let at = instant("10.7");
     assert_eq!(at.value(), Num::from_bits(179_516_211));
-    assert_eq!(at.tick(), NetTick(10));
+    assert_eq!(at.tick(), NetTick::new(10));
     assert_eq!(at.overstep().value(), Num::from_bits(11_744_051));
     assert_eq!(
         TickInstant::from_tick_and_overstep(at.tick(), at.overstep()),
@@ -111,7 +111,7 @@ fn a_duration_round_trips_through_ticks() {
 #[test]
 fn arithmetic_saturates_at_the_unsigned_range() {
     let last = TickInstant::try_from(Num::from_bits(UNSIGNED_MAX)).unwrap();
-    assert_eq!(last.tick(), NetTick(u32::MAX));
+    assert_eq!(last.tick(), NetTick::new(u32::MAX));
     assert_eq!(last + TickSpan::from(1), last);
     assert_eq!(TickInstant::ZERO - TickSpan::from(1), TickInstant::ZERO);
     assert_eq!(TickInstant::ZERO + TickSpan::from(-1), TickInstant::ZERO);
@@ -234,10 +234,13 @@ fn conversions_refuse_values_outside_the_signed_range() {
     let largest = Num::from_bits(SIGNED_MAX);
     let past = Num::int(1 << 31);
     assert_eq!(
-        TickSpan::try_from(NetTick(i32::MAX.cast_unsigned())),
+        TickSpan::try_from(NetTick::new(i32::MAX.cast_unsigned())),
         Ok(TickSpan::from(i32::MAX))
     );
-    assert_eq!(TickSpan::try_from(NetTick(1 << 31)), Err(TickRangeError));
+    assert_eq!(
+        TickSpan::try_from(NetTick::new(1 << 31)),
+        Err(TickRangeError)
+    );
     assert_eq!(
         TickSpan::try_from(PositiveTickSpan::try_from(largest).unwrap()),
         Ok(TickSpan::MAX)

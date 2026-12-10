@@ -16,7 +16,7 @@ fn the_seed_alone_decides_losses_and_jitter() {
     let model = LinkModel::default()
         .with_latency(Duration::from_millis(100))
         .with_jitter(Duration::from_millis(20))
-        .with_fixed_loss(Num::HALF);
+        .with_fixed_loss(Probability::per_mille(500));
     // From a separate model of the same draws: per packet, one `chance` for the state
     // transition (probability 0), one `chance` of 1/2 for the loss, and for a delivered packet
     // `100 ms + below(40 ms) - 20 ms`, to the nanosecond.
@@ -50,7 +50,7 @@ fn the_seed_alone_decides_losses_and_jitter() {
 
 #[test]
 fn a_perfect_link_delivers_at_once() {
-    let now = Instant::from_elapsed(Duration::from_millis(5));
+    let now = Instant::from_millis(5);
     let mut run = LinkModelRun::new(StreamSeed::new(0));
     assert_eq!(
         run.admit(&LinkModel::perfect(), 1200, now),
@@ -80,7 +80,7 @@ fn the_rate_limit_queues_then_drops_at_the_tail() {
     assert_eq!(at(run.admit(&model, 1000, Instant::ZERO)), None);
     // At 1.5 s the queue holds the half-sent second packet, 500 B: a 1000 B packet fits and
     // leaves when the second is done, at 2 s, plus its own 1 s.
-    let later = Instant::from_elapsed(Duration::from_millis(1500));
+    let later = Instant::from_millis(1500);
     assert_eq!(
         at(run.admit(&model, 1000, later)),
         Some(Duration::from_secs(3))
@@ -96,13 +96,13 @@ fn a_reordered_packet_skips_the_latency_and_a_duplicate_has_its_own_delivery() {
             .map(|delivery| delivery.at.elapsed()),
         Some(Duration::from_millis(100))
     );
-    let reordered = delayed.clone().with_reorder(Num::ONE);
+    let reordered = delayed.clone().with_reorder(Probability::ALWAYS);
     assert_eq!(
         run.admit(&reordered, 100, Instant::ZERO)
             .map(|delivery| delivery.at),
         Some(Instant::ZERO)
     );
-    let duplicated = delayed.with_duplicate(Num::ONE);
+    let duplicated = delayed.with_duplicate(Probability::ALWAYS);
     assert_eq!(
         run.admit(&duplicated, 100, Instant::ZERO)
             .and_then(|delivery| delivery.copy_at)
@@ -119,7 +119,7 @@ fn a_duplicate_pays_its_bytes_behind_the_original() {
     let model = LinkModel::perfect()
         .with_latency(Duration::from_millis(100))
         .with_rate(RateLimit::new(1000, 1500))
-        .with_duplicate(Num::ONE);
+        .with_duplicate(Probability::ALWAYS);
     let mut run = LinkModelRun::new(StreamSeed::new(0));
     let delivery = run.admit(&model, 1000, Instant::ZERO).unwrap();
     assert_eq!(delivery.at.elapsed(), Duration::from_millis(1100));
@@ -146,7 +146,7 @@ fn lifting_the_rate_limit_keeps_the_queue_in_order() {
         at(run.admit(&limited, 1000, Instant::ZERO)),
         Some(Duration::from_secs(1))
     );
-    let lifted = Instant::from_elapsed(Duration::from_millis(100));
+    let lifted = Instant::from_millis(100);
     assert_eq!(
         at(run.admit(&LinkModel::perfect(), 1000, lifted)),
         Some(Duration::from_secs(1))

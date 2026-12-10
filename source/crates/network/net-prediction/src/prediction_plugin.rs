@@ -211,7 +211,7 @@ mod tests {
         app.world_mut().run_schedule(FixedPreUpdate);
         assert_eq!(app.world().resource::<SnapRuns>().0, 0);
 
-        app.insert_resource(Rollback::within(NetTick(0), NetTick(0), 0).unwrap());
+        app.insert_resource(Rollback::within(NetTick::new(0), NetTick::new(0), 0).unwrap());
         app.world_mut().run_schedule(FixedPreUpdate);
         assert_eq!(app.world().resource::<SnapRuns>().0, 1);
     }

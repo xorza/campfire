@@ -65,7 +65,7 @@ pub(crate) fn install_component_interpolation<C: HistoryComponent>(
                 target: "campfire_net_debug::interpolation",
                 kind = "interpolation_apply",
                 component = ?DebugName::type_name::<C>(),
-                interpolation_tick = interpolation_tick.0,
+                interpolation_tick = interpolation_tick.get(),
                 interpolation_overstep,
                 history_len = history.len(),
                 "applied interpolation"
@@ -136,8 +136,8 @@ pub(crate) fn update_confirmed_history<C: HistoryComponent, P: PendingDiffs<C>>(
                 kind = "confirmed_history_unchanged_advance",
                 entity = ?entity,
                 component = ?DebugName::type_name::<C>(),
-                previous_newest_tick = previous_newest_tick.0,
-                server_complete_tick = server_complete_tick.0,
+                previous_newest_tick = previous_newest_tick.get(),
+                server_complete_tick = server_complete_tick.get(),
                 history_len = history.len(),
                 "advanced unchanged interpolation history"
             );
@@ -242,9 +242,9 @@ pub(crate) fn sample_history_with_interpolation<'a, C: Component + Clone>(
         target: "campfire_net_debug::interpolation",
         kind = "confirmed_history_sample",
         component = ?DebugName::type_name::<C>(),
-        interpolation_tick = interpolation_tick.0,
-        start_tick = bracket.start.tick.0,
-        end_tick = end_tick.0,
+        interpolation_tick = interpolation_tick.get(),
+        start_tick = bracket.start.tick.get(),
+        end_tick = end_tick.get(),
         interpolation_overstep,
         fraction = cx.t,
         history_len = history.len(),

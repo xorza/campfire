@@ -6,9 +6,9 @@ use crate::confirmed_tick_map::ConfirmedTickMap;
 
 #[test]
 fn an_authoritative_tick_reads_back_from_its_userdata() {
-    let bytes = encode_authoritative_tick(NetTick(42));
+    let bytes = encode_authoritative_tick(NetTick::new(42));
 
-    assert_eq!(decode_authoritative_tick(&bytes), Ok(NetTick(42)));
+    assert_eq!(decode_authoritative_tick(&bytes), Ok(NetTick::new(42)));
 }
 
 #[test]

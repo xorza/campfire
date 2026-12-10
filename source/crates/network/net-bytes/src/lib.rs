@@ -16,7 +16,7 @@ pub use crate::byte_arena::ByteArena;
 pub use crate::reader::Reader;
 pub use crate::serialization_error::SerializationError;
 pub use crate::to_bytes::ToBytes;
-pub use crate::var_int::VarInt;
+pub use crate::var_int::{VarInt, VarIntRange};
 pub use crate::writer::WriteInteger;
 pub use crate::writer::Writer;
 

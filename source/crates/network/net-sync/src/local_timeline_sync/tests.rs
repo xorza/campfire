@@ -31,7 +31,7 @@ fn instant(text: &str) -> TickInstant {
 }
 
 fn tick(tick: u32) -> TickInstant {
-    TickInstant::from(NetTick(tick))
+    TickInstant::from(NetTick::new(tick))
 }
 
 /// The input timeline's setup with these margins and this fixed input delay.

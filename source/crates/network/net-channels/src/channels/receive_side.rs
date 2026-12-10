@@ -178,7 +178,7 @@ impl ReceiveSide {
         trace!(
             target: "campfire_net_debug::transport",
             kind = "packet_recv",
-            remote_tick = tick.0,
+            remote_tick = tick.get(),
             bytes = packet_len,
             ?packet_kind,
             "received transport packet"
@@ -191,7 +191,7 @@ impl ReceiveSide {
             trace!(
                 target: "campfire_net_debug::transport",
                 kind = "channel_recv_fragment",
-                remote_tick = tick.0,
+                remote_tick = tick.get(),
                 channel_id = channel_id.get(),
                 bytes = fragment_body.bytes.len(),
                 "received channel fragment"
@@ -221,7 +221,7 @@ impl ReceiveSide {
             trace!(
                 target: "campfire_net_debug::transport",
                 kind = "channel_recv_batch",
-                remote_tick = tick.0,
+                remote_tick = tick.get(),
                 channel_id = channel_id.get(),
                 messages,
                 "received channel message batch"
@@ -237,7 +237,7 @@ impl ReceiveSide {
                 trace!(
                     target: "campfire_net_debug::transport",
                     kind = "channel_recv_message",
-                    remote_tick = tick.0,
+                    remote_tick = tick.get(),
                     channel_id = channel_id.get(),
                     bytes = single.bytes.len(),
                     "received channel message bytes"

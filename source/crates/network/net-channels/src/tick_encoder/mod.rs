@@ -50,16 +50,18 @@ impl TickEncoder {
     pub(crate) fn encode(&self, at: TickInstant) -> EncodedTick {
         let tick = at.tick();
         let near = |reference: Option<NetTick>| {
-            reference.is_some_and(|reference| tick.0.abs_diff(reference.0) < SHORT_TICK_WINDOW / 2)
+            reference.is_some_and(|reference| {
+                tick.get().abs_diff(reference.get()) < SHORT_TICK_WINDOW / 2
+            })
         };
         let mut bytes = [0; EncodedTick::MAX_LEN];
         let len = if near(self.delivered) && near(self.largest_sent) {
-            let short = u16::try_from(tick.0 % SHORT_TICK_WINDOW).expect("15 bits fit a u16");
+            let short = u16::try_from(tick.get() % SHORT_TICK_WINDOW).expect("15 bits fit a u16");
             bytes[..SHORT_TICK_LEN].copy_from_slice(&short.to_be_bytes());
             SHORT_TICK_LEN
         } else {
             bytes[0] = LONG_TICK_MARK;
-            bytes[1..LONG_TICK_LEN].copy_from_slice(&tick.0.to_be_bytes());
+            bytes[1..LONG_TICK_LEN].copy_from_slice(&tick.get().to_be_bytes());
             LONG_TICK_LEN
         };
         bytes[len] = at.overstep().to_u8();

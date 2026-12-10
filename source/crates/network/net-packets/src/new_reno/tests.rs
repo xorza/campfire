@@ -1,5 +1,3 @@
-use core::time::Duration;
-
 use super::*;
 
 impl NewReno {
@@ -10,10 +8,6 @@ impl NewReno {
     pub(crate) const fn bytes_in_flight(&self) -> usize {
         self.bytes_in_flight
     }
-}
-
-fn at(millis: u64) -> Instant {
-    Instant::from_elapsed(Duration::from_millis(millis))
 }
 
 /// With the window full, an acknowledgement of 1,200 bytes grows it by 1,200 in slow start:
@@ -28,15 +22,19 @@ fn the_window_grows_and_halves_by_newreno() {
     }
     reno.on_frame_sent();
     assert_eq!(reno.room(), 0);
-    reno.on_acked(MAX_DATAGRAM, at(0));
+    reno.on_acked(MAX_DATAGRAM, Instant::from_millis(0));
     assert_eq!(reno.window(), 13_200);
-    reno.on_lost(MAX_DATAGRAM, at(1), at(10));
+    reno.on_lost(
+        MAX_DATAGRAM,
+        Instant::from_millis(1),
+        Instant::from_millis(10),
+    );
     assert_eq!(reno.window(), 6_600);
     // The frame filled its window, so its acknowledgements may grow it: the first is of the
     // recovery's own packet, and the second finds no window's bytes acknowledged yet.
-    reno.on_acked(MAX_DATAGRAM, at(5));
+    reno.on_acked(MAX_DATAGRAM, Instant::from_millis(5));
     assert_eq!(reno.window(), 6_600);
-    reno.on_acked(MAX_DATAGRAM, at(11));
+    reno.on_acked(MAX_DATAGRAM, Instant::from_millis(11));
     assert_eq!(reno.window(), 6_600);
     assert_eq!(reno.bytes_in_flight(), 6 * MAX_DATAGRAM);
 }
@@ -49,7 +47,11 @@ fn the_window_grows_and_halves_by_newreno() {
 fn the_window_grows_a_datagram_for_each_window_acknowledged() {
     let mut reno = NewReno::default();
     reno.on_sent(MAX_DATAGRAM);
-    reno.on_lost(MAX_DATAGRAM, at(1), at(10));
+    reno.on_lost(
+        MAX_DATAGRAM,
+        Instant::from_millis(1),
+        Instant::from_millis(10),
+    );
     assert_eq!(reno.window(), 6_000);
     let mut windows = Vec::new();
     for _ in 0..66 {
@@ -57,7 +59,7 @@ fn the_window_grows_a_datagram_for_each_window_acknowledged() {
             reno.on_sent(200);
         }
         reno.on_frame_sent();
-        reno.on_acked(200, at(11));
+        reno.on_acked(200, Instant::from_millis(11));
         windows.push(reno.window());
     }
     assert_eq!(windows[28], 6_000);
@@ -70,13 +72,17 @@ fn the_window_grows_a_datagram_for_each_window_acknowledged() {
     // the bytes in flight fall to none through the ACK, and its frame's window was full.
     let mut reno = NewReno::default();
     reno.on_sent(MAX_DATAGRAM);
-    reno.on_lost(MAX_DATAGRAM, at(1), at(10));
+    reno.on_lost(
+        MAX_DATAGRAM,
+        Instant::from_millis(1),
+        Instant::from_millis(10),
+    );
     for _ in 0..30 {
         reno.on_sent(200);
     }
     reno.on_frame_sent();
     for _ in 0..30 {
-        reno.on_acked(200, at(11));
+        reno.on_acked(200, Instant::from_millis(11));
     }
     assert_eq!(reno.window(), 7_200);
     assert_eq!(reno.bytes_in_flight(), 0);
@@ -90,11 +96,27 @@ fn one_recovery_halves_once_and_the_window_has_a_floor() {
     for _ in 0..4 {
         reno.on_sent(MAX_DATAGRAM);
     }
-    reno.on_lost(MAX_DATAGRAM, at(1), at(10));
-    reno.on_lost(MAX_DATAGRAM, at(2), at(11));
+    reno.on_lost(
+        MAX_DATAGRAM,
+        Instant::from_millis(1),
+        Instant::from_millis(10),
+    );
+    reno.on_lost(
+        MAX_DATAGRAM,
+        Instant::from_millis(2),
+        Instant::from_millis(11),
+    );
     assert_eq!(reno.window(), 6_000);
-    reno.on_lost(MAX_DATAGRAM, at(12), at(20));
-    reno.on_lost(MAX_DATAGRAM, at(21), at(30));
+    reno.on_lost(
+        MAX_DATAGRAM,
+        Instant::from_millis(12),
+        Instant::from_millis(20),
+    );
+    reno.on_lost(
+        MAX_DATAGRAM,
+        Instant::from_millis(21),
+        Instant::from_millis(30),
+    );
     assert_eq!(reno.window(), MIN_WINDOW);
     reno.on_persistent_congestion();
     assert_eq!(reno.window(), MIN_WINDOW);
@@ -126,7 +148,7 @@ fn a_frame_that_leaves_a_datagram_of_the_window_grows_nothing() {
         }
         reno.on_frame_sent();
         for &bytes in packets {
-            reno.on_acked(bytes, at(0));
+            reno.on_acked(bytes, Instant::from_millis(0));
         }
         assert_eq!(reno.window(), window, "{packets:?}");
         assert_eq!(reno.bytes_in_flight(), 0);
@@ -134,6 +156,6 @@ fn a_frame_that_leaves_a_datagram_of_the_window_grows_nothing() {
     // No frame's send ended yet: the first packet's acknowledgement grows nothing.
     let mut reno = NewReno::default();
     reno.on_sent(MAX_DATAGRAM);
-    reno.on_acked(MAX_DATAGRAM, at(0));
+    reno.on_acked(MAX_DATAGRAM, Instant::from_millis(0));
     assert_eq!(reno.window(), INITIAL_WINDOW);
 }

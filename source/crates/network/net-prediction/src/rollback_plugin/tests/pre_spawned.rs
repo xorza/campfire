@@ -619,8 +619,8 @@ fn a_local_despawn_before_a_match_ends_on_the_match() {
         .insert_resource(InputTimelineSetup::default().with_sync_setup(sync_setup));
     stepper.init();
 
-    let client_tick = stepper.client_tick(0).0 as usize;
-    let server_tick = stepper.server_tick().0 as usize;
+    let client_tick = stepper.client_tick(0).get() as usize;
+    let server_tick = stepper.server_tick().get() as usize;
     info!(client_tick, server_tick);
     // The spawn's frame records the prediction history, so the predicted despawn after it keeps
     // the spawned values in the history.
@@ -639,7 +639,7 @@ fn a_local_despawn_before_a_match_ends_on_the_match() {
     // same tick as the client pre-spawned (i.e. entity is spawned on tick client_tick = X on
     // client, and spawned on tick server_tick = X on server, so that the Histories match)
     stepper.frame_step(client_tick - (server_tick + 1));
-    let server_tick = stepper.server_tick().0 as usize;
+    let server_tick = stepper.server_tick().get() as usize;
     info!(server_tick);
 
     // make sure that the client_pre_spawn entity was disabled

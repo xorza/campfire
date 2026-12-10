@@ -474,16 +474,16 @@ fn rollback_env(app: &mut App) {
     app.init_resource::<LocalTimeline>();
     app.init_resource::<ComponentRegistry>();
     app.insert_resource(PredictionSetup::default());
-    app.insert_resource(Rollback::within(NetTick(5), NetTick(10), 5).unwrap());
+    app.insert_resource(Rollback::within(NetTick::new(5), NetTick::new(10), 5).unwrap());
     app.world_mut().resource_mut::<LocalTimeline>().shift(10);
 }
 
 /// History with a confirmed and a predicted value at `tick`.
 fn history_at(tick: u32, value: f32) -> (PredictionHistory<SimPos>, ConfirmedHistory<SimPos>) {
     let mut predicted = PredictionHistory::<SimPos>::default();
-    predicted.add(NetTick(tick), Some(SimPos(value)));
+    predicted.add(NetTick::new(tick), Some(SimPos(value)));
     let mut confirmed = ConfirmedHistory::<SimPos>::default();
-    confirmed.insert(NetTick(tick), HistoryState::Updated(SimPos(value)));
+    confirmed.insert(NetTick::new(tick), HistoryState::Updated(SimPos(value)));
     (predicted, confirmed)
 }
 
@@ -640,12 +640,12 @@ fn forced_rollback_captures_the_value_a_switch_blends_from() {
     app.init_resource::<LocalTimeline>();
     app.init_resource::<ComponentRegistry>();
     app.insert_resource(PredictionSetup::default());
-    app.insert_resource(Rollback::within(NetTick(5), NetTick(10), 5).unwrap());
+    app.insert_resource(Rollback::within(NetTick::new(5), NetTick::new(10), 5).unwrap());
     app.world_mut().resource_mut::<LocalTimeline>().shift(10);
     let mut history = PredictionHistory::<SimPos>::default();
-    history.add(NetTick(5), Some(SimPos(5.0)));
+    history.add(NetTick::new(5), Some(SimPos(5.0)));
     let mut confirmed = ConfirmedHistory::<SimPos>::default();
-    confirmed.insert(NetTick(5), HistoryState::Updated(SimPos(5.0)));
+    confirmed.insert(NetTick::new(5), HistoryState::Updated(SimPos(5.0)));
     // Interpolated and showing 10.
     let entity = app
         .world_mut()
@@ -1332,7 +1332,7 @@ fn a_switch_saves_no_visual_on_an_interpolated_entity() {
     app.world_mut().init_resource::<ComponentRegistry>();
     app.world_mut().insert_resource(PredictionSetup::default());
     app.world_mut()
-        .insert_resource(Rollback::within(NetTick(5), NetTick(10), 5).unwrap());
+        .insert_resource(Rollback::within(NetTick::new(5), NetTick::new(10), 5).unwrap());
     app.world_mut().resource_mut::<LocalTimeline>().shift(10);
 
     let (predicted_history, predicted_confirmed) = history_at(5, 5.0);
@@ -1388,7 +1388,7 @@ fn a_switch_saves_no_visual_on_an_interpolated_entity() {
 /// applies without one.
 #[test]
 fn forced_rollback_is_requested_only_for_to_predicted_with_a_scanned_tick() {
-    let k = NetTick(90);
+    let k = NetTick::new(90);
     for (direction, scanned, expect_forced) in [
         (SwitchDirection::ToPredicted, Some(k), Some(k)),
         (SwitchDirection::ToInterpolated, Some(k), None),

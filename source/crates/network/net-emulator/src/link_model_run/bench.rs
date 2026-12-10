@@ -8,8 +8,9 @@ use campfire_measure::{Kind, Scale};
 use campfire_net_core::Instant;
 use criterion::Criterion;
 
-use crate::link_model::{LinkModel, per_mille};
+use crate::link_model::LinkModel;
 use crate::link_model_run::LinkModelRun;
+use crate::probability::Probability;
 use crate::rate_limit::RateLimit;
 use crate::stream_seed::StreamSeed;
 
@@ -26,7 +27,7 @@ pub(crate) fn atomic(criterion: &mut Criterion) {
             LinkModel::default()
                 .with_latency(Duration::from_millis(40))
                 .with_jitter(Duration::from_millis(8))
-                .with_simple_gilbert_loss(per_mille(5), Num::int(8)),
+                .with_simple_gilbert_loss(Probability::per_mille(5), Num::int(8)),
         ),
         (
             "rate_limited",

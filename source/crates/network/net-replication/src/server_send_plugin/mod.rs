@@ -80,7 +80,7 @@ impl ServerSendPlugin {
         mut pending_send: Local<'_, bool>,
     ) {
         let new_tick = timeline.tick();
-        let new_tick_raw = new_tick.0;
+        let new_tick_raw = new_tick.get();
         let fixed_ran_this_frame = last_observed_local_tick
             .map(|previous_tick| new_tick_raw > previous_tick)
             .unwrap_or(new_tick_raw > 0);

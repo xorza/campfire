@@ -194,7 +194,7 @@ impl MessagePlugin {
             message_name = registry.name(net_id),
             message_net_id = net_id.get(),
             channel = channel_name,
-            remote_tick = tick.0,
+            remote_tick = tick.get(),
             message_id = ?message_id,
             remote_peer = ?peer,
             "received message bytes"

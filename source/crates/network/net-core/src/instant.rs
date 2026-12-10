@@ -29,6 +29,11 @@ impl Instant {
         Self(nanos(elapsed).expect("an app's clock reads less than 584 years"))
     }
 
+    /// The moment `millis` milliseconds after the app's first update.
+    pub const fn from_millis(millis: u64) -> Self {
+        Self::from_elapsed(Duration::from_millis(millis))
+    }
+
     /// The time since the app's first update.
     pub const fn elapsed(self) -> Duration {
         Duration::from_nanos(self.0)
