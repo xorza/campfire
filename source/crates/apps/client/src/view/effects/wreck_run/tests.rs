@@ -1,4 +1,4 @@
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 use campfire_math::Num;
 
@@ -17,12 +17,14 @@ const GROUND: WreckGround = WreckGround {
 const STEP: f32 = 1.0 / 32.0;
 
 fn piece(velocity: Vec3, life: Option<f32>) -> WreckPiece {
+    let at = Vec3::new(0.0, 1.0, 0.0);
     WreckPiece {
         entity: Entity::PLACEHOLDER,
-        at: Vec3::new(0.0, 1.0, 0.0),
+        at,
         velocity,
         turn: Quat::IDENTITY,
         spin: Vec3::ZERO,
+        before: Transform::from_translation(at),
         age: 0.0,
         stage: PieceStage::Moving,
         end: WreckEnd {
@@ -42,6 +44,23 @@ fn a_piece_falls_lands_slows_rests_sinks_and_goes() {
     assert!(debris.step(STEP, GROUND, 0.0));
     assert_eq!(debris.velocity, Vec3::new(32.0, 14.0, 0.0));
     assert_eq!(debris.at, Vec3::new(1.0, 1.4375, 0.0));
+    // It is drawn between where it stood before the step, (0, 1, 0), and where it stands: half
+    // way at the midpoint.
+    let stands = |fraction| debris.transform(fraction).translation;
+    assert_eq!(stands(0.0), Vec3::new(0.0, 1.0, 0.0));
+    assert_eq!(stands(0.5), Vec3::new(0.5, 1.21875, 0.0));
+    assert_eq!(stands(1.0), debris.at);
+    // A piece that spins 16π a second about `y` turns a quarter turn a step, drawn half way an
+    // eighth.
+    let mut spinning = WreckPiece {
+        spin: Vec3::new(0.0, 16.0 * PI, 0.0),
+        ..piece(Vec3::ZERO, None)
+    };
+    assert!(spinning.step(STEP, GROUND, 0.0));
+    let turned = |fraction| spinning.transform(fraction).rotation;
+    assert!(turned(0.0).abs_diff_eq(Quat::IDENTITY, 1e-6));
+    assert!(turned(0.5).abs_diff_eq(Quat::from_rotation_y(FRAC_PI_4), 1e-6));
+    assert!(turned(1.0).abs_diff_eq(Quat::from_rotation_y(FRAC_PI_2), 1e-6));
     // It rises while its speed up lasts, then falls back: it lands on the step whose move takes
     // it to the ground.
     let mut steps = 1;

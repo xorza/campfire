@@ -11,6 +11,10 @@ use campfire_values::PackagePath;
 
 use super::*;
 
+fn name(text: &str) -> DeclaredName {
+    DeclaredName::new(text).unwrap()
+}
+
 /// A system of one particle at rest, of `size`, turned `angle`, red at an alpha of half, of the
 /// texture `texture`, drawn in `blend`, lying on the ground when `ground_aligned`.
 fn system(
@@ -63,7 +67,6 @@ fn system(
 fn each_group_s_quads_face_the_view_or_lie_on_the_ground_turned_and_tinted() {
     // A smoke of size 1 facing the view at the origin, mixed by its alpha; a scorch of size 2
     // turned a right angle on the ground at (10, 0, 0), of an alpha test.
-    let name = |text: &str| DeclaredName::new(text).unwrap();
     let systems = BTreeMap::from([
         (
             name("smoke"),
@@ -99,9 +102,9 @@ fn each_group_s_quads_face_the_view_or_lie_on_the_ground_turned_and_tinted() {
         right: Vec3::X,
         up: Vec3::Y,
     };
-    quads.build(&book, &run, view);
+    quads.build(&book, &run, view, 1.0);
     // The groups by their systems' names: the scorch's first.
-    let [scorch, smoke] = [GroupId::of(0), GroupId::of(1)].map(|id| quads.group(id).clone());
+    let [scorch, smoke] = [GroupId::of(0), GroupId::of(1)].map(|id| quads.group_mut(id).clone());
     // The smoke's corners half a unit about it in the view's plane, from its top left
     // counter-clockwise, red at half its alpha, its sRGB shares 1 and 0 the same in linear.
     assert_eq!(
@@ -133,4 +136,43 @@ fn each_group_s_quads_face_the_view_or_lie_on_the_ground_turned_and_tinted() {
     }
     assert_eq!(scorch.colors, [[1.0; 4]; 4]);
     assert_eq!(scorch.indices, [0, 1, 2, 0, 2, 3]);
+}
+
+#[test]
+fn a_particle_is_drawn_between_its_place_before_its_last_step_and_its_place() {
+    // A particle of size 1 that drifts 4 along `x` a step, from the origin: the step it is made
+    // in moves it to 4, where it is drawn at any fraction, as it stood nowhere before; its next
+    // step moves it from 4 to 8.
+    let drifting = ParticleSystem {
+        drift: Vec3::new(4.0, 0.0, 0.0),
+        ..system("client/textures/smoke.ktx2", Blend::Alpha, 1.0, 0.0, false)
+    };
+    let sets = EffectSets {
+        systems: BTreeMap::from([(name("smoke"), drifting)]),
+        ..EffectSets::default()
+    };
+    let book = EffectBook::new(&EffectsFile::new(1.0 / 30.0, 10, sets).unwrap());
+    let mut run = ParticleRun::new(1);
+    let smoke = book.id(&name("smoke")).unwrap();
+    run.start(&book, smoke, Affine3A::from_translation(Vec3::ZERO));
+    let view = ViewAxes {
+        right: Vec3::X,
+        up: Vec3::Y,
+    };
+    let mut quads = ParticleQuads::default();
+    // Where the quad's top left corner, half a unit left of and above its particle, is drawn.
+    let mut drawn_at = |run: &ParticleRun, fraction: f32| {
+        quads.build(&book, run, view, fraction);
+        let [x, y, z] = quads.group_mut(GroupId::of(0)).positions[0];
+        Vec3::new(x + 0.5, y - 0.5, z)
+    };
+    run.step(&book, |_, _| 0.0);
+    for fraction in [0.0, 0.25, 1.0] {
+        assert_eq!(drawn_at(&run, fraction), Vec3::new(4.0, 0.0, 0.0));
+    }
+    // 4 + (8 − 4) × 0.25 = 5.
+    run.step(&book, |_, _| 0.0);
+    assert_eq!(drawn_at(&run, 0.0), Vec3::new(4.0, 0.0, 0.0));
+    assert_eq!(drawn_at(&run, 0.25), Vec3::new(5.0, 0.0, 0.0));
+    assert_eq!(drawn_at(&run, 1.0), Vec3::new(8.0, 0.0, 0.0));
 }

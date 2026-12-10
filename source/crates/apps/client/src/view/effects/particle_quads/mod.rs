@@ -44,9 +44,17 @@ const GROUND: ViewAxes = ViewAxes {
 
 impl ParticleQuads {
     /// Fills its lists with the quads of `run`'s particles, of `book`'s groups, seen along
-    /// `view`. A particle of an alpha test draws its texture alone, as the game's shader of one
-    /// draws no tint.
-    pub(crate) fn build(&mut self, book: &EffectBook, run: &ParticleRun, view: ViewAxes) {
+    /// `view`, each at the share `fraction` of the way from its place before its last step to
+    /// its place (02-engine-core.md, Particles, wreck pieces and falls are drawn between their
+    /// last two steps). A particle of an alpha test draws its texture alone, as the game's
+    /// shader of one draws no tint.
+    pub(crate) fn build(
+        &mut self,
+        book: &EffectBook,
+        run: &ParticleRun,
+        view: ViewAxes,
+        fraction: f32,
+    ) {
         let groups = book.groups();
         self.groups.resize_with(groups.len(), GroupQuads::default);
         for group in &mut self.groups {
@@ -68,11 +76,12 @@ impl ParticleQuads {
                 let [red, green, blue] = particle.color.to_array();
                 LinearRgba::from(Srgba::new(red, green, blue, particle.alpha)).to_f32_array()
             };
+            let place = particle.before.lerp(particle.position, fraction);
             let quads = &mut self.groups[particle.group.index()];
             let first = u32::try_from(quads.positions.len()).expect("a frame's quads fit u32");
             for ([x, y], uv) in CORNERS.into_iter().zip(UVS) {
                 let [x, y] = [x * cos - y * sin, x * sin + y * cos];
-                let corner = particle.position + (axes.right * x + axes.up * y) * particle.size;
+                let corner = place + (axes.right * x + axes.up * y) * particle.size;
                 quads.positions.push(corner.to_array());
                 quads.uvs.push(uv);
                 quads.colors.push(color);
@@ -83,11 +92,14 @@ impl ParticleQuads {
         }
     }
 
-    /// The quads of the group `id`.
-    pub(crate) fn group(&self, id: GroupId) -> &GroupQuads {
-        &self.groups[id.index()]
+    /// The quads of the group `id`, which its mesh takes and gives its last frame's for.
+    pub(crate) fn group_mut(&mut self, id: GroupId) -> &mut GroupQuads {
+        &mut self.groups[id.index()]
     }
 }
+
+#[cfg(feature = "internals")]
+pub(crate) mod bench;
 
 #[cfg(test)]
 mod tests;

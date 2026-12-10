@@ -1,0 +1,243 @@
+use bevy::asset::{Assets, Handle, RenderAssetUsages};
+use bevy::camera::Camera3d;
+use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling, Visibility};
+use bevy::ecs::entity::Entity;
+use bevy::ecs::query::With;
+use bevy::ecs::resource::Resource;
+use bevy::ecs::system::{Commands, Res, ResMut, Single};
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
+use bevy::math::Vec3;
+use bevy::mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology, VertexAttributeValues};
+use bevy::pbr::MeshMaterial3d;
+use bevy::picking::Pickable;
+use bevy::transform::components::Transform;
+
+use crate::view::effects::EffectsPlugin;
+use crate::view::effects::effect_book::{EffectBook, GroupId};
+use crate::view::effects::effect_steps::EffectSteps;
+use crate::view::effects::particle_quads::{GroupQuads, ParticleQuads, ViewAxes};
+use crate::view::effects::particle_run::ParticleRun;
+use crate::view::effects::track_run::TrackRun;
+use crate::view::file_material::FileMaterial;
+
+/// The particles' draw groups, by the book's groups: the frame's quads, and each group's mesh.
+#[derive(Resource, Debug)]
+pub(super) struct ParticleMeshes {
+    quads: ParticleQuads,
+    groups: Vec<GroupMesh>,
+}
+
+/// The tracks' draw groups, by their textures' places: each group's mesh.
+#[derive(Resource, Debug)]
+pub(super) struct TrackMeshes(Vec<GroupMesh>);
+
+/// A draw group: its material, what it draws, by its place among the groups, and its mesh.
+#[derive(Debug)]
+pub(super) struct GroupMesh {
+    material: Handle<FileMaterial>,
+    kind: GroupKind,
+    drawn: GroupDrawn,
+}
+
+/// What a group draws: particles, which no shadow falls on, and which the blended meshes are
+/// ordered among by where they are, or a ground's marks, which take the shadows the ground takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum GroupKind {
+    Particles,
+    Marks,
+}
+
+/// A group's mesh and its entity: not made until the group first holds a quad, as Bevy's mesh
+/// allocator takes no mesh of no vertex, then shown while it holds any and hidden while it holds
+/// none.
+#[derive(Debug)]
+enum GroupDrawn {
+    Unmade,
+    Shown(DrawnGroup),
+    Hidden(DrawnGroup),
+}
+
+/// A draw group's mesh and its entity.
+#[derive(Debug)]
+struct DrawnGroup {
+    mesh: Handle<Mesh>,
+    entity: Entity,
+}
+
+impl ParticleMeshes {
+    pub(super) fn new(groups: Vec<GroupMesh>) -> Self {
+        Self {
+            quads: ParticleQuads::default(),
+            groups,
+        }
+    }
+}
+
+impl TrackMeshes {
+    pub(super) const fn new(groups: Vec<GroupMesh>) -> Self {
+        Self(groups)
+    }
+}
+
+impl EffectsPlugin {
+    /// Writes each draw group's mesh of its particles' quads, facing the camera, each particle
+    /// between its last two steps, and of its tracks' marks, and shows the meshes that hold any.
+    pub(super) fn draw(
+        (book, run, steps): (
+            Res<'_, EffectBook>,
+            Res<'_, ParticleRun>,
+            Res<'_, EffectSteps>,
+        ),
+        (mut particles, mut tracks, mut track_meshes): (
+            ResMut<'_, ParticleMeshes>,
+            ResMut<'_, TrackRun>,
+            ResMut<'_, TrackMeshes>,
+        ),
+        camera: Single<'_, '_, &Transform, With<Camera3d>>,
+        mut meshes: ResMut<'_, Assets<Mesh>>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        let view = ViewAxes {
+            right: camera.right().into(),
+            up: camera.up().into(),
+        };
+        let ParticleMeshes { quads, groups } = &mut *particles;
+        quads.build(&book, &run, view, steps.fraction(book.step()));
+        for (at, group) in groups.iter_mut().enumerate() {
+            group.show(quads.group_mut(GroupId::of(at)), &mut meshes, &mut commands);
+        }
+        tracks.build();
+        for (at, group) in track_meshes.0.iter_mut().enumerate() {
+            group.show(tracks.group_mut(at), &mut meshes, &mut commands);
+        }
+    }
+}
+
+impl GroupMesh {
+    /// A group of `kind` drawn with `material`, of no mesh until it first holds a quad.
+    pub(super) const fn new(material: Handle<FileMaterial>, kind: GroupKind) -> Self {
+        Self {
+            material,
+            kind,
+            drawn: GroupDrawn::Unmade,
+        }
+    }
+
+    /// Draws `quads`: its mesh takes their buffers and gives the last frame's for them, which
+    /// the next frame fills again, so no frame copies a group; made with its entity as it first
+    /// holds a quad, hidden while it holds none.
+    pub(super) fn show(
+        &mut self,
+        quads: &mut GroupQuads,
+        meshes: &mut Assets<Mesh>,
+        commands: &mut Commands<'_, '_>,
+    ) {
+        let holds = !quads.indices.is_empty();
+        let drawn = std::mem::replace(&mut self.drawn, GroupDrawn::Unmade);
+        self.drawn = match (drawn, holds) {
+            (GroupDrawn::Unmade, false) => GroupDrawn::Unmade,
+            (GroupDrawn::Unmade, true) => GroupDrawn::Shown(self.make(quads, meshes, commands)),
+            (GroupDrawn::Hidden(drawn), false) => GroupDrawn::Hidden(drawn),
+            (GroupDrawn::Shown(drawn), false) => {
+                commands.entity(drawn.entity).insert(Visibility::Hidden);
+                GroupDrawn::Hidden(drawn)
+            }
+            (GroupDrawn::Hidden(drawn), true) => {
+                commands.entity(drawn.entity).insert(Visibility::Inherited);
+                self.write(&drawn, quads, meshes, commands);
+                GroupDrawn::Shown(drawn)
+            }
+            (GroupDrawn::Shown(drawn), true) => {
+                self.write(&drawn, quads, meshes, commands);
+                GroupDrawn::Shown(drawn)
+            }
+        };
+    }
+
+    /// The box about `quads`' vertices, which Bevy orders a blended mesh among the others by the
+    /// middle of and culls it by; `quads` hold a vertex.
+    fn bounds(quads: &GroupQuads) -> Aabb {
+        let points = quads.positions.iter().map(|&point| Vec3::from(point));
+        Aabb::enclosing(points).expect("a group that draws holds a vertex")
+    }
+
+    /// Makes its mesh of `quads`, whose buffers it takes, and its entity. Particles hold the box
+    /// about them, written each frame, so the transparent phase orders their group by where
+    /// they are (02-engine-core.md, The ground's overlays draw first of the blended meshes);
+    /// marks lie over the whole ground and are never culled.
+    fn make(
+        &self,
+        quads: &mut GroupQuads,
+        meshes: &mut Assets<Mesh>,
+        commands: &mut Commands<'_, '_>,
+    ) -> DrawnGroup {
+        let bounds = Self::bounds(quads);
+        let mesh = Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        )
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            std::mem::take(&mut quads.positions),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, std::mem::take(&mut quads.uvs))
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, std::mem::take(&mut quads.colors))
+        .with_inserted_indices(Indices::U32(std::mem::take(&mut quads.indices)));
+        let mesh = meshes.add(mesh);
+        let mut entity = commands.spawn((
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(self.material.clone()),
+            Transform::IDENTITY,
+            Visibility::Inherited,
+            NotShadowCaster,
+            Pickable::IGNORE,
+        ));
+        match self.kind {
+            GroupKind::Particles => entity.insert((NotShadowReceiver, bounds, NoAutoAabb)),
+            GroupKind::Marks => entity.insert(NoFrustumCulling),
+        };
+        DrawnGroup {
+            mesh,
+            entity: entity.id(),
+        }
+    }
+
+    /// Writes the mesh of `drawn` of `quads` by exchanging their buffers, and the box about a
+    /// group of particles.
+    fn write(
+        &self,
+        drawn: &DrawnGroup,
+        quads: &mut GroupQuads,
+        meshes: &mut Assets<Mesh>,
+        commands: &mut Commands<'_, '_>,
+    ) {
+        if self.kind == GroupKind::Particles {
+            commands.entity(drawn.entity).insert(Self::bounds(quads));
+        }
+        let Some(mut mesh) = meshes.get_mut(&drawn.mesh) else {
+            return;
+        };
+        if let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+        {
+            std::mem::swap(positions, &mut quads.positions);
+        }
+        if let Some(VertexAttributeValues::Float32x2(uvs)) =
+            mesh.attribute_mut(Mesh::ATTRIBUTE_UV_0)
+        {
+            std::mem::swap(uvs, &mut quads.uvs);
+        }
+        if let Some(VertexAttributeValues::Float32x4(colors)) =
+            mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR)
+        {
+            std::mem::swap(colors, &mut quads.colors);
+        }
+        if let Some(Indices::U32(indices)) = mesh.indices_mut() {
+            std::mem::swap(indices, &mut quads.indices);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

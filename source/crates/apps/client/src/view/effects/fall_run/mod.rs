@@ -83,8 +83,9 @@ pub(crate) struct MomentPlay {
     pub(crate) wrecks: Vec<Vec<WreckPlay>>,
 }
 
-/// A drawing that falls: its root, its type, where it stands, its velocity and its turn, its
-/// spiral's orbit, its age, and the age it met the ground at, once it did.
+/// A drawing that falls: its root, its type, where it stands, its velocity and its turn, where
+/// it stood and how it turned before its last step, its spiral's orbit, its age, and the age it
+/// met the ground at, once it did.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Falling {
     pub(crate) root: Entity,
@@ -92,6 +93,7 @@ pub(crate) struct Falling {
     pub(crate) at: Vec3,
     pub(crate) velocity: Vec3,
     pub(crate) turn: Quat,
+    before: Transform,
     orbit: Option<Orbit>,
     age: f32,
     down: Option<f32>,
@@ -164,6 +166,7 @@ impl FallRun {
             at,
             velocity: from.velocity,
             turn,
+            before: Transform::from_translation(at).with_rotation(turn),
             orbit,
             age: 0.0,
             down: None,
@@ -186,7 +189,7 @@ impl FallRun {
             let play = play_of(fall.unit_type);
             let stepped = fall.step(step, gravity, play, ground(fall.at.x, fall.at.z));
             let (root, unit_type) = (fall.root, fall.unit_type);
-            let at = fall.transform().compute_affine();
+            let at = fall.transform(1.0).compute_affine();
             match stepped {
                 FallStep::Falls => true,
                 FallStep::Hits => {
@@ -263,6 +266,7 @@ impl Falling {
         play: &FallPlay,
         ground: f32,
     ) -> FallStep {
+        self.before = Transform::from_translation(self.at).with_rotation(self.turn);
         self.age += step;
         if let Some(down) = self.down {
             return if self.age - down >= play.blow_up_after {
@@ -294,9 +298,13 @@ impl Falling {
         FallStep::Hits
     }
 
-    /// Where it stands and how it turns.
-    pub(crate) const fn transform(&self) -> Transform {
-        Transform::from_translation(self.at).with_rotation(self.turn)
+    /// Where it stands and how it turns the share `fraction` of the way from before its last
+    /// step to after it (02-engine-core.md, Particles, wreck pieces and falls are drawn between
+    /// their last two steps).
+    pub(crate) fn transform(&self, fraction: f32) -> Transform {
+        let at = self.before.translation.lerp(self.at, fraction);
+        Transform::from_translation(at)
+            .with_rotation(self.before.rotation.slerp(self.turn, fraction))
     }
 }
 

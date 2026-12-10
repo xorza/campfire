@@ -28,10 +28,11 @@ pub(crate) struct ParticleRun {
     particles: Vec<Particle>,
     free_particles: Vec<u32>,
     alive: u32,
+    /// The ranked particles alive, one list a rank, the oldest first, so the particle that goes
+    /// past the cap is read, not searched for.
+    ranks: Box<[RankList; RANKS]>,
     /// The systems the last effect played started on its object, which follow it.
     attached: Vec<SystemKey>,
-    /// The particles made, which orders them by age.
-    made: u64,
     /// The steps run.
     now: u64,
     /// The sounds the effects played since the sounds last took them, each at its place.
@@ -105,17 +106,35 @@ struct LiveSystem {
     count_scale: f32,
 }
 
-/// A particle: the system it is of, the order it was made in, the step it was made at, its rank
-/// under the cap, the system it carries, and its state, each value drawn once as it is made.
+/// The particles alive of one rank, from the oldest made to the newest, linked through
+/// `Particle::older` and `Particle::newer`: a particle is in its rank's list exactly while it is
+/// alive and ranked.
+#[derive(Debug, Clone, Copy, Default)]
+struct RankList {
+    oldest: Option<u32>,
+    newest: Option<u32>,
+}
+
+/// The ranks a particle may hold, each of a `u8`.
+const RANKS: usize = 1 << u8::BITS;
+
+/// A particle: the system it is of, the step it was made at, its rank
+/// under the cap and its neighbours among the particles of that rank, the system it carries, and
+/// its state, each value drawn once as it is made.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Particle {
     alive: bool,
     system: u32,
-    made: u64,
     born: u64,
     rank: Option<u8>,
+    older: Option<u32>,
+    newer: Option<u32>,
     carries: Option<u32>,
     pub(crate) position: Vec3,
+    /// Its place before its last step, and its place for a particle made in that step, which it
+    /// is drawn between (02-engine-core.md, Particles, wreck pieces and falls are drawn between
+    /// their last two steps).
+    pub(crate) before: Vec3,
     velocity: Vec3,
     velocity_damping: f32,
     pub(crate) angle: f32,
@@ -167,7 +186,7 @@ const BOX_SIDES: NonZeroUsize = NonZeroUsize::new(6).unwrap();
 
 impl ParticleRun {
     /// A run of no system, drawing from `seed`.
-    pub(crate) const fn new(seed: u64) -> Self {
+    pub(crate) fn new(seed: u64) -> Self {
         Self {
             rng: ViewDice::new(seed),
             systems: Vec::new(),
@@ -176,8 +195,8 @@ impl ParticleRun {
             particles: Vec::new(),
             free_particles: Vec::new(),
             alive: 0,
+            ranks: Box::new([RankList::default(); RANKS]),
             attached: Vec::new(),
-            made: 0,
             now: 0,
             heard: Vec::new(),
         }
@@ -499,8 +518,9 @@ impl ParticleRun {
     }
 
     /// Makes a particle of `start` in the system of `slot`, of `rank` under the cap: past the
-    /// cap, the oldest particles of the lowest ranks below it go first, and none is made when
-    /// too few of them are alive (`ParticleSystem::createParticle`).
+    /// cap, the oldest particles of the lowest ranks below it go first, each the oldest of the
+    /// first rank below it that holds any, and none is made when too few of them are alive
+    /// (`ParticleSystem::createParticle`).
     fn make_particle(
         &mut self,
         book: &EffectBook,
@@ -512,12 +532,9 @@ impl ParticleRun {
             let cap = book.cap();
             let excess = self.alive.saturating_sub(cap);
             for _ in 0..excess {
-                let below = self.particles.iter().enumerate().filter(|(_, particle)| {
-                    particle.alive && particle.rank.is_some_and(|own| own < rank)
-                });
-                let oldest = below.min_by_key(|(_, particle)| (particle.rank, particle.made));
-                let (index, _) = oldest?;
-                self.kill(u32::try_from(index).expect("a run's particles fit u32"));
+                let mut below = self.ranks[..usize::from(rank)].iter();
+                let oldest = below.find_map(|list| list.oldest)?;
+                self.kill(oldest);
             }
             if cap == 0 {
                 return None;
@@ -533,11 +550,13 @@ impl ParticleRun {
         let particle = Particle {
             alive: true,
             system: slot,
-            made: self.made,
             born: self.now,
             rank,
+            older: None,
+            newer: None,
             carries: None,
             position: start.position,
+            before: start.position,
             velocity: start.velocity,
             velocity_damping: start.velocity_damping,
             angle: start.angle,
@@ -560,7 +579,6 @@ impl ParticleRun {
             ground_aligned: spec.ground_aligned,
             group: book_system.group,
         };
-        self.made += 1;
         self.alive += 1;
         self.system_mut(slot).particles += 1;
         let index = if let Some(free) = self.free_particles.pop() {
@@ -570,6 +588,15 @@ impl ParticleRun {
             self.particles.push(particle);
             u32::try_from(self.particles.len() - 1).expect("a run's particles fit u32")
         };
+        if let Some(rank) = rank {
+            let list = &mut self.ranks[usize::from(rank)];
+            let older = list.newest.replace(index);
+            match older {
+                Some(older) => self.particles[Self::index(older)].newer = Some(index),
+                None => list.oldest = Some(index),
+            }
+            self.particles[Self::index(index)].older = older;
+        }
         Some(index)
     }
 
@@ -580,7 +607,8 @@ impl ParticleRun {
     /// it draws nothing.
     fn update_particle(&mut self, book: &EffectBook, index: u32) {
         let now = self.now;
-        let particle = &self.particles[Self::index(index)];
+        let particle = &mut self.particles[Self::index(index)];
+        particle.before = particle.position;
         let system = self.systems[Self::index(particle.system)]
             .system
             .as_ref()
@@ -623,6 +651,9 @@ impl ParticleRun {
         }
         let particle = &mut self.particles[Self::index(index)];
         particle.position += particle.velocity + spec.drift;
+        if age == 0 {
+            particle.before = particle.position;
+        }
         particle.angle += particle.angular_rate;
         if particle.up_towards_emitter {
             // The game's ground plane is the engine's `x` and `−z`.
@@ -770,6 +801,22 @@ impl ParticleRun {
         debug_assert!(particle.alive, "a particle goes once");
         particle.alive = false;
         let (system, carries) = (particle.system, particle.carries.take());
+        let (older, newer) = (particle.older.take(), particle.newer.take());
+        if let Some(rank) = particle.rank {
+            let list = &mut self.ranks[usize::from(rank)];
+            if let Some(older) = older {
+                self.particles[Self::index(older)].newer = newer;
+            } else {
+                debug_assert_eq!(list.oldest, Some(index), "a rank's oldest has none older");
+                list.oldest = newer;
+            }
+            if let Some(newer) = newer {
+                self.particles[Self::index(newer)].older = older;
+            } else {
+                debug_assert_eq!(list.newest, Some(index), "a rank's newest has none newer");
+                list.newest = older;
+            }
+        }
         self.system_mut(system).particles -= 1;
         self.alive -= 1;
         self.free_particles.push(index);
@@ -1019,8 +1066,11 @@ impl ParticleRun {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod reach_in {
+#[cfg(feature = "internals")]
+pub(crate) mod bench;
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
     use std::collections::BTreeMap;
 
     use bevy::math::Vec3;

@@ -1,3 +1,4 @@
+use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Local, Query, Res, ResMut};
@@ -41,13 +42,21 @@ impl EffectSteps {
             physics,
         }
     }
+
+    /// The share of a step of `step` seconds the frames owe past the last whole step run, which
+    /// what steps is drawn at between its last two.
+    pub(super) fn fraction(&self, step: f32) -> f32 {
+        self.owed.fraction(step)
+    }
 }
 
 impl EffectsPlugin {
     /// Runs the steps the frame's time owes, each of the book's length, over the ground's
     /// heights, or level ground at 0 on a map of none: the chassis, the particles, the wrecks, and
     /// the falls, each hit and blow-up played where it happens, a blown up drawing gone; then turns
-    /// each drawing of a chassis by its yaw and its tilt between its last two steps.
+    /// each drawing of a chassis by its yaw and its tilt, and places each wreck piece and each
+    /// falling drawing, between its last two steps (02-engine-core.md, Particles, wreck pieces
+    /// and falls are drawn between their last two steps).
     pub(super) fn step(
         (time, fixed): (Res<'_, Time>, Res<'_, Time<Fixed>>),
         (book, plays, mut steps): (
@@ -113,7 +122,8 @@ impl EffectsPlugin {
         for entity in gone.drain(..) {
             spawns.commands.entity(entity).despawn();
         }
-        for (root, turn) in chassis.turns(steps.owed.fraction(step)) {
+        let fraction = steps.fraction(step);
+        for (root, turn) in chassis.turns(fraction) {
             let (Ok(glide), Ok(mut place)) = (glides.get(root), places.get_mut(root)) else {
                 continue;
             };
@@ -122,16 +132,14 @@ impl EffectsPlugin {
                 place.rotation = rotation;
             }
         }
-        if owed > 0 {
-            for piece in wrecks.pieces() {
-                if let Ok(mut place) = places.get_mut(piece.entity) {
-                    *place = piece.transform();
-                }
+        for piece in wrecks.pieces() {
+            if let Ok(mut place) = places.get_mut(piece.entity) {
+                place.set_if_neq(piece.transform(fraction));
             }
-            for fall in falls.falls() {
-                if let Ok(mut place) = places.get_mut(fall.root) {
-                    *place = fall.transform();
-                }
+        }
+        for fall in falls.falls() {
+            if let Ok(mut place) = places.get_mut(fall.root) {
+                place.set_if_neq(fall.transform(fraction));
             }
         }
     }

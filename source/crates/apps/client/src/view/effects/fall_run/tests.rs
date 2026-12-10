@@ -89,6 +89,11 @@ fn an_aircraft_falls_by_its_share_hits_the_ground_and_blows_up_after() {
     }
     assert_eq!(events, []);
     assert_eq!(run.falls()[0].at.y, 1.0 - 56.0 / 64.0);
+    // It is drawn between its place before its seventh step, 1 − 42/64 high at 24/32 along
+    // `x`, and its place after it, at 28/32: half way at 1 − 49/64 and 26/32.
+    let drawn = run.falls()[0].transform(0.5).translation;
+    assert_eq!(drawn, Vec3::new(0.8125, 1.0 - 49.0 / 64.0, 0.0));
+    assert_eq!(run.falls()[0].transform(1.0).translation, run.falls()[0].at);
     run.step(STEP, -64.0, &play_of, &ground, &mut events);
     let hit = Transform::from_xyz(1.0, 0.0, 0.0)
         .with_rotation(Quat::from_rotation_x(FRAC_PI_2 * 8.0 / 32.0))

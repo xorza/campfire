@@ -153,9 +153,9 @@ impl TrackRun {
         }
     }
 
-    /// The quads of the group `group`.
-    pub(crate) fn group(&self, group: usize) -> &GroupQuads {
-        &self.groups[group]
+    /// The quads of the group `group`, which its mesh takes and gives its last frame's for.
+    pub(crate) fn group_mut(&mut self, group: usize) -> &mut GroupQuads {
+        &mut self.groups[group]
     }
 }
 

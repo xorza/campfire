@@ -7168,52 +7168,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 64: Particles within the frame
-
-Area: The client's view. Removes: R5, R6, R8.
-
-Files: `apps/client/src/view/effects/particle_run/`, `apps/client/src/view/effects/particle_quads/`,
-`apps/client/src/view/effects/group_mesh.rs`, `apps/client/src/view/effects/wreck_run/mod.rs`,
-`apps/client/src/view/effects/fall_run/mod.rs`, `apps/client/src/view/effects/effect_steps.rs`,
-`docs/design/02-engine-core.md`
-Needs: Batch 63 (Effects as owned parts)
-Bounds the step at the cap and makes what the player sees of particles smooth and ordered; after the split, which
-gives the run and the meshes their own files.
-- [ ] `apps/client/src/view/effects/particle_run/mod.rs:500-511`. Past the cap each ranked particle made scans every
-  slot: at Zero Hour's cap of 2,500 and 500 emissions a step, 1.25 million slot visits in the one frame that steps
-  (estimated). Target: `RankList`, `Particle::{older, newer}`, `ParticleRun::new(seed, ranks)`. Test: at a cap of 6
-  with ranks 0, 1, 2 holding two particles each, a new particle of rank 2 removes the oldest of rank 0, the next the
-  second of rank 0, the next the oldest of rank 1; a new particle of rank 0 removes none and is not made past the
-  cap; 1,000 random emissions and deaths evict the same particles as the scan, kept in the test as the oracle.
-- [ ] `apps/client/src/view/effects/particle_run/bench.rs`, new. Target: bench `client/particle_run/step`, a run held
-  at a cap of 2,500 that emits 500 particles of mixed ranks a step.
-- [ ] `apps/client/src/view/effects/mod.rs:853-958`. Each frame `show` copies four buffers a group into its mesh, and
-  `drawn: Option<DrawnGroup>` beside `shown: bool` holds one state too many: about 0.4 MB copied at the cap
-  (estimated). Target: `GroupMesh::show` by swap, `GroupDrawn`. Test: after two frames of 3 then 5 particles the
-  mesh holds 20 vertices, the scratch 12, and neither buffer's capacity grew in a third frame of 5; a group that
-  empties is `Hidden` and shown again is `Shown` with the same entity.
-- [ ] `apps/client/src/view/effects/mod.rs:821-832,862`, `apps/client/src/view/effects/particle_quads/mod.rs:49`.
-  Particles, wreck pieces and falling aircraft are drawn at their last step's place, so at 120 frames a second they
-  hold three frames and jump on the fourth beside units that move every frame. Target: `before` on `Particle`,
-  `WreckPiece` and `Falling`, `ParticleQuads::build(.., fraction)`, the decision *Particles, wreck pieces and falls
-  are drawn between their last two steps* added to `docs/design/02-engine-core.md` beside
-  `A system steps as its file says`. Test: a particle that moved from `x = 0` to `x = 4` in its last step is drawn
-  about `x = 1` at a fraction of 0.25 and about `x = 4` at 1; one made in the step is drawn at its place at any
-  fraction; a wreck piece's transform at 0.5 is the midpoint.
-- [ ] `apps/client/src/view/effects/mod.rs:893-896`. **(suspected)** A group's entity has no bounds, so the
-  transparent phase sorts every group at the world's origin and a unit's blended part draws before or after all smoke
-  by where the unit stands, not where the smoke is. First step: the test below, which fails today, and a look in the
-  client at a blended model part inside smoke on each side of the map's origin. Target: `Aabb` and `NoAutoAabb` on a
-  `Particles` group, written by `show`; the chosen order added to
-  02-engine-core.md, *The ground's overlays draw first of the blended meshes*. Test: a group whose particles lie
-  about `(100, 0, 50)` holds an `Aabb` whose centre is within its quads' box and whose half extents enclose every
-  vertex; a `Marks` group holds `NoFrustumCulling` and no `Aabb`.
-- [ ] `apps/client/src/view/effects/particle_quads/bench.rs`, new. Target: bench `client/particle_quads/build`, 2,500
-  particles in 8 groups, half ground-aligned.
-- [ ] `docs/design/02-engine-core.md`, A tread lays track marks. The decision says a track's mesh is "written in
-  place as edges come and go"; `TrackRun::lay` fades every edge by its age each frame, so the mesh is rightly written
-  each frame a track holds a visible edge. Target: the sentence reads "written in place each frame an edge fades".
-
 ## Batch 65: W3D mesh types
 
 Area: The importer's file formats. Removes: R2, R3.
@@ -9488,6 +9442,27 @@ Moves and renames alone, last so no other batch edits a file that moves.
   projectile's trail and end; a mode of no effects. The follower's bound is shown by one shot whose system ends, not
   by 100 plays. Why: a list plays a system on its object or off it, so the place a fire plays at needs a second
   system; one cycle shows the list empty again, which is the bound.
+- **Batch 64, the ranks' lists** (`apps/client/src/view/effects/particle_run/mod.rs`). Built:
+  `ranks: Box<[RankList; 256]>`, one list for each rank a `u8` holds, and `ParticleRun::new(seed)` as before; no
+  `EffectBook::ranks`. `Particle.made` and the run's count of particles made are gone. Why: a new particle reads the
+  lists below its own rank alone, so lists past the book's highest rank cost 4 KiB and no read, and no rank can lie
+  past the lists; the lists hold the order the count gave. The cap's test follows the game's rule the code keeps: a
+  particle is removed only past the cap, so the seventh at a cap of 6 is made.
+- **Batch 64, the mesh's buffers** (`apps/client/src/view/effects/group_mesh/mod.rs`). Built: the first frame's
+  mesh takes the quads' buffers, and `Visibility` is in the entity's spawn. The test holds both buffers' capacity
+  across a fourth frame of 5, not a third. Why: two buffers alternate, so each has held 20 vertices only after two
+  frames of 5; a world of no visibility plugin gives a mesh no `Visibility`.
+- **Batch 64, the blended order** (`apps/client/src/view/effects/group_mesh/mod.rs`). Built: the box and its tests.
+  The look in the client at a blended part inside smoke on each side of the map's origin was not taken: it needs a
+  window. Why: Bevy's `RenderMeshInstance::center` is the box's centre, which the transparent phase sorts by
+  (`bevy_pbr` 0.20, `render/mesh.rs`).
+- **Batch 64, between the steps** (`apps/client/src/view/effects/wreck_run/mod.rs`,
+  `apps/client/src/view/effects/fall_run/mod.rs`). Built: `before: Transform` on `WreckPiece` and `Falling`, their
+  turn drawn between the steps too, each written by `set_if_neq`. Why: a piece that spins a quarter turn a step
+  would turn in jumps beside its gliding place; a piece at rest writes no transform.
+- **Batch 64, the benches' ids** (`apps/client/src/view/effects/particle_run/bench.rs`,
+  `apps/client/src/view/effects/particle_quads/bench.rs`). Built: `atomic/particle_run/step` and
+  `atomic/particle_quads/build`, built by the gate and not run. Why: a case's id is `<kind>/<group>/<case>`.
 
 ## Declined
 

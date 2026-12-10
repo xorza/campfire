@@ -172,6 +172,7 @@ pub mod bench {
     use criterion::Criterion;
 
     use crate::pointer::unit_picking;
+    use crate::view::effects::{particle_quads, particle_run};
     use crate::view::{minimap, unit_models};
 
     /// Runs each bench of the crate whose id criterion's filter takes.
@@ -179,5 +180,7 @@ pub mod bench {
         unit_picking::bench::picking(c);
         minimap::bench::draw(c);
         unit_models::bench::redress(c);
+        particle_run::bench::step(c);
+        particle_quads::bench::build(c);
     }
 }
