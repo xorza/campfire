@@ -12,18 +12,16 @@ use campfire_combat::{BarrelData, UnitOffset};
 use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_values::PackagePath;
-use serde::{Deserialize, Serialize};
 
 use crate::pose::RigidPose;
-use crate::zero_hour::additions::Additions;
 use crate::zero_hour::airfield_bones::{AirfieldBones, PlaceBones};
-use crate::zero_hour::animation_drop_cause::AnimationDropCause;
 use crate::zero_hour::animation_import::AnimationEnds;
 use crate::zero_hour::barrel_recoil::BarrelRecoil;
 use crate::zero_hour::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::carried_look::{CarriedLook, CarriedParts};
 use crate::zero_hour::draw_sets::DrawSets;
-use crate::zero_hour::dropped::{Dropped, Losses};
+use crate::zero_hour::dropped::Dropped;
+use crate::zero_hour::dropped_states::DroppedStates;
 use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::object_ini::draw_module::{
@@ -42,56 +40,45 @@ use crate::zero_hour::game_path;
 use crate::zero_hour::import_name::ImportName;
 use crate::zero_hour::import_names::ImportNames;
 use crate::zero_hour::look_flags::{FlagCondition, LookFlags};
+use crate::zero_hour::loss_log::LossLog;
 use crate::zero_hour::model_assets::ModelAssets;
 use crate::zero_hour::model_bones::ModelBones;
 use crate::zero_hour::model_converter::ConvertedModel;
 use crate::zero_hour::model_converter::Converter;
-use crate::zero_hour::model_converter::SkippedModel;
 use crate::zero_hour::model_converter::WrittenModel;
 use crate::zero_hour::model_nodes::{HostNode, ModelBarrel, NodeChanges};
 use crate::zero_hour::part_error::PartError;
 use crate::zero_hour::portable_structure;
 use crate::zero_hour::state_drop_cause::StateDropCause;
+use crate::zero_hour::stores::Stores;
 use crate::zero_hour::upgrade_tag;
+use crate::zero_hour::wreck_import::{WreckImport, WreckSources};
 use crate::zero_hour::zero_hour_rules::ZeroHourRules;
-
-/// The condition states of an object's draw module, or of its whole look, the import does not
-/// convert, by the object's name, why, and their count.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DroppedStates {
-    pub object: String,
-    pub cause: StateDropCause,
-    pub states: usize,
-}
 
 /// The models and the animations of an import and the client's looks of the objects, of
 /// `client/units.toml`: each model converted once, at `client/models/<name>.glb`, and each
 /// animation a unit's look names once, at `client/animations/<name>.glb`, held for the write once
-/// a look or an effect names it; the nodes each model's looks read; the animations converted or dropped; the models the
-/// objects name that the package lacks; and the textures the models name that no archive holds.
+/// a look or an effect names it; the nodes each model's looks read; and the stores of the import,
+/// lent for the looks' stage, which take what each type reads of its model and what the looks
+/// drop: the models the package lacks, the animations, the states and the bones.
 #[derive(Debug)]
-pub(crate) struct ModelWriter<'i> {
+pub(crate) struct ModelWriter<'i, 's> {
     converter: Converter<'i>,
-    written: BTreeMap<String, WrittenModel>,
     /// Each animation a written state names, its poses at its ends when it converted.
     animations: BTreeMap<String, Option<AnimationEnds>>,
     conditions: BTreeMap<DeclaredName, ConditionTest>,
-    dropped_states: Vec<DroppedStates>,
-    dropped_bones: Losses<BoneDropCause>,
+    stores: &'s mut Stores,
 }
 
 /// The looks of an import's `client/units.toml`, which later stages complete before the import
-/// writes them, the width of the track each look's treads lay, of the looks whose model names its
-/// treads' bones, and what each type reads of its model, production's points among them, as its
-/// first additions.
+/// writes them, and the width of the track each look's treads lay, of the looks whose model names
+/// its treads' bones.
 #[derive(Debug)]
 pub(crate) struct ImportedLooks {
     pub(crate) units: BTreeMap<DeclaredName, ClientUnit>,
     pub(crate) conditions: BTreeMap<DeclaredName, ConditionTest>,
     pub(crate) objects: BTreeMap<DeclaredName, ObjectLook>,
     pub(crate) track_widths: BTreeMap<DeclaredName, f32>,
-    /// The first additions of the types: each one's bones, and a garrison's fire points.
-    pub(crate) additions: Additions,
 }
 
 /// What a unit reads of its model at rest: its turret's and weapons' bones, the width of the
@@ -120,52 +107,49 @@ const MOST_FIRE_POINTS: usize = 40;
 /// track's width (`W3DTerrainTracks.cpp`, `DEFAULT_TRACK_WIDTH`).
 const TREAD_WIDTH: f32 = 4.0;
 
-/// What the models and the animations of an import lacked and converted: the models the package
-/// lacks, the states, the bones and the animations it drops, and each model and animation
-/// converted, by its file, which the import writes once a look draws it.
+/// The models and the animations the import converted, by their paths in the package, each
+/// written once a look or an effect names it.
 #[derive(Debug)]
-pub(crate) struct ModelReport {
-    pub(crate) skipped: Vec<SkippedModel>,
-    pub(crate) dropped_states: Vec<DroppedStates>,
-    pub(crate) dropped_bones: Vec<Dropped<BoneDropCause>>,
-    pub(crate) dropped_animations: Vec<Dropped<AnimationDropCause>>,
+pub(crate) struct ConvertedFiles {
     pub(crate) models: BTreeMap<PackagePath, ConvertedModel>,
     pub(crate) animations: BTreeMap<PackagePath, Vec<u8>>,
 }
 
-impl<'i> ModelWriter<'i> {
-    pub(crate) const fn new(assets: ModelAssets<'i>) -> Self {
+impl<'i, 's> ModelWriter<'i, 's> {
+    /// A writer of the models of `assets`, which gives `stores` what the looks' stage gives.
+    pub(crate) const fn new(assets: ModelAssets<'i>, stores: &'s mut Stores) -> Self {
         ModelWriter {
-            converter: Converter {
-                assets,
-                skipped: Vec::new(),
-                dropped_animations: Vec::new(),
-                models: BTreeMap::new(),
-                animations: BTreeMap::new(),
-            },
-            written: BTreeMap::new(),
+            converter: Converter::new(assets),
             animations: BTreeMap::new(),
             conditions: BTreeMap::new(),
-            dropped_states: Vec::new(),
-            dropped_bones: Losses::new(),
+            stores,
         }
     }
 
     /// What the model `name`, in lowercase, gives its looks, which it converts and writes the
     /// first time it is named.
     pub(crate) fn model(&mut self, name: &str) -> Result<&WrittenModel, ZeroHourError> {
-        Ok(match self.written.entry(name.to_owned()) {
-            Entry::Occupied(known) => known.into_mut(),
-            Entry::Vacant(new) => new.insert(self.converter.convert(name)?),
-        })
+        self.converter.model(name, &mut self.stores.losses)
     }
 
-    pub(crate) fn report(self) -> ModelReport {
-        ModelReport {
-            skipped: self.converter.skipped,
-            dropped_states: self.dropped_states,
-            dropped_bones: self.dropped_bones.into_iter().collect(),
-            dropped_animations: self.converter.dropped_animations,
+    /// Names in `looks` the wrecks of the deaths of `sources`, each wreck's model converted as a
+    /// look's (02-engine-core.md, A death names its wrecks by phase).
+    pub(crate) fn name_wrecks(
+        &mut self,
+        sources: WreckSources<'_>,
+        looks: &mut BTreeMap<DeclaredName, ClientUnit>,
+    ) -> Result<(), ZeroHourError> {
+        let converter = &mut self.converter;
+        let mut written = |model: &str, losses: &mut LossLog| {
+            let written = converter.model(model, losses)?;
+            Ok(matches!(written, WrittenModel::Nodes { .. }))
+        };
+        WreckImport::new(sources, &mut written, &mut self.stores.losses)?.name(looks)
+    }
+
+    /// The models and the animations it converted, its stage over.
+    pub(crate) fn converted(self) -> ConvertedFiles {
+        ConvertedFiles {
             models: self.converter.models,
             animations: self.converter.animations,
         }
@@ -209,7 +193,7 @@ struct SubObjectsUpgrade {
     changes: Vec<HideShow>,
 }
 
-impl ModelWriter<'_> {
+impl ModelWriter<'_, '_> {
     /// The looks of `client/units.toml` of `ini`'s objects: each object's look, its models, each at
     /// its object's asset scale, with the nodes its default look hides and the node its turret
     /// turns (02-engine-core.md, The client draws a projectile with its look), a look of no models
@@ -230,7 +214,6 @@ impl ModelWriter<'_> {
         let ini = &rules.objects;
         let mut units = BTreeMap::new();
         let mut objects = BTreeMap::new();
-        let mut additions = Additions::default();
         let mut track_widths = BTreeMap::new();
         let shown = StateLook::default();
         for object in ini.objects() {
@@ -309,22 +292,22 @@ impl ModelWriter<'_> {
                 objects.insert(declared.clone(), object_look);
             }
             if of_model != ModelBones::default() {
-                additions.type_mut(&type_name).bones = Some(of_model);
+                self.stores.additions.type_mut(&type_name).bones = Some(of_model);
             }
             if let Some(width) = track_width {
                 track_widths.insert(declared.clone(), width);
             }
             if helipad.is_some() || airfield.is_some() || dock.is_some() {
-                let added = additions.type_mut(&type_name);
+                let added = self.stores.additions.type_mut(&type_name);
                 added.helipad = helipad;
                 added.airfield_bones = airfield;
                 added.dock = dock;
             }
             if let Some(points) = garrisoned {
-                additions.type_mut(&type_name).fire_points = points;
+                self.stores.additions.type_mut(&type_name).fire_points = points;
             }
             if !carried.is_empty() {
-                additions.type_mut(&type_name).carried =
+                self.stores.additions.type_mut(&type_name).carried =
                     carried.into_iter().map(|(_, look)| look).collect();
             }
             units.insert(declared, unit_look);
@@ -334,7 +317,6 @@ impl ModelWriter<'_> {
             conditions: std::mem::take(&mut self.conditions),
             objects,
             track_widths,
-            additions,
         })
     }
 
@@ -582,6 +564,9 @@ impl ModelWriter<'_> {
             return Err(PartError::Dropped(StateDropCause::Missing));
         }
         let mut look_draws = Vec::new();
+        // The states of the modules that draw nothing are one loss of their object, as two
+        // modules of one count are no one loss.
+        let mut undrawn = 0;
         for (draw, default) in draws.iter().zip(defaults) {
             let module = module(draw);
             // The default state's models are looked up once, above.
@@ -626,7 +611,7 @@ impl ModelWriter<'_> {
                 });
             }
             if states.iter().all(|state| state.models.is_empty()) {
-                self.drop_states(object, StateDropCause::Undrawn, states.len());
+                undrawn += states.len();
                 continue;
             }
             for (name, test) in tests {
@@ -666,6 +651,9 @@ impl ModelWriter<'_> {
                     .expect("a module's states each of a set, its transitions of a pair once")
                     .with_marked(marked),
             );
+        }
+        if undrawn > 0 {
+            self.drop_states(object, StateDropCause::Undrawn, undrawn);
         }
         Ok(look_draws)
     }
@@ -745,7 +733,9 @@ impl ModelWriter<'_> {
     fn animation_ends(&mut self, name: &str) -> Result<Option<&AnimationEnds>, ZeroHourError> {
         let ends = match self.animations.entry(name.to_owned()) {
             Entry::Occupied(known) => known.into_mut(),
-            Entry::Vacant(new) => new.insert(self.converter.animation(name)?),
+            Entry::Vacant(new) => {
+                new.insert(self.converter.animation(name, &mut self.stores.losses)?)
+            }
         };
         Ok(ends.as_ref())
     }
@@ -767,7 +757,7 @@ impl ModelWriter<'_> {
         match part {
             Ok(part) => Ok(part),
             Err(PartError::Dropped(cause)) => {
-                self.dropped_bones.drop(&object.name, cause);
+                (self.stores.losses).drop(Dropped::of(&object.name, cause));
                 Ok(T::default())
             }
             Err(PartError::Stopped(error)) => Err(error),
@@ -776,7 +766,7 @@ impl ModelWriter<'_> {
 
     /// Reports `states` of `object` the import drops for `cause`.
     fn drop_states(&mut self, object: &IniObject, cause: StateDropCause, states: usize) {
-        self.dropped_states.push(DroppedStates {
+        self.stores.losses.drop(DroppedStates {
             object: object.name.clone(),
             cause,
             states,

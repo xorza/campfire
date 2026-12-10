@@ -16,7 +16,7 @@ use serde::Serialize;
 use crate::zero_hour::additions::Additions;
 use crate::zero_hour::axes;
 use crate::zero_hour::contain_drop_cause::ContainDropCause;
-use crate::zero_hour::dropped::Losses;
+use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::error::FloatError;
 use crate::zero_hour::format::game_float;
@@ -26,9 +26,10 @@ use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{ObjectKind, ObjectKinds};
 use crate::zero_hour::game_time;
-use crate::zero_hour::import_names::NamedType;
+use crate::zero_hour::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::portable_structure;
 use crate::zero_hour::rules_names::RulesNames;
+use crate::zero_hour::stores::Stores;
 use crate::zero_hour::supply_import::DOCK_RANGE;
 use crate::zero_hour::type_name::TypeName;
 use crate::zero_hour::zero_hour_rules::ZeroHourRules;
@@ -37,15 +38,14 @@ use crate::zero_hour::zero_hour_rules::ZeroHourRules;
 /// (04-capabilities/interaction.md, A container says who rides; 04-capabilities/combat.md, A
 /// container may let its riders fire; 04-capabilities/interaction.md, A garrison's riders see from
 /// it; 04-capabilities/combat.md, A container's modifier holds on its riders): the entry the
-/// containers name, the garrison's modifier of `GameData.ini`'s `GARRISONED` bonuses, and what it
-/// drops, each once for each cause, in the order of the types' names. It gives each type of a
-/// `TransportContain` or a `GarrisonContain` its `enter`, and each type that walks and takes room
-/// of a transport its `rides`, as additions.
+/// containers name, and the garrison's modifier of `GameData.ini`'s `GARRISONED` bonuses. It
+/// gives each type of a `TransportContain` or a `GarrisonContain` its `enter`, and each type that
+/// walks and takes room of a transport its `rides`, as additions, and writes what it drops to
+/// the losses.
 #[derive(Debug, Default)]
 pub(crate) struct ContainImport {
     pub(crate) entries: BTreeMap<DeclaredName, ActionKeys>,
     pub(crate) modifiers: BTreeMap<DeclaredName, GarrisonModifier>,
-    pub(crate) dropped: Losses<ContainDropCause>,
 }
 
 /// The garrison's modifier as the mode's data writes it: what it adds to each stat.
@@ -68,13 +68,14 @@ impl ContainImport {
     /// `rules`, a garrison's fire points those its additions hold, each type's `enter` and
     /// `rides` given it in `additions`; an error for a garrison's bonus that is no number the
     /// engine holds.
-    pub(crate) fn of<'n, 'r: 'n>(
+    pub(crate) fn of(
         rules: &ZeroHourRules,
-        types: impl Iterator<Item = NamedType<'n, 'r>>,
-        additions: &mut Additions,
+        types: &ProjectileNames<'_>,
+        stores: &mut Stores,
     ) -> Result<Self, ZeroHourError> {
+        let Stores { additions, losses } = stores;
         let names = &rules.names;
-        let types: Vec<NamedType<'n, 'r>> = types.collect();
+        let types: Vec<NamedType<'_, '_>> = types.types().collect();
         let mut import = Self::default();
         let mut kinds = Vec::new();
         for typed in &types {
@@ -97,7 +98,6 @@ impl ContainImport {
             kinds: &kinds,
         };
         let mut enters = BTreeMap::new();
-        let mut dropped = Losses::default();
         for typed in &types {
             let object = typed.object;
             let Some(contain) = object.contain() else {
@@ -107,7 +107,7 @@ impl ContainImport {
                 .get(typed.name)
                 .map(|added| &added.fire_points)
                 .filter(|points| !points.is_empty());
-            let mut drop = |cause| dropped.drop(&object.name, cause);
+            let mut drop = |cause| losses.drop(Dropped::of(&object.name, cause));
             // An Overlord's riders are its battle bunker's, which its upgrade makes inside it,
             // open once it holds the upgrade's tag (04-capabilities/interaction.md, A bunker is an
             // entry a tag opens).
@@ -174,7 +174,6 @@ impl ContainImport {
         for (name, enter) in enters {
             additions.type_mut(&name).enter = Some(enter);
         }
-        import.dropped = dropped;
         let modifier = GarrisonModifier::of(rules.game_data.garrison, names)
             .map_err(|_| ZeroHourError::GarrisonBonus)?;
         import.modifiers.insert(names.garrisoned.clone(), modifier);

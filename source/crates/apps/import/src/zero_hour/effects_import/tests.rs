@@ -4,13 +4,13 @@ use campfire_client_files::{DeathFall, DeathLook, FallStage, GroundDeath};
 use campfire_math::Num;
 
 use super::*;
-use crate::zero_hour::additions::Additions;
 use crate::zero_hour::format::ini::audio_ini::AudioIni;
 use crate::zero_hour::format::ini::fx_list_ini::samples::FX_LISTS;
 use crate::zero_hour::format::ini::object_ini::ObjectFiles;
 use crate::zero_hour::format::ini::particle_system_ini::samples::PARTICLE_SYSTEMS;
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::format::wav::samples::wav;
+use crate::zero_hour::import_loss::ImportLoss;
 
 /// The audio of the sounds the samples name: the quiet list's hush and the cannon's fire, each a
 /// file of its own.
@@ -28,8 +28,9 @@ fn sound_file(path: &ArchivePath) -> Option<Vec<u8>> {
 }
 
 /// The effects of the systems of `systems` and the lists of `lists`, of a cap of 2,500, each
-/// texture in `Art\Textures\` but those of names starting `Lost`, of no sound.
-fn effects(systems: &str, lists: &str) -> EffectsImport {
+/// texture in `Art\Textures\` but those of names starting `Lost`, of no sound, what they drop
+/// written to `losses`.
+fn effects(systems: &str, lists: &str, losses: &mut LossLog) -> EffectsImport {
     let audio = AudioIni::default();
     let mut sounds = SoundImport::new(
         &audio,
@@ -37,16 +38,16 @@ fn effects(systems: &str, lists: &str) -> EffectsImport {
         |path: &ArchivePath| Ok(sound_file(path)),
         |_: &PackagePath, _: &[u8]| Ok(()),
     );
-    carried(systems, lists, &[], &mut sounds)
+    carried((systems, lists), &[], &mut sounds, losses)
 }
 
 /// The effects of `effects`', the systems of `trails` carried by projectiles, the lists' sounds
 /// of `sounds`.
 fn carried<R, W>(
-    systems: &str,
-    lists: &str,
+    (systems, lists): (&str, &str),
     trails: &[&str],
     sounds: &mut SoundImport<'_, R, W>,
+    losses: &mut LossLog,
 ) -> EffectsImport
 where
     R: FnMut(&ArchivePath) -> Result<Option<Vec<u8>>, ZeroHourError>,
@@ -65,27 +66,29 @@ where
             (!name.starts_with("Lost")).then(|| ArchivePath::of(&format!("art\\textures\\{name}")))
         },
     };
-    EffectsImport::of(sources, sounds).unwrap()
+    EffectsImport::of(sources, sounds, losses).unwrap()
 }
 
 fn name(text: &str) -> DeclaredName {
     DeclaredName::new(text).unwrap()
 }
 
-fn dropped(name: &str, cause: EffectDropCause) -> Dropped<EffectDropCause> {
-    Dropped {
-        name: name.to_owned(),
-        cause,
-    }
+fn dropped(name: &str, cause: EffectDropCause) -> ImportLoss {
+    ImportLoss::Effect(Dropped::of(name, cause))
 }
 
 #[test]
 fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_counted() {
-    let effects = effects(PARTICLE_SYSTEMS, FX_LISTS);
-    // The quiet list holds a sound of no event alone, so it goes; the hit's shake is counted.
+    let mut losses = LossLog::default();
+    let effects = effects(PARTICLE_SYSTEMS, FX_LISTS, &mut losses);
+    // The quiet list holds a sound of no event alone, so it goes, its sound and the hit's shake
+    // written down.
     assert_eq!(
-        effects.dropped,
-        [dropped("FX_TankHit", EffectDropCause::ViewShake)]
+        losses.finish(),
+        [
+            ImportLoss::Sound(Dropped::of("Hush", SoundDropCause::NoEvent)),
+            dropped("FX_TankHit", EffectDropCause::ViewShake),
+        ]
     );
     let textures = effects.textures.clone();
     let file = &effects.finish(BTreeMap::new()).unwrap();
@@ -103,7 +106,9 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
         |path: &ArchivePath| Ok(sound_file(path)),
         |_: &PackagePath, _: &[u8]| Ok(()),
     );
-    let heard = carried(PARTICLE_SYSTEMS, FX_LISTS, &[], &mut sounds);
+    let mut losses = LossLog::default();
+    let samples = (PARTICLE_SYSTEMS, FX_LISTS);
+    let heard = carried(samples, &[], &mut sounds, &mut losses);
     // Its file is built once, of the sounds the import named: a list's sound the file lacks is
     // refused, as the file holds each name its lists play.
     let heard = heard.finish(sounds.events().clone()).unwrap();
@@ -113,7 +118,7 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
         (0, &[name("hush")][..])
     );
     assert_eq!(heard.sounds()[&name("hush")].volume, 0.5);
-    let unheard = carried(PARTICLE_SYSTEMS, FX_LISTS, &[], &mut sounds);
+    let unheard = carried(samples, &[], &mut sounds, &mut losses);
     assert!(unheard.finish(BTreeMap::new()).is_err());
     let hit = &file.lists()[&name("fx_tankhit")].systems;
     assert_eq!(hit.len(), 2);
@@ -272,11 +277,12 @@ End
   End
 End
 ";
-    let effects = effects(systems, lists);
+    let mut losses = LossLog::default();
+    let effects = effects(systems, lists, &mut losses);
     // Each system drops by its cause as the systems read, then each list's nugget; the system
     // nothing plays goes and is no loss.
     assert_eq!(
-        effects.dropped,
+        losses.finish(),
         [
             dropped("Faded", EffectDropCause::Texture),
             dropped("Plain", EffectDropCause::Shader),
@@ -341,7 +347,8 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
     let exhaust = format!(
         "{PARTICLE_SYSTEMS}ParticleSystem Exhaust\n  Shader = ALPHA\n  Type = PARTICLE\n  ParticleName = Puff.tga\nEnd\n"
     );
-    let trimmed = effects(&exhaust, FX_LISTS);
+    let mut losses = LossLog::default();
+    let trimmed = effects(&exhaust, FX_LISTS, &mut losses);
     assert!(!trimmed.systems.contains_key(&name("exhaust")));
     let mut audio = AudioIni::default();
     audio.read(AUDIO.as_bytes()).unwrap();
@@ -351,7 +358,9 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         |path: &ArchivePath| Ok(sound_file(path)),
         |_: &PackagePath, _: &[u8]| Ok(()),
     );
-    let mut effects = carried(&exhaust, FX_LISTS, &["Exhaust"], &mut sounds);
+    let mut losses = LossLog::default();
+    let mut effects = carried((&exhaust, FX_LISTS), &["Exhaust"], &mut sounds, &mut losses);
+    let listed = losses.losses().len();
     assert!(effects.systems.contains_key(&name("exhaust")));
 
     // The cannon fires `FX_TankFire`, which the lists do not hold, and its shell hits with
@@ -389,7 +398,7 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
     };
     let mut units = BTreeMap::new();
     let looks = effects
-        .action_looks(&weapons, projectile, &mut sounds, &mut units)
+        .action_looks(&weapons, projectile, &mut sounds, &mut units, &mut losses)
         .unwrap();
     // The cannon's fire plays its sound, whose loop over 80 ms is counted.
     let cannon = |look: ActionLook| {
@@ -417,7 +426,7 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         _ => &[],
     };
     let looks = effects
-        .action_looks(&weapons, shot, &mut sounds, &mut units)
+        .action_looks(&weapons, shot, &mut sounds, &mut units, &mut losses)
         .unwrap();
     assert_eq!(
         looks,
@@ -427,16 +436,10 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         })
     );
     assert!(units.is_empty());
-    let none = effects.action_looks(&weapons, |_| &[], &mut sounds, &mut units);
+    let none = effects.action_looks(&weapons, |_| &[], &mut sounds, &mut units, &mut losses);
     assert!(none.unwrap().is_empty());
-    let sounded = sounds.finish().dropped;
-    assert_eq!(
-        sounded,
-        [Dropped {
-            name: "TankCannonFire".to_owned(),
-            cause: SoundDropCause::Loop,
-        }]
-    );
+    let looped = Dropped::of("TankCannonFire", SoundDropCause::Loop);
+    assert_eq!(losses.losses()[listed..], [ImportLoss::Sound(looped)]);
 
     // A tank's death plays at its start its first `FXListDie`'s list and its slow death's first
     // `INITIAL` list, at its middle its `MIDPOINT`'s, which the file lacks, and at its end the
@@ -473,7 +476,6 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         conditions: BTreeMap::new(),
         objects: BTreeMap::new(),
         track_widths: BTreeMap::from([(name("tank"), 17.5)]),
-        additions: Additions::default(),
     };
     let units = &mut looks.units;
     let fall = DeathFall {
@@ -490,10 +492,12 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         }),
     };
     units.get_mut(&name("jet")).unwrap().death.fall = Some(fall.clone());
-    let before = effects.dropped.len();
+    let before = losses.losses().len();
     let track = ArchivePath::of("art\\textures\\extnktrack.tga");
     let found = |name: &str| (name == "EXTnkTrack.tga").then(|| track.clone());
-    effects.name_deaths(&objects, found, &mut looks).unwrap();
+    effects
+        .name_deaths(&objects, found, &mut looks, &mut losses)
+        .unwrap();
     let units = &looks.units;
     assert!(effects.textures.contains(&track));
     // The tank's track is as wide as its model's tread bones say; the rock's, of none, the
@@ -543,10 +547,10 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         EffectDropCause::NoSystem,
     ]
     .map(|cause| dropped("Tank", cause));
-    let mut losses = vec![dropped("Jet", EffectDropCause::FallPhase)];
-    losses.extend(tank_losses);
-    let mut seen = effects.dropped[before..].to_vec();
+    let mut expected = vec![dropped("Jet", EffectDropCause::FallPhase)];
+    expected.extend(tank_losses);
+    let mut seen = losses.losses()[before..].to_vec();
     seen.sort();
-    losses.sort();
-    assert_eq!(seen, losses);
+    expected.sort();
+    assert_eq!(seen, expected);
 }

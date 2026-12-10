@@ -1,6 +1,6 @@
 use super::*;
-use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
+use crate::zero_hour::import_loss::ImportLoss;
 use crate::zero_hour::import_names::ImportNames;
 
 /// A speaker tower of 2 % a second, 4 % upgraded, and a carrier whose upgrade makes a portable
@@ -32,13 +32,14 @@ Object Tower
 End
 ";
 
-/// The rules of a fixture's towers, their import, and the entries of the upgrades it gave each
-/// type.
+/// The rules of a fixture's towers, their import, the entries of the upgrades it gave each
+/// type, and what it dropped.
 #[derive(Debug)]
 struct Towers {
     rules: ZeroHourRules,
     import: PropagandaImport,
     upgrades: BTreeMap<TypeName, Vec<UpgradeData>>,
+    losses: Vec<ImportLoss>,
 }
 
 /// The towers of `towers`, of game data of an `ENTHUSIASTIC` rate of `enthusiastic`.
@@ -57,16 +58,16 @@ fn towers(towers: &str, enthusiastic: f32) -> Result<Towers, ZeroHourError> {
         names.unit_type(object, &rules).unwrap();
     }
     let names = names.into_production().into_projectiles();
-    let mut additions = Additions::default();
-    let import = PropagandaImport::of(&rules, names.types(), &mut additions)?;
-    let upgrades = additions
-        .iter()
+    let mut stores = Stores::default();
+    let import = PropagandaImport::of(&rules, &names, &mut stores)?;
+    let upgrades = (stores.additions.iter())
         .filter_map(|(name, added)| Some((name.clone(), added.upgrades.clone()?.0)))
         .collect();
     Ok(Towers {
         rules,
         import,
         upgrades,
+        losses: stores.losses.finish(),
     })
 }
 
@@ -76,21 +77,18 @@ fn a_tower_of_a_number_of_no_num_drops_and_the_game_datas_fails() {
     // stays; a rate of the game data of no `Num` fails the import.
     let far = TOWERS.replacen("Radius = 150.0", "Radius = 1e40", 1);
     let Towers {
-        import, upgrades, ..
+        import,
+        upgrades,
+        losses,
+        ..
     } = towers(&far, 1.25).unwrap();
     assert_eq!(
         upgrades.keys().collect::<Vec<_>>(),
         [&TypeName::named("carrier")]
     );
     assert_eq!(import.modifiers.len(), 4);
-    let dropped: Vec<_> = import.dropped.into_iter().collect();
-    assert_eq!(
-        dropped,
-        [Dropped {
-            name: "Speaker".to_owned(),
-            cause: UpgradeDropCause::BadNumber,
-        }]
-    );
+    let speaker = Dropped::of("Speaker", UpgradeDropCause::BadNumber);
+    assert_eq!(losses, [ImportLoss::Upgrade(speaker)]);
     assert!(matches!(
         towers(TOWERS, f32::INFINITY),
         Err(ZeroHourError::Propaganda)
@@ -103,7 +101,9 @@ fn a_tower_is_an_aura_of_its_heal_an_upgrade_of_its_own_type_while_built_or_of_i
         rules,
         import,
         upgrades,
+        losses,
     } = towers(TOWERS, 1.25).unwrap();
+    assert_eq!(losses, []);
     let declared = |name: &str| DeclaredName::new(name).unwrap();
     // The speaker's aura is an upgrade of no trigger, its upgraded aura one of `Upgrade_Slogans`,
     // both while it is no site; the carrier's, upgrades of its module's trigger, and of that and

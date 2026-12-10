@@ -22,15 +22,12 @@ use campfire_values::{PackagePath, Speed};
 use crate::texture::texture_file::TextureFile;
 use crate::texture::texture_kind::TextureKind;
 use crate::texture::tga_file::TgaAlpha;
-use crate::zero_hour::additions::Additions;
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::art_paths::ArtPaths;
 use crate::zero_hour::camera_import;
 use crate::zero_hour::chassis_import::ChassisImport;
 use crate::zero_hour::combat_import::CombatImport;
 use crate::zero_hour::contain_import::ContainImport;
-use crate::zero_hour::dropped::{Dropped, Losses};
-use crate::zero_hour::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::effects_import::{EffectSources, EffectsImport};
 use crate::zero_hour::energy_import::EnergyImport;
 use crate::zero_hour::error::ZeroHourError;
@@ -47,12 +44,11 @@ use crate::zero_hour::import_names::ImportNames;
 use crate::zero_hour::import_team::SLOTS;
 use crate::zero_hour::install::Install;
 use crate::zero_hour::look_flags::LookFlags;
+use crate::zero_hour::loss_log::LossLog;
 use crate::zero_hour::map_import::{MapImport, MapSources};
 use crate::zero_hour::map_roads::MapRoads;
 use crate::zero_hour::model_assets::ModelAssets;
-use crate::zero_hour::model_converter::{ConvertedModel, WrittenModel};
-use crate::zero_hour::model_writer::{ImportedLooks, ModelReport, ModelWriter};
-use crate::zero_hour::panel_drop_cause::PanelDropCause;
+use crate::zero_hour::model_writer::{ConvertedFiles, ImportedLooks, ModelWriter};
 use crate::zero_hour::panel_import::PanelImport;
 use crate::zero_hour::press_import;
 use crate::zero_hour::production_cx::ProductionCx;
@@ -65,27 +61,26 @@ use crate::zero_hour::rules_package::{FACTION, ModeImport};
 use crate::zero_hour::science_import::ScienceImport;
 use crate::zero_hour::skirmish_start::SkirmishStart;
 use crate::zero_hour::sound_import::SoundImport;
+use crate::zero_hour::stores::Stores;
 use crate::zero_hour::terrain_atlas::PackageTexture;
 use crate::zero_hour::type_name::TypeName;
 use crate::zero_hour::unit_types::{ImportedTypes, TypeModifiers, WrittenUnits};
 use crate::zero_hour::upgrade_import::{UpgradeImport, UpgradeSources};
 use crate::zero_hour::veterancy_import::VeterancyImport;
-use crate::zero_hour::wreck_import::{WreckImport, WreckSources};
+use crate::zero_hour::wreck_import::WreckSources;
 use crate::zero_hour::zero_hour_rules::ZeroHourRules;
 
 /// The player template of the neutral player, whose color the neutral team takes.
 const CIVILIAN: &str = "FactionCivilian";
 
 /// One write of an install's package, stage by stage, each stage's data dropped as it ends: the
-/// install and its rules, where its art lies, the package's writer, and what the import does not
-/// hold of the install, each stage's as its stage ends, in the stages' order.
+/// install and its rules, where its art lies, and the package's writer.
 #[derive(Debug)]
 pub(crate) struct GameWrite<'r> {
     install: &'r Install,
     game: &'r ZeroHourRules,
     art: ArtPaths<'r>,
     writer: PackageWriter,
-    losses: Vec<ImportLoss>,
 }
 
 /// What a write of the install's package gives: the package's fingerprint, each map, by name, the
@@ -98,23 +93,13 @@ pub(crate) struct GameWritten {
     pub(crate) losses: Vec<ImportLoss>,
 }
 
-/// The units' looks and the types' first names and additions, the models and the animations
-/// they draw, converted, and what the wrecks and the chassis drop, which the import meets with
-/// the effects'.
+/// The units' looks and the types' first names, and the models and the animations they draw,
+/// converted.
 #[derive(Debug)]
 struct Looked<'r> {
     looks: ImportedLooks,
     names: ImportNames<'r>,
     converted: ConvertedFiles,
-    effect_losses: Vec<Dropped<EffectDropCause>>,
-}
-
-/// The models and the animations the import converted, by their paths in the package, each
-/// written once a look or an effect names it.
-#[derive(Debug)]
-struct ConvertedFiles {
-    models: BTreeMap<PackagePath, ConvertedModel>,
-    animations: BTreeMap<PackagePath, Vec<u8>>,
 }
 
 /// The maps the import wrote, by name, the road pieces each draws, and the size of each terrain
@@ -126,21 +111,13 @@ struct WrittenMaps {
     textures: BTreeMap<ArchivePath, UVec2>,
 }
 
-/// The panel's import, and the buttons of the perks and the icons it dropped.
-#[derive(Debug)]
-struct WrittenPanel {
-    import: PanelImport,
-    dropped: Losses<PanelDropCause>,
-}
-
 /// What the effects and the sounds read beside the looks: the weapons combat converted, the
-/// closed unit types, the skirmish's factions, and the additions that hold each type's weapons.
+/// closed unit types, and the skirmish's factions.
 #[derive(Debug, Clone, Copy)]
 struct LookSources<'a> {
     combat: &'a CombatImport,
     types: &'a ImportedTypes,
     start: &'a SkirmishStart,
-    additions: &'a Additions,
 }
 
 /// The effects the import wrote, the textures they draw, and the looks of the actions.
@@ -163,7 +140,6 @@ impl<'r> GameWrite<'r> {
             game,
             art: ArtPaths::new(install),
             writer: PackageWriter::create(dir)?,
-            losses: Vec::new(),
         })
     }
 
@@ -173,52 +149,53 @@ impl<'r> GameWrite<'r> {
     /// its path in the archives.
     pub(crate) fn write(mut self) -> Result<GameWritten, ZeroHourError> {
         let game = self.game;
+        // What every stage writes beside its own result, each loss where it happens, so the
+        // losses are in the order of the work (09-zero-hour.md, The stages give a type's
+        // sections to one store).
+        let mut stores = Stores::default();
         self.write_settings()?;
         let Looked {
             mut looks,
             mut names,
             converted,
-            effect_losses,
-        } = self.look_units()?;
-        let mut additions = std::mem::take(&mut looks.additions);
-        let maps = self.write_maps(&mut names, &looks.objects)?;
+        } = self.look_units(&mut stores)?;
+        let maps = self.write_maps(&mut names, &looks.objects, &mut stores.losses)?;
         let start = SkirmishStart::of(game, &mut names)?;
         let money = game.multiplayer.money()?;
         let mut names = names.into_production();
         let cx = ProductionCx {
             rules: game,
             names: &mut names,
-            additions: &mut additions,
+            stores: &mut stores,
         };
         let production = ProductionImport::of(cx)?;
-        let panel = self.write_panels(&production, &mut looks.units)?;
+        let panel = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
         let mut names = names.into_projectiles();
-        let combat = CombatImport::of(game, &mut names, &mut additions)?;
+        let combat = CombatImport::of(game, &mut names, &mut stores)?;
         let sources = UpgradeSources {
             rules: game,
             production: &production,
             combat: &combat,
         };
-        let mut upgrades = UpgradeImport::of(sources, names.types(), &mut additions)?;
-        let propaganda = PropagandaImport::of(game, names.types(), &mut additions)?;
+        let mut upgrades = UpgradeImport::of(sources, &names, &mut stores)?;
+        let propaganda = PropagandaImport::of(game, &names, &mut stores)?;
         let energy = EnergyImport::of(game.game_data.low_energy, &game.names, names.types())?;
         upgrades.take_propaganda(&propaganda);
-        let veterancy = VeterancyImport::of(game, names.types(), &mut additions)?;
+        let veterancy = VeterancyImport::of(game, &names, &mut stores)?;
         let needed = production.sciences.iter().chain(&veterancy.sciences);
         let sciences = ScienceImport::of(game, needed.map(String::as_str))?;
-        let contains = ContainImport::of(game, names.types(), &mut additions)?;
+        let contains = ContainImport::of(game, &names, &mut stores)?;
         // Every unit type is made: the maps', the start's, the command sets' and the projectiles
         // their weapons fire. The stages after read their closed set.
         let types = names.close();
-        combat.barrels(&mut additions);
+        combat.barrels(&mut stores.additions);
         let sources = LookSources {
             combat: &combat,
             types: &types,
             start: &start,
-            additions: &additions,
         };
-        let mut effects = self.write_effects(sources, &mut looks, effect_losses)?;
-        for (action, button) in panel.import.actions {
+        let mut effects = self.write_effects(sources, &mut looks, &mut stores)?;
+        for (action, button) in panel.actions {
             if button == ButtonLook::default() {
                 continue;
             }
@@ -229,13 +206,14 @@ impl<'r> GameWrite<'r> {
         let units = ClientUnits::new(looks.units, looks.conditions, looks.objects)?
             .with_actions(effects.actions);
         self.writer.write(ClientUnits::path(), &units.encode())?;
-        let model_textures = self.write_models(&units, &effects.file, converted)?;
+        let model_textures =
+            self.write_models(&units, &effects.file, converted, &mut stores.losses)?;
         drop(units);
         let drawn = model_textures
             .into_iter()
             .chain(maps.textures.keys().cloned())
             .chain(effects.textures)
-            .chain(panel.import.textures);
+            .chain(panel.textures);
         let files = Self::texture_files(drawn)?;
         self.write_textures(files, &maps.textures)?;
         let retaliation = rules_package::retaliation(game.ai.retaliation, &game.names)?;
@@ -243,7 +221,7 @@ impl<'r> GameWrite<'r> {
         let second_lives = types.second_lives(&game.names);
         let mode = ModeImport {
             start: &start,
-            additions: &additions,
+            additions: &stores.additions,
             production: &production,
             combat: &combat,
             upgrades: &upgrades,
@@ -261,30 +239,14 @@ impl<'r> GameWrite<'r> {
             movers: &movers,
             second_lives: &second_lives,
         };
-        let units = types.units_file(&additions, modifiers, &game.names);
+        let units = types.units_file(&stores.additions, modifiers, &game.names);
         self.write_mode(mode, &units, &production.texts)?;
         let fingerprint = self.writer.finish()?;
-        let mut losses = self.losses;
-        losses.extend(production.dropped.into_iter().map(ImportLoss::Button));
-        losses.extend(production.powers_dropped.into_iter().map(ImportLoss::Power));
-        let panel_losses = production.panel.dropped.into_iter().chain(panel.dropped);
-        losses.extend(panel_losses.map(ImportLoss::Panel));
-        losses.extend(upgrades.dropped.into_iter().map(ImportLoss::Upgrade));
-        losses.extend(propaganda.dropped.into_iter().map(ImportLoss::Upgrade));
-        let supply = production.supply.dropped.into_iter();
-        losses.extend(supply.map(ImportLoss::Supply));
-        losses.extend(combat.dropped.into_iter().map(ImportLoss::Weapon));
-        losses.extend(contains.dropped.into_iter().map(ImportLoss::Contain));
-        losses.extend(combat.unliving.into_iter().map(ImportLoss::Unliving));
-        losses.extend(combat.wounded.into_iter().map(ImportLoss::Wounded));
-        losses.extend(combat.unpreferred.into_iter().map(ImportLoss::Unpreferred));
-        let untrainable = veterancy.untrainable.into_iter();
-        losses.extend(untrainable.map(ImportLoss::Untrainable));
         Ok(GameWritten {
             fingerprint,
             maps: maps.maps,
             roads: maps.roads,
-            losses,
+            losses: stores.losses.finish(),
         })
     }
 
@@ -328,11 +290,15 @@ impl<'r> GameWrite<'r> {
     }
 
     /// The units' looks, the models they draw, converted, their wrecks and chassis, and the names
-    /// of the types the looks take; the variations, the models, the animations and the states it
-    /// drops join the losses.
-    fn look_units(&mut self) -> Result<Looked<'r>, ZeroHourError> {
+    /// of the types the looks take, each type's bones given it in `stores`; the variations, the
+    /// models, the animations, the states, the bones, the wrecks and the chassis it drops join
+    /// its losses.
+    fn look_units(&self, stores: &mut Stores) -> Result<Looked<'r>, ZeroHourError> {
         let game = self.game;
-        let mut models = ModelWriter::new(ModelAssets::new(self.install));
+        for variation in game.variations.dropped() {
+            stores.losses.drop(variation.clone());
+        }
+        let mut models = ModelWriter::new(ModelAssets::new(self.install), stores);
         let mut names = ImportNames::default();
         let flags = LookFlags::of(&game.game_data, &game.names, &game.objects)?;
         let mut looks = models.units(game, &mut names, &flags)?;
@@ -342,50 +308,28 @@ impl<'r> GameWrite<'r> {
             locomotors: &game.locomotors,
             gravity: game.game_data.gravity,
         };
-        let mut written =
-            |model: &str| Ok(matches!(models.model(model)?, WrittenModel::Nodes { .. }));
-        let wrecks = WreckImport::new(sources, &mut written)?;
-        let mut effect_losses = wrecks.name(&mut looks.units)?;
-        effect_losses.extend(ChassisImport::name(
+        models.name_wrecks(sources, &mut looks.units)?;
+        let converted = models.converted();
+        ChassisImport::name(
             &game.objects,
             &game.locomotors,
             &mut looks.units,
-        )?);
-        let ModelReport {
-            skipped,
-            dropped_states,
-            dropped_bones,
-            dropped_animations,
-            models: converted_models,
-            animations: converted_animations,
-        } = models.report();
-        let variations = game.variations.dropped().into_iter().cloned();
-        self.losses.extend(variations.map(ImportLoss::Variation));
-        self.losses
-            .extend(skipped.into_iter().map(ImportLoss::Model));
-        let animations = dropped_animations.into_iter();
-        self.losses.extend(animations.map(ImportLoss::Animation));
-        self.losses
-            .extend(dropped_states.into_iter().map(ImportLoss::States));
-        self.losses
-            .extend(dropped_bones.into_iter().map(ImportLoss::Bones));
+            &mut stores.losses,
+        )?;
         Ok(Looked {
             looks,
             names,
-            converted: ConvertedFiles {
-                models: converted_models,
-                animations: converted_animations,
-            },
-            effect_losses,
+            converted,
         })
     }
 
     /// Writes each map of the install, of the object looks `objects`, the templates its objects
-    /// name joining `names`; the cells, the waypoints and the roads each drops join the losses.
+    /// name joining `names`; the cells, the waypoints and the roads each drops join `losses`.
     fn write_maps(
         &mut self,
         names: &mut ImportNames<'r>,
         objects: &BTreeMap<DeclaredName, ObjectLook>,
+        losses: &mut LossLog,
     ) -> Result<WrittenMaps, ZeroHourError> {
         let game = self.game;
         let mut written = WrittenMaps {
@@ -445,23 +389,23 @@ impl<'r> GameWrite<'r> {
             self.writer
                 .write(ClientObjects::path(&name), &imported.objects)?;
             if imported.untextured > 0 {
-                self.losses.push(ImportLoss::UntexturedCells {
+                losses.drop(ImportLoss::UntexturedCells {
                     map: name.clone(),
                     cells: imported.untextured,
                 });
             }
-            let waypoints = imported.dropped_waypoints.into_iter();
-            self.losses
-                .extend(waypoints.map(|waypoint| ImportLoss::Waypoint {
+            for waypoint in imported.dropped_waypoints {
+                losses.drop(ImportLoss::Waypoint {
                     map: name.clone(),
                     waypoint,
-                }));
-            let dropped_roads = imported.dropped_roads.into_iter();
-            self.losses
-                .extend(dropped_roads.map(|dropped| ImportLoss::Road {
+                });
+            }
+            for dropped in imported.dropped_roads {
+                losses.drop(ImportLoss::Road {
                     map: name.clone(),
                     dropped,
-                }));
+                });
+            }
             written.roads.insert(name.clone(), imported.road_pieces);
             written.maps.push(name);
         }
@@ -469,21 +413,22 @@ impl<'r> GameWrite<'r> {
     }
 
     /// Writes the panel of `production`'s buttons, its perks and the hud, and gives each look of
-    /// `looks` its buttons' places and its type's icon.
+    /// `looks` its buttons' places and its type's icon; a button, a perk and an icon it shows
+    /// otherwise than whole join `losses`.
     fn write_panels(
         &mut self,
         production: &ProductionImport,
         looks: &mut BTreeMap<DeclaredName, ClientUnit>,
-    ) -> Result<WrittenPanel, ZeroHourError> {
+        losses: &mut LossLog,
+    ) -> Result<PanelImport, ZeroHourError> {
         let (game, art) = (self.game, self.art);
         // The panel's icons and keys, its grid, and the atlases its icons draw from
         // (02-engine-core.md, A button's look is its action's).
-        let mut dropped = Losses::default();
         let mut panel = PanelImport::of(
             &production.panel,
             &game.images,
             |name| art.texture(name),
-            &mut dropped,
+            losses,
         )?;
         // The panel of perks: each faction's purchase sets, each at its places on the game's
         // grid of 5 columns of 3, down each column, its buttons' icons (02-engine-core.md, The perk
@@ -499,7 +444,7 @@ impl<'r> GameWrite<'r> {
                         |name| art.texture(name),
                         face.image.as_deref(),
                     );
-                    let icon = panel.icon(found, face.perk.as_str(), &mut dropped)?;
+                    let icon = panel.icon(found, face.perk.as_str(), losses)?;
                     places.push(PerkPlace {
                         place: face.place,
                         perk: face.perk,
@@ -544,7 +489,7 @@ impl<'r> GameWrite<'r> {
                 continue;
             };
             let found = PanelImport::found(&game.images, |name| art.texture(name), Some(image));
-            if let Some(icon) = panel.icon(found, &object.name, &mut dropped)? {
+            if let Some(icon) = panel.icon(found, &object.name, losses)? {
                 look.icon = Some(icon);
             }
         }
@@ -567,10 +512,7 @@ impl<'r> GameWrite<'r> {
             tag_marks: vec![Self::disabled_mark(&game.names)],
         };
         self.writer.write(HudFile::path(), &hud.encode())?;
-        Ok(WrittenPanel {
-            import: panel,
-            dropped,
-        })
+        Ok(panel)
     }
 
     /// The mark of a disabled unit, as `Drawable` tints one by `DARK_GRAY_DISABLED_COLOR`, −0.5 on
@@ -610,21 +552,21 @@ impl<'r> GameWrite<'r> {
 
     /// Writes the effects and the sounds, of the weapons, the deaths and the treads of
     /// `sources`, and completes `looks`: the projectiles' looks and each type's weapons, its
-    /// deaths, its voices and its radar, and the looks of no type go; what the effects drop,
-    /// then `model_losses`, then the sounds dropped join the losses.
+    /// deaths, its voices and its radar, and the looks of no type go; what the effects and the
+    /// sounds drop joins the losses of `stores`, whose additions hold each type's weapons.
     fn write_effects(
         &mut self,
         sources: LookSources<'_>,
         looks: &mut ImportedLooks,
-        model_losses: Vec<Dropped<EffectDropCause>>,
+        stores: &mut Stores,
     ) -> Result<WrittenEffects, ZeroHourError> {
         let (game, art) = (self.game, self.art);
         let LookSources {
             combat,
             types,
             start,
-            additions,
         } = sources;
+        let Stores { additions, losses } = stores;
         // The systems the projectiles of the weapons the import converts carry.
         let mut trails = combat.exhausts(&game.weapons);
         // And the systems the treads throw, which a look names as it names a trail
@@ -651,25 +593,25 @@ impl<'r> GameWrite<'r> {
             cap: game.game_data.max_particles,
             texture: |name: &str| art.texture(name),
         };
-        let mut effects = EffectsImport::of(effect_sources, &mut sounds)?;
-        effects.name_deaths(&game.objects, |name: &str| art.texture(name), looks)?;
-        self.losses
-            .extend(effects.dropped.iter().cloned().map(ImportLoss::Effect));
-        self.losses
-            .extend(model_losses.into_iter().map(ImportLoss::Effect));
+        let mut effects = EffectsImport::of(effect_sources, &mut sounds, losses)?;
+        effects.name_deaths(&game.objects, |name: &str| art.texture(name), looks, losses)?;
         combat.complete_looks(additions, &mut looks.units);
         let converted = combat.converted_shots();
         let shots_of = |weapon: &str| converted.get(weapon).map_or(&[][..], Vec::as_slice);
-        let actions =
-            effects.action_looks(&game.weapons, shots_of, &mut sounds, &mut looks.units)?;
+        let actions = effects.action_looks(
+            &game.weapons,
+            shots_of,
+            &mut sounds,
+            &mut looks.units,
+            losses,
+        )?;
         // A look of no unit type is drawn by nothing, and its models, animations and textures go
         // with it, unless another look draws them (09-zero-hour.md, A look is a unit type's).
         let looked = looks.units.len();
         looks.units.retain(|name, _| types.holds(name));
         let unnamed = looked - looks.units.len();
         if unnamed > 0 {
-            self.losses
-                .push(ImportLoss::UnnamedLooks { looks: unnamed });
+            losses.drop(ImportLoss::UnnamedLooks { looks: unnamed });
         }
         // Each look's voices, and who sees it on the minimap, and the music of each faction's base
         // side (02-engine-core.md, A look names its voices; 02-engine-core.md, The minimap is drawn
@@ -677,7 +619,7 @@ impl<'r> GameWrite<'r> {
         for object in game.objects.objects() {
             let name = TypeName::of(object)?;
             if let Some(look) = looks.units.get_mut(name.declared()) {
-                look.voices = sounds.voices(object.voices())?;
+                look.voices = sounds.voices(object.voices(), losses)?;
                 look.radar = match object.radar_priority() {
                     RadarPriority::Unset | RadarPriority::NotOnRadar => RadarShown::Never,
                     RadarPriority::LocalUnitOnly => RadarShown::Owner,
@@ -692,15 +634,12 @@ impl<'r> GameWrite<'r> {
         let choice = DeclaredName::new(FACTION).expect("the faction's choice is a declared name");
         let music = sounds.music(choice, factions)?;
         let sound_file = sounds.sound_file(Some(music));
-        let sounded = sounds.finish();
         let textures = std::mem::take(&mut effects.textures);
-        let mut file = effects.finish(sounded.events)?;
+        let mut file = effects.finish(sounds.finish())?;
         file.set_wrecks(Self::wreck_ground(game))?;
         file.set_treads(Self::tread_dust(), Self::track_marks(game))?;
         self.writer.write(EffectsFile::path(), &file.encode())?;
         self.writer.write(SoundFile::path(), &sound_file.encode())?;
-        self.losses
-            .extend(sounded.dropped.into_iter().map(ImportLoss::Sound));
         Ok(WrittenEffects {
             file,
             textures,
@@ -767,15 +706,15 @@ impl<'r> GameWrite<'r> {
 
     /// Writes the models and the animations of `converted` that `looks` and `effects` name,
     /// each once, the rest dropped unwritten; the textures of those models, and those a model
-    /// names that the install lacks join the losses.
+    /// names that the install lacks join `losses`.
     fn write_models(
         &mut self,
         looks: &ClientUnits,
         effects: &EffectsFile,
         mut converted: ConvertedFiles,
+        losses: &mut LossLog,
     ) -> Result<BTreeSet<ArchivePath>, ZeroHourError> {
         let mut textures = BTreeSet::new();
-        let mut missing = BTreeSet::new();
         let looks = TomlValue::of(looks);
         let effects = TomlValue::of(effects);
         let named = looks.strings().into_iter().chain(effects.strings());
@@ -783,13 +722,13 @@ impl<'r> GameWrite<'r> {
             if let Some(model) = converted.models.remove(&named) {
                 self.writer.write(named, &model.glb)?;
                 textures.extend(model.textures);
-                missing.extend(model.missing_textures);
+                for texture in model.missing_textures {
+                    losses.drop(ImportLoss::Texture(texture));
+                }
             } else if let Some(animation) = converted.animations.remove(&named) {
                 self.writer.write(named, &animation)?;
             }
         }
-        self.losses
-            .extend(missing.into_iter().map(ImportLoss::Texture));
         Ok(textures)
     }
 

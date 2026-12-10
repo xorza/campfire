@@ -13,43 +13,50 @@ use campfire_values::Scalar;
 use super::*;
 use crate::zero_hour::airfield_bones::{AirfieldBones, PlaceBones};
 use crate::zero_hour::combat_import::CombatImport;
-use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
+use crate::zero_hour::import_loss::ImportLoss;
 use crate::zero_hour::import_names::ImportNames;
+use crate::zero_hour::loss_log::LossLog;
 use crate::zero_hour::production_import::faction_base::BaseSources;
 use crate::zero_hour::production_import::faction_base::FactionBase;
 use crate::zero_hour::skirmish_start::FactionStart;
+use crate::zero_hour::stores::Stores;
 use crate::zero_hour::supply_drop_cause::SupplyDropCause;
 use crate::zero_hour::supply_import::ImportedGather;
 use crate::zero_hour::variation_drop_cause::VariationDropCause;
+use crate::zero_hour::zero_hour_rules::ZeroHourRules;
 
-/// A production's import of the types `names` holds, and what it gave them.
+/// A production's import of the types `names` holds, and what it gave them and dropped.
 #[derive(Debug)]
 struct Produced {
     import: ProductionImport,
-    additions: Additions,
+    stores: Stores,
 }
 
 impl Produced {
     /// The production of `rules` from the types of `names`, of the points `additions` gives.
-    fn of<'r>(rules: &'r ZeroHourRules, names: ImportNames<'r>, mut additions: Additions) -> Self {
+    fn of<'r>(rules: &'r ZeroHourRules, names: ImportNames<'r>, additions: Additions) -> Self {
         let mut names = names.into_production();
+        let mut stores = Stores {
+            additions,
+            losses: LossLog::default(),
+        };
         let cx = ProductionCx {
             rules,
             names: &mut names,
-            additions: &mut additions,
+            stores: &mut stores,
         };
         Self {
             import: ProductionImport::of(cx).unwrap(),
-            additions,
+            stores,
         }
     }
 
     /// What it gave the type of `name`, or none.
     fn added(&self, name: &TypeName) -> TypeAdditions {
-        self.additions.get(name).cloned().unwrap_or_default()
+        self.stores.additions.get(name).cloned().unwrap_or_default()
     }
 }
 
@@ -387,7 +394,7 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
         bones.type_mut(&name).dock = Some(dock);
     }
     let produced = Produced::of(&rules, names, bones);
-    let (import, additions) = (&produced.import, &produced.additions);
+    let (import, additions) = (&produced.import, &produced.stores.additions);
     let supply = &import.supply;
     let name = |name: &str| TypeName::new(&ImportName::of(name.as_bytes())).unwrap();
     let frame = |x: i64, z: i64| FramePoint::new([Num::int(x), Num::int(z)]);
@@ -503,12 +510,8 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
         };
         assert_eq!(made.unit_type, declared(unit));
     }
-    let unalike = Dropped {
-        name: "Kite".to_owned(),
-        cause: VariationDropCause::Unalike,
-    };
-    let dropped: Vec<&Dropped<VariationDropCause>> =
-        rules.variations.dropped().into_iter().collect();
+    let unalike = Dropped::of("Kite", VariationDropCause::Unalike);
+    let dropped: Vec<_> = rules.variations.dropped().iter().collect();
     assert_eq!(dropped, [&unalike]);
     // The site of a production update keeps 3 spawns of a guard and a watch in turn, each back
     // 30,000 ms, 900 frames, after it dies, and trains nothing, its production section of no
@@ -551,10 +554,10 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
     // and its pack's spread; the lamer, whose cash is 1 at each level, whose delays are one and
     // who packs at once, loses nothing. The mob, which the walk visits last as the center trains
     // it, loses its spawns' own catch-up.
-    let dropped: Vec<(&str, SupplyDropCause)> = (&supply.dropped)
-        .into_iter()
-        .map(|dropped| (dropped.name.as_str(), dropped.cause))
-        .collect();
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Supply(dropped) => Some(dropped),
+        _ => None,
+    });
     assert_eq!(
         dropped,
         [
@@ -621,12 +624,12 @@ fn a_variation_and_a_prerequisite_convert_their_own_command_sets_and_a_sale_its_
             import.actions.contains_key(&declared(train)),
             "{train}: {:?}, {:?}",
             import.actions.keys().collect::<Vec<_>>(),
-            import.dropped
+            produced.stores.losses
         );
     }
     let wisp = [declared("train_wisp")];
     for parent in ["jeep", "rover"] {
-        let commands = produced.additions.commands(&TypeName::named(parent));
+        let commands = produced.stores.additions.commands(&TypeName::named(parent));
         assert_eq!(commands, wisp, "{parent}");
     }
     // The center's sale gives back half of its 1001, 500.5 rounded down to 500; the lab's its
@@ -636,6 +639,7 @@ fn a_variation_and_a_prerequisite_convert_their_own_command_sets_and_a_sale_its_
         time_ms: 6_000,
     };
     let sells: Vec<(&str, &SellData)> = produced
+        .stores
         .additions
         .iter()
         .filter_map(|(name, added)| Some((name.as_str(), added.sell.as_ref()?)))
@@ -684,17 +688,17 @@ fn a_dropped_button_leaves_no_type_text_or_science_and_a_button_twice_gives_its_
     let center = rules.objects.object(b"Center").unwrap();
     names.unit_type(center, &rules).unwrap();
     let mut names = names.into_production();
-    let mut additions = Additions::default();
+    let mut stores = Stores::default();
     let cx = ProductionCx {
         rules: &rules,
         names: &mut names,
-        additions: &mut additions,
+        stores: &mut stores,
     };
     let import = ProductionImport::of(cx).unwrap();
-    let dropped: Vec<(&str, ButtonDropCause)> = (&import.dropped)
-        .into_iter()
-        .map(|dropped| (dropped.name.as_str(), dropped.cause))
-        .collect();
+    let dropped = stores.losses.dropped(|loss| match loss {
+        ImportLoss::Button(dropped) => Some(dropped),
+        _ => None,
+    });
     assert_eq!(
         dropped,
         [
@@ -716,16 +720,16 @@ fn a_dropped_button_leaves_no_type_text_or_science_and_a_button_twice_gives_its_
     assert_eq!(texts, ["action-train-jeep"]);
     assert_eq!(import.sciences, BTreeSet::from(["SCIENCE_Jeep".to_owned()]));
     let center = TypeName::named("center");
-    assert_eq!(additions.commands(&center), [name("train_jeep")]);
+    assert_eq!(stores.additions.commands(&center), [name("train_jeep")]);
 
     // The jeep's button gives its action the first time its producer's set holds it, and none
     // the second.
     let mut names = ImportNames::default().into_production();
-    let mut additions = Additions::default();
+    let mut stores = Stores::default();
     let mut cx = ProductionCx {
         rules: &rules,
         names: &mut names,
-        additions: &mut additions,
+        stores: &mut stores,
     };
     let producer = NamedObject {
         name: center,
@@ -765,7 +769,7 @@ fn a_button_of_a_type_whose_name_another_object_took_stops_the_import() {
     let cx = ProductionCx {
         rules: &rules,
         names: &mut names,
-        additions: &mut Additions::default(),
+        stores: &mut Stores::default(),
     };
     let clash = ProductionImport::of(cx).unwrap_err();
     assert!(matches!(
@@ -924,7 +928,10 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     let declared = |name: &str| DeclaredName::new(name).unwrap();
     let id = declared("power_repair");
     assert_eq!(
-        produced.additions.commands(&TypeName::named("center")),
+        produced
+            .stores
+            .additions
+            .commands(&TypeName::named("center")),
         std::slice::from_ref(&id)
     );
     let heal = Stat::named("power_repair_heal").unwrap();
@@ -979,6 +986,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     );
     assert_eq!(import.power_stats, BTreeSet::from([heal]));
     let areas: Vec<(&str, &AreaWrite)> = produced
+        .stores
         .additions
         .iter()
         .filter_map(|(name, added)| Some((name.as_str(), added.area.as_ref()?)))
@@ -995,10 +1003,10 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
             .all(|&science| import.sciences.contains(science))
     );
     // A list of two objects makes no one marker; a burst of infantry heals what no tag marks.
-    let dropped: Vec<_> = (&import.powers_dropped)
-        .into_iter()
-        .map(|dropped| (dropped.name.as_str(), dropped.cause))
-        .collect();
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
     assert_eq!(
         dropped,
         [

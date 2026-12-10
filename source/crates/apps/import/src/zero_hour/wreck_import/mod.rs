@@ -11,7 +11,7 @@ use campfire_math::Num;
 use campfire_values::PackagePath;
 
 use crate::zero_hour::axes;
-use crate::zero_hour::dropped::{Dropped, Losses};
+use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
@@ -24,13 +24,14 @@ use crate::zero_hour::format::ini::object_ini::ini_fall::{FallKind, IniFall};
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::game_path;
 use crate::zero_hour::game_time;
+use crate::zero_hour::loss_log::LossLog;
 use crate::zero_hour::part_error::PartError;
 use crate::zero_hour::type_name::TypeName;
 
 /// The wrecks of the install's deaths, as each look names them (02-engine-core.md, A death names
 /// its wrecks by phase; 02-engine-core.md, An aircraft's death falls as a wreck): the hulks and the
 /// debris of the creation lists each phase of a slow death names, and an aircraft's fall with its
-/// own; each model a wreck draws converted as a look's; and what it leaves, counted.
+/// own; each model a wreck draws converted as a look's; and what it leaves, written to the losses.
 pub(crate) struct WreckImport<'a> {
     objects: &'a ObjectIni,
     lists: &'a CreationListIni,
@@ -40,11 +41,12 @@ pub(crate) struct WreckImport<'a> {
     /// How high above the ground a jet dies on it, as `Thing::isSignificantlyAboveTerrain`
     /// tells: 9 frames squared of the game's gravity.
     ground_height: Num,
-    /// Writes a model as a look's, and gives whether it draws.
-    written: &'a mut dyn FnMut(&str) -> Result<bool, ZeroHourError>,
+    /// Writes a model as a look's, a model the package lacks to the losses, and gives whether it
+    /// draws.
+    written: &'a mut dyn FnMut(&str, &mut LossLog) -> Result<bool, ZeroHourError>,
     /// Each creation list converted, by its name.
     converted: BTreeMap<String, WreckList>,
-    losses: Losses<EffectDropCause>,
+    losses: &'a mut LossLog,
 }
 
 /// What a wreck import reads of an install: its objects, its creation lists, the locomotors its
@@ -73,20 +75,20 @@ impl Debug for WreckImport<'_> {
             .field("debris", &self.debris)
             .field("ground_height", &self.ground_height)
             .field("converted", &self.converted)
-            .field("losses", &self.losses)
             .finish_non_exhaustive()
     }
 }
 
 impl<'a> WreckImport<'a> {
     /// The import of the deaths of `sources`, each model of a wreck as `written` writes it as a
-    /// look's, which gives whether it draws. A number of the generic debris the engine does not
-    /// hold drops its sink, counted, so a piece of debris rests where it lands; an error for a
-    /// gravity the engine does not hold, the mode's own (09-zero-hour.md, A fault of one object
-    /// drops its part).
+    /// look's, which gives whether it draws, what it leaves written to `losses`. A number of the
+    /// generic debris the engine does not hold drops its sink, so a piece of debris rests where
+    /// it lands; an error for a gravity the engine does not hold, the mode's own
+    /// (09-zero-hour.md, A fault of one object drops its part).
     pub(crate) fn new(
         sources: WreckSources<'a>,
-        written: &'a mut dyn FnMut(&str) -> Result<bool, ZeroHourError>,
+        written: &'a mut dyn FnMut(&str, &mut LossLog) -> Result<bool, ZeroHourError>,
+        losses: &'a mut LossLog,
     ) -> Result<Self, ZeroHourError> {
         let WreckSources {
             objects,
@@ -94,10 +96,9 @@ impl<'a> WreckImport<'a> {
             locomotors,
             gravity,
         } = sources;
-        let mut losses = Losses::default();
         let generic = objects.named(DEBRIS).and_then(IniObject::slow_death);
         let debris = Self::sink(None, generic).unwrap_or_else(|cause| {
-            losses.drop(DEBRIS, cause);
+            losses.drop(Dropped::of(DEBRIS, cause));
             WreckSink {
                 life: None,
                 delay: Num::ZERO,
@@ -118,12 +119,11 @@ impl<'a> WreckImport<'a> {
         })
     }
 
-    /// Names in `looks` the wrecks each phase of each object's death throws, and its fall; what
-    /// it leaves, counted, given back.
+    /// Names in `looks` the wrecks each phase of each object's death throws, and its fall.
     pub(crate) fn name(
         mut self,
         looks: &mut BTreeMap<DeclaredName, ClientUnit>,
-    ) -> Result<Vec<Dropped<EffectDropCause>>, ZeroHourError> {
+    ) -> Result<(), ZeroHourError> {
         for object in self.objects.objects() {
             let Some(look) = looks.get_mut(TypeName::of(object)?.declared()) else {
                 continue;
@@ -135,11 +135,13 @@ impl<'a> WreckImport<'a> {
                 }
                 // A number of one object's wrecks the engine cannot hold drops its wrecks and its
                 // fall alone (09-zero-hour.md, A fault of one object drops its part).
-                Err(PartError::Dropped(cause)) => self.losses.drop(&object.name, cause),
+                Err(PartError::Dropped(cause)) => {
+                    self.losses.drop(Dropped::of(&object.name, cause));
+                }
                 Err(PartError::Stopped(error)) => return Err(error),
             }
         }
-        Ok(self.losses.into_iter().collect())
+        Ok(())
     }
 
     /// The wrecks each phase of `object`'s death throws, and its fall.
@@ -167,7 +169,8 @@ impl<'a> WreckImport<'a> {
     ) -> Result<DeathFall, PartError<EffectDropCause>> {
         let name = object.name.as_str();
         if fall.left.effect.is_some() || fall.left.objects.is_some() {
-            self.losses.drop(name, EffectDropCause::FallMoment);
+            self.losses
+                .drop(Dropped::of(name, EffectDropCause::FallMoment));
         }
         let height = self.ground_height;
         let mut stage = |objects: &Option<String>| {
@@ -254,7 +257,8 @@ impl<'a> WreckImport<'a> {
             }
             if !self.converted.contains_key(list) {
                 let Some(nuggets) = self.lists.lists().get(list) else {
-                    self.losses.drop(name, EffectDropCause::NoCreationList);
+                    self.losses
+                        .drop(Dropped::of(name, EffectDropCause::NoCreationList));
                     continue;
                 };
                 let wrecks = self.list(list, nuggets)?;
@@ -293,7 +297,8 @@ impl<'a> WreckImport<'a> {
                     for object in &creation.names {
                         let hulk = self.objects.named(object).filter(|object| object.is_hulk());
                         let Some(hulk) = hulk else {
-                            self.losses.drop(name, EffectDropCause::CreationObject);
+                            self.losses
+                                .drop(Dropped::of(name, EffectDropCause::CreationObject));
                             continue;
                         };
                         let model = hulk.draws().iter().find_map(|draw| draw.model.clone());
@@ -306,7 +311,9 @@ impl<'a> WreckImport<'a> {
                         }
                     }
                 }
-                CreationNugget::Other(_) => self.losses.drop(name, EffectDropCause::CreationNugget),
+                CreationNugget::Other(_) => self
+                    .losses
+                    .drop(Dropped::of(name, EffectDropCause::CreationNugget)),
             }
         }
         Ok(WreckList(wrecks))
@@ -332,10 +339,11 @@ impl<'a> WreckImport<'a> {
     ) -> Result<Vec<PackagePath>, ZeroHourError> {
         let mut drawn = Vec::new();
         for model in names {
-            if (self.written)(&model)? {
+            if (self.written)(&model, self.losses)? {
                 drawn.push(game_path::model(&model)?);
             } else {
-                self.losses.drop(name, EffectDropCause::WreckModel);
+                self.losses
+                    .drop(Dropped::of(name, EffectDropCause::WreckModel));
             }
         }
         Ok(drawn)
@@ -356,7 +364,8 @@ impl<'a> WreckImport<'a> {
         }
         let disposition = creation.disposition;
         if disposition.floating || disposition.whirling || disposition.inherit_velocity {
-            self.losses.drop(name, EffectDropCause::WreckLaunch);
+            self.losses
+                .drop(Dropped::of(name, EffectDropCause::WreckLaunch));
         }
         let intensity = creation.intensity;
         // A force over the mass is one logic frame's change of velocity

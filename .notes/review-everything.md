@@ -7168,15 +7168,6 @@ stage beside them, `session/client-files/src/effects_file/mod.rs`,
 Needs: Batch 30 (Identity before content in weapons and buttons); Batch 31 (A fault of one object is a drop cause)
 A new stage then cannot forget its losses, its modifiers' clash or its entry shape; it follows the two batches
 whose stage code it rewrites.
-- [ ] `apps/import/src/zero_hour/game_write/mod.rs:267-282`, `:362-367`, `:445-460`,
-  `apps/import/src/zero_hour/dropped.rs`. A stage reports a loss by one of seven carriers, and `write` wraps them
-  by twelve `extend` calls in an order that is not the stages', which `Imported`'s doc promises
-  (`apps/import/src/zero_hour/mod.rs:106-108`); each `Losses` removes repeats alone. Target: `LossLog` in
-  `Stores`; `Losses<C>` deleted. Test: `drop(a)`, `drop(b)`, `drop(a)` then `finish()` is `[a, b]`; the fixture
-  import's losses name its looks' before its maps' before its buttons'.
-- [ ] `apps/import/src/zero_hour/upgrade_import/mod.rs:158`. A dropped module's loss packs the object and the
-  module's class into one name by `format!`. Target: `ImportLoss::UpgradeModule`. Test: the case of a dropped
-  module expects its object, its class and its cause as three fields.
 - [ ] `apps/import/src/zero_hour/combat_import/mod.rs:127`, `apps/import/src/zero_hour/upgrade_import/mod.rs:46`,
   `apps/import/src/zero_hour/contain_import/mod.rs:53`,
   `apps/import/src/zero_hour/production_import/power_cast.rs:43`,
@@ -9280,6 +9271,14 @@ Moves and renames alone, last so no other batch edits a file that moves.
   `apps/import/src/zero_hour/rules_package/mod.rs`). Built: the effects file built once by
   `EffectsImport::finish`, and the actions' checked merge, in a commit of their own before the stores. Why: neither
   reads the stores, and each stands with its own tests.
+- **Batch 73, the loss log** (`apps/import/src/zero_hour/loss_log.rs`, `apps/import/src/zero_hour/stores.rs`).
+  Built: `LossLog` in `Stores`, every stage's carrier gone, `ImportLoss::UpgradeModule`, and the output version
+  104. Why the shape differs: the sounds, the effects and the wrecks' closure take the log as a parameter, as two
+  of them write at once and one `&mut` serves one holder; the model writer holds the stores for the looks' stage
+  and names the wrecks itself, so the wrecks' models and their losses share its log; the supply's steps that keep
+  no state are functions of its module; the variations, read with the rules before a store exists, keep a set the
+  looks' stage copies. One loss is one entry, so a look's undrawn states are summed over its modules, and a
+  variation's look that drops as its own and as its parent's is counted once, where it was twice.
 
 ## Declined
 

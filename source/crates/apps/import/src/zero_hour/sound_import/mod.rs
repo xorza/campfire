@@ -9,13 +9,14 @@ use campfire_common::DeclaredName;
 use campfire_values::PackagePath;
 
 use crate::zero_hour::archive_path::ArchivePath;
-use crate::zero_hour::dropped::{Dropped, Losses};
+use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
 use crate::zero_hour::format::ini::audio_ini::{AudioIni, AudioSettings, IniAudioEvent};
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
 use crate::zero_hour::format::wav::{WavEncoding, WavFile};
 use crate::zero_hour::game_path;
 use crate::zero_hour::import_name::ImportName;
+use crate::zero_hour::loss_log::LossLog;
 use crate::zero_hour::sound_drop_cause::SoundDropCause;
 
 /// The install's audio events as the effects file's sounds, each converted once as a weapon, an
@@ -38,14 +39,6 @@ pub(crate) struct SoundImport<'a, R, W> {
     taken: BTreeMap<DeclaredName, String>,
     /// Each file a sound plays, by where the package holds it: whether it read, and so was written.
     files: BTreeMap<PackagePath, bool>,
-    losses: Losses<SoundDropCause>,
-}
-
-/// What the import made of the sounds: each event by its package's name, and what it dropped.
-#[derive(Debug)]
-pub(crate) struct ImportedSounds {
-    pub(crate) events: BTreeMap<DeclaredName, SoundEvent>,
-    pub(crate) dropped: Vec<Dropped<SoundDropCause>>,
 }
 
 /// The base sides whose skirmish music the scripts play, each by the name its `Game_` tracks
@@ -63,7 +56,12 @@ where
     /// An import of the events of `audio`, its files of the language `language` first, each
     /// file's bytes as `read` gives them, none for a file no archive holds, each converted file
     /// given to `write` once.
-    pub(crate) fn new(audio: &'a AudioIni, language: Option<&'a str>, read: R, write: W) -> Self {
+    pub(crate) const fn new(
+        audio: &'a AudioIni,
+        language: Option<&'a str>,
+        read: R,
+        write: W,
+    ) -> Self {
         Self {
             audio,
             language,
@@ -73,26 +71,33 @@ where
             named: BTreeMap::new(),
             taken: BTreeMap::new(),
             files: BTreeMap::new(),
-            losses: Losses::default(),
         }
     }
 
     /// The package's name of the event the game names `name`, converted as it is first named;
-    /// none for an event no file defines, or of no file that reads, counted.
-    pub(crate) fn event(&mut self, name: &str) -> Result<Option<DeclaredName>, ZeroHourError> {
+    /// none for an event no file defines, or of no file that reads, written to `losses`.
+    pub(crate) fn event(
+        &mut self,
+        name: &str,
+        losses: &mut LossLog,
+    ) -> Result<Option<DeclaredName>, ZeroHourError> {
         if let Some(converted) = self.named.get(name) {
             return Ok(converted.clone());
         }
-        let converted = self.convert(name)?;
+        let converted = self.convert(name, losses)?;
         self.named.insert(name.to_owned(), converted.clone());
         Ok(converted)
     }
 
     /// The voices of `voices`, each converted, the made unit's `VoiceCreate` before its
     /// `VoiceCreated`.
-    pub(crate) fn voices(&mut self, voices: &IniVoices) -> Result<UnitVoices, ZeroHourError> {
+    pub(crate) fn voices(
+        &mut self,
+        voices: &IniVoices,
+        losses: &mut LossLog,
+    ) -> Result<UnitVoices, ZeroHourError> {
         let mut voice = |name: &Option<String>| match name {
-            Some(name) => self.event(name),
+            Some(name) => self.event(name, losses),
             None => Ok(None),
         };
         Ok(UnitVoices {
@@ -134,18 +139,9 @@ where
         Ok(Music { choice, playlists })
     }
 
-    /// Counts the event the game names `name` dropped for `cause`, as its use drops a part of
-    /// how the game plays it.
-    pub(crate) fn drop(&mut self, name: &str, cause: SoundDropCause) {
-        self.losses.drop(name, cause);
-    }
-
-    /// What the import made, every file of a sound written.
-    pub(crate) fn finish(self) -> ImportedSounds {
-        ImportedSounds {
-            events: self.events,
-            dropped: self.losses.into_iter().collect(),
-        }
+    /// The events the import made, by their package's names, every file of a sound written.
+    pub(crate) fn finish(self) -> BTreeMap<DeclaredName, SoundEvent> {
+        self.events
     }
 
     /// The sound file of its settings and `music`: the positional sounds at their volume, the
@@ -185,11 +181,15 @@ where
     }
 
     /// The event `name` as a sound, its files read; none for one no file defines or of no file
-    /// that reads, counted.
-    fn convert(&mut self, name: &str) -> Result<Option<DeclaredName>, ZeroHourError> {
+    /// that reads, written to `losses`.
+    fn convert(
+        &mut self,
+        name: &str,
+        losses: &mut LossLog,
+    ) -> Result<Option<DeclaredName>, ZeroHourError> {
         let audio = self.audio;
         let Some(event) = audio.event(name) else {
-            self.losses.drop(name, SoundDropCause::NoEvent);
+            losses.drop(Dropped::of(name, SoundDropCause::NoEvent));
             return Ok(None);
         };
         let declared = ImportName::latin(name).declared()?;
@@ -202,14 +202,14 @@ where
         }
         let mut files = Vec::new();
         for stem in &event.sounds {
-            files.extend(self.sound(name, stem)?);
+            files.extend(self.sound(name, stem, losses)?);
         }
         if files.is_empty() {
-            self.losses.drop(name, SoundDropCause::NoFile);
+            losses.drop(Dropped::of(name, SoundDropCause::NoFile));
             return Ok(None);
         }
         let sound = Self::sound_event(event, files, &audio.settings, |cause| {
-            self.losses.drop(name, cause);
+            losses.drop(Dropped::of(name, cause));
         });
         self.events.insert(declared.clone(), sound);
         Ok(Some(declared))
@@ -292,13 +292,18 @@ where
 
     /// The package's path of the sound of the stem `stem` of the event `event`, its file read
     /// and converted as it is first named; none for a file no archive holds or that does not
-    /// decode, counted for the event.
-    fn sound(&mut self, event: &str, stem: &str) -> Result<Option<PackagePath>, ZeroHourError> {
+    /// decode, written to `losses` for the event.
+    fn sound(
+        &mut self,
+        event: &str,
+        stem: &str,
+        losses: &mut LossLog,
+    ) -> Result<Option<PackagePath>, ZeroHourError> {
         let stem = stem.to_ascii_lowercase();
         let path = game_path::package_path(format!("client/sounds/{stem}.wav"))?;
         if let Some(&read) = self.files.get(&path) {
             if !read {
-                self.losses.drop(event, SoundDropCause::Encoding);
+                losses.drop(Dropped::of(event, SoundDropCause::Encoding));
             }
             return Ok(read.then_some(path));
         }
@@ -314,7 +319,7 @@ where
             }
         }
         let Some(bytes) = bytes else {
-            self.losses.drop(event, SoundDropCause::NoFile);
+            losses.drop(Dropped::of(event, SoundDropCause::NoFile));
             return Ok(None);
         };
         let pcm = match WavFile::read(&bytes) {
@@ -330,7 +335,7 @@ where
         }
         self.files.insert(path.clone(), read);
         if !read {
-            self.losses.drop(event, SoundDropCause::Encoding);
+            losses.drop(Dropped::of(event, SoundDropCause::Encoding));
         }
         Ok(read.then_some(path))
     }

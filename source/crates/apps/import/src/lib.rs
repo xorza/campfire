@@ -16,6 +16,7 @@ pub use crate::zero_hour::button_drop_cause::ButtonDropCause;
 pub use crate::zero_hour::contain_drop_cause::ContainDropCause;
 pub use crate::zero_hour::dropped::Dropped;
 pub use crate::zero_hour::dropped_roads::DroppedRoads;
+pub use crate::zero_hour::dropped_states::DroppedStates;
 pub use crate::zero_hour::effect_drop_cause::EffectDropCause;
 pub use crate::zero_hour::error::{
     MapError, ModelError, NameClash, NameError, NoPackagePath, TypeError, VersionDifference,
@@ -32,13 +33,12 @@ pub use crate::zero_hour::format::w3d::w3d_mesh::shader::{
 };
 pub use crate::zero_hour::game_version::GameVersion;
 pub use crate::zero_hour::import_loss::ImportLoss;
-pub use crate::zero_hour::model_converter::SkipReason;
-pub use crate::zero_hour::model_converter::SkippedModel;
-pub use crate::zero_hour::model_writer::DroppedStates;
 pub use crate::zero_hour::panel_drop_cause::PanelDropCause;
 pub use crate::zero_hour::power_drop_cause::PowerDropCause;
 pub use crate::zero_hour::road_drop_cause::RoadDropCause;
 pub use crate::zero_hour::road_pieces::RoadPieces;
+pub use crate::zero_hour::skipped_model::SkipReason;
+pub use crate::zero_hour::skipped_model::SkippedModel;
 pub use crate::zero_hour::sound_drop_cause::SoundDropCause;
 pub use crate::zero_hour::state_drop_cause::StateDropCause;
 pub use crate::zero_hour::supply_drop_cause::SupplyDropCause;

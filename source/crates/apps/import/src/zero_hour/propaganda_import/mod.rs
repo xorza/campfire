@@ -6,29 +6,29 @@ use campfire_values::{FilterData, Number, Stat};
 use serde::Serialize;
 
 use crate::zero_hour::additions::Additions;
-use crate::zero_hour::dropped::Losses;
+use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::error::{NameError, ZeroHourError};
 use crate::zero_hour::format::error::FloatError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
 use crate::zero_hour::import_name::ImportName;
-use crate::zero_hour::import_names::NamedType;
+use crate::zero_hour::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::portable_structure;
+use crate::zero_hour::stores::Stores;
 use crate::zero_hour::type_name::TypeName;
 use crate::zero_hour::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::zero_hour_rules::ZeroHourRules;
 
 /// Zero Hour's propaganda towers as auras (09-zero-hour.md, A propaganda tower is an
 /// aura): the upgrades the entries of the towers' upgrades name, and the modifiers of the auras
-/// and of their heals; and the towers it drops, by their object's name. It gives each type of a
-/// `PropagandaTowerBehavior` of its own or whose upgrade makes a portable tower inside it the
-/// entries of its tower's upgrades, after its own, as additions.
+/// and of their heals. It gives each type of a `PropagandaTowerBehavior` of its own or whose
+/// upgrade makes a portable tower inside it the entries of its tower's upgrades, after its own,
+/// as additions, and writes the towers it drops, by their object's name, to the losses.
 #[derive(Debug, Default)]
 pub(crate) struct PropagandaImport {
     pub(crate) named: BTreeSet<DeclaredName>,
     pub(crate) modifiers: BTreeMap<DeclaredName, PropagandaModifier>,
-    pub(crate) dropped: Losses<UpgradeDropCause>,
 }
 
 /// What the game data adds to the rate of fire of a unit a tower heals, and of one an upgraded
@@ -78,11 +78,12 @@ impl PropagandaImport {
     /// it, and its upgraded heal one of those and its `UpgradeRequired`, both of the module's
     /// conflicts. An error for a name past the bytes a declared name holds, or a number of no
     /// `Num`.
-    pub(crate) fn of<'n, 'r>(
-        rules: &'r ZeroHourRules,
-        types: impl IntoIterator<Item = NamedType<'n, 'r>>,
-        additions: &mut Additions,
+    pub(crate) fn of(
+        rules: &ZeroHourRules,
+        names: &ProjectileNames<'_>,
+        stores: &mut Stores,
     ) -> Result<Self, ZeroHourError> {
+        let Stores { additions, losses } = stores;
         let mut import = Self::default();
         let game = &rules.game_data;
         let rate = |rate: f32| {
@@ -94,15 +95,13 @@ impl PropagandaImport {
             heal: rate(game.enthusiastic_rate)?,
             upgraded: rate(game.subliminal_rate)?,
         };
-        for NamedType { name, object, .. } in types {
+        for NamedType { name, object, .. } in names.types() {
             if let Some(tower) = object.propaganda() {
                 let names = TowerNames::of(name.declared())?;
                 // A tower's own number the engine cannot hold drops the tower alone
                 // (09-zero-hour.md, A fault of one object drops its part).
                 let Ok(modifiers) = Self::tower(tower, &names, &rates, rules) else {
-                    import
-                        .dropped
-                        .drop(&object.name, UpgradeDropCause::BadNumber);
+                    losses.drop(Dropped::of(&object.name, UpgradeDropCause::BadNumber));
                     continue;
                 };
                 let built = |triggers, modifier: &DeclaredName| UpgradeData {
@@ -132,9 +131,7 @@ impl PropagandaImport {
                 let structure = ImportName::latin(structure_name).declared()?;
                 let names = TowerNames::of(&structure)?;
                 let Ok(modifiers) = Self::tower(tower, &names, &rates, rules) else {
-                    import
-                        .dropped
-                        .drop(structure_name, UpgradeDropCause::BadNumber);
+                    losses.drop(Dropped::of(structure_name, UpgradeDropCause::BadNumber));
                     continue;
                 };
                 let entries = import.carried(module, tower, &names)?;

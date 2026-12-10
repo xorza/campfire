@@ -12,14 +12,14 @@ use campfire_production::{
 };
 use campfire_values::{Number, Ranked, Scalar};
 
-use crate::zero_hour::dropped::Losses;
+use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_supply::{
     InternetHack, SupplyDock, SupplyGatherer,
 };
 use crate::zero_hour::game_time;
-use crate::zero_hour::import_names::{NamedObject, ProductionNames};
+use crate::zero_hour::import_names::NamedObject;
 use crate::zero_hour::imported_type::ImportedType;
 use crate::zero_hour::production_cx::ProductionCx;
 use crate::zero_hour::supply_drop_cause::SupplyDropCause;
@@ -28,14 +28,13 @@ use crate::zero_hour::zero_hour_rules::ZeroHourRules;
 /// Zero Hour's supply, of the unit types production visits (09-zero-hour.md, A box is
 /// money): each dock a node of money, its boxes' worth; each supply center a drop-off of money;
 /// each gatherer that walks a gather of its own numbers; the free units of each producer, its
-/// one-shot spawns that walk; each hacker's hack; and what it drops, each once for each cause, in
-/// the order the types are visited. It gives each dock its `node`, each supply center its
-/// `drop_off` and each building that keeps spawns its `spawns`, as additions.
+/// one-shot spawns that walk; and each hacker's hack. It gives each dock its `node`, each supply
+/// center its `drop_off` and each building that keeps spawns its `spawns`, as additions, and
+/// writes what it drops to the losses, as production's context holds both.
 #[derive(Debug, Default)]
 pub(crate) struct SupplyImport {
     pub(crate) gathers: BTreeMap<DeclaredName, ImportedGather>,
     pub(crate) hacks: BTreeMap<DeclaredName, ActionKeys>,
-    pub(crate) dropped: Losses<SupplyDropCause>,
 }
 
 /// A gather as the mode's data writes it, `[actions.<id>]`: the pipeline's keys it gives, and its
@@ -62,101 +61,73 @@ pub(crate) enum Spawning {
 pub(crate) const DOCK_RANGE: Num = Num::int(10);
 
 impl SupplyImport {
-    /// Gives `producer` its node when it is a dock, and its drop-off when it is a supply center,
-    /// by the box value of `cx`'s rules, each docked at `dock`, its model's `DockAction`, or at
-    /// its body for none (04-capabilities/production.md, A dock has its point); drops what it
-    /// creates over time.
-    pub(crate) fn dock(
-        &mut self,
-        cx: &mut ProductionCx<'_, '_>,
-        producer: &NamedObject<'_>,
-        dock: Option<FramePoint>,
-    ) {
-        let rules = cx.rules;
-        let object = producer.object;
-        let supply = object.supply();
-        if supply.creates_over_time {
-            self.drop(object, SupplyDropCause::ObjectsOverTime);
-        }
-        if supply.center {
-            let money = rules.names.money.clone();
-            let drop_off = DropOffData {
-                resources: vec![money],
-                dock,
-            };
-            cx.additions.type_mut(&producer.name).drop_off = Some(drop_off);
-        }
-        let Some(supplied) = supply.dock else {
-            return;
-        };
-        match Self::node(supplied, rules) {
-            Ok(node) => {
-                let node = NodeData { dock, ..node };
-                cx.additions.type_mut(&producer.name).node = Some(node);
-            }
-            Err(cause) => self.drop(object, cause),
-        }
-    }
-
-    /// The gather of `object`, a unit type of `names`, when it is a gatherer that walks, by the
-    /// box value of `rules`: its action's name, which goes in its command slots. An AI module of
+    /// The gather of `object`, a unit type of `cx`'s names, when it is a gatherer that walks, by
+    /// the box value of its rules: its action's name, which goes in its command slots. An AI module of
     /// no box, as a Helix's `ChinookAIUpdate`, gathers nothing in the original either, so it is no
     /// gatherer.
     pub(crate) fn gather<'r>(
         &mut self,
-        rules: &'r ZeroHourRules,
+        cx: &mut ProductionCx<'r, '_>,
         object: &'r IniObject,
-        names: &mut ProductionNames<'r>,
     ) -> Option<DeclaredName> {
+        let rules = cx.rules;
         let gatherer = object.supply().gatherer?;
         let boxes = u32::try_from(gatherer.max_boxes)
             .ok()
             .and_then(NonZeroU32::new)?;
-        let typed = names.unit_type(object, rules).ok()?;
+        let typed = cx.names.unit_type(object, rules).ok()?;
         if !typed.imported.walks() {
-            self.drop(object, SupplyDropCause::NoWalker);
+            cx.stores
+                .losses
+                .drop(Dropped::of(&object.name, SupplyDropCause::NoWalker));
             return None;
         }
         let imported = match Self::imported(gatherer, boxes, rules) {
             Ok(imported) => imported,
             Err(cause) => {
-                self.drop(object, cause);
+                cx.stores.losses.drop(Dropped::of(&object.name, cause));
                 return None;
             }
         };
         let id = typed.name.id(ActionKind::Gather.name());
         let Ok(id) = id else {
-            self.drop(object, SupplyDropCause::LongName);
+            cx.stores
+                .losses
+                .drop(Dropped::of(&object.name, SupplyDropCause::LongName));
             return None;
         };
         self.gathers.entry(id.clone()).or_insert(imported);
         Some(id)
     }
 
-    /// The hack of `object`, a unit type of `names`, when it is a hacker that walks: its action's
+    /// The hack of `object`, a unit type of `cx`'s names, when it is a hacker that walks: its action's
     /// name, which goes in its command slots; its parts the engine does not hold are dropped
     /// (04-capabilities/actions.md, A channel with no end).
     pub(crate) fn hack<'r>(
         &mut self,
-        rules: &'r ZeroHourRules,
+        cx: &mut ProductionCx<'r, '_>,
         object: &'r IniObject,
-        names: &mut ProductionNames<'r>,
     ) -> Option<DeclaredName> {
+        let rules = cx.rules;
         let hacker = object.supply().hacker?;
-        let typed = names.unit_type(object, rules).ok()?;
+        let typed = cx.names.unit_type(object, rules).ok()?;
         if !typed.imported.walks() {
-            self.drop(object, SupplyDropCause::NoWalker);
+            cx.stores
+                .losses
+                .drop(Dropped::of(&object.name, SupplyDropCause::NoWalker));
             return None;
         }
         let keys = match Self::hacking(hacker, rules) {
             Ok(keys) => keys,
             Err(cause) => {
-                self.drop(object, cause);
+                cx.stores.losses.drop(Dropped::of(&object.name, cause));
                 return None;
             }
         };
         let Ok(id) = typed.name.id("hack") else {
-            self.drop(object, SupplyDropCause::LongName);
+            cx.stores
+                .losses
+                .drop(Dropped::of(&object.name, SupplyDropCause::LongName));
             return None;
         };
         let cash = Self::cash(hacker.cash);
@@ -177,132 +148,10 @@ impl SupplyImport {
             ),
         ];
         for (_, cause) in lost.into_iter().filter(|(lost, _)| *lost) {
-            self.drop(object, cause);
+            cx.stores.losses.drop(Dropped::of(&object.name, cause));
         }
         self.hacks.entry(id.clone()).or_insert(keys);
         Some(id)
-    }
-
-    /// The units `object`, a building that trains, frees: its one-shot spawns that walk, each
-    /// typed in `names`, which production visits in turn.
-    pub(crate) fn free<'r>(
-        &mut self,
-        rules: &'r ZeroHourRules,
-        object: &'r IniObject,
-        names: &mut ProductionNames<'r>,
-    ) -> Vec<NamedObject<'r>> {
-        let mut freed = Vec::new();
-        for template in object.supply().one_shots() {
-            let Some(spawned) = self.walker(rules, template) else {
-                continue;
-            };
-            match names.unit_type(spawned, rules) {
-                Ok(typed) => freed.push(NamedObject {
-                    name: typed.name.clone(),
-                    object: typed.object,
-                }),
-                Err(_) => self.drop(spawned, SupplyDropCause::NoType),
-            }
-        }
-        freed
-    }
-
-    /// Keeps the spawns of `producer`, a building that trains or, by `spawning`, their leader:
-    /// its kept spawn's templates in turn, each a walker typed in `cx`'s names, its number and its
-    /// replace delay as the import converts a time (09-zero-hour.md, A kept `SpawnBehavior`
-    /// converts to spawns; 04-capabilities/production.md, Spawns take their types in turn), led
-    /// when it leads them (09-zero-hour.md, The import converts a mob); the objects of its spawns'
-    /// types, to join the walk. None for no kept spawn, and its spawn dropped for a number or a
-    /// delay past what the engine holds, more templates than a spawner takes, or a spawn of no walk
-    /// or no life.
-    pub(crate) fn keep<'r>(
-        &mut self,
-        cx: &mut ProductionCx<'r, '_>,
-        producer: &NamedObject<'r>,
-        spawning: Spawning,
-    ) -> Vec<NamedObject<'r>> {
-        let rules = cx.rules;
-        let Some(kept) = producer.object.supply().kept() else {
-            return Vec::new();
-        };
-        if kept.templates.len() > SpawnSpec::MOST_TYPES {
-            self.drop_named(&kept.templates[0], SupplyDropCause::BadNumber);
-            return Vec::new();
-        }
-        let mut walkers = Vec::with_capacity(kept.templates.len());
-        for template in &kept.templates {
-            let Some(spawned) = self.walker(rules, template) else {
-                return Vec::new();
-            };
-            walkers.push(spawned);
-        }
-        let count = u8::try_from(kept.number).ok().and_then(NonZeroU8::new);
-        let replace_ms = game_time::of_ms(kept.replace_ms).ok();
-        let replace_ms = replace_ms.and_then(|ms| u32::try_from(ms).ok());
-        let (Some(count), Some(replace_ms)) = (count, replace_ms) else {
-            self.drop(walkers[0], SupplyDropCause::BadNumber);
-            return Vec::new();
-        };
-        let mut units: Vec<NamedObject<'r>> = Vec::with_capacity(walkers.len());
-        for spawned in walkers {
-            let Ok(typed) = cx.names.unit_type(spawned, rules) else {
-                self.drop(spawned, SupplyDropCause::NoType);
-                return Vec::new();
-            };
-            if typed.imported.life().is_none() {
-                self.drop(spawned, SupplyDropCause::Unliving);
-                return Vec::new();
-            }
-            units.push(NamedObject {
-                name: typed.name.clone(),
-                object: typed.object,
-            });
-        }
-        let unit_types = units.iter().map(|unit| unit.name.declared().clone());
-        let spawns = SpawnsData {
-            unit_types: unit_types.collect(),
-            count,
-            replace_ms,
-            led: spawning == Spawning::Led,
-        };
-        if spawning == Spawning::Led {
-            self.drop(producer.object, SupplyDropCause::LedSpawns);
-        }
-        cx.additions.type_mut(&producer.name).spawns = Some(spawns);
-        units
-    }
-
-    /// Drops each spawn of `object`, a building of no production, so of no exit to send its
-    /// units by (09-zero-hour.md, A free unit needs an exit), its kept spawn but a leader's, which
-    /// buds from its spawns (04-capabilities/production.md, A later spawn buds from the nearest
-    /// spawn).
-    pub(crate) fn strand(&mut self, rules: &ZeroHourRules, object: &IniObject, spawning: Spawning) {
-        let kept = object
-            .supply()
-            .kept()
-            .filter(|_| spawning == Spawning::ByExit)
-            .map(|kept| kept.templates[0].as_str());
-        for template in object.supply().one_shots().chain(kept) {
-            if let Some(spawned) = self.walker(rules, template) {
-                self.drop(spawned, SupplyDropCause::NoExit);
-            }
-        }
-    }
-
-    /// The object `template` of `rules`, when it gives a unit type that walks; else none, and
-    /// its spawn dropped.
-    fn walker<'r>(&mut self, rules: &'r ZeroHourRules, template: &str) -> Option<&'r IniObject> {
-        let Some(spawned) = rules.objects.object(template.as_bytes()) else {
-            self.drop_named(template, SupplyDropCause::NoObject);
-            return None;
-        };
-        let cause = match ImportedType::of(spawned, rules) {
-            Ok(imported) if imported.walks() => return Some(spawned),
-            Ok(_) => SupplyDropCause::NoWalker,
-            Err(_) => SupplyDropCause::NoType,
-        };
-        self.drop(spawned, cause);
-        None
     }
 
     /// The node of `dock`, of money: its boxes' worth at the box value of `rules` each, which
@@ -423,16 +272,182 @@ impl SupplyImport {
         }
         paid
     }
+}
 
-    /// Drops the supply of `object` for `cause`, once for each cause.
-    fn drop(&mut self, object: &IniObject, cause: SupplyDropCause) {
-        self.drop_named(&object.name, cause);
+/// Gives `producer` its node when it is a dock, and its drop-off when it is a supply center,
+/// by the box value of `cx`'s rules, each docked at `dock`, its model's `DockAction`, or at
+/// its body for none (04-capabilities/production.md, A dock has its point); drops what it
+/// creates over time.
+pub(crate) fn dock(
+    cx: &mut ProductionCx<'_, '_>,
+    producer: &NamedObject<'_>,
+    dock: Option<FramePoint>,
+) {
+    let rules = cx.rules;
+    let object = producer.object;
+    let supply = object.supply();
+    if supply.creates_over_time {
+        cx.stores
+            .losses
+            .drop(Dropped::of(&object.name, SupplyDropCause::ObjectsOverTime));
     }
+    if supply.center {
+        let money = rules.names.money.clone();
+        let drop_off = DropOffData {
+            resources: vec![money],
+            dock,
+        };
+        cx.stores.additions.type_mut(&producer.name).drop_off = Some(drop_off);
+    }
+    let Some(supplied) = supply.dock else {
+        return;
+    };
+    match SupplyImport::node(supplied, rules) {
+        Ok(node) => {
+            let node = NodeData { dock, ..node };
+            cx.stores.additions.type_mut(&producer.name).node = Some(node);
+        }
+        Err(cause) => cx.stores.losses.drop(Dropped::of(&object.name, cause)),
+    }
+}
 
-    /// Drops the supply of the object `name` for `cause`, once for each cause.
-    fn drop_named(&mut self, name: &str, cause: SupplyDropCause) {
-        self.dropped.drop(name, cause);
+/// The units `object`, a building that trains, frees: its one-shot spawns that walk, each
+/// typed in `cx`'s names, which production visits in turn.
+pub(crate) fn free<'r>(
+    cx: &mut ProductionCx<'r, '_>,
+    object: &'r IniObject,
+) -> Vec<NamedObject<'r>> {
+    let rules = cx.rules;
+    let mut freed = Vec::new();
+    for template in object.supply().one_shots() {
+        let Some(spawned) = walker(cx, template) else {
+            continue;
+        };
+        match cx.names.unit_type(spawned, rules) {
+            Ok(typed) => freed.push(NamedObject {
+                name: typed.name.clone(),
+                object: typed.object,
+            }),
+            Err(_) => cx
+                .stores
+                .losses
+                .drop(Dropped::of(&spawned.name, SupplyDropCause::NoType)),
+        }
     }
+    freed
+}
+
+/// Keeps the spawns of `producer`, a building that trains or, by `spawning`, their leader:
+/// its kept spawn's templates in turn, each a walker typed in `cx`'s names, its number and its
+/// replace delay as the import converts a time (09-zero-hour.md, A kept `SpawnBehavior`
+/// converts to spawns; 04-capabilities/production.md, Spawns take their types in turn), led
+/// when it leads them (09-zero-hour.md, The import converts a mob); the objects of its spawns'
+/// types, to join the walk. None for no kept spawn, and its spawn dropped for a number or a
+/// delay past what the engine holds, more templates than a spawner takes, or a spawn of no walk
+/// or no life.
+pub(crate) fn keep<'r>(
+    cx: &mut ProductionCx<'r, '_>,
+    producer: &NamedObject<'r>,
+    spawning: Spawning,
+) -> Vec<NamedObject<'r>> {
+    let rules = cx.rules;
+    let Some(kept) = producer.object.supply().kept() else {
+        return Vec::new();
+    };
+    if kept.templates.len() > SpawnSpec::MOST_TYPES {
+        cx.stores
+            .losses
+            .drop(Dropped::of(&kept.templates[0], SupplyDropCause::BadNumber));
+        return Vec::new();
+    }
+    let mut walkers = Vec::with_capacity(kept.templates.len());
+    for template in &kept.templates {
+        let Some(spawned) = walker(cx, template) else {
+            return Vec::new();
+        };
+        walkers.push(spawned);
+    }
+    let count = u8::try_from(kept.number).ok().and_then(NonZeroU8::new);
+    let replace_ms = game_time::of_ms(kept.replace_ms).ok();
+    let replace_ms = replace_ms.and_then(|ms| u32::try_from(ms).ok());
+    let (Some(count), Some(replace_ms)) = (count, replace_ms) else {
+        cx.stores
+            .losses
+            .drop(Dropped::of(&walkers[0].name, SupplyDropCause::BadNumber));
+        return Vec::new();
+    };
+    let mut units: Vec<NamedObject<'r>> = Vec::with_capacity(walkers.len());
+    for spawned in walkers {
+        let Ok(typed) = cx.names.unit_type(spawned, rules) else {
+            cx.stores
+                .losses
+                .drop(Dropped::of(&spawned.name, SupplyDropCause::NoType));
+            return Vec::new();
+        };
+        if typed.imported.life().is_none() {
+            cx.stores
+                .losses
+                .drop(Dropped::of(&spawned.name, SupplyDropCause::Unliving));
+            return Vec::new();
+        }
+        units.push(NamedObject {
+            name: typed.name.clone(),
+            object: typed.object,
+        });
+    }
+    let unit_types = units.iter().map(|unit| unit.name.declared().clone());
+    let spawns = SpawnsData {
+        unit_types: unit_types.collect(),
+        count,
+        replace_ms,
+        led: spawning == Spawning::Led,
+    };
+    if spawning == Spawning::Led {
+        cx.stores.losses.drop(Dropped::of(
+            &producer.object.name,
+            SupplyDropCause::LedSpawns,
+        ));
+    }
+    cx.stores.additions.type_mut(&producer.name).spawns = Some(spawns);
+    units
+}
+
+/// Drops each spawn of `object`, a building of no production, so of no exit to send its
+/// units by (09-zero-hour.md, A free unit needs an exit), its kept spawn but a leader's, which
+/// buds from its spawns (04-capabilities/production.md, A later spawn buds from the nearest
+/// spawn).
+pub(crate) fn strand(cx: &mut ProductionCx<'_, '_>, object: &IniObject, spawning: Spawning) {
+    let kept = object
+        .supply()
+        .kept()
+        .filter(|_| spawning == Spawning::ByExit)
+        .map(|kept| kept.templates[0].as_str());
+    for template in object.supply().one_shots().chain(kept) {
+        if let Some(spawned) = walker(cx, template) {
+            cx.stores
+                .losses
+                .drop(Dropped::of(&spawned.name, SupplyDropCause::NoExit));
+        }
+    }
+}
+
+/// The object `template` of `cx`'s rules, when it gives a unit type that walks; else none, and
+/// its spawn dropped.
+fn walker<'r>(cx: &mut ProductionCx<'r, '_>, template: &str) -> Option<&'r IniObject> {
+    let rules = cx.rules;
+    let Some(spawned) = rules.objects.object(template.as_bytes()) else {
+        cx.stores
+            .losses
+            .drop(Dropped::of(template, SupplyDropCause::NoObject));
+        return None;
+    };
+    let cause = match ImportedType::of(spawned, rules) {
+        Ok(imported) if imported.walks() => return Some(spawned),
+        Ok(_) => SupplyDropCause::NoWalker,
+        Err(_) => SupplyDropCause::NoType,
+    };
+    cx.stores.losses.drop(Dropped::of(&spawned.name, cause));
+    None
 }
 
 impl ImportedGather {

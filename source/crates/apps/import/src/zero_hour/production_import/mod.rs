@@ -13,7 +13,7 @@ use campfire_values::{FilterData, Number, Ranked, Share, Stat, TextId};
 use crate::zero_hour::additions::{Additions, TypeAdditions};
 use crate::zero_hour::area_write::AreaWrite;
 use crate::zero_hour::button_drop_cause::ButtonDropCause;
-use crate::zero_hour::dropped::Losses;
+use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
 use crate::zero_hour::format::csf::string_table::StringTable;
 use crate::zero_hour::format::game_float;
@@ -33,24 +33,22 @@ use crate::zero_hour::production_cx::ProductionCx;
 use crate::zero_hour::production_import::button_plan::{ButtonPlan, Making};
 use crate::zero_hour::production_import::exit_points::ExitPoints;
 use crate::zero_hour::production_import::power_cast::{PowerCast, PowerModifier, PowerNames};
-use crate::zero_hour::supply_import::{DOCK_RANGE, Spawning, SupplyImport};
+use crate::zero_hour::supply_import::{self, DOCK_RANGE, Spawning, SupplyImport};
 use crate::zero_hour::type_name::TypeName;
 use crate::zero_hour::upgrade_tag;
-use crate::zero_hour::zero_hour_rules::ZeroHourRules;
 
 /// Zero Hour's trains, builds and researches (09-zero-hour.md, Every command set's trains and
 /// builds are imported; 04-capabilities/production.md, Research is an action kind of production):
 /// each `UNIT_BUILD`, `DOZER_CONSTRUCT`, `PLAYER_UPGRADE` and `OBJECT_UPGRADE` button of the
 /// command set of each unit type, and of each type a converted button makes, once for the whole
-/// import; the names of their actions, as the string table gives their labels; the buttons dropped,
-/// each once for each cause, in the order the sets are read; and the supply of each type it
-/// visits. It gives each producer its actions of the slot kind `command`, its `production` and
-/// its `sell`, each airfield its `airfield`, and each marker its area, as additions.
+/// import; the names of their actions, as the string table gives their labels; and the supply of
+/// each type it visits. It gives each producer its actions of the slot kind `command`, its
+/// `production` and its `sell`, each airfield its `airfield`, and each marker its area, as
+/// additions, and writes the buttons and the powers it drops to the losses.
 #[derive(Debug, Default)]
 pub(crate) struct ProductionImport {
     pub(crate) actions: BTreeMap<DeclaredName, ImportedAction>,
     pub(crate) texts: BTreeMap<String, String>,
-    pub(crate) dropped: Losses<ButtonDropCause>,
     /// The docks, supply centers, gatherers and free units of the types it visits.
     pub(crate) supply: SupplyImport,
     /// The places of each producer's buttons on its panel, and their faces.
@@ -64,10 +62,9 @@ pub(crate) struct ProductionImport {
     /// modifier).
     pub(crate) sciences: BTreeSet<String>,
     /// The powers it converts to casts: what each perk's modifier gives for them, by the perk's
-    /// name, the stats of their heals, and the powers' buttons dropped.
+    /// name, and the stats of their heals.
     pub(crate) power_modifiers: BTreeMap<DeclaredName, PowerModifier>,
     pub(crate) power_stats: BTreeSet<Stat>,
-    pub(crate) powers_dropped: Losses<PowerDropCause>,
 }
 
 /// A button of a command set, by its name in `CommandButton.ini`.
@@ -158,6 +155,7 @@ impl ProductionImport {
                         import.sell(&mut cx, &producer);
                     }
                     import.panel.place(
+                        &mut cx.stores.losses,
                         &rules.strings,
                         &producer.name,
                         (place, button_name),
@@ -166,7 +164,7 @@ impl ProductionImport {
                     );
                 }
             }
-            import.upgraded_panels(rules, &producer);
+            import.upgraded_panels(&mut cx, &producer);
             made.extend(import.supply_of(&mut cx, &producer));
             made.extend(cx.names.take_fresh());
             for named in made {
@@ -175,14 +173,16 @@ impl ProductionImport {
                 }
             }
         }
-        import.airfields(cx.additions);
+        import.airfields(&mut cx.stores.additions);
         Ok(import)
     }
 
     /// Places the panel of each `CommandSetUpgrade` of `producer` that names its set, which the
     /// upgrade's tag swaps in for its own (02-engine-core.md, An upgrade swaps a look's panel), as
     /// `PanelButtons::upgraded_place` places each button; the other set one also names is dropped.
-    fn upgraded_panels(&mut self, rules: &ZeroHourRules, producer: &NamedObject<'_>) {
+    fn upgraded_panels(&mut self, cx: &mut ProductionCx<'_, '_>, producer: &NamedObject<'_>) {
+        let rules = cx.rules;
+        let losses = &mut cx.stores.losses;
         for module in producer.object.upgrades() {
             let UpgradeEffect::CommandSet {
                 set: Some(set),
@@ -195,15 +195,17 @@ impl ProductionImport {
                 continue;
             };
             if let Some(alt) = alt {
-                self.panel.dropped.drop(alt, PanelDropCause::OtherSet);
+                losses.drop(Dropped::of(alt, PanelDropCause::OtherSet));
             }
             let buttons = rules.sets.buttons(set).into_iter().flatten();
             let places = buttons.filter_map(|(place, name)| {
                 let button = rules.buttons.get(name)?;
-                (self.panel).upgraded_place(&rules.strings, &producer.name, (place, name), button)
+                let placed = (place, name);
+                (self.panel).upgraded_place(losses, &rules.strings, &producer.name, placed, button)
             });
             let places = places.collect();
-            self.panel.upgrade(&producer.name, (tag, set), places);
+            self.panel
+                .upgrade(losses, &producer.name, (tag, set), places);
         }
     }
 
@@ -228,7 +230,7 @@ impl ProductionImport {
             refund: money.into_iter().collect(),
             time_ms: Self::SELL_MS,
         };
-        cx.additions.type_mut(&seller.name).sell = Some(sale);
+        cx.stores.additions.type_mut(&seller.name).sell = Some(sale);
     }
 
     /// Converts the supply of `producer`, a unit type of `names`, its buttons converted: its
@@ -241,18 +243,16 @@ impl ProductionImport {
         cx: &mut ProductionCx<'r, '_>,
         named: &NamedObject<'r>,
     ) -> Vec<NamedObject<'r>> {
-        let rules = cx.rules;
-        let dock = (cx.additions.get(&named.name)).and_then(|added| added.dock);
-        self.supply
-            .dock(cx, named, dock.and_then(exit_points::frame));
+        let dock = (cx.stores.additions.get(&named.name)).and_then(|added| added.dock);
+        supply_import::dock(cx, named, dock.and_then(exit_points::frame));
         let NamedObject {
             name,
             object: producer,
         } = named;
-        let gather = self.supply.gather(rules, producer, cx.names);
-        let hack = self.supply.hack(rules, producer, cx.names);
+        let gather = self.supply.gather(cx, producer);
+        let hack = self.supply.hack(cx, producer);
         for command in [gather, hack].into_iter().flatten() {
-            cx.additions.type_mut(name).commands.push(command);
+            cx.stores.additions.type_mut(name).commands.push(command);
         }
         // A leader keeps its spawns with no production section, as they bud from each other
         // (04-capabilities/production.md, A later spawn buds from the nearest spawn).
@@ -268,26 +268,27 @@ impl ProductionImport {
             added.is_some_and(|added| added.production.is_some())
         };
         if (kept || supply.one_shots().next().is_some())
-            && !produces(cx.additions)
-            && let Some(section) = ExitPoints::of(cx.additions, name).section(producer.build())
+            && !produces(&cx.stores.additions)
+            && let Some(section) =
+                ExitPoints::of(&cx.stores.additions, name).section(producer.build())
         {
-            cx.additions.type_mut(name).production = Some(section);
+            cx.stores.additions.type_mut(name).production = Some(section);
         }
-        let exits = produces(cx.additions);
+        let exits = produces(&cx.stores.additions);
         let mut freed = if exits {
-            let freed = self.supply.free(rules, producer, cx.names);
-            let section = cx.additions.type_mut(name).production.as_mut();
+            let freed = supply_import::free(cx, producer);
+            let section = cx.stores.additions.type_mut(name).production.as_mut();
             section.expect("a producer exits by its section").free = freed
                 .iter()
                 .map(|unit| unit.name.declared().clone())
                 .collect();
             freed
         } else {
-            self.supply.strand(rules, producer, spawning);
+            supply_import::strand(cx, producer, spawning);
             Vec::new()
         };
         if exits || spawning == Spawning::Led {
-            freed.extend(self.supply.keep(cx, named, spawning));
+            freed.extend(supply_import::keep(cx, named, spawning));
         }
         freed
     }
@@ -304,7 +305,7 @@ impl ProductionImport {
     ) -> Result<ButtonMade<'r>, NameClash> {
         let rules = cx.rules;
         let Some(button) = rules.buttons.get(button_name) else {
-            self.dropped.drop(button_name, ButtonDropCause::NoObject);
+            (cx.stores.losses).drop(Dropped::of(button_name, ButtonDropCause::NoObject));
             return Ok(ButtonMade::default());
         };
         let named = NamedButton {
@@ -331,12 +332,12 @@ impl ProductionImport {
             | ButtonCommand::PurchaseScience
             | ButtonCommand::Other => return Ok(ButtonMade::default()),
         };
-        let points = ExitPoints::of(cx.additions, &producer.name);
+        let points = ExitPoints::of(&cx.stores.additions, &producer.name);
         // A button in several sets is reported once for each cause it drops by.
         match ButtonPlan::of(rules, producer, (making, button), points) {
             Ok(plan) => self.make(cx, producer, button, plan),
             Err(cause) => {
-                self.dropped.drop(button_name, cause);
+                cx.stores.losses.drop(Dropped::of(button_name, cause));
                 Ok(ButtonMade::default())
             }
         }
@@ -424,7 +425,7 @@ impl ProductionImport {
             name: typed.name.clone(),
             object: typed.object,
         };
-        let added = cx.additions.type_mut(&producer.name);
+        let added = cx.stores.additions.type_mut(&producer.name);
         if let Some(section) = section {
             added.production = Some(section);
         }
@@ -449,7 +450,7 @@ impl ProductionImport {
     ) -> ButtonMade<'r> {
         let (rules, button) = (cx.rules, named.button);
         let mut drop = |cause| {
-            self.powers_dropped.drop(named.name, cause);
+            cx.stores.losses.drop(Dropped::of(named.name, cause));
             ButtonMade::default()
         };
         let power = button.power.as_deref();
@@ -529,7 +530,7 @@ impl ProductionImport {
             .entry(message.clone())
             .or_insert_with(|| Self::text(&rules.strings, button, name));
         let area = typed.name.declared().clone();
-        cx.additions.type_mut(typed.name).area = Some(AreaWrite {
+        cx.stores.additions.type_mut(typed.name).area = Some(AreaWrite {
             radius,
             affects: FilterData::parse("allies:vehicle").expect("a filter the import gives"),
         });
@@ -546,7 +547,7 @@ impl ProductionImport {
                 made: MadeSection::Cast(PowerCast::new(area)),
             });
         ButtonMade {
-            action: Self::command(cx.additions.type_mut(&producer.name), id),
+            action: Self::command(cx.stores.additions.type_mut(&producer.name), id),
             unit: Some(NamedObject {
                 name: typed.name.clone(),
                 object: typed.object,
@@ -567,7 +568,7 @@ impl ProductionImport {
     ) -> Option<DeclaredName> {
         let (rules, button_name, button) = (cx.rules, named.name, named.button);
         let mut drop = |cause| {
-            self.dropped.drop(button_name, cause);
+            cx.stores.losses.drop(Dropped::of(button_name, cause));
             None
         };
         let named = button.upgrade.as_deref();
@@ -580,7 +581,7 @@ impl ProductionImport {
         let Ok(modifiers) = modifiers.collect::<Result<Vec<_>, NameError>>() else {
             return drop(ButtonDropCause::LongName);
         };
-        let points = ExitPoints::of(cx.additions, &producer.name);
+        let points = ExitPoints::of(&cx.stores.additions, &producer.name);
         let Some(section) = points.section(producer.object.build()) else {
             return drop(ButtonDropCause::NoQueue);
         };
@@ -624,7 +625,7 @@ impl ProductionImport {
                     }),
                 }),
             });
-        let added = cx.additions.type_mut(&producer.name);
+        let added = cx.stores.additions.type_mut(&producer.name);
         added.production = Some(section);
         Self::command(added, id)
     }

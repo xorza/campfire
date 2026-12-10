@@ -10,16 +10,18 @@ use campfire_values::{Number, Stat};
 use crate::zero_hour::additions::Additions;
 use crate::zero_hour::carried_look::CarriedLook;
 use crate::zero_hour::combat_import::converted_shot::{ConvertedShot, WeaponShot};
-use crate::zero_hour::dropped::Losses;
+use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::object_ini::fight_data::WeaponSet;
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
+use crate::zero_hour::import_loss::ImportLoss;
 use crate::zero_hour::import_name::ImportName;
 use crate::zero_hour::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::imported_type::ImportedType;
 use crate::zero_hour::portable_structure;
+use crate::zero_hour::stores::Stores;
 use crate::zero_hour::type_name::TypeName;
 use crate::zero_hour::weapon_drop_cause::WeaponDropCause;
 use crate::zero_hour::zero_hour_rules::ZeroHourRules;
@@ -44,12 +46,12 @@ use crate::zero_hour::combat_import::weapon_key::{CarriedWeapons, WeaponForm, We
 /// starting weapon set and of its set of `PLAYER_UPGRADE` that convert, as attack actions, once for
 /// the whole import and its gate between the sets, each in its type's slot kind `weapon`; the stats
 /// their upgrades' damage bonuses name, each with what a `WeaponBonusUpgrade` adds to it; every
-/// armor, the share of each damage kind it does not take whole; the weapons dropped, each once for
-/// each cause, in the order the types are read; the objects whose body the import gives no life,
-/// and those whose body starts below its most life; the projectile types of a weapon's own, each
-/// with the object whose look it takes; and the modifiers of the weapons' stages of continuous
-/// fire. It gives each type its actions of the slot kind `weapon`, and the same actions by the
-/// place of their slot in its sets, which its look's attack conditions test, as additions.
+/// armor, the share of each damage kind it does not take whole; the projectile types of a
+/// weapon's own, each with the object whose look it takes; and the modifiers of the weapons'
+/// stages of continuous fire. It gives each type its actions of the slot kind `weapon`, and the
+/// same actions by the place of their slot in its sets, which its look's attack conditions test,
+/// as additions, and writes to the losses the weapons it drops, the objects whose body it gives no
+/// life or that start below their most life, and the weapons whose preference goes.
 #[derive(Debug, Default)]
 pub(crate) struct CombatImport {
     pub(crate) actions: BTreeMap<DeclaredName, ImportedWeapon>,
@@ -60,11 +62,6 @@ pub(crate) struct CombatImport {
     armed: BTreeSet<TypeName>,
     pub(crate) bonuses: BTreeMap<Stat, Number>,
     pub(crate) armors: BTreeMap<DeclaredName, BTreeMap<DeclaredName, ArmorShare>>,
-    pub(crate) dropped: Losses<WeaponDropCause>,
-    pub(crate) unliving: Vec<String>,
-    pub(crate) wounded: Vec<String>,
-    /// The weapons whose `PreferredAgainst` names a kind of no tag, whose preference goes.
-    pub(crate) unpreferred: BTreeSet<String>,
     projectile_looks: Vec<ProjectileLook>,
 }
 
@@ -83,17 +80,17 @@ impl CombatImport {
         self.armed.contains(unit)
     }
 
-    /// The combat of `rules`, of the unit types `names` made, each type's weapons given it in
-    /// `additions`; the projectile types its weapons fire join `names`. An error for a type whose
-    /// armor no file
-    /// defines by the name of its case, which the game's debug build stops at as wrong data and
-    /// its release build takes as no armor (`INI::parseArmorTemplate`), and for a projectile
-    /// type's name another object took.
+    /// The combat of `rules`, of the unit types `names` made, each type's weapons given it in the
+    /// additions of `stores`; the projectile types its weapons fire join `names`. An error for a
+    /// type whose armor no file defines by the name of its case, which the game's debug build
+    /// stops at as wrong data and its release build takes as no armor
+    /// (`INI::parseArmorTemplate`), and for a projectile type's name another object took.
     pub(crate) fn of<'r>(
         rules: &'r ZeroHourRules,
         names: &mut ProjectileNames<'r>,
-        additions: &mut Additions,
+        stores: &mut Stores,
     ) -> Result<Self, ZeroHourError> {
+        let Stores { additions, losses } = stores;
         let mut import = Self::default();
         let mut armors = BTreeMap::new();
         for (name, armor) in rules.armors.iter() {
@@ -138,9 +135,11 @@ impl CombatImport {
             }
             match (fight.body, typed.life()) {
                 (Some(body), Some(_)) if body.initial < body.max => {
-                    import.wounded.push(object.name.clone());
+                    losses.drop(ImportLoss::Wounded(object.name.clone()));
                 }
-                (Some(_), None) if !typed.leads() => import.unliving.push(object.name.clone()),
+                (Some(_), None) if !typed.leads() => {
+                    losses.drop(ImportLoss::Unliving(object.name.clone()));
+                }
                 _ => {}
             }
             // A leader of spawns fights by them: its own weapon, as a mob's harmless one, goes
@@ -173,7 +172,7 @@ impl CombatImport {
                 let fits = u8::try_from(first_slot + WeaponSet::SLOTS - 1).is_ok();
                 let Some(first_slot) = u8::try_from(first_slot).ok().filter(|_| fits) else {
                     for weapon in &gated {
-                        import.dropped.drop(weapon.weapon, WeaponDropCause::Slots);
+                        losses.drop(Dropped::of(weapon.weapon, WeaponDropCause::Slots));
                     }
                     continue;
                 };
@@ -202,7 +201,7 @@ impl CombatImport {
             ) in gated
             {
                 if set.locked[slot] {
-                    import.dropped.drop(weapon, WeaponDropCause::Locked);
+                    losses.drop(Dropped::of(weapon, WeaponDropCause::Locked));
                     continue;
                 }
                 let form = match carried {
@@ -223,7 +222,7 @@ impl CombatImport {
                     Ok(converted) => {
                         let id = converted.id;
                         if set.preferred[slot].is_some_and(|kinds| kinds.other) {
-                            import.unpreferred.insert(weapon.to_owned());
+                            losses.drop(ImportLoss::Unpreferred(weapon.to_owned()));
                         }
                         // One key converts to one action. Two keys give one id where their names
                         // differ only in what a name drops, as their case, which the import
@@ -263,7 +262,7 @@ impl CombatImport {
                             import.armed.insert(type_name.clone());
                         }
                     }
-                    Err(cause) => import.dropped.drop(weapon, cause),
+                    Err(cause) => losses.drop(Dropped::of(weapon, cause)),
                 }
             }
         }

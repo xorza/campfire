@@ -1,5 +1,6 @@
 use super::*;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
+use crate::zero_hour::import_names::ImportNames;
 
 #[test]
 fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_first_it_fails() {
@@ -277,7 +278,8 @@ fn two_upgrades_of_one_modifier_s_name_are_refused() {
         production: &production,
         combat: &combat,
     };
-    let refused = UpgradeImport::of(sources, std::iter::empty(), &mut Additions::default());
+    let names = ImportNames::default().into_production().into_projectiles();
+    let refused = UpgradeImport::of(sources, &names, &mut Stores::default());
     assert!(
         matches!(&refused, Err(ZeroHourError::UpgradeName(name)) if name == "Upgrade_A"),
         "{refused:?}"

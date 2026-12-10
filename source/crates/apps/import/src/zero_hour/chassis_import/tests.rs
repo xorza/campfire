@@ -2,6 +2,7 @@ use campfire_math::Num;
 
 use super::*;
 use crate::zero_hour::format::ini::object_ini::ObjectFiles;
+use crate::zero_hour::import_loss::ImportLoss;
 
 /// A tank, a car and a soldier, each of its own normal locomotor, a tank of no look, and a tank
 /// whose pitch stiffness no `Num` holds.
@@ -62,7 +63,8 @@ fn a_tracked_or_wheeled_look_takes_its_locomotors_chassis() {
     let mut looks: BTreeMap<DeclaredName, ClientUnit> = ["tank", "car", "soldier", "broken"]
         .map(|look| (name(look), ClientUnit::new(Vec::new())))
         .into();
-    let losses = ChassisImport::name(&objects, &locomotors, &mut looks).unwrap();
+    let mut losses = LossLog::default();
+    ChassisImport::name(&objects, &locomotors, &mut looks, &mut losses).unwrap();
     let num = |value: f32| game_float::to_num(value).unwrap();
     // The tank's springs, each its own, its limits of 3° and 6° in radians.
     assert_eq!(
@@ -100,11 +102,6 @@ fn a_tracked_or_wheeled_look_takes_its_locomotors_chassis() {
     assert!(!looks.contains_key(&name("unseen")));
     // A stiffness of 10⁴⁰ drops the broken tank's chassis alone, counted.
     assert_eq!(looks[&name("broken")].chassis, None);
-    assert_eq!(
-        losses,
-        [Dropped {
-            name: "Broken".to_owned(),
-            cause: EffectDropCause::Number,
-        }]
-    );
+    let broken = Dropped::of("Broken", EffectDropCause::Number);
+    assert_eq!(losses.finish(), [ImportLoss::Effect(broken)]);
 }

@@ -14,7 +14,7 @@ use crate::quaternion::Quaternion;
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::axes;
 use crate::zero_hour::combat_import::converted_shot::{ConvertedShot, WeaponShot};
-use crate::zero_hour::dropped::{Dropped, Losses};
+use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
 use crate::zero_hour::format::game_float;
@@ -30,6 +30,7 @@ use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::format::w3d::w3d_mesh::shader::CUTOFF;
 use crate::zero_hour::game_path;
 use crate::zero_hour::import_name::ImportName;
+use crate::zero_hour::loss_log::LossLog;
 use crate::zero_hour::model_writer::ImportedLooks;
 use crate::zero_hour::sound_drop_cause::SoundDropCause;
 use crate::zero_hour::sound_import::SoundImport;
@@ -48,7 +49,6 @@ pub(crate) struct EffectsImport {
     /// The most particles alive at once.
     cap: u32,
     pub(crate) textures: BTreeSet<ArchivePath>,
-    pub(crate) dropped: Vec<Dropped<EffectDropCause>>,
 }
 
 /// The sources of the effects: the install's systems and lists, the systems its weapons'
@@ -74,13 +74,13 @@ impl EffectsImport {
     pub(crate) fn of<F, R, W>(
         sources: EffectSources<'_, F>,
         sounds: &mut SoundImport<'_, R, W>,
+        losses: &mut LossLog,
     ) -> Result<Self, ZeroHourError>
     where
         F: Fn(&str) -> Option<ArchivePath>,
         R: FnMut(&ArchivePath) -> Result<Option<Vec<u8>>, ZeroHourError>,
         W: FnMut(&PackagePath, &[u8]) -> Result<(), ZeroHourError>,
     {
-        let mut losses = Losses::default();
         let names = Self::names(sources.systems.systems().keys())?;
         let mut drawn = BTreeMap::new();
         for (name, system) in sources.systems.systems() {
@@ -91,8 +91,8 @@ impl EffectsImport {
             };
             let texture = (sources.texture)(&system.texture);
             match (cause, texture) {
-                (Some(cause), _) => losses.drop(name, cause),
-                (None, None) => losses.drop(name, EffectDropCause::Texture),
+                (Some(cause), _) => losses.drop(Dropped::of(name, cause)),
+                (None, None) => losses.drop(Dropped::of(name, EffectDropCause::Texture)),
                 (None, Some(texture)) => {
                     drawn.insert(name.as_str(), texture);
                 }
@@ -108,17 +108,17 @@ impl EffectsImport {
                 let particles = match nugget {
                     FxNugget::ParticleSystem(particles) => particles,
                     FxNugget::Sound(sound) => {
-                        heard.extend(sounds.event(sound)?);
+                        heard.extend(sounds.event(sound, losses)?);
                         continue;
                     }
                     FxNugget::Other(kind) => {
-                        losses.drop(name, Self::nugget_cause(*kind));
+                        losses.drop(Dropped::of(name, Self::nugget_cause(*kind)));
                         continue;
                     }
                 };
                 if !drawn.contains_key(particles.name.as_str()) {
                     if !sources.systems.systems().contains_key(&particles.name) {
-                        losses.drop(name, EffectDropCause::NoSystem);
+                        losses.drop(Dropped::of(name, EffectDropCause::NoSystem));
                     }
                     continue;
                 }
@@ -172,14 +172,14 @@ impl EffectsImport {
                 }
                 if !drawn.contains_key(named) {
                     if !sources.systems.systems().contains_key(named) {
-                        losses.drop(name, EffectDropCause::NoSystem);
+                        losses.drop(Dropped::of(name, EffectDropCause::NoSystem));
                     }
                     return None;
                 }
                 Some(names[named].clone())
             });
             if !matches!(system.wind, WindMotion::None | WindMotion::Unused) {
-                losses.drop(name, EffectDropCause::Wind);
+                losses.drop(Dropped::of(name, EffectDropCause::Wind));
             }
             textures.insert(texture);
             systems.insert(names[name].clone(), converted);
@@ -189,7 +189,6 @@ impl EffectsImport {
             lists,
             cap: sources.cap,
             textures,
-            dropped: losses.into_iter().collect(),
         })
     }
 
@@ -224,13 +223,13 @@ impl EffectsImport {
         objects: &ObjectIni,
         texture: impl Fn(&str) -> Option<ArchivePath>,
         looks: &mut ImportedLooks,
+        losses: &mut LossLog,
     ) -> Result<(), ZeroHourError> {
         let ImportedLooks {
             units: looks,
             track_widths,
             ..
         } = looks;
-        let mut losses = Losses::default();
         for object in objects.objects() {
             let name = TypeName::of(object)?;
             let declared = name.declared();
@@ -261,14 +260,14 @@ impl EffectsImport {
             if fall_phases
                 .is_some_and(|phases| phases.iter().any(|phase| *phase != DeathPhase::NONE))
             {
-                losses.drop(name, EffectDropCause::FallPhase);
+                losses.drop(Dropped::of(name, EffectDropCause::FallPhase));
             }
             for phase in phases.into_iter().flatten() {
                 if phase.effects.len() > 1 {
-                    losses.drop(name, EffectDropCause::DeathChoice);
+                    losses.drop(Dropped::of(name, EffectDropCause::DeathChoice));
                 }
                 if phase.weapons > 0 {
-                    losses.drop(name, EffectDropCause::DeathWeapon);
+                    losses.drop(Dropped::of(name, EffectDropCause::DeathWeapon));
                 }
             }
             let mut tread = TreadLook::default();
@@ -280,7 +279,7 @@ impl EffectsImport {
                             tread.systems.push(named);
                         }
                     } else {
-                        losses.drop(name, EffectDropCause::NoSystem);
+                        losses.drop(Dropped::of(name, EffectDropCause::NoSystem));
                     }
                 }
                 if let Some(track) = &draw.track_marks
@@ -298,16 +297,15 @@ impl EffectsImport {
                                     });
                                     self.textures.insert(path);
                                 }
-                                Err(_) => losses.drop(name, EffectDropCause::Number),
+                                Err(_) => losses.drop(Dropped::of(name, EffectDropCause::Number)),
                             }
                         }
-                        None => losses.drop(name, EffectDropCause::Texture),
+                        None => losses.drop(Dropped::of(name, EffectDropCause::Texture)),
                     }
                 }
             }
             look.tread = tread;
         }
-        self.dropped.extend(losses);
         Ok(())
     }
 
@@ -323,6 +321,7 @@ impl EffectsImport {
         converted: impl Fn(&str) -> &'d [ConvertedShot<'d>],
         sounds: &mut SoundImport<'_, R, W>,
         units: &mut BTreeMap<DeclaredName, ClientUnit>,
+        losses: &mut LossLog,
     ) -> Result<BTreeMap<DeclaredName, ActionLook>, ZeroHourError>
     where
         R: FnMut(&ArchivePath) -> Result<Option<Vec<u8>>, ZeroHourError>,
@@ -345,9 +344,9 @@ impl EffectsImport {
                 None => None,
                 Some(sound) => {
                     if weapon.fire_sound_loop_ms > 0 {
-                        sounds.drop(sound, SoundDropCause::Loop);
+                        losses.drop(Dropped::of(sound, SoundDropCause::Loop));
                     }
-                    sounds.event(sound)?
+                    sounds.event(sound, losses)?
                 }
             };
             for &ConvertedShot { action, shot } in shots {

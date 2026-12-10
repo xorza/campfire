@@ -1,0 +1,11 @@
+use crate::zero_hour::additions::Additions;
+use crate::zero_hour::loss_log::LossLog;
+
+/// What every stage of the import writes beside its own result, lent to one stage at a time: what
+/// the stages give each unit type, and what the import does not hold of the install
+/// (09-zero-hour.md, The stages give a type's sections to one store).
+#[derive(Debug, Default)]
+pub(crate) struct Stores {
+    pub(crate) additions: Additions,
+    pub(crate) losses: LossLog,
+}

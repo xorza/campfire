@@ -1,5 +1,6 @@
 use super::*;
 use crate::zero_hour::format::csf::string_table::samples::csf;
+use crate::zero_hour::import_loss::ImportLoss;
 
 /// The labels of the buttons: the dozer's marks `d`, the sell's `s`, the stop's a digit, and the
 /// guard's nothing.
@@ -11,6 +12,15 @@ fn strings() -> StringTable {
         ("CONTROLBAR:Guard", &[("Guard", None)]),
     ]))
     .unwrap()
+}
+
+/// The buttons `losses` holds and why, which a panel writes no other loss to.
+fn causes(losses: LossLog) -> Vec<(String, PanelDropCause)> {
+    let panel = |loss| match loss {
+        ImportLoss::Panel(dropped) => (dropped.name, dropped.cause),
+        other => panic!("a panel drops buttons alone, not {other:?}"),
+    };
+    losses.finish().into_iter().map(panel).collect()
 }
 
 fn button(command: ButtonCommand, label: &str, image: Option<&str>) -> CommandButton {
@@ -28,8 +38,10 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
     let center = TypeName::named("americacommandcenter");
     let dozer = DeclaredName::new("train_americavehicledozer").unwrap();
     let mut buttons = PanelButtons::default();
+    let mut losses = LossLog::default();
     let mut place = |at: u8, name: &str, button: &CommandButton, action: Option<&DeclaredName>| {
-        buttons.place(&strings, &center, (at, name), button, action.cloned());
+        let action = action.cloned();
+        buttons.place(&mut losses, &strings, &center, (at, name), button, action);
     };
     let train = button(
         ButtonCommand::UnitBuild,
@@ -69,12 +81,8 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
         }
     );
     assert_eq!(buttons.commands[&PanelCommand::Stop].key, Some(Key::Digit1));
-    let causes: Vec<(String, PanelDropCause)> = (&buttons.dropped)
-        .into_iter()
-        .map(|dropped| (dropped.name.clone(), dropped.cause))
-        .collect();
     assert_eq!(
-        causes,
+        causes(losses),
         [
             ("Command_Guard".to_owned(), PanelDropCause::Command),
             (
@@ -112,8 +120,8 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
         .unwrap();
     let atlas = ArchivePath::of("art\\textures\\sauserinterface512_005.tga");
     let texture = |name: &str| (name == "SAUserInterface512_005.tga").then(|| atlas.clone());
-    let mut dropped = Losses::default();
-    let panel = PanelImport::of(&buttons, &images, texture, &mut dropped).unwrap();
+    let mut losses = LossLog::default();
+    let panel = PanelImport::of(&buttons, &images, texture, &mut losses).unwrap();
     assert_eq!(
         panel.actions[&dozer],
         ButtonLook {
@@ -148,12 +156,8 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
         (grid.columns.get(), grid.rows.get(), grid.order),
         (7, 2, PlaceOrder::Columns)
     );
-    let causes: Vec<(String, PanelDropCause)> = (&dropped)
-        .into_iter()
-        .map(|dropped| (dropped.name.clone(), dropped.cause))
-        .collect();
     assert_eq!(
-        causes,
+        causes(losses),
         [
             ("Command_Sell".to_owned(), PanelDropCause::NoTexture),
             ("Command_Stop".to_owned(), PanelDropCause::Rotated),
@@ -168,6 +172,7 @@ fn a_transports_set_places_an_exit_at_each_of_its_places_and_its_evacuation() {
     let strings = strings();
     let humvee = TypeName::named("americavehiclehumvee");
     let mut buttons = PanelButtons::default();
+    let mut losses = LossLog::default();
     let exit = button(
         ButtonCommand::ExitContainer,
         "CONTROLBAR:Exit",
@@ -179,15 +184,11 @@ fn a_transports_set_places_an_exit_at_each_of_its_places_and_its_evacuation() {
         Some("SSEvacButton"),
     );
     for place in 4..=8 {
-        buttons.place(
-            &strings,
-            &humvee,
-            (place, "Command_TransportExit"),
-            &exit,
-            None,
-        );
+        let placed = (place, "Command_TransportExit");
+        buttons.place(&mut losses, &strings, &humvee, placed, &exit, None);
     }
-    buttons.place(&strings, &humvee, (9, "Command_Evacuate"), &evacuate, None);
+    let placed = (9, "Command_Evacuate");
+    buttons.place(&mut losses, &strings, &humvee, placed, &evacuate, None);
     let at = |place: u8, command| PanelPlace {
         place: NonZeroU8::new(place).unwrap(),
         button: PanelButton::Command(command),
@@ -199,6 +200,7 @@ fn a_transports_set_places_an_exit_at_each_of_its_places_and_its_evacuation() {
         buttons.commands[&PanelCommand::Evacuate].image.as_deref(),
         Some("SSEvacButton")
     );
+    assert_eq!(causes(losses), []);
 }
 
 #[test]
@@ -211,9 +213,11 @@ fn an_upgrade_s_set_places_the_actions_its_producer_s_own_set_made_and_its_comma
     let bunker = DeclaredName::new("upgrade_bunker").unwrap();
     let tag = DeclaredName::new("upgrade_bunker_commandset").unwrap();
     let mut buttons = PanelButtons::default();
+    let mut losses = LossLog::default();
     let train = button(ButtonCommand::UnitBuild, "CONTROLBAR:Dozer", None);
     let exit = button(ButtonCommand::ExitContainer, "CONTROLBAR:Exit", None);
     buttons.place(
+        &mut losses,
         &strings,
         &overlord,
         (1, "Command_UpgradeBunker"),
@@ -221,7 +225,7 @@ fn an_upgrade_s_set_places_the_actions_its_producer_s_own_set_made_and_its_comma
         Some(bunker.clone()),
     );
     let mut place = |at: u8, name: &str, button: &CommandButton| {
-        buttons.upgraded_place(&strings, &overlord, (at, name), button)
+        buttons.upgraded_place(&mut losses, &strings, &overlord, (at, name), button)
     };
     let places = [
         place(1, "Command_UpgradeBunker", &train),
@@ -229,10 +233,12 @@ fn an_upgrade_s_set_places_the_actions_its_producer_s_own_set_made_and_its_comma
         place(3, "Command_UpgradeGattling", &train),
     ];
     let places = places.into_iter().flatten().collect();
-    buttons.upgrade(&overlord, (tag.clone(), "BunkerSet"), places);
-    let alone = buttons.upgraded_place(&strings, &overlord, (1, "Command_UpgradeGattling"), &train);
+    buttons.upgrade(&mut losses, &overlord, (tag.clone(), "BunkerSet"), places);
+    let placed = (1, "Command_UpgradeGattling");
+    let alone = buttons.upgraded_place(&mut losses, &strings, &overlord, placed, &train);
     let gattling = DeclaredName::new("upgrade_gattling_commandset").unwrap();
     buttons.upgrade(
+        &mut losses,
         &overlord,
         (gattling, "GattlingSet"),
         alone.into_iter().collect(),
@@ -253,12 +259,8 @@ fn an_upgrade_s_set_places_the_actions_its_producer_s_own_set_made_and_its_comma
         buttons.places[&overlord],
         [at(1, PanelButton::Action(bunker))]
     );
-    let causes: Vec<(String, PanelDropCause)> = (&buttons.dropped)
-        .into_iter()
-        .map(|dropped| (dropped.name.clone(), dropped.cause))
-        .collect();
     assert_eq!(
-        causes,
+        causes(losses),
         [
             (
                 "Command_UpgradeGattling".to_owned(),

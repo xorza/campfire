@@ -2,6 +2,7 @@ use std::cell::RefCell;
 
 use super::*;
 use crate::zero_hour::format::wav::samples::wav;
+use crate::zero_hour::import_loss::ImportLoss;
 
 /// The events and tracks the tests convert: a rifle of three stems, a voice, a looped engine of
 /// a global range, an event of no file, and America's two tracks and the silence.
@@ -89,17 +90,18 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
         Ok(())
     };
     let mut sounds = SoundImport::new(&audio, Some("english"), read, write);
+    let mut losses = LossLog::default();
     let name = |text: &str| DeclaredName::new(text).unwrap();
     let path = |text: &str| PackagePath::parse(text).unwrap();
     // The rifle: its English first stem, its decoded second, its third of no file counted; its
     // volume of 60 % losing up to 15 %, 2 % lower to higher, 3 at once, the fourth stopping the
     // oldest, from 175 to 800, for everyone, and its shroud counted.
     assert_eq!(
-        sounds.event("RangerWeapon").unwrap(),
+        sounds.event("RangerWeapon", &mut losses).unwrap(),
         Some(name("rangerweapon"))
     );
     assert_eq!(
-        sounds.event("RangerWeapon").unwrap(),
+        sounds.event("RangerWeapon", &mut losses).unwrap(),
         Some(name("rangerweapon"))
     );
     let rifle = &sounds.events()[&name("rangerweapon")];
@@ -128,18 +130,21 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
     // The voice flat, for its owner; the engine of the global range, for its allies, its loop
     // counted; no event, and an event of no file, none.
     assert_eq!(
-        sounds.event("RangerVoiceSelect").unwrap(),
+        sounds.event("RangerVoiceSelect", &mut losses).unwrap(),
         Some(name("rangervoiceselect"))
     );
     let voice = &sounds.events()[&name("rangervoiceselect")];
     assert_eq!((voice.range, voice.heard_by), (None, Hearers::Owner));
     // No settings read, the engine's global range of 0 to 0 does not hold: it plays flat,
     // counted.
-    assert_eq!(sounds.event("Engine").unwrap(), Some(name("engine")));
+    assert_eq!(
+        sounds.event("Engine", &mut losses).unwrap(),
+        Some(name("engine"))
+    );
     let engine = &sounds.events()[&name("engine")];
     assert_eq!((engine.range, engine.heard_by), (None, Hearers::Allies));
-    assert_eq!(sounds.event("Nothing").unwrap(), None);
-    assert_eq!(sounds.event("Silent").unwrap(), None);
+    assert_eq!(sounds.event("Nothing", &mut losses).unwrap(), None);
+    assert_eq!(sounds.event("Silent", &mut losses).unwrap(), None);
     // Each file read once, its language's tried first: the rifle's first found in English, its
     // second and the voice's and the engine's in the general folder, the lost and the gone in
     // neither, the second time the rifle is named none.
@@ -187,7 +192,7 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
             playlists: BTreeMap::from([(name("america"), usa.map(path).to_vec())]),
         }
     );
-    let imported = sounds.finish();
+    drop(sounds);
     // The files written, each once: the rifle's English first stem as it is, its ADPCM second as
     // PCM of its five samples, the voice, the engine and the three tracks.
     assert_eq!(written.len(), 7);
@@ -198,12 +203,9 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
         archives()[&ArchivePath::of("data\\audio\\sounds\\english\\iranweaa.wav")]
     );
     assert_eq!(written[&path("client/music/usa_02.mp3")], b"ID3 two");
-    let dropped = |name: &str, cause| Dropped {
-        name: name.to_owned(),
-        cause,
-    };
+    let dropped = |name: &str, cause| ImportLoss::Sound(Dropped::of(name, cause));
     assert_eq!(
-        imported.dropped,
+        losses.finish(),
         [
             dropped("RangerWeapon", SoundDropCause::NoFile),
             dropped("RangerWeapon", SoundDropCause::Shrouded),
@@ -229,6 +231,7 @@ fn voices_take_the_made_units_create_first_and_the_settings_make_the_sound_file(
         )
         .unwrap();
     let held = archives();
+    let mut losses = LossLog::default();
     let mut sounds = SoundImport::new(
         &audio,
         None,
@@ -246,7 +249,7 @@ fn voices_take_the_made_units_create_first_and_the_settings_make_the_sound_file(
         create: Some("RangerWeapon".to_owned()),
     };
     assert_eq!(
-        sounds.voices(&voices).unwrap(),
+        sounds.voices(&voices, &mut losses).unwrap(),
         UnitVoices {
             select: Some(name("rangervoiceselect")),
             walk: None,
@@ -255,7 +258,10 @@ fn voices_take_the_made_units_create_first_and_the_settings_make_the_sound_file(
         }
     );
     // The engine of the global range: 5,000 to 500,000.
-    assert_eq!(sounds.event("Engine").unwrap(), Some(name("engine")));
+    assert_eq!(
+        sounds.event("Engine", &mut losses).unwrap(),
+        Some(name("engine"))
+    );
     assert_eq!(
         sounds.events()[&name("engine")].range,
         Some(SoundRange {

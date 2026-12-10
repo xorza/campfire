@@ -1,6 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::zero_hour::dropped::Losses;
+use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::{ObjectId, ObjectIni};
 use crate::zero_hour::variation_drop_cause::VariationDropCause;
@@ -18,7 +18,8 @@ pub(crate) struct VariationImport {
     parents: BTreeMap<ObjectId, Vec<ObjectId>>,
     /// The parent and the place each variation a map places converts to.
     placed: BTreeMap<ObjectId, PlacedVariation>,
-    dropped: Losses<VariationDropCause>,
+    /// What it converts otherwise than whole, each parent or variation once for each cause.
+    dropped: BTreeSet<Dropped<VariationDropCause>>,
 }
 
 /// What a map's placement of a variation converts to: its parent, and its place among the
@@ -44,11 +45,11 @@ impl VariationImport {
             for name in names {
                 match objects.named(name) {
                     Some(variation) => of_parent.push(variation),
-                    None => (variations.dropped).drop(&parent.name, VariationDropCause::NoObject),
+                    None => variations.drop(&parent.name, VariationDropCause::NoObject),
                 }
             }
             if of_parent.len() > MOST {
-                (variations.dropped).drop(&parent.name, VariationDropCause::TooMany);
+                variations.drop(&parent.name, VariationDropCause::TooMany);
                 of_parent.truncate(MOST);
             }
             let Some(&first) = of_parent.first() else {
@@ -58,7 +59,7 @@ impl VariationImport {
                 .iter()
                 .all(|variation| first.varies_alone(variation))
             {
-                (variations.dropped).drop(&parent.name, VariationDropCause::Unalike);
+                variations.drop(&parent.name, VariationDropCause::Unalike);
                 of_parent.truncate(1);
             }
             let ids = of_parent.iter().map(|variation| variation.id).collect();
@@ -88,7 +89,7 @@ impl VariationImport {
                 variations.placed.insert(variation, placed);
             } else {
                 let name = &objects[variation].name;
-                (variations.dropped).drop(name, VariationDropCause::Shared);
+                variations.drop(name, VariationDropCause::Shared);
             }
         }
         variations
@@ -129,8 +130,13 @@ impl VariationImport {
         self.placed.get(&variation.id).copied()
     }
 
-    /// What it converts otherwise than whole, in the order it met it.
-    pub(crate) const fn dropped(&self) -> &Losses<VariationDropCause> {
+    /// Drops `name`, a parent or a variation, for `cause`.
+    fn drop(&mut self, name: &str, cause: VariationDropCause) {
+        self.dropped.insert(Dropped::of(name, cause));
+    }
+
+    /// What it converts otherwise than whole, in the order of the names.
+    pub(crate) const fn dropped(&self) -> &BTreeSet<Dropped<VariationDropCause>> {
         &self.dropped
     }
 }
@@ -194,10 +200,10 @@ mod tests {
         assert_eq!(placed("LostOne"), Some(("Lost", 0)));
         assert_eq!(placed("OddTwo"), None);
         assert_eq!(placed("Shared"), None);
-        // The losses, the parents' in the order of their names, then the placed chassis'.
+        // The losses, in the order of their names.
         let dropped: Vec<(&str, VariationDropCause)> = variations
             .dropped()
-            .into_iter()
+            .iter()
             .map(|dropped| (dropped.name.as_str(), dropped.cause))
             .collect();
         assert_eq!(

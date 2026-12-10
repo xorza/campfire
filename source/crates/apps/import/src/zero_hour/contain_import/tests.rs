@@ -3,6 +3,7 @@ use campfire_codec::Toml;
 use super::*;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
+use crate::zero_hour::import_loss::ImportLoss;
 use crate::zero_hour::import_names::ImportNames;
 
 /// Riders of each kind a container tells apart, and a container of each module and each loss.
@@ -215,9 +216,10 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     let names = names.into_production().into_projectiles();
     let type_name = |name: &str| TypeName::named(name);
     // The chapel's model gives two fire points, the game's `(10, 5)` and `(−10, 5)`.
-    let mut additions = Additions::default();
-    additions.type_mut(&type_name("chapel")).fire_points = vec![[10.0, 5.0], [-10.0, 5.0]];
-    let import = ContainImport::of(&rules, names.types(), &mut additions).unwrap();
+    let mut stores = Stores::default();
+    stores.additions.type_mut(&type_name("chapel")).fire_points = vec![[10.0, 5.0], [-10.0, 5.0]];
+    let import = ContainImport::of(&rules, &names, &mut stores).unwrap();
+    let Stores { additions, losses } = stores;
     // Each type that walks and takes room of a transport rides, of that room: not the bomb,
     // which does not walk, nor the Chinook, of none.
     let size = |size| RidesData {
@@ -394,10 +396,11 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     // no tag; the locked, which takes no ally; the empty, of no room; the odd, of a kind the
     // import does not read. The crawler's heal, the fire base's station points and the
     // overfull's payload are lost.
-    let dropped: Vec<(&str, ContainDropCause)> = (&import.dropped)
-        .into_iter()
-        .map(|dropped| (dropped.name.as_str(), dropped.cause))
-        .collect();
+    let dropped = losses.dropped(|loss| match loss {
+        ImportLoss::Contain(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(dropped.len(), losses.losses().len());
     assert_eq!(
         dropped,
         [

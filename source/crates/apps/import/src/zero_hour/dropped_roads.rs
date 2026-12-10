@@ -6,7 +6,7 @@ use crate::zero_hour::road_drop_cause::RoadDropCause;
 
 /// A map's road segments of a type, by the type's name or their template, that are not drawn,
 /// why, and how many.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct DroppedRoads {
     pub road: String,
     pub cause: RoadDropCause,

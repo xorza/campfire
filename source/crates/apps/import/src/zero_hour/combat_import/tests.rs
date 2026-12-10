@@ -616,15 +616,14 @@ fn weapons_of_one_name_but_case_share_an_action_only_of_the_same_numbers() {
             let object = rules.objects.object(object.as_bytes()).unwrap();
             names.unit_type(object, &rules).unwrap();
         }
-        let mut additions = Additions::default();
+        let mut stores = Stores::default();
         let mut names = names.into_production().into_projectiles();
-        let import = CombatImport::of(&rules, &mut names, &mut additions)?;
-        let armed: Vec<String> = additions
-            .iter()
+        let import = CombatImport::of(&rules, &mut names, &mut stores)?;
+        let armed: Vec<String> = (stores.additions.iter())
             .filter(|(_, added)| !added.weapons.is_empty())
             .map(|(name, _)| name.as_str().to_owned())
             .collect();
-        Ok::<_, ZeroHourError>((import, armed))
+        Ok::<_, ZeroHourError>((import, armed, stores.losses.finish()))
     };
     let gun = |name: &str, damage: u8| {
         format!("Weapon {name}\n  PrimaryDamage = {damage}\n  DelayBetweenShots = 100\nEnd\n")
@@ -632,11 +631,15 @@ fn weapons_of_one_name_but_case_share_an_action_only_of_the_same_numbers() {
     // Of the same numbers, both soldiers take the one action; the sniper's body, of no most
     // life, gives none. The mob, which fights and lives by its spawns, takes no weapon and is no
     // unliving body (09-zero-hour.md, The import converts a mob).
-    let (same, armed) = import(&(gun("Gun", 5) + gun("GUN", 5).as_str())).unwrap();
+    let (same, armed, losses) = import(&(gun("Gun", 5) + gun("GUN", 5).as_str())).unwrap();
     let ids: Vec<&str> = same.actions.keys().map(DeclaredName::as_str).collect();
     assert_eq!(ids, ["weapon_gun"]);
     assert_eq!(armed, ["gunner", "sniper"]);
-    assert_eq!(same.unliving, ["Sniper"]);
+    let [gunner, sniper] = ["Gunner", "Sniper"].map(str::to_owned);
+    assert_eq!(
+        losses,
+        [ImportLoss::Wounded(gunner), ImportLoss::Unliving(sniper)]
+    );
     // Of other numbers, the second, by the types' names, is refused.
     let other = import(&(gun("Gun", 5) + gun("GUN", 6).as_str()));
     assert!(matches!(other, Err(ZeroHourError::WeaponName(name)) if name == "GUN"));
@@ -701,8 +704,9 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
         names.unit_type(object, &rules).unwrap();
     }
     let mut names = names.into_production().into_projectiles();
-    let mut additions = Additions::default();
-    let import = CombatImport::of(&rules, &mut names, &mut additions).unwrap();
+    let mut stores = Stores::default();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let Stores { additions, losses } = stores;
     let prefers: Vec<(&str, Option<String>)> = import
         .actions
         .iter()
@@ -741,13 +745,16 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
     );
     assert_eq!(weapons("raider"), ["weapon_cannon_vs_i", "weapon_missiles"]);
     assert_eq!(weapons("tank"), ["weapon_cannon_upgraded"]);
-    assert_eq!(import.unpreferred, BTreeSet::from(["Flak".to_owned()]));
-    // The assist weapon, which no source chooses, is dropped.
-    let dropped: Vec<(String, WeaponDropCause)> = (&import.dropped)
-        .into_iter()
-        .map(|dropped| (dropped.name.clone(), dropped.cause))
-        .collect();
-    assert_eq!(dropped, [("Assist".to_owned(), WeaponDropCause::Locked)]);
+    // The flak's preference goes, once however many types carry it, and the assist weapon, which
+    // no source chooses, is dropped.
+    let flak = ImportLoss::Unpreferred("Flak".to_owned());
+    let unpreferred = losses.losses().iter().filter(|&loss| *loss == flak);
+    assert_eq!(unpreferred.count(), 1);
+    let dropped = losses.dropped(|loss| match loss {
+        ImportLoss::Weapon(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(dropped, [("Assist", WeaponDropCause::Locked)]);
 }
 
 #[test]
@@ -765,7 +772,7 @@ fn a_living_type_takes_its_armor_by_the_name_of_its_case() {
         let object = rules.objects.object(b"Guard").unwrap();
         names.unit_type(object, &rules).unwrap();
         let mut names = names.into_production().into_projectiles();
-        CombatImport::of(&rules, &mut names, &mut Additions::default())
+        CombatImport::of(&rules, &mut names, &mut Stores::default())
             .map(|import| import.armors.len())
     };
     // The fixture's two armors are written whatever the types name; an armor of another
@@ -814,7 +821,7 @@ fn a_shell_takes_its_objects_name_when_its_weapons_fire_it_alike_and_else_one_of
             names.unit_type(object, &rules).unwrap();
         }
         let mut names = names.into_production().into_projectiles();
-        let combat = CombatImport::of(&rules, &mut names, &mut Additions::default())?;
+        let combat = CombatImport::of(&rules, &mut names, &mut Stores::default())?;
         let deliveries: Vec<(String, String)> = combat
             .actions
             .iter()
@@ -1068,7 +1075,8 @@ End
         slot,
         rounds: vec![vec!["round01".to_owned()]],
     };
-    let mut additions = Additions::default();
+    let mut stores = Stores::default();
+    let additions = &mut stores.additions;
     additions.type_mut(&TypeName::named("carrier")).carried = vec![
         CarriedLook::new(
             declared("turret"),
@@ -1089,7 +1097,8 @@ End
         ),
     ];
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut additions).unwrap();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let additions = &stores.additions;
     // Its own cannon in its first slot, then the turret's two in the slots of a second set, each
     // named for the turret and armed while it holds the upgrade's tag.
     let slots = &additions
@@ -1148,7 +1157,7 @@ End
         turret_pitch: None,
     }];
     let mut looks = BTreeMap::from([(declared("carrier"), look)]);
-    import.complete_looks(&additions, &mut looks);
+    import.complete_looks(additions, &mut looks);
     let look = &looks[&declared("carrier")];
     let carried = |draw: &LookDraw, place: u8| {
         let state = &draw.states()[0];
@@ -1251,17 +1260,14 @@ fn a_portable_structure_whose_slots_pass_its_carriers_drops_its_weapons() {
     let mut names = ImportNames::default();
     let carrier = rules.objects.object(b"Carrier").unwrap();
     names.unit_type(carrier, &rules).unwrap();
-    let mut additions = Additions::default();
+    let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();
-    let import = CombatImport::of(&rules, &mut names, &mut additions).unwrap();
-    let slots = &additions
-        .get(&TypeName::named("carrier"))
-        .unwrap()
-        .weapon_slots;
-    assert_eq!(slots.len(), 3 * 84 + 1);
-    let dropped: Vec<_> = (&import.dropped)
-        .into_iter()
-        .map(|dropped| (dropped.name.as_str(), dropped.cause))
-        .collect();
+    CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let carrier = stores.additions.get(&TypeName::named("carrier"));
+    assert_eq!(carrier.unwrap().weapon_slots.len(), 3 * 84 + 1);
+    let dropped = stores.losses.dropped(|loss| match loss {
+        ImportLoss::Weapon(dropped) => Some(dropped),
+        _ => None,
+    });
     assert_eq!(dropped, [("Flak", WeaponDropCause::Slots)]);
 }

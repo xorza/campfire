@@ -6,19 +6,20 @@ use campfire_stats::{UpgradeData, UpgradesData};
 use campfire_values::{Number, Stat};
 use serde::Serialize;
 
-use crate::zero_hour::additions::Additions;
 use crate::zero_hour::combat_import::CombatImport;
-use crate::zero_hour::dropped::Losses;
+use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     HealthChange, IniUpgradeModule, UpgradeEffect,
 };
+use crate::zero_hour::import_loss::ImportLoss;
 use crate::zero_hour::import_name::ImportName;
-use crate::zero_hour::import_names::NamedType;
+use crate::zero_hour::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::portable_structure;
 use crate::zero_hour::production_import::ProductionImport;
 use crate::zero_hour::propaganda_import::PropagandaImport;
+use crate::zero_hour::stores::Stores;
 use crate::zero_hour::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::upgrade_tag;
 use crate::zero_hour::zero_hour_rules::ZeroHourRules;
@@ -28,16 +29,14 @@ use crate::zero_hour::zero_hour_rules::ZeroHourRules;
 /// upgrade flags are tags and stats): the modifier of each upgrade a research gives or a module
 /// names, which gives nothing of its own; the modifiers of the effects of the types' modules, each
 /// shared by the modules of one first trigger and one effect, but for a second life of one type,
-/// which adds as the original's second module does; how many modules convert; and the modules and
-/// objects of sets dropped, each once for each cause, in the order the types are named. It gives
-/// each unit type its `upgrades`, an entry of each of its object's modules that converts, as
-/// additions.
+/// which adds as the original's second module does; and how many modules convert. It gives each
+/// unit type its `upgrades`, an entry of each of its object's modules that converts, as
+/// additions, and writes the modules and the objects of sets it drops to the losses.
 #[derive(Debug, Default)]
 pub(crate) struct UpgradeImport {
     pub(crate) upgrades: BTreeSet<DeclaredName>,
     pub(crate) effects: BTreeMap<DeclaredName, EffectModifier>,
     pub(crate) modules: usize,
-    pub(crate) dropped: Losses<UpgradeDropCause>,
 }
 
 /// The modifier of a module's effect as the mode's data writes it, `[modifiers.<name>]`: the tag
@@ -106,14 +105,14 @@ impl UpgradeImport {
     }
 
     /// The upgrades of `sources`' rules: the modifier of each research of its production, and
-    /// each module of the objects of `types` that converts, of the damage bonuses of its combat's
-    /// weapons, each type's entries given it in `additions`. An error for two upgrades whose names
+    /// each module of the objects of the types of `names` that converts, of the damage bonuses of
+    /// its combat's weapons, each type's entries given it in the additions of `stores`. An error for two upgrades whose names
     /// give one modifier's, and for an effect's modifier of the name of an upgrade's or of a
     /// stage's of its combat, as one table holds them.
-    pub(crate) fn of<'n, 'r: 'n>(
+    pub(crate) fn of(
         sources: UpgradeSources<'_>,
-        types: impl Iterator<Item = NamedType<'n, 'r>>,
-        additions: &mut Additions,
+        names: &ProjectileNames<'_>,
+        stores: &mut Stores,
     ) -> Result<Self, ZeroHourError> {
         let UpgradeSources {
             rules,
@@ -140,10 +139,11 @@ impl UpgradeImport {
             name,
             object,
             imported,
-        } in types
+        } in names.types()
         {
             if !imported.is_projectile() && object.fight().unconverted_sets() > 0 {
-                import.dropped.drop(&object.name, UpgradeDropCause::Set);
+                let sets = Dropped::of(&object.name, UpgradeDropCause::Set);
+                stores.losses.drop(sets);
             }
             let mut entries = Vec::new();
             for module in object.upgrades() {
@@ -154,15 +154,16 @@ impl UpgradeImport {
                 };
                 match converted {
                     Ok(entry) => entries.push(entry),
-                    Err(cause) => {
-                        let dropped = format!("{} {}", object.name, module.class());
-                        import.dropped.drop(&dropped, cause);
-                    }
+                    Err(cause) => stores.losses.drop(ImportLoss::UpgradeModule {
+                        object: object.name.clone(),
+                        class: module.class().to_owned(),
+                        cause,
+                    }),
                 }
             }
             import.modules += entries.len();
             if !entries.is_empty() {
-                additions.type_mut(name).upgrades = Some(UpgradesData(entries));
+                stores.additions.type_mut(name).upgrades = Some(UpgradesData(entries));
             }
         }
         let mut names = import.upgrades.iter().chain(import.effects.keys());

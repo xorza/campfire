@@ -10,15 +10,16 @@ use campfire_stats::Level;
 use campfire_values::{Number, Scalar, Stat};
 use serde::{Serialize, Serializer};
 
-use crate::zero_hour::additions::Additions;
 use crate::zero_hour::error::{NameError, ZeroHourError};
 use crate::zero_hour::format::error::FloatError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::game_data_ini::VeterancyBonus;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
+use crate::zero_hour::import_loss::ImportLoss;
 use crate::zero_hour::import_name::ImportName;
-use crate::zero_hour::import_names::NamedType;
+use crate::zero_hour::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::rules_names::RulesNames;
+use crate::zero_hour::stores::Stores;
 use crate::zero_hour::type_name::TypeName;
 use crate::zero_hour::zero_hour_rules::ZeroHourRules;
 
@@ -30,18 +31,18 @@ const LEVEL_MODIFIERS: [&str; 3] = ["veteran", "elite", "heroic"];
 /// track `veterancy`, of the commonest thresholds of the trainable types, each level from 2 holding
 /// its modifier and none giving a point, and its share, to a hostile killer that has the track, of
 /// every death but a site's, as `Object::scoreTheKill` gives none to an ally or the neutral player
-/// and none for a victim `UNDER_CONSTRUCTION`; the modifiers of its levels, of `GameData.ini`'s
-/// bonuses; and the trainable objects of thresholds that do not ascend from 0, which gain no
-/// level, by name. It gives each trainable type its entry on the track, of its own thresholds where
-/// they are not the track's and the levels its `VeterancyGainCreate` modules start it at, each
-/// always or by its science's perk's modifier (04-capabilities/progression.md, A start level by a
-/// modifier), and each type its `experience`, its `ExperienceValue` by level, as additions.
+/// and none for a victim `UNDER_CONSTRUCTION`; and the modifiers of its levels, of
+/// `GameData.ini`'s bonuses. It gives each trainable type its entry on the track, of its own
+/// thresholds where they are not the track's and the levels its `VeterancyGainCreate` modules
+/// start it at, each always or by its science's perk's modifier
+/// (04-capabilities/progression.md, A start level by a modifier), and each type its
+/// `experience`, its `ExperienceValue` by level, as additions, and writes the trainable objects
+/// of thresholds that do not ascend from 0, which gain no level, to the losses.
 #[derive(Debug, Default)]
 pub(crate) struct VeterancyImport {
     pub(crate) track: Option<(DeclaredName, TrackData)>,
     pub(crate) share: Option<ShareData>,
     pub(crate) modifiers: BTreeMap<DeclaredName, LevelModifier>,
-    pub(crate) untrainable: Vec<String>,
     /// The sciences the starts need, by their names in the game, whose perks give their
     /// modifiers.
     pub(crate) sciences: BTreeSet<String>,
@@ -75,14 +76,16 @@ impl Serialize for Change {
 }
 
 impl VeterancyImport {
-    /// The veterancy of `types`, of the bonuses of `rules`' game data, its stats and its life its
-    /// names', each type's track and experience given it in `additions`. An error for a bonus of
-    /// the game data that is no number the engine holds.
-    pub(crate) fn of<'n, 'r: 'n>(
+    /// The veterancy of the types of `names`, of the bonuses of `rules`' game data, its stats and
+    /// its life its names', each type's track and experience given it in the additions of
+    /// `stores`. An error for a bonus of the game data that is no number the engine holds.
+    pub(crate) fn of(
         rules: &ZeroHourRules,
-        types: impl Iterator<Item = NamedType<'n, 'r>>,
-        additions: &mut Additions,
+        names: &ProjectileNames<'_>,
+        stores: &mut Stores,
     ) -> Result<Self, ZeroHourError> {
+        let Stores { additions, losses } = stores;
+        let types = names.types();
         let (game_data, names) = (&rules.game_data, &rules.names);
         let mut import = Self::default();
         let mut trained = BTreeMap::<TypeName, (Thresholds, Vec<StartData>)>::new();
@@ -107,7 +110,7 @@ impl VeterancyImport {
                 continue;
             }
             let Some(thresholds) = Self::thresholds(experience) else {
-                import.untrainable.push(object.name.clone());
+                losses.drop(ImportLoss::Untrainable(object.name.clone()));
                 continue;
             };
             let starts = Self::starts(experience)?;

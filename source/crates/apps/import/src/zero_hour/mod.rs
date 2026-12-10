@@ -40,6 +40,7 @@ pub(crate) mod convex_clip;
 pub(crate) mod draw_sets;
 pub(crate) mod dropped;
 pub(crate) mod dropped_roads;
+pub(crate) mod dropped_states;
 pub(crate) mod effect_drop_cause;
 pub(crate) mod effects_import;
 mod energy_import;
@@ -56,6 +57,7 @@ pub(crate) mod import_team;
 pub(crate) mod imported_type;
 pub(crate) mod install;
 pub(crate) mod look_flags;
+pub(crate) mod loss_log;
 pub(crate) mod map_import;
 pub(crate) mod map_roads;
 pub(crate) mod model_assets;
@@ -85,10 +87,12 @@ pub(crate) mod rules_names;
 pub(crate) mod rules_package;
 pub(crate) mod science_import;
 pub(crate) mod second_life_import;
+pub(crate) mod skipped_model;
 pub(crate) mod skirmish_start;
 pub(crate) mod sound_drop_cause;
 pub(crate) mod sound_import;
 pub(crate) mod state_drop_cause;
+pub(crate) mod stores;
 pub(crate) mod supply_drop_cause;
 pub(crate) mod supply_import;
 pub(crate) mod terrain_atlas;
@@ -106,8 +110,8 @@ pub(crate) mod wreck_import;
 pub(crate) mod zero_hour_rules;
 
 /// What an import wrote: the packages' fingerprints, each map, by name, which loads, the road
-/// pieces each map draws, and what it does not hold of the install, by the stage that dropped it,
-/// in the stages' order.
+/// pieces each map draws, and what it does not hold of the install, each loss once, as its stage
+/// met it, in the order of the work.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Imported {
     /// The imported package's.
@@ -188,7 +192,7 @@ impl ZeroHour {
     /// The version of what `write` writes from an install: raised with each change of its output,
     /// as a check keeps an import of the same install and version and writes nothing
     /// (09-zero-hour.md, A check keeps an unchanged import).
-    pub const OUTPUT_VERSION: u32 = 103;
+    pub const OUTPUT_VERSION: u32 = 104;
 
     /// Writes the rules package into the new directory `dir`; its fingerprint, which is
     /// `rules_fingerprint`'s.

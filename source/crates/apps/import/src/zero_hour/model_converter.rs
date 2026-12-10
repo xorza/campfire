@@ -1,36 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use campfire_values::PackagePath;
-use serde::{Deserialize, Serialize};
 
 use crate::gltf::model_bounds::ModelBounds;
-use crate::zero_hour::animation_drop_cause::AnimationDropCause;
 use crate::zero_hour::animation_import::{AnimationEnds, ConvertedAnimation};
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::game_path;
+use crate::zero_hour::loss_log::LossLog;
 use crate::zero_hour::model_assets::ModelAssets;
 use crate::zero_hour::model_import::{Converted, ModelImport};
 use crate::zero_hour::model_nodes::ModelNodes;
-
-/// A model the objects name that the package lacks, and why.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SkippedModel {
-    pub name: String,
-    pub reason: SkipReason,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SkipReason {
-    /// No file of the install holds it.
-    Missing,
-    /// It is a particle emitter, which the importer does not convert.
-    Emitter,
-    /// It is an aggregate of a model's HLOD, a render object the game adds on a pivot, which
-    /// the importer does not convert.
-    Aggregate,
-}
+use crate::zero_hour::skipped_model::{SkipReason, SkippedModel};
 
 /// What a model the objects name gives their looks: the nodes its looks read and the bounds its
 /// looks' tops are measured from; nothing, as it draws nothing, as a `NULL` or a collision box;
@@ -46,12 +28,12 @@ pub(crate) enum WrittenModel {
 }
 
 /// What converts a model or an animation and holds its file for the write: the assets it reads,
-/// the files converted, and what the models and the animations lacked so far.
+/// what each model named so far gives its looks, and the files converted.
 #[derive(Debug)]
 pub(super) struct Converter<'i> {
     pub(super) assets: ModelAssets<'i>,
-    pub(super) skipped: Vec<SkippedModel>,
-    pub(super) dropped_animations: Vec<Dropped<AnimationDropCause>>,
+    /// What each model named gives its looks, by its name in lowercase.
+    written: BTreeMap<String, WrittenModel>,
     /// Each model converted, by its file, which the import writes once it knows a look draws it.
     pub(super) models: BTreeMap<PackagePath, ConvertedModel>,
     /// Each animation converted, by its file, as `models` holds the models.
@@ -67,10 +49,37 @@ pub(crate) struct ConvertedModel {
     pub(crate) missing_textures: BTreeSet<String>,
 }
 
-impl Converter<'_> {
+impl<'i> Converter<'i> {
+    pub(super) const fn new(assets: ModelAssets<'i>) -> Self {
+        Self {
+            assets,
+            written: BTreeMap::new(),
+            models: BTreeMap::new(),
+            animations: BTreeMap::new(),
+        }
+    }
+
+    /// What the model `name`, in lowercase, gives its looks, which it converts the first time it
+    /// is named, `losses` gaining one the package lacks.
+    pub(super) fn model(
+        &mut self,
+        name: &str,
+        losses: &mut LossLog,
+    ) -> Result<&WrittenModel, ZeroHourError> {
+        if !self.written.contains_key(name) {
+            let written = self.convert(name, losses)?;
+            self.written.insert(name.to_owned(), written);
+        }
+        Ok(&self.written[name])
+    }
+
     /// Converts the animation `name` and keeps its file; its poses at its ends when it converted,
-    /// and `dropped_animations` gaining one the package lacks.
-    pub(super) fn animation(&mut self, name: &str) -> Result<Option<AnimationEnds>, ZeroHourError> {
+    /// and `losses` gaining one the package lacks.
+    pub(super) fn animation(
+        &mut self,
+        name: &str,
+        losses: &mut LossLog,
+    ) -> Result<Option<AnimationEnds>, ZeroHourError> {
         match ConvertedAnimation::of(name, &mut self.assets)? {
             ConvertedAnimation::Glb { glb, ends } => {
                 self.animations
@@ -78,18 +87,15 @@ impl Converter<'_> {
                 Ok(Some(ends))
             }
             ConvertedAnimation::Dropped(cause) => {
-                self.dropped_animations.push(Dropped {
-                    name: name.to_owned(),
-                    cause,
-                });
+                losses.drop(Dropped::of(name, cause));
                 Ok(None)
             }
         }
     }
 
-    /// Converts the model `name` and keeps its file; what it gives its looks, `skipped` gaining a
+    /// Converts the model `name` and keeps its file; what it gives its looks, `losses` gaining a
     /// model the package lacks.
-    pub(super) fn convert(&mut self, name: &str) -> Result<WrittenModel, ZeroHourError> {
+    fn convert(&mut self, name: &str, losses: &mut LossLog) -> Result<WrittenModel, ZeroHourError> {
         let reason = match ModelImport::convert(name, &mut self.assets)? {
             Converted::Model(import) => {
                 let bounds = ModelBounds::of(import.glb.document());
@@ -99,11 +105,12 @@ impl Converter<'_> {
                     missing_textures: import.missing_textures.into_iter().collect(),
                 };
                 self.models.insert(game_path::model(name)?, converted);
-                self.skipped
-                    .extend(import.aggregates.into_iter().map(|name| SkippedModel {
+                for name in import.aggregates {
+                    losses.drop(SkippedModel {
                         name,
                         reason: SkipReason::Aggregate,
-                    }));
+                    });
+                }
                 return Ok(WrittenModel::Nodes {
                     nodes: import.nodes,
                     bounds,
@@ -113,7 +120,7 @@ impl Converter<'_> {
             Converted::Emitter => SkipReason::Emitter,
             Converted::Missing => SkipReason::Missing,
         };
-        self.skipped.push(SkippedModel {
+        losses.drop(SkippedModel {
             name: name.to_owned(),
             reason,
         });

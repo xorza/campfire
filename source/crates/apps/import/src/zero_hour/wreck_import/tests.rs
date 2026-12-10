@@ -2,6 +2,7 @@ use campfire_client_files::DeathLook;
 
 use super::*;
 use crate::zero_hour::format::ini::object_ini::ObjectFiles;
+use crate::zero_hour::import_loss::ImportLoss;
 
 /// A tank whose death's middle throws its hulk and debris and its end its turret, a list no file
 /// holds and none; its hulk; the game's debris; a jet and a helicopter that fall.
@@ -121,6 +122,15 @@ const LOCOMOTORS: &str = "Locomotor Rotors
 End
 ";
 
+/// The effects `losses` holds, which a wreck import writes no other loss to.
+fn effects(losses: LossLog) -> Vec<Dropped<EffectDropCause>> {
+    let effect = |loss| match loss {
+        ImportLoss::Effect(dropped) => dropped,
+        other => panic!("a wreck drops effects alone, not {other:?}"),
+    };
+    losses.finish().into_iter().map(effect).collect()
+}
+
 fn num(value: f32) -> Num {
     game_float::to_num(value).unwrap()
 }
@@ -141,7 +151,7 @@ fn a_death_throws_its_lists_hulks_and_debris_and_an_aircraft_falls() {
         .map(|look| (name(look), ClientUnit::new(Vec::new())))
         .into();
     // Every model writes but `gxbroken`.
-    let mut written = |model: &str| Ok(model != "gxbroken");
+    let mut written = |model: &str, _: &mut LossLog| Ok(model != "gxbroken");
     let mut locomotors = LocomotorIni::default();
     locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
     let sources = WreckSources {
@@ -150,10 +160,12 @@ fn a_death_throws_its_lists_hulks_and_debris_and_an_aircraft_falls() {
         locomotors: &locomotors,
         gravity: -64.0,
     };
-    let losses = WreckImport::new(sources, &mut written)
+    let mut losses = LossLog::default();
+    WreckImport::new(sources, &mut written, &mut losses)
         .unwrap()
         .name(&mut looks)
         .unwrap();
+    let losses = effects(losses);
 
     // The hulk: flung by 4 × 0.1 across and 3 × 0.1 up, from 33 % of it, over its mass of 100, a
     // frame's change of velocity, 30 a second; spun at π/32 × 0.1 a frame; living the mean of 1.5 s
@@ -357,25 +369,23 @@ End
     let mut looks: BTreeMap<DeclaredName, ClientUnit> = ["wild", "tank"]
         .map(|look| (name(look), ClientUnit::new(Vec::new())))
         .into();
-    let mut written = |_: &str| Ok(true);
+    let mut written = |_: &str, _: &mut LossLog| Ok(true);
     let sources = WreckSources {
         objects: &objects,
         lists: &lists,
         locomotors: &locomotors,
         gravity: -64.0,
     };
-    let losses = WreckImport::new(sources, &mut written)
+    let mut losses = LossLog::default();
+    WreckImport::new(sources, &mut written, &mut losses)
         .unwrap()
         .name(&mut looks)
         .unwrap();
     // The generic debris's sink and the wild tank's wrecks drop, each counted once; the wild
     // tank keeps no wreck of the list that converts either, and the tank's debris rests where it
     // lands.
-    let dropped = |name: &str| Dropped {
-        name: name.to_owned(),
-        cause: EffectDropCause::Number,
-    };
-    assert_eq!(losses, [dropped("GenericDebris"), dropped("Wild")]);
+    let dropped = |name: &str| Dropped::of(name, EffectDropCause::Number);
+    assert_eq!(effects(losses), [dropped("GenericDebris"), dropped("Wild")]);
     assert_eq!(looks[&name("wild")].death, DeathLook::default());
     let still = WreckSink {
         life: None,
@@ -393,8 +403,14 @@ End
     // A gravity whose 9 frames squared no number holds is the mode's own, and stops the import:
     // 9 ÷ 900 of 2⁴⁶ is 2³⁹ and a little, and of 2⁴⁵ half of it.
     let gravity = |gravity: f32| {
-        let mut written = |_: &str| Ok(true);
-        WreckImport::new(WreckSources { gravity, ..sources }, &mut written).map(|_| ())
+        let mut written = |_: &str, _: &mut LossLog| Ok(true);
+        let mut losses = LossLog::default();
+        WreckImport::new(
+            WreckSources { gravity, ..sources },
+            &mut written,
+            &mut losses,
+        )
+        .map(|_| ())
     };
     let past = -(2.0_f32.powi(46));
     assert!(matches!(gravity(past), Err(ZeroHourError::Gravity)));

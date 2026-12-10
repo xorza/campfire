@@ -9,12 +9,12 @@ use crate::zero_hour::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::contain_drop_cause::ContainDropCause;
 use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::dropped_roads::DroppedRoads;
+use crate::zero_hour::dropped_states::DroppedStates;
 use crate::zero_hour::effect_drop_cause::EffectDropCause;
-use crate::zero_hour::model_converter::SkipReason;
-use crate::zero_hour::model_converter::SkippedModel;
-use crate::zero_hour::model_writer::DroppedStates;
 use crate::zero_hour::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::power_drop_cause::PowerDropCause;
+use crate::zero_hour::skipped_model::SkipReason;
+use crate::zero_hour::skipped_model::SkippedModel;
 use crate::zero_hour::sound_drop_cause::SoundDropCause;
 use crate::zero_hour::supply_drop_cause::SupplyDropCause;
 use crate::zero_hour::upgrade_drop_cause::UpgradeDropCause;
@@ -23,7 +23,7 @@ use crate::zero_hour::weapon_drop_cause::WeaponDropCause;
 
 /// What the import does not hold of the install as the original holds it, each with what it is
 /// and why (09-zero-hour.md, Losses).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ImportLoss {
     /// A model the objects name that the package lacks.
     Model(SkippedModel),
@@ -48,9 +48,16 @@ pub enum ImportLoss {
     Button(Dropped<ButtonDropCause>),
     /// A supply module the import does not convert (09-zero-hour.md, A box is money).
     Supply(Dropped<SupplyDropCause>),
-    /// An upgrade module, or an object's weapon sets and armor sets, the import does not
-    /// convert (09-zero-hour.md, Zero Hour's upgrade flags are tags and stats).
+    /// An object's weapon sets and armor sets, or its propaganda tower, by the object's name, the
+    /// import does not convert (09-zero-hour.md, Zero Hour's upgrade flags are tags and stats).
     Upgrade(Dropped<UpgradeDropCause>),
+    /// An upgrade module of an object the import does not convert, by its object's name and its
+    /// class, as the INI names it.
+    UpgradeModule {
+        object: String,
+        class: String,
+        cause: UpgradeDropCause,
+    },
     /// A weapon the import does not convert (09-zero-hour.md, A weapon converts when it hits one
     /// target at once).
     Weapon(Dropped<WeaponDropCause>),
@@ -135,12 +142,17 @@ impl Display for ImportLoss {
             Self::Supply(supply) => {
                 write!(f, "an object's supply is not imported: {supply}")
             }
-            Self::Upgrade(module) => {
-                write!(
-                    f,
-                    "an upgrade module, or an object's sets, are not imported: {module}"
-                )
+            Self::Upgrade(object) => {
+                write!(f, "an object's sets or tower are not imported: {object}")
             }
+            Self::UpgradeModule {
+                object,
+                class,
+                cause,
+            } => write!(
+                f,
+                "an upgrade module is not imported: {object} {class} ({cause:?})"
+            ),
             Self::Weapon(weapon) => {
                 write!(f, "a weapon is not imported: {weapon}")
             }
@@ -187,5 +199,43 @@ impl Display for ImportLoss {
                 )
             }
         }
+    }
+}
+
+/// Each loss that is a part's name and a cause, of its cause's kind.
+macro_rules! dropped_losses {
+    ($($loss:ident($cause:ty)),+ $(,)?) => {
+        $(impl From<Dropped<$cause>> for ImportLoss {
+            fn from(dropped: Dropped<$cause>) -> Self {
+                Self::$loss(dropped)
+            }
+        })+
+    };
+}
+
+dropped_losses!(
+    Animation(AnimationDropCause),
+    Button(ButtonDropCause),
+    Supply(SupplyDropCause),
+    Upgrade(UpgradeDropCause),
+    Weapon(WeaponDropCause),
+    Variation(VariationDropCause),
+    Bones(BoneDropCause),
+    Effect(EffectDropCause),
+    Panel(PanelDropCause),
+    Power(PowerDropCause),
+    Sound(SoundDropCause),
+    Contain(ContainDropCause),
+);
+
+impl From<SkippedModel> for ImportLoss {
+    fn from(skipped: SkippedModel) -> Self {
+        Self::Model(skipped)
+    }
+}
+
+impl From<DroppedStates> for ImportLoss {
+    fn from(states: DroppedStates) -> Self {
+        Self::States(states)
     }
 }

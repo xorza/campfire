@@ -3,13 +3,14 @@ use std::collections::BTreeMap;
 use campfire_client_files::{Chassis, ClientUnit};
 use campfire_common::DeclaredName;
 
-use crate::zero_hour::dropped::{Dropped, Losses};
+use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::error::FloatError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::locomotor_ini::{IniChassis, LocomotorIni};
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
+use crate::zero_hour::loss_log::LossLog;
 use crate::zero_hour::type_name::TypeName;
 
 /// The chassis of the install's tracked and wheeled units (02-engine-core.md, A chassis follows
@@ -21,13 +22,13 @@ impl ChassisImport {
     /// Names in `looks` the chassis of each object of `objects` whose first normal locomotor of
     /// `locomotors` that drives has one, its springs a frame's, the effects' step, and its pitch
     /// limits in radians, as `Drawable::calcPhysicsXformTreads` reads them; one of a number the
-    /// engine cannot hold goes, counted.
+    /// engine cannot hold goes, written to `losses`.
     pub(crate) fn name(
         objects: &ObjectIni,
         locomotors: &LocomotorIni,
         looks: &mut BTreeMap<DeclaredName, ClientUnit>,
-    ) -> Result<Vec<Dropped<EffectDropCause>>, ZeroHourError> {
-        let mut losses = Losses::default();
+        losses: &mut LossLog,
+    ) -> Result<(), ZeroHourError> {
         for object in objects.objects() {
             let Some(look) = looks.get_mut(TypeName::of(object)?.declared()) else {
                 continue;
@@ -40,11 +41,11 @@ impl ChassisImport {
             if let Some(chassis) = drives.and_then(|locomotor| locomotor.chassis()) {
                 match Self::of(chassis) {
                     Ok(chassis) => look.chassis = Some(chassis),
-                    Err(_) => losses.drop(&object.name, EffectDropCause::Number),
+                    Err(_) => losses.drop(Dropped::of(&object.name, EffectDropCause::Number)),
                 }
             }
         }
-        Ok(losses.into_iter().collect())
+        Ok(())
     }
 
     /// The chassis of `chassis`.

@@ -51,7 +51,6 @@ use campfire_values::{
 
 use super::*;
 use crate::texture::samples::ktx2;
-use crate::zero_hour::additions::Additions;
 use crate::zero_hour::animation_drop_cause::AnimationDropCause;
 use crate::zero_hour::animation_import::ConvertedAnimation;
 use crate::zero_hour::bone_drop_cause::BoneDropCause;
@@ -60,6 +59,7 @@ use crate::zero_hour::carried_look::{CarriedLook, CarriedParts};
 use crate::zero_hour::combat_import::CombatImport;
 use crate::zero_hour::contain_import::ContainImport;
 use crate::zero_hour::dropped::Dropped;
+use crate::zero_hour::dropped_states::DroppedStates;
 use crate::zero_hour::error::{NameClash, NameError, VersionDifference};
 use crate::zero_hour::format::big::big_archive::samples::big;
 use crate::zero_hour::format::csf::string_table::StringTable;
@@ -86,17 +86,17 @@ use crate::zero_hour::map_import::{MapImport, MapSources};
 use crate::zero_hour::map_roads::MapRoads;
 use crate::zero_hour::model_assets::ModelAssets;
 use crate::zero_hour::model_bones::ModelBones;
-use crate::zero_hour::model_converter::SkipReason;
-use crate::zero_hour::model_converter::SkippedModel;
 use crate::zero_hour::model_import::{Converted, ModelImport};
-use crate::zero_hour::model_writer::DroppedStates;
 use crate::zero_hour::model_writer::ModelWriter;
 use crate::zero_hour::object_flight::samples::shell_projectile;
 use crate::zero_hour::production_cx::ProductionCx;
 use crate::zero_hour::production_import::ProductionImport;
 use crate::zero_hour::rules_names::RulesNames;
+use crate::zero_hour::skipped_model::SkipReason;
+use crate::zero_hour::skipped_model::SkippedModel;
 use crate::zero_hour::skirmish_start::SkirmishStart;
 use crate::zero_hour::state_drop_cause::StateDropCause;
+use crate::zero_hour::stores::Stores;
 use crate::zero_hour::terrain_atlas::PackageTexture;
 use crate::zero_hour::type_name::TypeName;
 use crate::zero_hour::unit_types::TypeModifiers;
@@ -178,7 +178,17 @@ fn an_install_of_a_known_version_imports_its_maps_and_another_does_not() {
         map: named,
         cells: 6,
     };
-    assert!(imported.losses.contains(&untextured));
+    // The losses are in the order of the work: the looks', then the maps', then the buttons',
+    // then the weapons'.
+    let first = |kind: fn(&ImportLoss) -> bool| imported.losses.iter().position(kind);
+    let order = [
+        first(|loss| matches!(loss, ImportLoss::States(_))),
+        imported.losses.iter().position(|loss| *loss == untextured),
+        first(|loss| matches!(loss, ImportLoss::Button(_))),
+        first(|loss| matches!(loss, ImportLoss::Weapon(_))),
+    ];
+    assert!(order[0].is_some(), "{order:?}");
+    assert!(order.is_sorted(), "{order:?}");
     assert!(
         !imported
             .losses
@@ -1029,32 +1039,51 @@ fn an_imported_type_takes_its_upgrades_by_their_modifiers() {
     // crate's condition: the ranger's armor of an upgrade no file defines, the crusader's life of
     // a change that keeps its share, and its stealth, an effect of none of the four, and the
     // bonus of its shell, a projectile's type.
-    let dropped: Vec<(&str, UpgradeDropCause)> = imported
+    let dropped: Vec<&ImportLoss> = imported
         .losses
         .iter()
-        .filter_map(|loss| match loss {
-            ImportLoss::Upgrade(dropped) => Some((dropped.name.as_str(), dropped.cause)),
-            _ => None,
+        .filter(|loss| {
+            matches!(
+                loss,
+                ImportLoss::Upgrade(_) | ImportLoss::UpgradeModule { .. }
+            )
         })
         .collect();
+    let module = |object: &str, class: &str, cause| ImportLoss::UpgradeModule {
+        object: object.to_owned(),
+        class: class.to_owned(),
+        cause,
+    };
+    let sets = Dropped::of("AmericaTankCrusader", UpgradeDropCause::Set);
     assert_eq!(
         dropped,
         [
-            (
-                "AmericaInfantryRanger ArmorUpgrade",
+            &module(
+                "AmericaInfantryRanger",
+                "ArmorUpgrade",
                 UpgradeDropCause::NoUpgrade
             ),
-            ("AmericaTankCrusader", UpgradeDropCause::Set),
-            (
-                "AmericaTankCrusader MaxHealthUpgrade",
+            &ImportLoss::Upgrade(sets),
+            &module(
+                "AmericaTankCrusader",
+                "MaxHealthUpgrade",
                 UpgradeDropCause::HealthChange
             ),
-            (
-                "AmericaTankCrusader StealthUpgrade",
+            &module(
+                "AmericaTankCrusader",
+                "StealthUpgrade",
                 UpgradeDropCause::Effect
             ),
-            ("TankShell WeaponBonusUpgrade", UpgradeDropCause::Projectile),
+            &module(
+                "TankShell",
+                "WeaponBonusUpgrade",
+                UpgradeDropCause::Projectile
+            ),
         ]
+    );
+    assert_eq!(
+        dropped[0].to_string(),
+        "an upgrade module is not imported: AmericaInfantryRanger ArmorUpgrade (NoUpgrade)"
     );
 }
 
@@ -1127,30 +1156,30 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
     // of the templates adds, those the command sets make, as the import adds them, their
     // weapons, and the shell the crusader's cannon fires.
     SkirmishStart::of(&rules, &mut names).unwrap();
-    let mut additions = Additions::default();
+    let mut stores = Stores::default();
     let mut names = names.into_production();
     let cx = ProductionCx {
         rules: &rules,
         names: &mut names,
-        additions: &mut additions,
+        stores: &mut stores,
     };
     let production = ProductionImport::of(cx).unwrap();
     let mut names = names.into_projectiles();
-    let combat = CombatImport::of(&rules, &mut names, &mut additions).unwrap();
+    let combat = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
     let sources = UpgradeSources {
         rules: &rules,
         production: &production,
         combat: &combat,
     };
-    UpgradeImport::of(sources, names.types(), &mut additions).unwrap();
-    VeterancyImport::of(&rules, names.types(), &mut additions).unwrap();
-    ContainImport::of(&rules, names.types(), &mut additions).unwrap();
+    UpgradeImport::of(sources, &names, &mut stores).unwrap();
+    VeterancyImport::of(&rules, &names, &mut stores).unwrap();
+    ContainImport::of(&rules, &names, &mut stores).unwrap();
     let types = names.close();
     let modifiers = TypeModifiers {
         movers: &types.movers(),
         second_lives: &types.second_lives(&rules.names),
     };
-    let units = types.units_file(&additions, modifiers, &rules.names);
+    let units = types.units_file(&stores.additions, modifiers, &rules.names);
     assert_eq!(test_dir.read_text("one/game/data/units.toml"), units.text);
 }
 
@@ -1369,10 +1398,10 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
         .collect();
     assert_eq!(
         dropped,
-        [&Dropped {
-            name: "ghost.ghost_walk".to_owned(),
-            cause: AnimationDropCause::NoHierarchy,
-        }]
+        [&Dropped::of(
+            "ghost.ghost_walk",
+            AnimationDropCause::NoHierarchy
+        )]
     );
     let states: Vec<&DroppedStates> = imported
         .losses
@@ -1383,9 +1412,9 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
         })
         .collect();
     // The states dropped, each look's own: of a draw module that draws no model, the tank's and
-    // its camo's debris, the camo's once as its own look and once as the pair's variation, and
-    // the crate's, the marker's and the stump's only module; and of an object whose default
-    // model the package lacks, the ghost's, the hydrant's and the tree's.
+    // its camo's debris, the camo's once though it drops as its own look and as the pair's
+    // variation, and the crate's, the marker's and the stump's only module; and of an object
+    // whose default model the package lacks, the ghost's, the hydrant's and the tree's.
     let dropped = |object: &str, cause, states| DroppedStates {
         object: object.to_owned(),
         cause,
@@ -1401,7 +1430,6 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
             &dropped("Marker", undrawn, 1),
             &dropped("Stump", undrawn, 1),
             &dropped("Tank", undrawn, 1),
-            &dropped("TankCamo", undrawn, 1),
             &dropped("TankCamo", undrawn, 1),
             &dropped("Tree", missing, 1),
         ]
@@ -1782,16 +1810,17 @@ fn a_types_bones_stand_as_its_first_variations_first_animation_places_them() {
         install,
     } = FixtureInstall::new();
     let rules = ZeroHourRules::read(&install).unwrap();
-    let mut models = ModelWriter::new(ModelAssets::new(&install));
+    let mut stores = Stores::default();
+    let mut models = ModelWriter::new(ModelAssets::new(&install), &mut stores);
     let flags = LookFlags::of(&rules.game_data, &rules.names, &rules.objects).unwrap();
-    let looks = models
+    models
         .units(&rules, &mut ImportNames::default(), &flags)
         .unwrap();
     let tank = ModelBones {
         pivot: UnitOffset::new([1, 3, -2].map(Num::int)),
         ..ModelBones::default()
     };
-    let bones: Vec<(&str, &ModelBones)> = looks
+    let bones: Vec<(&str, &ModelBones)> = stores
         .additions
         .iter()
         .filter_map(|(name, added)| Some((name.declared().as_str(), added.bones.as_ref()?)))
@@ -1838,42 +1867,44 @@ fn a_fault_of_one_objects_look_or_bones_drops_that_part_alone() {
         install,
     } = FixtureInstall::new();
     let rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
-    let mut models = ModelWriter::new(ModelAssets::new(&install));
+    let mut stores = Stores::default();
+    let mut models = ModelWriter::new(ModelAssets::new(&install), &mut stores);
     let flags = LookFlags::of(&rules.game_data, &rules.names, &rules.objects).unwrap();
     let looks = models
         .units(&rules, &mut ImportNames::default(), &flags)
         .unwrap();
-    let report = models.report();
     // The wider tank keeps its look and reads no bone; the wide one's pivot is on glTF's axes,
     // `(x, z, −y)` of `(682, 1364, 2046)`.
-    let bones = |unit: &str| looks.additions.get(&TypeName::named(unit))?.bones.clone();
+    let bones = |unit: &str| stores.additions.get(&TypeName::named(unit))?.bones.clone();
     let wide = ModelBones {
         pivot: UnitOffset::new([682, 2046, -1364].map(Num::int)),
         ..ModelBones::default()
     };
     assert_eq!(bones("wide"), Some(wide));
     assert_eq!(bones("wider"), None);
-    assert_eq!(
-        report.dropped_bones,
-        [Dropped {
-            name: "Wider".to_owned(),
-            cause: BoneDropCause::Bound,
-        }]
-    );
+    let bound = stores.losses.dropped(|loss| match loss {
+        ImportLoss::Bones(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(bound, [("Wider", BoneDropCause::Bound)]);
     // The looks of `Far` and `Fast` drop, each of its two states, in the objects' order; `Far`
     // drops again as the pair's variation, which draws as the pair, of no draw, where `Near`
-    // draws its own.
+    // draws its own, and its states are one loss.
     let drawn: Vec<&str> = looks.units.keys().map(DeclaredName::as_str).collect();
     assert_eq!(drawn, ["near", "pair", "wide", "wider"]);
-    let dropped = |object: &str| DroppedStates {
-        object: object.to_owned(),
-        cause: StateDropCause::Number,
-        states: 2,
+    let dropped = |object: &str| {
+        ImportLoss::States(DroppedStates {
+            object: object.to_owned(),
+            cause: StateDropCause::Number,
+            states: 2,
+        })
     };
-    assert_eq!(
-        report.dropped_states,
-        [dropped("Far"), dropped("Fast"), dropped("Far")]
-    );
+    let states = stores.losses.losses().iter();
+    let states: Vec<_> = states
+        .filter(|loss| matches!(loss, ImportLoss::States(_)))
+        .cloned()
+        .collect();
+    assert_eq!(states, [dropped("Far"), dropped("Fast")]);
     let [near, pair] = ["near", "pair"].map(|unit| &looks.units[&DeclaredName::new(unit).unwrap()]);
     let variations: Vec<&[LookDraw]> = (pair.variations.iter())
         .map(|variation| variation.draws.as_slice())
@@ -1950,7 +1981,8 @@ End
     let list = "ObjectCreationList OCL_Turret\n  CreateObject\n    ObjectNames = Turret\n    \
                 ContainInsideSourceObject = Yes\n  End\nEnd\n";
     rules.creation_lists.read(list.as_bytes()).unwrap();
-    let mut models = ModelWriter::new(ModelAssets::new(&install));
+    let mut stores = Stores::default();
+    let mut models = ModelWriter::new(ModelAssets::new(&install), &mut stores);
     let flags = LookFlags::of(&rules.game_data, &rules.names, &rules.objects).unwrap();
     let looks = models
         .units(&rules, &mut ImportNames::default(), &flags)
@@ -1991,7 +2023,7 @@ End
         )
     };
     let carried = |unit: &str| {
-        let added = looks.additions.get(&TypeName::named(unit));
+        let added = stores.additions.get(&TypeName::named(unit));
         added.map_or(&[][..], |added| added.carried.as_slice())
     };
     assert_eq!(carried("carrier"), [turret([0, 6, -1])]);
@@ -2007,11 +2039,9 @@ End
         look.draws[0].states()[0].models.len()
     };
     assert_eq!((models_of("hauler"), models_of("heavy")), (2, 1));
-    assert_eq!(
-        models.report().dropped_bones,
-        [Dropped {
-            name: "Heavy".to_owned(),
-            cause: BoneDropCause::Bound,
-        }]
-    );
+    let bound = stores.losses.dropped(|loss| match loss {
+        ImportLoss::Bones(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(bound, [("Heavy", BoneDropCause::Bound)]);
 }
