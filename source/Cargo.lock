@@ -3063,6 +3063,7 @@ dependencies = [
  "campfire-stats",
  "campfire-store",
  "campfire-test-packages",
+ "campfire-threads",
  "campfire-units",
  "campfire-values",
  "campfire-visibility",

@@ -1,5 +1,7 @@
 //! Riders over the network: a rider's team alone receives it, hidden.
 
+use std::sync::Arc;
+
 use bevy_ecs::entity_disabling::Disabled;
 use campfire_actions::SlotTimes;
 use campfire_harness::MatchUnits;
@@ -28,7 +30,7 @@ fn a_rider_leaves_its_enemies_clients_and_stays_hidden_on_its_allies() {
         "modes/lane/manifest.toml",
         Edit::Replace("\"progression\"]", "\"progression\", \"interaction\"]"),
     );
-    let mut local = InProcessMatch::of_mode(InProcessSetup::SOLO, tree.packages());
+    let mut local = InProcessMatch::of_mode(InProcessSetup::SOLO, Arc::new(tree.packages()));
     local.start_match();
     // The hero walks east until its client holds a unit of the east, as the east tower comes
     // into its sight.

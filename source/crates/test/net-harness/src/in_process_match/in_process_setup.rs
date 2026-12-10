@@ -1,11 +1,14 @@
 use std::time::Duration;
 
+use campfire_bots::OrderScript;
+use campfire_common::DeclaredName;
 use campfire_host::SessionTimes;
 use campfire_mode::{PlayersData, SaveBy, SavesData};
 use campfire_net::LobbyStart;
 use campfire_net_emulator::LinkModel;
 use campfire_net_prediction::RollbackMode;
 use campfire_protocol::SeedChain;
+use campfire_visibility::SettingValue;
 
 use crate::in_process_match::InProcessMatch;
 use crate::in_process_match::link_layout::LinkLayout;
@@ -36,13 +39,13 @@ pub struct InProcessSetup {
     /// The lane mode's `[saves]`.
     pub(crate) saves: SavesData,
     /// The order script of the server's bot in each slot after the players', in slot order.
-    pub(crate) bots: &'static [&'static str],
+    pub(crate) bots: Vec<OrderScript>,
     /// The name of the mode's bot that plays each slot after those of `bots`, in slot order.
-    pub(crate) mode_bots: &'static [&'static str],
+    pub(crate) mode_bots: Vec<DeclaredName>,
     /// The script of the server's bot in a slot its player left, when it plays one.
-    pub(crate) takeover: Option<&'static str>,
+    pub(crate) takeover: Option<OrderScript>,
     /// The host's visibility settings, as `--visibility` gives them.
-    pub(crate) visibility: &'static [&'static str],
+    pub(crate) visibility: Vec<SettingValue>,
     /// The most spectators the session admits.
     pub(crate) max_spectators: u32,
     /// Whom the lobby waits for: its players, or a watcher too, of a plan that may hold bots
@@ -119,28 +122,54 @@ impl InProcessSetupBuilder {
         self
     }
 
+    /// The server's bots of the order scripts `bots`, each as a script's text.
+    ///
+    /// # Panics
+    ///
+    /// When a text is no order script.
     #[must_use]
-    pub const fn bots(mut self, bots: &'static [&'static str]) -> Self {
-        self.0.bots = bots;
+    pub fn bots(mut self, bots: &[&str]) -> Self {
+        self.0.bots = bots.iter().map(|text| Self::script(text)).collect();
         self
     }
 
+    /// The mode's bots named `mode_bots`.
+    ///
+    /// # Panics
+    ///
+    /// When one is no name.
     #[must_use]
-    pub const fn mode_bots(mut self, mode_bots: &'static [&'static str]) -> Self {
-        self.0.mode_bots = mode_bots;
+    pub fn mode_bots(mut self, mode_bots: &[&str]) -> Self {
+        let name = |name: &&str| DeclaredName::new(name).expect("a test's bot is a name");
+        self.0.mode_bots = mode_bots.iter().map(name).collect();
         self
     }
 
+    /// The server's bot of a slot its player left, as a script's text.
+    ///
+    /// # Panics
+    ///
+    /// When the text is no order script.
     #[must_use]
-    pub const fn takeover(mut self, takeover: Option<&'static str>) -> Self {
-        self.0.takeover = takeover;
+    pub fn takeover(mut self, takeover: Option<&str>) -> Self {
+        self.0.takeover = takeover.map(Self::script);
         self
     }
 
+    /// The host's visibility settings, each as `--visibility` writes it.
+    ///
+    /// # Panics
+    ///
+    /// When a text is no setting.
     #[must_use]
-    pub const fn visibility(mut self, visibility: &'static [&'static str]) -> Self {
-        self.0.visibility = visibility;
+    pub fn visibility(mut self, visibility: &[&str]) -> Self {
+        let setting = |text: &&str| text.parse().expect("a host setting");
+        self.0.visibility = visibility.iter().map(setting).collect();
         self
+    }
+
+    fn script(text: &str) -> OrderScript {
+        OrderScript::parse(text).expect("a test's bot script reads")
     }
 
     #[must_use]
@@ -205,10 +234,10 @@ impl InProcessSetup {
                 by: SaveBy::Player,
                 autosave_ms: None,
             },
-            bots: &[],
-            mode_bots: &[],
+            bots: Vec::new(),
+            mode_bots: Vec::new(),
             takeover: None,
-            visibility: &[],
+            visibility: Vec::new(),
             max_spectators: 0,
             start: LobbyStart::Players,
         }

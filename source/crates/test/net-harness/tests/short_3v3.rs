@@ -2,6 +2,8 @@
 //! second each, and the heroes spawning 6 m apart in the jungle south of the north base, 20 m
 //! and more from every structure and camp, so the heroes meet within a test's ticks.
 
+use std::sync::Arc;
+
 use campfire_package::ModePackages;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 
@@ -24,7 +26,7 @@ pub(crate) const PICKS: [&str; 6] = [
 
 /// The short 3v3, then `edits` made, each to a file by its path from the MOBA packages' root, and
 /// `tail` after its mode's data, a `[visibility]` table or nothing.
-pub(crate) fn short_3v3(edits: &[(&str, Edit<'_>)], tail: &str) -> ModePackages {
+pub(crate) fn short_3v3(edits: &[(&str, Edit<'_>)], tail: &str) -> Arc<ModePackages> {
     let mut tree = PackageTree::of(TestMode::Moba3v3);
     let data = "moba/modes/3v3/data/mode.toml";
     tree.edit(data, Edit::Set("params.pick_ms", "1000"))
@@ -35,5 +37,5 @@ pub(crate) fn short_3v3(edits: &[(&str, Edit<'_>)], tail: &str) -> ModePackages 
         tree.edit(map, Edit::Replace(&marker(from), &marker(to)));
     }
     tree.edit_all(edits.iter().copied());
-    tree.edit(data, Edit::Append(tail)).packages()
+    Arc::new(tree.edit(data, Edit::Append(tail)).packages())
 }

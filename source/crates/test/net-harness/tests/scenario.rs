@@ -1,6 +1,8 @@
 //! Whole matches of the lane mode between two scripted players, through perfect links and through
 //! delayed ones, checked on the server, on both clients and in the replayed log.
 
+use std::sync::Arc;
+
 use bevy_app::App;
 use campfire_actions::SlotTimes;
 use campfire_bots::OrderScript;
@@ -10,15 +12,20 @@ use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{InProcessMatch, InProcessSetup, LinkLayout};
 use campfire_net_stepper::AppId;
 use campfire_orders::OrdersDirective;
+use campfire_package::ModePackages;
 use campfire_players::CommandedUnits;
 use campfire_protocol::LogReplay;
 use campfire_runner::Session;
 use campfire_sim::{Addressee, Command, MatchRate, Position, SimWorld, StableId};
 use campfire_stats::Pools;
+use campfire_threads::Parallel;
 use campfire_units::{Body, Dead, GroundPoint, Life, PoolId, SeenBy};
 use campfire_values::{NameId, Team};
 
-const MATCH_TICKS: u64 = 600;
+/// The ticks of the 1v1, to its last assertion: each hero's second order, of tick 450, sends it
+/// from its spawn to its end, the east's the further, √13 m, which a quarter meter a tick walks
+/// in the 15 ticks from 450 to 464.
+const MATCH_TICKS: u64 = 465;
 /// The lane mode's respawn, 5000 ms at 30 ticks a second, from the end of the tick of death.
 const RESPAWN_TICKS: u64 = 150;
 
@@ -63,10 +70,10 @@ impl Downtime {
     }
 }
 
-/// Plays the match of `setup` and checks it; gives each client's rollbacks.
-fn play(setup: InProcessSetup) -> [u32; 2] {
+/// Plays the match of `setup` on `packages` and checks it; gives each client's rollbacks.
+fn play(setup: InProcessSetup, packages: Arc<ModePackages>) -> [u32; 2] {
     let link = setup.link().clone();
-    let mut local = InProcessMatch::new(setup);
+    let mut local = InProcessMatch::of_mode(setup, packages);
     local.start_match();
     let heroes = [local.avatar(0), local.avatar(1)];
     let teams = local.play_by_team(InProcessMatch::SCENARIO_SCRIPTS);
@@ -499,17 +506,16 @@ fn a_route_round_a_tower_through_delayed_links() {
 #[test]
 fn a_server_stall_runs_at_most_its_bound_and_its_held_orders_apply() {
     // The lane mode at 30 ticks a second: a frame advances the server 9 ticks at most
-    // (08-sessions.md, A burst after a stall runs 9 ticks at most). A stall of 8 ticks, as the
-    // first orders go out in tick 60, runs all 8 in one frame, and the orders it held are read
-    // after them, 8 ticks past their stamps, and apply at the next tick, so the match plays out
-    // as it does with no stall.
+    // (08-sessions.md, A burst after a stall runs 9 ticks at most). A stall of 8 ticks from tick
+    // 56, through which the first orders go out, stamped 60, runs all 8 in one frame, which
+    // reads the orders the link held before it runs its ticks: each applies in the tick of its
+    // stamp, so the match plays on as it does with no stall.
     let mut local = InProcessMatch::new(InProcessSetup::duo(
         LinkModel::perfect(),
         InProcessMatch::SEED_CHAIN,
     ));
     local.start_match();
-    let heroes = [local.avatar(0), local.avatar(1)];
-    let teams = local.play_by_team(InProcessMatch::SCENARIO_SCRIPTS);
+    local.play_by_team(InProcessMatch::SCENARIO_SCRIPTS);
     while local.next_tick(AppId::Server) < 56 {
         local.step();
     }
@@ -519,22 +525,14 @@ fn a_server_stall_runs_at_most_its_bound_and_its_held_orders_apply() {
         local.next_tick(AppId::Server) - before
     };
     assert_eq!(ran(&mut local, 8), 8);
-    while local.next_tick(AppId::Server) < MATCH_TICKS {
-        local.step();
-    }
-    // Each hero ends where its last order sent it, on the server and on its client.
-    for (index, (&id, &team)) in heroes.iter().zip(&teams).enumerate() {
-        let end = Hero {
-            position: [Vec3::from((-3, 0, -2)), Vec3::from((3, 0, 4))][team],
-            dead: false,
-        };
-        assert_eq!(hero(local.server(), id), end, "hero {index} on the server");
-        assert_eq!(
-            hero(local.client(index), id),
-            end,
-            "hero {index} on its client"
-        );
-    }
+    local.step();
+    // Each player's order: its slot, its stamp and the tick it applied in.
+    let applied: Vec<(u32, u64, u64)> = local
+        .applied_inputs()
+        .iter()
+        .map(|input| (input.player_slot.get(), input.stamp.get(), input.tick.get()))
+        .collect();
+    assert_eq!(applied, [(0, 60, 60), (1, 60, 60)]);
 }
 
 #[test]
@@ -730,23 +728,26 @@ fn a_client_whose_packets_stall_holds_its_inputs_so_none_is_refused() {
 }
 
 #[test]
-fn a_1v1_through_perfect_links() {
-    // Each client corrects once, when it learns its own hero died.
-    let setup = InProcessSetup::duo(LinkModel::perfect(), InProcessMatch::SEED_CHAIN);
-    assert_eq!(play(setup), [1, 1]);
-}
-
-#[test]
-fn a_1v1_through_delayed_links() {
-    // 3 steps each way and up to 2 more: the orders still land in time, and each client still
-    // corrects only for its hero's death. Seed 5's jitter brings a client's first sealed datagram
-    // to the server before its handshake's end, which the server holds for the packet session.
-    let setup = InProcessSetup::duo(InProcessSetup::DELAYED_LINK, InProcessMatch::SEED_CHAIN)
+fn a_1v1_plays_through_perfect_links_and_through_delayed_ones() {
+    // Through perfect links each client corrects once, when it learns its own hero died, a tick
+    // after the server at most. Through links of 3 steps each way and up to 2 more the orders
+    // still land in time, and each client still corrects only for its hero's death; seed 5's
+    // jitter brings a client's first sealed datagram to the server before its handshake's end,
+    // which the server holds for the packet session.
+    let perfect = InProcessSetup::duo(LinkModel::perfect(), InProcessMatch::SEED_CHAIN);
+    let delayed = InProcessSetup::duo(InProcessSetup::DELAYED_LINK, InProcessMatch::SEED_CHAIN)
         .into_builder()
         .seed(5)
         .build();
-    let rollbacks = play(setup);
-    assert_eq!(rollbacks, [1, 1]);
+    let packages = InProcessMatch::lane_packages(&perfect);
+    let cases = [("perfect", perfect), ("delayed", delayed)];
+    // The cases share the packages alone, which no match changes, so they play in parallel.
+    let rollbacks = Parallel::map(cases.len(), |case| {
+        play(cases[case].1.clone(), Arc::clone(&packages))
+    });
+    for ((name, _), rollbacks) in cases.iter().zip(rollbacks) {
+        assert_eq!(rollbacks, [1, 1], "{name}");
+    }
 }
 
 #[test]
@@ -765,12 +766,11 @@ fn a_match_plays_the_same_however_the_server_lays_its_links_out() {
     // way in every frame. Each player takes the same slot, so client 0, player 1's in reverse,
     // plays the east, and the log of the first 100 ticks, whose two orders of tick 60 arrive in
     // one frame, is the same.
+    let lane = InProcessSetup::duo(LinkModel::perfect(), InProcessMatch::SEED_CHAIN);
+    let packages = InProcessMatch::lane_packages(&lane);
     let played = |links: LinkLayout| {
-        let setup = InProcessSetup::duo(LinkModel::perfect(), InProcessMatch::SEED_CHAIN)
-            .into_builder()
-            .links(links)
-            .build();
-        let mut local = InProcessMatch::new(setup);
+        let setup = lane.clone().into_builder().links(links).build();
+        let mut local = InProcessMatch::of_mode(setup, Arc::clone(&packages));
         local.start_match();
         let teams = local.play_by_team(InProcessMatch::SCENARIO_SCRIPTS);
         while local.next_tick(AppId::Server) < 100 {

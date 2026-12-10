@@ -1,3 +1,4 @@
+use core::time::Duration;
 use std::sync::{Mutex, mpsc};
 
 use super::*;
@@ -21,11 +22,12 @@ fn the_newest_value_replaces_one_not_written_and_the_newest_failure_is_taken_onc
     });
     writer.give(2);
     writer.give(3);
+    // The writer is not settled while a write waits for its word, however long the wait.
+    assert!(!writer.wait_settled(Duration::ZERO));
     go.send(()).unwrap();
     go.send(()).unwrap();
-    Spin::until("the write of 3 fails", || {
-        writer.shared.latest.lock().failure == Some(3)
-    });
+    assert!(writer.wait_settled(Duration::from_secs(5)));
+    assert_eq!(writer.shared.latest.lock().failure, Some(3));
     // Both failed, and 3's failure replaced 1's, as the newest: it is taken once.
     assert_eq!(*written.lock().unwrap(), [1, 3]);
     assert_eq!(writer.take_failure(), Some(3));

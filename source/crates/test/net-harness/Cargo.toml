@@ -66,6 +66,7 @@ campfire-projectiles = { workspace = true, features = ["internals"] }
 campfire-script = { workspace = true, features = ["internals"] }
 campfire-states = { workspace = true, features = ["internals"] }
 campfire-stats = { workspace = true, features = ["internals"] }
+campfire-threads = { workspace = true, features = ["internals"] }
 
 bevy_replicon = { workspace = true, features = ["client", "server"] }
 

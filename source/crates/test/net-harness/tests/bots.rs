@@ -1,6 +1,8 @@
 //! The server's bots: one of the plan's slots, which plays its script's orders and mode inputs in
 //! their ticks, and the bot that takes a slot over after its player left.
 
+use std::sync::Arc;
+
 use campfire_common::{AfterLeave, PlayerSlot, StateHash};
 use campfire_host::SessionTimes;
 use campfire_host::internals::TickHashes;
@@ -271,7 +273,7 @@ fn a_mode_bot_learns_a_perk_by_an_order_of_no_units_and_its_log_learns_the_same(
             "modes/lane/scripts/walk_bot.rhai",
             Edit::Replace("fn on_bot_think(ctx) {\n", LEARN),
         );
-    let mut local = InProcessMatch::of_mode(walk(), tree.packages());
+    let mut local = InProcessMatch::of_mode(walk(), Arc::new(tree.packages()));
     local.start_match();
     let bot = PlayerSlot::new(1);
     let mut seen = Vec::new();

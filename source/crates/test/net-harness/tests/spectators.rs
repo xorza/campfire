@@ -6,6 +6,7 @@
 //! its watcher joins.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use bevy_app::{App, AppExit};
 use bevy_ecs::query::With;
@@ -19,6 +20,7 @@ use campfire_net_harness::{InProcessMatch, InProcessSetup};
 use campfire_net_prediction::RollbackMode;
 use campfire_net_replication::Replicate;
 use campfire_net_stepper::AppId;
+use campfire_package::ModePackages;
 use campfire_progression::Experience;
 use campfire_sim::{SimWorld, StableId};
 use campfire_store::internals::TestDir;
@@ -207,15 +209,15 @@ struct JoinBurst {
 }
 
 impl JoinBurst {
-    /// The join over links of `link`, the server running a frame a tick.
-    fn over(link: LinkModel) -> Self {
+    /// The join to a match of `packages` over links of `link`, the server running a frame a tick.
+    fn over(link: LinkModel, packages: &Arc<ModePackages>) -> Self {
         let setup = InProcessSetup::solo(RollbackMode::Check, 1, InProcessMatch::SEED_CHAIN)
             .into_builder()
             .bots(&PICKS[1..])
             .max_spectators(1)
             .link(link)
             .build();
-        let mut local = InProcessMatch::of_mode(setup, short_3v3(&[], ""));
+        let mut local = InProcessMatch::of_mode(setup, Arc::clone(packages));
         local.open_match();
         local.play(0, &OrderScript::parse(PICKS[0]).unwrap());
         local.await_avatars(JOIN_STEPS);
@@ -265,14 +267,15 @@ fn a_join_burst_fits_the_initial_window_and_a_megabit_link_delays_it_one_tick() 
     // world's 58 entities in one frame of 5,114 bytes, the largest, which takes 4.1 ms. It is below NewReno's initial window of 10 packets
     // of 1,200 bytes, so the packet session's budget sends it whole
     // (11-net-stack/packet-session.md, Congestion control is NewReno, in the packet session).
-    let fast = JoinBurst::over(rated(1_250_000));
+    let packages = short_3v3(&[], "");
+    let fast = JoinBurst::over(rated(1_250_000), &packages);
     assert_eq!(fast.frames, [0, 86, 0, 1_536, 0, 688, 51, 5_114, 425]);
     assert_eq!(fast.entities, 58);
     assert!(fast.largest() < 10 * 1_200);
 
     // At 1 Mbit/s the 5,114 bytes take 40,912 µs, past the tick of 33,333 µs: the spectator
     // holds the world one frame later, in which the server sent one more frame's bytes.
-    let slow = JoinBurst::over(rated(125_000));
+    let slow = JoinBurst::over(rated(125_000), &packages);
     assert_eq!(slow.frames, [0, 86, 0, 1_536, 0, 688, 51, 5_114, 425, 440]);
     assert_eq!(slow.entities, 58);
     assert_eq!(slow.largest() * 1_000_000 / 125_000, 40_912);

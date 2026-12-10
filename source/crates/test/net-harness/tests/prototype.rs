@@ -2,6 +2,7 @@
 //! predicting client over in-process channels, and the server's session log replayed in a bare
 //! `World` with the same state hash after every tick.
 use std::panic;
+use std::sync::Arc;
 
 use bevy_app::{App, AppExit};
 use bevy_ecs::entity::Entity;
@@ -69,6 +70,8 @@ fn server_and_replay_agree_on_every_tick() {
     // the frames it ran alone before shift it: in two of the three, the input arrives in a frame
     // that runs no tick, and must be logged all the same. On the server, each unit spawns whole,
     // the parts its replication takes among them, which its kind's marker requires.
+    // Each case plays the lane mode as its package tree holds it, read and loaded once.
+    let packages = InProcessMatch::lane_packages(&InProcessSetup::SOLO);
     for (rollback, server_frames, shift) in [
         (RollbackMode::Check, 1, 0),
         (RollbackMode::Always, 1, 0),
@@ -77,11 +80,8 @@ fn server_and_replay_agree_on_every_tick() {
         (RollbackMode::Check, 3, 2),
     ] {
         let case = format!("{rollback:?}, {server_frames} frames, shift {shift}");
-        let mut local = InProcessMatch::new(InProcessSetup::solo(
-            rollback,
-            server_frames,
-            InProcessMatch::SEED_CHAIN,
-        ));
+        let setup = InProcessSetup::solo(rollback, server_frames, InProcessMatch::SEED_CHAIN);
+        let mut local = InProcessMatch::of_mode(setup, Arc::clone(&packages));
         for _ in 0..shift {
             local.server_frame();
         }
@@ -542,7 +542,7 @@ fn each_link_holds_its_own_players_resources_and_every_link_the_match_and_its_pl
         .into_builder()
         .players(2)
         .build();
-    let mut local = InProcessMatch::of_mode(setup, packages);
+    let mut local = InProcessMatch::of_mode(setup, Arc::new(packages));
     local.start_match();
     // A player's gold as `app` holds it: `None` for a player's entity it lacks, `Some(None)` for
     // one whose resources it lacks.

@@ -1,4 +1,5 @@
 use std::num::NonZeroU64;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use campfire_bots::OrderScript;
@@ -35,7 +36,7 @@ const ROLLBACKS_3V3: [RollbackMode; 3] = [
 const FIRST_WAVE_3V3: u64 = 3600;
 /// The pick of each slot of the MOBA 3v3, the players' then the bots': a hero each,
 /// none twice, in tick 1, and the two spells in tick 2, as `Moba3v3`'s slots pick.
-static PICKS_3V3: [&str; 6] = [
+const PICKS_3V3: [&str; 6] = [
     "[[input]]\ntick = 1\nname = \"hero\"\nvalue = \"hero-cinder\"\n\
      [[input]]\ntick = 2\nname = \"spells\"\nvalue = [\"haste\", \"mend\"]\n",
     "[[input]]\ntick = 1\nname = \"hero\"\nvalue = \"hero-gale\"\n\
@@ -115,7 +116,7 @@ impl InProcessMatch {
             .rollbacks(rollbacks)
             .bots(&PICKS_3V3[players..])
             .build();
-        let packages = TestMode::Moba3v3.packages();
+        let packages = Arc::new(TestMode::Moba3v3.packages());
         let mut local = Self::of_mode(setup, packages);
         local.open_match();
         for (client, pick) in PICKS_3V3[..players].iter().enumerate() {

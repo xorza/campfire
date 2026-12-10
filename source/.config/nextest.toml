@@ -65,6 +65,11 @@ filter = 'package(campfire-rules) & test(=every_rule::the_workspace_keeps_every_
 threads-required = "num-cpus"
 priority = 100
 
+# A table of whole matches plays its cases in parallel, a thread for each of its two.
+[[profile.default.overrides]]
+filter = 'package(campfire-net-harness) & test(/^(leak::each_client_holds_exactly_what_each_kinds_audience_admits_at_both_extremes|scenario::a_1v1_plays_through_perfect_links_and_through_delayed_ones)$/)'
+threads-required = 2
+
 # The wire cost cases run in parallel, a thread for each of its five.
 [[profile.default.overrides]]
 filter = 'package(campfire-net-stack) & test(=scenario::wire_cost::tests::each_case_puts_exact_counts_on_the_wire)'

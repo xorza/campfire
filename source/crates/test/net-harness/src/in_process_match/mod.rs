@@ -8,7 +8,7 @@ use bevy_ecs::world::{EntityRef, World};
 use bevy_time::{Time, Virtual};
 use campfire_bots::{BotNames, BotScript, OrderScript};
 use campfire_capabilities::{Directive, Order};
-use campfire_common::{DeclaredName, PlayerSlot};
+use campfire_common::PlayerSlot;
 use campfire_harness::HashTrail;
 use campfire_host::internals::SimClientWorldInternals;
 use campfire_host::internals::TickHashes;
@@ -125,18 +125,25 @@ impl InProcessMatch {
             (1..=2).contains(&setup.player_slots()),
             "the lane mode takes 1 or 2 player slots"
         );
-        let packages = PackageTree::of(TestMode::Lane)
-            .players_and_saves(&setup.rules, &setup.saves)
-            .packages();
+        let packages = Self::lane_packages(&setup);
         Self::of_mode(setup, packages)
+    }
+
+    /// The lane mode's packages with the `[players]` and the `[saves]` of `setup`, read and
+    /// loaded once for the matches a test plays of them.
+    pub fn lane_packages(setup: &InProcessSetup) -> Arc<ModePackages> {
+        let mut tree = PackageTree::of(TestMode::Lane);
+        Arc::new(
+            tree.players_and_saves(&setup.rules, &setup.saves)
+                .packages(),
+        )
     }
 
     /// A match of `packages` at their default rate, its clients connected and synced: the
     /// clients run a frame a tick, and the server `setup.server_frames`.
-    pub fn of_mode(setup: InProcessSetup, packages: ModePackages) -> Self {
+    pub fn of_mode(setup: InProcessSetup, packages: Arc<ModePackages>) -> Self {
         // The check the stepper holds, started before the match's apps build, which log too.
         let _log = LogCheck::start();
-        let packages = Arc::new(packages);
         let pace = Arc::new(Pace::default());
         let clock = UnixClock::manual(TestKey::NOW);
         let rate = Self::rate(&packages);
@@ -307,19 +314,16 @@ impl InProcessMatch {
     /// The bots of the setup: its order scripts' bots in the slots after the players', the mode's
     /// bots after those, and its takeover bot.
     fn server_bots(&self) -> ServerBots {
-        let script = |text| OrderScript::parse(text).expect("a test's bot script reads");
         let slot = |slot| u32::try_from(slot).expect("a small count");
         let mode_bots = self.setup.players + self.setup.bots.len();
         let orders = (self.setup.players..)
-            .zip(self.setup.bots)
-            .map(|(at, &text)| PlannedBot::orders(slot(at), script(text)));
-        let mode = (mode_bots..).zip(self.setup.mode_bots).map(|(at, &name)| {
-            let name = DeclaredName::new(name).expect("a test's bot is a name");
-            PlannedBot::mode(slot(at), name)
-        });
+            .zip(&self.setup.bots)
+            .map(|(at, script)| PlannedBot::orders(slot(at), script.clone()));
+        let mode = (mode_bots..)
+            .zip(&self.setup.mode_bots)
+            .map(|(at, name)| PlannedBot::mode(slot(at), name.clone()));
         let slots = orders.chain(mode);
-        let takeover = self.setup.takeover.map(script);
-        ServerBots::new(slots, takeover.as_ref(), &self.packages)
+        ServerBots::new(slots, self.setup.takeover.as_ref(), &self.packages)
             .expect("a test's bots name what its mode has")
     }
 
@@ -421,12 +425,7 @@ impl InProcessMatch {
             options: Vec::new(),
             player_slot_picks: Vec::new(),
             host: HostVisibility {
-                settings: self
-                    .setup
-                    .visibility
-                    .iter()
-                    .map(|text| text.parse().expect("a host setting"))
-                    .collect(),
+                settings: self.setup.visibility.clone(),
                 max_spectators: Some(self.setup.max_spectators),
             },
             server: self.server_setup(),

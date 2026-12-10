@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::{Debug, Write};
+use std::sync::Arc;
 
 use bevy_ecs::component::{Component, ComponentId, Mutable};
 use bevy_ecs::entity::Entity;
@@ -30,6 +31,7 @@ use campfire_progression::PlayerExperience;
 use campfire_sim::{EntityIndex, SimResource, SimWorld, StableId, Unpredicted};
 use campfire_states::{Replication, StateTypes};
 use campfire_test_packages::Edit;
+use campfire_threads::Parallel;
 use campfire_units::{Dead, Owner, SeenBy};
 use campfire_values::{Team, TeamSet};
 use campfire_visibility::{DataKind, Recipients};
@@ -253,11 +255,7 @@ impl LeakCheck {
     /// The 3v3 of `packages`, the host giving `host` and admitting a spectator for each of
     /// `spectators`, which watches every unit, or the teams it names; started, each avatar
     /// spawned, and each spectator watching.
-    fn start(
-        packages: ModePackages,
-        host: &'static [&'static str],
-        spectators: &[Option<TeamSet>],
-    ) -> Self {
+    fn start(packages: Arc<ModePackages>, host: &[&str], spectators: &[Option<TeamSet>]) -> Self {
         let setup = InProcessSetup::solo(RollbackMode::Check, 1, InProcessMatch::SEED_CHAIN)
             .into_builder()
             .players(PLAYERS)
@@ -540,51 +538,152 @@ impl LeakCheck {
     }
 }
 
-#[test]
-fn each_client_holds_exactly_what_each_kinds_audience_admits_by_default() {
-    // The defaults: the spectators see every unit, through any fog.
-    let mut defaults = LeakCheck::start(short_3v3(&LEAK_SCRIPT, RANK), &[], &[None]);
-    assert!(defaults.fell_the_south(), "the south's hero fell");
-    defaults.assert_no_leak();
-    // A player's money, its rank and its team's cells are its own, and its unit's life every
-    // client's that holds it.
-    assert!(defaults.withheld.contains(&DataKind::Resources));
-    assert!(defaults.withheld.contains(&DataKind::Sight));
-    assert!(defaults.held_by_other.contains(&DataKind::Life));
-    assert!(
-        !defaults.holds_of::<PlayerResources>(1, 0) && !defaults.holds_of::<PlayerResources>(4, 0)
-    );
-    assert!(
-        defaults.holds_of::<PlayerExperience>(0, 0)
-            && !defaults.holds_of::<PlayerExperience>(1, 0)
-            && !defaults.holds_of::<PlayerExperience>(4, 0)
-    );
-    // The defaults keep a player out of play to its team's view, so no player held what its
-    // team did not see.
-    assert_eq!(defaults.beyond_team, [false; PLAYERS]);
+/// What a run of the leak script showed of its audiences, beside holding no leak.
+#[derive(Debug, PartialEq, Eq)]
+struct Audiences {
+    /// The kinds a client held on an entity it does not own, in the kinds' order.
+    held_by_other: Vec<DataKind>,
+    /// The kinds withheld from a client that held the entity, in the kinds' order.
+    withheld: Vec<DataKind>,
+    /// Whether client 1, an ally of player 0, and client 4, the first spectator, hold player
+    /// 0's money.
+    resources: [bool; 2],
+    /// Whether client 0, client 1 and client 4 hold player 0's rank.
+    rank: [bool; 3],
+    /// Whether each player's client held an entity its team did not see.
+    beyond_team: [bool; PLAYERS],
+}
+
+/// One setting of every audience: the mode's `[visibility]`, the host's flags, and what each
+/// spectator watches.
+#[derive(Debug)]
+struct Setting {
+    name: &'static str,
+    visibility: String,
+    host: &'static [&'static str],
+    spectators: Vec<Option<TeamSet>>,
+}
+
+impl Setting {
+    /// Plays the leak script under the setting, checks that no client held what its audience
+    /// does not admit, and gives what the run showed of the audiences.
+    fn play(&self) -> Audiences {
+        let packages = short_3v3(&LEAK_SCRIPT, &format!("{RANK}{}", self.visibility));
+        let mut check = LeakCheck::start(packages, self.host, &self.spectators);
+        assert!(
+            check.fell_the_south(),
+            "{}: the south's hero fell",
+            self.name
+        );
+        check.assert_no_leak();
+        Audiences {
+            resources: [1, 4].map(|client| check.holds_of::<PlayerResources>(client, 0)),
+            rank: [0, 1, 4].map(|client| check.holds_of::<PlayerExperience>(client, 0)),
+            beyond_team: check.beyond_team,
+            held_by_other: Self::in_order(&check.held_by_other),
+            withheld: Self::in_order(&check.withheld),
+        }
+    }
+
+    /// `kinds`, in the order of `DataKind::ALL`.
+    fn in_order(kinds: &[DataKind]) -> Vec<DataKind> {
+        let held = |kind: &DataKind| kinds.contains(kind);
+        DataKind::ALL.into_iter().filter(held).collect()
+    }
 }
 
 #[test]
-fn each_client_holds_exactly_what_each_kinds_audience_admits_at_the_other_extreme() {
-    // The spectators watch the teams' views, one every team's and one the south's alone, as the
-    // host's flags say; each kind's audience flips as the mode's `[visibility]` says.
-    let south = TeamSet::from([Team::new(1)]);
-    let mut extreme = LeakCheck::start(
-        short_3v3(&LEAK_SCRIPT, &format!("{RANK}{}", other_extreme())),
-        &["spectators=teams", "out=spectators"],
-        &[None, Some(south)],
-    );
-    assert!(extreme.fell_the_south(), "the south's hero fell");
-    extreme.assert_no_leak();
-    // A player's allies and the spectators hold its money and its rank; no one but the owner its
-    // unit's life.
-    assert!(extreme.held_by_other.contains(&DataKind::Resources));
-    assert!(extreme.withheld.contains(&DataKind::Life));
-    assert!(extreme.holds_of::<PlayerResources>(1, 0) && extreme.holds_of::<PlayerResources>(4, 0));
-    assert!(
-        extreme.holds_of::<PlayerExperience>(1, 0) && extreme.holds_of::<PlayerExperience>(4, 0)
-    );
-    // Out of play, the south's dead hero's player and Gale's, whom the script held out alive,
-    // held what their teams did not see.
-    assert_eq!(extreme.beyond_team, [false, true, false, true]);
+fn each_client_holds_exactly_what_each_kinds_audience_admits_at_both_extremes() {
+    let settings = [
+        // The defaults: the spectators see every unit, through any fog.
+        Setting {
+            name: "the defaults",
+            visibility: String::new(),
+            host: &[],
+            spectators: vec![None],
+        },
+        // The spectators watch the teams' views, one every team's and one the south's alone, as
+        // the host's flags say; each kind's audience flips as the mode's `[visibility]` says.
+        Setting {
+            name: "the other extreme",
+            visibility: other_extreme(),
+            host: &["spectators=teams", "out=spectators"],
+            spectators: vec![None, Some(TeamSet::from([Team::new(1)]))],
+        },
+    ];
+    // The settings share nothing, so they play in parallel.
+    let shown = Parallel::map(settings.len(), |setting| settings[setting].play());
+    let expected = [
+        // A player's money, its rank and its team's cells are its own, and its unit's life every
+        // client's that holds it. The defaults keep a player out of play to its team's view, so
+        // no player held what its team did not see.
+        Audiences {
+            held_by_other: vec![
+                DataKind::Unit,
+                DataKind::Life,
+                DataKind::Modifiers,
+                DataKind::Match,
+                DataKind::ModeState,
+                DataKind::PlayerModifiers,
+                DataKind::PlayerStateTeam,
+                DataKind::PlayerStateAll,
+            ],
+            withheld: vec![
+                DataKind::Pools,
+                DataKind::Cooldowns,
+                DataKind::Progression,
+                DataKind::Inventory,
+                DataKind::Resources,
+                DataKind::Prediction,
+                DataKind::PlayerStateOwner,
+                DataKind::PlayerStateTeam,
+                DataKind::Server,
+                DataKind::Commanded,
+                DataKind::Sight,
+            ],
+            resources: [false, false],
+            rank: [true, false, false],
+            beyond_team: [false; PLAYERS],
+        },
+        // A player's allies and the spectators hold its money and its rank, and a client that
+        // holds a unit may be withheld its life. Out of play, the south's dead hero's player
+        // and Gale's, whom the script held out alive, held what their teams did not see.
+        Audiences {
+            held_by_other: vec![
+                DataKind::Unit,
+                DataKind::Life,
+                DataKind::Pools,
+                DataKind::Modifiers,
+                DataKind::Cooldowns,
+                DataKind::Progression,
+                DataKind::Inventory,
+                DataKind::Match,
+                DataKind::ModeState,
+                DataKind::Resources,
+                DataKind::PlayerModifiers,
+                DataKind::PlayerStateOwner,
+                DataKind::PlayerStateTeam,
+                DataKind::PlayerStateAll,
+            ],
+            withheld: vec![
+                DataKind::Life,
+                DataKind::Modifiers,
+                DataKind::ModeState,
+                DataKind::PlayerModifiers,
+                DataKind::Prediction,
+                DataKind::PlayerStateOwner,
+                DataKind::PlayerStateTeam,
+                DataKind::PlayerStateAll,
+                DataKind::Server,
+                DataKind::Commanded,
+                DataKind::Sight,
+            ],
+            resources: [true, true],
+            rank: [true, true, true],
+            beyond_team: [false, true, false, true],
+        },
+    ];
+    for ((setting, shown), expected) in settings.iter().zip(shown).zip(expected) {
+        assert_eq!(shown, expected, "{}", setting.name);
+    }
 }

@@ -7034,31 +7034,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 110: Match tests
-
-Area: Networking. Removes: R8.
-
-Files: `test/net-harness/{src/in_process_match,tests/*}`
-Needs: Batch 108 (The test stack and the stepper)
-- [ ] `tests/{scenario,prototype,leak,spectators,checkpoints,receipts,auras}.rs`. Eighteen of 61 tests run past the
-  1 s bound (2.35 s the slowest; the binary sums to 48.9 s), none of them a `scripted_match`: scenarios play 600
-  ticks for a claim settled at tick 64; `checkpointed()` is built in three tests; a join burst builds two matches
-  identical until the join; `receipts.rs:79,133` sleeps in polls. Target: each scenario cut to the tick of its last
-  assertion; the three checkpoint continuations in one test from one fixture; the burst's second rate branched at the
-  join; the polls on `step_until`.
-- [ ] `test/net-harness/tests/scenario.rs` (`a_1v1_through_perfect_links` / `_delayed_links`; the stall test's end
-  positions), `test/net-harness/tests/prototype.rs` (`a_dead_hero_stays…`), `test/net-harness/tests/leak.rs` (both).
-  Pairs that run one script and one set of assertions over one parameter. Target: one table-driven test a pair, or the
-  stricter case alone.
-- [ ] `test/net-harness/src/in_process_match/mod.rs:153-164`. Each match reads its package tree from disk and wraps it
-  in a new `Arc`: five reads in `prototype::server_and_replay…`, again at each `restart_server`. Target:
-  `of_mode(setup, packages: Arc<ModePackages>)`.
-- [ ] `test/net-harness/src/in_process_match/in_process_setup.rs:39-45`,
-  `test/net-harness/src/in_process_match/mod.rs:347-362,475-480`. `bots`, `takeover` and `visibility` are `&'static
-  str` parsed at each use. Target: the setters parse.
-- [ ] `test/net-harness/src/in_process_match/bench.rs:36`: `static PICKS_3V3` with no need of an address. Target:
-  `const`.
-
 ## Batch 111: Value types and dead API
 
 Area: Networking. Removes: R2, R11.
@@ -8335,6 +8310,17 @@ Moves and renames alone, last so no other batch edits a file that moves.
   inserted, not at the seal; `DelayedApp` has two options, its tick and its rate, and a test registers its rules as
   an app does, built by the app's `finish`. Why: an order kept at each insert holds before the seal too, where the
   tests resolve; a rule installed past the registration was the third option, and the way the five builds differed.
+- **Batch 110, the waits on a writer** (`test/net-harness/tests/receipts.rs`,
+  `base/threads/src/latest_writer/mod.rs`, `session/host/src/client/receipt_writer.rs`). Built: the two polls wait
+  on the receipts' writer by `wait_settled`, new on `LatestWriter` behind `internals`, as the journal's test waits
+  on its watch; the writer counts the write it is in. Why: a poll on `step_until` plays the match on while a thread
+  writes by the disk's time, so the script's next order would give a newer receipt in place of the one the test
+  holds.
+- **Batch 110, the pairs** (`test/net-harness/tests/{scenario,leak}.rs`, `.config/nextest.toml`). Built: the two
+  1v1s are one table whose cases play in parallel on the threads' proxy, on packages read once, and the two leak
+  runs one table that pins every kind each setting shows; the stall's test ends at its orders' ticks, and the 1v1 at
+  tick 465, its last assertion's; the setup parses its mode's bots' names too. Why: two matches in turn pass the
+  bound of a test alone, where two threads keep it; `campfire-threads` is the tests' one new dependency.
 
 ## Declined
 
@@ -8372,6 +8358,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   seed and a pending diff whose base came wait for the next tick. A write only where `C` changed leaves a stale
   visual on an entity whose archetype became the rule's with `C` unchanged, as when a filter's marker or
   `FrameInterpolate` goes; the bench that suspected both was not run.
+- **Batch 110, the checkpoints' three continuations in one test, the join burst's second rate, and the dead
+  hero's test as a pair.** Timed alone, as the bound is, no test of the binary runs past 0.81 s, and the binary sums
+  to 14 s. A restart and an abort of one match are two ends of it, which one test would play one after the other
+  from another tick and hash; a second join into one match is a join to a match a spectator watches, whose pinned
+  frames are another world's; and the dead hero's test runs one case, of asserts the 1v1 does not make.
 
 ## Decisions
 
