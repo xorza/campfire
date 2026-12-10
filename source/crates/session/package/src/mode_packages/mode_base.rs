@@ -66,7 +66,7 @@ impl ModeBase {
         manifest: ModeManifest,
         dependencies: Vec<(PackageName, PackageFiles)>,
     ) -> Result<Self, LoadError> {
-        let mut parser = ScriptHost::new(manifest.script_limits.per_call);
+        let mut parser = ScriptHost::new(manifest.script_limits.per_call());
         let api = Release::bind_script_api(&mut parser);
         let name = manifest.header.name.clone();
         let fail = |problem| LoadError::of(&name, problem);

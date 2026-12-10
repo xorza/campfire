@@ -18,7 +18,7 @@ use campfire_package::{
 use campfire_package_format::DependencyPath;
 use campfire_production::{ModePowerData, ModePowerPatch};
 use campfire_progression::{ModeExperienceData, ModePerksData, ModeTracksData};
-use campfire_script::{ApiVersion, ScriptLimits};
+use campfire_script::{ApiVersion, ScriptLimits, ScriptLimitsData};
 use campfire_sim::Capability;
 use campfire_stats::{ModeStatsData, ModifiersData};
 use campfire_values::{PackageName, PackagePath, Relation, Scalar, ScriptSource, Speed, TextId};
@@ -165,12 +165,13 @@ pub(crate) fn mode_manifest(max_move_speed: Speed) -> ModeManifest<Vec<Capabilit
         max_move_speed,
         // A bot's think of the check's plays runs up to 22,839 operations, and each pool holds a
         // whole call (09-zero-hour.md, The bots' limits are measured).
-        script_limits: ScriptLimits {
+        script_limits: ScriptLimits::new(ScriptLimitsData {
             per_call: NonZeroU64::new(BOT_LIMIT).expect("a limit is no zero"),
             player: BOT_LIMIT,
             think: BOT_LIMIT,
             mode: BOT_LIMIT,
-        },
+        })
+        .unwrap(),
         dependencies: BTreeMap::from([(package("zero-hour"), dependency)]),
     }
 }

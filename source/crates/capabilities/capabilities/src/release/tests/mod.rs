@@ -16,7 +16,7 @@ use campfire_declarations::{ById, EntityParts, Module};
 use campfire_math::Vec3;
 use campfire_orders::Ai;
 use campfire_players::{Player, PlayerResources};
-use campfire_script::{BudgetSetup, PlannedCapability, ScriptLimits, View};
+use campfire_script::{BudgetSetup, PlannedCapability, ScriptLimits, ScriptLimitsData, View};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{SimUpdate, StateRegistry};
 use campfire_store::{DirEntries, EntryKind, InputFile};
@@ -103,12 +103,13 @@ fn installed(declared: &[Capability], budgets: Option<BudgetSetup>) -> Match {
 #[test]
 fn a_match_without_scripts_installs_no_host_or_ai_and_the_core_its_actions_and_players() {
     let all = [Stats, Combat, Navigation, Projectiles, Abilities, Orders];
-    let limits = ScriptLimits {
+    let limits = ScriptLimits::new(ScriptLimitsData {
         per_call: NonZeroU64::MIN,
         player: 1,
         think: 1,
         mode: 1,
-    };
+    })
+    .unwrap();
     let scripts = BudgetSetup { limits, players: 1 };
     let mut scripted = installed(&all, Some(scripts));
     let client = installed(&all, None);
@@ -154,12 +155,13 @@ fn every_pair_of_capabilities_with_only_what_they_need_orders_every_pair_of_thei
     // each need. Production and navigation alone are such a pair: production's builds and
     // gathers, which navigation brings, order against the actions' steps with no stats to order
     // through. The matches build on every core (02-engine-core.md, A sweep runs on every core).
-    let limits = ScriptLimits {
+    let limits = ScriptLimits::new(ScriptLimitsData {
         per_call: NonZeroU64::MIN,
         player: 1,
         think: 1,
         mode: 1,
-    };
+    })
+    .unwrap();
     let scripts = BudgetSetup { limits, players: 1 };
     let built: Vec<Capability> = Capability::ALL
         .into_iter()

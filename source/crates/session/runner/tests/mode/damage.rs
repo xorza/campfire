@@ -245,11 +245,12 @@ fn calc_heal(ctx, h) {
 "#;
     // A mode budget of 30 operations, a call's most, which the five calls of `calc_damage` and
     // `calc_heal` below would spend were they drawn from it.
-    let limits = ScriptLimits {
+    let limits = ScriptLimits::new(ScriptLimitsData {
         per_call: NonZeroU64::new(30).unwrap(),
         mode: 30,
-        ..ScriptLimits::ROOMY
-    };
+        ..ScriptLimits::ROOMY.into()
+    })
+    .unwrap();
     let mut set = mode_packages(script);
     set.edit(UNITS, Edit::Append(&stat_type("dummy", &[])));
     let mut game = started(&set, limits).unwrap();

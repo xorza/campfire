@@ -23,7 +23,7 @@ use campfire_progression::{Experience, Points, TrackSet};
 use campfire_runner::MatchBuild;
 use campfire_script::{
     ApiError, BudgetOf, CallError, FailureKind, ListPlace, ParamProblem, ScriptBudgets,
-    ScriptFailures, ScriptLimits, ScriptRole, StateValue,
+    ScriptFailures, ScriptLimits, ScriptLimitsData, ScriptRole, StateValue,
 };
 use campfire_sim::{
     Capability, EntityIndex, IdAllocator, PlayerSlotEvent, PlayerSlotEventKind, SimComponent,
@@ -318,12 +318,12 @@ fn map() -> MapData {
 /// The match of `tree` for 3 players, two on team `a` and one on `b`, its scripts within
 /// `limits`, before its start, of the defaults of its options and no player slot's pick.
 fn installed(tree: &PackageTree, limits: ScriptLimits) -> Match {
-    let ScriptLimits {
+    let ScriptLimitsData {
         per_call,
         player,
         think,
         mode,
-    } = limits;
+    } = limits.into();
     let limits =
         format!("{{ per_call = {per_call}, player = {player}, think = {think}, mode = {mode} }}");
     let mut tree = tree.clone();

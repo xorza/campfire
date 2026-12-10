@@ -65,7 +65,7 @@ impl Module for Scripts {
         });
         d.non_send::<ScriptHost>(|world, role| {
             let setup = role.budgets()?;
-            let mut host = ScriptHost::new(setup.limits.per_call);
+            let mut host = ScriptHost::new(setup.limits.per_call());
             world.non_send::<Ctx>().tag(&mut host);
             Some(host)
         });

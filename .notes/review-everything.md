@@ -7124,39 +7124,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 79: Script limits are built checked
-
-Area: The script host and the declarations. Removes: R2, R4.
-
-Files: `capabilities/core/script/src/scripts/script_limits.rs`,
-`capabilities/core/script/src/scripts/script_budgets.rs`, `capabilities/core/script/src/lib.rs`,
-`capabilities/core/units/src/scripts.rs`, `session/package/src/mode_packages/mode_base.rs`,
-`session/host/src/server/bot_driver.rs`, `apps/import/src/zero_hour/rules_package/mod.rs`,
-`test/harness/src/bench/match_build.rs`, the test files of the second item
-Needs: nothing
-It makes "each budget holds a whole call" true of every `ScriptLimits`, for the importer and the tests as for a
-manifest; it touches no file of the two batches before it.
-- [ ] `capabilities/core/script/src/scripts/script_limits.rs:13-22,30-33,36-86,96-101`. The four fields are public and
-  the rule its doc states is checked by the hand-written `Deserialize` alone, so a literal builds limits whose budget
-  cannot hold a call its limit allows, which the doc says no limits do. Target: `ScriptLimits`, `ScriptLimitsData` and
-  `LimitsError` as DATA gives them, `ROOMY` a `const` through `new`, `capabilities/core/script/src/lib.rs` exporting the
-  two new names. Test: a unit test in the file: `new` of `per_call` 10 with `player` 10, `think` 10, `mode` 10 is `Ok`,
-  and with each budget at 9 in turn is `Err(LimitsError::BudgetUnderCall)`, three cases;
-  `test/test-packages/tests/mode_package/data.rs:264,273` hold unchanged.
-- [ ] `apps/import/src/zero_hour/rules_package/mod.rs:171`, `session/runner/tests/mode/damage.rs:248`,
-  `session/runner/tests/mode/rules_scripts.rs:122`, `session/runner/tests/mode/budgets.rs:23,62,115,205`,
-  `capabilities/capabilities/src/release/tests/mod.rs:106,157`,
-  `capabilities/capabilities/tests/abilities/timing.rs:636`, `capabilities/capabilities/tests/orders/mod.rs:1185`,
-  `session/runner/tests/mode/mod.rs:321`. One production literal and ten test literals build the limits field by field,
-  and one test destructures them. Target: each is `ScriptLimits::new(ScriptLimitsData { … })` with `expect` or `unwrap`,
-  a literal that had `..ScriptLimits::ROOMY` has `..ScriptLimits::ROOMY.into()`, and the destructuring reads
-  `ScriptLimitsData::from(limits)`; the readers at `capabilities/core/script/src/scripts/script_budgets.rs:26-36`,
-  `capabilities/core/units/src/scripts.rs:68`, `session/package/src/mode_packages/mode_base.rs:59`,
-  `session/host/src/server/bot_driver.rs:55`, `test/harness/src/bench/match_build.rs:27`,
-  `capabilities/capabilities/tests/abilities/casts.rs:733` and
-  `capabilities/capabilities/tests/abilities/timing.rs:637,686,695` call the accessors. Test: none new; every literal
-  holds whole calls today, so each `unwrap` passes.
-
 ## Batch 80: A match's host is made by its ctx
 
 Area: The script host and the declarations. Removes: R7, R8.

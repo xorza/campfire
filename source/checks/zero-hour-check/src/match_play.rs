@@ -280,7 +280,7 @@ impl<'p> MatchPlay<'p> {
     pub(crate) fn new(mut fixed: FixedMatch, packages: &'p ModePackages, tools: PlayTools) -> Self {
         let world = fixed.game_mut();
         let setup = world.resource::<MatchFacts>().role.budgets();
-        let think_limit = setup.expect("a check's match runs scripts").limits.think;
+        let think_limit = setup.expect("a check's match runs scripts").limits.think();
         let bots = TickBots::new(world, think_limit);
         let books = packages.load_books();
         let PlayTools { probe, record } = tools;

@@ -52,7 +52,7 @@ impl BotDriver {
         } = bots;
         let rate = *world.resource::<MatchRate>();
         let setup = world.resource::<MatchFacts>().role.budgets();
-        let think_limit = setup.expect("a server's match runs scripts").limits.think;
+        let think_limit = setup.expect("a server's match runs scripts").limits.think();
         let planned = Self::planned(player_slots, world.resource::<Session>().log(), next, rate);
         let mut bots = TickBots::new(world, think_limit);
         for bot in planned {

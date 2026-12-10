@@ -25,7 +25,9 @@ use campfire_navigation::{
 use campfire_orders::*;
 use campfire_players::{CommandedUnits, OrderUnits, OutOfPlay, Players, PlayersWorld, Selecting};
 use campfire_production::Production;
-use campfire_script::{ApiError, CapabilityRefusal, FailureKind, ScriptFailures, ScriptLimits};
+use campfire_script::{
+    ApiError, CapabilityRefusal, FailureKind, ScriptFailures, ScriptLimits, ScriptLimitsData,
+};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{
     Addressee, Capability, Command, IdAllocator, Position, SimComponent, SimTick, StableId,
@@ -1182,12 +1184,13 @@ fn an_ai_needs_think_and_orders_its_unit_but_changes_nothing() {
 fn a_unit_that_finds_the_think_budget_spent_goes_first_next_tick() {
     // A budget of 1500 operations: a spinning call runs its 1000 and fails, which leaves 500; the
     // next is ended past those 500, so its unit stays due.
-    let limits = ScriptLimits {
+    let limits = ScriptLimits::new(ScriptLimitsData {
         per_call: NonZeroU64::new(1000).unwrap(),
         player: 1000,
         think: 1500,
         mode: 100_000,
-    };
+    })
+    .unwrap();
     let mut game = orders_match_with(Paths::default(), limits);
     let spinner = Orders::ai_type(&mut game, &[], &[], None);
     // 1 ms is 0.03 ticks, up to 1: both think in every tick.

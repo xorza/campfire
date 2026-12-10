@@ -64,7 +64,7 @@ pub use crate::scripts::script_facts::{
 };
 pub use crate::scripts::script_failures::{FailureText, ScriptFailure, ScriptFailures};
 pub use crate::scripts::script_lasting::ScriptLasting;
-pub use crate::scripts::script_limits::ScriptLimits;
+pub use crate::scripts::script_limits::{LimitsError, ScriptLimits, ScriptLimitsData};
 pub use crate::scripts::script_position::ScriptPosition;
 pub use crate::scripts::script_role::{ParamScope, ScriptRole};
 pub use crate::scripts::script_text::ScriptText;

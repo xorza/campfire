@@ -718,7 +718,7 @@ fn a_failed_script_changes_nothing_and_fails_the_same_way_everywhere() {
                 assert_eq!(Abilities::failed_calls(&mut game), [failed], "{script}");
                 let mut budgets = game.resource_mut::<ScriptBudgets>();
                 spent.push(
-                    ScriptLimits::ROOMY.player
+                    ScriptLimits::ROOMY.player()
                         - budgets.get_mut(BudgetOf::Player(PlayerSlot::new(0))).left(),
                 );
             } else {
@@ -732,7 +732,7 @@ fn a_failed_script_changes_nothing_and_fails_the_same_way_everywhere() {
         assert_eq!(hashes[0], hashes[1], "{script}");
         if script == spin {
             // The call ran exactly its limit of operations.
-            assert_eq!(spent, [ScriptLimits::ROOMY.per_call.get()]);
+            assert_eq!(spent, [ScriptLimits::ROOMY.per_call().get()]);
         }
     }
 }

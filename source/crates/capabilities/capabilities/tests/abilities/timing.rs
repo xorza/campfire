@@ -25,7 +25,7 @@ use campfire_players::PlayersWorld;
 use campfire_progression::{Experience, TrackBook, TrackSet};
 use campfire_script::FailureKind;
 use campfire_script::internals::FailedCall;
-use campfire_script::{BudgetOf, CapabilityRefusal, ScriptBudgets, ScriptLimits};
+use campfire_script::{BudgetOf, CapabilityRefusal, ScriptBudgets, ScriptLimits, ScriptLimitsData};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, DueIndex, Position, SimComponent, SimRng, SimWorld, StableId};
 use campfire_stats::{ModifierData, Modifiers, Pools, Stats};
@@ -797,10 +797,11 @@ fn a_cast_draws_from_its_casters_player_budget() {
     // does alone.
     let mut left = Vec::new();
     for spins in [true, false] {
-        let limits = ScriptLimits {
-            player: ScriptLimits::ROOMY.per_call.get(),
-            ..ScriptLimits::ROOMY
-        };
+        let limits = ScriptLimits::new(ScriptLimitsData {
+            player: ScriptLimits::ROOMY.per_call().get(),
+            ..ScriptLimits::ROOMY.into()
+        })
+        .unwrap();
         let declared = [Capability::Stats, Capability::Combat, Capability::Abilities];
         let mut game = Abilities::match_of(limits, &declared);
         let data = ActionData {
@@ -847,7 +848,7 @@ fn a_cast_draws_from_its_casters_player_budget() {
         let spent = if spins {
             0
         } else {
-            ScriptLimits::ROOMY.per_call.get()
+            ScriptLimits::ROOMY.per_call().get()
         };
         assert_eq!(
             budgets.get_mut(BudgetOf::Player(PlayerSlot::new(0))).left(),
@@ -856,7 +857,7 @@ fn a_cast_draws_from_its_casters_player_budget() {
         left.push(budgets.get_mut(BudgetOf::Player(PlayerSlot::new(1))).left());
     }
     assert_eq!(left[0], left[1]);
-    assert!(left[0] < ScriptLimits::ROOMY.per_call.get());
+    assert!(left[0] < ScriptLimits::ROOMY.per_call().get());
 }
 
 #[test]
