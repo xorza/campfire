@@ -1,6 +1,5 @@
-use std::collections::BTreeMap;
-
 use bevy::ecs::entity::Entity;
+use bevy::ecs::resource::Resource;
 use bevy::math::{Affine3A, Quat, Vec3};
 use bevy::transform::components::Transform;
 use campfire_client_files::{DeathFall, FallStage};
@@ -14,7 +13,7 @@ use crate::view::float_num::FloatNum;
 /// falls as a wreck): each drawing torn off its unit as its death started, falling at its type's
 /// share of the effects' gravity, rolling or spiralling, which plays its hit as it meets the drawn
 /// ground and its blow-up its delay after, then goes.
-#[derive(Debug, Default)]
+#[derive(Resource, Debug, Default)]
 pub(crate) struct FallRun {
     falls: Vec<Falling>,
 }
@@ -172,19 +171,19 @@ impl FallRun {
         FallStart::Falls(&play.start)
     }
 
-    /// Steps each falling drawing `step` seconds by its type's play of `plays`, which holds every
-    /// type that falls, at `gravity` times its share, over a ground of `ground`'s heights; each hit
-    /// and each blow-up into `events`, the blown up let go.
-    pub(crate) fn step(
+    /// Steps each falling drawing `step` seconds by its type's play, as `play_of` gives it for
+    /// every type that falls, at `gravity` times its share, over a ground of `ground`'s heights;
+    /// each hit and each blow-up into `events`, the blown up let go.
+    pub(crate) fn step<'p>(
         &mut self,
         step: f32,
         gravity: f32,
-        plays: &BTreeMap<UnitType, FallPlay>,
+        play_of: &impl Fn(UnitType) -> &'p FallPlay,
         ground: &impl Fn(f32, f32) -> f32,
         events: &mut Vec<FallEvent>,
     ) {
         self.falls.retain_mut(|fall| {
-            let play = &plays[&fall.unit_type];
+            let play = play_of(fall.unit_type);
             let stepped = fall.step(step, gravity, play, ground(fall.at.x, fall.at.z));
             let (root, unit_type) = (fall.root, fall.unit_type);
             let at = fall.transform().compute_affine();

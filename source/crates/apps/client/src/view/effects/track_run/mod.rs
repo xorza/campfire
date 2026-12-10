@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use bevy::ecs::entity::Entity;
+use bevy::ecs::resource::Resource;
 use bevy::math::Vec3;
 use campfire_client_files::TrackMarks;
 
@@ -10,7 +11,7 @@ use crate::view::effects::particle_quads::GroupQuads;
 /// The tracks the match's treads lay (02-engine-core.md, A tread lays track marks): each a strip of
 /// edges its drawing left behind it as it moved, laid, faded and dropped as the effects file's
 /// marks say, as `W3DTerrainTracks` lays them, and the quads of each of their textures' groups.
-#[derive(Debug)]
+#[derive(Resource, Debug)]
 pub(crate) struct TrackRun {
     marks: TrackMarks,
     tracks: Vec<Track>,

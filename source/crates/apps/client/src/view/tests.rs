@@ -10,7 +10,7 @@ use bevy::ecs::world::World;
 use bevy::math::Vec3A;
 use bevy::time::TimeUpdateStrategy;
 use bevy::world_serialization::{WorldAsset, WorldAssetRoot};
-use campfire_actions::ShotDamage;
+use campfire_actions::{ActionSlots, ShotDamage, SlotKind};
 use campfire_areas::{AreaSpec, Areas};
 use campfire_capabilities::internals::AreasFixtures;
 use campfire_client_files::{
@@ -109,8 +109,19 @@ fn a_drawing_follows_its_units_clock_and_goes_with_it() {
             Unpredicted,
         ))
         .id();
+    // The received unit holds two slots, and the client's own none.
+    let weapon = |at| (ActionId::new(at), SlotKind::new(0), Some(Rank::FIRST));
+    let slots = ActionSlots::new([weapon(0), weapon(1)]);
+    let times = SlotTimes::ready(&slots);
+    app.world_mut().entity_mut(received).insert((slots, times));
     app.update();
     let world = app.world();
+    // A drawing of a unit of slots is spawned with its sight of the unit's shots, of no shot
+    // yet, and one of a unit of none holds none.
+    let sight = |unit| world.get::<FireSeen>(root(world, unit).0);
+    assert!(sight(predicted).is_none());
+    let seen = sight(received).unwrap();
+    assert_eq!([seen.fired(0), seen.fired(1), seen.fired(2)], [None; 3]);
     // The client's own unit wears its own color, the received one its team's.
     let palette = world.resource::<Palette>();
     assert_eq!(figure(world, predicted).0, palette.own);

@@ -2,6 +2,7 @@ use std::f32::consts::TAU;
 
 use bevy::asset::AssetPath;
 use bevy::ecs::entity::Entity;
+use bevy::ecs::resource::Resource;
 use bevy::gltf::GltfAssetLabel;
 use bevy::math::{Affine3A, EulerRot, Quat, Vec3};
 use bevy::transform::components::Transform;
@@ -17,7 +18,7 @@ use crate::view::view_dice::ViewDice;
 /// gravity, landing on the drawn ground, resting, sinking and gone (02-engine-core.md, Wrecks move
 /// by the client's step); and the client's own random sequence its throws draw from, as nothing of
 /// them is state.
-#[derive(Debug)]
+#[derive(Resource, Debug)]
 pub(crate) struct WreckRun {
     pieces: Vec<WreckPiece>,
     rng: ViewDice,

@@ -5,6 +5,7 @@ use bevy::asset::{Assets, Handle};
 use bevy::camera::ClearColor;
 use bevy::camera::visibility::Visibility;
 use bevy::color::Color;
+use bevy::ecs::bundle::Bundle;
 use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
@@ -14,7 +15,7 @@ use bevy::ecs::observer::On;
 use bevy::ecs::query::{Added, Allow, Changed, Has, Or, With, Without};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::{IntoScheduleConfigs, SystemSet};
-use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
+use bevy::ecs::system::{Commands, EntityCommands, Local, Query, Res, ResMut, Single};
 use bevy::light::DirectionalLight;
 use bevy::math::{Quat, Vec3};
 use bevy::mesh::{Mesh, Mesh3d, Meshable};
@@ -23,7 +24,7 @@ use bevy::shape::{Capsule3d, Cuboid, Plane3d, Sphere};
 use bevy::time::{Fixed, Time};
 use bevy::transform::components::Transform;
 use bevy::window::Window;
-use campfire_actions::ActionProgress;
+use campfire_actions::{ActionProgress, SlotTimes};
 use campfire_host::{JoinState, ReceivedTick};
 use campfire_mode::{MatchEnd, MatchResult};
 use campfire_projectiles::Projectile;
@@ -35,6 +36,7 @@ use crate::engine_text::{EngineMessage, EngineText};
 use crate::view::client_data::ClientLoad;
 use crate::view::drawing::{Drawing, DrawingOf, Drawn, Undrawn};
 use crate::view::effects::chassis_run::Tilts;
+use crate::view::fire_seen::FireSeen;
 use crate::view::float_num::FloatNum;
 use crate::view::footing::Footing;
 use crate::view::ghost::{Ghost, LeavesGhost};
@@ -58,6 +60,7 @@ pub(crate) mod clip_clock;
 pub(crate) mod drawing;
 pub(crate) mod effects;
 pub(crate) mod file_material;
+pub(crate) mod fire_seen;
 pub(crate) mod float_num;
 pub(crate) mod fog;
 pub(crate) mod footing;
@@ -82,7 +85,6 @@ pub(crate) mod scene_lights;
 pub(crate) mod shot_dress;
 pub(crate) mod shot_frame;
 pub(crate) mod shot_stand_ins;
-pub(crate) mod slot_shots;
 pub(crate) mod sounds;
 pub(crate) mod tag_marks;
 pub(crate) mod terrain_image;
@@ -170,6 +172,7 @@ type NewUnits<'w, 's> = Query<
         &'static UnitType,
         Option<&'static Variation>,
         Option<&'static Facing>,
+        Option<&'static SlotTimes>,
     ),
     (
         With<BodyUnit>,
@@ -349,6 +352,7 @@ impl ViewPlugin {
             &unit_type,
             variation,
             facing,
+            times,
         ) in &units
         {
             let at = ground(position, heights);
@@ -361,12 +365,13 @@ impl ViewPlugin {
                         point: at,
                         yaw: 0.0,
                     };
-                    commands.spawn((
+                    let root = (
                         DrawingOf(unit),
                         Transform::from_translation(at),
                         Visibility::default(),
                         Glide::rest(spot, Follows::of(received), time.elapsed()),
-                    ));
+                    );
+                    Self::spawn_root(&mut commands, root, times);
                     continue;
                 }
                 // Its states pick and spawn its models.
@@ -376,7 +381,7 @@ impl ViewPlugin {
                         yaw: yaw(facing),
                     };
                     let shape = UnitShape::of(ShapeKind::of(avatar, walks), body, draws.top());
-                    let mut drawing = commands.spawn((
+                    let root = (
                         DrawingOf(unit),
                         Turns,
                         Transform::from_translation(at)
@@ -385,7 +390,8 @@ impl ViewPlugin {
                         Glide::rest(spot, Follows::of(received), time.elapsed()),
                         shape,
                         LookStates::new(unit_type, variation, draws, unit.to_bits()),
-                    ));
+                    );
+                    let mut drawing = Self::spawn_root(&mut commands, root, times);
                     if !walks {
                         drawing.insert(LeavesGhost);
                     }
@@ -422,23 +428,35 @@ impl ViewPlugin {
                 transform,
             } = look.pose(shape, Condition::of(dead), &palette.dead);
             commands.entity(figure).insert((material, transform));
-            commands
-                .spawn((
-                    DrawingOf(unit),
-                    Transform::from_translation(at),
-                    Visibility::default(),
-                    Glide::rest(
-                        Spot {
-                            point: at,
-                            yaw: 0.0,
-                        },
-                        Follows::of(received),
-                        time.elapsed(),
-                    ),
-                    look,
-                    shape,
-                ))
-                .add_child(figure);
+            let root = (
+                DrawingOf(unit),
+                Transform::from_translation(at),
+                Visibility::default(),
+                Glide::rest(
+                    Spot {
+                        point: at,
+                        yaw: 0.0,
+                    },
+                    Follows::of(received),
+                    time.elapsed(),
+                ),
+                look,
+                shape,
+            );
+            Self::spawn_root(&mut commands, root, times).add_child(figure);
+        }
+    }
+
+    /// Spawns the root of a drawing of `parts`, whole: with its sight of its unit's shots, of a
+    /// unit of slots, at `times`, so nothing gives it one later.
+    fn spawn_root<'a>(
+        commands: &'a mut Commands<'_, '_>,
+        parts: impl Bundle,
+        times: Option<&SlotTimes>,
+    ) -> EntityCommands<'a> {
+        match times {
+            Some(times) => commands.spawn((parts, FireSeen::new(times))),
+            None => commands.spawn(parts),
         }
     }
 

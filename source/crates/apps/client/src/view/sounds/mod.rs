@@ -35,9 +35,8 @@ use crate::own_player::OwnPlayer;
 use crate::selection::{Selection, SelectionSystems, SelectionVoice};
 use crate::view::ViewSystems;
 use crate::view::client_data::ClientLoad;
-use crate::view::effects::MatchEffects;
 use crate::view::effects::effect_book::{EffectBook, SoundId};
-use crate::view::effects::particle_run::{HeardAt, SoundSource};
+use crate::view::effects::particle_run::{HeardAt, ParticleRun, SoundSource};
 use crate::view::ground_heights::GroundHeights;
 use crate::view::package_source::PackageAssets;
 use crate::view::view_dice::ViewDice;
@@ -163,7 +162,14 @@ impl Plugin for SoundsPlugin {
             Update,
             (
                 Self::listen,
-                (Self::voice, Self::play, Self::mix, Self::music)
+                // A mode of no effects holds no sound of theirs: its looks name none, and it plays
+                // its music alone.
+                (
+                    (Self::voice, Self::play, Self::mix)
+                        .chain()
+                        .run_if(resource_exists::<EffectBook>),
+                    Self::music,
+                )
                     .chain()
                     .run_if(resource_exists::<MatchSounds>),
             )
@@ -180,12 +186,12 @@ impl SoundsPlugin {
     /// music the mode lacks, which plays no music.
     fn load(
         (load, packages): (Res<'_, ClientLoad>, Res<'_, ClientPackages>),
-        effects: Option<Res<'_, MatchEffects>>,
+        book: Option<Res<'_, EffectBook>>,
         origins: Res<'_, TypeOriginBook>,
         assets: Res<'_, AssetServer>,
         mut commands: Commands<'_, '_>,
     ) {
-        let book = effects.as_deref().map(|effects| &effects.book);
+        let book = book.as_deref();
         let path = |path| mode_audio(&assets, path);
         let sounds = book.map_or(&[][..], EffectBook::sounds);
         let files = sounds
@@ -275,19 +281,16 @@ impl SoundsPlugin {
 
     /// Asks each voice of the frame: each voice the player's pick and orders ask of the
     /// selection, of its first unit of one, and the created voice of each unit of the player's
-    /// that a producer made; none in a mode of no effects, whose looks name no sound.
+    /// that a producer made.
     fn voice(
         own: OwnPlayer<'_, '_>,
         (selection, index): (Res<'_, Selection>, Res<'_, EntityIndex>),
         units: Query<'_, '_, (&UnitType, &GlobalTransform, &Team), Allow<Unpredicted>>,
         made: TrainedUnits<'_, '_>,
         mut asked: MessageReader<'_, '_, SelectionVoice>,
-        effects: Option<ResMut<'_, MatchEffects>>,
+        mut run: ResMut<'_, ParticleRun>,
         sounds: Res<'_, MatchSounds>,
     ) {
-        let Some(mut effects) = effects else {
-            return;
-        };
         let own_slot = own.player_slot();
         let mut ask = |voice: SelectionVoice| {
             let first = selection.get().iter().find_map(|&unit| {
@@ -297,7 +300,7 @@ impl SoundsPlugin {
                 Some((sound, place.translation(), team))
             });
             if let Some((sound, at, team)) = first {
-                effects.run.hear(HeardAt {
+                run.hear(HeardAt {
                     sound,
                     at,
                     source: Some(SoundSource {
@@ -317,7 +320,7 @@ impl SoundsPlugin {
             }
             let voices = sounds.voices.get(unit_type.index());
             if let Some(sound) = voices.and_then(|voices| voices.created) {
-                effects.run.hear(HeardAt {
+                run.hear(HeardAt {
                     sound,
                     at: place.translation(),
                     source: Some(SoundSource {
@@ -334,16 +337,12 @@ impl SoundsPlugin {
     /// an interrupting sound stopped in its place.
     fn play(
         own: OwnPlayer<'_, '_>,
-        effects: Option<ResMut<'_, MatchEffects>>,
+        (book, mut run): (Res<'_, EffectBook>, ResMut<'_, ParticleRun>),
         mut sounds: ResMut<'_, MatchSounds>,
         playing: Query<'_, '_, (Entity, &PlayingSound)>,
         mut commands: Commands<'_, '_>,
         mut live: Local<'_, Vec<LivePlay>>,
     ) {
-        let Some(mut effects) = effects else {
-            return;
-        };
-        let MatchEffects { book, run, .. } = &mut *effects;
         live.clear();
         live.extend(playing.iter().map(|(entity, play)| LivePlay {
             entity,
@@ -412,23 +411,16 @@ impl SoundsPlugin {
     /// listener and the zoom too, and stands a positional one's emitter in its direction from the
     /// listener.
     fn mix(
-        (effects, sounds, hearing): (
-            Option<Res<'_, MatchEffects>>,
-            Res<'_, MatchSounds>,
-            Res<'_, Hearing>,
-        ),
+        (book, sounds, hearing): (Res<'_, EffectBook>, Res<'_, MatchSounds>, Res<'_, Hearing>),
         mut flat: Query<'_, '_, (&PlayingSound, &mut AudioSink)>,
         mut positional: Query<'_, '_, (&PlayingSound, &mut SpatialAudioSink, &mut Transform)>,
     ) {
-        let Some(effects) = effects else {
-            return;
-        };
         let volumes = sounds.mix.volumes;
         for (play, mut sink) in &mut flat {
             sink.set_volume(Volume::Linear(play.volume * volumes.flat));
         }
         for (play, mut sink, mut transform) in &mut positional {
-            let (Some(at), Some(range)) = (play.at, effects.book.sound(play.sound).range) else {
+            let (Some(at), Some(range)) = (play.at, book.sound(play.sound).range) else {
                 continue;
             };
             let away = at - hearing.at;

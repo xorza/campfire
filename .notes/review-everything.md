@@ -7168,49 +7168,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 63: Effects as owned parts
-
-Area: The client's view. Removes: R2, R4, R6, R7, R9.
-
-Files: `apps/client/src/view/effects/`, `apps/client/src/view/slot_shots/`, which goes,
-`apps/client/src/view/look_states/mod.rs`, `apps/client/src/view/sounds/mod.rs`, `apps/client/src/view/mod.rs`,
-`apps/client/src/view/shot_stand_ins/mod.rs`, `docs/design/02-engine-core.md`
-Needs: Batch 62 (Scene names resolved once)
-Makes each run schedulable and testable apart and gives a shot one tick; before the particle batch, which changes the
-run and the meshes this batch separates.
-- [ ] `apps/client/src/view/effects/mod.rs:76-96,127-129,348,449,568,622,645,746,854`,
-  `apps/client/src/view/sounds/mod.rs:284,336,410`. One resource of 16 fields holds nine runs, twelve systems take it
-  as `Option<ResMut>` and return on none, against 02-engine-core.md, *A client module list*, and the deaths under way
-  live in a system's `Local`. Target: the resources of DATA, `EffectSystems`, `EffectSteps`, `DeathsUnderWay`; the
-  revive pass of `play_deaths` becomes `EffectsPlugin::redraw_revived`, outside the set, and `SeenDeaths` is dropped
-  unplayed by a system `run_if(not(resource_exists::<EffectBook>))`; the sounds' `voice`, `play` and `mix` join a set
-  with the same condition; `apps/client/src/view/effects/death_keeps.rs` takes `ResMut<EffectPlays>` and orders by
-  `EffectSystems::Load`. Test: an app with no effects file runs a frame with a seen death and a seen shot: no panic,
-  `SeenDeaths` empty, the flash shown.
-- [ ] `apps/client/src/view/effects/mod.rs:622-640,710-712`. **(suspected)** A follower is dropped only when its
-  root goes, so each system an effect attached to a unit stays listed after it ended, and the list `follow` walks
-  each frame grows by every shot of a weapon whose fire attaches one. First step, the test: a root that plays a list
-  of one attached system of 2 steps 100 times, 3 steps apart, holds 100 followers today and at most 1 after. Target:
-  `ParticleRun::place -> Placed`, `DrawingFollows`.
-- [ ] `apps/client/src/view/effects/fire_seen/mod.rs:36-40,153-166`,
-  `apps/client/src/view/slot_shots/mod.rs:14-18,52-67`. Two detectors hold a slot's last ready tick with different
-  rules, so after a rollback the effect and the `Firing` phase of one shot can name different ticks, and `FireSeen` is
-  inserted on a root a moment after its spawn. Target: `FireSeen` with `fired`, `SeenShots`, `FiredShot`,
-  `FireSeen::fire`, `AttackParts::slot(&FireSeen, ..)`; `draw_new` spawns it; 02-engine-core.md, *The client derives
-  an attack's phase* says the shot's tick is the one `A shot plays in its tick's first prediction` takes. Test: a
-  slot whose ready tick rises in tick 10 under `Sight::Plays` gives one `ShotSeen` and `fired(0) == Some(10)`; the
-  same rise moved to tick 11 under `Sight::Holds` gives no shot and leaves `fired(0) == Some(10)`; a root spawned for
-  a unit with two slots holds `FireSeen` in its spawn's archetype.
-- [ ] `apps/client/src/view/effects/effect_plays/mod.rs:22-31`. Ten `BTreeMap`s by type or action are searched a
-  shot, a death and a step, beside the dense tables the looks and voices use. Target: `EffectPlays`, `TypePlays`,
-  `ActionPlays`. Test: the present `effect_plays` tests through `of_type` and `of_action`; a type of another package
-  and an action past the table give none.
-- [ ] `apps/client/src/view/effects/mod.rs`. No test runs a system of the effects. Target:
-  `apps/client/src/view/effects/tests.rs`, new, a scripted frame on a book of two systems and one list: a seen shot
-  plays its fire list at its barrel's node and adds one follower; a death plays its start list, and its end list once
-  the unit is gone; a despawned projectile root ends its trail and plays its end list where it stood; after `draw` a
-  group of 3 particles holds a mesh of 12 vertices and 18 indices.
-
 ## Batch 64: Particles within the frame
 
 Area: The client's view. Removes: R5, R6, R8.
@@ -9511,6 +9468,26 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 62, the bench's id** (`apps/client/src/view/unit_models/bench.rs`). Built: `atomic/unit_models/redress`.
   Why: a case's id is `<kind>/<group>/<case>`, and its kinds are `atomic` and `integration`. It was built by the
   gate and not run.
+- **Batch 63, the shot's sight** (`apps/client/src/view/fire_seen/mod.rs`, `apps/client/src/view/effects/fire_plays.rs`,
+  `apps/client/src/view/look_states/slot_attack/mod.rs`). Built: `fire_seen` beside `effects`, not under it;
+  `DrawnShot { shot, root, at }` for `FiredShot`, its `at` the node its fire plays at; the system
+  `EffectsPlugin::fire` over `SeenShots::fire(impl FnMut(ShotSeen) -> Option<DrawnShot>)` for `FireSeen::fire`;
+  `AttackParts { seen: Option<&FireSeen>, picked: Tick, .. }` and `slot(&self, slot)`; `LookStates.picked`. A slot
+  strikes in the tick of its shot and at the first pick after it. Why: the rules test refuses `look_states` and
+  `effects` importing each other, and a type name two crates declare (`FiredShot` is combat's); batch 62 gave
+  `Dressed::barrel`, so a shot holds its node, not its model and barrel; a drawing of a unit of no slots holds no
+  sight; and a frame of two ticks showed a shot of its first tick before, which a strike in the shot's own tick
+  alone would lose.
+- **Batch 63, the effects' parts** (`apps/client/src/view/effects/`). Built: `SystemMove { Moved, Gone }` for
+  `Placed`; `WreckSpawns` a system param with `spawn`, and `play_moment` inlined; `Flight` holds its end's list, not
+  its type; the sight's systems and `SightSystems` are registered by `EffectsPlugin`, which fires what they see. Why:
+  `Placed` is geometry's name; a function of seven arguments for two calls; one lookup a projectile; a view with no
+  effects would see shots that nothing drains.
+- **Batch 63, the tests** (`apps/client/src/view/effects/tests.rs`). Built: three scripted frames on a book of three
+  systems and two lists: a shot, the end of its follower's system, a death's start and end, and a group's mesh; a
+  projectile's trail and end; a mode of no effects. The follower's bound is shown by one shot whose system ends, not
+  by 100 plays. Why: a list plays a system on its object or off it, so the place a fire plays at needs a second
+  system; one cycle shows the list empty again, which is the bound.
 
 ## Declined
 

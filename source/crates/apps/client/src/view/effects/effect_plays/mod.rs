@@ -1,10 +1,9 @@
-use std::collections::BTreeMap;
-
+use bevy::ecs::resource::Resource;
 use campfire_client_files::ClientUnits;
 use campfire_common::Ticks;
 use campfire_names::MatchNames;
 use campfire_units::TypeOriginBook;
-use campfire_values::{ActionId, PackageIndex, PackagePath, UnitType};
+use campfire_values::{ActionId, NameId, PackageIndex, PackagePath, UnitType};
 
 use crate::view::effects::chassis_run::ChassisPlay;
 use crate::view::effects::effect_book::{EffectBook, ListId, SoundId, SystemId};
@@ -14,21 +13,35 @@ use crate::view::float_num::FloatNum;
 
 /// What the match's unit types and actions play, of the mode's own package's looks, each name
 /// resolved once to the book's list or system (02-engine-core.md, An effect is the client's, from
-/// the state it holds): a type's death and its fall, its projectile's end and trail, its treads and
-/// its chassis; an action's fire and its hit; and the textures of the tracks, each once, by their
+/// the state it holds): each type's plays and each action's, dense by the type's and the action's
+/// place among the match's, as the looks are, and the textures of the tracks, each once, by their
 /// groups.
-#[derive(Debug, Default)]
+#[derive(Resource, Debug, Default)]
 pub(crate) struct EffectPlays {
-    pub(crate) deaths: BTreeMap<UnitType, DeathPlays>,
-    pub(crate) falls: BTreeMap<UnitType, FallPlay>,
-    pub(crate) treads: BTreeMap<UnitType, TreadPlay>,
-    pub(crate) chassis: BTreeMap<UnitType, ChassisPlay>,
-    pub(crate) track_textures: Vec<PackagePath>,
-    pub(crate) ends: BTreeMap<UnitType, ListId>,
-    pub(crate) trails: BTreeMap<UnitType, SystemId>,
-    pub(crate) fires: BTreeMap<ActionId, ListId>,
-    pub(crate) hits: BTreeMap<ActionId, ListId>,
-    pub(crate) fire_sounds: BTreeMap<ActionId, SoundId>,
+    types: Vec<Option<TypePlays>>,
+    actions: Vec<Option<ActionPlays>>,
+    track_textures: Vec<PackagePath>,
+}
+
+/// What a unit type plays: its death and its fall, its treads and its chassis, and its
+/// projectile's end and trail, each if its look gives one the book holds.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct TypePlays {
+    pub(crate) death: Option<DeathPlays>,
+    pub(crate) fall: Option<FallPlay>,
+    pub(crate) tread: Option<TreadPlay>,
+    pub(crate) chassis: Option<ChassisPlay>,
+    pub(crate) end: Option<ListId>,
+    pub(crate) trail: Option<SystemId>,
+}
+
+/// What an action plays: its fire and its hit, and its fire's sound, each if its look gives one
+/// the book holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ActionPlays {
+    pub(crate) fire: Option<ListId>,
+    pub(crate) hit: Option<ListId>,
+    pub(crate) fire_sound: Option<SoundId>,
 }
 
 /// The lists a type's death plays, of those the book holds: as its unit dies, at the middle of its
@@ -73,7 +86,7 @@ pub(crate) struct PlaySources<'a> {
 
 impl EffectPlays {
     /// The plays of `sources`' looks, of its types and its actions, in its book; a name the book
-    /// does not hold plays nothing.
+    /// does not hold plays nothing, and a type or an action that plays nothing holds none.
     pub(crate) fn of(sources: PlaySources<'_>) -> Self {
         let PlaySources {
             book,
@@ -104,18 +117,6 @@ impl EffectPlays {
                 ],
                 kept: None,
             };
-            if death != DeathPlays::default() {
-                plays.deaths.insert(unit_type, death);
-            }
-            if let Some(fall) = &look.death.fall {
-                plays.falls.insert(unit_type, FallPlay::of(fall, book));
-            }
-            if let Some(end) = list(&look.end) {
-                plays.ends.insert(unit_type, end);
-            }
-            if let Some(trail) = look.trail.as_ref().and_then(|name| book.id(name)) {
-                plays.trails.insert(unit_type, trail);
-            }
             let tread = TreadPlay {
                 systems: (look.tread.systems.iter())
                     .filter_map(|name| book.id(name))
@@ -135,32 +136,60 @@ impl EffectPlays {
                     }
                 }),
             };
-            if tread != TreadPlay::default() {
-                plays.treads.insert(unit_type, tread);
-            }
-            if let Some(chassis) = &look.chassis {
-                plays.chassis.insert(unit_type, ChassisPlay::of(chassis));
-            }
+            let of_type = TypePlays {
+                death: (death != DeathPlays::default()).then_some(death),
+                fall: (look.death.fall.as_ref()).map(|fall| FallPlay::of(fall, book)),
+                tread: (tread != TreadPlay::default()).then_some(tread),
+                chassis: look.chassis.as_ref().map(ChassisPlay::of),
+                end: list(&look.end),
+                trail: look.trail.as_ref().and_then(|name| book.id(name)),
+            };
+            Self::set(&mut plays.types, unit_type.index(), of_type);
         }
         for (name, look) in looks.actions() {
             let Some(action) = names.named::<ActionId>((PackageIndex::MODE, name.as_str())) else {
                 continue;
             };
-            if let Some(fire) = look.fire.as_ref().and_then(|name| book.list_id(name)) {
-                plays.fires.insert(action, fire);
-            }
-            if let Some(hit) = look.hit.as_ref().and_then(|name| book.list_id(name)) {
-                plays.hits.insert(action, hit);
-            }
-            if let Some(sound) = look
-                .fire_sound
-                .as_ref()
-                .and_then(|name| book.sound_id(name))
-            {
-                plays.fire_sounds.insert(action, sound);
-            }
+            let of_action = ActionPlays {
+                fire: look.fire.as_ref().and_then(|name| book.list_id(name)),
+                hit: look.hit.as_ref().and_then(|name| book.list_id(name)),
+                fire_sound: (look.fire_sound.as_ref()).and_then(|name| book.sound_id(name)),
+            };
+            Self::set(&mut plays.actions, action.index(), of_action);
         }
         plays
+    }
+
+    /// Puts `plays` at `at` of `table`, which grows to hold it; plays of nothing leave none.
+    fn set<P: Default + PartialEq>(table: &mut Vec<Option<P>>, at: usize, plays: P) {
+        if plays == P::default() {
+            return;
+        }
+        if table.len() <= at {
+            table.resize_with(at + 1, || None);
+        }
+        table[at] = Some(plays);
+    }
+
+    /// What `unit_type` plays; none for a type that plays nothing.
+    pub(crate) fn of_type(&self, unit_type: UnitType) -> Option<&TypePlays> {
+        self.types.get(unit_type.index())?.as_ref()
+    }
+
+    /// What `action` plays; none for an action that plays nothing.
+    pub(crate) fn of_action(&self, action: ActionId) -> Option<ActionPlays> {
+        *self.actions.get(action.index())?
+    }
+
+    /// Each type's death plays, to give each the ticks its type keeps its dead.
+    pub(crate) fn deaths_mut(&mut self) -> impl Iterator<Item = (UnitType, &mut DeathPlays)> {
+        let types = self.types.iter_mut().enumerate();
+        types.filter_map(|(at, plays)| Some((UnitType::at(at), plays.as_mut()?.death.as_mut()?)))
+    }
+
+    /// The textures of the tracks, each once, by their groups.
+    pub(crate) fn track_textures(&self) -> &[PackagePath] {
+        &self.track_textures
     }
 }
 

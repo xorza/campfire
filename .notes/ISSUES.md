@@ -6,6 +6,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Research
 
+- **Client effects.** A system an effect starts on its object, at its list's offset from its source or at a shot's barrel, stands at its drawing's root from its first frame on, as the follow of a drawing gives it the root's whole place.
 - **Geometry.** A box orders the distance to its corner by the distance's nearest root, so a point closer than a reach by under half a bit is at it, not closer, where a path's end to a circle's center and two circles order by squares (07-determinism-core.md, Exact where it fits); `BodyBox::approach` takes the nearest of its edges' and corners' distances, each rounded, as one measure.
 - **Import.** A model file's JSON is 41 % of its bytes, 127 of the install's 310 MiB: each accessor, node and material is written out, 76,143 of the 265,503 nodes with a rotation of identity ([Model meshes](../docs/research/model-meshes.md#the-zero-hour-import)).
 - **Items.** A consumable whose action channels has its channel cut as it resolves when the use is its item's last, read and not run: the cast completes into its channel, the use spent then empties the slot (`capabilities/abilities/src/casts.rs:458`, `capabilities/items/src/inventory.rs:250`), and an emptied slot ends what is under way from it, so the last use's channel never ticks and its `on_interrupt` runs at once.

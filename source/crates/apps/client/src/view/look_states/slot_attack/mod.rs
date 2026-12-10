@@ -5,32 +5,27 @@ use campfire_client_files::AttackPhase;
 use campfire_combat::ClipShots;
 use campfire_common::Tick;
 
+use crate::view::fire_seen::FireSeen;
 use crate::view::weapon_clips::WeaponClips;
 
-/// What a drawing keeps of its unit's slots between the frames that read them: each slot's ready
-/// tick as the client last saw it, and the tick the client saw it rise in, the tick of the slot's
-/// last shot, as no state the client holds says when a shot was (02-engine-core.md, The client
-/// derives an attack's phase).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct SlotShots {
-    ready: Vec<Tick>,
-    fired: Vec<Option<Tick>>,
-}
-
 /// What an attack's phase reads of a unit at the tick `now`: its progress and its slots, its
-/// slots' times and its clips' shots where its client holds them, and the weapons' clips.
+/// slots' times and its clips' shots where its client holds them, the shots its drawing saw,
+/// where it holds slots, the weapons' clips, and the tick its states were last picked at.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct AttackParts<'a> {
     pub(crate) progress: &'a ActionProgress,
     pub(crate) slots: &'a ActionSlots,
     pub(crate) times: Option<&'a SlotTimes>,
     pub(crate) clips: Option<&'a ClipShots>,
+    pub(crate) seen: Option<&'a FireSeen>,
     pub(crate) weapons: &'a WeaponClips,
+    pub(crate) picked: Tick,
     pub(crate) now: Tick,
 }
 
 /// What an attack's phase reads of one slot at the tick `now`: whether its unit attacks; whether
-/// it strikes, its attack under way or its shot in this tick; the end of its pre-attack no shot
+/// it strikes, its attack under way, or its shot in this tick or in one since its states were
+/// last picked, as a frame of several ticks shows a shot of each; the end of its pre-attack no shot
 /// spent; the tick it is ready again, where its client holds it; whether its weapon fires in
 /// clips and its clip is full, so its last shot emptied it; and the shots of its clip and those
 /// it fired since its clip was last full, where its client holds them.
@@ -46,35 +41,10 @@ pub(crate) struct SlotAttack {
     pub(crate) now: Tick,
 }
 
-impl SlotShots {
-    /// Takes the slots' ready ticks `ready` at `now`: a slot whose ready tick rose fired at `now`.
-    /// The first ticks it takes, or those of other slots, fired none.
-    pub(crate) fn see(&mut self, ready: impl ExactSizeIterator<Item = Tick>, now: Tick) {
-        if self.ready.len() != ready.len() {
-            self.ready.clear();
-            self.ready.extend(ready);
-            self.fired.clear();
-            self.fired.resize(self.ready.len(), None);
-            return;
-        }
-        let seen = self.ready.iter_mut().zip(&mut self.fired);
-        for ((held, fired), ready_at) in seen.zip(ready) {
-            if ready_at > *held {
-                *fired = Some(now);
-            }
-            *held = ready_at;
-        }
-    }
-
-    /// The tick the client last saw `slot` fire in; none before.
-    fn fired(&self, slot: u8) -> Option<Tick> {
-        self.fired.get(usize::from(slot)).copied().flatten()
-    }
-}
-
 impl AttackParts<'_> {
-    /// What the phase of `slot` reads of the unit, its shots `shots` seen.
-    pub(crate) fn slot(&self, shots: &SlotShots, slot: u8) -> SlotAttack {
+    /// What the phase of `slot` reads of the unit. Its shot's tick is the one its effect played
+    /// in (02-engine-core.md, A shot plays in its tick's first prediction).
+    pub(crate) fn slot(&self, slot: u8) -> SlotAttack {
         let under_way = matches!(
             self.progress.in_progress(),
             Some(InProgress::Attack { slot: of, .. }) if of == slot
@@ -94,9 +64,11 @@ impl AttackParts<'_> {
         let fired = action
             .zip(self.clips)
             .map_or(0, |(action, clips)| clips.fired(action));
+        let fired_at = self.seen.and_then(|seen| seen.fired(slot));
+        let shot = fired_at.is_some_and(|fired| fired > self.picked || fired == self.now);
         SlotAttack {
             attacking: self.progress.attack_target().is_some(),
-            striking: under_way || shots.fired(slot) == Some(self.now),
+            striking: under_way || shot,
             pre_attack_until: pre_attack.map(|pre| pre.done_at),
             ready_at: self
                 .times

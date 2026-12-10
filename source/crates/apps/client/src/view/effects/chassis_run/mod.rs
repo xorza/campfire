@@ -2,6 +2,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
+use bevy::ecs::resource::Resource;
 use bevy::math::{Quat, Vec3};
 use campfire_client_files::Chassis;
 
@@ -11,7 +12,7 @@ use crate::view::float_num::FloatNum;
 /// toward the ground under it and kicked by its drawing's change of velocity, each step of the
 /// effects file, as Zero Hour's `Drawable::calcPhysicsXformTreads` moves a tank's every frame
 /// (02-engine-core.md, A chassis follows the ground on springs).
-#[derive(Debug, Default)]
+#[derive(Resource, Debug, Default)]
 pub(crate) struct ChassisRun {
     sprung: Vec<Sprung>,
 }

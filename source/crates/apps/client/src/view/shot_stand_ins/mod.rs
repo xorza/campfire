@@ -18,7 +18,7 @@ use campfire_units::{Facing, MapBook};
 use campfire_values::UnitType;
 
 use crate::view::drawing::Drawing;
-use crate::view::effects::fire_seen::{FireSeen, ShotSeen};
+use crate::view::fire_seen::{FireSeen, ShotSeen};
 use crate::view::float_num::FloatNum;
 use crate::view::glide::{Glide, Spot};
 use crate::view::map_metric::Lifts;

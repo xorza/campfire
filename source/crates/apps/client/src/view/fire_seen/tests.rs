@@ -10,6 +10,7 @@ use crate::view::drawing::DrawingOf;
 struct Sighting {
     world: World,
     unit: Entity,
+    root: Entity,
     predicted: SystemId,
     received: SystemId,
 }
@@ -27,12 +28,15 @@ impl Sighting {
         if received {
             world.entity_mut(unit).insert(Unpredicted);
         }
-        world.spawn(DrawingOf(unit));
+        let root = world.spawn(DrawingOf(unit)).id();
+        let sight = FireSeen::new(world.get::<SlotTimes>(unit).unwrap());
+        world.entity_mut(root).insert(sight);
         let predicted = world.register_system(FireSeen::see_predicted);
         let received = world.register_system(FireSeen::see_received);
         Self {
             world,
             unit,
+            root,
             predicted,
             received,
         }
@@ -47,7 +51,12 @@ impl Sighting {
         Cooldowns::of(&mut times, None).cool_down(0, None, Tick::new(ready));
         self.world.run_system(self.predicted).unwrap();
         self.world.run_system(self.received).unwrap();
-        std::mem::take(&mut self.world.resource_mut::<SeenShots>().0)
+        std::mem::take(&mut self.world.resource_mut::<SeenShots>().seen)
+    }
+
+    /// The tick the drawing saw its slot's last shot in.
+    fn fired(&self) -> Option<Tick> {
+        self.world.get::<FireSeen>(self.root).unwrap().fired(0)
     }
 
     /// The shot of the slot's weapon at `tick`.
@@ -65,18 +74,72 @@ impl Sighting {
 fn a_predicted_shot_plays_in_its_ticks_first_prediction_alone() {
     let mut sighting = Sighting::new(false);
     let none = Vec::<ShotSeen>::new();
-    // The first sight holds the slot's time; a rise to 20 in tick 11 is a shot, of tick 11.
+    // Its drawing's sight holds the slot's time from its spawn; a rise to 20 in tick 11 is a
+    // shot, of tick 11, the tick its slot fired in; a slot the unit holds none of fired in none.
     assert_eq!(sighting.tick(TickRun::First, 10, 0), none);
+    assert_eq!(sighting.fired(), None);
     assert_eq!(sighting.tick(TickRun::First, 11, 20), [sighting.at(11)]);
+    assert_eq!(sighting.fired(), Some(Tick::new(11)));
+    let sight = sighting.world.get::<FireSeen>(sighting.root).unwrap();
+    assert_eq!(sight.fired(1), None);
     // A rollback restores the slot to 0 and replays the shot a tick later, ready at 21: the
-    // replay holds the rise and plays nothing, nor does the next tick predicted.
+    // replay holds the rise and plays nothing, nor does the next tick predicted, and the slot's
+    // shot stays of the tick its effect played in.
     assert_eq!(sighting.tick(TickRun::Replay, 11, 0), none);
     assert_eq!(sighting.tick(TickRun::Replay, 12, 21), none);
     assert_eq!(sighting.tick(TickRun::First, 13, 21), none);
+    assert_eq!(sighting.fired(), Some(Tick::new(11)));
     // A shot first predicted in a replay plays none; one in a tick first predicted plays.
     assert_eq!(sighting.tick(TickRun::Replay, 13, 40), none);
     assert_eq!(sighting.tick(TickRun::First, 14, 40), none);
     assert_eq!(sighting.tick(TickRun::First, 15, 50), [sighting.at(15)]);
+    assert_eq!(sighting.fired(), Some(Tick::new(15)));
+    // Slots that change in number start again: no shot, and none fired.
+    let two = ActionSlots::new([
+        (ActionId::new(0), SlotKind::new(0), Some(Rank::FIRST)),
+        (ActionId::new(1), SlotKind::new(0), Some(Rank::FIRST)),
+    ]);
+    let times = SlotTimes::ready(&two);
+    sighting
+        .world
+        .entity_mut(sighting.unit)
+        .insert((two, times));
+    assert_eq!(sighting.tick(TickRun::First, 16, 60), none);
+    assert_eq!(sighting.fired(), None);
+    assert_eq!(sighting.tick(TickRun::First, 17, 70), [sighting.at(17)]);
+    assert_eq!(sighting.fired(), Some(Tick::new(17)));
+}
+
+#[test]
+fn the_frames_fired_shots_are_those_seen_since_the_last_that_fire() {
+    let [unit, gone, root, node] = [1, 2, 3, 4].map(Entity::from_raw_u32).map(Option::unwrap);
+    let shot = |unit, tick| ShotSeen {
+        unit,
+        slot: 0,
+        action: ActionId::new(0),
+        tick: Tick::new(tick),
+    };
+    let mut shots = SeenShots::default();
+    shots
+        .seen
+        .extend([shot(unit, 10), shot(gone, 10), shot(unit, 11)]);
+    let fire = |shot: ShotSeen| {
+        (shot.unit == unit).then_some(DrawnShot {
+            shot,
+            root,
+            at: node,
+        })
+    };
+    shots.fire(fire);
+    let fired = |tick| DrawnShot {
+        shot: shot(unit, tick),
+        root,
+        at: node,
+    };
+    assert_eq!(shots.fired(), [fired(10), fired(11)]);
+    // The next frame's are its own: none seen, none fired.
+    shots.fire(fire);
+    assert_eq!(shots.fired(), []);
 }
 
 #[test]

@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use bevy::ecs::resource::Resource;
 use campfire_client_files::{Blend, EffectsFile, ListedSystem, ParticleSystem, SoundEvent};
 use campfire_common::DeclaredName;
 use campfire_values::PackagePath;
@@ -8,7 +9,7 @@ use campfire_values::PackagePath;
 /// its step and its cap, each system by its id, the systems it names and the group it draws in
 /// resolved once, as the file loads, each sound by its id, and each list by its id, each entry's
 /// system and each of its sounds resolved (02-engine-core.md, A sound is an effect).
-#[derive(Debug)]
+#[derive(Resource, Debug)]
 pub(crate) struct EffectBook {
     step: f32,
     cap: u32,

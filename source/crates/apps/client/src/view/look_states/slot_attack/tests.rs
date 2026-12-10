@@ -1,17 +1,42 @@
+use campfire_actions::SlotKind;
+use campfire_values::{ActionId, Rank};
+
 use super::*;
 
 #[test]
-fn a_slot_fired_in_the_tick_its_ready_tick_rose() {
-    let tick = Tick::new;
-    let mut shots = SlotShots::default();
-    // The first ticks fire none; slot 1's rise at tick 10 fires it then, and slot 0's fall none.
-    shots.see([tick(5), tick(8)].into_iter(), tick(9));
-    assert_eq!([shots.fired(0), shots.fired(1)], [None, None]);
-    shots.see([tick(4), tick(20)].into_iter(), tick(10));
-    assert_eq!([shots.fired(0), shots.fired(1)], [None, Some(tick(10))]);
-    // Ticks of other slots start again, of no shot; a slot past them fired none.
-    shots.see([tick(30)].into_iter(), tick(11));
-    assert_eq!([shots.fired(0), shots.fired(1)], [None, None]);
+fn a_slot_strikes_in_the_tick_of_its_shot_and_at_the_first_pick_after_it() {
+    let progress = ActionProgress::default();
+    let weapon = |at| (ActionId::new(at), SlotKind::new(0), Some(Rank::FIRST));
+    let slots = ActionSlots::new([weapon(0), weapon(1)]);
+    let weapons = WeaponClips::default();
+    // Slot 0 fired its last shot in tick 10, and slot 1 none.
+    let seen = FireSeen::firing([Some(Tick::new(10)), None]);
+    let striking = |seen: Option<&FireSeen>, slot: u8, picked: u64, now: u64| {
+        let parts = AttackParts {
+            progress: &progress,
+            slots: &slots,
+            times: None,
+            clips: None,
+            seen,
+            weapons: &weapons,
+            picked: Tick::new(picked),
+            now: Tick::new(now),
+        };
+        parts.slot(slot).striking
+    };
+    let fired = Some(&seen);
+    // In the tick of its shot it strikes, at its first pick and at one after it in that tick.
+    assert!(striking(fired, 0, 9, 10));
+    assert!(striking(fired, 0, 10, 10));
+    // A frame of two ticks picks at tick 11 a shot of tick 10, past its last pick at 9: it
+    // strikes, and at the next pick, its states picked at 10 or 11 since, no more.
+    assert!(striking(fired, 0, 9, 11));
+    assert!(!striking(fired, 0, 10, 11));
+    assert!(!striking(fired, 0, 11, 11));
+    // A slot of no shot, a slot its unit holds none of and a drawing of no sight strike none.
+    assert!(!striking(fired, 1, 9, 10));
+    assert!(!striking(fired, 2, 9, 10));
+    assert!(!striking(None, 0, 9, 10));
 }
 
 #[test]

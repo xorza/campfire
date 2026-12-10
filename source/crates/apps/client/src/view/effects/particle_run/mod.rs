@@ -1,6 +1,7 @@
 use std::f32::consts::{PI, TAU};
 use std::num::NonZeroUsize;
 
+use bevy::ecs::resource::Resource;
 use bevy::math::{Affine3A, Vec2, Vec3};
 use campfire_client_files::{
     AlphaKey, Blend, ColorKey, EmissionVelocity, EmissionVolume, ParticleSystem, Spread,
@@ -17,7 +18,7 @@ use crate::view::view_dice::ViewDice;
 /// (`ParticleSystem::update`, `Particle::update` and `Particle::draw` at a frame's time scale of 1,
 /// as GeneralsX gives them). Each slot of a system or a particle is reused once its own goes; a
 /// step allocates nothing once the slots grew to the most alive at once.
-#[derive(Debug)]
+#[derive(Resource, Debug)]
 pub(crate) struct ParticleRun {
     rng: ViewDice,
     systems: Vec<SystemSlot>,
@@ -52,6 +53,13 @@ pub(crate) struct HeardAt {
 pub(crate) struct SoundSource {
     pub(crate) owner: Option<PlayerSlot>,
     pub(crate) team: Team,
+}
+
+/// What became of a system asked to move: it moved, or it ended before and is gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SystemMove {
+    Moved,
+    Gone,
 }
 
 /// A started system, by its slot and the slot's generation, which a later system of the slot
@@ -277,12 +285,14 @@ impl ParticleRun {
         self.key(slot)
     }
 
-    /// Moves the system of `key`, if it is still alive, to `placement`, as a system on an
-    /// object follows it.
-    pub(crate) fn place(&mut self, key: SystemKey, placement: Affine3A) {
-        if let Some(system) = self.live_mut(key) {
-            system.placement = placement;
-        }
+    /// Moves the system of `key` to `placement`, as a system on an object follows it; a system
+    /// that ended since is gone, so what follows it lets it go.
+    pub(crate) fn place(&mut self, key: SystemKey, placement: Affine3A) -> SystemMove {
+        let Some(system) = self.live_mut(key) else {
+            return SystemMove::Gone;
+        };
+        system.placement = placement;
+        SystemMove::Moved
     }
 
     /// Stops the system of `key` from emitting, and its slave, if it is still alive; its

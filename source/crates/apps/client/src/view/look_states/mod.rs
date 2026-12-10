@@ -25,14 +25,15 @@ use campfire_units::{Dead, Destination, Life, Variation};
 use campfire_values::{ActionId, Team, UnitTags, UnitType};
 
 use crate::view::drawing::{Drawing, DrawingOf};
+use crate::view::fire_seen::{FireSeen, SightSystems};
 use crate::view::float_num::FloatNum;
 use crate::view::glide::{FrameClock, Glide};
 use crate::view::look_clips::{ClipHidden, ClipPivot, ClipTiming, LookClips};
 use crate::view::look_states::draw_show::{ClipPose, ClipStep, DrawShow, Relacked, ShowCx};
+use crate::view::look_states::slot_attack::{AttackParts, ClipLack};
 use crate::view::match_colors::Paint;
 use crate::view::model_scenes::ModelScenes;
 use crate::view::producer_doors::ProducerDoors;
-use crate::view::slot_shots::{AttackParts, ClipLack, SlotShots};
 use crate::view::tag_marks::TagMarks;
 use crate::view::unit_looks::look_model::ModelSpawn;
 use crate::view::unit_looks::look_scenes::LookScenes;
@@ -47,6 +48,7 @@ use crate::view::weapon_clips::WeaponClips;
 use crate::view::{DrawSystems, ViewSystems};
 
 pub(crate) mod draw_show;
+pub(crate) mod slot_attack;
 
 /// Draws each unit of a look of states in the state of each of its draws whose conditions best
 /// match its own, which it picks again as what its conditions test changes: its life, its tags, its
@@ -61,7 +63,7 @@ pub(crate) struct LookStatesPlugin;
 /// On the root of a unit's drawing of a look of draws: its type and variation, whose draws it
 /// draws; the tested conditions its unit held when its states were last picked, none before the
 /// first; the rounds its weapon groups' clips lacked then, by the groups' places; when its unit
-/// last moved; the shots of its slots it saw; its dice; and how it shows each of its draws.
+/// last moved; the tick its states were last picked at; its dice; and how it shows each of its draws.
 #[derive(Component, Debug)]
 pub(crate) struct LookStates {
     unit_type: UnitType,
@@ -69,7 +71,8 @@ pub(crate) struct LookStates {
     held: Option<u64>,
     lacks: Vec<u16>,
     moved: Duration,
-    shots: SlotShots,
+    /// The tick its states were last picked at, since which a shot of a slot strikes.
+    picked: Tick,
     /// What the drawing draws its clips, their starts and their speeds of, as Zero Hour's client
     /// draws them of `GameClientRandomValue`, of a seed of its unit, which no sim reads.
     dice: ViewDice,
@@ -112,7 +115,15 @@ type Roots<'w, 's> = ParamSet<
     's,
     (
         Query<'static, 'static, Entity, Added<LookStates>>,
-        Query<'static, 'static, (&'static DrawingOf, &'static mut LookStates)>,
+        Query<
+            'static,
+            'static,
+            (
+                &'static DrawingOf,
+                &'static mut LookStates,
+                Option<&'static FireSeen>,
+            ),
+        >,
     ),
 >;
 
@@ -227,6 +238,7 @@ impl Plugin for LookStatesPlugin {
             (Self::pick, Self::play)
                 .chain()
                 .after(DrawSystems)
+                .after(SightSystems)
                 .before(DressSystems)
                 .in_set(ViewSystems),
         );
@@ -264,7 +276,7 @@ impl LookStates {
             held: None,
             lacks: Vec::new(),
             moved: Duration::ZERO,
-            shots: SlotShots::default(),
+            picked: Tick::default(),
             dice: ViewDice::new(seed),
             draws: vec![DrawShow::default(); draws.draws().len()],
         }
@@ -305,7 +317,7 @@ impl LookStatesPlugin {
         visits.extend(revived.map(Drawing::root));
         let mut roots = roots.p1();
         for drawing in &moved {
-            if let Ok((_, mut states)) = roots.get_mut(drawing.root()) {
+            if let Ok((_, mut states, _)) = roots.get_mut(drawing.root()) {
                 states.moved = now;
                 visits.push(drawing.root());
             }
@@ -314,7 +326,7 @@ impl LookStatesPlugin {
         visits.sort_unstable();
         visits.dedup();
         for &root in &*visits {
-            let Ok((&DrawingOf(unit), mut states)) = roots.get_mut(root) else {
+            let Ok((&DrawingOf(unit), mut states, seen)) = roots.get_mut(root) else {
                 continue;
             };
             let (Ok((life, &tags, destination, site, dead, &team)), Some(draws), Some(tests)) = (
@@ -330,23 +342,22 @@ impl LookStatesPlugin {
             lacks.clear();
             let attacks = match arms {
                 Some((progress, slots, times, clips)) if !groups.is_empty() => {
-                    let at = tick.start();
-                    if let Some(times) = times {
-                        states.shots.see(times.iter().map(|time| time.ready_at), at);
-                    }
                     let parts = AttackParts {
                         progress,
                         slots,
                         times,
                         clips,
+                        seen,
                         weapons: &weapons,
-                        now: at,
+                        picked: states.picked,
+                        now: tick.start(),
                     };
-                    Self::lacks(&parts, &states.shots, groups, &mut lacks);
-                    Self::attacks(&parts, &states.shots, groups)
+                    Self::lacks(&parts, groups, &mut lacks);
+                    Self::attacks(&parts, groups)
                 }
                 _ => 0,
             };
+            states.picked = tick.start();
             // A clip that reloads comes back full with no change the client sees.
             if lacks.iter().any(|lack| lack.reloads) {
                 timed.push(root);
@@ -430,21 +441,15 @@ impl LookStatesPlugin {
     }
 
     /// What the clip of each of its look's weapon groups `groups` lacks, by the groups' places, of
-    /// a unit of `parts`, its shots `shots` seen, into `lacks`: the clip of its first slot of a
-    /// weapon of the group, none for a group of no such slot.
-    fn lacks(
-        parts: &AttackParts<'_>,
-        shots: &SlotShots,
-        groups: &[Box<[ActionId]>],
-        lacks: &mut Vec<ClipLack>,
-    ) {
+    /// a unit of `parts`, into `lacks`: the clip of its first slot of a weapon of the group, none
+    /// for a group of no such slot.
+    fn lacks(parts: &AttackParts<'_>, groups: &[Box<[ActionId]>], lacks: &mut Vec<ClipLack>) {
         lacks.extend(groups.iter().map(|weapons| {
             let slots = (0..=u8::MAX).zip(parts.slots.iter());
             let mut held = slots
                 .filter(|(_, held)| held.action.is_some_and(|action| weapons.contains(&action)));
-            held.next().map_or_else(ClipLack::default, |(slot, _)| {
-                parts.slot(shots, slot).lack()
-            })
+            held.next()
+                .map_or_else(ClipLack::default, |(slot, _)| parts.slot(slot).lack())
         }));
     }
 
@@ -470,15 +475,15 @@ impl LookStatesPlugin {
         (0..times.count).all(|at| doors.get(at).is_none_or(|door| door.settled(now, times)))
     }
 
-    /// The bits of `UnitFacts::attacks` of a unit of `parts`, its shots `shots` seen: each phase
-    /// a slot of its look's weapon group of `groups` is at.
-    fn attacks(parts: &AttackParts<'_>, shots: &SlotShots, groups: &[Box<[ActionId]>]) -> u64 {
+    /// The bits of `UnitFacts::attacks` of a unit of `parts`: each phase a slot of its look's
+    /// weapon group of `groups` is at.
+    fn attacks(parts: &AttackParts<'_>, groups: &[Box<[ActionId]>]) -> u64 {
         let mut attacks = 0;
         for (slot, held) in (0..=u8::MAX).zip(parts.slots.iter()) {
             let Some(action) = held.action else {
                 continue;
             };
-            let Some(phase) = parts.slot(shots, slot).phase() else {
+            let Some(phase) = parts.slot(slot).phase() else {
                 continue;
             };
             for (group, weapons) in (0..=u8::MAX).zip(groups) {
