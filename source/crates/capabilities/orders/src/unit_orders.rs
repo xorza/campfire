@@ -2,6 +2,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Has, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
+use bevy_ecs::world::World;
 use campfire_actions::{
     ActionBook, ActionKind, ActionProgress, ActionSlots, ActionTarget, ProgressIndexes, TargetTest,
     Targets,
@@ -12,7 +13,7 @@ use campfire_math::{Num, Vec3};
 use campfire_navigation::{GroupBox, Party, PartyKey, Route};
 use campfire_players::{OrderedUnits, TickCommands};
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick, UnitDues};
-use campfire_units::{BuildTarget, Dead, Destination, GroundPoint, MapBook, UnitOrdered};
+use campfire_units::{BuildTarget, Dead, Destination, GroundPoint, MapBook};
 use campfire_values::{TagSet, Team, UnitTags};
 use campfire_vision::{SeenTargets, TeamSight};
 
@@ -219,8 +220,9 @@ impl UnitOrders {
     }
 
     /// Gives each unit whose wind-down ended the order it holds, as its index takes it due, by
-    /// tick, then stable id, as every order is given, and triggers it as `UnitOrdered`; a unit
-    /// that died drops it, and one whose wind-down has not ended yet is due again the next tick.
+    /// tick, then stable id, as every order is given, and announces it, so a reset held marks its
+    /// unit as one given at once does; a unit that died drops it, and one whose wind-down has not
+    /// ended yet is due again the next tick.
     /// It runs before the tick's orders, so one of them comes after it, as the last order wins.
     pub(super) fn release_held(
         tick: Res<'_, SimTick>,
@@ -268,14 +270,14 @@ impl UnitOrders {
                 goals: UnitDues::new(&mut goals, id, entity),
                 held: UnitDues::new(&mut holds, id, entity),
             };
-            if let Some(order) = order.give(parts, &map.bounds, now, &mut dues) {
-                commands.trigger(UnitOrdered { entity, order });
+            if let Some(given) = order.give(parts, &map.bounds, now, &mut dues) {
+                commands.queue(move |world: &mut World| given.announce(world));
             }
         }
     }
 
     /// Applies the tick's checked player orders, in input order, each as every order applies, and
-    /// triggers each it gives as `UnitOrdered`, in the same order; a player orders no reset.
+    /// announces each it gives, in the same order; a player orders no reset.
     pub(super) fn apply_player_orders(
         tick: Res<'_, SimTick>,
         map: Res<'_, MapBook>,
@@ -300,8 +302,8 @@ impl UnitOrders {
                 goals: UnitDues::new(&mut goals, id, entity),
                 held: UnitDues::new(&mut holds, id, entity),
             };
-            if let Some(order) = order.give(parts, &map.bounds, now, &mut dues) {
-                commands.trigger(UnitOrdered { entity, order });
+            if let Some(given) = order.give(parts, &map.bounds, now, &mut dues) {
+                commands.queue(move |world: &mut World| given.announce(world));
             }
         }
     }

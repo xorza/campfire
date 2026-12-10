@@ -5,6 +5,7 @@ use campfire_actions::ActionProgress;
 use campfire_actions::{ActionRange, ActionSlots, SlotKind, TurretMount};
 use campfire_capabilities::Match;
 use campfire_capabilities::Order;
+use campfire_codec::Binary;
 use campfire_combat::Combat;
 use campfire_combat::internals::{Armed, TestWeapon};
 use campfire_combat::{OnDeath, Rate, Turret, TurretData, WeaponDamage};
@@ -15,7 +16,7 @@ use campfire_math::{Num, Vec3};
 use campfire_names::Filter;
 use campfire_orders::{AttackMove, Orders, OrdersDirective};
 use campfire_sim::internals::SimWorldInternals;
-use campfire_sim::{MatchRate, Position, StableId};
+use campfire_sim::{MatchRate, Position, SimComponent, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{Destination, GroundPoint, Life, MoveStep, SeenBy, UnitTypeCore, Units};
@@ -411,28 +412,46 @@ fn an_attack_move_takes_what_its_scan_finds_on_the_way_and_walks_on() {
             scene.game.part::<Position>(scanner).get().z,
             scene.game.part::<Destination>(scanner).get(),
             scene.target(scanner),
-            scene.game.part::<AttackMove>(scanner).goal(),
+            *scene.game.part::<AttackMove>(scanner),
         )
     };
     let z = |meters: i64| Num::int(meters);
-    assert_eq!(state(&scene), (z(1), Some(goal), None, Some(goal)));
+    let (walking, stopped) = (AttackMove::Walking { goal }, AttackMove::Stopped { goal });
+    assert_eq!(state(&scene), (z(1), Some(goal), None, walking));
     for _ in 1..7 {
         scene.tick();
     }
-    assert_eq!(state(&scene), (z(6), None, Some(hostile), Some(goal)));
+    assert_eq!(state(&scene), (z(6), None, Some(hostile), stopped));
     scene.tick();
     assert_eq!(Stats::health(&scene.game, hostile), 90);
     *scene.game.part_mut::<Position>(hostile) = Position::from(Vec3::from((9, 0, 6)));
     scene.tick();
-    assert_eq!(state(&scene), (z(6), None, None, Some(goal)));
+    assert_eq!(state(&scene), (z(6), None, None, stopped));
     scene.tick();
-    assert_eq!(state(&scene), (z(7), Some(goal), None, Some(goal)));
+    assert_eq!(state(&scene), (z(7), Some(goal), None, walking));
     for _ in 10..15 {
         scene.tick();
     }
-    assert_eq!(state(&scene), (z(12), None, None, Some(goal)));
+    assert_eq!(state(&scene), (z(12), None, None, walking));
     scene.tick();
-    assert_eq!(state(&scene), (z(12), None, None, None));
+    assert_eq!(state(&scene), (z(12), None, None, AttackMove::None));
+    // Each case is its own in a snapshot, and one restores only with a goal within the world's
+    // bound, so a stop with no goal is no state.
+    let edge = Vec3::new(Vec3::BOUND, Num::ZERO, Num::ZERO);
+    let past = Vec3::new(Vec3::BOUND + Num::EPSILON, Num::ZERO, Num::ZERO);
+    let entity = scene.game.unit_entity(scanner);
+    for (state, holds) in [
+        (AttackMove::None, true),
+        (walking, true),
+        (stopped, true),
+        (AttackMove::Stopped { goal: edge }, true),
+        (AttackMove::Walking { goal: past }, false),
+        (AttackMove::Stopped { goal: past }, false),
+    ] {
+        assert_eq!(Binary::decode(&Binary::encode(&state)), Ok(state));
+        assert_eq!(state.check(&scene.game, entity), holds, "{state:?}");
+    }
+    assert_ne!(Binary::encode(&walking), Binary::encode(&stopped));
     // An attack-move back to the origin gives the goal again; a stop in the next tick drops it.
     let to = GroundPoint {
         x: Num::ZERO,
@@ -442,10 +461,10 @@ fn an_attack_move_takes_what_its_scan_finds_on_the_way_and_walks_on() {
         PlayerSlot::new(0),
         &[Order::one(scanner, OrdersDirective::AttackMove { to })],
     );
-    assert_eq!(state(&scene).3, Some(Vec3::ZERO));
+    assert_eq!(state(&scene).3, AttackMove::Walking { goal: Vec3::ZERO });
     scene.game.step_orders(
         PlayerSlot::new(0),
         &[Order::one(scanner, OrdersDirective::Stop)],
     );
-    assert_eq!(state(&scene), (z(11), None, None, None));
+    assert_eq!(state(&scene), (z(11), None, None, AttackMove::None));
 }

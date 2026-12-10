@@ -17,7 +17,9 @@ use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
 use campfire_math::{Num, Rng, RngStream, Vec3};
 use campfire_navigation::{Navigation, Paths};
-use campfire_orders::{HeldOrder, OrdersDirective};
+use campfire_orders::{
+    DroppedOrders, HeldOrder, OrderDropCause, Orders, OrdersDirective, Resetting, UnitOrder,
+};
 use campfire_players::PlayersWorld;
 use campfire_progression::{Experience, TrackBook, TrackSet};
 use campfire_script::FailureKind;
@@ -27,7 +29,7 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, DueIndex, Position, SimComponent, SimRng, SimWorld, StableId};
 use campfire_stats::{ModifierData, Modifiers, Stats};
 use campfire_units::internals::Spawn;
-use campfire_units::{GroundPoint, Life, Owner, UnitTypeCore, Units};
+use campfire_units::{GroundPoint, Life, MoveStep, Owner, UnitTypeCore, Units};
 use campfire_values::{
     ActionStart, Block, FilterData, Number, PackageIndex, PackagePath, Rank, Ranked, ResourceId,
     Scalar, Team, TrackId,
@@ -847,6 +849,99 @@ fn a_channel_with_no_end_pays_by_its_level_until_an_order_waits_out_its_wind_dow
     assert_eq!(gold(&game), held);
     assert_eq!(game.part::<Position>(stopped).get(), Vec3::from((20, 0, 0)));
     assert_eq!(Abilities::failed_calls(&mut game), []);
+}
+
+#[test]
+fn a_reset_held_through_a_wind_down_marks_its_unit_as_it_is_given() {
+    // A chant channels with no end, and an order that cuts it waits 100 ms, 3 ticks. Its unit,
+    // of stable id 0, thinks every 250 ms, 8 ticks, in ticks 0, 8 and so on, and resets when
+    // more than a meter from where it spawned, the origin.
+    let declared = [
+        Capability::Stats,
+        Capability::Combat,
+        Capability::Abilities,
+        Capability::Navigation,
+        Capability::Orders,
+    ];
+    let mut game = Abilities::match_of(ScriptLimits::ROOMY, &declared);
+    Navigation::load_paths(&mut game, Paths::default());
+    let cast = || ActionData::of(Targeting::None, CastData::default());
+    let chant = ActionData {
+        keys: ActionKeys {
+            channel: Some(ChannelData {
+                duration_ms: None,
+                tick_ms: Ranked::One(int(100)),
+                damage_interrupts: false,
+                windup_spread: None,
+                wind_down_ms: Some(Ranked::One(int(100))),
+                pays: None,
+            }),
+            ..cast().keys
+        },
+        ..cast()
+    };
+    let chant = Actions::load(&mut game, PackageIndex::MODE, "chant", &chant, None, 1).unwrap();
+    let ai = "fn on_think(ctx, unit) {
+        if unit.position.distance_to(unit.spawn_position) > unit.params.leash { ctx.order_reset(); }
+    }";
+    let leash = [("leash", Scalar::Decimal(Num::ONE))];
+    let chanter = Orders::ai_type(&mut game, &[], &leash, Some(ai));
+    Abilities::give_caster(&mut game, chanter, 100, 20);
+    Units::give_type(&mut game, chanter, MoveStep::new(Num::ONE).unwrap());
+    let unit = Spawn::of(chanter, Vec3::ZERO)
+        .parts(Abilities::caster_parts(chant, 1))
+        .place(&mut game);
+    assert_eq!(unit.get(), 0);
+    let entity = game.unit_entity(unit);
+    let mut life = game.entity_mut(entity);
+    life.get_mut::<Life>().unwrap().take(Num::int(60));
+    Abilities::cast(&mut game, unit, ActionTarget::None);
+    // After each tick: what is under way, the order it holds, whether it resets, where it
+    // stands, and its health.
+    let state = |game: &Match| {
+        (
+            game.part::<ActionProgress>(unit).in_progress(),
+            game.part::<HeldOrder>(unit).get(),
+            game.try_part::<Resetting>(unit).is_some(),
+            game.part::<Position>(unit).get().x,
+            Stats::health(game, unit),
+        )
+    };
+    let after = |game: &mut Match, tick: u64| game.run_until(tick + 1);
+    let x = Num::int;
+
+    // Put 5 m out before its think of tick 8, it orders its reset there, which cuts the chant:
+    // the unit winds down to tick 11 and holds the reset, and no reset is under way yet.
+    after(&mut game, 6);
+    *game.part_mut::<Position>(unit) = Position::from((5, 0, 0));
+    let wind_down = Some(InProgress::WindDown {
+        slot: 0,
+        until: Tick::new(11),
+    });
+    let held = Some(UnitOrder::Reset);
+    for tick in 8..11 {
+        after(&mut game, tick);
+        assert_eq!(state(&game), (wind_down, held, false, x(5), 440));
+    }
+    after(&mut game, 11);
+    assert_eq!(state(&game), (None, held, false, x(5), 440));
+    // Tick 12 gives the reset, as its wind-down ended: the unit resets from there, so the move
+    // its player orders in that tick finds no unit, and it walks home a meter a tick.
+    let away = GroundPoint {
+        x: Num::int(5),
+        z: Num::int(9),
+    };
+    let walk = Order::one(unit, OrdersDirective::Move { to: away });
+    game.step_orders(PlayerSlot::new(0), &[walk]);
+    assert_eq!(state(&game), (None, None, true, x(4), 440));
+    let dropped = game.resource::<DroppedOrders>();
+    let drops: Vec<_> = dropped.iter().map(|drop| (drop.unit, drop.cause)).collect();
+    assert_eq!(drops, [(None, OrderDropCause::NoUnit)]);
+    // Home after tick 16, its reset ends as tick 17 thinks, its pools full.
+    after(&mut game, 16);
+    assert_eq!(state(&game), (None, None, true, x(0), 440));
+    after(&mut game, 17);
+    assert_eq!(state(&game), (None, None, false, x(0), 500));
 }
 
 #[test]

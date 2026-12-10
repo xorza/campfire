@@ -6689,10 +6689,6 @@ governs, as the batch's own item says.
 - **A track's points are totals checked at the load.** The book holds running totals built with `checked_add`, the
   std's answer to a sum of untrusted values, so a read is an index. Refused: a `u64` total, which moves the bound to
   `Points` and its wire form; saturation, which gives a level fewer points than its data says.
-- **An order is announced where it is given.** `UnitOrder::give` returns a `GivenOrder` whose `announce` marks a reset
-  and triggers the event. Refused: an `OrderKind::Reset` observed by `orders`, a variant in `units` that only `orders`
-  reads; the mark as the reset is ordered, which marks a unit whose held order may still be replaced. Source:
-  control.md, *A given order is an event*.
 - **Dropped orders are one report for each directive, in players.** `DroppedOrders<C>` is generic over the cause its
   capability defines. Refused: one report with an erased cause, which loses the enum; the report inside
   `TickCommands` with the cause an associated type of `CapabilityDirective`, which no caller could forget but forces
@@ -7230,28 +7226,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 51: An order is announced where it is given
-
-Area: Production, progression and orders. Removes: R3, R4.
-
-Files: `capabilities/orders/src/{unit_order,unit_orders,orders_effect,attack_move,acquiring}.rs`,
-`capabilities/capabilities/tests/orders/mod.rs`
-Needs: nothing
-Makes a reset hold whichever path gives it; after the crashes, as it is a wrong state and no loss.
-- [ ] `capabilities/orders/src/orders_effect.rs:51-56`, `unit_order.rs:139-148`, `:203`, `unit_orders.rs:261-273`.
-  **Bug.** `OrdersEffect::apply` inserts `Resetting` only when `give` returns an order; a reset given during a
-  wind-down is held and returns none, and `release_held` later gives it with no mark, so the unit takes player orders
-  on its way home and its pools never fill. Target: `GivenOrder` and `announce`, called by the three callers of
-  `give`; the stale `expect` text at `:203` reads "a unit holds its spawn point". Test: beside
-  `tests/orders/mod.rs:1339`, a unit whose channel winds down for 3 ticks is ordered `ctx.order_reset()`: no
-  `Resetting` while the order is held; in the tick it is released the unit has `Resetting` and a player's move to it
-  drops as `NoUnit`; on arrival its pools are full and the mark is gone.
-- [ ] `capabilities/orders/src/attack_move.rs:22-25`, `:116-118`. `goal: Option<Vec3>` beside `stopped: bool` builds a
-  stop with no goal, which a snapshot may restore and which compares unequal to `NONE`. Target: the enum of DATA; its
-  encoding changes, so the pinned files are written again in this batch. Test: `walk_on` turns a standing
-  `Stopped { goal }` into `Walking { goal }` with a walk to `goal`, and a standing `Walking { goal }` into `None`;
-  each variant round-trips through the codec; `check` refuses a goal out of the world's bound.
 
 ## Batch 52: Server messages and client state
 
@@ -9832,6 +9806,9 @@ Moves and renames alone, last so no other batch edits a file that moves.
   Why: the tests of another crate build the states a restore checks, the `Distance` keeps the decode's refusal of a
   flight of fewer than 0 meters with no decode written by hand, and the check already bounds the speed from above.
   The snapshot's data version is 110.
+- **Batch 51, the held reset's test** (`capabilities/capabilities/tests/abilities/timing.rs`). Built: the test beside
+  the channel that winds down, in the abilities' tests. Why: a wind-down needs a channel, which the orders' match does
+  not declare, and the fixture of one is there. The snapshot's data version is 111.
 
 ## Declined
 

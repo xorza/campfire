@@ -121,7 +121,7 @@ impl Module for Orders {
         d.part::<BodyUnit, NextScan>(|at| at.of_type::<Acquire>().map(|_| NextScan::FIRST));
         d.component::<AttackMove>();
         d.timed::<AttackMove>();
-        d.part::<BodyUnit, AttackMove>(|at| at.of_type::<Acquire>().map(|_| AttackMove::NONE));
+        d.part::<BodyUnit, AttackMove>(|at| at.of_type::<Acquire>().map(|_| AttackMove::None));
         d.book::<ById<UnitType, Acquire>>(Acquire::book);
         d.section::<ModeRetaliationData>();
         d.section::<RetaliateData>();
