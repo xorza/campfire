@@ -460,11 +460,11 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
     );
     assert_eq!(
         press(Does::Command(PanelCommand::AttackMove), &selection),
-        Some(Pressed::Aim(AimedCommand::AttackMove))
+        Some(Pressed::Aim(AimedCommand::Point(PointCommand::AttackMove)))
     );
     assert_eq!(
         press(Does::Command(PanelCommand::Rally), &selection),
-        Some(Pressed::Aim(AimedCommand::Rally))
+        Some(Pressed::Aim(AimedCommand::Point(PointCommand::Rally)))
     );
     // An evacuation orders the selection; a rider's button its container, the dozer here, to let
     // that rider out.
@@ -490,11 +490,11 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
     let at = Vec3::new(Num::int(30), Num::int(2), Num::int(-12));
     let ordered = |directive: Directive| selection.order(directive);
     assert_eq!(
-        AimedCommand::AttackMove.order(to, at, &selection),
+        PointCommand::AttackMove.order(to, at, &selection),
         ordered(OrdersDirective::AttackMove { to }.into())
     );
     assert_eq!(
-        AimedCommand::Rally.order(to, at, &selection),
+        PointCommand::Rally.order(to, at, &selection),
         ordered(
             ProductionDirective::Rally {
                 target: Some(RallyTarget::Point(to)),
@@ -502,26 +502,36 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
             .into()
         )
     );
-    // A cast aims too, and the aim orders its unit to cast at the point of the world it picks,
-    // whatever the selection.
-    let cast = Does::Action {
+    // A cast is aimed as its action takes, three buttons of the dozer's slot 2: of no target, it
+    // orders its unit at once; of a unit, it aims at one; of a point, at the ground, and that
+    // aim orders its unit to cast at the point of the world it picks, whatever the selection.
+    let cast = |takes| Does::Action {
         slot: 2,
         action: ActionId::new(7),
-        making: Making::Cast,
+        making: Making::Cast(takes),
     };
-    let aimed = AimedCommand::Cast {
+    let slot = |target| Order::one(dozer, OrdersDirective::Slot { slot: 2, target });
+    let at_once = Pressed::Order(slot(ActionTarget::None));
+    let at_unit = Pressed::Aim(AimedCommand::Unit {
+        unit: dozer,
+        slot: 2,
+    });
+    let pointed = PointCommand::Cast {
         unit: dozer,
         slot: 2,
     };
-    assert_eq!(press(cast, &selection), Some(Pressed::Aim(aimed)));
-    let slot = OrdersDirective::Slot {
-        slot: 2,
-        target: ActionTarget::Point(at),
-    };
+    let at_point = Pressed::Aim(AimedCommand::Point(pointed));
+    let pressed = [CastTakes::Nothing, CastTakes::Unit, CastTakes::Point]
+        .map(|takes| press(cast(takes), &selection));
+    assert_eq!(pressed, [Some(at_once), Some(at_unit), Some(at_point)]);
     assert_eq!(
-        aimed.order(to, at, &Selection::default()),
-        Some(Order::one(dozer, slot))
+        pointed.order(to, at, &Selection::default()),
+        Some(slot(ActionTarget::Point(at)))
     );
+    // The aim of a cast is its action's kind of target, none for one of none.
+    let aim = |takes| AimedCommand::cast(dozer, 2, takes);
+    assert_eq!(aim(CastTakes::Nothing), None);
+    assert_ne!(aim(CastTakes::Unit), aim(CastTakes::Point));
 }
 
 #[test]
@@ -670,15 +680,18 @@ fn a_cast_shows_while_its_when_passes_and_dims_while_it_cools() {
         .role(Role::Client)
         .build();
     let dead = Filter::of_match(&world, "all:dead");
-    assert_eq!(Making::cast(Some(dead), TagSet::default()), None);
-    assert_eq!(Making::cast(None, TagSet::default()), Some(Making::Cast));
+    let shown = |when, takes| Making::cast(when, takes, TagSet::default());
+    assert_eq!(shown(Some(dead), CastTakes::Point), None);
+    for takes in [CastTakes::Nothing, CastTakes::Unit, CastTakes::Point] {
+        assert_eq!(shown(None, takes), Some(Making::Cast(takes)));
+    }
     // Cooling, it is dimmed; ready and afforded, it is not.
     let button = Button {
         cell: GridCell { column: 0, row: 0 },
         does: Does::Action {
             slot: 0,
             action: ActionId::new(0),
-            making: Making::Cast,
+            making: Making::Cast(CastTakes::Point),
         },
         key: None,
     };

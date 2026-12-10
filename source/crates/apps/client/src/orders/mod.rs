@@ -9,23 +9,23 @@ use bevy::input::ButtonInput;
 use bevy::input::keyboard::KeyCode;
 use bevy::input::mouse::MouseButton;
 use bevy::state::state::State;
-use campfire_actions::{
-    ActionBook, ActionSlots, ActionTarget, Aim, SlotKindBook, SlotKinds, UseGroup,
-};
+use campfire_actions::{ActionBook, ActionSlots, SlotKindBook, SlotKinds, UseGroup};
 use campfire_capabilities::{Directive, Order};
-use campfire_math::Vec3 as SimVec3;
 use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
-use campfire_sim::{StableId, Unpredicted};
+use campfire_sim::Unpredicted;
 use campfire_values::{Relation, Team};
 
 use crate::input_map::{Act, ChordRow, InputMap};
 use crate::input_mode::InputMode;
+use crate::orders::cast_takes::CastTakes;
 use crate::own_player::OwnPlayer;
 use crate::pointer::Pointer;
 use crate::right_click::{ClickAt, ClickSystems, RightClick};
 use crate::selection::{Selection, SelectionSystems, SelectionVoice};
 use crate::view::float_num;
+
+pub(crate) mod cast_takes;
 
 /// Turns the player's clicks and keys into orders: reads each right click on the ground, which the
 /// click modules of the mode's capabilities look at first, and orders what no module took, the
@@ -162,7 +162,7 @@ impl OrdersPlugin {
             let aim = action
                 .and_then(|action| book.get(action))
                 .map(|action| &action.aim);
-            let target = Takes::of(aim).target(under, point);
+            let target = CastTakes::of(aim).target(under, point);
             orders.push(Order::one(
                 avatar.id,
                 OrdersDirective::Slot { slot, target },
@@ -213,37 +213,6 @@ impl OrdersPlugin {
             .into_iter()
             .flat_map(|row| input.row(row))
             .any(|&chord| InputMap::chord_pressed(chord, &keys))
-    }
-}
-
-/// What a key's action takes as its target: a unit, a point, a direction's among them, or
-/// nothing, as no action does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Takes {
-    Unit,
-    Point,
-    Nothing,
-}
-
-impl Takes {
-    /// What an action that aims as `aim` says takes; nothing for no action.
-    const fn of(aim: Option<&Aim>) -> Self {
-        match aim {
-            Some(Aim::Unit(_)) => Self::Unit,
-            Some(Aim::Point { .. } | Aim::Direction) => Self::Point,
-            Some(Aim::None) | None => Self::Nothing,
-        }
-    }
-
-    /// The target it takes, `under` the unit under the cursor and `point` the ground point under
-    /// it: none when the cursor shows none, which the sim refuses of an action that needs one.
-    fn target(self, under: Option<StableId>, point: Option<SimVec3>) -> ActionTarget {
-        let target = match self {
-            Self::Unit => under.map(ActionTarget::Unit),
-            Self::Point => point.map(ActionTarget::Point),
-            Self::Nothing => None,
-        };
-        target.unwrap_or(ActionTarget::None)
     }
 }
 

@@ -7026,28 +7026,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 115: A cast takes what its action takes
-
-Area: The client's UI and the small apps. Removes: R4.
-
-Files: `apps/client/src/orders/mod.rs`, `orders/takes.rs`, `command_panel/aimed_command.rs`, `command_panel/mod.rs`, `command_panel/tests.rs`, `docs/design/02-engine-core.md`
-Needs: nothing
-A player's cast button works for every kind of target; first, as it is the one defect a player meets in play.
-- [ ] `apps/client/src/command_panel/aimed_command.rs:33-36`, `command_panel/mod.rs:843-847`, `:942`. **Bug,
-  verified.** Every cast button aims at the ground and sends `ActionTarget::Point`, which the sim refuses for an
-  action aimed at a unit, and which an action of no aim does not need. Target: `Takes` in `orders/takes.rs`;
-  `Making::Cast(Takes)` from `Making::cast(action, tags)`; `Button::pressed` gives `Pressed::Order` with
-  `ActionTarget::None` for `Takes::Nothing`, else `Pressed::Aim(AimedCommand::cast(..))`; `CommandPanelPlugin::aim`
-  matches `AimedCommand`: `Point(command)` as today, `Unit { unit, slot }` orders
-  `OrdersDirective::Slot { slot, target: ActionTarget::Unit(id) }` at `pointer.unit_under(slice::from_ref(&unit))`
-  and stays aiming on a click that meets none. Test: in `command_panel/tests.rs`, three cast buttons of one unit:
-  no aim gives `Pressed::Order(Order::one(unit, Slot { slot, target: ActionTarget::None }))`; a unit's aim gives
-  `Pressed::Aim(AimedCommand::Unit { unit, slot })`; a point's gives
-  `Pressed::Aim(AimedCommand::Point(PointCommand::Cast { unit, slot }))`, and the three differ.
-- [ ] `docs/design/02-engine-core.md`, *The command panel shows casts*. The text says each cast is aimed at the
-  ground. Target: "aimed as its action takes: at once with no target, at the ground for a point, at a unit for a
-  unit". Test: none, a document.
-
 ## Batch 116: The client's command line
 
 Area: The client's UI and the small apps. Removes: R2, R3.
@@ -8239,6 +8217,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   behind `internals`, and `test_app::play` over the first. Why: the camera's home and a created voice are the own
   player's, and a view request reaches the console's queue through the frame's forward alone, so no test of the
   client's could play a slot or ask its view.
+- **Batch 115, the cast's making** (`apps/client/src/command_panel/mod.rs`). Built: `Making::cast(when, takes,
+  tags)`, its caller giving `CastTakes::of` of the action's aim; no test runs `CommandPanelPlugin::aim` on a click.
+  Why: the making reads the action's `when` and what it takes alone, which a test gives with no `Action`; the aim's
+  click is the pointer's, whose ray and picked units no fixture of the panel's holds. `Takes` is `CastTakes` in
+  `orders/cast_takes.rs`, as `campfire-actions` holds a `Takes` of another meaning.
 
 ## Declined
 

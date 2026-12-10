@@ -1,9 +1,9 @@
 use std::num::NonZeroU8;
 
 use bevy::math::Vec3;
-use campfire_actions::{SlotKind, SlotKindData, SlotRanks};
+use campfire_actions::{ActionTarget, Aim, SlotKind, SlotKindData, SlotRanks};
 use campfire_common::DeclaredName;
-use campfire_math::Num;
+use campfire_math::{Num, Vec3 as SimVec3};
 use campfire_sim::IdAllocator;
 use campfire_units::GroundPoint;
 use campfire_values::{ActionId, Rank};
@@ -38,20 +38,20 @@ fn a_key_aims_as_its_action_takes() {
     // An action of a point, or of a direction, takes the point; of none, or no action,
     // nothing.
     let aims = [
-        (Aim::Point { clamp: false }, Takes::Point),
-        (Aim::Direction, Takes::Point),
-        (Aim::None, Takes::Nothing),
+        (Aim::Point { clamp: false }, CastTakes::Point),
+        (Aim::Direction, CastTakes::Point),
+        (Aim::None, CastTakes::Nothing),
     ];
     for (aim, takes) in aims {
-        assert_eq!(Takes::of(Some(&aim)), takes, "{aim:?}");
+        assert_eq!(CastTakes::of(Some(&aim)), takes, "{aim:?}");
     }
-    assert_eq!(Takes::of(None), Takes::Nothing);
+    assert_eq!(CastTakes::of(None), CastTakes::Nothing);
     // With a unit and a point under the cursor: the unit, the point, or nothing; with
     // neither under it, nothing.
     for (takes, both) in [
-        (Takes::Unit, ActionTarget::Unit(unit)),
-        (Takes::Point, ActionTarget::Point(point)),
-        (Takes::Nothing, ActionTarget::None),
+        (CastTakes::Unit, ActionTarget::Unit(unit)),
+        (CastTakes::Point, ActionTarget::Point(point)),
+        (CastTakes::Nothing, ActionTarget::None),
     ] {
         assert_eq!(takes.target(Some(unit), Some(point)), both, "{takes:?}");
         assert_eq!(takes.target(None, None), ActionTarget::None, "{takes:?}");

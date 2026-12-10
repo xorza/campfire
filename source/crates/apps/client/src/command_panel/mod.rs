@@ -1,6 +1,7 @@
 use std::fmt::{self, Write as _};
 use std::mem;
 use std::num::{NonZeroU8, NonZeroU64};
+use std::slice;
 
 use bevy::app::{App, Plugin, PreUpdate, Startup, Update};
 use bevy::asset::{AssetPath, AssetServer};
@@ -53,7 +54,7 @@ use campfire_stats::Modifiers;
 use campfire_units::{Dead, Owner, TypeOriginBook};
 use campfire_values::{ActionId, ModifierId, NameId, ResourceId, TagSet, UnitTags, UnitType};
 
-use crate::command_panel::aimed_command::AimedCommand;
+use crate::command_panel::aimed_command::{AimedCommand, PointCommand};
 use crate::command_panel::panel_looks::{CellFace, LookSources, PanelLooks, PlacedButton};
 use crate::command_panel::upgrade_conflicts::UpgradeConflicts;
 use crate::engine_text::{EngineMessage, EngineText};
@@ -61,6 +62,7 @@ use crate::input_map::{Act, InputMap};
 use crate::input_mode::InputMode;
 use crate::name_texts::NameTexts;
 use crate::orders::OrderSystems;
+use crate::orders::cast_takes::CastTakes;
 use crate::own_player::OwnPlayer;
 use crate::placing::Placing;
 use crate::pointer::Pointer;
@@ -175,15 +177,14 @@ enum Does {
     },
 }
 
-/// What a button's action makes: a unit the unit trains, a building of a type it builds, or a
-/// modifier it researches.
+/// What a button's action makes: a unit the unit trains, a building of a type it builds, a
+/// modifier it researches, or a cast, aimed as its action takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Making {
     Train,
     Build(UnitType),
     Research(ResearchSpec),
-    /// A cast aimed at a point of the ground.
-    Cast,
+    Cast(CastTakes),
 }
 
 /// The books the panel tells a train, a build and a research apart by, a build's building, and a
@@ -357,7 +358,7 @@ impl Plugin for CommandPanelPlugin {
 }
 
 impl CommandPanelPlugin {
-    /// Takes the player resources the match names, whose amounts the panel shows.
+    /// CastTakes the player resources the match names, whose amounts the panel shows.
     fn set_up(names: Res<'_, MatchNames>, mut commands: Commands<'_, '_>) {
         let resources = (0..names.count::<ResourceId>())
             .map(ResourceId::at)
@@ -532,7 +533,7 @@ impl CommandPanelPlugin {
                 match ranked {
                     _ if done => ButtonValue::Done,
                     Some(_)
-                        if making == Making::Cast
+                        if matches!(making, Making::Cast(_))
                             && let Some(ready) = held.and_then(|held| ready(held.action?))
                             && now < ready =>
                     {
@@ -682,8 +683,10 @@ impl CommandPanelPlugin {
         }
     }
 
-    /// A left click on the ground, off the UI, orders the selection to the command at its point
-    /// and ends the aiming; a right click or the drop chord ends it.
+    /// A left click off the UI gives the command its target, orders it and ends the aiming: on
+    /// the ground, the point of a command that takes one; on a unit other than its caster, the
+    /// unit of a cast that takes one, which a click that meets none leaves aiming. A right click
+    /// or the drop chord ends it.
     fn aim(
         (buttons, keys, input): (
             Res<'_, ButtonInput<MouseButton>>,
@@ -702,18 +705,30 @@ impl CommandPanelPlugin {
         if !buttons.just_pressed(MouseButton::Left) || pointer.is_over_ui() {
             return;
         }
-        let Some(ground) = pointer.ground() else {
-            return;
-        };
-        let (Some(to), Some(at)) = (float_num::ground_point(ground), float_num::position(ground))
-        else {
-            return;
-        };
-        if let Some(order) = aiming.order(to, at, &selection) {
-            orders.push(order);
-            // An attack move answers as a move does (`pickAndPlayUnitVoiceResponse`).
-            if *aiming == AimedCommand::AttackMove {
-                voices.write(SelectionVoice::Move);
+        match *aiming {
+            AimedCommand::Point(command) => {
+                let Some(ground) = pointer.ground() else {
+                    return;
+                };
+                let (Some(to), Some(at)) =
+                    (float_num::ground_point(ground), float_num::position(ground))
+                else {
+                    return;
+                };
+                if let Some(order) = command.order(to, at, &selection) {
+                    orders.push(order);
+                    // An attack move answers as a move does (`pickAndPlayUnitVoiceResponse`).
+                    if command == PointCommand::AttackMove {
+                        voices.write(SelectionVoice::Move);
+                    }
+                }
+            }
+            AimedCommand::Unit { unit, slot } => {
+                let Some(under) = pointer.unit_under(slice::from_ref(&unit)) else {
+                    return;
+                };
+                let target = ActionTarget::Unit(under.id);
+                orders.push(Order::one(unit, OrdersDirective::Slot { slot, target }));
             }
         }
         mode.set_if_different(InputMode::Select);
@@ -824,9 +839,9 @@ impl Button {
     }
 
     /// What a press of it, a button of `unit`'s, does with `selection`, a build's building at the
-    /// angle `angle` gives: a train or a research orders the unit; a build places its building;
-    /// a sale and a stop order the selection, none for an empty one; an attack move and a rally
-    /// aim.
+    /// angle `angle` gives: a train, a research or a cast that takes no target orders the unit; a
+    /// cast that takes one aims at it; a build places its building; a sale and a stop order the
+    /// selection, none for an empty one; an attack move and a rally aim.
     fn pressed(
         self,
         unit: StableId,
@@ -836,7 +851,7 @@ impl Button {
         Some(match self.does {
             Does::Action {
                 slot,
-                making: Making::Train | Making::Research(_),
+                making: Making::Train | Making::Research(_) | Making::Cast(CastTakes::Nothing),
                 ..
             } => {
                 let target = ActionTarget::None;
@@ -844,9 +859,9 @@ impl Button {
             }
             Does::Action {
                 slot,
-                making: Making::Cast,
+                making: Making::Cast(takes @ (CastTakes::Unit | CastTakes::Point)),
                 ..
-            } => Pressed::Aim(AimedCommand::Cast { unit, slot }),
+            } => Pressed::Aim(AimedCommand::cast(unit, slot, takes)?),
             Does::Action {
                 slot,
                 action,
@@ -864,8 +879,12 @@ impl Button {
             Does::Command(PanelCommand::Stop) => {
                 Pressed::Order(selection.order(OrdersDirective::Stop)?)
             }
-            Does::Command(PanelCommand::AttackMove) => Pressed::Aim(AimedCommand::AttackMove),
-            Does::Command(PanelCommand::Rally) => Pressed::Aim(AimedCommand::Rally),
+            Does::Command(PanelCommand::AttackMove) => {
+                Pressed::Aim(AimedCommand::Point(PointCommand::AttackMove))
+            }
+            Does::Command(PanelCommand::Rally) => {
+                Pressed::Aim(AimedCommand::Point(PointCommand::Rally))
+            }
             Does::Command(PanelCommand::Evacuate) => {
                 Pressed::Order(selection.order(OrdersDirective::Evacuate)?)
             }
@@ -941,7 +960,10 @@ impl Shown {
                     ActionKind::Train => Making::Train,
                     ActionKind::Build => Making::Build(books.builds.of(action)?.unit_type),
                     ActionKind::Research => Making::Research(books.queued.get(action)?.research()?),
-                    ActionKind::Cast => Making::cast(books.actions.get(action)?.when, tags)?,
+                    ActionKind::Cast => {
+                        let cast = books.actions.get(action)?;
+                        Making::cast(cast.when, CastTakes::of(Some(&cast.aim)), tags)?
+                    }
                     _ => return None,
                 };
                 Some(Does::Action {
@@ -1201,11 +1223,11 @@ impl Making {
         conflict.withheld.iter().any(withheld) || conflict.withholding.iter().any(withholding)
     }
 
-    /// A cast's button, while its unit's `tags` pass its action's `when`; none, hidden, while
-    /// they do not.
-    fn cast(when: Option<Filter>, tags: TagSet) -> Option<Self> {
+    /// A cast's button, of an action that takes `takes`, while its unit's `tags` pass the
+    /// action's `when`; none, hidden, while they do not.
+    fn cast(when: Option<Filter>, takes: CastTakes, tags: TagSet) -> Option<Self> {
         when.is_none_or(|when| when.selects_tags(tags))
-            .then_some(Self::Cast)
+            .then_some(Self::Cast(takes))
     }
 }
 
