@@ -1,4 +1,5 @@
 use std::cell::{RefCell, RefMut};
+use std::num::NonZeroU64;
 use std::rc::Rc;
 
 use bevy_ecs::world::World;
@@ -42,12 +43,15 @@ impl Ctx {
         }))
     }
 
-    /// Tags `host` with the ctx, which `of_call` reads in each call of its scripts, and counts
-    /// the native work of its view's lists toward the host's calls.
-    pub fn tag(&self, host: &mut ScriptHost) {
-        host.share_charge(self.view().charge().clone());
+    /// The host of the match's scripts, whose calls each run at most `per_call` operations: it
+    /// counts on the view's meter, so the native work of the view's lists counts toward its
+    /// calls, and is tagged with the ctx, which `of_call` reads in each call of its scripts
+    /// (02-engine-core.md, A match's host is made by its ctx).
+    pub fn host(&self, per_call: NonZeroU64) -> ScriptHost {
+        let mut host = ScriptHost::metered(per_call, self.view().meter().clone());
         host.engine_mut()
             .set_default_tag(Dynamic::from(self.clone()));
+        host
     }
 
     /// The `ctx` of the match whose script makes `call`: the host's tag.

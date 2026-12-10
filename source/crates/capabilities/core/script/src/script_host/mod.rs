@@ -1,4 +1,4 @@
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
@@ -11,7 +11,7 @@ use rhai::packages::{
 use rhai::{AST, CallFnOptions, Dynamic, Engine, FuncArgs, Scope};
 
 use crate::script_host::budget::Budget;
-use crate::script_host::call_charge::CallCharge;
+use crate::script_host::call_meter::CallMeter;
 use crate::script_host::error::{CompileError, ScriptError};
 use crate::script_host::num_api::NumApi;
 use crate::script_host::property_forwards::PropertyForwards;
@@ -20,7 +20,7 @@ use crate::script_host::script_prints::{PrintKind, ScriptPrints};
 #[cfg(feature = "internals")]
 pub(crate) mod bench;
 pub(crate) mod budget;
-pub(crate) mod call_charge;
+pub(crate) mod call_meter;
 pub(crate) mod error;
 mod num_api;
 mod property_forwards;
@@ -75,8 +75,10 @@ impl ScriptId {
 pub struct ScriptHost {
     engine: Engine,
     scripts: Vec<AST>,
-    /// The running call's budget, which the progress callback shares.
-    progress: Rc<CallProgress>,
+    /// The most operations of one call.
+    per_call: u64,
+    /// The running call's count, which the progress callback and its view share.
+    meter: CallMeter,
     properties: PropertyForwards,
     /// What the scripts printed since the last `take_prints`.
     printed: Rc<RefCell<ScriptPrints>>,
@@ -84,32 +86,16 @@ pub struct ScriptHost {
     scope: Scope<'static>,
 }
 
-/// The running call's budget as the host and Rhai's progress callback share it.
-#[derive(Debug)]
-struct CallProgress {
-    /// The most operations of one call.
-    per_call: u64,
-    /// What the budget has left as the call starts.
-    allowed: Cell<u64>,
-    /// Operations of the call, as the progress callback last saw them.
-    counted: Cell<u64>,
-    /// The operations the call's native work counts, which the view shares once the ctx tags
-    /// the host.
-    charge: RefCell<CallCharge>,
-}
-
-impl CallProgress {
-    /// The call's operations: Rhai's and its native work's.
-    fn spent(&self) -> u64 {
-        self.counted
-            .get()
-            .saturating_add(self.charge.borrow().get())
-    }
-}
-
 impl ScriptHost {
-    /// A host whose calls each run at most `per_call` operations.
+    /// A host whose calls each run at most `per_call` operations, counted on a meter of its own:
+    /// one no view serves, as the load's parser, the script API's binding and a test.
     pub fn new(per_call: NonZeroU64) -> Self {
+        Self::metered(per_call, CallMeter::default())
+    }
+
+    /// A host whose calls each run at most `per_call` operations, counted on `meter`, which
+    /// whatever charges its calls' native work holds too.
+    pub(crate) fn metered(per_call: NonZeroU64, meter: CallMeter) -> Self {
         // The seed is set once in a process: the set of each host after the first fails, keeps
         // the seed there, and gives back the one passed, so only the read after tells which
         // seed holds.
@@ -160,38 +146,29 @@ impl ScriptHost {
         } else {
             engine.on_print(|_| {}).on_debug(|_, _, _| {});
         }
-        let progress = Rc::new(CallProgress {
-            per_call: per_call.get(),
-            allowed: Cell::new(0),
-            counted: Cell::new(0),
-            charge: RefCell::default(),
-        });
-        let call = Rc::clone(&progress);
+        let per_call = per_call.get();
+        let call = meter.clone();
         // Past the call's limit by its native work, `true`, which reads as `CallLimit`; past the
         // budget, `()`.
         engine.on_progress(move |count| {
-            call.counted.set(count);
+            call.count(count);
             let spent = call.spent();
-            if spent > call.per_call {
+            if spent > per_call {
                 return Some(Dynamic::TRUE);
             }
-            (spent > call.allowed.get()).then_some(Dynamic::UNIT)
+            (spent > call.allowed()).then_some(Dynamic::UNIT)
         });
         let mut host = Self {
             engine,
             scripts: Vec::new(),
-            progress,
+            per_call,
+            meter,
             properties: PropertyForwards::new(),
             printed,
             scope: Scope::new(),
         };
         NumApi::register(&mut host.engine);
         host
-    }
-
-    /// Counts `charge`, the native work of its calls, toward each call's limit and budget.
-    pub(crate) fn share_charge(&self, charge: CallCharge) {
-        *self.progress.charge.borrow_mut() = charge;
     }
 
     /// For the script API's binding and the `ctx` it tags the engine with.
@@ -252,9 +229,7 @@ impl ScriptHost {
         if budget.left() == 0 {
             return Err(ScriptError::TickBudget);
         }
-        self.progress.allowed.set(budget.left());
-        self.progress.counted.set(0);
-        self.progress.charge.borrow().clear();
+        self.meter.start(budget.left());
         let result = self.engine.call_fn_with_options::<Dynamic>(
             CallFnOptions::new().eval_ast(false),
             &mut self.scope,
@@ -264,7 +239,7 @@ impl ScriptHost {
         );
         debug_assert!(self.scope.is_empty(), "a call rewinds its scope");
         // A call spends at most its limit, which its last native step may pass.
-        budget.spend(self.progress.spent().min(self.progress.per_call));
+        budget.spend(self.meter.spent().min(self.per_call));
         result.map_err(ScriptError::from_eval)
     }
 }

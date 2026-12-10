@@ -6446,11 +6446,6 @@ governs, as the batch's own item says.
   is the only way to a `ScriptLimits`. Refused: public fields with the check in `Deserialize` alone, which eleven
   literals pass by; four numbers of one type as positional parameters, which a swapped pair passes. Source: Rust API
   Guidelines, C-VALIDATE and C-CTOR, https://rust-lang.github.io/api-guidelines/ (*unverified*).
-- **A match's host is made by its ctx.** `Ctx::host` builds the host on the view's meter and tags it in one step.
-  Refused: a host built alone, then tagged, then given the view's counter through a `RefCell`, under which a tagged host
-  can count on a meter no list charges; the meter as a parameter of every `ScriptHost::new`, which twenty callers with
-  no view would pass for nothing. Source: 02-engine-core.md, *A list costs a step a row*;
-  `$CARGO_HOME/registry/src/<index>/rhai-1.27.0/src/api/events.rs:244-248`, whose callback is `'static`.
 - **A member's argument kinds are one value.** `MemberDecl` holds `args: ArgKinds`. Refused: two loose arrays with a
   pair of converters between them and the type that already names them. Source:
   `capabilities/core/script/src/scripts/member_decl.rs:53-56`.
@@ -7123,41 +7118,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 80: A match's host is made by its ctx
-
-Area: The script host and the declarations. Removes: R7, R8.
-
-Files: `capabilities/core/script/src/script_host/mod.rs`, `capabilities/core/script/src/script_host/call_meter.rs`,
-`capabilities/core/script/src/script_host/call_charge.rs`, `capabilities/core/script/src/script_host/tests.rs`,
-`capabilities/core/script/src/scripts/ctx.rs`, `capabilities/core/script/src/scripts/view/mod.rs`,
-`capabilities/core/script/src/scripts/view/target_index/mod.rs`,
-`capabilities/core/script/src/scripts/view/target_index/tests.rs`, `capabilities/core/script/src/scripts/bench.rs`,
-`capabilities/core/script/src/lib.rs`, `capabilities/core/units/src/scripts.rs`, `docs/design/02-engine-core.md`
-Needs: Batch 35 (Script state owns its values); Batch 79 (Script limits are built checked)
-It gives a call's count one owner shape and measures the host a match runs; it follows the two batches that edit
-`capabilities/core/script/src/scripts/view/mod.rs` and `capabilities/core/units/src/scripts.rs`.
-- [ ] `capabilities/core/script/src/script_host/mod.rs:79,89-107,163-178,193-195`,
-  `capabilities/core/script/src/script_host/call_charge.rs:8`, `capabilities/core/script/src/scripts/ctx.rs:45-51`,
-  `capabilities/core/script/src/scripts/view/mod.rs:74,100,122-125`. A call's count sits in two `Rc`s joined after
-  construction: the host is built with an empty `RefCell<CallCharge>` and `Ctx::tag` swaps the view's counter in, so a
-  host can be tagged and count nothing of its lists, and each progress callback borrows a cell to reach a cell. Target:
-  `CallMeter`, `ScriptHost::metered`, `Ctx::host`, `View::meter`; `TargetIndex::find`, `visit` and `each_reached` take
-  `&CallMeter`; `capabilities/core/units/src/scripts.rs:66-71` is `role.budgets().map(|setup|
-  world.non_send::<Ctx>().host(setup.limits.per_call()))`. Test: in `capabilities/core/script/src/script_host/tests.rs`,
-  a host of `ScriptHost::metered` with `per_call` 100 and a registered function that charges 60 steps on a clone of its
-  meter: a hook that calls it twice and then binds a variable fails with the call limit, and a budget of 1000 has 900
-  left, the call's limit and no more; `capabilities/core/script/src/scripts/view/target_index/tests.rs:128,197-200` read
-  `meter.start(u64::MAX)` and `meter.spent()`.
-- [ ] `capabilities/core/script/src/script_host/bench.rs:36-54`. The bench calls a host with no tag and an integer for
-  `ctx`, so no case pays what each call of a match pays: the copy of the tag and a `Ctx` argument, two boxes each
-  (estimated from the engine's value layout). Target: `capabilities/core/script/src/scripts/bench.rs` with the group
-  `script_ctx` and the cases `call` and `handle`, the two of `script_host` on a host of `Ctx::host` with `(ctx.clone(),
-  unit)` as arguments; ids `atomic/script_ctx/call` and `atomic/script_ctx/handle`. Test: none; `cargo benches --list`
-  names both.
-- [ ] `docs/design/02-engine-core.md:286`. After *A list costs a step a row*, the design does not say who owns a call's
-  count or in what order the three script resources are built. Target: the bullet *A match's host is made by its ctx* as
-  DECISIONS gives it. Test: the `rules` test of citations passes.
 
 ## Batch 81: A member's argument kinds are one field
 

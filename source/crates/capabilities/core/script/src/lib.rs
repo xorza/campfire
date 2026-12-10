@@ -111,10 +111,11 @@ pub mod internals {
 pub mod bench {
     use criterion::Criterion;
 
-    use crate::script_host;
+    use crate::{script_host, scripts};
 
     /// Runs each bench of the crate whose id criterion's filter takes.
     pub fn run(c: &mut Criterion) {
         script_host::bench::script(c);
+        scripts::bench::ctx(c);
     }
 }

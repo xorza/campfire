@@ -13,7 +13,7 @@ use campfire_sim::{MatchRate, StableId};
 use campfire_values::{Relation, Tag, Team};
 use campfire_visibility::{DataKind, Recipients, Visibility};
 
-use crate::script_host::call_charge::CallCharge;
+use crate::script_host::call_meter::CallMeter;
 use crate::scripts::error::{ApiError, Checked};
 use crate::scripts::script_text::ScriptText;
 use crate::scripts::script_value::ScriptValue;
@@ -71,7 +71,7 @@ struct ViewFields {
     /// The session's visibility, which says what a player's viewer receives of each unit.
     visibility: Visibility,
     /// The steps the running call's lists visited, which the host counts.
-    charge: CallCharge,
+    meter: CallMeter,
     /// The text of each enum member a script read, by the member, made at its first read: at
     /// most the members the match's schemas declare.
     members: RefCell<BTreeMap<Box<str>, ScriptText>>,
@@ -91,7 +91,7 @@ impl View {
             read,
             sight: Cell::new(CallSight::Match),
             visibility,
-            charge: CallCharge::default(),
+            meter: CallMeter::default(),
             members: RefCell::default(),
         }))
     }
@@ -108,9 +108,10 @@ impl View {
         text
     }
 
-    /// The steps of the running call's lists, a step for each row a list visits.
-    pub(crate) fn charge(&self) -> &CallCharge {
-        &self.0.charge
+    /// The running call's count, which the view's lists charge a step for each row they visit
+    /// and the match's host counts on.
+    pub(crate) fn meter(&self) -> &CallMeter {
+        &self.0.meter
     }
 
     /// Who reads the view in the running call.
@@ -283,7 +284,7 @@ impl View {
     /// of the call for each row.
     pub fn units_where(&self, mut keep: impl FnMut(&UnitRow) -> bool) -> ScriptList {
         let rows = self.rows();
-        self.0.charge.add(rows.units().len() as u64);
+        self.0.meter.charge(rows.units().len() as u64);
         rows.units()
             .iter()
             .enumerate()
@@ -361,7 +362,7 @@ impl View {
         };
         let mut targets = self.0.targets.borrow_mut();
         let lets = |columns: &ViewColumns, at| seen(columns, at) && self.sees(&rows, at);
-        let found = targets.find(&rows, query, (lets, &self.0.charge));
+        let found = targets.find(&rows, query, (lets, &self.0.meter));
         let unit =
             |&index: &usize| ScriptValue::of(Unit::new(units[index].id, index, self.clone()));
         Ok(found.iter().map(unit).collect())
@@ -393,7 +394,7 @@ impl View {
         self.0
             .targets
             .borrow_mut()
-            .visit(&rows, query, (lets, &self.0.charge), |entry| {
+            .visit(&rows, query, (lets, &self.0.meter), |entry| {
                 let distance = metric
                     .offset(of.position, entry.body.position)
                     .length_squared_bits();

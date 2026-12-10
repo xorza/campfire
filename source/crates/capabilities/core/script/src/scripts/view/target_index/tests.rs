@@ -128,7 +128,7 @@ fn a_query_finds_what_a_walk_of_every_row_finds_and_charges_the_classes_it_selec
         .map(|_| drawn(&mut random, ids.allocate()))
         .collect();
     let mut index = TargetIndex::default();
-    let charge = CallCharge::default();
+    let meter = CallMeter::default();
     for read in 0..6 {
         if read > 0 && read != 3 {
             for unit in &mut units {
@@ -155,13 +155,13 @@ fn a_query_finds_what_a_walk_of_every_row_finds_and_charges_the_classes_it_selec
             };
             let seen = |at: usize| at % 7 != 3;
             let expected = walked(&rows, query, seen);
-            let found = index.find(&rows, query, (|_: &ViewColumns, at| seen(at), &charge));
+            let found = index.find(&rows, query, (|_: &ViewColumns, at| seen(at), &meter));
             assert_eq!(found, expected, "read {read}");
             let mut visited = Vec::new();
             index.visit(
                 &rows,
                 query,
-                (|_: &ViewColumns, at| seen(at), &charge),
+                (|_: &ViewColumns, at| seen(at), &meter),
                 |entry| {
                     visited.push(entry.key);
                 },
@@ -197,9 +197,9 @@ fn a_query_finds_what_a_walk_of_every_row_finds_and_charges_the_classes_it_selec
             radius: Distance::new(Num::ONE).unwrap(),
             filter: &filter,
         };
-        charge.clear();
-        let rows_found = index.find(&rows, query, (|_: &ViewColumns, _| true, &charge));
+        meter.start(u64::MAX);
+        let rows_found = index.find(&rows, query, (|_: &ViewColumns, _| true, &meter));
         assert_eq!(rows_found, found, "{text}");
-        assert_eq!(charge.get(), steps, "{text}");
+        assert_eq!(meter.spent(), steps, "{text}");
     }
 }

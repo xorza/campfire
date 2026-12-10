@@ -6,6 +6,8 @@ pub(crate) mod api_holder;
 pub(crate) mod api_version;
 pub(crate) mod applies;
 pub(crate) mod arg_ctx;
+#[cfg(feature = "internals")]
+pub(crate) mod bench;
 pub(crate) mod budget_of;
 pub(crate) mod budget_setup;
 pub(crate) mod call_extension;
