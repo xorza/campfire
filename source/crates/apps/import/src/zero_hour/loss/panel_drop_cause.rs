@@ -26,4 +26,7 @@ pub enum PanelDropCause {
     /// An upgrade's command set of no button the import converts, under which its producer's own
     /// panel stays.
     EmptySet,
+    /// An icon's animation of another mode than a loop, which a tag's icon does not play, or of
+    /// another count of images than its `NumberImages`.
+    Animation,
 }

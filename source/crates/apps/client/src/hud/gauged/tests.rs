@@ -24,7 +24,6 @@ use crate::pointer::unit_picking::UnderMouse;
 use crate::selection::Selection;
 use crate::test_app;
 use crate::view::ViewPlugin;
-use crate::view::match_hud::MatchHud;
 
 #[test]
 fn a_ring_marks_each_drop_of_life_where_the_unit_is_drawn() {
@@ -76,6 +75,7 @@ fn a_ring_marks_each_drop_of_life_where_the_unit_is_drawn() {
         .world_mut()
         .spawn((GaugeStand, Transform::default(), ChildOf(root)))
         .id();
+    let bars = app.world_mut().spawn((GaugeBars, ChildOf(stand))).id();
     let gauge = app
         .world_mut()
         .spawn((
@@ -83,13 +83,18 @@ fn a_ring_marks_each_drop_of_life_where_the_unit_is_drawn() {
                 kind: shown(600),
                 fill: Entity::PLACEHOLDER,
             },
-            ChildOf(stand),
+            ChildOf(bars),
         ))
         .id();
-    app.world_mut().entity_mut(root).insert(Gauged {
-        stand: Some(stand),
-        slots: None,
+    let parts = GaugeParts {
+        stand,
+        bars,
         badge: None,
+        icon: None,
+    };
+    app.world_mut().entity_mut(root).insert(Gauged {
+        stand: Some(parts),
+        slots: None,
     });
     let mut rings = app.world_mut().query::<(&Ring, &Transform)>();
     // Unchanged, its life marks nothing; a drop to 450 marks one ring on the ground under it,
@@ -126,9 +131,8 @@ fn a_ring_marks_each_drop_of_life_where_the_unit_is_drawn() {
         charges: None,
     };
     app.world_mut().entity_mut(root).insert(Gauged {
-        stand: Some(stand),
+        stand: Some(parts),
         slots: Some(vec![none]),
-        badge: None,
     });
     app.world_mut()
         .entity_mut(unit)
@@ -151,7 +155,8 @@ fn a_ring_marks_each_drop_of_life_where_the_unit_is_drawn() {
 fn a_unit_shows_its_bars_while_selected_when_the_hud_shows_the_selected_alone() {
     // Two units, each gauged on a stand, and none under the mouse, so the selection alone shows
     // bars: the first's, then the second's; then a leader's, its two living spawns'; then the
-    // second's drawing, torn off its unit, takes its gauges down.
+    // second's drawing, torn off its unit, takes its gauges down. A stand's badge shows
+    // whatever is selected, as its bars alone hide.
     let mut app = test_app::view();
     app.init_resource::<HoverMap>();
     app.init_resource::<UnderMouse>();
@@ -173,17 +178,25 @@ fn a_unit_shows_its_bars_while_selected_when_the_hud_shows_the_selected_alone() 
         let id = ids.allocate();
         let unit = world.spawn(id).id();
         let stand = world.spawn((GaugeStand, Visibility::Inherited)).id();
+        let bars = (GaugeBars, Visibility::Inherited, ChildOf(stand));
+        let bars = world.spawn(bars).id();
+        let badge = world.spawn((Visibility::Inherited, ChildOf(stand))).id();
+        let parts = GaugeParts {
+            stand,
+            bars,
+            badge: Some(badge),
+            icon: None,
+        };
         let root = world
             .spawn((
                 DrawingOf(unit),
                 Gauged {
-                    stand: Some(stand),
+                    stand: Some(parts),
                     slots: None,
-                    badge: None,
                 },
             ))
             .id();
-        (id, stand, root)
+        (id, parts, root)
     });
     let mut living = LivingSpawns::with_capacity(2);
     living.push(led_first.0);
@@ -191,8 +204,11 @@ fn a_unit_shows_its_bars_while_selected_when_the_hud_shows_the_selected_alone() 
     let leader = ids.allocate();
     world.spawn((leader, Leader, living));
     let shown = |app: &App| {
-        [first, second, led_first, led_second].map(|(_, stand, _)| {
-            *app.world().get::<Visibility>(stand).unwrap() == Visibility::Inherited
+        [first, second, led_first, led_second].map(|(_, parts, _)| {
+            let visible =
+                |entity| *app.world().get::<Visibility>(entity).unwrap() == Visibility::Inherited;
+            assert!(visible(parts.badge.unwrap()));
+            visible(parts.bars)
         })
     };
     app.world_mut()
@@ -210,11 +226,11 @@ fn a_unit_shows_its_bars_while_selected_when_the_hud_shows_the_selected_alone() 
         .pick(&[second.0], |_| None);
     app.update();
     assert_eq!(shown(&app), [false, true, false, false]);
-    let (_, stand, root) = second;
+    let (_, parts, root) = second;
     app.world_mut().entity_mut(root).remove::<DrawingOf>();
     app.update();
     let world = app.world();
-    assert!(world.get_entity(stand).is_err());
+    assert!(world.get_entity(parts.stand).is_err());
     assert!(world.get::<Gauged>(root).is_none());
     assert!(world.get::<Gauged>(first.2).is_some());
 }

@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "fb8232f2602b537cf1f6ce17b1a360ce0ac85d35c0658ddcd56469766402fc65"
+game = "c6b59e954d86de08da4622153df74794e3ee924c2ee51c3f2e2fbccfdcb9a4d0"
 rules = "2cb8e2728274f24abd60f38dea83277819dc51833af34a0a6672737e56e77e6a"
 
 [map]
@@ -101,7 +101,7 @@ keys = 478
 panels = 544
 places = 2343
 commands = 6
-dropped = [1, 30, 2, 0, 0, 4, 62, 2, 5]
+dropped = [1, 30, 2, 0, 0, 4, 62, 2, 5, 0]
 
 [sounds]
 sounds = 465

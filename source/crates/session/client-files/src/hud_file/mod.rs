@@ -73,6 +73,7 @@ impl ClientFile for HudFile {
 pub(crate) mod minimap;
 pub(crate) mod panel_grid;
 pub(crate) mod power_bar;
+pub(crate) mod tag_icon;
 pub(crate) mod tag_mark;
 
 #[cfg(test)]

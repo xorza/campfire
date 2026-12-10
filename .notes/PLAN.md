@@ -18,20 +18,14 @@ The slice of [Model meshes](../docs/design/model-meshes.md): a player of a Zero 
 
 The open items of [the issue log](ISSUES.md), by the cause they share and not one by one: each batch is one commit, an item a step takes carries its tag, and an item no step takes waits in the log. A batch whose first step investigates or asks a decision writes its later steps again once that step ends.
 
-### Batch 1: Zero Hour
-
-It touches the import, the client's HUD and the Zero Hour check, and stands after the engine's batches, as each of its steps needs a run on the install.
-
-- [ ] **IL16. A unit disabled by power shows its animation.** The import reads `Animation2D.ini` and the HUD draws a tag's icon over the unit's bars.
-
-### Batch 2: the shapes
+### Batch 1: the shapes
 
 It touches every capability that reads a length and the import's three largest types, and stands last: wide and mechanical, it goes when no slice is under way, so no other batch rebases over it.
 
 - [ ] **IL19. A length is a `Distance` past its read.** A shop's reach, an area's radius, a retaliation's leash, reach, distance and radius, an experience share's radius, a splash's radii and a walker's radius stay a `Num`, so each reach test converts it again and branches on a negative one its reader refused (Direction: a fact fixed at install or load is a fact of the schedule, not a check each tick). Check: no golden moves.
 - [ ] **IL20. The import's three large types part by what each holds.** `LooksImport`, `GameWrite` and `ProductionImport` each fill a file of 875 to 1,119 lines in one `impl`, and `GameWrite` passes the map of the terrain textures it wrote through four of its methods. Check: the import's output is the same bytes.
 
-### Batch 3: what a window shows
+### Batch 2: what a window shows
 
 It touches the client's view, and stands wherever the MCP server's binary is built, as its step is a look and no fix is known.
 

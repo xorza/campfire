@@ -2,6 +2,7 @@ use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::csf::string_table::StringTable;
 use crate::zero_hour::format::ini::ai_data_ini::AiDataIni;
+use crate::zero_hour::format::ini::animation_2d_ini::Animation2DIni;
 use crate::zero_hour::format::ini::armor_ini::ArmorIni;
 use crate::zero_hour::format::ini::audio_ini::AudioIni;
 use crate::zero_hour::format::ini::command_button_ini::CommandButtonIni;
@@ -42,6 +43,7 @@ pub(crate) struct ZeroHourRules {
     pub(crate) sets: CommandSetIni,
     pub(crate) buttons: CommandButtonIni,
     pub(crate) images: MappedImageIni,
+    pub(crate) animations: Animation2DIni,
     pub(crate) upgrades: UpgradeIni,
     pub(crate) ranks: RankIni,
     pub(crate) sciences: ScienceIni,
@@ -88,6 +90,11 @@ impl ZeroHourRules {
                 CommandButtonIni::read,
             )?,
             images: Self::images(install)?,
+            animations: install.read_inis(
+                "Animation2D",
+                Animation2DIni::default(),
+                Animation2DIni::read,
+            )?,
             upgrades: install.read_inis("Upgrade", UpgradeIni::default(), UpgradeIni::read)?,
             ranks: install.read_inis("Rank", RankIni::default(), RankIni::read)?,
             sciences: install.read_inis("Science", ScienceIni::default(), ScienceIni::read)?,

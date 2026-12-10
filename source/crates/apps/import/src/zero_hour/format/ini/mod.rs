@@ -1,6 +1,7 @@
 //! The game's INI files.
 
 pub(crate) mod ai_data_ini;
+pub(crate) mod animation_2d_ini;
 pub(crate) mod armor_ini;
 pub(crate) mod audio_ini;
 pub(crate) mod command_button_ini;

@@ -2,6 +2,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use bevy::camera::visibility::Visibility;
 use bevy::camera::{Camera3d, Projection};
+use bevy::ecs::bundle::Bundle;
 use bevy::ecs::change_detection::{DetectChanges, DetectChangesMut};
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
@@ -29,21 +30,41 @@ use crate::own_player::OwnPlayer;
 use crate::pointer::Pointer;
 use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::look::UnitShape;
+use crate::view::match_hud::MatchHud;
 use crate::view::pixel_scale::PixelScale;
 
 /// On the root of a unit's drawing, the client's own entity: its gauges are made, on their stand,
 /// when it has any; and on the own avatar's, the rows of the ability slots they were made for.
 #[derive(Component, Debug, Default)]
 pub(super) struct Gauged {
-    pub(super) stand: Option<Entity>,
+    pub(super) stand: Option<GaugeParts>,
     pub(super) slots: Option<Vec<SlotRows>>,
-    /// The badge of its level on its stand, of a unit with a life.
+}
+
+/// A unit's stand and what stands on it: its bars, which a HUD that shows the selected units'
+/// bars alone hides, and, of a unit with a life, the badge of its level and the icon of its
+/// marked tag, which show whether or not it is selected, as Zero Hour's `Drawable::drawIconUI`
+/// draws its icons (02-engine-core.md, A level shows its icon; 02-engine-core.md, A tag's mark
+/// may show an icon).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct GaugeParts {
+    pub(super) stand: Entity,
+    pub(super) bars: Entity,
     pub(super) badge: Option<Entity>,
+    pub(super) icon: Option<Entity>,
 }
 
 /// Over a unit's drawing's top, the stand its gauges stand on, which turns to face the camera.
 #[derive(Component, Debug)]
 pub(super) struct GaugeStand;
+
+/// On a stand, the parent of its unit's bars.
+#[derive(Component, Debug)]
+pub(super) struct GaugeBars;
+
+/// A tag's icon on a unit's stand, shown while the unit holds a tag whose mark shows one.
+#[derive(Component, Debug)]
+pub(super) struct TagIconQuad;
 
 /// The quad of a gauge that fills as its share grows, over the gauge's back.
 #[derive(Component, Debug)]
@@ -159,8 +180,8 @@ type Eye<'w, 's> = Single<
 /// Each drawing's root that is gauged, with its unit.
 type GaugedRoots<'w, 's> = Query<'w, 's, (&'static DrawingOf, Ref<'static, Gauged>)>;
 
-/// The gauge stands, by the gauges they hold.
-pub(super) type Stands<'w, 's> = Query<'w, 's, &'static Children, With<GaugeStand>>;
+/// The parents of the bars, by the gauges they hold.
+pub(super) type Bars<'w, 's> = Query<'w, 's, &'static Children, With<GaugeBars>>;
 
 /// The fill of each gauge: a drawn quad that no gauge holds.
 type Fills<'w, 's> = Query<'w, 's, &'static mut Transform, With<GaugeFill>>;
@@ -168,8 +189,8 @@ type Fills<'w, 's> = Query<'w, 's, &'static mut Transform, With<GaugeFill>>;
 impl Gauged {
     /// Takes the gauges of the drawing `root` down: its stand, and its mark of gauges.
     fn take_down(&self, root: Entity, commands: &mut Commands<'_, '_>) {
-        if let Some(stand) = self.stand {
-            commands.entity(stand).despawn();
+        if let Some(parts) = self.stand {
+            commands.entity(parts.stand).despawn();
         }
         commands.entity(root).remove::<Self>();
     }
@@ -244,7 +265,7 @@ impl Gauged {
     /// with charges. The gauges stand over the drawing's top, facing the camera, as children of
     /// its root.
     pub(super) fn add(
-        palette: Res<'_, HudPalette>,
+        (palette, hud): (Res<'_, HudPalette>, Option<Res<'_, MatchHud>>),
         (learning, book): (Learning<'_>, Res<'_, ActionBook>),
         own: OwnPlayer<'_, '_>,
         (roots, units): (Ungauged<'_, '_>, Gaugeable<'_, '_>),
@@ -288,7 +309,6 @@ impl Gauged {
                 commands.entity(root).insert(Self {
                     stand: None,
                     slots: rows,
-                    badge: None,
                 });
                 continue;
             }
@@ -300,23 +320,31 @@ impl Gauged {
                     Visibility::Inherited,
                 ))
                 .id();
-            let badge = life.is_some().then(|| {
-                let badge = commands
-                    .spawn((
-                        LevelBadge,
-                        Mesh3d(palette.quad.clone()),
-                        MeshMaterial3d(palette.back.clone()),
-                        Layout::badge(),
-                        Visibility::Hidden,
-                    ))
-                    .id();
-                commands.entity(stand).add_child(badge);
-                badge
+            let bars = commands
+                .spawn((GaugeBars, Transform::default(), Visibility::Inherited))
+                .id();
+            commands.entity(stand).add_child(bars);
+            let badge = life.map(|_| {
+                Self::on_stand(
+                    &mut commands,
+                    &palette,
+                    stand,
+                    (LevelBadge, Layout::badge()),
+                )
             });
+            let icon = (life.is_some() && hud.as_ref().is_some_and(|hud| hud.shows_tag_icons()))
+                .then(|| {
+                    let part = (TagIconQuad, Transform::default());
+                    Self::on_stand(&mut commands, &palette, stand, part)
+                });
             commands.entity(root).add_child(stand).insert(Self {
-                stand: Some(stand),
+                stand: Some(GaugeParts {
+                    stand,
+                    bars,
+                    badge,
+                    icon,
+                }),
                 slots: rows,
-                badge,
             });
             for &kind in &scratch.kinds {
                 let layout = kind.layout();
@@ -339,21 +367,39 @@ impl Gauged {
                     .spawn((Gauge { kind, fill }, layout.place(), Visibility::Hidden))
                     .add_children(&[back, fill])
                     .id();
-                commands.entity(stand).add_child(gauge);
+                commands.entity(bars).add_child(gauge);
             }
         }
     }
 
+    /// Puts `part`, a quad hidden until its own system shows it, on `stand`.
+    fn on_stand(
+        commands: &mut Commands<'_, '_>,
+        palette: &HudPalette,
+        stand: Entity,
+        part: impl Bundle,
+    ) -> Entity {
+        let quad = (
+            Mesh3d(palette.quad.clone()),
+            MeshMaterial3d(palette.back.clone()),
+            Visibility::Hidden,
+        );
+        let part = commands.spawn((quad, part)).id();
+        commands.entity(stand).add_child(part);
+        part
+    }
+
     /// Shows the bars of the units the HUD marks as selected and of the one under the cursor
-    /// alone, and hides the others' (02-engine-core.md, Bars in screen space). A stand shows or
-    /// hides again only as the marked units or the pointed unit change, or as it is new.
+    /// alone, and hides the others', their stands' badges and icons shown still
+    /// (02-engine-core.md, Bars in screen space). Bars show or hide again only as the marked
+    /// units or the pointed unit change, or as they are new.
     pub(super) fn show_selected(
         (marked, pointer): (Res<'_, MarkedUnits>, Pointer<'_, '_>),
         (roots, units): (
             GaugedRoots<'_, '_>,
             Query<'_, '_, &StableId, Allow<Unpredicted>>,
         ),
-        mut stands: Query<'_, '_, &mut Visibility, With<GaugeStand>>,
+        mut shown_bars: Query<'_, '_, &mut Visibility, With<GaugeBars>>,
         mut pointed: Local<'_, Option<StableId>>,
     ) {
         let now = pointer.unit_under(&[]).map(|unit| unit.id);
@@ -363,7 +409,7 @@ impl Gauged {
             if !changed && !gauged.is_changed() {
                 continue;
             }
-            let (Some(stand), Ok(&id)) = (gauged.stand, units.get(unit)) else {
+            let (Some(parts), Ok(&id)) = (gauged.stand, units.get(unit)) else {
                 continue;
             };
             let shown = now == Some(id) || marked.contains(id);
@@ -372,8 +418,8 @@ impl Gauged {
             } else {
                 Visibility::Hidden
             };
-            if let Ok(mut place) = stands.get_mut(stand) {
-                place.set_if_neq(visibility);
+            if let Ok(mut bars) = shown_bars.get_mut(parts.bars) {
+                bars.set_if_neq(visibility);
             }
         }
     }
@@ -430,7 +476,7 @@ impl Gauged {
         (restated, newly, gauged): (Restated<'_, '_>, NewlyGauged<'_, '_>, Roots<'_, '_>),
         mut revived: RemovedComponents<'_, '_, Dead>,
         units: Shown<'_, '_>,
-        stands: Stands<'_, '_>,
+        bars: Bars<'_, '_>,
         (mut gauges, mut fills): (Query<'_, '_, (&mut Gauge, &mut Visibility)>, Fills<'_, '_>),
         mut touched: Local<'_, Vec<Entity>>,
     ) {
@@ -452,11 +498,11 @@ impl Gauged {
             else {
                 continue;
             };
-            let stand = gauged
+            let parts = gauged
                 .get(drawing.root())
                 .ok()
                 .and_then(|gauged| gauged.stand);
-            let Some(Ok(children)) = stand.map(|stand| stands.get(stand)) else {
+            let Some(Ok(children)) = parts.map(|parts| bars.get(parts.bars)) else {
                 continue;
             };
             let mut gauges = gauges.iter_many_mut(children);

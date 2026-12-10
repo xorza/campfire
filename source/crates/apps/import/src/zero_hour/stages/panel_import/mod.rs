@@ -3,13 +3,14 @@ use std::num::NonZeroU8;
 
 use campfire_client_files::{
     ButtonLook, EmptyUpgrade, IconRect, Key, PanelButton, PanelCommand, PanelGrid, PanelIcon,
-    PanelPlace, PanelPlaces, PanelUpgrade, PlaceOrder,
+    PanelPlace, PanelPlaces, PanelUpgrade, PlaceOrder, TagIcon,
 };
 use campfire_common::DeclaredName;
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::csf::string_table::StringTable;
+use crate::zero_hour::format::ini::animation_2d_ini::{Anim2dMode, IniAnimation};
 use crate::zero_hour::format::ini::command_button_ini::{ButtonCommand, CommandButton};
 use crate::zero_hour::format::ini::mapped_image_ini::MappedImageIni;
 use crate::zero_hour::install::game_path;
@@ -56,6 +57,9 @@ pub(crate) struct PanelImport {
     /// when one of them draws from no texture (02-engine-core.md, The panel shows the power bar).
     pub(crate) power_icons: Vec<PanelIcon>,
 }
+
+/// The 2D animation a disabled unit shows over its bars, `TheDrawableIconNames[ICON_DISABLED]`.
+pub(crate) const DISABLED_ANIMATION: &str = "Disabled";
 
 /// The images of a veteran's, an elite's and a heroic unit's icon, `Drawable::s_veterancyImage`.
 const LEVEL_IMAGES: [&str; 3] = ["SCVeter1", "SCVeter2", "SCVeter3"];
@@ -281,6 +285,34 @@ impl PanelImport {
                 Ok(PanelIcon { texture, rect })
             })
             .collect()
+    }
+
+    /// The icon of `animation`, the 2D animation `DISABLED_ANIMATION`, each of its images as
+    /// `found` finds it, a frame each `AnimationDelay`, in a loop, as `Drawable::drawDisabled`
+    /// draws it over a disabled unit's bars (09-zero-hour.md, A disabled unit shows its
+    /// lightning); none, written to `losses`, of no animation, of one of another mode or count of
+    /// images, or of an image the panel does not draw.
+    pub(crate) fn disabled_icon(
+        &mut self,
+        animation: Option<&IniAnimation>,
+        found: impl Fn(Option<&str>) -> Result<(ArchivePath, IconRect), PanelDropCause>,
+        losses: &mut LossLog,
+    ) -> Result<Option<TagIcon>, ZeroHourError> {
+        let mut drop = |cause| {
+            losses.drop(Dropped::of(DISABLED_ANIMATION, cause));
+            Ok(None)
+        };
+        let Some(animation) = animation else {
+            return drop(PanelDropCause::NoImage);
+        };
+        let counted =
+            usize::try_from(animation.count).is_ok_and(|count| count == animation.images.len());
+        if animation.mode != Anim2dMode::Loop || !counted {
+            return drop(PanelDropCause::Animation);
+        }
+        let names: Vec<&str> = animation.images.iter().map(String::as_str).collect();
+        let frames = self.icons_of(&names, found, losses)?;
+        Ok(TagIcon::new(frames, animation.delay_ms))
     }
 
     /// The icon of `found`, the image of an item named `item`, its texture among those the panel

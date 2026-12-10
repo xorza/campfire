@@ -6,7 +6,9 @@ use campfire_math::Num;
 
 use super::*;
 use crate::hud_file::panel_grid::{ButtonLook, GridCell};
+use crate::hud_file::tag_icon::TagIcon;
 use crate::keys_file::Key;
+use crate::panel_icon::IconRect;
 use crate::panel_place::PanelCommand;
 
 #[test]
@@ -52,11 +54,20 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         tint: [-Num::HALF; 3],
         fade_ms: 1000,
         stills: false,
+        icon: None,
     };
     assert_eq!(marked.tag_marks, std::slice::from_ref(&mark));
+    // A mark that stills, and shows two frames of 66 ms each over the bars.
+    let frame = |left| PanelIcon {
+        texture: PackagePath::parse("textures/sc.ktx2").unwrap(),
+        rect: IconRect::new(left, 0, left + 16, 16).unwrap(),
+    };
+    let icon = TagIcon::new(vec![frame(0), frame(16)], 66).unwrap();
+    assert_eq!((icon.frames().len(), icon.frame_ms()), (2, 66));
     let stilling = HudFile {
         tag_marks: vec![TagMark {
             stills: true,
+            icon: Some(icon),
             ..mark
         }],
         ..HudFile::default()
@@ -69,6 +80,12 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         let refused = Toml::parse::<HudFile>(text).unwrap_err();
         refused.message().to_owned()
     };
+    // An icon of no frame fails to read, as `TagIcon::new` makes none.
+    assert_eq!(TagIcon::new(Vec::new(), 66), None);
+    assert_eq!(
+        refusal(&format!("{text}\nicon = {{ frames = [], frame_ms = 66 }}")),
+        "a tag's icon has a frame"
+    );
     assert_eq!(
         refusal("bars = \"some\""),
         "unknown variant `some`, expected `all` or `selected`"

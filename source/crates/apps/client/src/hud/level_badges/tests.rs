@@ -11,7 +11,7 @@ use campfire_values::{Team, UnitType};
 
 use super::*;
 use crate::hud::gauge::Layout;
-use crate::hud::gauged::{GaugeStand, Gauged};
+use crate::hud::gauged::{GaugeBars, GaugeParts, GaugeStand, Gauged};
 use crate::test_app;
 use crate::view::ViewPlugin;
 use crate::view::view_systems::ViewSystems;
@@ -73,10 +73,15 @@ fn a_unit_shows_the_badge_of_its_level_from_2_by_its_stand_and_none_at_level_1()
             })
             .collect(),
     ));
+    let bars = app.world_mut().spawn((GaugeBars, ChildOf(stand))).id();
     app.world_mut().entity_mut(root).insert(Gauged {
-        stand: Some(stand),
+        stand: Some(GaugeParts {
+            stand,
+            bars,
+            badge: Some(badge),
+            icon: None,
+        }),
         slots: None,
-        badge: Some(badge),
     });
     app.update();
     let shown = |app: &App| {

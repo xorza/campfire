@@ -8,8 +8,8 @@ use campfire_client_files::{
     ClientUnitsFields, EffectsFields, EffectsFile, FogFile, FogLevel, HitMark, HudFile, KeysFile,
     MapConditions, MapLights, Minimap, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage,
     PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills, RadarShown,
-    ShownBars, SoundFile, SpeedScale, TagMark, TeamColors, TerrainFile, TrackMarks, TreadDust,
-    WreckGround,
+    ShownBars, SoundFile, SpeedScale, TagIcon, TagMark, TeamColors, TerrainFile, TrackMarks,
+    TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
@@ -57,7 +57,7 @@ use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::contain_import::ContainImport;
 use crate::zero_hour::stages::energy_import::EnergyImport;
-use crate::zero_hour::stages::panel_import::PanelImport;
+use crate::zero_hour::stages::panel_import::{DISABLED_ANIMATION, PanelImport};
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::propaganda_import::PropagandaImport;
@@ -493,6 +493,10 @@ impl<'r> GameWrite<'r> {
                 look.icon = Some(icon);
             }
         }
+        let found =
+            |name: Option<&str>| PanelImport::found(&game.images, |name| art.texture(name), name);
+        let disabled = game.animations.get(DISABLED_ANIMATION);
+        let disabled = panel.disabled_icon(disabled, found, losses)?;
         // The game draws a bar only over a unit selected or under the cursor
         // (`Drawable::drawHealthBar`), and marks no hit (02-engine-core.md, The mode chooses its
         // hit mark).
@@ -509,22 +513,24 @@ impl<'r> GameWrite<'r> {
             },
             level_icons: panel.level_icons.clone(),
             power_bar: Self::power_bar(game, &panel.power_icons),
-            tag_marks: vec![Self::disabled_mark(&game.names)],
+            tag_marks: vec![Self::disabled_mark(&game.names, disabled)],
         };
         self.writer.write(HudFile::path(), &hud.encode())?;
         Ok(panel)
     }
 
     /// The mark of a disabled unit, as `Drawable` tints one by `DARK_GRAY_DISABLED_COLOR`, −0.5 on
-    /// each channel, faded over its tint envelope's 30 frames, 1 s, and pauses the animations of
-    /// its draws that need power (02-engine-core.md, A tag marks its unit).
-    fn disabled_mark(names: &RulesNames) -> TagMark {
+    /// each channel, faded over its tint envelope's 30 frames, 1 s, pauses the animations of its
+    /// draws that need power, and draws `icon` over its bars (02-engine-core.md, A tag marks its
+    /// unit; 09-zero-hour.md, A disabled unit shows its lightning).
+    fn disabled_mark(names: &RulesNames, icon: Option<TagIcon>) -> TagMark {
         let dark = -Num::HALF;
         TagMark {
             tag: names.disabled.clone(),
             tint: [dark; 3],
             fade_ms: 1000,
             stills: true,
+            icon,
         }
     }
 

@@ -176,6 +176,7 @@ mod tests {
             tint: [-Num::HALF; 3],
             fade_ms: 1000,
             stills: true,
+            icon: None,
         };
         let colors = MatchColors::new(
             TeamColors::new(vec![[255, 0, 0], [0, 0, 255]]).unwrap(),

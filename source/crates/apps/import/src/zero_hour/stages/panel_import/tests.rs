@@ -166,6 +166,65 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
 }
 
 #[test]
+fn a_disabled_unit_s_icon_loops_its_animation_s_images_and_drops_another_mode_or_count() {
+    // Disabled loops two images of the atlas, a frame each 66 ms; a mode of ping-pong, a count
+    // that is not its images', no animation at all, and an image of no mapped image each give
+    // none, with their causes.
+    let mut images = MappedImageIni::default();
+    images
+        .read(
+            b"MappedImage SCPLightning000\n Texture = SAUserInterface512_005.tga\n \
+              Coords = Left:0 Top:0 Right:16 Bottom:24\nEnd\n\
+              MappedImage SCPLightning001\n Texture = SAUserInterface512_005.tga\n \
+              Coords = Left:16 Top:0 Right:32 Bottom:24\nEnd\n",
+        )
+        .unwrap();
+    let atlas = ArchivePath::of("art\\textures\\sauserinterface512_005.tga");
+    let texture = |name: &str| (name == "SAUserInterface512_005.tga").then(|| atlas.clone());
+    let found = |name: Option<&str>| PanelImport::found(&images, texture, name);
+    let animation = |mode, count, images: &[&str]| IniAnimation {
+        mode,
+        delay_ms: 66,
+        count,
+        images: images.iter().map(|&name| name.to_owned()).collect(),
+    };
+    let lightning = ["SCPLightning000", "SCPLightning001"];
+    let mut panel = PanelImport::default();
+    let mut losses = LossLog::default();
+    let looped = animation(Anim2dMode::Loop, 2, &lightning);
+    let icon = panel
+        .disabled_icon(Some(&looped), found, &mut losses)
+        .unwrap();
+    let frame = |left| PanelIcon {
+        texture: game_path::texture(&atlas).unwrap(),
+        rect: IconRect::new(left, 0, left + 16, 24).unwrap(),
+    };
+    assert_eq!(icon, TagIcon::new(vec![frame(0), frame(16)], 66));
+    assert!(icon.is_some());
+    assert_eq!(panel.textures, BTreeSet::from([atlas.clone()]));
+    assert_eq!(causes(losses), []);
+    let mut losses = LossLog::default();
+    for animation in [
+        Some(animation(Anim2dMode::PingPong, 2, &lightning)),
+        Some(animation(Anim2dMode::Loop, 3, &lightning)),
+        None,
+        Some(animation(Anim2dMode::Loop, 2, &["SCPLightning000", "Lost"])),
+    ] {
+        let icon = panel.disabled_icon(animation.as_ref(), found, &mut losses);
+        assert_eq!(icon.unwrap(), None);
+    }
+    // The log holds each name and cause once, so the two of another mode and count are one.
+    assert_eq!(
+        causes(losses),
+        [
+            ("Disabled".to_owned(), PanelDropCause::Animation),
+            ("Disabled".to_owned(), PanelDropCause::NoImage),
+            ("Lost".to_owned(), PanelDropCause::NoImage),
+        ]
+    );
+}
+
+#[test]
 fn a_transports_set_places_an_exit_at_each_of_its_places_and_its_evacuation() {
     // The Humvee's set places its exit at 4 to 8 and its evacuation at 9, as the game's does:
     // each exit place shows the next of its riders.

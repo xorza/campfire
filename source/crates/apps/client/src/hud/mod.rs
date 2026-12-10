@@ -10,12 +10,15 @@ use bevy::mesh::{Mesh, Meshable};
 use bevy::pbr::StandardMaterial;
 use bevy::shape::{Annulus, Plane3d};
 use campfire_client_files::{HitMark, ShownBars};
+use campfire_names::MatchNames;
+use campfire_sim::MatchRate;
 
 use crate::hud::gauge::GaugeKind;
 use crate::hud::gauged::Gauged;
 use crate::hud::level_badges::LevelBadges;
 use crate::hud::marked_units::MarkedUnits;
 use crate::hud::ring::Ring;
+use crate::hud::tag_icons::TagIcons;
 use crate::hud::unit_ring::{RING_WIDTH, UnitRing};
 use crate::selection::SelectionSystems;
 use crate::view::match_hud::MatchHud;
@@ -26,6 +29,7 @@ mod gauged;
 mod level_badges;
 mod marked_units;
 mod ring;
+mod tag_icons;
 mod unit_ring;
 
 /// Makes the match readable with plain shapes over the drawings: a bar of the life over every unit
@@ -77,6 +81,11 @@ impl Plugin for HudPlugin {
                 Gauged::take_down_torn,
                 Gauged::regauge,
                 Gauged::reside,
+                TagIcons::load
+                    .run_if(resource_exists::<MatchHud>)
+                    .run_if(resource_exists::<MatchNames>)
+                    .run_if(resource_exists::<MatchRate>)
+                    .run_if(not(resource_exists::<TagIcons>)),
                 Gauged::add,
                 Gauged::show_selected.run_if(Self::shows_selected),
                 Gauged::face_camera,
@@ -89,6 +98,10 @@ impl Plugin for HudPlugin {
                     .run_if(resource_exists::<LevelBadges>)
                     .run_if(resource_exists::<Assets<Image>>),
                 LevelBadges::show.run_if(resource_exists::<LevelBadges>),
+                TagIcons::fit
+                    .run_if(resource_exists::<TagIcons>)
+                    .run_if(resource_exists::<Assets<Image>>),
+                TagIcons::show.run_if(resource_exists::<TagIcons>),
                 Ring::widen,
                 UnitRing::mark,
             )

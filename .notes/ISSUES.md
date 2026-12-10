@@ -26,6 +26,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 ## Ready
 
 - **Capabilities.** **Plan: IL19.** A length that data reads as a number and checks by hand, as a shop's reach, an area's radius, a retaliation's leash, reach, distance and radius, an experience share's radius, a splash's radii and a walker's radius, stays a `Num` past its read, so each reach test converts it to a `Distance` again and holds a branch for a negative one that its reader already refused.
-- **Client.** **Plan: IL16.** A unit disabled by power shows no `Disabled` animation over its bars, as Zero Hour draws: the HUD draws no tag's icon, and the import reads no `Animation2D.ini`.
+- **Client.** A level's badge hidden as its unit dies shows again only as its level changes or its gauges are made again, not as the unit comes back from its death (`source/crates/apps/client/src/hud/level_badges/mod.rs`, `LevelBadges::show`).
 - **Import.** A special power whose button two producers hold converts from the first producer's module alone (`source/crates/apps/import/src/zero_hour/stages/production_import/mod.rs`, `power`): a second producer whose lists differ casts the first's area and heal, and no loss says so. No power of the Steam install is such: its import is the same bytes either way.
 - **Threads.** A `LatestWriter`'s close joins its worker with no bound (`source/crates/base/threads/src/latest_writer/mod.rs`): a client whose disk stalls as it writes its last receipt does not exit until the disk answers.

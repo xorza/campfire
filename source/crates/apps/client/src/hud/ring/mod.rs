@@ -15,7 +15,7 @@ use campfire_units::Life;
 
 use crate::hud::HudPalette;
 use crate::hud::gauge::{Gauge, GaugeKind};
-use crate::hud::gauged::{GaugeStand, Roots, Stands};
+use crate::hud::gauged::{Bars, GaugeStand, Roots};
 use crate::view::drawing::Drawing;
 use crate::view::look::UnitShape;
 
@@ -52,19 +52,19 @@ impl Ring {
         palette: Res<'_, HudPalette>,
         (units, gauged): (Hurt<'_, '_>, Roots<'_, '_>),
         roots: Query<'_, '_, (&Transform, &UnitShape), Without<GaugeStand>>,
-        stands: Stands<'_, '_>,
+        bars: Bars<'_, '_>,
         mut gauges: Query<'_, '_, &mut Gauge>,
         mut commands: Commands<'_, '_>,
     ) {
         for (life, drawing) in &units {
-            let stand = gauged
+            let parts = gauged
                 .get(drawing.root())
                 .ok()
                 .and_then(|gauged| gauged.stand);
-            let (Some(stand), Ok((root, shape))) = (stand, roots.get(drawing.root())) else {
+            let (Some(parts), Ok((root, shape))) = (parts, roots.get(drawing.root())) else {
                 continue;
             };
-            let Ok(children) = stands.get(stand) else {
+            let Ok(children) = bars.get(parts.bars) else {
                 continue;
             };
             let mut gauges = gauges.iter_many_mut(children);

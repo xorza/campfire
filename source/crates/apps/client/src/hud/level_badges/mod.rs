@@ -131,7 +131,8 @@ impl LevelBadges {
             let badge = gauged
                 .get(drawing.root())
                 .ok()
-                .and_then(|gauged| gauged.badge);
+                .and_then(|gauged| gauged.stand)
+                .and_then(|parts| parts.badge);
             let Some(Ok((mut material, mut visibility))) = badge.map(|badge| shown.get_mut(badge))
             else {
                 continue;

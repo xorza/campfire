@@ -185,6 +185,17 @@ impl Layout {
             .with_scale(Vec3::new(BADGE, 1.0, BADGE))
     }
 
+    /// The icon of a tag's mark, of `width` by `height` pixels, on its stand: its left edge at the
+    /// life bar's left end and its bottom on the bar's top, in front of the bars, as Zero Hour's
+    /// `Drawable::drawDisabled` draws its icon at the health bar's left over its top
+    /// (02-engine-core.md, A tag's mark may show an icon).
+    pub(crate) fn tag_icon(width: f32, height: f32) -> Transform {
+        let left = -WIDE / 2.0 + width / 2.0;
+        let up = -(ABOVE + THICKNESS / 2.0 + height / 2.0);
+        Transform::from_translation(Vec3::new(left, FRONT, up))
+            .with_scale(Vec3::new(width, 1.0, height))
+    }
+
     /// The back's transform, relative to the gauge.
     pub(crate) const fn back(self) -> Transform {
         Transform::from_scale(Vec3::new(self.width, 1.0, self.thickness))
