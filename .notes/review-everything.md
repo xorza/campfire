@@ -6624,10 +6624,6 @@ governs, as the batch's own item says.
   Source: `capabilities/core/values/src/distance.rs:5-25`, which production's placement rules already use.
 - **A book that nothing clones is owned.** `PerkBook`, `TrackModifierBook` and `SupplyCostBook` hold their tables
   plainly. Refused: an `Arc` for a clone that may come, which no reader makes.
-- **A script reads the supply its player holds.** `supply_used` and the cap come from `PlayerSupply`, as
-  the tick before ended, as power does; today the column counts the rows and the riders again at each read.
-  Alternatives: the row sums kept with a debug check against `Holdings`, three counters of one rule; a refresh of
-  `PlayerSupply` before each view, a count per read. Source: production.md, *The count runs as each tick ends*.
 - **A queue's money follows its producer out.** A producer that leaves the match for good, by its
   corpse's decay, a lifespan's end or a sale, and one whose owner changes, gives its owner back what every queued entry
   paid, up to the most an amount holds; a dead producer that may live again keeps its queue until it goes. Today the
@@ -7085,24 +7081,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 98: Supply has one count
-
-Area: Production, progression and orders. Removes: R4, R5, R7.
-
-Files: `capabilities/production/src/{production_column,supply_cost_book,lib}.rs`,
-`capabilities/capabilities/tests/production/supply.rs`, `docs/design/04-capabilities/production.md`
-Needs: nothing
-Leaves `Holdings` the one counter of supply; after the batch that changes the same column.
-- [ ] `capabilities/production/src/production_column.rs:171-184`, `:245-260`, `:304-324`,
-  `supply_cost_book.rs:18-20`, `:59`. Supply is counted by `Holdings`, written to `PlayerSupply`, and counted again
-  by the script column from its rows and a scan of every rider at each view's `begin`, with a copy of the costs that
-  `Arc::ptr_eq` tells from another load's; power on the same column is read from `PlayerPower`. Target: the
-  `ProductionColumn` and the `SupplyCostBook` of DATA. Test: in a mode whose unit costs 2 and whose train costs 1, a
-  script's `supply_used` in the tick after a train queues is 3 and equals `PlayerSupply::used()`; the rider's case
-  keeps its numbers; a mode of no supply reads `()`.
-- [ ] `docs/design/04-capabilities/production.md`. Its supply decisions say the script reads a count of its own.
-  Target: the decision *A script reads the supply its player holds*. Test: the citations test of `rules` passes.
 
 ## Batch 99: Lengths are distances
 
@@ -8630,6 +8608,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   prediction's reads refuses a client's system that names a part the server alone holds, which skipping the
   rally's arm does not change; a drop for no unit says no unit could carry the order, which each unit's own
   drop already says; a perk's learner is its player, which an order may name where the match has none.
+- **Batch 98, the column's row** (`capabilities/production/src/production_column.rs`). Built: `ProductionRow`
+  holds no `owner`, and the column's row reads no `Owner`; the test reads the supply in the tick its units spawn,
+  2, and a tick later, 4, equal to the player's `PlayerSupply`, with no queued train. Why: nothing reads a row's
+  owner once the sums go, and a queued train's count is the holdings', which the supply tests of the capability
+  hold; the script's read needed its lag and its source shown.
 - **Batch 92, the index's cost** (`sim/geometry/src/body_grid/mod.rs`, `docs/research/static-index.md`). Built:
   after the A/B the batch asked for, run from two worktrees, a cell's side of the grid is a power of two, a
   segment's spans are 64-bit, and a part that ends at an end of its segment takes no division. Why: the swap

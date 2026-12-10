@@ -1,7 +1,6 @@
 use std::ops::Range;
 
-use bevy_ecs::entity_disabling::Disabled;
-use bevy_ecs::query::{QueryState, ROQueryItem, With};
+use bevy_ecs::query::{QueryState, ROQueryItem};
 use bevy_ecs::world::{World, WorldId};
 use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
@@ -12,25 +11,20 @@ use campfire_script::{
     View, ViewColumn,
 };
 use campfire_states::Replication;
-use campfire_units::Owner;
 use campfire_values::{ActionId, Team, UnitType};
 
 use crate::gatherer::Gatherer;
-use crate::mode_supply_data::ModeSupplyData;
 use crate::node::Node;
 use crate::player_power::PlayerPower;
+use crate::player_supply::PlayerSupply;
 use crate::power_book::PowerBook;
 use crate::queued_spec::QueuedSpec;
 use crate::site::{Site, SiteProgress};
-use crate::supply::{SupplyParts, SupplySums};
 use crate::supply_book::SupplyBook;
-use crate::supply_cost_book::{SupplyCostBook, UnitSupply};
 use crate::train_queue::TrainQueue;
 
 /// The parts of a unit production adds to its row of the script view.
 pub(crate) type RowReads = (
-    Option<&'static Owner>,
-    SupplyParts,
     Option<&'static Gatherer>,
     Option<&'static Site>,
     Option<&'static SiteProgress>,
@@ -38,60 +32,49 @@ pub(crate) type RowReads = (
     Option<&'static Node>,
 );
 
-/// What production adds to the script view: what each unit counts for of its player's supply,
-/// what it carries, builds, trains and holds, a row each; what the riders, which leave the world
-/// and its rows, count for, by player (04-capabilities/production.md, A rider counts for its
-/// player); the mode's supply rules and costs, by which scripts read each player's supply as the
-/// view read the match; each player's power as the view read the match, none in a mode that
-/// counts none; and what each queued action makes, by which they read a queue.
+/// What production adds to the script view: what each unit carries, builds, trains and holds, a
+/// row each; each player's supply and power as the view read the match, which the server counts
+/// as each tick ends and the column copies (04-capabilities/production.md, A script reads the
+/// supply its player holds), none in a mode that counts none; and what each queued action makes,
+/// by which scripts read a queue.
 #[derive(Debug, Default)]
 pub struct ProductionColumn {
     rows: KeptRows<ProductionRows>,
-    riding: Vec<SupplySums>,
-    riders: Option<(WorldId, Riders)>,
+    supply: Option<Vec<PlayerSupply>>,
     power: Option<Vec<PlayerPower>>,
-    players: Option<(WorldId, Powers)>,
-    costs: SupplyCostBook,
-    rules: Option<ModeSupplyData>,
+    players: Option<(WorldId, Counts)>,
     queued: ById<ActionId, QueuedSpec>,
 }
 
-/// The riders, units that leave the world as `Disabled`, with what supply counts of each, of the
-/// world the query was made for.
-type Riders = QueryState<(&'static Owner, SupplyParts), With<Disabled>>;
+/// Each player's supply and power, of the world the query was made for.
+type Counts = QueryState<(
+    &'static Player,
+    Option<&'static PlayerSupply>,
+    Option<&'static PlayerPower>,
+)>;
 
-/// Each player's power, of the world the query was made for.
-type Powers = QueryState<(&'static Player, &'static PlayerPower)>;
-
-/// A unit's row of the production column: its player, none for a unit no player owns, what it
-/// counts for, the amount it carries, the share of its site's time its progress reached, none
-/// for no site, its queue's run of the read's queued actions, and the amount it holds as a node,
-/// none for no node.
+/// A unit's row of the production column: the amount it carries, the share of its site's time
+/// its progress reached, none for no site, its queue's run of the read's queued actions, and the
+/// amount it holds as a node, none for no node.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ProductionRow {
-    owner: Option<PlayerSlot>,
-    counted: UnitSupply,
     load: u32,
     site: Option<Num>,
     queue: Range<u32>,
     node: Option<u32>,
 }
 
-/// The rows of one read of the production column, the queued actions of all, trains and
-/// researches, one run for each row, and each player's sums of the rows, by slot, added as each
-/// row joins.
+/// The rows of one read of the production column, and the queued actions of all, trains and
+/// researches, one run for each row.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct ProductionRows {
     rows: Vec<ProductionRow>,
     queued: Vec<ActionId>,
-    sums: Vec<SupplySums>,
 }
 
 /// A unit's row as it joins, but its queue.
 #[derive(Debug, Clone, Copy)]
 struct RowOf {
-    owner: Option<PlayerSlot>,
-    counted: UnitSupply,
     load: u32,
     site: Option<Num>,
     node: Option<u32>,
@@ -100,19 +83,10 @@ struct RowOf {
 impl ProductionRows {
     /// Adds `row`, whose unit queued `queue`, first to last.
     fn push(&mut self, row: RowOf, queue: impl IntoIterator<Item = ActionId>) {
-        if let Some(owner) = row.owner {
-            let at = owner.index();
-            if self.sums.len() <= at {
-                self.sums.resize(at + 1, SupplySums::default());
-            }
-            self.sums[at].add(row.counted);
-        }
         let start = u32::try_from(self.queued.len()).expect("a view's trains fit a u32");
         self.queued.extend(queue);
         let end = u32::try_from(self.queued.len()).expect("a view's trains fit a u32");
         self.rows.push(ProductionRow {
-            owner: row.owner,
-            counted: row.counted,
             load: row.load,
             site: row.site,
             queue: start..end,
@@ -130,7 +104,6 @@ impl ColumnRows for ProductionRows {
     fn clear(&mut self) {
         self.rows.clear();
         self.queued.clear();
-        self.sums.clear();
     }
 
     fn push_from(&mut self, from: &Self, rows: Range<usize>) {
@@ -138,8 +111,6 @@ impl ColumnRows for ProductionRows {
         for at in rows {
             let row = &from.rows[at];
             let joins = RowOf {
-                owner: row.owner,
-                counted: row.counted,
                 load: row.load,
                 site: row.site,
                 node: row.node,
@@ -153,13 +124,6 @@ impl ColumnRows for ProductionRows {
     }
 }
 
-/// A player's supply as scripts read it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ReadSupply {
-    pub(crate) used: u64,
-    pub(crate) cap: u64,
-}
-
 impl ViewColumn for ProductionColumn {
     fn kept(&self) -> &dyn AnyKeptRows {
         &self.rows
@@ -169,19 +133,12 @@ impl ViewColumn for ProductionColumn {
         &mut self.rows
     }
 
+    // A row holds its queue by action, which the column's book resolves at each read, so no
+    // book's change fills the rows again.
     fn begin(&mut self, world: &World) -> bool {
-        // A row holds what its unit counts for by the costs, so other costs fill every row again;
-        // it holds its queue by action, which the column's book resolves at each read.
-        self.rules = world.resource::<SupplyBook>().0;
         self.queued = world.resource::<ById<ActionId, QueuedSpec>>().clone();
-        let costs = world.resource::<SupplyCostBook>();
-        let refill = !costs.same(&self.costs);
-        if refill {
-            self.costs = costs.clone();
-        }
-        self.count_riders(world);
-        self.read_power(world);
-        refill
+        self.read_counts(world);
+        false
     }
 
     /// None: it reads no team's sight.
@@ -238,25 +195,12 @@ impl ProductionColumn {
         }))
     }
 
-    pub(crate) const fn costs(&self) -> &SupplyCostBook {
-        &self.costs
-    }
-
-    /// `player_slot`'s supply as `view` read the match, its riders' among it; `None` in a mode
-    /// with no supply.
-    pub(crate) fn supply(view: &View, player_slot: PlayerSlot) -> Option<ReadSupply> {
+    /// `player_slot`'s supply as `view` read the match, which the server counted as the tick
+    /// before ended, its riders' among it; `None` in a mode with no supply.
+    pub(crate) fn supply(view: &View, player_slot: PlayerSlot) -> Option<PlayerSupply> {
         view.column(|column: &Self| {
-            let rules = column.rules?;
-            let sums = column.rows.now().sums.get(player_slot.index());
-            let mut total = sums.copied().unwrap_or_default();
-            if let Some(riding) = column.riding.get(player_slot.index()) {
-                total.used += riding.used;
-                total.given += riding.given;
-            }
-            Some(ReadSupply {
-                used: total.used,
-                cap: total.cap(u64::from(rules.max)),
-            })
+            let supply = column.supply.as_ref()?;
+            Some(supply.get(player_slot.index()).copied().unwrap_or_default())
         })
         .flatten()
     }
@@ -270,18 +214,15 @@ impl ProductionColumn {
         .flatten()
     }
 
-    /// Reads each player's power of `world`, by slot, in a mode that counts it; the query of the
-    /// players made again for another world.
-    fn read_power(&mut self, world: &World) {
-        let counts = world
-            .get_resource::<PowerBook>()
-            .is_some_and(|book| book.counts());
-        if !counts {
-            self.power = None;
+    /// Reads each player's supply and power of `world`, by slot, each in a mode that counts it;
+    /// the query of the players made again for another world.
+    fn read_counts(&mut self, world: &World) {
+        Self::begin_counts(&mut self.supply, world.resource::<SupplyBook>().counts());
+        let power = world.get_resource::<PowerBook>();
+        Self::begin_counts(&mut self.power, power.is_some_and(|book| book.counts()));
+        if self.supply.is_none() && self.power.is_none() {
             return;
         }
-        let power = self.power.get_or_insert_with(Vec::new);
-        power.clear();
         if self
             .players
             .as_ref()
@@ -292,54 +233,44 @@ impl ProductionColumn {
         let Some((_, players)) = &mut self.players else {
             return;
         };
-        for (player, held) in players.iter(world) {
+        for (player, supply, power) in players.iter(world) {
             let at = player.player_slot().index();
-            if power.len() <= at {
-                power.resize(at + 1, PlayerPower::default());
+            if let Some((all, &held)) = self.supply.as_mut().zip(supply) {
+                Self::set(all, at, held);
             }
-            power[at] = *held;
+            if let Some((all, &held)) = self.power.as_mut().zip(power) {
+                Self::set(all, at, held);
+            }
         }
     }
 
-    /// Counts what the riders of `world` count for, by player, as the column's costs say; the
-    /// query of the riders made again for another world.
-    fn count_riders(&mut self, world: &World) {
-        self.riding.clear();
-        if self.riders.as_ref().is_none_or(|(id, _)| *id != world.id()) {
-            self.riders = world
-                .try_query_filtered()
-                .map(|riders| (world.id(), riders));
-        }
-        let Some((_, riders)) = &mut self.riders else {
-            return;
-        };
-        for (owner, parts) in riders.iter(world) {
-            let Some(unit) = parts.unit() else {
-                continue;
-            };
-            let at = owner.player_slot().index();
-            if self.riding.len() <= at {
-                self.riding.resize(at + 1, SupplySums::default());
-            }
-            self.riding[at].add(self.costs.unit(unit));
+    /// Empties `held` for a read of a mode that counts it, and holds none in one that does not.
+    fn begin_counts<C>(held: &mut Option<Vec<C>>, counts: bool) {
+        if counts {
+            held.get_or_insert_with(Vec::new).clear();
+        } else {
+            *held = None;
         }
     }
 
-    /// Fills a row of the script view with what the unit counts for of its player's supply, what
-    /// it carries, its site's progress, its queue, and what it holds as a node.
+    /// Sets the count at `at` of `counts`, a player's slot, to `held`.
+    fn set<C: Copy + Default>(counts: &mut Vec<C>, at: usize, held: C) {
+        if counts.len() <= at {
+            counts.resize(at + 1, C::default());
+        }
+        counts[at] = held;
+    }
+
+    /// Fills a row of the script view with what the unit carries, its site's progress, its queue,
+    /// and what it holds as a node.
     pub(super) fn fill_row(
-        (owner, parts, gatherer, site, progress, queue, node): ROQueryItem<'_, '_, RowReads>,
+        (gatherer, site, progress, queue, node): ROQueryItem<'_, '_, RowReads>,
         fill: &mut RowFill<'_, Self>,
     ) {
-        let counted = parts
-            .unit()
-            .map_or_default(|unit| fill.column.costs().unit(unit));
         let load = gatherer
             .and_then(|gatherer| gatherer.load())
             .map_or(0, |load| load.amount);
         let row = RowOf {
-            owner: owner.map(|owner| owner.player_slot()),
-            counted,
             load,
             site: site
                 .zip(progress)
@@ -359,47 +290,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_rows_sum_each_players_supply_and_keep_their_queues_as_they_join_and_are_kept() {
-        // Player 0 owns rows of (2 used, 0 given) and (3, 10); player 2 one of (1, 0); a row no
-        // player owns counts for no one. Player 0 sums to (5, 10), player 1 to none. The rows
-        // queue trains 0 and 1, none, 2, and 3, 4 and 5: runs 0..2, 2..2, 2..3 and 3..6.
-        let row = |owner: Option<u32>, used, given| RowOf {
-            owner: owner.map(PlayerSlot::new),
-            counted: UnitSupply { used, given },
-            load: 0,
+    fn the_rows_keep_their_queues_as_they_join_and_are_kept() {
+        // The rows queue trains 0 and 1, none, 2, and 3, 4 and 5: runs 0..2, 2..2, 2..3 and 3..6.
+        let row = |load| RowOf {
+            load,
             site: None,
             node: None,
         };
         let train = |ids: &[u32]| ids.iter().map(|&at| ActionId::new(at)).collect::<Vec<_>>();
         let mut read = ProductionRows::default();
         for (joined, queue) in [
-            (row(Some(0), 2, 0), train(&[0, 1])),
-            (row(None, 7, 7), train(&[])),
-            (row(Some(2), 1, 0), train(&[2])),
-            (row(Some(0), 3, 10), train(&[3, 4, 5])),
+            (row(2), train(&[0, 1])),
+            (row(7), train(&[])),
+            (row(1), train(&[2])),
+            (row(3), train(&[3, 4, 5])),
         ] {
             read.push(joined, queue);
         }
-        let sums = |rows: &ProductionRows| {
-            [0, 1, 2, 3].map(|slot| rows.sums.get(slot).map(|sum| (sum.used, sum.cap(u64::MAX))))
-        };
-        let summed = [Some((5, 10)), Some((0, 0)), Some((1, 0)), None];
-        assert_eq!(sums(&read), summed);
         let runs: Vec<Range<u32>> = read.rows.iter().map(|row| row.queue.clone()).collect();
         assert_eq!(runs, [0..2, 2..2, 2..3, 3..6]);
         assert_eq!(read.queue(3), train(&[3, 4, 5]));
-        // Kept whole, the next read sums alike; kept from its third row on, player 0's (3, 10)
-        // and player 2's (1, 0) alone, their queues now runs 0..1 and 1..4.
+        // Kept whole, the next read holds the same; kept from its third row on, the loads 1 and
+        // 3 alone, their queues now runs 0..1 and 1..4.
         let mut next = ProductionRows::default();
         next.push_from(&read, 0..4);
         assert_eq!(next, read);
         next.clear();
         next.push_from(&read, 2..4);
-        assert_eq!(
-            sums(&next),
-            [Some((3, 10)), Some((0, 0)), Some((1, 0)), None]
-        );
         assert_eq!(next.len(), 2);
+        let loads: Vec<u32> = next.rows.iter().map(|row| row.load).collect();
+        assert_eq!(loads, [1, 3]);
         assert_eq!(
             (next.rows[1].queue.clone(), next.queue(1)),
             (1..4, &*train(&[3, 4, 5]))

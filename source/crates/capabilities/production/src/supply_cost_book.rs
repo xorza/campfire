@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookCx, BookError, ById, ByIdBuilder};
 use campfire_names::MatchNames;
@@ -10,14 +8,14 @@ use crate::supply_data::SupplyData;
 use crate::train_queue::TrainQueue;
 
 /// What each unit type uses and gives of supply, and what the unit each train makes uses, by
-/// the train's action: the one rule by which every count of supply reads a unit. Package data,
-/// not state. A clone shares the costs, as the script view reads them.
-#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+/// the train's action: the one rule by which the count of supply reads a unit. Package data,
+/// not state.
+#[derive(Resource, Debug, Default, PartialEq, Eq)]
 #[component(immutable)]
 pub struct SupplyCostBook {
-    types: Arc<ById<UnitType, SupplyData>>,
+    types: ById<UnitType, SupplyData>,
     /// By action, up to the last train, 0 for an action that trains nothing.
-    trains: Arc<[u32]>,
+    trains: Box<[u32]>,
 }
 
 /// What one unit counts for: what it uses, its own cost while it lives and its queued trains',
@@ -49,17 +47,10 @@ impl SupplyCostBook {
             costs.resize(action.index() + 1, 0);
             costs[action.index()] = types.get(train.unit_type).map_or(0, |supply| supply.cost);
         }
-        let trains = costs.into();
         Self {
-            types: Arc::new(types),
-            trains,
+            types,
+            trains: costs.into(),
         }
-    }
-
-    /// Whether `other` is this book as one load made it, not a book of another load: the costs a
-    /// row filled from it holds.
-    pub(crate) fn same(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.types, &other.types) && Arc::ptr_eq(&self.trains, &other.trains)
     }
 
     /// What a unit of `unit_type` uses as it joins a queue.
@@ -100,7 +91,7 @@ impl SupplyCostBook {
 impl Book for SupplyCostBook {
     const SCRIPTS_ONLY: bool = false;
 
-    /// The production column takes it from the match at each read.
+    /// No script reads it: the count it rules is the server's.
     fn share(&self, _: &mut MatchNames) {}
 }
 
