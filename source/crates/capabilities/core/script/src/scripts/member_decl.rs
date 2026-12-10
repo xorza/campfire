@@ -26,8 +26,8 @@ pub struct MemberDecl {
     /// value, a field or an operator.
     pub forms: Forms,
     pub description: &'static str,
-    pub names: NameArgs,
-    pub enums: EnumArgs,
+    /// What its arguments name and take, the receiver aside.
+    pub args: ArgKinds,
     /// How its argument that names a modifier applies it; none for one that only names it.
     pub applies: Option<Applies>,
     /// The package API version it came in, when it runs: the first unless said otherwise.
@@ -53,6 +53,14 @@ pub(crate) type EnumArgs = [Option<EngineEnum>; MemberDecl::ARGS];
 pub struct ArgKinds {
     pub names: NameArgs,
     pub enums: EnumArgs,
+}
+
+impl ArgKinds {
+    /// Arguments that name nothing and take no enum.
+    pub(crate) const NONE: Self = Self {
+        names: [None; MemberDecl::ARGS],
+        enums: [None; MemberDecl::ARGS],
+    };
 }
 
 impl MemberDecl {
@@ -114,8 +122,7 @@ impl MemberDecl {
             planned_in: None,
             forms,
             description,
-            names: [None; Self::ARGS],
-            enums: [None; Self::ARGS],
+            args: ArgKinds::NONE,
             applies: None,
             since: ApiVersion::FIRST,
             own_script: false,
@@ -161,17 +168,8 @@ impl MemberDecl {
     /// The same, its arguments naming and taking what `args` says, the receiver aside, as the
     /// types of a form's arguments say.
     pub const fn with_args(mut self, args: ArgKinds) -> Self {
-        self.names = args.names;
-        self.enums = args.enums;
+        self.args = args;
         self
-    }
-
-    /// What its arguments name and take, the receiver aside.
-    pub const fn args(&self) -> ArgKinds {
-        ArgKinds {
-            names: self.names,
-            enums: self.enums,
-        }
     }
 
     /// Whether a form of it takes `arity` arguments: a value and a field take none, and an

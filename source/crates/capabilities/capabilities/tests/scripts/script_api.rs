@@ -385,12 +385,8 @@ fn a_binding_records_its_spec_once_and_whole() {
         (
             |api| {
                 let damage = api.member(ApiHolder::CTX, "damage").unwrap().decl;
-                let mut names = damage.names;
-                names[1] = Some(PoolId::NAMES);
-                let args = ArgKinds {
-                    names,
-                    ..damage.args()
-                };
+                let mut args = damage.args;
+                args.names[1] = Some(PoolId::NAMES);
                 let status = Status::Runs(ApiVersion::FIRST);
                 api.record_binding(binding(damage.with_args(args), status));
             },
@@ -545,8 +541,8 @@ fn the_reference_is_what_the_registry_writes() {
     });
     for member in methods {
         assert_eq!(
-            api.method(member.decl.name).map(MemberDecl::args),
-            Some(member.decl.args()),
+            api.method(member.decl.name).map(|decl| decl.args),
+            Some(member.decl.args),
             "{}",
             member.decl.name
         );

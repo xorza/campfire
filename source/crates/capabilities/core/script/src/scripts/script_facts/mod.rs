@@ -410,7 +410,7 @@ impl ScriptFacts {
         let Some(spec) = spec else {
             return;
         };
-        let kinds = spec.args();
+        let kinds = spec.args;
         for (at, arg) in args.iter().enumerate().take(MemberDecl::ARGS) {
             let Some(literal) = string(arg) else {
                 continue;

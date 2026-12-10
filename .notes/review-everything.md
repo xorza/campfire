@@ -7119,26 +7119,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 81: A member's argument kinds are one field
-
-Area: The script host and the declarations. Removes: R4.
-
-Files: `capabilities/core/script/src/scripts/member_decl.rs`, `capabilities/core/script/src/scripts/script_api/mod.rs`,
-`capabilities/core/script/src/scripts/script_api/api_member.rs`,
-`capabilities/core/script/src/scripts/script_facts/mod.rs`, `capabilities/capabilities/tests/scripts/script_api.rs`
-Needs: Batch 41 (Script facts follow the script)
-It leaves one spelling of what a form's arguments name; it is last as the smallest, after the batch that moves a file it
-edits.
-- [ ] `capabilities/core/script/src/scripts/member_decl.rs:29-30,53-56,117-118,163-175`. `MemberDecl` holds `names` and
-  `enums` as two fields beside `ArgKinds`, the struct of exactly those two, and converts between them with `with_args`
-  and `args()`, so each reader picks a spelling. Target: `MemberDecl.args`;
-  `capabilities/core/script/src/scripts/script_api/mod.rs:274-275` merges `held.decl.args.names` and `.enums`,
-  `:278,:289` stand, `capabilities/core/script/src/scripts/script_api/api_member.rs:62,68` read `spec.args.names` and
-  `spec.args.enums`, `capabilities/core/script/src/scripts/script_facts.rs:361` and
-  `capabilities/capabilities/tests/scripts/script_api.rs:392,549` read `.args`. Test: none new, a rename the bindings'
-  agreement assert at `capabilities/core/script/src/scripts/script_api/mod.rs:277-282` and the generated API reference
-  hold.
-
 ## Batch 82: One spawn value
 
 Area: Units, players and visibility. Removes: R2, R4.
