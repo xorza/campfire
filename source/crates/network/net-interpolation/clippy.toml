@@ -4,7 +4,7 @@ absolute-paths-allowed-crates = ["std", "core", "alloc"]
 disallowed-types = [
     { path = "std::thread::LocalKey", reason = "state lives on an owner and travels by parameter" },
     # One source of the OS's random bytes, `getrandom` (02-engine-core.md, One source of OS random bytes).
-    { path = "ring::rand::SystemRandom", reason = "draw the OS's random bytes through getrandom, the one source" },
+    { path = "aws_lc_rs::rand::SystemRandom", reason = "draw the OS's random bytes through getrandom, the one source" },
     # The bans fall in groups. A group with a proxy crate is called there alone: the proxy's crate
     # root exempts the lint, and every other crate goes through the proxy, which gives what it
     # needs. A group with no proxy is banned everywhere, and its reason names what to call
@@ -42,6 +42,7 @@ disallowed-methods = [
     { path = "std::fs::read", reason = "touch files through campfire-store" },
     { path = "std::fs::read_to_string", reason = "touch files through campfire-store" },
     { path = "std::fs::read_dir", reason = "touch files through campfire-store" },
+    { path = "std::env::temp_dir", reason = "a test's files live in campfire_store::internals::TestDir" },
     { path = "std::fs::read_link", reason = "touch files through campfire-store" },
     { path = "std::fs::metadata", reason = "touch files through campfire-store" },
     { path = "std::fs::symlink_metadata", reason = "touch files through campfire-store" },
@@ -147,8 +148,6 @@ disallowed-methods = [
     { path = "bevy_app::SubApp::ignore_ambiguity", reason = "order the systems instead" },
     { path = "bevy_app::SubApp::allow_ambiguous_component", reason = "order the systems instead" },
     { path = "bevy_app::SubApp::allow_ambiguous_resource", reason = "order the systems instead" },
-    # Banned everywhere: the OS's temporary directory, which can lie on another file system than the tests' (02-engine-core.md, A test's files are on the tests' file system).
-    { path = "std::env::temp_dir", reason = "a test's files live in campfire_store::internals::TestDir" },
     # campfire-net-despawns alone despawns in the network stack's replication crates (11-net-stack/replication.md, The server alone ends a replicated entity's life on the receiver): Bevy's despawn takes each child the server still owns.
     { path = "bevy_ecs::system::Commands::despawn_all", reason = "despawn through campfire_net_despawns::DespawnReplicated" },
     { path = "bevy_ecs::system::Commands::despawn_all_where", reason = "despawn through campfire_net_despawns::DespawnReplicated" },

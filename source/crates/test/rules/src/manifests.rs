@@ -39,10 +39,9 @@ pub(crate) fn common_and_each_proxy_depend_on_their_listed_crates_alone(workspac
 }
 
 /// The crates a proxy reaches for the others, by the proxy's directory: the formats through
-/// `codec`, the temporary files through `store`, and Bevy's task pools through `app-threads`.
-const PROXIED: [(&str, &[&str]); 3] = [
+/// `codec`, and Bevy's task pools through `app-threads`.
+const PROXIED: [(&str, &[&str]); 2] = [
     ("base/codec", &["base64", "postcard", "serde_json", "toml"]),
-    ("base/store", &["tempfile"]),
     ("base/app-threads", &["bevy_tasks"]),
 ];
 

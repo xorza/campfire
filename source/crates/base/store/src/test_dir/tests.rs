@@ -25,10 +25,27 @@ fn a_test_directory_holds_a_tests_files_its_users_only() {
     assert_eq!(test_dir.root(), test_dir.path("").as_path());
     // A data directory opens in it, as its root lets no one else in.
     drop(DataDir::open(&test_dir.path("data")).unwrap());
-    // Its directory goes with it.
+    // Its directory goes with it, and two are apart, each under the OS's temporary directory.
     let root = test_dir.path(".");
+    let other = TestDir::new();
+    assert_ne!(other.root(), test_dir.root());
+    assert!(other.root().starts_with(env::temp_dir()));
     drop(test_dir);
     assert!(!root.exists());
+    assert!(other.exists("."));
+}
+
+#[test]
+fn a_name_another_holds_is_passed_over_for_the_next_try() {
+    // A name of its own, and its first try already held by another directory.
+    let base = format!("campfire-taken-{}", process::id());
+    let taken = env::temp_dir().join(format!("{base}-0"));
+    fs::create_dir(&taken).unwrap();
+    let test_dir = TestDir::named(&base);
+    assert_eq!(test_dir.made, env::temp_dir().join(format!("{base}-1")));
+    assert_eq!(test_dir.root(), test_dir.made.join("test"));
+    drop(test_dir);
+    fs::remove_dir(&taken).unwrap();
 }
 
 #[test]

@@ -1,5 +1,5 @@
+use aws_lc_rs::hkdf;
 use campfire_common::Secret;
-use ring::hkdf;
 use zeroize::Zeroizing;
 
 use crate::server_secret::ServerSecret;

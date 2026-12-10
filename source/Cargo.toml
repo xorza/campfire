@@ -196,6 +196,7 @@ campfire-zero-hour-check = { path = "checks/zero-hour-check" }
 
 arrayvec = { version = "=0.7.9", default-features = false }
 async-lock = { version = "=3.5.0", default-features = false }
+aws-lc-rs = { version = "=1.18.2", default-features = false }
 backtrace = { version = "=0.3.77", default-features = false }
 base64 = { version = "=0.23.1", default-features = false }
 bevy = { version = "=0.20.1", default-features = false }
@@ -234,7 +235,6 @@ quinn-udp = { version = "=0.6.3", default-features = false }
 quote = { version = "=1.0.47", default-features = false }
 rhai = { version = "=1.27.0", default-features = false }
 rmcp = { version = "=3.12.1", default-features = false }
-ring = { version = "=0.17.14", default-features = false }
 rustls = { version = "=0.23.48", default-features = false }
 schemars = { version = "=1.2.3", default-features = false }
 # The version nostr builds on, as a key passes between the two.
@@ -248,7 +248,6 @@ socket2 = { version = "=0.6.5", default-features = false }
 strsim = { version = "=0.11.1", default-features = false }
 subtle = { version = "=2.6.1", default-features = false }
 syn = { version = "=3.0.10", default-features = false }
-tempfile = { version = "=3.27.0", default-features = false }
 thiserror = { version = "=2.0.21", default-features = false }
 tokio = { version = "=1.54.1", default-features = false }
 toml = { version = "=1.2.3", default-features = false }

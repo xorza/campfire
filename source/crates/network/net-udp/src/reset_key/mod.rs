@@ -1,5 +1,5 @@
+use aws_lc_rs::hmac;
 use campfire_net_packets::{ConnectionId, RESET_TOKEN_LEN};
-use ring::hmac;
 
 use crate::derived_secret::DerivedSecret;
 use crate::server_secret::ServerSecret;

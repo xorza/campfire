@@ -9,7 +9,6 @@ kind = "proxy"
 
 [features]
 internals = [
-    "dep:tempfile",
     "campfire-platform/internals",
     "campfire-threads/internals",
 ]
@@ -18,7 +17,6 @@ internals = [
 campfire-platform.workspace = true
 campfire-threads.workspace = true
 
-tempfile = { workspace = true, optional = true }
 thiserror = { workspace = true, features = ["std"] }
 zeroize = { workspace = true, features = ["alloc"] }
 

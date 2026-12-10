@@ -25,10 +25,10 @@ campfire-net-emulator.workspace = true
 campfire-net-packets.workspace = true
 campfire-net-payload.workspace = true
 
+aws-lc-rs = { workspace = true, features = ["aws-lc-sys", "prebuilt-nasm"] }
 bytes = { workspace = true, features = ["std"] }
 campfire-measure = { workspace = true, optional = true }
 criterion = { workspace = true, features = ["cargo_bench_support"], optional = true }
-ring = { workspace = true, features = ["alloc", "dev_urandom_fallback"] }
 rustls = { workspace = true, features = ["aws_lc_rs", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 webpki-roots.workspace = true

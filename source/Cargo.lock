@@ -3326,6 +3326,7 @@ dependencies = [
 name = "campfire-net-udp"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "bytes",
  "campfire-common",
  "campfire-measure",
@@ -3336,7 +3337,6 @@ dependencies = [
  "campfire-net-payload",
  "campfire-net-udp",
  "criterion",
- "ring",
  "rustls",
  "thiserror 2.0.21",
  "webpki-roots",
@@ -3724,7 +3724,6 @@ dependencies = [
  "campfire-platform",
  "campfire-store",
  "campfire-threads",
- "tempfile",
  "thiserror 2.0.21",
  "zeroize",
 ]
@@ -7570,18 +7569,6 @@ name = "tap"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
-
-[[package]]
-name = "tempfile"
-version = "3.27.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
-dependencies = [
- "fastrand",
- "once_cell",
- "rustix 1.1.6",
- "windows-sys 0.61.2",
-]
 
 [[package]]
 name = "thin-vec"

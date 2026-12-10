@@ -1,10 +1,11 @@
 use std::fs;
-use std::io::{self, Write};
+use std::io::{ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+use std::{env, process};
 
 use campfire_platform::internals::FileLink;
 use campfire_platform::{Exposure, UserOnly};
-use tempfile::TempDir;
 
 use crate::dir_entries::{DirEntries, EntryKind};
 use crate::durable_dir::DurableDir;
@@ -15,15 +16,21 @@ use crate::input_file::InputFile;
 /// should hold.
 const MAX_LEN: usize = 1 << 30;
 
-/// A test's files: a temporary directory that is its user's only, so a data directory opens in
-/// it, removed when it drops. Each call takes a path within it, relative to its root or absolute
-/// under it, as the code a test runs gives one, which it asserts, so no test reaches out of it;
-/// and panics with the path on a failure, as a test wants.
+/// The tries at a name of its own under the OS's temporary directory, each made anew: the
+/// process, the clock and the try in the name, so two tests of one process, or of two, clash only
+/// at one instant, and a clash is the next try's.
+const NAME_TRIES: u32 = 64;
+
+/// A test's files: a directory of a name of its own under the OS's temporary directory, made its
+/// user's only, so a data directory opens in it, and removed with all it holds when it drops.
+/// Each call takes a path within it, relative to its root or absolute under it, as the code a
+/// test runs gives one, which it asserts, so no test reaches out of it; and panics with the path
+/// on a failure, as a test wants.
 #[derive(Debug)]
 pub struct TestDir {
+    /// The directory made under the OS's temporary directory, which its drop removes.
+    made: PathBuf,
     root: PathBuf,
-    /// Removes the directory and all it holds when dropped.
-    _temp: TempDir,
 }
 
 impl TestDir {
@@ -32,10 +39,29 @@ impl TestDir {
         reason = "a test directory is made on the disk, which `Default` does not promise"
     )]
     pub fn new() -> Self {
-        let temp = TempDir::new().expect("a temporary directory is made");
-        let root = temp.path().join("test");
-        UserOnly::create_dir(&root).expect("the test directory is made");
-        Self { root, _temp: temp }
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("the clock is past 1970")
+            .as_nanos();
+        Self::named(&format!("campfire-{}-{nanos}", process::id()))
+    }
+
+    /// The test directory at the first name `base` and a try's number give under the OS's
+    /// temporary directory that no other holds.
+    fn named(base: &str) -> Self {
+        for attempt in 0..NAME_TRIES {
+            let made = env::temp_dir().join(format!("{base}-{attempt}"));
+            match UserOnly::create_dir(&made) {
+                Ok(()) => {
+                    let root = made.join("test");
+                    UserOnly::create_dir(&root).expect("the test directory is made");
+                    return Self { made, root };
+                }
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                Err(error) => panic!("{}: {error:?}", made.display()),
+            }
+        }
+        panic!("no name of {NAME_TRIES} under the temporary directory is free");
     }
 
     /// The test directory itself.
@@ -108,7 +134,7 @@ impl TestDir {
         let path = self.path(relative);
         match fs::symlink_metadata(&path) {
             Ok(metadata) => Some(EntryKind::of(metadata.file_type())),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) if error.kind() == ErrorKind::NotFound => None,
             Err(error) => panic!("{}: {error:?}", path.display()),
         }
     }
@@ -171,6 +197,15 @@ impl TestDir {
     pub fn exposure(&self, relative: impl AsRef<Path>) -> Option<Exposure> {
         let path = self.path(relative);
         UserOnly::exposure_at(&path).unwrap_or_else(|error| panic!("{}: {error:?}", path.display()))
+    }
+}
+
+/// Removes the directory and all it holds, as `tempfile` removes its own: a removal that fails,
+/// as of a file another process holds open on Windows, leaves it to the OS's temporary directory,
+/// as no test's result depends on it.
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.made).ok();
     }
 }
 

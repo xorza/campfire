@@ -18,9 +18,11 @@ socket: its handshake, its trust, and how a server guards itself. The packet ses
   §5.8.
 - **TLS runs over aws-lc-rs,** rustls's default provider, whose key exchange offers the hybrid
   post-quantum X25519MLKEM768 first, as browsers moved to; its share makes a hello two `Initial`s
-  and a server's flight three datagrams. `ring` stays for the HMACs, HKDF and the raw key's
-  derivation. Refused: rustls's `ring` provider, which has no post-quantum key exchange and which
-  rustls 0.23.48 deprecates. Source: rustls 0.23.48's release notes.
+  and a server's flight three datagrams. The HMACs, HKDF and the raw key's derivation take
+  `aws-lc-rs` too, by its API of `ring`'s, so the build holds one cryptographic library. Refused:
+  rustls's `ring` provider, which has no post-quantum key exchange and which rustls 0.23.48
+  deprecates; `ring` beside it for the rest, a second library and its own C build for calls
+  `aws-lc-rs` gives alike. Source: rustls 0.23.48's release notes.
 - **The AEAD is ChaCha20-Poly1305 only,** with no key update. Its confidentiality limit is past the
   packets a packet session sends; a packet session ends at its integrity limit of 2^36 failed
   decryptions. The provider also lists AES-128-GCM, as rustls requires of a QUIC provider for RFC

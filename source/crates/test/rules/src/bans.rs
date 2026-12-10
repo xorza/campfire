@@ -58,8 +58,11 @@ impl Proxy {
 }
 
 /// The calls only `store` makes (02-engine-core.md, Storage): those that read, list, check, write,
-/// rename or remove a file or make a directory, and `Path`'s probes.
-const STORAGE_METHODS: [&str; 28] = [
+/// rename or remove a file or make a directory, `Path`'s probes, and the OS's temporary directory,
+/// which a test's directory lies in (02-engine-core.md, A test's files are on the tests' file
+/// system).
+const STORAGE_METHODS: [&str; 29] = [
+    "std::env::temp_dir",
     "std::fs::read",
     "std::fs::read_to_string",
     "std::fs::read_dir",
@@ -225,11 +228,10 @@ pub(crate) const PROXIES: [Proxy; 7] = [
         dependencies: &[
             "campfire-platform",
             "campfire-threads",
-            "tempfile",
             "thiserror",
             "zeroize",
         ],
-        names: &["std::fs", "tempfile::"],
+        names: &["std::fs", "temp_dir"],
         crates: None,
     },
     // The OS's promises under the files, which open, name and expose files as `store` does.
@@ -401,9 +403,8 @@ const CRATE_BANS: [CrateBans; 1] = [CrateBans {
 
 /// The bans with no proxy, which nothing may exempt: each lets two conflicting sim systems run in
 /// either order, runs a system's work on the compute pool, seeds a map at random, draws the OS's
-/// random bytes past the one source, or names the OS's temporary directory.
-const UNOWNED_METHODS: [&str; 30] = [
-    "std::env::temp_dir",
+/// random bytes past the one source.
+const UNOWNED_METHODS: [&str; 29] = [
     "bevy_ecs::schedule::IntoScheduleConfigs::ambiguous_with",
     "bevy_ecs::schedule::IntoScheduleConfigs::ambiguous_with_all",
     "bevy_ecs::schedule::Schedule::ignore_ambiguity",
@@ -435,7 +436,7 @@ const UNOWNED_METHODS: [&str; 30] = [
     "bevy_tasks::TaskPool::spawn_local",
 ];
 const UNOWNED_TYPES: [&str; 6] = [
-    "ring::rand::SystemRandom",
+    "aws_lc_rs::rand::SystemRandom",
     "std::collections::HashMap",
     "std::collections::HashSet",
     "std::hash::RandomState",
@@ -445,9 +446,8 @@ const UNOWNED_TYPES: [&str; 6] = [
 
 /// What names a call of no proxy's group in source, which no proxy's source holds, as its
 /// exemption would cover it.
-const UNOWNED_NAMES: [&str; 10] = [
+const UNOWNED_NAMES: [&str; 9] = [
     "SystemRandom",
-    "temp_dir",
     "ambiguous_with",
     "ignore_ambiguity",
     "allow_ambiguous",

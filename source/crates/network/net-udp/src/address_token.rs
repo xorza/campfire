@@ -4,9 +4,9 @@
 use core::net::IpAddr;
 use core::time::Duration;
 
+use aws_lc_rs::hmac;
 use campfire_common::Secret;
 use campfire_net_core::Instant;
-use ring::hmac;
 
 /// How long a Retry's token lasts: the round trip of the client's next Initial.
 pub(crate) const RETRY_LIFETIME: Duration = Duration::from_secs(10);
@@ -166,5 +166,13 @@ mod tests {
             Some(42)
         );
         assert_eq!(key.check(&next[..TOKEN_LEN - 1], ip, [9; 8], at(9)), None);
+        // A token's bytes, pinned as `ring` 0.17.14's HMAC-SHA256 wrote them, so another
+        // library's tag over them is shown the same.
+        let pinned = key.mint(TokenKind::Retry, ip, [7; 8], 3, at(10));
+        let written = [
+            0, 0, 0, 0, 2, 84, 11, 228, 0, 0, 0, 0, 0, 0, 0, 0, 3, 139, 51, 146, 66, 23, 170, 160,
+            6, 211, 68, 180, 22, 173, 55, 58, 40,
+        ];
+        assert_eq!(pinned, written);
     }
 }
