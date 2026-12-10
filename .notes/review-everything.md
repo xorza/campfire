@@ -7146,11 +7146,6 @@ governs, as the batch's own item says.
 
 #### The rules tests, the checks and the workspace
 
-- **The lockfile is checked inside the gate.** In CI the gate's first step compares `Cargo.lock` with the commit, so
-  the check holds whatever the workflow's line says. Refused: `cargo --locked xtask gate` in the workflow alone, a
-  spelling whose omission passes, which 02-engine-core.md, *CI is read from `CI`* refuses for the format; `--locked`
-  in the alias, which refuses a local run after a manifest edit. Source: cargo writes the lockfile on any command
-  without `--locked` (the cargo book, `Cargo.lock` and `--locked`, *unverified*).
 - **Each binary the workflow starts reads `CI` by presence.** The xtask and the LAN check, whose `verify` the
   cross-verify job starts by itself, each take `env::var_os("CI").is_some()`, the predicate of the decision.
   Refused: a flag the xtask passes, which the workflow's own `verify` line would have to spell.
@@ -7205,30 +7200,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 55: What the gate and CI hold
-
-Area: The rules tests, the checks and the workspace. Removes: R8.
-
-Files: `source/checks/xtask/src/lanes/mod.rs`, `lanes/tests.rs`, `source/rust-toolchain.toml`, `source/Cargo.toml`,
-`docs/design/02-engine-core.md`, `AGENTS.md` at the repository's root
-Needs: nothing
-A stale lockfile and a broken document fail before they reach the main branch.
-- [ ] `source/.cargo/config.toml:11`, `source/checks/xtask/src/lanes/mod.rs:64-71, 204-211`. **Bug.** The workflow
-  runs `cargo xtask gate`; the alias's `cargo run` has no `--locked` and writes a stale `Cargo.lock` up to date before
-  the xtask starts, so every inner `--locked` step passes and a manifest committed without its lockfile passes CI.
-  Target: `Lanes::lockfile`, first in `gate` and in `check` where `ci`. Test: in `lanes/tests.rs`, CI's gate names
-  start `["lock", "fmt", "lint", ...]`, the step's line is `git diff --exit-code -- Cargo.lock`, and a local gate
-  holds no `lock`.
-- [ ] `AGENTS.md`, Checks. Nothing runs the document rules for a change to documents or notes alone, so such a
-  commit can break the gate, as two did. Target: one sentence after the table: a change to a document, a note or a
-  manifest alone ends with `cargo xtask test the_workspace_keeps_every_rule`.
-- [ ] `source/rust-toolchain.toml`. The pin is `beta-2026-10-14`, past the date 02-engine-core.md, *A dated beta
-  until stable 1.100, planned* gives for the move, and no plan step holds it. Target: the channel becomes the stable
-  1.100 release, the decision loses "planned" and its date, and until then `.notes/ISSUES.md`, Ready, holds:
-  "**Toolchain.** `source/rust-toolchain.toml` pins a dated beta past the date the design gives for stable 1.100."
-- [ ] `source/Cargo.toml:421-424`. `[workspace.lints.rustdoc]` sets lints only rustdoc runs, and
-  02-engine-core.md, *No docs lane* says no task runs it. Target: the table is deleted.
 
 ## Batch 56: The Zero Hour check's bench and plays
 

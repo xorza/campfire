@@ -419,8 +419,5 @@ useless_let_if_seq = "warn"
 verbose_file_reads = "warn"
 wildcard_dependencies = "warn"
 
-[workspace.lints.rustdoc]
-broken_intra_doc_links = "warn"
-private_intra_doc_links = "warn"
-redundant_explicit_links = "warn"
-unescaped_backticks = "warn"
+# No rustdoc lints: only rustdoc runs them, and no task runs rustdoc (02-engine-core.md, No docs
+# lane).

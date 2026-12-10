@@ -37,9 +37,11 @@ pub(crate) struct Lanes<'d> {
 }
 
 impl Lanes<'_> {
-    /// The format, then the lint of every target with every feature.
+    /// The format, then the lint of every target with every feature; in CI, the lockfile first.
     pub(crate) fn check(&self) -> Vec<BuildStep> {
-        vec![self.fmt(), self.lint()]
+        let mut steps = Vec::from_iter(self.lockfile());
+        steps.extend([self.fmt(), self.lint()]);
+        steps
     }
 
     /// The generated files, then the tests, with `nextest`'s arguments.
@@ -59,10 +61,11 @@ impl Lanes<'_> {
         }])
     }
 
-    /// Every check CI runs: the format, the lints, the shipped build's lint, `cross`, the tests,
-    /// the LAN check and the build of every bench.
+    /// Every check CI runs: in CI the lockfile, then the format, the lints, the shipped build's
+    /// lint, `cross`, the tests, the LAN check and the build of every bench.
     pub(crate) fn gate(&self, cross: Vec<BuildStep>) -> Vec<BuildStep> {
-        let mut steps = vec![self.fmt(), self.lint(), self.ship()];
+        let mut steps = Vec::from_iter(self.lockfile());
+        steps.extend([self.fmt(), self.lint(), self.ship()]);
         steps.extend(cross);
         steps.push(self.tests(&[]));
         steps.extend(self.lan());
@@ -142,6 +145,18 @@ impl Lanes<'_> {
             }
         }
         steps
+    }
+
+    /// CI's first step, `lock`: the lockfile as the commit holds it. The `cargo run` that starts
+    /// the xtask takes no `--locked` and writes a stale lockfile up to date, so each `--locked`
+    /// step after it passes; this one fails then, and prints what changed. None on a local run,
+    /// where cargo may write the lockfile (02-engine-core.md, The lockfile is checked inside the
+    /// gate).
+    fn lockfile(&self) -> Option<BuildStep> {
+        self.ci.then(|| {
+            let args = words(["diff", "--exit-code", "--", "Cargo.lock"]);
+            BuildStep::process("lock", "git", args)
+        })
     }
 
     /// `cargo fmt` of every member, which CI checks rather than writes.

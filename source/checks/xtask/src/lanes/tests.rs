@@ -63,10 +63,13 @@ fn a_check_formats_then_lints_and_ci_checks_the_format_and_the_lockfile() {
     assert_eq!(
         lines,
         [
+            "git diff --exit-code -- Cargo.lock".to_owned(),
             "cargo fmt --all --check".to_owned(),
             format!("{LINT} --locked -- -D warnings")
         ]
     );
+    assert_eq!(names(&ci.check()), ["lock", "fmt", "lint"]);
+    assert_eq!(names(&local.check()), ["fmt", "lint"]);
 }
 
 #[test]
@@ -155,7 +158,8 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
                 .to_owned()
         }
     );
-    // CI's gate takes no cross lint, and every cargo command keeps the lockfile.
+    // CI's gate takes no cross lint, starts with the lockfile's check, which a local gate holds
+    // none of, and every cargo command keeps the lockfile.
     let ci = Lanes {
         ci: true,
         dirs: &dirs,
@@ -164,6 +168,7 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
     assert_eq!(
         names(&steps),
         [
+            "lock",
             "fmt",
             "lint",
             "ship",
@@ -173,6 +178,7 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
             "benches"
         ]
     );
+    assert_eq!(line(&steps[0]), "git diff --exit-code -- Cargo.lock");
     for step in steps.iter().filter(|step| line(step).starts_with("cargo ")) {
         let text = line(step);
         assert_eq!(text.contains("--locked"), step.name != "fmt", "{text}");
