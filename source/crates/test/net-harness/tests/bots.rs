@@ -1,8 +1,6 @@
 //! The server's bots: one of the plan's slots, which plays its script's orders and mode inputs in
 //! their ticks, and the bot that takes a slot over after its player left.
 
-use std::time::Duration;
-
 use campfire_common::{AfterLeave, PlayerSlot, StateHash};
 use campfire_host::SessionTimes;
 use campfire_host::internals::TickHashes;
@@ -94,10 +92,7 @@ fn a_leavers_slot_under_bot_plays_the_takeover_bots_orders() {
             leaver: AfterLeave::Bot,
             ..PlayersData::DEFAULT
         })
-        .times(SessionTimes {
-            grace: Duration::from_secs(1),
-            restore_window: Duration::from_secs(1),
-        })
+        .times(SessionTimes::new(1, 1))
         .takeover(Some(
             "[[order]]\ntick = 2\ndirective.orders.move.to = [-3, 2]\n",
         ))

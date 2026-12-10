@@ -200,7 +200,7 @@ fn a_burst_of_orders_waits_for_later_stamps_and_a_forged_message_ends_its_link()
         [InputMessageRefused {
             player_slot: PlayerSlot::new(0),
             next_tick,
-            error: InputError::BadSignature.to_string(),
+            error: InputError::BadSignature,
         }]
     );
 }

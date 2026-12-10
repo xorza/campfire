@@ -582,9 +582,7 @@ impl JoinState {
         let Step::Rejoining(rejoining) = &mut self.step else {
             return Retry::Wait;
         };
-        let times = rejoining.member.times;
-        let patience = times.grace + times.restore_window;
-        if now.saturating_sub(rejoining.lost_at) > patience {
+        if now.saturating_sub(rejoining.lost_at) > rejoining.member.times.patience() {
             self.step = Step::Lost(Loss::GaveUp);
             return Retry::GiveUp;
         }

@@ -6792,15 +6792,6 @@ governs, as the batch's own item says.
   code and correct line 152; cost: a state through four types for an input no honest client sends, and a logged
   input that does nothing. Source: 05-protocol-spec.md, *A late input applies at the next tick*, which cites
   Factorio's server.
-- **The session's times are whole seconds in 32 bits.** `SessionTimes` holds two `u32` of seconds,
-  so no sum with a clock overflows; the offer's bytes change, and `--grace` and `--restore-window` take at most
-  2^32 − 1 s. Alternatives: `Duration`s with a checked `Deserialize` and a most of a day, which also bounds how long
-  a server keeps a client retrying and refuses a host a restore window of days; the same with a most of 2^32 s, a
-  check the narrower field makes needless. Source: `serde_core-1.0.229/src/de/impls.rs:2187-2196` refuses only an
-  overflow of the nanoseconds.
-
-#### Networking
-
 - **The sender keeps its payloads inside the window.** A payload is sent only while the numbers from the oldest
   unsettled payload to the next are fewer than 64, so one ACK can name every payload a receiver's frame holds.
   Cost: 64 packets (76.8 kB) a round trip, about 660 kB/s at an RTT of 100 ms and a 60 Hz receiver. Refused: an
@@ -7226,31 +7217,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 52: Server messages and client state
-
-Area: The session: protocol, host, runner, bots, console. Removes: R1, R3, R4.
-
-Files: `session/host/src/{session_times.rs,client/join_state/,events/input_message_refused.rs}`,
-`session/protocol/src/session_log/error.rs`, `apps/server/src/command_line/mod.rs`,
-`network/net/src/sim_server/{mod.rs,door.rs}`, `test/net-harness/tests/prototype.rs`
-Needs: Batch 18 (Server session state)
-It closes the last crash a server's message causes in a client and removes dead client state; after the two
-batches that edit `JoinState` and `messages/`.
-- [ ] `session/host/src/session_times.rs:8-12`, `session/host/src/client/join_state/mod.rs:569-570`. **Bug.**
-  `SessionTimes` derives `Deserialize` over two `Duration`s; a server's `grace` near `u64::MAX` s decodes, and after
-  a lost link `JoinState::retry` panics on `times.grace + times.restore_window`, each frame's call. Target:
-  `SessionTimes` of two `u32` of seconds; `--grace` and `--restore-window` are `u32`
-  (`apps/server/src/command_line/mod.rs:48-52,101-104`). Test: `SessionTimes::new(u32::MAX, u32::MAX).patience()
-  == Duration::from_secs(8_589_934_590)`; `retry` at `lost_at + 8_589_934_590 s` does not give up, and one second
-  later gives `Retry::GiveUp`.
-- [ ] `session/host/src/client/join_state/mod.rs:58-60,223,227-231,419-422`. `JoinState.player_slot_picks` is
-  copied from each offer and read by no code but two assertions of `join_state/tests.rs:139,146`; it also outlives
-  the session it came from. Target: the field, `player_slot_picks()` and the two assertions are deleted.
-- [ ] `session/host/src/events/input_message_refused.rs:8-13`, `network/net/src/sim_server/mod.rs:438-442`.
-  The event carries the rendered text of an `InputError`, where `JoinRefused` carries its enum. Target:
-  `InputMessageRefused { error: InputError }`. Test: the event's round trip holds `InputError::BadSignature`, and
-  `test/net-harness/tests/prototype.rs:195-196` compares the case.
 
 ## Batch 53: The client's start
 
@@ -9816,6 +9782,9 @@ Moves and renames alone, last so no other batch edits a file that moves.
   Replicon's `FilterScope`, whose signature names its registry and its `VisibilityScope` whatever builds the mask,
   so the wrapper would move one `|=` and leave `net` its imports; and the 22 walks of the state lists run once, as a
   server is built.
+- **Batch 52, `JoinState.player_slot_picks` deleted** (`session/host/src/client/join_state/mod.rs`). The client reads
+  it: its music's playlist and its perk panel take their player slot's picks from it
+  (`apps/client/src/view/sounds/mod.rs:459`, `apps/client/src/perk_panel/mod.rs:127`), so it is not dead.
 
 ## Decisions
 

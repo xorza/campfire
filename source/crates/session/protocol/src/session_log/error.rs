@@ -12,7 +12,7 @@ use crate::stamp_count::error::StampError;
 
 /// Why the log refused a packet of inputs. Packets come from the network, so each is an expected
 /// failure.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error, Serialize, Deserialize)]
 pub enum InputError {
     /// The packet holds no input.
     #[error("packet holds no input")]

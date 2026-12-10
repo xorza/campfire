@@ -403,6 +403,32 @@ fn a_client_renews_an_expiring_delegation_and_gives_up_past_the_servers_times() 
     assert_eq!(state.retry(past, [0; 32]), Retry::GiveUp);
     assert_eq!(state.loss(), Some(Loss::GaveUp));
 
+    // The longest times a server can offer, 2³² − 1 s each, sum to 8 589 934 590 s, which no
+    // clock overflows: a client whose link failed a second into its clock tries through the last
+    // of them, and stops a second later.
+    let longest = SessionTimes::new(u32::MAX, u32::MAX);
+    assert_eq!(longest.patience(), Duration::from_secs(8_589_934_590));
+    assert_eq!(longest.grace(), Duration::from_secs(4_294_967_295));
+    assert_eq!(longest.restore_window(), longest.grace());
+    let mut state = waiting(TICK_HZ);
+    let offered = SessionOffer {
+        times: longest,
+        ..offer(|_| {})
+    };
+    state
+        .answer(&offered, &BINDING, &mut signer, TestKey::NOW)
+        .unwrap()
+        .unwrap();
+    state.start(START, Hosting::Remote);
+    let lost = Duration::from_secs(1);
+    state.lose(lost, [0; 32]);
+    let last = lost + Duration::from_secs(8_589_934_590);
+    assert_eq!(state.retry(last, [0; 32]), Retry::Connect);
+    assert_eq!(
+        state.retry(last + Duration::from_secs(1), [0; 32]),
+        Retry::GiveUp
+    );
+
     // A link that fails before any offer stops the client at once.
     let mut state = waiting(TICK_HZ);
     assert_eq!(

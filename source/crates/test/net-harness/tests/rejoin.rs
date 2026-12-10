@@ -1,8 +1,6 @@
 //! Players whose links fail and come back, who log in again, whose delegations expire, who stay
 //! away past the grace period, and who join late, each on the server's door.
 
-use std::time::Duration;
-
 use bevy_app::AppExit;
 use campfire_bots::OrderScript;
 use campfire_common::{AfterLeave, PlayerSlot};
@@ -310,10 +308,7 @@ fn left_past_grace(rules: PlayersData) -> (InProcessMatch, PlayerSlot) {
     let setup = InProcessSetup::duo(LinkModel::perfect(), InProcessMatch::SEED_CHAIN)
         .into_builder()
         .rules(rules)
-        .times(SessionTimes {
-            grace: Duration::from_secs(1),
-            restore_window: Duration::from_secs(1),
-        })
+        .times(SessionTimes::new(1, 1))
         .build();
     let mut local = InProcessMatch::new(setup);
     local.start_match();
@@ -336,10 +331,7 @@ fn a_session_whose_players_all_left_ends_and_names_it() {
     let test_dir = TestDir::new();
     let setup = InProcessSetup::duo(LinkModel::perfect(), InProcessMatch::SEED_CHAIN)
         .into_builder()
-        .times(SessionTimes {
-            grace: Duration::from_secs(1),
-            restore_window: Duration::from_secs(1),
-        })
+        .times(SessionTimes::new(1, 1))
         .build();
     let mut local = InProcessMatch::new(setup);
     local.keep_data(test_dir.path("data"));

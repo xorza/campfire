@@ -234,7 +234,7 @@ fn a_checkpoint_past_the_seed_chain_or_a_full_log_ends_the_session() {
     let full = InputMessageRefused {
         player_slot: PlayerSlot::new(0),
         next_tick: Tick::new(10),
-        error: InputError::LogFull.to_string(),
+        error: InputError::LogFull,
     };
     for (room, refused) in [(u64::MAX, vec![]), (0, vec![full])] {
         let test_dir = TestDir::new();

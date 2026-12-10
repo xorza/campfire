@@ -332,7 +332,7 @@ impl LiveMatch {
     ) {
         let live = server.live_mut();
         let now = clock.now().elapsed();
-        let grace = live.offering.times().grace;
+        let grace = live.offering.times().grace();
         holders.clear();
         holders.resize(live.gone.len(), None);
         for (link, seat) in &seats {

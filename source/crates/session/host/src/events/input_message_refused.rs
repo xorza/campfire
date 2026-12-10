@@ -1,25 +1,27 @@
 use campfire_common::{PlayerSlot, Tick};
-use campfire_log::LogEvent;
+use campfire_log::{JsonText, LogEvent, LogLine};
+use campfire_protocol::InputError;
 use serde::Deserialize;
 use tracing::warn;
 
-/// The server refused an input message of `player_slot` as it was to log `next_tick`, which ends
-/// the link; `error` says why.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// The server refused an input message of `player_slot` as it was to log `next_tick`, for
+/// `error`, which ends the link unless the log is full.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct InputMessageRefused {
     pub player_slot: PlayerSlot,
     pub next_tick: Tick,
-    pub error: String,
+    #[serde(deserialize_with = "LogLine::json")]
+    pub error: InputError,
 }
 
 impl LogEvent for InputMessageRefused {
-    const MESSAGE: &'static str = "refused an input message, which ends the link";
+    const MESSAGE: &'static str = "refused an input message";
 
     fn log(&self) {
         warn!(
             player_slot = self.player_slot.get(),
             next_tick = self.next_tick.get(),
-            error = %self.error,
+            error = %JsonText(&self.error),
             "{}",
             Self::MESSAGE
         );
@@ -37,7 +39,7 @@ mod tests {
         round_trip(&InputMessageRefused {
             player_slot: PlayerSlot::new(0),
             next_tick: Tick::new(42),
-            error: "the chain does not follow its head".to_owned(),
+            error: InputError::BadSignature,
         });
     }
 }

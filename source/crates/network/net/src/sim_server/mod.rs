@@ -9,7 +9,6 @@ use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use bevy_time::{Real, Time, Virtual};
-use campfire_common::ErrorReport;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_declarations::CapabilitySet;
 use campfire_host::BotDriver;
@@ -392,7 +391,7 @@ fn record_inputs(
                 InputMessageRefused {
                     player_slot,
                     next_tick,
-                    error: ErrorReport::of(&error).to_string(),
+                    error,
                 }
                 .log();
                 // A full log is not the client's doing: the session ends at the next boundary.
