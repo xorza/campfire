@@ -158,19 +158,19 @@ impl Segments {
     }
 
     /// Keeps `logged` as the record of the oldest checkpoint begun, which then has one, and adds
-    /// the `bytes` it takes in the file to the file's at its boundary; the segment it starts.
+    /// the `bytes` it takes in the file to the file's at its boundary and at each later one,
+    /// taken before the record came, whose file holds it too; the segment it starts.
     pub(super) fn record(&mut self, logged: LoggedCheckpoint, bytes: u64) -> u32 {
         let begun = self
             .begun
             .pop_front()
             .expect("a record of the checkpoint begun");
-        let start = &mut self.starts[at(begun.segment - self.first)];
-        start.checkpoint = Some(logged);
-        let boundary = start
-            .boundary
-            .as_mut()
-            .expect("a segment begun has its boundary");
-        boundary.file_len += bytes;
+        let from = at(begun.segment - self.first);
+        self.starts[from].checkpoint = Some(logged);
+        for start in &mut self.starts[from..] {
+            let boundary = start.boundary.as_mut();
+            boundary.expect("a segment begun has its boundary").file_len += bytes;
+        }
         begun.segment
     }
 

@@ -594,22 +594,22 @@ fn a_load_goes_back_to_its_checkpoint_and_the_journal_follows_it() {
     // The load's record, 4 + 1 + 1 + 32 = 38 bytes framed, needs its room and the end's in the
     // journal.
     let start = journal.file_len();
-    log.bounds.journal = start + 38 + 4 * log.unit - 1;
+    log.journal_most = start + 38 + 4 * log.unit - 1;
     assert_eq!(log.load(1, Some(&mut journal)), Err(LogLoadError::LogFull));
-    log.bounds.journal += 1;
+    log.journal_most += 1;
     // The load of segment 1, from its checkpoint's carry: the log is the one saved, at tick 2
     // again, its y due again there and z gone, as its twin's file shows; and the journal
     // rebuilds the log loaded.
     log.load(1, Some(&mut journal)).unwrap();
     twin.load(1, None).unwrap();
     assert_eq!(journal.file_len(), start + 38);
-    log.bounds = Bounds::MAX;
+    log.journal_most = Bounds::MAX.journal;
     assert_eq!(encoded(&twin), saved);
     for loaded in [&log, &twin] {
         assert_eq!((loaded.next_tick(), loaded.segment()), (Tick::new(2), 1));
         assert_eq!(loaded.checkpoint_at(Tick::new(2)), Some(&record));
         assert_eq!(loaded.carry(), record.carry);
-        assert_eq!(loaded.file_len, len(saved.len()));
+        assert_eq!(loaded.room.file_len(), len(saved.len()));
     }
     journal.flush();
     let loaded = file.bytes();
@@ -701,4 +701,149 @@ fn a_log_of_a_journal_forgets_each_checkpoint_before_its_base() {
     );
     log.load(2, Some(&mut journal)).unwrap();
     assert_eq!((log.next_tick(), log.segment()), (Tick::new(3), 2));
+}
+
+/// Asserts `log` counts the bytes its file holds, and gives them.
+fn counted(log: &SessionLog) -> Vec<u8> {
+    let file = encoded(log);
+    assert_eq!(log.room.file_len(), len(file.len()));
+    file
+}
+
+/// Begins the checkpoint at `log`'s next tick and records its record, signed by the server.
+fn save(log: &mut SessionLog, byte: u8) {
+    let record = checkpoint(log, byte);
+    log.begin_checkpoint(None).unwrap();
+    let signature = signed_by(&record, &TestKey::server());
+    log.record_checkpoint(record, &signature, None).unwrap();
+}
+
+#[test]
+fn the_log_counts_its_files_bytes_at_each_step() {
+    // One of each element the file holds: a packet, a server input, a sealed tick, a segment
+    // begun and its checkpoint's record, a load, the result and the seed.
+    let mut log = new_log();
+    counted(&log);
+    let mut applied = Vec::new();
+    ahead()[0].submit(&mut log, &mut applied).unwrap();
+    counted(&log);
+    let connected = ServerInput::Connected {
+        player_slot: PlayerSlot::new(0),
+    };
+    serve(&mut log, connected).unwrap();
+    counted(&log);
+    drop(log.seal_tick(None));
+    counted(&log);
+    save(&mut log, 3);
+    let saved = counted(&log);
+    drop(log.seal_tick(None));
+    resent(0, &[&[(3, b"z")]], 0)[0]
+        .submit(&mut log, &mut applied)
+        .unwrap();
+    counted(&log);
+    log.load(1, None).unwrap();
+    assert_eq!(counted(&log), saved);
+    drop(log.seal_tick(None));
+    let ended = result(&log, Outcome::Won { team: 1 });
+    let signature = TestKey::signer(TestKey::server()).sign(&InSession {
+        session_id: session_id(),
+        record: &ended,
+    });
+    log.record_result(ended, &signature, None).unwrap();
+    counted(&log);
+    log.reveal_seed(SEED_CHAIN.seed(1));
+    let whole = counted(&log);
+    // A log that starts at the checkpoint of segment 1 counts the file it was read from.
+    let mut based = Vec::new();
+    log.encode_from(1, &mut based);
+    assert!(based.len() < whole.len());
+    assert_eq!(counted(&SessionLog::decode(&based).unwrap()), based);
+}
+
+#[test]
+fn a_checkpoints_record_counts_at_each_boundary_taken_before_it_came() {
+    // Two checkpoints begun, at ticks 2 and 3, before either's record comes: the second's
+    // boundary was taken before the first's record, whose bytes the file there holds too, so a
+    // load of the second counts them.
+    let mut log = two_ticks();
+    let first = checkpoint(&log, 3);
+    log.begin_checkpoint(None).unwrap();
+    drop(log.seal_tick(None));
+    let second = checkpoint(&log, 4);
+    log.begin_checkpoint(None).unwrap();
+    for record in [first, second] {
+        let signature = signed_by(&record, &TestKey::server());
+        log.record_checkpoint(record, &signature, None).unwrap();
+    }
+    let saved = counted(&log);
+    drop(log.seal_tick(None));
+    counted(&log);
+    log.load(2, None).unwrap();
+    assert_eq!(counted(&log), saved);
+    // A load of the first drops the second's record with its segment.
+    log.load(1, None).unwrap();
+    counted(&log);
+}
+
+#[test]
+fn a_file_from_a_checkpoint_counts_the_segments_it_holds_not_their_numbers() {
+    // A log read from a file that starts at segment 1 takes 127 more segments: its file's count
+    // of segments takes a second byte at 128 of them, with segment 128, where a count by the
+    // segments' numbers took it a segment before, with number 127.
+    let mut log = two_ticks();
+    save(&mut log, 3);
+    drop(log.seal_tick(None));
+    let mut based = Vec::new();
+    log.encode_from(1, &mut based);
+    let mut log = SessionLog::decode(&based).unwrap();
+    for segment in 2..=128 {
+        save(&mut log, 5);
+        assert_eq!(log.segment(), segment);
+        counted(&log);
+        drop(log.seal_tick(None));
+    }
+}
+
+#[test]
+fn bytes_past_the_files_bound_are_refused_before_any_is_read() {
+    let within = |file| Bounds {
+        file,
+        journal: Bounds::MAX.journal,
+    };
+    // A log that took nothing: its file decodes within a bound of its bytes, and is refused
+    // within one byte less, as bytes of no log are, of which no tag is read.
+    let empty = encoded(&new_log());
+    let n = len(empty.len());
+    assert!(SessionLog::decode_within(&empty, within(n)).is_ok());
+    let past = Some(LogError::PastFileBound);
+    assert_eq!(SessionLog::decode_within(&empty, within(n - 1)).err(), past);
+    assert_eq!(SessionLog::decode_within(&[0; 9], within(8)).err(), past);
+    assert_eq!(
+        SessionLog::decode_within(&[0; 8], within(8)).err(),
+        Some(LogError::NotLog)
+    );
+    // A log of no entry, which keeps no room for the session's end: ticks, a checkpoint, the
+    // result and the seed. Its file decodes within a bound of its bytes, and each cut of it is
+    // refused within a bound of the bytes it holds, where the log that counts the bytes it
+    // lacks would pass the bound: none is counted before the cut is found.
+    let mut log = new_log();
+    drop(log.seal_tick(None));
+    save(&mut log, 3);
+    drop(log.seal_tick(None));
+    let ended = result(&log, Outcome::Won { team: 1 });
+    let signature = TestKey::signer(TestKey::server()).sign(&InSession {
+        session_id: session_id(),
+        record: &ended,
+    });
+    log.record_result(ended, &signature, None).unwrap();
+    log.reveal_seed(SEED_CHAIN.seed(1));
+    let whole = counted(&log);
+    assert!(SessionLog::decode_within(&whole, within(len(whole.len()))).is_ok());
+    for cut in 0..whole.len() {
+        let bound = within(len(cut));
+        assert!(
+            SessionLog::decode_within(&whole[..cut], bound).is_err(),
+            "cut at {cut}"
+        );
+    }
 }

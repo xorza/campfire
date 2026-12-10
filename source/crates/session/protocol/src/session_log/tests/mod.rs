@@ -618,12 +618,12 @@ fn an_entry_past_the_files_or_the_journals_bound_is_refused() {
     // player slot, its count, a's stamp, length and byte, and the 64-byte signature, 69 bytes: 70
     // in the file with its kind's byte, and 4 + 1 + 69 + 32 = 106 in the journal, framed.
     let (unit, kept) = (9_570, 4 * 9_570);
-    let start = new_log().file_len;
+    let start = new_log().room.file_len();
     assert_eq!(start, len(encoded(&new_log()).len()));
     let bounded = |file: u64| {
         let mut log = new_log();
         assert_eq!(log.unit, unit);
-        log.bounds.file = start + file;
+        log.room.bound(start + file);
         log
     };
     let sent = resent(1, &[&[(0, b"a")], &[(0, b"b")]], 1);
@@ -634,11 +634,11 @@ fn an_entry_past_the_files_or_the_journals_bound_is_refused() {
         sent[0].submit(&mut log, &mut applied),
         Err(InputError::LogFull)
     );
-    assert_eq!(log.file_len, start);
+    assert_eq!(log.room.file_len(), start);
     // At the bound: taken. The log is full, as it refuses the next packet, and a server input.
     let mut log = bounded(70 + kept);
     sent[0].submit(&mut log, &mut applied).unwrap();
-    assert_eq!(log.file_len, start + 70);
+    assert_eq!(log.room.file_len(), start + 70);
     assert!(log.is_full(None));
     assert_eq!(
         sent[1].submit(&mut log, &mut applied),
@@ -673,12 +673,12 @@ fn an_entry_past_the_files_or_the_journals_bound_is_refused() {
     let mut log = new_log();
     let mut journal = Journal::start(&log, MemorySink::new().boxed());
     let before = journal.file_len();
-    log.bounds.journal = before + 106 + kept - 1;
+    log.journal_most = before + 106 + kept - 1;
     assert_eq!(
         sent[0].submit_to(&mut log, &mut applied, Some(&mut journal)),
         Err(InputError::LogFull)
     );
-    log.bounds.journal += 1;
+    log.journal_most += 1;
     sent[0]
         .submit_to(&mut log, &mut applied, Some(&mut journal))
         .unwrap();
@@ -690,7 +690,7 @@ fn an_entry_past_the_files_or_the_journals_bound_is_refused() {
     for _ in 0..128 {
         drop(log.seal_tick(None));
     }
-    assert_eq!(log.file_len, start + 129);
+    assert_eq!(log.room.file_len(), start + 129);
     assert_eq!(len(encoded(&log).len()), start + 129);
     // A checkpoint begun keeps the room of its record: a seal and the begin, whose count of
     // segments stays a byte and whose own count of ticks takes one, leave a log of 2 bytes more
@@ -699,7 +699,7 @@ fn an_entry_past_the_files_or_the_journals_bound_is_refused() {
     drop(log.seal_tick(None));
     assert!(!log.is_full(None));
     log.begin_checkpoint(None).unwrap();
-    assert_eq!(log.file_len, start + 2);
+    assert_eq!(log.room.file_len(), start + 2);
     assert!(log.is_full(None));
 }
 

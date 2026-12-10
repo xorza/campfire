@@ -26,6 +26,7 @@ use crate::session_log::error::{
     CarryFlaw, CheckpointError, HeaderError, InputError, LogError, LogLoadError, ResultError,
     ServerInputError,
 };
+use crate::session_log::file::LogRoom;
 use crate::session_log::input_schedule::{InputOrder, InputSchedule};
 use crate::session_log::journal::Journal;
 use crate::session_log::journal::journal_frames::{self, MAX_RECORD};
@@ -117,10 +118,10 @@ pub struct SessionLog {
     changes: Vec<PlayerSlotChange>,
     /// The changes of the tick last sealed.
     sealed_changes: Range<usize>,
-    /// The most bytes the log's file and its journal hold.
-    bounds: Bounds,
-    /// The bytes `encode` writes now.
-    file_len: u64,
+    /// The bytes `encode` writes now, and the most its file holds.
+    room: LogRoom,
+    /// The most bytes its journal holds.
+    journal_most: u64,
     /// The most bytes one record adds to the file or the journal: the terms' largest record and
     /// `RECORD_SLACK`.
     unit: u64,
@@ -185,17 +186,12 @@ pub struct AppliedInput {
 }
 
 /// The most bytes a log's file and its journal hold: `MAX_FILE_LEN` and `MAX_JOURNAL_LEN`, which
-/// a build of `internals` lets a test lower, and which a build of none holds as no field.
-#[cfg(feature = "internals")]
+/// a test lowers.
 #[derive(Debug, Clone, Copy)]
 struct Bounds {
     file: u64,
     journal: u64,
 }
-
-#[cfg(not(feature = "internals"))]
-#[derive(Debug, Clone, Copy)]
-struct Bounds;
 
 /// The bytes a record adds to the log's file and to its journal.
 #[derive(Debug, Clone, Copy)]
@@ -221,33 +217,11 @@ struct LoggedResult {
     signature: Signature,
 }
 
-#[cfg(feature = "internals")]
 impl Bounds {
     const MAX: Self = Self {
         file: SessionLog::MAX_FILE_LEN as u64,
         journal: SessionLog::MAX_JOURNAL_LEN as u64,
     };
-
-    const fn file(self) -> u64 {
-        self.file
-    }
-
-    const fn journal(self) -> u64 {
-        self.journal
-    }
-}
-
-#[cfg(not(feature = "internals"))]
-impl Bounds {
-    const MAX: Self = Self;
-
-    const fn file(self) -> u64 {
-        SessionLog::MAX_FILE_LEN as u64
-    }
-
-    const fn journal(self) -> u64 {
-        SessionLog::MAX_JOURNAL_LEN as u64
-    }
 }
 
 impl SessionLog {
@@ -319,7 +293,9 @@ impl SessionLog {
             };
             player_slots.push(PlayerSlotState::of(control));
         }
-        let mut log = Self {
+        let mut start = file::LOG_TAG.to_vec();
+        file::put_header(&header, &mut start);
+        Ok(Self {
             entries,
             control: player_slots.into_iter().collect(),
             schedule: InputSchedule::new(player_slots_len, header.terms.inputs),
@@ -335,17 +311,11 @@ impl SessionLog {
             server_since: 0,
             changes: Vec::new(),
             sealed_changes: 0..0,
-            bounds,
-            file_len: 0,
+            room: LogRoom::of_start(len(start.len()), bounds.file),
+            journal_most: bounds.journal,
             unit: largest + RECORD_SLACK,
             session_id,
-        };
-        // The tag and the header, then a byte each: the first segment's number, 0, one segment,
-        // of no tick, no entry since, and neither the seed nor the result.
-        let mut start = file::LOG_TAG.to_vec();
-        log.put_header(&mut start);
-        log.file_len = len(start.len()) + 6;
-        Ok(log)
+        })
     }
 
     /// Each input the log applied, in the order of its ticks, from its latest checkpoint on, as a
@@ -388,10 +358,9 @@ impl SessionLog {
                 .and_then(|len| len.checked_add(kept))
                 .is_some_and(|len| len <= bound)
         };
-        fits(self.file_len, growth.file, self.bounds.file())
-            && journal.is_none_or(|journal| {
-                fits(journal.file_len(), growth.journal, self.bounds.journal())
-            })
+        fits(self.room.file_len(), growth.file, self.room.most())
+            && journal
+                .is_none_or(|journal| fits(journal.file_len(), growth.journal, self.journal_most))
     }
 
     /// The bytes the session's end may still take: `END_RECORDS` records, and the record of each
@@ -404,10 +373,9 @@ impl SessionLog {
     /// growth of the count of the entries since the last tick; to the journal, its frame and its
     /// record.
     fn entry_growth(&self) -> Growth {
-        let since = u64::from(self.entries.since_sealed());
         let record = len(self.record.len());
         Growth {
-            file: record + varint_len(since + 1) - varint_len(since),
+            file: LogRoom::entry_len(record, self.entries.since_sealed()),
             journal: len(journal_frames::FRAME_OVERHEAD) + record,
         }
     }
@@ -415,11 +383,7 @@ impl SessionLog {
     /// Notes the entry the log took last, of `growth`, in the file's length, and frames its
     /// record into `journal`, when its server keeps one.
     fn took_entry(&mut self, growth: Growth, journal: Option<&mut Journal>) {
-        self.file_len += growth.file;
-        debug_assert!(
-            self.file_len <= self.bounds.file(),
-            "the file stays within its bound"
-        );
+        self.room.took_entry(growth.file);
         if let Some(journal) = journal {
             let before = journal.file_len();
             journal.append(&self.record);
@@ -456,8 +420,7 @@ impl SessionLog {
         self.revealed = Some(server_seed);
         self.message.clear();
         put(&mut self.message, &self.revealed);
-        self.file_len += len(self.message.len()) - 1;
-        debug_assert!(self.file_len <= self.bounds.file(), "the end has its room");
+        self.room.took_seed(len(self.message.len()));
     }
 
     /// Every segment's server seed, once the log is published.
@@ -975,8 +938,7 @@ impl SessionLog {
             return Err(CheckpointError::Empty);
         }
         let number = self.segments.next();
-        // The count of segments grows, and the new one's count of ticks, 0, takes a byte.
-        self.file_len += varint_len(u64::from(number) + 1) - varint_len(u64::from(number)) + 1;
+        self.room.began_segment(number - self.segments.first());
         let begun = CheckpointBegun {
             segment: number,
             tick,
@@ -990,7 +952,7 @@ impl SessionLog {
                 .map(|player_slot| player_slot.head_signer)
                 .collect(),
             pending: self.schedule.pending().into_iter().copied().collect(),
-            file_len: self.file_len,
+            file_len: self.room.file_len(),
         };
         self.segments.begin(begun.clone(), boundary);
         self.record.clear();
@@ -1076,12 +1038,7 @@ impl SessionLog {
         };
         self.record.clear();
         logged.write(&mut self.record);
-        let bytes = len(self.record.len()) - 1;
-        self.file_len += bytes;
-        debug_assert!(
-            self.file_len <= self.bounds.file(),
-            "a checkpoint has its room"
-        );
+        let bytes = self.room.took_checkpoint(len(self.record.len()));
         self.journal_record(journal);
         let segment = self.segments.record(logged, bytes);
         if past == Past::InJournal {
@@ -1182,9 +1139,7 @@ impl SessionLog {
         };
         self.record.clear();
         journal_records::write_result(&mut self.record, &logged);
-        // The file's option of the result takes the record's body in place of its none's byte.
-        self.file_len += len(self.record.len()) - 1;
-        debug_assert!(self.file_len <= self.bounds.file(), "the end has its room");
+        self.room.took_result(len(self.record.len()));
         self.journal_record(journal);
         self.result = Some(logged);
         Ok(())
@@ -1207,11 +1162,8 @@ impl SessionLog {
     /// Closes the next tick to new entries, and has the schedule give the inputs applied in it.
     fn seal(&mut self, journal: Option<&mut Journal>) {
         let tick = self.next_tick();
-        // The segment's count of ticks grows, and the next tick's count of entries, 0, takes a
-        // byte.
-        let ticks = tick.get() - self.segments.last_start().tick.get();
-        self.file_len += varint_len(ticks + 1) - varint_len(ticks) + 1;
-        debug_assert!(self.file_len <= self.bounds.file(), "a seal has its room");
+        self.room
+            .took_tick(tick.get() - self.segments.last_start().tick.get());
         self.record.clear();
         self.record.push(journal_kinds::JOURNAL_SEALED);
         self.journal_record(journal);
@@ -1268,7 +1220,7 @@ impl SessionLog {
             .changes
             .partition_point(|change| sealed.is_none_or(|sealed| change.tick < sealed));
         self.sealed_changes = first..self.changes.len();
-        self.file_len = boundary.file_len;
+        self.room.back_to(boundary.file_len);
         self.server_since = 0;
         self.loaded = true;
         if self.base.is_some() {
@@ -1324,14 +1276,12 @@ impl SessionLog {
         self.record.clear();
         logged.write(&mut self.record);
         let segment = logged.record.segment;
-        // The first segment's number, then its record, the byte of its kind left out.
-        self.file_len +=
-            varint_len(u64::from(segment)) - varint_len(0) + len(self.record.len()) - 1;
+        self.room.started_at(segment, len(self.record.len()));
         let boundary = Boundary {
             entries,
             head_signers: vec![None; self.control.len()],
             pending: self.schedule.pending().into_iter().copied().collect(),
-            file_len: self.file_len,
+            file_len: self.room.file_len(),
         };
         let start = SegmentStart {
             tick: logged.record.tick,
@@ -1495,7 +1445,8 @@ pub(crate) mod internals {
         /// record of the most bytes, and the room the session's end takes: the log is full, as a
         /// session of weeks leaves it, and takes an entry only of `room` bytes or fewer.
         pub fn fill(&mut self, room: u64) {
-            self.bounds.file = self.file_len + room.min(self.unit - 1) + self.kept();
+            let most = self.room.file_len() + room.min(self.unit - 1) + self.kept();
+            self.room.bound(most);
             debug_assert!(self.is_full(None), "the log is full");
         }
     }

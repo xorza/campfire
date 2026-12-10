@@ -7,6 +7,7 @@ use crate::control::Control;
 use crate::session_log::applied::Applied;
 use crate::session_log::durable_head::DurableHead;
 use crate::session_log::error::{CheckpointError, LogError};
+use crate::session_log::file;
 use crate::session_log::journal::Journal;
 use crate::session_log::journal_kinds::{
     JOURNAL_CHECKPOINT_BEGUN, JOURNAL_CHECKPOINT_DONE, JOURNAL_HEADER, JOURNAL_LOADED,
@@ -129,7 +130,7 @@ impl SessionLog {
             "a log gives a new journal what it forgot nothing of"
         );
         let mut out = vec![JOURNAL_HEADER];
-        self.put_header(&mut out);
+        file::put_header(&self.header, &mut out);
         journal.append(&out);
         let mut start = 0;
         let mut segments = self.segments.since(0).skip(1).peekable();

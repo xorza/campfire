@@ -272,6 +272,10 @@ pub enum LogError {
     /// The file holds no segment.
     #[error("session log holds no segment")]
     NoSegment,
+    /// The file holds more bytes than a log's file may, which a decode refuses before it reads
+    /// any.
+    #[error("session log file passes the most bytes a log's file holds")]
+    PastFileBound,
     /// The file holds a segment past the most a seed chain has, `SegmentCount::MAX`.
     #[error("session log holds segment {segment}, past the most a session has")]
     PastLastSegment { segment: u32 },

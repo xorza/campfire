@@ -7177,14 +7177,6 @@ Files: `session/protocol/src/session_log/` (every file), the tests of `protocol`
 Needs: Batch 14 (Report seed and restore checks)
 It bounds what a decoded log costs a verifier and gives each job of the log one file; after the batches that fix
 bugs in the same files.
-- [ ] `session/protocol/src/session_log/mod.rs:347,418,459,984,1085,1191,1218,1276,1333`, `segments.rs:46,173`.
-  The file's length is adjusted by varint arithmetic at nine sites away from the encoder and compared with it only
-  by a `debug_assert_eq!`; its bound at a seal, a checkpoint, the seed and the result is a `debug_assert!`. Target:
-  `LogRoom`. Test: `tests/format.rs`: a table takes one of each step, a start at a checkpoint and a load among them,
-  and after each `encode(&mut out)` gives `out.len() == room.file_len()`.
-- [ ] `session/protocol/src/session_log/file.rs:105-112`. `decode` takes bytes of any length and leaves the 4 GiB
-  bound to its callers' reads; past it `offset` panics. Target: `LogError::PastFileBound` before the tag is read.
-  Test: a header-only file of `n` bytes is refused within a bound of `n − 1` and decodes within `n`.
 - [ ] `session/protocol/src/session_log/log_entries.rs:25-29,104-176,196-215`. A decoded log holds 4 bytes for
   each sealed tick, and an empty tick is one byte of the file with no signature: a hostile 4 GiB file costs a
   verifier 16 GiB of index (estimated). Target: the `TickEnd` index. Test: ticks sealed at ends 0, 0, 2, 2 hold one
@@ -9365,6 +9357,21 @@ Moves and renames alone, last so no other batch edits a file that moves.
   says 21,984. Why: the rules fail an import, so a shipped map that broke one would have stopped it; a bot match's
   end moves with any change of the sim's behavior, as the fixes of batches 47 to 61 are, and its pin is the user's
   to bless.
+- **Batch 69, the log's room** (`session/protocol/src/session_log/file.rs`). Built, in a commit of its own before
+  the batch's other items: `LogRoom` with `most()`, `back_to(file_len)` for a load, `began_segment(segments)` by the
+  count of segments the file holds, and `took_checkpoint` giving the bytes it added; `Boundary.file_len` stays a
+  `u64`; `Bounds` holds its two fields in every build, and the log holds `room` and `journal_most`; `put_header` is
+  a free function, so the room starts whole. Two counts were wrong and are fixed with a test each: a segment begun
+  counted the growth of the segments' count by its number, which differs in a file that starts at a checkpoint, and
+  a checkpoint's record was added to its own boundary alone, not to the later ones taken before it came, so a load
+  of a later one lost its bytes. The steps' tests stand in `tests/segments.rs`, whose helpers they use. Why: a test
+  lowers the bound after boundaries were taken, so a boundary's room would bring the old bound back.
+- **Batch 69, the bound of a decode** (`session/protocol/src/session_log/file.rs`). Built: `PastFileBound` first;
+  then, as each step of the room asserts in every build, a decode refuses a file cut short as `Truncated` before the
+  log counts the bytes it lacks: an empty log's six bytes by the bound, and the bytes after a tick, a checkpoint's
+  record and the seed by what is left to read. A checkpoint's record is read before its segment begins. Why: a log
+  counts the bytes its file ends in from its start, so bytes within three of the bound, cut short, passed it
+  before the read found them cut, which an assert in every build would turn into a crash on a hostile file.
 
 ## Declined
 
