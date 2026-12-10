@@ -7079,29 +7079,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 102: A call's working state follows the store in place
-
-Area: The mode and the capabilities facade. Removes: R5.
-
-Files: `capabilities/mode/src/mode_schema.rs`, `player_states.rs`, `mode_call.rs`
-Needs: Batch 35 (Script state owns its values)
-Keeps a script batch from allocating for the state it copies, once a stored text or list is a `String` or a `Vec`.
-- [ ] `capabilities/mode/src/player_states.rs` in `read`, `capabilities/mode/src/mode_call.rs:53-58`. Each script
-  batch clears the copy of every player's every field and clones it again from the components, which drops each
-  buffer and allocates it again: one allocation for each text and list field of each player, each batch. Target:
-  `mode_schema::refresh`, `PlayerStates::refresh`, each kept value copied by `StateValue::clone_from` and by no
-  other method. Test: a unit test of `refresh` in `mode_schema.rs`: a kept `[Text("abc"), Int(1)]` refreshed from
-  `[Text("xyz"), Int(1)]` of another allocation equals it and keeps the pointer of its text's buffer, as
-  `clone_from` reuses it; refreshed from a list of three it has three equal values, and from a list of one, one.
-- [ ] `capabilities/mode/src/mode_schema.rs:67-101`, `capabilities/mode/src/mode_call.rs:72-78,96-99`.
-  `merge_state` clears and clones every field of the mode's state at the start of each call of the mode's own
-  script, and `split_state` each again at its commit. Target: both through `mode_schema::refresh`, so each field
-  is copied by `StateValue::clone_from` into buffers that keep their length; `PlayerStates::commit` and
-  `World::commit_mode_fields` already copy by `clone_from` and `clone_from_slice`. Test: the same unit test covers
-  the function; an existing test of the mode's state in
-  `session/runner/tests/mode/unit_state.rs` holds the behaviour, including that a failed call's writes are gone
-  at the next call.
-
 ## Batch 103: A consumer names the declarations it ignores
 
 Area: The mode and the capabilities facade. Removes: R4, R9.

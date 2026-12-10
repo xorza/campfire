@@ -58,7 +58,8 @@ impl CallExtension for ModeCall {
         self.bodies.clear();
         self.committed = 0;
         let players = self.book.teams.players();
-        self.players.read(world, &self.book.schema.players, players);
+        self.players
+            .refresh(world, &self.book.schema.players, players);
     }
 
     /// A call of the mode's scripts reads the choices and the match's end as `world` holds them,
