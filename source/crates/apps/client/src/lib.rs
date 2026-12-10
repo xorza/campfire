@@ -98,6 +98,11 @@ fn launch(tap: &LogTap) -> Result<ExitCode, ClientLaunchError> {
     let line = Logging::command_line::<CommandLine>(env::args_os())
         .map_err(ClientLaunchError::CommandLine)?;
     let args = Args::try_from(line)?;
+    // Opened before the load and before the server, so its tool hears the client at once, and
+    // why it does not start.
+    let stdio = args
+        .console
+        .map(|ConsoleArg::Stdio| ConsoleStdio::open(GameRole::Client, tap));
     let packages = Arc::new(ModePackages::at(
         &PackageDir::new(&args.mode),
         args.map.as_ref(),
@@ -108,18 +113,13 @@ fn launch(tap: &LogTap) -> Result<ExitCode, ClientLaunchError> {
         .transpose()?;
     let main = Arc::new(main_key(&args)?);
     let role = args.role.resolve(&packages)?;
-    // Opened before the server, so its tool hears the client at once.
-    let stdio = args
-        .console
-        .map(|ConsoleArg::Stdio| ConsoleStdio::open(GameRole::Client, tap));
     let seen = stdio.as_ref().map(ConsoleStdio::seen);
     let camera = args.server.camera().copied();
     let mut connection = Connection::open(args.server, role, &packages, seen)?;
     let end = match script {
         Some(_) => ClientEnd::Bot,
         None => ClientEnd::Window {
-            local: connection.pace().cloned(),
-            data: connection.data().map(|data| data.layout().clone()),
+            keeps: connection.keeps(),
             mode_dir: path::absolute(&args.mode)
                 .expect("the mode loaded from its directory, so its path resolves"),
             camera,

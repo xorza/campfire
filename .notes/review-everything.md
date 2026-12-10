@@ -7030,10 +7030,6 @@ governs, as the batch's own item says.
 - **The game counts a run's ticks.** `sim_run` sends `RunTo::Ticks` as it reads; the game makes it a tick as the
   run starts (`session/host/src/console/match_console/mod.rs:336-341`). Refused: the MCP server's own sum, a second
   route that overflowed.
-- **The client opens its console before its load.** As the server does, so 02-engine-core.md, *A game's end
-  answers its calls* holds for both. Refused: after the load, which hides a mode that does not load.
-- **A window keeps one of three things.** `WindowKeeps` carries the data of its case. Refused: two `Option`s,
-  whose fourth combination panics in the report's plugin.
 - **The power bar's fill remembers its state.** Refused: the rectangle as the sign of a change, equal across
   tiles in separate textures.
 - **A cast button aims as its action takes.** A button of a cast that takes nothing orders at once,
@@ -7217,27 +7213,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 53: The client's start
-
-Area: The client's UI and the small apps. Removes: R3, R4, R7.
-
-Files: `apps/client/src/lib.rs`, `connection.rs`, `client_module.rs`, `client_packages.rs`, `apps/client/tests/console.rs`
-Needs: nothing
-A client that cannot start says why over its console, and a window's end cannot be built wrong.
-- [ ] `apps/client/src/lib.rs:101-114`. **Bug.** The console opens after the mode's load, the bot's script, the
-  key and the role, so each of their failures ends the client before its opening line; the server opens it first
-  (`apps/server/src/main.rs:77-81`). Target: `ConsoleStdio::open` right after `Args::try_from`. Test:
-  `tests/console.rs` starts `CARGO_BIN_EXE_campfire-client` with `--console stdio`, a local match and a mode
-  directory that does not exist: the first line of its output is `Output::opening(GameRole::Client)`, a later line
-  is an `Output::Event` of level `Error`, and its exit code is 1.
-- [ ] `apps/client/src/client_module.rs:112-116`, `:263-267`, `:304-313`, `lib.rs:118-121`. `local` and `data`
-  are two `Option`s for three cases; a pace with no data selects the report's plugin and panics in it. Target:
-  `WindowKeeps` with its data, `Connection::keeps`, `WindowCx::keeps`; `Connection::pace` deleted. Test: the
-  list's test takes each of the three `WindowKeeps`: `LocalKeys` joins `Local` alone, `Report` joins `Remote` and
-  `Local`.
-- [ ] `apps/client/src/client_packages.rs:8-21`. `Arc<Texts>` and `Clone` serve no second holder. Target:
-  `texts: Texts`, no `Clone`. Test: none, a type change the build checks.
 
 ## Batch 54: Stated sizes
 
