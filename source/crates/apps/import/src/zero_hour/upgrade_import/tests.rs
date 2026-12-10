@@ -1,4 +1,5 @@
 use super::*;
+use crate::zero_hour::error::NameClash;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::import_names::ImportNames;
 use crate::zero_hour::mode_modifiers::ModifierClash;
@@ -362,8 +363,13 @@ fn two_upgrades_of_one_modifier_s_name_are_refused() {
     };
     let names = ImportNames::default().into_production().into_projectiles();
     let refused = UpgradeImport::convert(sources, &names, &mut Stores::default());
+    let clash = NameClash {
+        space: NameSpace::Upgrade,
+        first: "UPGRADE_A".to_owned(),
+        second: "Upgrade_A".to_owned(),
+    };
     assert!(
-        matches!(&refused, Err(ZeroHourError::UpgradeName(name)) if name == "Upgrade_A"),
+        matches!(&refused, Err(ZeroHourError::Name(NameError::Clash(held))) if *held == clash),
         "{refused:?}"
     );
 }

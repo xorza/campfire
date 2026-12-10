@@ -6,6 +6,8 @@ use campfire_math::Num;
 use campfire_progression::{ExperienceTo, PerkData, ShareData, Thresholds, TrackData, TrackHolder};
 use campfire_stats::Level;
 
+use crate::zero_hour::claimed_names::ClaimedNames;
+use crate::zero_hour::error::NameSpace;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::ini::command_button_ini::ButtonCommand;
 use crate::zero_hour::import_name::ImportName;
@@ -173,8 +175,11 @@ impl ScienceImport {
                 .filter(|button| button.command == ButtonCommand::PurchaseScience);
             wanted.extend(buttons.flat_map(|button| button.sciences.iter().map(String::as_str)));
         }
+        // Two sciences whose names give one perk's are two in the game, and stop the import, as
+        // one perk would be both.
+        let mut claimed = ClaimedNames::new(NameSpace::Science);
         while let Some(name) = wanted.pop() {
-            let perk = Self::perk_name(name)?;
+            let perk = claimed.claim(name)?;
             if import.perks.contains_key(&perk) {
                 continue;
             }

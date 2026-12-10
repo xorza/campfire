@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use campfire_client_files::{
     EffectsError, FogFileError, TeamColorsError, TerrainFileError, UntestedCondition,
 };
-use campfire_common::MapName;
+use campfire_common::{EnumAll, MapName};
 use campfire_package::LoadError;
 use campfire_package_disk::WriteError;
 use campfire_store::PathError;
@@ -164,9 +164,6 @@ pub enum ZeroHourError {
     /// The multiplayer settings' choices of starting money make no option of the mode.
     #[error("the multiplayer settings' starting money")]
     Money(#[from] MoneyError),
-    /// Two armors' names give one id in the mode.
-    #[error("the armor {0} has a name another armor's gives")]
-    ArmorName(String),
     /// An armor's share of a damage type is below 0, or past what the engine holds.
     #[error("an armor's share is past what the engine holds: {0}")]
     ArmorShare(String),
@@ -174,15 +171,9 @@ pub enum ZeroHourError {
     /// build stops at as wrong data.
     #[error("{object} names the armor {armor}, which no file defines")]
     NoArmor { object: String, armor: String },
-    /// An upgrade's name gives the modifier's name another upgrade's gives.
-    #[error("the upgrade {0} has a name another upgrade's gives")]
-    UpgradeName(String),
     /// Two stages give the mode one modifier's name.
     #[error(transparent)]
     Modifier(#[from] ModifierClash),
-    /// A weapon's name makes the action's name another weapon's of other numbers makes.
-    #[error("the weapon {0} has a name no action may take once")]
-    WeaponName(String),
     /// The string table is none the game reads, by its path.
     #[error("{path} is no string table the game reads")]
     StringTable {
@@ -346,13 +337,40 @@ pub enum NameError {
     ProjectileOfType { object: String, name: String },
 }
 
-/// Two objects of the original whose names give one name in the package, a look's or a unit
-/// type's: the one that took it first, and the one refused.
+/// Two names of one namespace of the original that give one name in the package: the namespace,
+/// the name that took it first, and the one refused.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("{first} and {second} give one name")]
+#[error("the {space} {first} and {second} give one name")]
 pub struct NameClash {
+    pub space: NameSpace,
     pub first: String,
     pub second: String,
+}
+
+/// A namespace of the original's names, which a package keeps apart: two names of one that give
+/// one name clash, and two of two do not.
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll)]
+pub enum NameSpace {
+    /// The objects that are looks or unit types.
+    #[display("objects")]
+    UnitType,
+    /// The transition keys of one draw module.
+    #[display("transition keys")]
+    DrawKey,
+    #[display("armors")]
+    Armor,
+    #[display("upgrades")]
+    Upgrade,
+    #[display("sciences")]
+    Science,
+    #[display("weapons")]
+    Weapon,
+    #[display("particle systems")]
+    System,
+    #[display("effect lists")]
+    List,
+    #[display("audio events")]
+    Sound,
 }
 
 /// A path the import made of the game's names that no package path spells, as a name of `:`,

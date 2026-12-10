@@ -35,7 +35,6 @@ use campfire_values::Speed;
 
 use super::*;
 use crate::zero_hour::carried_look::CarriedParts;
-use crate::zero_hour::error::{NameClash, NameError};
 use crate::zero_hour::format::ini::armor_ini::samples::ARMORS;
 use crate::zero_hour::format::ini::locomotor_ini::samples;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
@@ -640,7 +639,15 @@ fn weapons_of_one_name_but_case_share_an_action_only_of_the_same_numbers() {
     );
     // Of other numbers, the second, by the types' names, is refused.
     let other = import(&(gun("Gun", 5) + gun("GUN", 6).as_str()));
-    assert!(matches!(other, Err(ZeroHourError::WeaponName(name)) if name == "GUN"));
+    let clash = NameClash {
+        space: NameSpace::Weapon,
+        first: "Gun".to_owned(),
+        second: "GUN".to_owned(),
+    };
+    assert!(
+        matches!(&other, Err(ZeroHourError::Name(NameError::Clash(refused))) if *refused == clash),
+        "{other:?}"
+    );
 }
 
 /// A gunship of a cannon preferred against infantry, missiles against a vehicle that is a
@@ -782,6 +789,27 @@ fn a_living_type_takes_its_armor_by_the_name_of_its_case() {
         guard("humanarmor"),
         Err(ZeroHourError::NoArmor { object, armor }) if object == "Guard" && armor == "humanarmor"
     ));
+    // Two armors whose names give one id are two in the game, and stop the import.
+    let mut rules = ZeroHourRules::default();
+    let armors = "Armor Steel
+  Armor = DEFAULT 50%
+End
+Armor STEEL
+  Armor = DEFAULT 25%
+End
+";
+    rules.armors.read(armors.as_bytes()).unwrap();
+    let mut names = ImportNames::default().into_production().into_projectiles();
+    let refused = CombatImport::of(&rules, &mut names, &mut Stores::default());
+    let clash = NameClash {
+        space: NameSpace::Armor,
+        first: "STEEL".to_owned(),
+        second: "Steel".to_owned(),
+    };
+    assert!(
+        matches!(&refused, Err(ZeroHourError::Name(NameError::Clash(held))) if *held == clash),
+        "{refused:?}"
+    );
 }
 
 #[test]
@@ -920,11 +948,15 @@ fn a_shell_takes_its_objects_name_when_its_weapons_fire_it_alike_and_else_one_of
         [(400, ""), (300, "")],
         "Object TankShell_1\nEnd\n",
     );
-    assert!(matches!(
-        clash,
-        Err(ZeroHourError::Name(NameError::Clash(NameClash { first, second })))
-            if first == "TankShell_1" && second == "TankShell"
-    ));
+    let taken = NameClash {
+        space: NameSpace::UnitType,
+        first: "TankShell_1".to_owned(),
+        second: "TankShell".to_owned(),
+    };
+    assert!(
+        matches!(&clash, Err(ZeroHourError::Name(NameError::Clash(refused))) if *refused == taken),
+        "{clash:?}"
+    );
 }
 
 #[test]

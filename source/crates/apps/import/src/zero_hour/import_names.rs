@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
-use crate::zero_hour::error::{NameClash, NameError, TypeError};
+use crate::zero_hour::error::{NameClash, NameError, NameSpace, TypeError};
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::imported_type::ImportedType;
 use crate::zero_hour::type_name::TypeName;
@@ -116,6 +116,7 @@ impl<'r> ImportNames<'r> {
             Ok(())
         } else {
             Err(NameClash {
+                space: NameSpace::UnitType,
                 first: taker.name.clone(),
                 second: object.name.clone(),
             })
@@ -307,6 +308,7 @@ mod tests {
         }
         // Another object of the same name is refused, as a look or a unit type alike.
         let clash = NameClash {
+            space: NameSpace::UnitType,
             first: "Rocks1".to_owned(),
             second: "ROCKS1".to_owned(),
         };

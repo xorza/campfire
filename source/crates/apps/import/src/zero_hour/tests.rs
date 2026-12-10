@@ -60,7 +60,7 @@ use crate::zero_hour::combat_import::CombatImport;
 use crate::zero_hour::contain_import::ContainImport;
 use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::dropped_states::DroppedStates;
-use crate::zero_hour::error::{NameClash, NameError, VersionDifference};
+use crate::zero_hour::error::{NameClash, NameError, NameSpace, VersionDifference};
 use crate::zero_hour::format::big::big_archive::samples::big;
 use crate::zero_hour::format::csf::string_table::StringTable;
 use crate::zero_hour::format::csf::string_table::samples::strings;
@@ -1790,11 +1790,16 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
     );
     let known = version_of(&test_dir);
     let clash = ZeroHour::open_among(&test_dir.path("zh"), known).unwrap();
-    assert!(matches!(
-        clash.write(&test_dir.path("two")),
-        Err(ZeroHourError::Name(NameError::Clash(NameClash { first, second })))
-            if first == "Rock!" && second == "Rock?"
-    ));
+    let taken = NameClash {
+        space: NameSpace::UnitType,
+        first: "Rock!".to_owned(),
+        second: "Rock?".to_owned(),
+    };
+    let refused = clash.write(&test_dir.path("two"));
+    assert!(
+        matches!(&refused, Err(ZeroHourError::Name(NameError::Clash(held))) if *held == taken),
+        "{refused:?}"
+    );
 }
 
 #[test]

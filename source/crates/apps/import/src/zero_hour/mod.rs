@@ -32,6 +32,7 @@ pub(crate) mod button_drop_cause;
 pub(crate) mod camera_import;
 pub(crate) mod carried_look;
 pub(crate) mod chassis_import;
+pub(crate) mod claimed_names;
 pub(crate) mod cliff_walls;
 pub(crate) mod combat_import;
 pub(crate) mod contain_drop_cause;

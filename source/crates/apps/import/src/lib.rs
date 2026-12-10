@@ -19,8 +19,8 @@ pub use crate::zero_hour::dropped_roads::DroppedRoads;
 pub use crate::zero_hour::dropped_states::DroppedStates;
 pub use crate::zero_hour::effect_drop_cause::EffectDropCause;
 pub use crate::zero_hour::error::{
-    MapError, ModelError, NameClash, NameError, NoPackagePath, TypeError, VersionDifference,
-    ZeroHourError,
+    MapError, ModelError, NameClash, NameError, NameSpace, NoPackagePath, TypeError,
+    VersionDifference, ZeroHourError,
 };
 pub use crate::zero_hour::format::big::error::ArchiveError;
 pub use crate::zero_hour::format::csf::error::CsfError;

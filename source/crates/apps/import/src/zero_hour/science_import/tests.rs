@@ -7,6 +7,7 @@ use crate::zero_hour::format::ini::rank_ini::samples::RANKS;
 use crate::zero_hour::format::ini::science_ini::samples::SCIENCES;
 
 use super::*;
+use crate::zero_hour::error::{NameClash, NameError};
 use crate::zero_hour::imported_modifier::ImportedModifier;
 use crate::zero_hour::mode_modifiers::ModifierClash;
 
@@ -185,4 +186,46 @@ fn a_perk_s_modifier_is_its_power_s_and_one_of_an_upgrade_s_name_is_refused() {
         ),
         "{refused:?}"
     );
+}
+
+#[test]
+fn two_sciences_whose_names_give_one_perk_s_stop_the_import() {
+    // Both are sciences of the game, which a train and a start need; one perk would be both.
+    let mut rules = rules();
+    let twins = "Science SCIENCE_Red-Guard
+End
+Science SCIENCE_Red_Guard
+End
+";
+    rules.sciences.read(twins.as_bytes()).unwrap();
+    let mut production = ProductionImport::default();
+    (production.sciences).insert("SCIENCE_Red-Guard".to_owned());
+    let mut veterancy = VeterancyImport::default();
+    (veterancy.sciences).insert("SCIENCE_Red_Guard".to_owned());
+    let sources = ScienceSources {
+        rules: &rules,
+        production: &production,
+        veterancy: &veterancy,
+    };
+    let refused = ScienceImport::of(sources, &mut Stores::default());
+    // The sciences wanted are read from the last, so the start's takes the name first.
+    let clash = NameClash {
+        space: NameSpace::Science,
+        first: "SCIENCE_Red_Guard".to_owned(),
+        second: "SCIENCE_Red-Guard".to_owned(),
+    };
+    assert!(
+        matches!(&refused, Err(ZeroHourError::Name(NameError::Clash(held))) if *held == clash),
+        "{refused:?}"
+    );
+    // One of them, needed twice, is one perk.
+    (veterancy.sciences).clear();
+    (veterancy.sciences).insert("SCIENCE_Red-Guard".to_owned());
+    let sources = ScienceSources {
+        rules: &rules,
+        production: &production,
+        veterancy: &veterancy,
+    };
+    let import = ScienceImport::of(sources, &mut Stores::default()).unwrap();
+    assert!(import.perks.contains_key(&name("science_red_guard")));
 }

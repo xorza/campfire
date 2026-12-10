@@ -7055,9 +7055,6 @@ governs, as the batch's own item says.
 - **A button is checked whole before it declares.** A plan built from reads, then one commit. Refused: undoing a
   declared type on a late drop, which needs a second path through the names. Source: the parse step of
   [Parse, don't validate](https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/), *unverified*.
-- **A name is claimed once.** `Names::claim` converts and checks. Refused: a table built whole at the read for
-  every kind, which fails an install on two unused sounds that fold to one name, where it imports today. Source:
-  the Direction of AGENTS.md, "A name is resolved once".
 - **The written core files are the load check's source.** The writer keeps what a load reads and the check loads
   by fingerprint through `ModeRead::found`, the route a client's store takes
   (`session/package/src/mode_packages/mode_read.rs:56-89`), which also checks both fingerprints. Refused: a second
@@ -7142,36 +7139,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 74: A name is claimed once
-
-Area: The importer's conversion. Removes: R4, R3, R8.
-
-Files: `apps/import/src/zero_hour/name_book.rs`, `apps/import/src/zero_hour/error.rs`,
-`apps/import/src/zero_hour/upgrade_tag.rs`, `apps/import/src/zero_hour/portable_structure.rs`,
-`apps/import/src/zero_hour/import_name/mod.rs`, `apps/import/src/zero_hour/science_import/mod.rs`,
-`apps/import/src/zero_hour/combat_import/mod.rs`, `apps/import/src/zero_hour/upgrade_import/mod.rs`,
-`apps/import/src/zero_hour/propaganda_import/mod.rs`, `apps/import/src/zero_hour/effects_import/mod.rs`,
-`apps/import/src/zero_hour/sound_import/mod.rs`, `apps/import/src/zero_hour/veterancy_import/mod.rs`,
-`apps/import/src/zero_hour/production_import/mod.rs`, `docs/design/09-zero-hour.md`
-Needs: Batch 73 (One store for what every stage writes)
-It makes the clash of two folded names one check no stage can skip; `Stores` carries the book.
-- [ ] `apps/import/src/zero_hour/science_import/mod.rs:156`. **(suspected)** `ScienceIni` keys its sciences by
-  their exact names, and `if import.perks.contains_key(&perk) { continue; }` merges two that fold to one declared
-  name into the first, where every other kind fails the import. First step, the test: sciences `SCIENCE_Red-Guard`
-  and `SCIENCE_Red_Guard`, both needed, give one perk today. Target: `NameBook::sciences`. Test: the same input
-  gives `NameClash` of `NameKind::Science` with both originals.
-- [ ] `apps/import/src/zero_hour/combat_import/mod.rs:203`, `:335`,
-  `apps/import/src/zero_hour/upgrade_import/mod.rs:127`, `:174`,
-  `apps/import/src/zero_hour/effects_import/mod.rs:400`,
-  `apps/import/src/zero_hour/sound_import/mod.rs:202`.
-  Names of seven kinds are converted at some forty call sites of `ImportName::latin` and checked at six, by four
-  error shapes; an upgrade's name is converted in four files. Target: `Names::claim`; `ArmorName`, `UpgradeName` and
-  `WeaponName` leave `ZeroHourError`; the weapon insert, whose key now holds all that decides it, asserts. Test:
-  for each `NameKind`, two originals that differ in case, and two that differ in `-` against `_`, give
-  `NameClash` of that kind with both; one original claimed twice gives one name.
-- [ ] `docs/design/09-zero-hour.md`. No decision says where a name is converted. Target: the decision *A name is
-  claimed once*.
 
 ## Batch 75: An owned search order
 
@@ -9241,6 +9208,15 @@ Moves and renames alone, last so no other batch edits a file that moves.
   upgrades' and the towers' stages, left with no result, are unit types with `convert`; the upgrades and the
   sciences take the earlier stages they read by a sources struct beside the stores, where the target gave every
   stage `(rules, names, stores)`.
+- **Batch 74, a name is claimed once** (`apps/import/src/zero_hour/claimed_names/`,
+  `apps/import/src/zero_hour/error.rs`). Built: `ClaimedNames::claim`, the conversion and the check in one call,
+  at the one stage that makes each namespace's names, `NameClash` with its `NameSpace`, two sciences of one
+  perk's name refused, and `ArmorName`, `UpgradeName` and `WeaponName` gone. Why the shape differs: no `NameBook`
+  in `Stores` and no claim at the forty sites that only name what a namespace holds, as each namespace has one
+  stage that makes its names and a second holder checks nothing more, while the book would thread through the
+  pure plans and tags; the values crate declares `Names` and `NameKind`; two weapons of one id keep the design's
+  rule, refused unless they convert alike, as an id is also shared by a weapon named as another's suffix, which
+  an assert would meet on an install's data.
 
 ## Declined
 

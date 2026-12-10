@@ -19,10 +19,11 @@ use crate::zero_hour::animation_import::AnimationEnds;
 use crate::zero_hour::barrel_recoil::BarrelRecoil;
 use crate::zero_hour::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::carried_look::{CarriedLook, CarriedParts};
+use crate::zero_hour::claimed_names::ClaimedNames;
 use crate::zero_hour::draw_sets::DrawSets;
 use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::dropped_states::DroppedStates;
-use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
+use crate::zero_hour::error::{NameSpace, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::object_ini::draw_module::{
     DrawKind, DrawModule, DrawnState, HideShow, StateLook,
@@ -577,12 +578,13 @@ impl ModelWriter<'_, '_> {
                 states: state_sets,
                 tests,
             } = DrawSets::of(draw, flags)?;
-            let mut keys = DrawKeys::default();
+            // The transition keys the module names, as `NAMEKEY` tells keys apart by their text.
+            let mut keys = ClaimedNames::new(NameSpace::DrawKey);
             let mut kept = Vec::new();
             for (state, sets) in draw.states().zip(state_sets) {
                 let looked = default.take();
                 if !sets.is_empty() {
-                    let key = state.animation.key.as_deref().map(|key| keys.key(key));
+                    let key = state.animation.key.as_deref().map(|key| keys.claim(key));
                     kept.push((state, sets, key.transpose()?, looked));
                 }
             }
@@ -597,7 +599,7 @@ impl ModelWriter<'_, '_> {
                 };
                 let animation = state.animation;
                 let waits_for = (animation.waits_for.as_deref())
-                    .map(|key| keys.key(key))
+                    .map(|key| keys.claim(key))
                     .transpose()?
                     .filter(|key| kept_keys.contains(key));
                 states.push(LookState {
@@ -624,7 +626,7 @@ impl ModelWriter<'_, '_> {
             }
             let mut transitions = Vec::with_capacity(draw.transitions().len());
             for transition in draw.transitions() {
-                let (from, to) = (keys.key(&transition.from)?, keys.key(&transition.to)?);
+                let (from, to) = (keys.claim(&transition.from)?, keys.claim(&transition.to)?);
                 if !(kept_keys.contains(&from) && kept_keys.contains(&to)) {
                     continue;
                 }
@@ -1108,32 +1110,6 @@ impl SubObjectsUpgrade {
     }
 }
 
-/// The transition keys a draw module named, by the names the package gives them, each with the
-/// key that took it, as `NAMEKEY` tells keys apart by their text.
-#[derive(Debug, Default)]
-struct DrawKeys {
-    named: BTreeMap<DeclaredName, String>,
-}
-
-impl DrawKeys {
-    /// The name the package gives the key `key`, as `ImportName` gives one; an error past the
-    /// bytes a name holds, or when another key of the module gave that name.
-    fn key(&mut self, key: &str) -> Result<DeclaredName, NameError> {
-        let name = ImportName::latin(key).declared()?;
-        match self.named.entry(name.clone()) {
-            Entry::Occupied(taken) if taken.get() != key => Err(NameError::Clash(NameClash {
-                first: taken.get().clone(),
-                second: key.to_owned(),
-            })),
-            Entry::Occupied(_) => Ok(name),
-            Entry::Vacant(free) => {
-                free.insert(key.to_owned());
-                Ok(name)
-            }
-        }
-    }
-}
-
 /// `values` in the engine's numbers; a bone past its bound for one no number holds.
 fn numbers(values: Vec3) -> Result<[Num; 3], BoneDropCause> {
     let number = |value: f32| game_float::to_num(value).map_err(|_| BoneDropCause::Bound);
@@ -1152,25 +1128,4 @@ fn unit_offset(at: Vec3) -> Result<UnitOffset, BoneDropCause> {
 fn barrel_data(barrel: ModelBarrel, scale: ModelScale) -> Result<BarrelData, BoneDropCause> {
     let at = unit_offset(barrel.at * scale.get())?;
     BarrelData::new(at, numbers(barrel.way)?).ok_or(BoneDropCause::Bound)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_draws_keys_take_the_packages_names_and_two_of_one_name_clash() {
-        // `lit-up` gives `lit_up`, again as often as it is named; `2nd` starts with no letter, so
-        // `x2nd`; `lit_up` gives the name `lit-up` took, so it clashes.
-        let mut keys = DrawKeys::default();
-        let name = |text| DeclaredName::new(text).unwrap();
-        assert_eq!(keys.key("lit-up"), Ok(name("lit_up")));
-        assert_eq!(keys.key("lit-up"), Ok(name("lit_up")));
-        assert_eq!(keys.key("2nd"), Ok(name("x2nd")));
-        let clash = NameClash {
-            first: "lit-up".to_owned(),
-            second: "lit_up".to_owned(),
-        };
-        assert_eq!(keys.key("lit_up"), Err(NameError::Clash(clash)));
-    }
 }

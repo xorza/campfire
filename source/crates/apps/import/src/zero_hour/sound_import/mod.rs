@@ -9,13 +9,14 @@ use campfire_common::DeclaredName;
 use campfire_values::PackagePath;
 
 use crate::zero_hour::archive_path::ArchivePath;
+use crate::zero_hour::claimed_names::ClaimedNames;
 use crate::zero_hour::dropped::Dropped;
-use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
+use crate::zero_hour::error::NameSpace;
+use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::ini::audio_ini::{AudioIni, AudioSettings, IniAudioEvent};
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
 use crate::zero_hour::format::wav::{WavEncoding, WavFile};
 use crate::zero_hour::game_path;
-use crate::zero_hour::import_name::ImportName;
 use crate::zero_hour::loss_log::LossLog;
 use crate::zero_hour::sound_drop_cause::SoundDropCause;
 
@@ -35,8 +36,8 @@ pub(crate) struct SoundImport<'a, R, W> {
     /// Each event the import converted or dropped, by the game's name: its package's name, none
     /// for one dropped.
     named: BTreeMap<String, Option<DeclaredName>>,
-    /// The game's name of each package's name, which two of one name would share.
-    taken: BTreeMap<DeclaredName, String>,
+    /// The names its events took, which two events of one name would share.
+    taken: ClaimedNames,
     /// Each file a sound plays, by where the package holds it: whether it read, and so was written.
     files: BTreeMap<PackagePath, bool>,
 }
@@ -69,7 +70,7 @@ where
             write,
             events: BTreeMap::new(),
             named: BTreeMap::new(),
-            taken: BTreeMap::new(),
+            taken: ClaimedNames::new(NameSpace::Sound),
             files: BTreeMap::new(),
         }
     }
@@ -192,14 +193,7 @@ where
             losses.drop(Dropped::of(name, SoundDropCause::NoEvent));
             return Ok(None);
         };
-        let declared = ImportName::latin(name).declared()?;
-        if let Some(first) = self.taken.insert(declared.clone(), name.to_owned()) {
-            return Err(NameError::Clash(NameClash {
-                first,
-                second: name.to_owned(),
-            })
-            .into());
-        }
+        let declared = self.taken.claim(name)?;
         let mut files = Vec::new();
         for stem in &event.sounds {
             files.extend(self.sound(name, stem, losses)?);

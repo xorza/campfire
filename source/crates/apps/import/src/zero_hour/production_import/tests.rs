@@ -13,6 +13,7 @@ use campfire_values::Scalar;
 use super::*;
 use crate::zero_hour::airfield_bones::{AirfieldBones, PlaceBones};
 use crate::zero_hour::combat_import::CombatImport;
+use crate::zero_hour::error::NameSpace;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
@@ -771,11 +772,15 @@ fn a_button_of_a_type_whose_name_another_object_took_stops_the_import() {
         stores: &mut Stores::default(),
     };
     let clash = ProductionImport::of(cx).unwrap_err();
-    assert!(matches!(
-        clash,
-        ZeroHourError::Name(NameError::Clash(NameClash { first, second }))
-            if first == "JEEP" && second == "Jeep"
-    ));
+    let taken = NameClash {
+        space: NameSpace::UnitType,
+        first: "JEEP".to_owned(),
+        second: "Jeep".to_owned(),
+    };
+    assert!(
+        matches!(&clash, ZeroHourError::Name(NameError::Clash(refused)) if *refused == taken),
+        "{clash:?}"
+    );
 }
 
 #[test]

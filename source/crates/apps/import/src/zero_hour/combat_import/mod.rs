@@ -9,9 +9,11 @@ use campfire_values::{Number, Stat};
 
 use crate::zero_hour::additions::Additions;
 use crate::zero_hour::carried_look::CarriedLook;
+use crate::zero_hour::claimed_names::ClaimedNames;
 use crate::zero_hour::combat_import::converted_shot::{ConvertedShot, WeaponShot};
 use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::error::ZeroHourError;
+use crate::zero_hour::error::{NameClash, NameError, NameSpace};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::object_ini::fight_data::WeaponSet;
@@ -99,8 +101,9 @@ impl CombatImport {
         } = stores;
         let mut import = Self::default();
         let mut armors = BTreeMap::new();
+        let mut armor_names = ClaimedNames::new(NameSpace::Armor);
         for (name, armor) in rules.armors.iter() {
-            let id = ImportName::latin(name).declared()?;
+            let id = armor_names.claim(name)?;
             let mut shares = BTreeMap::new();
             for kind in DamageType::ALL {
                 let share = armor.share(kind);
@@ -113,9 +116,7 @@ impl CombatImport {
                     .ok_or_else(|| ZeroHourError::ArmorShare(name.to_owned()))?;
                 shares.insert(kind.kind(), share);
             }
-            if armors.insert(id, shares).is_some() {
-                return Err(ZeroHourError::ArmorName(name.to_owned()));
-            }
+            armors.insert(id, shares);
         }
         // Each converted weapon's projectile, by its action.
         let mut fired = BTreeMap::<DeclaredName, FiredProjectile<'_>>::new();
@@ -240,7 +241,12 @@ impl CombatImport {
                                     (held, fired) => held.is_none() && fired.is_none(),
                                 };
                                 if *held.get() != converted.weapon || !alike {
-                                    return Err(ZeroHourError::WeaponName(weapon.to_owned()));
+                                    let clash = NameClash {
+                                        space: NameSpace::Weapon,
+                                        first: import.sources[&id].clone(),
+                                        second: weapon.to_owned(),
+                                    };
+                                    return Err(NameError::from(clash).into());
                                 }
                             }
                             Entry::Vacant(new) => {

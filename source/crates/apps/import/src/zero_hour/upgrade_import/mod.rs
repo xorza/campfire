@@ -1,12 +1,14 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use campfire_common::DeclaredName;
 use campfire_stats::{UpgradeData, UpgradesData};
 use campfire_values::{Number, Stat};
 
+use crate::zero_hour::claimed_names::ClaimedNames;
 use crate::zero_hour::combat_import::CombatImport;
 use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::error::ZeroHourError;
+use crate::zero_hour::error::{NameError, NameSpace};
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     HealthChange, IniUpgradeModule, UpgradeEffect,
@@ -78,11 +80,12 @@ impl UpgradeImport {
             production,
             combat,
         } = sources;
-        let mut named = BTreeSet::new();
+        // An upgrade whose name passes the bytes a name holds is no error of the mode: each
+        // module that names it drops.
+        let mut upgrades = ClaimedNames::new(NameSpace::Upgrade);
         for upgrade in rules.upgrades.names() {
-            let name = ImportName::latin(upgrade).declared();
-            if name.is_ok_and(|name| !named.insert(name)) {
-                return Err(ZeroHourError::UpgradeName(upgrade.to_owned()));
+            if let Err(clash @ NameError::Clash(_)) = upgrades.claim(upgrade) {
+                return Err(clash.into());
             }
         }
         let sources = ModuleSources {

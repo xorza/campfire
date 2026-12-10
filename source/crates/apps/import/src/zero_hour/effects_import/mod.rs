@@ -13,10 +13,11 @@ use campfire_values::PackagePath;
 use crate::quaternion::Quaternion;
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::axes;
+use crate::zero_hour::claimed_names::ClaimedNames;
 use crate::zero_hour::combat_import::converted_shot::{ConvertedShot, WeaponShot};
 use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::effect_drop_cause::EffectDropCause;
-use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
+use crate::zero_hour::error::{NameError, NameSpace, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::fx_list_ini::{FxListIni, FxNugget, NuggetKind, ParticleNugget};
@@ -81,7 +82,7 @@ impl EffectsImport {
         R: FnMut(&ArchivePath) -> Result<Option<Vec<u8>>, ZeroHourError>,
         W: FnMut(&PackagePath, &[u8]) -> Result<(), ZeroHourError>,
     {
-        let names = Self::names(sources.systems.systems().keys())?;
+        let names = Self::names(NameSpace::System, sources.systems.systems().keys())?;
         let mut drawn = BTreeMap::new();
         for (name, system) in sources.systems.systems() {
             let cause = match (system.kind, system.shader) {
@@ -100,7 +101,7 @@ impl EffectsImport {
         }
         let mut lists = BTreeMap::new();
         let mut open = Vec::new();
-        let list_names = Self::names(sources.lists.lists().keys())?;
+        let list_names = Self::names(NameSpace::List, sources.lists.lists().keys())?;
         for (name, nuggets) in sources.lists.lists() {
             let mut systems = Vec::new();
             let mut heard = Vec::new();
@@ -413,23 +414,16 @@ impl EffectsImport {
         Ok(self.lists.contains_key(&name).then_some(name))
     }
 
-    /// The package's name of each of `names`, the game's; an error for two that give one.
+    /// The package's name of each of `names`, the game's of `space`; an error for two that give
+    /// one.
     fn names<'a>(
+        space: NameSpace,
         names: impl Iterator<Item = &'a String>,
     ) -> Result<BTreeMap<&'a str, DeclaredName>, NameError> {
-        let mut given = BTreeMap::new();
-        let mut taken = BTreeMap::<DeclaredName, &str>::new();
-        for name in names {
-            let declared = ImportName::latin(name).declared()?;
-            if let Some(first) = taken.insert(declared.clone(), name) {
-                return Err(NameError::Clash(NameClash {
-                    first: first.to_owned(),
-                    second: name.clone(),
-                }));
-            }
-            given.insert(name.as_str(), declared);
-        }
-        Ok(given)
+        let mut claimed = ClaimedNames::new(space);
+        names
+            .map(|name| Ok((name.as_str(), claimed.claim(name)?)))
+            .collect()
     }
 
     /// The cause of a nugget of `kind`.
