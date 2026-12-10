@@ -157,9 +157,15 @@ impl ZeroHourMap {
         })
     }
 
+    /// The most bytes a packed map unpacks to, which its header states and no unpacker passes:
+    /// more than every packed map of the install holds together (09-zero-hour.md, A size a file
+    /// states has a named bound).
+    const MOST_UNPACKED_BYTES: usize = 64 << 20;
+
     /// The file's bytes, unpacked as `CompressionManager` unpacks them: by the tag of its first
-    /// four bytes, past an 8-byte header that ends with the unpacked size, and as they are under
-    /// no tag the game knows.
+    /// four bytes, past an 8-byte header that ends with the unpacked size, refused past
+    /// `MOST_UNPACKED_BYTES` before any of it unpacks, and as they are under no tag the game
+    /// knows.
     fn unpack(packed: &[u8]) -> Result<Cow<'_, [u8]>, MapReadError> {
         let (Some(tag), Some(size), Some(stream)) =
             (packed.get(..4), packed.get(4..8), packed.get(8..))
@@ -168,9 +174,14 @@ impl ZeroHourMap {
         };
         let len = usize::try_from(u32::from_le_bytes(size.try_into().expect("four bytes")))
             .expect("a u32 fits usize");
+        let bounded = || {
+            (len <= Self::MOST_UNPACKED_BYTES)
+                .then_some(len)
+                .ok_or(MapReadError::Unpacked { len })
+        };
         let unpacked = match tag {
-            b"EAR\0" => ref_pack::decode(stream).map_err(MapReadError::RefPack)?,
-            [b'Z', b'L', b'1'..=b'9', 0] => decompress_to_vec_zlib_with_limit(stream, len)
+            b"EAR\0" => ref_pack::decode(stream, bounded()?).map_err(MapReadError::RefPack)?,
+            [b'Z', b'L', b'1'..=b'9', 0] => decompress_to_vec_zlib_with_limit(stream, bounded()?)
                 .map_err(|error| MapReadError::Zlib(error.status))?,
             b"NOX\0" => return Err(MapReadError::Packing(Packing::Nox)),
             b"EAB\0" => return Err(MapReadError::Packing(Packing::BTree)),

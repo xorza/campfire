@@ -7077,14 +7077,6 @@ governs, as the batch's own item says.
   `u8` constants, which still compare with each other. Variants past those the converter reads are `Other`.
 - **The GLB builder's document is private.** Refused: keeping the field and adding a release assert alone, which
   finds a foreign buffer view only when a file is written. Source: Rust API Guidelines, C-STRUCT-PRIVATE.
-- **A size a file states has a named bound.** A map unpacks to at most 64 MiB, an archive's entry
-  list is at most 16 MiB, a map object's angle at most 32 turns; past each, that file or object is refused with its
-  own error. Derivations: the install's 150 packed maps are 46 MiB together; 16 MiB is 59,000 entries of the
-  game's longest path, 260 bytes, where the install holds about 25,000 files in all; the game's own writers keep
-  an angle within one turn. Alternatives: measure the install's largest unpacked map first and set the bound to
-  four times it, which costs one run of the Zero Hour check before the batch; keep the file's own size as the
-  bound, which costs nothing and leaves a 16 MiB map able to ask for 4 GiB. Source:
-  `miniz_oxide::inflate::decompress_to_vec_zlib_with_limit`, which the zlib arm already calls, is this contract.
 - **A stage with no texture ids draws no texture.** The reader gives `None` for a stage with no
   `TEXTURE_IDS` unless it is the first stage of the first pass and the mesh holds a texture, as the game installs
   its defaults for pass 0 alone, `WW3D2/meshmdlio.cpp` at "Install the default materials to use in the absence of
@@ -7213,34 +7205,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 54: Stated sizes
-
-Area: The importer's file formats. Removes: R1, R6, R8.
-
-Files: `apps/import/src/zero_hour/format/ref_pack/mod.rs`, `.../ref_pack/error.rs`, `.../map/map_file/mod.rs`, `.../map/map_file/tests.rs`, `.../map/error.rs`, `.../map/map_object.rs`, `.../big/big_archive.rs`, `.../big/error.rs`, `apps/import/src/zero_hour/install/tests.rs`, `docs/design/09-zero-hour.md`
-Needs: nothing
-A hostile map or archive cannot ask for gigabytes; third, as it needs a file of megabytes where the first needs a
-hundred bytes.
-- [ ] `apps/import/src/zero_hour/format/map/map_file/mod.rs:163-187`,
-  `apps/import/src/zero_hour/format/ref_pack/mod.rs:13-84`. **Bug.** `b"EAR\0" => ref_pack::decode(stream)` has no
-  limit but the stream's own header and the zlib arm's limit is the file's own `u32`; a 16 MiB stream of
-  four-byte copies writes 4 GiB (estimated, 1,028 bytes a command) before `PackedSize` is compared. Target:
-  `MOST_UNPACKED_BYTES`, `MapReadError::Unpacked`, `decode(stream, len)` with `RefPackError::Header`, one reserve
-  of `len`. Test: a header size of `64 << 20` plus 1 gives `Err(MapReadError::Unpacked { len })` for both tags;
-  `decode(&stream, 4)` of the present test's stream, whose header says 5, gives `Header { stated: 5, len: 4 }`;
-  its present `TooLong(4)` and `TooShort { written: 5, len: 9 }` cases pass with `len` given as the header's.
-- [ ] `apps/import/src/zero_hour/format/big/big_archive.rs:34-44`. The header is read twice and its length is
-  bounded only by the archive's, so an archive may have itself read whole into memory. `ArchiveError::NotAscii` is
-  asserted nowhere. Target: `MOST_HEADER_BYTES`, `ArchiveError::Header`, the list read once from `HEADER`. Test: in
-  `install/tests.rs`, beside the three present cases, a header length of `16 << 20` plus 1 gives
-  `ArchiveError::Header { len }` and a path of byte `0xE9` gives `ArchiveError::NotAscii`.
-- [ ] `apps/import/src/zero_hour/format/map/map_object.rs:167-183`. `normalized` steps by one turn until a step
-  no longer changes the bits: about 10^7 steps for an angle near 2^26 (estimated). Target: `MOST_TURNS`; `None`
-  past it, as for an angle no turn moves. Test: `normalized(33.0 * 2π)` is `None`; `normalized(31.25 * 2π)` equals
-  the 31 subtractions done in `f32`; the present cases pass.
-- [ ] `docs/design/09-zero-hour.md`. No decision states the bounds. Target: a bullet "A size a file states has a
-  named bound" with the three values and their derivations. Test: the `rules` test of citations passes.
 
 ## Batch 55: What the gate and CI hold
 

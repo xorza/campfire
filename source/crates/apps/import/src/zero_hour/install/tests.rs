@@ -119,11 +119,28 @@ fn an_archive_the_game_cannot_read_fails_the_install() {
     let mut long_header = full.clone();
     long_header[15] = 200;
     let cut = full[..full.len() - 1].to_vec();
+    // A header of a byte past the most a list of entries holds, 16 MiB, whatever the file's
+    // length; one below the 16 bytes before the list; and a path of a byte past ASCII, `a.ini`'s
+    // first, at 16 + 8.
+    let most = 16_u32 << 20;
+    let mut past_most = full.clone();
+    past_most[12..16].copy_from_slice(&(most + 1).to_be_bytes());
+    let mut at_most = full.clone();
+    at_most[12..16].copy_from_slice(&most.to_be_bytes());
+    let mut no_list = full.clone();
+    no_list[15] = 15;
+    let mut latin = full.clone();
+    assert_eq!(latin[24], b'a');
+    latin[24] = 0xE9;
     for (bytes, expected) in [
         (wrong, ArchiveError::NotBig),
         (long_header, ArchiveError::Short),
         (cut, ArchiveError::EntryPastEnd("a.ini".to_owned())),
         (b"BIG".to_vec(), ArchiveError::Short),
+        (past_most, ArchiveError::Header { len: most + 1 }),
+        (at_most, ArchiveError::Short),
+        (no_list, ArchiveError::Short),
+        (latin, ArchiveError::NotAscii),
     ] {
         let test_dir = TestDir::new();
         test_dir.write("zh/x.big", bytes);

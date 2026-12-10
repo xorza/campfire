@@ -19,6 +19,9 @@ pub enum MapReadError {
     /// Its zlib stream does not inflate, or inflates past its header's size.
     #[error("its zlib stream does not inflate: {0:?}")]
     Zlib(TINFLStatus),
+    /// Its header gives an unpacked size past the most a map unpacks to.
+    #[error("its header gives {len} unpacked bytes, past the most a map holds")]
+    Unpacked { len: usize },
     /// It unpacks to another size than its header gives.
     #[error("it unpacks to {written} bytes, not its header's {len}")]
     PackedSize { written: usize, len: usize },

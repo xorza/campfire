@@ -8,22 +8,25 @@ use crate::zero_hour::format::ref_pack::error::RefPackError;
 
 pub(crate) mod error;
 
-/// The bytes `stream` decodes to, refused when it ends inside a command, copies from before
-/// its start, or writes other than its header's length.
-pub(crate) fn decode(stream: &[u8]) -> Result<Vec<u8>, RefPackError> {
+/// The `len` bytes `stream` unpacks to, refused when its header states another length, when it
+/// ends inside a command, copies from before its start, or would write a byte past `len` or stops
+/// short of it. Its caller bounds `len`, which is reserved once: no command writes past it.
+pub(crate) fn decode(stream: &[u8], len: usize) -> Result<Vec<u8>, RefPackError> {
     let mut reader = Reader { stream, at: 0 };
     let flags = u16::from_be_bytes([reader.byte()?, reader.byte()?]);
     let width = if flags & 0x8000 != 0 { 4 } else { 3 };
     if flags & 0x0100 != 0 {
         reader.take(width)?;
     }
-    let len = reader
+    let stated = reader
         .take(width)?
         .iter()
         .fold(0_usize, |len, &byte| (len << 8) | usize::from(byte));
-    // The header's length is untrusted, so the output grows as it is written, and no header
-    // reserves more than its stream writes.
+    if stated != len {
+        return Err(RefPackError::Header { stated, len });
+    }
     let mut out = Vec::new();
+    out.reserve_exact(len);
     loop {
         let first = usize::from(reader.byte()?);
         let (literals, distance, count) = if first & 0x80 == 0 {
@@ -53,10 +56,17 @@ pub(crate) fn decode(stream: &[u8]) -> Result<Vec<u8>, RefPackError> {
             if run <= 112 {
                 (run, 0, 0)
             } else {
-                out.extend_from_slice(reader.take(first & 3)?);
+                let last = first & 3;
+                if out.len() + last > len {
+                    return Err(RefPackError::TooLong(len));
+                }
+                out.extend_from_slice(reader.take(last)?);
                 break;
             }
         };
+        if out.len() + literals + count > len {
+            return Err(RefPackError::TooLong(len));
+        }
         out.extend_from_slice(reader.take(literals)?);
         let start = out
             .len()
@@ -66,22 +76,16 @@ pub(crate) fn decode(stream: &[u8]) -> Result<Vec<u8>, RefPackError> {
         for at in start..start + count {
             out.push(out[at]);
         }
-        if out.len() > len {
-            return Err(RefPackError::TooLong(len));
-        }
     }
-    if out.len() != len {
-        return Err(if out.len() > len {
-            RefPackError::TooLong(len)
-        } else {
-            RefPackError::TooShort {
-                written: out.len(),
-                len,
-            }
+    if out.len() < len {
+        return Err(RefPackError::TooShort {
+            written: out.len(),
+            len,
         });
     }
     Ok(out)
 }
+
 /// A stream's bytes and how far a decode has read them.
 #[derive(Debug)]
 struct Reader<'a> {
@@ -145,28 +149,37 @@ mod tests {
             b"XY",
         ]
         .concat();
-        assert_eq!(decode(&stream).unwrap(), b"abcdabcdabcdabcdaXY");
+        assert_eq!(decode(&stream, 19).unwrap(), b"abcdabcdabcdabcdaXY");
 
         // A short copy that takes a literal first and overlaps what it writes: `z`, then 3 of it
         // from 1 back, then the end with `q`. With the flags 0x8000 and 0x0100, the length is 4
         // bytes, past 4 ignored ones.
         let body = [&[0x01, 0x00][..], b"z", &[0xFD], b"q"].concat();
         let short = [&[0x10, 0xFB, 0, 0, 5][..], &body].concat();
-        assert_eq!(decode(&short).unwrap(), b"zzzzq");
+        assert_eq!(decode(&short, 5).unwrap(), b"zzzzq");
         let long = [&[0x91, 0xFB, 0, 0, 0, 9, 0, 0, 0, 5][..], &body].concat();
-        assert_eq!(decode(&long).unwrap(), b"zzzzq");
+        assert_eq!(decode(&long, 5).unwrap(), b"zzzzq");
 
-        // Cut short, a copy before the start, and a length the stream does not write.
-        assert_eq!(decode(&short[..short.len() - 1]), Err(RefPackError::Short));
-        assert_eq!(decode(&[0x10, 0xFB]), Err(RefPackError::Short));
+        // A header of another length than its caller's, whichever is the larger.
+        let header = |len| RefPackError::Header { stated: 5, len };
+        assert_eq!(decode(&short, 4), Err(header(4)));
+        assert_eq!(decode(&short, 6), Err(header(6)));
+
+        // Cut short, a copy before the start, and a length the stream does not write: the copy
+        // that would write its fifth byte past a length of 4 is refused before it writes, and so
+        // is the end's last literal past a length of 4, after a copy of 3.
+        let cut = &short[..short.len() - 1];
+        assert_eq!(decode(cut, 5), Err(RefPackError::Short));
+        assert_eq!(decode(&[0x10, 0xFB], 0), Err(RefPackError::Short));
         assert_eq!(
-            decode(&[0x10, 0xFB, 0, 0, 3, 0x04, 0x05]),
+            decode(&[0x10, 0xFB, 0, 0, 4, 0x04, 0x05], 4),
             Err(RefPackError::BeforeStart)
         );
         let with_len = |len| [&[0x10, 0xFB, 0, 0, len][..], &body].concat();
-        assert_eq!(decode(&with_len(4)), Err(RefPackError::TooLong(4)));
+        assert_eq!(decode(&with_len(3), 3), Err(RefPackError::TooLong(3)));
+        assert_eq!(decode(&with_len(4), 4), Err(RefPackError::TooLong(4)));
         assert_eq!(
-            decode(&with_len(9)),
+            decode(&with_len(9), 9),
             Err(RefPackError::TooShort { written: 5, len: 9 })
         );
     }
