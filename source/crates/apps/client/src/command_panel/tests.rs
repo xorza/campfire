@@ -1,26 +1,34 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU8;
 use std::sync::Arc;
 
 use bevy::asset::Handle;
 use bevy::math::Rect;
 use campfire_actions::SlotKind;
 use campfire_capabilities::{Directive, Match};
-use campfire_client_files::{ButtonLook, ClientUnits, HudFile, PanelGrid, PlaceOrder};
+use campfire_client_files::{
+    ButtonLook, ClientUnits, GridCell, HudFile, Key, PanelCommand, PanelGrid, PlaceOrder,
+};
 use campfire_codec::Toml;
+use campfire_common::Tick;
 use campfire_declarations::{ByIdBuilder, Role};
-use campfire_math::Vec3;
-use campfire_names::TagNames;
+use campfire_math::{Num, Vec3};
+use campfire_names::{Filter, TagNames};
+use campfire_players::ResourceAmount;
 use campfire_production::internals::TestBuild;
 use campfire_production::{
-    BuildStart, NewBuild, Production, QueuePace, Queued, RallyTarget, SiteStart, Style, TrainSpec,
+    BuildStart, HeadTimes, NewBuild, Production, QueuePace, Queued, RallyTarget, ResearchHolder,
+    ResearchSpec, SiteStart, Style, TrainSpec,
 };
 use campfire_sim::{Capability, IdAllocator, UnitDues};
 use campfire_stats::{TypeUpgrade, TypeUpgrades, UpgradeTest};
 use campfire_units::{BodyForm, BodyShape, GroundPoint, Layer, TypeOrigin};
-use campfire_values::{Names, PackageIndex, Rank, Share};
+use campfire_values::{ModifierId, Names, PackageIndex, Rank, Share};
 
 use super::*;
-use crate::command_panel::panel_looks::{FaceIcon, LookPlace};
+use crate::command_panel::button::Pressed;
+use crate::command_panel::panel_looks::{CellFace, FaceIcon, LookPlace, PlacedButton};
+use crate::orders::cast_takes::CastTakes;
 
 /// A cell of the grid.
 const fn cell(column: u8, row: u8) -> GridCell {
@@ -107,7 +115,7 @@ fn a_look_lays_its_buttons_at_its_places_and_one_of_none_its_trains_in_slot_orde
         action,
         making,
     };
-    let researched = Making::Research(ResearchSpec {
+    let researched = Makes::Research(ResearchSpec {
         modifier: drill,
         holder: ResearchHolder::Player,
     });
@@ -139,12 +147,12 @@ fn a_look_lays_its_buttons_at_its_places_and_one_of_none_its_trains_in_slot_orde
             buttons: vec![
                 Button {
                     cell: cell(0, 0),
-                    does: action(0, build, Making::Build(barracks)),
+                    does: action(0, build, Makes::Build(barracks)),
                     key: None,
                 },
                 Button {
                     cell: cell(0, 1),
-                    does: action(1, train, Making::Train),
+                    does: action(1, train, Makes::Train),
                     key: d,
                 },
                 Button {
@@ -199,12 +207,12 @@ fn a_look_lays_its_buttons_at_its_places_and_one_of_none_its_trains_in_slot_orde
     let laid = vec![
         Button {
             cell: cell(0, 0),
-            does: action(0, build, Making::Build(barracks)),
+            does: action(0, build, Makes::Build(barracks)),
             key: None,
         },
         Button {
             cell: cell(3, 0),
-            does: action(1, train, Making::Train),
+            does: action(1, train, Makes::Train),
             key: d,
         },
         command(cell(5, 1), PanelCommand::Stop),
@@ -388,7 +396,7 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
     let train = Does::Action {
         slot: 1,
         action: ActionId::new(0),
-        making: Making::Train,
+        making: Makes::Train,
     };
     let keyed = |cell, does, key| Button { cell, does, key };
     let stop = keyed(
@@ -508,7 +516,7 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
     let cast = |takes| Does::Action {
         slot: 2,
         action: ActionId::new(7),
-        making: Making::Cast(takes),
+        making: Makes::Cast(takes),
     };
     let slot = |target| Order::one(dozer, OrdersDirective::Slot { slot: 2, target });
     let at_once = Pressed::Order(slot(ActionTarget::None));
@@ -539,27 +547,27 @@ fn progress_shows_in_whole_percent_rounded_down() {
     // A head of 150 ticks from tick 0, done at 150: at 60, 60 / 150 = 40 %; at 149, 99.3 %
     // shows 99; at 150 and past, 100.
     let head = |start, time| HeadTimes::from(Tick::new(start), Ticks::new(time));
-    let at = |now| head_percent(head(0, 150), Tick::new(now));
+    let at = |now| button::head_percent(head(0, 150), Tick::new(now));
     assert_eq!(
         [at(0), at(60), at(149), at(150), at(400)],
         [0, 40, 99, 100, 100]
     );
     // A head that reached the head at 100, after another: at 160, 60 of its 150 ticks.
-    assert_eq!(head_percent(head(100, 150), Tick::new(160)), 40);
+    assert_eq!(button::head_percent(head(100, 150), Tick::new(160)), 40);
     // A head its player's power slows to 300 ticks: at 160, 60 of 300 is 20 %; of none, 100.
-    assert_eq!(head_percent(head(100, 300), Tick::new(160)), 20);
-    assert_eq!(head_percent(head(100, 0), Tick::new(100)), 100);
+    assert_eq!(button::head_percent(head(100, 300), Tick::new(160)), 20);
+    assert_eq!(button::head_percent(head(100, 0), Tick::new(100)), 100);
     // A site 0.7 of the way to 300 ticks: 210 / 300 = 70 % exactly; one 2⁻³² below it, 69.
     let time = Num::int(300);
     let progress = Num::int(210);
-    assert_eq!(site_percent(progress, time), 70);
+    assert_eq!(button::site_percent(progress, time), 70);
     assert_eq!(
-        site_percent(Num::from_bits(progress.to_bits() - 1), time),
+        button::site_percent(Num::from_bits(progress.to_bits() - 1), time),
         69
     );
-    assert_eq!(site_percent(Num::ZERO, time), 0);
-    assert_eq!(site_percent(time, time), 100);
-    assert_eq!(site_percent(Num::ZERO, Num::ZERO), 100);
+    assert_eq!(button::site_percent(Num::ZERO, time), 0);
+    assert_eq!(button::site_percent(time, time), 100);
+    assert_eq!(button::site_percent(Num::ZERO, Num::ZERO), 100);
 }
 
 #[test]
@@ -606,7 +614,7 @@ fn a_tooltip_shows_a_buttons_name_key_costs_and_whole_seconds_and_a_dimmed_one_i
         does: Does::Action {
             slot: 0,
             action: ActionId::new(0),
-            making: Making::Train,
+            making: Makes::Train,
         },
         key: None,
     };
@@ -634,13 +642,13 @@ fn a_research_is_done_as_its_player_or_its_unit_from_itself_holds_it() {
     let unit_holds = |modifier, source| {
         (modifier == walls && source == unit) || (modifier == drill && source == other)
     };
-    let research = |modifier, holder| Making::Research(ResearchSpec { modifier, holder });
-    let done = |making: Making| making.done(unit, player_holds, unit_holds);
+    let research = |modifier, holder| Makes::Research(ResearchSpec { modifier, holder });
+    let done = |making: Makes| making.done(unit, player_holds, unit_holds);
     assert!(done(research(drill, ResearchHolder::Player)));
     assert!(!done(research(walls, ResearchHolder::Player)));
     assert!(done(research(walls, ResearchHolder::Producer)));
     assert!(!done(research(drill, ResearchHolder::Producer)));
-    assert!(!done(Making::Train));
+    assert!(!done(Makes::Train));
     // An upgrade of `drill` that `walls` holds back: the player's `walls` is held back, as its
     // player holds `drill`, the trigger of the upgrade it withholds; the player's `drill` and the
     // unit's, as the unit holds `walls`, which would withhold the upgrade `drill` buys; the
@@ -658,16 +666,16 @@ fn a_research_is_done_as_its_player_or_its_unit_from_itself_holds_it() {
     );
     let conflicts = UpgradeConflicts::of_book(&book.build());
     let held_back =
-        |making: Making| making.held_back(&conflicts, tank, |spec| done(Making::Research(spec)));
+        |making: Makes| making.held_back(&conflicts, tank, |spec| done(Makes::Research(spec)));
     assert!(held_back(research(walls, ResearchHolder::Player)));
     assert!(held_back(research(drill, ResearchHolder::Player)));
     assert!(held_back(research(drill, ResearchHolder::Producer)));
     assert!(!held_back(research(walls, ResearchHolder::Producer)));
-    assert!(!held_back(Making::Train));
+    assert!(!held_back(Makes::Train));
     // A type of no upgrades holds back none, nor does a mode of no stats, of no conflicts.
     let none = |conflicts: &UpgradeConflicts, unit_type| {
         research(walls, ResearchHolder::Player)
-            .held_back(conflicts, unit_type, |spec| done(Making::Research(spec)))
+            .held_back(conflicts, unit_type, |spec| done(Makes::Research(spec)))
     };
     assert!(!none(&conflicts, truck));
     assert!(!none(&UpgradeConflicts::default(), tank));
@@ -680,10 +688,10 @@ fn a_cast_shows_while_its_when_passes_and_dims_while_it_cools() {
         .role(Role::Client)
         .build();
     let dead = Filter::of_match(&world, "all:dead");
-    let shown = |when, takes| Making::cast(when, takes, TagSet::default());
+    let shown = |when, takes| Makes::cast(when, takes, TagSet::default());
     assert_eq!(shown(Some(dead), CastTakes::Point), None);
     for takes in [CastTakes::Nothing, CastTakes::Unit, CastTakes::Point] {
-        assert_eq!(shown(None, takes), Some(Making::Cast(takes)));
+        assert_eq!(shown(None, takes), Some(Makes::Cast(takes)));
     }
     // Cooling, it is dimmed; ready and afforded, it is not.
     let button = Button {
@@ -691,7 +699,7 @@ fn a_cast_shows_while_its_when_passes_and_dims_while_it_cools() {
         does: Does::Action {
             slot: 0,
             action: ActionId::new(0),
-            making: Making::Cast(CastTakes::Point),
+            making: Makes::Cast(CastTakes::Point),
         },
         key: None,
     };
@@ -745,7 +753,7 @@ fn a_train_at_a_place_is_dimmed_while_no_place_is_free_of_units_and_queued_train
         does: Does::Action {
             slot: 0,
             action,
-            making: Making::Train,
+            making: Makes::Train,
         },
         key: None,
     };
@@ -774,7 +782,7 @@ fn a_train_of_a_modifier_its_player_lacks_is_dimmed() {
         does: Does::Action {
             slot: 0,
             action,
-            making: Making::Train,
+            making: Makes::Train,
         },
         key: None,
     };

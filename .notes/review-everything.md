@@ -6997,19 +6997,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 124: Split the HUD and the command panel
-
-Area: The client's UI and the small apps. Removes: R9.
-
-Files: `apps/client/src/hud/*`, `apps/client/src/command_panel/*`
-Needs: Batch 24 (Panels and bars by state); Batch 115 (A cast takes what its action takes)
-Two files of 1,109 and 1,271 lines become one type a file; last, as it moves the code the other batches edit.
-- [ ] `apps/client/src/hud/mod.rs`. Gauges, level badges, rings and the marked units are 14 systems of one unit
-  type. Target: the files of LAYOUT, each system an associated function of its file's type, the chain's order
-  unchanged. Test: the existing tests, moved with no change but the paths.
-- [ ] `apps/client/src/command_panel/mod.rs`. Target: `shown.rs`, `button.rs`, `presses.rs` as LAYOUT gives
-  them. Test: the existing tests.
-
 ## Batch 125: The directory says the order of work
 
 Area: The importer's conversion. Removes: R9.
@@ -8040,6 +8027,14 @@ Moves and renames alone, last so no other batch edits a file that moves.
   module names its systems `attacks::hits::<impl attacks::Attacks>::land_held`, where every other system is
   `module::Type::system`, and a file holds all its type's impls; `Starting` is a type of `net-connection`; each of
   the three helpers would take ten to twelve of the loop's values for its one caller.
+- **Batch 124, the HUD's files** (`apps/client/src/hud/`). Built: `Ring::mark_hits` and `Ring::widen` in
+  `ring/mod.rs`, `UnitRing::mark` alone in `unit_ring/`; `LevelBadge` in `gauged/`; `gauged`, `level_badges` and
+  `unit_ring` are folders, each with the tests of its systems, and `hud/tests.rs` is gone. Why: the two systems
+  make and widen a hit's `Ring`, which had its file; the gauges spawn the badge's marker and the badges read the
+  gauges, a cycle of two siblings with the marker in `level_badges`; a test reads its type's private fields.
+- **Batch 124, the panel's files** (`apps/client/src/command_panel/`). Built: `Making` is `Makes`, and the tests
+  stay in `command_panel/tests.rs`. Why: the type is visible past its file now, and the importer declares a
+  `Making`; each of the nine tests plays the panel's systems over the three files.
 
 ## Declined
 

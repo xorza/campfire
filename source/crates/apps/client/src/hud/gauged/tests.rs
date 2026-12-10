@@ -1,25 +1,30 @@
 use std::sync::Arc;
 
-use bevy::ecs::world::World;
+use bevy::app::{App, Update};
+use bevy::ecs::schedule::IntoScheduleConfigs;
+use bevy::math::Vec2;
+use bevy::pbr::StandardMaterial;
+use bevy::picking::hover::HoverMap;
 use campfire_actions::internals::TestAction;
 use campfire_actions::{
     ActionKind, ActionRange, Actions, Aim, SlotKind, SlotKindBook, SlotKindData, SlotKinds,
 };
-use campfire_client_files::HudFile;
-use campfire_common::DeclaredName;
-use campfire_common::Ticks;
+use campfire_client_files::{HitMark, HudFile};
+use campfire_common::{DeclaredName, Ticks};
 use campfire_math::Num;
 use campfire_names::MatchNames;
 use campfire_sim::{IdAllocator, Position};
-use campfire_units::{Avatar, BodyUnit};
+use campfire_units::{BodyUnit, Leader, LivingSpawns};
 use campfire_values::{ActionId, UnitType};
 
-use bevy::picking::hover::HoverMap;
-
 use super::*;
+use crate::hud::HudPlugin;
+use crate::hud::ring::Ring;
 use crate::pointer::unit_picking::UnderMouse;
+use crate::selection::Selection;
 use crate::test_app;
 use crate::view::ViewPlugin;
+use crate::view::match_hud::MatchHud;
 
 #[test]
 fn a_ring_marks_each_drop_of_life_where_the_unit_is_drawn() {
@@ -114,7 +119,7 @@ fn a_ring_marks_each_drop_of_life_where_the_unit_is_drawn() {
 
     // As the own avatar, its gauges made for one slot of no ranks and no charges: a change of
     // its slots that keeps those rows keeps them, and a second slot takes them down for
-    // `add_gauges`, stand and all.
+    // `Gauged::add`, stand and all.
     let slot = |at| (ActionId::new(at), SlotKind::new(0), Some(Rank::FIRST));
     let none = SlotRows {
         ranks: None,
@@ -143,114 +148,6 @@ fn a_ring_marks_each_drop_of_life_where_the_unit_is_drawn() {
 }
 
 #[test]
-fn a_selected_unit_is_ringed_at_its_reach_once_drawn_until_it_leaves_the_selection() {
-    let mut app = test_app::view();
-    app.add_plugins((ViewPlugin, HudPlugin));
-    app.update();
-    let mut ids = IdAllocator::default();
-    let team = Team::new(0);
-    let [tower_id, hero_id] = [ids.allocate(), ids.allocate()];
-    let tower = app
-        .world_mut()
-        .spawn((
-            tower_id,
-            BodyUnit,
-            Position::from((0, 0, 0)),
-            team,
-            UnitType::new(0),
-        ))
-        .id();
-    // The rings under `unit`'s drawing: the scale of each.
-    let rings = |world: &World, unit: Entity| -> Vec<Vec3> {
-        let ring = &world.resource::<HudPalette>().unit_ring;
-        let root = world.get::<Drawing>(unit).unwrap().root();
-        world
-            .get::<Children>(root)
-            .unwrap()
-            .iter()
-            .copied()
-            .filter(|&child| {
-                world
-                    .get::<Mesh3d>(child)
-                    .is_some_and(|mesh| mesh.0 == *ring)
-            })
-            .map(|child| {
-                let transform = world.get::<Transform>(child).unwrap();
-                assert_eq!(transform.translation, Vec3::Y * SELECTED_LIFT);
-                transform.scale
-            })
-            .collect()
-    };
-    // The tower and the hero, not held yet, selected: the tower, of no owner and no walk, is a
-    // structure of reach 0.9 m, ringed as it is drawn.
-    app.world_mut()
-        .resource_mut::<Selection>()
-        .pick(&[tower_id, hero_id], |_| None);
-    app.update();
-    assert_eq!(rings(app.world(), tower), [Vec3::splat(0.9)]);
-    // The hero arrives, a player's avatar, of reach 0.5 m: ringed as it is drawn, with no
-    // change of the selection.
-    let hero = app
-        .world_mut()
-        .spawn((
-            hero_id,
-            BodyUnit,
-            Position::from((4, 0, 0)),
-            team,
-            UnitType::new(0),
-            Avatar,
-        ))
-        .id();
-    app.update();
-    assert_eq!(rings(app.world(), hero), [Vec3::splat(0.5)]);
-    assert_eq!(rings(app.world(), tower).len(), 1);
-    // The hero alone selected: the tower's ring goes, the hero keeps its one.
-    app.world_mut()
-        .resource_mut::<Selection>()
-        .pick(&[hero_id], |_| None);
-    app.update();
-    assert_eq!(rings(app.world(), tower), []);
-    assert_eq!(rings(app.world(), hero), [Vec3::splat(0.5)]);
-
-    // A leader of two living spawns selected: each spawn is ringed, at the tower's reach as each
-    // is a structure as it stands, and the leader not (02-engine-core.md, A member picks as its
-    // leader).
-    let [leader_id, first_id, second_id] = [ids.allocate(), ids.allocate(), ids.allocate()];
-    let mut living = LivingSpawns::with_capacity(2);
-    living.push(first_id);
-    living.push(second_id);
-    let unit = |id, x: i32| {
-        (
-            id,
-            BodyUnit,
-            Position::from((x, 0, 8)),
-            team,
-            UnitType::new(0),
-        )
-    };
-    let leader = app
-        .world_mut()
-        .spawn((unit(leader_id, 0), Leader, living))
-        .id();
-    let [first, second] =
-        [(first_id, -2), (second_id, 2)].map(|(id, x)| app.world_mut().spawn(unit(id, x)).id());
-    app.world_mut()
-        .resource_mut::<Selection>()
-        .pick(&[leader_id], |_| None);
-    app.update();
-    assert_eq!(rings(app.world(), first), [Vec3::splat(0.9)]);
-    assert_eq!(rings(app.world(), second), [Vec3::splat(0.9)]);
-    assert_eq!(rings(app.world(), leader), []);
-    assert_eq!(rings(app.world(), hero), []);
-    // The leader and its first spawn both selected: the spawn is ringed once.
-    app.world_mut()
-        .resource_mut::<Selection>()
-        .pick(&[leader_id, first_id], |_| None);
-    app.update();
-    assert_eq!(rings(app.world(), first), [Vec3::splat(0.9)]);
-}
-
-#[test]
 fn a_unit_shows_its_bars_while_selected_when_the_hud_shows_the_selected_alone() {
     // Two units, each gauged on a stand, and none under the mouse, so the selection alone shows
     // bars: the first's, then the second's; then a leader's, its two living spawns'; then the
@@ -262,9 +159,9 @@ fn a_unit_shows_its_bars_while_selected_when_the_hud_shows_the_selected_alone() 
     app.add_systems(
         Update,
         (
-            HudPlugin::mark_selected,
-            HudPlugin::take_down_torn,
-            HudPlugin::show_selected_bars,
+            MarkedUnits::mark_selected,
+            Gauged::take_down_torn,
+            Gauged::show_selected,
         )
             .chain(),
     );
@@ -331,7 +228,7 @@ fn a_stand_faces_the_camera_in_the_world_whatever_its_root_turns() {
     // frame that changes neither turns it none, nor one whose cursor moves, and a turn of its
     // root turns it again.
     let mut app = App::new();
-    app.add_systems(Update, HudPlugin::face_camera);
+    app.add_systems(Update, Gauged::face_camera);
     let facing = Quat::from_rotation_y(0.5) * Quat::from_rotation_x(FRAC_PI_2);
     let world = app.world_mut();
     world.spawn((
@@ -459,101 +356,5 @@ fn an_avatars_ability_rows_stack_its_marks_cooldowns_ranks_and_charges() {
     assert_eq!(
         scratch.kinds,
         [cooldown(0), cooldown(1), charge(1), charge(2)]
-    );
-}
-
-#[test]
-fn a_unit_shows_the_badge_of_its_level_from_2_by_its_stand_and_none_at_level_1() {
-    // A unit drawn, its root gauged with a badge on its stand, and two levels' materials, of
-    // levels 2 and 3: at level 1 the badge is hidden; at 2 it shows the first, at 3 the second,
-    // and at 4, past the last, none; dead, none.
-    let mut app = test_app::view();
-    app.add_plugins(ViewPlugin);
-    app.add_systems(
-        Update,
-        HudPlugin::show_levels
-            .run_if(resource_exists::<LevelBadges>)
-            .after(ViewSystems),
-    );
-    let unit = app
-        .world_mut()
-        .spawn((
-            IdAllocator::default().allocate(),
-            BodyUnit,
-            Position::from((0, 0, 0)),
-            Team::new(0),
-            UnitType::new(0),
-            Life::full(Num::int(100)),
-            Level::new(1).unwrap(),
-        ))
-        .id();
-    app.update();
-    let root = app.world().get::<Drawing>(unit).unwrap().root();
-    let stand = app
-        .world_mut()
-        .spawn((GaugeStand, Transform::default(), ChildOf(root)))
-        .id();
-    let materials = [(); 2].map(|()| {
-        app.world_mut()
-            .resource_mut::<Assets<StandardMaterial>>()
-            .add(StandardMaterial::default())
-    });
-    let badge = app
-        .world_mut()
-        .spawn((
-            LevelBadge,
-            MeshMaterial3d(Handle::<StandardMaterial>::default()),
-            Layout::badge(),
-            Visibility::Hidden,
-            ChildOf(stand),
-        ))
-        .id();
-    app.world_mut().insert_resource(LevelBadges(
-        materials
-            .iter()
-            .map(|material| BadgeMaterial {
-                image: Handle::default(),
-                rect: Rect::new(0.0, 0.0, 16.0, 16.0),
-                material: material.clone(),
-                fitted: true,
-            })
-            .collect(),
-    ));
-    app.world_mut().entity_mut(root).insert(Gauged {
-        stand: Some(stand),
-        slots: None,
-        badge: Some(badge),
-    });
-    app.update();
-    let shown = |app: &App| {
-        let world = app.world();
-        let visible = *world.get::<Visibility>(badge).unwrap() == Visibility::Inherited;
-        let material = &world
-            .get::<MeshMaterial3d<StandardMaterial>>(badge)
-            .unwrap()
-            .0;
-        visible.then(|| materials.iter().position(|held| held == material))
-    };
-    assert_eq!(shown(&app), None);
-    // The badge stands left of the life bar, (64 / 2 + 2 + 12 / 2) = 40 to the left, at its
-    // height, 12 square.
-    let placed = *app.world().get::<Transform>(badge).unwrap();
-    assert_eq!(placed.translation.x, -40.0);
-    assert_eq!(placed.scale, Vec3::new(12.0, 1.0, 12.0));
-    for (level, expected) in [(2, Some(Some(0))), (3, Some(Some(1))), (4, None)] {
-        *app.world_mut().get_mut::<Level>(unit).unwrap() = Level::new(level).unwrap();
-        app.update();
-        assert_eq!(shown(&app), expected, "level {level}");
-    }
-    *app.world_mut().get_mut::<Level>(unit).unwrap() = Level::new(2).unwrap();
-    app.world_mut().entity_mut(unit).insert(Dead);
-    app.update();
-    assert_eq!(shown(&app), None);
-    // A rectangle of a texture, as its share: (16, 0) to (32, 16) of 64 by 32 scales by a
-    // quarter and a half, and moves a quarter across.
-    let uv = badge_uv(Rect::new(16.0, 0.0, 32.0, 16.0), Vec2::new(64.0, 32.0));
-    assert_eq!(
-        uv,
-        Affine2::from_scale_angle_translation(Vec2::new(0.25, 0.5), 0.0, Vec2::new(0.25, 0.0))
     );
 }
