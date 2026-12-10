@@ -1,6 +1,6 @@
 use campfire_common::DeclaredName;
 use campfire_declarations::{Section, SectionTable};
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use campfire_script::{ApiVersion, Status};
 use campfire_script::{DataSection, DataTable};
 use campfire_values::{FilterData, RelationSet, TagFilterData};
@@ -32,9 +32,16 @@ pub struct ShareData {
 /// whose bodies come within `radius` of its point, split evenly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExperienceTo {
-    Killer { killer: FilterData },
-    Player { killer: FilterData },
-    Near { radius: Num, filter: FilterData },
+    Killer {
+        killer: FilterData,
+    },
+    Player {
+        killer: FilterData,
+    },
+    Near {
+        radius: Distance,
+        filter: FilterData,
+    },
 }
 
 /// As data writes it: its track, to whom, its victims of a filter that leaves any out, and the
@@ -43,7 +50,7 @@ impl Serialize for ShareData {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         #[derive(Debug, Serialize)]
         struct Near<'a> {
-            radius: Num,
+            radius: Distance,
             filter: &'a FilterData,
         }
         let mut map = serializer.serialize_map(None)?;
@@ -74,8 +81,8 @@ impl Serialize for ShareData {
     }
 }
 
-/// Data is untrusted, so a radius below 0, a name but `killer`, and a `killer` of a share that
-/// goes to the units near fail to read.
+/// Data is untrusted, so a name but `killer`, and a `killer` of a share that goes to the units
+/// near, fail to read, as a radius below 0 does by its type.
 impl<'de> Deserialize<'de> for ShareData {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Debug, Deserialize)]
@@ -126,12 +133,12 @@ impl<'de> Deserialize<'de> for ShareData {
                     "a share's `killer` is of a share to its killer",
                 ));
             }
-            (Written::Near(Near { radius, filter }), None) if radius >= Num::ZERO => {
-                ExperienceTo::Near { radius, filter }
-            }
-            (Written::Near(_), None) => {
-                return Err(D::Error::custom("an experience radius is 0 or more"));
-            }
+            (Written::Near(Near { radius, filter }), None) => ExperienceTo::Near {
+                // The written form reads a number, as a distance's own error would be lost
+                // among the forms tried.
+                radius: Distance::try_from(radius).map_err(D::Error::custom)?,
+                filter,
+            },
         };
         Ok(Self { track, to, victim })
     }
@@ -278,8 +285,16 @@ mod tests {
             to("track = \"level\"\nto = { radius = \"16.0\", filter = \"enemies:avatar\" }")
                 .unwrap(),
             ExperienceTo::Near {
-                radius: Num::int(16),
+                radius: Distance::new(Num::int(16)).unwrap(),
                 filter: filter("enemies:avatar")
+            }
+        );
+        // A radius of 0 reads, as a share to the units that touch the point.
+        assert_eq!(
+            to("track = \"level\"\nto = { radius = \"0\", filter = \"all\" }").unwrap(),
+            ExperienceTo::Near {
+                radius: Distance::ZERO,
+                filter: filter("all")
             }
         );
         let refusal = |text: &str| to(text).unwrap_err().message().to_owned();
@@ -289,7 +304,7 @@ mod tests {
         );
         assert_eq!(
             refusal("track = \"level\"\nto = { radius = \"-1\", filter = \"enemies\" }"),
-            "an experience radius is 0 or more"
+            "a distance is a number from 0"
         );
         assert_eq!(
             refusal(

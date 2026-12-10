@@ -7,7 +7,7 @@ use campfire_combat::{
 use campfire_common::DeclaredName;
 use campfire_declarations::SectionWriter;
 use campfire_geometry::BodyBox;
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_mode::{BountyData, IncomeData, IncomePays, Pays};
 use campfire_navigation::{FlightData, Gait, UnitNavigationData, WingsData};
 use campfire_orders::{AcquirePatch, RetaliatePatch};
@@ -398,10 +398,14 @@ impl ImportedType {
         let vision = object.vision_range();
         let leash = vision * inner;
         let reach = vision * outer + leash;
-        let num = |value: f32| game_float::to_num(value).map_err(|_| TypeError::Number);
+        // A length below 0 is no length the engine holds, as a number past its bound is none.
+        let length = |value: f32| {
+            let meters = game_float::to_num(value).ok();
+            meters.and_then(Distance::new).ok_or(TypeError::Number)
+        };
         Ok(Some(RetaliatePatch {
-            leash: Some(num(leash)?),
-            reach: Some(num(reach)?),
+            leash: Some(length(leash)?),
+            reach: Some(length(reach)?),
         }))
     }
 

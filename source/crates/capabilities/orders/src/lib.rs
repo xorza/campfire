@@ -214,7 +214,7 @@ pub mod internals {
     use campfire_common::Tick;
     use campfire_declarations::ById;
     use campfire_declarations::internals::BookLoad;
-    use campfire_math::Num;
+    use campfire_math::{Distance, Num};
     use campfire_names::{Filters, MatchNames};
     use campfire_script::ScriptId;
     use campfire_sim::internals::SimWorldInternals;
@@ -273,7 +273,7 @@ pub mod internals {
         pub fn load_retaliation(
             world: &mut World,
             aggressors: &str,
-            [distance, radius]: [Num; 2],
+            [distance, radius]: [i64; 2],
             chase_ms: u64,
         ) {
             let rate = *world.resource::<MatchRate>();
@@ -283,16 +283,24 @@ pub mod internals {
                     .resource::<MatchNames>()
                     .resolve_filter(&filter)
                     .expect("a test's tags"),
-                distance,
-                radius,
+                distance: Self::meters(distance),
+                radius: Self::meters(radius),
                 chase: rate.duration(chase_ms).expect("a test's chase"),
             };
             RetaliationBook::amend(world, |_, book| book.0 = Some(rule));
         }
 
+        /// A test's length of `meters`, which is none below 0.
+        const fn meters(meters: i64) -> Distance {
+            Distance::new(Num::int(meters)).expect("a test's length")
+        }
+
         /// Gives `unit_type` its `retaliate`, of `leash` and `reach` meters.
-        pub fn load_retaliate(world: &mut World, unit_type: UnitType, leash: Num, reach: Num) {
-            let retaliate = Retaliate { leash, reach };
+        pub fn load_retaliate(world: &mut World, unit_type: UnitType, leash: i64, reach: i64) {
+            let retaliate = Retaliate {
+                leash: Self::meters(leash),
+                reach: Self::meters(reach),
+            };
             ById::<UnitType, Retaliate>::amend(world, |_, book| book.set(unit_type, retaliate));
         }
     }

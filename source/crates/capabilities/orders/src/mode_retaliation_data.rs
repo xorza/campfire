@@ -1,5 +1,5 @@
 use campfire_declarations::{PatchError, Patched, Section, SectionTable};
-use campfire_math::Num;
+use campfire_math::Distance;
 use campfire_script::{ApiVersion, DataSection, DataTable, Status};
 use campfire_values::FilterData;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -10,8 +10,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ModeRetaliationData {
     pub aggressors: FilterData,
-    pub distance: Num,
-    pub radius: Num,
+    pub distance: Distance,
+    pub radius: Distance,
     pub chase_ms: u64,
 }
 
@@ -22,9 +22,9 @@ pub struct ModeRetaliationPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub aggressors: Option<FilterData>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub distance: Option<Num>,
+    pub distance: Option<Distance>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub radius: Option<Num>,
+    pub radius: Option<Distance>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chase_ms: Option<u64>,
 }

@@ -6619,9 +6619,6 @@ governs, as the batch's own item says.
 - **A track's points are totals checked at the load.** The book holds running totals built with `checked_add`, the
   std's answer to a sum of untrusted values, so a read is an index. Refused: a `u64` total, which moves the bound to
   `Points` and its wire form; saturation, which gives a level fewer points than its data says.
-- **A length that is never negative is a `Distance`.** Retaliation's leash, reach, distance and radius and an
-  experience share's radius decode as `Distance`. Refused: `Num` with a rule in each book, five checks of one fact.
-  Source: `capabilities/core/values/src/distance.rs:5-25`, which production's placement rules already use.
 - **A book that nothing clones is owned.** `PerkBook`, `TrackModifierBook` and `SupplyCostBook` hold their tables
   plainly. Refused: an `Arc` for a clone that may come, which no reader makes.
 - **A queue's money follows its producer out.** A producer that leaves the match for good, by its
@@ -7081,22 +7078,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 99: Lengths are distances
-
-Area: Production, progression and orders. Removes: R1, R3.
-
-Files: `capabilities/orders/src/{retaliate_data,mode_retaliation_data,retaliate,retaliation_book,retaliating,error}.rs`,
-`capabilities/progression/src/{experience_data,experience_book}.rs`
-Needs: Batch 39 (Distance in math)
-Refuses a negative length where its text enters; late, as it waits for the type's move.
-- [ ] `capabilities/orders/src/retaliate.rs:38`, `retaliation_book.rs:49-50`, `retaliate_data.rs:12-23`,
-  `mode_retaliation_data.rs:13-27`. Four lengths are `Num`s that two books refuse below 0 with
-  `RetaliationError::Negative`. Target: `Distance` in the data, the patches and the resolved rules. Test: a
-  `[retaliation]` with `distance = -1` fails to decode and names the field; `distance = 0` loads.
-- [ ] `capabilities/progression/src/experience_data.rs:129-134`, `experience_book.rs:46`. A share's `radius` is a
-  `Num` refused below 0 by a guard in its `Deserialize`. Target: `Near { radius: Distance, .. }`. Test:
-  `radius = -1` fails to decode; `radius = 0` gives a share to the units that touch the point.
 
 ## Batch 100: Production and progression laid out by concept
 
@@ -8613,6 +8594,12 @@ Moves and renames alone, last so no other batch edits a file that moves.
   2, and a tick later, 4, equal to the player's `PlayerSupply`, with no queued train. Why: nothing reads a row's
   owner once the sums go, and a queued train's count is the holdings', which the supply tests of the capability
   hold; the script's read needed its lag and its source shown.
+- **Batch 99, the share's written radius** (`capabilities/progression/src/experience_data.rs`). Built: the
+  share's private written form reads its radius as a number and makes the `Distance` by `try_from`, with the
+  type's error; a radius of 0 is tested as it reads, not by a death's share; the importer refuses a negative
+  length by its number's error. Why: the share reads through an untagged form, under which serde replaces a
+  field's own error by `data did not match any variant`; no fixture of the capabilities loads a share to the
+  units near, and the reach of a `Distance` of 0 is the code that ran before.
 - **Batch 92, the index's cost** (`sim/geometry/src/body_grid/mod.rs`, `docs/research/static-index.md`). Built:
   after the A/B the batch asked for, run from two worktrees, a cell's side of the grid is a power of two, a
   segment's spans are 64-bit, and a part that ends at an end of its segment takes no division. Why: the swap

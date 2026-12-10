@@ -7,6 +7,7 @@ use campfire_codec::{Toml, TomlTable, TomlValue};
 use campfire_combat::{ModeCombatData, ModeCombatPatch};
 use campfire_common::{DeclaredName, Version};
 use campfire_declarations::SectionWriter;
+use campfire_math::Distance;
 use campfire_mode::{
     ChoiceData, ListEntry, ModeData, ModeParam, ModePatch, Offers, OptionData, RelationData,
     TeamData, TeamManifest,
@@ -446,11 +447,17 @@ pub(crate) fn retaliation(
     else {
         return Ok(None);
     };
-    let num = |value: f32| game_float::to_num(value).map_err(|_| ZeroHourError::Retaliation);
+    // A length below 0 is no length the engine holds, as a number past its bound is none.
+    let length = |value: f32| {
+        let meters = game_float::to_num(value).ok();
+        meters
+            .and_then(Distance::new)
+            .ok_or(ZeroHourError::Retaliation)
+    };
     Ok(Some(ModeRetaliationPatch {
         aggressors: Some(names.enemies_on_ground.clone()),
-        distance: Some(num(distance)?),
-        radius: Some(num(radius)?),
+        distance: Some(length(distance)?),
+        radius: Some(length(radius)?),
         chase_ms: Some(u64::try_from(chase_ms).map_err(|_| ZeroHourError::Retaliation)?),
     }))
 }

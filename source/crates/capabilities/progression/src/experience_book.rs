@@ -43,7 +43,7 @@ pub(crate) struct ExperienceShare {
 enum To {
     Killer { killer: Filter },
     Player { killer: Filter },
-    Near { radius: Num, filter: Filter },
+    Near { radius: Distance, filter: Filter },
 }
 
 /// Experience a death gives a unit, on a share's track.
@@ -286,16 +286,14 @@ impl ExperienceShare {
                         To::Near { radius, filter } => {
                             near.clear();
                             let from = Placed::point(position.get());
-                            let reach = Distance::new(radius);
                             units_near
                                 .current()
-                                .visit_near(position.get(), radius, |body| {
+                                .visit_near(position.get(), radius.get(), |body| {
                                     let Some(unit) = targets.target_at(body.key) else {
                                         return ControlFlow::Continue(());
                                     };
                                     let relation = targets.relation(team, unit.team);
-                                    if reach
-                                        .is_some_and(|reach| targets.reaches(from, reach, &unit))
+                                    if targets.reaches(from, radius, &unit)
                                         && filter.selects(relation, unit.tags)
                                         && holds(body.key)
                                     {

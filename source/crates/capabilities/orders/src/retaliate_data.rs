@@ -1,5 +1,5 @@
 use campfire_declarations::{PatchError, Patched, Section, SectionTable};
-use campfire_math::Num;
+use campfire_math::Distance;
 use campfire_script::{ApiVersion, DataSection, DataTable, Status};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -9,8 +9,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// reach.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RetaliateData {
-    pub leash: Num,
-    pub reach: Num,
+    pub leash: Distance,
+    pub reach: Distance,
 }
 
 /// A unit type's `retaliate` as a tool writes it in part, over the defaults it lies on.
@@ -18,9 +18,9 @@ pub struct RetaliateData {
 #[serde(deny_unknown_fields)]
 pub struct RetaliatePatch {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub leash: Option<Num>,
+    pub leash: Option<Distance>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub reach: Option<Num>,
+    pub reach: Option<Distance>,
 }
 
 impl Patched for RetaliateData {

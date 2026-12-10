@@ -9,7 +9,7 @@ use campfire_actions::{
 };
 use campfire_declarations::ById;
 use campfire_geometry::Placed;
-use campfire_math::{Distance, Num};
+use campfire_math::Num;
 use campfire_sim::{EntityIndex, Position, SimTick, StableId};
 use campfire_units::{Body, DamageHits, Dead, Destination, UnitsNear};
 use campfire_values::{Relation, TagSet, Team, UnitTags, UnitType};
@@ -73,16 +73,16 @@ impl Retaliating {
             let from = Placed::new(position.get(), Body::shape_of(body));
             let to = Placed::new(aggressor.position, aggressor.shape);
             let relation = targets.relation(team, aggressor.team);
-            let reached = targets.reach(from, ActionRange::meters(rule.distance), None, to);
+            let reached = targets.reach(from, ActionRange::meters(rule.distance.get()), None, to);
             if !rule.aggressors.selects(relation, aggressor.tags) || reached != RangeFit::Within {
                 continue;
             }
             called.clear();
-            let bound = rule
-                .radius
+            let radius = rule.radius;
+            let bound = radius
+                .get()
                 .checked_add(from.shape.bound())
                 .unwrap_or(Num::MAX);
-            let radius = Distance::new(rule.radius);
             near.current().visit_near(position.get(), bound, |entry| {
                 let Ok(((at, &ally, &unit_type), (slots, progress), (walk, attack_move), tags)) =
                     units.get(entry.key)
@@ -99,8 +99,7 @@ impl Retaliating {
                 let selected = (targets.relation(ally, aggressor.team), aggressor.tags);
                 let armed = slots.weapon_in(&actions, holder, Some(selected)).is_some();
                 if friend
-                    && radius
-                        .is_some_and(|radius| metric.reaches(from, radius, Placed::point(at.get())))
+                    && metric.reaches(from, radius, Placed::point(at.get()))
                     && idle
                     && armed
                     && retaliates.get(unit_type).is_some()

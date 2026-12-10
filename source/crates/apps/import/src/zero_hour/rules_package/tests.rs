@@ -71,12 +71,23 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         patch,
         ModeRetaliationPatch {
             aggressors: Some(names.enemies_on_ground.clone()),
-            distance: Some(Num::int(200)),
-            radius: Some(Num::int(120)),
+            distance: Distance::new(Num::int(200)),
+            radius: Distance::new(Num::int(120)),
             chase_ms: Some(10_000),
         }
     );
     assert_eq!(retaliation(AiRetaliation::default(), &names).unwrap(), None);
+    // A length below 0 is none the engine holds; one of 0 is.
+    let with_radius = |radius| {
+        let ai = AiRetaliation {
+            radius: Some(radius),
+            ..ai
+        };
+        retaliation(ai, &names)
+    };
+    assert!(matches!(with_radius(-1.0), Err(ZeroHourError::Retaliation)));
+    let touching = with_radius(0.0).unwrap().unwrap();
+    assert_eq!(touching.radius, Some(Distance::ZERO));
     // A shipped speed of 0.5 to 0.8, of a penalty of 1, writes its `[power]` patch, over the
     // rules package's stat and shortage; an import of none writes no `[power]`.
     let half = Share::billionths(500_000_000).unwrap();

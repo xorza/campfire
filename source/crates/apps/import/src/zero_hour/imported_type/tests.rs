@@ -834,8 +834,8 @@ fn a_type_of_an_ai_module_that_drives_retaliates_by_its_vision_range() {
     // exact in the game's `f32`; an immobile one and one of no AI module answer none.
     rules.ai.read(AI_DATA.as_bytes()).unwrap();
     let tank = RetaliatePatch {
-        leash: Some(Num::int(270)),
-        reach: Some(Num::int(600)),
+        leash: Distance::new(Num::int(270)),
+        reach: Distance::new(Num::int(600)),
     };
     assert_eq!(of(&rules, "Tank"), Some(tank));
     assert_eq!(of(&rules, "Fixed"), None);

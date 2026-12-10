@@ -5,13 +5,13 @@ use campfire_actions::{
     ActionProgress, ActionRange, ActionSlots, AttackTarget, ProgressDues, SlotKind, TargetSource,
 };
 use campfire_capabilities::Match;
-use campfire_codec::Binary;
+use campfire_codec::{Binary, Toml};
 use campfire_combat::internals::TestWeapon;
 use campfire_combat::{Combat, DamageCause, OnDeath};
 use campfire_common::{Tick, Ticks};
 use campfire_math::{Num, Vec3};
 use campfire_names::MatchNames;
-use campfire_orders::Orders;
+use campfire_orders::{ModeRetaliationData, Orders, RetaliateData};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Position, StableId};
 use campfire_units::internals::Spawn;
@@ -39,10 +39,10 @@ struct Scene {
 impl Scene {
     fn new([leash, reach]: [i64; 2]) -> Self {
         let mut game = orders_match();
-        Orders::load_retaliation(&mut game, "enemies", [Num::int(20), Num::int(10)], CHASE_MS);
+        Orders::load_retaliation(&mut game, "enemies", [20, 10], CHASE_MS);
         let weapon = combatant(100, 2, 1, 30, 10);
         let answers = armed(&mut game, weapon.clone(), Some(meter()));
-        Orders::load_retaliate(&mut game, answers, Num::int(leash), Num::int(reach));
+        Orders::load_retaliate(&mut game, answers, leash, reach);
         let silent = armed(&mut game, weapon, Some(meter()));
         let unarmed = Units::load_next_type(&mut game, &UnitTypeCore::default());
         Units::give_type(&mut game, unarmed, Life::full(Num::int(100)));
@@ -56,7 +56,7 @@ impl Scene {
         let heal = Combat::add_weapon(&mut game, heal);
         let slots = ActionSlots::new([(heal, SlotKind::new(0), Rank::new(1))]);
         Units::give_type(&mut game, unarmed, slots);
-        Orders::load_retaliate(&mut game, unarmed, Num::int(leash), Num::int(reach));
+        Orders::load_retaliate(&mut game, unarmed, leash, reach);
         let aggressor = armed(&mut game, combatant(1000, 30, 1, 30, 10), None);
         Self {
             game,
@@ -187,4 +187,39 @@ fn a_retaliation_ends_at_its_time_its_leash_and_its_reach_and_its_unit_walks_bac
         (ended, scene.game.part::<Position>(unit).get() == from)
     });
     assert_eq!(ended, [(Some(30), true), (Some(4), true), (Some(0), true)]);
+}
+
+#[test]
+fn a_retaliations_lengths_read_from_0_and_a_negative_one_names_its_field() {
+    // The mode's rule and a type's read their lengths as distances, so a negative one fails as
+    // it is read, at its field's line, and 0 reads.
+    let refused = |line: usize, field: &str, column: usize, written: &str| {
+        let gap = " ".repeat(column - 1);
+        let under = "^".repeat(written.len() + 2);
+        Err(format!(
+            "TOML parse error at line {line}, column {column}\n  |\n{line} | {field} = \"{written}\"\n  \
+             | {gap}{under}\na distance is a number from 0\n"
+        ))
+    };
+    let mode = |distance: &str, radius: &str| {
+        let text = format!(
+            "aggressors = \"enemies\"\ndistance = \"{distance}\"\nradius = \"{radius}\"\n\
+             chase_ms = 1000\n"
+        );
+        Toml::parse::<ModeRetaliationData>(&text)
+            .map(|data| (data.distance.get(), data.radius.get()))
+            .map_err(|error| error.to_string())
+    };
+    assert_eq!(mode("0", "2.5"), Ok((Num::ZERO, Num::int(5) / 2)));
+    assert_eq!(mode("-1", "2.5"), refused(2, "distance", 12, "-1"));
+    assert_eq!(mode("0", "-0.5"), refused(3, "radius", 10, "-0.5"));
+    let unit = |leash: &str, reach: &str| {
+        let text = format!("leash = \"{leash}\"\nreach = \"{reach}\"\n");
+        Toml::parse::<RetaliateData>(&text)
+            .map(|data| (data.leash.get(), data.reach.get()))
+            .map_err(|error| error.to_string())
+    };
+    assert_eq!(unit("0", "7"), Ok((Num::ZERO, Num::int(7))));
+    assert_eq!(unit("-1", "7"), refused(1, "leash", 9, "-1"));
+    assert_eq!(unit("3", "-7"), refused(2, "reach", 9, "-7"));
 }
