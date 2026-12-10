@@ -68,3 +68,55 @@ fn a_pinned_file_is_named_by_its_tags_version() {
     assert_eq!(file_name(b"campfire/session-log/v3"), "v3.log");
     assert_eq!(file_name(b"campfire/session-log/v13"), "v13.log");
 }
+
+#[test]
+fn each_server_input_starts_with_its_tag_and_a_leave_holds_its_codes() {
+    // The tags the specification's table gives: a bot's commands 0, a join 1, a renewal 2, a
+    // leave 3, a link come 4 and gone 5.
+    let player_slot = PlayerSlot::new(7);
+    let leave = |reason, becomes| ServerInput::Leave {
+        player_slot,
+        reason,
+        becomes,
+    };
+    let inputs = [
+        ServerInput::Bot {
+            player_slot,
+            payload: b"x",
+        },
+        ServerInput::Join {
+            player_slot,
+            delegation: delegation(0),
+        },
+        ServerInput::Renew {
+            player_slot,
+            delegation: delegation(0),
+        },
+        leave(LeaveReason::Asked, AfterLeave::Reserve),
+        ServerInput::Connected { player_slot },
+        ServerInput::Disconnected { player_slot },
+    ];
+    let encoded = |input: &ServerInput<'_>| {
+        let mut out = Vec::new();
+        input.encode(&mut out);
+        out
+    };
+    for (tag, input) in (0..).zip(&inputs) {
+        let bytes = encoded(input);
+        assert_eq!(bytes[..2], [tag, 7], "{input:?}");
+    }
+    // A bot's payload as its length and its bytes; a leave's reason, asked 0 or grace 1, then
+    // what its player slot becomes: reserved 0, a bot 1 or open 2.
+    assert_eq!(encoded(&inputs[0]), [0, 7, 1, b'x']);
+    assert_eq!(encoded(&inputs[3]), [3, 7, 0, 0]);
+    assert_eq!(
+        encoded(&leave(LeaveReason::Grace, AfterLeave::Bot)),
+        [3, 7, 1, 1]
+    );
+    assert_eq!(
+        encoded(&leave(LeaveReason::Grace, AfterLeave::Open)),
+        [3, 7, 1, 2]
+    );
+    assert_eq!(encoded(&inputs[4]), [4, 7]);
+    assert_eq!(encoded(&inputs[5]), [5, 7]);
+}

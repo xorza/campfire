@@ -7159,30 +7159,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 70: Protocol specification
-
-Area: The session: protocol, host, runner, bots, console. Removes: R8.
-
-Files: `docs/design/05-protocol-spec.md`, `docs/design/08-sessions.md`,
-`session/protocol/src/delegation/seed_contribution.rs`, `session/protocol/src/session_log/tests/format.rs`
-Needs: Batch 69 (Session log room and layout)
-It lets a second implementation accept and refuse the files this one does; after the batches that settle the bounds.
-- [ ] `docs/design/05-protocol-spec.md:114-115`. A file that starts at a checkpoint cannot be read without the log
-  carry, of which the specification says only that it is the log's state. Target: the carry's byte layout, from
-  `session/protocol/src/checkpoint/log_carry.rs`, and the rules `CheckedCarry` holds it to.
-- [ ] `docs/design/05-protocol-spec.md:110,134-141,147`. The six server inputs have fields and no tag numbers, and
-  the refusal rules and bounds are not stated: stamps never go back, the most inputs of a stamp and of a packet, the
-  total by a tick, the spill's window, 4 GiB a file, 1,024 segments. Target: the table gains each input's tag as
-  `session/protocol/src/server_input/mod.rs` encodes it, *Player inputs* a bullet *A reader refuses*, and *File*
-  the two bounds. Test: `tests/format.rs` pins the first byte of each server input's encoding.
-- [ ] `docs/design/05-protocol-spec.md:94,98,127`, `session/protocol/src/delegation/seed_contribution.rs:3`. The
-  header block lists a protocol version, which only the tag carries; the terms' list omits the player slot picks,
-  which the session id hashes; the seed is said to take every contribution, where the code takes those of the
-  header's players and never a later join's. Target: the three corrected, and the comment says the header's players.
-- [ ] `docs/design/08-sessions.md:61`. *A log file may start at a checkpoint* names no writer, and only tests and
-  `test/harness/src/replay_record.rs:53` call `encode_from` with a later segment. Target: the decision marks the
-  host's pruning that writes such a file as planned.
-
 ## Batch 71: Early inputs are refused
 
 Area: The session: protocol, host, runner, bots, console. Removes: R3, R8.

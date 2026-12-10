@@ -91,11 +91,11 @@ Each integer is big-endian. A datagram's first bit is 1 on a handshake packet an
 ```
 SessionLog
   header
-    protocol version
     terms: server pubkey, tick rate, max input lead (ticks),
            max payload length, max inputs per player per tick, seed commitment,
            engine release tag, mode package fingerprint, map name, dependency fingerprints,
-           player slot plan: player, bot or open per player slot, visibility settings, option picks
+           player slot plan: player, bot or open per player slot, visibility settings, option picks,
+           player slot picks
            (the session id is their hash, and is not written)
     player slots: each player slot's start: a player's session key delegation, bot or open
   first segment: 0, or the one whose checkpoint the file starts at
@@ -111,8 +111,10 @@ SessionLog
   result (optional): tick, outcome, final state hash, server signature
 ```
 
-- **File.** A log file starts with the tag `campfire/session-log/v13`, then postcard: the header; the `u32` number of its first segment, 0 for a file of the whole session, or a later one for a file a host kept from that segment's checkpoint on; the `u32` count of its segments, each its checkpoint record and 64-byte signature but segment 0; the `u64` count of its ticks and the entries logged before each; the entries after the last tick; the seed reveal and the result as options. Entries go as a `u32` count, each as its kind's `u8`: a player packet, 0, as `u32 player_slot`, its inputs as a `u32` count of `u64 stamp tick, payload bytes`, and the 64-byte signature; a server input, 1, as the input and its signature. A reader accepts only the canonical encoding, so one log has one fingerprint, and refuses every older tag.
+- **File.** A log file starts with the tag `campfire/session-log/v13`, then postcard: the header; the `u32` number of its first segment, 0 for a file of the whole session, or a later one for a file a host kept from that segment's checkpoint on; the `u32` count of its segments, each its checkpoint record and 64-byte signature but segment 0; the `u64` count of its ticks and the entries logged before each; the entries after the last tick; the seed reveal and the result as options. Entries go as a `u32` count, each as its kind's `u8`: a player packet, 0, as `u32 player_slot`, its inputs as a `u32` count of `u64 stamp tick, payload bytes`, and the 64-byte signature; a server input, 1, as the input and its signature. A reader accepts only the canonical encoding, so one log has one fingerprint, and refuses every older tag, whose version is the file's only one. A file holds at most 2³² − 1 bytes and a session at most 1,024 segments: a reader refuses bytes past the first before it reads any, and a segment past the second.
 - **Checkpoints and results.** A checkpoint record is `{u32 segment, u64 tick, state hash, snapshot fingerprint, log carry}`, signed over `"campfire/checkpoint/v1" ‖ session id ‖ postcard of the record`. The log carry is the log's own state at the boundary, so a file that starts at the checkpoint verifies from it alone, the snapshot's fingerprint and state hash checked against the record before the replay. The result is `{u64 tick, outcome, final state hash}`, the outcome `won` with a team's index, `draw` or `aborted`, signed over `"campfire/result/v1" ‖ session id ‖ postcard of the result`.
+- **The log carry.** In postcard, `{player slots, pending}`. The player slots go as a count, the session's, and for each `{control, leaver, stamps, spill}`: the control a `u8` tag, 0 a player, with `{delegation JSON, chain {u32 player_slot, 32-byte head, u64 next seq}}`, 1 a bot, 2 open, 3 reserved for the player who left it; the leaver an option of the 32-byte main key of the player who left the slot last; the stamps `{option of u64 last stamp, u32 inputs of that stamp, u64 inputs in all}`; the spill `{u64 tick, u32 count}`, the last tick the slot's inputs were scheduled to apply in and how many apply there. The pending inputs go as a count and each `{u64 tick, u32 player_slot, u64 stamp tick, payload bytes}`: those logged before the boundary that apply from it on, in the order they apply.
+- **A reader refuses a carry** that holds another count of player slots than the session; a player whose delegation is not this session's and its server's, whose chain is of another slot, or whose chain's next seq is not its stamps' inputs in all; a player's stamps of a last stamp with none or more than the max inputs per tick of it, of no last stamp with any input, of more inputs of the last stamp than in all, or of more in all than the max inputs per tick for each tick from the first to the max lead past the checkpoint's; a slot of no player with any stamp; a main key that controls two slots; a spill of more than the max inputs per tick, or of any that lies more than the max lead past the checkpoint's tick; and a pending input of a slot neither a player nor a bot controls, that applies before the checkpoint's tick or more than the max lead past it, that comes before the one before it by tick, then player slot, whose payload passes the max length, or that is one more than the max inputs per tick of one slot in one tick.
 
 ### Input sources
 
@@ -124,7 +126,7 @@ SessionLog
 
 - **Segments.** A match starts one segment at tick 0; a world adds a checkpoint every few minutes, a save adds one, and a load starts a new segment from a save's checkpoint ([Sessions](08-sessions.md)).
 - **Seed chain.** At the session's opening the server fixes every segment's server seed as a one-way hash chain, the scheme of Lamport's one-time passwords: `s_k = C^(N−1−k)(r)` with `C(x) = BLAKE3("campfire/seed-chain/v1" ‖ x)`, so each seed is the hash of the next. The terms commit to `C(s_0)`, and revealing `s_k` reveals every earlier seed and no later one.
-- **Seed.** Segment `k`'s seed is `BLAKE3("campfire/segment-seed/v1" ‖ u32 k ‖ s_k ‖ contributions in player_slot order)`. No one steers it: every server seed is fixed before any contribution, and a signature covers each contribution. A server can still abort a session whose first seeds it dislikes, which reputation and receipts answer.
+- **Seed.** Segment `k`'s seed is `BLAKE3("campfire/segment-seed/v1" ‖ u32 k ‖ s_k ‖ contributions in player_slot order)`, the contributions those of the players the header starts, and never a later join's, so a log's header and its seed chain give every segment's seed. No one steers it: every server seed is fixed before any contribution, and a signature covers each contribution. A server can still abort a session whose first seeds it dislikes, which reputation and receipts answer.
 - **Payloads.** A payload is a postcard list of commands, each its addressee, `0` for the players or `1` and a capability's index, and its bytes; the sim ignores a command it cannot decode. A command to the players is a select: `0` for units that take the place of those its player commanded, or `1` for more of them, then the units as a count and each stable id, in increasing id. A command to a capability holds its directive alone, which goes to the units its player commands at its place among the tick's commands.
 
 ### Server inputs
@@ -132,19 +134,22 @@ SessionLog
 - **The log knows each player slot's controller.** It records each player slot's controller at every tick, from the player slot starts and the server inputs, with no package, and refuses a player packet for a player slot whose player is not the packet's. A server input is signed over `"campfire/server-input/v1" ‖ session id ‖ u64 tick ‖ u32 index ‖ input`.
 - **A change is an `Admin` input of Rhai, planned.** `sim_eval` with a change logs its source as a server input, run in a role `admin` that holds the mode's calls and the admin verbs the registry lists, so a replay, the verifier and a report's replay run it again (02-engine-core.md, Everything outside is a recorded input); the session's terms say they admit admin changes, a ranked server refuses such terms, and a listing marks the session, as OpenRA's lobby option admits its dev orders and Factorio marks a save. Refused: typed admin orders, as OpenRA's 16, each a decoder beside a verb the script API holds; both, two ways to one change; writes into the world, which no log replays.
 
-| Input | Fields | Effect |
-| --- | --- | --- |
-| `Bot` | `u32` player slot, payload bytes | The player slot's bot's commands, applied as a player's are |
-| `Join` | `u32` player slot, delegation JSON | The player slot's controller becomes the delegation's player |
-| `Renew` | `u32` player slot, delegation JSON | The player slot's player signs with a new session key from then on |
-| `Leave` | `u32` player slot, reason (0 asked, 1 grace), what the player slot becomes (0 reserved, 1 a bot, 2 open) | The player slot's player leaves it |
-| `Connected` | `u32` player slot | None; the log shows when a player's link came |
-| `Disconnected` | `u32` player slot | None; the log shows when it went |
+| Input | Tag | Fields | Effect |
+| --- | --- | --- | --- |
+| `Bot` | 0 | `u32` player slot, payload bytes | The player slot's bot's commands, applied as a player's are |
+| `Join` | 1 | `u32` player slot, delegation JSON | The player slot's controller becomes the delegation's player |
+| `Renew` | 2 | `u32` player slot, delegation JSON | The player slot's player signs with a new session key from then on |
+| `Leave` | 3 | `u32` player slot, reason (0 asked, 1 grace), what the player slot becomes (0 reserved, 1 a bot, 2 open) | The player slot's player leaves it |
+| `Connected` | 4 | `u32` player slot | None; the log shows when a player's link came |
+| `Disconnected` | 5 | `u32` player slot | None; the log shows when it went |
+
+- **A server input starts with its tag,** a `u8`, then its fields in postcard.
 
 ### Player inputs
 
 - **Chain.** Each input links to the one before by `BLAKE3("campfire/input-hash/v1" ‖ previous hash ‖ u32 player_slot ‖ u64 seq ‖ u64 stamp tick ‖ payload)`, the first to the chain's root: the delegation's event id, or for a `Join` `BLAKE3("campfire/join-root/v1" ‖ delegation id ‖ u64 tick ‖ u32 index)`, so a player who joins again starts a chain none of their earlier packets extends. Neither link nor seq is sent: each side computes both, and the signature over the head shows the copies agree. Where a seq or a count of a chain's inputs is written, as in a checkpoint's carry, an acknowledgment, a receipt and a match's start, it is at most 2⁶², the latest tick's number, and a reader refuses a larger one as it decodes, so no count it then adds to passes a `u64`. Refused: a `u64` of any value, checked where each sum is made, which a carry of `u64::MAX` − 1 inputs passed to overflow on its next packet.
 - **Signature.** The client signs the chain head once per packet, over `"campfire/input/v1" ‖ session id ‖ u32 player_slot ‖ u64 seq ‖ chain head hash`; the log keeps or refuses a packet whole.
+- **A reader refuses** a packet of no input; one for a player slot the session lacks or that no player controls; a payload past the max length; more inputs in the packet, or of one stamp across a player's packets, than the max inputs per tick; a stamp before the one before it, as a player's stamps never go back; more inputs in all than the max inputs per tick for each tick from the first to the max lead past the next tick; an input whose place, the first tick from its stamp and the next tick on that the inputs before it leave room in, lies more than the max lead past the next tick; a signature that is not the session key's over the chain's head after the packet's last input; and a packet the file has no room for with the session's end. A refused packet leaves the log as it was.
 - **Limits.** The terms fix the max payload length and the max inputs per tick; a client that keeps them is never refused, and a refusal ends the connection.
 - **A session's terms hold every input.** A session's max payload length is at least `Release::LEAST_PAYLOAD_LEN`, 256 bytes, which holds the largest order to one unit, 51 bytes, and a bot script's mode input, which the load bounds to it; a server refuses to host, and a client to join, terms below it, so an input the engine makes too large to send is a logic error that crashes. Refused: a drop of each input past the terms while a match runs, which lost a player's order of 25 units under 64 bytes with a warning alone ([The size of an order to a group](../research/order-size.md)).
 - **An input holds 1,024 bytes.** `InputRules::LAN` lets a payload hold 1,024 bytes, Zero Hour's retail bound on a message, which one of Campfire's 1,200-byte datagrams carries, as Zero Hour and Spring let one message fill about a packet ([The size of an order to a group](../research/order-size.md)); a player then holds at most 126,976 bytes of inputs on the server. Refused: 64 bytes, under which a move holds 24 units at most and fewer as ids rise.
