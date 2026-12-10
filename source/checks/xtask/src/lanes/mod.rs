@@ -1,7 +1,6 @@
-use std::env::consts::EXE_SUFFIX;
 use std::ffi::OsString;
 
-use campfire_platform::{DebugSplit, MoveBy};
+use campfire_platform::{DebugSplit, ExecutableName, MoveBy};
 
 use crate::build_dirs::BuildDirs;
 use crate::build_step::{BuildStep, StepVar, StepWork};
@@ -102,7 +101,7 @@ impl Lanes<'_> {
         let target = &self.dirs.target;
         let check = target
             .join("debug")
-            .join(format!("campfire-lan-check{EXE_SUFFIX}"));
+            .join(ExecutableName::of("campfire-lan-check"));
         vec![
             BuildStep::process("lan-build", "cargo", build),
             BuildStep::process("lan", check, [target.join("lan-check").into()]),
@@ -132,7 +131,7 @@ impl Lanes<'_> {
             },
         ];
         for name in SHIPPED {
-            let built = release.join(format!("{name}{EXE_SUFFIX}"));
+            let built = release.join(ExecutableName::of(name));
             for split in DebugSplit::moves(name, &built, &out) {
                 let step_name = format!("{} {name}", split.makes);
                 steps.push(match split.by {

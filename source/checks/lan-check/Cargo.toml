@@ -17,6 +17,7 @@ campfire-log.workspace = true
 campfire-logging.workspace = true
 campfire-net.workspace = true
 campfire-net-payload.workspace = true
+campfire-platform.workspace = true
 campfire-protocol.workspace = true
 campfire-store.workspace = true
 campfire-verifier.workspace = true

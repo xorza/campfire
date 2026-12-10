@@ -19,16 +19,21 @@ const OS_WORDS: [&str; 6] = [
 /// them once a `use` brings `os`.
 const OS_MODULES: [&str; 6] = ["unix", "windows", "fd", "linux", "macos", "wasi"];
 
+/// The constants of std's `path` whose value is the running OS's.
+const OS_CONSTANTS: [&str; 2] = ["MAIN_SEPARATOR", "MAIN_SEPARATOR_STR"];
+
 /// The lines of `text` that name an OS: a `cfg`, `cfg!` or `cfg_attr` whose condition holds a
-/// word of `OS_WORDS`, at the condition's line, or a path through std's or core's `os` module, or
-/// through `os` and one of its `OS_MODULES`. A module of the workspace that is named `os` is no
+/// word of `OS_WORDS`, at the condition's line, or a path through std's or core's `os` module,
+/// through `os` and one of its `OS_MODULES`, through `env::consts`, whose constants are the
+/// running OS's, or to one of `OS_CONSTANTS`. A module of the workspace that is named `os` is no
 /// OS's.
 pub(crate) fn os_names(text: &ParsedCode<'_>) -> Vec<usize> {
     // A file of no path through `os` and of no word of an OS names none, and its parse is
     // skipped.
     let code = text.code;
     let os = code.contains("os::") || code.contains("::os");
-    if !os && !OS_WORDS.iter().any(|word| code.contains(word)) {
+    let constants = code.contains("env::consts") || code.contains(OS_CONSTANTS[0]);
+    if !os && !constants && !OS_WORDS.iter().any(|word| code.contains(word)) {
         return Vec::new();
     }
     let mut lines: Vec<usize> = (text.paths().iter())
@@ -42,7 +47,10 @@ pub(crate) fn os_names(text: &ParsedCode<'_>) -> Vec<usize> {
             let module = (path.text.strip_prefix("os::"))
                 .map(|rest| rest.split("::").next().expect("a split holds a part"));
             let grouped = module.is_some_and(|module| OS_MODULES.contains(&module));
-            (crate_os || grouped).then_some(path.line)
+            let leaf = (path.text.rsplit("::").next()).expect("a split holds a part");
+            let consts = path.text.contains("env::consts");
+            let constant = consts || OS_CONSTANTS.contains(&leaf);
+            (crate_os || grouped || constant).then_some(path.line)
         })
         .collect();
     lines.sort_unstable();
@@ -90,6 +98,21 @@ fn the_platform_rule_check_finds_each_way_to_name_an_os() {
             format!("#[{cfg}(not(any(unix, windows)))]\n#[{cfg}(unix)]\n"),
             vec![1, 2],
         ),
+        // The constants whose value is the running OS's: those of `env::consts`, by any path
+        // to them, and the path separators.
+        (
+            format!("use std::env::{}::EXE_SUFFIX;\n", "consts"),
+            vec![1],
+        ),
+        (
+            format!("use std::env;\nlet os = env::{}::OS;\n", "consts"),
+            vec![2],
+        ),
+        (format!("let s = path::{};\n", OS_CONSTANTS[0]), vec![1]),
+        (
+            format!("use std::path::{{Path, {}}};\n", OS_CONSTANTS[1]),
+            vec![1],
+        ),
         // No OS: another condition, a word that only holds `cfg`, an OS in a comment or a string,
         // and a module of the workspace named `os`.
         (
@@ -101,6 +124,12 @@ fn the_platform_rule_check_finds_each_way_to_name_an_os() {
                 "let config = unix_time();\n// on windows\nlet s = \"std::os::unix\";\npub use crate::{}::Os;\n",
                 "os"
             ),
+            vec![],
+        ),
+        // The constants of another module named `consts`, and a name that only holds a
+        // separator's.
+        (
+            "use std::f32::consts::PI;\nlet x = consts::PI;\nlet MAIN_SEPARATORS = 1;\n".to_owned(),
             vec![],
         ),
     ] {

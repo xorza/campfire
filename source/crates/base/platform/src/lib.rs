@@ -18,6 +18,7 @@
 mod debug_split;
 mod dual_stack;
 mod durable_name;
+mod executable_name;
 #[cfg(feature = "internals")]
 mod file_link;
 mod no_follow;
@@ -34,6 +35,7 @@ mod os;
 pub use crate::debug_split::{BuildVar, DebugSplit, MoveBy, SplitMove};
 pub use crate::dual_stack::DualStack;
 pub use crate::durable_name::DurableName;
+pub use crate::executable_name::ExecutableName;
 pub use crate::no_follow::NoFollow;
 pub use crate::positional_read::PositionalRead;
 pub use crate::shared_port::SharedPort;

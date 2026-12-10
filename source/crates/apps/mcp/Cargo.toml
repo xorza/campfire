@@ -12,6 +12,7 @@ campfire-codec.workspace = true
 campfire-common.workspace = true
 campfire-console.workspace = true
 campfire-logging.workspace = true
+campfire-platform.workspace = true
 campfire-store.workspace = true
 
 rmcp = { workspace = true, features = ["schemars", "server", "transport-io"] }

@@ -1,6 +1,7 @@
 use std::env;
-use std::env::consts::EXE_SUFFIX;
 use std::path::PathBuf;
+
+use campfire_platform::ExecutableName;
 
 use crate::error::CheckError;
 
@@ -23,8 +24,7 @@ impl Binaries {
     pub(crate) fn beside_check() -> Result<Self, CheckError> {
         let own = env::current_exe().map_err(CheckError::OwnExecutable)?;
         let dir = own.parent().expect("an executable is in a directory");
-        let [server, client, verifier] =
-            Self::NAMES.map(|name| dir.join(format!("{name}{EXE_SUFFIX}")));
+        let [server, client, verifier] = Self::NAMES.map(|name| dir.join(ExecutableName::of(name)));
         Ok(Self {
             server,
             client,

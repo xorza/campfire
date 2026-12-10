@@ -7168,34 +7168,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 67: OS constants behind platform
-
-Area: The rules tests, the checks and the workspace. Removes: R4, R8.
-
-Files: `test/rules/src/platform.rs`, `base/platform/src/executable_name.rs`, `base/platform/src/lib.rs`,
-`source/checks/xtask/src/lanes/mod.rs`, `lanes/tests.rs`, `source/checks/lan-check/src/binaries/mod.rs`,
-`source/checks/lan-check/Cargo.toml`, `apps/mcp/src/game_kind.rs`, `apps/mcp/src/game_tools/tests.rs`,
-`apps/mcp/Cargo.toml`, `test/measure/src/alloc_trace/mod.rs`, `alloc_trace/tests.rs`
-Needs: nothing
-The platform rule sees every way std differs by OS; its rule item is last, after the code it would fail on.
-- [ ] `base/platform/src/executable_name.rs`. Six files join `EXE_SUFFIX` to a name by hand. Target:
-  `ExecutableName::of`. Test: `ExecutableName::of("a")` ends with `std::env::consts::EXE_SUFFIX` and starts with
-  `a`, in `platform`'s own tests.
-- [ ] `source/checks/xtask/src/lanes/mod.rs:1, 102, 132`, `lanes/tests.rs:1`,
-  `source/checks/lan-check/src/binaries/mod.rs:2, 27`, `apps/mcp/src/game_kind.rs:1, 37`,
-  `apps/mcp/src/game_tools/tests.rs:2, 172, 385, 389`. Target: each `format!("{name}{EXE_SUFFIX}")` is
-  `ExecutableName::of(name)`, and each import of `EXE_SUFFIX` goes; the manifests of the LAN check and of `mcp` gain
-  `campfire-platform`. Test: the existing tests of the three crates, their expected paths unchanged.
-- [ ] `test/measure/src/alloc_trace/mod.rs:179-189`, `alloc_trace/tests.rs:2, 9`. `relative` replaces
-  `path::MAIN_SEPARATOR` by `/` and trims `./` by hand. Target: the `Component::Normal` parts of
-  `Path::new(relative)` joined by `/`, as `Workspace::read` joins a crate's path; the test builds its OS path with
-  `Path::join`. Test: the existing cases, their expected values unchanged.
-- [ ] `test/rules/src/platform.rs:9-40`. **(suspected)** `os_names` finds `cfg` words and paths through `std::os`,
-  not `std::env::consts` or the separator constants. First: the sample `use std::env::consts::EXE_SUFFIX;`, which
-  gives no line. Target: a path with the segments `env::consts`, or the leaf `MAIN_SEPARATOR` or
-  `MAIN_SEPARATOR_STR`, is an OS name. Test: that sample and `path::MAIN_SEPARATOR` each give line 1; `consts::PI`
-  gives none.
-
 ## Batch 68: An order script's ticks are read checked
 
 Area: The workspace. Removes: R1.

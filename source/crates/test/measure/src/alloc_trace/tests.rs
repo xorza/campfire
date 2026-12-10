@@ -1,12 +1,18 @@
+use std::ffi::OsStr;
 use std::iter;
-use std::path::MAIN_SEPARATOR_STR;
+use std::path::PathBuf;
 
 use super::*;
 
-/// `path` with the separator of the running platform's debug info, so one table covers
-/// DWARF's and PDB's shapes.
+/// `path`, its parts between each `/`, joined as the running platform's debug info joins them,
+/// from the root for a path that starts at it, so one table covers DWARF's and PDB's shapes.
 fn native(path: &str) -> String {
-    path.replace('/', MAIN_SEPARATOR_STR)
+    let parts = path.split('/').map(|part| match part {
+        "" => Component::RootDir.as_os_str(),
+        part => OsStr::new(part),
+    });
+    let native: PathBuf = parts.collect();
+    native.to_string_lossy().into_owned()
 }
 
 fn symbol(name: &str, file: &str, line: u32) -> TraceSymbol {

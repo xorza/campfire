@@ -1,7 +1,7 @@
-use std::env::consts::EXE_SUFFIX;
 use std::path::{Path, PathBuf};
 
 use campfire_console::Output;
+use campfire_platform::ExecutableName;
 use campfire_store::InputFile;
 use campfire_store::internals::TestDir;
 use campfire_test_packages::TestMode;
@@ -171,7 +171,7 @@ async fn a_status_of_a_server_under_its_console_and_its_exit_fail_their_calls() 
     let target = target();
     let server = target
         .join("debug")
-        .join(format!("campfire-server{EXE_SUFFIX}"));
+        .join(ExecutableName::of("campfire-server"));
     let games = Arc::new(Games::new(target, None, GameLimits::DEFAULT));
     let client = client(Arc::clone(&games), Revision::Stateless).await;
     let lane = TestMode::Lane.dir();
@@ -377,11 +377,11 @@ fn the_projects_mcp_file_names_the_server_its_alias_builds() {
     // The games it starts build in the profiles whose directories it reads.
     assert_eq!(
         GameKind::Client.binary(Path::new("t"), BuildProfile::Fast),
-        Path::new("t/release-dev").join(format!("campfire-client{EXE_SUFFIX}"))
+        Path::new("t/release-dev").join(ExecutableName::of("campfire-client"))
     );
     assert_eq!(
         GameKind::Server.binary(Path::new("t"), BuildProfile::Checked),
-        Path::new("t/debug").join(format!("campfire-server{EXE_SUFFIX}"))
+        Path::new("t/debug").join(ExecutableName::of("campfire-server"))
     );
     assert!(build(BuildProfile::Fast.command()).contains("--profile release-dev"));
     assert!(!build(BuildProfile::Checked.command()).contains("--profile"));

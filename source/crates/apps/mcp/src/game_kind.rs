@@ -1,6 +1,6 @@
-use std::env::consts::EXE_SUFFIX;
 use std::path::{Path, PathBuf};
 
+use campfire_platform::ExecutableName;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -32,9 +32,7 @@ impl GameKind {
             Self::Client => "campfire-client",
             Self::Server => "campfire-server",
         };
-        target
-            .join(profile.dir())
-            .join(format!("{name}{EXE_SUFFIX}"))
+        target.join(profile.dir()).join(ExecutableName::of(name))
     }
 }
 
