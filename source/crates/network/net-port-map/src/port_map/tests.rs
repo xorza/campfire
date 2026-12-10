@@ -70,8 +70,9 @@ fn an_announcement_cuts_the_wait_after_a_turn_that_mapped_nothing() {
     let map = map(routes, TIMES);
     let sender = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     sender.send_to(&router.announcement(), announce).unwrap();
+    // The mapping, which the router's address may follow before this thread reads the calls.
     let calls = router.calls_once("AddPortMapping");
-    assert_eq!(calls.last().unwrap().action, "AddPortMapping");
+    assert!(calls.iter().any(|call| call.action == "AddPortMapping"));
     drop(map);
     assert_eq!(router.calls().last().unwrap().action, "DeletePortMapping");
 }
