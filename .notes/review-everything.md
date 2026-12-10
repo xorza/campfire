@@ -6557,11 +6557,6 @@ governs, as the batch's own item says.
   higher rank standing; `Option<Rank>` orders `None` first, as `core::option::Option`'s `Ord` does. Refused: a rule of
   the item data against an action with a passive, which bars content to suit a pass; a fold in `ActionPassives::want`
   alone, which leaves the next source free to break the pass's assumption.
-- **A book is one shared allocation, and a handle reaches it by id.** `ModifierBook` is one `Arc` of its tables, as the
-  param and item books are, a name table alone keeping its own for `MatchNames`; a script's handle holds the modifier's
-  id and the view and reads the limit and the state schema from the book. Refused: an `Arc` a field, whose `same`
-  compares three pointers that never differ; an `Arc<StateSchema>` in each spec and handle, a second owner of package
-  data for a value one lookup gives.
 - **An upgrade's test is one of three cases.** `UpgradeTest::{Any, All, LifeAtMost}` replaces the `all` flag and the
   optional share; the data's keys stay. Refused: refusing an entry of no trigger at the load, a new rule of the package
   format, not needed to remove the flag. Source: stats.md, *A hurt type may hold a modifier*, which stays.
@@ -6592,12 +6587,6 @@ governs, as the batch's own item says.
   routes stay, which keeps the difference. Source:
   `$CARGO_HOME/registry/src/<index>/bevy_ecs-0.20.1/src/entity_disabling.rs:136,175`, a query skips `Disabled` unless it
   allows it; `World::resource_scope`, `src/world/mod.rs:2876`.
-- **A script's write of stacks is refused above the limit.** `m.stacks = n` with `n` above the
-  modifier's `max_stacks` fails the call with `StatsRefusal::StacksAboveMax`, as a negative one fails with
-  `NegativeStacks`. Alternatives: clamp to the limit, which hides a script's error and lets it read back a value it did
-  not write; leave it unbounded and say in stats.md that the limit binds applications alone, which costs nothing and
-  keeps a per-stack stat open to any count. Source: the same setter's refusal of a negative count,
-  `capabilities/stats/src/modifier_handle.rs:145-148`.
 
 #### Combat, projectiles and interaction
 
@@ -7254,35 +7243,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 48: A handle reads its modifier's spec by id
-
-Area: Stats, items and abilities. Removes: R1, R2, R7.
-
-Files: `capabilities/stats/src/{modifier_handle.rs,stats_column.rs,modifier_spec.rs,modifier_book.rs,error.rs,modifiers/mod.rs,lib.rs}`,
-`session/runner/tests/mode/modifiers.rs`, `capabilities/capabilities/tests/stats/{modifier_book,modifier_spec}.rs`
-Needs: nothing
-Holds a script's and a snapshot's stacks to the modifier's limit, and leaves package data one owner.
-- [ ] `capabilities/stats/src/modifier_handle.rs:145-153`, `modifiers/mod.rs:245-273`. **Bug.** The setter of `m.stacks`
-  refuses a negative value alone and `set_stacks` writes what it is given: `m.stacks = 99` on a modifier of `max_stacks
-  = 5` counts each per-stack change 99 times. Assumed: the limit binds a script's write. Target: the setter reads
-  `StatsColumn::with_spec(view, id, |spec| spec.max_stacks)` and fails with `StatsRefusal::StacksAboveMax`. Test: in
-  `session/runner/tests/mode/modifiers.rs`, `a_mode_applies_a_modifier_writes_its_handle_and_sees_it_end`, with
-  `blessing` given `max_stacks = 3`: `m.stacks = 3` holds 3, `m.stacks = 4` fails the call and the instance keeps its
-  stacks; `m.stacks = 4294967296`, which `u32::try_from` refuses and the setter names `NegativeStacks` today, fails
-  with `StacksAboveMax`.
-
-- [ ] `capabilities/stats/src/modifiers/mod.rs`, `SimComponent::check`. The check does not bound an instance's stacks.
-  Target: it refuses stacks above the spec's `max_stacks` of the world's `ModifierBook`. Test: in
-  `session/runner/tests/mode/restore.rs`, a snapshot whose instance of a modifier of `max_stacks = 3` holds 4 stacks is
-  refused.
-- [ ] `capabilities/stats/src/modifier_spec.rs:41,160`, `stats_column.rs:359,404,427`, `modifier_handle.rs:30,53`. Each
-  spec holds its schema by an `Arc` so that each handle can hold a clone, beside the view that reaches the book. Target:
-  `ModifierSpec.state: StateSchema`, `HandleSetup { of, view }`, and the state's reads and writes of
-  `modifier_handle.rs:160-190` through `with_spec`.
-- [ ] `capabilities/stats/src/modifier_book.rs:36-40,163-165,179-181`. Three `Arc`s and three `ptr_eq` for one book.
-  Target: `ModifierBook(Arc<ModifierTables>)`. Test: `capabilities/capabilities/tests/stats/modifier_book.rs`: a clone
-  is `same`, a book built again from the same data is not.
 
 ## Batch 49: A sale has its rule
 
@@ -9938,6 +9898,12 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 47, a type of no variations** (`capabilities/core/units/src/variation.rs`). Built: beside the target,
   `Variation::draw` expects a count above zero, and its test's case of an empty list went. Why: `Variations::new`
   refuses none, so the draw's branch for it could not run.
+
+- **Batch 48, a handle's spec** (`capabilities/stats/src/modifier_handle.rs`). Built: a handle holds a clone of the
+  match's `ModifierBook`, its one `Arc`, beside the view, and reads its spec there; no `StatsColumn::with_spec`. Why:
+  a read through the view's column has `modifier_handle` import `stats_column`, which imports it and `stats_call`, a
+  cycle the rules refuse; the schema still has the one owner, its spec. `blessing`'s limit is 4, as its data had it,
+  and the test of the book's `same` is the stats crate's own, where `same` is visible.
 
 
 ## Declined

@@ -1,6 +1,5 @@
 use std::cell::{RefCell, RefMut};
 use std::rc::Rc;
-use std::sync::Arc;
 
 use campfire_script::{
     ApiBuilder, ApiError, ApiHolder, CapabilityRefusal, Checked, MemberDecl, ScriptHandle,
@@ -10,6 +9,8 @@ use campfire_sim::StableId;
 use campfire_values::{ModifierId, NameId};
 
 use crate::error::StatsRefusal;
+use crate::modifier_book::ModifierBook;
+use crate::modifier_spec::ModifierSpec;
 
 /// A modifier as a script holds it, `Modifier` in scripts: its carrier and source, and its
 /// stacks and state, which a call may write and read back; the writes apply when the call ends.
@@ -27,7 +28,8 @@ pub struct HandleData {
     pub state: Vec<StateValue>,
     pub written: bool,
     pub removed: bool,
-    schema: Arc<StateSchema>,
+    /// The book of the match, which holds its modifier's limit and its state's fields.
+    book: ModifierBook,
     view: View,
 }
 
@@ -45,12 +47,12 @@ pub struct HandleOf {
     pub stacks: u32,
 }
 
-/// What a new handle is made of: the instance it is to, its state's `schema`, and the view the
-/// call reads.
+/// What a new handle is made of: the instance it is to, the match's `book`, where it reads its
+/// modifier's spec by its id, and the view the call reads.
 #[derive(Debug, Clone)]
 pub struct HandleSetup {
     pub of: HandleOf,
-    pub schema: Arc<StateSchema>,
+    pub book: ModifierBook,
     pub view: View,
 }
 
@@ -70,7 +72,7 @@ impl ModifierHandle {
         setup: HandleSetup,
         state: &mut dyn Iterator<Item = &StateValue>,
     ) -> Self {
-        let HandleSetup { of, schema, view } = setup;
+        let HandleSetup { of, book, view } = setup;
         let HandleOf {
             carrier,
             id,
@@ -97,7 +99,7 @@ impl ModifierHandle {
             data.state.truncate(fields);
             data.written = false;
             data.removed = false;
-            data.schema = schema;
+            data.book = book;
             data.view = view;
             return handle;
         }
@@ -109,7 +111,7 @@ impl ModifierHandle {
             state: state.cloned().collect(),
             written: false,
             removed: false,
-            schema,
+            book,
             view,
         })))
     }
@@ -152,10 +154,16 @@ impl ModifierHandle {
             )
             .bind(stacks, |handle: &mut Self| i64::from(handle.data().stacks))
             .bind_set(stacks, |handle: &mut Self, stacks: i64| -> Checked<()> {
+                if stacks < 0 {
+                    return Err(StatsRefusal::NegativeStacks.fail().into());
+                }
+                let mut data = handle.data();
+                let max = data.spec().max_stacks;
+                // A count past what an instance holds is above every limit, a modifier's or none.
                 let stacks = u32::try_from(stacks)
                     .ok()
-                    .ok_or_else(|| StatsRefusal::NegativeStacks.fail())?;
-                let mut data = handle.data();
+                    .filter(|&stacks| max.is_none_or(|max| stacks <= max.get()))
+                    .ok_or_else(|| StatsRefusal::StacksAboveMax.fail())?;
                 data.stacks = stacks;
                 data.written = true;
                 Ok(())
@@ -170,16 +178,16 @@ impl ModifierHandle {
         api.ty::<ModifierState>()
             .index(|_, state: &mut ModifierState, name: &str| {
                 let data = state.0.data();
-                let field = data.field(name)?;
-                Ok(data
-                    .schema
-                    .read(field, &data.state[field.index()], &data.view))
+                let fields = &data.spec().state;
+                let field = HandleData::field(fields, name)?;
+                Ok(fields.read(field, &data.state[field.index()], &data.view))
             })
             .index_set(
                 |_, state: &mut ModifierState, name: &str, value: ScriptValue| -> Checked<()> {
                     let mut data = state.0.data();
-                    let field = data.field(name)?;
-                    let value = data.schema.take(field, &value)?;
+                    let fields = &data.spec().state;
+                    let field = HandleData::field(fields, name)?;
+                    let value = fields.take(field, &value)?;
                     data.state[field.index()] = value;
                     data.written = true;
                     Ok(())
@@ -189,9 +197,15 @@ impl ModifierHandle {
 }
 
 impl HandleData {
-    /// The state field `name`; one the modifier does not declare fails the call.
-    fn field(&self, name: &str) -> Checked<StateField> {
-        let field = self.schema.field(name);
+    /// Its modifier's spec, the book's own.
+    fn spec(&self) -> &ModifierSpec {
+        &self.book.get(self.id).spec
+    }
+
+    /// The field `name` of `fields`, a modifier's state's; one the modifier does not declare
+    /// fails the call.
+    fn field(fields: &StateSchema, name: &str) -> Checked<StateField> {
+        let field = fields.field(name);
         field.ok_or_else(|| ApiError::UnknownState.fail().into())
     }
 }

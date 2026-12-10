@@ -99,6 +99,8 @@ pub enum StatsRefusal {
     ParamTime,
     /// A negative count of a modifier's stacks.
     NegativeStacks,
+    /// A count of a modifier's stacks above its `max_stacks`, or past what an instance holds.
+    StacksAboveMax,
     /// A pool the unit does not have.
     NoPool,
     /// A negative amount to restore.
@@ -121,6 +123,7 @@ impl CapabilityRefusal for StatsRefusal {
             Self::ParamScalingTime => "a time of the modifier reads a scaling param",
             Self::ParamTime => "a time of the modifier is negative or too large to count in ticks",
             Self::NegativeStacks => "a count of a modifier's stacks is negative",
+            Self::StacksAboveMax => "a count of a modifier's stacks is above its limit",
             Self::NoPool => "unit has no such pool",
             Self::NegativeRestore => "amount to restore is negative",
             Self::NoStats => "unit has no stats",

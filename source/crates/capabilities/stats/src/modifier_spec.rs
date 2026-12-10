@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
-use std::sync::Arc;
 
 use campfire_common::{DeclaredName, Ticks};
 use campfire_math::Num;
@@ -38,7 +37,7 @@ pub struct ModifierSpec {
     /// The units of its player a player modifier holds on; absent, all of them.
     pub affects: Option<Filter>,
     /// Its script state's fields, each of class `none`, as one run of values holds them.
-    pub state: Arc<StateSchema>,
+    pub state: StateSchema,
 }
 
 /// A change of the stat at `stat` by `op`, of `value` a stack.
@@ -157,11 +156,11 @@ impl ModifierSpec {
             shield,
             aura,
             affects: data.affects.as_ref().map(filter).transpose()?,
-            state: Arc::new(StateSchema::new(
+            state: StateSchema::new(
                 data.state
                     .iter()
                     .map(|(name, decl)| (name.as_str(), Audience::None, decl)),
-            )),
+            ),
         })
     }
 

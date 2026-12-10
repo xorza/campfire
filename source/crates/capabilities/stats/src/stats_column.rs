@@ -1,5 +1,4 @@
 use std::ops::Range;
-use std::sync::Arc;
 
 use bevy_ecs::query::ROQueryItem;
 use bevy_ecs::world::World;
@@ -356,10 +355,9 @@ impl StatsColumn {
                     source,
                     stacks,
                 };
-                let schema = Arc::clone(&spec.state);
                 let setup = HandleSetup {
                     of,
-                    schema,
+                    book: column.modifier_book.clone(),
                     view: view.clone(),
                 };
                 ModifierHandle::new(spare, setup, state)
@@ -401,11 +399,10 @@ impl StatsColumn {
                 source: held.source,
                 stacks: held.stacks,
             };
-            let schema = Arc::clone(&column.modifier_book.get(id).spec.state);
             let state = column.rows.now().state(held);
             let setup = HandleSetup {
                 of,
-                schema,
+                book: column.modifier_book.clone(),
                 view: view.clone(),
             };
             let handle = ModifierHandle::new(call.spare(), setup, state);
@@ -423,12 +420,12 @@ impl StatsColumn {
         of: HandleOf,
         state: &[StateValue],
     ) -> ModifierHandle {
-        let schema = view
-            .column(|column: &Self| Arc::clone(&column.modifier_book.get(of.id).spec.state))
+        let book = view
+            .column(|column: &Self| column.modifier_book.clone())
             .expect("a match with modifiers has stats");
         let setup = HandleSetup {
             of,
-            schema,
+            book,
             view: view.clone(),
         };
         let handle = ModifierHandle::new(call.spare(), setup, state);

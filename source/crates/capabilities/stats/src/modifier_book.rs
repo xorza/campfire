@@ -29,15 +29,19 @@ use crate::stat_book::StatBook;
 /// The modifiers a match loaded, of every package: the mode, package 0, and each package it
 /// depends on, in the order of its manifest. Package data, not state: a restore loads it from the
 /// packages, as a new match does. Ids follow the order of package, then name. A clone shares
-/// the entries, as the script view reads them; `ModifierBookBuilder` loads it.
+/// the tables, as the script view reads them; `ModifierBookBuilder` loads it.
 #[derive(Resource, Debug, Clone)]
 #[component(immutable)]
-pub struct ModifierBook {
-    entries: Arc<[ModifierEntry]>,
-    /// Each modifier's name in its package.
+pub struct ModifierBook(Arc<ModifierTables>);
+
+/// What a load made of a match's modifiers, which each clone of its book shares.
+#[derive(Debug)]
+struct ModifierTables {
+    entries: Box<[ModifierEntry]>,
+    /// Each modifier's name in its package, which the match's names share.
     names: Arc<Names<ModifierId>>,
     /// The names of the params its modifiers read from the abilities that apply them.
-    appliers: Arc<Names<ApplierParam>>,
+    appliers: Names<ApplierParam>,
 }
 
 /// A `ModifierBook` as the load fills it, package by package.
@@ -159,11 +163,11 @@ impl ModifierBookBuilder {
 
     /// The book of the modifiers loaded.
     pub(crate) fn build(self) -> ModifierBook {
-        ModifierBook {
-            entries: Arc::from(self.entries),
+        ModifierBook(Arc::new(ModifierTables {
+            entries: self.entries.into_boxed_slice(),
             names: Arc::new(self.names),
-            appliers: Arc::new(self.appliers),
-        }
+            appliers: self.appliers,
+        }))
     }
 }
 
@@ -176,24 +180,22 @@ impl Default for ModifierBook {
 impl ModifierBook {
     /// Whether `other` is this book as one load made it, not a book of another load.
     pub(crate) fn same(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.entries, &other.entries)
-            && Arc::ptr_eq(&self.names, &other.names)
-            && Arc::ptr_eq(&self.appliers, &other.appliers)
+        Arc::ptr_eq(&self.0, &other.0)
     }
 
     /// Each modifier's name in its package.
-    pub const fn names(&self) -> &Arc<Names<ModifierId>> {
-        &self.names
+    pub fn names(&self) -> &Arc<Names<ModifierId>> {
+        &self.0.names
     }
 
     /// The names of the params its modifiers read from the abilities that apply them.
     pub fn appliers(&self) -> &Names<ApplierParam> {
-        &self.appliers
+        &self.0.appliers
     }
 
     /// The modifier `id`, when the book holds it.
     pub(crate) fn entry(&self, id: ModifierId) -> Option<&ModifierEntry> {
-        self.entries.get(id.index())
+        self.0.entries.get(id.index())
     }
 
     /// The tags modifier `id` grants its carrier.
@@ -203,7 +205,8 @@ impl ModifierBook {
 
     /// Whether a modifier has an interval.
     pub(crate) fn has_intervals(&self) -> bool {
-        self.entries
+        self.0
+            .entries
             .iter()
             .any(|entry| entry.spec.interval.is_some())
     }
@@ -227,7 +230,7 @@ impl ModifierBook {
     }
 
     pub fn get(&self, id: ModifierId) -> &ModifierEntry {
-        &self.entries[id.index()]
+        &self.0.entries[id.index()]
     }
 
     /// Whether `action` at `rank`, or no ability at rank 1, applies `id` with every param its
@@ -417,7 +420,7 @@ impl ModifierBook {
 impl ModifierBook {
     /// The names of its modifiers, which the load resolves them by.
     pub(crate) fn name_table(cx: &BookCx<'_>) -> Result<Arc<Names<ModifierId>>, BookError> {
-        Ok(Arc::clone(&cx.book::<Self>()?.names))
+        Ok(Arc::clone(cx.book::<Self>()?.names()))
     }
 }
 
@@ -431,11 +434,9 @@ impl Book for ModifierBook {
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
-    use std::sync::Arc;
-
     use campfire_math::Num;
     use campfire_names::UnknownName;
-    use campfire_script::HookSet;
+    use campfire_script::{HookSet, StateSchema};
     use campfire_units::StatId;
     use campfire_values::{ModifierId, NameId, PackageIndex, Stat, TagSet};
 
@@ -453,9 +454,9 @@ pub(crate) mod internals {
         /// book is built: a clone keeps the modifiers it shared.
         fn reopen(&self) -> ModifierBookBuilder {
             ModifierBookBuilder {
-                entries: self.entries.to_vec(),
-                names: (*self.names).clone(),
-                appliers: (*self.appliers).clone(),
+                entries: self.0.entries.to_vec(),
+                names: (*self.0.names).clone(),
+                appliers: self.0.appliers.clone(),
             }
         }
 
@@ -503,7 +504,7 @@ pub(crate) mod internals {
                     shield: None,
                     aura: None,
                     affects: None,
-                    state: Arc::default(),
+                    state: StateSchema::default(),
                 },
                 script: None,
                 hooks: HookSet::default(),
@@ -519,5 +520,24 @@ pub(crate) mod internals {
             book.entries[id.index()].tags = tags;
             *self = book.build();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_book_is_the_same_as_its_clone_and_as_no_other_load() {
+        let book = ModifierBook::default();
+        assert!(book.same(&book));
+        assert!(book.same(&book.clone()));
+        // Another load of the same modifiers, none, is another book, and so is one that grew.
+        assert!(!book.same(&ModifierBook::default()));
+        let mut grown = book.clone();
+        grown.push_changes(&[], TagSet::default());
+        assert!(!book.same(&grown));
+        assert!(grown.entry(ModifierId::new(0)).is_some());
+        assert!(book.entry(ModifierId::new(0)).is_none());
     }
 }

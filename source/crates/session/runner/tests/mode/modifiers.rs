@@ -44,6 +44,18 @@ fn take_input(ctx, player, name, value) {
     } else if value == "zero" {
         let m = hero.modifier("blessing");
         m.stacks = 0;
+    } else if value == "limit" {
+        let m = ctx.add_modifier(hero, "blessing", 1000);
+        m.stacks = 4;
+    } else if value == "above" {
+        let m = hero.modifier("blessing");
+        m.stacks = 5;
+    } else if value == "huge" {
+        let m = hero.modifier("blessing");
+        m.stacks = 4294967296;
+    } else if value == "negative" {
+        let m = hero.modifier("blessing");
+        m.stacks = -1;
     } else {
         ctx.add_modifier(hero, value);
     }
@@ -120,6 +132,26 @@ fn take_input(ctx, player, name, value) {
     assert_eq!(held(&game), []);
     Mode::tick_inputs(&mut game, &[(0, input("probe", "check"))]);
     assert_eq!(Mode::field(&game, "seen"), StateValue::Int(0));
+    // A write of its stacks holds up to its limit of 4, in tick v for 1,000 ms, 10 ticks; one
+    // above the limit, one past what a count holds and a negative one each fail their call, and
+    // the instance keeps its stacks.
+    let v = game.now().get();
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "limit"))]);
+    let full = [(4, Some(v + 11), vec![StateValue::Int(0)])];
+    assert_eq!(held(&game), full);
+    let refused = [
+        ("above", StatsRefusal::StacksAboveMax),
+        ("huge", StatsRefusal::StacksAboveMax),
+        ("negative", StatsRefusal::NegativeStacks),
+    ];
+    for (probe, refusal) in refused {
+        Mode::tick_inputs(&mut game, &[(0, input("probe", probe))]);
+        let failed = [FailureKind::Api(refusal.refused())];
+        assert_eq!(Mode::failures(&mut game), failed, "{probe}");
+        assert_eq!(held(&game), full, "{probe}");
+    }
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "drop"))]);
+    assert_eq!(held(&game), []);
     // A name the package does not declare fails; so does one the script takes from its input,
     // of a modifier that reads a param of its applier's action, which the mode does not have:
     // written in the script, even in parts, the load reads the name and refuses the mode.

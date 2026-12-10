@@ -443,7 +443,7 @@ fn a_restore_check_refuses_modifiers_the_book_lacks() {
     let mut set = mode_packages(SCRIPT);
     set.edit(
         DATA,
-        Edit::Append("\n[modifiers.fortify]\nstats = { armor = 1 }\n"),
+        Edit::Append("\n[modifiers.fortify]\nstats = { armor = 1 }\nmax_stacks = 3\n"),
     );
     set.edit(UNITS, Edit::Append(&stat_type("fighter", &[])));
     set.edit(UNITS, Edit::Append("passive = \"fortify\"\n"));
@@ -490,6 +490,16 @@ fn a_restore_check_refuses_modifiers_the_book_lacks() {
     assert!(!modifiers_of(applied(modifier, Vec::new(), Vec::new())).check(&game, fighter));
     let state = vec![StateValue::Bool(true)];
     assert!(!clocks_of(applied(modifier, vec![one], state)).check(&game, fighter));
+    // Its stacks are at most its modifier's limit of 3, as each write of them keeps them.
+    let stacked = |stacks| {
+        let mut clocks = ModifierClocks::default();
+        let mut modifiers = Modifiers::default();
+        modifiers.apply(&mut clocks, applied(modifier, vec![one], Vec::new()));
+        modifiers.set_stacks(&mut clocks, modifier, None, stacks, Tick::ZERO);
+        modifiers
+    };
+    assert!(stacked(3).check(&game, fighter));
+    assert!(!stacked(4).check(&game, fighter));
     // Its end, and its stacks' life and end, are at most the limit, so no sum of two overflows:
     // each restores there, and fails to decode a tick past it.
     let past = Tick::new(Tick::LIMIT.get() + 1);

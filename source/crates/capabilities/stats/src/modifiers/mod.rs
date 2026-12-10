@@ -594,10 +594,15 @@ impl Deref for Carried<'_> {
 impl Carried<'_> {
     /// Whether its modifier, its ability's params and each live param it reads are ones the books
     /// hold, its way gives every param its modifier and its aura's read, as an application
-    /// checks at `rate`, and it has a value for each of its modifier's stat changes.
+    /// checks at `rate`, it has a value for each of its modifier's stat changes, and its stacks
+    /// are within its modifier's limit, as every write of them keeps them.
     pub(crate) fn fits(&self, book: &ModifierBook, params: &ParamBook, rate: MatchRate) -> bool {
         let Instance {
-            id, action, rank, ..
+            id,
+            action,
+            rank,
+            stacks,
+            ..
         } = *self.instance;
         let Some(entry) = book.entry(id) else {
             return false;
@@ -614,7 +619,8 @@ impl Carried<'_> {
                 .shares
                 .iter()
                 .all(|share| share.live.is_none_or(|live| params.holds_live(live, rank)));
-        applies && shares
+        let stacked = (entry.spec.max_stacks).is_none_or(|max| stacks <= max.get());
+        applies && shares && stacked
     }
 }
 
