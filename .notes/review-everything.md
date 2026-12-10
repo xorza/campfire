@@ -6519,12 +6519,6 @@ governs, as the batch's own item says.
   since the one loop that starts casts also ends and interrupts the same progress in each branch and would drop and
   retake the handle; a `Result` of a wrong state, an error for a logic error. Source: the project's rule that a misused
   public API fails the same way in every build.
-- **A unit has one aim.** `Aiming` holds the aimed unit as an attack target or a turret target, with the weapon and the
-  pre-attack against it. Refused: the four options with a restore check of their three rules. Source: combat.md, *A
-  turret has its own target*, which gives the attack target precedence, the enum's two variants.
-- **A channel keeps its wind-down.** `InProgress::Channel::wind_down` stays a copy of its rule's, which the restore
-  check holds equal: `UnitOrder::give` reads it with no book in hand. Refused: reading it from the book, which threads
-  the book through every order.
 - **A launch past the book is refused at the restore.** A projectile's check asks `has_launch`, as an area's does, and
   `of` then panics by name on a breach. Refused: an empty list for an unknown launch, which would run no effect and say
   nothing.
@@ -7200,46 +7194,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 57: Progress as one aim and strict transitions
-
-Area: Actions and value types. Removes: R2, R3.
-
-Files: the four files of `capabilities/core/actions/src/action_slots/action_progress/`,
-`capabilities/combat/src/attacks.rs`, `capabilities/abilities/src/channels.rs`,
-`capabilities/capabilities/tests/abilities/timing.rs`, `capabilities/capabilities/tests/combat/mod.rs`,
-`sim/sim/src/state_registry/mod.rs`
-Needs: Batch 42 (Gates and bounds)
-The unit's action state cannot hold what its restore refuses, and a wrong transition is seen; after the gates, as both
-rewrite `action_slots`.
-- [ ] `capabilities/core/actions/src/action_slots/action_progress/mod.rs:42-49,453-538,735-749`. Four options carry one
-  aim, and their three rules live in the restore check and two `debug_assert!`s, so a release build can store a turret
-  target beside an attack target. Target: `Aiming`, `AimedAt`, `PreAttack` without `target`;
-  `capabilities/combat/src/attacks.rs:507` compares the slot alone and `:527` passes no target;
-  `StateRegistry::DATA_VERSION` rises by one, as the bytes of `actions.progress` change. Test: in the new test file,
-  from each of no aim, `Attack(a)` and `Turret(a)`: `set_attack_target(Some(b))` clears weapon and pre-attack and
-  cancels an attack in its windup; `set_attack_target(Some(a))` over `Turret(a)` keeps both; `set_turret_target(None)`
-  over `Attack(a)` changes nothing; `set_turret_target(Some(b))` over `Attack(a)` panics.
-- [ ] `capabilities/core/actions/src/action_slots/action_progress/mod.rs:96-205`. `schedule`, `approach`, `charge` and
-  `release` do nothing in the wrong state, and `schedule` still makes the unit due. Target: the panics of
-  `ActionProgress`; `charge` private. Test: `approach` with nothing under way panics; a charge from tick 10, full at 40,
-  released at 25 starts with `charge == Some(Num::HALF)`, unreleased at 39 it stays a charge and at 40 it starts with
-  `Some(Num::ONE)`; one from 10, full at 13, released at 11 gives `Num::from_bits(5_592_405)`.
-- [ ] `capabilities/core/actions/src/action_slots/action_progress/mod.rs:360-395`,
-  `capabilities/abilities/src/channels.rs:177,267,288-294`. The caller reads the rule's tick and hands it in. Target:
-  `step_channel(now, book, dues)`; `Channeling::channel_tick` goes. Test: a channel with `next == ends == 5` stepped at
-  5 ticks once and ends; a wind-down until 7 stepped at 6 stays and at 7 ends.
-- [ ] `capabilities/core/actions/src/action_slots/action_progress/mod.rs:292-297`. **(suspected)** `cut` writes
-  `self.interrupted` over a cut that waits; a second channel cut before the step of the same tick would lose the first
-  `on_interrupt`. First the test, in `capabilities/capabilities/tests/abilities/timing.rs`: unit X channels A, in one
-  tick takes an order of an instant channel B that damage cuts, and unit Y, of the higher id, resolves a cast that
-  damages X; `on_interrupt` must run for A and for B. If it runs once: `interrupted` becomes two places, `cut` fills the
-  first free and asserts one is, and `ChannelStep::interrupted` gives both in order, the bound being one cut from Inputs
-  and one from the Cast set a tick.
-- [ ] `capabilities/core/actions/src/action_slots/action_progress/mod.rs:549-613`. No test moves the four holders of a
-  slot index. Test: with an order of slot 1, weapon 0, a pre-attack of slot 2 and a cut channel of slot 1,
-  `slots_added(1, 2)` gives 3, 0, 4, 3; `slots_swapped(1, 2)` gives 2, 0, 1, 2; `slot_emptied(1)` ends the order and
-  keeps the rest.
 
 ## Batch 58: An attack keeps its start
 
@@ -9670,6 +9624,17 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 56, `MatchPlay::play`** (`source/checks/zero-hour-check/src/match_play.rs`). Built: the one function for the
   six sites that ran their steps and ended their match the same way, the attack, bases, jet and science plays with
   the two the plan names. Why: the four held the same lines and the same order of the two errors.
+- **Batch 57, the aim's name** (`capabilities/core/actions/src/action_slots/action_progress/attack_aim.rs`). Built:
+  `AttackAim`, in `attack_aim.rs`, in place of `Aiming`. Why: combat declares an `Aiming`, and a type name keeps one
+  meaning across the crates. The snapshot's data version is 112.
+- **Batch 57, the cut that waits** (`capabilities/core/actions/src/action_slots/action_progress/mod.rs`). Built: the
+  plan's test, in which both `on_interrupt` run, as damage cuts in Resolve, after the channels' step; and the two
+  places all the same, with a test of the progress alone. Why: the second cut comes another way, a channel cut as it
+  resolves because its item's last use empties its slot (`capabilities/abilities/src/casts.rs:458`,
+  `capabilities/items/src/inventory.rs:250`), before the step that would run the `on_interrupt` of the channel its
+  order cut.
+- **Batch 57, the world's channel step** (`capabilities/abilities/src/channels.rs`). Built: `step_channel(world, ..)`
+  clones the book, three shared pointers, for its step. Why: the world lends no resource beside a unit's part.
 
 ## Declined
 

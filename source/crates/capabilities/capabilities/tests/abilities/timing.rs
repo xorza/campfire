@@ -400,6 +400,98 @@ fn on_interrupt(ctx, caster, target) {
 }
 
 #[test]
+fn a_channel_cut_by_an_order_and_the_one_it_ordered_cut_in_the_same_tick_both_interrupt() {
+    // Drain channels with no end and strikes its target for 7 as it is cut; Chant channels at
+    // once, damage cuts it, and it strikes its target for 3 as it is cut; Jab strikes its target
+    // for 5 as it resolves.
+    let channel = |script: &str, damage_interrupts| {
+        let targeting = || Targeting::Unit(FilterData::parse("enemies").unwrap());
+        ActionData {
+            keys: ActionKeys {
+                script: Some(PackagePath::parse(script).unwrap()),
+                range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
+                    Num::int(5),
+                )))),
+                channel: Some(ChannelData {
+                    duration_ms: None,
+                    tick_ms: Ranked::One(int(1000)),
+                    damage_interrupts,
+                    windup_spread: None,
+                    wind_down_ms: None,
+                    pays: None,
+                }),
+                ..ActionData::of(targeting(), CastData::default()).keys
+            },
+            ..ActionData::of(targeting(), CastData::default())
+        }
+    };
+    let mut game = abilities_match();
+    Abilities::load_stats(&mut game);
+    let cut = |amount: u8| {
+        format!(
+            "fn on_interrupt(ctx, caster, target) {{ ctx.damage(target, \"true\", {amount}); }}"
+        )
+    };
+    let drain = channel("drain.rhai", false);
+    let drain = Abilities::load(&mut game, "drain", &drain, &cut(7));
+    let chant = channel("chant.rhai", true);
+    let chant = Abilities::load(&mut game, "chant", &chant, &cut(3));
+    let jab = ActionData {
+        keys: ActionKeys {
+            script: Some(PackagePath::parse("jab.rhai").unwrap()),
+            ..channel("jab.rhai", false).keys
+        },
+        ..channel("jab.rhai", false)
+    };
+    let jab = ActionData {
+        keys: ActionKeys {
+            channel: None,
+            ..jab.keys
+        },
+        ..jab
+    };
+    let strike = "fn on_resolve(ctx, caster, target) { ctx.damage(target, \"true\", 5); }";
+    let jab = Abilities::load(&mut game, "jab", &jab, strike);
+
+    // The channeler, of the lower id, holds Drain and Chant; an enemy beside it holds Jab, and
+    // both channels aim at a third unit, the channeler's enemy.
+    let slot = |action| (action, SlotKind::new(0), Rank::new(1));
+    let slots = TimedSlots::new(ActionSlots::new([slot(drain), slot(chant)]));
+    let channeler = Spawn::named(&game, "caster", Vec3::ZERO)
+        .parts((Owner::new(PlayerSlot::new(0)), slots))
+        .place(&mut game);
+    let jabber = Spawn::named(&game, "caster", (1, 0, 0))
+        .team(Team::new(1))
+        .parts(Abilities::caster_parts(jab, 1))
+        .place(&mut game);
+    let struck = Spawn::named(&game, "combatant", (0, 0, 1))
+        .team(Team::new(1))
+        .place(&mut game);
+    assert!(channeler < jabber);
+    Abilities::cast(&mut game, channeler, ActionTarget::Unit(struck));
+    game.step();
+    assert_eq!(game.part::<ActionProgress>(channeler).channeling(), Some(0));
+
+    // In one tick the channeler is ordered Chant, which cuts Drain, and the jabber Jab at it.
+    // Chant resolves at once and channels; Drain's `on_interrupt` runs in that tick's step of
+    // the channels, and Jab's damage, in the tick's Resolve, cuts Chant, whose `on_interrupt`
+    // runs in the next tick's: neither cut is lost to the other.
+    for (unit, slot, target) in [(channeler, 1, struck), (jabber, 0, channeler)] {
+        ProgressDues::change_unit(&mut game, unit, |progress, dues| {
+            progress.order(slot, ActionTarget::Unit(target), dues);
+        });
+    }
+    let healths = |game: &Match| [channeler, struck].map(|unit| Stats::health(game, unit));
+    assert_eq!(healths(&game), [500, 500]);
+    game.step();
+    assert_eq!(healths(&game), [495, 493]);
+    assert_eq!(game.part::<ActionProgress>(channeler).in_progress(), None);
+    game.step();
+    assert_eq!(healths(&game), [495, 490]);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+}
+
+#[test]
 fn a_charged_cast_resolves_at_its_release_or_full_with_its_share_and_its_origin() {
     // Draw: charges up to 3000 ms, 90 ticks, for 10 mana at its release. It deals its target its
     // share times 90, and ten times how far the caster stands from where it started.

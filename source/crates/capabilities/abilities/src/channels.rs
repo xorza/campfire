@@ -9,9 +9,9 @@ use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{
     ActionBook, ActionCall, ActionProgress, ActionSlot, ActionSlots, Caster, ChannelCall,
-    ChannelStep, InProgress, ProgressDues, ProgressIndexes, UseGroup,
+    ChannelStep, ProgressDues, ProgressIndexes, UseGroup,
 };
-use campfire_common::{Tick, Ticks};
+use campfire_common::Tick;
 use campfire_players::PlayersWorld;
 use campfire_script::{
     ActionCast, CallStart, Ctx, Hook, HookDecl, ScriptBatch, ScriptRole, ScriptValue, ScriptsWorld,
@@ -102,7 +102,7 @@ impl Channeling {
         world.script_batch(|batch| {
             for &ChannelDue(Keyed { id, entity }) in due {
                 let step = Self::step_channel(batch.world(), now, id, entity);
-                if let Some(call) = step.interrupted {
+                for call in step.interrupted.into_iter().flatten() {
                     Self::channel_call::<OnInterrupt>(batch, now, id, entity, call);
                 }
                 if let Some(call) = step.ticked {
@@ -174,12 +174,13 @@ impl Channeling {
         let book = world.resource::<ActionBook>();
         let channel = Self::channel(slots, progress);
         let blocked = Caster::of(unit.get(), Motion::of(forced), unit.get()).blocked(channel, book);
-        let tick = Self::channel_tick(book, progress);
+        // The book's own, which a clone shares, as the world lends no resource beside a part.
+        let book = book.clone();
         let step = ProgressDues::change(world, id, entity, |progress, dues| {
             if blocked {
                 progress.cut_channel(dues);
             }
-            progress.step_channel(now, tick, dues)
+            progress.step_channel(now, &book, dues)
         });
         step.expect("a unit whose channel runs has progress")
     }
@@ -264,11 +265,10 @@ impl Channeling {
             let dues = &mut indexes.of(id, entity);
             let channel = Self::channel(slots, &progress);
             let blocked = Caster::of(tags, Motion::of(forced), used).blocked(channel, &book);
-            let tick = Self::channel_tick(&book, &progress);
             if blocked {
                 progress.cut_channel(dues);
             }
-            progress.step_channel(now, tick, dues);
+            progress.step_channel(now, &book, dues);
             if !progress.is_channel_due() {
                 indexes.forget_channel(entity);
             }
@@ -281,15 +281,5 @@ impl Channeling {
     /// The slot of `slots` whose channel `progress` runs, if one runs.
     fn channel(slots: &ActionSlots, progress: &ActionProgress) -> Option<ActionSlot> {
         slots.slot(progress.channeling()?)
-    }
-
-    /// The time between the ticks of the channel `progress` runs, if one runs, at the action and
-    /// rank it began with, as its hooks and its hold run, whatever its slot learned since.
-    fn channel_tick(book: &ActionBook, progress: &ActionProgress) -> Ticks {
-        progress
-            .in_progress()
-            .and_then(InProgress::channel_call)
-            .and_then(|call| book.get(call.action)?.values_at(call.rank)?.channel)
-            .map_or(Ticks::ZERO, |rule| rule.tick)
     }
 }

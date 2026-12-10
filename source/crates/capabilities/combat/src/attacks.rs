@@ -505,7 +505,7 @@ impl Attacks {
                             progress.end_pre_attack();
                             continue;
                         }
-                        let current = progress.pre_attack().filter(|held| held.of(slot, target));
+                        let current = progress.pre_attack().filter(|held| held.slot == slot);
                         let ready = times.slot(slot).is_some_and(|time| time.ready_at <= now);
                         let owed = match rule.each {
                             PreAttackEach::Shot => true,
@@ -525,7 +525,7 @@ impl Attacks {
                                 Some(_) => {}
                                 None => {
                                     let done_at = now.after(rule.ticks[rank.index()]);
-                                    progress.begin_pre_attack(slot, target, done_at);
+                                    progress.begin_pre_attack(slot, done_at);
                                     if now < done_at {
                                         continue;
                                     }

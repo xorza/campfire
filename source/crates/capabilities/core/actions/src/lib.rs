@@ -124,7 +124,7 @@ pub use crate::actions_column::{ActionsColumn, SlotRow};
 pub use crate::actions_data::ActionsData;
 pub use crate::amount::Amount;
 pub use crate::cast_spends::CastSpends;
-pub use crate::channel_call::{ChannelCall, ChannelStep};
+pub use crate::channel_call::{ChannelCall, ChannelStep, CutChannels};
 pub use crate::channel_pay::ChannelPay;
 pub use crate::checked_action::CheckedAction;
 pub use crate::cooldown_holder::CooldownHolder;
