@@ -1,9 +1,7 @@
 use proptest::prelude::*;
 
 use super::*;
-
-/// The cases of each property a run, as the other tests of the crate draw.
-const CASES: u32 = 10_000;
+use crate::cases;
 
 /// Each lane's root against `u128`'s, four values at a time; the last group padded with 0.
 fn assert_roots(values: &[u64]) {
@@ -43,7 +41,7 @@ fn the_root_is_exact_around_each_square() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(CASES))]
+    #![proptest_config(cases::config())]
 
     #[test]
     fn the_root_is_floor_roots_at_every_width(

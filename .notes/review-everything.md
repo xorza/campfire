@@ -6359,13 +6359,6 @@ governs, as the batch's own item says.
 - **The proving mode's golden play is its scripted match.** It moves into a module named `scripted_match`, where the
   lane's and the 3v3's are, as 02-engine-core.md, *One scripted match for each mode* says; its twin in reverse query
   order records a `Golden` alone. Refused: one test of both plays, a longer test in one process.
-- **Property tests run a fixed seed.** One `config()` with `RngSeed::Fixed` and no persistence. Refused: a fresh seed
-  each run, whose failure does not repeat on another platform; proptest's regression file, written with the standard
-  library's file calls outside `store`. Source:
-  `$CARGO_HOME/registry/src/<index>/proptest-1.12.0/src/test_runner/config.rs:197`, `:275`, `:433`.
-- **The registry keeps its table of functions.** The file splits by operation and `Entry` stays a struct of function
-  pointers. Refused: a `trait StateType` behind `Box<dyn>`, which costs `StateRegistry` the `Clone` its tests and its
-  `reopened` builder use, for a grouping the split gives.
 - **The 3v3's scripted match ends after its skirmish.** It plays 4,000 ticks and three checkpoints
   of 1,000, and the farm's rule, a hero of level 6 learns its ultimate and spends each point, stays with the showcase,
   which reaches it from a setup, as 02-engine-core.md, *A rule's case starts from its setup* asks. Estimated from the
@@ -7135,30 +7128,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 76: Core housekeeping
-
-Area: The deterministic core and the test harness. Removes: R9, R4, R8.
-
-Files: `sim/sim/src/state_registry/`, `sim/geometry/src/polygon/mod.rs`, `sim/math/src/` test files,
-`sim/schedule/` to `base/schedule/`, `source/Cargo.toml`
-Needs: nothing
-Structure with no change of behaviour; last, and after the batch that edits `state_registry/mod.rs`.
-- [ ] `sim/sim/src/state_registry/mod.rs:1` to `:895`. One file holds the hash, the snapshot, the restore with its
-  checks, the delta and the table of types. Target: the four files of LAYOUT; no item changes its body. Test: none
-  added; the crate's tests pass.
-- [ ] `sim/geometry/src/polygon/mod.rs:60` to `:91`. `holds_inside` tests every edge for the point, then `holds`
-  walks them again, up to 4,096 edges twice. Target: `Side` and `side`. Test: on a square, its center is `Inside`, a
-  corner and an edge's middle `Edge`, a point a bit outside `Outside`; `holds` and `holds_inside` agree with it.
-- [ ] `sim/math/src/num/tests.rs:420`, `:545`, and the nine other `ProptestConfig::with_cases(CASES)`. Each run draws
-  a new seed and a failure is written under the crate by proptest. Target: `cases::config()`; each case of
-  `sim/math/proptest-regressions/vec3/tests.txt` becomes a written case of `vec3/tests.rs` and the folder is deleted.
-  Test: the written cases; two runs draw the same inputs.
-- [ ] `sim/schedule/src/schedule_ext/mod.rs:18`, `:27`. `make_strict` is public and has one caller, `strict`. Target:
-  its body moves into `strict`. Test: the three tests of the crate pass.
-- [ ] `source/crates/sim/schedule/`. The proxy sits under `sim/` and is used by `base/app-threads` and
-  `network/net-stepper`; the five other proxies sit in `base/`. Target: the folder moves to `base/schedule/` with its
-  path in `source/Cargo.toml`; its root's float lint states its own reason. Test: the `rules` tests of the layers pass.
 
 ## Batch 77: Disk paths and platform files
 
@@ -9204,6 +9173,12 @@ Moves and renames alone, last so no other batch edits a file that moves.
   navigation, and `BuildPlaces` takes it as it takes the build book, when the match has them; the constructor is
   `build`, with no `Default` to hide it, and it sorts nothing, each step counted into its distance's place along
   the turn, 0.4 ms in a test build where the sort took 5 ms for each of the two owners of every match.
+- **Batch 76, the registry's files** (`sim/sim/src/state_registry/`). Built: `restore.rs` and `delta.rs` beside
+  `mod.rs`, three files, no body changed. Why the shape differs: `Entry` and its three constructors stay with the
+  registry, as their fields of the tests' build name the internals by a path of the registry's own file, which a
+  file of the entry's would spell in full at nine gated sites; `CopyQuery` stays there too, as the copy queries
+  and the delta both name it; a pass of an apply is `ApplyPass` and a snapshot's section `SnapshotSection`, as
+  the stats and the declarations declare `Pass` and `Section`. The polygon's side is `PointSide`.
 
 ## Declined
 
@@ -9218,6 +9193,9 @@ Moves and renames alone, last so no other batch edits a file that moves.
   checkpoint's thread to write a snapshot, the journal to sync and a report to be written, which a driven clock does
   not step, so its wall-clock deadline would stay; an app built on the caller's thread would be an entry only tests
   call, beside the thread's, which they would then cover less. The test runs 0.76 s, within its bound.
+- **Batch 76, `make_strict`** (`base/schedule/src/schedule_ext/mod.rs`). Declined: it is no helper of `strict`
+  alone: the server's plugins and the stepper give the app's own schedules the strict settings through it, four
+  calls besides the test's.
 
 ## Decisions
 

@@ -5,11 +5,7 @@ use campfire_codec::{Binary, Toml};
 use proptest::prelude::*;
 
 use super::*;
-
-/// The cases of each property a run, of new random inputs each run, as proptest draws by
-/// default: a failure saves its seed under `proptest-regressions/`, which goes into version
-/// control, so every later run tries it first.
-pub(super) const CASES: u32 = 10_000;
+use crate::cases;
 
 pub(super) const ONE: i64 = 1 << 24;
 pub(super) const HALF: i64 = 1 << 23;
@@ -427,7 +423,7 @@ fn a_raw_sum_rounds_as_the_shift_at_its_edges() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(CASES))]
+    #![proptest_config(cases::config())]
 
     #[test]
     fn a_raw_sum_rounds_as_the_shift(sum in any::<i128>(), shift in 0_u32..100) {
@@ -552,7 +548,7 @@ fn sqrt_rounds_to_nearest(a: i64) -> bool {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(CASES))]
+    #![proptest_config(cases::config())]
 
     #[test]
     fn sqrt_is_nearest(a in 0_i64..=i64::MAX) {

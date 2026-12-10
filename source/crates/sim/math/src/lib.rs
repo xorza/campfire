@@ -51,3 +51,6 @@ pub mod bench {
         rounding::bench::rounding(c);
     }
 }
+
+#[cfg(test)]
+mod cases;

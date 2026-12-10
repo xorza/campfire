@@ -1,9 +1,7 @@
 use proptest::prelude::*;
 
 use super::*;
-
-/// The cases of each property a run, as the other tests of the crate draw.
-const CASES: u32 = 10_000;
+use crate::cases;
 
 /// The widest lanes, both signs, and the lanes around 0.
 const EDGES: [i64; 8] = [i64::MIN, i64::MIN + 1, -1, 0, 1, i64::MAX - 1, i64::MAX, 7];
@@ -85,7 +83,7 @@ fn division_rounds_down_exactly_at_the_edges_of_its_domain() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(CASES))]
+    #![proptest_config(cases::config())]
 
     #[test]
     fn division_is_div_euclid_over_its_domain(

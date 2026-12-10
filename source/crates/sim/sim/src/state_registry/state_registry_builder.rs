@@ -6,7 +6,8 @@ use crate::position::Position;
 use crate::sim_state::{SimComponent, SimResource};
 use crate::sim_tick::SimTick;
 use crate::state_registry::breach::Breach;
-use crate::state_registry::{Entry, ForeignCheck, StateRegistry, holders_hold, holders_hosted};
+use crate::state_registry::restore::{holders_hold, holders_hosted};
+use crate::state_registry::{Entry, ForeignCheck, StateRegistry};
 
 /// The state types a registry will hold, as the installs register them: `build` fixes them in a
 /// `StateRegistry`, which takes no more.

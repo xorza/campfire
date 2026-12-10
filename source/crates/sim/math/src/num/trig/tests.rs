@@ -1,7 +1,8 @@
 use proptest::prelude::*;
 
 use super::*;
-use crate::num::tests::{CASES, ONE, bits, n};
+use crate::cases;
+use crate::num::tests::{ONE, bits, n};
 
 #[test]
 fn constants_match_long_decimals() {
@@ -165,7 +166,7 @@ const SIN_COS_ULP: f64 = 0.501;
 const ATAN2_ULP: f64 = 0.501;
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(CASES))]
+    #![proptest_config(cases::config())]
 
     #[test]
     fn trig_symmetries(a in -(1_i64 << 45)..(1_i64 << 45), b in bits()) {

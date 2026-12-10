@@ -1,14 +1,12 @@
 use proptest::prelude::*;
 
 use super::*;
+use crate::cases;
 use crate::direction::FRACTION;
 use crate::rounding::Rounding;
 
-/// The cases of each property a run, as the other tests of the crate draw.
-const CASES: u32 = 10_000;
-
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(CASES))]
+    #![proptest_config(cases::config())]
 
     /// The float estimate, which ARM takes, is the exact division, rounded to nearest, ties to
     /// even, for every root from 2⁶² to 2⁶³ and every shift and axis a direction takes, with the

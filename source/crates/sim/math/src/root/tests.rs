@@ -1,9 +1,7 @@
 use proptest::prelude::*;
 
 use super::*;
-
-/// The cases of each property a run, as the other tests of the crate draw.
-const CASES: u32 = 10_000;
+use crate::cases;
 
 #[test]
 fn the_root_is_exact_at_each_edge_of_its_paths() {
@@ -112,7 +110,7 @@ fn the_nearest_root_turns_between_the_squares_of_halves() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(CASES))]
+    #![proptest_config(cases::config())]
 
     #[test]
     fn the_root_is_isqrts_at_every_width(bits in any::<u128>(), shift in 0_u32..128) {

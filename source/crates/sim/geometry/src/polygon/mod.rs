@@ -15,6 +15,14 @@ pub struct Polygon {
     points: Vec<[Num; 2]>,
 }
 
+/// Where a point lies of a polygon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PointSide {
+    Inside,
+    Edge,
+    Outside,
+}
+
 impl Polygon {
     /// The most points a polygon has: its check tests each pair of its edges, which 4,096 points
     /// keep to 8,386,560 pairs, a load's few milliseconds, where map data that names more would
@@ -53,16 +61,16 @@ impl Polygon {
         Ok(polygon)
     }
 
-    /// Whether the point `at`, in halves of a bit, lies inside the polygon or on its edge,
-    /// exactly: on an edge when it is on the edge's line between its ends; inside when a ray
+    /// Where the point `at`, in halves of a bit, lies of the polygon, exactly, in one pass over its
+    /// edges: on its edge when it is on an edge's line between the edge's ends; inside when a ray
     /// from it along +x crosses the edges an odd number of times, each edge counted once over
     /// the half-open span of its z.
-    pub(crate) fn holds(&self, at: Flat) -> bool {
+    fn side(&self, at: Flat) -> PointSide {
         let mut inside = false;
         for edge in 0..self.points.len() {
             let [a, b] = self.edge(edge);
             if on_segment(a, b, at) {
-                return true;
+                return PointSide::Edge;
             }
             if (a[1] > at[1]) != (b[1] > at[1]) {
                 // Negative when `at` lies left of the edge from `a` to `b`.
@@ -72,7 +80,16 @@ impl Polygon {
                 }
             }
         }
-        inside
+        if inside {
+            PointSide::Inside
+        } else {
+            PointSide::Outside
+        }
+    }
+
+    /// Whether the point `at`, in halves of a bit, lies inside the polygon or on its edge.
+    pub(crate) fn holds(&self, at: Flat) -> bool {
+        self.side(at) != PointSide::Outside
     }
 
     /// Whether `at`, `[x, z]`, lies inside the polygon or on its edge.
@@ -82,12 +99,7 @@ impl Polygon {
 
     /// Whether `at`, `[x, z]`, lies inside the polygon, off its edge, which the outside shares.
     pub fn holds_inside(&self, at: [Num; 2]) -> bool {
-        let at = Flat::from_array(at.map(halves::of));
-        let on_edge = (0..self.points.len()).any(|edge| {
-            let [a, b] = self.edge(edge);
-            on_segment(a, b, at)
-        });
-        !on_edge && self.holds(at)
+        self.side(Flat::from_array(at.map(halves::of))) == PointSide::Inside
     }
 
     pub fn points(&self) -> &[[Num; 2]] {

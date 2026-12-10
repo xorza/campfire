@@ -2,11 +2,7 @@ use campfire_codec::Binary;
 use proptest::prelude::*;
 
 use super::*;
-
-/// The cases of each property a run, of new random inputs each run, as proptest draws by
-/// default: a failure saves its seed under `proptest-regressions/`, which goes into version
-/// control, so every later run tries it first.
-const CASES: u32 = 10_000;
+use crate::cases;
 
 const ONE: i64 = 1 << 24;
 const HALF: i64 = 1 << 23;
@@ -286,7 +282,7 @@ fn vector() -> impl Strategy<Value = Vec3> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(CASES))]
+    #![proptest_config(cases::config())]
 
     #[test]
     fn length_is_the_nearest_root(a in vector()) {
@@ -370,6 +366,18 @@ fn a_triple_converts_each_element_exactly() {
         Vec3::new(Num::int(-2_147_483_648), Num::ZERO, Num::int(2_147_483_647))
     );
     assert_eq!(Vec3::from((3, 0, 4)), v(3, 0, 4));
+}
+
+#[test]
+fn an_axis_at_the_widest_has_its_length_and_no_direction() {
+    // The case a property once failed on: `z` of −2⁴⁷ bits, the widest axis a direction is
+    // taken from, exclusive. Its length is 2⁴⁷ bits exactly, and it gives no unit; a bit
+    // inside, the unit is −1 along `z`.
+    let widest = raw(0, 0, -(1 << 47));
+    assert_eq!(widest.checked_length(), Some(n(1 << 47)));
+    assert_eq!(widest.normalized(), None);
+    let inside = raw(0, 0, -(1 << 47) + 1);
+    assert_eq!(inside.normalized(), Some(raw(0, 0, -ONE)));
 }
 
 #[test]

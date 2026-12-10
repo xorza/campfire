@@ -41,6 +41,7 @@ default-members = [
     "crates/base/log",
     "crates/base/logging",
     "crates/base/platform",
+    "crates/base/schedule",
     "crates/base/store",
     "crates/base/threads",
     "crates/capabilities/abilities",
@@ -102,7 +103,6 @@ default-members = [
     "crates/session/runner",
     "crates/sim/geometry",
     "crates/sim/math",
-    "crates/sim/schedule",
     "crates/sim/sim",
     "crates/test/measure",
     "crates/test/rules",
@@ -183,7 +183,7 @@ campfire-package-disk = { path = "crates/session/package-disk" }
 campfire-package-format = { path = "crates/session/package-format" }
 campfire-protocol = { path = "crates/session/protocol" }
 campfire-runner = { path = "crates/session/runner" }
-campfire-schedule = { path = "crates/sim/schedule" }
+campfire-schedule = { path = "crates/base/schedule" }
 campfire-names = { path = "crates/capabilities/core/names" }
 campfire-script = { path = "crates/capabilities/core/script" }
 campfire-sim = { path = "crates/sim/sim" }

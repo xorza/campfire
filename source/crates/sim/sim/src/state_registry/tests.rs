@@ -1,7 +1,9 @@
 use std::any::TypeId;
 use std::num::NonZeroU32;
 
+use bevy_ecs::change_detection::{DetectChangesMut, Tick as ChangeTick};
 use bevy_ecs::component::Component;
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::resource::Resource;
 use blake3::Hasher;
 use campfire_common::SegmentSeed;
@@ -11,11 +13,17 @@ use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::*;
-use crate::host_rule::{Either, OnAny};
+use crate::host_rule::{Either, HostRule, OnAny};
+use crate::id_allocator::IdAllocator;
 use crate::match_rate::MatchRate;
+use crate::prediction_started::PredictionStarted;
 use crate::sim_tick::SimTick;
 use crate::sim_world::SimWorld;
 use crate::sim_world_builder::SimWorldBuilder;
+use crate::stable_id::state_changes::StateChanges;
+use crate::state_registry::restore::read_section;
+use crate::state_registry::state_delta::StateDelta;
+use crate::unpredicted::Unpredicted;
 
 #[derive(Component, Debug, Clone, Copy, Serialize, Deserialize)]
 struct Life(Num);

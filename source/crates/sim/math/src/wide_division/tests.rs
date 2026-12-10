@@ -1,9 +1,7 @@
 use proptest::prelude::*;
 
 use super::*;
-
-/// The cases of each property a run, as the other tests of the crate draw.
-const CASES: u32 = 10_000;
+use crate::cases;
 
 /// The division by Rust's `u128` operators.
 fn reference(numerator: u128, divisor: u128) -> WideDivision {
@@ -52,7 +50,7 @@ fn each_way_divides_exactly_at_the_edges() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(CASES))]
+    #![proptest_config(cases::config())]
 
     #[test]
     fn each_way_is_the_division(divisor in 1_u64.., quotient in any::<u64>(), rest in any::<u64>(), shift in 0_u32..64) {
