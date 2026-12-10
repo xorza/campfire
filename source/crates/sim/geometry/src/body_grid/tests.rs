@@ -241,68 +241,86 @@ fn along(grid: &BodyGrid<(), u64>, from: Vec3, to: Vec3, reach: Num) -> (Vec<u64
 #[test]
 fn a_segment_visits_every_body_within_its_reach_and_few_others() {
     // 600 bodies within 60 m of the origin: circles and boxes, twice as wide as deep and turned
-    // a whole degree, of 0.3, 1.5 and 6 m, which take three levels, and segments between two
-    // points of the scene, a point among them, at reaches of 0, 0.5 and 3 m.
-    let mut scene = KernelScene::new(7);
-    let bodies: Vec<Indexed<(), u64>> = (1..=600)
-        .map(|id| {
-            let position = scene.point(60);
-            let size = m([3, 15, 60][scene.below(3) as usize]);
-            let shape = if scene.below(2) == 0 {
-                Shape::Circle(Radius::new(size).unwrap())
-            } else {
-                let angle = Num::from_int(scene.below(360).cast_signed()).unwrap();
-                Shape::Box(BodyBox::new([size + size, size], angle).unwrap())
-            };
-            Indexed {
-                id,
-                key: (),
-                body: Placed::new(position, shape),
-            }
-        })
-        .collect();
+    // a whole degree, of three sizes, which take three levels, and segments between two points
+    // of the scene, a point and a step of under 2 m each way among them, at reaches of 0, 0.5
+    // and 3 m. The narrowest of 0.3 m makes the base cell a meter; the narrowest of 0.7 m too,
+    // the power of two below its 1.4 m, where its bodies take the cells of 2 m.
     let mut grid = BodyGrid::default();
-    grid.rebuild(bodies.iter().copied());
-    assert_eq!((grid.len(), grid.is_empty()), (600, false));
-    assert_eq!(grid.widest.len(), 3);
-    let mut visited = 0;
-    for case in 0..300 {
-        let from = scene.point(70);
-        let to = if case % 10 == 0 {
-            from
-        } else {
-            scene.point(70)
-        };
-        let reach = m([0, 5, 30][case % 3]);
-        let (got, _) = along(&grid, from, to, reach);
-        visited += got.len();
-        // Every body whose shape, and whose bound's disc, comes closer than the reach to the
-        // segment, by a check of all.
-        let within = Distance::new(reach).unwrap();
-        for entry in &bodies {
-            let disc = Shape::Circle(Radius::new(entry.body.shape.bound()).unwrap());
-            let disc = Placed::new(entry.body.position, disc);
-            let near =
-                entry.body.comes_closer(from, to, within) || disc.comes_closer(from, to, within);
-            assert!(
-                !near || got.binary_search(&entry.id).is_ok(),
-                "{from:?} {to:?} {reach:?} {entry:?}"
-            );
+    for sizes in [[3, 15, 60], [7, 15, 60]] {
+        let mut scene = KernelScene::new(7);
+        let bodies: Vec<Indexed<(), u64>> = (1..=600)
+            .map(|id| {
+                let position = scene.point(60);
+                let size = m(sizes[scene.below(3) as usize]);
+                let shape = if scene.below(2) == 0 {
+                    Shape::Circle(Radius::new(size).unwrap())
+                } else {
+                    let angle = Num::from_int(scene.below(360).cast_signed()).unwrap();
+                    Shape::Box(BodyBox::new([size + size, size], angle).unwrap())
+                };
+                Indexed {
+                    id,
+                    key: (),
+                    body: Placed::new(position, shape),
+                }
+            })
+            .collect();
+        grid.rebuild(bodies.iter().copied());
+        assert_eq!((grid.len(), grid.is_empty()), (600, false));
+        assert_eq!(grid.widest.len(), 3);
+        assert_eq!(grid.levels.cell(0), Num::ONE.to_bits());
+        let mut visited = 0;
+        for case in 0..300 {
+            let from = scene.point(70);
+            let to = match case % 10 {
+                0 => from,
+                5 => {
+                    let step = |scene: &mut KernelScene| m(scene.below(40).cast_signed() - 20);
+                    from + Vec3::new(step(&mut scene), Num::ZERO, step(&mut scene))
+                }
+                _ => scene.point(70),
+            };
+            let reach = m([0, 5, 30][case % 3]);
+            let (got, _) = along(&grid, from, to, reach);
+            visited += got.len();
+            // Every body whose shape, and whose bound's disc, comes closer than the reach to
+            // the segment, by a check of all.
+            let within = Distance::new(reach).unwrap();
+            for entry in &bodies {
+                let disc = Shape::Circle(Radius::new(entry.body.shape.bound()).unwrap());
+                let disc = Placed::new(entry.body.position, disc);
+                let near = entry.body.comes_closer(from, to, within)
+                    || disc.comes_closer(from, to, within);
+                assert!(
+                    !near || got.binary_search(&entry.id).is_ok(),
+                    "{sizes:?} {from:?} {to:?} {reach:?} {entry:?}"
+                );
+            }
+            // A segment of one point visits what a visit near the point does.
+            if from == to {
+                let mut near = Vec::new();
+                grid.visit_near(from, reach, |body| {
+                    near.push(body.id);
+                    ControlFlow::Continue(())
+                });
+                near.sort_unstable();
+                assert_eq!(got, near, "{sizes:?} {from:?} {reach:?}");
+            }
         }
-        // A segment of one point visits what a visit near the point does.
-        if from == to {
-            let mut near = Vec::new();
-            grid.visit_near(from, reach, |body| {
-                near.push(body.id);
-                ControlFlow::Continue(())
-            });
-            near.sort_unstable();
-            assert_eq!(got, near, "{from:?} {reach:?}");
-        }
+        // And few others: the 300 segments visit under a tenth of the bodies each, where the
+        // boxes round them hold a third.
+        assert!(visited < 300 * 60, "{sizes:?} {visited}");
     }
-    // And few others: the 300 segments visit under a tenth of the bodies each, where the boxes
-    // round them hold a third.
-    assert!(visited < 300 * 60, "{visited}");
+    // An end or a reach of 2³⁶ m, which no world holds, searches every body, and an end a bit
+    // short of it only those along its line: the 54 in the rows about `z` = 0 from the origin
+    // east.
+    let wide = Num::from_bits(1 << 60);
+    let past = Vec3::new(wide, Num::ZERO, Num::ZERO);
+    assert_eq!(along(&grid, Vec3::ZERO, past, Num::ZERO).0.len(), 600);
+    assert_eq!(along(&grid, Vec3::ZERO, Vec3::ZERO, wide).0.len(), 600);
+    let short = Vec3::new(wide - Num::EPSILON, Num::ZERO, Num::ZERO);
+    let (met, _) = along(&grid, Vec3::ZERO, short, Num::ZERO);
+    assert_eq!(met.len(), 54);
     // A visit that breaks reads no body after, and says so.
     let far = Num::from_int(70).unwrap();
     let ends = [

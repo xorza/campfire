@@ -8669,6 +8669,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   call. Why: an input a caller could derive wrongly is one the table would have to trust; a roll past its
   runway's end asked a release each tick, and each marked the runways changed; the three passes ask the same of a
   unit, and the helpers' one home is the walk they describe.
+- **Batch 92, the index's cost** (`sim/geometry/src/body_grid/mod.rs`, `docs/research/static-index.md`). Built:
+  after the A/B the batch asked for, run from two worktrees, a cell's side of the grid is a power of two, a
+  segment's spans are 64-bit, and a part that ends at an end of its segment takes no division. Why: the swap
+  made a query near a walker 36 % slower and a step's line test 133 %; the three bring them to 10 % and 73 %,
+  with the Collide stage a tenth faster than before the swap, and navigation.md's decision holds the trade.
 
 ## Declined
 

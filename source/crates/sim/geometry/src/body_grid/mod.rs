@@ -15,7 +15,9 @@ pub(crate) mod bench;
 /// radius of the least circle that holds it, and a query of a box visits, at each level that
 /// holds a body, the bodies of the cells it covers grown by that level's widest bound, so it meets
 /// every body that may reach into the box, each once, and few others; a wide body makes only its
-/// own level's cells wide. The base cell is twice the narrowest bound, a meter at least. A sort,
+/// own level's cells wide. The base cell is the power of two of raw units at or below twice the
+/// narrowest bound, a meter at least, so a cell's row and column are a shift, where a division
+/// was a quarter of a search of a walker's reach. A sort,
 /// not a grid over the map, as a map may be wide and its bodies few, as the broadphase finds its
 /// pairs. Its buffers stay between builds, so a build allocates nothing once they have grown, and
 /// costs `n log n`; a query finds the bodies of each row of cells it covers from where each row
@@ -104,15 +106,16 @@ impl<K: Copy, I: Copy + Into<u64>> BodyGrid<K, I> {
             .unwrap_or(Num::ZERO)
             .checked_mul_int(2)
             .expect("a body's bound is within 2,048 m");
-        self.levels = CellLevels::new(side.max(Num::ONE));
+        let side = side.max(Num::ONE).to_bits();
+        self.levels = CellLevels::new(Num::from_bits(1 << side.ilog2()));
         let levels = self.levels;
         self.order.clear();
         self.order
             .extend(self.placed.iter().enumerate().map(|(placed, entry)| {
                 let at = entry.body.position;
                 let level = levels.level(entry.body.shape.bound());
-                let (row, column) = (at.z.to_bits(), at.x.to_bits());
-                let (row, column) = (levels.index(level, row), levels.index(level, column));
+                let cells = LevelCells::of(levels, level, Num::ZERO);
+                let (row, column) = (cells.index(at.z.to_bits()), cells.index(at.x.to_bits()));
                 let cell = CellKey::new(0, level, row, column);
                 Order {
                     key: (u128::from(cell.to_bits()) << 64) | u128::from(entry.id.into()),
@@ -193,18 +196,24 @@ impl<K: Copy, I: Copy + Into<u64>> BodyGrid<K, I> {
         visit: impl FnMut(&Indexed<K, I>) -> ControlFlow<()>,
     ) -> Visited {
         let ends = [from, to].map(|end| [end.x.to_bits(), end.z.to_bits()]);
+        let reach = reach.to_bits().max(0);
+        // An end or a reach no place of a world is near would carry the spans' sums past a
+        // number: the search is then of every body, which is all such a segment may promise.
+        let wide = |bits: &i64| bits.unsigned_abs() >= LineSpans::WIDE.unsigned_abs();
+        if wide(&reach) || ends.iter().flatten().any(wide) {
+            let all = BoxSpans {
+                low: [i64::MIN; 2],
+                high: [i64::MAX; 2],
+            };
+            return self.visit_spans(&all, visit);
+        }
         // From the end of the lower `z`, so a row's part of the segment is found by one sign.
         let [low, high] = if ends[0][1] <= ends[1][1] {
             ends
         } else {
             [ends[1], ends[0]]
         };
-        let spans = LineSpans {
-            low,
-            high,
-            reach: reach.to_bits().max(0),
-        };
-        self.visit_spans(&spans, visit)
+        self.visit_spans(&LineSpans { low, high, reach }, visit)
     }
 
     /// Calls `visit` with each body of the cells `spans` covers at its level, each once, until
@@ -217,10 +226,7 @@ impl<K: Copy, I: Copy + Into<u64>> BodyGrid<K, I> {
         let mut cost = Visited::default();
         for (rows, &LevelWidest { level, widest }) in self.rows.layers().zip(&self.widest) {
             debug_assert_eq!(rows.layer(), level);
-            let at = LevelCells {
-                cell: self.levels.cell(level),
-                grow: widest.to_bits(),
-            };
+            let at = LevelCells::of(self.levels, level, widest);
             let covered = spans.rows(at);
             let run = rows.entries();
             // A span over more rows than the level has bodies costs less as one pass over them.
@@ -287,26 +293,34 @@ impl Visited {
     }
 }
 
-/// A level's cells as a search sees them: their side, and the widest bound of its bodies, by
-/// which a search grows, each in raw units.
+/// A level's cells as a search sees them: the power of two their side is, in raw units, and the
+/// widest bound of its bodies, by which a search grows, in raw units.
 #[derive(Debug, Clone, Copy)]
 struct LevelCells {
-    cell: i64,
+    shift: u32,
     grow: i64,
 }
 
 impl LevelCells {
-    /// The row or column that holds `bits` along its axis.
-    const fn index(self, bits: i64) -> i64 {
-        bits.div_euclid(self.cell)
+    /// The cells of `level` of `levels`, whose base is a power of two, with bodies as wide as
+    /// `widest`.
+    const fn of(levels: CellLevels, level: u8, widest: Num) -> Self {
+        let cell = levels.cell(level);
+        debug_assert!(cell.unsigned_abs().is_power_of_two());
+        Self {
+            shift: cell.trailing_zeros(),
+            grow: widest.to_bits(),
+        }
     }
 
-    /// The row or column that holds `bits` along its axis, those of the ends of what a number
-    /// holds for bits past them, where no body lies.
-    fn index_wide(self, bits: i128) -> i64 {
-        let ends = i128::from(i64::MIN)..=i128::from(i64::MAX);
-        let bits = bits.clamp(*ends.start(), *ends.end());
-        self.index(i64::try_from(bits).expect("clamped to what a number holds"))
+    /// The side of a cell.
+    const fn cell(self) -> i64 {
+        1 << self.shift
+    }
+
+    /// The row or column that holds `bits` along its axis: the floor of its division by a cell.
+    const fn index(self, bits: i64) -> i64 {
+        bits >> self.shift
     }
 }
 
@@ -343,7 +357,7 @@ impl Spans for BoxSpans {
 }
 
 /// A segment of the ground plane from `low` to `high`, `[x, z]` each, in raw units, `low` of the
-/// lower `z`, and how near it a body's disc counts.
+/// lower `z`, and how near it a body's disc counts: each below `WIDE`, so its sums fit a number.
 #[derive(Debug, Clone, Copy)]
 struct LineSpans {
     low: [i64; 2],
@@ -352,43 +366,58 @@ struct LineSpans {
 }
 
 impl LineSpans {
+    /// The bound of an end and of a reach: 2³⁶ m, 2¹⁶ times the world's. A gap is then below
+    /// 2⁶¹, with the widest bound a body has, and an end a gap and a cell off below 2⁶².
+    const WIDE: i64 = 1 << 60;
+
     /// How far from the segment a center of the level's bodies may lie: the reach and the widest
     /// bound.
-    fn gap(&self, at: LevelCells) -> i128 {
-        i128::from(self.reach) + i128::from(at.grow)
+    const fn gap(&self, at: LevelCells) -> i64 {
+        self.reach + at.grow
     }
 }
 
 impl Spans for LineSpans {
     fn rows(&self, at: LevelCells) -> RangeInclusive<i64> {
         let gap = self.gap(at);
-        let from = at.index_wide(i128::from(self.low[1]) - gap);
-        from..=at.index_wide(i128::from(self.high[1]) + gap)
+        at.index(self.low[1] - gap)..=at.index(self.high[1] + gap)
     }
 
     /// The columns of the centers within the gap of the part of the segment whose `z` lies
-    /// within the gap of `row`: a center of the row nearer the segment than the gap is that near
-    /// a point of this part, whose `x` lies between its ends', each rounded outward.
+    /// within the gap of `row`, one of its rows: a center of the row nearer the segment than the
+    /// gap is that near a point of this part, whose `x` lies between its ends', each rounded
+    /// outward.
     fn columns(&self, at: LevelCells, row: i64) -> RangeInclusive<i64> {
         let gap = self.gap(at);
-        let [x, z] = self.low.map(i128::from);
-        let [to_x, to_z] = self.high.map(i128::from);
+        let ([x, z], [to_x, to_z]) = (self.low, self.high);
         let (run, rise) = (to_x - x, to_z - z);
-        let cell = i128::from(at.cell);
-        let row = i128::from(row);
         // The part's ends along `z`, from the segment's lower end.
-        let from = (row * cell - gap).max(z) - z;
-        let to = ((row + 1) * cell + gap).min(to_z) - z;
+        let from = (row * at.cell() - gap).max(z) - z;
+        let to = ((row + 1) * at.cell() + gap).min(to_z) - z;
+        // How far along `x` the segment is `part` along `z`. A part that ends at an end of the
+        // segment, as each does of a segment within one row's reach, takes no division; the
+        // product of another may pass a number, and its quotient lies within the run.
+        let along = |part: i64, rounding: Rounding| {
+            if part == 0 {
+                0
+            } else if part == rise {
+                run
+            } else {
+                let product = i128::from(part) * i128::from(run);
+                i64::try_from(rounding.divide(product, i128::from(rise)))
+                    .expect("a part of the run lies within it")
+            }
+        };
         let (low, high) = if rise == 0 {
             (x.min(to_x), x.max(to_x))
         } else {
             let (near, far) = if run >= 0 { (from, to) } else { (to, from) };
             (
-                x + Rounding::Floor.divide(near * run, rise),
-                x + Rounding::Ceiling.divide(far * run, rise),
+                x + along(near, Rounding::Floor),
+                x + along(far, Rounding::Ceiling),
             )
         };
-        at.index_wide(low - gap)..=at.index_wide(high + gap)
+        at.index(low - gap)..=at.index(high + gap)
     }
 }
 
