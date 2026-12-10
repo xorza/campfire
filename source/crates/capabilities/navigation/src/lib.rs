@@ -27,6 +27,7 @@ use campfire_values::{EngineTag, PathId, TagProperties, UnitType};
 use crate::aside_depth::AsideDepth;
 use crate::body_index::BodyIndex;
 use crate::braked_step::BrakedStep;
+use crate::collisions::Collisions;
 use crate::crowd_book::CrowdBook;
 use crate::crowd_costs::CrowdCosts;
 use crate::fliers::Fliers;
@@ -41,6 +42,7 @@ use crate::room_making::RoomMaking;
 use crate::route_budget::RouteBudget;
 use crate::route_planner::{Scan, Walkable};
 use crate::static_tracking::StaticTracking;
+use crate::steerings::Steerings;
 use crate::terrain::WallGrid;
 use crate::wings::Wings;
 
@@ -54,6 +56,7 @@ mod body_index;
 mod braked_step;
 mod broadphase;
 mod collider;
+mod collisions;
 mod crossing;
 mod crowd_book;
 mod crowd_costs;
@@ -101,6 +104,7 @@ mod stalled_walkers;
 mod static_bodies;
 mod static_tracking;
 mod steering;
+mod steerings;
 mod terrain;
 mod unit_navigation_data;
 mod unparted_pairs;
@@ -331,10 +335,10 @@ impl Module for Navigation {
             NavigationSystems::Move,
             (
                 Walking::forget_dead,
-                Walking::price_crowds,
+                Steerings::price_crowds,
                 Routing::route_units,
                 Routing::plan_routes,
-                Walking::steer::<ServerForm>,
+                Steerings::steer::<ServerForm>,
                 Walking::move_units,
                 Wings::fly,
                 ForcedMoves::force_units,
@@ -342,10 +346,10 @@ impl Module for Navigation {
                 .chain(),
             (
                 Walking::forget_dead,
-                Walking::price_crowds,
+                Steerings::price_crowds,
                 Routing::route_units,
                 Routing::plan_routes,
-                Walking::steer::<ClientForm>,
+                Steerings::steer::<ClientForm>,
                 Walking::move_units,
                 Wings::fly,
                 ForcedMoves::force_units,
@@ -356,7 +360,7 @@ impl Module for Navigation {
             NavigationSystems::Collide,
             (
                 StaticTracking::track_static_bodies,
-                Walking::collide,
+                Collisions::collide,
                 Walking::keep_in_bounds,
                 UnitGrid::before_reading(Fliers::find_ground),
                 Fliers::fly,

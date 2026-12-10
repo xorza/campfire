@@ -7094,26 +7094,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 96: Files by job, the sortie's step as a function
-
-Area: Navigation, vision, areas and airfields. Removes: R8, R9.
-
-Files: `capabilities/navigation/src/{walking.rs,steerings.rs,collisions.rs,lib.rs}`,
-`capabilities/navigation/src/route_planner/{mod.rs,scans.rs,yield_place.rs}`,
-`capabilities/airfields/src/{sortie.rs,sorties.rs}`, `capabilities/airfields/src/sortie/tests.rs`
-Needs: Batch 93 (A route budget every spender holds); Batch 94 (Collision pairs of a walker and another)
-Last, as it moves the code the batches before it change.
-- [ ] `capabilities/navigation/src/walking.rs`, 985 lines; `capabilities/navigation/src/route_planner/mod.rs`, 856.
-  One file holds pricing, steering, the step, collision and the bounds; the other the A*, three scans, the flood
-  of a step aside and smoothing. Target: the files of LAYOUT. Test: none new, a move.
-- [ ] `capabilities/airfields/src/sorties.rs:205-505`. `Sorties::step` is 300 lines that rehome, strand and step
-  fifteen states, tested only through whole matches; no test names a state. Target: `SortieInputs`, `Home`,
-  `SortieStep`, `Sortie::next`. Test: a table in `capabilities/airfields/src/sortie/tests.rs`, a row a transition:
-  `Parked` with an order gives `Waiting`; `Waiting` with `runway_free` gives `ToPrep`, `RunwayAsk::Take` and a
-  `Taxi` to `prep` at the taxi step, and without it stays; `Pause { until: 5 }` stays at tick 4 and gives `Roll` at
-  5, and stays with no `move_step`; `Roll` not moving gives `FLYING` and `RunwayAsk::Release`; `Home` with
-  `Home::Gone` gives `Stranded { at }`; `Flying`, empty, with a field gives `Home` and `route_to` its approach.
-
 ## Batch 97: Every capability reports its dropped orders
 
 Area: Production, progression and orders. Removes: R4.
@@ -8682,6 +8662,13 @@ Moves and renames alone, last so no other batch edits a file that moves.
   edge marks its points `Connected`, and a later walk ends beside one; `room_near` takes the flood out of the
   column's cell while it searches. Why: a `Room` point that outlives its walk would be walked again by the next
   ask, where its end is already known, and `room` reads the column the flood is kept in.
+- **Batch 96, the sortie's inputs and the walkers' helpers** (`capabilities/airfields/src/sortie/mod.rs`,
+  `capabilities/navigation/src/walking.rs`). Built: `SortieInputs` holds no `idled` nor `idle_since`, which
+  `Sortie::next` derives from its state, its spec and the tick; a `RunwayAsk::Release` writes the runways only
+  where the unit holds one; `Walking` keeps `walks`, `held`, `firm` and `way`, which `Steerings` and `Collisions`
+  call. Why: an input a caller could derive wrongly is one the table would have to trust; a roll past its
+  runway's end asked a release each tick, and each marked the runways changed; the three passes ask the same of a
+  unit, and the helpers' one home is the walk they describe.
 
 ## Declined
 
