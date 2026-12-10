@@ -1,0 +1,14 @@
+//! The stages that give the types their actions, their weapons and their rules.
+
+pub(crate) mod combat_import;
+pub(crate) mod contain_import;
+pub(super) mod energy_import;
+pub(crate) mod panel_import;
+pub(crate) mod production_cx;
+pub(crate) mod production_import;
+pub(super) mod propaganda_import;
+pub(crate) mod science_import;
+pub(crate) mod skirmish_start;
+pub(crate) mod supply_import;
+pub(crate) mod upgrade_import;
+pub(crate) mod veterancy_import;

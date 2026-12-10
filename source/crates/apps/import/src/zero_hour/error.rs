@@ -20,7 +20,7 @@ use crate::zero_hour::format::ini::error::{IniError, MoneyError};
 use crate::zero_hour::format::map::error::MapReadError;
 use crate::zero_hour::format::w3d::error::W3dError;
 use crate::zero_hour::format::w3d::w3d_mesh::shader::{DestBlend, DetailColor, SrcBlend};
-use crate::zero_hour::mode_modifiers::ModifierClash;
+use crate::zero_hour::modifiers::mode_modifiers::ModifierClash;
 
 /// Why a Zero Hour install does not import: a file of it does not read, it is not one the importer
 /// reads, or the package does not write.

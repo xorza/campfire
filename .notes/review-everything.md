@@ -6997,24 +6997,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 125: The directory says the order of work
-
-Area: The importer's conversion. Removes: R9.
-
-Files: every file of `apps/import/src/zero_hour/` beside `format/`, moved; `docs/design/` where a link names one
-Needs: Batch 74 (A name is claimed once); Batch 119 (Types that state what the code knows); Batch 120 (The written files are named, held and kept by one owner each)
-Moves and renames alone, last so no other batch edits a file that moves.
-- [ ] `apps/import/src/zero_hour/model_writer.rs`, 1,173 lines. `ModelWriter` writes nothing and holds the
-  model cache, unit looks, variation looks, object looks, bones, fire points, carried models and draw keys;
-  `WrittenModel` is a model not written. Target: `unit_looks.rs`, `variation_look.rs` and `model_rest.rs` of `looks`;
-  `ModelWriter` becomes `UnitLooks`, `WrittenModel` becomes `LookModel`.
-- [ ] `apps/import/src/zero_hour/game_write/mod.rs`, 940 lines, and
-  `apps/import/src/zero_hour/production_import/mod.rs`, 875 lines. The first holds the stage order, the texture
-  conversion and the panel and effect writes; the second buttons, powers, researches and the walk. Target:
-  `game_write` of `write` with the order alone, and `texture_write.rs`; `buttons.rs`, `powers.rs`, `researches.rs`.
-- [ ] `apps/import/src/zero_hour/`. 85 entries lie in one directory beside `format/`, 13 of them one-enum cause
-  files. Target: the directories of LAYOUT; each link of a design document to a moved file follows.
-
 ## Changed
 
 - **Batch 1, the state hash's lookups** (`sim/sim/src/state_registry/mod.rs`). Built: one walk of the index a hash,
@@ -8035,6 +8017,19 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 124, the panel's files** (`apps/client/src/command_panel/`). Built: `Making` is `Makes`, and the tests
   stay in `command_panel/tests.rs`. Why: the type is visible past its file now, and the importer declares a
   `Making`; each of the nine tests plays the panel's systems over the three files.
+- **Batch 125, the looks' import** (`apps/import/src/zero_hour/looks/looks_import.rs`). Built: `ModelWriter` is
+  `LooksImport` and `WrittenModel` is `NamedModel`, in one file moved whole; no `variation_look.rs` and no
+  `model_rest.rs`. Why: the client declares `UnitLooks` and `LookModel`, and a type's name has one meaning in the
+  workspace; the twenty methods share the import's one `&mut self`, a file holds all its type's impls, and a
+  split by new types is no move, which the issue log now holds.
+- **Batch 125, the importer's directories** (`apps/import/src/zero_hour/`). Built: `archive_path.rs` stays at the
+  root beside `error.rs`; `modifiers/` is new, of `mode_modifiers` and `imported_modifier`; `game_version`,
+  `art_paths` and `game_path` are modules of `install`; `variation_import` and `game_time` are in `rules/`;
+  `mover_import`, `second_life_import`, `carried_look`, `airfield_bones`, `model_bones` and `area_write` in
+  `types/`; `panel_import` in `stages/`. Why: the cycle rule reads the directories as sibling modules, and as
+  drawn all ten were one cycle: the error names an archive path and a modifier clash, the rules read a
+  variation, a type holds its mover, its second life and its bones, production reads the panel's buttons and the
+  effects read a weapon's shot; an `install` in an `install/` is Clippy's `module_inception`.
 
 ## Declined
 
@@ -8077,6 +8072,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   to 14 s. A restart and an abort of one match are two ends of it, which one test would play one after the other
   from another tick and hash; a second join into one match is a join to a match a spectator watches, whose pinned
   frames are another world's; and the dead hero's test runs one case, of asserts the 1v1 does not make.
+- **Batch 125, `texture_write.rs`, `buttons.rs`, `powers.rs` and `researches.rs`**
+  (`apps/import/src/zero_hour/write/game_write/mod.rs`, `stages/production_import/mod.rs`). `GameWrite` and
+  `ProductionImport` are each one type whose methods share its borrows, and a file holds all its type's impls:
+  the four files need new types, which the proposal declares none of and a batch of moves alone does not design.
+  The issue log holds the three long files.
 
 ## Decisions
 

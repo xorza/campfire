@@ -3,7 +3,7 @@
 use campfire_combat::BonusData;
 use campfire_common::DeclaredName;
 
-use crate::zero_hour::rules_names::RulesNames;
+use crate::zero_hour::rules::rules_names::RulesNames;
 
 /// `name`, a name a package declares.
 pub(crate) fn declared(name: &str) -> DeclaredName {

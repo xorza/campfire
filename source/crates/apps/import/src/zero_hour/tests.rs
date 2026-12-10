@@ -52,15 +52,6 @@ use campfire_values::{
 
 use super::*;
 use crate::texture::samples::ktx2;
-use crate::zero_hour::animation_drop_cause::AnimationDropCause;
-use crate::zero_hour::animation_import::ConvertedAnimation;
-use crate::zero_hour::bone_drop_cause::BoneDropCause;
-use crate::zero_hour::button_drop_cause::ButtonDropCause;
-use crate::zero_hour::carried_look::{CarriedLook, CarriedParts};
-use crate::zero_hour::combat_import::CombatImport;
-use crate::zero_hour::contain_import::ContainImport;
-use crate::zero_hour::dropped::Dropped;
-use crate::zero_hour::dropped_states::DroppedStates;
 use crate::zero_hour::error::{NameClash, NameError, NameSpace, VersionDifference};
 use crate::zero_hour::format::big::big_archive::samples::big;
 use crate::zero_hour::format::csf::string_table::StringTable;
@@ -79,32 +70,41 @@ use crate::zero_hour::format::ini::upgrade_ini::samples::UPGRADES;
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::format::map::map_file::ZeroHourMap;
 use crate::zero_hour::format::map::map_file::samples::map;
-use crate::zero_hour::import_names::ImportNames;
 use crate::zero_hour::install::samples::{FixtureInstall, fixture, packed_map};
-use crate::zero_hour::look_flags::FlagCondition;
-use crate::zero_hour::look_flags::LookFlags;
-use crate::zero_hour::map_import::{MapImport, MapSources};
-use crate::zero_hour::map_roads::MapRoads;
-use crate::zero_hour::model_assets::ModelAssets;
-use crate::zero_hour::model_bones::ModelBones;
-use crate::zero_hour::model_import::{Converted, ModelImport};
-use crate::zero_hour::model_writer::ModelWriter;
-use crate::zero_hour::object_flight::samples::shell_projectile;
-use crate::zero_hour::production_cx::ProductionCx;
-use crate::zero_hour::production_import::ProductionImport;
-use crate::zero_hour::rules_names::RulesNames;
+use crate::zero_hour::looks::animation_import::ConvertedAnimation;
+use crate::zero_hour::looks::look_flags::FlagCondition;
+use crate::zero_hour::looks::look_flags::LookFlags;
+use crate::zero_hour::looks::looks_import::LooksImport;
+use crate::zero_hour::looks::model_assets::ModelAssets;
+use crate::zero_hour::looks::model_import::{Converted, ModelImport};
+use crate::zero_hour::looks::object_flight::samples::shell_projectile;
+use crate::zero_hour::loss::animation_drop_cause::AnimationDropCause;
+use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
+use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
+use crate::zero_hour::loss::dropped::Dropped;
+use crate::zero_hour::loss::dropped_states::DroppedStates;
+use crate::zero_hour::loss::skipped_model::SkipReason;
+use crate::zero_hour::loss::skipped_model::SkippedModel;
+use crate::zero_hour::loss::state_drop_cause::StateDropCause;
+use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
+use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
+use crate::zero_hour::map::map_import::{MapImport, MapSources};
+use crate::zero_hour::map::map_roads::MapRoads;
+use crate::zero_hour::map::terrain_atlas::PackageTexture;
+use crate::zero_hour::rules::rules_names::RulesNames;
+use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::samples::{declared, every_rate};
-use crate::zero_hour::skipped_model::SkipReason;
-use crate::zero_hour::skipped_model::SkippedModel;
-use crate::zero_hour::skirmish_start::SkirmishStart;
-use crate::zero_hour::state_drop_cause::StateDropCause;
-use crate::zero_hour::stores::Stores;
-use crate::zero_hour::terrain_atlas::PackageTexture;
-use crate::zero_hour::type_name::TypeName;
-use crate::zero_hour::upgrade_drop_cause::UpgradeDropCause;
-use crate::zero_hour::upgrade_import::{UpgradeImport, UpgradeSources};
-use crate::zero_hour::veterancy_import::VeterancyImport;
-use crate::zero_hour::weapon_drop_cause::WeaponDropCause;
+use crate::zero_hour::stages::combat_import::CombatImport;
+use crate::zero_hour::stages::contain_import::ContainImport;
+use crate::zero_hour::stages::production_cx::ProductionCx;
+use crate::zero_hour::stages::production_import::ProductionImport;
+use crate::zero_hour::stages::skirmish_start::SkirmishStart;
+use crate::zero_hour::stages::upgrade_import::{UpgradeImport, UpgradeSources};
+use crate::zero_hour::stages::veterancy_import::VeterancyImport;
+use crate::zero_hour::types::carried_look::{CarriedLook, CarriedParts};
+use crate::zero_hour::types::import_names::ImportNames;
+use crate::zero_hour::types::model_bones::ModelBones;
+use crate::zero_hour::types::stores::Stores;
 
 /// The fixture install's version, as its archives hold their bytes now.
 fn version_of(test_dir: &TestDir) -> &'static [GameVersion] {
@@ -1812,7 +1812,7 @@ fn a_types_bones_stand_as_its_first_variations_first_animation_places_them() {
     } = FixtureInstall::new();
     let rules = ZeroHourRules::read(&install).unwrap();
     let mut stores = Stores::default();
-    let mut models = ModelWriter::new(ModelAssets::new(&install), &mut stores);
+    let mut models = LooksImport::new(ModelAssets::new(&install), &mut stores);
     let flags = LookFlags::of(&rules.game_data, &rules.names, &rules.objects).unwrap();
     models
         .units(&rules, &mut ImportNames::default(), &flags)
@@ -1869,7 +1869,7 @@ fn a_fault_of_one_objects_look_or_bones_drops_that_part_alone() {
     } = FixtureInstall::new();
     let rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
     let mut stores = Stores::default();
-    let mut models = ModelWriter::new(ModelAssets::new(&install), &mut stores);
+    let mut models = LooksImport::new(ModelAssets::new(&install), &mut stores);
     let flags = LookFlags::of(&rules.game_data, &rules.names, &rules.objects).unwrap();
     let looks = models
         .units(&rules, &mut ImportNames::default(), &flags)
@@ -1977,7 +1977,7 @@ End
                 ContainInsideSourceObject = Yes\n  End\nEnd\n";
     rules.creation_lists.read(list.as_bytes()).unwrap();
     let mut stores = Stores::default();
-    let mut models = ModelWriter::new(ModelAssets::new(&install), &mut stores);
+    let mut models = LooksImport::new(ModelAssets::new(&install), &mut stores);
     let flags = LookFlags::of(&rules.game_data, &rules.names, &rules.objects).unwrap();
     let looks = models
         .units(&rules, &mut ImportNames::default(), &flags)

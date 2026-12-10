@@ -15,6 +15,10 @@ use crate::zero_hour::format::big::big_archive::BigArchive;
 use crate::zero_hour::format::big::error::BigReadError;
 use crate::zero_hour::format::ini::error::IniError;
 
+pub(crate) mod art_paths;
+pub(crate) mod game_path;
+pub(crate) mod game_version;
+
 /// A Zero Hour install as the game reads it: every `.big` archive under its directory, its
 /// subdirectories' included, in the case-insensitive order of their paths, and each file's path in
 /// the first archive that holds it, as `loadBigFilesFromDirectory` loads them with `overwrite` off
@@ -348,7 +352,6 @@ pub(crate) mod samples {
     use campfire_store::internals::TestDir;
 
     use crate::texture::samples::textures;
-    use crate::zero_hour::animation_import::samples::animation_files;
     use crate::zero_hour::format::big::big_archive::samples::big;
     use crate::zero_hour::format::csf::string_table::samples::strings;
     use crate::zero_hour::format::ini::ai_data_ini::samples::AI_DATA;
@@ -368,7 +371,8 @@ pub(crate) mod samples {
     use crate::zero_hour::format::map::map_file::samples::map;
     use crate::zero_hour::format::ref_pack::samples::literal;
     use crate::zero_hour::install::Install;
-    use crate::zero_hour::model_import::samples::{nothing_drawn, rock, tank};
+    use crate::zero_hour::looks::animation_import::samples::animation_files;
+    use crate::zero_hour::looks::model_import::samples::{nothing_drawn, rock, tank};
 
     /// The fixture's terrain types: the fixture map's `Sand`, whose texture the install holds,
     /// and its `Grass`, whose texture it lacks.
