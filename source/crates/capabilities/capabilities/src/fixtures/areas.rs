@@ -4,7 +4,7 @@ use campfire_common::{Tick, Ticks};
 use campfire_declarations::ById;
 use campfire_declarations::internals::BookLoad;
 use campfire_deliveries::Delivering;
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use campfire_names::Filter;
 use campfire_sim::IdAllocator;
 use campfire_values::{ActionId, Rank, RelationSet, UnitType};
@@ -21,7 +21,7 @@ pub trait AreasFixtures {
 impl AreasFixtures for Areas {
     fn standing(world: &mut World, unit_type: UnitType, radius: Num) -> Area {
         let spec = AreaSpec {
-            radius,
+            radius: Distance::new(radius).expect("a test's radius from 0"),
             delay: Ticks::new(0),
             duration: Ticks::new(1),
             affects: Filter::of_release_relations(RelationSet::All),

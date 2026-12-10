@@ -7,7 +7,7 @@ use campfire_actions::{ActionData, ActionKeys, ActionTarget, Targeting};
 use campfire_areas::{AreaData, AreaDeliveryData, AreaInsideData, Areas};
 use campfire_common::DeclaredName;
 use campfire_geometry::internals::KernelScene;
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_measure::{Kind, Scale};
 use campfire_script::ScriptLimits;
 use campfire_sim::{Capability, SimWorld, StableId};
@@ -102,7 +102,7 @@ impl Casts {
                     &UnitTypeCore::default(),
                 );
                 let area = AreaData {
-                    radius: Num::int(2),
+                    radius: Distance::new(Num::int(2)).expect("2 m"),
                     delay_ms: 0,
                     duration_ms: 3000,
                     affects: Some(FilterData::parse("enemies").unwrap()),

@@ -112,7 +112,7 @@ impl Yard {
         MapBook::amend(game, |_, map| map.bounds = bounds);
         let walker = Walker {
             layer: Layer::FIRST,
-            radius: Num::HALF,
+            radius: Distance::new(Num::HALF).unwrap(),
         };
         let grid = Grid::new(Num::ONE, bounds).unwrap();
         Navigation::load_walls(game, &rules.walls);
@@ -292,7 +292,7 @@ fn a_completed_site_frees_its_units_out_of_its_exit_in_their_order() {
         // A grunt walks as the grid's walker of half a meter, so its spawn finds its cell.
         let walker = Walker {
             layer: Layer::FIRST,
-            radius: Num::HALF,
+            radius: Distance::new(Num::HALF).unwrap(),
         };
         Shop::give(&mut game, shop.grunt, walker);
         let builder = yard.builder(&mut game, halves(-20, 0), Team::new(0), 0);

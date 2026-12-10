@@ -124,7 +124,7 @@ impl RoomMaking {
                 let over = overlapping(index, standing, walker_pos.get(), body)
                     .expect("a body of the batch overlaps the walker");
                 over.shape
-                    .push_out(over.position, walker_pos.get(), kind.radius)
+                    .push_out(over.position, walker_pos.get(), kind.radius.get())
                     .expect("the body overlaps the walker, so it pushes the walker out")
             };
             NavigationEffect::put(world, walker, place, now);

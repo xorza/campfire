@@ -23,7 +23,7 @@ use campfire_interaction::{
     Boarding, EnterActionData, EnterSpec, FirePoint, FireSpec, HeldFrom, Interaction, Rider,
     RiderCount, RiderPayload, RiderSize, Riders, Riding, UseSlot, Using,
 };
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_names::{Filter, Filters};
 use campfire_navigation::{
     FlightData, Gait, Navigation, Progress, RoutePlanner, UnitNavigationData, Walker,
@@ -585,7 +585,7 @@ fn grid(game: &mut Match, rides: Rides) {
     let bounds = Bounds::new([Num::int(-12); 2], [Num::int(12); 2]).unwrap();
     let walker = Walker {
         layer: Layer::FIRST,
-        radius: Num::HALF,
+        radius: Distance::new(Num::HALF).unwrap(),
     };
     MapBook::amend(game, |_, map| map.bounds = bounds);
     Navigation::load_pathing(game, Grid::new(Num::ONE, bounds).unwrap(), [walker]);
@@ -1518,7 +1518,7 @@ fn a_flier_over_a_static_body_lands_where_zero_hours_transport_lands() {
             unit_type,
             Walker {
                 layer,
-                radius: Num::HALF,
+                radius: Distance::new(Num::HALF).unwrap(),
             },
         );
     }
@@ -1526,7 +1526,7 @@ fn a_flier_over_a_static_body_lands_where_zero_hours_transport_lands() {
     let bounds = Bounds::new([Num::int(-12); 2], [Num::int(12); 2]).unwrap();
     let kinds = [Layer::FIRST, air].map(|layer| Walker {
         layer,
-        radius: Num::HALF,
+        radius: Distance::new(Num::HALF).unwrap(),
     });
     Navigation::load_pathing(&mut game, Grid::new(Num::ONE, bounds).unwrap(), kinds);
     Spawn::of(rides.bunker, (0, 0, 0))

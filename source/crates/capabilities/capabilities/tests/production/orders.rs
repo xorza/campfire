@@ -127,7 +127,7 @@ fn a_trained_unit_spawns_on_its_rally_points_side_of_its_producer_and_goes_there
     let bounds = Bounds::new([Num::int(-10); 2], [Num::int(10); 2]).unwrap();
     let walker = Walker {
         layer: Layer::FIRST,
-        radius: Num::HALF,
+        radius: Distance::new(Num::HALF).unwrap(),
     };
     MapBook::amend(&mut game, |_, map| map.bounds = bounds);
     Navigation::load_pathing(&mut game, Grid::new(Num::ONE, bounds).unwrap(), [walker]);
@@ -333,7 +333,7 @@ fn a_trained_unit_leaves_through_its_team_at_once_and_reaches_its_crowded_rally_
         let bounds = Bounds::new([Num::int(-12); 2], [Num::int(12); 2]).unwrap();
         let walker = Walker {
             layer: Layer::FIRST,
-            radius: Num::HALF,
+            radius: Distance::new(Num::HALF).unwrap(),
         };
         MapBook::amend(&mut game, |_, map| map.bounds = bounds);
         Navigation::load_pathing(&mut game, Grid::new(Num::ONE, bounds).unwrap(), [walker]);

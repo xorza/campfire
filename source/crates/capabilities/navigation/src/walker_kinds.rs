@@ -59,7 +59,7 @@ impl<'a> IntoIterator for &'a WalkerKinds {
 
 #[cfg(test)]
 mod tests {
-    use campfire_math::Num;
+    use campfire_math::{Distance, Num};
     use campfire_units::Layer;
 
     use super::*;
@@ -68,7 +68,7 @@ mod tests {
     fn kinds_hold_each_walker_once_by_layer_then_radius() {
         let walker = |layer, radius| Walker {
             layer: Layer::new(layer),
-            radius: Num::int(radius),
+            radius: Distance::new(Num::int(radius)).unwrap(),
         };
         let kinds = WalkerKinds::from([walker(1, 2), walker(0, 3), walker(0, 1), walker(0, 3)]);
         let held: Vec<Walker> = kinds.iter().copied().collect();

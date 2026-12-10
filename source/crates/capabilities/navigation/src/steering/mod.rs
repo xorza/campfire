@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::ops::{ControlFlow, Range};
 
 use campfire_geometry::{BodyGrid, Indexed, Placed};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_sim::StableId;
 use campfire_units::Layer;
 use campfire_values::Team;
@@ -116,7 +116,7 @@ pub(crate) struct Aside {
     pub(crate) to: Vec3,
     pub(crate) depth: AsideDepth,
     pub(crate) passage: Range<u32>,
-    pub(crate) radius: Num,
+    pub(crate) radius: Distance,
 }
 
 /// What a unit that steps aside makes of the idle friends near it: places it may pass through
@@ -280,11 +280,11 @@ impl Steering {
         let left = Vec3::new(-forward.z, Num::ZERO, forward.x);
         let standing = &self.standing;
         let idle = &self.idle;
-        standing.near(walker.layer, at, stretch + walker.radius, |body| {
+        standing.near(walker.layer, at, stretch + walker.radius.get(), |body| {
             if steered.into == Some(body.id) {
                 return;
             }
-            let clear = walker.radius + body.shape.bound();
+            let clear = walker.radius.get() + body.shape.bound();
             // One that arrived at the walker's goal is of the crowd there, which the walker
             // stops against (04-capabilities/navigation.md, A crowded goal ends the walk).
             let moved = movable(idle, self.moves, steered.moved_by(), body.id)
@@ -338,7 +338,7 @@ impl Steering {
         let idle = &self.idle;
         let off = at.ground_offset(goal).length_squared_bits();
         let mut packed = false;
-        standing.near(walker.layer, at, walker.radius + step, |body| {
+        standing.near(walker.layer, at, walker.radius.get() + step, |body| {
             if steered.into == Some(body.id) {
                 return;
             }
@@ -347,7 +347,7 @@ impl Steering {
                 .is_ok_and(|place| idle[place].team == team && idle[place].arrived == Some(goal));
             let touches = body
                 .position
-                .within_ground(at, walker.radius + body.shape.bound() + step);
+                .within_ground(at, walker.radius.get() + body.shape.bound() + step);
             packed |=
                 crowd && touches && body.position.ground_offset(goal).length_squared_bits() < off;
         });
@@ -370,7 +370,7 @@ impl Steering {
             ..
         } = steered;
         let standing = &self.standing;
-        let own = walker.radius + step;
+        let own = walker.radius.get() + step;
         let mut crowded = false;
         standing.near(walker.layer, at, own + self.widest, |body| {
             if into == Some(body.id) {
@@ -452,7 +452,7 @@ impl Steering {
         // The window's centers lie up to its half and half a cell from `at` along each axis, and
         // a body blocks one it comes closer to than the two radii.
         let half_cell = grid.cell() / 2;
-        let near = reach + half_cell + walker.radius;
+        let near = reach + half_cell + walker.radius.get();
         standing.near(walker.layer, at, near, |body| {
             if blocks(body) {
                 self.blockers.push(*body);
@@ -463,26 +463,27 @@ impl Steering {
             // meets it head on steps aside, which its brake sees (04-capabilities/navigation.md, A
             // head-on block steps the lower priority aside).
             let gatherers = &self.gatherers;
-            self.walking.visit_near(at, walker.radius + step, |other| {
-                let reach = walker.radius + other.body.shape.bound();
-                let touching = other.body.position.within_ground(at, reach + step);
-                let passes = gathering && gatherers.binary_search(&other.id).is_ok();
-                if other.id == id
-                    || into == Some(other.id)
-                    || !touching
-                    || other.key != walker.layer
-                    || passes
-                {
-                    return ControlFlow::Continue(());
-                }
-                self.blockers.push(IndexedBody {
-                    id: other.id,
-                    position: other.body.position,
-                    shape: other.body.shape,
-                    layer: other.key,
+            self.walking
+                .visit_near(at, walker.radius.get() + step, |other| {
+                    let reach = walker.radius.get() + other.body.shape.bound();
+                    let touching = other.body.position.within_ground(at, reach + step);
+                    let passes = gathering && gatherers.binary_search(&other.id).is_ok();
+                    if other.id == id
+                        || into == Some(other.id)
+                        || !touching
+                        || other.key != walker.layer
+                        || passes
+                    {
+                        return ControlFlow::Continue(());
+                    }
+                    self.blockers.push(IndexedBody {
+                        id: other.id,
+                        position: other.body.position,
+                        shape: other.body.shape,
+                        layer: other.key,
+                    });
+                    ControlFlow::Continue(())
                 });
-                ControlFlow::Continue(())
-            });
         }
         let walkable = Walkable {
             clearance,

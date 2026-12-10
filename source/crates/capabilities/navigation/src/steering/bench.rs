@@ -1,7 +1,7 @@
 use std::hint::black_box;
 
 use campfire_geometry::internals::{Density, KernelScene};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_measure::{INPUTS, Kind, Scale};
 use campfire_sim::IdAllocator;
 use campfire_units::Layer;
@@ -45,7 +45,7 @@ pub(crate) fn steering(c: &mut Criterion) {
         .collect();
     let walker = Walker {
         layer: Layer::FIRST,
-        radius: Num::HALF,
+        radius: Distance::new(Num::HALF).expect("a bench's radius"),
     };
     let cells = scene_cells(span);
     let mut grid = PathingGrid::new(cells, WalkerKinds::from([walker]), &WallGrid::default());

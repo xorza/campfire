@@ -12,7 +12,7 @@ use campfire_codec::Binary;
 use campfire_common::{DeclaredName, Tick, Ticks};
 use campfire_declarations::Role;
 use campfire_deliveries::{Deliveries, Delivering};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_names::Filter;
 use campfire_production::Production;
 use campfire_projectiles::Projectiles;
@@ -66,7 +66,7 @@ fn an_area_is_state_and_restores() {
         let data = UnitTypeCore::default();
         let field = Units::load_type(game, TypeScope::Mode, "field", &data);
         let area = AreaData {
-            radius: Num::int(2),
+            radius: Distance::new(Num::int(2)).unwrap(),
             delay_ms: 0,
             duration_ms: 0,
             affects: None,
@@ -175,7 +175,7 @@ fn an_area_and_an_aura_hold_on_the_same_units_of_each_relation_and_life() {
         enemies: Some(name("marked")),
     };
     let area = AreaData {
-        radius: Num::int(2),
+        radius: Distance::new(Num::int(2)).unwrap(),
         delay_ms: 0,
         duration_ms: 0,
         affects: None,
@@ -268,7 +268,7 @@ fn an_area_reaches_the_bodies_within_its_radius_once_at_its_delay_and_ends() {
             &UnitTypeCore::default(),
         );
         let data = AreaData {
-            radius: Num::int(2),
+            radius: Distance::new(Num::int(2)).unwrap(),
             delay_ms,
             duration_ms: 0,
             affects: None,
@@ -411,7 +411,7 @@ fn an_area_holds_its_inside_modifiers_by_attitude_and_hits_what_its_filter_selec
     // Radius 2 and 100 ms, 3 ticks at 30 a second; it hits only enemy grunts, and holds a
     // modifier of its own on its caster, its caster's allies and its enemies.
     let data = AreaData {
-        radius: Num::int(2),
+        radius: Distance::new(Num::int(2)).unwrap(),
         delay_ms: 0,
         duration_ms: 100,
         affects: Some(FilterData::parse("enemies:grunt").unwrap()),

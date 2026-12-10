@@ -1,10 +1,9 @@
 use campfire_common::DeclaredName;
 use campfire_declarations::{Section, SectionTable};
-use campfire_math::Num;
+use campfire_math::Distance;
 use campfire_script::{ApiVersion, Status};
 use campfire_script::{DataSection, DataTable};
 use campfire_values::FilterData;
-use serde::de::Error;
 use serde::{Deserialize, Deserializer};
 
 /// A unit type's `area` section, which makes its units areas: they reach the units `affects`
@@ -13,7 +12,7 @@ use serde::{Deserialize, Deserializer};
 /// meanwhile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AreaData {
-    pub radius: Num,
+    pub radius: Distance,
     pub delay_ms: u64,
     pub duration_ms: u64,
     pub affects: Option<FilterData>,
@@ -40,13 +39,13 @@ impl AreaInsideData {
     }
 }
 
-/// Data is untrusted, so a negative radius fails to read.
+/// Data is untrusted, so a negative radius fails to read, by its type.
 impl<'de> Deserialize<'de> for AreaData {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Debug, Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Fields {
-            radius: Num,
+            radius: Distance,
             #[serde(default)]
             delay_ms: u64,
             #[serde(default)]
@@ -56,9 +55,6 @@ impl<'de> Deserialize<'de> for AreaData {
             inside: AreaInsideData,
         }
         let fields = Fields::deserialize(deserializer)?;
-        if fields.radius < Num::ZERO {
-            return Err(D::Error::custom("an area's radius is not negative"));
-        }
         Ok(Self {
             radius: fields.radius,
             delay_ms: fields.delay_ms,
@@ -95,7 +91,7 @@ mod tests {
         assert_eq!(
             read("radius = 0").unwrap(),
             AreaData {
-                radius: Num::ZERO,
+                radius: Distance::ZERO,
                 delay_ms: 0,
                 duration_ms: 0,
                 affects: None,
@@ -105,8 +101,8 @@ mod tests {
         for refused in ["radius = -1", "radius = \"-0.5\""] {
             let message = read(refused).unwrap_err().message().to_owned();
             assert!(
-                message.starts_with("an area's radius is not negative"),
-                "{refused}"
+                message.starts_with("a distance is a number from 0"),
+                "{refused}: {message}"
             );
         }
     }

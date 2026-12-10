@@ -1,4 +1,5 @@
 use campfire_geometry::{Bounds, Polygon, Radius, Shape};
+use campfire_math::Distance;
 use campfire_sim::IdAllocator;
 use campfire_units::{Layer, Wall};
 
@@ -7,7 +8,7 @@ use super::*;
 fn ground(radius: Num) -> Walker {
     Walker {
         layer: Layer::FIRST,
-        radius,
+        radius: Distance::new(radius).unwrap(),
     }
 }
 
@@ -15,7 +16,7 @@ fn ground(radius: Num) -> Walker {
 fn air() -> Walker {
     Walker {
         layer: Layer::new(1),
-        radius: Num::ONE,
+        radius: Distance::new(Num::ONE).unwrap(),
     }
 }
 

@@ -4,7 +4,6 @@ use bevy_ecs::system::{Local, Res, ResMut};
 use campfire_actions::{Reached, Targets};
 use campfire_declarations::ById;
 use campfire_deliveries::{AttackShot, Delivered, DeliveredPayload, DeliveryQueue};
-use campfire_math::Distance;
 use campfire_sim::{SimTick, StableId};
 use campfire_units::UnitsNear;
 use campfire_values::ActionId;
@@ -98,10 +97,11 @@ impl Hits {
                 (Reached::End, Some(splash)) => {
                     let point = targets.map().point(hit.position);
                     splashed.clear();
-                    let inner = Distance::new(splash.radius);
-                    let outer = (splash.outer.as_ref().zip(shot.outer))
-                        .and_then(|(ring, _)| Distance::new(ring.radius));
-                    near.current().visit_near(point, splash.reach(), |body| {
+                    let inner = splash.radius;
+                    let outer =
+                        (splash.outer.as_ref().zip(shot.outer)).map(|(ring, _)| ring.radius);
+                    let reach = splash.reach().get();
+                    near.current().visit_near(point, reach, |body| {
                         let Some(unit) = targets.living_at(body.key) else {
                             return ControlFlow::Continue(());
                         };
@@ -113,7 +113,7 @@ impl Hits {
                                 .selects(targets.relation(allegiance.team, unit.team))
                         };
                         let ring = targets.volume_at(body.key).and_then(|volume| {
-                            if inner.is_some_and(|inner| volume.reaches(point, inner)) {
+                            if volume.reaches(point, inner) {
                                 Some(SplashRing::Inner)
                             } else {
                                 volume.reaches(point, outer?).then_some(SplashRing::Outer)

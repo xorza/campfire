@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU8;
 use std::path::Path;
 
-use bevy_math::UVec2;
 use campfire_client_files::{
     ActionLook, ButtonLook, CameraFile, ClientFile, ClientObjects, ClientUnit, ClientUnits,
     ClientUnitsFields, EffectsFields, EffectsFile, FogFile, FogLevel, HitMark, HudFile, KeysFile,
@@ -20,9 +19,6 @@ use campfire_package_format::PackageFiles;
 use campfire_units::HeightGrid;
 use campfire_values::{PackagePath, Speed};
 
-use crate::texture::texture_file::TextureFile;
-use crate::texture::texture_kind::TextureKind;
-use crate::texture::tga_file::TgaAlpha;
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::client::camera_import;
 use crate::zero_hour::client::effects_import::{EffectSources, EffectsImport};
@@ -32,12 +28,9 @@ use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
-use crate::zero_hour::format::ini::terrain_ini::TerrainIni;
 use crate::zero_hour::format::map::map_file::ZeroHourMap;
-use crate::zero_hour::format::map::terrain::TextureClass;
 use crate::zero_hour::install::Install;
 use crate::zero_hour::install::art_paths::ArtPaths;
-use crate::zero_hour::install::game_path;
 use crate::zero_hour::looks::chassis_import::ChassisImport;
 use crate::zero_hour::looks::converted_models::{ConvertedFile, ConvertedModels};
 use crate::zero_hour::looks::look_flags::LookFlags;
@@ -49,7 +42,6 @@ use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::map::map_import::{MapImport, MapSources};
 use crate::zero_hour::map::map_roads::MapRoads;
 use crate::zero_hour::map::road_pieces::RoadPieces;
-use crate::zero_hour::map::terrain_atlas::PackageTexture;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
@@ -69,6 +61,7 @@ use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::import_team::SLOTS;
 use crate::zero_hour::types::stores::Stores;
 use crate::zero_hour::types::unit_types::{ImportedTypes, WrittenUnits};
+use crate::zero_hour::write::game_write::texture_write::TextureWrite;
 use crate::zero_hour::write::rules_package;
 use crate::zero_hour::write::rules_package::{FACTION, ModeImport};
 
@@ -83,6 +76,7 @@ pub(crate) struct GameWrite<'r> {
     game: &'r ZeroHourRules,
     art: ArtPaths<'r>,
     writer: PackageWriter,
+    textures: TextureWrite<'r>,
 }
 
 /// What a write of the install's package gives: the package as written, each map, by name, the
@@ -104,13 +98,11 @@ struct Looked<'r> {
     converted: ConvertedModels,
 }
 
-/// The maps the import wrote, by name, the road pieces each draws, and the size of each terrain
-/// texture they draw, which the map's write wrote as it read it.
+/// The maps the import wrote, by name, and the road pieces each draws.
 #[derive(Debug)]
 struct WrittenMaps {
     maps: Vec<MapName>,
     roads: BTreeMap<MapName, RoadPieces>,
-    textures: BTreeMap<ArchivePath, UVec2>,
 }
 
 /// What the effects and the sounds read beside the looks: the weapons combat converted, the
@@ -142,6 +134,7 @@ impl<'r> GameWrite<'r> {
             game,
             art: ArtPaths::new(install),
             writer: PackageWriter::create(dir)?,
+            textures: TextureWrite::new(install, ArtPaths::new(install)),
         })
     }
 
@@ -219,11 +212,11 @@ impl<'r> GameWrite<'r> {
         drop(units);
         let drawn = model_textures
             .into_iter()
-            .chain(maps.textures.keys().cloned())
+            .chain(self.textures.terrain().cloned())
             .chain(effects.textures)
             .chain(panel.textures);
-        let files = Self::texture_files(drawn)?;
-        self.write_textures(files, &maps.textures)?;
+        let files = TextureWrite::files(drawn)?;
+        self.textures.write_rest(&mut self.writer, files)?;
         let retaliation = rules_package::retaliation(game.ai.retaliation, &game.names)?;
         let type_modifiers = types.modifiers(&game.names, &mut stores.modifiers)?;
         let mode = ModeImport {
@@ -335,7 +328,6 @@ impl<'r> GameWrite<'r> {
         let mut written = WrittenMaps {
             maps: Vec::new(),
             roads: BTreeMap::new(),
-            textures: BTreeMap::new(),
         };
         let mut paths = BTreeMap::<MapName, ArchivePath>::new();
         for map in self.install.maps() {
@@ -357,13 +349,19 @@ impl<'r> GameWrite<'r> {
                 .fields()
                 .classes
                 .iter()
-                .map(|class| self.class_texture(class, &game.terrain, &mut written.textures))
+                .map(|class| {
+                    self.textures
+                        .of_class(&mut self.writer, class, &game.terrain)
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             let map_roads = MapRoads::of(&file.objects, &game.roads);
             let road_textures = map_roads
                 .types()
                 .iter()
-                .map(|&road| self.road_texture(&game.roads[road].texture, &mut written.textures))
+                .map(|&road| {
+                    self.textures
+                        .of_road(&mut self.writer, &game.roads[road].texture)
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             let sources = MapSources {
                 rules: game,
@@ -740,56 +738,6 @@ impl<'r> GameWrite<'r> {
         Ok(textures)
     }
 
-    /// Writes each texture of `files` at its path, converted to KTX2: the textures the models,
-    /// the terrain and the effects draw with, no other file of the install. A terrain's texture,
-    /// which `written` holds, the map's write wrote already.
-    fn write_textures(
-        &mut self,
-        files: BTreeMap<PackagePath, ArchivePath>,
-        written: &BTreeMap<ArchivePath, UVec2>,
-    ) -> Result<(), ZeroHourError> {
-        for (to, path) in files {
-            if !written.contains_key(&path) {
-                let bytes = self.install.read(&path)?;
-                let texture = Self::texture(&path, &bytes)?;
-                self.writer.write(to, &texture.ktx2())?;
-            }
-        }
-        Ok(())
-    }
-
-    /// The texture `bytes` hold, of the kind of `path`, which a model, the terrain or an effect
-    /// draws; Zero Hour's loader keeps a texel's alpha whatever the header counts.
-    fn texture<'b>(path: &ArchivePath, bytes: &'b [u8]) -> Result<TextureFile<'b>, ZeroHourError> {
-        let kind = path
-            .extension()
-            .and_then(TextureKind::of)
-            .expect("a drawn texture is DDS or TGA");
-        TextureFile::read(kind, bytes, TgaAlpha::Always).map_err(|error| ZeroHourError::Texture {
-            path: path.clone(),
-            error,
-        })
-    }
-
-    /// The size of the terrain's texture at `path`, read, converted and written once, as `written`
-    /// holds each it wrote, so no texture waits in memory for the rest.
-    fn terrain_texture(
-        &mut self,
-        path: &ArchivePath,
-        written: &mut BTreeMap<ArchivePath, UVec2>,
-    ) -> Result<UVec2, ZeroHourError> {
-        if let Some(&size) = written.get(path) {
-            return Ok(size);
-        }
-        let bytes = self.install.read(path)?;
-        let texture = Self::texture(path, &bytes)?;
-        let size = texture.size();
-        self.writer
-            .write(game_path::texture(path)?, &texture.ktx2())?;
-        written.insert(path.clone(), size);
-        Ok(size)
-    }
-
     /// Writes the mode's data of `mode`, the units' file `units`, the mode's text of `texts`, and
     /// its manifest, which caps no speed past the fastest type's.
     fn write_mode(
@@ -816,73 +764,9 @@ impl<'r> GameWrite<'r> {
             .write(PackageFiles::manifest_path(), manifest.as_bytes())?;
         Ok(())
     }
-
-    /// The texture of `class`: the TGA `Art\Terrain\` holds by the name its terrain type gives,
-    /// as `readTexClass` opens it, written once with its size; none for a class no type names, or
-    /// a TGA the install lacks.
-    fn class_texture(
-        &mut self,
-        class: &TextureClass,
-        types: &TerrainIni,
-        written: &mut BTreeMap<ArchivePath, UVec2>,
-    ) -> Result<Option<PackageTexture>, ZeroHourError> {
-        let Some(file) = types.texture(&class.name) else {
-            return Ok(None);
-        };
-        let path = ArchivePath::of(&format!("art\\terrain\\{file}"));
-        if path.extension() != Some("tga") || !self.install.contains(&path) {
-            return Ok(None);
-        }
-        let size = self.terrain_texture(&path, written)?;
-        Ok(Some(PackageTexture {
-            path: game_path::texture(&path)?,
-            size,
-        }))
-    }
-
-    /// The texture of a road type, of the file `name` its `Texture` gives, as the game's asset
-    /// manager finds it: its DDS, else its TGA, in `Art\Textures\` of the language's directory,
-    /// then of the archives' (09-zero-hour.md, A road's type is `Roads.ini`'s), written once with
-    /// its size; none for one no archive holds.
-    fn road_texture(
-        &mut self,
-        name: &str,
-        written: &mut BTreeMap<ArchivePath, UVec2>,
-    ) -> Result<Option<PackageTexture>, ZeroHourError> {
-        let Some(path) = self.art.texture(name) else {
-            return Ok(None);
-        };
-        let size = self.terrain_texture(&path, written)?;
-        Ok(Some(PackageTexture {
-            path: game_path::texture(&path)?,
-            size,
-        }))
-    }
-
-    /// Where each texture of `drawn` goes in the package, each once; an error for two that go to
-    /// one file, as an `x.dds` and an `x.tga` of one directory would.
-    fn texture_files(
-        drawn: impl IntoIterator<Item = ArchivePath>,
-    ) -> Result<BTreeMap<PackagePath, ArchivePath>, ZeroHourError> {
-        let mut files = BTreeMap::<PackagePath, ArchivePath>::new();
-        for path in drawn {
-            let to = game_path::texture(&path)?;
-            match files.get(&to) {
-                Some(first) if *first == path => {}
-                Some(first) => {
-                    return Err(ZeroHourError::TextureClash {
-                        first: first.clone(),
-                        second: path,
-                    });
-                }
-                None => {
-                    files.insert(to, path);
-                }
-            }
-        }
-        Ok(files)
-    }
 }
+
+mod texture_write;
 
 #[cfg(test)]
 mod tests;

@@ -27,7 +27,7 @@ fn quarters(x: i64, z: i64) -> Vec3 {
 fn walker() -> Walker {
     Walker {
         layer: Layer::FIRST,
-        radius: Num::QUARTER,
+        radius: Distance::new(Num::QUARTER).unwrap(),
     }
 }
 
@@ -426,7 +426,7 @@ fn a_window_marks_exactly_its_cells_among_all_its_blockers_cells() {
         planner.mark_blockers(walkable);
         let mut spanned = vec![false; window.cells()];
         for body in &blockers {
-            cells.spans_closer(body.position, radius + body.shape.bound(), |run| {
+            cells.spans_closer(body.position, radius.get() + body.shape.bound(), |run| {
                 for cell in run {
                     let (x, z) = (cell % columns, cell / columns);
                     if window.contains(x, z) {

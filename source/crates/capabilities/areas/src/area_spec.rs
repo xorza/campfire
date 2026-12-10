@@ -1,6 +1,6 @@
 use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_math::Num;
+use campfire_math::Distance;
 use campfire_names::{Filter, TagNames, UnknownName};
 use campfire_sim::MatchRate;
 use campfire_stats::{Affects, ModifierBook};
@@ -14,7 +14,7 @@ use crate::error::AreaDataError;
 /// reaches, and the modifiers it holds inside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AreaSpec {
-    pub radius: Num,
+    pub radius: Distance,
     pub delay: Ticks,
     pub duration: Ticks,
     pub affects: Filter,

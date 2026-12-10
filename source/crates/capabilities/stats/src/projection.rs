@@ -1,4 +1,4 @@
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Vec3};
 use campfire_names::Filter;
 use campfire_sim::StableId;
 use campfire_values::{ActionId, ModifierId, Rank, Relation, TagSet, Team};
@@ -10,7 +10,7 @@ use campfire_values::{ActionId, ModifierId, Rank, Relation, TagSet, Team};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Projection {
     pub at: Vec3,
-    pub radius: Num,
+    pub radius: Distance,
     pub team: Team,
     pub affects: Affects,
     pub modifier: ModifierId,

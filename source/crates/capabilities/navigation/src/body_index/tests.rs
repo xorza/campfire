@@ -99,7 +99,7 @@ fn the_index_finds_each_body_near_once_and_follows_its_changes() {
     for (layer, blocked) in [(Layer::FIRST, true), (air, true), (Layer::new(2), false)] {
         let walker = Walker {
             layer,
-            radius: Num::int(3),
+            radius: Distance::new(Num::int(3)).unwrap(),
         };
         // 3 m from each center to the segment along z = −13: within the radii's 1 + 3 = 4 m.
         assert_eq!(index.blocks(beside, walker), blocked, "{layer:?}");
@@ -124,7 +124,7 @@ fn the_index_finds_each_body_near_once_and_follows_its_changes() {
     assert_eq!(near(&index, 559, 50, Num::ONE), [bridge.id]);
     let walker = Walker {
         layer: Layer::FIRST,
-        radius: Num::ONE,
+        radius: Distance::new(Num::ONE).unwrap(),
     };
     let side = |z| Segment::new(Vec3::from((-500, 0, z)), Vec3::from((500, 0, z)));
     assert!(index.blocks(side(50), walker) && !index.blocks(side(52), walker));
@@ -186,21 +186,21 @@ fn a_search_meets_every_body_that_comes_within_its_reach() {
         let segment = Segment::new(point(x, z), point(x + 4, z - 2));
         let walker = Walker {
             layer: Layer::FIRST,
-            radius: Num::ONE,
+            radius: Distance::new(Num::ONE).unwrap(),
         };
-        let reached = bodies
-            .iter()
-            .any(|body| segment.comes_closer(body.position, walker.radius + body.shape.bound()));
+        let reached = bodies.iter().any(|body| {
+            segment.comes_closer(body.position, walker.radius.get() + body.shape.bound())
+        });
         assert_eq!(index.blocks(segment, walker), reached, "({x}, {z})");
     }
     // A line's test says what it cost, the rows it searched and the bodies it tested: one that
     // counts no body tests every body along it and is not blocked, and one that counts each
-    // stops at its first, at a lower cost; a walker of a negative radius tests none.
+    // stops at its first, at a lower cost.
     let point = |x: i64, z: i64| Vec3::new(Num::int(x), Num::ZERO, Num::int(z));
     let across = Segment::new(point(-18, -18), point(18, 18));
     let walker = Walker {
         layer: Layer::FIRST,
-        radius: Num::ONE,
+        radius: Distance::new(Num::ONE).unwrap(),
     };
     let none = index.blocks_where(across, walker, |_| false);
     let first = index.blocks_where(across, walker, |_| true);
@@ -210,15 +210,6 @@ fn a_search_meets_every_body_that_comes_within_its_reach() {
         "{first:?} {none:?}"
     );
     assert!(none.work > 13 && none.work < 169 + 4 * 37, "{none:?}");
-    let negative = Walker {
-        radius: -Num::ONE,
-        ..walker
-    };
-    let untested = LineTest {
-        blocked: false,
-        work: 0,
-    };
-    assert_eq!(index.blocks_where(across, negative, |_| true), untested);
 }
 
 /// A lattice of bodies of 0 to 5 m, 3 m apart, 13 by 13.
@@ -284,11 +275,11 @@ fn a_segment_is_blocked_exactly_when_a_body_comes_closer_reach() {
         let segment = Segment::new(from, to);
         let walker = Walker {
             layer: Layer::FIRST,
-            radius: Num::from_bits((next(4).cast_signed() + 1) * quarter),
+            radius: Distance::new(Num::from_bits((next(4).cast_signed() + 1) * quarter)).unwrap(),
         };
-        let reached = bodies
-            .iter()
-            .any(|body| segment.comes_closer(body.position, walker.radius + body.shape.bound()));
+        let reached = bodies.iter().any(|body| {
+            segment.comes_closer(body.position, walker.radius.get() + body.shape.bound())
+        });
         assert_eq!(index.blocks(segment, walker), reached, "{from:?} {to:?}");
     }
 }
@@ -320,7 +311,7 @@ fn a_layer_whose_rows_spread_wide_still_meets_exactly_its_bodies() {
     let point = |x: i64, z: i64| Vec3::new(Num::int(x), Num::ZERO, Num::int(z));
     let walker = |layer: u8| Walker {
         layer: Layer::new(layer),
-        radius: Num::ONE,
+        radius: Distance::new(Num::ONE).unwrap(),
     };
     // 4 m off the bodies' line, past their 1 m and the walker's 1 m; 1 m off, within them.
     assert!(!index.blocks(Segment::new(point(4, 0), point(4, far)), walker(0)));
@@ -349,7 +340,7 @@ fn a_route_is_blocked_only_by_a_body_of_its_layer_the_last_update_put_in() {
     );
     let walker = Walker {
         layer: Layer::FIRST,
-        radius: Num::ONE,
+        radius: Distance::new(Num::ONE).unwrap(),
     };
     let legs = [
         Segment::new(Vec3::from((0, 0, 0)), Vec3::from((10, 0, 0))),

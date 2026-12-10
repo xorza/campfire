@@ -10,7 +10,7 @@ use campfire_areas::{AreaData, AreaDeliveryData, AreaInsideData, Areas};
 use campfire_capabilities::internals::*;
 use campfire_combat::DamageEffectData;
 use campfire_common::DeclaredName;
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_projectiles::{
     CurveData, Projectile, ProjectileData, ProjectileDeliveryData, ProjectileFlightData,
     Projectiles, ProjectilesRefusal, SteerData, StraightData,
@@ -223,7 +223,7 @@ fn a_delivery_a_script_creates_spawns_with_the_id_its_call_took_and_the_state_it
             let bolt = Units::load_type(&mut game, TypeScope::Mode, "bolt", &data);
             let (delivery, call) = if area {
                 let data = AreaData {
-                    radius: Num::int(2),
+                    radius: Distance::new(Num::int(2)).unwrap(),
                     delay_ms: 100,
                     duration_ms: 0,
                     affects: None,

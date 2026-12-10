@@ -1,5 +1,5 @@
 use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use campfire_units::{Body, BodyForm, Layer, MoveStep, Variations};
 use campfire_values::UnitType;
 
@@ -10,7 +10,7 @@ use crate::error::NavigationDataError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Walker {
     pub layer: Layer,
-    pub radius: Num,
+    pub radius: Distance,
 }
 
 impl Walker {
@@ -18,10 +18,10 @@ impl Walker {
     pub const fn of(body: Option<&Body>) -> Option<Self> {
         let radius = match body {
             Some(body) => match body.radius() {
-                Some(radius) => radius,
+                Some(radius) => Distance::new(radius).expect("a body's radius is from 0"),
                 None => return None,
             },
-            None => Num::ZERO,
+            None => Distance::ZERO,
         };
         Some(Self {
             layer: Body::layer_of(body),

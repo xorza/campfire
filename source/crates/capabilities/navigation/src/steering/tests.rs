@@ -24,7 +24,7 @@ fn a_wide_walker_counts_every_unit_that_blocks_a_cell_of_its_window() {
     let wide = Num::from_int(10).unwrap() * quarter;
     let walker = Walker {
         layer: Layer::FIRST,
-        radius: wide,
+        radius: Distance::new(wide).unwrap(),
     };
     let bounds = Bounds::new(
         [Num::from_int(-8).unwrap(); 2],
@@ -89,7 +89,7 @@ fn a_walker_that_gathers_steers_round_no_unit_that_gathers() {
     let quarter = Num::QUARTER;
     let walker = Walker {
         layer: Layer::FIRST,
-        radius: quarter,
+        radius: Distance::new(quarter).unwrap(),
     };
     let bounds = Bounds::new([Num::int(-8); 2], [Num::int(8); 2]);
     let cells = Grid::new(quarter, bounds.unwrap()).unwrap();
@@ -158,7 +158,7 @@ fn a_walk_that_may_move_an_idle_friend_walks_through_it_and_one_too_deep_goes_ro
     let quarter = Num::QUARTER;
     let walker = Walker {
         layer: Layer::FIRST,
-        radius: quarter,
+        radius: Distance::new(quarter).unwrap(),
     };
     let bounds = Bounds::new([Num::int(-8); 2], [Num::int(8); 2]);
     let cells = Grid::new(quarter, bounds.unwrap()).unwrap();
@@ -273,7 +273,7 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
         step: Num::QUARTER,
         walker: Walker {
             layer: Layer::FIRST,
-            radius: half,
+            radius: Distance::new(half).unwrap(),
         },
         stuck: false,
         gathering: false,
@@ -296,7 +296,7 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
         to,
         depth,
         passage: 3..5,
-        radius: half,
+        radius: Distance::new(half).unwrap(),
     };
     // A walk of its own and a step aside 1 deep move them, each aside with the walker's depth,
     // which the friend's own walk keeps ahead of the walker and takes a step deeper to a side;
@@ -394,7 +394,7 @@ fn a_goal_a_standing_unit_crowds_lies_within_the_two_radii_and_the_step_as_the_w
         step: Num::QUARTER,
         walker: Walker {
             layer: Layer::FIRST,
-            radius: half,
+            radius: Distance::new(half).unwrap(),
         },
         stuck: true,
         gathering: false,

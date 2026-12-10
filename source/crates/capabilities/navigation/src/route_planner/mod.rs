@@ -92,7 +92,7 @@ pub(crate) struct Window {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Passage<'a> {
     pub(crate) points: &'a [Vec3],
-    pub(crate) radius: Num,
+    pub(crate) radius: Distance,
 }
 
 /// One search's target, its column and row, none for a search that floods its window, and its
@@ -190,13 +190,12 @@ impl<'a> Walkable<'a> {
     /// adds to `work`.
     fn blocks_counting(&self, segment: Segment, work: &mut u32) -> bool {
         let walker = self.clearance.walker();
-        let radius = Distance::new(walker.radius);
         let statics = self.statics.blocks_where(segment, walker, |_| true);
         *work = work.saturating_add(statics.work);
         statics.blocked
             || self.clearance.is_walled(segment, self.crowd, work)
-            || self.short.zip(radius).is_some_and(|(short, radius)| {
-                (short.blockers.iter()).any(|body| body.comes_closer(segment, radius))
+            || self.short.is_some_and(|short| {
+                (short.blockers.iter()).any(|body| body.comes_closer(segment, walker.radius))
             })
     }
 }
@@ -215,10 +214,8 @@ impl Passage<'_> {
     /// Whether `body` comes no closer to any leg of the passage than the walker's radius, so the
     /// walker passes it.
     pub(crate) fn clears(&self, body: IndexedBody) -> bool {
-        Distance::new(self.radius).is_none_or(|radius| {
-            (self.points.windows(2))
-                .all(|leg| !body.comes_closer(Segment::new(leg[0], leg[1]), radius))
-        })
+        (self.points.windows(2))
+            .all(|leg| !body.comes_closer(Segment::new(leg[0], leg[1]), self.radius))
     }
 }
 
@@ -462,7 +459,7 @@ impl RoutePlanner {
         self.overlay.clear();
         self.overlay.resize(short.window.cells().div_ceil(64), 0);
         for body in short.blockers {
-            body.spans_closer(grid, radius, |cells| {
+            body.spans_closer(grid, radius.get(), |cells| {
                 Self::mark(&mut self.overlay, grid, short.window, cells);
             });
         }

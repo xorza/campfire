@@ -135,7 +135,7 @@ fn an_air_unit_passes_over_a_ground_unit_and_a_wall() {
     let mut game = walk_match();
     let flyer = Walker {
         layer: AIR,
-        radius: half,
+        radius: Distance::new(half).unwrap(),
     };
     Navigation::load_open_pathing(
         &mut game,

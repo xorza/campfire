@@ -54,7 +54,7 @@ impl PathingGrid {
         for (at, walker) in walkers.iter().enumerate() {
             if let Some(blocked) = terrain.blocked(walker.layer) {
                 let cells = &mut walled[at * words..(at + 1) * words];
-                Self::clear_of(&grid, blocked, walker.radius, cells);
+                Self::clear_of(&grid, blocked, walker.radius.get(), cells);
                 walls[at] = true;
             }
         }
@@ -111,7 +111,7 @@ impl PathingGrid {
             let ours = |body: &&IndexedBody| body.layer == layer;
             for body in statics.removed().iter().filter(ours) {
                 cleared.clear();
-                body.spans_closer(grid, radius, |cells| {
+                body.spans_closer(grid, radius.get(), |cells| {
                     regions.touch(cells.clone(), dirty);
                     for cell in cells.clone() {
                         let bit = 1 << (cell % 64);
@@ -121,9 +121,9 @@ impl PathingGrid {
                 });
                 // A cell another body blocks too lies within the walker's radius of each, so the
                 // other's bounding box comes within this one's bound and twice the radius.
-                let reach = body.shape.bound() + radius + radius;
+                let reach = body.shape.bound() + radius.get() + radius.get();
                 statics.near(layer, body.position, reach, |other| {
-                    other.spans_closer(grid, radius, |cells| {
+                    other.spans_closer(grid, radius.get(), |cells| {
                         let at = cleared.partition_point(|run| run.end <= cells.start);
                         let Some(run) = cleared.get(at) else {
                             return;
@@ -135,7 +135,7 @@ impl PathingGrid {
                 });
             }
             for body in statics.added().iter().filter(ours) {
-                body.spans_closer(grid, radius, |cells| {
+                body.spans_closer(grid, radius.get(), |cells| {
                     regions.touch(cells.clone(), dirty);
                     for cell in cells {
                         words[cell / 64] |= 1 << (cell % 64);

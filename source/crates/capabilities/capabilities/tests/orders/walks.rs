@@ -1,5 +1,7 @@
 //! The walks `orders` gives: to a player's target, along a path and back to it.
 
+use campfire_math::Distance;
+
 use super::*;
 use crate::ONE;
 
@@ -92,7 +94,7 @@ fn a_path_walker_that_arrives_short_of_its_waypoint_waits_there() {
     let bounds = Bounds::new([Num::int(0), Num::int(0)], [Num::int(8), Num::int(3)]).unwrap();
     let ground = Walker {
         layer: Layer::FIRST,
-        radius: Num::ZERO,
+        radius: Distance::new(Num::ZERO).unwrap(),
     };
     Navigation::load_pathing(&mut game, Grid::new(Num::ONE, bounds).unwrap(), [ground]);
     let tower = Units::load_next_type(&mut game, &UnitTypeCore::default());

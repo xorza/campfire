@@ -1,7 +1,6 @@
 use std::str::FromStr;
 
 use campfire_geometry::Placed;
-use campfire_math::Distance;
 
 use super::*;
 
@@ -206,7 +205,10 @@ fn a_damage_bonus_scales_its_amount_and_its_outer_ring_rounded_once() {
     assert_eq!(dealt(&plain, &[Num::HALF]), [Num::int(10), Num::int(4)]);
     // A weapon of no splash has no outer ring, and each of the other deliveries has neither.
     assert_eq!(own([1, 1], [10, 10]).outer_amount(&[], Rank::FIRST), None);
-    assert_eq!(plain.splash().map(Splash::reach), Some(Num::int(3)));
+    assert_eq!(
+        plain.splash().map(Splash::reach),
+        Distance::new(Num::int(3))
+    );
     assert!(own([1, 1], [0, 0]).splash().is_none() && plain.scatter().is_none());
 }
 

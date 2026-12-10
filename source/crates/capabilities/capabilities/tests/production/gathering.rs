@@ -73,7 +73,7 @@ impl Mine {
         MapBook::amend(game, |_, map| map.bounds = bounds);
         let walker = Walker {
             layer: Layer::FIRST,
-            radius: Num::HALF,
+            radius: Distance::new(Num::HALF).unwrap(),
         };
         let grid = Grid::new(Num::ONE, bounds).unwrap();
         Navigation::load_pathing(game, grid, [walker]);
@@ -341,7 +341,7 @@ fn a_flier_gathers_as_a_walker_does_at_its_height() {
     let bounds = Bounds::new([Num::int(-20); 2], [Num::int(20); 2]).unwrap();
     let [ground, air] = [Layer::FIRST, Layer::new(1)].map(|layer| Walker {
         layer,
-        radius: Num::HALF,
+        radius: Distance::new(Num::HALF).unwrap(),
     });
     Navigation::load_pathing(
         &mut game,

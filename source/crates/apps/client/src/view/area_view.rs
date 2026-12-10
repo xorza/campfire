@@ -94,6 +94,7 @@ impl AreaViewPlugin {
             let radius = reach
                 .radius(unit_type)
                 .expect("an area's type has its reach")
+                .get()
                 .float();
             let disc = commands
                 .spawn((

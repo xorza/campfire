@@ -99,11 +99,11 @@ impl ForcedMoves {
                     found.map(|(&place, body)| match Body::shape_of(body) {
                         Shape::Circle(radius) => Goal {
                             point: ground(place.get()),
-                            reach: walker.radius + radius.get(),
+                            reach: walker.radius.get() + radius.get(),
                         },
                         Shape::Box(body) => Goal {
                             point: ground(body.nearest_point(place.get(), at.get())),
-                            reach: walker.radius,
+                            reach: walker.radius.get(),
                         },
                     })
                 }

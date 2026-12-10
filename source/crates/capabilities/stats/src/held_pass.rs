@@ -136,9 +136,9 @@ impl HeldPass {
             let immune = carrier.map_or_else(TagSet::default, |tags| tags.immune);
             let takes_effect = TagEffect::new(granting, immune);
             for instance in modifiers.iter() {
-                let (Some(aura), Some(radius)) =
-                    (&book.get(instance.id).spec.aura, instance.aura_radius)
-                else {
+                // An aura whose radius its scaling took below 0 reaches no unit.
+                let radius = instance.aura_radius.and_then(Distance::new);
+                let (Some(aura), Some(radius)) = (&book.get(instance.id).spec.aura, radius) else {
                     continue;
                 };
                 if instance.stacks == 0 || !takes_effect.takes(book.tags(instance.id)) {
@@ -158,10 +158,8 @@ impl HeldPass {
         }
         let grid = near.current();
         for projection in &*projections {
-            let Some(radius) = Distance::new(projection.radius) else {
-                continue;
-            };
-            grid.visit_near(projection.at, projection.radius, |entry| {
+            let radius = projection.radius;
+            grid.visit_near(projection.at, radius.get(), |entry| {
                 let Ok((&target, _, &other, tags, .., life)) = units.get(entry.key) else {
                     return ControlFlow::Continue(());
                 };

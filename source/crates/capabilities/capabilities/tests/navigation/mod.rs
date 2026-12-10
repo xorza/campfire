@@ -7,7 +7,7 @@ use campfire_common::Tick;
 use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
 use campfire_geometry::{Bounds, Polygon, Shape};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_navigation::internals::PlannedRoute;
 use campfire_navigation::*;
 use campfire_sim::internals::SimWorldInternals;
@@ -29,7 +29,7 @@ const AIR: Layer = Layer::new(1);
 const fn ground(radius: Num) -> Walker {
     Walker {
         layer: Layer::FIRST,
-        radius,
+        radius: Distance::new(radius).unwrap(),
     }
 }
 

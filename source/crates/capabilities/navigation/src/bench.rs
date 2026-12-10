@@ -5,7 +5,7 @@ use bevy_ecs::entity::Entity;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_geometry::internals::{Density, KernelScene};
 use campfire_geometry::{BodyBox, Bounds, Grid, Shape};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_measure::{Kind, Scale};
 use campfire_sim::IdAllocator;
 use campfire_units::{Layer, Wall};
@@ -107,7 +107,7 @@ fn pathing_grid(c: &mut Criterion) {
         .iter()
         .map(|&cm| Walker {
             layer: Layer::FIRST,
-            radius: KernelScene::centimeters(cm),
+            radius: Distance::new(KernelScene::centimeters(cm)).expect("a bench's radius"),
         })
         .collect();
     let mut grid = PathingGrid::new(scene_cells(span), walkers, &WallGrid::default());
@@ -178,7 +178,7 @@ impl WalledScene {
             .collect();
         let walker = Walker {
             layer: Layer::FIRST,
-            radius: KernelScene::centimeters(HERO_RADIUS),
+            radius: Distance::new(KernelScene::centimeters(HERO_RADIUS)).expect("a bench's radius"),
         };
         let walkers = WalkerKinds::from([walker]);
         let mut grid = PathingGrid::new(cells, walkers, &WallGrid::new(&cells, &walls));

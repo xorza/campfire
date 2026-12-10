@@ -1,5 +1,7 @@
 //! The orders of `orders` to a group, and the selects that command it.
 
+use campfire_math::Distance;
+
 use super::*;
 
 #[test]
@@ -23,7 +25,7 @@ fn a_move_to_a_group_keeps_its_shape_away_from_its_box_and_shares_one_route_sear
         let bounds = Bounds::new([Num::int(-30); 2], [Num::int(30); 2]).unwrap();
         let walker = Walker {
             layer: Layer::FIRST,
-            radius: Num::ZERO,
+            radius: Distance::new(Num::ZERO).unwrap(),
         };
         let grid = Grid::new(Num::ONE, bounds).unwrap();
         Navigation::load_pathing(&mut game, grid, [walker]);

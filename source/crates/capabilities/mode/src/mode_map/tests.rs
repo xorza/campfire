@@ -1,5 +1,5 @@
 use campfire_geometry::{Bounds, PolygonError};
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use campfire_navigation::{
     MapNavigationData, MapPathsData, MapProblem, ModeNavigationData, Navigation,
     NavigationDataError, PathData, PathWalk, WalkCheck, Walker, WalkerKinds, WallData,
@@ -17,7 +17,7 @@ const AIR: Layer = Layer::new(1);
 const fn ground(radius: Num) -> Walker {
     Walker {
         layer: Layer::FIRST,
-        radius,
+        radius: Distance::new(radius).unwrap(),
     }
 }
 
@@ -165,7 +165,7 @@ fn a_map_loads_only_if_the_widest_walker_reaches_every_waypoint_and_stands_on_ev
     // not a walker on the ground.
     let flyer = Walker {
         layer: AIR,
-        radius: half,
+        radius: Distance::new(half).unwrap(),
     };
     let both = [ground(half), flyer];
     let closed = corridor(&[(5, 0), (5, 2), (5, 4)], (8, 3));
@@ -200,7 +200,7 @@ fn a_wall_closes_a_way_and_loads_only_as_a_simple_polygon_on_a_declared_layer() 
     let rules = ModeNavigationData::default();
     let flyer = Walker {
         layer: AIR,
-        radius: half,
+        radius: Distance::new(half).unwrap(),
     };
     let both = [ground(half), flyer];
     // A wall on the ground across the map from x = 5 to 6 closes the lane as the towers do, and

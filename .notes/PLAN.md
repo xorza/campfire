@@ -20,10 +20,9 @@ The open items of [the issue log](ISSUES.md), by the cause they share and not on
 
 ### Batch 1: the shapes
 
-It touches every capability that reads a length and the import's three largest types, and stands last: wide and mechanical, it goes when no slice is under way, so no other batch rebases over it.
+It touches the import's two largest types, and stands last: wide and mechanical, it goes when no slice is under way, so no other batch rebases over it.
 
-- [ ] **IL19. A length is a `Distance` past its read.** A shop's reach, an area's radius, a retaliation's leash, reach, distance and radius, an experience share's radius, a splash's radii and a walker's radius stay a `Num`, so each reach test converts it again and branches on a negative one its reader refused (Direction: a fact fixed at install or load is a fact of the schedule, not a check each tick). Check: no golden moves.
-- [ ] **IL20. The import's three large types part by what each holds.** `LooksImport`, `GameWrite` and `ProductionImport` each fill a file of 875 to 1,119 lines in one `impl`, and `GameWrite` passes the map of the terrain textures it wrote through four of its methods. Check: the import's output is the same bytes.
+- [ ] **IL20. The import's two large types part by what each holds.** `LooksImport` fills a file of 1,120 lines, its rest poses, bones and fire points beside its looks and variations, and `ProductionImport` one of 780, its powers, which hold their perks' modifiers and stats, beside its buttons and researches, each in one `impl`. Part each by what it holds: the rest's reading apart from the looks, and the powers' import, which gives production the action it made and its text, apart from the walk. Check: the import's output is the same bytes.
 
 ### Batch 2: what a window shows
 

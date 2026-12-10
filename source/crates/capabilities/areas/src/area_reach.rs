@@ -1,6 +1,6 @@
 use bevy_ecs::system::{Res, SystemParam};
 use campfire_declarations::ById;
-use campfire_math::Num;
+use campfire_math::Distance;
 use campfire_values::UnitType;
 
 use crate::area_spec::AreaSpec;
@@ -14,7 +14,7 @@ pub struct AreaReach<'w> {
 
 impl AreaReach<'_> {
     /// The radius an area of `unit_type` reaches; none for a type that is no area's.
-    pub fn radius(&self, unit_type: UnitType) -> Option<Num> {
+    pub fn radius(&self, unit_type: UnitType) -> Option<Distance> {
         Some(self.specs.get(unit_type)?.radius)
     }
 }

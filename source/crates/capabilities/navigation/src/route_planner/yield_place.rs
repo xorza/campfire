@@ -41,7 +41,7 @@ impl RoutePlanner {
         let grid = walkable.clearance.grid();
         // The walker's own cells lead to no place: the friend would drive through it.
         if let [walker, ..] = passage.points {
-            let reach = passage.radius + walkable.clearance.walker().radius;
+            let reach = passage.radius.get() + walkable.clearance.walker().radius.get();
             grid.spans_closer(*walker, reach, |cells| {
                 Self::mark(&mut self.overlay, grid, window, cells);
             });

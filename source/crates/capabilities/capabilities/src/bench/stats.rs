@@ -4,7 +4,7 @@ use std::num::NonZeroU64;
 use campfire_common::DeclaredName;
 use campfire_declarations::Role;
 use campfire_geometry::internals::KernelScene;
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_measure::{Kind, Scale};
 use campfire_navigation::{Navigation, Walker};
 use campfire_sim::Capability;
@@ -48,7 +48,7 @@ fn auras() -> Match {
         .build();
     let walker = Walker {
         layer: Layer::FIRST,
-        radius: Num::HALF,
+        radius: Distance::new(Num::HALF).unwrap(),
     };
     Navigation::load_open_pathing(&mut world, Num::HALF, [-80, -80], [80, 80], [walker]);
     let speed = StatValue {

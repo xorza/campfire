@@ -2,7 +2,7 @@ use std::num::NonZeroUsize;
 
 use campfire_common::{SegmentSeed, Tick};
 use campfire_geometry::{Bounds, Radius, Shape};
-use campfire_math::{Num, Rng, RngStream, Vec3};
+use campfire_math::{Distance, Num, Rng, RngStream, Vec3};
 use campfire_sim::IdAllocator;
 use campfire_units::Layer;
 
@@ -19,7 +19,7 @@ fn counts_kept_through_moves_are_those_counted_afresh() {
     let grid = Grid::new(Num::HALF, bounds).unwrap();
     let walkers = [Num::ZERO, Num::int(3) / 4].map(|radius| Walker {
         layer: Layer::FIRST,
-        radius,
+        radius: Distance::new(radius).unwrap(),
     });
     let teams = [2, 0, 1, 0].map(Team::new);
     let mut costs = CrowdCosts::new(grid, &WalkerKinds::from(walkers), teams);
@@ -160,7 +160,7 @@ fn the_cells_units_hold_are_marked_column_by_column() {
     let grid = Grid::new(Num::ONE, bounds).unwrap();
     let walker = Walker {
         layer: Layer::FIRST,
-        radius: Num::ZERO,
+        radius: Distance::new(Num::ZERO).unwrap(),
     };
     let mut costs = CrowdCosts::new(grid, &WalkerKinds::from([walker]), []);
     let mut ids = IdAllocator::default();
@@ -205,7 +205,7 @@ fn a_cell_costs_by_whether_its_walker_may_move_the_units_of_its_team_in_it() {
     let grid = Grid::new(Num::ONE, bounds).unwrap();
     let walker = Walker {
         layer: Layer::FIRST,
-        radius: Num::ZERO,
+        radius: Distance::new(Num::ZERO).unwrap(),
     };
     let mut costs = CrowdCosts::new(grid, &WalkerKinds::from([walker]), []);
     let mut ids = IdAllocator::default();

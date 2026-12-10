@@ -3,7 +3,7 @@ use std::num::NonZeroU16;
 use campfire_actions::{Action, DeliveryAim, LoadedAction, RangeBonus};
 use campfire_common::{DeclaredName, Ticks};
 use campfire_declarations::BookError;
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use campfire_names::{Filter, TagNames, UnknownName};
 use campfire_sim::MatchRate;
 use campfire_stats::{ModifierBook, StatBook};
@@ -175,12 +175,12 @@ impl WeaponNames<'_> {
                     .ok_or(CombatDataError::OuterAmount)
             })?;
             Ok::<_, BookError>(OuterRing {
-                radius: outer.radius,
+                radius: Distance::new(outer.radius).expect("a splash's data holds a ring from 0"),
                 amounts,
             })
         });
         Ok(Splash {
-            radius: data.radius,
+            radius: Distance::new(data.radius).expect("a splash's data holds a radius from 0"),
             affects: data.affects,
             spares_source: data.spares_source,
             outer: outer.transpose()?,

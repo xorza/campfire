@@ -226,15 +226,9 @@ impl BodyIndex {
         walker: Walker,
         counts: impl Fn(&IndexedBody) -> bool,
     ) -> LineTest {
-        // A walker of a negative radius comes closer to nothing.
-        let Some(reach) = Distance::new(walker.radius) else {
-            return LineTest {
-                blocked: false,
-                work: 0,
-            };
-        };
+        let reach = walker.radius;
         let (from, to) = (segment.start(), segment.end());
-        let cost = self.grid.visit_along(from, to, walker.radius, |entry| {
+        let cost = self.grid.visit_along(from, to, reach.get(), |entry| {
             let body = IndexedBody::of_grid(entry);
             if body.layer == walker.layer && counts(&body) && body.comes_closer(segment, reach) {
                 ControlFlow::Break(())
@@ -251,10 +245,8 @@ impl BodyIndex {
     /// Whether a body the last update put in blocks `walker` along `segment`, as `blocks` says:
     /// a test of those bodies alone, which are few.
     pub(crate) fn added_blocks(&self, segment: Segment, walker: Walker) -> bool {
-        Distance::new(walker.radius).is_some_and(|reach| {
-            (self.added.iter())
-                .any(|body| body.layer == walker.layer && body.comes_closer(segment, reach))
-        })
+        (self.added.iter())
+            .any(|body| body.layer == walker.layer && body.comes_closer(segment, walker.radius))
     }
 }
 

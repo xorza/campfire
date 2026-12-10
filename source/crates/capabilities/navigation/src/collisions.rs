@@ -3,6 +3,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Allow, Has, With, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_declarations::ById;
+use campfire_math::Distance;
 use campfire_sim::{Keyed, Ordered, Position, StableId, Unpredicted};
 use campfire_units::{Body, Dead, Destination, Facing, ForcedMove, Leaving, MoveStep};
 use campfire_values::{Motion, Team, UnitTags, UnitType};
@@ -182,7 +183,7 @@ impl Collisions {
             }
             let kind = Walker {
                 layer: collider.layer,
-                radius: collider.radius,
+                radius: Distance::new(collider.radius).expect("a collider's radius is a body's"),
             };
             let walkable = Walkable::of(grid.clearance(kind), statics);
             if let Some(place) = budget.take(planner.stand_at(walkable, collider.point)) {

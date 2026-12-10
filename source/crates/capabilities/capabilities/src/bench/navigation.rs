@@ -2,7 +2,7 @@ use std::num::NonZeroU64;
 
 use campfire_declarations::Role;
 use campfire_geometry::internals::KernelScene;
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_measure::{Kind, Scale};
 use campfire_navigation::{Gait, Navigation, UnitNavigationData, Walker};
 use campfire_sim::Capability;
@@ -73,7 +73,7 @@ impl Scene {
             .build();
         let walker = Walker {
             layer: Layer::FIRST,
-            radius: RADIUS,
+            radius: Distance::new(RADIUS).unwrap(),
         };
         Navigation::load_open_pathing(&mut game, Num::HALF, [-80, -80], [80, 80], [walker]);
         let unit_type = Navigation::walker_type(&mut game);

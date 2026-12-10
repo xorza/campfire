@@ -2,6 +2,7 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 use campfire_geometry::internals::{Density, KernelScene};
+use campfire_math::Distance;
 use campfire_measure::{INPUTS, Kind, Scale};
 use campfire_units::Layer;
 use criterion::Criterion;
@@ -25,7 +26,7 @@ pub(crate) fn body_index(c: &mut Criterion) {
     index.update(without);
     let walker = Walker {
         layer: Layer::FIRST,
-        radius: KernelScene::centimeters(50),
+        radius: Distance::new(KernelScene::centimeters(50)).expect("a bench's radius"),
     };
     let mut points = KernelScene::new(22);
     let steps: Vec<Segment> = (0..INPUTS)
@@ -58,7 +59,7 @@ pub(crate) fn body_index(c: &mut Criterion) {
             let mut met = 0;
             for step in &steps {
                 let at = black_box(step.start());
-                index.near(walker.layer, at, walker.radius, |_| met += 1);
+                index.near(walker.layer, at, walker.radius.get(), |_| met += 1);
             }
             black_box(met);
         });

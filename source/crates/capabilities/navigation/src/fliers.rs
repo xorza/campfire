@@ -7,7 +7,7 @@ use bevy_ecs::query::Without;
 use bevy_ecs::system::{Query, Res, ResMut};
 use campfire_declarations::ById;
 use campfire_geometry::{Bounds, Placed, Radius, Shape};
-use campfire_math::{Num, SinCos, Vec3};
+use campfire_math::{Distance, Num, SinCos, Vec3};
 use campfire_sim::{MatchRate, Position};
 use campfire_units::{
     Body, Dead, Destination, FlightGoal, Layer, MapBook, OnWings, StatusTags, UnitsNear, Walk,
@@ -153,7 +153,7 @@ impl Fliers {
                 let radius = body.map_or(Some(Num::ZERO), |body| body.radius());
                 let walker = radius.map(|radius| Walker {
                     layer: Layer::FIRST,
-                    radius,
+                    radius: Distance::new(radius).expect("a body's radius is from 0"),
                 });
                 let Some((radius, clearance)) =
                     radius.zip(walker.and_then(|walker| grid.serving(walker)))
@@ -185,7 +185,7 @@ impl Fliers {
                 let probe = landing.probe.map_or(radius, Radius::get);
                 let probed = Walker {
                     layer: Layer::FIRST,
-                    radius: probe,
+                    radius: Distance::new(probe).expect("a probe's radius or a body's is from 0"),
                 };
                 let circle = Radius::new(probe).map_or(Shape::POINT, Shape::Circle);
                 let probe_clears = |point: Vec3| {

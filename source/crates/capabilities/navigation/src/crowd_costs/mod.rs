@@ -294,7 +294,7 @@ impl CrowdCosts {
         if stamp.body.layer == walker.layer {
             stamp
                 .body
-                .spans_closer(&self.grid, walker.radius, |run| runs.push(run));
+                .spans_closer(&self.grid, walker.radius.get(), |run| runs.push(run));
         }
         let own_team = team.is_some() && stamp.team == team;
         let counted = |standing| u16::from(own_team && stamp.standing == standing);
@@ -346,7 +346,7 @@ impl CrowdCosts {
                 kind.teams[at].units = units(kind.teams[at].units);
                 at
             });
-            body.spans_closer(grid, kind.walker.radius, |run| {
+            body.spans_closer(grid, kind.walker.radius.get(), |run| {
                 Self::count_cells(grid, kind, team, standing, run, change);
             });
         }
@@ -370,9 +370,9 @@ impl CrowdCosts {
             old.clear();
             new.clear();
             was.body
-                .spans_closer(grid, kind.walker.radius, |run| old.push(run));
+                .spans_closer(grid, kind.walker.radius.get(), |run| old.push(run));
             is.body
-                .spans_closer(grid, kind.walker.radius, |run| new.push(run));
+                .spans_closer(grid, kind.walker.radius.get(), |run| new.push(run));
             let team = is.team.map(|team| {
                 kind.teams
                     .binary_search_by_key(&team, |costs| costs.team)

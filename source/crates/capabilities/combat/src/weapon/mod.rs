@@ -3,7 +3,7 @@ use std::num::NonZeroU16;
 use campfire_common::Ticks;
 use campfire_declarations::PerId;
 use campfire_geometry::Volume;
-use campfire_math::{Num, Rounding, SinCos, Vec3};
+use campfire_math::{Distance, Num, Rounding, SinCos, Vec3};
 use campfire_units::StatId;
 use campfire_values::{
     ActionId, DamageKind, ModifierId, NameId, Rank, RelationSet, Speed, Tag, TagSet,
@@ -51,7 +51,7 @@ pub struct PreAttackRule {
 /// outer ring, if it has one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Splash {
-    pub(crate) radius: Num,
+    pub(crate) radius: Distance,
     pub(crate) affects: RelationSet,
     pub(crate) spares_source: bool,
     pub(crate) outer: Option<OuterRing>,
@@ -61,7 +61,7 @@ pub struct Splash {
 /// past its splash's, and its amount at each rank.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OuterRing {
-    pub(crate) radius: Num,
+    pub(crate) radius: Distance,
     pub(crate) amounts: PerRank<Num>,
 }
 
@@ -445,7 +445,7 @@ impl Weapon {
 
 impl Splash {
     /// The farthest it reaches: its outer ring's radius, or its own.
-    pub(crate) fn reach(&self) -> Num {
+    pub(crate) fn reach(&self) -> Distance {
         self.outer
             .as_ref()
             .map_or(self.radius, |outer| outer.radius)
@@ -516,7 +516,8 @@ pub(crate) mod internals {
         /// A splash of `radius` to the units of `affects`, and to its source unless
         /// `spares_source`; `None` for a radius below 0 or past `MAX_BOUND`.
         pub fn new(radius: Num, affects: RelationSet, spares_source: bool) -> Option<Self> {
-            (Num::ZERO..=MAX_BOUND).contains(&radius).then_some(Self {
+            let radius = Distance::new(radius).filter(|radius| radius.get() <= MAX_BOUND)?;
+            Some(Self {
                 radius,
                 affects,
                 spares_source,
@@ -532,7 +533,8 @@ pub(crate) mod internals {
             radius: Num,
             amounts: impl IntoIterator<Item = Num>,
         ) -> Option<Self> {
-            (self.radius < radius && radius <= MAX_BOUND).then(|| Self {
+            let radius = Distance::new(radius).filter(|&outer| self.radius < outer)?;
+            (radius.get() <= MAX_BOUND).then(|| Self {
                 outer: Some(OuterRing {
                     radius,
                     amounts: PerRank::of(amounts),

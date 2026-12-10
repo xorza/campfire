@@ -13,7 +13,7 @@ use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
 use campfire_combat::{Damage, DamageCause, DamageEffectData, DamagePass, PassEntry};
 use campfire_common::{DeclaredName, Tick};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_projectiles::{ProjectileData, ProjectileFlightData, Projectiles, StraightData};
 use campfire_script::internals::FailedCall;
 use campfire_script::{ApiError, FailureKind, ScriptLimits};
@@ -70,7 +70,7 @@ fn weapon_match() -> (Match, UnitType) {
     for name in ["blast", "ring"] {
         let area = Units::load_type(&mut game, TypeScope::Mode, name, &UnitTypeCore::default());
         let data = AreaData {
-            radius: Num::int(2),
+            radius: Distance::new(Num::int(2)).unwrap(),
             delay_ms: 0,
             duration_ms: 0,
             affects: None,
