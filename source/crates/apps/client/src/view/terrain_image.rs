@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{Image, ImageSampler, ImageSamplerDescriptor};
@@ -37,11 +38,12 @@ struct LevelTexels<'t> {
 impl TerrainImage {
     /// The texture of `texture`, its copies' textures read from `files`, each once.
     pub(crate) fn compose(texture: &TerrainTexture, files: &PackageReader) -> Self {
+        let levels = NonZeroU32::new(texture.levels).expect("a terrain file's texture has a level");
         let mut sources = BTreeMap::new();
         for copy in &texture.copies {
             sources
                 .entry(&copy.texture)
-                .or_insert_with(|| Self::source(files, &copy.texture, texture.levels));
+                .or_insert_with(|| Self::source(files, &copy.texture, levels));
         }
         // In `usize`, as a side of `TerrainTexture::MOST_SIDE` squared passes a `u32`'s texels
         // four bytes each.
@@ -109,7 +111,11 @@ impl TerrainImage {
 
     /// The first `levels` levels of the texture at `path`; none, logged, for one that does not
     /// read.
-    fn source(files: &PackageReader, path: &PackagePath, levels: u32) -> Option<TextureLevels> {
+    fn source(
+        files: &PackageReader,
+        path: &PackagePath,
+        levels: NonZeroU32,
+    ) -> Option<TextureLevels> {
         let bytes = ClientLoad::logged(path, files.read_file(path))?;
         ClientLoad::logged(path, TextureLevels::of_ktx2(&bytes, levels))
     }

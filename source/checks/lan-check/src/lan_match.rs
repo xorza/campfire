@@ -396,8 +396,8 @@ mod tests {
         });
         assert_eq!(lines.len(), 2, "{lines:?}");
         let read = |line: &str| LogLine::parse(line).unwrap();
-        let server_read = read(&lines[0]).read::<ServerFrame>().unwrap().ok();
-        let client_read = read(&lines[1]).read::<ClientFrame>().unwrap().ok();
+        let server_read = read(&lines[0]).read::<ServerFrame>().unwrap();
+        let client_read = read(&lines[1]).read::<ClientFrame>().unwrap();
         assert_eq!((server_read, client_read), (Some(server), Some(client)));
     }
 

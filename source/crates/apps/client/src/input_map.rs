@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn each_key_is_bevy_s_code_of_its_name() {
-        for &key in Key::ALL {
+        for key in Key::ALL {
             assert_eq!(format!("{:?}", code(key)), key.name());
         }
     }

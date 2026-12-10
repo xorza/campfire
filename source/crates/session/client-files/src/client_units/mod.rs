@@ -29,20 +29,36 @@ pub struct ClientUnits {
     actions: BTreeMap<DeclaredName, ActionLook>,
 }
 
+/// What the looks' file is made of, unchecked, as its text holds it and as a writer gives it:
+/// the units' looks, the conditions' tests, the objects' looks and the actions' looks, each by
+/// name. The one way in is `ClientUnits::new`, which checks them together.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClientUnitsFields {
+    pub units: BTreeMap<DeclaredName, ClientUnit>,
+    #[serde(default)]
+    pub conditions: BTreeMap<DeclaredName, ConditionTest>,
+    #[serde(default)]
+    pub objects: BTreeMap<DeclaredName, ObjectLook>,
+    #[serde(default)]
+    pub actions: BTreeMap<DeclaredName, ActionLook>,
+}
+
 impl ClientUnits {
-    /// The looks of `units`, the tests of `conditions` and the looks of `objects`; refused when a
-    /// draw of a unit's look names a condition that `conditions` gives no test, as a read refuses
-    /// it.
-    pub fn new(
-        units: BTreeMap<DeclaredName, ClientUnit>,
-        conditions: BTreeMap<DeclaredName, ConditionTest>,
-        objects: BTreeMap<DeclaredName, ObjectLook>,
-    ) -> Result<Self, UntestedCondition> {
+    /// The looks of `fields`; refused when a draw of a unit's look names a condition that its
+    /// conditions give no test, as a read refuses it.
+    pub fn new(fields: ClientUnitsFields) -> Result<Self, UntestedCondition> {
+        let ClientUnitsFields {
+            units,
+            conditions,
+            objects,
+            actions,
+        } = fields;
         let looks = Self {
             units,
             conditions,
             objects,
-            actions: BTreeMap::new(),
+            actions,
         };
         match looks.untested() {
             Some(name) => Err(UntestedCondition(name.clone())),
@@ -64,12 +80,6 @@ impl ClientUnits {
 
     pub const fn actions(&self) -> &BTreeMap<DeclaredName, ActionLook> {
         &self.actions
-    }
-
-    /// The looks, each action playing as `actions` says.
-    #[must_use]
-    pub fn with_actions(self, actions: BTreeMap<DeclaredName, ActionLook>) -> Self {
-        Self { actions, ..self }
     }
 
     /// Settles each object look on the map's `conditions`, which hold for the whole match.
@@ -103,25 +113,7 @@ impl ClientFile for ClientUnits {
 /// A package's file is untrusted, so a state that names a condition of no test fails to read.
 impl<'de> Deserialize<'de> for ClientUnits {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Debug, Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Fields {
-            units: BTreeMap<DeclaredName, ClientUnit>,
-            #[serde(default)]
-            conditions: BTreeMap<DeclaredName, ConditionTest>,
-            #[serde(default)]
-            objects: BTreeMap<DeclaredName, ObjectLook>,
-            #[serde(default)]
-            actions: BTreeMap<DeclaredName, ActionLook>,
-        }
-        let Fields {
-            units,
-            conditions,
-            objects,
-            actions,
-        } = Fields::deserialize(deserializer)?;
-        let looks = Self::new(units, conditions, objects).map_err(D::Error::custom)?;
-        Ok(looks.with_actions(actions))
+        Self::new(ClientUnitsFields::deserialize(deserializer)?).map_err(D::Error::custom)
     }
 }
 

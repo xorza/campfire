@@ -1075,7 +1075,7 @@ pub(crate) mod internals {
 
     use bevy::math::Vec3;
     use campfire_client_files::{
-        AlphaKey, Blend, ColorKey, EffectSets, EffectsFile, EmissionVelocity, EmissionVolume,
+        AlphaKey, Blend, ColorKey, EffectsFields, EffectsFile, EmissionVelocity, EmissionVolume,
         ParticleSystem, Spread,
     };
     use campfire_common::DeclaredName;
@@ -1138,11 +1138,11 @@ pub(crate) mod internals {
             .into_iter()
             .map(|(text, system)| (name(text), system))
             .collect();
-        let sets = EffectSets {
+        let fields = EffectsFields {
             systems,
-            ..EffectSets::default()
+            ..EffectsFields::new(1.0 / 30.0, cap)
         };
-        EffectBook::new(&EffectsFile::new(1.0 / 30.0, cap, sets).unwrap())
+        EffectBook::new(&EffectsFile::new(fields).unwrap())
     }
 }
 

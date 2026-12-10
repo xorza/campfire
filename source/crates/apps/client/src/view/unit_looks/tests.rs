@@ -1,6 +1,6 @@
 use campfire_client_files::{
-    BarrelFlash, ClientUnit, ClientUnits, ClipRounds, FireBarrel, FireBone, LookVariation,
-    ModelScale, NodeUpgrade,
+    BarrelFlash, ClientUnit, ClientUnits, ClientUnitsFields, ClipRounds, FireBarrel, FireBone,
+    LookVariation, ModelScale, NodeUpgrade,
 };
 use campfire_codec::Toml;
 use campfire_declarations::ByIdBuilder;
@@ -32,7 +32,13 @@ fn a_type_takes_the_models_of_its_key_in_its_packages_units() {
             .map(|(name, models)| (DeclaredName::new(name).unwrap(), ClientUnit::still(models)));
         units.collect()
     };
-    let looks = |units| ClientUnits::new(units, BTreeMap::new(), BTreeMap::new()).unwrap();
+    let looks = |units| {
+        ClientUnits::new(ClientUnitsFields {
+            units,
+            ..ClientUnitsFields::default()
+        })
+        .unwrap()
+    };
     let mut mode = units(vec![
         (
             "tank",
@@ -159,10 +165,11 @@ fn a_unit_of_a_type_of_variations_draws_its_variations_look_when_the_look_has_as
     let units = looks
         .into_iter()
         .map(|(name, look)| (DeclaredName::new(name).unwrap(), look));
-    let data =
-        ClientLoad::of_looks([
-            ClientUnits::new(units.collect(), BTreeMap::new(), BTreeMap::new()).unwrap(),
-        ]);
+    let looks = ClientUnits::new(ClientUnitsFields {
+        units: units.collect(),
+        ..ClientUnitsFields::default()
+    });
+    let data = ClientLoad::of_looks([looks.unwrap()]);
     let origins: TypeOriginBook = names
         .map(|name| TypeOrigin {
             package: PackageIndex::MODE,

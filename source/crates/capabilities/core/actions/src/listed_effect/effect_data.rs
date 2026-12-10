@@ -34,7 +34,7 @@ impl EffectData {
     /// The effect of `table`: the table of exactly one key that a listed effect or a planned one
     /// takes, read as its module registers it, and `to` beside it.
     fn read(mut table: TomlTable, readers: &SectionReaders) -> Result<Self, TomlError> {
-        let to = match table.take::<ToName>(Self::TO).transpose()? {
+        let to = match table.take::<ToName>(Self::TO)? {
             Some(ToName::Source) => EffectTo::Source,
             None => EffectTo::Reached,
         };

@@ -13,7 +13,7 @@ use bevy::gltf::{Gltf, GltfMesh, GltfPlugin};
 use bevy::mesh::{Indices, Mesh, MeshPlugin};
 use bevy::world_serialization::{WorldAssetRoot, WorldSerializationPlugin};
 use campfire_client_files::{
-    ClientModel, ClientObjects, ClientUnits, ModelScale, ObjectLook, TeamColors,
+    ClientModel, ClientObjects, ClientUnits, ClientUnitsFields, ModelScale, ObjectLook, TeamColors,
 };
 use campfire_math::Num;
 use campfire_store::InputFile;
@@ -436,7 +436,11 @@ fn each_client_object_stands_still_on_the_ground_turned_and_at_its_models_scales
             ObjectLook::new(vec![model("client/models/bush.glb", 1.0, &[])]),
         ),
     ]);
-    let looks = ClientUnits::new(BTreeMap::new(), BTreeMap::new(), objects).unwrap();
+    let looks = ClientUnits::new(ClientUnitsFields {
+        objects,
+        ..ClientUnitsFields::default()
+    })
+    .unwrap();
     // The oak at (3, −2), 1 m up, turned 90°; the bush at the origin; and a ghost, whose look
     // the package lacks.
     let object = |look: &str, x: i64, z: i64, height: i64, angle: i64| ClientObject {

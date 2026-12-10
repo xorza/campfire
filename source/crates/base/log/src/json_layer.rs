@@ -60,8 +60,9 @@ pub(crate) mod internals {
         let lines = capture(|| event.log());
         assert_eq!(lines.len(), 1, "{lines:?}");
         let line = LogLine::parse(&lines[0]).unwrap();
-        let read = line.read::<E>().expect("the line is the event");
-        assert_eq!(read.as_ref().ok(), Some(event), "{}: {read:?}", lines[0]);
+        let read = line.read::<E>();
+        let found = read.as_ref().ok().and_then(Option::as_ref);
+        assert_eq!(found, Some(event), "{}: {read:?}", lines[0]);
         // Its record, as a console's tap takes it, reads back as the event too.
         let records = Arc::new(Mutex::new(Vec::new()));
         let taken = Arc::clone(&records);
@@ -73,8 +74,9 @@ pub(crate) mod internals {
         let [record] = records.as_slice() else {
             panic!("{records:?}");
         };
-        let read = record.read::<E>().expect("the record is the event");
-        assert_eq!(read.as_ref().ok(), Some(event), "{record:?}: {read:?}");
+        let read = record.read::<E>();
+        let found = read.as_ref().ok().and_then(Option::as_ref);
+        assert_eq!(found, Some(event), "{record:?}: {read:?}");
     }
 
     /// The lines the process's capture keeps, once a check or a binary's log put it in: statics,
@@ -169,10 +171,11 @@ pub(crate) mod internals {
             let text = String::from_utf8(mem::take(&mut *lines)).unwrap();
             let mut taken = Vec::new();
             for line in text.lines() {
-                if let Some(event) = LogLine::parse(line).unwrap().read::<E>() {
-                    taken.push(
-                        event.unwrap_or_else(|error| panic!("{line}: {}", ErrorReport::of(&error))),
-                    );
+                let read = LogLine::parse(line).unwrap().read::<E>();
+                let read =
+                    read.unwrap_or_else(|error| panic!("{line}: {}", ErrorReport::of(&error)));
+                if let Some(event) = read {
+                    taken.push(event);
                 } else {
                     lines.extend_from_slice(line.as_bytes());
                     lines.push(b'\n');

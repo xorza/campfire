@@ -5,10 +5,11 @@ use std::path::Path;
 use bevy_math::UVec2;
 use campfire_client_files::{
     ActionLook, ButtonLook, CameraFile, ClientFile, ClientObjects, ClientUnit, ClientUnits,
-    EffectsFile, FogFile, FogLevel, HitMark, HudFile, KeysFile, MapConditions, MapLights, Minimap,
-    ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage, PerkPlace, PerksFile, PickingFile,
-    PixelRadius, PlaceOrder, PowerBar, PowerFills, RadarShown, ShownBars, SoundFile, SpeedScale,
-    TagMark, TeamColors, TerrainFile, TrackMarks, TreadDust, WreckGround,
+    ClientUnitsFields, EffectsFields, EffectsFile, FogFile, FogLevel, HitMark, HudFile, KeysFile,
+    MapConditions, MapLights, Minimap, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage,
+    PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills, RadarShown,
+    ShownBars, SoundFile, SpeedScale, TagMark, TeamColors, TerrainFile, TrackMarks, TreadDust,
+    WreckGround,
 };
 use campfire_codec::{Toml, TomlValue};
 use campfire_common::{DeclaredName, MapName, PackageFingerprint};
@@ -206,8 +207,12 @@ impl<'r> GameWrite<'r> {
             look.icon = button.icon;
             look.key = button.key;
         }
-        let units = ClientUnits::new(looks.units, looks.conditions, looks.objects)?
-            .with_actions(effects.actions);
+        let units = ClientUnits::new(ClientUnitsFields {
+            units: looks.units,
+            conditions: looks.conditions,
+            objects: looks.objects,
+            actions: effects.actions,
+        })?;
         self.writer.write(ClientUnits::path(), &units.encode())?;
         let model_textures =
             self.write_models(&units, &effects.file, converted, &mut stores.losses)?;
@@ -632,9 +637,12 @@ impl<'r> GameWrite<'r> {
         let music = sounds.music(choice, factions)?;
         let sound_file = sounds.sound_file(Some(music));
         let textures = std::mem::take(&mut effects.textures);
-        let mut file = effects.finish(sounds.finish())?;
-        file.set_wrecks(Self::wreck_ground(game))?;
-        file.set_treads(Self::tread_dust(), Self::track_marks(game))?;
+        let file = EffectsFile::new(EffectsFields {
+            wrecks: Self::wreck_ground(game),
+            treads: Self::tread_dust(),
+            tracks: Self::track_marks(game),
+            ..effects.finish(sounds.finish())
+        })?;
         self.writer.write(EffectsFile::path(), &file.encode())?;
         self.writer.write(SoundFile::path(), &sound_file.encode())?;
         Ok(WrittenEffects {

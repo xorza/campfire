@@ -7124,37 +7124,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 78: Checked ways in
-
-Area: Files, packages and the base crates. Removes: R2, R4.
-
-Files: `session/client-files/src/{ktx2_image.rs,texture_levels.rs,terrain_file/mod.rs,client_units/mod.rs,
-effects_file/mod.rs,keys_file.rs}`, `base/codec/src/{toml_table/mod.rs,toml_value.rs}`,
-`base/log/src/{log_line/mod.rs,log_record/mod.rs}`, and their callers in `apps/import`, `apps/client`,
-`capabilities/core/declarations`, `session/host`
-Needs: nothing
-Wide and mechanical, so it goes last: each public way in fails the same way in every build and exists once.
-- [ ] `session/client-files/src/ktx2_image.rs:41-46`, `texture_levels.rs:41`, `terrain_file/mod.rs:187-190`. Three
-  public functions check their input by `debug_assert!` alone: a release build writes wrong offsets, returns a
-  texture of no level, or wraps `columns - 1`. Target: `assert_eq!` in `encode`, `levels: NonZeroU32`,
-  `checked_sub` in `TerrainQuads::fits`. Test: `fits(0, 5)` and `fits(5, 0)` are `false`; `encode` of a level one
-  byte short panics.
-- [ ] `session/client-files/src/client_units/mod.rs:36-73`. `new` checks three maps and `with_actions` adds a fourth
-  unchecked. Target: `ClientUnitsFields`. Test: the cases of `new`, built from one fields value.
-- [ ] `session/client-files/src/effects_file/mod.rs:54-147`. A file's validity is spread over `new`, `set_wrecks`,
-  `set_treads` and `add_sounds`, which `Deserialize` and the importer call in order. Target: `EffectsFields`,
-  `Deserialize` through it. Test: each refusal of the four functions, from `EffectsFile::new` alone.
-- [ ] `base/codec/src/toml_table/mod.rs:25`, `base/log/src/log_line/mod.rs:42`, `log_record/mod.rs:99`. Three
-  lookups return `Option<Result<…>>`. Target: `Result<Option<T>, E>`. Test: an absent key gives `Ok(None)`, a
-  present key of the wrong type its error.
-- [ ] `session/client-files/src/keys_file.rs:169-206`. A `keys!` macro declares `Key::ALL` and `Key::name`, which the
-  derives `EnumAll` and `EnumIdents` already give. Target: the two derives. Test: `Key::ALL.len()` and each name, as
-  the macro's tests state them.
-- [ ] `session/client-files/src/texture_levels.rs:71-84`. `data` regrows a level at a time though the sum of the
-  levels' lengths is known. Target: one `reserve_exact` before the loop. Test: none new.
-- [ ] `base/codec/src/toml_value.rs:25-27`. `strings` carries the doc line of `read`, which has none. Target: the line
-  moves to `read`. Test: none.
-
 ## Batch 79: Script limits are built checked
 
 Area: The script host and the declarations. Removes: R2, R4.
@@ -9146,6 +9115,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   `O_NOCTTY` and reads a socket's `ENXIO` as no file, which the `lstat` told before; each system's file is a
   directory with its own test beside it, as its test passed the bound of an inline one; the platform's root
   expects the banned file calls on every OS, as Windows now makes the name's check the store made.
+- **Batch 78, the texture's one reserve** (`session/client-files/src/texture_levels.rs`). Built: the buffer
+  reserved once, after every level of the file is read, in a second pass that decodes. Why the shape differs: the
+  sum of the levels' lengths is the header's word, and a file is untrusted, so a reserve before the levels are
+  found in the file would take 16 GiB for a header of 65,535 texels a side and no data; the terrain file's own
+  `levels` stays a `u32` its `new` checks, and the client converts it where it reads a source.
 
 ## Declined
 

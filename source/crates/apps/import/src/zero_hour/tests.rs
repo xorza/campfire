@@ -9,10 +9,10 @@ use campfire_actions::{
     TypeSlotsData,
 };
 use campfire_client_files::{
-    ActionLook, AnimationMode, BarrelFlash, ClientModel, ClientUnit, ClipRounds, ConditionTest,
-    FireBarrel, FireBone, Key, LookDraw, LookShown, LookState, LookTransition, LookVariation,
-    ModelScale, ModelTop, NodeUpgrade, ObjectLook, PanelButton, PanelCommand, PanelPlace, Press,
-    StateAnimation, StateClip, StatePlay,
+    ActionLook, AnimationMode, BarrelFlash, ClientModel, ClientUnit, ClientUnitsFields, ClipRounds,
+    ConditionTest, FireBarrel, FireBone, Key, LookDraw, LookShown, LookState, LookTransition,
+    LookVariation, ModelScale, ModelTop, NodeUpgrade, ObjectLook, PanelButton, PanelCommand,
+    PanelPlace, Press, StateAnimation, StateClip, StatePlay,
 };
 use campfire_client_files::{
     CameraFile, ClientUnits, HitMark, HudFile, KeysFile, PanelPlaces, PerkPage, PerkPlace,
@@ -1643,8 +1643,8 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
         });
         PanelPlaces::try_from(places.collect::<Vec<_>>()).unwrap()
     };
-    let expected = ClientUnits::new(
-        looks(vec![
+    let expected = ClientUnits::new(ClientUnitsFields {
+        units: looks(vec![
             (
                 "americabarracks",
                 ClientUnit {
@@ -1736,12 +1736,12 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
             ),
             ("tankshell", empty()),
         ]),
-        ["night", "reallydamaged"]
+        conditions: ["night", "reallydamaged"]
             .map(test)
             .into_iter()
             .chain([(armor.clone(), ConditionTest::Tag { tag: armor.clone() })])
             .collect(),
-        [
+        objects: [
             ("bush", ObjectLook::new(vec![model("tank", &[])])),
             ("oak", ObjectLook::new(vec![model("rock01", &[])])),
             ("rock", ObjectLook::new(vec![scaled("rock01", 1.5, &[])])),
@@ -1750,26 +1750,26 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
         .into_iter()
         .map(|(name, look)| (DeclaredName::new(name).unwrap(), look))
         .collect(),
-    )
-    .unwrap()
-    // The buttons' keys, the letters their labels mark, the dozer's `d` and the barracks' `r`; the
-    // fixture maps no image, so none has an icon.
-    .with_actions(BTreeMap::from([
-        (
-            declared("build_americabarracks"),
-            ActionLook {
-                key: Some(Key::KeyR),
-                ..ActionLook::default()
-            },
-        ),
-        (
-            declared("train_americavehicledozer"),
-            ActionLook {
-                key: Some(Key::KeyD),
-                ..ActionLook::default()
-            },
-        ),
-    ]));
+        // The buttons' keys, the letters their labels mark, the dozer's `d` and the barracks'
+        // `r`; the fixture maps no image, so none has an icon.
+        actions: BTreeMap::from([
+            (
+                declared("build_americabarracks"),
+                ActionLook {
+                    key: Some(Key::KeyR),
+                    ..ActionLook::default()
+                },
+            ),
+            (
+                declared("train_americavehicledozer"),
+                ActionLook {
+                    key: Some(Key::KeyD),
+                    ..ActionLook::default()
+                },
+            ),
+        ]),
+    })
+    .unwrap();
     assert_eq!(
         Toml::parse::<ClientUnits>(&test_dir.read_text("one/game/client/units.toml")).unwrap(),
         expected

@@ -14,7 +14,8 @@ use campfire_actions::{ActionSlots, ShotDamage, SlotKind};
 use campfire_areas::{AreaSpec, Areas};
 use campfire_capabilities::internals::AreasFixtures;
 use campfire_client_files::{
-    ClientModel, ClientUnit, ClientUnits, LookDraw, LookVariation, ModelScale, ModelTop,
+    ClientModel, ClientUnit, ClientUnits, ClientUnitsFields, LookDraw, LookVariation, ModelScale,
+    ModelTop,
 };
 use campfire_common::{DeclaredName, Tick};
 use campfire_declarations::{ById, ByIdBuilder};
@@ -462,7 +463,11 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
         .collect();
     let technical = units.get_mut("technical").unwrap();
     technical.variations = vec![variation("chassis_one", 0.5), variation("chassis_two", 1.5)];
-    let looks = ClientUnits::new(units, BTreeMap::new(), BTreeMap::new()).unwrap();
+    let looks = ClientUnits::new(ClientUnitsFields {
+        units,
+        ..ClientUnitsFields::default()
+    })
+    .unwrap();
     let data = ClientLoad::of_looks([looks]);
     app.insert_resource(GroundHeights::of(grid, None));
     let origins: TypeOriginBook = names
@@ -601,8 +606,11 @@ fn a_projectile_is_drawn_at_its_height_by_its_models_turned_along_its_step_or_as
         bone: None,
     }]);
     let units = BTreeMap::from([(DeclaredName::new("shell").unwrap(), shell)]);
-    let data =
-        ClientLoad::of_looks([ClientUnits::new(units, BTreeMap::new(), BTreeMap::new()).unwrap()]);
+    let looks = ClientUnits::new(ClientUnitsFields {
+        units,
+        ..ClientUnitsFields::default()
+    });
+    let data = ClientLoad::of_looks([looks.unwrap()]);
     let origins: TypeOriginBook = ["shell", "bolt"]
         .map(|name| TypeOrigin {
             package: PackageIndex::MODE,

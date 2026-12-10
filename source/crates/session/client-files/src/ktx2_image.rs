@@ -38,10 +38,14 @@ impl Ktx2Image<'_> {
     /// format's block bytes and 4.
     pub fn encode(&self) -> Vec<u8> {
         let count = self.levels.len();
-        debug_assert!(count > 0, "a texture has a base level");
+        assert!(count > 0, "a texture has a base level");
         let (mut width, mut height) = (self.width, self.height);
         for level in self.levels {
-            debug_assert_eq!(Some(level.len()), self.format.level_bytes(width, height));
+            assert_eq!(
+                Some(level.len()),
+                self.format.level_bytes(width, height),
+                "a level holds the bytes of its {width} × {height} texels"
+            );
             (width, height) = ((width / 2).max(1), (height / 2).max(1));
         }
         let samples = self.format.samples();

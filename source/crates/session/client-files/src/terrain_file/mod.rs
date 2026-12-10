@@ -185,8 +185,11 @@ impl TerrainQuads {
     /// Whether its ground quads are the cells of a height grid of `columns` and `rows` samples:
     /// its columns are the grid's, and it has a ground quad for each cell.
     pub const fn fits(&self, columns: u32, rows: u32) -> bool {
-        let cells = (columns as usize - 1) * (rows as usize - 1);
-        self.columns == columns && self.ground.len() == cells
+        // A grid of no column or no row has no cell, and fits no quads.
+        let (Some(across), Some(down)) = (columns.checked_sub(1), rows.checked_sub(1)) else {
+            return false;
+        };
+        self.columns == columns && self.ground.len() == across as usize * down as usize
     }
 }
 

@@ -3,8 +3,8 @@ use std::f32::consts::FRAC_PI_2;
 
 use bevy::math::Affine3A;
 use campfire_client_files::{
-    AlphaKey, ColorKey, EffectSets, EffectsFile, EmissionVelocity, EmissionVolume, ParticleSystem,
-    Spread,
+    AlphaKey, ColorKey, EffectsFields, EffectsFile, EmissionVelocity, EmissionVolume,
+    ParticleSystem, Spread,
 };
 use campfire_common::DeclaredName;
 use campfire_values::PackagePath;
@@ -83,11 +83,11 @@ fn each_group_s_quads_face_the_view_or_lie_on_the_ground_turned_and_tinted() {
             ),
         ),
     ]);
-    let sets = EffectSets {
+    let fields = EffectsFields {
         systems,
-        ..EffectSets::default()
+        ..EffectsFields::new(1.0 / 30.0, 10)
     };
-    let book = EffectBook::new(&EffectsFile::new(1.0 / 30.0, 10, sets).unwrap());
+    let book = EffectBook::new(&EffectsFile::new(fields).unwrap());
     let mut run = ParticleRun::new(1);
     for (text, at) in [("smoke", Vec3::ZERO), ("scorch", Vec3::new(10.0, 0.0, 0.0))] {
         run.start(
@@ -147,11 +147,11 @@ fn a_particle_is_drawn_between_its_place_before_its_last_step_and_its_place() {
         drift: Vec3::new(4.0, 0.0, 0.0),
         ..system("client/textures/smoke.ktx2", Blend::Alpha, 1.0, 0.0, false)
     };
-    let sets = EffectSets {
+    let fields = EffectsFields {
         systems: BTreeMap::from([(name("smoke"), drifting)]),
-        ..EffectSets::default()
+        ..EffectsFields::new(1.0 / 30.0, 10)
     };
-    let book = EffectBook::new(&EffectsFile::new(1.0 / 30.0, 10, sets).unwrap());
+    let book = EffectBook::new(&EffectsFile::new(fields).unwrap());
     let mut run = ParticleRun::new(1);
     let smoke = book.id(&name("smoke")).unwrap();
     run.start(&book, smoke, Affine3A::from_translation(Vec3::ZERO));

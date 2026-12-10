@@ -1,6 +1,6 @@
 use std::f32::consts::FRAC_PI_2;
 
-use campfire_client_files::{DeathFall, DeathLook, FallStage, GroundDeath};
+use campfire_client_files::{DeathFall, DeathLook, EffectsFile, FallStage, GroundDeath};
 use campfire_math::Num;
 
 use super::*;
@@ -91,7 +91,7 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
         ]
     );
     let textures = effects.textures.clone();
-    let file = &effects.finish(BTreeMap::new()).unwrap();
+    let file = &EffectsFile::new(effects.finish(BTreeMap::new())).unwrap();
     assert_eq!((file.step(), file.cap()), (1.0 / 30.0, 2500));
     assert_eq!(
         file.lists().keys().collect::<Vec<_>>(),
@@ -111,7 +111,7 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
     let heard = carried(samples, &[], &mut sounds, &mut losses);
     // Its file is built once, of the sounds the import named: a list's sound the file lacks is
     // refused, as the file holds each name its lists play.
-    let heard = heard.finish(sounds.events().clone()).unwrap();
+    let heard = EffectsFile::new(heard.finish(sounds.events().clone())).unwrap();
     let quiet = &heard.lists()[&name("fx_quiet")];
     assert_eq!(
         (quiet.systems.len(), &*quiet.sounds),
@@ -119,7 +119,7 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
     );
     assert_eq!(heard.sounds()[&name("hush")].volume, 0.5);
     let unheard = carried(samples, &[], &mut sounds, &mut losses);
-    assert!(unheard.finish(BTreeMap::new()).is_err());
+    assert!(EffectsFile::new(unheard.finish(BTreeMap::new())).is_err());
     let hit = &file.lists()[&name("fx_tankhit")].systems;
     assert_eq!(hit.len(), 2);
     assert_eq!(
@@ -293,7 +293,7 @@ End
             dropped("Shown", EffectDropCause::Wind),
         ]
     );
-    let file = &effects.finish(BTreeMap::new()).unwrap();
+    let file = &EffectsFile::new(effects.finish(BTreeMap::new())).unwrap();
     assert_eq!(file.systems().keys().collect::<Vec<_>>(), [&name("shown")]);
     // The shown system's entry alone, of count 0 none; its slave of no system and its
     // particles' streaks go.

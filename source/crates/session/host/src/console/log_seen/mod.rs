@@ -22,7 +22,7 @@ impl LogSeen {
     /// Takes the log's `record`: a failed script call it counts, and an event of the message it
     /// waits for.
     pub fn see(&mut self, record: &LogRecord) {
-        if let Some(Ok(failed)) = record.read::<ScriptCallFailed>() {
+        if let Ok(Some(failed)) = record.read::<ScriptCallFailed>() {
             self.failures.note(FailedScriptCall {
                 tick: failed.tick.get(),
                 unit: failed.unit.map(StableId::get),

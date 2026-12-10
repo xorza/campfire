@@ -40,12 +40,10 @@ impl<'de> Deserialize<'de> for ModeFile {
         }
         let scripts: ScriptOrder = table
             .take(ScriptOrder::KEY)
-            .ok_or_else(|| D::Error::missing_field(ScriptOrder::KEY))?
-            .map_err(D::Error::custom)?;
-        let bots = match table.take(BotList::KEY) {
-            Some(bots) => bots.map_err(D::Error::custom)?,
-            None => BotList::default(),
-        };
+            .map_err(D::Error::custom)?
+            .ok_or_else(|| D::Error::missing_field(ScriptOrder::KEY))?;
+        let bots: Option<BotList> = table.take(BotList::KEY).map_err(D::Error::custom)?;
+        let bots = bots.unwrap_or_default();
         let readers = Release::sections();
         let defaults = match table.take_value(Self::DEFAULTS) {
             Some(value) => UnitDefaults::read(value, readers).map_err(D::Error::custom)?,

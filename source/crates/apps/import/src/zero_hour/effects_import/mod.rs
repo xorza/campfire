@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_math::{Quat, Vec3};
 use campfire_client_files::{
-    ActionLook, AlphaKey, Blend, ClientUnit, ColorKey, EffectList, EffectSets, EffectsError,
-    EffectsFile, EmissionVelocity, EmissionVolume, ListedSystem, ParticleSystem, SlaveSystem,
-    SoundEvent, Spread, TrackLook, TreadLook,
+    ActionLook, AlphaKey, Blend, ClientUnit, ColorKey, EffectList, EffectsFields, EmissionVelocity,
+    EmissionVolume, ListedSystem, ParticleSystem, SlaveSystem, SoundEvent, Spread, TrackLook,
+    TreadLook,
 };
 use campfire_common::DeclaredName;
 use campfire_values::PackagePath;
@@ -193,19 +193,17 @@ impl EffectsImport {
         })
     }
 
-    /// The effects file of its systems and lists and of `sounds`, every sound the import's stages
-    /// named, those of its lists among them. The import resolves every name and orders every
-    /// key, so the file refuses a number of the install's alone, one not finite.
-    pub(crate) fn finish(
-        self,
-        sounds: BTreeMap<DeclaredName, SoundEvent>,
-    ) -> Result<EffectsFile, EffectsError> {
-        let sets = EffectSets {
+    /// The fields of the effects file of its systems and lists and of `sounds`, every sound the
+    /// import's stages named, those of its lists among them, which meet no ground yet. The import
+    /// resolves every name and orders every key, so the file refuses a number of the install's
+    /// alone, one not finite.
+    pub(crate) fn finish(self, sounds: BTreeMap<DeclaredName, SoundEvent>) -> EffectsFields {
+        EffectsFields {
             systems: self.systems,
             sounds,
             lists: self.lists,
-        };
-        EffectsFile::new(game_frames::SECONDS, self.cap, sets)
+            ..EffectsFields::new(game_frames::SECONDS, self.cap)
+        }
     }
 
     /// Names, in `looks`, the effects each unit type of an object of `objects` plays as it dies, of

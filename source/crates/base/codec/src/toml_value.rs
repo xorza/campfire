@@ -22,7 +22,6 @@ impl TomlValue {
         Ok(Self(toml::Value::try_from(value)?))
     }
 
-    /// The value as a `T`.
     /// Every string it holds, at any depth: each value of a table and each item of an array.
     pub fn strings(&self) -> Vec<&str> {
         let mut strings = Vec::new();
@@ -50,6 +49,7 @@ impl TomlValue {
         }
     }
 
+    /// The value as a `T`.
     pub fn read<T: DeserializeOwned>(self) -> Result<T, TomlError> {
         Ok(T::deserialize(self.0)?)
     }

@@ -1,6 +1,7 @@
 use std::fmt;
 
 use bevy_math::Vec2;
+use campfire_common::{EnumAll, EnumIdents};
 use campfire_values::PackagePath;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -165,44 +166,107 @@ pub struct KeyModifiers {
     pub alt: bool,
 }
 
-/// Declares the keys a chord may name, each by its name.
-macro_rules! keys {
-    ($($key:ident),* $(,)?) => {
-        /// A key of the keyboard but a modifier, by the W3C's `KeyboardEvent.code` name, which
-        /// names a key by its place, whatever a layout prints on it.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        pub enum Key {
-            $($key),*
-        }
-
-        impl Key {
-            /// Every key, in the order the W3C's tables list them.
-            pub const ALL: &[Self] = &[$(Self::$key),*];
-
-            /// Its `KeyboardEvent.code` name.
-            pub const fn name(self) -> &'static str {
-                match self {
-                    $(Self::$key => stringify!($key)),*
-                }
-            }
-        }
-    };
+/// A key of the keyboard but a modifier, by the W3C's `KeyboardEvent.code` name, which names a
+/// key by its place, whatever a layout prints on it, in the order the W3C's tables list them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumAll, EnumIdents)]
+pub enum Key {
+    Backquote,
+    Backslash,
+    BracketLeft,
+    BracketRight,
+    Comma,
+    Digit0,
+    Digit1,
+    Digit2,
+    Digit3,
+    Digit4,
+    Digit5,
+    Digit6,
+    Digit7,
+    Digit8,
+    Digit9,
+    Equal,
+    KeyA,
+    KeyB,
+    KeyC,
+    KeyD,
+    KeyE,
+    KeyF,
+    KeyG,
+    KeyH,
+    KeyI,
+    KeyJ,
+    KeyK,
+    KeyL,
+    KeyM,
+    KeyN,
+    KeyO,
+    KeyP,
+    KeyQ,
+    KeyR,
+    KeyS,
+    KeyT,
+    KeyU,
+    KeyV,
+    KeyW,
+    KeyX,
+    KeyY,
+    KeyZ,
+    Minus,
+    Period,
+    Quote,
+    Semicolon,
+    Slash,
+    Backspace,
+    Enter,
+    Space,
+    Tab,
+    Delete,
+    End,
+    Home,
+    Insert,
+    PageDown,
+    PageUp,
+    ArrowDown,
+    ArrowLeft,
+    ArrowRight,
+    ArrowUp,
+    Numpad0,
+    Numpad1,
+    Numpad2,
+    Numpad3,
+    Numpad4,
+    Numpad5,
+    Numpad6,
+    Numpad7,
+    Numpad8,
+    Numpad9,
+    NumpadAdd,
+    NumpadDecimal,
+    NumpadDivide,
+    NumpadEnter,
+    NumpadMultiply,
+    NumpadSubtract,
+    Escape,
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
 }
 
-keys! {
-    Backquote, Backslash, BracketLeft, BracketRight, Comma,
-    Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9,
-    Equal,
-    KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM,
-    KeyN, KeyO, KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU, KeyV, KeyW, KeyX, KeyY, KeyZ,
-    Minus, Period, Quote, Semicolon, Slash,
-    Backspace, Enter, Space, Tab,
-    Delete, End, Home, Insert, PageDown, PageUp,
-    ArrowDown, ArrowLeft, ArrowRight, ArrowUp,
-    Numpad0, Numpad1, Numpad2, Numpad3, Numpad4, Numpad5, Numpad6, Numpad7, Numpad8, Numpad9,
-    NumpadAdd, NumpadDecimal, NumpadDivide, NumpadEnter, NumpadMultiply, NumpadSubtract,
-    Escape,
-    F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+impl Key {
+    /// Its `KeyboardEvent.code` name, its identifier.
+    pub const fn name(self) -> &'static str {
+        Self::IDENTS[self as usize]
+    }
 }
 
 impl KeysFile {
@@ -521,7 +585,7 @@ mod tests {
 
     #[test]
     fn a_key_reads_by_its_name_and_shows_its_cap() {
-        for &key in Key::ALL {
+        for key in Key::ALL {
             assert_eq!(Key::parse(key.name()), Some(key));
         }
         assert_eq!(Key::ALL.len(), 90);

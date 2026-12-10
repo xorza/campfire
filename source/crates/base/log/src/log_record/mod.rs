@@ -94,10 +94,14 @@ impl LogRecord {
         })
     }
 
-    /// The event of type `E`, when the record has its message; an error when its fields do not
-    /// read as `E`.
-    pub fn read<E: LogEvent>(&self) -> Option<Result<E, LogFieldsError>> {
-        (self.text("message")? == E::MESSAGE).then(|| self.read_fields())
+    /// The event of type `E`; none when the record has another message, or none, and an error
+    /// when it has `E`'s and its fields do not read as `E`.
+    pub fn read<E: LogEvent>(&self) -> Result<Option<E>, LogFieldsError> {
+        if self.text("message") == Some(E::MESSAGE) {
+            self.read_fields().map(Some)
+        } else {
+            Ok(None)
+        }
     }
 
     /// Its fields, read as a `T`, as a JSON object of them reads.
