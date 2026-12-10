@@ -71,7 +71,7 @@ impl W3dMesh {
             materials: vec![VertexMaterial::DEFAULT],
             textures: Vec::new(),
             passes: vec![MaterialPass {
-                materials: Indexing::One(0),
+                materials: Some(Indexing::One(0)),
                 shaders: Indexing::One(0),
                 colors: None,
                 stage: None,
@@ -204,11 +204,11 @@ impl W3dMesh {
 impl MaterialPass {
     /// The chunks of a material pass's body.
     pub(crate) fn chunks(&self) -> Vec<u8> {
-        let mut body = [
-            chunk(VERTEX_MATERIAL_IDS, false, &self.materials.bytes()),
-            chunk(SHADER_IDS, false, &self.shaders.bytes()),
-        ]
-        .concat();
+        let mut body = match &self.materials {
+            Some(materials) => chunk(VERTEX_MATERIAL_IDS, false, &materials.bytes()),
+            None => Vec::new(),
+        };
+        body.extend(chunk(SHADER_IDS, false, &self.shaders.bytes()));
         if let Some(colors) = &self.colors {
             body.extend(chunk(COLORS, false, colors.as_flattened()));
         }

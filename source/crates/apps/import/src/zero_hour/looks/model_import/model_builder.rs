@@ -40,6 +40,15 @@ pub(super) struct ModelBuilder {
     pub(super) textures: BTreeSet<ArchivePath>,
 }
 
+/// The triangles of a pass that one primitive draws: those of one texture, none first, one
+/// shader and one vertex material, none in a pass that names none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct PassGroup {
+    texture: Option<u32>,
+    shader: u32,
+    material: Option<u32>,
+}
+
 /// The triangles of a detail stage that one texture and shader draw, and how they mix in.
 #[derive(Debug)]
 struct DetailGroup {
@@ -232,21 +241,27 @@ impl ModelBuilder {
                 return Err(ModelError::VertexColors);
             }
             let coordinates = stage.map(|stage| Self::coordinates(stage, mesh.positions.len()));
-            let mut groups: BTreeMap<(Option<u32>, u32, u32), Vec<[u32; 3]>> = BTreeMap::new();
+            let mut groups: BTreeMap<PassGroup, Vec<[u32; 3]>> = BTreeMap::new();
             for (at, triangle) in mesh.triangles.iter().enumerate() {
                 let shader = pass.shaders.get(at);
-                let material = pass
-                    .materials
-                    .get(usize::try_from(triangle[0]).expect("a u32 fits usize"));
+                let material =
+                    pass.material(usize::try_from(triangle[0]).expect("a u32 fits usize"));
                 let texture = stage
                     .filter(|_| mesh.shader(shader).texturing)
                     .and_then(|stage| stage.texture(at));
-                groups
-                    .entry((texture, shader, material))
-                    .or_default()
-                    .push(*triangle);
+                let group = PassGroup {
+                    texture,
+                    shader,
+                    material,
+                };
+                groups.entry(group).or_default().push(*triangle);
             }
-            for ((texture, shader, material), triangles) in groups {
+            for (group, triangles) in groups {
+                let PassGroup {
+                    texture,
+                    shader,
+                    material,
+                } = group;
                 let shader = *mesh.shader(shader);
                 let attributes = PrimitiveAttributes {
                     coordinates: coordinates.as_deref(),
@@ -349,7 +364,7 @@ impl ModelBuilder {
     /// are. With emissive light, the game moves them to another channel. A mesh whose shaders
     /// draw their textures alone uses no vertex colors, so it needs none of this.
     pub(super) fn colors_are_diffuse(mesh: &W3dMesh, pass: &MaterialPass) -> bool {
-        let used = |vertex: usize| mesh.material(pass.materials.get(vertex));
+        let used = |vertex: usize| mesh.material(pass.material(vertex));
         let materials: Vec<&VertexMaterial> = (0..mesh.positions.len()).map(used).collect();
         let lit = |color: fn(&VertexMaterial) -> [u8; 3]| {
             materials.iter().any(|material| color(material) != [0; 3])

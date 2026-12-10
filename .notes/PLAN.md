@@ -24,7 +24,6 @@ It touches the import, the client's HUD and the Zero Hour check, and stands afte
 
 - [ ] **IL15. China's power plants overcharge.** The import reads `OverchargeBehavior`: the toggle on the panel, the `EnergyBonus` while it is on and the drain of the plant's life (Direction: a capability serves every game).
 - [ ] **IL16. A unit disabled by power shows its animation.** The import reads `Animation2D.ini` and the HUD draws a tag's icon over the unit's bars.
-- [ ] **IL17. A W3D pass that names no list reads as the game leaves it.** Count the install's meshes whose pass holds no vertex material ids or no shader ids, those whose first pass's first stage names no texture, and those of the obsolete materials chunk; then decide, by what the game draws of them, whether a pass of no vertex material takes a white one, a pass of no shader draws nothing, and the first texture stays ([A pass that names no list](../docs/research/zero-hour.md)).
 
 ### Batch 2: the shapes
 

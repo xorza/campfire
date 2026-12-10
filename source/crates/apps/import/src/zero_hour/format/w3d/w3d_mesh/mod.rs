@@ -37,6 +37,18 @@ pub(crate) struct VertexMaterial {
     pub(crate) opacity: f32,
 }
 
+impl VertexMaterial {
+    /// The vertex material of a pass that names none: the game gives such a pass a new one, of
+    /// white ambient and diffuse, no emissive, and opaque (`MeshMatDescClass::Post_Load_Process`;
+    /// 09-zero-hour.md, A pass that names no vertex material is white).
+    pub(crate) const WHITE: Self = Self {
+        ambient: [255; 3],
+        diffuse: [255; 3],
+        emissive: [0; 3],
+        opacity: 1.0,
+    };
+}
+
 /// A texture a mesh names, and its flags.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Texture {
@@ -128,15 +140,6 @@ impl W3dMesh {
         }
         let (flags, name, container, triangle_count, vertex_count) =
             header.ok_or(W3dError::Missing(W3dPart::MeshHeader))?;
-        // A mesh of a texture draws its first in the first stage of its first pass that names
-        // none, the game's default in the absence of an array, and no other stage takes one
-        // (`MeshModelClass::read_material_info`).
-        let first = passes.first_mut().and_then(|pass| pass.stage.as_mut());
-        if let Some(stage) = first
-            && !textures.is_empty()
-        {
-            stage.textures.get_or_insert(Indexing::One(0));
-        }
         let mesh = Self {
             name: if container.is_empty() {
                 name
@@ -175,8 +178,11 @@ impl W3dMesh {
         &self.shaders[usize::try_from(id).expect("a u32 fits usize")]
     }
 
-    /// The vertex material of `id`, which the read checked.
-    pub(crate) fn material(&self, id: u32) -> &VertexMaterial {
+    /// The vertex material of `id`, which the read checked, or of a pass that names none.
+    pub(crate) fn material(&self, id: Option<u32>) -> &VertexMaterial {
+        let Some(id) = id else {
+            return &VertexMaterial::WHITE;
+        };
         &self.materials[usize::try_from(id).expect("a u32 fits usize")]
     }
 
@@ -246,12 +252,14 @@ impl W3dMesh {
             counted(W3dList::Coordinates, coordinates, vertices)
         };
         for pass in &self.passes {
-            ids(
-                W3dList::MaterialIds,
-                &pass.materials,
-                vertices,
-                self.materials.len(),
-            )?;
+            if let Some(materials) = &pass.materials {
+                ids(
+                    W3dList::MaterialIds,
+                    materials,
+                    vertices,
+                    self.materials.len(),
+                )?;
+            }
             ids(
                 W3dList::ShaderIds,
                 &pass.shaders,

@@ -431,21 +431,25 @@ fn vertex_colors_convert_only_as_the_diffuse_color() {
         opacity: 1.0,
     };
     let (on, off) = ([1, 0, 0], [0; 3]);
+    let one = || Some(Indexing::One(0));
     let cases = [
-        (vec![material(off, on, off)], true),
-        (vec![material(on, on, off)], true),
-        (vec![material(on, off, off)], false),
-        (vec![material(off, on, on)], false),
-        (vec![material(off, off, off)], false),
+        (vec![material(off, on, off)], one(), true),
+        (vec![material(on, on, off)], one(), true),
+        (vec![material(on, off, off)], one(), false),
+        (vec![material(off, on, on)], one(), false),
+        (vec![material(off, off, off)], one(), false),
         // Each vertex's material counts: one emits, so the mesh's colors are not diffuse.
-        (vec![material(off, on, off), material(off, off, on)], false),
+        (
+            vec![material(off, on, off), material(off, off, on)],
+            Some(Indexing::Each(vec![0, 1])),
+            false,
+        ),
+        // A pass that names no material draws the white one, of diffuse light and none
+        // emissive, whatever the mesh holds.
+        (vec![material(off, off, on)], None, true),
+        (Vec::new(), None, true),
     ];
-    for (materials, diffuse) in cases {
-        let ids = if materials.len() == 1 {
-            Indexing::One(0)
-        } else {
-            Indexing::Each(vec![0, 1])
-        };
+    for (materials, ids, diffuse) in cases {
         let mut mesh = W3dMesh {
             positions: vec![[0.0; 3]; 2],
             materials,
@@ -492,7 +496,7 @@ fn a_shader_of_no_primary_gradient_draws_its_texture_alone_unlit() {
             })
             .into(),
         passes: vec![MaterialPass {
-            materials: Indexing::One(0),
+            materials: Some(Indexing::One(0)),
             shaders: Indexing::One(0),
             colors: Some(vec![[10, 20, 30, 40]; 4]),
             stage: Some(Stage {
@@ -629,7 +633,7 @@ fn a_triangle_of_no_texture_draws_what_its_shader_makes_of_the_null_vector() {
             ..VertexMaterial::DEFAULT
         }],
         passes: vec![MaterialPass {
-            materials: Indexing::One(0),
+            materials: Some(Indexing::One(0)),
             shaders: Indexing::Each(vec![0, 1, 2, 3, 4, 5, 6]),
             colors: None,
             stage: None,
@@ -678,6 +682,24 @@ fn a_triangle_of_no_texture_draws_what_its_shader_makes_of_the_null_vector() {
             ([0.0; 4], AlphaMode::Blend, [0.0; 3]),
         ]
     );
+    // The same mesh with a pass that names no vertex material: its untextured triangle draws
+    // the white one, of no emissive light, where the mesh's own is orange and emits red.
+    let mut white = mesh.clone();
+    white.passes[0].materials = None;
+    let mut builder = ModelBuilder::new("white");
+    builder
+        .mesh(&white, None, &ModelTextures::of([&white], &assets))
+        .unwrap();
+    let document = builder.glb.document();
+    let first = document.meshes[0].primitives[0].material.unwrap().value();
+    let first = &document.materials[first];
+    assert_eq!(
+        (
+            first.pbr_metallic_roughness.base_color_factor.0,
+            first.emissive_factor.0
+        ),
+        ([1.0; 4], [0.0; 3])
+    );
 }
 
 #[test]
@@ -693,7 +715,7 @@ fn each_pass_and_detail_stage_is_a_layer_over_the_one_before() {
         coordinates,
     };
     let pass = |shaders, colors, stage, detail| MaterialPass {
-        materials: Indexing::One(0),
+        materials: Some(Indexing::One(0)),
         shaders,
         colors,
         stage,

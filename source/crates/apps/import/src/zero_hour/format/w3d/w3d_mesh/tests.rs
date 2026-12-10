@@ -1,7 +1,7 @@
 use super::*;
 use crate::zero_hour::format::w3d::w3d_chunks::samples::chunk;
 use crate::zero_hour::format::w3d::w3d_mesh::material_pass::{
-    STAGE_COORDINATES, TEXTURE_IDS, TEXTURE_STAGE,
+    SHADER_IDS, STAGE_COORDINATES, TEXTURE_IDS, TEXTURE_STAGE,
 };
 use crate::zero_hour::format::w3d::w3d_mesh::shader::{
     DestBlend, DetailColor, PrimaryGradient, SrcBlend,
@@ -27,7 +27,7 @@ fn skin() -> W3dMesh {
             flags: 0x8,
         }],
         passes: vec![MaterialPass {
-            materials: Indexing::One(0),
+            materials: Some(Indexing::One(0)),
             shaders: Indexing::Each(vec![0, 0]),
             colors: Some(vec![[1, 2, 3, 4]; 3]),
             stage: Some(Stage {
@@ -113,7 +113,7 @@ fn a_mesh_reads_as_written_and_its_lists_are_checked() {
         index(W3dList::Triangles, 3),
     );
     refused(
-        |mesh| mesh.passes[0].materials = Indexing::One(1),
+        |mesh| mesh.passes[0].materials = Some(Indexing::One(1)),
         index(W3dList::MaterialIds, 1),
     );
     refused(
@@ -126,7 +126,7 @@ fn a_mesh_reads_as_written_and_its_lists_are_checked() {
         counts(W3dList::ShaderIds),
     );
     refused(
-        |mesh| mesh.passes[0].materials = Indexing::Each(vec![0; 2]),
+        |mesh| mesh.passes[0].materials = Some(Indexing::Each(vec![0; 2])),
         counts(W3dList::MaterialIds),
     );
     refused(
@@ -170,7 +170,7 @@ fn a_mesh_reads_as_written_and_its_lists_are_checked() {
         Err(W3dError::Missing(W3dPart::TextureName))
     );
     assert_eq!(
-        MaterialPass::read(&chunk(material_pass::SHADER_IDS, false, &[])),
+        MaterialPass::read(&chunk(SHADER_IDS, false, &[])),
         Err(W3dError::Missing(W3dPart::Ids))
     );
     // A mesh of no material pass: the skin's chunk without its last, the pass.
@@ -251,10 +251,10 @@ fn a_shaders_codes_read_as_their_names_and_an_unknown_one_keeps_its_code() {
 }
 
 #[test]
-fn a_stage_that_names_no_texture_holds_none_but_the_first_of_a_mesh_of_a_texture() {
+fn a_stage_that_names_no_texture_holds_none() {
     // The skin's first pass with a second stage, and a second pass, whose stages hold no texture
-    // ids: the first stage of the first pass alone takes the mesh's first texture, as the game
-    // installs it in the absence of an array.
+    // ids: each holds none, the first stage of the first pass as any other, though the mesh
+    // holds a texture.
     let bare = Stage {
         textures: None,
         coordinates: Vec::new(),
@@ -266,14 +266,15 @@ fn a_stage_that_names_no_texture_holds_none_but_the_first_of_a_mesh_of_a_texture
         detail: None,
         ..mesh.passes[0].clone()
     });
+    assert_eq!(mesh.textures.len(), 1);
     let read = W3dMesh::read(&mesh.chunk()[8..]).unwrap();
-    let first = Stage {
-        textures: Some(Indexing::One(0)),
-        ..bare.clone()
-    };
     let stages = |pass: &MaterialPass| [pass.stage.clone(), pass.detail.clone()];
-    assert_eq!(stages(&read.passes[0]), [Some(first), Some(bare.clone())]);
+    assert_eq!(
+        stages(&read.passes[0]),
+        [Some(bare.clone()), Some(bare.clone())]
+    );
     assert_eq!(stages(&read.passes[1]), [Some(bare.clone()), None]);
+    assert_eq!(read.passes[0].stage.as_ref().unwrap().texture(0), None);
     assert_eq!(read.passes[0].detail.as_ref().unwrap().texture(1), None);
     // A mesh of no texture reads, each of its stages of none.
     mesh.textures.clear();
@@ -287,7 +288,7 @@ fn a_pass_keeps_the_first_chunk_of_each_list_and_its_second_stage_as_its_detail(
     // Two of each list: the second is the game's alternate material, and the first is kept;
     // the second stage is the next one, the detail stage, as `read_texture_stage` counts.
     let first = MaterialPass {
-        materials: Indexing::One(1),
+        materials: Some(Indexing::One(1)),
         shaders: Indexing::Each(vec![2, 3]),
         colors: Some(vec![[9; 4]]),
         stage: Some(Stage {
@@ -297,7 +298,7 @@ fn a_pass_keeps_the_first_chunk_of_each_list_and_its_second_stage_as_its_detail(
         detail: None,
     };
     let second = MaterialPass {
-        materials: Indexing::One(5),
+        materials: Some(Indexing::One(5)),
         shaders: Indexing::One(6),
         colors: Some(vec![[7; 4]]),
         stage: Some(Stage {
@@ -331,16 +332,33 @@ fn a_pass_keeps_the_first_chunk_of_each_list_and_its_second_stage_as_its_detail(
         coordinates(1.0, 1.0),
     ]
     .concat();
+    let staged = [
+        chunk(SHADER_IDS, false, &0_u32.to_le_bytes()),
+        chunk(TEXTURE_STAGE, true, &doubled),
+    ]
+    .concat();
+    assert_eq!(MaterialPass::read(&staged).unwrap().stage, first.stage);
+    // A pass of shader ids alone names no vertex material, and each of its vertices takes the
+    // white one, of a mesh that holds none too; a pass of no shader ids is refused.
+    let bare = MaterialPass::read(&chunk(SHADER_IDS, false, &0_u32.to_le_bytes())).unwrap();
     assert_eq!(
-        MaterialPass::read(&chunk(TEXTURE_STAGE, true, &doubled))
-            .unwrap()
-            .stage,
-        first.stage
+        (&bare.materials, &bare.shaders, &bare.colors, &bare.stage),
+        (&None, &Indexing::One(0), &None, &None)
     );
-    // A pass of no lists has id 0 for all.
-    let empty = MaterialPass::read(&[]).unwrap();
+    assert_eq!(bare.material(0), None);
+    let mut white = skin();
+    white.materials.clear();
+    white.passes[0].materials = None;
+    let read = W3dMesh::read(&white.chunk()[8..]).unwrap();
+    assert_eq!(read, white);
+    let material = read.material(read.passes[0].material(0));
     assert_eq!(
-        (empty.materials, empty.shaders, empty.colors, empty.stage),
-        (Indexing::One(0), Indexing::One(0), None, None)
+        (material.ambient, material.diffuse, material.emissive),
+        ([255; 3], [255; 3], [0; 3])
+    );
+    assert_eq!(material.opacity.to_bits(), 1.0_f32.to_bits());
+    assert_eq!(
+        MaterialPass::read(&[]),
+        Err(W3dError::Missing(W3dPart::ShaderIds))
     );
 }

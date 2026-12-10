@@ -80,7 +80,7 @@ fn tank_meshes() -> [W3dMesh; 4] {
             flags: 0x8,
         }],
         passes: vec![MaterialPass {
-            materials: Indexing::One(0),
+            materials: Some(Indexing::One(0)),
             shaders: Indexing::One(0),
             colors: Some(vec![[10, 20, 30, 40]; 4]),
             stage: Some(Stage {
@@ -126,7 +126,7 @@ fn tank_meshes() -> [W3dMesh; 4] {
             flags: 0,
         }],
         passes: vec![MaterialPass {
-            materials: Indexing::One(0),
+            materials: Some(Indexing::One(0)),
             shaders: Indexing::One(0),
             colors: None,
             stage: Some(Stage {

@@ -6,8 +6,9 @@ use crate::zero_hour::format::w3d::w3d_fields::W3dFields;
 /// texture stage, and its second, the detail stage, which its shaders' detail functions mix in.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MaterialPass {
-    /// By vertex.
-    pub(crate) materials: Indexing,
+    /// By vertex; none for a pass that names none, each of whose vertices takes
+    /// `VertexMaterial::WHITE` (09-zero-hour.md, A pass that names no vertex material is white).
+    pub(crate) materials: Option<Indexing>,
     /// By triangle.
     pub(crate) shaders: Indexing,
     /// Each vertex's red, green, blue and alpha.
@@ -17,10 +18,9 @@ pub(crate) struct MaterialPass {
 }
 
 /// A texture stage: its texture of each triangle, [`Stage::NONE`] for a triangle with none, and
-/// none at all for a stage that names no texture, which the game draws as a triangle of none, but
-/// the first stage of a mesh's first pass, where it installs the mesh's first texture
-/// (`MeshModelClass::read_material_info`); and each vertex's `u, v`, `v` as the file holds it,
-/// none if the file holds none, where the game samples every vertex at `0, 0`.
+/// none at all for a stage that names no texture, which the game draws as a triangle of none
+/// (09-zero-hour.md, A stage that names no texture draws none); and each vertex's `u, v`, `v` as
+/// the file holds it, none if the file holds none, where the game samples every vertex at `0, 0`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Stage {
     pub(crate) textures: Option<Indexing>,
@@ -46,7 +46,8 @@ const STAGES: usize = 2;
 
 impl MaterialPass {
     /// A pass, each of its lists from the first chunk that holds it: `MeshModelClass` reads a later
-    /// one into the alternate material, which a draw's default look does not show.
+    /// one into the alternate material, which a draw's default look does not show. A pass of no
+    /// shader ids is refused.
     pub(super) fn read(body: &[u8]) -> Result<Self, W3dError> {
         let mut materials = None;
         let mut shaders = None;
@@ -69,12 +70,19 @@ impl MaterialPass {
         }
         let mut stages = stages.into_iter();
         Ok(Self {
-            materials: materials.unwrap_or(Indexing::One(0)),
-            shaders: shaders.unwrap_or(Indexing::One(0)),
+            materials,
+            shaders: shaders.ok_or(W3dError::Missing(W3dPart::ShaderIds))?,
             colors,
             stage: stages.next(),
             detail: stages.next(),
         })
+    }
+}
+
+impl MaterialPass {
+    /// The vertex material's id of vertex `at`, none in a pass that names none.
+    pub(crate) fn material(&self, at: usize) -> Option<u32> {
+        Some(self.materials.as_ref()?.get(at))
     }
 }
 
