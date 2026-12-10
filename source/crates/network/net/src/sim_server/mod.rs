@@ -20,7 +20,6 @@ use campfire_host::InputLogged;
 use campfire_host::InputMessage;
 use campfire_host::InputMessageRefused;
 use campfire_host::InputMessageUnfit;
-use campfire_host::InputNeverApplied;
 use campfire_host::JournalCommand;
 use campfire_host::JournalCommands;
 use campfire_host::JournalRefused;
@@ -45,7 +44,7 @@ use campfire_net_messages::MessageReceiver;
 use campfire_net_replication::{ReplicationSender, RoomAllocator, RoomPlugin};
 use campfire_net_stack::ServerPlugins;
 use campfire_net_timeline::LocalTimeline;
-use campfire_protocol::{Applied, Controller, InputError, PlayerPacket};
+use campfire_protocol::{Controller, InputError, PlayerPacket};
 use campfire_runner::{Session, SessionWorld};
 use campfire_sim::SimTick;
 use campfire_units::Deaths;
@@ -357,7 +356,7 @@ fn record_inputs(
     mut links: Query<'_, '_, (Entity, &Seat, &mut MessageReceiver<InputMessage>)>,
     mut acks: AckSender<'_, '_>,
     (mut session, mut server): (ResMut<'_, Session>, ResMut<'_, ServerSession>),
-    mut applied: Local<'_, Vec<Applied>>,
+    mut applied: Local<'_, Vec<Tick>>,
     mut order: Local<'_, Vec<(PlayerSlot, Entity)>>,
 ) {
     let tick = session.log().next_tick();
@@ -407,22 +406,14 @@ fn record_inputs(
                 .back(u64::try_from(applied.len()).expect("a count fits"))
                 .expect("the chain holds the packet's inputs");
             acks.send(entity, first_seq, &applied);
-            for (((stamp, _), &outcome), after) in inputs.zip(applied.iter()).zip(0..) {
-                match outcome {
-                    Applied::At(tick) => InputLogged {
-                        player_slot,
-                        seq: first_seq.plus(after),
-                        stamp,
-                        tick,
-                    }
-                    .log(),
-                    Applied::Early => InputNeverApplied {
-                        player_slot,
-                        stamp,
-                        next_tick,
-                    }
-                    .log(),
+            for (((stamp, _), &tick), after) in inputs.zip(applied.iter()).zip(0..) {
+                InputLogged {
+                    player_slot,
+                    seq: first_seq.plus(after),
+                    stamp,
+                    tick,
                 }
+                .log();
             }
         }
         if refused {

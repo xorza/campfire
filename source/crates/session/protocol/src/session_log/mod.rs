@@ -29,7 +29,6 @@ use crate::session_log::wire::{len, offset, put};
 use crate::session_result::SessionResult;
 use crate::signer::Signer;
 
-pub(crate) mod applied;
 mod checked_carry;
 mod checkpoints;
 pub(crate) mod durable_head;

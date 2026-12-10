@@ -65,7 +65,7 @@ impl Progress {
 /// Player 0 sends `directive` for the walker, stamped for `tick`.
 fn order(fixed: &mut FixedMatch, walker: StableId, tick: u64, directive: impl Into<Directive>) {
     let payload = Order::payload(&[Order::one(walker, directive)]);
-    fixed.send(0, Tick::new(tick), &payload);
+    let _ = fixed.send(0, Tick::new(tick), &payload);
 }
 
 /// Player 0 sends the learn of `perk`, an order of no units, stamped for `tick`.
@@ -74,7 +74,7 @@ fn learn_perk(fixed: &mut FixedMatch, tick: u64, perk: PerkId) {
         units: OrderUnits::NONE,
         directive: ProgressionDirective::LearnPerk { perk }.into(),
     };
-    fixed.send(0, Tick::new(tick), &Order::payload(&[learn]));
+    let _ = fixed.send(0, Tick::new(tick), &Order::payload(&[learn]));
 }
 
 /// The ticks the lane match plays, and the one its east creeps reach the walker in.

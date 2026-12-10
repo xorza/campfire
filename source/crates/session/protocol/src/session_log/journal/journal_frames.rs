@@ -36,7 +36,7 @@ pub struct JournalFrames;
 
 impl JournalFrames {
     /// Starts every journal and states its version, so other bytes are refused at once.
-    pub const TAG: &'static [u8] = b"campfire/journal/v3";
+    pub const TAG: &'static [u8] = b"campfire/journal/v4";
 
     /// Reads the whole frames of the journal `reader` gives, in order, one at a time, and gives
     /// each record to `visit`: the read stops at the first frame that is short, too long, or

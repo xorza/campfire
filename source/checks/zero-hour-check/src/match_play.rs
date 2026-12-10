@@ -566,8 +566,8 @@ impl<'p> MatchPlay<'p> {
 
     /// Sends player `player_slot`'s `orders`, stamped for the tick it runs next.
     pub(crate) fn order_as(&mut self, player_slot: u32, orders: &[Order]) {
-        self.fixed
-            .send(player_slot, self.fixed.next_tick(), &Order::payload(orders));
+        let next = self.fixed.next_tick();
+        let _ = self.fixed.send(player_slot, next, &Order::payload(orders));
     }
 
     /// The living units player `player_slot` owns of the type `name`, by stable id; a failure when

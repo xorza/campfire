@@ -716,7 +716,7 @@ fn receive_input_acks(
     for mut receiver in &mut receivers {
         for ack in receiver.receive() {
             match sent.acknowledge(ack.first, &ack.applied) {
-                Ok(()) => known.acknowledge(ack.first, &ack.applied),
+                Ok(()) => known.acknowledge(ack.first, ack.applied.len()),
                 Err(refused) => refused.log(),
             }
         }
@@ -802,9 +802,9 @@ fn send_orders(
         return;
     };
     let stamp = playing.stamp(now);
-    // An input stamped past the max input lead beyond the server's next tick is logged as early
-    // and never applies, as after a server stall that let the client run ahead: the orders wait
-    // for the server instead. The last tick the server sent is at most its next, so an input
+    // The server refuses the packet of an input stamped past the max input lead beyond its next
+    // tick, and ends the link, as after a server stall that let the client run ahead: the orders
+    // wait for the server instead. The last tick the server sent is at most its next, so an input
     // within the lead of it is within the lead of the next as it arrives.
     let server = remote
         .last_received_tick()

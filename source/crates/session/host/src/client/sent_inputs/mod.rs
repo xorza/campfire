@@ -40,8 +40,6 @@ enum Landing {
     Expected,
     /// The server applies it in its `tick`.
     Applied,
-    /// The server logged it early, and it never takes effect.
-    Never,
 }
 
 #[expect(
@@ -74,7 +72,6 @@ impl SentInputs {
         self.inputs[start..]
             .iter()
             .take_while(move |input| input.tick == tick)
-            .filter(|input| input.landing != Landing::Never)
             .map(|input| &self.payloads[input.payload.clone()])
     }
 
@@ -124,14 +121,14 @@ impl SentInputs {
     }
 
     /// Takes the server's word on where the inputs from seq `first` on take effect, each in the
-    /// tick `applied` gives, or never; and expects each input it has not acknowledged yet behind
+    /// tick `applied` gives; and expects each input it has not acknowledged yet behind
     /// them. An input the client no longer keeps, or never sent, is passed over. An ack that
     /// places an input before one ahead of it, the ticks of the kept inputs then out of order, is
     /// refused, the inputs as they were.
     pub fn acknowledge(
         &mut self,
         first: InputSeq,
-        applied: &[Option<Tick>],
+        applied: &[Tick],
     ) -> Result<(), InputAckRefused> {
         if !self.keeps_order(first, applied) {
             return Err(InputAckRefused { first });
@@ -151,13 +148,8 @@ impl SentInputs {
             let Some(input) = self.inputs.get_mut(at) else {
                 break;
             };
-            input.landing = match tick {
-                Some(tick) => {
-                    input.tick = tick;
-                    Landing::Applied
-                }
-                None => Landing::Never,
-            };
+            input.tick = tick;
+            input.landing = Landing::Applied;
             changed = changed.min(at);
         }
         let mut previous = changed.checked_sub(1).map(|at| self.inputs[at].tick);
@@ -166,7 +158,6 @@ impl SentInputs {
             input.tick = match input.landing {
                 Landing::Applied => input.tick,
                 Landing::Expected => behind,
-                Landing::Never => previous.unwrap_or(input.stamp),
             };
             previous = Some(input.tick);
         }
@@ -175,7 +166,7 @@ impl SentInputs {
 
     /// Whether the kept inputs' applied ticks stay in order once the ack from seq `first` of
     /// `applied` places its own.
-    fn keeps_order(&self, first: InputSeq, applied: &[Option<Tick>]) -> bool {
+    fn keeps_order(&self, first: InputSeq, applied: &[Tick]) -> bool {
         let mut previous = None;
         for input in &self.inputs {
             let acked = input
@@ -184,7 +175,7 @@ impl SentInputs {
                 .and_then(|at| usize::try_from(at).ok())
                 .and_then(|at| applied.get(at));
             let tick = match acked {
-                Some(&tick) => tick,
+                Some(&tick) => Some(tick),
                 None => (input.landing == Landing::Applied).then_some(input.tick),
             };
             if let Some(tick) = tick {

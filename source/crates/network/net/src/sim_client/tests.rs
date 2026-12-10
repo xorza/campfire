@@ -67,11 +67,7 @@ fn pending_orders_stamp_up_to_a_ticks_inputs_and_a_split_selects_parts_wait_in_t
     );
     assert!(pending.0.is_empty());
     // The server applied all four: it commands unit 3, so another stop to it goes with no select.
-    let applied = |tick| Some(Tick::new(tick));
-    known.acknowledge(
-        InputSeq::ZERO,
-        &[applied(1), applied(2), applied(2), applied(2)],
-    );
+    known.acknowledge(InputSeq::ZERO, 4);
     pending.push(one.clone());
     let mut alone = Vec::new();
     one.write_commanded_payload(&mut Vec::new(), &mut alone);

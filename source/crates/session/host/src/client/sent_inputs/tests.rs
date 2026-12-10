@@ -69,43 +69,37 @@ fn an_acknowledged_input_replays_where_the_server_applied_it() {
     let none: [[u8; 11]; 0] = [];
     // The server may hold all 6 still to apply, as it acknowledged none.
     assert_eq!(sent.pending(Tick::new(0)), 6);
-    // The server applied 10 at its stamp, logged 11 early, and applied 12 in tick 3, a tick past
-    // its stamp: 11 never replays, 12 replays in 3, and 13 to 15, not acknowledged yet, stay at
-    // their stamps, behind it.
-    sent.acknowledge(
-        InputSeq::new(10),
-        &[Some(Tick::new(1)), None, Some(Tick::new(3))],
-    )
-    .unwrap();
+    // The server applied 10 at its stamp, 11 a tick past its own, and 12 in tick 3, a tick past
+    // its stamp: each replays in its tick, and 13 to 15, not acknowledged yet, stay at their
+    // stamps, behind them.
+    let ticks = |ticks: &[u64]| ticks.iter().copied().map(Tick::new).collect::<Vec<_>>();
+    sent.acknowledge(InputSeq::new(10), &ticks(&[1, 2, 3]))
+        .unwrap();
     assert_eq!(at(&sent, 1), [payload(0)]);
-    assert_eq!(at(&sent, 2), none);
+    assert_eq!(at(&sent, 2), [payload(1)]);
     assert_eq!(at(&sent, 3), [payload(2)]);
     assert_eq!(at(&sent, 4), [payload(3), payload(4)]);
-    // Of a server past tick 2, it may hold 13 to 15 and 12, of tick 3; past tick 4, not 12.
-    assert_eq!(sent.pending(Tick::new(2)), 4);
+    // Of a server past tick 2, it may hold 13 to 15, and 11 and 12, of ticks 2 and 3; past tick
+    // 4, neither.
+    assert_eq!(sent.pending(Tick::new(2)), 5);
     assert_eq!(sent.pending(Tick::new(4)), 3);
     // 13 applied in tick 6: 14 and 15, which the server applies after it in chain order, are
     // expected there too, past 15's stamp of 5.
-    sent.acknowledge(InputSeq::new(13), &[Some(Tick::new(6))])
-        .unwrap();
+    sent.acknowledge(InputSeq::new(13), &ticks(&[6])).unwrap();
     assert_eq!(at(&sent, 4), none);
     assert_eq!(at(&sent, 5), none);
     assert_eq!(at(&sent, 6), [payload(3), payload(4), payload(5)]);
-    // 14 never applies, and 15 in 7. A seq the client never sent, or one it no longer keeps,
+    // 14 applies in 6 and 15 in 7. A seq the client never sent, or one it no longer keeps,
     // changes nothing.
-    sent.acknowledge(
-        InputSeq::new(14),
-        &[None, Some(Tick::new(7)), Some(Tick::new(9))],
-    )
-    .unwrap();
-    sent.acknowledge(InputSeq::new(2), &[Some(Tick::new(9))])
+    sent.acknowledge(InputSeq::new(14), &ticks(&[6, 7, 9]))
         .unwrap();
-    assert_eq!(at(&sent, 6), [payload(3)]);
+    sent.acknowledge(InputSeq::new(2), &ticks(&[9])).unwrap();
+    assert_eq!(at(&sent, 6), [payload(3), payload(4)]);
     assert_eq!(at(&sent, 7), [payload(5)]);
     assert_eq!(at(&sent, 9), none);
     // An ack that places 15 in tick 5, before 13's 6, puts the ticks out of order: it is refused,
     // and the inputs stay as they were.
-    let back = sent.acknowledge(InputSeq::new(15), &[Some(Tick::new(5))]);
+    let back = sent.acknowledge(InputSeq::new(15), &ticks(&[5]));
     assert_eq!(
         back,
         Err(InputAckRefused {
@@ -113,13 +107,13 @@ fn an_acknowledged_input_replays_where_the_server_applied_it() {
         })
     );
     assert_eq!(at(&sent, 7), [payload(5)]);
-    // Every seq sent is acknowledged: the server holds 13, of tick 6, and 15, of tick 7.
-    assert_eq!(sent.pending(Tick::new(4)), 2);
+    // Every seq sent is acknowledged: the server holds 13 and 14, of tick 6, and 15, of tick 7.
+    assert_eq!(sent.pending(Tick::new(4)), 3);
     assert_eq!(sent.pending(Tick::new(7)), 1);
     // Pruning goes by the tick each takes effect in: what takes effect before 6 goes.
     sent.prune(Tick::new(6));
     assert_eq!(sent.len(), 3);
-    assert_eq!(at(&sent, 6), [payload(3)]);
+    assert_eq!(at(&sent, 6), [payload(3), payload(4)]);
 }
 
 #[test]

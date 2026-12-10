@@ -22,7 +22,7 @@ use campfire_package_disk::{PackageDir, PackageStore};
 use campfire_projectiles::Projectile;
 use campfire_protocol::internals::{JournalRecords, TestKey};
 use campfire_protocol::{
-    Applied, InputRules, JournalFrames, JournalShape, LeaveReason, Outcome, PlayerSlotChange,
+    InputRules, JournalFrames, JournalShape, LeaveReason, Outcome, PlayerSlotChange,
     PlayerSlotChangeKind, PlayerSlotPlan, RecordSink, SeedError, ServerInput, ServerSeed,
     ServerSeeds, SessionLog, SessionResult, SessionTerms, SnapshotFingerprint, Taken,
 };
@@ -51,18 +51,18 @@ struct Sent {
     stamp: u64,
     x: i64,
     z: i64,
-    applied: Applied,
+    applied: Tick,
 }
 
 /// At a quarter meter a tick, straight lines take exactly 4 ticks a meter.
-const ORDERS: [Sent; 3] = [
+const ORDERS: [Sent; 2] = [
     // Toward (0, 5), from the spawn at (0, −2): 5.5 m in ticks 0 to 21.
     Sent {
         arrives: 0,
         stamp: 0,
         x: 0,
         z: 5,
-        applied: Applied::At(Tick::new(0)),
+        applied: Tick::new(0),
     },
     // Stamped 2 ticks ahead; from (0, 3.5), 2.5 m to (−2, 5): ticks 22 to 31.
     Sent {
@@ -70,15 +70,7 @@ const ORDERS: [Sent; 3] = [
         stamp: 22,
         x: -2,
         z: 5,
-        applied: Applied::At(Tick::new(22)),
-    },
-    // 4 ticks ahead of its tick, past the max lead of 3: logged, never applied.
-    Sent {
-        arrives: 30,
-        stamp: 34,
-        x: 9,
-        z: 9,
-        applied: Applied::Early,
+        applied: Tick::new(22),
     },
 ];
 
@@ -385,7 +377,7 @@ fn run_and_replay_agree_on_every_tick() {
 
     // Without the second order the hashes agree until it would apply, at tick 22, and differ
     // from then on: the hash sees the hero move.
-    let without = run(&[&ORDERS[0], &ORDERS[2]], TICKS).trail;
+    let without = run(&[&ORDERS[0]], TICKS).trail;
     let (live, without) = (live.totals(), without.totals());
     let first_difference = live.iter().zip(without).position(|(a, b)| a != b);
     assert_eq!(first_difference, Some(22));
@@ -430,7 +422,7 @@ fn bot_and_returning_player(fixed: &mut FixedMatch, tick: u64) {
         // (0, 5), and the bot's 3 m along x from (0, 2) to (3, 2) in ticks 0 to 11.
         0 => {
             let payload = move_order(fixed, 0, 0, 5);
-            fixed.send(0, Tick::new(0), &payload);
+            let _ = fixed.send(0, Tick::new(0), &payload);
             let payload = move_order(fixed, 1, 3, 2);
             let order = ServerInput::Bot {
                 player_slot: PlayerSlot::new(1),
@@ -460,7 +452,7 @@ fn bot_and_returning_player(fixed: &mut FixedMatch, tick: u64) {
         20 => {
             fixed.join(0).unwrap();
             let payload = move_order(fixed, 0, -2, 5);
-            fixed.send(0, Tick::new(22), &payload);
+            let _ = fixed.send(0, Tick::new(22), &payload);
         }
         _ => {}
     }
@@ -627,7 +619,7 @@ const INTO_REACH: Sent = Sent {
     stamp: 0,
     x: 1,
     z: -2,
-    applied: Applied::At(Tick::new(0)),
+    applied: Tick::new(0),
 };
 
 /// What a tick left: the attack target of the towers, units 0 and 1, and of the creeps, 3 to 6;

@@ -7159,32 +7159,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 71: Early inputs are refused
-
-Area: The session: protocol, host, runner, bots, console. Removes: R3, R8.
-
-Files: `docs/design/05-protocol-spec.md`, `session/protocol/src/session_log/`, `session/runner/src/session/mod.rs`,
-`session/host/src/{messages/input_ack.rs,client/sent_inputs/,client/known_commanded/,events/}`,
-`network/net/src/{sim_server,sim_client}/mod.rs`
-Needs: Batch 52 (Server messages and client state); Batch 69 (Session log room and layout); Batch 70 (Protocol specification)
-It makes the specification and the code say one thing of an input stamped past the lead; last, as it moves the
-tags of the log and the journal.
-- [ ] `docs/design/05-protocol-spec.md:151-152`, `session/protocol/src/session_log/input_schedule.rs:49-104`.
-  Line 151 logs and never applies an input the max lead ahead, line 152 refuses its packet so that every logged
-  input applies, and the code does the first (`Applied::Early => true`). Target: the applied ticks of DATA: `admits`
-  refuses a stamp past the lead, `record` gives `InputError::AheadOfTime`, line 151 loses its last clause, and the
-  tags become `campfire/session-log/v14` and the next journal tag. Test: a packet stamped `next + max_lead + 1` is
-  refused as `AheadOfTime` and leaves the log unchanged; one stamped `next + max_lead` applies at that tick.
-- [ ] `session/host/src/messages/input_ack.rs:12-49`, `session/host/src/client/sent_inputs/mod.rs:36-44,155-170`,
-  `session/host/src/client/known_commanded/mod.rs:55-80`, `network/net/src/sim_server/mod.rs:458-473`. The ack, the
-  client's sent inputs, its known selection and the server's events each carry the case of an input that never
-  applies. Target: `InputAck.applied: Vec<Tick>`, `Landing { Expected, Applied }`, `acknowledge(first, &[Tick])`,
-  and the event `InputNeverApplied` deleted. Test: `input_ack.rs:59`'s table loses its `None` rows and keeps the
-  refusal of ticks out of order.
-- [ ] `network/net/src/sim_client/mod.rs:805-808`. The comment on the client's hold of an input past the lead says
-  such an input "is logged as early and never applies". Target: the comment says the server refuses its packet and
-  ends the link, so the orders wait for the server; the hold stays as it is.
-
 ## Batch 72: Session files and edges
 
 Area: Networking. Removes: R2, R7, R8, R9.
@@ -9323,6 +9297,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   Built: `JournalRecords<'a>` borrows the journal's bytes and holds each frame's end, found through `stream`, with
   `records()`, `frames()` of `FramedRecord { record, frame }` and `whole()`. Why: the tests keep records past the
   read and cut a journal at a frame's start, which owned records of no place could not give.
+- **Batch 71, the ack's readers** (`session/host/src/client/known_commanded/mod.rs`,
+  `test/harness/src/fixed_session/fixed_match.rs`). Built: `KnownCommanded::acknowledge(first, count)`, and
+  `FixedMatch::send` gives the tick its input applies in; the tests' script and the verifier's fixture hold no input
+  stamped past the lead, and the fixture and the log's pinned file are written again. Why: the known selection reads
+  no tick, as every acknowledged input applies; a packet past the lead is refused, so no fixture can log one.
 
 ## Declined
 

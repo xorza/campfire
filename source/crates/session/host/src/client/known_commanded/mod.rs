@@ -2,14 +2,13 @@ use std::collections::VecDeque;
 use std::ops::Range;
 
 use bevy_ecs::resource::Resource;
-use campfire_common::Tick;
 use campfire_protocol::InputSeq;
 use campfire_sim::StableId;
 
 /// What the client knows of the units the server commands for its player: those of the last of
-/// its selects the server applied, while none it sent waits for the server's word, as an input
-/// the server logs early never takes effect, so an order sent behind a select it never applied
-/// would command the units before it (04-capabilities/control.md, A select goes with each order
+/// its selects the server applied, while none it sent waits for the server's word, as the server
+/// refuses a packet it cannot apply, so an order sent behind a select it refused would command
+/// the units before it (04-capabilities/control.md, A select goes with each order
 /// until its sender knows the server commands those units).
 #[derive(Resource, Debug, Default)]
 pub struct KnownCommanded {
@@ -53,20 +52,19 @@ impl KnownCommanded {
         self.waiting.push(seq, None);
     }
 
-    /// Takes the server's word on the inputs from seq `first` on, each applied in the tick
-    /// `applied` gives or never: a whole select applied leaves its units commanded, a part applied
-    /// leaves the client not knowing, and one never applied changes nothing. The server answers in
-    /// the order of the seqs, so a select before them that waits never applied.
-    pub fn acknowledge(&mut self, first: InputSeq, applied: &[Option<Tick>]) {
-        let end = first.plus(u64::try_from(applied.len()).expect("a count fits u64"));
+    /// Takes the server's word on the `count` inputs from seq `first` on, each of which it
+    /// applies: a whole select leaves its units commanded, and a part leaves the client not
+    /// knowing. The server answers in the order of the seqs, so a select before them that waits
+    /// is one whose packet it refused, which changes nothing.
+    pub fn acknowledge(&mut self, first: InputSeq, count: usize) {
+        let end = first.plus(u64::try_from(count).expect("a count fits u64"));
         let Self {
             applied: held,
             known,
             waiting,
         } = self;
         waiting.pop_before(end, |seq, units| {
-            let at = seq.since(first).and_then(|at| usize::try_from(at).ok());
-            if at.and_then(|at| applied[at]).is_none() {
+            if seq.since(first).is_none() {
                 return;
             }
             match units {

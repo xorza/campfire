@@ -1,6 +1,5 @@
-use campfire_common::Version;
+use campfire_common::{Tick, Version};
 
-use crate::session_log::applied::Applied;
 use crate::session_log::error::{JournalReplayError, LogError};
 use crate::session_log::journal_kinds::{
     JOURNAL_CHECKPOINT_BEGUN, JOURNAL_CHECKPOINT_DONE, JOURNAL_HEADER, JOURNAL_LOADED,
@@ -16,7 +15,7 @@ use crate::session_log::{SessionLog, file};
 pub struct JournalReplay {
     log: SessionLog,
     shape: JournalShape,
-    applied: Vec<Applied>,
+    applied: Vec<Tick>,
     /// The index of the next record, from 0, the header's.
     next: u64,
 }

@@ -287,7 +287,7 @@ fn on_bot_think(ctx) {
     );
     let first = think(&packages, &mut fixed, 100_000).unwrap();
     assert_eq!(first.sent.len(), 1);
-    fixed.send(0, Tick::new(0), &Order::payload(&first.sent));
+    let _ = fixed.send(0, Tick::new(0), &Order::payload(&first.sent));
     fixed.step();
     assert_eq!(think(&packages, &mut fixed, 100_000).unwrap().sent.len(), 0);
 }

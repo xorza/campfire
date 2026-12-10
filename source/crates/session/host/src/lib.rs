@@ -49,7 +49,6 @@ pub use crate::events::input_ack_refused::InputAckRefused;
 pub use crate::events::input_logged::InputLogged;
 pub use crate::events::input_message_refused::InputMessageRefused;
 pub use crate::events::input_message_unfit::InputMessageUnfit;
-pub use crate::events::input_never_applied::InputNeverApplied;
 pub use crate::events::inputs_discarded::InputsDiscarded;
 pub use crate::events::join_refused::JoinRefused;
 pub use crate::events::journal_cut::JournalCut;

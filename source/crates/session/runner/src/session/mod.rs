@@ -9,8 +9,8 @@ use campfire_mode::{Mode, SavesData};
 use campfire_package::ModePackages;
 use campfire_players::PlayerSlotHolder;
 use campfire_protocol::{
-    Applied, Checkpoint, CheckpointBegun, CheckpointError, Controller, Delegation, InputChain,
-    InputError, Journal, JournalShape, LogLoadError, LogReplay, PlayerInput, PlayerPacket,
+    Checkpoint, CheckpointBegun, CheckpointError, Controller, Delegation, InputChain, InputError,
+    Journal, JournalShape, LogLoadError, LogReplay, PlayerInput, PlayerPacket,
     PlayerSlotChangeKind, PlayerSlotStart, RecordSink, ResultError, SeedError, ServerInput,
     ServerInputError, ServerSeed, ServerSeeds, SessionLog, SessionResult, Signer,
     SnapshotFingerprint, Taken,
@@ -283,7 +283,7 @@ impl Session {
     pub fn record<'a, I>(
         &mut self,
         packet: PlayerPacket<'_, I>,
-        applied: &mut Vec<Applied>,
+        applied: &mut Vec<Tick>,
     ) -> Result<(), InputError>
     where
         I: IntoIterator<Item = (Tick, &'a [u8])>,

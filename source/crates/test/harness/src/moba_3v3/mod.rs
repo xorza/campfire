@@ -381,7 +381,7 @@ impl Plan for Moba3v3 {
             ]);
             match plan {
                 PlayerSlotPlan::Player => {
-                    fixed.send(slot, Tick::new(0), &payload);
+                    let _ = fixed.send(slot, Tick::new(0), &payload);
                 }
                 PlayerSlotPlan::Bot => {
                     let player_slot = PlayerSlot::new(slot);

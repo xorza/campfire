@@ -4,7 +4,6 @@ use campfire_common::Tick;
 
 use crate::control::Control;
 use crate::player_input::PlayerInput;
-use crate::session_log::applied::Applied;
 use crate::session_log::durable_head::DurableHead;
 use crate::session_log::error::InputError;
 use crate::session_log::file;
@@ -15,22 +14,22 @@ use crate::session_log::wire::{at, len};
 use crate::session_log::{SessionLog, journal_kinds};
 
 impl SessionLog {
-    /// Logs a player's packet before the next tick. Writes when each input applies into
-    /// `applied`, which is cleared first: early when its stamp is more than the max input lead
-    /// ahead; else at `max(stamp, next tick)`, or later,
-    /// when the player's inputs before it fill that tick: a player's inputs fill each tick up to
+    /// Logs a player's packet before the next tick. Writes the tick each input applies in into
+    /// `applied`, which is cleared first: `max(stamp, next tick)`, or later, when the player's
+    /// inputs before it fill that tick: a player's inputs fill each tick up to
     /// the max inputs per tick, in chain order, and the rest spill to the next. A packet is
     /// refused for what its client controls alone, so one that follows the rules is never
     /// refused, however the network groups its packets: more inputs than the max inputs per
-    /// tick, in the packet or of one stamp; a stamp before the one before it; more inputs in all
-    /// than the ticks up to the max input lead hold; a payload past the max length; or a bad
+    /// tick, in the packet or of one stamp; a stamp before the one before it, or more than the
+    /// max input lead past the next tick; more inputs in all than the ticks up to the max input
+    /// lead hold; a payload past the max length; or a bad
     /// signature; and for a player slot its player does not control now, or when the log's file or
     /// journal has no room for it and the session's end. Each count and length is checked before
     /// any input is hashed. A refused packet leaves the log unchanged.
     pub fn record<'a, I>(
         &mut self,
         packet: PlayerPacket<'_, I>,
-        applied: &mut Vec<Applied>,
+        applied: &mut Vec<Tick>,
         journal: Option<&mut Journal>,
     ) -> Result<(), InputError>
     where

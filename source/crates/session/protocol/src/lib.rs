@@ -77,7 +77,6 @@ pub use crate::server_input::{InputPlace, LeaveReason, ServerInput};
 pub use crate::server_seed::ServerSeed;
 pub use crate::server_seeds::ServerSeeds;
 pub use crate::session_id::{SessionId, SessionIdMeaning};
-pub use crate::session_log::applied::Applied;
 pub use crate::session_log::durable_head::DurableHead;
 pub use crate::session_log::error::{
     CarryFlaw, CheckpointError, HeaderError, InputError, JournalReplayError, LogError,

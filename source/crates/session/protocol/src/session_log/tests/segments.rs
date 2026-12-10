@@ -411,7 +411,7 @@ fn flawed_segments_in_a_log_file_are_refused() {
     Sent { inputs, signature }
         .submit(&mut latest, &mut applied)
         .unwrap();
-    assert_eq!(applied, [Applied::At(Tick::LIMIT); 2]);
+    assert_eq!(applied, [Tick::LIMIT; 2]);
     let Some(Controller::Player { chain, .. }) = latest.controller(PlayerSlot::new(1)) else {
         panic!("player 1 holds player slot 1");
     };

@@ -17,7 +17,6 @@ use crate::seed_chain::segment_count::SegmentCount;
 use crate::server_input::ServerInput;
 use crate::server_input::error::ServerInputDecodeError;
 use crate::server_seed::ServerSeed;
-use crate::session_log::applied::Applied;
 use crate::session_log::error::{CheckpointError, HeaderError, LogError};
 use crate::session_log::journal::{Journal, journal_frames};
 use crate::session_log::log_entries::Entry;
@@ -45,7 +44,7 @@ pub(super) struct LogRoom {
 const OPEN_END: usize = 3;
 
 /// Starts every log file and states its protocol version, so other bytes are refused at once.
-pub(super) const LOG_TAG: &[u8] = b"campfire/session-log/v13";
+pub(super) const LOG_TAG: &[u8] = b"campfire/session-log/v14";
 /// The bytes that start a player's packet and a server input in the file.
 pub(super) const PACKET_ENTRY: u8 = 0;
 pub(super) const SERVER_ENTRY: u8 = 1;
@@ -407,11 +406,7 @@ impl SessionLog {
 
     /// Records the entries `put_entries` wrote at the front of `rest` before the next tick, with
     /// `applied` as scratch.
-    fn record_logged(
-        &mut self,
-        rest: &mut &[u8],
-        applied: &mut Vec<Applied>,
-    ) -> Result<(), LogError> {
+    fn record_logged(&mut self, rest: &mut &[u8], applied: &mut Vec<Tick>) -> Result<(), LogError> {
         let entries: u32 = take(rest)?;
         for _ in 0..entries {
             match take::<u8>(rest)? {
@@ -427,7 +422,7 @@ impl SessionLog {
     pub(super) fn record_packet(
         &mut self,
         rest: &mut &[u8],
-        applied: &mut Vec<Applied>,
+        applied: &mut Vec<Tick>,
     ) -> Result<(), LogError> {
         let tick = self.next_tick();
         let player_slot = PlayerSlot::new(take(rest)?);

@@ -4,7 +4,6 @@
 use campfire_common::{PlayerSlot, Tick};
 
 use crate::control::Control;
-use crate::session_log::applied::Applied;
 use crate::session_log::durable_head::DurableHead;
 use crate::session_log::error::{CheckpointError, LogError};
 use crate::session_log::file::{self, LoggedResult};
@@ -74,7 +73,7 @@ impl SessionLog {
     pub(super) fn apply_journal(
         &mut self,
         record: &[u8],
-        applied: &mut Vec<Applied>,
+        applied: &mut Vec<Tick>,
     ) -> Result<(), LogError> {
         let (&kind, mut rest) = record.split_first().ok_or(LogError::Truncated)?;
         match kind {

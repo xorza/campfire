@@ -227,7 +227,7 @@ impl SessionLog {
                     stamp: next,
                     payload,
                 });
-                self.schedule.schedule(&self.entries, index, next);
+                let _ = self.schedule.schedule(&self.entries, index, next);
                 Served::Bot { input: index }
             }
             ServerInput::Join { delegation, .. } => {

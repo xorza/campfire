@@ -4,7 +4,6 @@ use std::collections::BinaryHeap;
 use campfire_common::{PlayerSlot, Tick};
 
 use crate::input_rules::InputRules;
-use crate::session_log::applied::Applied;
 use crate::session_log::log_entries::{Entry, LogEntries, Served};
 use crate::spill::Spill;
 
@@ -46,28 +45,24 @@ impl InputSchedule {
         }
     }
 
-    /// When an input stamped `stamp`, logged before `next`, applies: at its stamp, or at the next
-    /// tick for one stamped before it however long before (05-protocol-spec.md, A late input
-    /// applies at the next tick); never for one stamped past the max lead.
-    pub(super) fn applied(&self, stamp: Tick, next: Tick) -> Applied {
-        if stamp
-            .since(next)
-            .is_some_and(|lead| lead > self.rules.max_lead)
-        {
-            return Applied::Early;
-        }
-        Applied::At(stamp.max(next))
+    /// The first tick an input stamped `stamp`, logged before `next`, may apply in: its stamp,
+    /// or the next tick for one stamped before it however long before (05-protocol-spec.md, A
+    /// late input applies at the next tick); none for one stamped past the max lead, which the
+    /// log refuses the packet of, so every input it holds applies.
+    pub(super) fn applied(&self, stamp: Tick, next: Tick) -> Option<Tick> {
+        let ahead = stamp.since(next);
+        let within = ahead.is_none_or(|lead| lead <= self.rules.max_lead);
+        within.then_some(stamp.max(next))
     }
 
     /// Queues the input `index` of `entries`, logged before `next`, for the tick it applies in, and
     /// says when that is: what `applied` says, or later, past the ticks its player slot's inputs
     /// before it fill. The log took it only as `admits` its place.
-    pub(super) fn schedule(&mut self, entries: &LogEntries, index: u32, next: Tick) -> Applied {
+    pub(super) fn schedule(&mut self, entries: &LogEntries, index: u32, next: Tick) -> Tick {
         let input = entries.input(index);
-        let outcome = self.applied(input.stamp, next);
-        let Applied::At(earliest) = outcome else {
-            return outcome;
-        };
+        let earliest = self
+            .applied(input.stamp, next)
+            .expect("a logged input's stamp is within the max lead");
         let player_slot = input.player_slot;
         let spill = &mut self.spills[player_slot.index()];
         let place = spill
@@ -79,12 +74,13 @@ impl InputSchedule {
             player_slot,
             index,
         }));
-        Applied::At(tick)
+        tick
     }
 
-    /// Whether inputs of `player_slot` stamped `stamps`, in order, logged before `next`, each have
-    /// a place within the max lead past `next`, as the log takes an input only then, so a player
-    /// slot holds at most the max inputs per tick for each tick of the window.
+    /// Whether inputs of `player_slot` stamped `stamps`, in order, logged before `next`, are each
+    /// stamped within the max lead past `next` and have a place within it, as the log takes an
+    /// input only then, so every input it holds applies and a player slot holds at most the max
+    /// inputs per tick for each tick of the window.
     pub(super) fn admits(
         &self,
         player_slot: PlayerSlot,
@@ -92,15 +88,12 @@ impl InputSchedule {
         next: Tick,
     ) -> bool {
         let mut spill = self.spills[player_slot.index()];
-        stamps
-            .into_iter()
-            .all(|stamp| match self.applied(stamp, next) {
-                Applied::At(earliest) => spill
-                    .admit(earliest, next, &self.rules)
-                    .map(|place| spill.take(place))
-                    .is_some(),
-                Applied::Early => true,
-            })
+        stamps.into_iter().all(|stamp| {
+            let place = self
+                .applied(stamp, next)
+                .and_then(|earliest| spill.admit(earliest, next, &self.rules));
+            place.map(|place| spill.take(place)).is_some()
+        })
     }
 
     /// The spill of `player_slot`.
@@ -165,12 +158,12 @@ impl InputSchedule {
         match entries.entry(at) {
             Entry::Packet(packet) => {
                 for index in entries.packet(packet).inputs.clone() {
-                    self.schedule(entries, index, next);
+                    let _ = self.schedule(entries, index, next);
                 }
             }
             Entry::Server(server) => match entries.server(server).served {
                 Served::Bot { input } => {
-                    self.schedule(entries, input, next);
+                    let _ = self.schedule(entries, input, next);
                 }
                 Served::Join { player_slot, .. } | Served::Leave { player_slot, .. } => {
                     self.forget(player_slot);
