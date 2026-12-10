@@ -23,13 +23,11 @@ mod local_timeline_sync_plugin;
 mod remote_timeline;
 mod rtt_estimator_ewma;
 mod sync_adjustment;
-mod sync_hysteresis;
+mod sync_controller;
 mod sync_plugins;
-mod sync_sample;
 mod sync_setup;
 mod sync_systems;
 mod synced_local_timeline;
-mod timeline_sync;
 mod timeline_sync_plugin;
 
 pub use crate::client_sync_plugins::ClientSyncPlugins;
@@ -40,21 +38,19 @@ pub use crate::link_estimate::LinkEstimate;
 pub use crate::link_estimator::LinkEstimator;
 pub use crate::link_estimator_setup::LinkEstimatorSetup;
 pub use crate::local_timeline_sync::LocalTimelineSync;
-pub use crate::remote_timeline::RemoteEstimate;
 pub use crate::remote_timeline::RemoteTimeline;
 pub use crate::remote_timeline::RemoteTimelineSetup;
 pub use crate::sync_adjustment::SyncAdjustment;
-pub use crate::sync_hysteresis::SyncHysteresis;
+pub use crate::sync_controller::SyncController;
 pub use crate::sync_plugins::SyncPlugins;
-pub use crate::sync_sample::SyncSample;
+pub use crate::sync_setup::SyncMargins;
 pub use crate::sync_setup::SyncSetup;
 pub use crate::sync_systems::SyncSystems;
 pub use crate::synced_local_timeline::SyncedLocalTimeline;
-pub use crate::timeline_sync::TimelineSync;
 
 /// What the tests and benches of the layers above share: this layer's stack, test protocol,
 /// fixtures and measurements.
 #[cfg(feature = "internals")]
 pub mod internals {
-    pub use crate::fixtures::sync_stack::{SyncStack, input_timeline_is_synced};
+    pub use crate::fixtures::sync_layer::{SyncLayer, SyncStack, input_timeline_is_synced};
 }

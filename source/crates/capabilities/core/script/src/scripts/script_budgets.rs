@@ -23,17 +23,17 @@ impl ScriptBudgets {
         let players = usize::try_from(players).expect("a slot count fits usize");
         Self {
             limits,
-            players: vec![Budget::new(limits.player); players],
-            think: Budget::new(limits.think),
-            mode: Budget::new(limits.mode),
+            players: vec![Budget::new(limits.player()); players],
+            think: Budget::new(limits.think()),
+            mode: Budget::new(limits.mode()),
         }
     }
 
     /// Fills every budget again, as a tick starts.
     pub fn refill(&mut self) {
-        self.players.fill(Budget::new(self.limits.player));
-        self.think = Budget::new(self.limits.think);
-        self.mode = Budget::new(self.limits.mode);
+        self.players.fill(Budget::new(self.limits.player()));
+        self.think = Budget::new(self.limits.think());
+        self.mode = Budget::new(self.limits.mode());
     }
 
     /// The budget `of` names. A player's is only for a slot of the match.

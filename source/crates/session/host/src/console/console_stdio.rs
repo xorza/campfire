@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
-use std::io::{self, BufRead, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::io::{self, BufRead, ErrorKind, Write};
+use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::{mem, str};
 
@@ -22,13 +21,16 @@ use crate::console::log_seen::LogSeen;
 
 /// A game's console on its standard streams (02-engine-core.md, A game's console is its standard
 /// streams): its opening line first; a reader on a thread of its own queues each line of the
-/// standard input, and each event of the log goes to the standard output as it is logged, beside
-/// the replies. Its input's end stops its game as a stop's signal does (02-engine-core.md, A game
+/// standard input, `LINES_MAX` at the most, each of `MAX_LINE_LEN` bytes at the most, so a parent
+/// that writes faster than a frame reads waits on its pipe, and one that writes no newline grows
+/// nothing; and each event of the log goes to the standard output as it is logged, beside the
+/// replies. Its input's end stops its game as a stop's signal does (02-engine-core.md, A game
 /// stops as its console's input ends).
 #[derive(Resource, Debug)]
 pub struct ConsoleStdio {
+    /// Behind a lock no code takes, as a receiver is no `Sync`: its one reader holds it `&mut`.
     lines: Mutex<Receiver<Vec<u8>>>,
-    ended: AtomicBool,
+    ended: bool,
     seen: Arc<Mutex<LogSeen>>,
     _reader: Worker,
 }
@@ -43,6 +45,14 @@ struct UnreadId {
 pub(crate) const SEEN_POISONED: &str = "no code panics holding what the log's tap saw";
 
 impl ConsoleStdio {
+    /// The most bytes of a line, which a request, one line of a few JSON fields, comes nowhere
+    /// near: a longer line is skipped.
+    pub const MAX_LINE_LEN: usize = 1 << 16;
+
+    /// The most lines queued for the frame, 4 MiB with `MAX_LINE_LEN`: a full queue blocks the
+    /// reader, and so the parent's pipe.
+    pub const LINES_MAX: usize = 64;
+
     /// Opens the console of a game of `role` on the standard streams, its log's events taken
     /// from `tap`.
     pub fn open(role: GameRole, tap: &LogTap) -> Self {
@@ -55,38 +65,68 @@ impl ConsoleStdio {
                 Self::write(&Output::Event(Self::event(record)));
             }
         });
-        let (queue, lines) = mpsc::channel();
-        // Lines are read as bytes, so one that is not UTF-8 is refused as its line, and only
-        // the input's end or an error of the stream ends the reader.
+        let (queue, lines) = mpsc::sync_channel(Self::LINES_MAX);
         let reader = Worker::start_left(Job::Console, move || {
-            let mut input = io::stdin().lock();
-            let mut line = Vec::new();
-            loop {
-                match input.read_until(b'\n', &mut line) {
-                    Ok(0) => break,
-                    Ok(_) => {
-                        if line.last() == Some(&b'\n') {
-                            line.pop();
-                        }
-                        if line.last() == Some(&b'\r') {
-                            line.pop();
-                        }
-                        if queue.send(mem::take(&mut line)).is_err() {
-                            break;
-                        }
-                    }
-                    Err(error) => {
-                        warn!(error = %ErrorReport::of(&error), "the console's input does not read");
-                        break;
-                    }
-                }
-            }
+            Self::read_lines(io::stdin().lock(), &queue);
         });
         Self {
             lines: Mutex::new(lines),
-            ended: AtomicBool::new(false),
+            ended: false,
             seen,
             _reader: reader,
+        }
+    }
+
+    /// Queues each line of `input`, without its end, until the input ends, its read fails or no
+    /// one takes the lines: the reader thread's whole loop. Lines are read as bytes, so one that
+    /// is not UTF-8 is refused as its line; a line past `MAX_LINE_LEN` is skipped to its newline
+    /// and logged, so no line grows the game; a full queue blocks until the frame takes a line.
+    fn read_lines(mut input: impl BufRead, queue: &SyncSender<Vec<u8>>) {
+        let mut line = Vec::new();
+        let mut skipping = false;
+        loop {
+            let read = match input.fill_buf() {
+                Ok(read) => read,
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    warn!(error = %ErrorReport::of(&error), "the console's input does not read");
+                    return;
+                }
+            };
+            // The input's end: a last line with no newline is a line too.
+            if read.is_empty() {
+                if !skipping && !line.is_empty() {
+                    queue.send(line).ok();
+                }
+                return;
+            }
+            let end = read.iter().position(|&byte| byte == b'\n');
+            let part = &read[..end.unwrap_or(read.len())];
+            if !skipping && line.len() + part.len() > Self::MAX_LINE_LEN {
+                warn!(
+                    most = Self::MAX_LINE_LEN,
+                    "a line of the console is longer than a request may be"
+                );
+                line.clear();
+                skipping = true;
+            }
+            if !skipping {
+                line.extend_from_slice(part);
+            }
+            let used = part.len() + usize::from(end.is_some());
+            input.consume(used);
+            if end.is_none() {
+                continue;
+            }
+            if mem::take(&mut skipping) {
+                continue;
+            }
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+            if queue.send(mem::take(&mut line)).is_err() {
+                return;
+            }
         }
     }
 
@@ -95,18 +135,18 @@ impl ConsoleStdio {
         &self.seen
     }
 
-    /// Whether the input ended.
-    pub fn is_ended(&self) -> bool {
-        self.ended.load(Ordering::Relaxed)
+    /// Whether the input ended, and its last line was taken.
+    pub const fn is_ended(&self) -> bool {
+        self.ended
     }
 
     /// Adds each line the reader queued that reads as a request to `requests`, in its order; a
     /// line that reads as none is refused at once, when it names its id, and logged when it names
     /// none. The input's end, once its last line is read, ends the console.
-    pub fn take(&self, requests: &mut Vec<Request>) {
+    pub fn take(&mut self, requests: &mut Vec<Request>) {
         let lines = self
             .lines
-            .lock()
+            .get_mut()
             .expect("no code panics holding the console's lines");
         loop {
             match lines.try_recv() {
@@ -117,7 +157,7 @@ impl ConsoleStdio {
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
-                    self.ended.store(true, Ordering::Relaxed);
+                    self.ended = true;
                     break;
                 }
             }
@@ -225,6 +265,8 @@ impl ConsoleStdio {
 
 #[cfg(test)]
 mod tests {
+    use std::io::BufReader;
+
     use campfire_console::ConsoleAsk;
 
     use super::*;
@@ -282,6 +324,47 @@ mod tests {
                 ("tick".to_owned(), FieldValue::Integer(-1)),
             ])
         );
+    }
+
+    #[test]
+    fn the_reader_queues_each_line_within_the_most_and_blocks_on_a_full_queue() {
+        // A line of one byte, one of 70,000, past the 65,536 a line may be, and one more: the
+        // long one is skipped to its newline, whole, though it comes in several reads.
+        let mut input = b"a\n".to_vec();
+        input.extend(vec![b'x'; 70_000]);
+        input.extend(b"\nb\r\n");
+        let (queue, lines) = mpsc::sync_channel(ConsoleStdio::LINES_MAX);
+        ConsoleStdio::read_lines(BufReader::with_capacity(4096, input.as_slice()), &queue);
+        drop(queue);
+        let read: Vec<Vec<u8>> = lines.iter().collect();
+        assert_eq!(read, [b"a".to_vec(), b"b".to_vec()]);
+        // A line of exactly the most is a line, and a last one with no newline too.
+        let mut input = vec![b'y'; ConsoleStdio::MAX_LINE_LEN];
+        input.extend(b"\nlast");
+        let (queue, lines) = mpsc::sync_channel(ConsoleStdio::LINES_MAX);
+        ConsoleStdio::read_lines(input.as_slice(), &queue);
+        drop(queue);
+        let read: Vec<usize> = lines.iter().map(|line| line.len()).collect();
+        assert_eq!(read, [ConsoleStdio::MAX_LINE_LEN, 4]);
+
+        // A queue of one line blocks the reader, which a take wakes: three lines arrive in
+        // order, and the input's end shows once the last is taken.
+        let (queue, lines) = mpsc::sync_channel(1);
+        let reader = Worker::start(Job::Console, move || {
+            ConsoleStdio::read_lines(&b"{\"id\":1,\"ask\":\"status\"}\n{\"id\":2,\"ask\":\"status\"}\n{\"id\":3,\"ask\":\"status\"}\n"[..], &queue);
+        });
+        let mut stdio = ConsoleStdio {
+            lines: Mutex::new(lines),
+            ended: false,
+            seen: Arc::default(),
+            _reader: reader,
+        };
+        let mut requests = Vec::new();
+        while !stdio.is_ended() {
+            stdio.take(&mut requests);
+        }
+        let ids: Vec<u64> = requests.iter().map(|request| request.id.0).collect();
+        assert_eq!(ids, [1, 2, 3]);
     }
 
     #[test]

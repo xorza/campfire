@@ -4,7 +4,7 @@ use bevy_ecs::world::World;
 use campfire_common::Tick;
 use campfire_math::Num;
 use campfire_script::StateValue;
-use campfire_sim::StableId;
+use campfire_sim::{SimWorld, StableId};
 use campfire_values::ModifierId;
 
 use crate::application::{Adding, Application, ApplyAt};
@@ -55,9 +55,18 @@ impl<'w> CarriedMut<'w> {
     }
 
     /// Applies `adding` as `book` makes it `at`, as `Modifiers::apply` does: a new instance, or
-    /// one more application of the one its source holds, whose hold joins it.
+    /// one more application of the one its source holds.
     pub(crate) fn add(&mut self, book: &ModifierBook, at: ApplyAt<'_>, adding: Adding<'_>) {
         self.apply(book.application(at, adding));
+    }
+
+    /// See `Modifiers::join`.
+    pub(crate) fn join(&mut self, id: ModifierId, source: Option<StableId>, hold: Hold) {
+        let touched = self
+            .modifiers
+            .bypass_change_detection()
+            .join(id, source, hold);
+        self.mark(touched);
     }
 
     /// See `Modifiers::release`.
@@ -190,6 +199,17 @@ impl<'w> CarriedMut<'w> {
             self.clocks.set_changed();
         }
         self.dues.push(&self.modifiers, &self.clocks);
+    }
+
+    /// Runs `change` on the modifiers and clocks of the unit `id` in `world`, as `with` does;
+    /// none for a unit that is gone or carries none.
+    pub(crate) fn with_unit<R>(
+        world: &mut World,
+        id: StableId,
+        change: impl FnOnce(&mut CarriedMut<'_>) -> R,
+    ) -> Option<R> {
+        let entity = world.entity_of(id)?;
+        Self::with(world, entity, change)
     }
 
     /// Runs `change` on the modifiers and clocks of `entity` in `world`, as an exclusive system

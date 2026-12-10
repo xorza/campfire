@@ -2,15 +2,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::allowlist::Allowlist;
 use crate::dev_dependencies::is_test_support;
-use crate::source_file::{SourceFile, names_crate};
+use crate::named_crates::NamedCrates;
+use crate::source_file::SourceFile;
 use crate::workspace::{Crate, DevEdges, Workspace, holder, test_build};
 
-/// The crates of `crates` whose paths `code` names, `campfire_x::` for `campfire-x`, as the
-/// first segment of a path.
-fn named_crates<'a>(crates: &'a [Crate], code: &str) -> BTreeSet<&'a str> {
+/// The crates of `crates` that the code of `file`, a test's, names.
+fn named_crates<'a>(crates: &'a [Crate], file: &SourceFile) -> BTreeSet<&'a str> {
+    let named = &file.findings().named.code;
     crates
         .iter()
-        .filter(|krate| names_crate(code, &krate.name))
+        .filter(|krate| NamedCrates::names(named, &krate.name))
         .map(|krate| krate.name.as_str())
         .collect()
 }
@@ -110,10 +111,12 @@ fn misplaced_tests(
         }
         let own = &crates[at];
         let tests = format!("{}/tests", own.path);
-        let mut named = named_crates(crates, code);
+        let mut named = named_crates(crates, file);
         if file.path.starts_with(&format!("{tests}/")) {
             for helper in helper_files(&files, &tests, file) {
-                named.extend(named_crates(crates, helper.test_code().unwrap_or_default()));
+                if helper.test_code().is_some() {
+                    named.extend(named_crates(crates, helper));
+                }
             }
         } else if code.contains("crate::") || code.contains("super::") {
             named.insert(own.name.as_str());

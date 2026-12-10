@@ -14,6 +14,13 @@ use crate::shopping::Shopping;
 #[derive(Debug)]
 pub struct TradeOrders;
 
+/// What a trade does at its shop: buys an item type, or sells the stack of a slot.
+#[derive(Debug, Clone, Copy)]
+enum Deal {
+    Buy(ItemId),
+    Sell(u8),
+}
+
 /// A carrier, as a trade changes it: its team, which sees the shop, its inventory, its use group
 /// and its slots.
 type Carrier = (
@@ -29,8 +36,9 @@ impl TradeOrders {
     /// controls that carries an inventory, dead or not. A buy and a sale name a living shop unit,
     /// which the unit's vision group sees and which must serve the unit; see `Shopping::serving`.
     /// A buy of an item the shop sells pays its price, which the player affords, and needs room
-    /// for the item once the components it gives up left; a sale gives back the shop's share of
-    /// the stack's cost. A swap swaps two of the unit's slots anywhere. Each slot whose item type
+    /// for the item once the components it gives up left; a sale gives back what
+    /// `Shopping::sale` says, which the player's amount holds. A swap swaps two of the unit's
+    /// slots anywhere. Each slot whose item type
     /// changes holds its new item's action, or none, afresh; a swapped slot keeps its action's
     /// cooldown. An order that fails a check is dropped: a client can send anything. A client
     /// predicts no trade, as its resources and slots come from the server.
@@ -47,12 +55,7 @@ impl TradeOrders {
             units.for_each_mut(
                 &order,
                 |unit, entity, (team, mut inventory, &group, slots)| {
-                    let sees = |shop| team.is_some_and(|&team| visible.sees(team, shop));
-                    let Some(mut held) = resources.of_player_slot_mut(order.player_slot) else {
-                        return;
-                    };
-                    inventory.note(&mut before);
-                    match directive {
+                    let (shop, deal) = match directive {
                         ItemsDirective::Swap { from, to } => {
                             // A swap of a slot with itself, or past the slots, changes nothing.
                             let held_slots = inventory.slots().len();
@@ -67,17 +70,25 @@ impl TradeOrders {
                             inventory.swap_with(from, to, carrier);
                             return;
                         }
-                        ItemsDirective::Buy { item, shop } => {
-                            let Some(shop) = shopping.serving(shop, unit).filter(|_| sees(shop))
-                            else {
-                                return;
-                            };
+                        ItemsDirective::Buy { item, shop } => (shop, Deal::Buy(item)),
+                        ItemsDirective::Sell { stack, shop } => (shop, Deal::Sell(stack)),
+                    };
+                    let sees = team.is_some_and(|&team| visible.sees(team, shop));
+                    let Some(shop) = shopping.serving(shop, unit).filter(|_| sees) else {
+                        return;
+                    };
+                    let Some(mut held) = resources.of_player_slot_mut(order.player_slot) else {
+                        return;
+                    };
+                    let resource = shop.resource();
+                    inventory.note(&mut before);
+                    match deal {
+                        Deal::Buy(item) => {
                             let Some(purchase) =
                                 shopping.purchase(shop, &inventory, item, &mut given_up)
                             else {
                                 return;
                             };
-                            let resource = shop.resource();
                             if !purchase.room || held.amount(resource) < purchase.price {
                                 return;
                             }
@@ -85,26 +96,17 @@ impl TradeOrders {
                                 .expect("a price the player affords takes nothing below zero");
                             inventory.complete(&book, item, &given_up);
                         }
-                        ItemsDirective::Sell { stack: slot, shop } => {
-                            let Some(shop) = shopping.serving(shop, unit).filter(|_| sees(shop))
-                            else {
-                                return;
-                            };
+                        Deal::Sell(slot) => {
                             let Some(&Some(carried)) = inventory.slots().get(usize::from(slot))
                             else {
                                 return;
                             };
-                            let cost = book
-                                .get(carried.item)
-                                .expect("a carried item is in the book")
-                                .cost_in(shop.resource());
-                            let refund = shop.refund(cost, carried.count.get());
-                            let resource = shop.resource();
-                            if held.amount(resource).checked_add(refund).is_none() {
+                            let Some(refund) = shopping.sale(shop, carried) else {
+                                return;
+                            };
+                            if held.add(resource, refund).is_none() {
                                 return;
                             }
-                            held.add(resource, refund)
-                                .expect("a refund the player's amount holds");
                             inventory.take(slot);
                         }
                     }

@@ -224,10 +224,10 @@ impl Fog {
         }
     }
 
-    /// The teams that see a unit of `team` at `position`: its own group's, and those of each group
-    /// whose cells hold it, or, for a unit its tags hide, `hidden`, whose detection does. A unit
-    /// with a box, `body`, stands in each cell the box covers, which the covers keep for `slot`
-    /// while it stands where it stood.
+    /// The teams that see a unit of `team` at `position`, and its cell: its own group's, and
+    /// those of each group whose cells hold it, or, for a unit its tags hide, `hidden`, whose
+    /// detection does. A unit with a box, `body`, stands in each cell the box covers, which the
+    /// covers keep for `slot` while it stands where it stood.
     pub(crate) fn seen_by(
         &mut self,
         grid: &VisionGrid,
@@ -236,7 +236,7 @@ impl Fog {
         body: Option<BodyBox>,
         team: Team,
         hidden: bool,
-    ) -> TeamSet {
+    ) -> SeenAt {
         let mut teams = self.groups.members(self.groups.of(team));
         let cell = grid
             .grid
@@ -263,8 +263,15 @@ impl Fog {
                 teams = teams.union(self.groups.members(group));
             }
         }
-        teams
+        SeenAt { teams, cell }
     }
+}
+
+/// The teams that see a unit, and the cell of the grid it stands in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SeenAt {
+    pub(crate) teams: TeamSet,
+    pub(crate) cell: usize,
 }
 
 impl LookKey {

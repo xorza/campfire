@@ -1,8 +1,10 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::entity::{EntityMapper, hash_map::EntityHashMap};
+use bevy_ecs::query::With;
+use bevy_ecs::system::Query;
+use bevy_replicon::shared::replication::Replicated;
 use tracing::trace;
 
-use crate::entity_check::EntityCheck;
 use crate::receive_entity_map::ReceiveEntityMap;
 
 /// How a receiver reads the entities a message names, as a read-only [`EntityMapper`].
@@ -14,7 +16,7 @@ use crate::receive_entity_map::ReceiveEntityMap;
 /// tasks is sound. `set_mapped` is unsupported, mirroring `bevy_replicon`'s send context: mapping
 /// code that runs during deserialization must not insert mappings.
 #[derive(Debug, Clone, Copy)]
-pub enum ReceiveMapView<'a> {
+pub enum ReceiveMapView<'a, 'w, 's> {
     /// A client's side: the local entity from `shared` first, then from `local`. An entity that
     /// neither holds becomes [`Entity::PLACEHOLDER`].
     Lookup {
@@ -31,11 +33,11 @@ pub enum ReceiveMapView<'a> {
         /// The receiving link's entity.
         link: Entity,
         /// The entities the server replicates.
-        replicated: &'a dyn EntityCheck,
+        replicated: &'a Query<'w, 's, (), With<Replicated>>,
     },
 }
 
-impl EntityMapper for ReceiveMapView<'_> {
+impl EntityMapper for ReceiveMapView<'_, '_, '_> {
     fn get_mapped(&mut self, entity: Entity) -> Entity {
         let mapped = match *self {
             Self::Lookup { shared, local } => shared
@@ -43,7 +45,7 @@ impl EntityMapper for ReceiveMapView<'_> {
                 .or_else(|| local.0.get(&entity))
                 .copied(),
             Self::Checked { link, replicated } => {
-                (entity == link || replicated.holds(entity)).then_some(entity)
+                (entity == link || replicated.contains(entity)).then_some(entity)
             }
         };
         trace!(

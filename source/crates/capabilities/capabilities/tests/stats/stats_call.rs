@@ -1,5 +1,4 @@
 use std::ptr;
-use std::sync::Arc;
 
 use bevy_ecs::world::World;
 use campfire_capabilities::Match;
@@ -23,7 +22,7 @@ fn a_handle_no_script_holds_serves_the_next_call_again() {
     };
     let setup = |stacks| HandleSetup {
         of: of(stacks),
-        schema: Arc::default(),
+        book: ModifierBook::default(),
         view: view.clone(),
     };
     let handle = |stacks, state: &[StateValue]| ModifierHandle::new(None, setup(stacks), state);
@@ -47,6 +46,7 @@ fn a_handle_no_script_holds_serves_the_next_call_again() {
     let data = again.data();
     assert_eq!(ptr::from_ref(&*data).addr(), first);
     assert_eq!((data.stacks, data.state.as_slice()), (3, &state[..]));
-    assert!(!data.written && !data.removed);
+    assert!(!data.written);
+    assert!(!data.removed);
     assert_eq!(held.data().stacks, 2);
 }

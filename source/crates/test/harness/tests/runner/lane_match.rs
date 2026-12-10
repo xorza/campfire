@@ -6,7 +6,7 @@ use std::num::NonZeroU64;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use campfire_actions::ActionSlots;
+use campfire_actions::{ActionProgress, ActionSlots};
 use campfire_capabilities::{
     Directive, MatchProbe, Order, ProbeColumns, ProbePage, ProbeRefusal, ProbeRows, ProbeSpec,
     ProbeState, ProbeUnits,
@@ -20,10 +20,11 @@ use campfire_math::Num;
 use campfire_navigation::PathWalker;
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
-use campfire_players::{OrderUnits, PlayersWorld};
+use campfire_players::{DroppedOrders, OrderUnits, PlayersWorld};
 use campfire_production::Production;
 use campfire_progression::{
-    Experience, PerkBook, PlayerExperience, PlayerPerks, PlayerPoints, Points, ProgressionDirective,
+    Experience, PerkBook, PlayerExperience, PlayerPerks, PlayerPoints, Points,
+    ProgressionDirective, ProgressionDropCause,
 };
 use campfire_runner::{MatchBuild, ScriptCallFailed};
 use campfire_sim::EntityIndex;
@@ -35,7 +36,7 @@ use campfire_store::internals::TestDir;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::{Dead, Deaths, StatusTags, Units};
 use campfire_units::{GroundPoint, Life, MoveStep, Owner, UnitTypeBook};
-use campfire_values::{PackageIndex, PerkId, Rank, Team, TrackId, UnitType};
+use campfire_values::{NameId, PackageIndex, PerkId, Rank, Team, TrackId, UnitType};
 
 /// The walker's learning and progress as a tick left them: the ranks of its basic abilities and
 /// its ultimate, its points, its experience and its level.
@@ -65,7 +66,7 @@ impl Progress {
 /// Player 0 sends `directive` for the walker, stamped for `tick`.
 fn order(fixed: &mut FixedMatch, walker: StableId, tick: u64, directive: impl Into<Directive>) {
     let payload = Order::payload(&[Order::one(walker, directive)]);
-    fixed.send(0, Tick::new(tick), &payload);
+    let _ = fixed.send(0, Tick::new(tick), &payload);
 }
 
 /// Player 0 sends the learn of `perk`, an order of no units, stamped for `tick`.
@@ -74,7 +75,7 @@ fn learn_perk(fixed: &mut FixedMatch, tick: u64, perk: PerkId) {
         units: OrderUnits::NONE,
         directive: ProgressionDirective::LearnPerk { perk }.into(),
     };
-    fixed.send(0, Tick::new(tick), &Order::payload(&[learn]));
+    let _ = fixed.send(0, Tick::new(tick), &Order::payload(&[learn]));
 }
 
 /// The ticks the lane match plays, and the one its east creeps reach the walker in.
@@ -274,6 +275,51 @@ mod scripted_match {
                 progress([1, 0, 0, 0], 1, 120, 2),
                 progress([2, 0, 0, 0], 0, 120, 2),
             ]
+        );
+    }
+}
+
+#[test]
+fn a_shipped_creep_tries_a_structure_before_an_avatar_unless_its_type_says_avatars_first() {
+    // The lane's start also spawns a west creep at (4, 0), with no path. The east tower stands
+    // at (8, −3), 5 m off, and the east hero at its spawn, (0, 2), √20 ≈ 4.47 m off: both within
+    // the creep's sight of 8 m and its aggro range of 6 m, edge to edge, and no east creep, as
+    // the first wave spawns 12 m east. No hero was struck and the creep holds no target, so its
+    // first think, within its 250 ms, takes the tower as the creep's data ships, with
+    // `avatars_first` 0, and the hero with it 1: the order the shipped script gives, which the
+    // orders tests' frozen copies do not hold.
+    let start = "    ctx.after(\"first_wave\", 1);\n";
+    let spawn = "    ctx.spawn_unit(\"creep\", \"west\", vector(4, 0, 0));\n    \
+                 ctx.after(\"first_wave\", 1);\n";
+    let base = PackageTree::of(TestMode::Lane);
+    for avatars_first in [false, true] {
+        let mut tree = base.clone();
+        tree.edit("modes/lane/scripts/mode.rhai", Edit::Replace(start, spawn));
+        if avatars_first {
+            let shipped = Edit::Replace("avatars_first = 0", "avatars_first = 1");
+            tree.edit("modes/lane/data/units.toml", shipped);
+        }
+        let mut fixed = FixedSession::new(tree.load().unwrap(), 2).start();
+        // Before the first wave, the west's one creep is the start's.
+        let [creep] = <[Entity; 1]>::try_from(unowned(fixed.game(), 0, true)).unwrap();
+        let [tower] = <[Entity; 1]>::try_from(unowned(fixed.game(), 1, false)).unwrap();
+        let tower = *fixed.game().get::<StableId>(tower).unwrap();
+        let hero = MatchUnits::of(fixed.game()).hero(1);
+        let target = |fixed: &FixedMatch| {
+            let progress = fixed.game().get::<ActionProgress>(creep).unwrap();
+            progress.attack_target()
+        };
+        // 250 ms at 30 ticks a second is 8 ticks: its first think comes by the eighth.
+        let mut ticks = 0;
+        while target(&fixed).is_none() && ticks < 8 {
+            fixed.step();
+            ticks += 1;
+        }
+        let expected = if avatars_first { hero } else { tower };
+        assert_eq!(
+            target(&fixed),
+            Some(expected),
+            "avatars_first {avatars_first}"
         );
     }
 }
@@ -526,6 +572,18 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
     fixed.step();
     let drilled = [false, true, true, false];
     assert_eq!(held(fixed.game(), player), (Num::ZERO, 1, 0, drilled));
+    // Each learn but the drill's is dropped, by no unit, as a perk is its player's: the march
+    // for its level and the drill it requires, the free one as held, and the aim for the point
+    // the drill spent.
+    let drops = |game: &World| {
+        let dropped = game.resource::<DroppedOrders<ProgressionDropCause>>();
+        let drops = dropped.iter();
+        drops
+            .map(|drop| (drop.number, drop.unit, drop.cause, drop.untaken))
+            .collect::<Vec<_>>()
+    };
+    let refused = |number| (number, None, ProgressionDropCause::PerkRefused, true);
+    assert_eq!(drops(fixed.game()), [refused(0), refused(1), refused(3)]);
     Combat::damage(
         fixed.game_mut(),
         Some(walker),
@@ -535,10 +593,15 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
     );
     fixed.step();
     assert_eq!(held(fixed.game(), player), (Num::int(60), 2, 2, drilled));
+    // A learn of a perk the mode lacks, its fifth of four, is dropped as such; the march's, at
+    // level 2 with its 2 points, is taken.
+    learn_perk(&mut fixed, 3, PerkId::at(4));
     learn_perk(&mut fixed, 3, march);
     fixed.step();
     let marched = [false, true, true, true];
     assert_eq!(held(fixed.game(), player), (Num::int(60), 2, 0, marched));
+    let no_perk = (0, None, ProgressionDropCause::NoPerk, true);
+    assert_eq!(drops(fixed.game()), [no_perk]);
     let mut snapshot = Vec::new();
     fixed.game().snapshot(&mut snapshot);
     target.restore_in_place(&snapshot).unwrap();

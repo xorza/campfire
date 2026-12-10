@@ -12,7 +12,7 @@ use crate::stamp_count::error::StampError;
 
 /// Why the log refused a packet of inputs. Packets come from the network, so each is an expected
 /// failure.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error, Serialize, Deserialize)]
 pub enum InputError {
     /// The packet holds no input.
     #[error("packet holds no input")]
@@ -272,7 +272,11 @@ pub enum LogError {
     /// The file holds no segment.
     #[error("session log holds no segment")]
     NoSegment,
-    /// The file holds a segment past the most a seed chain has, `SeedChain::MAX_LEN`.
+    /// The file holds more bytes than a log's file may, which a decode refuses before it reads
+    /// any.
+    #[error("session log file passes the most bytes a log's file holds")]
+    PastFileBound,
+    /// The file holds a segment past the most a seed chain has, `SegmentCount::MAX`.
     #[error("session log holds segment {segment}, past the most a session has")]
     PastLastSegment { segment: u32 },
     /// The checkpoint record of segment `segment` does not decode, or a delegation it carries

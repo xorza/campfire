@@ -129,8 +129,7 @@ impl ListedSpec for SpawnEffectSpec {
         let spawn = SpawnAt {
             id: frame.take_id(),
             unit_type: self.unit_type,
-            team: allegiance.team,
-            owner: allegiance.owner,
+            side: allegiance,
             position,
             angle: Num::ZERO,
             variation: None,

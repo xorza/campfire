@@ -26,6 +26,12 @@ impl CapabilityDirective for ProductionDirective {
 }
 
 impl<R: OrderRefs> ProductionDirective<R> {
+    /// Whether the server alone applies it, which no client predicts: a rally, which no client
+    /// holds, and a sale.
+    pub const fn is_servers(&self) -> bool {
+        matches!(self, Self::Rally { .. } | Self::Sell)
+    }
+
     /// The same directive with each reference as `refs` gives it.
     pub fn map_refs<T: OrderRefs, M: RefMap<R, T>>(
         self,

@@ -13,6 +13,7 @@ use crate::flaws::{Flaw, fails_each};
 use crate::moba::{edited, load};
 use crate::module_rules::{entry, rule_at, rule_of};
 
+use crate::moba;
 /// A flaw, the package it is in, and the problem it fails the load with.
 use crate::mode_package::{
     CHAIN_FIRE, CINDER, CREEP_AI, HUSK, LASH_OUT, MANIFEST, MODE, MODE_DATA, MODE_SCRIPT,
@@ -393,7 +394,10 @@ pub(super) static SCRIPT_FLAWS: &[Flaw] = &[
 
 #[test]
 fn every_flaw_of_a_script_fails_its_load_with_its_own_problem() {
-    fails_each(SCRIPT_FLAWS, |edits| load(&edited(edits.iter().copied())));
+    let base = moba::tree();
+    fails_each(SCRIPT_FLAWS, |edits| {
+        load(&edited(&base, edits.iter().copied()))
+    });
     // A name the check cannot follow, a variable its function binds by `let`, loads.
     let unfollowed = Edit::Replace(
         r#"    if name == "pick_end" {"#,
@@ -401,5 +405,5 @@ fn every_flaw_of_a_script_fails_its_load_with_its_own_problem() {
     if timer == "pick_ends" {}
     if name == "pick_end" {"#,
     );
-    assert!(load(&edited([(MODE_SCRIPT, unfollowed)])).is_ok());
+    assert!(load(&edited(&base, [(MODE_SCRIPT, unfollowed)])).is_ok());
 }

@@ -63,7 +63,8 @@ impl Launching {
                 })
             };
             let (flight, from) = match spec.flight() {
-                ProjectileFlight::Homing | ProjectileFlight::Line => {
+                ProjectileFlight::Line => panic!("a weapon's load refuses a line type"),
+                ProjectileFlight::Homing => {
                     let ActionTarget::Unit(target) = shot.target else {
                         panic!("a homing shot aims at a unit");
                     };

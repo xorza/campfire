@@ -2421,6 +2421,7 @@ dependencies = [
  "derive_more",
  "serde",
  "sha2",
+ "subtle",
  "zeroize",
 ]
 
@@ -2543,7 +2544,6 @@ version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
- "bevy_state",
  "bevy_time",
  "campfire-bots",
  "campfire-capabilities",
@@ -2551,6 +2551,7 @@ dependencies = [
  "campfire-common",
  "campfire-console",
  "campfire-declarations",
+ "campfire-harness",
  "campfire-host",
  "campfire-log",
  "campfire-logging",
@@ -2685,6 +2686,7 @@ dependencies = [
  "campfire-net",
  "campfire-net-core",
  "campfire-net-payload",
+ "campfire-platform",
  "campfire-protocol",
  "campfire-store",
  "campfire-threads",
@@ -2718,6 +2720,7 @@ dependencies = [
  "campfire-store",
  "campfire-threads",
  "clap",
+ "serde",
  "tracing",
  "tracing-subscriber",
 ]
@@ -2745,6 +2748,7 @@ dependencies = [
  "campfire-common",
  "campfire-console",
  "campfire-logging",
+ "campfire-platform",
  "campfire-store",
  "campfire-test-packages",
  "rmcp",
@@ -2976,6 +2980,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bevy_platform",
  "bevy_time",
  "campfire-common",
  "campfire-net-core",
@@ -3058,6 +3063,7 @@ dependencies = [
  "campfire-stats",
  "campfire-store",
  "campfire-test-packages",
+ "campfire-threads",
  "campfire-units",
  "campfire-values",
  "campfire-visibility",
@@ -3070,7 +3076,6 @@ version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_curve",
- "bevy_derive",
  "bevy_ecs",
  "bevy_platform",
  "bevy_reflect",
@@ -3104,7 +3109,6 @@ dependencies = [
  "bevy_ecs",
  "bevy_reflect",
  "campfire-net-payload",
- "tracing",
 ]
 
 [[package]]
@@ -3116,7 +3120,6 @@ dependencies = [
  "bevy_ecs",
  "bevy_reflect",
  "bevy_replicon",
- "bevy_utils",
  "bytes",
  "campfire-codec",
  "campfire-common",
@@ -3131,7 +3134,6 @@ dependencies = [
  "campfire-net-messages",
  "campfire-net-payload",
  "campfire-net-stepper",
- "campfire-net-timeline",
  "campfire-net-transport",
  "criterion",
  "serde",
@@ -3306,6 +3308,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bevy_platform",
  "bevy_time",
  "campfire-app-threads",
  "campfire-common",
@@ -3329,11 +3332,9 @@ name = "campfire-net-sync"
 version = "0.1.0"
 dependencies = [
  "bevy_app",
- "bevy_derive",
  "bevy_ecs",
  "bevy_reflect",
  "bevy_time",
- "bevy_utils",
  "campfire-math",
  "campfire-net-connection",
  "campfire-net-core",
@@ -3365,7 +3366,6 @@ name = "campfire-net-transport"
 version = "0.1.0"
 dependencies = [
  "bevy_app",
- "bevy_derive",
  "bevy_ecs",
  "bevy_reflect",
  "bevy_utils",
@@ -3481,7 +3481,6 @@ dependencies = [
  "campfire-values",
  "derive_more",
  "serde",
- "sha2",
  "thiserror 2.0.21",
 ]
 

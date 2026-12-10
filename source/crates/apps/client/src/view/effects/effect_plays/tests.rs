@@ -128,10 +128,21 @@ fn a_type_plays_the_death_end_and_trail_its_look_names_of_those_the_book_holds()
         wrecks: [Vec::new(), Vec::new(), vec![vec![hulk]]],
         kept: None,
     };
-    assert_eq!(plays.deaths, BTreeMap::from([(bunker, bunker_death)]));
-    assert_eq!(plays.ends, BTreeMap::from([(shell, blast)]));
-    assert_eq!(plays.trails, BTreeMap::from([(shell, smoke)]));
-    assert!(plays.fires.is_empty() && plays.hits.is_empty());
+    let of_bunker = TypePlays {
+        death: Some(bunker_death),
+        ..TypePlays::default()
+    };
+    assert_eq!(plays.of_type(bunker), Some(&of_bunker));
+    let of_shell = TypePlays {
+        end: Some(blast),
+        trail: Some(smoke),
+        ..TypePlays::default()
+    };
+    assert_eq!(plays.of_type(shell), Some(&of_shell));
+    // No action of the looks plays anything: the first action, and one past every table.
+    assert_eq!(plays.of_action(ActionId::at(0)), None);
+    assert_eq!(plays.of_action(ActionId::at(9000)), None);
+    assert_eq!(plays.of_type(UnitType::at(9000)), None);
     // The tank's treads run the smoke, not the dirt the book lacks, and lay its track; the jeep
     // and the truck lay theirs of one texture, so of one group.
     let track = |group, width| TrackPlay { group, width };
@@ -139,41 +150,34 @@ fn a_type_plays_the_death_end_and_trail_its_look_names_of_those_the_book_holds()
         systems: Vec::new(),
         track: Some(track(group, width)),
     };
-    assert_eq!(
-        plays.treads,
-        BTreeMap::from([
-            (
-                tank,
-                TreadPlay {
-                    systems: vec![smoke],
-                    track: Some(track(0, 14.5)),
-                }
-            ),
-            (jeep, laid(1, 6.0)),
-            (truck, laid(1, 8.0)),
-        ])
-    );
+    let treads = |tread| TypePlays {
+        tread: Some(tread),
+        ..TypePlays::default()
+    };
+    assert_eq!(plays.of_type(jeep), Some(&treads(laid(1, 6.0))));
+    assert_eq!(plays.of_type(truck), Some(&treads(laid(1, 8.0))));
     // The tank's chassis alone, its springs in floats, each exact in binary.
-    assert_eq!(
-        plays.chassis,
-        BTreeMap::from([(
-            tank,
-            ChassisPlay {
-                pitch_stiffness: 0.0625,
-                roll_stiffness: 0.03125,
-                pitch_damping: 0.75,
-                roll_damping: 0.25,
-                axial_damping: 1.0,
-                forward_pitch: 0.5,
-                lateral_roll: 0.25,
-                accelerating: 0.0625,
-                braking: 0.125,
-            }
-        )])
-    );
+    let of_tank = TypePlays {
+        chassis: Some(ChassisPlay {
+            pitch_stiffness: 0.0625,
+            roll_stiffness: 0.03125,
+            pitch_damping: 0.75,
+            roll_damping: 0.25,
+            axial_damping: 1.0,
+            forward_pitch: 0.5,
+            lateral_roll: 0.25,
+            accelerating: 0.0625,
+            braking: 0.125,
+        }),
+        ..treads(TreadPlay {
+            systems: vec![smoke],
+            track: Some(track(0, 14.5)),
+        })
+    };
+    assert_eq!(plays.of_type(tank), Some(&of_tank));
     let texture = |path| PackagePath::parse(path).unwrap();
     assert_eq!(
-        plays.track_textures,
+        plays.track_textures(),
         [
             texture("client/tracks/tank.ktx2"),
             texture("client/tracks/tire.ktx2")

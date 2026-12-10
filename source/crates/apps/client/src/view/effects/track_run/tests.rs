@@ -62,7 +62,7 @@ fn a_track_lays_its_edges_across_its_move_fades_them_and_drops_them() {
     // Its quads: the two oldest past the 2 opaque fade by their place, 1 − 2/2 and 1 − 1/2, each
     // times its alpha of 0; then 0.875 and 1. Three quads, counter-clockwise from above.
     run.build();
-    let quads = run.group(0);
+    let quads = run.group_mut(0);
     let alphas: Vec<f32> = quads.colors.iter().map(|color| color[3]).collect();
     assert_eq!(alphas, [0.0, 0.0, 0.0, 0.0, 0.875, 0.875, 1.0, 1.0]);
     assert_eq!(quads.positions[1], [10.0, 4.0, 2.0]);

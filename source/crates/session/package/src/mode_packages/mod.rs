@@ -1,60 +1,49 @@
 use std::collections::BTreeMap;
-use std::iter;
 use std::num::NonZeroU32;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
-use campfire_capabilities::{BookInput, Books, PackageContent, PackageScript, Release};
+use campfire_capabilities::{Books, PackageContent, PackageScript, Release};
 use campfire_common::{DeclaredName, MapName, PackageFingerprint};
-use campfire_declarations::{ScriptAt, SourceKind, SourcePackage};
 use campfire_mode::{MapData, ModeData, ModeParam};
-use campfire_package_format::{ContentError, FileIndex, PackageFiles, PackageFinder, PackagePlace};
+use campfire_package_format::{ContentError, FileIndex, PackageFinder, PackagePlace};
 use campfire_script::{ModeScripts, ScriptId};
 use campfire_sim::MatchRate;
 use campfire_units::HeightGrid;
-use campfire_values::PackageName;
-use campfire_values::ScriptSource;
-use campfire_values::{EngineTag, PackageIndex, PackagePath};
 
 use crate::data_override::DataOverride;
-use crate::dependent::{Dependent, DependentKind};
+use crate::dependent::Dependent;
 use crate::error::load_problem::LoadProblem;
 use crate::error::{LoadError, StoreError};
 use crate::files::map_file::MapFile;
 use crate::files::mode_manifest::ModeManifest;
 use crate::mode_packages::load_check::LoadCheck;
 use crate::mode_packages::mode_base::ModeBase;
+use crate::mode_packages::mode_parts::ModeParts;
 use crate::mode_packages::mode_read::ModeRead;
-use crate::package_view::{PackageView, ViewKind};
+use crate::package_view::PackageView;
 
 mod load_check;
 pub(crate) mod mode_base;
+pub(crate) mod mode_parts;
 pub(crate) mod mode_read;
 
 /// A mode and the packages it depends on, read and checked: what a match of the mode loads.
 #[derive(Debug)]
 pub struct ModePackages {
     /// What it is on any of its maps, which each map's load shares.
-    pub(crate) base: Arc<ModeBase>,
-    /// Each script of its list, in its order, found once as the load checked it.
-    listed: Vec<ListedScript>,
+    base: Arc<ModeBase>,
+    /// Each script of its list, in its order, by its place among the scripts a match compiles.
+    list_ids: Vec<ScriptId>,
     /// The script of each of its bots, by the bot's name.
     bot_scripts: BTreeMap<DeclaredName, ScriptId>,
     /// The books its load built, at the fastest rate, kept for what reads their names alone, as
     /// a book's rate changes no name.
-    load_books: OnceLock<Arc<Books>>,
+    load_books: Arc<Books>,
     /// The name of the map it loaded, which its session plays.
     map_name: MapName,
-    pub(crate) map: MapData,
+    map: MapData,
     /// The map's height grid, `map/<name>/heights.bin`, when it has one.
-    pub(crate) heights: Option<HeightGrid>,
-}
-
-/// A script of the mode's list: the package that holds it, and its place among the scripts a
-/// match compiles.
-#[derive(Debug, Clone, Copy)]
-struct ListedScript {
-    package: PackageIndex,
-    id: ScriptId,
+    heights: Option<HeightGrid>,
 }
 
 /// A bot a mode names, as a match runs it: its script, by its place among the scripts a match
@@ -96,34 +85,13 @@ impl ModePackages {
 
     /// The mode's own package.
     pub fn mode(&self) -> PackageView<'_> {
-        PackageView {
-            index: PackageIndex::MODE,
-            package: &self.base.mode,
-            content: &self.base.content,
-            kind: ViewKind::Mode,
-        }
+        self.base.mode()
     }
 
     /// Every one of its packages, the mode's first, then each it depends on, in the order of
     /// their names in its manifest.
     pub fn packages(&self) -> impl Iterator<Item = PackageView<'_>> {
-        let mode = self.mode();
-        let dependents = self
-            .base
-            .dependencies
-            .iter()
-            .enumerate()
-            .map(|(at, dependent)| PackageView {
-                index: PackageIndex::dependency(at).expect("the load checked the package count"),
-                package: &dependent.package,
-                content: &dependent.content,
-                kind: match &dependent.kind {
-                    DependentKind::Avatar(avatar) => ViewKind::Avatar(avatar),
-                    DependentKind::Loadout => ViewKind::Loadout,
-                    DependentKind::Rules => ViewKind::Rules,
-                },
-            });
-        iter::once(mode).chain(dependents)
+        self.base.packages()
     }
 
     /// The books of a match of its packages at `rate`, a rate within the manifest's range. The
@@ -135,16 +103,14 @@ impl ModePackages {
             "a session's rate is within the manifest's range"
         );
         let engine_tags = Release::engine_tags();
-        Release::books(&self.book_input(rate, engine_tags))
+        Release::books(&self.parts().book_input(rate, engine_tags))
             .expect("the load built the books at the fastest rate")
     }
 
     /// The books its load built, at the fastest rate, for what reads their names alone, as a
     /// bot's script does: a book's rate changes its times, never its names.
-    pub fn load_books(&self) -> &Arc<Books> {
-        self.load_books
-            .get()
-            .expect("the load keeps the books it built")
+    pub const fn load_books(&self) -> &Arc<Books> {
+        &self.load_books
     }
 
     /// Every script of its packages, in the order a match compiles them, which numbers each at
@@ -173,95 +139,16 @@ impl ModePackages {
     /// The scripts the mode's list names, in its order, each by its place among the scripts a
     /// match compiles.
     pub fn mode_scripts(&self) -> ModeScripts {
-        let ids = self.listed.iter().map(|listed| listed.id);
-        ModeScripts::new(ids, self.base.list.mode())
+        ModeScripts::new(self.list_ids.iter().copied(), self.base.list.mode())
     }
 
-    /// The script `source` of the mode's list or of a bot, found once its load checked it: the
-    /// package that holds it, and its place among the scripts a match compiles, past every
-    /// script of the packages before.
-    fn find_script(&self, source: &ScriptSource) -> ListedScript {
-        let mut before = 0;
-        for view in self.packages() {
-            if view.holds(source) {
-                let at = view
-                    .package
-                    .script_index(source.path())
-                    .expect("the load checked each script of the mode's list and its bots");
-                return ListedScript {
-                    package: view.index,
-                    id: ScriptId::nth(before + at),
-                };
-            }
-            before += view.package.scripts.len();
-        }
-        panic!("the load checked the package of each script of the mode's list and its bots")
-    }
-
-    /// The paths of the scripts of the mode's list that the package at `view` holds.
-    pub(crate) fn listed_in<'s>(
-        &'s self,
-        view: PackageView<'s>,
-    ) -> impl Iterator<Item = &'s PackagePath> {
-        let held = self
-            .base
-            .list
-            .iter()
-            .filter(move |source| view.holds(source));
-        held.map(ScriptSource::path)
-    }
-
-    /// What its books are built from at `rate`.
-    pub(crate) fn book_input<'a>(
-        &'a self,
-        rate: MatchRate,
-        engine_tags: &'a [EngineTag],
-    ) -> BookInput<'a> {
-        BookInput {
-            data: &self.base.data,
+    /// What its books are built from.
+    fn parts(&self) -> ModeParts<'_> {
+        ModeParts {
+            base: &self.base,
             map: &self.map,
             heights: self.heights.as_ref(),
-            teams: &self.base.manifest.teams,
-            max_move_speed: self.base.manifest.max_move_speed,
-            set: self.base.manifest.capabilities,
-            engine_tags,
-            packages: self.book_packages(),
-            scripts: &self.base.scripts,
-            script_uses: &self.base.uses,
-            mode_scripts: self
-                .base
-                .list
-                .iter()
-                .zip(&self.listed)
-                .map(|(source, listed)| ScriptAt {
-                    package: listed.package,
-                    path: source.path(),
-                })
-                .collect(),
-            tick_rate: rate,
         }
-    }
-
-    /// Its packages as its books are built from them, the mode's then each dependency's.
-    pub(crate) fn book_packages(&self) -> Vec<SourcePackage<'_>> {
-        let packages = self.packages().map(|view| SourcePackage {
-            name: view.package.header.name.as_str(),
-            units: &view.content.units,
-            content: &view.content.sections,
-            kind: match view.kind {
-                ViewKind::Mode => SourceKind::Mode,
-                ViewKind::Avatar(avatar) => SourceKind::Avatar(&avatar.unit),
-                ViewKind::Loadout => SourceKind::Loadout,
-                ViewKind::Rules => SourceKind::Rules,
-            },
-            scripts: view
-                .package
-                .scripts
-                .iter()
-                .map(|script| &script.path)
-                .collect(),
-        });
-        packages.collect()
     }
 
     /// The name of the map it loaded.
@@ -303,28 +190,11 @@ impl ModePackages {
             .map_err(StoreError::Load)
     }
 
-    /// The mode of `files`, whose manifest is `manifest`, on its map `map`, or its only map when
-    /// `map` names none, with each package its manifest names in `dependencies`, in the order of
-    /// their names: checked as a match loads them, each file the load reads parsed once. A mode
-    /// of several maps and none named fails, its error naming them all.
-    pub fn new(
-        files: &PackageFiles,
-        manifest: ModeManifest,
-        map: Option<&MapName>,
-        dependencies: &[(PackageName, &PackageFiles)],
-    ) -> Result<Self, LoadError> {
-        let base = ModeBase::read(files, manifest, dependencies)?;
-        Self::on_map(Arc::new(base), files, map)
-    }
-
-    /// The mode `base`, whose files are `files`, on its map `map`, or its only map when `map`
-    /// names none: its map's files read, and the load's checks and books run on it.
-    pub(crate) fn on_map(
-        base: Arc<ModeBase>,
-        files: &PackageFiles,
-        map: Option<&MapName>,
-    ) -> Result<Self, LoadError> {
+    /// The mode `base` on its map `map`, or its only map when `map` names none: its map's files
+    /// read, the load's checks and books run on them, and only then the mode made, whole.
+    pub(crate) fn on_map(base: Arc<ModeBase>, map: Option<&MapName>) -> Result<Self, LoadError> {
         let fail = |problem| LoadError::of(&base.manifest.header.name, problem);
+        let files = &base.mode.files;
         let mut maps = maps_of(files.index()).map_err(fail)?;
         let map_name = match map {
             Some(map) if maps.contains(map) => map.clone(),
@@ -337,43 +207,33 @@ impl ModePackages {
                 }
             },
         };
-        let map_data = MapFile::path(&map_name);
         let MapFile(map) = files
-            .reader()
-            .read_data(&map_data)
+            .read_data(&MapFile::path(&map_name))
             .map_err(LoadProblem::Content)
             .map_err(fail)?;
-        let heights = match files.reader().read_binary(&HeightGrid::path(&map_name)) {
+        let heights = match files.read_binary(&HeightGrid::path(&map_name)) {
             Ok(grid) => Some(grid),
             Err(ContentError::Missing { .. }) => None,
             Err(error) => return Err(fail(LoadProblem::Content(error))),
         };
-        // The scripts of the list and of the bots are found once the load checked each.
-        let mut packages = Self {
+        let parts = ModeParts {
+            base: &base,
+            map: &map,
+            heights: heights.as_ref(),
+        };
+        let load_books = Arc::new(LoadCheck::run(parts)?);
+        // The check found each script of the list and of the bots in its package.
+        let list_ids = base.list_ids();
+        let bot_scripts = base.bot_scripts();
+        Ok(Self {
             base,
-            listed: Vec::new(),
-            bot_scripts: BTreeMap::new(),
-            load_books: OnceLock::new(),
+            list_ids,
+            bot_scripts,
+            load_books,
             map_name,
             map,
             heights,
-        };
-        let books = LoadCheck::run(&packages, &packages.base.api)?;
-        packages
-            .load_books
-            .set(Arc::new(books))
-            .expect("the load builds its books once");
-        packages.listed = packages
-            .base
-            .list
-            .iter()
-            .map(|source| packages.find_script(source))
-            .collect();
-        packages.bot_scripts = (&packages.base.bots)
-            .into_iter()
-            .map(|(name, bot)| (name.clone(), packages.find_script(&bot.script).id))
-            .collect();
-        Ok(packages)
+        })
     }
 
     /// Each record of mode data more than one of its packages gives, with the package whose value
@@ -421,7 +281,7 @@ pub(crate) mod internals {
         pub fn tag_names(&self) -> Vec<String> {
             let engine_tags = Release::engine_tags();
             let rate = MatchRate::new(self.base.manifest.tick_hz.fastest());
-            let types = Release::unit_types(&self.book_input(rate, engine_tags));
+            let types = Release::unit_types(&self.parts().book_input(rate, engine_tags));
             let types = types.expect("the load declared every tag");
             let names = types.tags().names().texts().skip(engine_tags.len());
             names.map(str::to_owned).collect()

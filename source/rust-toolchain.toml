@@ -1,5 +1,5 @@
-# A dated beta of 1.100, for cargo's new build-dir layout, until stable 1.100 is released
-# (02-engine-core.md, A dated beta until stable 1.100, planned).
+# Stable 1.100, the first with cargo's new build-dir layout (02-engine-core.md, The toolchain is
+# stable 1.100).
 [toolchain]
-channel = "beta-2026-10-14"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]

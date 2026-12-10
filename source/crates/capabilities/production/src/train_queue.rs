@@ -1,3 +1,4 @@
+use std::mem;
 use std::num::{NonZeroU8, NonZeroUsize};
 
 use bevy_ecs::component::Component;
@@ -7,16 +8,16 @@ use bevy_ecs::observer::On;
 use bevy_ecs::query::Has;
 use bevy_ecs::system::{Query, ResMut, SystemParam};
 use bevy_ecs::world::World;
-use campfire_actions::{ActionBook, ActionKind};
+use campfire_actions::ActionBook;
 use campfire_common::{Tick, Ticks};
 use campfire_declarations::ById;
-use campfire_players::{PlayersWorld, ResourceAmount};
+use campfire_players::ResourceAmount;
 use campfire_sim::{
     DueIndex, SimComponent, SimTick, StableId, TimedKept, TimedProcess, TimedRuns, UnitDues,
 };
 use campfire_states::{Replication, SentPredicted};
 use campfire_units::{Dead, UnitEntity};
-use campfire_values::{ActionId, NameId, Rank, UnitType};
+use campfire_values::{ActionId, Rank};
 use campfire_visibility::DataKind;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -25,6 +26,7 @@ use crate::doors::Doors;
 use crate::power_book::PowerBook;
 use crate::producer_spec::ProducerSpec;
 use crate::queue_pace::QueuePace;
+use crate::queued_spec::QueuedSpec;
 
 /// A unit's train queue: the trains it was ordered, in order, at most as many as its type's
 /// `production` section holds, and the player resources each paid, one run after another in the
@@ -178,6 +180,14 @@ impl TrainQueue {
         dues.push(self.head_done());
     }
 
+    /// Empties it, its head's times with it: what its entries paid, in their order. Its unit
+    /// stays in the index of the queues until its head's old end, where the pass finds no head.
+    pub(crate) fn take_paid(&mut self) -> Vec<ResourceAmount> {
+        self.entries.clear();
+        self.head = None;
+        mem::take(&mut self.paid)
+    }
+
     /// The count of player resources the entries before `place` paid.
     fn paid_before(&self, place: usize) -> usize {
         self.entries[..place]
@@ -210,29 +220,23 @@ impl SimComponent for TrainQueue {
     const NAME: &'static str = "production.train_queue";
     type Host = UnitEntity;
 
-    // A train the book lacks, or of a rank past its ranks, has no unit to make; a queue of a
-    // type that produces nothing, or past what its type holds, breaks the rule of its room; a
-    // paid resource the mode lacks, or an amount below 0, has no refund to give; and a head
-    // started by the tick the match runs next, and ends no sooner than its own time after its
-    // start and no later than that time at the slowest the mode's power speed goes.
+    // An action that is no train and no research, or of a rank past its ranks, has nothing to
+    // make, and an entry that paid other than its action's cost at its rank would refund what
+    // nobody paid; a queue of a type that produces nothing, or past what its type holds, breaks
+    // the rule of its room; and a head started by the tick the match runs next, and ends no
+    // sooner than its own time after its start and no later than that time at the slowest the
+    // mode's power speed goes.
     fn check(&self, world: &World, entity: Entity) -> bool {
         let book = world.resource::<ActionBook>();
-        let trains = self.entries.iter().all(|queued| {
-            book.get(queued.action).is_some_and(|action| {
-                matches!(action.kind, ActionKind::Train | ActionKind::Research)
-                    && action.has_rank(queued.rank)
-            })
+        let queued = world.resource::<ById<ActionId, QueuedSpec>>();
+        let trains = self.entries.iter().enumerate().all(|(place, entry)| {
+            let action = book
+                .get(entry.action)
+                .filter(|action| queued.get(entry.action).is_some() && action.has_rank(entry.rank));
+            action.is_some_and(|action| self.paid(place) == Some(action.resource_cost(entry.rank)))
         });
-        let producers = world.resource::<ById<UnitType, ProducerSpec>>();
-        let capacity = world
-            .get::<UnitType>(entity)
-            .and_then(|&unit_type| producers.get(unit_type))
+        let capacity = ProducerSpec::of_unit(world, entity)
             .map(|production| NonZeroUsize::from(production.queue).get());
-        let resources = world.declared_resources();
-        let paid = self
-            .paid
-            .iter()
-            .all(|paid| paid.resource.index() < resources && paid.amount >= 0);
         let now = world.resource::<SimTick>().start();
         let speed = world.resource::<PowerBook>().speed();
         let head = self.entries.first().zip(self.head);
@@ -242,7 +246,7 @@ impl SimComponent for TrainQueue {
                 && HeadTimes::from(head.start, first.time).done <= head.done
                 && head.done <= HeadTimes::from(head.start, slowest).done
         });
-        trains && capacity.is_some_and(|capacity| self.entries.len() <= capacity) && paid && timed
+        trains && capacity.is_some_and(|capacity| self.entries.len() <= capacity) && timed
     }
 }
 

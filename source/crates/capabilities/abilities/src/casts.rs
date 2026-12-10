@@ -9,10 +9,11 @@ use bevy_ecs::query::{Has, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::{Mut, World};
 use campfire_actions::{
-    ActionBook, ActionCall, ActionCheck, ActionKind, ActionProgress, ActionSlots, ActionTarget,
-    CastSpends, Caster, CheckedAction, EffectListBook, InProgress, ListCall, ListHook, ListsOf,
-    OnResolve, OrderPhase, PlayerCooldowns, ProgressDues, ProgressIndexes, Purse, RangeFit,
-    ResolveKind, ResolvedCast, SlotCommit, SlotTimes, StartChecked, StartFrom, Targets, UseGroup,
+    ActionBook, ActionCall, ActionKind, ActionProgress, ActionSlots, ActionTarget, CastSpends,
+    Caster, CheckRank, CheckedAction, Cooldowns, DueCast, EffectListBook, InProgress, ListCall,
+    ListHook, ListsOf, OnResolve, OrderPhase, PlayerCooldowns, ProgressDues, ProgressIndexes,
+    RangeFit, ResolveKind, ResolvedCast, SlotCommit, SlotTimes, StartChecked, StartFrom, Targets,
+    UseGroup,
 };
 use campfire_common::{PlayerSlot, Tick, Ticks};
 use campfire_deliveries::{Deliverers, Delivering, Launcher};
@@ -30,6 +31,7 @@ use campfire_units::{Body, Dead, Due, ForcedMove, Life, Owner, PoolPayer, Walk, 
 use campfire_values::{ActionId, Allegiance, DashDelivery, Motion, Rank, Team, UnitTags};
 
 use crate::Abilities;
+use crate::cast_reads::{CastAt, CastReads};
 
 /// A cast ready to run: how its call starts, the caster as the script sees it, and its player
 /// if any, whose pool its call draws from, its action and rank, its target as the script sees
@@ -84,7 +86,7 @@ impl Casts {
         (tick, rng): (Res<'_, SimTick>, Res<'_, SimRng>),
         book: Res<'_, ActionBook>,
         (resources, life): (PlayerRows<'_, '_, PlayerResources>, Res<'_, PoolBook>),
-        cooldowns: PlayerRows<'_, '_, PlayerCooldowns>,
+        mut cooldowns: PlayerRowsMut<'_, '_, PlayerCooldowns>,
         targets: Targets<'_, '_>,
         mut units: Query<
             '_,
@@ -135,9 +137,15 @@ impl Casts {
             };
             let dues = &mut indexes.of(id, entity);
             let underway_slot = slots.slot(underway.slot()).expect("a slot the unit has");
-            let blocked = Caster::of(tags, Motion::of(forced), used)
-                .blocked(Some(underway_slot), &book)
-                || !pools.lives();
+            let reads = CastReads {
+                slots,
+                caster: Caster::of(tags, Motion::of(forced), used),
+                lives: pools.lives(),
+                pools: pools.of(life),
+                resources: resources.of(owner),
+                cooldowns: cooldowns.of(owner),
+            };
+            let blocked = reads.blocked(Some(underway_slot), &book);
             if let InProgress::Charge { .. } = underway {
                 if blocked {
                     progress.interrupt(dues);
@@ -154,11 +162,13 @@ impl Casts {
                 .expect("an order of a slot the unit has");
             let approached = phase == OrderPhase::Approaching;
             // An item sold in the tick of its order leaves its slot with no action to start.
-            let Some(action) = slot.action else {
+            let Some(slot_action) = slot.action else {
                 Self::drop_cast(&mut progress, walk.as_mut(), approached, dues);
                 continue;
             };
-            let action = book.get(action).expect("a slot's action is in the book");
+            let action = book
+                .get(slot_action)
+                .expect("a slot's action is in the book");
             if !matches!(
                 action.kind,
                 ActionKind::Cast | ActionKind::Use | ActionKind::Enter
@@ -180,29 +190,29 @@ impl Casts {
                 if now >= time.ready_at {
                     times.toggle_off(aim.slot);
                     let rank = slot.rank.expect("a slot whose toggle is on is learned");
-                    times.cool_down(aim.slot, now.after(action.values(rank).cooldown));
+                    let player = cooldowns.of_mut(owner).map(Mut::into_inner);
+                    Cooldowns::of(&mut times, player).cool_down(
+                        aim.slot,
+                        action.cooldown_holder.kept(slot_action),
+                        now.after(action.values(rank).cooldown),
+                    );
                 }
                 progress.end(dues);
                 continue;
             }
-            let purse = Purse::of(pools.of(life), resources.of(owner));
             let relation = |other| targets.relation(team, other);
             let from = StartFrom {
                 position: position.get(),
                 body,
                 targets: &targets,
             };
-            let check = ActionCheck {
+            let cast = CastAt {
                 book: &book,
                 now,
-                caster: Caster::of(tags, Motion::of(forced), used),
-                slots,
-                player: cooldowns.of(owner),
-                purse,
                 aim,
-                relation,
-                living: |id| targets.target(id),
+                rank: CheckRank::Slots,
             };
+            let check = reads.check(cast, relation, |id| targets.target(id));
             let Some(StartChecked { checked, reach }) = times.start(check, Some(from)) else {
                 Self::drop_cast(&mut progress, walk.as_mut(), approached, dues);
                 continue;
@@ -302,12 +312,13 @@ impl Casts {
                 .expect("a due cast is under way");
             let slot = caster.slots.slot(underway.slot()).expect("a cast's slot");
             let motion = Motion::of(caster.forced);
-            let can_cast = campfire_units::lives(false, caster.life)
-                && !Caster::of(caster.tags, motion, caster.used).blocked(Some(slot), &book);
-            if !can_cast {
+            let lives = campfire_units::lives(false, caster.life);
+            let of = Caster::of(caster.tags, motion, caster.used);
+            let kept = CastReads::kept_from(of, lives, Some(slot), &book);
+            if kept {
                 caster.progress.interrupt(&mut indexes.of(id, entity));
             }
-            can_cast
+            !kept
         });
     }
 
@@ -369,47 +380,49 @@ impl Casts {
             let ((_, _, &team), (slots, mut progress), mut times, pools, owner, tags, forced, used) =
                 casters.get_mut(entity).expect("a due caster");
             let dues = &mut indexes.of(id, entity);
-            let ActionCall {
-                aim: casting,
-                start,
+            let DueCast {
+                call:
+                    ActionCall {
+                        aim: casting,
+                        start,
+                    },
+                rank,
             } = progress
                 .in_progress()
                 .and_then(|underway| underway.cast_due(now))
                 .expect("a due cast is under way");
             let slot = slots.slot(casting.slot).expect("a cast's slot");
-            if Caster::of(tags, Motion::of(forced), used).blocked(Some(slot), &book)
-                || !pools.lives()
-            {
+            let reads = CastReads {
+                slots,
+                caster: Caster::of(tags, Motion::of(forced), used),
+                lives: pools.lives(),
+                pools: pools.of(life),
+                resources: resources.of(owner),
+                cooldowns: cooldowns.of(owner),
+            };
+            if reads.blocked(Some(slot), &book) {
                 progress.interrupt(dues);
                 continue;
             }
-            let purse = Purse::of(pools.of(life), resources.of(owner));
             let living = |id| targets.target(id);
             let relation = |other| targets.relation(team, other);
-            let check = ActionCheck {
+            let cast = CastAt {
                 book: &book,
                 now,
-                caster: Caster::of(tags, Motion::of(forced), used),
-                slots,
-                player: cooldowns.of(owner),
-                purse,
                 aim: casting,
-                relation,
-                living,
+                rank: CheckRank::Started(rank),
             };
+            let check = reads.check(cast, relation, living);
             let resolved = times.start(check, None).map(|started| {
                 started.checked.resolved(ActionCall {
                     aim: casting,
                     start,
                 })
             });
-            progress.complete_cast(slots, now, resolved.as_ref(), dues);
+            progress.complete_cast(now, resolved.as_ref(), dues);
             if let Some(resolved) = &resolved {
-                let player = cooldowns.of_mut(owner);
-                times.commit(
-                    SlotCommit::cast(resolved, now, second),
-                    player.map(Mut::into_inner),
-                );
+                let player = cooldowns.of_mut(owner).map(Mut::into_inner);
+                Cooldowns::of(&mut times, player).commit(SlotCommit::cast(resolved, now, second));
             }
         }
     }
@@ -441,30 +454,15 @@ impl Casts {
         let second = Abilities::second(*world.resource::<MatchRate>());
         ProgressDues::with(world, caster, entity, |world, dues| {
             let [mut unit] = world.entity_mut([entity]);
-            let (slots, mut progress) = unit
-                .get_components_mut::<(&ActionSlots, &mut ActionProgress)>()
-                .expect("a caster has slots");
-            progress.complete_cast(slots, now, resolved.as_ref(), dues);
+            let mut progress = unit
+                .get_mut::<ActionProgress>()
+                .expect("a caster has its progress");
+            progress.complete_cast(now, resolved.as_ref(), dues);
         });
         if let Some(resolved) = &resolved {
-            let owner = world.get::<Owner>(entity).map(|owner| owner.player_slot());
-            let player = owner.and_then(|owner| world.player_entity(owner));
-            let player = player.filter(|&player| world.get::<PlayerCooldowns>(player).is_some());
             let commit = SlotCommit::cast(resolved, now, second);
-            match player {
-                Some(player) => {
-                    let [mut unit, mut player] = world.entity_mut([entity, player]);
-                    let mut times = unit
-                        .get_mut::<SlotTimes>()
-                        .expect("a caster has slot times");
-                    let held = player.get_mut::<PlayerCooldowns>();
-                    times.commit(commit, held.map(Mut::into_inner));
-                }
-                None => world
-                    .get_mut::<SlotTimes>(entity)
-                    .expect("a caster has slot times")
-                    .commit(commit, None),
-            }
+            Cooldowns::with(world, entity, |_, mut cooldowns| cooldowns.commit(commit))
+                .expect("a caster has slot times");
             CastSpends::spend(world, entity, resolved.call.aim.slot);
         }
     }
@@ -541,9 +539,12 @@ impl Casts {
         let times = unit
             .get::<SlotTimes>()
             .expect("a due caster has slot times");
-        let ActionCall {
-            aim: casting,
-            start,
+        let DueCast {
+            call: ActionCall {
+                aim: casting,
+                start,
+            },
+            rank,
         } = progress
             .in_progress()
             .and_then(|underway| underway.cast_due(now))
@@ -552,28 +553,32 @@ impl Casts {
         let book = world.resource::<ActionBook>();
         let owner = unit.get::<Owner>();
         let pools = unit.get_components::<UnitPoolsReadOnly>();
-        let pools = pools.expect("a caster's pools").of(world.life_pool());
-        let purse = Purse::of(pools, world.owner_resources(owner));
-        let living = |id| view.living(id);
-        let relation = |other| view.relation(team, other);
-        let check = ActionCheck {
-            book,
-            now,
+        let pools = pools.expect("a caster's pools");
+        let reads = CastReads {
+            slots,
             caster: Caster::of(
                 unit.get::<UnitTags>(),
                 Motion::of(unit.contains::<ForcedMove>()),
                 unit.get::<UseGroup>(),
             ),
-            slots,
-            player: owner
+            lives: pools.lives(),
+            pools: pools.of(world.life_pool()),
+            resources: world.owner_resources(owner),
+            cooldowns: owner
                 .and_then(|owner| world.player_entity(owner.player_slot()))
                 .and_then(|player| world.get::<PlayerCooldowns>(player)),
-            purse,
-            aim: casting,
-            relation,
-            living,
         };
-        let checked = times.start(check, None)?.checked;
+        let living = |id| view.living(id);
+        let relation = |other| view.relation(team, other);
+        let cast = CastAt {
+            book,
+            now,
+            aim: casting,
+            rank: CheckRank::Started(rank),
+        };
+        let checked = times
+            .start(reads.check(cast, relation, living), None)?
+            .checked;
         let target = Abilities::target(view, casting.target);
         let package = checked.action.package;
         let owner = owner.map(|owner| owner.player_slot());

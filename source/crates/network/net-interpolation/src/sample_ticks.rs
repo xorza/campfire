@@ -56,23 +56,23 @@ mod tests {
     #[test]
     fn the_interpolation_fraction_is_guarded_and_clamped() {
         assert_eq!(
-            interpolation_fraction(NetTick(10), NetTick(20), NetTick(15), 0.5),
+            interpolation_fraction(NetTick::new(10), NetTick::new(20), NetTick::new(15), 0.5),
             Some(0.55)
         );
         assert_eq!(
-            interpolation_fraction(NetTick(10), NetTick(20), NetTick(5), 0.0),
+            interpolation_fraction(NetTick::new(10), NetTick::new(20), NetTick::new(5), 0.0),
             Some(0.0)
         );
         assert_eq!(
-            interpolation_fraction(NetTick(10), NetTick(20), NetTick(25), 0.0),
+            interpolation_fraction(NetTick::new(10), NetTick::new(20), NetTick::new(25), 0.0),
             Some(1.0)
         );
         assert_eq!(
-            interpolation_fraction(NetTick(10), NetTick(10), NetTick(10), 0.0),
+            interpolation_fraction(NetTick::new(10), NetTick::new(10), NetTick::new(10), 0.0),
             None
         );
         assert_eq!(
-            interpolation_fraction(NetTick(20), NetTick(10), NetTick(15), 0.0),
+            interpolation_fraction(NetTick::new(20), NetTick::new(10), NetTick::new(15), 0.0),
             None
         );
     }

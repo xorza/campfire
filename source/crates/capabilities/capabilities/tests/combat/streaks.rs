@@ -53,9 +53,11 @@ fn gun_fight(game: &mut Match, held: impl Bundle<Effect: NoBundleEffect>) -> [St
         &[(1, modifier(game, "mean")), (5, modifier(game, "fast"))],
     );
     let weapon = TestWeapon {
-        rate: Rate::Period(Box::new([Ticks::new(8)])),
-        rate_bonus: Some(BonusStats::from([RATE_OF_FIRE])),
-        damage: WeaponDamage::Amount(Box::new([Num::ONE])),
+        rate: Rate::Period {
+            ticks: PerRank::of([Ticks::new(8)]),
+            bonus: Some(BonusStats::from([RATE_OF_FIRE])),
+        },
+        damage: WeaponDamage::amount([Num::ONE]),
         streak: Some(streak),
         ..TestWeapon::new(
             Filter::of_match_relations(game, RelationSet::Enemies),

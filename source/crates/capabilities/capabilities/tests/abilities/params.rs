@@ -249,7 +249,9 @@ fn a_live_change_keeps_its_last_value_when_its_source_is_gone_and_none_at_no_sta
     game.step();
     Release::check_copy(&mut game, &mut copy);
     assert_eq!(veil.values(&game, ward)[1], vamp);
-    assert_eq!(game.resource::<LiveCarriers>().carried(), []);
+    // No refresh visited a unit since, so the carriers are held still: the next that visits one
+    // forgets them, as below.
+    assert_eq!(game.resource::<LiveCarriers>().carried(), carriers);
     // At no stack it adds nothing, and is no live change that refreshes its unit every pass.
     let dual_path = Stats::modifier(&game, PackageIndex::MODE, "dual_path").unwrap();
     CarriedMut::with(&mut game, ward_entity, |carried| {

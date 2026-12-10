@@ -12,8 +12,8 @@ use campfire_production::internals::TestBuild;
 use campfire_sim::{EntityIndex, Position, SnapshotError};
 use campfire_stats::{StatRule, Stats};
 use campfire_units::{
-    BuildTarget, Deaths, GroundPoint, Leader, Life, LivingSpawns, MapBook, SeenBy, SpawnOf, StatId,
-    UnitsWorld, Wall,
+    BuildTarget, Deaths, GroundPoint, Leader, Life, Lifespan, LivingSpawns, MapBook, SeenBy,
+    SpawnOf, StatId, UnitsWorld, Wall,
 };
 use campfire_values::{RelationSet, Share, Stat, TeamSet};
 use campfire_vision::{ByVision, Sight, Vision};
@@ -86,7 +86,11 @@ struct Building {
 
 impl Building {
     fn new(rules: Rules<'_>) -> Self {
-        let mut game = ordering_match();
+        Self::of(ordering_match(), rules)
+    }
+
+    /// The scene in `game`, a shop's match of `ORDERING`.
+    fn of(mut game: Match, rules: Rules<'_>) -> Self {
         let shop = Shop::place(&mut game);
         let yard = Yard::place(&mut game, shop, rules);
         Self { game, shop, yard }
@@ -201,19 +205,29 @@ fn a_build_walks_into_range_pays_and_places_a_site_that_grows_to_its_life() {
             // passes, and one a bit past it fails.
             let site = game.part::<Site>(depot);
             let entity = game.unit_entity(depot);
-            let of_time = |time| {
+            let gold = |amount| ResourceAmount {
+                resource: shop.gold,
+                amount,
+            };
+            let of = |time, paid: &[ResourceAmount]| {
                 Site::new(SiteStart {
                     action: site.action(),
                     rank: site.rank(),
                     time,
                     gain: Num::ZERO,
-                    paid: &[],
+                    paid,
                     holder: None,
                 })
             };
+            let of_time = |time| of(time, &[gold(15)]);
             assert_eq!(site.time(), Num::int(4));
             assert!(of_time(Num::int(4)).check(&game, entity));
             assert!(!of_time(Num::int(5)).check(&game, entity));
+            // A site paid its build's cost, the 15 gold a cancel refunds: one that paid 1, 16 or
+            // nothing fails.
+            for paid in [&[gold(1)][..], &[gold(16)], &[]] {
+                assert!(!of(Num::int(4), paid).check(&game, entity));
+            }
             let longer = of_time(Num::int(8));
             let mut restored = SiteProgress::default();
             restored.grow(&longer, Num::int(4));
@@ -275,6 +289,12 @@ fn a_completed_site_frees_its_units_out_of_its_exit_in_their_order() {
             doors: None,
         };
         Shop::give(&mut game, shop.depot, spec);
+        // A grunt walks as the grid's walker of half a meter, so its spawn finds its cell.
+        let walker = Walker {
+            layer: Layer::FIRST,
+            radius: Num::HALF,
+        };
+        Shop::give(&mut game, shop.grunt, walker);
         let builder = yard.builder(&mut game, halves(-20, 0), Team::new(0), 0);
         Production::build_at(&mut game, builder, 0, 0);
         for _ in 1..10 {
@@ -316,6 +336,27 @@ fn a_completed_site_frees_its_units_out_of_its_exit_in_their_order() {
             assert_eq!(place(&grunts[1]), whole);
             assert_eq!((grunts.len(), builders.len()), (2, 3));
             assert_eq!(place(&builders[2]), whole);
+        } else {
+            assert_eq!((grunts.len(), builders.len()), (0, 1));
+        }
+        // Two depots a map places in one batch, the second, at (−6, −10), over the exit of the
+        // first, at (−10, −10), whose exit is at (−6.5, −9.5): each stands before either frees a
+        // unit, so the first's grunt, a walker of half a meter, comes out clear of both,
+        // in the open cell nearest its exit. The boxes cover z from −11 to −9, and a walker of
+        // half a meter stands no closer than z = −8.5, a meter from the exit; the second's comes
+        // out of its own exit, at (−2.5, −9.5), which is clear.
+        Spawner::spawn_all(&mut game, |batch| {
+            for at in [halves(-20, -20), halves(-12, -20)] {
+                shop.hall_spawn(at).place_in(batch);
+            }
+        });
+        let grunts = Shop::spawned(&mut game, shop.grunt);
+        let builders = Shop::spawned(&mut game, yard.builder);
+        if frees {
+            let [clear, out] =
+                [halves(-13, -17), halves(-5, -19)].map(|position| Spawned { position, ..freed });
+            assert_eq!([place(&grunts[2]), place(&grunts[3])], [clear, out]);
+            assert_eq!((grunts.len(), builders.len()), (4, 5));
         } else {
             assert_eq!((grunts.len(), builders.len()), (0, 1));
         }
@@ -420,6 +461,73 @@ fn a_depot_spawned_whole_keeps_its_spawns_and_a_restore_sends_none_again() {
     living.push(stranger);
     game.insert_parts(depot, living);
     assert_eq!(refusal(&game), invalid(LivingSpawns::NAME));
+}
+
+#[test]
+fn a_keeper_that_goes_with_no_death_takes_its_spawns_and_a_spawn_that_does_comes_back() {
+    // A depot that keeps two grunts of 10 life, each back 5 ticks after it is lost, and sells in
+    // a tick, spawned whole (04-capabilities/production.md, A building may keep spawns).
+    let scene = |game: Match| {
+        let Building { mut game, shop, .. } = Building::of(game, Rules::of(Style::Alone));
+        let spawns = SpawnSpec {
+            unit_types: [shop.grunt].into(),
+            count: NonZeroU8::new(2).unwrap(),
+            replace: Ticks::new(5),
+            led: false,
+        };
+        Shop::give(&mut game, shop.depot, spawns);
+        Shop::give(&mut game, shop.grunt, Life::full(Num::int(10)));
+        let sale = SellSpec {
+            refund: Box::new([]),
+            time: Ticks::new(1),
+        };
+        Shop::give(&mut game, shop.depot, sale);
+        let depot = shop.hall(&mut game, halves(20, 0));
+        (game, shop, depot)
+    };
+    let grunts = |game: &mut Match, shop: Shop| -> Vec<StableId> {
+        let spawned = Shop::spawned(game, shop.grunt);
+        spawned.iter().map(|spawn| spawn.id).collect()
+    };
+
+    // Sold in tick 0, its sale ends in tick 1: it goes with no death, and both spawns lose their
+    // life, so tick 2's deaths hold them, in their order.
+    let (mut game, shop, depot) = scene(ordering_match());
+    let spawns = grunts(&mut game, shop);
+    assert_eq!(spawns.len(), 2);
+    Production::tick_ordering(&mut game, 0, depot, ProductionDirective::Sell);
+    game.step();
+    assert_eq!(game.entity_of(depot), None);
+    assert!(game.resource::<Deaths>().is_empty());
+    let lives: Vec<Num> = (spawns.iter())
+        .map(|&id| game.part::<Life>(id).current())
+        .collect();
+    assert_eq!(lives, [Num::ZERO; 2]);
+    game.step();
+    let fallen: Vec<StableId> = (game.resource::<Deaths>().iter())
+        .map(|death| death.fallen.id)
+        .collect();
+    assert_eq!(fallen, spawns);
+
+    // A spawn whose timed life ends with tick 2 goes with no death: its keeper holds one spawn
+    // from then, and sends the next in tick 2 + 5 = 7, not a tick before.
+    let (mut game, shop, depot) = scene(scripted_shop_match_of(&ORDERING));
+    let spawns = grunts(&mut game, shop);
+    game.insert_parts(spawns[0], Lifespan::until(Tick::new(3)));
+    let living = |game: &Match| -> Vec<StableId> {
+        game.part::<LivingSpawns>(depot).iter().copied().collect()
+    };
+    game.steps(2);
+    assert_eq!(living(&game), spawns);
+    game.step();
+    assert_eq!(living(&game), [spawns[1]]);
+    assert!(game.resource::<Deaths>().is_empty());
+    game.steps(4);
+    assert_eq!(living(&game), [spawns[1]]);
+    game.step();
+    let back = grunts(&mut game, shop);
+    assert_eq!(back.len(), 2);
+    assert_eq!(living(&game), back);
 }
 
 #[test]
@@ -637,7 +745,8 @@ fn an_order_build_pays_and_places_its_site_as_it_applies_and_its_builder_walks_t
     let mut places = SystemState::<BuildPlaces<'_, '_, ByVision>>::new(&mut game);
     let places = places.get(&game).unwrap();
     assert!(places.takes_site(builder, 0, depot));
-    assert!(!places.takes_site(other, 0, depot) && !places.takes_site(builder, 0, builder));
+    assert!(!places.takes_site(other, 0, depot));
+    assert!(!places.takes_site(builder, 0, builder));
     for tick in 1..10 {
         game.step();
         let progress = (tick >= 7).then(|| Num::int(tick - 6));
@@ -908,10 +1017,18 @@ fn a_cancel_refunds_its_share_rounded_down_a_site_sells_nothing_and_one_that_die
     assert_eq!(shop.gold(&game), 85);
     Production::tick_ordering(&mut game, 0, depot, ProductionDirective::Sell);
     assert_eq!(game.try_part::<Sold>(depot), None);
+    let no_sale = [(Some(depot), ProductionDropCause::NoSale, true)];
+    assert_eq!(production_drops(&game), no_sale);
     Production::tick_ordering(&mut game, 1, depot, ProductionDirective::CancelBuild);
     assert!(game.try_part::<Site>(depot).is_some());
-    Production::tick_ordering(&mut game, 0, depot, ProductionDirective::CancelBuild);
+    let no_unit = [(None, ProductionDropCause::NoUnit, true)];
+    assert_eq!(production_drops(&game), no_unit);
+    // Two cancels of one tick: the first takes the site, and the second finds none.
+    let cancel = ProductionDirective::CancelBuild;
+    Production::give_orders(&mut game, 0, &[(depot, cancel), (depot, cancel)]);
     assert_eq!(shop.gold(&game), 92);
+    let no_site = [(Some(depot), ProductionDropCause::NoSite, true)];
+    assert_eq!(production_drops(&game), no_site);
     let index = game.resource::<EntityIndex>();
     assert_eq!(index.get(depot), None);
 
@@ -936,6 +1053,8 @@ fn a_cancel_refunds_its_share_rounded_down_a_site_sells_nothing_and_one_that_die
         (shop.gold(&game), Production::site(&game, depot).1),
         (85, Some(Num::ONE))
     );
+    let no_site = [(Some(depot), ProductionDropCause::NoSite, true)];
+    assert_eq!(production_drops(&game), no_site);
 }
 
 /// A placement the rules refuse: its name, the rules, a change to the match before the build, and
@@ -954,7 +1073,7 @@ fn a_placement_refuses_walls_static_bodies_seen_enemies_the_bounds_and_its_rules
     };
     let rule = |relation| PlacementCheck {
         filter: Filter::of_release_relations(relation),
-        distance: Num::int(2),
+        distance: Distance::new(Num::int(2)).unwrap(),
     };
     let cases: [Case<'_>; 6] = [
         (

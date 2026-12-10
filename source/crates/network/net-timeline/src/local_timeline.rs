@@ -49,8 +49,8 @@ impl LocalTimeline {
     }
 
     /// Moves the local tick by `ticks` whole ticks, back when negative.
-    pub fn shift(&mut self, ticks: i32) {
-        self.tick = self.tick + ticks;
+    pub const fn shift(&mut self, ticks: i32) {
+        self.tick = self.tick.offset(ticks);
     }
 
     /// Increment the local tick at each FixedUpdate
@@ -60,7 +60,7 @@ impl LocalTimeline {
         trace!(
             target: "campfire_net_debug::timeline",
             kind = "local_tick",
-            local_tick = timeline.tick.0,
+            local_tick = timeline.tick.get(),
             "local timeline tick advanced"
         );
     }

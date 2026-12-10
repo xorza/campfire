@@ -2,12 +2,14 @@ use std::fmt::Write as _;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use campfire_common::ErrorReport;
 use campfire_threads::{ThreadName, Worker};
+
+use crate::gateway::fake_gateway::GUARD;
 
 const SERVICE: &str = "urn:schemas-upnp-org:service:WANIPConnection:1";
 
@@ -33,9 +35,16 @@ pub(crate) enum Answer {
 pub(crate) struct FakeRouter {
     ssdp: SocketAddr,
     http_port: u16,
-    calls: Arc<Mutex<Vec<Call>>>,
+    calls: Arc<Calls>,
     stop: Arc<AtomicBool>,
     _workers: [Worker; 2],
+}
+
+/// The calls a fake router took, and the signal of each new one.
+#[derive(Debug, Default)]
+struct Calls {
+    taken: Mutex<Vec<Call>>,
+    added: Condvar,
 }
 
 impl Call {
@@ -98,7 +107,7 @@ impl FakeRouter {
         ssdp.set_read_timeout(Some(Duration::from_millis(5)))
             .unwrap();
         let ssdp_address = ssdp.local_addr().unwrap();
-        let calls = Arc::new(Mutex::new(Vec::new()));
+        let calls = Arc::new(Calls::default());
         let stop = Arc::new(AtomicBool::new(false));
         let searcher = {
             let stop = Arc::clone(&stop);
@@ -124,7 +133,8 @@ impl FakeRouter {
                         Ok((stream, _)) => {
                             Self::serve(stream, add_any, &mut |call| {
                                 let answer = answer(&call);
-                                calls.lock().unwrap().push(call);
+                                calls.taken.lock().unwrap().push(call);
+                                calls.added.notify_all();
                                 answer
                             });
                         }
@@ -288,7 +298,20 @@ impl FakeRouter {
     }
 
     pub(crate) fn calls(&self) -> Vec<Call> {
-        self.calls.lock().unwrap().clone()
+        self.calls.taken.lock().unwrap().clone()
+    }
+
+    /// The calls it took, once one of them is of `action` or `GUARD` passed.
+    pub(crate) fn calls_once(&self, action: &str) -> Vec<Call> {
+        let taken = self.calls.taken.lock().unwrap();
+        let (taken, _) = self
+            .calls
+            .added
+            .wait_timeout_while(taken, GUARD, |taken| {
+                !taken.iter().any(|call| call.action == action)
+            })
+            .unwrap();
+        taken.clone()
     }
 }
 

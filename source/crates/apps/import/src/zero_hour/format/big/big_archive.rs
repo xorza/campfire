@@ -23,6 +23,11 @@ pub(crate) struct BigEntry {
 /// The bytes before the list of entries.
 const HEADER: usize = 16;
 
+/// The most bytes an archive's header holds, its list of entries with it: 62,000 entries of a
+/// path of 260 bytes, the longest Windows opens, more than twice the files of the whole install
+/// (09-zero-hour.md, A size a file states has a named bound).
+const MOST_HEADER_BYTES: u32 = 16 << 20;
+
 impl BigArchive {
     /// The entries of the archive `file` opens, each checked to lie within it.
     pub(crate) fn read(file: &InputRanges) -> Result<Self, BigReadError> {
@@ -36,13 +41,17 @@ impl BigArchive {
             return Err(refused(ArchiveError::NotBig));
         }
         let count = be32(&head[8..12]);
-        let header_len = usize::try_from(be32(&head[12..16])).expect("a u32 fits usize");
-        if header_len < HEADER || u64::try_from(header_len).expect("a usize fits u64") > file.len()
-        {
-            return Err(refused(ArchiveError::Short));
+        let header_len = be32(&head[12..16]);
+        if header_len > MOST_HEADER_BYTES {
+            return Err(refused(ArchiveError::Header { len: header_len }));
         }
-        let list = file.read_at(0, header_len).map_err(short)?;
-        let mut at = HEADER;
+        let list_len = usize::try_from(header_len)
+            .expect("a u32 fits usize")
+            .checked_sub(HEADER)
+            .ok_or_else(|| refused(ArchiveError::Short))?;
+        let after = u64::try_from(HEADER).expect("a usize fits u64");
+        let list = file.read_at(after, list_len).map_err(short)?;
+        let mut at = 0;
         let mut entries = Vec::new();
         for _ in 0..count {
             let fields = list

@@ -18,7 +18,7 @@ pub fn summed_replication_counts<S>(stepper: &mut Stepper<S>) -> ChannelCounts {
         let world = app.world_mut();
         for transport in world.query::<&Transport>().iter(world) {
             for type_id in channels {
-                counts = counts + transport.channel_counts(type_id);
+                counts = counts + transport.channels().channel_counts(type_id);
             }
         }
     }

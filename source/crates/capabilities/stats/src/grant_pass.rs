@@ -46,6 +46,12 @@ impl GrantPass {
                     panic!("a source pushes the grants of a unit that carries modifiers: {error:?}")
                 }
             };
+            debug_assert!(
+                (unit.grants.iter().enumerate()).all(|(at, grant)| !unit.grants[..at]
+                    .iter()
+                    .any(|held| held.same_hold(*grant))),
+                "a run holds each hold of a modifier from a source once"
+            );
             let dues = indexes.of(unit.unit, unit.entity);
             let mut carried = CarriedMut::new(modifiers, clocks, dues);
             // The unit's params, resolved at its first apply, as a release reads none.
@@ -91,13 +97,7 @@ impl GrantPass {
                     Some(GrantChange::Rank(rank)) => {
                         add(&mut carried, rank, Some(Reapply::Refresh), None);
                     }
-                    Some(GrantChange::Join) => {
-                        let rank = carried
-                            .modifiers()
-                            .get(modifier, from)
-                            .map_or(Rank::FIRST, |held| held.instance.rank);
-                        add(&mut carried, rank, Some(Reapply::Ignore), None);
-                    }
+                    Some(GrantChange::Join) => carried.join(modifier, from, hold),
                     Some(GrantChange::Release) => {
                         carried.release(modifier, from, hold);
                         // The last hold that asked a rank of its own gone, the holds left agree

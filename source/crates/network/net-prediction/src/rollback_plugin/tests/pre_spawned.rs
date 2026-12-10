@@ -5,7 +5,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::Commands;
 use bevy_ecs::system::EntityCommand;
-use bevy_ecs::system::Res;
+use bevy_ecs::system::{Res, ResMut};
 use bevy_replicon::prelude::Remote;
 use bevy_replicon::prelude::Signature;
 use campfire_net_connection::NetworkTarget;
@@ -15,6 +15,7 @@ use campfire_net_despawns::DespawnReplicated;
 use campfire_net_emulator::LinkModel;
 use campfire_net_interpolation::internals::CompFull;
 use campfire_net_replication::ConfirmedHistory;
+use campfire_net_replication::ConfirmedTickMap;
 use campfire_net_replication::HistoryState;
 use campfire_net_replication::PreSpawnedReceiver;
 use campfire_net_replication::Predicted;
@@ -25,21 +26,21 @@ use campfire_net_replication::{PreSpawned, PredictionTarget, Replicate};
 use campfire_net_stepper::Init;
 use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
-use campfire_net_sync::{InputTimelineSetup, SyncSetup};
+use campfire_net_sync::{InputTimelineSetup, SyncMargins, SyncSetup};
 use campfire_net_timeline::LocalTimeline;
 use tracing::info;
 
-use crate::fixtures::prediction_stack::PredictionStack;
+use crate::fixtures::prediction_layer::PredictionStack;
 use crate::fixtures::steps::trigger_state_rollback;
 use crate::prediction_counts::PredictionCounts;
 use crate::prediction_despawn_commands_ext::PredictionDespawnCommandsExt;
 use crate::prediction_despawned::PredictionDespawned;
 use crate::prediction_history::PredictionHistory;
-use crate::rollback_check_state::RollbackCheckState;
+use crate::replay_spawns::ReplaySpawns;
 
 #[test]
 fn distinct_salts_give_distinct_hashes_on_one_tick() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     // check default compute hash, with multiple entities sharing the same tick
     // but using distinct salts to produce unique active pre-spawn hashes
@@ -90,7 +91,7 @@ fn distinct_salts_give_distinct_hashes_on_one_tick() {
 #[test]
 #[should_panic(expected = "which an unmatched pre-spawn holds already")]
 fn a_duplicate_pre_spawn_hash_breaks_the_contract() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     stepper.client_fixed_update(0, |world| {
         [(); 2].map(|()| world.spawn(PreSpawned::new(1)).id())
     });
@@ -101,7 +102,10 @@ fn a_duplicate_pre_spawn_hash_breaks_the_contract() {
 /// but Replicon should spawn it normally even if they have the same signature.
 #[test]
 fn a_link_scoped_signature_matches_only_on_that_link() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        PredictionStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
 
     let client_0_pre_spawn = stepper.client_fixed_update(0, |world| {
         world.spawn((PreSpawned::new(1), CompFull(1.0))).id()
@@ -129,12 +133,10 @@ fn a_link_scoped_signature_matches_only_on_that_link() {
     assert_eq!(client_0_mapped, client_0_pre_spawn);
     assert_ne!(client_1_mapped, client_1_pre_spawn);
     assert!(
-        stepper
+        !stepper
             .server_world()
-            .resource::<PreSpawnedReceiver>()
-            .unmatched()
-            .is_empty(),
-        "authoritative sender pre-spawns should not enter the receiver timeout ledger"
+            .contains_resource::<PreSpawnedReceiver>(),
+        "a server lists no pre-spawn"
     );
 }
 
@@ -144,7 +146,7 @@ fn a_link_scoped_signature_matches_only_on_that_link() {
 /// local entity and Replicon would spawn a duplicate predicted entity.
 #[test]
 fn a_pre_spawn_reuses_its_hash_after_an_unmatched_local_despawn() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     let first_local = stepper.client_fixed_update(0, |world| {
         world.spawn((PreSpawned::new(1), CompFull(1.0))).id()
@@ -190,7 +192,7 @@ fn a_pre_spawn_reuses_its_hash_after_an_unmatched_local_despawn() {
 /// Server's should take over authority over the entity
 #[test]
 fn a_matched_pre_spawn_hands_authority_to_the_server() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     let client_pre_spawn =
         stepper.client_fixed_update(0, |world| world.spawn(PreSpawned::new(1)).id());
@@ -216,34 +218,41 @@ fn a_matched_pre_spawn_hands_authority_to_the_server() {
         stepper.client_copy(0, server_pre_spawn).unwrap(),
         client_pre_spawn
     );
+    // The server's entity is no candidate of a match any more.
     assert!(
         stepper
             .client_world(0)
             .get::<Signature>(client_pre_spawn)
-            .is_some(),
-        "matched pre-spawn signatures should stay attached until despawn so Replicon can clear SignatureMap"
+            .is_none()
     );
 }
 
 #[derive(Debug, Resource)]
 struct ReplayPreSpawnTick(NetTick);
 
+/// The entities `replay_spawn_pre_spawn` made.
+#[derive(Debug, Resource, Default)]
+struct ReplayedPreSpawns(Vec<Entity>);
+
 fn replay_spawn_pre_spawn(
     tick: Res<'_, ReplayPreSpawnTick>,
     timeline: Res<'_, LocalTimeline>,
+    mut replayed: ResMut<'_, ReplayedPreSpawns>,
     mut commands: Commands<'_, '_>,
 ) {
     if timeline.tick() == tick.0 {
-        commands.spawn((PreSpawned::new(1), CompFull(2.0), CompSimple(2.0)));
+        let copy = commands.spawn((PreSpawned::new(1), CompFull(2.0), CompSimple(2.0)));
+        replayed.0.push(copy.id());
     }
 }
 
-/// A matched PreSpawned entity spawned after the rollback tick should be
-/// despawned before replay. The replayed fixed systems can then spawn a fresh
-/// matching entity instead of leaving a duplicate live entity behind.
+/// A matched pre-spawn is the server's entity, which a rollback to before its spawn tick keeps:
+/// the server spawns it once, so no replayed pre-spawn could match it again. The copy the replay
+/// pre-spawns takes the hash the match gave up and expires unmatched as the frame ends, the
+/// server's applied state being past its tick, so one entity holds the hash.
 #[test]
-fn a_matched_pre_spawn_is_despawned_on_a_rollback_before_its_spawn_tick() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+fn a_matched_pre_spawn_survives_a_rollback_to_before_its_spawn_tick() {
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     stepper.frame_step(1);
     let client_pre_spawn = stepper.client_fixed_update(0, |world| {
@@ -266,51 +275,110 @@ fn a_matched_pre_spawn_is_despawned_on_a_rollback_before_its_spawn_tick() {
         stepper.client_copy(0, server_pre_spawn).unwrap(),
         client_pre_spawn
     );
-    assert!(
+    assert_eq!(
+        stepper.client_world(0).resource::<ReplaySpawns>().despawn(),
+        []
+    );
+    // The server's applied state reaches the spawn tick, which the client simulated ahead of
+    // it, some frames after the match.
+    let confirmed = |stepper: &Stepper<PredictionStack>| {
         stepper
             .client_world(0)
-            .resource::<RollbackCheckState>()
-            .replay_despawn
-            .iter()
-            .any(|(tick, entity)| *tick == spawn_tick && *entity == client_pre_spawn),
-        "matched pre-spawn should retain its spawn tick for rollback"
-    );
-    stepper
-        .client_world_mut(0)
-        .entity_mut(client_pre_spawn)
-        .remove::<PreSpawned>();
+            .resource::<ConfirmedTickMap>()
+            .last_confirmed_tick()
+    };
+    while confirmed(&stepper) < Some(spawn_tick) {
+        stepper.frame_step(1);
+    }
 
     stepper
         .client_world_mut(0)
         .insert_resource(ReplayPreSpawnTick(spawn_tick));
     stepper
+        .client_world_mut(0)
+        .init_resource::<ReplayedPreSpawns>();
+    stepper
         .client_app_mut(0)
         .add_systems(FixedUpdate, replay_spawn_pre_spawn);
 
-    trigger_state_rollback(&mut stepper, spawn_tick - 1);
+    trigger_state_rollback(stepper.client_world_mut(0), spawn_tick - 1);
     stepper.frame_step(1);
 
-    assert!(
+    assert_eq!(
         stepper
             .client_world(0)
-            .get_entity(client_pre_spawn)
-            .is_err(),
-        "matched PreSpawned entity should be despawned on rollback to before its spawn tick"
+            .resource::<ReplayedPreSpawns>()
+            .0
+            .len(),
+        1
+    );
+    assert_eq!(
+        stepper.client_copy(0, server_pre_spawn),
+        Some(client_pre_spawn)
+    );
+    let holders = stepper
+        .client_world_mut(0)
+        .query::<(Entity, &PreSpawned)>()
+        .iter(stepper.client_world(0))
+        .filter_map(|(entity, pre_spawn)| (pre_spawn.hash() == Some(1)).then_some(entity))
+        .collect::<Vec<_>>();
+    assert_eq!(holders, [client_pre_spawn]);
+    let world = stepper.client_world(0);
+    assert_eq!(world.resource::<PreSpawnedReceiver>().unmatched(), []);
+    assert_eq!(world.resource::<ReplaySpawns>().despawn(), []);
+}
+
+/// A rollback to before the spawn tick of a pre-spawn no server entity matched despawns it, and
+/// the replay pre-spawns it again at its tick: the copy alone holds the hash, listed at the spawn
+/// tick for the next rollback.
+#[test]
+fn a_rollback_to_before_an_unmatched_pre_spawn_replays_it() {
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
+    stepper.frame_step(1);
+    let spawn_tick = stepper.client_tick(0) + 1;
+    stepper
+        .client_world_mut(0)
+        .insert_resource(ReplayPreSpawnTick(spawn_tick));
+    stepper
+        .client_world_mut(0)
+        .init_resource::<ReplayedPreSpawns>();
+    stepper
+        .client_app_mut(0)
+        .add_systems(FixedUpdate, replay_spawn_pre_spawn);
+    stepper.frame_step(2);
+    let spawned = |stepper: &Stepper<PredictionStack>| {
+        stepper
+            .client_world(0)
+            .resource::<ReplayedPreSpawns>()
+            .0
+            .clone()
+    };
+    let [original] = spawned(&stepper)[..] else {
+        panic!("the pre-spawn is made once, at its tick");
+    };
+    assert_eq!(
+        stepper.client_world(0).resource::<ReplaySpawns>().despawn(),
+        [(spawn_tick, original)]
     );
 
-    let replayed_entities = stepper
+    trigger_state_rollback(stepper.client_world_mut(0), spawn_tick - 1);
+    stepper.frame_step(1);
+
+    let [_, copy] = spawned(&stepper)[..] else {
+        panic!("the replay makes the pre-spawn once more");
+    };
+    assert_ne!(copy, original);
+    assert!(stepper.client_world(0).get_entity(original).is_err());
+    let holders = stepper
         .client_world_mut(0)
-        .query_filtered::<Entity, (With<PreSpawned>, With<CompSimple>)>()
+        .query::<(Entity, &PreSpawned)>()
         .iter(stepper.client_world(0))
+        .filter_map(|(entity, pre_spawn)| (pre_spawn.hash() == Some(1)).then_some(entity))
         .collect::<Vec<_>>();
+    assert_eq!(holders, [copy]);
     assert_eq!(
-        replayed_entities.len(),
-        1,
-        "rollback replay should spawn exactly one replacement pre-spawn"
-    );
-    assert_ne!(
-        replayed_entities[0], client_pre_spawn,
-        "rollback replay should create a fresh pre-spawned entity"
+        stepper.client_world(0).resource::<ReplaySpawns>().despawn(),
+        [(spawn_tick, copy)]
     );
 }
 
@@ -319,7 +387,7 @@ fn a_matched_pre_spawn_is_despawned_on_a_rollback_before_its_spawn_tick() {
 /// not despawn it and expect a spawn system from an earlier tick to run again.
 #[test]
 fn a_matched_pre_spawn_is_kept_on_a_rollback_at_or_after_its_spawn_tick() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     stepper.frame_step(1);
     let client_pre_spawn = stepper.client_fixed_update(0, |world| {
@@ -347,10 +415,13 @@ fn a_matched_pre_spawn_is_kept_on_a_rollback_at_or_after_its_spawn_tick() {
         .client_world_mut(0)
         .insert_resource(ReplayPreSpawnTick(spawn_tick));
     stepper
+        .client_world_mut(0)
+        .init_resource::<ReplayedPreSpawns>();
+    stepper
         .client_app_mut(0)
         .add_systems(FixedUpdate, replay_spawn_pre_spawn);
 
-    trigger_state_rollback(&mut stepper, spawn_tick);
+    trigger_state_rollback(stepper.client_world_mut(0), spawn_tick);
     stepper.frame_step(1);
 
     assert!(
@@ -381,7 +452,7 @@ fn a_matched_pre_spawn_is_kept_on_a_rollback_at_or_after_its_spawn_tick() {
 /// tick, but the client may already have simulated ahead locally.
 #[test]
 fn a_pre_spawn_init_goes_to_history_and_keeps_the_live_value() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     let client_pre_spawn = stepper.client_fixed_update(0, |world| {
         world.spawn((PreSpawned::new(1), CompFull(1.0))).id()
@@ -438,7 +509,7 @@ fn a_pre_spawn_init_goes_to_history_and_keeps_the_live_value() {
 /// If the Confirmed entity is despawned, the Predicted entity should be despawned
 #[test]
 fn an_unmatched_server_entity_is_predicted_normally() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     // spawn extra entities to check that EntityMapping works correctly with pre-spawning
     let server_entity = stepper
@@ -491,7 +562,7 @@ fn an_unmatched_server_entity_is_predicted_normally() {
 /// The entity should be kept around in case of a match, and then cleanup via the cleanup system.
 #[test]
 fn a_local_despawn_before_a_match_keeps_the_pre_spawn_until_cleanup() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     let client_pre_spawn = stepper.client_fixed_update(0, |world| {
         world
@@ -536,18 +607,20 @@ fn a_local_despawn_before_a_match_ends_on_the_match() {
     setup.init = Init::Deferred;
     // Delay the server's packets so the client runs ahead of the server, and resyncs.
     setup.link.server_to_client = LinkModel::perfect().with_latency(2 * setup.tick_rate.period());
-    let mut stepper = Stepper::new(PredictionStack, setup);
-    let sync_setup = SyncSetup {
-        max_error_margin: PositiveTickSpan::try_from(campfire_math::Num::HALF).unwrap(),
-        ..SyncSetup::default()
-    };
+    let mut stepper = Stepper::new(PredictionStack::default(), setup);
+    let half = PositiveTickSpan::try_from(campfire_math::Num::HALF).unwrap();
+    let sync_setup = SyncSetup::from(SyncMargins {
+        error_margin: half,
+        max_error_margin: half,
+        ..SyncMargins::default()
+    });
     stepper
         .client_world_mut(0)
         .insert_resource(InputTimelineSetup::default().with_sync_setup(sync_setup));
     stepper.init();
 
-    let client_tick = stepper.client_tick(0).0 as usize;
-    let server_tick = stepper.server_tick().0 as usize;
+    let client_tick = stepper.client_tick(0).get() as usize;
+    let server_tick = stepper.server_tick().get() as usize;
     info!(client_tick, server_tick);
     // The spawn's frame records the prediction history, so the predicted despawn after it keeps
     // the spawned values in the history.
@@ -566,7 +639,7 @@ fn a_local_despawn_before_a_match_ends_on_the_match() {
     // same tick as the client pre-spawned (i.e. entity is spawned on tick client_tick = X on
     // client, and spawned on tick server_tick = X on server, so that the Histories match)
     stepper.frame_step(client_tick - (server_tick + 1));
-    let server_tick = stepper.server_tick().0 as usize;
+    let server_tick = stepper.server_tick().get() as usize;
     info!(server_tick);
 
     // make sure that the client_pre_spawn entity was disabled

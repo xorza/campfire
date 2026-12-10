@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
 
-use proc_macro2::Ident;
+use proc_macro2::{Ident, TokenStream, TokenTree};
 use syn::visit::{self, Visit};
-use syn::{Attribute, FnArg, ImplItem, ItemFn, ItemImpl, ItemMod, Signature, Type, Visibility};
+use syn::{
+    Attribute, FnArg, ImplItem, ItemFn, ItemImpl, ItemMod, ItemTrait, Signature, Type, Visibility,
+};
 
 use crate::parsed_code::ParsedCode;
 use crate::source_file::{Gate, SourceFile};
-use crate::workspace::Workspace;
+use crate::workspace::{Crate, Workspace};
 
 /// A function whose first parameter is a world: its line, its name with its owner's, as
 /// `Owner::name`, or alone for a free function, and whether code past its module may call it.
@@ -114,67 +116,140 @@ fn named_as_value(text: &str, name: &str) -> bool {
     })
 }
 
+/// A production source as the rule of the free functions reads it: its crate, its path, the
+/// functions of it that take a world first, and its production code.
+#[derive(Debug)]
+struct WorldSource<'a> {
+    krate: &'a Crate,
+    path: &'a str,
+    functions: &'a [WorldFirst],
+    code: &'a str,
+}
+
+/// Each free function of `sources`, visible past its module, that takes the world first and that
+/// no source names as a value, of its own crate or of a crate whose manifest depends on it, the
+/// only ones that reach it: by its path, line and name. A local of the same name in a crate that
+/// cannot name the function is no use of it.
+fn unvalued(sources: &[WorldSource<'_>]) -> Vec<String> {
+    let mut found = Vec::new();
+    for source in sources {
+        let owner = source.krate;
+        let reaches = |user: &Crate| {
+            user.name == owner.name
+                || (user.manifest.dependencies()).any(|(name, _)| name == owner.name)
+        };
+        let free = (source.functions.iter()).filter(|f| f.visible && !f.name.contains("::"));
+        for function in free {
+            let valued = sources
+                .iter()
+                .any(|user| reaches(user.krate) && named_as_value(user.code, &function.name));
+            if !valued {
+                found.push(format!(
+                    "{}:{} {}",
+                    source.path, function.line, function.name
+                ));
+            }
+        }
+    }
+    found
+}
+
 pub(crate) fn a_free_function_that_takes_a_world_first_is_a_system(workspace: &Workspace) {
     // The world rule (02-engine-core.md, Structural rules): what acts on the match's content is a
     // function of its module's type, and a value made from the world a constructor of its own. A
     // free function past its module that takes the world first is a system or a function a table
     // holds, named as a value.
-    let sources = workspace.sources();
-    let production: Vec<(&SourceFile, &str)> = sources
+    let sources: Vec<WorldSource<'_>> = workspace
+        .sources()
         .iter()
-        .filter_map(|file| Some((file, file.production()?)))
+        .filter_map(|file| {
+            Some(WorldSource {
+                krate: workspace.holder(&file.path)?,
+                path: &file.path,
+                functions: &file.findings().world_first,
+                code: file.production()?,
+            })
+        })
         .collect();
-    let mut found = Vec::new();
-    for (file, _) in &production {
-        let free =
-            (file.findings().world_first.iter()).filter(|f| f.visible && !f.name.contains("::"));
-        for function in free {
-            let valued = production
-                .iter()
-                .any(|(_, text)| named_as_value(text, &function.name));
-            if !valued {
-                found.push(format!("{}:{} {}", file.path, function.line, function.name));
+    assert_eq!(unvalued(&sources), Vec::<String>::new());
+}
+
+/// A trait's name at a line of a source: one it declares, or one it names.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct TraitName {
+    line: usize,
+    name: String,
+}
+
+/// Each trait `text` declares, gated or not, at any depth of its modules, as a test's trait
+/// counts.
+pub(crate) fn declared_traits(text: &ParsedCode<'_>) -> Vec<TraitName> {
+    struct Traits(Vec<TraitName>);
+    impl Visit<'_> for Traits {
+        fn visit_item_trait(&mut self, item: &ItemTrait) {
+            self.0.push(TraitName {
+                line: item.ident.span().start().line,
+                name: item.ident.to_string(),
+            });
+            visit::visit_item_trait(self, item);
+        }
+    }
+    // A file that holds no such word declares none, and its parse is skipped.
+    if !text.code.contains("trait") {
+        return Vec::new();
+    }
+    let mut traits = Traits(Vec::new());
+    traits.visit_file(text.file());
+    traits.0
+}
+
+/// Whether `name` is a crate's own trait on the world, `<Module>WorldCrate`.
+fn is_crate_trait(name: &str) -> bool {
+    name.len() > "WorldCrate".len() && name.ends_with("WorldCrate")
+}
+
+/// Each `<Module>WorldCrate` the code of `text` names, its declaration's among them, a comment's
+/// and a string's none.
+pub(crate) fn crate_trait_names(text: &ParsedCode<'_>) -> Vec<TraitName> {
+    fn walk(tokens: TokenStream, found: &mut Vec<TraitName>) {
+        for token in tokens {
+            match token {
+                TokenTree::Ident(ident) => {
+                    let name = ident.to_string();
+                    if is_crate_trait(&name) {
+                        let line = ident.span().start().line;
+                        found.push(TraitName { line, name });
+                    }
+                }
+                TokenTree::Group(group) => walk(group.stream(), found),
+                TokenTree::Punct(_) | TokenTree::Literal(_) => {}
             }
         }
     }
-    assert_eq!(found, Vec::<String>::new());
+    let mut found = Vec::new();
+    if text.code.contains("WorldCrate") {
+        walk(text.tokens().clone(), &mut found);
+    }
+    found
 }
 
-/// Each trait `text` declares that the world rule refuses, by its line and name: a test trait
-/// on the world, `<Module>WorldTest`; a crate's internals trait on it,
-/// `<Module>WorldCrateInternals`; and a module's trait on `Match`, `<Module>Match` or
-/// `<Module>MatchInternals`, as a match a module builds comes from the module's type.
-fn refused_traits(text: &str) -> Vec<(usize, &str)> {
+/// Each trait of `traits`, a file's, that the world rule refuses: a test trait on the world,
+/// `<Module>WorldTest`; a crate's internals trait on it, `<Module>WorldCrateInternals`; and a
+/// module's trait on `Match`, `<Module>Match` or `<Module>MatchInternals`, as a match a module
+/// builds comes from the module's type.
+fn refused_traits(traits: &[TraitName]) -> impl Iterator<Item = &TraitName> {
     const REFUSED: [&str; 4] = [
         "WorldTest",
         "WorldCrateInternals",
         "Match",
         "MatchInternals",
     ];
-    let mut found = Vec::new();
-    for (line, code) in text.lines().enumerate() {
-        let mut code = code.trim_start();
-        if let Some(rest) = code.strip_prefix("pub") {
-            let rest = rest.strip_prefix('(').map_or(rest, |inner| {
-                inner.split_once(')').map_or(inner, |(_, after)| after)
-            });
-            code = rest.trim_start();
-        }
-        let Some(rest) = code.strip_prefix("trait ") else {
-            continue;
-        };
-        let end = rest
-            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-            .unwrap_or(rest.len());
-        let name = &rest[..end];
-        let refused = REFUSED
+    traits.iter().filter(|declared| {
+        let name = declared.name.as_str();
+        REFUSED
             .iter()
-            .any(|suffix| name.len() > suffix.len() && name.ends_with(suffix));
-        if refused {
-            found.push((line + 1, name));
-        }
-    }
-    found
+            .any(|suffix| name.len() > suffix.len() && name.ends_with(suffix))
+    })
 }
 
 pub(crate) fn no_trait_is_a_test_trait_on_the_world_or_a_modules_trait_on_a_match(
@@ -183,13 +258,11 @@ pub(crate) fn no_trait_is_a_test_trait_on_the_world_or_a_modules_trait_on_a_matc
     // The world rule (02-engine-core.md, Structural rules): a world trait holds the whole match and
     // the fast access to a module's systems, for other crates, its own crate, or the tests and
     // benches of any crate; a test's verbs belong to its fixture or its capability's type, and a
-    // match a module builds to the module's type. Test code counts, as these traits lived in it;
-    // this file holds a source of each form for the check's own test.
+    // match a module builds to the module's type. Test code counts, as these traits lived in it.
     let mut found = Vec::new();
-    let own = "crates/test/rules/src/world.rs";
-    for file in workspace.sources().iter().filter(|file| file.path != own) {
-        for (line, name) in refused_traits(&file.text) {
-            found.push(format!("{}:{line} {name}", file.path));
+    for file in workspace.sources() {
+        for refused in refused_traits(&file.findings().traits) {
+            found.push(format!("{}:{} {}", file.path, refused.line, refused.name));
         }
     }
     assert_eq!(found, Vec::<String>::new());
@@ -197,67 +270,65 @@ pub(crate) fn no_trait_is_a_test_trait_on_the_world_or_a_modules_trait_on_a_matc
 
 #[test]
 fn the_world_rule_finds_each_trait_it_refuses() {
-    // Each refused form, at any visibility; the world traits it keeps, a trait named `Match`
-    // alone and a type of such a name are none.
-    let text = "pub trait UnitsWorldTest {}
-\
-        pub(crate) trait ActionsWorldCrateInternals {}
-\
-        \x20   trait SessionMatch: Sized {}
-\
-        pub(super) trait HarnessMatchInternals {}
-\
-        pub trait SimWorld {}
+    // Each refused form, at any visibility, an `unsafe` one and one in a module too; the world
+    // traits it keeps, a trait named `Match` alone, a type of such a name, and a trait a comment
+    // or a string names are none.
+    let text = "pub unsafe trait UnitsWorldTest {}
+pub(crate) trait ActionsWorldCrateInternals {}
+mod inner {
+    trait SessionMatch: Sized {}
+}
+pub(super) trait HarnessMatchInternals {}
+pub trait SimWorld {}
 pub(crate) trait PlayersWorldCrate {}
-\
-        pub trait SimWorldInternals {}
+pub trait SimWorldInternals {}
 trait Match {}
 pub struct ScriptedMatch;
+// trait CommentWorldTest {}
+const S: &str = \"trait TextWorldTest {}\";
 ";
+    let traits = declared_traits(&ParsedCode::new("a.rs", text));
+    let refused: Vec<(usize, &str)> = refused_traits(&traits)
+        .map(|refused| (refused.line, refused.name.as_str()))
+        .collect();
     assert_eq!(
-        refused_traits(text),
+        refused,
         [
             (1, "UnitsWorldTest"),
             (2, "ActionsWorldCrateInternals"),
-            (3, "SessionMatch"),
-            (4, "HarnessMatchInternals"),
+            (4, "SessionMatch"),
+            (6, "HarnessMatchInternals"),
         ]
     );
 }
 
-/// Each use of a `<Module>WorldCrate` trait outside the crate that declares it, among `files`, each
-/// a source by its crate's name, its path and its text: by the path, the line and the trait. Such a
-/// trait is its own crate's alone (02-engine-core.md, Structural rules): another crate takes the
-/// module's `<Module>World`, and a test or a bench its `<Module>WorldInternals`.
-fn foreign_crate_traits<'a>(
-    files: &[(&'a str, &'a str, &'a str)],
-) -> Vec<(&'a str, usize, &'a str)> {
-    let identifiers = |line: &'a str| {
-        line.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-            .filter(|word| !word.is_empty())
-    };
-    let crate_trait = |name: &str| name.len() > "WorldCrate".len() && name.ends_with("WorldCrate");
-    let mut declared = BTreeMap::new();
-    for &(owner, _, text) in files {
-        for line in text.lines() {
-            let mut words = identifiers(line);
-            while let Some(word) = words.next() {
-                if word == "trait"
-                    && let Some(name) = words.next()
-                    && crate_trait(name)
-                {
-                    declared.insert(name, owner);
-                }
-            }
+/// A source as the rule of a crate's own world trait reads it: its crate's name, its path, the
+/// traits it declares and each `<Module>WorldCrate` it names.
+#[derive(Debug)]
+struct CrateTraitSource<'a> {
+    krate: &'a str,
+    path: &'a str,
+    declared: &'a [TraitName],
+    named: &'a [TraitName],
+}
+
+/// Each use of a `<Module>WorldCrate` trait outside the crate that declares it, among `sources`:
+/// by the path, the line and the trait. Such a trait is its own crate's alone (02-engine-core.md,
+/// Structural rules): another crate takes the module's `<Module>World`, and a test or a bench its
+/// `<Module>WorldInternals`.
+fn foreign_crate_traits(sources: &[CrateTraitSource<'_>]) -> Vec<String> {
+    let mut owners = BTreeMap::new();
+    for source in sources {
+        for declared in (source.declared.iter()).filter(|declared| is_crate_trait(&declared.name)) {
+            owners.insert(declared.name.as_str(), source.krate);
         }
     }
     let mut found = Vec::new();
-    for &(user, path, text) in files {
-        for (line, code) in text.lines().enumerate() {
-            for word in identifiers(code) {
-                if declared.get(word).is_some_and(|&owner| owner != user) {
-                    found.push((path, line + 1, word));
-                }
+    for source in sources {
+        for named in source.named {
+            let owner = owners.get(named.name.as_str());
+            if owner.is_some_and(|&owner| owner != source.krate) {
+                found.push(format!("{}:{} {}", source.path, named.line, named.name));
             }
         }
     }
@@ -265,58 +336,64 @@ fn foreign_crate_traits<'a>(
 }
 
 pub(crate) fn no_crate_names_another_crates_own_world_trait(workspace: &Workspace) {
-    let own = "crates/test/rules/src/world.rs";
-    let files: Vec<&SourceFile> = workspace
+    let sources: Vec<CrateTraitSource<'_>> = workspace
         .sources()
         .iter()
-        .filter(|file| file.path != own)
-        .collect();
-    let files: Vec<(&str, &str, &str)> = files
-        .iter()
         .filter_map(|file| {
-            let holder = workspace.holder(&file.path)?;
-            Some((holder.name.as_str(), file.path.as_str(), file.text.as_str()))
+            let findings = file.findings();
+            Some(CrateTraitSource {
+                krate: &workspace.holder(&file.path)?.name,
+                path: &file.path,
+                declared: &findings.traits,
+                named: &findings.crate_trait_names,
+            })
         })
         .collect();
-    let found: Vec<String> = foreign_crate_traits(&files)
-        .into_iter()
-        .map(|(path, line, name)| format!("{path}:{line} {name}"))
-        .collect();
-    assert_eq!(found, Vec::<String>::new());
+    assert_eq!(foreign_crate_traits(&sources), Vec::<String>::new());
 }
 
 #[test]
 fn the_crate_trait_rule_finds_each_use_outside_its_crate() {
     // `a` declares `AWorldCrate` and uses it; `b` imports it and names it in a bound; `c` names
-    // `AWorldCrateInternals` and `AWorld`, other traits, and `XWorldCrate`, which no crate
-    // declares.
+    // `AWorldCrateInternals` and `AWorld`, other traits, `XWorldCrate`, which no crate declares,
+    // and `AWorldCrate` in a comment and a string alone.
     let files = [
         (
             "a",
             "a.rs",
-            "pub(crate) trait AWorldCrate {}
-impl AWorldCrate for World {}
-",
+            "pub(crate) trait AWorldCrate {}\nimpl AWorldCrate for World {}\n",
         ),
         (
             "b",
             "b.rs",
-            "use a::{AWorld, AWorldCrate};
-fn f<W: AWorldCrate>() {}
-",
+            "use a::{AWorld, AWorldCrate};\nfn f<W: AWorldCrate>() {}\n",
         ),
         (
             "c",
             "c.rs",
-            "use a::AWorldCrateInternals;
-use a::AWorld;
-use x::XWorldCrate;
-",
+            "use a::AWorldCrateInternals;\nuse a::AWorld;\nuse x::XWorldCrate;\n// AWorldCrate\nconst S: &str = \"AWorldCrate\";\n",
         ),
     ];
+    let read: Vec<(Vec<TraitName>, Vec<TraitName>)> = files
+        .iter()
+        .map(|(_, path, text)| {
+            let text = ParsedCode::new(path, text);
+            (declared_traits(&text), crate_trait_names(&text))
+        })
+        .collect();
+    let sources: Vec<CrateTraitSource<'_>> = files
+        .iter()
+        .zip(&read)
+        .map(|(&(krate, path, _), (declared, named))| CrateTraitSource {
+            krate,
+            path,
+            declared,
+            named,
+        })
+        .collect();
     assert_eq!(
-        foreign_crate_traits(&files),
-        [("b.rs", 1, "AWorldCrate"), ("b.rs", 2, "AWorldCrate")]
+        foreign_crate_traits(&sources),
+        ["b.rs:1 AWorldCrate", "b.rs:2 AWorldCrate"]
     );
 }
 
@@ -361,4 +438,30 @@ fn the_world_rule_finds_each_function_that_takes_a_world_first() {
     ));
     assert!(!named_as_value("let x = run;", "run"));
     assert!(!named_as_value("/// As `Owner::run` does.", "Owner::run"));
+    // `a` declares `step`, which `b` holds in a list: a use of it only where `b` depends on `a`.
+    let declaring = "pub fn step(world: &World) {}\n";
+    let functions = world_first(
+        &SourceFile::new("crates/a/src/a.rs", declaring),
+        &ParsedCode::new("a.rs", declaring),
+    );
+    let a = Crate::sample("a", "[package]\nname = \"a\"\n");
+    for (dependencies, expected) in [("", &["a.rs:1 step"][..]), ("a.workspace = true\n", &[])] {
+        let manifest = format!("[package]\nname = \"b\"\n\n[dependencies]\n{dependencies}");
+        let b = Crate::sample("b", &manifest);
+        let sources = [
+            WorldSource {
+                krate: &a,
+                path: "a.rs",
+                functions: &functions,
+                code: declaring,
+            },
+            WorldSource {
+                krate: &b,
+                path: "b.rs",
+                functions: &[],
+                code: "const STEPS: [Step; 2] = [x, step];\n",
+            },
+        ];
+        assert_eq!(unvalued(&sources), expected, "{dependencies}");
+    }
 }

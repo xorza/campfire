@@ -5,8 +5,8 @@ use campfire_common::ErrorReport;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_log::internals::LogCheck;
 use campfire_protocol::{
-    Applied, Checkpoint, Controller, Delegation, InputChain, PlayerPacket, ServerInput,
-    SessionResult, SessionTerms, Signer,
+    Checkpoint, Controller, Delegation, InputChain, PlayerPacket, ServerInput, SessionResult,
+    SessionTerms, Signer,
 };
 use campfire_runner::{BotInputDrop, ServerInputRefusal, SessionWorld};
 use campfire_sim::{UnreadCommand, UnreadCommands};
@@ -23,7 +23,7 @@ pub struct FixedMatch {
     /// Each player slot's session key, which signs its chain.
     signers: Vec<Signer>,
     terms: SessionTerms,
-    applied: Vec<Applied>,
+    applied: Vec<Tick>,
     probe: PendingProbe,
     /// Last, so it drops after the match and sees what the match logs as it drops.
     log: LogCheck,
@@ -96,8 +96,8 @@ impl FixedMatch {
     }
 
     /// Sends player `player_slot`'s input of `payload` stamped for `stamp`, in a packet of its own;
-    /// how it applies.
-    pub fn send(&mut self, player_slot: u32, stamp: Tick, payload: &[u8]) -> Applied {
+    /// the tick it applies in.
+    pub fn send(&mut self, player_slot: u32, stamp: Tick, payload: &[u8]) -> Tick {
         let at = usize::try_from(player_slot).unwrap();
         let chain = &mut self.chains[at];
         let input = chain.extend(stamp, payload);

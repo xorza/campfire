@@ -3,13 +3,14 @@
 //! `integration/messages/send_receive_…`: frames that carry messages from the server to one
 //! client, their throughput the messages.
 
+use bevy_ecs::system::RunSystemOnce;
 use campfire_measure::{Kind, Scale};
 use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
 use campfire_net_transport::internals::Channel1;
 use criterion::{BatchSize, Criterion};
 
-use crate::fixtures::messages_stack::MessagesStack;
+use crate::fixtures::messages_layer::MessagesStack;
 use crate::fixtures::protocol::StringMessage;
 use crate::message_sender::MessageSender;
 
@@ -32,17 +33,20 @@ fn send_receive(criterion: &mut Criterion) {
             |bencher| {
                 bencher.iter_batched_ref(
                     || {
-                        let stepper = Stepper::new(MessagesStack, StepperSetup::single());
+                        let stepper =
+                            Stepper::new(MessagesStack::default(), StepperSetup::single());
                         let batch = vec![StringMessage("a".to_owned()); messages];
                         (stepper, batch)
                     },
                     |(stepper, batch)| {
-                        let mut client_of = stepper.client_of_mut(0);
-                        let mut sender =
-                            client_of.get_mut::<MessageSender<StringMessage>>().unwrap();
-                        for message in batch.drain(..) {
-                            sender.send::<Channel1>(message);
-                        }
+                        let link = stepper.client_of(0).id();
+                        let batch = core::mem::take(batch);
+                        let send = move |mut sender: MessageSender<'_, '_>| {
+                            for message in &batch {
+                                sender.send::<StringMessage, Channel1>(message, [link]);
+                            }
+                        };
+                        stepper.server_world_mut().run_system_once(send).unwrap();
                         stepper.frame_step(1);
                     },
                     BatchSize::LargeInput,

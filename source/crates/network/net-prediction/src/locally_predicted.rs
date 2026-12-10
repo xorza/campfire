@@ -1,13 +1,7 @@
 use core::fmt::Debug;
 
-use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
-use bevy_ecs::world::DeferredWorld;
 use campfire_net_replication::{PreSpawned, Predicted};
-use campfire_net_timeline::LocalTimeline;
-
-use crate::prediction_setup::PredictionSetup;
-use crate::rollback_check_state::RollbackCheckState;
 
 /// A locally predicted entity that this end alone holds: no server replicates it and no pre-spawn
 /// waits for its match, so its own end decides when it goes (11-net-stack/replication.md, The
@@ -18,36 +12,22 @@ pub(crate) type LocalOnly = (
     Without<PreSpawned>,
 );
 
-#[derive(Component, PartialEq, Eq, Debug, Clone, Copy)]
-#[component(on_add = LocallyPredicted::on_add)]
 /// A predicted entity whose state never triggers a rollback, as a projectile the client's own
-/// input fires, which a rollback still returns to its predicted history.
-pub struct LocallyPredicted {
-    /// After spawning a LocallyPredicted entity, any rollback that happens shortly after might
-    /// despawn the entity (since it didn't exist at the start of rollback) or remove its
-    /// components.
+/// input fires, which a rollback still returns to its predicted history. Its kind says what a
+/// rollback to before its spawn does with it.
+#[derive(Component, PartialEq, Eq, Debug, Clone, Copy)]
+pub enum LocallyPredicted {
+    /// Spawned by the simulation of a tick, as by a `Shoot` input: a rollback to before its tick
+    /// despawns it, and the replay spawns it again. Only `FixedMain` is replayed, so one added
+    /// outside it where the app predicts panics, as a receiver's pre-spawn does.
+    Replayed,
+    /// A one-off spawn no replay makes again, as one an event outside the simulation makes:
+    /// rollbacks to before `ticks` ticks after its spawn leave it alone, neither despawned nor
+    /// restored nor simulated again.
     ///
-    /// If the entity was spawned by the prediction itself (for instance by a 'Shoot' input), then
-    /// we want the entity to be despawned as it will get re-created during rollback. But if the
-    /// entity was spawned as a one-off event (for example replicated by the server upon
-    /// connection), we don't want the entity to be affected by rollbacks for a short period after
-    /// being spawned.
-    ///
-    /// This protects only the entity's lifecycle. It does not create missing component histories or
-    /// global rollback resources, such as a physics engine's spatial-query history.
-    pub skip_despawn: bool,
-    /// For entities where skip_despawn is True, after how many ticks do we start enabling back
-    /// rollbacks?
-    pub enable_rollback_after: u8,
-}
-
-impl Default for LocallyPredicted {
-    fn default() -> Self {
-        Self {
-            skip_despawn: false,
-            enable_rollback_after: 20,
-        }
-    }
+    /// This protects only the entity's lifecycle. It does not create missing component histories
+    /// or global rollback resources, such as a physics engine's spatial-query history.
+    Protected { ticks: u8 },
 }
 
 impl LocallyPredicted {
@@ -56,28 +36,5 @@ impl LocallyPredicted {
         entity.contains::<Self>()
             && !entity.contains::<Predicted>()
             && !entity.contains::<PreSpawned>()
-    }
-
-    fn on_add(mut world: DeferredWorld<'_>, context: HookContext) {
-        let locally_predicted = *world.get::<Self>(context.entity).unwrap();
-        let timeline = world.resource::<LocalTimeline>();
-        let (tick, simulated) = (timeline.tick(), timeline.simulated_tick());
-        if !world.contains_resource::<PredictionSetup>() {
-            return;
-        }
-        let Some(mut check_state) = world.get_resource_mut::<RollbackCheckState>() else {
-            return;
-        };
-        if locally_predicted.skip_despawn {
-            let tick = tick + i32::from(locally_predicted.enable_rollback_after);
-            // The list stays in tick order, which a rollback splits by tick.
-            let entries = &mut check_state.local_skip_despawn;
-            let at = entries.partition_point(|(entry_tick, _)| *entry_tick <= tick);
-            entries.insert(at, (tick, context.entity));
-        } else if let Some(simulated) = simulated {
-            check_state.list_replayed(simulated, context.entity);
-        }
-        // Only an entity spawned in `FixedMain` is spawned again by a rollback's replay, so no
-        // rollback despawns one spawned outside it.
     }
 }

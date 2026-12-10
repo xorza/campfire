@@ -6,11 +6,12 @@ use bevy_ecs::prelude::*;
 pub enum RollbackSystems {
     /// Decides whether this frame rolls back, and to which tick.
     Check,
-    /// Re-enables the prediction-despawned entities, which the rollback may bring back.
+    /// Despawns the pre-spawned and locally predicted entities that spawned after the rollback
+    /// tick, which the replay spawns again, and re-enables the prediction-despawned entities the
+    /// rollback brings back.
     RestoreDespawned,
-    /// Restores each predicted component to its state at the rollback tick and trims the
-    /// histories, and despawns the pre-spawned and locally predicted entities that did not
-    /// exist then.
+    /// Restores each predicted component to its state at the rollback tick, and cuts its
+    /// predicted history there.
     Prepare,
     /// Replays the ticks from the rollback tick to the current one.
     Rollback,

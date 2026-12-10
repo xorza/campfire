@@ -6,12 +6,12 @@ use campfire_net_replication::{ConfirmedHistory, Interpolated, InterpolationTarg
 use campfire_net_stepper::StepperSetup;
 use campfire_net_stepper::{StepOrder, Stepper};
 
-use crate::fixtures::interpolation_stack::InterpolationStack;
+use crate::fixtures::interpolation_layer::InterpolationStack;
 use crate::fixtures::protocol::*;
 
 #[test]
 fn a_manual_interpolated_marker_backfills_an_existing_replicated_component() {
-    let mut stepper = Stepper::new(InterpolationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(InterpolationStack::default(), StepperSetup::single());
     let server_entity = stepper
         .server_world_mut()
         .spawn((
@@ -56,7 +56,7 @@ fn a_manual_interpolated_marker_backfills_an_existing_replicated_component() {
 
 #[test]
 fn the_removal_of_an_interpolation_target_removes_the_receiver_marker() {
-    let mut stepper = Stepper::new(InterpolationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(InterpolationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -91,7 +91,7 @@ fn the_removal_of_an_interpolation_target_removes_the_receiver_marker() {
 
 #[test]
 fn a_child_overrides_the_prediction_target() {
-    let mut stepper = Stepper::new(InterpolationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(InterpolationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()

@@ -6,14 +6,14 @@ use bevy_ecs::prelude::{ResMut, Resource};
 use bevy_ecs::schedule::Schedules;
 use bevy_replicon::shared::server_entity_map::ServerEntityMap;
 use campfire_net_connection::NetworkTarget;
-use campfire_net_messages::EventSender;
+use campfire_net_messages::MessageSender;
 use campfire_net_messages::RemoteEvent;
 use campfire_net_messages::internals::MappedEntityEvent;
 use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
 use campfire_net_transport::internals::Channel1;
 
-use crate::fixtures::replication_stack::ReplicationStack;
+use crate::fixtures::replication_layer::ReplicationStack;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
 use crate::replication_target::Replicate;
 
@@ -22,7 +22,7 @@ use crate::replication_target::Replicate;
 /// the packet read of each side comes first.
 #[test]
 fn replicon_reads_its_channels_before_the_message_receive() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     stepper.frame_step(1);
     let position = |app: &App, name: &str| {
         app.world()
@@ -37,11 +37,11 @@ fn replicon_reads_its_channels_before_the_message_receive() {
     for (app, read) in [
         (
             stepper.server_app(),
-            "ServerRepliconPlugin::receive_server_packets",
+            "ServerBridgePlugin::receive_server_packets",
         ),
         (
             stepper.client_app(0),
-            "ClientRepliconPlugin::receive_client_packets",
+            "ClientBridgePlugin::receive_client_packets",
         ),
     ] {
         assert!(position(app, read) < position(app, "MessagePlugin::receive"));
@@ -60,7 +60,7 @@ fn collect(trigger: On<'_, '_, RemoteEvent<MappedEntityEvent>>, mut targets: Res
 /// server keeps its entities.
 #[test]
 fn an_event_names_the_receivers_entities_each_way() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     let server_entity = stepper
         .server_world_mut()
         .spawn(Replicate::to_clients(NetworkTarget::All))
@@ -83,20 +83,14 @@ fn an_event_names_the_receivers_entities_each_way() {
         .init_resource::<Targets>()
         .add_observer(collect);
 
-    let mut sender = stepper.client_of_mut(0);
-    let mut sender = sender
-        .insert(EventSender::<MappedEntityEvent>::default())
-        .get_mut::<EventSender<MappedEntityEvent>>()
-        .unwrap();
-    sender.trigger::<Channel1>(MappedEntityEvent(server_entity));
-    sender.trigger::<Channel1>(MappedEntityEvent(client_of));
-    let mut sender = stepper.client_mut(0);
-    let mut sender = sender
-        .insert(EventSender::<MappedEntityEvent>::default())
-        .get_mut::<EventSender<MappedEntityEvent>>()
-        .unwrap();
-    sender.trigger::<Channel1>(MappedEntityEvent(client_entity));
-    sender.trigger::<Channel1>(MappedEntityEvent(client));
+    for named in [server_entity, client_of] {
+        let event = MappedEntityEvent(named);
+        MessageSender::send_in::<_, Channel1>(stepper.server_world_mut(), client_of, event);
+    }
+    for named in [client_entity, client] {
+        let event = MappedEntityEvent(named);
+        MessageSender::send_in::<_, Channel1>(stepper.client_world_mut(0), client, event);
+    }
     stepper.frame_step(PROPAGATION_FRAMES);
 
     let targets = |app: &App| {

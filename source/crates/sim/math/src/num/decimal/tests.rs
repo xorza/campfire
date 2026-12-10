@@ -1,8 +1,9 @@
 use proptest::prelude::*;
 
+use crate::cases;
 use crate::num::Num;
 use crate::num::error::ParseNumError;
-use crate::num::tests::{CASES, HALF, ONE, QUARTER, bits, exact, n, nearest_even};
+use crate::num::tests::{HALF, ONE, QUARTER, bits, exact, n, nearest_even};
 
 #[test]
 fn parse_reads_exact_decimals() {
@@ -120,7 +121,7 @@ fn debug_with_a_precision_panics() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(CASES))]
+    #![proptest_config(cases::config())]
 
     #[test]
     fn display_parses_back(a in bits()) {

@@ -3,13 +3,15 @@ use std::collections::{BTreeMap, BinaryHeap};
 use std::net::{IpAddr, Ipv4Addr};
 
 use campfire_net_core::Instant;
+use campfire_net_packets::ConnectionId;
 
 use crate::admission_setup::AdmissionSetup;
 
-/// What a server's endpoint admits from each address while it takes connections
-/// (11-net-stack/udp.md, Each address holds a bounded count of connections and handshakes): a
-/// connection whose address holds fewer live connections than `per_address`, and has a handshake
-/// left in its bucket, and in its IPv6 /48's, which holds `PER_SITE` times as many. A bucket holds
+/// What a server's endpoint admits from each address while it takes connections, and who holds
+/// what of it (11-net-stack/udp.md, Each address holds a bounded count of connections and
+/// handshakes): a connection while the server holds fewer than `most`, whose address holds fewer
+/// live connections than `per_address`, and has a handshake left in its bucket, and in its IPv6
+/// /48's, which holds `PER_SITE` times as many. A bucket holds
 /// its handshakes and gets one back each refill's share, as the generic cell rate algorithm keeps
 /// a token bucket in one number: the time it is full again. A handshake finds its bucket in a
 /// search of a tree and the full buckets go by their times, so a flood from many addresses costs
@@ -18,12 +20,16 @@ use crate::admission_setup::AdmissionSetup;
 #[derive(Debug)]
 pub(crate) struct Admission {
     setup: AdmissionSetup,
-    /// When the admission started, from which each bucket's time counts.
-    start: Instant,
-    /// The bucket of each IPv4 address and IPv6 /64.
+    /// The bucket of each IPv4 address and IPv6 /64, its time counted from `Instant::ZERO`.
     addresses: Buckets,
     /// The bucket of each IPv6 /48, a site's delegation of 65,536 /64s.
     sites: Buckets,
+    /// The connection ID of each live packet session and pending handshake, and the address it was
+    /// admitted from, which it counts against: a packet session that moved since still counts
+    /// there.
+    holders: BTreeMap<ConnectionId, IpAddr>,
+    /// How many of `holders` each address holds.
+    counts: BTreeMap<AddressKey, u32>,
 }
 
 /// The handshakes an IPv6 /48 holds for each its /64 holds, so a site's 65,536 /64s take no more
@@ -132,35 +138,38 @@ impl AddressKey {
 }
 
 impl Admission {
-    pub(crate) const fn new(setup: AdmissionSetup, now: Instant) -> Self {
+    pub(crate) const fn new(setup: AdmissionSetup) -> Self {
         let per = setup.per_address().get();
         Self {
             setup,
-            start: now,
             addresses: Buckets::new(per),
             sites: Buckets::new(per.saturating_mul(PER_SITE)),
+            holders: BTreeMap::new(),
+            counts: BTreeMap::new(),
         }
     }
 
-    /// Whether a connection from `ip` may start its handshake at `now`, where `live` counts the
-    /// live connections of an address: one from a loopback address may; one from an address that
-    /// holds `per_address` live connections, or whose bucket or site's bucket is empty, may not;
-    /// any other takes a handshake of both.
-    pub(crate) fn admit(
-        &mut self,
-        ip: IpAddr,
-        now: Instant,
-        live: impl FnOnce(AddressKey) -> usize,
-    ) -> bool {
+    /// Whether a connection from `ip` may start its handshake at `now`: none may while the server
+    /// holds `most` connections; else one from a loopback address may; one from an address that
+    /// holds `per_address` connections, or whose bucket or site's bucket is empty, may not; any
+    /// other takes a handshake of both.
+    pub(crate) fn admit(&mut self, ip: IpAddr, now: Instant) -> bool {
+        let most = usize::try_from(self.setup.most().get()).unwrap_or(usize::MAX);
+        if self.holders.len() >= most {
+            return false;
+        }
         let Some(key) = AddressKey::of(ip) else {
             return true;
         };
         let share = self.setup.refill().as_nanos();
-        let elapsed = now.saturating_duration_since(self.start).as_nanos();
+        let elapsed = now.elapsed().as_nanos();
         let (address_now, site_now) = (self.addresses.scaled(elapsed), self.sites.scaled(elapsed));
         self.addresses.forget(address_now);
         self.sites.forget(site_now);
-        let full = u32::try_from(live(key)).map_or(true, |live| live >= self.addresses.per);
+        let full = self
+            .counts
+            .get(&key)
+            .is_some_and(|&held| held >= self.addresses.per);
         let site = key.site();
         let room = self.addresses.has_room(key.bits(), address_now, share)
             && site.is_none_or(|site| self.sites.has_room(site, site_now, share));
@@ -172,6 +181,37 @@ impl Admission {
             self.sites.take(site, site_now, share);
         }
         true
+    }
+
+    /// Gives connection ID `id` to a handshake admitted from `ip`, which then counts against its
+    /// address until `release`.
+    pub(crate) fn hold(&mut self, id: ConnectionId, ip: IpAddr) {
+        let held = self.holders.insert(id, ip);
+        debug_assert!(held.is_none(), "a connection ID has one holder");
+        if let Some(key) = AddressKey::of(ip) {
+            *self.counts.entry(key).or_default() += 1;
+        }
+    }
+
+    /// Frees `id`, whose packet session or handshake went, and its count; one no holder has is
+    /// free already.
+    pub(crate) fn release(&mut self, id: ConnectionId) {
+        let Some(ip) = self.holders.remove(&id) else {
+            return;
+        };
+        if let Some(key) = AddressKey::of(ip)
+            && let Some(count) = self.counts.get_mut(&key)
+        {
+            *count -= 1;
+            if *count == 0 {
+                self.counts.remove(&key);
+            }
+        }
+    }
+
+    /// Whether a packet session or a handshake holds `id`.
+    pub(crate) fn holds(&self, id: ConnectionId) -> bool {
+        self.holders.contains_key(&id)
     }
 }
 

@@ -1,3 +1,4 @@
+use campfire_net_bytes::VarInt;
 use campfire_net_core::Ticked;
 
 use super::*;
@@ -18,36 +19,60 @@ const CX: FragmentCx = FragmentCx {
     reservation: Reservation::Limited,
 };
 
-/// Receives with room to spare, returning the completed message, if any.
+/// A receiver with the budget its partials are charged to, of room to spare.
+#[derive(Debug)]
+struct Reassembly {
+    receiver: FragmentReceiver,
+    budget: ReceiveBudget,
+}
+
+impl Reassembly {
+    fn new() -> Self {
+        Self {
+            receiver: FragmentReceiver::new(),
+            budget: ReceiveBudget::new(usize::MAX),
+        }
+    }
+}
+
+/// Receives `fragment`, returning the completed message, if any, whose charge goes back.
 fn receive(
-    receiver: &mut FragmentReceiver,
+    reassembly: &mut Reassembly,
     fragment: FragmentBody,
     tick: NetTick,
     cx: &FragmentCx,
 ) -> Result<Option<Ticked<Bytes>>> {
-    let outcome =
-        receiver.receive_fragment(fragment, tick, cx, &mut ReceiveBudget::new(usize::MAX))?;
-    Ok(match outcome {
-        FragmentOutcome::Complete { tick, bytes } => Some(Ticked::new(tick, bytes)),
-        FragmentOutcome::Pending => None,
-        FragmentOutcome::OverBudget => unreachable!("the budget is unbounded"),
-    })
+    let Reassembly { receiver, budget } = reassembly;
+    Ok(
+        match receiver.receive_fragment(fragment, tick, cx, budget)? {
+            FragmentOutcome::Complete {
+                tick,
+                bytes,
+                charge,
+            } => {
+                budget.release(charge);
+                Some(Ticked::new(tick, bytes))
+            }
+            FragmentOutcome::Pending => None,
+            FragmentOutcome::OverBudget => unreachable!("the budget is unbounded"),
+        },
+    )
 }
 
 #[test]
 fn fragments_out_of_order_rebuild_the_message() -> Result<()> {
-    let mut receiver = FragmentReceiver::new();
+    let mut receiver = Reassembly::new();
     let message_len = FRAGMENT_LEN * 3 / 2;
     let message_bytes = Bytes::from(vec![1u8; message_len]);
     let fragments = split(MessageId(0), message_bytes.clone(), FRAGMENT_LEN);
 
     assert_eq!(
-        receive(&mut receiver, fragments[1].clone(), NetTick(1), &CX)?,
+        receive(&mut receiver, fragments[1].clone(), NetTick::new(1), &CX)?,
         None
     );
     assert_eq!(
-        receive(&mut receiver, fragments[0].clone(), NetTick(0), &CX)?,
-        Some(Ticked::new(NetTick(1), message_bytes))
+        receive(&mut receiver, fragments[0].clone(), NetTick::new(0), &CX)?,
+        Some(Ticked::new(NetTick::new(1), message_bytes))
     );
     Ok(())
 }
@@ -82,22 +107,30 @@ fn fragments_of_any_sender_fragment_len_reassemble_in_any_order() -> Result<()> 
         );
 
         for order in ORDERS {
-            let mut receiver = FragmentReceiver::new();
+            let mut receiver = Reassembly::new();
             let mut result = None;
             for index in order {
                 assert_eq!(result, None, "size {fragment_len}, order {order:?}");
                 result = receive(
                     &mut receiver,
                     fragments[index].clone(),
-                    NetTick(index as u32),
+                    NetTick::new(index as u32),
                     &CX,
                 )?;
             }
             assert_eq!(
                 result,
-                Some(Ticked::new(NetTick(order[0] as u32), message_bytes.clone())),
+                Some(Ticked::new(
+                    NetTick::new(order[0] as u32),
+                    message_bytes.clone()
+                )),
                 "size {fragment_len}, order {order:?}"
             );
+            assert_eq!(receiver.budget.held(), 0, "order {order:?}");
+            // The message owns its bytes and no more, where its buffer had room for a final
+            // fragment of `fragment_len`.
+            let owned = bytes::BytesMut::from(result.unwrap().value);
+            assert_eq!(owned.capacity(), message_bytes.len(), "order {order:?}");
         }
     }
     Ok(())
@@ -118,17 +151,17 @@ fn receive_bounded_fragments(
         max_message_len,
         ..CX
     };
-    let mut receiver = FragmentReceiver::new();
+    let mut receiver = Reassembly::new();
     let mut result = Ok(None);
     for &(index, len) in fragments {
         assert!(matches!(result, Ok(None)), "{fragments:?}: {result:?}");
         let fragment = FragmentBody {
             message_id: MessageId(9),
-            fragment_index: FragmentIndex(index),
-            fragments: FragmentCount(count),
+            fragment_index: FragmentIndex(VarInt::try_from(index).unwrap()),
+            fragments: FragmentCount(VarInt::try_from(count).unwrap()),
             bytes: Bytes::from(vec![index as u8; len]),
         };
-        result = receive(&mut receiver, fragment, NetTick(0), &cx);
+        result = receive(&mut receiver, fragment, NetTick::new(0), &cx);
     }
     result
 }
@@ -136,7 +169,8 @@ fn receive_bounded_fragments(
 /// With a 100-byte limit: 101 fragments can not fit before any size is known, nor can 2^62 - 1
 /// (the count that aborted the process); three fragments of 50 bytes describe at least
 /// 2 * 50 + 1 = 101 bytes, and a final fragment of 99 bytes at least 2 + 99 = 101; three of 49
-/// bytes fit.
+/// bytes fit. A final fragment after the size is known makes the message 2 * 49 + 3 = 101
+/// bytes, as it does when it comes first, where one of 2 bytes completes the 100.
 #[test]
 fn fragments_of_a_message_above_the_limit_are_refused() {
     assert!(matches!(
@@ -172,8 +206,19 @@ fn fragments_of_a_message_above_the_limit_are_refused() {
             ..
         })
     ));
+    for late_final in [&[(0, 49), (1, 49), (2, 3)][..], &[(2, 3), (0, 49)]] {
+        assert!(matches!(
+            receive_bounded_fragments(3, 100, late_final),
+            Err(ReceiveError::MessageTooLarge {
+                min_len: 101,
+                max_message_len: 100
+            })
+        ));
+    }
     let message = receive_bounded_fragments(3, 100, &[(0, 49), (2, 1), (1, 49)]).unwrap();
     assert_eq!(message.unwrap().value.len(), 99);
+    let message = receive_bounded_fragments(3, 100, &[(0, 49), (1, 49), (2, 2)]).unwrap();
+    assert_eq!(message.unwrap().value.len(), 100);
 }
 
 /// 130 one-byte fragments span three words of receipts; repeats of 63, 64 and 128 change
@@ -219,31 +264,33 @@ fn fragment_sizes_must_match_the_first_non_final_fragment() {
         })
     ));
 
-    // A final fragment equal to the fragment size, and a message of one fragment with no
-    // non-final fragment to set the size: 37 + 37 + 37 = 111 bytes, and 5 bytes.
+    // A final fragment equal to the fragment size: 37 + 37 + 37 = 111 bytes.
     let complete = |result: Result<Option<Ticked<Bytes>>>| result.unwrap().unwrap().value.len();
     assert_eq!(
         complete(receive_fragments(3, &[(2, 37), (1, 37), (0, 37)])),
         111
     );
-    assert_eq!(complete(receive_fragments(1, &[(0, 5)])), 5);
 }
 
-/// Each malformed fragment is refused with its own error, and opens no partial: a count of 0,
-/// an index at the count, a count that changes within a message, and an empty fragment, final or
-/// not.
+/// Each malformed fragment is refused with its own error, and opens no partial: a count of 0
+/// or of 1, which no sender writes, as a message that fits one fragment goes whole, an index at
+/// the count, a count that changes within a message, and an empty fragment, final or not.
 #[test]
 fn malformed_fragments_are_refused_with_their_error() {
-    let fragment = |index, count, len| FragmentBody {
+    let fragment = |index: u64, count: u64, len| FragmentBody {
         message_id: MessageId(0),
-        fragment_index: FragmentIndex(index),
-        fragments: FragmentCount(count),
+        fragment_index: FragmentIndex(VarInt::try_from(index).unwrap()),
+        fragments: FragmentCount(VarInt::try_from(count).unwrap()),
         bytes: Bytes::from(vec![7; len]),
     };
-    let cases: [(&[FragmentBody], ReceiveError); 5] = [
+    let cases: [(&[FragmentBody], ReceiveError); 6] = [
         (
             &[fragment(0, 0, 4)],
             ReceiveError::InvalidFragmentCount { fragments: 0 },
+        ),
+        (
+            &[fragment(0, 1, 4)],
+            ReceiveError::InvalidFragmentCount { fragments: 1 },
         ),
         (
             &[fragment(2, 2, 4)],
@@ -263,20 +310,22 @@ fn malformed_fragments_are_refused_with_their_error() {
         (&[fragment(2, 3, 0)], ReceiveError::EmptyFragment),
     ];
     for (fragments, expected) in cases {
-        let mut receiver = FragmentReceiver::new();
+        let mut receiver = Reassembly::new();
         let (last, first) = fragments.split_last().unwrap();
         for fragment in first {
-            let pending = receive(&mut receiver, fragment.clone(), NetTick(0), &CX);
+            let pending = receive(&mut receiver, fragment.clone(), NetTick::new(0), &CX);
             assert_eq!(pending, Ok(None));
         }
-        let partials = receiver.partial_len();
         assert_eq!(
-            receive(&mut receiver, last.clone(), NetTick(0), &CX),
+            receive(&mut receiver, last.clone(), NetTick::new(0), &CX),
             Err(expected)
         );
-        assert!(receiver.partial_len() <= partials, "{expected:?}");
         if first.is_empty() {
-            assert_eq!(receiver.held(), 0, "{expected:?}");
+            assert_eq!(
+                (receiver.receiver.partial_len(), receiver.budget.held()),
+                (0, 0),
+                "{expected:?}"
+            );
         }
     }
 }
@@ -289,15 +338,15 @@ fn malformed_fragments_are_refused_with_their_error() {
 fn a_discard_drops_the_half_before_the_newest_across_the_wrap() {
     let kept = |ids: &[u16], newest: u16| {
         let mut receiver = FragmentReceiver::new();
+        let mut budget = ReceiveBudget::new(usize::MAX);
         for &id in ids {
-            let mut constructor = FragmentConstructor::new(NetTick(0), 2);
-            constructor.charged = 3;
+            let mut constructor = FragmentConstructor::new(NetTick::new(0), 2);
+            constructor.charge = budget.reserve(Reservation::Limited, 3).unwrap();
             receiver.fragment_messages.insert(id, constructor);
-            receiver.held += 3;
         }
-        receiver.discard_older_than(MessageId(newest));
+        receiver.discard_older_than(MessageId(newest), &mut budget);
         let kept: Vec<u16> = receiver.fragment_messages.keys().copied().collect();
-        assert_eq!(receiver.held, 3 * kept.len());
+        assert_eq!(budget.held(), 3 * kept.len());
         kept
     };
     assert_eq!(kept(&[5, 10, 20, 32777, 32778], 10), [10, 20, 32777]);

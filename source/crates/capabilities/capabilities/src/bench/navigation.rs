@@ -1,3 +1,5 @@
+use std::num::NonZeroU64;
+
 use campfire_declarations::Role;
 use campfire_geometry::internals::KernelScene;
 use campfire_math::{Num, Vec3};
@@ -47,12 +49,13 @@ impl Scene {
 
     /// The ticks of a run of the scene: past its walkers' arrivals, as the walks of 80 m and more
     /// take 320 ticks at the least, and the crowd and the column hold the walkers back.
-    const fn ticks(self) -> u64 {
-        match self {
+    const fn ticks(self) -> NonZeroU64 {
+        let ticks = match self {
             Self::Open => 320,
             Self::Crowd => 1280,
             Self::Corridor => 1680,
-        }
+        };
+        NonZeroU64::new(ticks).unwrap()
     }
 
     const fn name(self) -> &'static str {

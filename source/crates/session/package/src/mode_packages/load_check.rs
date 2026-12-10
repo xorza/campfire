@@ -10,7 +10,7 @@ use campfire_mode::{ChoiceId, TimerId};
 use campfire_names::{Filter, UnknownName};
 use campfire_script::{
     ApiHolder, ApiVersion, CtxMisuse, DataTable, EnumRecord, EnumString, Hook, MemberKind,
-    MemberUse, ScriptApi, ScriptFacts, ScriptFunction, ScriptName, ScriptRole, Status,
+    MemberUse, ScriptFacts, ScriptFunction, ScriptName, ScriptRole, Status,
 };
 use campfire_sim::{Capability, MatchRate};
 use campfire_values::{
@@ -22,7 +22,8 @@ use crate::error::LoadError;
 use crate::error::load_problem::LoadProblem;
 use crate::error::place::Place;
 use crate::error::script_problem::ScriptProblem;
-use crate::mode_packages::ModePackages;
+use crate::mode_packages::mode_base::ModeBase;
+use crate::mode_packages::mode_parts::ModeParts;
 use crate::package::Package;
 use crate::package_view::{PackageView, ViewKind};
 
@@ -33,11 +34,9 @@ use crate::package_view::{PackageView, ViewKind};
 /// language gives.
 #[derive(Debug)]
 pub(crate) struct LoadCheck<'a> {
-    packages: &'a ModePackages,
+    base: &'a ModeBase,
     /// The names the mode's packages declare, each kind as its module builds it.
     names: &'a LoadNames,
-    /// The script API of the release, which every name a script uses must be of.
-    api: &'a ScriptApi,
 }
 
 /// The facts one package's checks share.
@@ -57,27 +56,24 @@ struct ScriptUse<'a> {
 }
 
 impl<'a> LoadCheck<'a> {
-    /// Checks `packages` against the script API `api`; the books it built of them, at the fastest
-    /// rate.
-    pub(crate) fn run(packages: &'a ModePackages, api: &'a ScriptApi) -> Result<Books, LoadError> {
-        let manifest = &packages.base.manifest;
+    /// Checks the mode of `parts`, on its map, against the script API its scripts were read by;
+    /// the books it built of them, at the fastest rate.
+    pub(crate) fn run(parts: ModeParts<'a>) -> Result<Books, LoadError> {
+        let base = parts.base;
+        let manifest = &base.manifest;
         let fail = |problem| LoadError::of(&manifest.header.name, problem);
-        Self::sections_owned(packages, Release::sections())?;
+        Self::sections_owned(parts, Release::sections())?;
         let engine = Release::engine_tags();
         let rate = MatchRate::new(manifest.tick_hz.fastest());
-        let input = packages.book_input(rate, engine);
+        let input = parts.book_input(rate, engine);
         // The modules' rules of their data come first, so a script that names what a broken rule
         // leaves out shows the rule; the books come of the same build.
         let checked = Release::checked_books(&input, |names| {
-            let check = LoadCheck {
-                packages,
-                names,
-                api,
-            };
+            let check = LoadCheck { base, names };
             check.mode().map_err(fail)?;
             check.planned_data().map_err(fail)?;
             check.loadout()?;
-            for (view, dependent) in packages.packages().skip(1).zip(&packages.base.dependencies) {
+            for (view, dependent) in base.packages().skip(1).zip(&base.dependencies) {
                 check
                     .dependent(view, dependent)
                     .map_err(|problem| LoadError::of(&dependent.package.header.name, problem))?;
@@ -85,13 +81,13 @@ impl<'a> LoadCheck<'a> {
             check.list()
         });
         let books = checked.map_err(|error| match error {
-            CheckedBooksError::Book(error) => book_error(packages, error),
+            CheckedBooksError::Book(error) => book_error(base, error),
             CheckedBooksError::Check(error) => error,
         })?;
         // A name is the client's alone, so it is checked last: a train or a build whose other
         // problems the checks above find shows those.
-        shown_named(packages.base.content.actions()).map_err(fail)?;
-        for dependent in &packages.base.dependencies {
+        shown_named(base.content.actions()).map_err(fail)?;
+        for dependent in &base.dependencies {
             shown_named(dependent.content.actions())
                 .map_err(|problem| LoadError::of(&dependent.package.header.name, problem))?;
         }
@@ -101,36 +97,26 @@ impl<'a> LoadCheck<'a> {
     /// The mode package: the names players see of it, and what its data names.
     fn mode(&self) -> Result<(), LoadProblem> {
         self.names()?;
-        self.package(self.packages.mode())
+        self.package(self.base.mode())
     }
 
     /// What the data of the package at `view` names: each text, of its own language's file,
     /// and each script, which serves its roles and reads the params they give; and its scripts.
     fn package(&self, view: PackageView<'a>) -> Result<(), LoadProblem> {
-        let packages = self.packages;
+        let base = self.base;
         let of_package = |package: PackageIndex| package == view.index;
         for named in self.names.texts() {
             if of_package(named.package) {
-                let at = book_place(packages, view.index, named.at.clone());
+                let at = book_place(base, view.index, named.at.clone());
                 text(view.package, &named.text, &at)?;
             }
         }
         let mut names = PackageNames::new(view.package, view.content);
-        let mode_params: Vec<&str> = packages
-            .base
-            .data
-            .param_names()
-            .map(DeclaredName::as_str)
-            .collect();
-        for path in packages.listed_in(view) {
+        let mode_params: Vec<&str> = base.data.param_names().map(DeclaredName::as_str).collect();
+        for path in base.listed_in(view.index) {
             names.serve(path, ScriptRole::Mode, mode_params.iter().copied());
         }
-        for (_, bot) in packages
-            .base
-            .bots
-            .iter()
-            .filter(|(_, bot)| view.holds(&bot.script))
-        {
+        for bot in base.bots_in(view.index) {
             let own = bot.params.keys().map(DeclaredName::as_str);
             let params = own.chain(mode_params.iter().copied());
             names.serve(bot.script.path(), ScriptRole::Bot, params);
@@ -156,23 +142,22 @@ impl<'a> LoadCheck<'a> {
     /// and no two define one pure hook (03-game-scripting.md, Rules scripts in order;
     /// 03-game-scripting.md, A pure hook in one script).
     fn list(&self) -> Result<(), LoadError> {
-        let packages = self.packages;
+        let base = self.base;
         let mut pure = Vec::new();
-        for (at, source) in packages.base.list.iter().enumerate() {
-            let view = packages.packages().find(|view| view.holds(source));
-            let view = view.expect("the load checked the package of each listed script");
-            let script = view.package.script(source.path());
+        for (at, listed) in base.listed().enumerate() {
+            let view = base.package(listed.package);
+            let script = view.package.script(listed.path);
             let script = script.expect("the load checked each listed script");
             let fail = |problem| {
                 let problem = LoadProblem::Script {
-                    path: source.path().clone(),
+                    path: listed.path.clone(),
                     problem,
                 };
                 LoadError::of(&view.package.header.name, problem)
             };
-            if at != packages.base.list.mode().index() {
+            if at != base.list.mode().index() {
                 let own = script.facts.ctx_names.iter().find(|used| {
-                    let member = self.api.member(ApiHolder::CTX, &used.name);
+                    let member = self.base.api.member(ApiHolder::CTX, &used.name);
                     member.is_some_and(|member| member.decl.own_script)
                 });
                 if let Some(used) = own {
@@ -180,7 +165,7 @@ impl<'a> LoadCheck<'a> {
                 }
             }
             for function in &script.facts.functions {
-                let Some(held) = self.api.hook_named(&function.name) else {
+                let Some(held) = self.base.api.hook_named(&function.name) else {
                     continue;
                 };
                 if held.hook.role != ScriptRole::Mode || !held.hook.is_pure() {
@@ -198,16 +183,16 @@ impl<'a> LoadCheck<'a> {
     /// The names players see of the mode, each team of its manifest and each choice: each is a
     /// message its own language's file gives, and every team has one.
     fn names(&self) -> Result<(), LoadProblem> {
-        let packages = self.packages;
-        let (data, mode) = (&packages.base.data, &packages.base.mode);
+        let base = self.base;
+        let (data, mode) = (&base.data, &base.mode);
         text(mode, &data.name, &Place::Mode)?;
-        for team in &packages.base.manifest.teams {
+        for team in &base.manifest.teams {
             let Some(named) = data.teams.get(&team.name) else {
                 return Err(LoadProblem::UnnamedTeam(team.name.clone()));
             };
             text(mode, &named.name, &Place::Team(team.name.clone()))?;
         }
-        let manifest = &packages.base.manifest;
+        let manifest = &base.manifest;
         if let Some(name) = data
             .teams
             .keys()
@@ -228,7 +213,7 @@ impl<'a> LoadCheck<'a> {
     /// No entry id is held by two loadout packages, as players choose loadout entries by id.
     fn loadout(&self) -> Result<(), LoadError> {
         let mut seen = BTreeSet::new();
-        for dependent in &self.packages.base.dependencies {
+        for dependent in &self.base.dependencies {
             if !matches!(dependent.kind, DependentKind::Loadout) {
                 continue;
             }
@@ -304,13 +289,18 @@ impl<'a> LoadCheck<'a> {
                 let Some(hook) = self.hook(function, roles, api).map_err(fail)? else {
                     continue;
                 };
-                let capability = self.api.hook(hook).and_then(|status| status.capability);
+                let capability = self
+                    .base
+                    .api
+                    .hook(hook)
+                    .and_then(|status| status.capability);
                 if let Some(capability) = capability {
                     self.require(capability, &at)?;
                 }
             }
             for used in &facts.ctx_names {
                 let member = self
+                    .base
                     .api
                     .member(ApiHolder::CTX, &used.name)
                     .filter(|member| {
@@ -377,13 +367,8 @@ impl<'a> LoadCheck<'a> {
                 self.script_name(&named, names, path)?;
             }
             let declared = |field: &&String| {
-                self.packages.base.data.state.contains_key(field.as_str())
-                    || self
-                        .packages
-                        .base
-                        .data
-                        .player_state
-                        .contains_key(field.as_str())
+                self.base.data.state.contains_key(field.as_str())
+                    || self.base.data.player_state.contains_key(field.as_str())
                     || self.names.state_fields().has(field)
             };
             if let Some(field) = facts.state_fields.iter().find(|field| !declared(field)) {
@@ -405,6 +390,7 @@ impl<'a> LoadCheck<'a> {
         }
         for path in &facts.enum_paths {
             let record = self
+                .base
                 .api
                 .enum_named(&path.module)
                 .expect("the compile refuses a module that is no engine enum's");
@@ -432,7 +418,7 @@ impl<'a> LoadCheck<'a> {
         api: ApiVersion,
     ) -> Result<Option<Hook>, ScriptProblem> {
         let name = &function.name;
-        let Some(held) = self.api.hook_named(name) else {
+        let Some(held) = self.base.api.hook_named(name) else {
             if Hook::PREFIXES.iter().any(|prefix| name.starts_with(prefix)) {
                 return Err(ScriptProblem::UnknownHook(name.clone()));
             }
@@ -465,7 +451,7 @@ impl<'a> LoadCheck<'a> {
     ) -> Result<Option<Capability>, ScriptProblem> {
         let MemberUse { name, kind, args } = used;
         let (name, kind, args) = (name.as_str(), *kind, *args);
-        let own = self.api.builtin(name, kind)
+        let own = self.base.api.builtin(name, kind)
             || match kind {
                 MemberKind::Field => facts.map_keys.iter().any(|key| key == name),
                 _ => facts.functions.iter().any(|function| function.name == name),
@@ -475,7 +461,7 @@ impl<'a> LoadCheck<'a> {
         }
         let mut problem = ScriptProblem::UnknownMember(name.to_owned());
         let mut undeclared = None;
-        let named = self.api.members().iter().filter(|member| {
+        let named = self.base.api.members().iter().filter(|member| {
             member.decl.holder != ApiHolder::CTX
                 && member.decl.name == name
                 && member.decl.kind == kind
@@ -496,14 +482,7 @@ impl<'a> LoadCheck<'a> {
                 continue;
             }
             match member.decl.capability {
-                Some(capability)
-                    if !self
-                        .packages
-                        .base
-                        .manifest
-                        .capabilities
-                        .contains(capability) =>
-                {
+                Some(capability) if !self.base.manifest.capabilities.contains(capability) => {
                     undeclared.get_or_insert(capability);
                 }
                 _ => return Ok(None),
@@ -527,8 +506,8 @@ impl<'a> LoadCheck<'a> {
             at: at.clone(),
             name: named.name.clone(),
         };
-        let packages = self.packages;
-        let data = &packages.base.data;
+        let base = self.base;
+        let data = &base.data;
         let name = named.name.as_str();
         let known = match self.names.has(named.kind, name) {
             Some(known) => known,
@@ -552,34 +531,30 @@ impl<'a> LoadCheck<'a> {
     /// Each section of the packages' data is of a capability the mode declares, as a match builds
     /// the books of a section and checks its rules only for the module that registers it: of the
     /// mode's data, of its map, and of each package's content and unit types.
-    fn sections_owned(packages: &ModePackages, readers: &SectionReaders) -> Result<(), LoadError> {
+    fn sections_owned(parts: ModeParts<'_>, readers: &SectionReaders) -> Result<(), LoadError> {
+        let base = parts.base;
         let undeclared =
             |(key, capability), at: fn(&'static str) -> Place| LoadProblem::Undeclared {
                 capability,
                 at: at(key),
             };
-        let mode = Self::undeclared(
-            packages,
-            readers,
-            SectionTable::Mode,
-            packages.base.data.sections.keys(),
-        );
+        let mode = Self::undeclared(base, readers, SectionTable::Mode, base.data.sections.keys());
         let mode = mode.map(|found| undeclared(found, Place::Section));
         let map = || {
             let map = Self::undeclared(
-                packages,
+                base,
                 readers,
                 SectionTable::Map,
-                packages.map.sections().keys(),
+                parts.map.sections().keys(),
             );
             map.map(|found| undeclared(found, Place::MapSection))
         };
         if let Some(problem) = mode.or_else(map) {
-            return Err(LoadError::of(&packages.base.manifest.header.name, problem));
+            return Err(LoadError::of(&base.manifest.header.name, problem));
         }
-        for view in packages.packages() {
+        for view in base.packages() {
             let content = Self::undeclared(
-                packages,
+                base,
                 readers,
                 SectionTable::Package,
                 view.content.sections.keys(),
@@ -597,7 +572,7 @@ impl<'a> LoadCheck<'a> {
             let unit = || {
                 units.by_ref().chain(avatar).find_map(|(at, unit)| {
                     let (_, capability) = Self::undeclared(
-                        packages,
+                        base,
                         readers,
                         SectionTable::UnitType,
                         unit.sections().keys(),
@@ -615,12 +590,12 @@ impl<'a> LoadCheck<'a> {
     /// The first of `keys`, sections of `table`, whose module is of a capability the mode does not
     /// declare, with that capability.
     fn undeclared(
-        packages: &ModePackages,
+        base: &ModeBase,
         readers: &SectionReaders,
         table: SectionTable,
         keys: impl IntoIterator<Item = &'static str>,
     ) -> Option<(&'static str, Capability)> {
-        let declared = &packages.base.manifest.capabilities;
+        let declared = &base.manifest.capabilities;
         keys.into_iter().find_map(|key| {
             let capability = readers.capability(table, key);
             let capability = capability.filter(|&capability| !declared.runs(Some(capability)))?;
@@ -632,12 +607,12 @@ impl<'a> LoadCheck<'a> {
     /// `gravity` and an action's planned effects fail the rules of their modules.
     fn planned_data(&self) -> Result<(), LoadProblem> {
         let planned = |table: DataTable, field: &str| {
-            self.api.data().iter().any(|held| {
+            self.base.api.data().iter().any(|held| {
                 held.table == table && held.name == field && held.status == Status::Planned
             })
         };
-        let packages = self.packages;
-        if packages.base.data.state_version.is_some() && planned(DataTable::MODE, "state_version") {
+        let base = self.base;
+        if base.data.state_version.is_some() && planned(DataTable::MODE, "state_version") {
             return Err(LoadProblem::Planned {
                 field: "state_version",
                 at: Place::Mode,
@@ -647,13 +622,7 @@ impl<'a> LoadCheck<'a> {
     }
 
     fn require(&self, capability: Capability, at: &Place) -> Result<(), LoadProblem> {
-        if self
-            .packages
-            .base
-            .manifest
-            .capabilities
-            .contains(capability)
-        {
+        if self.base.manifest.capabilities.contains(capability) {
             return Ok(());
         }
         Err(LoadProblem::Undeclared {
@@ -693,9 +662,9 @@ impl<'a> LoadCheck<'a> {
     }
 }
 
-/// The load error of what building `packages`' books refused, at the fastest rate the mode
+/// The load error of what building the books of `base` refused, at the fastest rate the mode
 /// allows.
-fn book_error(packages: &ModePackages, error: BookError) -> LoadError {
+fn book_error(base: &ModeBase, error: BookError) -> LoadError {
     let (package, problem) = match error {
         BookError::Unknown {
             package,
@@ -704,7 +673,7 @@ fn book_error(packages: &ModePackages, error: BookError) -> LoadError {
         } => (
             package,
             LoadProblem::Unknown {
-                at: book_place(packages, package, at),
+                at: book_place(base, package, at),
                 name,
                 of,
             },
@@ -717,7 +686,7 @@ fn book_error(packages: &ModePackages, error: BookError) -> LoadError {
             package,
             LoadProblem::Undeclared {
                 capability,
-                at: book_place(packages, package, at),
+                at: book_place(base, package, at),
             },
         ),
         BookError::Script { package, path } => (
@@ -735,25 +704,19 @@ fn book_error(packages: &ModePackages, error: BookError) -> LoadError {
         } => (
             package,
             LoadProblem::Rule {
-                at: book_place(packages, package, at),
+                at: book_place(base, package, at),
                 problem,
             },
         ),
     };
-    let view = packages.packages().nth(usize::from(package));
-    LoadError::of(
-        &view.expect("the books name a package").package.header.name,
-        problem,
-    )
+    LoadError::of(&base.package(package).package.header.name, problem)
 }
 
 /// The place of `at`, of the package at `package`, as a load error names it.
-fn book_place(packages: &ModePackages, package: PackageIndex, at: BookPlace) -> Place {
+fn book_place(base: &ModeBase, package: PackageIndex, at: BookPlace) -> Place {
     match at {
         BookPlace::UnitType(TypePlace::Avatar) => {
-            let view = packages.packages().nth(usize::from(package));
-            let package = &view.expect("the books name a package").package;
-            Place::Avatar(package.header.name.clone())
+            Place::Avatar(base.package(package).package.header.name.clone())
         }
         BookPlace::UnitType(TypePlace::Declared(name)) => Place::UnitType(name),
         BookPlace::Entry { table, name } => Place::Entry { table, name },

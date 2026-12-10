@@ -112,7 +112,7 @@ impl<P: Plan> Scripted<P> {
         for scripted in now {
             if let Cue::Order(plan) = scripted.cue {
                 let order = plan.order(MatchUnits::of(fixed.game()), scripted.slot);
-                fixed.send(scripted.slot, Tick::new(tick), &Order::payload(&[order]));
+                let _ = fixed.send(scripted.slot, Tick::new(tick), &Order::payload(&[order]));
             }
         }
         fixed.step();

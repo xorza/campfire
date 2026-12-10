@@ -1,3 +1,4 @@
+use std::num::NonZeroU64;
 use std::time::Duration;
 
 use criterion::measurement::WallTime;
@@ -15,15 +16,14 @@ pub struct RunCost {
 
 impl RunCost {
     /// The cost of `steps` steps, each the time `step` gives.
-    pub fn of(steps: u64, mut step: impl FnMut() -> Duration) -> Self {
-        debug_assert!(steps > 0, "a run takes a step");
+    pub fn of(steps: NonZeroU64, mut step: impl FnMut() -> Duration) -> Self {
         let first = step();
         let mut cost = Self {
             total: first,
             first,
             worst: Duration::ZERO,
         };
-        for _ in 1..steps {
+        for _ in 1..steps.get() {
             let spent = step();
             cost.total += spent;
             cost.worst = cost.worst.max(spent);
@@ -42,14 +42,14 @@ impl RunCost {
     pub fn cases(
         group: &mut BenchmarkGroup<'_, WallTime>,
         scene: &str,
-        steps: u64,
+        steps: NonZeroU64,
         mut run: impl FnMut() -> Self,
     ) {
         group.throughput(Throughput::Elements(1));
         group.bench_function(format!("worst_{scene}"), |bench| {
             bench.iter_custom(|runs| (0..runs).map(|_| run().worst_of_all()).sum());
         });
-        group.throughput(Throughput::Elements(steps));
+        group.throughput(Throughput::Elements(steps.get()));
         group.bench_function(format!("mean_{scene}"), |bench| {
             bench.iter_custom(|runs| (0..runs).map(|_| run().total).sum());
         });
@@ -66,7 +66,7 @@ mod tests {
         // 857 whole rounds of 1 to 6 and 0, 21 µs each, so 17,997 µs, and 18,006 µs with the
         // first. The worst after the first is 6 µs; of all, the first's 9 µs.
         let mut n = 0;
-        let cost = RunCost::of(6000, || {
+        let cost = RunCost::of(NonZeroU64::new(6000).unwrap(), || {
             let micros = if n == 0 { 9 } else { n % 7 };
             n += 1;
             Duration::from_micros(micros)

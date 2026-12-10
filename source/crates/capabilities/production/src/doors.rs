@@ -2,11 +2,9 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use campfire_common::Tick;
-use campfire_declarations::ById;
 use campfire_sim::SimComponent;
 use campfire_states::{Replication, SentPredicted};
 use campfire_units::UnitEntity;
-use campfire_values::UnitType;
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
@@ -112,7 +110,9 @@ impl Doors {
     /// Lets a unit through the door of the place `place` at `now`, of `times`, as Zero Hour's
     /// `ProductionUpdate` does: through an open or a closing door it leaves now, and the door
     /// stays open its open time from now; a closed door begins to open, and an opening one waits.
-    /// None once it left, else the tick it may leave.
+    /// None once it left, as it does through a door that opens at once, else the tick it may
+    /// leave, a later one, so its queue is never due again in the tick it asks
+    /// (04-capabilities/production.md, A door that opens at once lets its unit through).
     pub(crate) fn pass(&mut self, place: u8, now: Tick, times: DoorTimes) -> Option<Tick> {
         let slot = self.of_place(place);
         match *slot {
@@ -124,7 +124,7 @@ impl Doors {
             _ => {
                 let door = OpenedDoor::opening(now, times, false);
                 *slot = Some(door);
-                Some(door.open_at)
+                (now < door.open_at).then_some(door.open_at)
             }
         }
     }
@@ -164,10 +164,8 @@ impl SimComponent for Doors {
 
     // As many doors as its type's production gives, and none left before it opened.
     fn check(&self, world: &World, entity: Entity) -> bool {
-        let specs = world.resource::<ById<UnitType, ProducerSpec>>();
-        let counted = world
-            .get::<UnitType>(entity)
-            .and_then(|&unit_type| specs.get(unit_type)?.doors)
+        let counted = ProducerSpec::of_unit(world, entity)
+            .and_then(|spec| spec.doors)
             .is_some_and(|times| usize::from(times.count) == self.0.len());
         counted
             && self
@@ -192,5 +190,42 @@ pub(crate) mod internals {
         pub fn of(doors: impl IntoIterator<Item = Option<OpenedDoor>>) -> Self {
             Self(doors.into_iter().collect())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use campfire_common::Ticks;
+
+    use super::*;
+
+    #[test]
+    fn a_unit_passes_a_door_that_opens_at_once_and_waits_for_one_that_takes_its_time() {
+        let times = |opening| DoorTimes {
+            count: 1,
+            opening: Ticks::new(opening),
+            open: Ticks::ZERO,
+            closing: Ticks::ZERO,
+        };
+        let passed = |at| OpenedDoor {
+            open_at: Tick::new(at),
+            left: Tick::new(at),
+            held: false,
+        };
+        // Times of none: the closed door opens in tick 5 and its unit leaves in it. Closed again
+        // by tick 6, of no open and no closing time, it opens at once again.
+        let mut doors = Doors::closed(1);
+        assert_eq!(doors.pass(0, Tick::new(5), times(0)), None);
+        assert_eq!(doors.get(0), Some(passed(5)));
+        assert_eq!(doors.pass(0, Tick::new(6), times(0)), None);
+        assert_eq!(doors.get(0), Some(passed(6)));
+        // An opening of 2 ticks: the unit waits until tick 7, asked again or not, and leaves in
+        // it.
+        let mut doors = Doors::closed(1);
+        assert_eq!(doors.pass(0, Tick::new(5), times(2)), Some(Tick::new(7)));
+        assert_eq!(doors.pass(0, Tick::new(6), times(2)), Some(Tick::new(7)));
+        assert_eq!(doors.get(0), Some(passed(7)));
+        assert_eq!(doors.pass(0, Tick::new(7), times(2)), None);
+        assert_eq!(doors.get(0), Some(passed(7)));
     }
 }

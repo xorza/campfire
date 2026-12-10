@@ -61,7 +61,8 @@ fn a_units_tags_take_their_properties_from_the_modes_data() {
     // Its type's true sight detects; a stun blocks what the data names, and no more.
     let tags = book.unit_tags(tower, [set(&[stunned]), set(&[slowed])].into_iter());
     assert_eq!(tags.tags, set(&[stunned, slowed, sight]));
-    assert!(tags.properties.detects() && !tags.properties.is_hidden());
+    assert!(tags.properties.detects());
+    assert!(!tags.properties.is_hidden());
     let blocked: Vec<_> = Block::ALL
         .into_iter()
         .filter(|&block| tags.properties.blocks(block))

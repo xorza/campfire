@@ -3,15 +3,15 @@ use campfire_net_sync::InputTimelineSetup;
 
 use crate::rollback_mode::RollbackMode;
 
+/// How the client checks for a rollback, and how far one may go.
 #[derive(Debug, Clone, Copy, Reflect)]
-/// The RollbackConfig defines how we check and trigger rollbacks.
 pub struct RollbackSetup {
     /// How a confirmed state that differs from the prediction triggers a rollback.
     pub mode: RollbackMode,
     /// Upper bound on the number of ticks we can roll back.
     ///
-    /// A non-zero [`InputTimelineSetup::max_predicted_ticks`] can lower the effective bound.
-    /// Rollback requests beyond the effective bound are ignored.
+    /// A non-zero [`InputTimelineSetup::max_predicted_ticks`] can lower the effective bound. A
+    /// rollback asked for past the effective bound runs none, and logs why.
     pub max_rollback_ticks: u16,
 }
 

@@ -85,6 +85,10 @@ const SMOKE: &str = r#"
     ricochet = false
 "#;
 
+fn declared(text: &str) -> DeclaredName {
+    DeclaredName::new(text).unwrap()
+}
+
 #[test]
 fn effects_write_and_read_back_and_a_name_of_no_system_is_refused() {
     let file = EffectsFile::decode(SMOKE.as_bytes()).unwrap();
@@ -273,21 +277,46 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
         }
     );
     assert_eq!(EffectsFile::decode(&file.encode()).unwrap(), file);
-    // A refused part leaves the file as it was: a wreck that falls up, a sound of no file.
-    let mut changed = file.clone();
-    let up = WreckGround {
-        gravity: 1.0,
-        ..WreckGround::NONE
+    // The one way in refuses each part that does not hold, a writer's as a read's: a step of no
+    // time, a list of a system or a sound the file lacks, a sound of no file, a wreck that falls
+    // up, dust thrown by no speed, and tracks of one edge.
+    let fields = || Toml::parse::<EffectsFields>(&text).unwrap();
+    assert_eq!(EffectsFile::new(fields()), Ok(file));
+    let refused = |change: fn(&mut EffectsFields)| {
+        let mut fields = fields();
+        change(&mut fields);
+        EffectsFile::new(fields).unwrap_err()
     };
-    assert!(matches!(changed.set_wrecks(up), Err(EffectsError::Wrecks)));
-    let mut silent = file.sounds()[&name("click")].clone();
-    silent.files.clear();
-    let sounds = BTreeMap::from([(name("silent"), silent)]);
-    assert!(matches!(
-        changed.add_sounds(sounds),
-        Err(EffectsError::Sound(_))
-    ));
-    assert_eq!(changed, file);
+    assert_eq!(refused(|fields| fields.step = 0.0), EffectsError::Step);
+    assert_eq!(
+        refused(|fields| drop(fields.systems.remove(&declared("smoke")))),
+        EffectsError::Unknown(declared("smoke"))
+    );
+    assert_eq!(
+        refused(|fields| drop(fields.sounds.remove(&declared("tank_boom")))),
+        EffectsError::UnknownSound(declared("tank_boom"))
+    );
+    assert_eq!(
+        refused(|fields| fields
+            .sounds
+            .get_mut(&declared("click"))
+            .unwrap()
+            .files
+            .clear()),
+        EffectsError::Sound(declared("click"))
+    );
+    assert_eq!(
+        refused(|fields| fields.wrecks.gravity = 1.0),
+        EffectsError::Wrecks
+    );
+    assert_eq!(
+        refused(|fields| fields.treads.moving = -1.0),
+        EffectsError::Treads
+    );
+    assert_eq!(
+        refused(|fields| fields.tracks.edges = 1),
+        EffectsError::Tracks
+    );
 
     // A list's sound the file lacks, a sound of no file, a volume past 1, a pitch out of order
     // or of no rate, and a range whose silence is not past its full volume are refused.

@@ -168,16 +168,25 @@ fn a_map_keeps_its_terrain_over_its_heights_and_splits_their_cells_as_it_draws_t
         );
         let mut data = ClientLoad::default();
         let heights = data.read_ground(&files, &map, Some(grid.clone()));
-        (data.terrain, heights.unwrap())
+        // A terrain is kept with its texture, and dropped with it.
+        assert_eq!(
+            data.terrain.is_some(),
+            data.terrain_image.is_some(),
+            "{name}"
+        );
+        (data.terrain, data.terrain_image, heights.unwrap())
     };
     // A terrain of the grid's two cells, the first flipped, is kept, and the heights split as it
     // draws them: at (5, 5), the middle of cell 0, on its diagonal from corner 1 to 3, halfway
     // from sample [1, 0]'s 10 m to [0, 1]'s 10 m, so 10 m; split the other way, halfway from
     // [0, 0]'s 0 to [1, 1]'s 0, so 0.
-    let (fits, heights) = read("fits", &terrain(3, &[true, false]));
+    let (fits, image, heights) = read("fits", &terrain(3, &[true, false]));
     assert!(fits.is_some());
     assert_eq!(heights.at(5.0, 5.0), 10.0);
-    let (_, other) = read("other", &terrain(3, &[false, false]));
+    // Its texture is composed as it is read: the file's 4 × 4 texels, black where no copy fills.
+    let black = TerrainImage::of_texels(UVec2::splat(4), [0, 0, 0, 255].repeat(16));
+    assert_eq!(image, Some(black));
+    let (_, _, other) = read("other", &terrain(3, &[false, false]));
     assert_eq!(other.at(5.0, 5.0), 0.0);
     // A terrain of another shape, two columns, or two rows of cells, is dropped, logged, and the
     // heights split each cell from its first sample.
@@ -185,7 +194,7 @@ fn a_map_keeps_its_terrain_over_its_heights_and_splits_their_cells_as_it_draws_t
         ("wide", 2, &[true, true, true][..]),
         ("long", 3, &[true; 4][..]),
     ] {
-        let (terrain, heights) = read(name, &terrain(columns, flips));
+        let (terrain, _, heights) = read(name, &terrain(columns, flips));
         assert!(terrain.is_none(), "{name}");
         assert_eq!(heights.at(5.0, 5.0), 0.0, "{name}");
     }

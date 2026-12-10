@@ -8,10 +8,7 @@ use serde::Deserialize;
 use campfire_codec::Toml;
 use campfire_store::InputFile;
 
-use crate::workspace::{Workspace, source};
-
-/// The most bytes the nextest configuration holds: far past the workspace's.
-const NEXTEST_LEN: usize = 1 << 16;
+use crate::workspace::{FILE_LEN, Workspace, source};
 
 /// The nextest configuration, its profiles' default filters and its overrides' filters alone.
 #[derive(Debug, Deserialize)]
@@ -151,7 +148,7 @@ fn unmatched_terms<'a>(
 }
 
 pub(crate) fn each_nextest_filter_names_a_test(workspace: &Workspace) {
-    let text = InputFile::read_text(&source().join(".config/nextest.toml"), NEXTEST_LEN).unwrap();
+    let text = InputFile::read_text(&source().join(".config/nextest.toml"), FILE_LEN).unwrap();
     let config: NextestConfig = Toml::parse(&text).expect("the nextest configuration reads");
     let mut names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for krate in workspace.crates() {

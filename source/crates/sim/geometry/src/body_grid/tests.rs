@@ -1,4 +1,8 @@
+use campfire_math::Distance;
+
 use super::*;
+use crate::body_box::BodyBox;
+use crate::kernel_scene::KernelScene;
 use crate::radius::Radius;
 use crate::shape::Shape;
 
@@ -215,4 +219,171 @@ fn a_box_meets_every_body_whose_square_overlaps_it() {
         expected.sort_unstable();
         assert_eq!(got, expected, "outliers {outliers}");
     }
+}
+
+/// The ids `grid` visits along the segment from `from` to `to` within `reach`, sorted, each
+/// once, and what the visit cost.
+fn along(grid: &BodyGrid<(), u64>, from: Vec3, to: Vec3, reach: Num) -> (Vec<u64>, Visited) {
+    let mut ids = Vec::new();
+    let cost = grid.visit_along(from, to, reach, |body| {
+        ids.push(body.id);
+        ControlFlow::Continue(())
+    });
+    let count = ids.len();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), count, "each body once");
+    assert_eq!(cost.bodies as usize, count);
+    assert!(!cost.broke);
+    (ids, cost)
+}
+
+#[test]
+fn a_segment_visits_every_body_within_its_reach_and_few_others() {
+    // 600 bodies within 60 m of the origin: circles and boxes, twice as wide as deep and turned
+    // a whole degree, of three sizes, which take three levels, and segments between two points
+    // of the scene, a point and a step of under 2 m each way among them, at reaches of 0, 0.5
+    // and 3 m. The narrowest of 0.3 m makes the base cell a meter; the narrowest of 0.7 m too,
+    // the power of two below its 1.4 m, where its bodies take the cells of 2 m.
+    let mut grid = BodyGrid::default();
+    for sizes in [[3, 15, 60], [7, 15, 60]] {
+        let mut scene = KernelScene::new(7);
+        let bodies: Vec<Indexed<(), u64>> = (1..=600)
+            .map(|id| {
+                let position = scene.point(60);
+                let size = m(sizes[scene.below(3) as usize]);
+                let shape = if scene.below(2) == 0 {
+                    Shape::Circle(Radius::new(size).unwrap())
+                } else {
+                    let angle = Num::from_int(scene.below(360).cast_signed()).unwrap();
+                    Shape::Box(BodyBox::new([size + size, size], angle).unwrap())
+                };
+                Indexed {
+                    id,
+                    key: (),
+                    body: Placed::new(position, shape),
+                }
+            })
+            .collect();
+        grid.rebuild(bodies.iter().copied());
+        assert_eq!((grid.len(), grid.is_empty()), (600, false));
+        assert_eq!(grid.widest.len(), 3);
+        assert_eq!(grid.levels.cell(0), Num::ONE.to_bits());
+        let mut visited = 0;
+        for case in 0..300 {
+            let from = scene.point(70);
+            let to = match case % 10 {
+                0 => from,
+                5 => {
+                    let step = |scene: &mut KernelScene| m(scene.below(40).cast_signed() - 20);
+                    from + Vec3::new(step(&mut scene), Num::ZERO, step(&mut scene))
+                }
+                _ => scene.point(70),
+            };
+            let reach = m([0, 5, 30][case % 3]);
+            let (got, _) = along(&grid, from, to, reach);
+            visited += got.len();
+            // Every body whose shape, and whose bound's disc, comes closer than the reach to
+            // the segment, by a check of all.
+            let within = Distance::new(reach).unwrap();
+            for entry in &bodies {
+                let disc = Shape::Circle(Radius::new(entry.body.shape.bound()).unwrap());
+                let disc = Placed::new(entry.body.position, disc);
+                let near = entry.body.comes_closer(from, to, within)
+                    || disc.comes_closer(from, to, within);
+                assert!(
+                    !near || got.binary_search(&entry.id).is_ok(),
+                    "{sizes:?} {from:?} {to:?} {reach:?} {entry:?}"
+                );
+            }
+            // A segment of one point visits what a visit near the point does.
+            if from == to {
+                let mut near = Vec::new();
+                grid.visit_near(from, reach, |body| {
+                    near.push(body.id);
+                    ControlFlow::Continue(())
+                });
+                near.sort_unstable();
+                assert_eq!(got, near, "{sizes:?} {from:?} {reach:?}");
+            }
+        }
+        // And few others: the 300 segments visit under a tenth of the bodies each, where the
+        // boxes round them hold a third.
+        assert!(visited < 300 * 60, "{sizes:?} {visited}");
+    }
+    // An end or a reach of 2³⁶ m, which no world holds, searches every body, and an end a bit
+    // short of it only those along its line: the 54 in the rows about `z` = 0 from the origin
+    // east.
+    let wide = Num::from_bits(1 << 60);
+    let past = Vec3::new(wide, Num::ZERO, Num::ZERO);
+    assert_eq!(along(&grid, Vec3::ZERO, past, Num::ZERO).0.len(), 600);
+    assert_eq!(along(&grid, Vec3::ZERO, Vec3::ZERO, wide).0.len(), 600);
+    let short = Vec3::new(wide - Num::EPSILON, Num::ZERO, Num::ZERO);
+    let (met, _) = along(&grid, Vec3::ZERO, short, Num::ZERO);
+    assert_eq!(met.len(), 54);
+    // A visit that breaks reads no body after, and says so.
+    let far = Num::from_int(70).unwrap();
+    let ends = [
+        Vec3::new(-far, Num::ZERO, -far),
+        Vec3::new(far, Num::ZERO, far),
+    ];
+    let mut read = 0;
+    let cost = grid.visit_along(ends[0], ends[1], Num::ZERO, |_| {
+        read += 1;
+        ControlFlow::Break(())
+    });
+    assert_eq!((read, cost.bodies, cost.broke), (1, 1, true));
+    // An empty grid costs nothing.
+    let none = BodyGrid::<(), u64>::default();
+    assert_eq!(
+        along(&none, ends[0], ends[1], Num::ONE),
+        (Vec::new(), Visited::default())
+    );
+}
+
+#[test]
+fn a_line_across_a_lattice_costs_by_its_length() {
+    // 4,096 circles of 1 m on a lattice of 4 m, 64 by 64, from the origin: cells of 2 m, and
+    // the diagonal from (0, 0) to (256, 256) at a reach of 1 m lies within 2 m, the reach and
+    // the widest bound, of the centers it may meet. Each of its 131 rows, from −1 to 129, spans
+    // the 6 columns from two below its own to three above; a lattice row is every second row,
+    // from 0 to 126, and holds a circle in every second column, so 3 of the 6, but the first
+    // row, with no column −2, and the last, with no column 128: 64 × 3 − 2 bodies, in the 64
+    // rows that hold some.
+    let mut ids = 0;
+    let mut lattice = Vec::new();
+    for row in 0..64 {
+        for column in 0..64 {
+            lattice.push(placed(&mut ids, [column * 40, row * 40], 10));
+        }
+    }
+    let mut grid = BodyGrid::default();
+    grid.rebuild(lattice);
+    let end = Num::from_int(256).unwrap();
+    let diagonal = [Vec3::ZERO, Vec3::new(end, Num::ZERO, end)];
+    let (got, cost) = along(&grid, diagonal[0], diagonal[1], Num::ONE);
+    assert_eq!((got.len(), cost.rows), (190, 64));
+    // The box round the diagonal holds every body.
+    assert_eq!(visited(&grid, [0, 0], [2560, 2560]).len(), 4096);
+    // The other diagonal, whose `x` falls as its `z` grows from 256, where the lattice ends at
+    // 252, finds column 126 alone in the first row and two columns in the next: three fewer
+    // than every row's three. Each diagonal read from its far end costs the same.
+    let anti = [
+        Vec3::new(end, Num::ZERO, Num::ZERO),
+        Vec3::new(Num::ZERO, Num::ZERO, end),
+    ];
+    for ([from, to], met) in [(diagonal, 190), (anti, 189)] {
+        let (there, cost) = along(&grid, from, to, Num::ONE);
+        let (back, back_cost) = along(&grid, to, from, Num::ONE);
+        assert_eq!((there.len(), cost.rows), (met, 64));
+        assert_eq!((&there, cost), (&back, back_cost));
+    }
+    // A line along a row, of no extent in `z`, spans its ends' columns in each row within
+    // 2 m of it: z = 8 m meets rows 3 to 5, of which row 4 holds the lattice's 64.
+    let along_row = [
+        Vec3::new(Num::ZERO, Num::ZERO, Num::from_int(8).unwrap()),
+        Vec3::new(end, Num::ZERO, Num::from_int(8).unwrap()),
+    ];
+    let (got, cost) = along(&grid, along_row[0], along_row[1], Num::ONE);
+    assert_eq!((got.len(), cost.rows), (64, 1));
 }

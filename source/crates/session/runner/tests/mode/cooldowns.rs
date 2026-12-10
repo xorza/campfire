@@ -1,5 +1,5 @@
 use campfire_abilities::AbilitiesRefusal;
-use campfire_actions::SlotTimes;
+use campfire_actions::{Cooldowns, SlotTimes};
 use campfire_common::Tick;
 use campfire_script::CapabilityRefusal;
 use campfire_sim::internals::SimWorldInternals;
@@ -53,9 +53,8 @@ fn take_input(ctx, player, name, value) {
     };
     // Ready 50 ticks from the call's tick; 1000 ms is 10 ticks at 10 a second: 40 from then.
     let start = game.now().get();
-    game.get_mut::<SlotTimes>(x)
-        .unwrap()
-        .cool_down(0, Tick::new(start + 50));
+    let mut times = game.get_mut::<SlotTimes>(x).unwrap();
+    Cooldowns::of(&mut times, None).cool_down(0, None, Tick::new(start + 50));
     Mode::tick_inputs(&mut game, &[(0, input("probe", "cut"))]);
     assert_eq!(ready(&game), start + 40);
     // A cut rounds down, so it ends no wait early: 250 ms is 2.5 ticks, down to 2; 0 ms cuts

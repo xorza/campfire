@@ -8,9 +8,10 @@ use campfire_values::{ModifierId, Tag};
 
 use crate::Stats;
 use crate::applier::Applier;
+use crate::carried_mut::CarriedMut;
 use crate::modifier_adds::{HeldModifierAdds, ModifierAdd};
+use crate::modifier_book::ModifierBook;
 use crate::modifier_handle::ModifierHandle;
-use crate::stats_call::StatsCall;
 use crate::stats_world::StatsWorld;
 
 /// A change to a unit's modifiers that a call queued.
@@ -44,7 +45,7 @@ pub(crate) enum StatsEffect {
 }
 
 impl StatsEffect {
-    /// `ctx.remove(m)`: the effect that ends the instance of `handle`, which the call now sees
+    /// `ctx.remove_modifier(m)`: the effect that ends the instance of `handle`, which the call now sees
     /// as gone.
     pub(crate) fn removing(handle: &ModifierHandle) -> Self {
         let mut data = handle.data();
@@ -56,16 +57,9 @@ impl StatsEffect {
         }
     }
 
-    /// Applies the effect by `applier`, from a world alone, its added modifier's shares and state
-    /// held first, as a module that is no call applies one.
-    pub(crate) fn apply_world(self, world: &mut World, applier: Applier) {
-        self.apply_by(world, applier, None);
-    }
-
-    /// Applies the effect, which a call by `applier` queued, an added modifier as
-    /// `HeldModifierAdds::add` adds it: through `adds`, the call frame's, or with none, from a
+    /// Applies the effect by `applier`: a call's, or a module's that is no call and holds the
     /// world alone.
-    fn apply_by(self, world: &mut World, applier: Applier, adds: Option<&mut HeldModifierAdds>) {
+    pub(crate) fn apply_world(self, world: &mut World, applier: Applier) {
         match self {
             Self::Add {
                 target,
@@ -78,10 +72,7 @@ impl StatsEffect {
                     applier,
                     duration,
                 };
-                match adds {
-                    Some(adds) => adds.add(world, add),
-                    None => Stats::add_modifier(world, add),
-                }
+                HeldModifierAdds::add(world, add);
             }
             Self::AddPlayer { player, id } => {
                 world
@@ -99,8 +90,17 @@ impl StatsEffect {
                 carrier,
                 id,
                 source,
-            } => Stats::remove_modifier(world, carrier, id, source),
-            Self::Purge { carrier, tag } => Stats::purge(world, carrier, tag),
+            } => {
+                CarriedMut::with_unit(world, carrier, |carried| carried.remove(id, source));
+            }
+            // An instance no hold keeps ends, and one a passive, an aura, an area or a player
+            // holds stays, as its holder would apply it again.
+            Self::Purge { carrier, tag } => {
+                let book = world.resource::<ModifierBook>().clone();
+                CarriedMut::with_unit(world, carrier, |carried| {
+                    carried.purge(|id| book.tags(id).contains(tag));
+                });
+            }
             Self::Restore { unit, pool, amount } => Stats::restore(world, unit, pool, amount),
         }
     }
@@ -117,6 +117,6 @@ impl Effect for StatsEffect {
             rank: frame.rank(),
             hold: None,
         };
-        self.apply_by(world, applier, Some(StatsCall::of_mut(frame).adds()));
+        self.apply_world(world, applier);
     }
 }

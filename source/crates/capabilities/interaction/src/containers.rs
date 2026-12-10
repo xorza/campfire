@@ -17,12 +17,14 @@ use campfire_stats::{Held, HeldModifiers};
 use campfire_units::{
     Body, Dead, Facing, FiringRider, FlightGoal, Leaving, Life, MapBook, OpenCellAsk, OpenCellRun,
     OrderKind, Owner, RiderFate, RidersCalledOut, SeeingRider, SpawnAt, StatusTags, TagBook,
-    UnitOrdered, Walk,
+    UnitOrdered, UnitsWorld, Walk,
 };
-use campfire_values::{Rank, TagSet, Team, UnitTags, UnitType};
+use campfire_values::{Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 
 use crate::Interaction;
+use crate::boarding::Boarding;
 use crate::enter_spec::EnterSpec;
+use crate::fire_point::FirePoint;
 use crate::rider_size::RiderSize;
 use crate::riders::Riders;
 use crate::riding::{RiderParts, Riding, SpawnsInside};
@@ -103,7 +105,8 @@ type Landers<'w, 's> = Query<
     's,
     (
         &'static StableId,
-        &'static mut Riders,
+        &'static Riders,
+        &'static mut Boarding,
         &'static Position,
         &'static mut FlightGoal,
         &'static UnitType,
@@ -137,8 +140,8 @@ impl ContainerFrame {
     }
 
     /// Where a rider of the fire point `point` of `points` stands, or with none the container.
-    pub(crate) fn rider_at(self, points: &[[Num; 2]], point: Option<u8>) -> Vec3 {
-        point.map_or(self.at, |at| self.place(points[usize::from(at)]))
+    pub(crate) fn rider_at(self, points: &[[Num; 2]], point: Option<FirePoint>) -> Vec3 {
+        point.map_or(self.at, |at| self.place(points[at.index()]))
     }
 
     /// The point `[x, z]` of the frame, turned with it from `x` towards `−z`, at its height.
@@ -197,18 +200,12 @@ impl Containers {
                     let life = units.get(rider).and_then(|rider| lives.get(rider).ok());
                     life.is_some_and(|life| !Riders::at_most(life, share))
                 };
-                let leaving: Vec<StableId> = riders
-                    .iter()
-                    .map(|rider| rider.id)
-                    .filter(|&rider| fit(rider))
-                    .collect();
-                let mut any = false;
-                for rider in leaving {
-                    any |= riders.let_out(rider);
-                }
-                if !any {
+                // The part is marked changed only as a rider is let out, so an order that lets
+                // none out sends nothing.
+                if !riders.bypass_change_detection().let_out_each(fit) {
                     return;
                 }
+                riders.set_changed();
             }
             _ => return,
         }
@@ -340,7 +337,7 @@ impl Containers {
             carried.0.extend(riders.iter().map(|rider| {
                 let at = rider
                     .point
-                    .map_or(stands, |at| frame.place(points[usize::from(at)]));
+                    .map_or(stands, |at| frame.place(points[at.index()]));
                 (at, rider.id)
             }));
         }
@@ -396,7 +393,7 @@ impl Containers {
                     .find(|rider| rider.id == id)
                     .and_then(|rider| rider.point);
                 let stands = at.get();
-                let to = point.map_or(stands, |point| placed[usize::from(point)]);
+                let to = point.map_or(stands, |point| placed[point.index()]);
                 position.set_if_neq(Position::from(to));
             }
         }
@@ -414,26 +411,20 @@ impl Containers {
         (index, specs): (Res<'_, EntityIndex>, Res<'_, ById<UnitType, EnterSpec>>),
         mut indexes: ProgressIndexes<'_>,
     ) {
-        for (&id, mut riders, position, mut goal, &unit_type) in &mut fliers {
+        for (&id, riders, mut boarding, position, mut goal, &unit_type) in &mut fliers {
             let Some(spec) = specs.get(unit_type) else {
                 continue;
             };
             let grounded = Riders::stands(position.get(), true);
-            if !riders.wants_ground() && !riders.lands() {
+            if boarding.is_empty() && !riders.any_leaves() && !boarding.lands() {
                 continue;
             }
-            // The part is marked changed only as a boarder comes, goes or stops waiting, so a
-            // container whose boarders walk to it is not sent and hashed again each tick.
-            let mut changed = false;
-            riders
-                .bypass_change_detection()
-                .boarders_mut()
-                .retain_mut(|boarder| {
+            if !boarding.is_empty() {
+                boarding.boarders_mut().retain_mut(|boarder| {
                     let Some((entity, (mut progress, slots))) = index
                         .get(boarder.id)
                         .and_then(|entity| Some((entity, boarders.get_mut(entity).ok()?)))
                     else {
-                        changed = true;
                         return false;
                     };
                     let entry = slots
@@ -445,12 +436,10 @@ impl Containers {
                         if aim.target == ActionTarget::Unit(id) && Some(aim.slot) == entry)
                     });
                     if !boarder.waits {
-                        changed |= !coming;
                         return coming;
                     }
                     // A unit that waits and took another order comes no more.
                     if progress.in_progress().is_some() && !coming {
-                        changed = true;
                         return false;
                     }
                     if grounded && let Some(slot) = entry {
@@ -460,23 +449,20 @@ impl Containers {
                             &mut indexes.of(boarder.id, entity),
                         );
                         boarder.waits = false;
-                        changed = true;
                     }
                     true
                 });
-            if changed {
-                riders.set_changed();
             }
-            let lands = riders.wants_ground();
+            let lands = !boarding.is_empty() || riders.any_leaves();
             if lands {
                 if !goal.is_landing() {
                     *goal = FlightGoal::Land;
                 }
-            } else if riders.lands() {
+            } else if boarding.lands() {
                 goal.set_if_neq(FlightGoal::Height);
             }
-            if riders.lands() != lands {
-                riders.set_lands(lands);
+            if boarding.lands() != lands {
+                boarding.set_lands(lands);
             }
         }
     }
@@ -510,51 +496,54 @@ impl Containers {
     /// Spawns the riders of the payload of the container of `entity`, which the spawner spawned,
     /// inside it, in their order, each of its team and its player, as it comes full
     /// (04-capabilities/interaction.md, A container may come full).
-    pub(crate) fn fill(world: &mut World, entity: Entity) {
-        let Some(spec) = Self::spec(world, entity).filter(|spec| !spec.payload.is_empty()) else {
-            return;
-        };
-        let spec = spec.clone();
-        let container = world.entity(entity);
-        let container_id = *container.get::<StableId>().expect("a container has an id");
-        let position = container
-            .get::<Position>()
-            .expect("a container stands")
-            .get();
-        let team = *container.get::<Team>().expect("a container has a team");
-        let owner: Option<PlayerSlot> = container.get::<Owner>().map(|owner| owner.player_slot());
-        let held = container
-            .get::<UnitTags>()
-            .map_or(TagSet::NONE, |held| held.tags);
-        let points = spec.fire.points().len();
-        for each in &spec.payload {
-            let size = world
-                .resource::<ById<UnitType, RiderSize>>()
-                .get(each.unit_type);
-            let room = spec.counts.room_of(size.map_or(1, |size| size.get()));
-            let tags = world.resource::<TagBook>().own(each.unit_type);
-            let parts = RiderParts {
-                riding: Riding::new(container_id),
-                team,
-                fires: spec.rider_fires(tags, held),
-                sees: spec.sight,
+    pub(crate) fn fill(world: &mut World, entities: &[Entity]) {
+        for &entity in entities {
+            let Some(spec) = Self::spec(world, entity).filter(|spec| !spec.payload.is_empty())
+            else {
+                continue;
             };
-            for _ in 0..each.count {
-                let at = SpawnAt {
-                    id: world.resource_mut::<IdAllocator>().allocate(),
-                    unit_type: each.unit_type,
+            let spec = spec.clone();
+            let container = world.entity(entity);
+            let container_id = *container.get::<StableId>().expect("a container has an id");
+            let position = container
+                .get::<Position>()
+                .expect("a container stands")
+                .get();
+            let team = *container.get::<Team>().expect("a container has a team");
+            let owner: Option<PlayerSlot> =
+                container.get::<Owner>().map(|owner| owner.player_slot());
+            let held = container
+                .get::<UnitTags>()
+                .map_or(TagSet::NONE, |held| held.tags);
+            let points = spec.fire.points().len();
+            for each in &spec.payload {
+                let size = world
+                    .resource::<ById<UnitType, RiderSize>>()
+                    .get(each.unit_type);
+                let room = spec.counts.room_of(size.map_or(1, |size| size.get()));
+                let tags = world.resource::<TagBook>().own(each.unit_type);
+                let parts = RiderParts {
+                    riding: Riding::new(container_id),
                     team,
-                    owner,
-                    position,
-                    angle: Num::ZERO,
-                    variation: None,
+                    fires: spec.rider_fires(tags, held),
+                    sees: spec.sight,
                 };
-                parts.give(SpawnsInside(world, at));
-                let mut riders = world.get_mut::<Riders>(entity).expect("a container");
-                riders.take(at.id, room, points);
+                for _ in 0..each.count {
+                    let at = SpawnAt {
+                        id: world.resource_mut::<IdAllocator>().allocate(),
+                        unit_type: each.unit_type,
+                        side: Allegiance { team, owner },
+                        position,
+                        angle: Num::ZERO,
+                        variation: None,
+                    };
+                    parts.give(SpawnsInside(world, at));
+                    let mut riders = world.get_mut::<Riders>(entity).expect("a container");
+                    riders.take(at.id, room, points);
+                }
             }
+            Self::holding(world, entity, true);
         }
-        Self::holding(world, entity, true);
     }
 
     /// Puts `left`, a rider that left the container of `entity`, out at the center of the free
@@ -621,12 +610,7 @@ impl Containers {
         let Some(from) = from else {
             return;
         };
-        let mut container = world.entity_mut(entity);
-        container.insert(from.team);
-        match from.owner {
-            Some(owner) => drop(container.insert(Owner::new(owner))),
-            None => drop(container.remove::<Owner>()),
-        }
+        world.change_side(entity, from.owner.map(Owner::new), from.team);
     }
 
     /// The observer of a container's riders called out as it leaves the match, on the server, which
@@ -651,11 +635,10 @@ impl Containers {
                 }
             }
             RiderFate::Go => {
-                for rider in riders.empty() {
-                    if let Some(gone) = index.get(rider.id) {
-                        commands.entity(gone).despawn();
-                    }
-                }
+                let gone: Vec<Entity> = (riders.empty().iter())
+                    .filter_map(|rider| index.get(rider.id))
+                    .collect();
+                commands.queue(move |world: &mut World| world.remove_units(&gone));
             }
         }
     }

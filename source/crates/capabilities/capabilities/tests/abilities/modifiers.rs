@@ -6,14 +6,14 @@ use bevy_ecs::world::Mut;
 use campfire_abilities::internals::MANA;
 use campfire_abilities::*;
 use campfire_actions::{
-    ActionData, ActionKeys, ActionRange, ActionSlots, ActionTarget, Actions, EffectTo,
-    ListedEffect, RangeField, SlotKind, SlotTimes, Targeting, TimedSlots,
+    ActionData, ActionKeys, ActionPassiveData, ActionRange, ActionSlots, ActionTarget, Actions,
+    Cooldowns, EffectTo, ListedEffect, RangeField, SlotKind, SlotTimes, Targeting, TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
 use campfire_combat::{
     CombatBook, CombatRefusal, Damage, DamageCause, DamageEffectData, DamagePass, PassEntry,
-    RecentAttackers,
+    RecentAttack, RecentAttackers,
 };
 use campfire_common::{DeclaredName, PlayerSlot, StateHash, Tick, Ticks};
 use campfire_declarations::internals::BookLoad;
@@ -21,7 +21,9 @@ use campfire_math::{Num, Vec3};
 use campfire_progression::{
     Experience, Progression, ProgressionRefusal, Thresholds, TrackData, TrackSet, XpEffectData,
 };
-use campfire_projectiles::{ProjectileData, ProjectileDeliveryData, Projectiles};
+use campfire_projectiles::{
+    ProjectileData, ProjectileDeliveryData, ProjectileFlightData, Projectiles, StraightData,
+};
 use campfire_script::internals::FailedCall;
 use campfire_script::{ApiError, CapabilityRefusal, FailureKind, ScriptLimits};
 use campfire_sim::internals::SimWorldInternals;
@@ -56,8 +58,10 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     };
     Stats::load_modifier(&mut game, PackageIndex::MODE, "guard", &guard, None);
     let mut data = lash_out();
-    data.keys.passive_modifier = Some(DeclaredName::new("guard").unwrap());
-    data.keys.passive_while_ready = true;
+    data.keys.passive = Some(ActionPassiveData {
+        modifier: DeclaredName::new("guard").unwrap(),
+        while_ready: true,
+    });
     let action = Abilities::load(&mut game, "lash_out", &data, LASH_OUT);
     let caster = Abilities::caster(&mut game, action, 0);
     let entity = game.unit_entity(caster);
@@ -65,7 +69,8 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     let shield = |game: &Match| {
         let modifiers = game.get::<Modifiers>(entity).unwrap();
         let held = modifiers.get(id, Some(caster))?;
-        assert!(held.lifetime.held_by(Hold::Passive) && held.lifetime.until().is_none());
+        assert!(held.lifetime.held_by(Hold::Passive));
+        assert!(held.lifetime.until().is_none());
         let clocks = game.get::<ModifierClocks>(entity).unwrap();
         clocks.shield_of(modifiers, id, Some(caster))
     };
@@ -94,9 +99,8 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     // not only as the cooldown ends, though the times kept the change tick they had then.
     game.entity_mut(entity).insert(Unpredicted);
     let now = game.now();
-    game.get_mut::<SlotTimes>(entity)
-        .unwrap()
-        .cool_down(0, now.after(Ticks::new(100)));
+    let mut times = game.get_mut::<SlotTimes>(entity).unwrap();
+    Cooldowns::of(&mut times, None).cool_down(0, None, now.after(Ticks::new(100)));
     game.step();
     assert_eq!(shield(&game), Some(Num::int(100)));
     game.entity_mut(entity).remove::<Unpredicted>();
@@ -126,7 +130,10 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
         Num::int(2),
     ))));
     claws.section = Arc::new(stat_attack());
-    claws.keys.passive_modifier = Some(DeclaredName::new("ward").unwrap());
+    claws.keys.passive = Some(ActionPassiveData {
+        modifier: DeclaredName::new("ward").unwrap(),
+        while_ready: false,
+    });
     let claws = Actions::load(&mut game, PackageIndex::MODE, "claws", &claws, None, 1).unwrap();
     let slots = TimedSlots::new(ActionSlots::new([(claws, SlotKind::new(0), Rank::new(1))]));
     let beast = Spawn::named(&game, "combatant", (0, 0, 0))
@@ -162,8 +169,10 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     }
     let waiting = |name: &str, modifier: &str| {
         let mut data = lash_out();
-        data.keys.passive_modifier = Some(DeclaredName::new(modifier).unwrap());
-        data.keys.passive_while_ready = true;
+        data.keys.passive = Some(ActionPassiveData {
+            modifier: DeclaredName::new(modifier).unwrap(),
+            while_ready: true,
+        });
         (name.to_owned(), data)
     };
     let [first, second] = [waiting("lash_out", "guard"), waiting("bulwark", "ward")]
@@ -184,25 +193,30 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
         let modifiers = game.get::<Modifiers>(entity).unwrap();
         modifiers.get(id, Some(caster)).is_some()
     };
-    assert!(held(&game, guard) && held(&game, ward));
+    assert!(held(&game, guard));
+    assert!(held(&game, ward));
     let now = game.now();
     {
         let mut times = game.get_mut::<SlotTimes>(entity).unwrap();
-        times.cool_down(0, now.after(Ticks::new(10)));
-        times.cool_down(1, now.after(Ticks::new(50)));
+        let mut cooldowns = Cooldowns::of(&mut times, None);
+        cooldowns.cool_down(0, None, now.after(Ticks::new(10)));
+        cooldowns.cool_down(1, None, now.after(Ticks::new(50)));
     }
     game.step();
-    assert!(!held(&game, guard) && !held(&game, ward));
+    assert!(!held(&game, guard));
+    assert!(!held(&game, ward));
     while game.now() < now.after(Ticks::new(10)) {
         game.step();
     }
     game.step();
-    assert!(held(&game, guard) && !held(&game, ward));
+    assert!(held(&game, guard));
+    assert!(!held(&game, ward));
     while game.now() < now.after(Ticks::new(50)) {
         game.step();
     }
     game.step();
-    assert!(held(&game, guard) && held(&game, ward));
+    assert!(held(&game, guard));
+    assert!(held(&game, ward));
 }
 
 #[test]
@@ -571,11 +585,12 @@ fn an_xp_effect_to_a_source_that_despawned_fails_its_hit() {
     // the enemy 4 m out takes no damage.
     let (mut game, valor) = with_valor(&[Capability::Projectiles]);
     let bolt = Units::load_type(&mut game, TypeScope::Mode, "bolt", &UnitTypeCore::default());
-    let flight = ProjectileData {
-        width: half_meters(1),
+    let ranged = StraightData {
         range: Some(Num::int(6)),
-        ..ProjectileData::flying(Num::int(15))
+        ..StraightData::default()
     };
+    let flight = ProjectileData::flying_as(Num::int(15), ProjectileFlightData::Line(ranged))
+        .wide(half_meters(1));
     Projectiles::load_type(&mut game, bolt, &flight);
     let data = ActionData {
         keys: ActionKeys {
@@ -669,7 +684,14 @@ fn on_interval(ctx, m) { throw "interval"; }
     let target = game.unit_entity(victim);
     game.resource_scope(|world, index: Mut<'_, EntityIndex>| {
         let mut attackers = world.get_mut::<RecentAttackers>(target).unwrap();
-        attackers.record(assister, Tick::new(0), &index);
+        attackers.record(
+            RecentAttack {
+                source: assister,
+                tick: Tick::new(0),
+            },
+            &index,
+            None,
+        );
     });
     game.step();
     assert_eq!(Stats::health(&game, victim), 0);
@@ -715,7 +737,10 @@ fn an_interval_runs_nothing_while_its_carrier_is_dead_and_comes_back_by_its_poli
         };
         let mut game = abilities_match_with_modifiers(log, &[("pulse", pulse)]);
         let mut data = lash_out();
-        data.keys.passive_modifier = Some(DeclaredName::new("pulse").unwrap());
+        data.keys.passive = Some(ActionPassiveData {
+            modifier: DeclaredName::new("pulse").unwrap(),
+            while_ready: false,
+        });
         let action = Abilities::load(&mut game, "lash_out", &data, LASH_OUT);
         let caster = Abilities::caster(&mut game, action, 1);
         let entity = game.unit_entity(caster);

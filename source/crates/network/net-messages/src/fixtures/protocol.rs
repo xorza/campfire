@@ -16,11 +16,13 @@ pub struct StringMessage(pub String);
 pub struct ClientMessage(pub String);
 
 /// A numbered message that names the channel it was sent on, so a receiver checks each channel's
-/// guarantee.
-#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Copy, Reflect)]
+/// guarantee, with as many bytes of padding as its sender gives it, so one may pass a packet's
+/// budget and go in fragments.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq, Clone, Reflect)]
 pub struct SeqMessage {
     pub channel: u8,
     pub seq: u32,
+    pub padding: Vec<u8>,
 }
 
 /// A message that names an entity, which each side maps as its side of the link does.

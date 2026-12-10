@@ -20,9 +20,9 @@ use campfire_orders::OrdersDirective;
 use campfire_package::{ModePackages, StoreError};
 use campfire_package_disk::{PackageDir, PackageStore};
 use campfire_projectiles::Projectile;
-use campfire_protocol::internals::TestKey;
+use campfire_protocol::internals::{JournalRecords, TestKey};
 use campfire_protocol::{
-    Applied, InputRules, JournalFrames, JournalShape, LeaveReason, Outcome, PlayerSlotChange,
+    InputRules, JournalFrames, JournalShape, LeaveReason, Outcome, PlayerSlotChange,
     PlayerSlotChangeKind, PlayerSlotPlan, RecordSink, SeedError, ServerInput, ServerSeed,
     ServerSeeds, SessionLog, SessionResult, SessionTerms, SnapshotFingerprint, Taken,
 };
@@ -51,18 +51,18 @@ struct Sent {
     stamp: u64,
     x: i64,
     z: i64,
-    applied: Applied,
+    applied: Tick,
 }
 
 /// At a quarter meter a tick, straight lines take exactly 4 ticks a meter.
-const ORDERS: [Sent; 3] = [
+const ORDERS: [Sent; 2] = [
     // Toward (0, 5), from the spawn at (0, −2): 5.5 m in ticks 0 to 21.
     Sent {
         arrives: 0,
         stamp: 0,
         x: 0,
         z: 5,
-        applied: Applied::At(Tick::new(0)),
+        applied: Tick::new(0),
     },
     // Stamped 2 ticks ahead; from (0, 3.5), 2.5 m to (−2, 5): ticks 22 to 31.
     Sent {
@@ -70,15 +70,7 @@ const ORDERS: [Sent; 3] = [
         stamp: 22,
         x: -2,
         z: 5,
-        applied: Applied::At(Tick::new(22)),
-    },
-    // 4 ticks ahead of its tick, past the max lead of 3: logged, never applied.
-    Sent {
-        arrives: 30,
-        stamp: 34,
-        x: 9,
-        z: 9,
-        applied: Applied::Early,
+        applied: Tick::new(22),
     },
 ];
 
@@ -244,7 +236,7 @@ fn a_matchs_journal_publishes_the_log_its_twin_of_no_journal_holds() {
     let file = test_dir.read(&path);
     let mut published = Vec::new();
     let mut walk = |visit: &mut dyn FnMut(&[u8])| {
-        for record in JournalFrames::new(&file).unwrap() {
+        for record in JournalRecords::read(&file).unwrap().records() {
             visit(record);
         }
         Ok(())
@@ -253,8 +245,8 @@ fn a_matchs_journal_publishes_the_log_its_twin_of_no_journal_holds() {
     SessionLog::publish(&shape, &mut walk, &session().seed(1), &mut published).unwrap();
     assert_eq!(published, encoded(twin.game().session().log()));
     // The log its journal rebuilds forgets the same past, and stands where its twin does.
-    let rebuilt =
-        SessionLog::from_journal(JournalFrames::new(&file).unwrap(), Version::ENGINE).unwrap();
+    let records = JournalRecords::read(&file).unwrap();
+    let rebuilt = SessionLog::from_journal(records.records(), Version::ENGINE).unwrap();
     let whole = twin.game().session().log();
     assert_eq!(rebuilt.next_tick(), whole.next_tick());
     assert_eq!(rebuilt.result(), whole.result());
@@ -385,7 +377,7 @@ fn run_and_replay_agree_on_every_tick() {
 
     // Without the second order the hashes agree until it would apply, at tick 22, and differ
     // from then on: the hash sees the hero move.
-    let without = run(&[&ORDERS[0], &ORDERS[2]], TICKS).trail;
+    let without = run(&[&ORDERS[0]], TICKS).trail;
     let (live, without) = (live.totals(), without.totals());
     let first_difference = live.iter().zip(without).position(|(a, b)| a != b);
     assert_eq!(first_difference, Some(22));
@@ -430,7 +422,7 @@ fn bot_and_returning_player(fixed: &mut FixedMatch, tick: u64) {
         // (0, 5), and the bot's 3 m along x from (0, 2) to (3, 2) in ticks 0 to 11.
         0 => {
             let payload = move_order(fixed, 0, 0, 5);
-            fixed.send(0, Tick::new(0), &payload);
+            let _ = fixed.send(0, Tick::new(0), &payload);
             let payload = move_order(fixed, 1, 3, 2);
             let order = ServerInput::Bot {
                 player_slot: PlayerSlot::new(1),
@@ -460,7 +452,7 @@ fn bot_and_returning_player(fixed: &mut FixedMatch, tick: u64) {
         20 => {
             fixed.join(0).unwrap();
             let payload = move_order(fixed, 0, -2, 5);
-            fixed.send(0, Tick::new(22), &payload);
+            let _ = fixed.send(0, Tick::new(22), &payload);
         }
         _ => {}
     }
@@ -562,11 +554,11 @@ fn a_log_with_a_bot_and_a_player_who_leaves_and_returns_replays_to_the_same_hash
 }
 
 #[test]
-fn a_3v3_log_with_learn_orders_verifies_from_the_store() {
-    // The scripted 3v3 to tick 1900, Rime's learn, the last of its learn orders, checkpointed
-    // before tick 40, and again to tick 40 without the checkpoint, with the draws each opens in
-    // ticks 39 and 40.
-    let moba = Moba3v3::load();
+fn a_3v3_log_with_learn_orders_verifies_with_its_checkpoint() {
+    // The showcase's 3v3, whose heroes spawn in tick 19 and learn in ticks 21 to 26, through
+    // tick 60, checkpointed before tick 40, and again to tick 40 without the checkpoint, with
+    // the draws each opens in ticks 39 and 40.
+    let moba = Moba3v3::showcase();
     let mut snapshot = Vec::new();
     let play = |checkpoint: bool, last: u64, snapshot: &mut Vec<u8>| {
         let mut fixed = moba.start();
@@ -585,10 +577,9 @@ fn a_3v3_log_with_learn_orders_verifies_from_the_store() {
         fixed.end();
         (fixed, trail, draws)
     };
-    let (fixed, live, draws) = play(true, 1900, &mut snapshot);
+    let (fixed, live, draws) = play(true, 60, &mut snapshot);
     let decoded = SessionLog::decode(&encoded(fixed.game().session().log())).unwrap();
-    let named = from_store(&decoded);
-    let mut replay = Replay::of(decoded, &named).unwrap();
+    let mut replay = Replay::of(decoded, moba.packages()).unwrap();
     let record = replay
         .game()
         .session()
@@ -609,16 +600,34 @@ fn a_3v3_log_with_learn_orders_verifies_from_the_store() {
     assert_eq!(live.totals()[..=40], *unbroken.totals());
     assert_eq!(draws[0], unbroken_draws[0]);
     assert_ne!(draws[1], unbroken_draws[1]);
-    // The replay learned what the match did: Cinder's and Veil's first basic ability, and Rime's
-    // second.
+    // The replay learned what the match did: each hero its ultimate, its fourth slot, and five
+    // ranks of its three basics, six ranks in all.
     let world = replay.game();
     let units = MatchUnits::of(world);
-    let ranks = [(0, 0), (5, 0), (4, 1)].map(|(slot, action)| {
-        let entity = world.entity_of(units.hero(slot)).unwrap();
+    let ranks = [0, 1, 2, 3, 4, 5].map(|player_slot| {
+        let entity = world.entity_of(units.hero(player_slot)).unwrap();
         let slots = world.get::<ActionSlots>(entity).unwrap();
-        Rank::count(slots.slot(action).unwrap().rank)
+        let rank = |slot| Rank::count(slots.slot(slot).unwrap().rank);
+        [rank(3), (0..=3).map(rank).sum()]
     });
-    assert_eq!(ranks, [1, 1, 1]);
+    assert_eq!(ranks, [[1, 6]; 6]);
+}
+
+#[test]
+fn a_3v3_logs_packages_are_found_in_the_store_by_its_terms() {
+    // The 3v3, a mode of packages it depends on: the store gives the packages its log's terms
+    // name, as the verifier's binary finds them, and a replay of them starts.
+    let moba = Moba3v3::load();
+    let mut fixed = moba.start();
+    fixed.end();
+    let decoded = SessionLog::decode(&encoded(fixed.game().session().log())).unwrap();
+    let named = from_store(&decoded);
+    assert_eq!(
+        named.manifest().header.name,
+        moba.packages().manifest().header.name
+    );
+    assert!(!decoded.header().terms.dependencies.is_empty());
+    assert!(Replay::of(decoded, &named).is_ok());
 }
 
 /// The hero walks 1 m along x from its spawn, (0, −2), into the reach of the east tower.
@@ -627,7 +636,7 @@ const INTO_REACH: Sent = Sent {
     stamp: 0,
     x: 1,
     z: -2,
-    applied: Applied::At(Tick::new(0)),
+    applied: Tick::new(0),
 };
 
 /// What a tick left: the attack target of the towers, units 0 and 1, and of the creeps, 3 to 6;

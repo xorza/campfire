@@ -1,12 +1,11 @@
 use bevy_app::App;
-use bevy_ecs::archetype::Archetype;
-use bevy_ecs::prelude::*;
 use bevy_ecs::query::ArchetypeFilter;
 use campfire_net_replication::ComponentTypeId;
 use campfire_net_replication::HistoryComponent;
 
+use crate::archetype_set::RuleFilter;
 use crate::frame_interpolation_history::FrameInterpolationHistory;
-use crate::frame_registry::{self, FrameRegistry};
+use crate::frame_registry::{self, FrameRegistry, RegisteredFrameRule};
 use crate::frame_rule::FrameRule;
 use crate::frame_systems::{install_frame_history, install_visual_write};
 
@@ -39,7 +38,7 @@ impl AppFrameInterpolationExt for App {
             "{} is shown through itself, which keeps the simulated value",
             core::any::type_name::<C>()
         );
-        QueryState::<&Archetype, F>::new(self.world_mut());
+        let filter = RuleFilter::of::<F>(self.world_mut());
         let live = self.world_mut().register_component::<C>();
         let history = self
             .world_mut()
@@ -48,22 +47,19 @@ impl AppFrameInterpolationExt for App {
         registry.record_visual::<C, V>(history);
         registry.defer(move |app: &mut Self| {
             let mut registry = app.world_mut().resource_mut::<FrameRegistry>();
-            let source = registry.source(&ComponentTypeId::of::<C>()).cloned();
+            let source = registry.source(&ComponentTypeId::of::<C>());
+            let source = source.map(|source| (source.component_id, source.samples::<C>()));
             let installs_history = registry.install_history_once::<C>();
+            let id = registry.insert_rule(RegisteredFrameRule {
+                component: ComponentTypeId::of::<C>(),
+                live_component_id: live,
+                priority: rule.priority,
+                writes: rule.map.is_some(),
+                filter,
+            });
             if installs_history {
                 install_frame_history::<C>(app);
             }
-            let writes = rule.map.is_some();
-            let id =
-                app.world_mut()
-                    .resource_scope(|world, mut registry: Mut<'_, FrameRegistry>| {
-                        registry.insert_rule::<C, F>(
-                            world.components(),
-                            live,
-                            rule.priority,
-                            writes,
-                        )
-                    });
             if let Some(map) = rule.map {
                 install_visual_write::<C, V>(app, id, map, source);
             }

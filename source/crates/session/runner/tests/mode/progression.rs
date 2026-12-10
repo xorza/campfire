@@ -119,7 +119,7 @@ fn on_level_up(ctx, unit, track, level) {
 }
 "#;
     let mut game = picking_match(leveler, ScriptLimits::ROOMY);
-    let hero = Mode::pick(&mut game, 0, "hero-x");
+    let hero = Mode::pick(&mut game, 0, "hero", "hero-x");
     // Each track holds its level, and the `level` track's raises the unit's, which stats owns.
     // A point comes with each level of the `level` track, the first at the spawn, and none with
     // valor's.

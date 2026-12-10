@@ -1,5 +1,4 @@
-use campfire_math::Num;
-use campfire_values::Distance;
+use campfire_math::{Distance, Num};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 

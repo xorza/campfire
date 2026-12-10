@@ -1,5 +1,5 @@
 use bevy_ecs::resource::Resource;
-use campfire_capabilities::{Directive, NamedRefs, Order, OrderPayloads, ThinkOrder};
+use campfire_capabilities::{Directive, NamedRefs, Order, ThinkOrder};
 use campfire_common::{PlayerSlot, Tick};
 use campfire_math::{Num, Vec3};
 use campfire_names::Filter;
@@ -11,13 +11,17 @@ use campfire_units::{GroundPoint, Ids, RefMap};
 use campfire_values::{ItemId, PerkId, UnitType};
 use campfire_vision::TeamSight;
 
+use crate::bot_script::bot_buffers::{BotBuffers, OrderScratch};
 use crate::bot_script::bot_names::BotNames;
-use crate::bot_script::error::{BotScriptError, OrderUnsent, ThinkError};
+use crate::bot_script::bot_sink::BotSink;
+use crate::bot_script::error::{BotScriptError, OrderUnsent};
 use crate::bot_view::{BotView, UnitRole};
 use crate::loaded::{ActionName, Loaded, LoadedPlace};
 use crate::order_script::{OrderScript, ScriptedInput, ScriptedUnits};
 
+pub(crate) mod bot_buffers;
 pub(crate) mod bot_names;
+pub(crate) mod bot_sink;
 pub(crate) mod error;
 
 /// A script a bot plays for its player, each name it holds resolved in the match's books and map:
@@ -44,54 +48,6 @@ pub struct BotOrder {
     /// The slot it names, when it names one, which each commanded unit finds among its own.
     slot: Option<ActionName>,
     pub named: Directive<NamedRefs>,
-}
-
-/// Where a bot's step sends what its script has due: each payload, a mode input's or an order's,
-/// as its player's client writes it, and each order that goes unsent.
-pub trait BotSink {
-    /// Takes `payload`, an input of the bot of `player_slot`.
-    fn send(&mut self, player_slot: PlayerSlot, payload: &[u8]);
-
-    /// The most bytes an input's payload may hold, as the session's terms give it.
-    fn max_payload_len(&self) -> u32;
-
-    /// Hears that the order of `directive`, as its script names it, of the bot of `player_slot`
-    /// goes unsent to all of its units or to some, as `cause` says.
-    fn unsent(
-        &mut self,
-        player_slot: PlayerSlot,
-        directive: &Directive<NamedRefs>,
-        cause: OrderUnsent,
-    );
-
-    /// Hears that a think of the bot of `player_slot` gave no orders, as `error` says.
-    fn failed(&mut self, player_slot: PlayerSlot, error: ThinkError);
-}
-
-/// The buffers of a bot's step, kept so that no input allocates: a mode input's payload and the
-/// body of the command in it, an order's payloads, the orders of a due one, and what a think
-/// reads of its units.
-#[derive(Debug, Default)]
-pub struct BotBuffers {
-    payload: Vec<u8>,
-    body: Vec<u8>,
-    order_payloads: OrderPayloads,
-    orders: Vec<Order>,
-    scratch: OrderScratch,
-    /// The units the thinking bot's player slot owns, which its facts read.
-    pub(crate) owned: Vec<StableId>,
-    /// The orders a think gave.
-    pub(crate) given: Vec<ThinkOrder>,
-}
-
-/// The buffers of the orders a due one gives: its units, each with the place of its slot, and
-/// those of an attack that may attack its target and those that attack-move to it.
-#[derive(Debug, Default)]
-pub struct OrderScratch {
-    units: Vec<StableId>,
-    slotted: Vec<(u8, StableId)>,
-    attacking: Vec<StableId>,
-    moving: Vec<StableId>,
 }
 
 /// The units of its player a bot's order commands.

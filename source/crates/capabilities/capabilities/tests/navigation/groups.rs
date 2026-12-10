@@ -105,7 +105,8 @@ fn a_party_searches_once_and_each_member_takes_the_route_from_the_last_waypoint_
             "{own}"
         );
         let route = game.part::<Route>(member);
-        assert!(route.is_reached() && route.asked().is_none());
+        assert!(route.is_reached());
+        assert!(route.asked().is_none());
     }
 
     // A move into the box of (1, 1), (2, 1) and (9, 5), center (5, 3): every goal is (8, 1),
@@ -239,7 +240,8 @@ fn a_member_that_sees_no_waypoint_plans_its_own_route() {
     );
     let own = Navigation::ahead(&game, hidden);
     assert_eq!(own.last(), Some(&halves(15, 6)));
-    assert!(game.part::<Route>(hidden).is_reached() && !own.contains(&first));
+    assert!(game.part::<Route>(hidden).is_reached());
+    assert!(!own.contains(&first));
 }
 
 #[test]
@@ -281,14 +283,17 @@ fn a_party_plans_once_for_each_layer_it_moves_on() {
 
 #[test]
 fn a_party_whose_tests_pass_the_ticks_limit_finishes_in_the_next_tick() {
-    // Thirty walkers of no body at (2.5, 3.5), all to (8.5, 3.5), over 1 m cells from (0, 0) to
+    // Twelve walkers of no body at (2.5, 3.5), all to (8.5, 3.5), over 1 m cells from (0, 0) to
     // (10, 6), whose 60 cells limit a tick's work, and a post on cell (5, 3), on the line between.
-    // A line test with no wall costs 1. The search costs 15: the test that the goal is clear, the
-    // line to it, which the post blocks, the 8 cells it expands, and the smoothing's 5 tests. Its
-    // route goes round the post by one waypoint, and each member's tests are the lines of its two
-    // legs, 2. Before member m, the work is 15 + 2m, which meets the limit at m = 23. So members 0
-    // to 22 take their routes, and 23 to 29 wait for the next tick, which searches once more, for
-    // their own party.
+    // A line test with no wall costs 1, and what it searches of the static index: the post, its
+    // one body, passed over in place of its rows, 1, and tested where it lies within the line's
+    // columns, 1 more. The search costs 15 but for the index: the test that the goal is clear,
+    // the line to it, which the post blocks, the 8 cells it expands, and the smoothing's 5 tests;
+    // and 12 of the index: the goal's test 1, the line's 2, and the smoothing's 2, 2, 2, 2 and,
+    // for the leg past the post, 1: 27. Its route goes round the post by one waypoint, and each
+    // member tests two lines, each at 1 and the index's 2: 6. Before member m, the work is
+    // 27 + 6m, which meets the limit at m = 6. So members 0 to 5 take their routes, and 6 to 11
+    // wait for the next tick, which searches once more, for their own party.
     let mut game = walk_match();
     Navigation::load_open_pathing(
         &mut game,
@@ -306,7 +311,7 @@ fn a_party_whose_tests_pass_the_ticks_limit_finishes_in_the_next_tick() {
         .place(&mut game);
     let goal = halves(17, 7);
     let party = ordered(goal);
-    let members: Vec<StableId> = (0..30)
+    let members: Vec<StableId> = (0..12)
         .map(|_| member(&mut game, halves(5, 7), goal, party))
         .collect();
     let waiting = |game: &Match| -> Vec<usize> {
@@ -315,7 +320,7 @@ fn a_party_whose_tests_pass_the_ticks_limit_finishes_in_the_next_tick() {
             .collect()
     };
     game.step();
-    assert_eq!(waiting(&game), (23..30).collect::<Vec<_>>());
+    assert_eq!(waiting(&game), (6..12).collect::<Vec<_>>());
     assert_eq!(route_searches(&game), 1);
     game.step();
     assert!(waiting(&game).is_empty());

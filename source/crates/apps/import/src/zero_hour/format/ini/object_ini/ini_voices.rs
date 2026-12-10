@@ -38,7 +38,6 @@ impl IniVoices {
 
     /// The event a line names, none for `NONE`.
     fn event(at: &IniLine<'_>) -> Result<Option<String>, IniError> {
-        let name = at.value()?;
-        Ok((!name.eq_ignore_ascii_case("none")).then(|| name.to_owned()))
+        Ok(at.named()?.map(str::to_owned))
     }
 }

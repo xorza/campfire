@@ -3,8 +3,9 @@ use std::marker::PhantomData;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
+use campfire_declarations::KindSpawn;
 use campfire_players::Player;
-use campfire_script::{Audience, StateSchema, StateValue};
+use campfire_script::{Audience, StateValue};
 use campfire_sim::SimComponent;
 use campfire_states::{NotSent, Replication, Sending, SentOnChange};
 use campfire_units::{AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, StateAudience};
@@ -83,10 +84,15 @@ impl<S: PlayerAudience> PlayerState<S> {
         self.values[at] = value;
     }
 
-    /// The fields of its class that `schema` declares, each at its first value, in the order of
-    /// their names.
-    pub(crate) fn initial(schema: &StateSchema) -> Self {
-        Self::new(schema.initial_in(S::AUDIENCE).cloned().collect())
+    /// The state a player's entity spawns with: the fields of its class that the mode's schema
+    /// declares for players, each at its first value, in the order of their names.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "a part's start gives none for a spawn that holds none, and every one holds this"
+    )]
+    pub(crate) fn spawned(at: &KindSpawn<'_, Player>) -> Option<Self> {
+        let schema = &at.world().resource::<MatchMode>().schema.players;
+        Some(Self::new(schema.initial_in(S::AUDIENCE).cloned().collect()))
     }
 }
 

@@ -153,6 +153,11 @@ impl PathingGrid {
         self.grid.cell()
     }
 
+    /// How many cells it holds.
+    pub(crate) const fn cells(&self) -> usize {
+        self.grid.cells()
+    }
+
     /// The cells `walker` may stand in, when it is one of the mode's kinds of walker: for the
     /// walker of a unit that may not walk.
     pub(crate) fn serving(&self, walker: Walker) -> Option<Clearance<'_>> {

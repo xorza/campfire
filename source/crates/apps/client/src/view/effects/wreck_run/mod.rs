@@ -2,6 +2,7 @@ use std::f32::consts::TAU;
 
 use bevy::asset::AssetPath;
 use bevy::ecs::entity::Entity;
+use bevy::ecs::resource::Resource;
 use bevy::gltf::GltfAssetLabel;
 use bevy::math::{Affine3A, EulerRot, Quat, Vec3};
 use bevy::transform::components::Transform;
@@ -17,7 +18,7 @@ use crate::view::view_dice::ViewDice;
 /// gravity, landing on the drawn ground, resting, sinking and gone (02-engine-core.md, Wrecks move
 /// by the client's step); and the client's own random sequence its throws draw from, as nothing of
 /// them is state.
-#[derive(Debug)]
+#[derive(Resource, Debug)]
 pub(crate) struct WreckRun {
     pieces: Vec<WreckPiece>,
     rng: ViewDice,
@@ -46,8 +47,8 @@ pub(crate) struct WreckEnd {
     pub(crate) gone: f32,
 }
 
-/// A piece in the world: its entity, its place, velocity, turn and spin, its age and where it
-/// stands in its life.
+/// A piece in the world: its entity, its place, velocity, turn and spin, where it stood and how
+/// it turned before its last step, its age and where it stands in its life.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WreckPiece {
     pub(crate) entity: Entity,
@@ -55,6 +56,7 @@ pub(crate) struct WreckPiece {
     pub(crate) velocity: Vec3,
     pub(crate) turn: Quat,
     pub(crate) spin: Vec3,
+    before: Transform,
     age: f32,
     stage: PieceStage,
     end: WreckEnd,
@@ -85,11 +87,9 @@ impl WreckRun {
         ground: &impl Fn(f32, f32) -> f32,
         spawn: impl FnMut(&AssetPath<'static>, Transform) -> Entity,
     ) {
-        if lists.is_empty() {
-            return;
+        if let Some(list) = self.rng.pick(lists) {
+            self.throw(list, at, ground, spawn);
         }
-        let at_list = self.rng.below(lists.len());
-        self.throw(&lists[at_list], at, ground, spawn);
     }
 
     /// Throws the pieces of `plays` from a drawing at `at`, over a ground of `ground`'s heights,
@@ -146,16 +146,15 @@ impl WreckRun {
                     self.rng.between(-play.spin, play.spin),
                     self.rng.between(-play.spin, play.spin),
                 );
-                let entity = spawn(
-                    &scene,
-                    Transform::from_translation(start).with_rotation(turn),
-                );
+                let before = Transform::from_translation(start).with_rotation(turn);
+                let entity = spawn(&scene, before);
                 self.pieces.push(WreckPiece {
                     entity,
                     at: start,
                     velocity,
                     turn,
                     spin,
+                    before,
                     age: 0.0,
                     stage: PieceStage::Moving,
                     end: play.end,
@@ -188,8 +187,7 @@ impl WreckRun {
 
     /// One of `scenes`, drawn at random; none of none.
     fn pick(&mut self, scenes: &[AssetPath<'static>]) -> Option<AssetPath<'static>> {
-        let at = (!scenes.is_empty()).then(|| self.rng.below(scenes.len()))?;
-        scenes.get(at).cloned()
+        self.rng.pick(scenes).cloned()
     }
 }
 
@@ -236,6 +234,7 @@ impl WreckPiece {
     /// and debris as it rests, then sinks after its delay and goes after its gone. Whether it
     /// stays.
     pub(crate) fn step(&mut self, step: f32, physics: WreckGround, ground: f32) -> bool {
+        self.before = Transform::from_translation(self.at).with_rotation(self.turn);
         self.age += step;
         if let (PieceStage::Moving | PieceStage::Resting, Some(life)) = (self.stage, self.end.life)
             && self.age >= life
@@ -296,9 +295,13 @@ impl WreckPiece {
         }
     }
 
-    /// Where it stands and how it turns.
-    pub(crate) const fn transform(&self) -> Transform {
-        Transform::from_translation(self.at).with_rotation(self.turn)
+    /// Where it stands and how it turns the share `fraction` of the way from before its last
+    /// step to after it (02-engine-core.md, Particles, wreck pieces and falls are drawn between
+    /// their last two steps).
+    pub(crate) fn transform(&self, fraction: f32) -> Transform {
+        let at = self.before.translation.lerp(self.at, fraction);
+        Transform::from_translation(at)
+            .with_rotation(self.before.rotation.slerp(self.turn, fraction))
     }
 }
 

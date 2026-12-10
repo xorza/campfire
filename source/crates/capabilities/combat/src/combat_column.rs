@@ -3,15 +3,18 @@ use std::ops::Range;
 use bevy_ecs::query::{Has, ROQueryItem};
 use bevy_ecs::world::World;
 use campfire_actions::Targets;
+use campfire_common::Ticks;
 use campfire_declarations::ById;
 use campfire_script::{
-    AnyKeptRows, Checked, ColumnRows, KeptRows, RowFill, RunMove, ScriptList, ScriptValue,
-    ScriptWindow, Unit, ViewColumn,
+    AnyKeptRows, CapabilityRefusal, Checked, ColumnRows, KeptRows, RowFill, RunMove, ScriptList,
+    ScriptValue, ScriptWindow, Unit, ViewColumn,
 };
 use campfire_units::{BodyUnit, Dead, Life, UnitLife};
 use campfire_values::{Team, UnitTags, UnitType};
 use campfire_visibility::DataKind;
 
+use crate::combat_book::CombatBook;
+use crate::error::CombatRefusal;
 use crate::on_death::OnDeath;
 use crate::recent_attack::RecentAttack;
 use crate::recent_attackers::RecentAttackers;
@@ -26,14 +29,15 @@ pub(crate) type RowReads = (
     Option<&'static RecentAttackers>,
 );
 
-/// What combat adds to the script view: the unit types whose units stay when they die, as each
-/// read takes them of the types' book, the types' lives, and the recent attacks on each unit, a
-/// run for each row, in one buffer.
+/// What combat adds to the script view: what each unit type does at its death, the types' lives,
+/// and the recent attacks on each unit, a run for each row, in one buffer.
 #[derive(Debug, Default)]
 pub struct CombatColumn {
     rows: KeptRows<CombatRows>,
-    /// In the order of their ids.
-    staying: Vec<UnitType>,
+    /// The types' book of deaths, which each read shares.
+    deaths: Option<ById<UnitType, OnDeath>>,
+    /// How long the mode remembers a strike, the longest window a script may ask of.
+    attackers_kept: Option<Ticks>,
     /// The types' book of lives, which each read shares, so a client that does not hold a unit's
     /// life knows its body has one.
     lives: Option<ById<UnitType, Life>>,
@@ -57,11 +61,9 @@ impl ViewColumn for CombatColumn {
     }
 
     fn begin(&mut self, world: &World) -> bool {
-        self.staying.clear();
-        let deaths = world.get_resource::<ById<UnitType, OnDeath>>();
-        let types = deaths.into_iter().flat_map(ById::iter);
-        let staying = types.filter(|&(_, &on_death)| on_death == OnDeath::Stay);
-        self.staying.extend(staying.map(|(unit_type, _)| unit_type));
+        self.deaths = world.get_resource::<ById<UnitType, OnDeath>>().cloned();
+        let book = world.get_resource::<CombatBook>();
+        self.attackers_kept = book.and_then(|book| book.attackers_kept);
         self.lives = world.get_resource::<ById<UnitType, Life>>().cloned();
         false
     }
@@ -123,16 +125,25 @@ impl CombatColumn {
     pub(crate) fn stays(unit: &Unit) -> Checked<bool> {
         let unit_type = unit.read(|row| row.unit_type)?;
         let view = unit.view();
-        let stays = view.column(|column: &Self| column.staying.binary_search(&unit_type).is_ok());
+        let stays = view.column(|column: &Self| {
+            let deaths = column.deaths.as_ref();
+            deaths.and_then(|deaths| deaths.get(unit_type)) == Some(&OnDeath::Stay)
+        });
         Ok(stays.unwrap_or(false))
     }
 
     /// `unit.recent_attackers(ms)`: the living units that struck `unit` within the last `ms`
-    /// milliseconds, rounded up to whole ticks, by stable id; none in a view with no combat.
+    /// milliseconds, rounded up to whole ticks, by stable id; none in a view with no combat. A
+    /// window longer than the mode remembers a strike fails, as it would give fewer attackers
+    /// than it names.
     pub(crate) fn recent_attackers(unit: &Unit, ms: ScriptWindow) -> Checked<ScriptList> {
         let view = unit.view();
         let (window, now) = (ms.get(), view.now());
         let row = unit.admit(DataKind::Server)?;
+        let kept = view.column(|column: &Self| column.attackers_kept).flatten();
+        if kept.is_some_and(|kept| window > kept) {
+            return Err(CombatRefusal::WindowPastKept.fail().into());
+        }
         let attackers = view.column(|column: &Self| {
             column
                 .rows

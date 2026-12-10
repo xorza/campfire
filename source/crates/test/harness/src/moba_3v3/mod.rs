@@ -91,13 +91,6 @@ const POSTS: [(i16, i16); 6] = [(-38, -8), (38, -8), (-36, -8), (-38, 8), (-36, 
 /// Where each player's hero stands in the jungle south of the north base as the heroes cast:
 /// each north hero 6 m north of the south hero it faces.
 const ARENA: [(i16, i16); 6] = [(-2, -26), (0, -26), (2, -26), (-2, -20), (0, -20), (2, -20)];
-/// The ticks the heroes farm in, every `FARM_EVERY` ticks from `FARM`, and learn in, every
-/// `LEARN_EVERY` from `LEARN`: never in a farm's tick, as a player sends at most four inputs a
-/// tick.
-const FARM: u64 = 3200;
-const FARM_EVERY: usize = 40;
-const LEARN: u64 = 3220;
-const LEARN_EVERY: usize = 200;
 
 /// The experience that reaches level 6, the ultimate's first: the fifth of the 3v3's
 /// `[tracks.level]`, whose first reaches level 2; and the gold the showcase's heroes start with,
@@ -109,7 +102,7 @@ const SHOWCASE_GOLD: u32 = 2000;
 /// ranks reads the ranks as the tick before left them.
 const SHOWCASE_LEARN: u64 = 21;
 
-/// The orders of the 3v3's scripted players after the pick, to the farm. Players 0 to 2 hold
+/// The orders of the 3v3's scripted players after the pick. Players 0 to 2 hold
 /// Cinder, Gale and Husk, north; 3 to 5 Kensho, Rime and Veil, south. At 20 ticks a second the
 /// heroes spawn in tick 1199 and the first waves meet in tick 2803.
 /// - A skirmish: Husk casts haste; Cinder and Gale fell Rime in the middle as she strikes Gale,
@@ -185,11 +178,6 @@ const fn cast(slot: u8, aim: CastAim) -> Moba3v3 {
 
 impl Moba3v3 {
     pub const PLAYERS: u32 = 6;
-    /// The ticks the match plays: the skirmish, then the farm to its end, in tick 15,199, 1,780
-    /// ticks past the learn of tick 13,420, the first after the last hero reaches level 6, in
-    /// tick 13,284: a margin, as the last hero's farm moves with each change of movement or of
-    /// the seed chain, whose segments the match's length sets.
-    pub const FARM_END: u64 = 15_200;
     /// In the showcase's match, whose heroes spawn in tick 19, at the end of its pick of 1 s: the
     /// tick they shop in, at their fountain, behind their spawn; the tick the first cast is sent
     /// in, as they stand in the arena, each later one `CAST_EVERY` ticks after the one before;
@@ -198,27 +186,6 @@ impl Moba3v3 {
     pub const SHOWCASE: u64 = 327;
     pub const CAST_EVERY: u64 = 40;
     pub const CASTS: u64 = 37;
-
-    /// The script: the skirmish; then the farm, in which the heroes learn each rank their points
-    /// allow.
-    fn script() -> Vec<Scripted<Self>> {
-        let mut script = SKIRMISH.to_vec();
-        for stamp in (FARM..Self::FARM_END).step_by(FARM_EVERY) {
-            script.extend(
-                (0..)
-                    .zip(POSTS)
-                    .map(|(slot, post)| Scripted::new(stamp, slot, farm_at(post))),
-            );
-        }
-        for stamp in (LEARN..Self::FARM_END).step_by(LEARN_EVERY) {
-            for slot in 0..Self::PLAYERS {
-                let ultimate = Self::Learn { slot: ULTIMATE };
-                script.push(Scripted::new(stamp, slot, ultimate));
-                script.push(Scripted::new(stamp, slot, Self::LearnBasic));
-            }
-        }
-        script
-    }
 
     /// The showcase's script, from its heroes at level 6 at their spawn: each learns its
     /// ultimate, then a rank of its basic of fewest ranks a tick, five of them; shops; walks to
@@ -334,7 +301,7 @@ impl Moba3v3 {
     pub fn planned(plan: impl IntoIterator<Item = PlayerSlotPlan>) -> ScriptedMode<Self> {
         let packages = TestMode::Moba3v3.packages();
         let session = FixedSession::planned(packages, plan).rate(TICK_HZ);
-        ScriptedMode::new(session, Self::script())
+        ScriptedMode::new(session, SKIRMISH.to_vec())
     }
 
     /// The showcase's match, a case of its own from its setup: the 3v3 whose pick lasts 1 s and
@@ -414,7 +381,7 @@ impl Plan for Moba3v3 {
             ]);
             match plan {
                 PlayerSlotPlan::Player => {
-                    fixed.send(slot, Tick::new(0), &payload);
+                    let _ = fixed.send(slot, Tick::new(0), &payload);
                 }
                 PlayerSlotPlan::Bot => {
                     let player_slot = PlayerSlot::new(slot);
@@ -505,7 +472,10 @@ fn carried_at(units: MatchUnits<'_>, hero: StableId, item: ItemId) -> u8 {
         .iter()
         .position(|carried| carried.is_some_and(|carried| carried.item == item));
     let at = u8::try_from(at.expect("the hero carries the item")).expect("an inventory slot");
-    slots.first_of(group.kind()) + at
+    slots
+        .first_of(group.kind())
+        .expect("a carrier has its inventory's slots")
+        + at
 }
 
 /// The living creep of `hero`'s enemies, a unit that walks a lane, of least life within

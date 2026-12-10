@@ -43,25 +43,34 @@ fn the_remote_timeline_advances_by_real_time() {
         .spawn((RemoteTimeline::default(), Linked))
         .id();
     assert_eq!(
-        app.world().get::<RemoteTimeline>(e).unwrap().now,
+        app.world()
+            .get::<RemoteTimeline>(e)
+            .unwrap()
+            .current_estimate(),
         TickInstant::ZERO
     );
     app.init_resource::<SeenAtReceive>();
     app.add_systems(
         PreUpdate,
         (|timelines: Query<'_, '_, &RemoteTimeline>, mut seen: ResMut<'_, SeenAtReceive>| {
-            seen.0 = timelines.iter().next().map(|timeline| timeline.now);
+            seen.0 = timelines
+                .iter()
+                .next()
+                .map(RemoteTimeline::current_estimate);
         })
         .in_set(TransportSystems::Receive),
     );
-    app.insert_resource(Rollback(NetTick(0)));
+    app.insert_resource(Rollback::within(NetTick::new(0), NetTick::new(0), 0).unwrap());
     app.update();
     assert_eq!(
-        app.world().get::<RemoteTimeline>(e).unwrap().now,
-        TickInstant::from(NetTick(1))
+        app.world()
+            .get::<RemoteTimeline>(e)
+            .unwrap()
+            .current_estimate(),
+        TickInstant::from(NetTick::new(1))
     );
     assert_eq!(
         app.world().resource::<SeenAtReceive>().0,
-        Some(TickInstant::from(NetTick(1)))
+        Some(TickInstant::from(NetTick::new(1)))
     );
 }

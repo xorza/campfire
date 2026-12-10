@@ -60,6 +60,22 @@ pub struct NodeUpgrade {
 #[serde(transparent)]
 pub struct ModelTop(f32);
 
+impl ClientModel {
+    /// The file of its model.
+    pub(crate) const fn file(&self) -> &PackagePath {
+        let Self {
+            model,
+            scale: _,
+            hide: _,
+            top: _,
+            upgrades: _,
+            rounds: _,
+            bone: _,
+        } = self;
+        model
+    }
+}
+
 impl ModelTop {
     /// `None` unless `height` is finite.
     pub const fn new(height: f32) -> Option<Self> {

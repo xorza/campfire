@@ -1,7 +1,9 @@
+use bevy_app::App;
+use bevy_ecs::system::RunSystemOnce;
+use campfire_net_connection::NetworkTopology;
 use campfire_net_sync::InputDelaySetup;
 
 use super::*;
-use crate::rollback_check_state::RollbackCheckState;
 
 #[test]
 fn the_rollback_depth_keeps_to_the_prediction_limit() {
@@ -20,29 +22,31 @@ fn the_rollback_depth_keeps_to_the_prediction_limit() {
 }
 
 #[test]
-fn a_confirmed_tick_advances_from_the_last_one_processed() {
-    let mut metadata = RollbackCheckState::default();
-    assert!(metadata.has_confirmed_tick_advanced(NetTick(10)));
+fn an_authoritative_topology_runs_no_prediction() {
+    let mut app = App::new();
+    app.init_resource::<NetworkingState>();
+    app.insert_resource(PredictionSetup::default());
+    let client = app.world_mut().spawn_empty().id();
+    let server = app.world_mut().spawn_empty().id();
 
-    metadata.set_last_processed_confirmed_tick(NetTick(10));
-    assert!(!metadata.has_confirmed_tick_advanced(NetTick(10)));
-    assert!(!metadata.has_confirmed_tick_advanced(NetTick(9)));
-    assert!(metadata.has_confirmed_tick_advanced(NetTick(11)));
-}
+    app.world_mut().resource_mut::<NetworkingState>().topology = NetworkTopology::Client(client);
+    assert!(
+        app.world_mut()
+            .run_system_once(PredictionSetup::should_run)
+            .unwrap()
+    );
 
-#[test]
-fn the_last_mutate_tick_of_the_server_can_be_past_the_latest_complete_tick() {
-    use bevy_replicon::client::server_mutate_ticks::ServerMutateTicks;
-    use bevy_replicon::prelude::RepliconTick;
+    app.world_mut().resource_mut::<NetworkingState>().topology = NetworkTopology::Undefined;
+    assert!(
+        !app.world_mut()
+            .run_system_once(PredictionSetup::should_run)
+            .unwrap()
+    );
 
-    let complete_tick = RepliconTick::new(9);
-    let incomplete_tick = RepliconTick::new(10);
-
-    let mut server_mutate_ticks = ServerMutateTicks::default();
-    assert!(server_mutate_ticks.confirm(complete_tick, 1));
-    assert!(!server_mutate_ticks.confirm(incomplete_tick, 2));
-
-    assert_eq!(server_mutate_ticks.last_tick(), incomplete_tick);
-    assert!(server_mutate_ticks.contains(complete_tick));
-    assert!(!server_mutate_ticks.contains(incomplete_tick));
+    app.world_mut().resource_mut::<NetworkingState>().topology = NetworkTopology::Server(server);
+    assert!(
+        !app.world_mut()
+            .run_system_once(PredictionSetup::should_run)
+            .unwrap()
+    );
 }

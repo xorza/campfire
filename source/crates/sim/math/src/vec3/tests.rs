@@ -2,11 +2,7 @@ use campfire_codec::Binary;
 use proptest::prelude::*;
 
 use super::*;
-
-/// The cases of each property a run, of new random inputs each run, as proptest draws by
-/// default: a failure saves its seed under `proptest-regressions/`, which goes into version
-/// control, so every later run tries it first.
-const CASES: u32 = 10_000;
+use crate::cases;
 
 const ONE: i64 = 1 << 24;
 const HALF: i64 = 1 << 23;
@@ -286,7 +282,7 @@ fn vector() -> impl Strategy<Value = Vec3> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(CASES))]
+    #![proptest_config(cases::config())]
 
     #[test]
     fn length_is_the_nearest_root(a in vector()) {
@@ -373,6 +369,18 @@ fn a_triple_converts_each_element_exactly() {
 }
 
 #[test]
+fn an_axis_at_the_widest_has_its_length_and_no_direction() {
+    // The case a property once failed on: `z` of −2⁴⁷ bits, the widest axis a direction is
+    // taken from, exclusive. Its length is 2⁴⁷ bits exactly, and it gives no unit; a bit
+    // inside, the unit is −1 along `z`.
+    let widest = raw(0, 0, -(1 << 47));
+    assert_eq!(widest.checked_length(), Some(n(1 << 47)));
+    assert_eq!(widest.normalized(), None);
+    let inside = raw(0, 0, -(1 << 47) + 1);
+    assert_eq!(inside.normalized(), Some(raw(0, 0, -ONE)));
+}
+
+#[test]
 fn a_unit_component_near_a_half_rounds_by_the_exact_half() {
     // (1, 1) bits: each component is 2²⁴ / √2 = 11 863 283.203 bits, below the half 11 863 283.5,
     // as 4 · 2⁴⁸ = 2⁵⁰ is below 23 726 567² · 2. A unit of 2⁻⁶² at that half, or a unit either
@@ -430,4 +438,10 @@ fn a_place_lies_within_the_bound_up_to_it() {
     }
     // Eight times the bound is the widest offset a direction takes, 2⁴⁷ bits.
     assert_eq!(coordinate::WIDEST, 1 << 47);
+}
+
+#[test]
+#[should_panic(expected = "Vec3::step_toward with a negative step")]
+fn a_negative_step_is_refused_in_every_build() {
+    let _ = Vec3::ZERO.checked_step_toward(Vec3::from((1, 0, 0)), -Num::EPSILON);
 }

@@ -1,9 +1,7 @@
-use std::env;
-use std::env::consts::EXE_SUFFIX;
-use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
-use campfire_console::{FailedScriptCall, Output, PlayerStatus, ScriptFailureCount, SessionPhase};
+use campfire_console::Output;
+use campfire_platform::ExecutableName;
 use campfire_store::InputFile;
 use campfire_store::internals::TestDir;
 use campfire_test_packages::TestMode;
@@ -12,7 +10,11 @@ use rmcp::service::RunningService;
 use rmcp::{ClientHandler, ClientLifecycleMode, ClientServiceExt, RoleClient, ServiceExt};
 use tokio::io;
 
+use crate::fake_games::{self, FakeGame};
 use crate::game_kind::BuildProfile;
+use crate::game_limits::GameLimits;
+use crate::games::Launched;
+use crate::process_exit::ProcessExit;
 
 use super::*;
 
@@ -104,7 +106,7 @@ async fn the_tools_list_in_one_order_with_their_hints_under_both_revisions() {
         "view_camera",
     ];
     for revision in [Revision::Initialize, Revision::Stateless] {
-        let games = Arc::new(Games::new(target(), None));
+        let games = Arc::new(Games::new(target(), None, GameLimits::DEFAULT));
         let client = client(games, revision).await;
         let listed = client.list_all_tools().await.unwrap();
         let listed_names: Vec<&str> = listed.iter().map(|tool| tool.name.as_ref()).collect();
@@ -169,8 +171,8 @@ async fn a_status_of_a_server_under_its_console_and_its_exit_fail_their_calls() 
     let target = target();
     let server = target
         .join("debug")
-        .join(format!("campfire-server{EXE_SUFFIX}"));
-    let games = Arc::new(Games::new(target, None));
+        .join(ExecutableName::of("campfire-server"));
+    let games = Arc::new(Games::new(target, None, GameLimits::DEFAULT));
     let client = client(Arc::clone(&games), Revision::Stateless).await;
     let lane = TestMode::Lane.dir();
     let args: Vec<OsString> = vec![
@@ -221,97 +223,90 @@ async fn a_status_of_a_server_under_its_console_and_its_exit_fail_their_calls() 
     client.cancel().await.unwrap();
 }
 
-/// The arguments by which a test's binary runs one of its own tests, `name`, as a game the
-/// server starts, the console's flag after them taken as filters that match no test.
-fn fake_game(name: &str) -> Vec<OsString> {
-    let test = format!("game_tools::tests::{name}");
-    vec![
-        test.into(),
-        "--exact".into(),
-        "--nocapture".into(),
-        "--".into(),
-    ]
-}
-
-/// Whether the test runs as a game a test started, with the console's flag.
-fn runs_as_game() -> bool {
-    env::args().any(|arg| arg == "--console")
-}
-
-#[test]
-fn fake_game_of_other_types() {
-    if runs_as_game() {
-        println!(r#"{{"opening":{{"role":"server","fingerprint":1}}}}"#);
-        std::io::stdin().lock().lines().for_each(drop);
-    }
-}
-
-#[test]
-fn fake_game_that_strays() {
-    if !runs_as_game() {
-        return;
-    }
-    println!("a dependency's print");
-    println!("{}", Json::write(&Output::opening(GameRole::Server)));
-    for line in std::io::stdin().lock().lines() {
-        let request: campfire_console::Request = Json::parse(&line.unwrap()).unwrap();
-        println!("another print, between two replies");
-        let status = SessionStatus {
-            phase: SessionPhase::Running,
-            rate: Some(30),
-            state_hash: None,
-            pace: None,
-            players: vec![PlayerStatus {
-                player_slot: 0,
-                resources: BTreeMap::from([("gold".to_owned(), 7)]),
-            }],
-            script_failures: ScriptFailureCount {
-                count: 1,
-                latest: Some(FailedScriptCall {
-                    tick: 3,
-                    unit: None,
-                    hook: "on_think".to_owned(),
-                    error: "no".to_owned(),
-                }),
-            },
-        };
-        let reply = Reply {
-            id: request.id,
-            tick: Some(41),
-            answer: ConsoleAnswer::Status(status),
-        };
-        println!("{}", Json::write(&Output::Reply(reply)));
-    }
+/// The game `fake`, launched by `games`.
+async fn launch(games: &Games, fake: FakeGame) -> Result<Launched, GameFailure> {
+    games.launch(&fake_games::binary(), &fake.args()).await
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_game_of_other_types_is_refused_and_a_stray_line_is_read_past() {
-    let games = Arc::new(Games::new(target(), None));
-    let exe = env::current_exe().unwrap();
-    let refused = games
-        .launch(&exe, &fake_game("fake_game_of_other_types"))
-        .await;
+async fn a_game_of_other_types_is_refused_and_a_line_that_is_no_reply_is_read_past() {
+    let games = Arc::new(Games::new(target(), None, GameLimits::DEFAULT));
+    let refused = launch(&games, FakeGame::OfOtherTypes).await;
     let Err(GameFailure::Fingerprint { server, .. }) = refused else {
         panic!("{refused:?}");
     };
     assert_eq!(server, Output::fingerprint());
 
+    // A dependency's print and a line of no UTF-8 are read past alike.
     let client = client(Arc::clone(&games), Revision::Initialize).await;
-    games
-        .launch(&exe, &fake_game("fake_game_that_strays"))
-        .await
-        .unwrap();
+    for fake in [FakeGame::Strays, FakeGame::WritesOtherBytes] {
+        launch(&games, fake).await.unwrap();
+        assert_eq!(
+            call(&client, "sim_status", "{}").await,
+            (
+                "after tick 41, running, 30 ticks a second\nplayer slot 0: gold 7\nscript \
+                 failures: 1, the latest at tick 3, on_think: no"
+                    .to_owned(),
+                false
+            ),
+            "{fake:?}"
+        );
+        let (stopped, failed) = call(&client, "game_stop", "{}").await;
+        assert!(!failed && stopped.ends_with("exit code 0"), "{stopped}");
+    }
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_run_sends_its_count_of_ticks_as_it_reads() {
+    let games = Arc::new(Games::new(target(), None, GameLimits::DEFAULT));
+    let client = client(Arc::clone(&games), Revision::Stateless).await;
+    launch(&games, FakeGame::RunsItsCount).await.unwrap();
+    // The game counts from the tick its run starts at: a sum here would pass a `u64`.
     assert_eq!(
-        call(&client, "sim_status", "{}").await,
+        call(
+            &client,
+            "sim_run",
+            r#"{"to":{"ticks":18446744073709551615}}"#
+        )
+        .await,
         (
-            "after tick 41, running, 30 ticks a second\nplayer slot 0: gold 7\nscript failures: \
-             1, the latest at tick 3, on_think: no"
-                .to_owned(),
+            "paused after tick 18446744073709551615: it ran its tick".to_owned(),
             false
         )
     );
     client.cancel().await.unwrap();
     games.stop_all().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_game_that_fails_its_start_names_its_standard_error_and_a_full_table_takes_none() {
+    let one = GameLimits {
+        games: 1,
+        ..GameLimits::DEFAULT
+    };
+    let games = Games::new(target(), None, one);
+    let failed = launch(&games, FakeGame::FailsItsStart).await;
+    let Err(GameFailure::Exited { status, errors }) = failed else {
+        panic!("{failed:?}");
+    };
+    assert_eq!(status, ProcessExit::Code(2));
+    assert_eq!(errors, "error: no such mode");
+
+    // A game that failed took no room; a game that runs takes the one there is.
+    let first = launch(&games, FakeGame::IsSilent).await.unwrap();
+    let full = launch(&games, FakeGame::IsSilent).await.unwrap_err();
+    assert_eq!(
+        full.to_string(),
+        format!(
+            "as many games run as this server holds, [{}]; stop one with game_stop",
+            first.handle
+        )
+    );
+    games.stop(None).await.unwrap();
+    launch(&games, FakeGame::IsSilent).await.unwrap();
+    games.stop_all().await;
+    assert!(matches!(games.get(None), Err(GameFailure::NoGame)));
 }
 
 #[test]
@@ -382,11 +377,11 @@ fn the_projects_mcp_file_names_the_server_its_alias_builds() {
     // The games it starts build in the profiles whose directories it reads.
     assert_eq!(
         GameKind::Client.binary(Path::new("t"), BuildProfile::Fast),
-        Path::new("t/release-dev").join(format!("campfire-client{EXE_SUFFIX}"))
+        Path::new("t/release-dev").join(ExecutableName::of("campfire-client"))
     );
     assert_eq!(
         GameKind::Server.binary(Path::new("t"), BuildProfile::Checked),
-        Path::new("t/debug").join(format!("campfire-server{EXE_SUFFIX}"))
+        Path::new("t/debug").join(ExecutableName::of("campfire-server"))
     );
     assert!(build(BuildProfile::Fast.command()).contains("--profile release-dev"));
     assert!(!build(BuildProfile::Checked.command()).contains("--profile"));

@@ -1,0 +1,334 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU8;
+
+use campfire_client_files::{
+    ButtonLook, EmptyUpgrade, IconRect, Key, PanelButton, PanelCommand, PanelGrid, PanelIcon,
+    PanelPlace, PanelPlaces, PanelUpgrade, PlaceOrder,
+};
+use campfire_common::DeclaredName;
+
+use crate::zero_hour::archive_path::ArchivePath;
+use crate::zero_hour::error::ZeroHourError;
+use crate::zero_hour::format::csf::string_table::StringTable;
+use crate::zero_hour::format::ini::command_button_ini::{ButtonCommand, CommandButton};
+use crate::zero_hour::format::ini::mapped_image_ini::MappedImageIni;
+use crate::zero_hour::install::game_path;
+use crate::zero_hour::loss::dropped::Dropped;
+use crate::zero_hour::loss::loss_log::LossLog;
+use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
+use crate::zero_hour::rules::type_name::TypeName;
+
+/// The buttons of the install's command sets as its producers' panels place them
+/// (02-engine-core.md, A look places its buttons): each producer's places, the places of each
+/// panel its upgrades put in their stead (02-engine-core.md, An upgrade swaps a look's panel), the
+/// face of each action and command a button gives, the first button's, and the action each
+/// producer's own buttons made; what it drops of them it writes to the losses.
+#[derive(Debug, Default)]
+pub(crate) struct PanelButtons {
+    pub(crate) places: BTreeMap<TypeName, Vec<PanelPlace>>,
+    pub(crate) upgraded: BTreeMap<TypeName, Vec<PanelUpgrade>>,
+    pub(crate) actions: BTreeMap<DeclaredName, ButtonFace>,
+    pub(crate) commands: BTreeMap<PanelCommand, ButtonFace>,
+    made: BTreeMap<(TypeName, String), DeclaredName>,
+}
+
+/// What a button shows: its name, for what it loses, its mapped image's name, and its key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ButtonFace {
+    pub(crate) button: String,
+    pub(crate) image: Option<String>,
+    pub(crate) key: Option<Key>,
+}
+
+/// The panel the client draws of the buttons: each action's icon and key, the grid, its commands'
+/// icons and keys, and the atlases its icons draw from, each once, to convert.
+#[derive(Debug, Default)]
+pub(crate) struct PanelImport {
+    pub(crate) actions: BTreeMap<DeclaredName, ButtonLook>,
+    pub(crate) grid: PanelGrid,
+    pub(crate) textures: BTreeSet<ArchivePath>,
+    /// The icons of a veteran, an elite and a heroic unit, as `Drawable` draws `SCVeter1` to
+    /// `SCVeter3`, none when one of them draws from no texture (02-engine-core.md, A level shows
+    /// its icon).
+    pub(crate) level_icons: Vec<PanelIcon>,
+    /// The tiles of the power bar's fill, of power enough, near and short, and its needle, as
+    /// `W3DPowerDraw` draws `PowerPointG`, `PowerPointY`, `PowerPointR` and `PowerBarSlider`, none
+    /// when one of them draws from no texture (02-engine-core.md, The panel shows the power bar).
+    pub(crate) power_icons: Vec<PanelIcon>,
+}
+
+/// The images of a veteran's, an elite's and a heroic unit's icon, `Drawable::s_veterancyImage`.
+const LEVEL_IMAGES: [&str; 3] = ["SCVeter1", "SCVeter2", "SCVeter3"];
+
+/// The images of the power bar's tiles of power enough, near and short, and of its needle.
+const POWER_IMAGES: [&str; 4] = [
+    "PowerPointG",
+    "PowerPointY",
+    "PowerPointR",
+    "PowerBarSlider",
+];
+
+impl PanelButtons {
+    /// The last place the game's control bar draws, as `ControlBar.wnd` lays 14 windows; places
+    /// 15 to 18 are its scripts' (`MAX_COMMANDS_PER_SET`).
+    pub(crate) const PLACES: u8 = 14;
+
+    /// Places at `place` of `producer`'s panel the button `name`, `button`, which made `action`,
+    /// none for a button the import does not convert, as `placed` places it.
+    pub(crate) fn place(
+        &mut self,
+        losses: &mut LossLog,
+        strings: &StringTable,
+        producer: &TypeName,
+        (place, name): (u8, &str),
+        button: &CommandButton,
+        action: Option<DeclaredName>,
+    ) {
+        if let Some(action) = &action {
+            self.made
+                .insert((producer.clone(), name.to_owned()), action.clone());
+        }
+        if let Some(placed) = self.placed(losses, strings, (place, name), button, action) {
+            self.places
+                .entry(producer.clone())
+                .or_default()
+                .push(placed);
+        }
+    }
+
+    /// The place at `place` of a panel an upgrade of `producer` puts in place of its own of the
+    /// button `name`, `button`, as `placed` places it, of the action `producer`'s own panel made
+    /// of the button; an action button its own panel made none of is dropped.
+    pub(crate) fn upgraded_place(
+        &mut self,
+        losses: &mut LossLog,
+        strings: &StringTable,
+        producer: &TypeName,
+        (place, name): (u8, &str),
+        button: &CommandButton,
+    ) -> Option<PanelPlace> {
+        let action = self.made.get(&(producer.clone(), name.to_owned())).cloned();
+        if button.command.makes_action() && action.is_none() {
+            losses.drop(Dropped::of(name, PanelDropCause::UpgradedAction));
+            return None;
+        }
+        self.placed(losses, strings, (place, name), button, action)
+    }
+
+    /// Gives `producer` the panel `places` that its upgrade of the tag `tag`, of the command set
+    /// `set`, puts in place of its own; a panel of no place is dropped, so its own stays.
+    pub(crate) fn upgrade(
+        &mut self,
+        losses: &mut LossLog,
+        producer: &TypeName,
+        (tag, set): (DeclaredName, &str),
+        places: Vec<PanelPlace>,
+    ) {
+        let places =
+            PanelPlaces::try_from(places).expect("a command set gives each place one button");
+        match PanelUpgrade::new(tag, places) {
+            Ok(panel) => self
+                .upgraded
+                .entry(producer.clone())
+                .or_default()
+                .push(panel),
+            Err(EmptyUpgrade) => losses.drop(Dropped::of(set, PanelDropCause::EmptySet)),
+        }
+    }
+
+    /// The button `name`, `button`, which made `action`, at `place` of a panel, its key of its
+    /// label in `strings`, its face kept, the first of its action's or command's; a command of an
+    /// order the engine holds places it; another is dropped, as is a place past the last.
+    fn placed(
+        &mut self,
+        losses: &mut LossLog,
+        strings: &StringTable,
+        (place, name): (u8, &str),
+        button: &CommandButton,
+        action: Option<DeclaredName>,
+    ) -> Option<PanelPlace> {
+        let command = match button.command {
+            ButtonCommand::Sell => Some(PanelCommand::Sell),
+            ButtonCommand::Stop => Some(PanelCommand::Stop),
+            ButtonCommand::AttackMove => Some(PanelCommand::AttackMove),
+            ButtonCommand::SetRallyPoint => Some(PanelCommand::Rally),
+            ButtonCommand::ExitContainer => Some(PanelCommand::Exit),
+            ButtonCommand::Evacuate => Some(PanelCommand::Evacuate),
+            ButtonCommand::UnitBuild
+            | ButtonCommand::DozerConstruct
+            | ButtonCommand::PlayerUpgrade
+            | ButtonCommand::ObjectUpgrade
+            | ButtonCommand::PurchaseScience
+            | ButtonCommand::SpecialPower
+            | ButtonCommand::Other => None,
+        };
+        let placed = match (action, command) {
+            (Some(action), _) => PanelButton::Action(action),
+            (None, Some(command)) => PanelButton::Command(command),
+            // A button of an action the import did not make is counted by its cause already; a
+            // purchase belongs to a player's panel of sciences, never to a unit's.
+            (None, None) if button.command.makes_action() => return None,
+            (None, None) => {
+                losses.drop(Dropped::of(name, PanelDropCause::Command));
+                return None;
+            }
+        };
+        let place = NonZeroU8::new(place).filter(|place| place.get() <= Self::PLACES);
+        let Some(place) = place else {
+            losses.drop(Dropped::of(name, PanelDropCause::Place));
+            return None;
+        };
+        let face = || ButtonFace {
+            button: name.to_owned(),
+            image: button.image.clone(),
+            key: Self::key(strings, button),
+        };
+        match &placed {
+            PanelButton::Action(action) => {
+                self.actions.entry(action.clone()).or_insert_with(face);
+            }
+            PanelButton::Command(command) => {
+                self.commands.entry(*command).or_insert_with(face);
+            }
+        }
+        Some(PanelPlace {
+            place,
+            button: placed,
+        })
+    }
+
+    /// The key of `button`'s label in `strings`: the character after its first `&`, a letter or a
+    /// digit, as `HotKeyManager::searchHotKey` finds it; none for a label of no mark.
+    fn key(strings: &StringTable, button: &CommandButton) -> Option<Key> {
+        let text = strings.get(button.label.as_deref()?)?;
+        let marked = text.chars().skip_while(|&char| char != '&').nth(1)?;
+        let mut cap = [0; 4];
+        let cap = marked.to_ascii_uppercase().encode_utf8(&mut cap);
+        Key::ALL.iter().copied().find(|key| key.label() == cap)
+    }
+}
+
+impl PanelImport {
+    /// The panel of `buttons`, each image of `images` an icon of its texture, which `texture`
+    /// finds in the archives; a button of no image, of a turned one, of no texture or of no key
+    /// written to `losses`, its icon or its key left out, as each level's image is. Its grid is
+    /// the game's, 7 columns of 2, its places down each column, as `ControlBar.wnd` lays them.
+    pub(crate) fn of(
+        buttons: &PanelButtons,
+        images: &MappedImageIni,
+        texture: impl Fn(&str) -> Option<ArchivePath>,
+        losses: &mut LossLog,
+    ) -> Result<Self, ZeroHourError> {
+        let mut panel = Self {
+            grid: PanelGrid {
+                columns: NonZeroU8::new(7).expect("7 columns"),
+                rows: NonZeroU8::new(2).expect("2 rows"),
+                order: PlaceOrder::Columns,
+                commands: BTreeMap::new(),
+            },
+            ..Self::default()
+        };
+        let found = |name: Option<&str>| Self::found(images, &texture, name);
+        panel.level_icons = panel.icons_of(&LEVEL_IMAGES, found, losses)?;
+        panel.power_icons = panel.icons_of(&POWER_IMAGES, found, losses)?;
+        let mut look = |face: &ButtonFace| -> Result<ButtonLook, ZeroHourError> {
+            if face.key.is_none() {
+                losses.drop(Dropped::of(&face.button, PanelDropCause::NoKey));
+            }
+            let icon = panel.icon(found(face.image.as_deref()), &face.button, losses)?;
+            Ok(ButtonLook {
+                icon,
+                key: face.key,
+            })
+        };
+        let mut actions = BTreeMap::new();
+        for (action, face) in &buttons.actions {
+            actions.insert(action.clone(), look(face)?);
+        }
+        let mut commands = BTreeMap::new();
+        for (&command, face) in &buttons.commands {
+            commands.insert(command, look(face)?);
+        }
+        panel.actions = actions;
+        panel.grid.commands = commands;
+        Ok(panel)
+    }
+
+    /// The icons of each image of `names` as `found` finds them, their textures kept; none when
+    /// one of them draws from no texture, each such written to `losses`.
+    fn icons_of(
+        &mut self,
+        names: &[&str],
+        found: impl Fn(Option<&str>) -> Result<(ArchivePath, IconRect), PanelDropCause>,
+        losses: &mut LossLog,
+    ) -> Result<Vec<PanelIcon>, ZeroHourError> {
+        let mut icons = Vec::with_capacity(names.len());
+        for &name in names {
+            match found(Some(name)) {
+                Ok(found) => icons.push(found),
+                Err(cause) => losses.drop(Dropped::of(name, cause)),
+            }
+        }
+        if icons.len() < names.len() {
+            return Ok(Vec::new());
+        }
+        icons
+            .into_iter()
+            .map(|(path, rect)| {
+                let texture = game_path::texture(&path)?;
+                self.textures.insert(path);
+                Ok(PanelIcon { texture, rect })
+            })
+            .collect()
+    }
+
+    /// The icon of `found`, the image of an item named `item`, its texture among those the panel
+    /// writes; none, written to `losses`, for an image the panel does not draw.
+    pub(crate) fn icon(
+        &mut self,
+        found: Result<(ArchivePath, IconRect), PanelDropCause>,
+        item: &str,
+        losses: &mut LossLog,
+    ) -> Result<Option<PanelIcon>, ZeroHourError> {
+        match found {
+            Ok((path, rect)) => {
+                let texture = game_path::texture(&path)?;
+                self.textures.insert(path);
+                Ok(Some(PanelIcon { texture, rect }))
+            }
+            Err(cause) => {
+                losses.drop(Dropped::of(item, cause));
+                Ok(None)
+            }
+        }
+    }
+
+    /// The texture and the rectangle of the image `name` of `images`, its texture as `texture`
+    /// finds it in the archives; a cause for no image, a turned one, or one of no texture.
+    pub(crate) fn found(
+        images: &MappedImageIni,
+        texture: impl Fn(&str) -> Option<ArchivePath>,
+        name: Option<&str>,
+    ) -> Result<(ArchivePath, IconRect), PanelDropCause> {
+        let image = name.and_then(|name| images.get(name));
+        match image {
+            None => Err(PanelDropCause::NoImage),
+            Some(image) if image.rotated => Err(PanelDropCause::Rotated),
+            Some(image) => match (texture(&image.texture), Self::rect(image.coords)) {
+                (None, _) => Err(PanelDropCause::NoTexture),
+                (Some(_), None) => Err(PanelDropCause::NoImage),
+                (Some(path), Some(rect)) => Ok((path, rect)),
+            },
+        }
+    }
+
+    /// The rectangle of an image's `Coords`, its left, top, right and bottom; none of no pixel or
+    /// past what a rectangle holds.
+    fn rect([left, top, right, bottom]: [i32; 4]) -> Option<IconRect> {
+        let edge = |edge: i32| u16::try_from(edge).ok();
+        IconRect::new(edge(left)?, edge(top)?, edge(right)?, edge(bottom)?)
+    }
+}
+
+#[cfg(test)]
+mod tests;

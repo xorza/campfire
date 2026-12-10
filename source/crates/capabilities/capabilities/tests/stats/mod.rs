@@ -229,11 +229,6 @@ fn a_units_stats_follow_its_type_and_level_within_their_limits() {
     }
 }
 
-/// The declared name `text`.
-fn name(text: &str) -> DeclaredName {
-    DeclaredName::new(text).unwrap()
-}
-
 /// An application from `source` of modifier `id`, changing `stat` by `value` a stack with `op`,
 /// refreshed or stacked as `reapply` says.
 fn share(id: u16, source: Option<StableId>, value: Num, reapply: Reapply) -> Application {
@@ -457,17 +452,15 @@ fn a_hurt_type_holds_its_modifier_at_its_share_of_life_and_below_and_drops_it_ab
     Stats::load_modifier(&mut game, PackageIndex::MODE, "hurt", &data, None);
     let hurt = Stats::modifier(&game, PackageIndex::MODE, "hurt").unwrap();
     let upgrade = TypeUpgrade {
-        triggers: Box::new([]),
-        all: true,
+        test: UpgradeTest::LifeAtMost(Share::billionths(500_000_000).unwrap()),
         conflicts: Box::new([]),
         when: None,
-        below: Some(Share::billionths(500_000_000).unwrap()),
         modifier: hurt,
     };
     // A hurt reads its unit's life, so a change of life revisits its units; an upgrade of
     // triggers alone does not.
     let triggered = TypeUpgrade {
-        below: None,
+        test: UpgradeTest::All(Box::new([])),
         ..upgrade.clone()
     };
     assert!(TypeUpgrades(Box::new([upgrade.clone()])).reads_life());
@@ -567,8 +560,10 @@ fn a_type_of_a_second_life_lives_twice_but_against_its_lethal_kinds() {
     }
     game.step();
     assert_eq!(life(&game, twice), (Num::int(150), Num::int(150)));
-    assert!(game.get::<InSecondLife>(twice).is_some() && game.get::<Dead>(twice).is_none());
-    assert!(game.get::<Dead>(once).is_some() && game.get::<InSecondLife>(once).is_none());
+    assert!(game.get::<InSecondLife>(twice).is_some());
+    assert!(game.get::<Dead>(twice).is_none());
+    assert!(game.get::<Dead>(once).is_some());
+    assert!(game.get::<InSecondLife>(once).is_none());
     // Its second life survives a save and a restore.
     let (mut restored, _) = second_life_match();
     Release::restore_into(&game, &mut restored);
@@ -584,7 +579,8 @@ fn a_type_of_a_second_life_lives_twice_but_against_its_lethal_kinds() {
     let target = id(&game, twice);
     Combat::damage(&mut game, None, target, 10, DamageCause::Effect);
     game.step();
-    assert!(game.get::<Dead>(twice).is_some() && game.get::<InSecondLife>(twice).is_none());
+    assert!(game.get::<Dead>(twice).is_some());
+    assert!(game.get::<InSecondLife>(twice).is_none());
     // A second damage in the tick its second life starts takes the first life's 100, whose raise
     // waits for the tick's stats: 150 and then 100 kill it.
     let (mut game, [twice, _]) = second_life_match();
@@ -712,7 +708,8 @@ fn a_restored_clock_has_the_interval_and_the_shield_its_modifier_has_within_the_
         let interval = clock.interval.as_mut().unwrap();
         (interval.every, interval.next) = (Ticks::LIMIT, Tick::LIMIT);
     };
-    assert!(check(|_| ()) && check(limit));
+    assert!(check(|_| ()));
+    assert!(check(limit));
     assert!(!check(|clock| clock.interval = None));
     assert!(!check(|clock| clock.shield = None));
     let past_every = |clock: &mut ModifierClock| {
@@ -721,7 +718,8 @@ fn a_restored_clock_has_the_interval_and_the_shield_its_modifier_has_within_the_
     let past_next = |clock: &mut ModifierClock| {
         clock.interval.as_mut().unwrap().next = Tick::new(Tick::LIMIT.get() + 1);
     };
-    assert!(!check(past_every) && !check(past_next));
+    assert!(!check(past_every));
+    assert!(!check(past_next));
 }
 
 #[test]
@@ -739,13 +737,11 @@ fn an_aura_holds_its_modifier_on_the_units_it_selects_within_its_radius() {
         affects: FilterData::parse("allies").unwrap(),
         modifier: DeclaredName::new("inspired").unwrap(),
     };
-    Stats::load_modifier(
-        &mut game,
-        PackageIndex::MODE,
-        "inspired",
-        &Stats::modifier_data(None),
-        None,
-    );
+    let inspired = ModifierData {
+        reapply: Reapply::Stack,
+        ..Stats::modifier_data(None)
+    };
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "inspired", &inspired, None);
     let presence = ModifierData {
         tags: vec![DeclaredName::new("avatar").unwrap()],
         ..Stats::modifier_data(Some(presence))
@@ -798,6 +794,24 @@ fn an_aura_holds_its_modifier_on_the_units_it_selects_within_its_radius() {
         [carrier, near, far, enemy].map(|id| holds(&game, id)),
         [true, true, false, false]
     );
+    // An ally the aura's carrier gave `inspired`, which stacks, walks into the radius and out
+    // of it, twice: the aura's hold joins the instance it carries and leaves it, and applies it
+    // no more, so it holds one stack throughout (04-capabilities/stats.md, The holds of an
+    // instance agree on its rank).
+    let walker = spawn(&mut game, 8, 0);
+    Stats::give_modifier(&mut game, walker, inspired, Applier::from_unit(carrier));
+    let walker_entity = entity(&game, walker);
+    for (x, held) in [(8, false), (1, true), (8, false), (1, true), (8, false)] {
+        *game.get_mut::<Position>(walker_entity).unwrap() = Position::from(at(x));
+        game.step();
+        let modifiers = game.get::<Modifiers>(walker_entity).unwrap();
+        let carried = modifiers.get(inspired, Some(carrier)).unwrap();
+        assert_eq!(
+            (carried.stacks, carried.lifetime.held_by(Hold::Held)),
+            (1, held),
+            "at {x}"
+        );
+    }
     // The near ally leaves, and the far one comes to 3 m with a body of 1 m: its edge is within
     // 2 m, as an area's radius reaches it.
     let near_entity = entity(&game, near);

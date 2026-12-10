@@ -16,9 +16,10 @@ use campfire_values::{
 use crate::attack_data::{AttackData, SplashData, StreakData, WeaponValue};
 use crate::bonus_stats::{BonusData, BonusStats};
 use crate::error::CombatDataError;
+use crate::per_rank::PerRank;
 use crate::weapon::{
-    ClipRule, OuterRing, Pitch, PreAttackRule, Rate, Scatter, ScatterTag, Splash, Streak,
-    StreakFall, StreakStage, Weapon, WeaponDamage,
+    ClipRule, OuterRing, Pitch, PreAttackRule, Rate, Scatter, ScatterTag, Splash, Stages, Streak,
+    StreakFall, StreakStage, Weapon, WeaponDamage, WeaponDelivery,
 };
 
 /// What an attack's weapon resolves by: its action as the load holds it and as the book holds
@@ -39,26 +40,42 @@ impl WeaponNames<'_> {
     pub(crate) fn weapon(self, data: &AttackData) -> Result<Weapon, BookError> {
         self.rule(data)
             .map_err(|problem| self.loaded.broken(problem))?;
-        let rate = match &data.rate {
-            WeaponValue::Stat(stat) => Rate::Stat(self.stat(stat)?),
-            WeaponValue::Own(periods) => Rate::Period(self.at_ranks(|rank| {
-                let ms = self
-                    .loaded
-                    .data
-                    .whole_at(rank, periods)
-                    .filter(|&ms| ms > 0);
-                self.ticks(ms.ok_or(CombatDataError::Period)?)
-            })?),
+        let bonus = |bonus: &BonusData| {
+            let stats = bonus.stats().iter().map(|stat| self.stat(stat));
+            stats.collect::<Result<BonusStats, BookError>>()
         };
-        let damage = match &data.damage {
-            WeaponValue::Stat(stat) => WeaponDamage::Stat(self.stat(stat)?),
-            WeaponValue::Own(amounts) => WeaponDamage::Amount(self.at_ranks(|rank| {
-                let amount = self.loaded.data.value_at(rank, amounts);
-                let amount = amount.and_then(Scalar::to_num);
-                amount
-                    .filter(|amount| *amount >= Num::ZERO)
-                    .ok_or(CombatDataError::Amount)
-            })?),
+        let rate = match (&data.rate, &data.rate_bonus) {
+            (WeaponValue::Stat(stat), None) => Rate::Stat(self.stat(stat)?),
+            (WeaponValue::Stat(_), Some(_)) => {
+                return Err(self.loaded.broken(CombatDataError::RateBonus));
+            }
+            (WeaponValue::Own(periods), sped) => Rate::Period {
+                ticks: self.at_ranks(|rank| {
+                    let ms = self
+                        .loaded
+                        .data
+                        .whole_at(rank, periods)
+                        .filter(|&ms| ms > 0);
+                    self.ticks(ms.ok_or(CombatDataError::Period)?)
+                })?,
+                bonus: sped.as_ref().map(bonus).transpose()?,
+            },
+        };
+        let damage = match (&data.damage, &data.damage_bonus) {
+            (WeaponValue::Stat(stat), None) => WeaponDamage::Stat(self.stat(stat)?),
+            (WeaponValue::Stat(_), Some(_)) => {
+                return Err(self.loaded.broken(CombatDataError::DamageBonus));
+            }
+            (WeaponValue::Own(amounts), scaled) => WeaponDamage::Amount {
+                amounts: self.at_ranks(|rank| {
+                    let amount = self.loaded.data.value_at(rank, amounts);
+                    let amount = amount.and_then(Scalar::to_num);
+                    amount
+                        .filter(|amount| *amount >= Num::ZERO)
+                        .ok_or(CombatDataError::Amount)
+                })?,
+                bonus: scaled.as_ref().map(bonus).transpose()?,
+            },
         };
         let kind = self
             .kinds
@@ -89,16 +106,6 @@ impl WeaponNames<'_> {
                 tags: tags.collect::<Result<_, _>>()?,
             })
         });
-        let bonus = |bonus: &BonusData| {
-            let stats = bonus.stats().iter().map(|stat| self.stat(stat));
-            stats.collect::<Result<BonusStats, BookError>>()
-        };
-        let rate_bonus = data.rate_bonus.as_ref().map(bonus);
-        let range_bonus = data.range_bonus.as_ref().map(|bonus| {
-            let stats = bonus.stats().iter().map(|stat| self.stat(stat));
-            stats.collect::<Result<RangeBonus, BookError>>()
-        });
-        let damage_bonus = data.damage_bonus.as_ref().map(bonus);
         let streak = data.streak.as_ref().map(|streak| self.streak(streak));
         let pre_attack = data.pre_attack.as_ref().map(|pre_attack| {
             let ticks = self.at_ranks(|rank| {
@@ -110,13 +117,30 @@ impl WeaponNames<'_> {
                 each: pre_attack.each,
             })
         });
+        // A splash goes off where a projectile of its delivery ends, and a speed delays the hit
+        // of a weapon of no delivery (04-capabilities/combat.md, An attack may splash;
+        // 04-capabilities/combat.md, A slow weapon delays its damage).
+        let delivery = match (&self.action.delivery, &data.splash, data.speed) {
+            (None, Some(_), _) => return Err(self.loaded.broken(CombatDataError::Splash)),
+            (Some(delivery), Some(_), _) if !delivery.aim.flies() => {
+                return Err(self.loaded.broken(CombatDataError::Splash));
+            }
+            (Some(_), _, Some(_)) => return Err(self.loaded.broken(CombatDataError::Speed)),
+            (None, None, Some(speed)) => WeaponDelivery::Slow(speed),
+            (None, None, None) => WeaponDelivery::AtOnce,
+            (Some(_), splash, None) => WeaponDelivery::Projectile {
+                splash: splash
+                    .as_ref()
+                    .map(|splash| self.splash(splash))
+                    .transpose()?,
+                scatter: scatter.transpose()?,
+            },
+        };
         Ok(Weapon {
             rate,
-            rate_bonus: rate_bonus.transpose()?,
-            range_bonus: range_bonus.transpose()?,
             damage,
-            damage_bonus: damage_bonus.transpose()?,
             kind,
+            delivery,
             prefers: data
                 .prefers
                 .as_ref()
@@ -124,18 +148,20 @@ impl WeaponNames<'_> {
                 .transpose()
                 .map_err(|name| self.loaded.unknown(name))?,
             clip: clip.transpose()?,
-            splash: data
-                .splash
-                .as_ref()
-                .map(|splash| self.splash(splash))
-                .transpose()?,
-            scatter: scatter.transpose()?,
             pitch: data.pitch_deg.map(|pitch| Pitch::of(pitch.low, pitch.high)),
-            speed: data.speed,
             streak: streak.transpose()?,
             pre_attack: pre_attack.transpose()?,
             aim: data.aim_deg,
         })
+    }
+
+    /// The stats that add to the range of `data`'s attack, if it names some.
+    pub(crate) fn range_bonus(self, data: &AttackData) -> Result<Option<RangeBonus>, BookError> {
+        let bonus = data.range_bonus.as_ref().map(|bonus| {
+            let stats = bonus.stats().iter().map(|stat| self.stat(stat));
+            stats.collect::<Result<RangeBonus, BookError>>()
+        });
+        bonus.transpose()
     }
 
     /// The splash `data` gives, its outer ring's amount at each rank.
@@ -161,8 +187,8 @@ impl WeaponNames<'_> {
         })
     }
 
-    /// The streak `data` gives, its coast and its fall's hold in ticks, and each stage's modifier
-    /// and its fall's one of its package's.
+    /// The streak `data` gives, its coast and its fall's hold in ticks, each stage's modifier and
+    /// its fall's one of its package's, and its stages as `Stages::new` takes them.
     fn streak(self, data: &StreakData) -> Result<Streak, BookError> {
         let broken = |problem| self.loaded.broken(problem);
         let coast = self.ticks(data.coast_ms).map_err(broken)?;
@@ -184,38 +210,26 @@ impl WeaponNames<'_> {
                 hold: self.ticks(fall.ms).map_err(broken)?,
             })
         });
+        let stages = stages.collect::<Result<Vec<_>, BookError>>()?;
         Ok(Streak {
             coast,
-            stages: stages.collect::<Result<_, BookError>>()?,
+            stages: Stages::new(stages).map_err(broken)?,
             fall: fall.transpose()?,
         })
     }
 
-    /// The rules of `data`'s fields: a weapon's delivery is a projectile launched at a unit, a
-    /// splash goes off where a projectile of its delivery ends, a scatter aims a projectile of its
-    /// delivery that flies to a point, a speed delays the hit of a weapon of no delivery, a rate
-    /// bonus speeds a period of its own, a damage bonus and an outer ring go with an amount of its
-    /// own, and a streak's stages are some, their shots strictly growing
-    /// (04-capabilities/combat.md, An attack may splash; 04-capabilities/combat.md, An attack may
-    /// scatter; 04-capabilities/combat.md, A slow weapon delays its damage;
-    /// 04-capabilities/combat.md, A weapon's own period may speed up by a stat;
-    /// 04-capabilities/combat.md, One bonus scales both rings;
-    /// 04-capabilities/combat.md, A shot streak gives a stage's modifier).
+    /// The rules of `data`'s fields that no case of a weapon holds, as each crosses two: a
+    /// weapon's delivery is a projectile launched at a unit, a scatter aims a projectile of its
+    /// delivery that flies to a point, and an outer ring goes with an amount of its own
+    /// (04-capabilities/combat.md, An attack may scatter; 04-capabilities/combat.md, One bonus
+    /// scales both rings). `weapon` refuses the others where it builds the case each belongs to.
     fn rule(self, data: &AttackData) -> Result<(), CombatDataError> {
         let delivery = self.action.delivery.as_ref();
         let aim = delivery.map(|delivery| delivery.aim);
         if delivery.is_some() && !aim.is_some_and(DeliveryAim::is_at_unit) {
             Err(CombatDataError::Delivery)
-        } else if data.splash.is_some() && !aim.is_some_and(DeliveryAim::flies) {
-            Err(CombatDataError::Splash)
         } else if data.scatter.is_some() && !aim.is_some_and(DeliveryAim::flies_to_point) {
             Err(CombatDataError::Scatter)
-        } else if data.speed.is_some() && delivery.is_some() {
-            Err(CombatDataError::Speed)
-        } else if data.rate_bonus.is_some() && data.rate.own().is_none() {
-            Err(CombatDataError::RateBonus)
-        } else if data.damage_bonus.is_some() && data.damage.own().is_none() {
-            Err(CombatDataError::DamageBonus)
         } else if data.damage.own().is_none()
             && data
                 .splash
@@ -223,13 +237,6 @@ impl WeaponNames<'_> {
                 .is_some_and(|splash| splash.outer.is_some())
         {
             Err(CombatDataError::OuterBesideStat)
-        } else if data.streak.as_ref().is_some_and(|streak| {
-            streak.stages.is_empty()
-                || !streak
-                    .stages
-                    .is_sorted_by(|low, high| low.shots < high.shots)
-        }) {
-            Err(CombatDataError::Stages)
         } else {
             Ok(())
         }
@@ -240,13 +247,8 @@ impl WeaponNames<'_> {
     fn at_ranks<T>(
         self,
         at: impl Fn(Rank) -> Result<T, CombatDataError>,
-    ) -> Result<Box<[T]>, BookError> {
-        let ranks = 1..=self.action.ranks.len();
-        let ranks = ranks.map(|rank| Rank::new(u8::try_from(rank).expect("ranks fit u8")));
-        ranks
-            .map(|rank| at(rank.expect("a rank from 1")))
-            .collect::<Result<_, _>>()
-            .map_err(|problem| self.loaded.broken(problem))
+    ) -> Result<PerRank<T>, BookError> {
+        PerRank::try_new(self.action.ranks.len(), at).map_err(|problem| self.loaded.broken(problem))
     }
 
     /// `ms` in ticks at the match's rate.
@@ -269,5 +271,60 @@ impl WeaponNames<'_> {
     /// The error of `name`, a name of kind `of` that the match does not have.
     fn unknown(self, of: NameKind, name: &(impl ToString + ?Sized)) -> BookError {
         self.loaded.unknown(UnknownName::new(of, name))
+    }
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use bevy_ecs::world::World;
+    use campfire_actions::{ActionBook, ActionData, LoadedAction, RangeBonus};
+    use campfire_common::DeclaredName;
+    use campfire_declarations::ById;
+    use campfire_declarations::internals::BookLoad;
+    use campfire_names::MatchNames;
+    use campfire_sim::MatchRate;
+    use campfire_stats::{ModifierBook, StatBook};
+    use campfire_values::{ActionId, DamageKind, PackageIndex};
+
+    use crate::Combat;
+    use crate::attack_data::AttackData;
+    use crate::weapon::Weapon;
+    use crate::weapon_names::WeaponNames;
+
+    impl Combat {
+        /// Resolves the weapon of `action`, which the action book of `world` loaded from `data` of
+        /// the mode's package, into the match's weapon book and its range bonus into theirs, as the
+        /// load resolves them.
+        pub fn load_weapon(
+            world: &mut World,
+            action: ActionId,
+            data: &ActionData,
+            name: &DeclaredName,
+        ) {
+            let Some(attack) = data.section::<AttackData>() else {
+                return;
+            };
+            let book = world.resource::<ActionBook>();
+            let names = WeaponNames {
+                loaded: LoadedAction {
+                    package: PackageIndex::MODE,
+                    name,
+                    action,
+                    data,
+                },
+                action: book.get(action).expect("the book loaded the action"),
+                tick_rate: *world.resource::<MatchRate>(),
+                stats: world.get_resource::<StatBook>(),
+                kinds: world.resource::<MatchNames>().table::<DamageKind>(),
+                tags: world.resource::<MatchNames>().tags(),
+                modifiers: world.get_resource::<ModifierBook>(),
+            };
+            let weapon = names.weapon(attack).expect("a test's weapon resolves");
+            let bonus = names.range_bonus(attack);
+            if let Some(bonus) = bonus.expect("a test's range bonus resolves") {
+                ById::<ActionId, RangeBonus>::amend(world, |_, book| book.set(action, bonus));
+            }
+            ById::<ActionId, Weapon>::amend(world, |_, book| book.set(action, weapon));
+        }
     }
 }

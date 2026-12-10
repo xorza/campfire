@@ -78,8 +78,7 @@ name = "action-honed-edge"
 script = "scripts/honed_edge.rhai"
 targeting = "none"
 cooldown_ms = [25000, 23000, 21000, 19000, 17000]
-passive_modifier = "honed_edge"
-passive_while_ready = true
+passive = { modifier = "honed_edge", while_ready = true }
 
 [actions.honed_edge.params]
 bonus_ad = [15, 20, 25, 30, 35]

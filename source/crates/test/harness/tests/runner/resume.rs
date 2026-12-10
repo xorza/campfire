@@ -9,6 +9,7 @@ use campfire_protocol::{Checkpoint, SessionLog, SnapshotFingerprint};
 use campfire_runner::{Replay, ResumeAt, ResumeError, Session, SessionWorld, SnapshotCheckError};
 use campfire_sim::{EntityIndex, SimWorld, SnapshotError, StableId};
 use campfire_test_packages::TestMode;
+use campfire_threads::Parallel;
 use campfire_units::Dead;
 use campfire_units::Deaths;
 
@@ -77,9 +78,9 @@ impl Checkpointed {
         }
     }
 
-    /// Resumes the match of `session` from each checkpoint, and checks that it plays each tick
-    /// up to the next checkpoint, or the run's end, to the run's hash; and that a death and a
-    /// respawn came between the first checkpoint and the last.
+    /// Resumes the match of `session` from each checkpoint, each on a thread of its own, and
+    /// checks that it plays each tick up to the next checkpoint, or the run's end, to the run's
+    /// hash; and that a death and a respawn came between the first checkpoint and the last.
     fn check(&self, session: &FixedSession, at: [u64; 3]) {
         let between = |ticks: &[u64]| ticks.iter().any(|tick| (at[0]..at[2]).contains(tick));
         assert!(
@@ -89,15 +90,18 @@ impl Checkpointed {
             self.respawns
         );
         let ticks = u64::try_from(self.hashes.len()).unwrap();
-        for (checkpoint, snapshot) in (0..).zip(&self.snapshots) {
+        Parallel::map(self.snapshots.len(), |checkpoint| {
             let log = SessionLog::decode(&self.log).unwrap();
-            let segment = checkpoint + 1;
+            let segment = u32::try_from(checkpoint).unwrap() + 1;
             let source = session.source(log);
-            let checkpoint_at = ResumeAt { segment, snapshot };
+            let checkpoint_at = ResumeAt {
+                segment,
+                snapshot: &self.snapshots[checkpoint],
+            };
             let mut game = Session::resume_match(source, checkpoint_at)
                 .unwrap_or_else(|error| panic!("segment {segment}: {}", ErrorReport::of(&error)));
-            let start = at[checkpoint as usize];
-            let end = at.get(checkpoint as usize + 1).copied().unwrap_or(ticks);
+            let start = at[checkpoint];
+            let end = at.get(checkpoint + 1).copied().unwrap_or(ticks);
             for tick in start..end {
                 game.run_tick_alone();
                 assert_eq!(
@@ -106,7 +110,7 @@ impl Checkpointed {
                     "resumed before tick {start}, tick {tick}"
                 );
             }
-        }
+        });
     }
 }
 

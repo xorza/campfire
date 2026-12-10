@@ -98,6 +98,11 @@ fn launch(tap: &LogTap) -> Result<ExitCode, ClientLaunchError> {
     let line = Logging::command_line::<CommandLine>(env::args_os())
         .map_err(ClientLaunchError::CommandLine)?;
     let args = Args::try_from(line)?;
+    // Opened before the load and before the server, so its tool hears the client at once, and
+    // why it does not start.
+    let stdio = args
+        .console
+        .map(|ConsoleArg::Stdio| ConsoleStdio::open(GameRole::Client, tap));
     let packages = Arc::new(ModePackages::at(
         &PackageDir::new(&args.mode),
         args.map.as_ref(),
@@ -108,18 +113,13 @@ fn launch(tap: &LogTap) -> Result<ExitCode, ClientLaunchError> {
         .transpose()?;
     let main = Arc::new(main_key(&args)?);
     let role = args.role.resolve(&packages)?;
-    // Opened before the server, so its tool hears the client at once.
-    let stdio = args
-        .console
-        .map(|ConsoleArg::Stdio| ConsoleStdio::open(GameRole::Client, tap));
     let seen = stdio.as_ref().map(ConsoleStdio::seen);
     let camera = args.server.camera().copied();
     let mut connection = Connection::open(args.server, role, &packages, seen)?;
     let end = match script {
         Some(_) => ClientEnd::Bot,
         None => ClientEnd::Window {
-            local: connection.pace().cloned(),
-            data: connection.data().map(|data| data.layout().clone()),
+            keeps: connection.keeps(),
             mode_dir: path::absolute(&args.mode)
                 .expect("the mode loaded from its directory, so its path resolves"),
             camera,
@@ -172,9 +172,16 @@ pub mod bench {
     use criterion::Criterion;
 
     use crate::pointer::unit_picking;
+    use crate::view::effects::{particle_quads, particle_run};
+    use crate::view::{look_states, minimap, unit_models};
 
     /// Runs each bench of the crate whose id criterion's filter takes.
     pub fn run(c: &mut Criterion) {
         unit_picking::bench::picking(c);
+        minimap::bench::draw(c);
+        unit_models::bench::redress(c);
+        look_states::bench::pick_play(c);
+        particle_run::bench::step(c);
+        particle_quads::bench::build(c);
     }
 }

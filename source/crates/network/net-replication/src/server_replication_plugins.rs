@@ -1,15 +1,17 @@
 use bevy_app::{PluginGroup, PluginGroupBuilder};
 use bevy_replicon::server::ServerPlugin;
 
-use crate::control_plugin::ControlPlugin;
 use crate::hierarchy_send_plugin::HierarchySendPlugin;
 use crate::inheritance_plugin::InheritancePlugin;
-use crate::network_visibility_plugin::NetworkVisibilityPlugin;
-use crate::server_replicon_plugin::ServerRepliconPlugin;
+use crate::server_bridge_plugin::ServerBridgePlugin;
 use crate::server_send_plugin::ServerSendPlugin;
 
 /// A server's replication, on [`ReplicationPlugins`](crate::ReplicationPlugins): Replicon's
-/// server, the stack's send, control, hierarchy, inheritance and visibility.
+/// server, and the stack's send, hierarchy and inheritance. A server adds besides the plugin of
+/// each feature it uses, each with its own of Replicon's scopes: [`RoomPlugin`](crate::RoomPlugin),
+/// [`ControlPlugin`](crate::ControlPlugin),
+/// [`NetworkVisibilityPlugin`](crate::NetworkVisibilityPlugin) and
+/// [`InterpolationTargetPlugin`](crate::InterpolationTargetPlugin).
 #[derive(Debug)]
 pub struct ServerReplicationPlugins;
 
@@ -24,11 +26,9 @@ impl PluginGroup for ServerReplicationPlugins {
                 track_mutate_messages: true,
                 ..Default::default()
             })
-            .add(ServerRepliconPlugin)
+            .add(ServerBridgePlugin)
             .add(ServerSendPlugin)
-            .add(ControlPlugin)
             .add(HierarchySendPlugin)
             .add(InheritancePlugin)
-            .add(NetworkVisibilityPlugin)
     }
 }

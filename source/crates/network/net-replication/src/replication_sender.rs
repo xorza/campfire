@@ -5,4 +5,5 @@ use bevy_ecs::prelude::*;
 /// (11-net-stack/connection.md, Removing `ReplicationSender` detaches a link, and re-adding it
 /// replicates anew).
 #[derive(Debug, Component, Default)]
+#[component(immutable)]
 pub struct ReplicationSender;

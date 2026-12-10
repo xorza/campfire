@@ -1,6 +1,8 @@
-use campfire_units::{DashTo, ForcedMove};
+use campfire_units::internals::Spawn;
+use campfire_units::{DashTo, ForcedMove, ForcedStep, Spawner};
 
 use super::*;
+use crate::ONE;
 
 const HALF: Num = Num::HALF;
 const QUARTER: Num = Num::QUARTER;
@@ -61,10 +63,8 @@ fn a_walker_routes_round_a_box_and_never_stands_inside_it() {
     // the route goes through the centers of the half-meter cells, the first clear one 2.25 m off
     // the line, which the walker turns back from before it reaches it.
     let clear = Num::int(1) + Num::int(1) / Num::int(2) * Num::from_bits(14_529_495) + HALF;
-    assert!(
-        widest >= clear && widest <= Num::int(9) / Num::int(4),
-        "{widest:?}"
-    );
+    assert!(widest >= clear, "{widest:?}");
+    assert!(widest <= Num::int(9) / Num::int(4), "{widest:?}");
 }
 
 #[test]
@@ -209,6 +209,29 @@ fn a_box_that_spawns_over_a_walker_moves_it_to_the_nearest_open_cell() {
         .body(boxed(2, 2))
         .place(&mut game);
     assert_eq!(game.part::<Position>(walker).get(), quarters(5, 1));
+    // Two boxes of 2 by 2 m placed in one batch, as a map places its units, at (0.5, 0) and
+    // (−0.5, 0), over a walker at the origin: both stand before the walker moves, so it goes to a
+    // cell clear of both, which cover x from −1.5 to 1.5 and z from −1 to 1. The nearest open
+    // centers are (±0.25, ±1.25), and the first, in the lower row, is the lower cell; one box
+    // alone would leave it at x = ∓0.75, inside the other.
+    let mut placed = walk_match();
+    Navigation::load_open_pathing(&mut placed, HALF, [-4, -4], [4, 4], [ground(QUARTER)]);
+    let walker = Navigation::walker_at(&mut placed, (0, 0, 0))
+        .circle(QUARTER)
+        .walks(QUARTER, None)
+        .place(&mut placed);
+    placed.step();
+    let unit_type = Navigation::walker_type(&mut placed);
+    let body = boxed(2, 2).at(Num::ZERO);
+    let boxes = Spawner::spawn_all(&mut placed, |batch| {
+        [quarters(2, 0), quarters(-2, 0)]
+            .map(|at| Spawn::of(unit_type, at).parts(body).place_in(batch))
+    });
+    assert_eq!(placed.part::<Position>(walker).get(), quarters(-1, -5));
+    for id in boxes {
+        let center = placed.part::<Position>(id).get();
+        assert!(!is_sunk(quarters(-1, -5), QUARTER, center, &body));
+    }
     // With no pathing grid, the box pushes it out through its nearest edge, x = 1, to touch, and
     // a bit past.
     let mut bare = walk_match();
@@ -241,7 +264,7 @@ fn a_dash_at_a_box_ends_touching_it() {
         dasher,
         ForcedMove::Dash {
             to: DashTo::Unit(building),
-            step: Num::ONE,
+            step: ForcedStep::new(Num::ONE).unwrap(),
         },
     );
     let mut path = Vec::new();

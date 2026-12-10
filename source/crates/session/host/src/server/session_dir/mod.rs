@@ -304,7 +304,7 @@ impl SessionDir {
                 reports.mark(next, journal);
             }
             let session = world.resource::<Session>();
-            let (id, seed) = (session.log().session_id(), session.last_seed());
+            let id = session.log().session_id();
             let data = world.resource::<ServerDir>();
             for DueReport { dir, bytes, shape } in reports.due(id, durable) {
                 let file = dir.log();
@@ -316,7 +316,7 @@ impl SessionDir {
                     shape: &shape,
                     bound: Bound::Bytes(bytes),
                 };
-                match Self::publish_into(data, id, journal, seed, &file) {
+                match Self::publish_into(data, id, journal, session.seed_for(&shape), &file) {
                     Ok(()) => info!(file = %file.display(), "wrote the log so far into the report"),
                     Err(problem) => {
                         error!(file = %file.display(), error = %ErrorReport::of(&problem), "could not write the log into the report");
@@ -540,7 +540,7 @@ impl RestoredSession {
             .expect("a restored session keeps its journal");
         let session = world.resource::<Session>();
         let log = session.log();
-        let last = session.last_seed();
+        let last = session.seed_for(&shape);
         let file = SessionDir::publish(data, log.session_id(), &shape, last)
             .map_err(AbortError::Publish)?;
         SessionAborted {
@@ -558,7 +558,7 @@ mod tests {
 
     use campfire_common::{MapName, PackageFingerprint, Ticks};
     use campfire_protocol::internals::TestKey;
-    use campfire_protocol::{InputRules, PlayerSlotPlan, SeedChain};
+    use campfire_protocol::{InputRules, PlayerSlotPlan, SeedChain, SegmentCount};
     use campfire_store::internals::TestDir;
     use campfire_visibility::Visibility;
 
@@ -570,7 +570,7 @@ mod tests {
         let root = test_dir.path("data");
         let data = ServerDir::open(&root).unwrap();
         let key = TestKey::of(8);
-        let seed_chain = SeedChain::new([9; 32], NonZeroU32::MIN);
+        let seed_chain = SeedChain::new([9; 32], SegmentCount::MIN);
         let terms = SessionTerms {
             server_key: key.x_only_public_key().0,
             tick_hz: NonZeroU32::new(30).unwrap(),

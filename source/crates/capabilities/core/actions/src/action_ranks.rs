@@ -87,10 +87,7 @@ impl ActionRanks {
             .filter_map(|unit| unit.section::<TypeSlotsData>());
         let ranks = kinds.slotted_ranks(slots.map(|slots| &slots.0));
         let ranks = ranks.map_err(|action| Self::error(index, action))?;
-        let owned = ranks.into_iter().map(|(id, ranks)| {
-            let id = DeclaredName::new(id).expect("an action's id is a declared name");
-            (id, ranks)
-        });
+        let owned = ranks.into_iter().map(|(id, ranks)| (id.clone(), ranks));
         Ok(owned.collect())
     }
 

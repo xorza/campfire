@@ -19,6 +19,9 @@ pub enum MapReadError {
     /// Its zlib stream does not inflate, or inflates past its header's size.
     #[error("its zlib stream does not inflate: {0:?}")]
     Zlib(TINFLStatus),
+    /// Its header gives an unpacked size past the most a map unpacks to.
+    #[error("its header gives {len} unpacked bytes, past the most a map holds")]
+    Unpacked { len: usize },
     /// It unpacks to another size than its header gives.
     #[error("it unpacks to {written} bytes, not its header's {len}")]
     PackedSize { written: usize, len: usize },
@@ -110,6 +113,15 @@ pub enum TerrainError {
     /// A texture class, by its index, is more tiles a side than the atlas's grid holds.
     #[error("texture class {0} is wider than the atlas")]
     ClassWidth(usize),
+    /// A texture class, by its index, holds other than its width squared of tiles.
+    #[error("texture class {0} holds other than its width squared of tiles")]
+    ClassTiles(usize),
+    /// An edge class, by its index, is more tiles a side than the atlas's grid holds.
+    #[error("edge class {0} is wider than the atlas")]
+    EdgeClassWidth(usize),
+    /// A cliff's UVs, by their index, hold a number that is not finite.
+    #[error("cliff UVs {0} hold a number that is not finite")]
+    CliffUvNotFinite(usize),
     /// An edge class, by its index, reaches past its edge tiles.
     #[error("edge class {0} reaches past its edge tiles")]
     EdgeClassTiles(usize),

@@ -1,4 +1,4 @@
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use serde::{Deserialize, Serialize};
 
 use crate::body_bound::MAX_BOUND;
@@ -39,6 +39,12 @@ impl TryFrom<Num> for Radius {
 impl From<Radius> for Num {
     fn from(radius: Radius) -> Self {
         radius.0
+    }
+}
+
+impl From<Radius> for Distance {
+    fn from(radius: Radius) -> Self {
+        Self::new(radius.0).expect("a radius is from 0")
     }
 }
 

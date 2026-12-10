@@ -54,7 +54,7 @@ campfire-vision = { workspace = true, optional = true }
 
 bevy_ecs = { workspace = true, features = ["std"] }
 secp256k1 = { workspace = true, features = ["std"] }
-serde = { workspace = true, features = ["derive", "rc", "std"] }
+serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
 

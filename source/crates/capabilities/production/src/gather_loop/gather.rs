@@ -1,4 +1,4 @@
-use campfire_math::Num;
+use campfire_math::Distance;
 use campfire_names::Filter;
 
 use crate::gather_spec::GatherSpec;
@@ -8,6 +8,6 @@ use crate::gather_spec::GatherSpec;
 pub(crate) struct Gather {
     pub(super) spec: GatherSpec,
     pub(super) filter: Filter,
-    pub(super) range: Num,
+    pub(super) range: Distance,
     pub(super) time: u64,
 }

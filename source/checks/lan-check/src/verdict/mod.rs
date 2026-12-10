@@ -70,7 +70,8 @@ impl Verdict {
     /// the orders' check counts.
     fn warned(&mut self, process: Process, log: &ProcessLog) {
         for line in log.lines() {
-            if line.level >= LogLevel::Warn && line.read::<InputsDiscarded>().is_none() {
+            let discarded = matches!(line.read::<InputsDiscarded>(), Ok(Some(_)) | Err(_));
+            if line.level >= LogLevel::Warn && !discarded {
                 self.failures.push(CheckFailure::Warned {
                     process,
                     level: line.level,

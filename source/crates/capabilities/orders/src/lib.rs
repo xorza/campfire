@@ -14,6 +14,7 @@ use campfire_declarations::{
     ById, Declarations, InstallCx, Module, ModuleSystems, NamedScripts, SetPlace,
 };
 use campfire_navigation::NavigationSystems;
+use campfire_players::DroppedOrders;
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::{Capability, SimSystems};
 use campfire_stats::{ModifierAppliers, StatsSystems};
@@ -31,10 +32,10 @@ mod ai;
 mod ai_data;
 mod attack_move;
 mod destinations;
-mod dropped_orders;
 mod error;
 mod mode_retaliation_data;
 mod next_turn;
+mod order_drop_cause;
 mod orders_api;
 mod orders_directive;
 mod orders_effect;
@@ -54,10 +55,10 @@ pub use crate::ai::{Ai, NextThink};
 pub use crate::ai_data::AiData;
 pub use crate::attack_move::AttackMove;
 pub use crate::destinations::Destinations;
-pub use crate::dropped_orders::{DroppedOrder, DroppedOrders, OrderDropCause};
 pub use crate::error::{AcquireError, AiError, OrdersRefusal, RetaliationError};
 pub use crate::mode_retaliation_data::{ModeRetaliationData, ModeRetaliationPatch};
 pub use crate::next_turn::{NextTurn, TurnSpec};
+pub use crate::order_drop_cause::OrderDropCause;
 pub use crate::orders_api::OrdersApi;
 pub use crate::orders_directive::OrdersDirective;
 pub use crate::resetting::Resetting;
@@ -121,7 +122,7 @@ impl Module for Orders {
         d.part::<BodyUnit, NextScan>(|at| at.of_type::<Acquire>().map(|_| NextScan::FIRST));
         d.component::<AttackMove>();
         d.timed::<AttackMove>();
-        d.part::<BodyUnit, AttackMove>(|at| at.of_type::<Acquire>().map(|_| AttackMove::NONE));
+        d.part::<BodyUnit, AttackMove>(|at| at.of_type::<Acquire>().map(|_| AttackMove::None));
         d.book::<ById<UnitType, Acquire>>(Acquire::book);
         d.section::<ModeRetaliationData>();
         d.section::<RetaliateData>();
@@ -138,7 +139,7 @@ impl Module for Orders {
         d.component::<Resetting>();
         d.state::<BodyUnit, Resetting>();
         d.scratch::<OrderQueue>();
-        d.report::<DroppedOrders>();
+        d.report::<DroppedOrders<OrderDropCause>>();
         d.scratch::<Due<ThinkDue>>();
         d.book::<ById<UnitType, Ai>>(Ai::book);
         d.rule(Ai::avatar_rule);
@@ -213,7 +214,7 @@ pub mod internals {
     use campfire_common::Tick;
     use campfire_declarations::ById;
     use campfire_declarations::internals::BookLoad;
-    use campfire_math::Num;
+    use campfire_math::{Distance, Num};
     use campfire_names::{Filters, MatchNames};
     use campfire_script::ScriptId;
     use campfire_sim::internals::SimWorldInternals;
@@ -272,7 +273,7 @@ pub mod internals {
         pub fn load_retaliation(
             world: &mut World,
             aggressors: &str,
-            [distance, radius]: [Num; 2],
+            [distance, radius]: [i64; 2],
             chase_ms: u64,
         ) {
             let rate = *world.resource::<MatchRate>();
@@ -282,16 +283,24 @@ pub mod internals {
                     .resource::<MatchNames>()
                     .resolve_filter(&filter)
                     .expect("a test's tags"),
-                distance,
-                radius,
+                distance: Self::meters(distance),
+                radius: Self::meters(radius),
                 chase: rate.duration(chase_ms).expect("a test's chase"),
             };
             RetaliationBook::amend(world, |_, book| book.0 = Some(rule));
         }
 
+        /// A test's length of `meters`, which is none below 0.
+        const fn meters(meters: i64) -> Distance {
+            Distance::new(Num::int(meters)).expect("a test's length")
+        }
+
         /// Gives `unit_type` its `retaliate`, of `leash` and `reach` meters.
-        pub fn load_retaliate(world: &mut World, unit_type: UnitType, leash: Num, reach: Num) {
-            let retaliate = Retaliate { leash, reach };
+        pub fn load_retaliate(world: &mut World, unit_type: UnitType, leash: i64, reach: i64) {
+            let retaliate = Retaliate {
+                leash: Self::meters(leash),
+                reach: Self::meters(reach),
+            };
             ById::<UnitType, Retaliate>::amend(world, |_, book| book.set(unit_type, retaliate));
         }
     }

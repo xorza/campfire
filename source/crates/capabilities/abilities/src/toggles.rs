@@ -1,7 +1,10 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Changed, Has};
-use bevy_ecs::system::{Local, ParamSet, Query, Res};
+use bevy_ecs::resource::Resource;
+use bevy_ecs::system::{ParamSet, Query, Res, ResMut};
+use bevy_ecs::world::World;
 use campfire_actions::{ActionBook, ActionSlots, Caster, SlotTimes, TogglePer, UseGroup};
+use campfire_declarations::Cache;
 use campfire_sim::TickClock;
 use campfire_stats::{PoolBook, UnitPools};
 use campfire_units::{Dead, PoolPayer, PoolPurse};
@@ -12,6 +15,24 @@ use crate::Abilities;
 /// The toggles that are on, which pay their seconds or turn off as each tick starts.
 #[derive(Debug)]
 pub struct Toggles;
+
+/// The units that held a toggle on as the last run of the toggles ended. Derived, never state:
+/// a toggle turns on only as its unit's times change, which a restore marks of every unit, so a
+/// load in place clears it and the next run finds them again.
+#[derive(Resource, Debug, Default)]
+pub(crate) struct ToggledOn {
+    units: Vec<Entity>,
+}
+
+impl Cache for ToggledOn {
+    fn installed(_: &World) -> Option<Self> {
+        Some(Self::default())
+    }
+
+    fn clear(&mut self) {
+        self.units.clear();
+    }
+}
 
 /// The units whose toggles a run keeps.
 type ToggleUnits<'w, 's> = Query<
@@ -44,8 +65,9 @@ impl Toggles {
                 ToggleUnits<'_, '_>,
             ),
         >,
-        mut on: Local<'_, Vec<Entity>>,
+        mut on: ResMut<'_, ToggledOn>,
     ) {
+        let on = &mut on.units;
         on.extend(&units.p0());
         on.sort_unstable();
         on.dedup();

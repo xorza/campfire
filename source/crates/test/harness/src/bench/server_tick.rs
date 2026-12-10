@@ -1,5 +1,6 @@
 use std::cell::LazyCell;
 use std::hint::black_box;
+use std::num::NonZeroU64;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::world::World;
@@ -19,9 +20,9 @@ use crate::scripted_mode::ScriptedMode;
 
 /// The ticks of a measured 3v3 match: 5 minutes at 20 Hz, the pick, then a wave every 30 s from
 /// tick 2399, which fight their lanes' towers.
-const TICKS: u64 = 6000;
+const TICKS: NonZeroU64 = NonZeroU64::new(6000).unwrap();
 /// The ticks of a battle case: 3 s at the 3v3's 20 Hz.
-const BATTLE_TICKS: u64 = 60;
+const BATTLE_TICKS: NonZeroU64 = NonZeroU64::new(60).unwrap();
 
 /// The server's tick of the MOBA 3v3, whole and by stage, from one load of its packages.
 pub(crate) fn server(c: &mut Criterion) {
@@ -30,6 +31,7 @@ pub(crate) fn server(c: &mut Criterion) {
     server_stage(c, &moba);
     battle(c, &moba);
     session_log(c, &moba);
+    state_hash(c, &moba);
 }
 
 /// A tick of the MOBA 3v3 as its packages hold it: its first tick, `first_3v3`, which
@@ -75,7 +77,7 @@ fn server_tick(c: &mut Criterion, moba: &LazyCell<ScriptedMode<Moba3v3>>) {
             worst_sum
         });
     });
-    group.throughput(Throughput::Elements(TICKS));
+    group.throughput(Throughput::Elements(TICKS.get()));
     group.bench_function("mean_3v3", |b| {
         b.iter_custom(|matches| {
             (0..matches)
@@ -107,7 +109,7 @@ fn server_stage(c: &mut Criterion, moba: &LazyCell<ScriptedMode<Moba3v3>>) {
             });
         });
     }
-    group.throughput(Throughput::Elements(TICKS));
+    group.throughput(Throughput::Elements(TICKS.get()));
     for stage in SimSystems::ALL {
         group.bench_function(id("mean", stage), |b| {
             b.iter_custom(|matches| (0..matches).map(|_| stage_match(stage).total).sum());
@@ -123,7 +125,7 @@ fn server_stage(c: &mut Criterion, moba: &LazyCell<ScriptedMode<Moba3v3>>) {
 /// scale of a large battle, where a 3v3 match's few creeps leave them small.
 fn battle(c: &mut Criterion, moba: &LazyCell<ScriptedMode<Moba3v3>>) {
     let mut group = Kind::Integration.group(c, "battle", Scale::Frame);
-    group.throughput(Throughput::Elements(BATTLE_TICKS));
+    group.throughput(Throughput::Elements(BATTLE_TICKS.get()));
     for stage in SimSystems::ALL {
         let id = format!("crowded_{}", format!("{stage:?}").to_lowercase());
         group.bench_function(id, |b| {
@@ -132,7 +134,7 @@ fn battle(c: &mut Criterion, moba: &LazyCell<ScriptedMode<Moba3v3>>) {
                     .map(|_| {
                         let mut fixed = clocked(moba);
                         Moba3v3::crowd_creeps(fixed.game_mut());
-                        let spent = (0..BATTLE_TICKS)
+                        let spent = (0..BATTLE_TICKS.get())
                             .map(|_| stage_tick(fixed.game_mut(), stage))
                             .sum::<Duration>();
                         assert!(is_hurt(fixed.game_mut()), "the creeps fight");
@@ -156,7 +158,7 @@ struct PlayedLog {
 impl PlayedLog {
     fn new(moba: &ScriptedMode<Moba3v3>) -> Self {
         let mut fixed = moba.start();
-        for _ in 0..TICKS {
+        for _ in 0..TICKS.get() {
             moba.play_tick(&mut fixed);
         }
         let mut file = Vec::new();
@@ -184,6 +186,26 @@ fn session_log(c: &mut Criterion, moba: &LazyCell<ScriptedMode<Moba3v3>>) {
     group.bench_function("decode_3v3", |b| {
         let PlayedLog { file, .. } = played.get_or_insert_with(|| PlayedLog::new(moba));
         b.iter(|| black_box(SessionLog::decode(black_box(file)).expect("the log reads back")));
+    });
+    group.finish();
+}
+
+/// The state hash of a match of the MOBA 3v3 that its players' scripted orders played for `TICKS`
+/// ticks, `all_3v3`, as a recorded match takes it each tick: the release's state types, most held
+/// by few of the match's entities, where the sim's `state_hash/all` has eight that every unit
+/// holds.
+fn state_hash(c: &mut Criterion, moba: &LazyCell<ScriptedMode<Moba3v3>>) {
+    let mut played = None;
+    let mut group = Kind::Integration.group(c, "state_hash", Scale::Sample);
+    group.bench_function("all_3v3", |b| {
+        let fixed = played.get_or_insert_with(|| {
+            let mut fixed = moba.start();
+            for _ in 0..TICKS.get() {
+                moba.play_tick(&mut fixed);
+            }
+            fixed
+        });
+        b.iter(|| black_box(black_box(fixed.game()).state_hash()));
     });
     group.finish();
 }

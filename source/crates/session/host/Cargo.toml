@@ -52,14 +52,14 @@ campfire-values.workspace = true
 
 bevy_app.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
-bevy_state.workspace = true
 bevy_time.workspace = true
 secp256k1 = { workspace = true, features = ["std"] }
-serde = { workspace = true, features = ["derive", "rc", "std"] }
+serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
 
 [dev-dependencies]
+campfire-harness.workspace = true
 campfire-host = { workspace = true, features = ["internals"] }
 campfire-orders = { workspace = true, features = ["internals"] }
 campfire-progression = { workspace = true, features = ["internals"] }

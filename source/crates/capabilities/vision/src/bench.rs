@@ -72,7 +72,10 @@ fn fog(c: &mut Criterion) {
         fog.see(&vision, seers);
         seen.clear();
         for (slot, &(position, team)) in units.iter().enumerate() {
-            seen.push(fog.seen_by(&vision, slot, position, None, team, false));
+            seen.push(
+                fog.seen_by(&vision, slot, position, None, team, false)
+                    .teams,
+            );
         }
         black_box(&seen);
     };

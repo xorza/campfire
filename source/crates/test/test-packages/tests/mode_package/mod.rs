@@ -11,7 +11,7 @@ use campfire_areas::LandEffectData;
 use campfire_capabilities::Release;
 use campfire_codec::Binary;
 use campfire_codec::internals::{TomlDocument, TomlNode};
-use campfire_combat::{CombatDataError, HealEffectData};
+use campfire_combat::{Armor, ArmorBook, CombatDataError, HealEffectData};
 use campfire_common::{DeclaredName, MapName};
 use campfire_declarations::{BookPlace, NamesListError};
 use campfire_geometry::Metric;
@@ -27,12 +27,12 @@ use campfire_script::{Audience, ParamProblem, Status};
 use campfire_sim::{Capability, MatchRate};
 use campfire_stats::{AppliedError, PurgeEffectData, StatGraphError, Way};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
-use campfire_units::{HeightGrid, TypesError, UnitTypeError};
-use campfire_values::{Number, PackageName, Scalar, Stat};
+use campfire_units::{HeightGrid, TypesError, UnitTypeBook, UnitTypeError};
+use campfire_values::{DamageKind, Number, PackageName, Scalar, Stat, TagSet, TypeScope};
 
 use crate::moba::{edited, load, moba, two_lanes};
 use crate::module_rules::{entry, rule, rule_at, unit_type};
-use crate::name;
+use crate::{moba, name};
 
 /// A flaw, the package it is in, and the problem it fails the load with.
 const MANIFEST: &str = "moba/modes/3v3/manifest.toml";
@@ -144,9 +144,10 @@ fn read_fails(problem: &LoadProblem, file: &str, message: &str) -> bool {
 
 #[test]
 fn a_caster_creep_projectile_slower_than_the_cap_fails_the_load() {
+    let base = moba::tree();
     // 5 m/s, slower than the 3v3's cap of 6: a homing projectile might never catch a hero.
     let edit = Edit::Set("units.caster_creep_bolt.projectile.speed", r#""5.0""#);
-    let error = load(&edited([(UNITS, edit)])).unwrap_err();
+    let error = load(&edited(&base, [(UNITS, edit)])).unwrap_err();
     assert_eq!(
         error.package,
         PackageRef::Name(PackageName::new(MODE).unwrap())
@@ -161,11 +162,12 @@ fn a_caster_creep_projectile_slower_than_the_cap_fails_the_load() {
     assert!(at_caster(&error.problem), "{error:?}");
     // Along a line, the same speed loads: it chases no one.
     let edit = Edit::Set("units.grasping_wraps.projectile.speed", r#""5""#);
-    assert!(load(&edited([(HUSK, edit)])).is_ok());
+    assert!(load(&edited(&base, [(HUSK, edit)])).is_ok());
 }
 
 #[test]
 fn a_choice_of_values_lists_fewer_than_a_player_slot_picks_none() {
+    let base = moba::tree();
     // A player slot pick's byte holds a value's place, 255 its none: 254 values load, 255 do not.
     let side = |count: usize| {
         let values: Vec<String> = (0..count).map(|at| format!("\"v{at}\"")).collect();
@@ -176,10 +178,10 @@ fn a_choice_of_values_lists_fewer_than_a_player_slot_picks_none() {
         )
     };
     let edit = |text: &str| {
-        load(&edited([(
-            MODE_DATA,
-            Edit::Replace("[choices.spells]", text),
-        )]))
+        load(&edited(
+            &base,
+            [(MODE_DATA, Edit::Replace("[choices.spells]", text))],
+        ))
     };
     assert!(edit(&side(254)).is_ok());
     let refused = edit(&side(255)).unwrap_err();
@@ -196,20 +198,21 @@ fn a_choice_of_values_lists_fewer_than_a_player_slot_picks_none() {
 #[test]
 fn a_weapon_or_an_action_at_a_unit_or_a_point_may_fly_a_curve_or_steer_and_one_along_a_direction_not()
  {
+    let base = moba::tree();
     // The tower's weapon flies a curve, 5 m/s, slower than the cap: a curve chases no one, and
     // its end follows its target.
     let curve = r#"{ first = ["0.3", "4"], second = ["0.7", "4"], follow = "2", life_ms = 3000 }"#;
     let shell = format!(r#"{{ speed = "5", curve = {curve} }}"#);
     let edit = Edit::Set("units.tower_bolt.projectile", &shell);
-    assert!(load(&edited([(UNITS, edit)])).is_ok());
+    assert!(load(&edited(&base, [(UNITS, edit)])).is_ok());
     // One that hits no unit but its target meets that by its width, so it may be wide.
     let aimed = format!(r#"{{ speed = "5", width = "2", hits = "none", curve = {curve} }}"#);
     let edit = Edit::Set("units.tower_bolt.projectile", &aimed);
-    assert!(load(&edited([(UNITS, edit)])).is_ok());
+    assert!(load(&edited(&base, [(UNITS, edit)])).is_ok());
     // The husk's wraps aim along a direction, which a curve does not fly.
     let wraps = format!(r#"{{ speed = "20", width = "1.6", curve = {curve} }}"#);
     let edit = Edit::Set("units.grasping_wraps.projectile", &wraps);
-    let error = load(&edited([(HUSK, edit)])).unwrap_err();
+    let error = load(&edited(&base, [(HUSK, edit)])).unwrap_err();
     let along = |problem: &LoadProblem| {
         rule_at(
             problem,
@@ -222,10 +225,10 @@ fn a_weapon_or_an_action_at_a_unit_or_a_point_may_fly_a_curve_or_steer_and_one_a
     let steer = r#"steer = { launch_speed = "2", acceleration = "10", turn_rate = "90", lock = "3", fuel_ms = 3000 }"#;
     let missile = format!(r#"{{ speed = "5", {steer} }}"#);
     let edit = Edit::Set("units.tower_bolt.projectile", &missile);
-    assert!(load(&edited([(UNITS, edit)])).is_ok());
+    assert!(load(&edited(&base, [(UNITS, edit)])).is_ok());
     let wraps = format!(r#"{{ speed = "20", width = "1.6", {steer} }}"#);
     let edit = Edit::Set("units.grasping_wraps.projectile", &wraps);
-    let error = load(&edited([(HUSK, edit)])).unwrap_err();
+    let error = load(&edited(&base, [(HUSK, edit)])).unwrap_err();
     let steered = |problem: &LoadProblem| {
         rule_at(
             problem,
@@ -249,7 +252,7 @@ fn a_weapon_or_an_action_at_a_unit_or_a_point_may_fly_a_curve_or_steer_and_one_a
         ),
     ] {
         let edit = Edit::Set("units.tower_bolt.projectile", &projectile);
-        let error = load(&edited([(UNITS, edit)])).unwrap_err();
+        let error = load(&edited(&base, [(UNITS, edit)])).unwrap_err();
         let file = "data/units.toml";
         assert!(read_fails(&error.problem, file, message), "{projectile}: {error:?}");
     }
@@ -257,6 +260,7 @@ fn a_weapon_or_an_action_at_a_unit_or_a_point_may_fly_a_curve_or_steer_and_one_a
 
 #[test]
 fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_its_pitch_a_bound() {
+    let base = moba::tree();
     let splash = (
         "actions.tower_attack.splash",
         r#"{ radius = "2", affects = "enemies", spares_source = false }"#,
@@ -284,7 +288,7 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
             };
             files.push((file, Edit::Set(path, value)));
         }
-        load(&edited(files))
+        load(&edited(&base, files))
     };
     // A homing bolt splashes and bounds its pitch; a curve and a steered bolt, which fly to a
     // point, scatter too. A splash of 0 m with an outer ring past it loads on a weapon of its own
@@ -310,7 +314,7 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
                 Edit::Set("actions.tower_attack.damage_bonus", r#""armor""#),
             ));
         }
-        load(&edited(files))
+        load(&edited(&base, files))
     };
     assert!(own(ringed, false).is_ok());
     assert!(own(ringed, true).is_ok());
@@ -418,9 +422,10 @@ fn a_weapons_splash_needs_a_projectile_its_scatter_a_point_its_speed_none_and_it
 
 #[test]
 fn a_mode_state_field_is_sent_to_no_client_unless_it_says() {
+    let base = moba::tree();
     // The 3v3's `phase` is sent to all; without `audience`, or with `audience = "none"`, to none.
     let phase = |edit: Edit<'_>| {
-        let packages = load(&edited([(MODE_DATA, edit)])).unwrap();
+        let packages = load(&edited(&base, [(MODE_DATA, edit)])).unwrap();
         packages.data().state["phase"].audience
     };
     let pick = r#"phase = { type = "string", default = "pick", audience = "all" }"#;
@@ -433,13 +438,14 @@ fn a_mode_state_field_is_sent_to_no_client_unless_it_says() {
 
 #[test]
 fn an_effect_to_the_source_reads_and_any_other_to_does_not_and_a_purge_reads_its_tag() {
+    let base = moba::tree();
     // Rime's Fan of Frost's hits also heal its caster by 1: the list reads it after the slow.
     let to_source = Edit::Replace(
         SLOWS,
         r#"{ modifier = { id = "slow", duration_ms = { param = "slow_ms" } } },
     { heal = { amount = 1 }, to = "source" },"#,
     );
-    let packages = load(&edited([(RIME, to_source)])).unwrap();
+    let packages = load(&edited(&base, [(RIME, to_source)])).unwrap();
     let rime = packages
         .dependencies()
         .iter()
@@ -457,7 +463,7 @@ fn an_effect_to_the_source_reads_and_any_other_to_does_not_and_a_purge_reads_its
     );
     // A purge names a tag the match declares, which Rime's slow grants.
     let purge = Edit::Replace(SLOWS, r#"{ purge = { tag = "slowed" } },"#);
-    let packages = load(&edited([(RIME, purge)])).unwrap();
+    let packages = load(&edited(&base, [(RIME, purge)])).unwrap();
     let rime = packages
         .dependencies()
         .iter()
@@ -475,7 +481,7 @@ fn an_effect_to_the_source_reads_and_any_other_to_does_not_and_a_purge_reads_its
     );
     // `to` names the source alone.
     let to_target = Edit::Replace(SLOWS, r#"{ heal = { amount = 1 }, to = "target" },"#);
-    let error = load(&edited([(RIME, to_target)])).unwrap_err();
+    let error = load(&edited(&base, [(RIME, to_target)])).unwrap_err();
     assert!(
         read_fails(&error.problem, "data/avatar.toml", "unknown variant"),
         "{error:?}"
@@ -495,15 +501,16 @@ fn biting(list: &str) -> String {
 
 #[test]
 fn a_weapon_takes_params_and_an_on_hit_list_and_refuses_an_on_end_list() {
+    let base = moba::tree();
     // A weapon's `on_hit` follows its attack, which reaches its target at once with no delivery.
     let on_hit = biting("on_hit");
     let edit = Edit::Replace(MELEE_END, &on_hit);
-    let packages = load(&edited([(MODE_DATA, edit)])).unwrap();
+    let packages = load(&edited(&base, [(MODE_DATA, edit)])).unwrap();
     let weapon = &packages.content().actions()["melee_creep_attack"];
     assert_eq!((weapon.on_hit.len(), weapon.keys.params.len()), (1, 1));
     let on_end = biting("on_end");
     let edit = Edit::Replace(MELEE_END, &on_end);
-    let error = load(&edited([(MODE_DATA, edit)])).unwrap_err();
+    let error = load(&edited(&base, [(MODE_DATA, edit)])).unwrap_err();
     let refused = |problem: &LoadProblem| {
         rule_at(
             problem,
@@ -517,7 +524,7 @@ fn a_weapon_takes_params_and_an_on_hit_list_and_refuses_an_on_end_list() {
         "actions.attack.on_hit",
         r#"[{ land = { area = "eruption" } }]"#,
     );
-    let packages = load(&edited([(CINDER, edit)])).unwrap();
+    let packages = load(&edited(&base, [(CINDER, edit)])).unwrap();
     let cinder = packages
         .dependencies()
         .iter()
@@ -555,6 +562,7 @@ fn the_books_refuse_a_rate_past_the_manifests_range() {
 
 #[test]
 fn a_mode_type_may_share_its_name_with_a_dependencys_delivery_type() {
+    let base = moba::tree();
     // Husk's `grasping_wraps` is in Husk's own scope, the mode's `grasping_wraps` in the
     // mode's, so both load.
     let edits = [(
@@ -564,12 +572,62 @@ fn a_mode_type_may_share_its_name_with_a_dependencys_delivery_type() {
             "[units.grasping_wraps]\nprojectile = { speed = \"20\" }\n\n[units.tower_bolt]\n",
         ),
     )];
-    let packages = load(&edited(edits)).unwrap();
+    let packages = load(&edited(&base, edits)).unwrap();
     assert!(packages.content().units.contains_key("grasping_wraps"));
 }
 
 #[test]
+fn a_unit_type_takes_damage_through_the_modes_armor_it_names_or_its_tags_choose() {
+    let base = moba::tree();
+    // The mode's `plate` halves physical damage and its `ward` takes no magic. The inhibitor and
+    // the core name `plate`, and the inhibitor `ward` while a unit holds the tag `core`, which
+    // only the core does, so its own tags never choose it.
+    let edits = [
+        (
+            MODE_DATA,
+            Edit::Set("combat.armors.plate", r#"{ physical = "0.5" }"#),
+        ),
+        (MODE_DATA, Edit::Set("combat.armors.ward", "{ magic = 0 }")),
+        (UNITS, Edit::Set("units.core.combat.armor", r#""plate""#)),
+        (
+            UNITS,
+            Edit::Set("units.inhibitor.combat.armor", r#""plate""#),
+        ),
+        (
+            UNITS,
+            Edit::Set(
+                "units.inhibitor.combat.armors",
+                r#"[{ when = "all:core", armor = "ward" }]"#,
+            ),
+        ),
+    ];
+    let packages = load(&edited(&base, edits)).unwrap();
+    let books = packages.load_books();
+    let types = books.get::<UnitTypeBook>().unwrap();
+    let named = |name| types.types().named((TypeScope::Mode, name)).unwrap();
+    let [core, inhibitor, tower] = ["core", "inhibitor", "tower"].map(named);
+    let armors = books.get::<ArmorBook>().unwrap();
+    // The two types of the one armor hold one id, and a type that names none has none.
+    let own = [core, inhibitor].map(|unit_type| armors.of_type(unit_type).unwrap().armor);
+    assert!(own[0].is_some() && own[0] == own[1]);
+    assert!(armors.of_type(tower).is_none() && armors.of(tower, TagSet::NONE).is_none());
+    // Of 8 physical, magic and true damage, the mode's kinds in their order, `plate` takes 4, 8
+    // and 8, and `ward` 8, 0 and 8.
+    let eight = Num::int(8);
+    let taken = |armor: Armor<'_>| [0, 1, 2].map(|kind| armor.take(DamageKind::new(kind), eight));
+    let plate = [4, 8, 8].map(Num::int);
+    let none = TagSet::NONE;
+    assert_eq!(taken(armors.of(core, none).unwrap()), plate);
+    assert_eq!(taken(armors.of(inhibitor, none).unwrap()), plate);
+    let tagged = none.with(types.tags().named("core").unwrap());
+    let ward = [8, 0, 8].map(Num::int);
+    assert_eq!(taken(armors.of(inhibitor, tagged).unwrap()), ward);
+    assert_eq!(taken(armors.of(core, tagged).unwrap()), plate);
+}
+
+#[test]
 fn a_script_names_a_spawn_tag_no_marker_of_the_map_holds() {
+    let base = moba::tree();
     // `camps`, a spawn tag of the mode's that no marker of the map holds, is a tag its script
     // may name, as a mode names the markers it spawns at whatever map it plays.
     let edits = [
@@ -585,11 +643,12 @@ fn a_script_names_a_spawn_tag_no_marker_of_the_map_holds() {
             ),
         ),
     ];
-    assert!(load(&edited(edits)).is_ok());
+    assert!(load(&edited(&base, edits)).is_ok());
 }
 
 #[test]
 fn an_anonymous_function_and_a_function_pointer_load() {
+    let base = moba::tree();
     // An anonymous function captures nothing, and a pointer passes `ctx` to none.
     for line in [
         "    let near = |unit| unit.position;\n",
@@ -598,12 +657,13 @@ fn an_anonymous_function_and_a_function_pointer_load() {
         let at =
             r#"    for unit in ctx.find(caster, caster.position, ctx.params.radius, "enemies") {"#;
         let edit = Edit::Replace(at, &format!("{line}{at}"));
-        assert!(load(&edited([(LASH_OUT, edit)])).is_ok(), "{line}");
+        assert!(load(&edited(&base, [(LASH_OUT, edit)])).is_ok(), "{line}");
     }
 }
 
 #[test]
 fn a_mode_script_spawns_its_own_unit_types_and_avatars_by_name() {
+    let base = moba::tree();
     // The mode's tower, and Husk by its package's name, are in the mode's scope; the team is one
     // of the manifest's.
     let spawns = r#"    ctx.spawn_unit("tower", "north", unit.position);
@@ -611,16 +671,17 @@ fn a_mode_script_spawns_its_own_unit_types_and_avatars_by_name() {
     if unit.has_tag("inhibitor") {
 "#;
     let edit = Edit::Replace("    if unit.has_tag(\"inhibitor\") {\n", spawns);
-    assert!(load(&edited([(MODE_SCRIPT, edit)])).is_ok());
+    assert!(load(&edited(&base, [(MODE_SCRIPT, edit)])).is_ok());
 }
 
 #[test]
 fn the_engines_tags_and_the_modes_fill_the_tags_a_match_holds() {
+    let base = moba::tree();
     // The 3v3 names 25 tags: the 10 of its `[tags]`, 6 of its heroes' classes, 8 more of its unit
     // types', `ward` among them, and `slowed`, which modifiers grant. The engine has 13, so 218
     // layers, each a tag, fill the 256 a match holds, and 219 are past it.
     let tags = |packages: &ModePackages| packages.tag_names().len();
-    let packages = load(&edited([])).unwrap();
+    let packages = load(&edited(&base, [])).unwrap();
     assert_eq!(tags(&packages), 25);
     // Each once, in the order of their names, as a match declares them: `ward` after `slowed`.
     let tag_names = packages.tag_names();
@@ -657,14 +718,14 @@ fn the_engines_tags_and_the_modes_fill_the_tags_a_match_holds() {
     );
     let [(path, layers)] = <[_; 1]>::try_from(layers(218)).unwrap();
     let edit = Edit::Set(&path, &layers);
-    let packages = load(&edited([(MODE_DATA, edit)])).unwrap();
+    let packages = load(&edited(&base, [(MODE_DATA, edit)])).unwrap();
     assert_eq!(tags(&packages), 243);
     // The mode's `[tags]` may give an engine tag properties, and that names no tag of its own.
     let edit = Edit::Replace(
         "[tags.stunned]",
         "[tags.projectile]\nhidden = true\n\n[tags.stunned]",
     );
-    let packages = load(&edited([(MODE_DATA, edit)])).unwrap();
+    let packages = load(&edited(&base, [(MODE_DATA, edit)])).unwrap();
     assert_eq!(tags(&packages), 25);
 }
 
@@ -695,6 +756,7 @@ struct LimitCase {
 
 #[test]
 fn a_mode_loads_up_to_each_limit_and_fails_one_past_it() {
+    let base = moba::tree();
     let cases = [
         // The 3v3's 25 tags and the engine's 13 leave 218 of the 256 a match holds for layers.
         LimitCase {
@@ -715,7 +777,7 @@ fn a_mode_loads_up_to_each_limit_and_fails_one_past_it() {
             let edits = sets
                 .iter()
                 .map(|(path, value)| (MODE_DATA, Edit::Set(path, value)));
-            load(&edited(edits))
+            load(&edited(&base, edits))
         };
         assert!(load(case.allowed).is_ok(), "{case:?}");
         let error = load(case.allowed + 1).unwrap_err();
@@ -729,6 +791,7 @@ fn a_mode_loads_up_to_each_limit_and_fails_one_past_it() {
 
 #[test]
 fn a_mode_holds_kinds_and_resources_to_their_limits_and_a_hero_is_no_mode() {
+    let base = moba::tree();
     // The three kinds and 253 more are 256, all a byte tells apart; one more fails.
     let kinds = |count: usize| {
         let text = PackageTree::of(TestMode::Moba3v3)
@@ -744,7 +807,7 @@ fn a_mode_holds_kinds_and_resources_to_their_limits_and_a_hero_is_no_mode() {
             1,
         );
         let text: &'static str = Box::leak(text.into_boxed_str());
-        load(&edited([(MODE_DATA, Edit::Create(text))]))
+        load(&edited(&base, [(MODE_DATA, Edit::Create(text))]))
     };
     assert!(kinds(253).is_ok());
     let error = kinds(254).unwrap_err();
@@ -768,7 +831,7 @@ fn a_mode_holds_kinds_and_resources_to_their_limits_and_a_hero_is_no_mode() {
             1,
         );
         let text: &'static str = Box::leak(text.into_boxed_str());
-        load(&edited([(MODE_DATA, Edit::Create(text))]))
+        load(&edited(&base, [(MODE_DATA, Edit::Create(text))]))
     };
     assert!(resources(255).is_ok());
     let error = resources(256).unwrap_err();
@@ -851,6 +914,7 @@ fn raised(map: &str) -> String {
 
 #[test]
 fn a_build_and_a_gather_with_their_nodes_and_drop_offs_load() {
+    let base = moba::tree();
     // A build of a yard, a box with no life pool, so no start life, at a builders' rate table,
     // placed away from enemies; a gather of gold from a mine, which the yard takes back; and a
     // train of a mob, which stands but walks by the melee creeps it leads, as a train of a tower
@@ -898,18 +962,22 @@ fn a_build_and_a_gather_with_their_nodes_and_drop_offs_load() {
             ),
         ),
     ];
-    let loaded = load(&edited(edits));
+    let loaded = load(&edited(&base, edits));
     assert!(loaded.is_ok(), "{:?}", loaded.err());
 }
 
 #[test]
 fn a_mode_loads_the_map_its_session_names() {
+    let base = moba::tree();
     // The 3v3 with a second map, its own raised to the spatial metric: each name loads its map,
     // and a third is no map of the mode.
     let map = PackageTree::of(TestMode::Moba3v3).text(MAP).to_owned();
     let raised = raised(&map);
     let second = MapName::parse("second").unwrap();
-    let two = edited([("moba/modes/3v3/map/second/map.toml", Edit::Create(&raised))]);
+    let two = edited(
+        &base,
+        [("moba/modes/3v3/map/second/map.toml", Edit::Create(&raised))],
+    );
     let planar = load(&two).unwrap();
     assert_eq!(planar.map_name(), &two_lanes());
     assert_eq!(planar.map().metric(), Metric::Planar);
@@ -928,9 +996,25 @@ fn a_mode_loads_the_map_its_session_names() {
     );
     let error = read.on(Some(&third)).unwrap_err();
     assert!(matches!(&*error.problem, LoadProblem::NoMap(map) if *map == third));
+    // The read parses and compiles what the mode is on any map, so a script of a dependency
+    // that does not parse fails the read, before any map is named.
+    let broken = edited(&base, [(STILLNESS, Edit::Create("fn on_apply(ctx, m) {"))]);
+    let error = ModeRead::at(&broken).unwrap_err();
+    assert_eq!(
+        error.package,
+        PackageRef::Name(PackageName::new("hero-rime").unwrap())
+    );
+    assert!(
+        matches!(
+            &*error.problem,
+            LoadProblem::Script { path, problem: ScriptProblem::Compile(_) }
+                if path.as_str() == "scripts/stillness.rhai"
+        ),
+        "{error:?}"
+    );
 
     // With no map named, the only map; of two, neither, and the error names both in order.
-    let only = ModePackages::at(&edited([]), None).unwrap();
+    let only = ModePackages::at(&edited(&base, []), None).unwrap();
     assert_eq!(only.map_name(), &two_lanes());
     let error = ModePackages::at(&two, None).unwrap_err();
     assert!(
@@ -942,7 +1026,10 @@ fn a_mode_loads_the_map_its_session_names() {
         "name one of the mode's maps: second, two_lanes"
     );
     // A directory under `map/` whose name no map can have fails the load.
-    let upper = edited([("moba/modes/3v3/map/Upper/map.toml", Edit::Create(&raised))]);
+    let upper = edited(
+        &base,
+        [("moba/modes/3v3/map/Upper/map.toml", Edit::Create(&raised))],
+    );
     assert!(matches!(
         &*load(&upper).unwrap_err().problem,
         LoadProblem::MapDirName(name) if name == "Upper"
@@ -951,10 +1038,11 @@ fn a_mode_loads_the_map_its_session_names() {
 
 #[test]
 fn a_maps_height_grid_loads_with_it_and_one_that_does_not_decode_fails_the_load() {
+    let base = moba::tree();
     // The 3v3's map has no height grid. A grid of 2 × 2 samples at its `heights.bin` loads with
     // its packages, and bytes that decode as none fail the load at that file.
     let heights = "moba/modes/3v3/map/two_lanes/heights.bin";
-    assert_eq!(load(&edited([])).unwrap().heights(), None);
+    assert_eq!(load(&edited(&base, [])).unwrap().heights(), None);
     let grid = HeightGrid::new([Num::ZERO; 2], Num::ONE, Num::ONE, 2, vec![0, 1, 2, 3]).unwrap();
     let mut tree = PackageTree::of(TestMode::Moba3v3);
     tree.put(heights, Binary::encode(&grid));
@@ -969,17 +1057,18 @@ fn a_maps_height_grid_loads_with_it_and_one_that_does_not_decode_fails_the_load(
 
 #[test]
 fn a_box_lies_only_on_a_planar_map() {
+    let base = moba::tree();
     // The 3v3 with its towers' bodies boxes: a planar map loads, and the same map made spatial
     // fails, at the first tower, as a box lies on the ground plane.
     let tower = Edit::Replace(
         r#"collision = { radius = "0.9" }"#,
         r#"collision = { box = ["1.8", "1.8"] }"#,
     );
-    assert!(load(&edited([(UNITS, tower)])).is_ok());
+    assert!(load(&edited(&base, [(UNITS, tower)])).is_ok());
     let map = PackageTree::of(TestMode::Moba3v3).text(MAP).to_owned();
     let raised = raised(&map);
     let spatial = [(MAP, Edit::Create(&raised)), (UNITS, tower)];
-    let error = load(&edited(spatial)).unwrap_err();
+    let error = load(&edited(&base, spatial)).unwrap_err();
     assert!(
         rule_at(
             &error.problem,
@@ -989,19 +1078,21 @@ fn a_box_lies_only_on_a_planar_map() {
         "{error:?}"
     );
     // The raised map alone loads: the points it raised are its only change.
-    let alone = load(&edited([(MAP, Edit::Create(&raised))]));
+    let alone = load(&edited(&base, [(MAP, Edit::Create(&raised))]));
     assert!(alone.is_ok(), "{:?}", alone.err());
 }
 
 #[test]
 fn a_type_of_variations_holds_no_collision_of_its_own_one_to_256_of_them_on_one_layer() {
+    let base = moba::tree();
     // The 3v3's tower with two variations in place of its collision loads; beside its collision,
-    // or as none, the variations fail the load at the tower; and on two layers of the mode, so
-    // does a variation on the second, as one type moves on one layer.
+    // or as none, the variations fail the load at the tower; on two layers of the mode, so does a
+    // variation on the second, as one type moves on one layer; and so do a circle and a box that
+    // no one box holds, the circle's diameter of 4,096 m past a box's diagonal.
     let collision = r#"collision = { radius = "0.9" }"#;
     let varied =
         r#"variations = [{ collision = { radius = "0.9" } }, { collision = { radius = "0.5" } }]"#;
-    assert!(load(&edited([(UNITS, Edit::Replace(collision, varied))])).is_ok());
+    assert!(load(&edited(&base, [(UNITS, Edit::Replace(collision, varied))])).is_ok());
     // The map's third unit, a tower, places its second variation; its third fails the load at the
     // map, as the tower has two
     // (04-capabilities/00-overview.md, A placement may give its variation).
@@ -1010,7 +1101,7 @@ fn a_type_of_variations_holds_no_collision_of_its_own_one_to_256_of_them_on_one_
             (UNITS, Edit::Replace(collision, varied)),
             (MAP, Edit::Set("units.2.variation", place)),
         ];
-        load(&edited(edits))
+        load(&edited(&base, edits))
     };
     assert!(placed("1").is_ok());
     let past = ModeError::NoVariation {
@@ -1023,14 +1114,16 @@ fn a_type_of_variations_holds_no_collision_of_its_own_one_to_256_of_them_on_one_
     let none = "variations = []";
     let layered = r#"variations = [{ collision = { radius = "0.9" } }, { collision = { radius = "0.5", layer = "air" } }]"#;
     let layers = Edit::Set("navigation.layers", r#"["ground", "air"]"#);
+    let wide = r#"variations = [{ collision = { radius = "2048" } }, { collision = { box = ["1", "1"] } }]"#;
     let cases = [
         (both.as_str(), UnitTypeError::VariedCollision),
         (none, UnitTypeError::VariationCount(0)),
         (layered, UnitTypeError::VariationLayers),
+        (wide, UnitTypeError::VariationBound),
     ];
     for (text, refused) in cases {
         let edits = [(UNITS, Edit::Replace(collision, text)), (MODE_DATA, layers)];
-        let error = load(&edited(edits)).unwrap_err();
+        let error = load(&edited(&base, edits)).unwrap_err();
         let at = rule_at(&error.problem, &unit_type("tower"), &refused);
         assert!(at, "{text}: {error:?}");
     }
@@ -1044,8 +1137,9 @@ fn a_player_controls_an_avatar_only_in_a_mode_of_avatars() {
         TestMode::Moba3v3.packages().data().players.control,
         PlayerControl::Avatar
     );
+    let base = PackageTree::of(TestMode::Ruled);
     let ruled = |players| {
-        let mut tree = PackageTree::of(TestMode::Ruled);
+        let mut tree = base.clone();
         tree.edit("modes/ruled/data/mode.toml", Edit::Append(players));
         tree.load()
     };

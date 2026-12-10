@@ -265,7 +265,7 @@ impl TimelineSwitchPlugin {
         {
             metadata.request_switch_rollback(k);
             trace!(
-                rollback_tick = k.0,
+                rollback_tick = k.get(),
                 "timeline switch requested forced rollback"
             );
         }

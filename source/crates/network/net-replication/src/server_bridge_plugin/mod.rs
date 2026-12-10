@@ -1,0 +1,212 @@
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_replicon::prelude::*;
+use bevy_replicon::server::ReplicationUserdata;
+use bevy_replicon::server::visibility::client_visibility::ClientVisibility;
+use bevy_replicon::shared::backend::connected_client::NetworkId;
+use bevy_state::prelude::*;
+use campfire_net_connection::ClientOf;
+use campfire_net_connection::Connected;
+use campfire_net_connection::Started;
+use campfire_net_link::Link;
+use campfire_net_messages::MessageSystems;
+use campfire_net_timeline::LocalTimeline;
+use campfire_net_transport::Transport;
+use campfire_net_transport::TransportSystems;
+use tracing::trace;
+
+use crate::authoritative_tick::encode_authoritative_tick;
+use crate::replication_sender::ReplicationSender;
+use crate::replicon_channel_map::RepliconChannelMap;
+use crate::to_senders::ToSenders;
+
+/// Runs Replicon's server on the stack: its state follows `Started`, each connected link is a
+/// Replicon client, and its messages go through the transport.
+#[derive(Debug)]
+pub(crate) struct ServerBridgePlugin;
+
+impl Plugin for ServerBridgePlugin {
+    fn build(&self, app: &mut App) {
+        // When Connected is added to a link entity, add replicon's ConnectedClient + NetworkId
+        app.add_observer(Self::on_client_connected);
+        // Gate replication (not messaging) on ReplicationSender via ClientVisibility, and a
+        // link that loses its sender while it replicates through the filter of every entity.
+        app.add_observer(Self::strip_client_visibility_without_sender);
+        app.add_observer(Self::admit_client_visibility_with_sender);
+        app.register_required_components::<Replicated, ToSenders>();
+        app.add_visibility_filter::<ToSenders>();
+
+        // State management
+        app.add_observer(Self::on_server_started);
+        app.add_observer(Self::on_server_stopped);
+
+        // Packet bridge: replicon <-> the stack's transport
+        app.add_systems(
+            PreUpdate,
+            Self::receive_server_packets.in_set(ServerSystems::ReceivePackets),
+        );
+        app.add_systems(
+            PostUpdate,
+            (
+                Self::write_authoritative_tick_userdata.before(ServerSystems::Send),
+                Self::send_server_packets.in_set(ServerSystems::SendPackets),
+            ),
+        );
+
+        app.configure_sets(
+            PreUpdate,
+            ServerSystems::ReceivePackets
+                .after(TransportSystems::Receive)
+                // Replicon bridge must read its channels before the stack's MessagePlugin::receive
+                // drains ALL transport receivers (including replicon channels)
+                .before(MessageSystems::Receive),
+        );
+        app.configure_sets(
+            PostUpdate,
+            ServerSystems::SendPackets.before(TransportSystems::Send),
+        );
+    }
+}
+
+impl ServerBridgePlugin {
+    /// Write the authoritative network tick into Replicon's replication userdata.
+    pub(crate) fn write_authoritative_tick_userdata(
+        timeline: Res<'_, LocalTimeline>,
+        mut userdata: ResMut<'_, ReplicationUserdata>,
+    ) {
+        userdata.clear();
+        userdata.extend_from_slice(&encode_authoritative_tick(timeline.tick()));
+    }
+
+    /// When `Connected` is added to a remote client link entity, insert replicon's
+    /// `ConnectedClient`, whose largest message is the fragment size of the link's packets, and
+    /// `NetworkId`
+    /// so replicon's packet path can target it. They go with the link entity, which the connection
+    /// layer despawns once it is disconnected, as replicon's backend contract asks.
+    ///
+    /// Each link's `NetworkId` is the next of a count, unique for the app's life: a peer id does
+    /// not fit 64 bits injectively, and a reconnect is a new client to replicon.
+    fn on_client_connected(
+        trigger: On<'_, '_, Add<Connected>>,
+        remotes: Query<'_, '_, &Link, (With<Transport>, With<ClientOf>)>,
+        mut next_network_id: Local<'_, u64>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        let entity = trigger.entity;
+        let Ok(link) = remotes.get(entity) else {
+            return;
+        };
+        let max_size = campfire_net_channels::fragment_len(link.packet_session.max_payload());
+        let network_id = NetworkId::new(*next_network_id);
+        *next_network_id = next_network_id
+            .checked_add(1)
+            .expect("an app connects fewer than 2^64 clients");
+        commands
+            .entity(entity)
+            .try_insert((ConnectedClient { max_size }, network_id));
+    }
+
+    /// Only links with [`ReplicationSender`](crate::replication_sender::ReplicationSender)
+    /// participate in replication.
+    ///
+    /// `ClientVisibility` is what admits a link into replicon's send loop, so it is kept exactly on
+    /// connected server-side links that also have `ReplicationSender`. Links without it stay
+    /// connected (messages still flow) but receive no replication.
+    fn strip_client_visibility_without_sender(
+        trigger: On<'_, '_, Add<ClientVisibility>>,
+        links: Query<'_, '_, (), (With<ClientOf>, Without<ReplicationSender>)>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        if links.contains(trigger.entity) {
+            commands.entity(trigger.entity).remove::<ClientVisibility>();
+        }
+    }
+
+    /// Admit a connected link into replication once it gains
+    /// [`ReplicationSender`](crate::replication_sender::ReplicationSender).
+    ///
+    /// Inserting `ClientVisibility` makes replicon evaluate each pre-existing entity for the link.
+    fn admit_client_visibility_with_sender(
+        trigger: On<'_, '_, Add<ReplicationSender>>,
+        links: Query<'_, '_, (), (With<ClientOf>, With<Connected>, Without<ClientVisibility>)>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        if links.contains(trigger.entity) {
+            commands
+                .entity(trigger.entity)
+                .insert(ClientVisibility::default());
+        }
+    }
+
+    /// Set replicon's `ServerState` to `Running` when the server starts.
+    fn on_server_started(
+        _trigger: On<'_, '_, Add<Started>>,
+        mut next_state: ResMut<'_, NextState<ServerState>>,
+    ) {
+        next_state.set_if_different(ServerState::Running);
+    }
+
+    /// Set replicon's `ServerState` to `Stopped` when the last started server stops or is
+    /// despawned.
+    ///
+    /// Bevy emits `Remove` when an entity is despawned, so this also handles teardown that bypasses
+    /// the `Stopped` marker entirely.
+    fn on_server_stopped(
+        trigger: On<'_, '_, Remove<Started>>,
+        started: Query<'_, '_, Entity, With<Started>>,
+        mut next_state: ResMut<'_, NextState<ServerState>>,
+    ) {
+        if started.iter().all(|server| server == trigger.entity) {
+            next_state.set_if_different(ServerState::Stopped);
+        }
+    }
+
+    /// Receive packets from transports and populate `ServerMessages` (ack data from peers).
+    ///
+    /// Reads from client_channels (MutationAcks) on each transport and puts into `ServerMessages`.
+    fn receive_server_packets(
+        channel_map: Res<'_, RepliconChannelMap>,
+        mut server_messages: ResMut<'_, ServerMessages>,
+        mut transports: Query<'_, '_, (Entity, &mut Transport), With<ClientOf>>,
+    ) {
+        for (entity, mut transport) in transports.iter_mut() {
+            for (idx, channel) in channel_map.client_channels.iter().enumerate() {
+                if let Some(receiver) = transport.receiver_mut(*channel) {
+                    while let Some(message) = receiver.read_message() {
+                        server_messages.insert_received(entity, idx, message.bytes);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Send `ServerMessages` (replication data) via transport to peers.
+    ///
+    /// Drains `ServerMessages` and sends on server_channels (Updates, Mutations).
+    fn send_server_packets(
+        channel_map: Res<'_, RepliconChannelMap>,
+        mut server_messages: ResMut<'_, ServerMessages>,
+        mut transports: Query<'_, '_, &mut Transport, With<ClientOf>>,
+    ) {
+        for (client, channel_idx, message) in server_messages.drain_sent() {
+            let channel_id = channel_map.server_channels[channel_idx];
+            trace!(
+                "ServerBridgePlugin::send_server_packets: sending {} bytes on channel_idx={} to {:?}",
+                message.len(),
+                channel_idx,
+                client
+            );
+            if let Ok(mut transport) = transports.get_mut(client) {
+                transport.send(channel_id, message, 1.0);
+            } else {
+                trace!(
+                    "ServerBridgePlugin::send_server_packets: no transport for client {:?}",
+                    client
+                );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

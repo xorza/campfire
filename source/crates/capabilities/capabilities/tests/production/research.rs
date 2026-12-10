@@ -1,7 +1,14 @@
+use std::num::NonZeroU32;
+
+use bevy_ecs::entity_disabling::Disabled;
+use bevy_ecs::system::SystemState;
 use campfire_actions::{ActionData, Actions, Targeting};
 use campfire_common::DeclaredName;
-use campfire_stats::{ModifierData, PlayerModifiers, Stats, StatsWorld, TypeUpgrade, TypeUpgrades};
-use campfire_values::{ModifierId, PackageIndex};
+use campfire_names::Filter;
+use campfire_stats::{
+    ModifierData, PlayerModifiers, Stats, StatsWorld, TypeUpgrade, TypeUpgrades, UpgradeTest,
+};
+use campfire_values::{ModifierId, PackageIndex, RelationSet};
 
 use super::*;
 
@@ -51,7 +58,8 @@ fn a_research_pays_as_it_joins_gives_its_modifier_as_it_ends_and_never_runs_twic
         Ticks::new(2),
         None,
     );
-    let [first, second, own, theirs] = [(); 4].map(|()| Production::allocate_id(&mut game));
+    let [first, second, own, theirs, unlearned] =
+        [(); 5].map(|()| Production::allocate_id(&mut game));
     for (id, x, owner, research) in [
         (first, 10, player, by_player),
         (second, 20, player, by_player),
@@ -69,15 +77,36 @@ fn a_research_pays_as_it_joins_gives_its_modifier_as_it_ends_and_never_runs_twic
             TrainQueue::default(),
         );
     }
+    // A barracks of player 0 whose slot holds the producer research it has not learned.
+    let slots = ActionSlots::new([(by_producer, SlotKind::new(0), None)]);
+    let at = SpawnAt {
+        id: unlearned,
+        unit_type: shop.barracks,
+        side: Allegiance {
+            team: Team::new(0),
+            owner: Some(player),
+        },
+        position: Vec3::new(Num::int(50), Num::ZERO, Num::ZERO),
+        angle: Num::ZERO,
+        variation: None,
+    };
+    Spawner::place_any(
+        &mut game,
+        at,
+        (TimedSlots::new(slots), TrainQueue::default()),
+    );
     let queued = |game: &Match, id| game.part::<TrainQueue>(id).entries().len();
     let gold_of = |game: &Match, slot| game.player_resources(slot).unwrap().amount(gold);
     let holds = |game: &mut Match, slot| game.player_modifiers_mut(slot).unwrap().holds(drill);
 
-    // Tick 0: the first pays 40 and joins its queue. Tick 1: its cancel gives the 40 back, and
-    // its modifier is queued no more. Tick 2: it joins again.
+    // Tick 0: the first pays 40 and joins its queue, and the order of a research not learned
+    // starts nothing. Tick 1: the first's cancel gives the 40 back, and its modifier is queued no
+    // more. Tick 2: it joins again.
     Production::order_train(&mut game, first);
+    Production::order_train(&mut game, unlearned);
     game.step();
     assert_eq!((queued(&game, first), gold_of(&game, player)), (1, 60));
+    assert_eq!(queued(&game, unlearned), 0);
     let cancel = ProductionDirective::CancelTrain { place: 0 };
     Production::tick_ordering(&mut game, 0, first, cancel);
     assert_eq!((queued(&game, first), gold_of(&game, player)), (0, 100));
@@ -85,17 +114,26 @@ fn a_research_pays_as_it_joins_gives_its_modifier_as_it_ends_and_never_runs_twic
     game.step();
     assert_eq!((queued(&game, first), gold_of(&game, player)), (1, 60));
     // Tick 3: the second's research of the same modifier, queued at the first, is refused and
-    // pays nothing; player 1's joins, as its player neither holds nor queues it.
+    // pays nothing, though the first rides through the tick, out of the world as a query reads it
+    // by default; player 1's joins, as its player neither holds nor queues it.
+    game.insert_parts(first, Disabled);
+    let now = game.resource::<SimTick>().start();
+    let mut checks = SystemState::<StartChecks<'_, '_>>::new(&mut game);
+    let may_start = [second, theirs].map(|id| checks.get(&game).unwrap().may_start(id, 0, now));
+    assert_eq!(may_start, [false, true]);
     Production::order_train(&mut game, second);
     Production::order_train(&mut game, theirs);
     game.step();
+    let rider = game.unit_entity(first);
+    game.entity_mut(rider).remove::<Disabled>();
     assert_eq!((queued(&game, second), gold_of(&game, player)), (0, 60));
     assert_eq!((queued(&game, theirs), gold_of(&game, other)), (1, 60));
     assert!(!holds(&mut game, player));
     // Tick 4: the first's ends, at time 5: player 0 holds `drill`, player 1 not yet.
     game.step();
     assert_eq!(queued(&game, first), 0);
-    assert!(holds(&mut game, player) && !holds(&mut game, other));
+    assert!(holds(&mut game, player));
+    assert!(!holds(&mut game, other));
     // Tick 5: player 0 holds it, so the second's is refused again; player 1's ends.
     Production::order_train(&mut game, second);
     game.step();
@@ -141,11 +179,13 @@ fn a_types_upgrades_hold_while_its_players_and_its_own_modifiers_meet_them() {
     let [armored, drill, fast, tough, walls] =
         ["armored", "drill", "fast", "tough", "walls"].map(|name| modifier(&mut game, name));
     let upgrade = |triggers: &[ModifierId], all, conflicts: &[ModifierId], modifier| TypeUpgrade {
-        triggers: triggers.into(),
-        all,
+        test: if all {
+            UpgradeTest::All(triggers.into())
+        } else {
+            UpgradeTest::Any(triggers.into())
+        },
         conflicts: conflicts.into(),
         when: None,
-        below: None,
         modifier,
     };
     let upgrades = TypeUpgrades(Box::new([
@@ -241,11 +281,9 @@ fn a_research_is_refused_while_its_player_holds_or_queues_one_its_upgrade_confli
         Stats::modifier(&game, PackageIndex::MODE, name).unwrap()
     });
     let upgrade = TypeUpgrade {
-        triggers: Box::new([gun]),
-        all: false,
+        test: UpgradeTest::Any(Box::new([gun])),
         conflicts: Box::new([tower]),
         when: None,
-        below: None,
         modifier: gunned,
     };
     let upgrades = TypeUpgrades(Box::new([upgrade]));
@@ -334,10 +372,13 @@ fn a_research_is_refused_while_its_player_holds_or_queues_one_its_upgrade_confli
 }
 
 #[test]
-fn a_fixture_loads_a_research_as_the_load_resolves_it() {
-    // A research of `drill` held by its producer, loaded as a test loads an action, holds the
-    // spec the load's book gives it: the modifier, and its holder.
+fn a_fixture_loads_what_a_queue_holds_as_the_load_resolves_it() {
+    // Loaded as a test loads an action, a research of `drill` held by its producer and a train of
+    // the shop's grunt hold what the load's one book gives each: the research its modifier and
+    // its holder, the train its unit type; a gather, which no queue holds, has no entry
+    // (04-capabilities/production.md, What a queue holds is one book of a sum type).
     let mut game = ordering_match();
+    let shop = Shop::place(&mut game);
     Stats::load_modifier(
         &mut game,
         PackageIndex::MODE,
@@ -353,12 +394,55 @@ fn a_fixture_loads_a_research_as_the_load_resolves_it() {
     };
     let data = ActionData::of(Targeting::None, research);
     let action = Actions::load(&mut game, PackageIndex::MODE, "study", &data, None, 1).unwrap();
-    let spec = ResearchSpec {
+    let train = TrainData {
+        unit_type: DeclaredName::new("grunt").unwrap(),
+        requires: None,
+        at_place: false,
+    };
+    let data = ActionData::of(Targeting::None, train);
+    let drafted = Actions::load(&mut game, PackageIndex::MODE, "draft", &data, None, 1).unwrap();
+    let spec = GatherSpec {
+        resource: shop.gold,
+        take: NonZeroU32::new(5).unwrap(),
+        unit: NonZeroU32::new(5).unwrap(),
+        bounce: Distance::new(Num::int(4)).unwrap(),
+        deliver: Ticks::ZERO,
+    };
+    let all = Filter::of_release_relations(RelationSet::All);
+    let gather = Production::add_gather(&mut game, spec, all, Num::ONE, Ticks::new(3));
+    let researched = QueuedSpec::Research(ResearchSpec {
         modifier: drill,
         holder: ResearchHolder::Producer,
-    };
+    });
+    let trained = QueuedSpec::Train(TrainSpec {
+        unit_type: shop.grunt,
+        at_place: false,
+    });
+    let queued = game.resource::<ById<ActionId, QueuedSpec>>();
     assert_eq!(
-        game.resource::<ById<ActionId, ResearchSpec>>().get(action),
-        Some(&spec)
+        [action, drafted, gather].map(|action| queued.get(action).copied()),
+        [Some(researched), Some(trained), None]
     );
+    assert_eq!(
+        (researched.research().is_some(), researched.train()),
+        (true, None)
+    );
+    assert_eq!(
+        (trained.train().is_some(), trained.research()),
+        (true, None)
+    );
+    // A restored queue holds only what the book holds: one of the gather fails its check.
+    let barracks = Production::allocate_id(&mut game);
+    shop.producer(
+        &mut game,
+        barracks,
+        10,
+        Team::new(0),
+        None,
+        drafted,
+        TrainQueue::default(),
+    );
+    let entity = game.unit_entity(barracks);
+    let holds = |action| queue(action, &[3]).check(&game, entity);
+    assert_eq!([action, drafted, gather].map(holds), [true, true, false]);
 }

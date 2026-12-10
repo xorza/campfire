@@ -13,11 +13,10 @@ use campfire_net_replication::{
     PredictionTarget, Replicate,
 };
 use campfire_net_stepper::{StepOrder, Stepper, StepperSetup};
-use campfire_net_sync::TimelineSync;
 use campfire_net_timeline::LocalTimeline;
 
 use super::*;
-use crate::fixtures::prediction_stack::PredictionStack;
+use crate::fixtures::prediction_layer::PredictionStack;
 use crate::prediction_history::PredictionHistory;
 use crate::prediction_registration_ext::PredictionRegistrationExt;
 
@@ -45,8 +44,8 @@ use bevy_replicon::shared::replication::registry::FnsId;
 use bevy_replicon::shared::replication::registry::ReplicationRegistry;
 use bevy_replicon::shared::replication::registry::test_fns::TestFnsEntityExt;
 use campfire_net_interpolation::{
-    InterpolationFns, InterpolationMarkerPlugin, InterpolationPlugins,
-    InterpolationRegistrationExt, InterpolationRegistry, InterpolationRegistryPlugin,
+    InterpolationMarkerPlugin, InterpolationPlugins, InterpolationRegistrationExt,
+    InterpolationRegistry, InterpolationRegistryPlugin, InterpolationRule,
 };
 use campfire_net_replication::AppComponentExt;
 use campfire_net_sync::{InputTimelineSetup, LocalTimelineSync};
@@ -105,7 +104,7 @@ fn a_server_seals_the_registry_and_installs_nothing() {
     assert!(
         app.world()
             .resource::<PredictionRegistry>()
-            .seal
+            .installs
             .is_sealed()
     );
     let entity = app.world_mut().spawn((BuilderComponent(1), Predicted)).id();
@@ -174,7 +173,7 @@ fn a_predicted_builder_can_add_its_own_interpolation() {
     app.register_component::<BuilderComponent>()
         .replicate()
         .predict()
-        .interpolate(InterpolationFns::history_only())
+        .interpolate(InterpolationRule::history_only())
         .mismatch_with(parity_mismatch);
     finish_registration(&mut app);
 
@@ -195,7 +194,7 @@ fn an_interpolated_builder_can_add_prediction() {
 
     app.register_component::<BuilderComponent>()
         .replicate()
-        .interpolate(InterpolationFns::history_only())
+        .interpolate(InterpolationRule::history_only())
         .predict()
         .mismatch_with(parity_mismatch);
     finish_registration(&mut app);
@@ -277,9 +276,7 @@ fn a_local_rollback_takes_a_component_that_is_not_sync() {
 fn a_local_rollback_resource_gives_an_existing_resource_its_history() {
     let mut app = prediction_app();
     app.insert_resource(LocalTimeline::default());
-    let mut sync = LocalTimelineSync::default();
-    sync.set_synced(true);
-    app.insert_resource(sync);
+    app.insert_resource(LocalTimelineSync::synced(0));
     app.insert_resource(LocalRollbackOnlyResource(42));
     app.world_mut()
         .spawn((PredictionSetup::default(), InputTimelineSetup::default()));
@@ -316,7 +313,7 @@ fn a_local_rollback_resource_gives_an_existing_resource_its_history() {
         app.world()
             .get::<PredictionHistory<LocalRollbackOnlyResource>>(resource_entity)
             .unwrap()
-            .get_state_at_or_before(NetTick(0)),
+            .get_state_at_or_before(NetTick::new(0)),
         Some(&HistoryState::Updated(LocalRollbackOnlyResource(42)))
     );
 }
@@ -325,9 +322,7 @@ fn a_local_rollback_resource_gives_an_existing_resource_its_history() {
 fn a_local_rollback_resource_gives_a_later_resource_its_history() {
     let mut app = prediction_app();
     app.insert_resource(LocalTimeline::default());
-    let mut sync = LocalTimelineSync::default();
-    sync.set_synced(true);
-    app.insert_resource(sync);
+    app.insert_resource(LocalTimelineSync::synced(0));
     app.world_mut()
         .spawn((PredictionSetup::default(), InputTimelineSetup::default()));
 
@@ -354,7 +349,7 @@ fn a_local_rollback_resource_gives_a_later_resource_its_history() {
         app.world()
             .get::<PredictionHistory<LocalRollbackOnlyResource>>(resource_entity)
             .unwrap()
-            .get_state_at_or_before(NetTick(0)),
+            .get_state_at_or_before(NetTick::new(0)),
         Some(&HistoryState::Updated(LocalRollbackOnlyResource(42)))
     );
 }
@@ -362,9 +357,8 @@ fn a_local_rollback_resource_gives_a_later_resource_its_history() {
 #[test]
 fn a_diff_prediction_buffers_a_newer_diff_until_its_older_base_arrives() {
     let (mut app, fns_id) = setup_prediction_diff_app();
+    // Each message's userdata names its tick as the message starts to apply.
     let tick0 = record_confirmed_tick(&mut app, 0);
-    let tick3 = record_confirmed_tick(&mut app, 3);
-    let tick5 = record_confirmed_tick(&mut app, 5);
 
     let entity = app.world_mut().spawn(Predicted).id();
 
@@ -374,6 +368,7 @@ fn a_diff_prediction_buffers_a_newer_diff_until_its_older_base_arrives() {
         tick0,
     );
 
+    let tick5 = record_confirmed_tick(&mut app, 5);
     app.world_mut()
         .entity_mut(entity)
         .apply_write(diff_message(5, &[4, 5]), fns_id, tick5);
@@ -382,9 +377,10 @@ fn a_diff_prediction_buffers_a_newer_diff_until_its_older_base_arrives() {
         let history = entity_ref
             .get::<ConfirmedHistory<CompRepliconDiff>>()
             .unwrap();
-        assert!(history.get_state_at(NetTick(5)).is_none());
+        assert!(history.get_state_at(NetTick::new(5)).is_none());
     }
 
+    let tick3 = record_confirmed_tick(&mut app, 3);
     app.world_mut()
         .entity_mut(entity)
         .apply_write(diff_message(3, &[1, 2, 3]), fns_id, tick3);
@@ -395,13 +391,13 @@ fn a_diff_prediction_buffers_a_newer_diff_until_its_older_base_arrives() {
         .unwrap();
     assert_eq!(
         history
-            .get_state_at(NetTick(3))
+            .get_state_at(NetTick::new(3))
             .and_then(HistoryState::value),
         Some(&CompRepliconDiff(3))
     );
     assert_eq!(
         history
-            .get_state_at(NetTick(5))
+            .get_state_at(NetTick::new(5))
             .and_then(HistoryState::value),
         Some(&CompRepliconDiff(5))
     );
@@ -412,7 +408,7 @@ fn a_diff_prediction_buffers_a_newer_diff_until_its_older_base_arrives() {
 /// the materialized value in `ConfirmedHistory`.
 #[test]
 fn a_diff_prediction_records_its_confirmed_history_from_replicon_diffs() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()

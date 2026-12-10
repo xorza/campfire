@@ -41,6 +41,7 @@ mod single_body;
 mod tick_decoder;
 mod tick_encoder;
 mod unsettled_packets;
+mod wire;
 
 mod channels;
 
@@ -54,6 +55,7 @@ pub use crate::channel_type_id::ChannelTypeId;
 pub use crate::channels::Channels;
 pub use crate::error::{ReceiveError, SendRefusal};
 pub use crate::message_id::MessageId;
+pub use crate::packet::fragment_len;
 pub use crate::send_gate::SendGate;
 
 /// What the tests and benches of the layers above share: this layer's stack, test protocol,
@@ -63,6 +65,8 @@ pub mod internals {
     pub use crate::channels::internals::ChannelCounts;
     pub use crate::channels::internals::TransportBacklog;
     pub use crate::channels::internals::TransportCounts;
-    pub use crate::packet::internals::fragment_len;
     pub use crate::packet_kind::internals::whole_messages;
 }
+
+#[cfg(test)]
+mod fixtures;

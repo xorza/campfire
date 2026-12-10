@@ -1,6 +1,7 @@
 use campfire_common::Secret;
 use campfire_net_core::Random;
 use campfire_net_core::TlsKey;
+use campfire_net_emulator::StreamSeed;
 use campfire_net_packets::{EmulatedWires, EndpointPieces};
 
 use crate::admission_setup::AdmissionSetup;
@@ -40,7 +41,7 @@ impl UdpServer {
             self.identity.reset_key(),
             &token_secret,
             admission,
-            self.setup.packet_session.idle_timeout,
+            self.setup.packet_session.idle_timeout(),
             random,
         );
         EndpointPieces::server(io, Box::new(establishment), self.setup.endpoint())
@@ -49,8 +50,13 @@ impl UdpServer {
     /// The parts of the server's endpoint on the emulated network, which takes each client's wire
     /// through its `io()`, its random numbers from `seed`, so a run of a seed repeats in all but
     /// the bytes of TLS's key shares, which TLS draws from the OS.
-    pub fn emulated(self, admission: AdmissionSetup, seed: u64) -> EndpointPieces<EmulatedWires> {
-        self.endpoint(EmulatedWires::server(), admission, Random::seeded(seed))
+    pub fn emulated(
+        self,
+        admission: AdmissionSetup,
+        seed: StreamSeed,
+    ) -> EndpointPieces<EmulatedWires> {
+        let random = Random::Seeded(seed.into_rng());
+        self.endpoint(EmulatedWires::server(), admission, random)
     }
 }
 

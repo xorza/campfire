@@ -3,10 +3,9 @@ use std::slice;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::QueryData;
 use bevy_ecs::world::World;
 use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_math::Num;
+use campfire_math::Distance;
 use campfire_names::UnknownName;
 use campfire_sim::{SimComponent, StableId};
 use campfire_states::{Replication, SentPredicted};
@@ -19,9 +18,6 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::action_book::ActionBook;
 use crate::action_kind::ActionKind;
 use crate::action_range::ActionRange;
-use crate::action_slots::action_progress::ActionProgress;
-use crate::action_slots::action_progress::progress_dues::ProgressDues;
-use crate::action_slots::slot_times::SlotTimes;
 use crate::action_target::ActionTarget;
 use crate::rank_values::{ChargeRule, RankValues};
 use crate::slot_kind::SlotKind;
@@ -32,6 +28,7 @@ use crate::type_slots_data::TypeSlotsData;
 pub(crate) mod action_progress;
 pub(crate) mod caster;
 pub(crate) mod slot_times;
+pub(crate) mod slots_mut;
 pub(crate) mod timed_slots;
 pub(crate) mod use_group;
 
@@ -226,9 +223,9 @@ impl ActionSlots {
 
     /// The range in meters of the learned action in `slot`, of `book`; none for a global one, or
     /// a slot it has not learned. A build's and a gather's reach in meters at every rank.
-    pub fn meters_in(&self, book: &ActionBook, slot: u8) -> Option<Num> {
+    pub fn meters_in(&self, book: &ActionBook, slot: u8) -> Option<Distance> {
         match self.range_in(book, slot)? {
-            ActionRange::Meters(range) => Some(range.get()),
+            ActionRange::Meters(range) => Some(range),
             ActionRange::Global => None,
         }
     }
@@ -242,6 +239,8 @@ impl ActionSlots {
     /// The most slots a unit holds: every index a `u8` holds.
     pub const LIMIT: usize = 256;
 
+    const PAST_LIMIT: &str = "a unit holds at most 256 slots";
+
     /// Slots of `(action, kind, rank)`, in the order of their kinds, each at its rank, none before
     /// it is learned.
     pub fn new(slots: impl IntoIterator<Item = (ActionId, SlotKind, Option<Rank>)>) -> Self {
@@ -253,6 +252,7 @@ impl ActionSlots {
                 rank,
             })
             .collect();
+        assert!(slots.len() <= Self::LIMIT, "{}", Self::PAST_LIMIT);
         assert!(
             slots.is_sorted_by_key(|slot| slot.kind),
             "a unit's slots are kind after kind"
@@ -307,15 +307,36 @@ impl ActionSlots {
         kind: SlotKind,
         added: impl ExactSizeIterator<Item = ActionSlot>,
     ) -> usize {
+        assert!(
+            self.slots.len() + added.len() <= Self::LIMIT,
+            "{}",
+            Self::PAST_LIMIT
+        );
         let at = self.slots.partition_point(|slot| slot.kind <= kind);
         self.slots.splice(at..at, added);
         at
     }
 
-    /// The first slot of `kind`, where its slots begin, or would.
-    pub fn first_of(&self, kind: SlotKind) -> u8 {
+    /// Puts `action`, or none, in `slot`, which it has.
+    fn set_action(&mut self, slot: u8, action: Option<ActionId>) {
+        self.slots[usize::from(slot)].action = action;
+    }
+
+    /// Swaps slots `a` and `b`, which it has: an inventory's, of one kind.
+    fn swap(&mut self, a: u8, b: u8) {
+        let (a, b) = (usize::from(a), usize::from(b));
+        assert_eq!(
+            self.slots[a].kind, self.slots[b].kind,
+            "a swap keeps a unit's slots kind after kind"
+        );
+        self.slots.swap(a, b);
+    }
+
+    /// The first slot of `kind`; none for a kind it holds no slot of.
+    pub fn first_of(&self, kind: SlotKind) -> Option<u8> {
         let at = self.slots.partition_point(|slot| slot.kind < kind);
-        u8::try_from(at).expect("a unit's slots fit u8")
+        let first = self.slots.get(at)?.kind == kind;
+        first.then(|| u8::try_from(at).expect("a slot's index fits u8"))
     }
 
     pub fn slot(&self, slot: u8) -> Option<ActionSlot> {
@@ -354,55 +375,6 @@ impl<'a> IntoIterator for &'a ActionSlots {
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
-    }
-}
-
-/// A unit's slot table, to change, with the parts that follow each change of its slots: their
-/// times, and what it has under way, one entry of each for each slot, so a change of the slots
-/// changes the others with it, and none gets out of step.
-#[derive(QueryData, Debug)]
-#[query_data(mutable, derive(Debug))]
-pub struct SlotsMut {
-    slots: &'static mut ActionSlots,
-    times: &'static mut SlotTimes,
-    progress: &'static mut ActionProgress,
-}
-
-impl SlotsMutItem<'_, '_> {
-    pub fn slots(&self) -> &ActionSlots {
-        &self.slots
-    }
-
-    /// What the unit has under way, to change through its own mutators, which leave its slots.
-    pub fn progress(&mut self) -> &mut ActionProgress {
-        &mut self.progress
-    }
-
-    /// Puts `actions` in `kind` at `rank`, each ready at once, after the slots of that kind it
-    /// has: the slots of later kinds, and an action under way or cut from one, move along.
-    pub fn grant(&mut self, kind: SlotKind, actions: &[ActionId], rank: Option<Rank>) {
-        let at = self
-            .slots
-            .insert(kind, ActionSlots::granted(kind, actions, rank));
-        self.times.insert(at, actions.len());
-        self.progress.slots_added(at, actions.len());
-    }
-
-    /// Puts `action`, or none, in `slot` afresh: ready at once, with no charges and no toggle
-    /// on, as a slot an item fills or leaves; what is under way from the slot stops, a channel
-    /// cut, which makes its unit due in `dues`.
-    pub fn fill(&mut self, slot: u8, action: Option<ActionId>, dues: &mut ProgressDues<'_>) {
-        self.progress.slot_emptied(slot, dues);
-        self.slots.slots[usize::from(slot)].action = action;
-        self.times.reset(slot);
-    }
-
-    /// Swaps slots `a` and `b`, each keeping its times; what is under way or cut from either
-    /// follows it.
-    pub fn swap(&mut self, a: u8, b: u8) {
-        self.slots.slots.swap(usize::from(a), usize::from(b));
-        self.times.swap(a, b);
-        self.progress.slots_swapped(a, b);
     }
 }
 
@@ -450,3 +422,6 @@ impl Replication for ActionSlots {
 impl PerId<UnitType> for ActionSlots {
     const SCRIPTS_ONLY: bool = false;
 }
+
+#[cfg(test)]
+mod tests;

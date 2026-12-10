@@ -18,7 +18,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::application::{Application, NewInstance};
 use crate::instance::{Instance, StackEnd, StatShare};
-use crate::lifetime::{Ends, Hold};
+use crate::lifetime::{Ends, Hold, Lifetime};
 use crate::modifier_book::ModifierBook;
 use crate::modifier_data::Reapply;
 use crate::modifiers::modifier_clocks::ModifierClocks;
@@ -196,6 +196,23 @@ impl Modifiers {
                 self.instances[at].stacks = stacks;
                 Touched::BOTH
             }
+        }
+    }
+
+    /// Lets `hold` keep the instance of `id` from `source` too, which it carries; nothing else of
+    /// it changes, whatever its modifier's `reapply` (04-capabilities/stats.md, The holds of an
+    /// instance agree on its rank).
+    pub(crate) fn join(&mut self, id: ModifierId, source: Option<StableId>, hold: Hold) -> Touched {
+        let at = self
+            .find(id, source)
+            .expect("a hold joins an instance its unit carries");
+        let held = &mut self.instances[at].lifetime;
+        let joined = held.held_too(Lifetime::held(hold));
+        let changed = joined != *held;
+        *held = joined;
+        Touched {
+            stats: changed,
+            clocks: false,
         }
     }
 
@@ -577,10 +594,15 @@ impl Deref for Carried<'_> {
 impl Carried<'_> {
     /// Whether its modifier, its ability's params and each live param it reads are ones the books
     /// hold, its way gives every param its modifier and its aura's read, as an application
-    /// checks at `rate`, and it has a value for each of its modifier's stat changes.
+    /// checks at `rate`, it has a value for each of its modifier's stat changes, and its stacks
+    /// are within its modifier's limit, as every write of them keeps them.
     pub(crate) fn fits(&self, book: &ModifierBook, params: &ParamBook, rate: MatchRate) -> bool {
         let Instance {
-            id, action, rank, ..
+            id,
+            action,
+            rank,
+            stacks,
+            ..
         } = *self.instance;
         let Some(entry) = book.entry(id) else {
             return false;
@@ -597,7 +619,8 @@ impl Carried<'_> {
                 .shares
                 .iter()
                 .all(|share| share.live.is_none_or(|live| params.holds_live(live, rank)));
-        applies && shares
+        let stacked = (entry.spec.max_stacks).is_none_or(|max| stacks <= max.get());
+        applies && shares && stacked
     }
 }
 

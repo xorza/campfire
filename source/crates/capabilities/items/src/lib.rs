@@ -23,7 +23,6 @@ mod error;
 mod inventory;
 mod inventory_data;
 mod item_book;
-mod item_books;
 mod item_data;
 mod item_holds;
 mod items_api;
@@ -105,7 +104,7 @@ impl Module for Items {
         d.api(ItemsApi::register);
         d.book::<ById<UnitType, Inventory>>(Inventory::book);
         d.book::<ById<UnitType, UseGroup>>(Inventory::groups);
-        d.extend::<ById<UnitType, ActionSlots>>(Self::inventory_slots);
+        d.extend::<ById<UnitType, ActionSlots>>(Inventory::type_slots);
         d.extend::<SlotClaims>(Self::claim_slots);
         d.extend::<NamedTexts>(Self::named_texts);
         d.rule(Self::rule);

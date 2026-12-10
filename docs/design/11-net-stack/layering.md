@@ -49,9 +49,13 @@ The kinds of crate, problem, IO, glue and test support, and their rules are the 
   context and lerps both interpolations share; `net-interpolation` keeps the delayed pipeline and
   its own rules, as a frame rule maps a component to its visual and a delayed rule a component to
   itself, so no rule serves both; `net-prediction` takes the frame crate alone, its correction
-  offsetting the visual. Refused: one registry for both pipelines, whose rules installed each
-  pipeline's systems by a flag of which plugins ran. Source: Lightyear's
-  `lightyear_frame_interpolation`, a crate of its own below its interpolation and prediction.
+  offsetting the visual. What the two rule registries share is mechanical, and one piece each: a
+  rule's filter, the archetypes each rule works on, the archetypes a world made since they were
+  resolved, and, with prediction's, the installs a registry defers and its seal. Refused: one
+  registry for both pipelines, whose rules installed each pipeline's systems by a flag of which
+  plugins ran; each registry's own copy of the five pieces, as three wrote them. Source:
+  Lightyear's `lightyear_frame_interpolation`, a crate of its own below its interpolation and
+  prediction.
 - **`net-bytes` is the header codec alone.** `ToBytes`, `Reader` and `Writer` encode the stack's
   own headers, and a `ToBytes` write goes into the stack's own sinks and cannot fail; the serde
   bridge is `net-messages`', its one caller. Refused: the header codec in `codec`, which gives the
@@ -62,8 +66,8 @@ The kinds of crate, problem, IO, glue and test support, and their rules are the 
 
 - **A stack crate depends on Campfire's base crates, never on `sim` or a capability,** so the
   stack serves any app of the engine and no match's type crosses into it; of the sim's layer it
-  takes `math` and `schedule` alone, the numbers and the schedule settings, which hold no match's
-  type, so its layer sits between the sim's and the capabilities'. A stack crate is a
+  takes `math` alone, the numbers, which hold no match's type, and the schedule settings are a base
+  crate's, so its layer sits between the sim's and the capabilities'. A stack crate is a
   `net-<name>` one; `net`, the session over the stack (02-engine-core.md, The session host is a
   crate apart from its glue to the stack), sits above the session's crates and takes them, which
   the layer rule of `rules` holds.

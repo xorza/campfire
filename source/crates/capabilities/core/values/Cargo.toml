@@ -26,7 +26,7 @@ campfire-visibility.workspace = true
 
 bevy_ecs = { workspace = true, features = ["std"], optional = true }
 derive_more = { workspace = true, features = ["display"] }
-serde = { workspace = true, features = ["derive", "rc", "std"] }
+serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]

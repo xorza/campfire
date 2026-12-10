@@ -96,53 +96,33 @@ pub(crate) enum SupplyModule {
 }
 
 impl IniSupply {
-    /// Opens the behavior module `module`, of the name its line gives in lowercase: the one of
-    /// those supply reads, which starts as the game starts it; none for another, or for a
-    /// `SupplyCenterDockUpdate` or an `OCLUpdate`, whose fields supply does not read.
-    pub(crate) fn module(&mut self, module: &str) -> Option<SupplyModule> {
+    /// Starts the behavior module `module`, as the game starts it.
+    pub(crate) fn open(&mut self, module: SupplyModule) {
         match module {
-            "supplywarehousedockupdate" => {
+            SupplyModule::Dock => {
                 self.dock = Some(SupplyDock {
                     boxes: 1,
                     delete_when_empty: false,
                 });
-                Some(SupplyModule::Dock)
             }
-            "supplycenterdockupdate" => {
-                self.center = true;
-                None
-            }
-            "oclupdate" => {
-                self.creates_over_time = true;
-                None
-            }
-            "hackinternetaiupdate" => {
-                self.hacker = Some(InternetHack::default());
-                Some(SupplyModule::Hacker)
-            }
-            "supplytruckaiupdate" | "workeraiupdate" | "chinookaiupdate" => {
+            SupplyModule::Gatherer => {
                 self.gatherer = Some(SupplyGatherer {
                     max_boxes: 0,
                     center_delay_ms: 0,
                     warehouse_delay_ms: 0,
                     scan_distance: 100.0,
                 });
-                Some(SupplyModule::Gatherer)
             }
-            "spawnbehavior" => {
-                self.spawns.push(IniSpawn::default());
-                Some(SupplyModule::Spawn)
-            }
-            "autodepositupdate" => {
+            SupplyModule::Spawn => self.spawns.push(IniSpawn::default()),
+            SupplyModule::Deposit => {
                 self.deposit = Some(AutoDeposit {
                     timing_ms: 0,
                     amount: 0,
                     capture: 0,
                     actual_money: true,
                 });
-                Some(SupplyModule::Deposit)
             }
-            _ => None,
+            SupplyModule::Hacker => self.hacker = Some(InternetHack::default()),
         }
     }
 

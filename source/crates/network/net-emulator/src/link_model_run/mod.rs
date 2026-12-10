@@ -1,12 +1,14 @@
 //! The state a [`LinkModel`] carries from packet to packet on one direction.
-use core::num::NonZeroU128;
+use core::num::{NonZeroU64, NonZeroU128};
 use core::time::Duration;
 
-use campfire_math::{Num, SplitMix64};
+use campfire_math::SplitMix64;
 use campfire_net_core::Instant;
 
 use crate::link_model::LinkModel;
 use crate::loss_state::LossState;
+use crate::probability::Probability;
+use crate::stream_seed::StreamSeed;
 
 /// When the model delivers one packet, and when its duplicate arrives, if it has one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,10 +27,10 @@ pub(crate) struct LinkModelRun {
 }
 
 impl LinkModelRun {
-    pub(crate) const fn new(seed: u64) -> Self {
+    pub(crate) const fn new(seed: StreamSeed) -> Self {
         Self {
             loss_state: LossState::Good,
-            rng: SplitMix64::new(seed),
+            rng: seed.into_rng(),
             busy_until: Instant::ZERO,
         }
     }
@@ -52,23 +54,24 @@ impl LinkModelRun {
             LossState::Good => (model.good_loss, model.good_to_bad),
             LossState::Bad => (model.bad_loss, model.bad_to_good),
         };
-        if self.rng.chance(transition) {
+        if self.rng.chance(transition.get()) {
             self.loss_state = match self.loss_state {
                 LossState::Good => LossState::Bad,
                 LossState::Bad => LossState::Good,
             };
         }
-        if self.rng.chance(loss) {
+        if self.rng.chance(loss.get()) {
             return None;
         }
         let departure = self.depart(model, bytes, now)?;
-        let reordered = model.reorder > Num::ZERO && self.rng.chance(model.reorder);
+        let reordered = model.reorder > Probability::NEVER && self.rng.chance(model.reorder.get());
         let at = if reordered {
             departure
         } else {
             departure + self.delay(model)
         };
-        let duplicated = model.duplicate > Num::ZERO && self.rng.chance(model.duplicate);
+        let duplicated =
+            model.duplicate > Probability::NEVER && self.rng.chance(model.duplicate.get());
         let copy_at = if duplicated {
             self.depart(model, bytes, now)
                 .map(|departure| departure + self.delay(model))
@@ -102,17 +105,30 @@ impl LinkModelRun {
 
     /// The latency moved by a uniform draw in `[-jitter, jitter)`, at least zero.
     fn delay(&mut self, model: &LinkModel) -> Duration {
-        if model.jitter.is_zero() {
-            return model.latency;
-        }
         let jitter = u64::try_from(model.jitter.as_nanos()).expect("a jitter below 584 years");
-        let offset = i128::from(self.rng.below(2 * jitter)) - i128::from(jitter);
+        let Some(span) = NonZeroU64::new(2 * jitter) else {
+            return model.latency;
+        };
+        let offset = i128::from(self.rng.below(span)) - i128::from(jitter);
         let delay = i128::try_from(model.latency.as_nanos()).expect("a latency fits") + offset;
         Duration::from_nanos(u64::try_from(delay.max(0)).expect("a delay below 584 years"))
     }
 }
 
 const NANOS: u128 = 1_000_000_000;
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use super::*;
+
+    impl LinkModelRun {
+        /// The next `count` words its generator draws, which it does not take.
+        pub(crate) fn next_draws(&self, count: usize) -> Vec<u64> {
+            let mut rng = self.rng.clone();
+            (0..count).map(|_| rng.next_u64()).collect()
+        }
+    }
+}
 
 #[cfg(feature = "internals")]
 pub(crate) mod bench;

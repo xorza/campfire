@@ -2,7 +2,7 @@ use std::fmt;
 use std::sync::{Arc, OnceLock};
 
 use campfire_log::{LogRecord, RecordLayer};
-use tracing::Subscriber;
+use tracing::{Subscriber, callsite};
 use tracing_subscriber::Layer;
 
 /// What a tap gives each record to.
@@ -16,10 +16,13 @@ pub struct LogTap(Arc<OnceLock<TakeRecord>>);
 
 impl LogTap {
     /// Gives each record logged from now on to `take`, which logs nothing itself: a tap starts
-    /// once.
+    /// once. Each callsite then answers its subscriber anew, as tracing keeps the refusal of one
+    /// that no layer took before the start, and the tap would never see it (02-engine-core.md,
+    /// The tap's start rebuilds the interest cache).
     pub fn start(&self, take: impl Fn(&LogRecord) + Send + Sync + 'static) {
         let started = self.0.set(Box::new(take));
         assert!(started.is_ok(), "a log's tap starts once");
+        callsite::rebuild_interest_cache();
     }
 
     /// Whether a console took the tap.

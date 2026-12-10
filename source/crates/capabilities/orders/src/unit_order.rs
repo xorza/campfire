@@ -13,12 +13,13 @@ use campfire_sim::{
 };
 use campfire_states::{Replication, SentPredicted};
 use campfire_units::{
-    BuildTarget, Destination, GroundPoint, OrderKind, SpawnPoint, UnitEntity, WalkGoal,
+    BuildTarget, Destination, GroundPoint, OrderKind, SpawnPoint, UnitEntity, UnitOrdered, WalkGoal,
 };
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::attack_move::AttackMove;
+use crate::resetting::Resetting;
 
 /// An order to one unit, as every source gives it once it checked it: a player's command, a
 /// bot's input, or an order an AI call queued for the unit that thinks.
@@ -92,10 +93,39 @@ pub(crate) struct OrderDues<'a> {
     pub(crate) held: UnitDues<'a, HeldOrder>,
 }
 
+/// An order a unit took now, which whoever gave it announces: the one place that marks a reset
+/// and triggers `UnitOrdered`, so an order given once its wind-down ended is announced as one
+/// given at once (04-capabilities/control.md, A given order is an event).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GivenOrder {
+    entity: Entity,
+    order: UnitOrder,
+    kind: OrderKind,
+}
+
+impl GivenOrder {
+    /// Marks a reset's unit `Resetting`, until it is home, then triggers the order as
+    /// `UnitOrdered`.
+    pub(crate) fn announce(self, world: &mut World) {
+        let Self {
+            entity,
+            order,
+            kind,
+        } = self;
+        if order == UnitOrder::Reset {
+            world.entity_mut(entity).insert(Resetting);
+        }
+        world.trigger(UnitOrdered {
+            entity,
+            order: kind,
+        });
+    }
+}
+
 impl UnitOrder {
     /// Gives the order, which its source checked, to `unit`, within `bounds`, in `now`: every order
     /// of every source is given here, and what it asks of the capabilities that keep the unit's
-    /// loops is the kind it gives back, which its caller triggers as `UnitOrdered`. A move, an
+    /// loops is the kind of the `GivenOrder` it gives back, which its caller announces. A move, an
     /// attack-move or a reset drops the unit's target and leaves its path until it is told to
     /// follow it again; an attack-move gives a unit that scans its goal, which every other order
     /// drops; a move's point clamps to the bounds, and a slot's point to the ground within them,
@@ -109,14 +139,14 @@ impl UnitOrder {
     /// a channel which winds down takes, or a wind-down, waits in the unit's held order, in place
     /// of any held before, until the wind-down ends, and a stop ends both at once
     /// (04-capabilities/actions.md, A channel with no end). What it does to the unit's progress
-    /// and its route makes the unit due in `dues`. What it asks, none for an order it holds.
+    /// and its route makes the unit due in `dues`. None for an order it holds.
     pub(crate) fn give(
         self,
         unit: OrderedUnitItem<'_, '_>,
         bounds: &Bounds,
         now: Tick,
         dues: &mut OrderDues<'_>,
-    ) -> Option<OrderKind> {
+    ) -> Option<GivenOrder> {
         let OrderDues {
             progress: dues,
             routes,
@@ -124,7 +154,7 @@ impl UnitOrder {
             held: holds,
         } = dues;
         let OrderedUnitItem {
-            entity: _,
+            entity,
             id: _,
             position: &at,
             spawn,
@@ -156,7 +186,11 @@ impl UnitOrder {
                 }
             }
         }
-        let kind = self.kind(bounds, at.get());
+        let given = GivenOrder {
+            entity,
+            order: self,
+            kind: self.kind(bounds, at.get()),
+        };
         let ground = |x, z| bounds.ground_point([x, z], at.get());
         if let Some(mut attack_move) = attack_move {
             let goal = match self {
@@ -173,7 +207,7 @@ impl UnitOrder {
                     underway.cancel_charge();
                     underway.set_attack_target(Some(AttackTarget::ordered(target)), dues);
                 }
-                return Some(kind);
+                return Some(given);
             }
             Self::Slot { slot, target } => {
                 let target = match target {
@@ -183,10 +217,10 @@ impl UnitOrder {
                 if let Some(underway) = &mut underway {
                     underway.order(slot, target, dues);
                 }
-                return Some(kind);
+                return Some(given);
             }
             Self::Use { .. } | Self::Enter { .. } | Self::Exit { .. } | Self::Evacuate => {
-                return Some(kind);
+                return Some(given);
             }
             Self::FollowPath => {
                 if let Some(underway) = &mut underway {
@@ -195,14 +229,10 @@ impl UnitOrder {
                 if let Some(mut walker) = walker {
                     walker.rejoin();
                 }
-                return Some(kind);
+                return Some(given);
             }
             Self::Move { x, z, .. } | Self::AttackMove { x, z, .. } => Some(ground(x, z)),
-            Self::Reset => Some(
-                spawn
-                    .expect("a unit the mode spawned holds its spawn place")
-                    .get(),
-            ),
+            Self::Reset => Some(spawn.expect("a unit holds its spawn point").get()),
             Self::Stop => {
                 if let Some(underway) = &mut underway {
                     underway.end(dues);
@@ -234,7 +264,7 @@ impl UnitOrder {
             };
             route.ask(ask, &mut progress, routes);
         }
-        Some(kind)
+        Some(given)
     }
 
     /// What the order asks of the capabilities that keep the unit's loops: a build's, its point

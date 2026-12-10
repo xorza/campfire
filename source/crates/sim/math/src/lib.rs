@@ -8,6 +8,7 @@
 
 mod coordinate;
 mod direction;
+mod distance;
 mod flat;
 mod num;
 mod rng;
@@ -19,6 +20,7 @@ mod vec3;
 mod wide_division;
 
 pub use crate::direction::Direction;
+pub use crate::distance::{Distance, NegativeDistance};
 pub use crate::flat::Flat;
 pub use crate::num::error::{IntToNumError, ParseNumError};
 pub use crate::num::{Num, SinCos};
@@ -49,3 +51,6 @@ pub mod bench {
         rounding::bench::rounding(c);
     }
 }
+
+#[cfg(test)]
+mod cases;

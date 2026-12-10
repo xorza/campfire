@@ -36,6 +36,38 @@ fn bodies_overlap_closer_than_their_edges_and_touching_is_apart() {
 }
 
 #[test]
+fn a_path_comes_closer_to_a_circle_exactly_at_its_ends_as_two_circles_overlap() {
+    // A path of 10 bits along x and a point 2 bits behind its start and 2 to its side, `√8`
+    // bits from the start: closer than a reach of 3 bits, though the distance's nearest root is
+    // 3; and by the path's end, mirrored. Touching at the reach is not closer.
+    let bits = |x: i64, z: i64| at(Num::from_bits(x), Num::from_bits(z));
+    let (from, to) = (bits(100, 100), bits(110, 100));
+    let three = Num::from_bits(3);
+    for (x, z, closer) in [(98, 102, true), (112, 98, true), (97, 100, false)] {
+        let point = Placed::point(bits(x, z));
+        assert_eq!(
+            point.comes_closer(from, to, three.try_into().unwrap()),
+            closer,
+            "{x} {z}"
+        );
+    }
+    // A path of no length comes closer than a circle's radius to another circle exactly when
+    // the two overlap: centers `√8`, 3 and `√10` bits apart, with radii of 1 and 2 bits.
+    let circle = |radius: i64, at: Vec3| {
+        let radius = Radius::new(Num::from_bits(radius)).unwrap();
+        Placed::new(at, Shape::Circle(radius))
+    };
+    for (x, z, overlaps) in [(2, 2, true), (3, 0, false), (0, -3, false), (1, 3, false)] {
+        let (here, there) = (bits(0, 0), bits(x, z));
+        let (small, large) = (circle(1, here), circle(2, there));
+        assert_eq!(small.overlaps(large), overlaps, "{x} {z}");
+        assert_eq!(large.overlaps(small), overlaps, "{x} {z}");
+        let stands = large.comes_closer(here, here, Num::from_bits(1).try_into().unwrap());
+        assert_eq!(stands, overlaps, "{x} {z}");
+    }
+}
+
+#[test]
 fn a_circle_overlaps_a_polygon_closer_than_its_radius_to_an_edge_or_inside_it() {
     // The square from (0, 0) to (4, 4), and circles of 5 m: one centered 5 m left of its left
     // edge touches it, a bit nearer overlaps; one 5 m from its corner along the 3-4-5 triangle

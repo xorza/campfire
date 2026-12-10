@@ -62,44 +62,40 @@ impl ModeSchema {
         schema
     }
 
-    /// Fills `into` with every state field, in the order of their names, from the fields of
-    /// class `none`, `none`, and of class `all`, `all`.
+    /// Makes `into` every state field, in the order of their names, from the fields of class
+    /// `none`, `none`, and of class `all`, `all`, each copied in place.
     pub(crate) fn merge_state(
         &self,
         none: &[StateValue],
         all: &[StateValue],
         into: &mut Vec<StateValue>,
     ) {
-        into.clear();
-        into.reserve_exact(self.state.len());
-        for place in self.state.places() {
-            let class = if place.audience == Audience::All {
-                all
+        let fields = self.state.places().iter().map(|place| {
+            if place.audience == Audience::All {
+                &all[place.at]
             } else {
-                none
-            };
-            into.push(class[place.at].clone());
-        }
+                &none[place.at]
+            }
+        });
+        refresh(into, fields);
     }
 
-    /// Fills `none` and `all` with the fields of each class of `state`, every field in the order
-    /// of their names, as `merge_state` merges them.
+    /// Makes `none` and `all` the fields of each class of `state`, every field in the order of
+    /// their names, as `merge_state` merges them, each copied in place.
     pub(crate) fn split_state(
         &self,
         state: &[StateValue],
         none: &mut Vec<StateValue>,
         all: &mut Vec<StateValue>,
     ) {
-        none.clear();
-        all.clear();
-        for (value, place) in state.iter().zip(self.state.places()) {
-            let class = if place.audience == Audience::All {
-                &mut *all
-            } else {
-                &mut *none
-            };
-            class.push(value.clone());
-        }
+        let of_class = |shared: bool| {
+            let fields = state.iter().zip(self.state.places());
+            fields
+                .filter(move |(_, place)| (place.audience == Audience::All) == shared)
+                .map(|(value, _)| value)
+        };
+        refresh(none, of_class(false));
+        refresh(all, of_class(true));
     }
 
     /// The one script that defines `hook`, a pure hook, and its place: the load refuses a mode
@@ -118,5 +114,61 @@ impl ModeSchema {
     pub(crate) fn input_type_named(&self, name: &str) -> Option<InputType> {
         let at = self.inputs.named(RUN, name)?;
         Some(self.inputs.values(RUN)[at])
+    }
+}
+
+/// Makes `kept` the values `from` gives, in order: each is copied into the value `kept` holds at
+/// its place by `StateValue::clone_from`, which keeps a text's and a list's buffer, so the copy
+/// a script batch works on allocates nothing for a state whose texts and lists keep their sizes.
+pub(crate) fn refresh<'a>(
+    kept: &mut Vec<StateValue>,
+    from: impl IntoIterator<Item = &'a StateValue>,
+) {
+    let mut count = 0;
+    for value in from {
+        match kept.get_mut(count) {
+            Some(held) => held.clone_from(value),
+            None => kept.push(value.clone()),
+        }
+        count += 1;
+    }
+    kept.truncate(count);
+}
+
+#[cfg(test)]
+mod tests {
+    use campfire_script::StateValue;
+
+    use crate::mode_schema;
+
+    #[test]
+    fn a_refresh_copies_each_value_in_place_and_follows_the_length() {
+        let text = |text: &str| StateValue::Text(text.to_owned());
+        let buffer = |values: &[StateValue]| match &values[0] {
+            StateValue::Text(text) => text.as_ptr(),
+            other => panic!("{other:?} is no text"),
+        };
+        // A text of the same size from another allocation is copied into the kept buffer.
+        let mut kept = vec![text("abc"), StateValue::Int(1)];
+        let held = buffer(&kept);
+        let from = [text("xyz"), StateValue::Int(1)];
+        assert_ne!(buffer(&from), held);
+        mode_schema::refresh(&mut kept, &from);
+        assert_eq!(kept, from);
+        assert_eq!(buffer(&kept), held);
+        // More values grow it, fewer cut it, and none empty it, its first text still in place.
+        let three = [text("uvw"), StateValue::Int(2), StateValue::Bool(true)];
+        mode_schema::refresh(&mut kept, &three);
+        assert_eq!(kept, three);
+        assert_eq!(buffer(&kept), held);
+        mode_schema::refresh(&mut kept, &three[..1]);
+        assert_eq!(kept, three[..1]);
+        assert_eq!(buffer(&kept), held);
+        mode_schema::refresh(&mut kept, &[]);
+        assert_eq!(kept, []);
+        // A value of another type takes the place of the kept one.
+        let mut kept = vec![StateValue::Int(7)];
+        mode_schema::refresh(&mut kept, &[text("abc")]);
+        assert_eq!(kept, [text("abc")]);
     }
 }

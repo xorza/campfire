@@ -126,7 +126,7 @@ fn run(tap: &LogTap) -> Result<ExitCode, LaunchError> {
     };
     let opening = open(waiting, setup).map_err(no_session)?;
     let local = socket.local_address();
-    let admission = UdpLinks::admission(opening.seats(), opening.server().times.grace);
+    let admission = UdpLinks::admission(opening.seats(), opening.server().times.grace());
     let listening = announce(&opening, &mode, local, tls_key);
     let session = opening.session.span();
     let port_map = port_map
@@ -179,7 +179,7 @@ fn open(
         signer: &setup.server.signer,
     };
     let window = RestoreWindow {
-        length: setup.server.times.restore_window,
+        length: setup.server.times.restore_window(),
         now: setup.server.os.clock.unix_now(),
     };
     let found = Opening::find(waiting, window, publisher)?;
@@ -208,7 +208,7 @@ fn announce(opening: &Opening, mode: &Path, address: SocketAddr, tls_key: TlsKey
         server_key: key,
         tick_hz,
         join: format!(
-            "campfire-client {} <this machine's LAN address>:{} {tls_key} {key} {tick_hz}",
+            "campfire-client join {} <this machine's LAN address>:{} {tls_key} {key} {tick_hz}",
             mode.display(),
             address.port()
         ),

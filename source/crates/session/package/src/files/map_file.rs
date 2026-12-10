@@ -1,6 +1,7 @@
 use campfire_capabilities::Release;
 use campfire_common::MapName;
 use campfire_mode::MapData;
+use campfire_package_format::PackageFiles;
 use campfire_values::PackagePath;
 use serde::de::DeserializeSeed;
 use serde::{Deserialize, Deserializer};
@@ -12,7 +13,7 @@ pub struct MapFile(pub(crate) MapData);
 impl MapFile {
     /// Where a mode's package holds the file of the map `map`.
     pub fn path(map: &MapName) -> PackagePath {
-        PackagePath::parse(&format!("map/{map}/map.toml"))
+        PackagePath::parse(&format!("{}/{map}/map.toml", PackageFiles::MAPS))
             .expect("a map's name is a package path's name")
     }
 
@@ -20,7 +21,8 @@ impl MapFile {
     pub(crate) fn map_of(path: &PackagePath) -> Option<&str> {
         let name = path
             .as_str()
-            .strip_prefix("map/")?
+            .strip_prefix(PackageFiles::MAPS)?
+            .strip_prefix('/')?
             .strip_suffix("/map.toml")?;
         (!name.contains('/')).then_some(name)
     }

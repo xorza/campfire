@@ -25,9 +25,16 @@ pub(crate) struct NatPmpMap {
     pub(crate) lifetime: Duration,
 }
 
+/// A gateway's reply to a NAT-PMP request, `epoch` seconds after it started (RFC 6886 §3.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct NatPmpReply<T> {
+    pub(crate) epoch: u32,
+    pub(crate) answer: NatPmpAnswer<T>,
+}
+
 /// A gateway's answer to a NAT-PMP request: what it grants, or why it refuses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NatPmpReply<T> {
+pub(crate) enum NatPmpAnswer<T> {
     Granted(T),
     Refused(NatPmpRefusal),
 }
@@ -74,26 +81,37 @@ impl NatPmpMap {
 
     /// A gateway's reply to a mapping request, from a datagram of untrusted bytes.
     pub(crate) fn decode(bytes: &[u8]) -> Result<NatPmpReply<NatPmpMapping>, ReplyError> {
-        if let Some(refusal) = Self::refusal(bytes, MAP_UDP)? {
-            return Ok(NatPmpReply::Refused(refusal));
-        }
-        Self::require(bytes, MAP_REPLY_LEN)?;
-        Ok(NatPmpReply::Granted(NatPmpMapping {
-            internal_port: u16::from_be_bytes([bytes[8], bytes[9]]),
-            external_port: u16::from_be_bytes([bytes[10], bytes[11]]),
-            lifetime: Duration::from_secs(u64::from(Self::u32_at(bytes, 12))),
-        }))
+        let answer = if let Some(refusal) = Self::refusal(bytes, MAP_UDP)? {
+            NatPmpAnswer::Refused(refusal)
+        } else {
+            Self::require(bytes, MAP_REPLY_LEN)?;
+            NatPmpAnswer::Granted(NatPmpMapping {
+                internal_port: u16::from_be_bytes([bytes[8], bytes[9]]),
+                external_port: u16::from_be_bytes([bytes[10], bytes[11]]),
+                lifetime: Duration::from_secs(u64::from(Self::u32_at(bytes, 12))),
+            })
+        };
+        Ok(NatPmpReply {
+            epoch: Self::u32_at(bytes, 4),
+            answer,
+        })
     }
 
-    /// A gateway's reply to the request for its external address.
+    /// A gateway's reply to the request for its external address, which it sends to all its
+    /// hosts too, unasked, when it starts again or the address changes (RFC 6886 §3.2.1).
     pub(crate) fn decode_address(bytes: &[u8]) -> Result<NatPmpReply<NatPmpAddress>, ReplyError> {
-        if let Some(refusal) = Self::refusal(bytes, ADDRESS)? {
-            return Ok(NatPmpReply::Refused(refusal));
-        }
-        Self::require(bytes, ADDRESS_REPLY_LEN)?;
-        Ok(NatPmpReply::Granted(NatPmpAddress {
-            address: Ipv4Addr::new(bytes[8], bytes[9], bytes[10], bytes[11]),
-        }))
+        let answer = if let Some(refusal) = Self::refusal(bytes, ADDRESS)? {
+            NatPmpAnswer::Refused(refusal)
+        } else {
+            Self::require(bytes, ADDRESS_REPLY_LEN)?;
+            NatPmpAnswer::Granted(NatPmpAddress {
+                address: Ipv4Addr::new(bytes[8], bytes[9], bytes[10], bytes[11]),
+            })
+        };
+        Ok(NatPmpReply {
+            epoch: Self::u32_at(bytes, 4),
+            answer,
+        })
     }
 
     /// A reply header's refusal, none for success, once its version and opcode answer `opcode`.
@@ -160,24 +178,33 @@ mod tests {
         ];
         assert_eq!(
             NatPmpMap::decode(&map),
-            Ok(NatPmpReply::Granted(NatPmpMapping {
-                internal_port: 4433,
-                external_port: 50_000,
-                lifetime: Duration::from_secs(3600),
-            }))
+            Ok(NatPmpReply {
+                epoch: 1000,
+                answer: NatPmpAnswer::Granted(NatPmpMapping {
+                    internal_port: 4433,
+                    external_port: 50_000,
+                    lifetime: Duration::from_secs(3600),
+                }),
+            })
         );
         // Opcode 128, result 0, epoch 1,000 s, 203.0.113.7.
         let address = [0, 128, 0, 0, 0, 0, 0x03, 0xe8, 203, 0, 113, 7];
         assert_eq!(
             NatPmpMap::decode_address(&address),
-            Ok(NatPmpReply::Granted(NatPmpAddress {
-                address: Ipv4Addr::new(203, 0, 113, 7),
-            }))
+            Ok(NatPmpReply {
+                epoch: 1000,
+                answer: NatPmpAnswer::Granted(NatPmpAddress {
+                    address: Ipv4Addr::new(203, 0, 113, 7),
+                }),
+            })
         );
-        // A refusal is the header alone: result 4, Out of resources.
+        // A refusal is the header alone: result 4, Out of resources, at an epoch of 9 s.
         assert_eq!(
             NatPmpMap::decode(&[0, 129, 0, 4, 0, 0, 0, 9]),
-            Ok(NatPmpReply::Refused(NatPmpRefusal::OutOfResources))
+            Ok(NatPmpReply {
+                epoch: 9,
+                answer: NatPmpAnswer::Refused(NatPmpRefusal::OutOfResources),
+            })
         );
         for (bytes, error) in [
             (&map[..7], ReplyError::TooShort { len: 7, needed: 8 }),

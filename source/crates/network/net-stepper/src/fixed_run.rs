@@ -1,14 +1,20 @@
-use std::sync::Mutex;
-
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::ScheduleLabel;
 use bevy_ecs::world::World;
+use bevy_platform::cell::SyncCell;
 
 /// What an app's next fixed tick runs once: a remote client's right after its `FixedUpdate`, put
 /// there by `Stepper::client_fixed_update`, the server's right before, by
-/// `Stepper::server_fixed_update`.
-#[derive(Resource, Default)]
-pub(crate) struct FixedRun(Mutex<Option<Run>>);
+/// `Stepper::server_fixed_update`. Its closure is `Send` alone, and only its one holder reaches
+/// it, mutably.
+#[derive(Resource)]
+pub(crate) struct FixedRun(SyncCell<Option<Run>>);
+
+impl Default for FixedRun {
+    fn default() -> Self {
+        Self(SyncCell::new(None))
+    }
+}
 
 /// A closure a test hands a client's fixed tick.
 type Run = Box<dyn FnOnce(&mut World) + Send>;
@@ -24,8 +30,8 @@ pub(crate) struct AfterFixedUpdate;
 pub(crate) struct BeforeFixedUpdate;
 
 impl FixedRun {
-    pub(crate) fn set(&self, run: Run) {
-        let previous = self.0.lock().unwrap().replace(run);
+    pub(crate) fn set(&mut self, run: Run) {
+        let previous = self.0.get().replace(run);
         debug_assert!(
             previous.is_none(),
             "a fixed run waits for one frame at most"
@@ -34,18 +40,16 @@ impl FixedRun {
 
     /// Runs the closure `world`'s `FixedRun` holds, if any.
     pub(crate) fn run(world: &mut World) {
-        let run = world.resource::<Self>().0.lock().unwrap().take();
+        let run = world.resource_mut::<Self>().0.get().take();
         if let Some(run) = run {
             run(world);
         }
     }
 }
 
-impl std::fmt::Debug for FixedRun {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let waiting = self.0.lock().unwrap().is_some();
-        f.debug_struct("FixedRun")
-            .field("waiting", &waiting)
-            .finish()
+/// A closure has no `Debug`, and one that is not `Sync` no read through a shared borrow.
+impl core::fmt::Debug for FixedRun {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("FixedRun").finish_non_exhaustive()
     }
 }

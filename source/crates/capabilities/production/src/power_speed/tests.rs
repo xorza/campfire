@@ -2,9 +2,9 @@ use std::str::FromStr;
 
 use super::*;
 
-/// Zero Hour's speed: a penalty of 1, at least 0.5 and at most 0.8, a share of none for a player
-/// of no power, slowing trains and builds.
-fn zero_hour() -> PowerSpeedData {
+/// A speed that halves at its slowest: a penalty of 1, at least 0.5 and at most 0.8, a share of
+/// none for a player of no power, slowing trains and builds.
+fn halved_when_short() -> PowerSpeedData {
     PowerSpeedData {
         penalty: Share::ALL,
         min: share("0.5"),
@@ -29,7 +29,7 @@ fn of_150(speed: PowerSpeed, power: PlayerPower) -> u64 {
 
 #[test]
 fn a_short_players_time_is_its_time_over_the_clamped_speed_rounded_down() {
-    let speed = PowerSpeed::new(&zero_hour()).unwrap();
+    let speed = PowerSpeed::new(&halved_when_short()).unwrap();
     for ((given, used), ticks) in [
         // Not short, or giving some and taking none: the time itself.
         ((5, 5), 150),
@@ -58,11 +58,11 @@ fn a_short_players_time_is_its_time_over_the_clamped_speed_rounded_down() {
 
 #[test]
 fn each_rule_of_the_speed_changes_the_time() {
-    let base = PowerSpeed::new(&zero_hour()).unwrap();
+    let base = PowerSpeed::new(&halved_when_short()).unwrap();
     // `empty`: a player of no power and no use builds at full speed, 150, not 300.
     let full = PowerSpeed::new(&PowerSpeedData {
         empty: EmptyPower::Full,
-        ..zero_hour()
+        ..halved_when_short()
     })
     .unwrap();
     assert_eq!(
@@ -73,7 +73,7 @@ fn each_rule_of_the_speed_changes_the_time() {
     // least 0.5, 300.
     let half = PowerSpeed::new(&PowerSpeedData {
         penalty: share("0.5"),
-        ..zero_hour()
+        ..halved_when_short()
     })
     .unwrap();
     assert_eq!(
@@ -83,7 +83,7 @@ fn each_rule_of_the_speed_changes_the_time() {
     // `min`: at 0.25, 1 of 5 is 0.2, at least 0.25: 600, where 0.5 gives 300.
     let low = PowerSpeed::new(&PowerSpeedData {
         min: share("0.25"),
-        ..zero_hour()
+        ..halved_when_short()
     })
     .unwrap();
     assert_eq!(
@@ -94,12 +94,12 @@ fn each_rule_of_the_speed_changes_the_time() {
     // modifier is a `min` equal to its `max`, 0.5 at any shortage.
     let high = PowerSpeed::new(&PowerSpeedData {
         max: Share::ALL,
-        ..zero_hour()
+        ..halved_when_short()
     })
     .unwrap();
     let fixed = PowerSpeed::new(&PowerSpeedData {
         max: share("0.5"),
-        ..zero_hour()
+        ..halved_when_short()
     })
     .unwrap();
     assert_eq!(
@@ -117,31 +117,39 @@ fn each_rule_of_the_speed_changes_the_time() {
 
 #[test]
 fn a_speed_slows_the_kinds_it_names_and_refuses_a_broken_rule() {
-    let speed = PowerSpeed::new(&zero_hour()).unwrap();
+    let speed = PowerSpeed::new(&halved_when_short()).unwrap();
     let slowed = ActionKind::ALL.iter().filter(|&&kind| speed.slows(kind));
     assert_eq!(
         slowed.copied().collect::<Vec<_>>(),
         [ActionKind::Train, ActionKind::Build]
     );
+    // Each kind production times is its own: a speed of researches alone slows no other.
+    let researches = PowerSpeedData {
+        slows: vec![ActionKind::Research],
+        ..halved_when_short()
+    };
+    let speed = PowerSpeed::new(&researches).unwrap();
+    let slowed = ActionKind::ALL.iter().filter(|&&kind| speed.slows(kind));
+    assert_eq!(slowed.copied().collect::<Vec<_>>(), [ActionKind::Research]);
     let refused = |data: PowerSpeedData| PowerSpeed::new(&data).unwrap_err();
     assert_eq!(
         refused(PowerSpeedData {
             min: Share::NONE,
-            ..zero_hour()
+            ..halved_when_short()
         }),
         ProductionDataError::PowerMin
     );
     assert_eq!(
         refused(PowerSpeedData {
             min: share("0.9"),
-            ..zero_hour()
+            ..halved_when_short()
         }),
         ProductionDataError::PowerMinPastMax
     );
     assert_eq!(
         refused(PowerSpeedData {
             slows: vec![ActionKind::Train, ActionKind::Attack],
-            ..zero_hour()
+            ..halved_when_short()
         }),
         ProductionDataError::PowerSlows(ActionKind::Attack)
     );
@@ -149,7 +157,7 @@ fn a_speed_slows_the_kinds_it_names_and_refuses_a_broken_rule() {
     assert!(
         PowerSpeed::new(&PowerSpeedData {
             min: share("0.8"),
-            ..zero_hour()
+            ..halved_when_short()
         })
         .is_ok()
     );
@@ -184,7 +192,7 @@ fn the_product_and_quotient_are_exact_past_128_bits() {
 
 #[test]
 fn a_site_grows_in_its_time_at_its_players_power_and_its_slowest_is_its_min() {
-    let speed = PowerSpeed::new(&zero_hour()).unwrap();
+    let speed = PowerSpeed::new(&halved_when_short()).unwrap();
     let time = Num::int(150);
     // A site of 150 ticks at a share of 0 grows 150 / 300 = 0.5 a tick: 300 ticks, never later.
     let none = power(0, 0);

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use campfire_client_files::{
     EffectsError, FogFileError, TeamColorsError, TerrainFileError, UntestedCondition,
 };
-use campfire_common::MapName;
+use campfire_common::{EnumAll, MapName};
 use campfire_package::LoadError;
 use campfire_package_disk::WriteError;
 use campfire_store::PathError;
@@ -19,6 +19,8 @@ use crate::zero_hour::format::csf::error::CsfError;
 use crate::zero_hour::format::ini::error::{IniError, MoneyError};
 use crate::zero_hour::format::map::error::MapReadError;
 use crate::zero_hour::format::w3d::error::W3dError;
+use crate::zero_hour::format::w3d::w3d_mesh::shader::{DestBlend, DetailColor, SrcBlend};
+use crate::zero_hour::modifiers::mode_modifiers::ModifierClash;
 
 /// Why a Zero Hour install does not import: a file of it does not read, it is not one the importer
 /// reads, or the package does not write.
@@ -131,10 +133,6 @@ pub enum ZeroHourError {
     /// A science, by its name, needs a rank past the last.
     #[error("science {0} needs a rank past the last")]
     ScienceRank(String),
-    /// A state holds a number the engine does not hold: a stride, a speed or a rise that is not
-    /// finite, or a speed range not above 0 and in order; its object's look drops.
-    #[error("a state holds a stride, a speed or a rise the engine does not hold")]
-    StateNumber,
     /// A draw module's state names a condition flag that is no declared name.
     #[error("a draw module names the condition flag {0}, which is no name")]
     ConditionFlag(String),
@@ -166,9 +164,6 @@ pub enum ZeroHourError {
     /// The multiplayer settings' choices of starting money make no option of the mode.
     #[error("the multiplayer settings' starting money")]
     Money(#[from] MoneyError),
-    /// Two armors' names give one id in the mode.
-    #[error("the armor {0} has a name another armor's gives")]
-    ArmorName(String),
     /// An armor's share of a damage type is below 0, or past what the engine holds.
     #[error("an armor's share is past what the engine holds: {0}")]
     ArmorShare(String),
@@ -176,13 +171,9 @@ pub enum ZeroHourError {
     /// build stops at as wrong data.
     #[error("{object} names the armor {armor}, which no file defines")]
     NoArmor { object: String, armor: String },
-    /// An upgrade's name gives the modifier's name another upgrade's gives, or an effect's
-    /// modifier takes the name of an upgrade's or of a weapon stage's.
-    #[error("the upgrade or effect {0} has a name another modifier's gives")]
-    UpgradeName(String),
-    /// A weapon's name makes the action's name another weapon's of other numbers makes.
-    #[error("the weapon {0} has a name no action may take once")]
-    WeaponName(String),
+    /// Two stages give the mode one modifier's name.
+    #[error(transparent)]
+    Modifier(#[from] ModifierClash),
     /// The string table is none the game reads, by its path.
     #[error("{path} is no string table the game reads")]
     StringTable {
@@ -215,11 +206,9 @@ pub enum ZeroHourError {
     },
     #[error(transparent)]
     NoPackagePath(#[from] NoPackagePath),
-    /// A number of the wreck of an object or a creation list of this name is not finite, or past
-    /// what a number holds: the generic debris's or the game data's fails the import, and one
-    /// object's drops its wrecks.
-    #[error("a number of the wreck of {name} is not finite, or past what a number holds")]
-    Wreck { name: String },
+    /// The game data's gravity is no number the engine holds.
+    #[error("the game data's gravity is no number the engine holds")]
+    Gravity,
     /// The game's `Multiplayer.ini` gives no team colors the engine takes.
     #[error("the game's team colors are none the engine takes")]
     TeamColors(#[from] TeamColorsError),
@@ -348,13 +337,40 @@ pub enum NameError {
     ProjectileOfType { object: String, name: String },
 }
 
-/// Two objects of the original whose names give one name in the package, a look's or a unit
-/// type's: the one that took it first, and the one refused.
+/// Two names of one namespace of the original that give one name in the package: the namespace,
+/// the name that took it first, and the one refused.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("{first} and {second} give one name")]
+#[error("the {space} {first} and {second} give one name")]
 pub struct NameClash {
+    pub space: NameSpace,
     pub first: String,
     pub second: String,
+}
+
+/// A namespace of the original's names, which a package keeps apart: two names of one that give
+/// one name clash, and two of two do not.
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll)]
+pub enum NameSpace {
+    /// The objects that are looks or unit types.
+    #[display("objects")]
+    UnitType,
+    /// The transition keys of one draw module.
+    #[display("transition keys")]
+    DrawKey,
+    #[display("armors")]
+    Armor,
+    #[display("upgrades")]
+    Upgrade,
+    #[display("sciences")]
+    Science,
+    #[display("weapons")]
+    Weapon,
+    #[display("particle systems")]
+    System,
+    #[display("effect lists")]
+    List,
+    #[display("audio events")]
+    Sound,
 }
 
 /// A path the import made of the game's names that no package path spells, as a name of `:`,
@@ -382,19 +398,15 @@ pub enum ModelError {
     /// A mesh it draws has no triangle.
     #[error("mesh {0} has no triangle")]
     Empty(String),
-    /// A bone a unit's turret or weapon reads lies past the bound of the engine's frame of a
-    /// unit.
-    #[error("a bone of a turret or a weapon lies past the engine's bound")]
-    Bound,
     /// Two nodes have one name, so a default look cannot hide one of them alone.
     #[error("two nodes are named {0}")]
     NodeName(String),
     /// A shader blends by factors no shipped shader uses.
-    #[error("a shader blends by source {src} and destination {dest}")]
-    Shader { src: u8, dest: u8 },
+    #[error("a shader blends by source {src:?} and destination {dest:?}")]
+    Shader { src: SrcBlend, dest: DestBlend },
     /// A shader mixes its detail stage by a color function no shipped shader uses.
-    #[error("a shader mixes its detail stage by function {0}")]
-    DetailFunction(u8),
+    #[error("a shader mixes its detail stage by function {0:?}")]
+    DetailFunction(DetailColor),
     #[error(transparent)]
     NoPackagePath(#[from] NoPackagePath),
 }

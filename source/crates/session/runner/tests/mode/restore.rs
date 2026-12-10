@@ -3,6 +3,7 @@ use bevy_ecs::world::Mut;
 use campfire_actions::internals::LooseDues;
 use campfire_actions::{ActionProgress, AttackTarget, SlotCharges, SlotTimes, TimedSlots};
 use campfire_codec::Binary;
+use campfire_combat::RecentAttack;
 use campfire_common::Tick;
 use campfire_deliveries::DashDelivering;
 use campfire_navigation::{Party, PartyKey, RouteAsk};
@@ -14,7 +15,8 @@ use campfire_sim::{
 };
 use campfire_stats::{Ends, Lifetime, StackEnd};
 use campfire_units::{
-    AudienceOwner, AudienceTeam, DashTo, ForcedMove, SpawnPoint, UnitEntity, UnitState, WalkGoal,
+    AudienceOwner, AudienceTeam, DashTo, ForcedMove, ForcedStep, SpawnPoint, UnitEntity, UnitState,
+    WalkGoal,
 };
 use campfire_values::{ActionStart, DashDelivery, VisionShare};
 
@@ -106,7 +108,7 @@ fn a_restore_check_refuses_what_the_match_lacks() {
     let all_state = game.get::<UnitState<AudienceAll>>(grunt).unwrap();
     assert!(owner_state.check(&game, grunt) && all_state.check(&game, grunt));
     let int = || vec![StateValue::Int(0)];
-    let text = || vec![StateValue::Text("".into())];
+    let text = || vec![StateValue::Text(String::new())];
     assert!(!UnitState::<AudienceOwner>::new(vec![]).check(&game, grunt));
     assert!(!UnitState::<AudienceOwner>::new(text()).check(&game, grunt));
     assert!(!UnitState::<AudienceOwner>::new([int(), text()].concat()).check(&game, grunt));
@@ -277,7 +279,7 @@ fn a_restore_check_keeps_the_match_and_its_players_to_their_entities() {
     let none = game.get::<ModeState<AudienceNone>>(match_entity).unwrap();
     let all = game.get::<ModeState<AudienceAll>>(match_entity).unwrap();
     assert!(none.check(&game, match_entity) && all.check(&game, match_entity));
-    let text = StateValue::Text("".into());
+    let text = StateValue::Text(String::new());
     assert_eq!(none.values(), [text, StateValue::Int(0)]);
     let class = |values: &[StateValue]| {
         ModeState::<AudienceAll>::new(values.to_vec()).check(&game, match_entity)
@@ -419,7 +421,14 @@ fn a_restore_keeps_each_time_within_the_limit() {
             "{at}"
         );
         let mut attackers = RecentAttackers::default();
-        attackers.record(unit, at, game.resource::<EntityIndex>());
+        attackers.record(
+            RecentAttack {
+                source: unit,
+                tick: at,
+            },
+            game.resource::<EntityIndex>(),
+            None,
+        );
         assert_eq!(Binary::decodes_again(&attackers), holds, "{at}");
         let mut route = game.get::<Route>(grunt).unwrap().clone();
         let goal = game.get::<Position>(grunt).unwrap().get();
@@ -442,7 +451,7 @@ fn a_restore_check_refuses_modifiers_the_book_lacks() {
     let mut set = mode_packages(SCRIPT);
     set.edit(
         DATA,
-        Edit::Append("\n[modifiers.fortify]\nstats = { armor = 1 }\n"),
+        Edit::Append("\n[modifiers.fortify]\nstats = { armor = 1 }\nmax_stacks = 3\n"),
     );
     set.edit(UNITS, Edit::Append(&stat_type("fighter", &[])));
     set.edit(UNITS, Edit::Append("passive = \"fortify\"\n"));
@@ -489,6 +498,16 @@ fn a_restore_check_refuses_modifiers_the_book_lacks() {
     assert!(!modifiers_of(applied(modifier, Vec::new(), Vec::new())).check(&game, fighter));
     let state = vec![StateValue::Bool(true)];
     assert!(!clocks_of(applied(modifier, vec![one], state)).check(&game, fighter));
+    // Its stacks are at most its modifier's limit of 3, as each write of them keeps them.
+    let stacked = |stacks| {
+        let mut clocks = ModifierClocks::default();
+        let mut modifiers = Modifiers::default();
+        modifiers.apply(&mut clocks, applied(modifier, vec![one], Vec::new()));
+        modifiers.set_stacks(&mut clocks, modifier, None, stacks, Tick::ZERO);
+        modifiers
+    };
+    assert!(stacked(3).check(&game, fighter));
+    assert!(!stacked(4).check(&game, fighter));
     // Its end, and its stacks' life and end, are at most the limit, so no sum of two overflows:
     // each restores there, and fails to decode a tick past it.
     let past = Tick::new(Tick::LIMIT.get() + 1);
@@ -636,7 +655,7 @@ fn a_place_past_the_world_bound_fails_its_types_check() {
         assert_eq!(destination.check(&game, grunt), holds, "{point:?}");
         let dash = ForcedMove::Dash {
             to: DashTo::Point(point),
-            step: Num::ONE,
+            step: ForcedStep::new(Num::ONE).unwrap(),
         };
         assert_eq!(dash.check(&game, grunt), holds);
         let started = DashDelivering::new(DashDelivery {

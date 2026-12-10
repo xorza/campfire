@@ -150,6 +150,7 @@ impl ActionsColumn {
             slots
                 .meters_in(book, slot)
                 .expect("the load gives every attack a range in meters")
+                .get()
         });
         rows.slots.extend(slots.iter().map(|slot| {
             let action = slot

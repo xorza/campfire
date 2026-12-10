@@ -11,8 +11,8 @@ use bevy_ecs::system::{ResMut, RunSystemOnce};
 use bevy_ecs::world::World;
 use campfire_actions::internals::LooseDues;
 use campfire_actions::{
-    ActionProgress, ActionRange, ActionSlot, ActionSlots, Actions, AttackTarget, InProgress,
-    ProgressDues, SlotKind, SlotTimes, Targets, TimedSlots,
+    ActionProgress, ActionRange, ActionSlot, ActionSlots, Actions, AttackTarget, Cooldowns,
+    InProgress, ProgressDues, SlotKind, SlotTimes, Targets, TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
@@ -145,7 +145,14 @@ fn an_attack_winds_up_and_strikes_each_period() {
     // A list keeps each attacker once, by stable id.
     let index = game.resource::<EntityIndex>();
     let record = |recent: &mut RecentAttackers, source, tick| {
-        recent.record(source, Tick::new(tick), index);
+        recent.record(
+            RecentAttack {
+                source,
+                tick: Tick::new(tick),
+            },
+            index,
+            None,
+        );
     };
     let mut recent = RecentAttackers::default();
     record(&mut recent, fighter, 4);
@@ -177,8 +184,8 @@ fn rifle_fight(
 ) -> [StableId; 2] {
     let [dummy] = load_types(game, [dummy()]);
     let weapon = TestWeapon {
-        rate: Rate::Period(Box::new([Ticks::new(3)])),
-        damage: WeaponDamage::Amount(Box::new([Num::int(5)])),
+        rate: Rate::period([Ticks::new(3)]),
+        damage: WeaponDamage::amount([Num::int(5)]),
         clip: Some(ClipRule {
             shots: NonZeroU16::new(3).unwrap(),
             reload: Ticks::new(21),
@@ -514,8 +521,8 @@ fn a_preferred_weapon_comes_first_cooling_or_not_then_the_most_damage_its_armor_
     let enemies = filter("enemies");
     let mut weapon = |amount, kind, prefers| {
         let weapon = TestWeapon {
-            rate: Rate::Period(Box::new([Ticks::new(5)])),
-            damage: WeaponDamage::Amount(Box::new([Num::int(amount)])),
+            rate: Rate::period([Ticks::new(5)]),
+            damage: WeaponDamage::amount([Num::int(amount)]),
             kind: DamageKind::new(kind),
             prefers,
             ..TestWeapon::new(enemies, ActionRange::meters(Num::int(5)), Ticks::ZERO)
@@ -542,17 +549,8 @@ fn a_preferred_weapon_comes_first_cooling_or_not_then_the_most_damage_its_armor_
                 ArmorShare::new(share).unwrap(),
             )
         });
-        let armor = Armor::of(&shares.collect(), &kinds).unwrap();
-        ById::<UnitType, TypeArmor>::amend(game, |_, book| {
-            let armors = Box::new([]);
-            book.set(
-                unit_type,
-                TypeArmor {
-                    armor: Some(armor),
-                    armors,
-                },
-            );
-        });
+        let shares = shares.collect();
+        ArmorBook::amend(game, |_, book| book.give(unit_type, &shares, &kinds));
         unit_type
     };
     let plain = Units::load_next_type(&mut game, &UnitTypeCore::default());
@@ -847,6 +845,52 @@ fn a_toggle_an_attack_cannot_pay_with_its_own_cost_turns_off_and_the_attack_stri
 }
 
 #[test]
+fn an_attack_keeps_its_start_through_a_rank_its_weapon_learns_in_its_windup() {
+    // A weapon of 5 damage every 30 ticks, winding up `windups` ticks at its two ranks, begun at
+    // rank 1 in tick 0 and learned to rank 2 before tick 1: the tick it strikes in, and the tick
+    // it is ready again from.
+    let run = |windups: [u64; 2]| {
+        let mut game = fight_match();
+        let [dummy] = load_types(&mut game, [dummy()]);
+        let weapon = TestWeapon {
+            rate: Rate::period([Ticks::new(30); 2]),
+            damage: WeaponDamage::amount([Num::int(5); 2]),
+            ..TestWeapon::new(
+                Filter::of_match_relations(&game, RelationSet::Enemies),
+                ActionRange::meters(Num::int(2)),
+                Ticks::new(windups[0]),
+            )
+        };
+        let weapon = Combat::add_weapon(&mut game, weapon);
+        Actions::add_rank(&mut game, weapon, Ticks::new(windups[1]));
+        let slots = ActionSlots::new([(weapon, SlotKind::new(0), Rank::new(1))]);
+        let fighter = wielder(&mut game, slots, &[]);
+        let fighter = Spawn::of(fighter, (4, 0, 0)).place(&mut game);
+        let dummy = Spawn::of(dummy, (6, 0, 0))
+            .team(Team::new(1))
+            .place(&mut game);
+        Combat::attack(&mut game, fighter, dummy);
+        game.step();
+        assert_eq!(Attack::of(&game, fighter).started(), Some(Tick::new(0)));
+        game.part_mut::<ActionSlots>(fighter).learn(0);
+        let health = Stats::health(&game, dummy);
+        let mut struck = None;
+        for tick in 1..=12 {
+            game.step();
+            if struck.is_none() && Stats::health(&game, dummy) < health {
+                struck = Some(tick);
+            }
+        }
+        (struck, Attack::of(&game, fighter).ready_at().get())
+    };
+    // It strikes as its windup of rank 1 ends, and is ready a period after its start, whatever
+    // the windup of rank 2: longer, where the start was read as 2 − 10, before the match; or
+    // shorter, where it was read as 10 − 2, 8 ticks late.
+    assert_eq!(run([2, 10]), (Some(2), 30));
+    assert_eq!(run([10, 2]), (Some(10), 30));
+}
+
+#[test]
 fn a_windup_on_a_target_that_dies_spends_nothing() {
     let mut game = fight_match();
     let armed = [
@@ -1034,9 +1078,9 @@ fn every_combat_type_is_state_and_restores() {
         game.try_part::<SlotTimes>(fighter)
     );
 
-    // The fighter's attack winds up 2 ticks: under way, it resolves in tick 2 at the soonest,
-    // where it started in tick 0, and at the limit at the latest, as its weapon is ready at the
-    // latest.
+    // The fighter's attack, under way from tick 0, resolves at the limit at the latest, as its
+    // weapon is ready at the latest; and in tick 1 as well as in tick 2, where its windup is 2
+    // ticks now, as it keeps the start of a windup an earlier rank may have made shorter.
     let entity = restored.unit_entity(fighter);
     let past = Tick::LIMIT.get() + 1;
     let slots = |resolves_at: u64, ready_at: u64| {
@@ -1044,15 +1088,18 @@ fn every_combat_type_is_state_and_restores() {
         let mut progress = *restored.part::<ActionProgress>(fighter);
         let loose = &mut LooseDues::default();
         progress.set_attack_target(Some(AttackTarget::ordered(doomed)), &mut loose.dues());
-        progress.schedule_attack(0, Tick::new(resolves_at), &mut loose.dues());
+        let windup = Tick::ZERO..=Tick::new(resolves_at);
+        progress.schedule_attack(0, windup, &mut loose.dues());
         let mut times = restored.part::<SlotTimes>(fighter).clone();
-        times.cool_down(0, Tick::new(ready_at));
+        Cooldowns::of(&mut times, None).cool_down(0, None, Tick::new(ready_at));
         let checked = slots.check(&restored, entity) && progress.check_against(&slots, &restored);
         Binary::decodes_again(&progress) && checked && Binary::decodes_again(&times)
     };
-    assert!(slots(2, 0) && slots(Tick::LIMIT.get(), Tick::LIMIT.get()));
-    assert!(!slots(1, 0));
-    assert!(!slots(past, 0) && !slots(2, past));
+    assert!(slots(2, 0));
+    assert!(slots(Tick::LIMIT.get(), Tick::LIMIT.get()));
+    assert!(slots(1, 0));
+    assert!(!slots(past, 0));
+    assert!(!slots(2, past));
     // An attack under way at a rank its weapon lacks is refused, not read past the weapon's
     // ranks: 0, before it is learned, and 30, past its one.
     let weapon = restored
@@ -1066,10 +1113,12 @@ fn every_combat_type_is_state_and_restores() {
         let mut progress = ActionProgress::default();
         let loose = &mut LooseDues::default();
         progress.set_attack_target(Some(AttackTarget::ordered(doomed)), &mut loose.dues());
-        progress.schedule_attack(0, Tick::new(2), &mut loose.dues());
+        progress.schedule_attack(0, Tick::ZERO..=Tick::new(2), &mut loose.dues());
         slots.check(&restored, entity) && progress.check_against(&slots, &restored)
     };
-    assert!(ranked(1) && !ranked(0) && !ranked(30));
+    assert!(ranked(1));
+    assert!(!ranked(0));
+    assert!(!ranked(30));
     // A slot of a kind the mode lacks, kind 1 of its one, is refused; slots not kind after kind
     // fail to decode.
     let lacks = ActionSlots::new([(weapon, SlotKind::new(1), Rank::new(1))]);
@@ -1138,8 +1187,11 @@ fn stats_out_of_their_limits_are_refused() {
         );
         checks
     };
-    assert!(restores(1, 29) && restores(2, 0));
-    assert!(!restores(1, 30) && !restores(2, 1) && !restores(0, 1));
+    assert!(restores(1, 29));
+    assert!(restores(2, 0));
+    assert!(!restores(1, 30));
+    assert!(!restores(2, 1));
+    assert!(!restores(0, 1));
     // The life pool's place, 0, holds no meter of the pools, as the life holds it.
     let at_life = carrying(0, 1, 2, 0).unwrap();
     assert!(!at_life.check(&game, entity));
@@ -1275,7 +1327,8 @@ fn a_death_names_its_killer_and_assisters_and_the_dead_come_back_at_their_spawn(
     };
     assert_eq!(attackers(&game), Some(1));
     game.run_until(11);
-    assert!(game.try_part::<Dead>(hero).is_none() && game.try_part::<Respawn>(hero).is_none());
+    assert!(game.try_part::<Dead>(hero).is_none());
+    assert!(game.try_part::<Respawn>(hero).is_none());
     assert!(!tagged_dead(&game));
     assert_eq!(
         game.try_part::<Position>(hero)
@@ -1677,7 +1730,7 @@ fn an_attack_draws_its_roll_once_as_its_windup_ends_from_the_seed() {
         for &attacker in &attackers {
             ProgressDues::change_unit(game, attacker, |progress, dues| {
                 progress.set_attack_target(Some(AttackTarget::ordered(dummy)), dues);
-                progress.schedule_attack(0, Tick::new(0), dues);
+                progress.schedule_attack(0, Tick::ZERO..=Tick::ZERO, dues);
             });
         }
         game.resource_mut::<PassQueue>().clear();
@@ -1720,7 +1773,8 @@ fn an_attack_draws_its_roll_once_as_its_windup_ends_from_the_seed() {
     let crits: Vec<_> = first.iter().map(|&roll| roll < half).collect();
     let rolled = |id| draw(0, id).chance(half);
     assert_eq!(crits, attackers.iter().map(rolled).collect::<Vec<_>>());
-    assert!(crits.contains(&true) && crits.contains(&false));
+    assert!(crits.contains(&true));
+    assert!(crits.contains(&false));
     game.insert_resource(SimRng::new(SegmentSeed::new([1; 32])));
     let second = rolls(&mut game);
     assert_eq!(second, expected(1));

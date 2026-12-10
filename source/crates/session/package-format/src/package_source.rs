@@ -8,7 +8,8 @@ use crate::error::ContentError;
 /// memory, as a test builds one. The core checks every byte against the package's index, so a
 /// source only reads; it holds no rule of a package.
 pub trait PackageSource: fmt::Debug + Send + Sync {
-    /// The bytes of the package's index.
+    /// The bytes of the package's index, in one read of no more than an index holds, which lists
+    /// no directory: the open asks `holds` of the index's name with its rows'.
     fn read_index(&self) -> Result<Vec<u8>, ContentError>;
 
     /// Whether the source holds each of `paths` by its exact name, in their order: a file system

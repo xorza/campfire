@@ -6,7 +6,8 @@ use bevy::world_serialization::WorldAsset;
 
 /// The scene of each model the client drew, by its path, each loaded once and kept for the match,
 /// its meshes kept in the main world as well as on the GPU, as the pointer casts its ray at their
-/// triangles (02-engine-core.md, A unit is picked by its drawn triangles). A look's rest models and
+/// triangles (02-engine-core.md, A unit is picked by its drawn triangles), and its textures on
+/// the GPU alone, as nothing reads their texels. A look's rest models and
 /// a client object's load as the match starts, and a state's other models as a unit first takes
 /// it, which show once they are ready (02-engine-core.md, A state's new models replace the old as
 /// they are ready).
@@ -29,6 +30,7 @@ impl ModelScenes {
             .load_builder()
             .with_settings(|settings: &mut GltfLoaderSettings| {
                 settings.load_meshes = RenderAssetUsages::all();
+                settings.load_materials = RenderAssetUsages::RENDER_WORLD;
             })
             .load(path.clone());
         self.scenes.insert(path.clone(), scene.clone());

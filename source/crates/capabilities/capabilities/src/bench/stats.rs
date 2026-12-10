@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 
 use campfire_common::DeclaredName;
 use campfire_declarations::Role;
@@ -25,7 +26,7 @@ use crate::release::r#match::Match;
 const CARRIERS: usize = 50;
 /// The ticks of a run: the walkers' 100 m at 5 m/s, a sixth of a meter a tick at 30 ticks a
 /// second, take 600.
-const TICKS: u64 = 600;
+const TICKS: NonZeroU64 = NonZeroU64::new(600).unwrap();
 /// The radius of each aura, in meters.
 const RADIUS: i64 = 6;
 

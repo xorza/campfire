@@ -2,7 +2,7 @@ use bevy_math::Vec3;
 
 use crate::pose::RigidPose;
 use crate::quaternion::Quaternion;
-use crate::zero_hour::format::w3d::error::W3dError;
+use crate::zero_hour::format::w3d::error::{W3dError, W3dList, W3dPart};
 use crate::zero_hour::format::w3d::w3d_chunks::W3dChunks;
 use crate::zero_hour::format::w3d::w3d_fields::W3dFields;
 
@@ -65,10 +65,13 @@ impl Hierarchy {
                         let name = pivot.name(NAME)?;
                         let parent = match pivot.cursor.u32()? {
                             u32::MAX => None,
-                            parent => {
-                                let parent = usize::try_from(parent).expect("a u32 fits usize");
+                            index => {
+                                let parent = usize::try_from(index).expect("a u32 fits usize");
                                 // A parent comes before its child, so a walk to the root ends.
-                                (parent < at).then_some(parent).ok_or(W3dError::Index)?;
+                                if parent >= at {
+                                    let list = W3dList::PivotParents;
+                                    return Err(W3dError::Index { list, index });
+                                }
                                 Some(parent)
                             }
                         };
@@ -85,7 +88,7 @@ impl Hierarchy {
                             .chain(&rotation)
                             .all(|float| float.is_finite())
                         {
-                            return Err(W3dError::NotFinite);
+                            return Err(W3dError::NotFinite(W3dList::PivotPoses));
                         }
                         pivots.push(Pivot {
                             name,
@@ -99,7 +102,7 @@ impl Hierarchy {
             }
         }
         Ok(Self {
-            name: name.ok_or(W3dError::Missing)?,
+            name: name.ok_or(W3dError::Missing(W3dPart::HierarchyHeader))?,
             pivots,
         })
     }
@@ -185,21 +188,27 @@ mod tests {
             ],
         };
         assert_eq!(Hierarchy::read(&hierarchy.chunk()[8..]).unwrap(), hierarchy);
+        let list = W3dList::PivotParents;
         hierarchy.pivots[1].parent = Some(1);
         assert_eq!(
             Hierarchy::read(&hierarchy.chunk()[8..]),
-            Err(W3dError::Index)
+            Err(W3dError::Index { list, index: 1 })
         );
         hierarchy.pivots[1].parent = Some(2);
         assert_eq!(
             Hierarchy::read(&hierarchy.chunk()[8..]),
-            Err(W3dError::Index)
+            Err(W3dError::Index { list, index: 2 })
         );
         hierarchy.pivots[1].parent = Some(0);
         hierarchy.pivots[2].rotation[3] = f32::NAN;
         assert_eq!(
             Hierarchy::read(&hierarchy.chunk()[8..]),
-            Err(W3dError::NotFinite)
+            Err(W3dError::NotFinite(W3dList::PivotPoses))
+        );
+        // A hierarchy of no header has no name.
+        assert_eq!(
+            Hierarchy::read(&[]),
+            Err(W3dError::Missing(W3dPart::HierarchyHeader))
         );
     }
 }

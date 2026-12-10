@@ -14,50 +14,65 @@ use crate::upgrades_data::UpgradesData;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeUpgrades(pub Box<[TypeUpgrade]>);
 
-/// One upgrade of a type: its triggers, whether it needs all of them, its conflicts, the tags its
-/// unit must pass, the share of its life its unit's life must be at most, and the modifier it
-/// gives. A type's `hurt` is an upgrade of every one of no trigger, below its share.
+/// One upgrade of a type: its test, its conflicts, the tags its unit must pass, and the modifier
+/// it gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeUpgrade {
-    pub triggers: Box<[ModifierId]>,
-    pub all: bool,
+    pub test: UpgradeTest,
     pub conflicts: Box<[ModifierId]>,
     pub when: Option<Filter>,
-    pub below: Option<Share>,
     pub modifier: ModifierId,
+}
+
+/// What a unit must hold or be for an upgrade of its type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpgradeTest {
+    /// It holds one of these at the least; of none, never met.
+    Any(Box<[ModifierId]>),
+    /// It holds each of these.
+    All(Box<[ModifierId]>),
+    /// Its life is at most this share of its maximum, a unit of no life never: a type's `hurt`.
+    LifeAtMost(Share),
+}
+
+impl UpgradeTest {
+    /// The modifiers it tests its unit for; none for a test of its life.
+    pub fn triggers(&self) -> &[ModifierId] {
+        match self {
+            Self::Any(triggers) | Self::All(triggers) => triggers,
+            Self::LifeAtMost(_) => &[],
+        }
+    }
 }
 
 impl TypeUpgrade {
     /// Whether a unit of `tags` and `life` that holds each modifier `holds` says it holds meets it:
-    /// its tags pass `when`, its life is at most the share `below` of its maximum, a unit of no
-    /// life never, it holds any of its triggers, or every one with `all`, and none of its
-    /// conflicts.
+    /// its tags pass `when`, it passes its test, and it holds none of its conflicts.
     pub fn met(
         &self,
         tags: TagSet,
         life: Option<Life>,
         holds: impl Fn(ModifierId) -> bool,
     ) -> bool {
-        let triggered = if self.all {
-            self.triggers.iter().all(|&trigger| holds(trigger))
-        } else {
-            self.triggers.iter().any(|&trigger| holds(trigger))
+        let passed = match &self.test {
+            UpgradeTest::Any(triggers) => triggers.iter().any(|&trigger| holds(trigger)),
+            UpgradeTest::All(triggers) => triggers.iter().all(|&trigger| holds(trigger)),
+            UpgradeTest::LifeAtMost(share) => {
+                life.is_some_and(|life| share.covers(life.current(), life.max()))
+            }
         };
-        let hurt = self
-            .below
-            .is_none_or(|below| life.is_some_and(|life| below.covers(life.current(), life.max())));
         self.when.is_none_or(|when| when.selects_tags(tags))
-            && hurt
-            && triggered
+            && passed
             && !self.conflicts.iter().any(|&conflict| holds(conflict))
     }
 }
 
 impl TypeUpgrades {
-    /// Whether an upgrade reads its unit's life, as a `hurt` or an upgrade of a `below` does, so
-    /// a change of the unit's life alone changes what it wants.
+    /// Whether an upgrade reads its unit's life, as a `hurt` does, so a change of the unit's life
+    /// alone changes what it wants.
     pub fn reads_life(&self) -> bool {
-        self.0.iter().any(|upgrade| upgrade.below.is_some())
+        let reads = |upgrade: &TypeUpgrade| matches!(upgrade.test, UpgradeTest::LifeAtMost(_));
+        self.0.iter().any(reads)
     }
 
     /// Each conflict of an upgrade `modifier` triggers: what withholds the upgrade it buys, which
@@ -66,7 +81,7 @@ impl TypeUpgrades {
     pub fn withholding(&self, modifier: ModifierId) -> impl Iterator<Item = ModifierId> + '_ {
         self.0
             .iter()
-            .filter(move |upgrade| upgrade.triggers.contains(&modifier))
+            .filter(move |upgrade| upgrade.test.triggers().contains(&modifier))
             .flat_map(|upgrade| upgrade.conflicts.iter().copied())
     }
 
@@ -75,7 +90,7 @@ impl TypeUpgrades {
         self.0
             .iter()
             .filter(move |upgrade| upgrade.conflicts.contains(&modifier))
-            .flat_map(|upgrade| upgrade.triggers.iter().copied())
+            .flat_map(|upgrade| upgrade.test.triggers().iter().copied())
     }
 
     /// The upgrades of each unit type that stands with some, or with a `hurt`, its last, of
@@ -101,26 +116,28 @@ impl TypeUpgrades {
                     .when
                     .as_ref()
                     .map(|when| Filter::resolve(when.filter(), tags));
+                let triggers = entry.triggers.iter().map(named).collect::<Result<_, _>>()?;
+                let test = if entry.all {
+                    UpgradeTest::All(triggers)
+                } else {
+                    UpgradeTest::Any(triggers)
+                };
                 entries.push(TypeUpgrade {
-                    triggers: entry.triggers.iter().map(named).collect::<Result<_, _>>()?,
-                    all: entry.all,
+                    test,
                     conflicts: entry
                         .conflicts
                         .iter()
                         .map(named)
                         .collect::<Result<_, _>>()?,
                     when: when.transpose().map_err(fail)?,
-                    below: None,
                     modifier: named(&entry.modifier)?,
                 });
             }
             if let Some(hurt) = hurt {
                 entries.push(TypeUpgrade {
-                    triggers: Box::new([]),
-                    all: true,
+                    test: UpgradeTest::LifeAtMost(hurt.below),
                     conflicts: Box::new([]),
                     when: None,
-                    below: Some(hurt.below),
                     modifier: named(&hurt.modifier)?,
                 });
             }
@@ -157,33 +174,35 @@ mod tests {
         let mut names = TagNames::default();
         let constructing = names.names_mut().add("constructing");
         let [drill, walls, mines] = [0, 1, 2].map(ModifierId::new);
-        let entry = |triggers: &[ModifierId], all, conflicts: &[ModifierId], when: Option<&str>| {
-            TypeUpgrade {
-                triggers: triggers.into(),
-                all,
-                conflicts: conflicts.into(),
-                when: when.map(|text| Filter::parse(text, &names).unwrap()),
-                below: None,
-                modifier: ModifierId::new(9),
-            }
+        let entry = |test: UpgradeTest, conflicts: &[ModifierId], when: Option<&str>| TypeUpgrade {
+            test,
+            conflicts: conflicts.into(),
+            when: when.map(|text| Filter::parse(text, &names).unwrap()),
+            modifier: ModifierId::new(9),
         };
+        let any = |triggers: &[ModifierId]| UpgradeTest::Any(triggers.into());
+        let all = |triggers: &[ModifierId]| UpgradeTest::All(triggers.into());
         let none = TagSet::NONE;
         let site = none.with(constructing);
         let holding = |held: &[ModifierId]| {
             let held = held.to_vec();
             move |modifier| held.contains(&modifier)
         };
-        let any = entry(&[drill, walls], false, &[], None);
-        let both = entry(&[drill, walls], true, &[], None);
-        let unmined = entry(&[drill], false, &[mines], None);
-        let built = entry(&[drill], false, &[], Some("all:!constructing"));
+        let either = entry(any(&[drill, walls]), &[], None);
+        let both = entry(all(&[drill, walls]), &[], None);
+        let unmined = entry(any(&[drill]), &[mines], None);
+        let built = entry(any(&[drill]), &[], Some("all:!constructing"));
         // Any trigger: one of them, not none.
-        assert!(any.met(none, None, holding(&[walls])) && !any.met(none, None, holding(&[mines])));
+        assert!(either.met(none, None, holding(&[walls])));
+        assert!(!either.met(none, None, holding(&[mines])));
         // All: both, not one.
-        assert!(
-            both.met(none, None, holding(&[drill, walls]))
-                && !both.met(none, None, holding(&[drill]))
-        );
+        assert!(both.met(none, None, holding(&[drill, walls])));
+        assert!(!both.met(none, None, holding(&[drill])));
+        // Of no trigger, any is never met and all always, whatever the unit holds.
+        for held in [&[][..], &[drill, walls, mines]] {
+            assert!(!entry(any(&[]), &[], None).met(none, None, holding(held)));
+            assert!(entry(all(&[]), &[], None).met(none, None, holding(held)));
+        }
         // A conflict held refuses what its trigger meets.
         assert!(unmined.met(none, None, holding(&[drill])));
         assert!(!unmined.met(none, None, holding(&[drill, mines])));
@@ -191,15 +210,21 @@ mod tests {
         assert!(
             built.met(none, None, holding(&[drill])) && !built.met(site, None, holding(&[drill]))
         );
-        // A hurt entry, of no trigger: met at 35 of 100 life, below 0.35, not at 36, nor by a unit
-        // of no life.
-        let hurt = TypeUpgrade {
-            below: Some(Share::billionths(350_000_000).unwrap()),
-            ..entry(&[], true, &[], None)
-        };
+        // A hurt entry, a test of its unit's life: met at 35 of 100 life, at most 0.35, not at 36,
+        // nor by a unit of no life.
+        let share = Share::billionths(350_000_000).unwrap();
+        let hurt = entry(UpgradeTest::LifeAtMost(share), &[], None);
         let life = |current: i64| Some(Life::full(Num::int(100)).spent(Num::int(100 - current)));
         assert!(hurt.met(none, life(35), holding(&[])));
         assert!(!hurt.met(none, life(36), holding(&[])));
         assert!(!hurt.met(none, None, holding(&[])));
+        // Its conflicts withhold what its triggers buy, and a test of life has no trigger.
+        let upgrades = TypeUpgrades([unmined, both, hurt].into());
+        assert!(upgrades.reads_life());
+        assert!(!TypeUpgrades([either].into()).reads_life());
+        assert_eq!(upgrades.withholding(drill).collect::<Vec<_>>(), [mines]);
+        assert_eq!(upgrades.withholding(walls).count(), 0);
+        assert_eq!(upgrades.withheld(mines).collect::<Vec<_>>(), [drill]);
+        assert_eq!(upgrades.withheld(drill).count(), 0);
     }
 }

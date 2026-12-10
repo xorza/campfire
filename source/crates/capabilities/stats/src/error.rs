@@ -99,6 +99,8 @@ pub enum StatsRefusal {
     ParamTime,
     /// A negative count of a modifier's stacks.
     NegativeStacks,
+    /// A count of a modifier's stacks above its `max_stacks`, or past what an instance holds.
+    StacksAboveMax,
     /// A pool the unit does not have.
     NoPool,
     /// A negative amount to restore.
@@ -121,6 +123,7 @@ impl CapabilityRefusal for StatsRefusal {
             Self::ParamScalingTime => "a time of the modifier reads a scaling param",
             Self::ParamTime => "a time of the modifier is negative or too large to count in ticks",
             Self::NegativeStacks => "a count of a modifier's stacks is negative",
+            Self::StacksAboveMax => "a count of a modifier's stacks is above its limit",
             Self::NoPool => "unit has no such pool",
             Self::NegativeRestore => "amount to restore is negative",
             Self::NoStats => "unit has no stats",
@@ -193,8 +196,8 @@ pub enum AppliedError {
     /// An aura radius or a shield is below zero, as its own param or one an action gives it.
     #[error(transparent)]
     Sign(#[from] ModifierProblem),
-    /// It is the passive of two owners of its package, unit types by `passive` and actions by
-    /// `passive_modifier`, which would share its hold: of the place of the error and `first`.
+    /// It is the passive of two owners of its package, unit types or actions, each by its
+    /// `passive`, which would share its hold: of the place of the error and `first`.
     #[error("modifier {modifier} is also the passive of {first}")]
     SharedPassive {
         modifier: DeclaredName,

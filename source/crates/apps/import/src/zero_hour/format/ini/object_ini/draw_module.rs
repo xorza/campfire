@@ -1,8 +1,9 @@
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{FlagList, IniLine};
+use crate::zero_hour::format::ini::object_ini::ObjectFiles;
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
-use crate::zero_hour::format::ini::object_ini::{ObjectFiles, SLOTS};
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::format::look_conditions::LookConditions;
 
 /// A draw module: how it names its model, the model of its default state, if it draws one, that
@@ -24,7 +25,7 @@ pub(crate) struct DrawModule {
     pub(crate) container_bone: Option<String>,
     /// The weapon slots whose clips its models show the rounds of,
     /// `ProjectileBoneFeedbackEnabledSlots`.
-    pub(crate) rounds_shown: [bool; 3],
+    pub(crate) rounds_shown: [bool; WeaponSlot::ALL.len()],
     /// Whether its object's disabling by power pauses its animations, its
     /// `AnimationsRequirePower`, yes by default (`Drawable::getShouldAnimate`).
     pub(crate) animations_require_power: bool,
@@ -90,7 +91,7 @@ pub(crate) struct DrawnState<'a> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct StateLook {
     pub(crate) hide_show: Vec<HideShow>,
-    pub(crate) weapons: [WeaponBones; 3],
+    pub(crate) weapons: [WeaponBones; WeaponSlot::ALL.len()],
 }
 
 /// A sub-object a state hides or shows, by name.
@@ -134,7 +135,7 @@ impl DrawModule {
             turret: None,
             turret_pitch: None,
             container_bone: None,
-            rounds_shown: [false; 3],
+            rounds_shown: [false; WeaponSlot::ALL.len()],
             animations_require_power: true,
             recoil: IniRecoil::default(),
             tread_dust: None,
@@ -285,11 +286,8 @@ pub(super) fn state_field(
             let (Some(slot), Some(bone)) = (tokens.get(1), tokens.get(2)) else {
                 return Err(IniError::WeaponSlot { line });
             };
-            let slot = SLOTS
-                .iter()
-                .position(|known| slot.eq_ignore_ascii_case(known))
-                .ok_or(IniError::WeaponSlot { line })?;
-            let bones = &mut look.weapons[slot];
+            let slot = WeaponSlot::of(slot).ok_or(IniError::WeaponSlot { line })?;
+            let bones = &mut look.weapons[slot.index()];
             let field = match word {
                 "weaponfirefxbone" => &mut bones.fire_fx,
                 "weaponrecoilbone" => &mut bones.recoil,

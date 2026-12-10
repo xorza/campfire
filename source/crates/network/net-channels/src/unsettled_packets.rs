@@ -149,11 +149,11 @@ mod tests {
     #[test]
     fn a_fate_takes_its_packet_and_releases_the_ones_before() {
         let mut sent = UnsettledPackets::default();
-        sent.push(PayloadToken(10), NetTick(5));
+        sent.push(PayloadToken(10), NetTick::new(5));
         sent.push_message(message(0));
         sent.push_message(message(1));
-        sent.push(PayloadToken(11), NetTick(5));
-        sent.push(PayloadToken(12), NetTick(6));
+        sent.push(PayloadToken(11), NetTick::new(5));
+        sent.push(PayloadToken(12), NetTick::new(6));
         sent.push_message(message(2));
         assert_eq!(sent.with_messages(), 2);
 
@@ -163,7 +163,7 @@ mod tests {
         assert_eq!(sent.packets.len(), 3);
 
         let ten = sent.take(PayloadToken(10)).unwrap();
-        assert_eq!(ten.tick, NetTick(5));
+        assert_eq!(ten.tick, NetTick::new(5));
         assert_eq!(
             sent.messages(&ten).collect::<Vec<_>>(),
             [message(0), message(1)]
@@ -183,7 +183,7 @@ mod tests {
         assert_eq!(sent.with_messages(), 0);
 
         // The next packet starts the ring again at its own token.
-        sent.push(PayloadToken(13), NetTick(7));
-        assert_eq!(sent.take(PayloadToken(13)).unwrap().tick, NetTick(7));
+        sent.push(PayloadToken(13), NetTick::new(7));
+        assert_eq!(sent.take(PayloadToken(13)).unwrap().tick, NetTick::new(7));
     }
 }

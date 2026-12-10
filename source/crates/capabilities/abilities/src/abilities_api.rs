@@ -61,10 +61,10 @@ impl AbilitiesApi {
         .call(
             call(
                 "add_charge",
-                &[&["unit", "id"]],
-                "gives `unit`'s ability `id`, of the script's package, a charge, up to its most",
+                &[&["unit", "action"]],
+                "gives `unit`'s ability `action`, of the script's package, a charge, up to its most",
             ),
-            |ctx: &mut Ctx, unit: Unit, id: ActionId| Self::add_charge(ctx, &unit, id),
+            |ctx: &mut Ctx, unit: Unit, action: ActionId| Self::add_charge(ctx, &unit, action),
         )
         .call(
             MemberDecl::mode_call(

@@ -1,7 +1,6 @@
-use std::env::consts::EXE_SUFFIX;
 use std::path::PathBuf;
 
-use campfire_platform::{DebugSplit, MoveBy};
+use campfire_platform::{DebugSplit, ExecutableName, MoveBy};
 
 use crate::build_dirs::BuildDirs;
 use crate::build_step::{BuildStep, StepVar, StepWork};
@@ -63,10 +62,13 @@ fn a_check_formats_then_lints_and_ci_checks_the_format_and_the_lockfile() {
     assert_eq!(
         lines,
         [
+            "git diff --exit-code -- Cargo.lock".to_owned(),
             "cargo fmt --all --check".to_owned(),
             format!("{LINT} --locked -- -D warnings")
         ]
     );
+    assert_eq!(names(&ci.check()), ["lock", "fmt", "lint"]);
+    assert_eq!(names(&local.check()), ["fmt", "lint"]);
 }
 
 #[test]
@@ -121,7 +123,7 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
     let lan = PathBuf::from("w")
         .join("target")
         .join("debug")
-        .join(format!("campfire-lan-check{EXE_SUFFIX}"));
+        .join(ExecutableName::of("campfire-lan-check"));
     let run_root = PathBuf::from("w").join("target").join("lan-check");
     let lines: Vec<String> = steps.iter().map(line).collect();
     assert_eq!(
@@ -155,7 +157,8 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
                 .to_owned()
         }
     );
-    // CI's gate takes no cross lint, and every cargo command keeps the lockfile.
+    // CI's gate takes no cross lint, starts with the lockfile's check, which a local gate holds
+    // none of, and every cargo command keeps the lockfile.
     let ci = Lanes {
         ci: true,
         dirs: &dirs,
@@ -164,6 +167,7 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
     assert_eq!(
         names(&steps),
         [
+            "lock",
             "fmt",
             "lint",
             "ship",
@@ -173,6 +177,7 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
             "benches"
         ]
     );
+    assert_eq!(line(&steps[0]), "git diff --exit-code -- Cargo.lock");
     for step in steps.iter().filter(|step| line(step).starts_with("cargo ")) {
         let text = line(step);
         assert_eq!(text.contains("--locked"), step.name != "fmt", "{text}");
@@ -211,7 +216,7 @@ fn a_package_builds_the_release_then_makes_its_directory_and_splits_each_binary(
         "campfire-verifier",
         "campfire-import",
     ] {
-        let built = release_dir.join(format!("{name}{EXE_SUFFIX}"));
+        let built = release_dir.join(ExecutableName::of(name));
         for split in DebugSplit::moves(name, &built, &out) {
             let work = match split.by {
                 MoveBy::Tool { program, args } => BuildStep::process("", program, args).work,

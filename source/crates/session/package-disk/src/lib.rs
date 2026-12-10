@@ -14,7 +14,8 @@ mod tree_dir;
 pub use crate::error::{IndexError, WriteError};
 pub use crate::package_dir::PackageDir;
 pub use crate::package_store::{PackageStore, StoreFailure};
-pub use crate::package_writer::PackageWriter;
+pub use crate::package_writer::kept_source::KeptSource;
+pub use crate::package_writer::{PackageWriter, WrittenPackage};
 
 /// A package tree in memory, for the tests of this crate and `campfire-test-packages`.
 #[cfg(feature = "internals")]

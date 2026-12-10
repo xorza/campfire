@@ -11,14 +11,14 @@ pub(crate) const AUTHORITATIVE_TICK_LEN: usize = size_of::<NetTick>();
 pub(crate) const fn encode_authoritative_tick(
     authoritative_tick: NetTick,
 ) -> [u8; AUTHORITATIVE_TICK_LEN] {
-    authoritative_tick.0.to_le_bytes()
+    authoritative_tick.get().to_le_bytes()
 }
 
 pub(crate) const fn decode_authoritative_tick(bytes: &[u8]) -> Result<NetTick, ConfirmedTickError> {
     if bytes.len() != AUTHORITATIVE_TICK_LEN {
         return Err(ConfirmedTickError::InvalidUserdataLength(bytes.len()));
     }
-    Ok(NetTick(u32::from_le_bytes([
+    Ok(NetTick::new(u32::from_le_bytes([
         bytes[0], bytes[1], bytes[2], bytes[3],
     ])))
 }

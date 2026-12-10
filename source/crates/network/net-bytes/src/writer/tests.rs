@@ -63,16 +63,43 @@ fn a_message_that_crosses_a_chunk_moves_whole() {
     assert_ne!(crossing.as_ptr(), head.as_ptr().wrapping_add(4000));
 }
 
-/// A message above the 4096-byte chunk gets its own allocation, and the writer goes on in chunks
-/// after it.
+/// A message above the 4096-byte chunk gets its own allocation, one for each, and the writer
+/// goes on after it in the chunk it left: of large and small messages in turn, each small one
+/// follows the one before it in the first chunk, which the writer made with its spare, and no
+/// small one allocates.
 #[test]
 fn a_message_above_a_chunk_gets_its_own_allocation() {
     let mut writer = Writer::default();
+    let first = message(&mut writer, 3, 5);
+    assert_eq!(writer.arena.allocations(), 2);
+    let mut held = Vec::new();
+    for turn in 1..=4 {
+        let large = message(&mut writer, CHUNK + 1, 4);
+        assert_eq!(large.len(), CHUNK + 1);
+        assert!(large.iter().all(|&byte| byte == 4));
+        assert_eq!(writer.arena.allocations(), 2 + turn, "large message {turn}");
+        let small = message(&mut writer, 3, 5);
+        assert_eq!(&*small, &[5, 5, 5][..]);
+        assert_eq!(small.as_ptr(), first.as_ptr().wrapping_add(3 * turn));
+        assert_eq!(writer.arena.allocations(), 2 + turn, "small message {turn}");
+        held.push((large, small));
+    }
+    // A large message that grows in two writes is one message in one buffer, which the second
+    // write finds room in: the first makes it twice the chunk it outgrows.
+    writer.write_bytes(&[6; CHUNK]);
+    writer.write_bytes(&[7; CHUNK]);
+    let grown = writer.take_written();
+    assert_eq!(grown.len(), 2 * CHUNK);
+    assert_eq!(writer.arena.allocations(), 7);
+    drop((first, held));
+    // A writer whose first message is a large one makes its first chunk, and its spare, for the
+    // small one after it.
+    let mut writer = Writer::default();
     let large = message(&mut writer, CHUNK + 1, 4);
-    assert_eq!(large.len(), CHUNK + 1);
-    assert!(large.iter().all(|&byte| byte == 4));
+    assert_eq!((writer.arena.allocations(), writer.arena.spares()), (1, 0));
     let small = message(&mut writer, 3, 5);
-    assert_eq!(&*small, &[5, 5, 5][..]);
+    assert_eq!((writer.arena.allocations(), writer.arena.spares()), (3, 1));
+    drop((large, small));
 }
 
 #[test]

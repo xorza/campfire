@@ -92,10 +92,15 @@ struct Lib {
     proc_macro: bool,
 }
 
+/// A platform's section: the tables a crate may hold under it, and no other, so one the rules do
+/// not read, as its build-dependencies, fails to read.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct TargetDependencies {
     #[serde(default)]
     dependencies: BTreeMap<String, CargoDependency>,
+    #[serde(default)]
+    dev_dependencies: BTreeMap<String, CargoDependency>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -206,10 +211,12 @@ impl CargoManifest {
             .map(|(name, _)| name)
     }
 
-    /// Each dev-dependency, by its name, sorted.
+    /// Each dev-dependency, a target's among them, by its name, sorted.
     pub(crate) fn dev_dependencies(&self) -> impl Iterator<Item = (&str, &CargoDependency)> {
+        let targets = (self.target.values()).flat_map(|target| &target.dev_dependencies);
         self.dev_dependencies
             .iter()
+            .chain(targets)
             .map(|(name, dependency)| (name.as_str(), dependency))
     }
 
@@ -392,6 +399,9 @@ fn a_manifest_reads_each_form_of_a_dependency_and_fails_on_a_section_it_does_not
         "[target.'cfg(",
         "un",
         "ix)'.dependencies]\nl.workspace = true\n\n[dev-dependencies]\nd.workspace = true\n",
+        "\n[target.'cfg(",
+        "un",
+        "ix)'.dev-dependencies]\nproptest.workspace = true\n",
         "\n[[test]]\nname = \"s\"\nrequired-features = [\"internals\"]\n",
     ));
     let names: Vec<&str> = manifest.dependencies().map(|(name, _)| name).collect();
@@ -399,7 +409,7 @@ fn a_manifest_reads_each_form_of_a_dependency_and_fails_on_a_section_it_does_not
     let required: Vec<&str> = manifest.required().collect();
     assert_eq!(required, ["a", "b", "u", "v", "l"]);
     let dev: Vec<&str> = manifest.dev_dependencies().map(|(name, _)| name).collect();
-    assert_eq!(dev, ["d"]);
+    assert_eq!(dev, ["d", "proptest"]);
     assert_eq!(manifest.name(), "x");
     assert_eq!(manifest.kind(), Some(CrateKind::Glue));
     assert_eq!(manifest.feature("i"), Some(&["dep:t".to_owned()][..]));
@@ -420,6 +430,16 @@ fn a_manifest_reads_each_form_of_a_dependency_and_fails_on_a_section_it_does_not
         "y = { workspace = true, optional = true }\n",
     ));
     assert_eq!(optionals.implicit_features(), ["w", "y"]);
-    let unknown = Toml::parse::<CargoManifest>("[build-dependencies]\na = \"1\"\n");
-    assert!(unknown.is_err());
+    // A section the rules do not read fails, a platform's as the crate's own.
+    for unknown in [
+        "[build-dependencies]\na = \"1\"\n".to_owned(),
+        [
+            "[target.'cfg(",
+            "un",
+            "ix)'.build-dependencies]\na = \"1\"\n",
+        ]
+        .concat(),
+    ] {
+        assert!(Toml::parse::<CargoManifest>(&unknown).is_err(), "{unknown}");
+    }
 }

@@ -15,13 +15,14 @@ use criterion::{BenchmarkGroup, Criterion, Throughput};
 
 use crate::body_index::{self, BodyIndex, IndexedBody};
 use crate::broadphase::Broadphase;
-use crate::broadphase::internals::{indexed, scene, static_bodies, statics};
+use crate::broadphase::internals::{scene, static_bodies, statics, walkers};
 use crate::collider::Collider;
 use crate::crowd_costs::{self, CrowdCosts, CrowdWalls, Stamp, Standing};
 use crate::party::{Party, PartyKey};
 use crate::pathing_grid::PathingGrid;
 use crate::route::RouteFound;
 use crate::route_asks::{Ask, PlanWalker, RouteAsks, RouteSearch};
+use crate::route_budget::RouteBudget;
 use crate::route_planner::{self, RoutePlanner, Walkable};
 use crate::steering;
 use crate::terrain::WallGrid;
@@ -45,6 +46,8 @@ const WALKER_RADII: [i64; 5] = [35, 40, 50, 55, 70];
 const HERO_RADIUS: i64 = 50;
 /// The routes a run of the route planner's case plans, as four waves' creeps plan theirs.
 const ROUTES: usize = 100;
+/// The boxes a map places at a match's start, in the pathing grid's case of one.
+const PLACED: usize = 3000;
 
 /// The Collide stage's work for `KernelScene::UNITS` bodies, at each density, in the crowded scene
 /// with its static bodies boxes, and in that scene with its first body a static box of 1,117 by 100
@@ -73,7 +76,7 @@ fn collision(c: &mut Criterion) {
             bodies[0].walking = false;
         }
         let index = statics(&bodies);
-        let walkers: Vec<Collider> = bodies.iter().filter(|body| body.movable).copied().collect();
+        let walkers = walkers(&bodies);
         let mut broadphase = Broadphase::default();
         let mut colliders = walkers.clone();
         group.bench_function(name, |bench| {
@@ -92,7 +95,9 @@ fn collision(c: &mut Criterion) {
 /// building an RTS places does: the static index takes the spread scene's static bodies with one
 /// more, and the pathing grid of half-meter cells over the scene marks that body's cells for each
 /// of the 3v3's walker sizes and labels again the chunks they touch. Between runs the body leaves
-/// again, untimed.
+/// again, untimed. And a match's start, `start`: the `PLACED` scattered boxes a map places, which
+/// the index and the grid take in one update, as one batch of spawns gives them, from an index
+/// and a grid of no body, which they are again between runs, untimed.
 fn pathing_grid(c: &mut Criterion) {
     let span = Density::Spread.span();
     let mut statics = scene_statics(span);
@@ -105,9 +110,8 @@ fn pathing_grid(c: &mut Criterion) {
             radius: KernelScene::centimeters(cm),
         })
         .collect();
-    let widest = walkers.iter().map(|walker| walker.radius).max().unwrap();
     let mut grid = PathingGrid::new(scene_cells(span), walkers, &WallGrid::default());
-    let mut index = BodyIndex::new(widest);
+    let mut index = BodyIndex::default();
     index.update(&statics);
     grid.update(&index);
 
@@ -122,6 +126,25 @@ fn pathing_grid(c: &mut Criterion) {
                 spent += start.elapsed();
                 index.update(&statics);
                 grid.update(&index);
+            }
+            black_box(&grid);
+            spent
+        });
+    });
+    // One body in four of a scene may not be pushed, and is a box.
+    let mut placed = static_bodies(&scene(11, 5 * PLACED, span, 1, true));
+    assert!(placed.len() >= PLACED, "a scene of enough boxes");
+    placed.truncate(PLACED);
+    group.bench_function("start", |bench| {
+        bench.iter_custom(|runs| {
+            let mut spent = Duration::ZERO;
+            for _ in 0..runs {
+                index.update(&[]);
+                grid.update(&index);
+                let start = Instant::now();
+                index.update(&placed);
+                grid.update(&index);
+                spent += start.elapsed();
             }
             black_box(&grid);
             spent
@@ -159,7 +182,7 @@ impl WalledScene {
         };
         let walkers = WalkerKinds::from([walker]);
         let mut grid = PathingGrid::new(cells, walkers, &WallGrid::new(&cells, &walls));
-        let mut statics = BodyIndex::new(walker.radius);
+        let mut statics = BodyIndex::default();
         statics.update(&scene_statics(span));
         grid.update(&statics);
         Self {
@@ -201,7 +224,7 @@ impl WalledScene {
                 .filter(|body| body.movable)
                 .enumerate()
                 .map(|(nth, body)| Stamp {
-                    body: indexed(body),
+                    body: body.indexed(),
                     team: Some(Team::new(u8::try_from(nth % 2).unwrap())),
                     standing: Standing::Movable,
                 }),
@@ -261,6 +284,7 @@ impl WalledScene {
         let walkable = self.walkable();
         let mut asks = RouteAsks::default();
         let mut waypoints = Vec::new();
+        let mut budget = RouteBudget::new(planner.limit());
         group.throughput(campfire_measure::elements(ROUTES));
         group.bench_function("group", |bench| {
             bench.iter(|| {
@@ -272,11 +296,13 @@ impl WalledScene {
                         answered += 1;
                     };
                     asks.read(left.iter().copied());
+                    budget.begin_tick();
                     let search = RouteSearch {
                         grid: &self.grid,
                         statics: &self.statics,
                         crowd: None,
                         planner,
+                        budget: &mut budget,
                     };
                     asks.plan(Some(search), &mut answer);
                     left = &left[answered..];
@@ -285,9 +311,8 @@ impl WalledScene {
         });
         group.bench_function("group_alone", |bench| {
             bench.iter(|| {
-                planner.begin_tick();
                 for &start in &starts {
-                    planner.plan(walkable, start, goal, &mut waypoints);
+                    let _ = black_box(planner.plan(walkable, start, goal, &mut waypoints));
                     black_box(&waypoints);
                 }
             });
@@ -330,9 +355,8 @@ fn route_planner(c: &mut Criterion) {
         group.throughput(Throughput::Elements(work));
         group.bench_function(name, |bench| {
             bench.iter(|| {
-                planner.begin_tick();
                 for &[start, goal] in &routes {
-                    planner.plan(walkable, start, goal, &mut waypoints);
+                    let _ = black_box(planner.plan(walkable, start, goal, &mut waypoints));
                     black_box(&waypoints);
                 }
             });

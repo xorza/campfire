@@ -59,13 +59,13 @@ impl ApiMember {
             form.expect("a form has each argument that names something")[at]
         };
         let mut named = String::new();
-        for (at, kind) in spec.names.iter().enumerate() {
+        for (at, kind) in spec.args.names.iter().enumerate() {
             if let Some(kind) = kind {
                 write!(named, ", `{}` {} {kind}", arg(at), kind.article())
                     .expect("text writes into a string");
             }
         }
-        for (at, engine_enum) in spec.enums.iter().enumerate() {
+        for (at, engine_enum) in spec.args.enums.iter().enumerate() {
             if let Some(engine_enum) = engine_enum {
                 write!(named, ", `{}` a `{engine_enum}`", arg(at))
                     .expect("text writes into a string");

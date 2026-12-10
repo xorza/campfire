@@ -1,12 +1,8 @@
 use core::num::NonZeroU32;
 
 use super::*;
-use crate::channel::Channel;
+use crate::fixtures::LoneChannel;
 use crate::packet::FRAGMENT_LEN;
-
-#[derive(Debug)]
-struct TestChannel;
-impl Channel for TestChannel {}
 
 impl ChannelSender {
     /// Buffers `message` for a link of the default fragment size.
@@ -17,9 +13,9 @@ impl ChannelSender {
 
 fn channel(mode: ChannelMode, retry_unsent_messages: bool) -> ChannelSender {
     ChannelSender::new(
-        ChannelTypeId::of::<TestChannel>(),
+        ChannelTypeId::of::<LoneChannel>(),
         NetId::new(0),
-        core::any::type_name::<TestChannel>(),
+        core::any::type_name::<LoneChannel>(),
         &ChannelSetup {
             mode,
             retry_unsent_messages,
@@ -189,9 +185,9 @@ fn a_drop_policy_finishes_a_fragmented_message_a_packet_started() {
 #[test]
 fn a_budget_limit_does_not_discard_before_send_frequency() {
     let mut channel = ChannelSender::new(
-        ChannelTypeId::of::<TestChannel>(),
+        ChannelTypeId::of::<LoneChannel>(),
         NetId::new(0),
-        core::any::type_name::<TestChannel>(),
+        core::any::type_name::<LoneChannel>(),
         &ChannelSetup {
             mode: ChannelMode::UnorderedUnreliable,
             send_frequency: Duration::from_secs(1),
@@ -302,9 +298,9 @@ fn a_newer_sequenced_reliable_message_drops_the_older() {
 
 /// A sequenced unreliable channel's receiver takes only the newest message, so a message drops
 /// each one before it that no packet carried: of three of 3 bytes, the newest alone, id 2, is a
-/// candidate, and the channel queues its 3 bytes. A fragmented message with a fragment sent keeps
-/// its other fragment past a newer message, and the channel queues both, FRAGMENT_LEN + 1 + 3
-/// bytes.
+/// candidate, and the channel queues its cost. A fragmented message with a fragment sent keeps
+/// its other fragment past a newer message, and the channel queues both, of FRAGMENT_LEN + 1
+/// and of 3 bytes.
 #[test]
 fn a_newer_sequenced_unreliable_message_drops_the_ones_not_started() {
     let ids = |channel: &mut ChannelSender| {
@@ -322,7 +318,7 @@ fn a_newer_sequenced_unreliable_message_drops_the_ones_not_started() {
     for bytes in [b"one", b"two", b"new"] {
         channel.buffer(Bytes::from_static(bytes), 1.0);
     }
-    assert_eq!(channel.queued(), 3);
+    assert_eq!(channel.queued(), QueuedMessage::cost_of(3));
     assert_eq!(ids(&mut channel), [Some(MessageId(2))]);
 
     let mut channel = self::channel(ChannelMode::SequencedUnreliable, true);
@@ -332,8 +328,61 @@ fn a_newer_sequenced_unreliable_message_drops_the_ones_not_started() {
     channel.commit_send(candidates[0].key);
     channel.end_send(SendFlushOutcome::Complete);
     channel.buffer(Bytes::from_static(b"new"), 1.0);
-    assert_eq!(channel.queued(), FRAGMENT_LEN + 1 + 3);
+    assert_eq!(
+        channel.queued(),
+        QueuedMessage::cost_of(FRAGMENT_LEN + 1) + QueuedMessage::cost_of(3)
+    );
     assert_eq!(ids(&mut channel), [None, Some(MessageId(1))]);
+}
+
+/// A sequenced reliable channel keeps a fragmented message a packet carried a fragment of, as
+/// the unreliable one does, or a stream of messages each newer than the last would complete
+/// none: message 0 of two fragments, one sent, stays pending beside message 1, and each
+/// acknowledges; message 2, which drops the whole message 1 that waits its fate, leaves 0 its
+/// other fragment. A fragmented message no packet started is dropped as a whole one is.
+#[test]
+fn a_newer_sequenced_reliable_message_keeps_a_fragmented_one_that_started() {
+    let long = || Bytes::from(vec![1; FRAGMENT_LEN + 1]);
+    let mut channel = channel(ChannelMode::SequencedReliable, true);
+    channel.buffer(long(), 1.0);
+    let mut candidates = Vec::new();
+    channel.collect_send_candidates(&mut candidates);
+    channel.commit_send(candidates[0].key);
+    channel.buffer(Bytes::from_static(b"one"), 1.0);
+    assert_eq!(channel.pending_reliable(), [MessageId(0), MessageId(1)]);
+    assert_eq!(
+        channel.queued(),
+        QueuedMessage::cost_of(FRAGMENT_LEN + 1) + QueuedMessage::cost_of(3)
+    );
+
+    channel.buffer(Bytes::from_static(b"two"), 1.0);
+    assert_eq!(channel.pending_reliable(), [MessageId(0), MessageId(2)]);
+    assert!(!channel.receive_ack(SendMessageKey::of_id(MessageId(1), 0)));
+    candidates.clear();
+    channel.collect_send_candidates(&mut candidates);
+    let keys = candidates
+        .iter()
+        .map(|candidate| candidate.key)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        keys,
+        [
+            SendMessageKey::of_id(MessageId(0), 1),
+            SendMessageKey::of_id(MessageId(2), 0)
+        ]
+    );
+    for key in [fragment_ack(0), fragment_ack(1)] {
+        channel.commit_send(key);
+    }
+    assert!(!channel.receive_ack(fragment_ack(0)));
+    assert!(channel.receive_ack(fragment_ack(1)));
+    assert_eq!(channel.pending_reliable(), [MessageId(2)]);
+
+    let mut unstarted = self::channel(ChannelMode::SequencedReliable, true);
+    unstarted.buffer(long(), 1.0);
+    unstarted.buffer(Bytes::from_static(b"new"), 1.0);
+    assert_eq!(unstarted.pending_reliable(), [MessageId(1)]);
+    assert_eq!(unstarted.queued(), QueuedMessage::cost_of(3));
 }
 
 /// Priority grows by its base each second a message waits: a retained unreliable message of

@@ -1,5 +1,6 @@
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
+use crate::zero_hour::format::ini::object_ini::module_class::UpgradeClass;
 
 /// An object's upgrade module, as `UpgradeMuxData` and its module's data read it: what it does, the
 /// upgrades any one of which, or with `all` every one, triggers it, `TriggeredBy` and
@@ -65,43 +66,52 @@ pub(crate) enum HealthChange {
     FullyHeal,
 }
 
+impl HealthChange {
+    /// Each change by its name.
+    const NAMED: [(&'static str, Self); 4] = [
+        ("SAME_CURRENTHEALTH", Self::SameCurrent),
+        ("PRESERVE_RATIO", Self::PreserveRatio),
+        ("ADD_CURRENT_HEALTH_TOO", Self::AddCurrentToo),
+        ("FULLY_HEAL", Self::FullyHeal),
+    ];
+}
+
 impl IniUpgradeModule {
-    /// The module a `Behavior` line of the class `class`, of either case, opens, as it is as the
-    /// game makes it, of no trigger; none for a class that is no upgrade module, as every one's
-    /// name ends in `Upgrade`.
-    pub(crate) fn module(class: &str) -> Option<Self> {
-        let effect = match class.to_ascii_lowercase().as_str() {
-            "armorupgrade" => UpgradeEffect::Armor,
-            "weaponsetupgrade" => UpgradeEffect::WeaponSet,
-            "weaponbonusupgrade" => UpgradeEffect::WeaponBonus,
-            "maxhealthupgrade" => UpgradeEffect::MaxHealth {
+    /// The module a `Behavior` line of the class `class` opens, as the game makes it, of no
+    /// trigger; one of a class whose effect the import does not read keeps `token`, its class as
+    /// the line names it.
+    pub(crate) fn new(class: UpgradeClass, token: &str) -> Self {
+        let effect = match class {
+            UpgradeClass::Armor => UpgradeEffect::Armor,
+            UpgradeClass::WeaponSet => UpgradeEffect::WeaponSet,
+            UpgradeClass::WeaponBonus => UpgradeEffect::WeaponBonus,
+            UpgradeClass::MaxHealth => UpgradeEffect::MaxHealth {
                 add: 0.0,
                 change: HealthChange::SameCurrent,
             },
-            "powerplantupgrade" => UpgradeEffect::PowerPlant,
-            "radarupgrade" => UpgradeEffect::Radar {
+            UpgradeClass::PowerPlant => UpgradeEffect::PowerPlant,
+            UpgradeClass::Radar => UpgradeEffect::Radar {
                 disable_proof: false,
             },
-            "modelconditionupgrade" => UpgradeEffect::ModelCondition { flag: None },
-            "subobjectsupgrade" => UpgradeEffect::SubObjects {
+            UpgradeClass::ModelCondition => UpgradeEffect::ModelCondition { flag: None },
+            UpgradeClass::SubObjects => UpgradeEffect::SubObjects {
                 show: Vec::new(),
                 hide: Vec::new(),
             },
-            "objectcreationupgrade" => UpgradeEffect::ObjectCreation { list: None },
-            "passengersfireupgrade" => UpgradeEffect::PassengersFire,
-            "commandsetupgrade" => UpgradeEffect::CommandSet {
+            UpgradeClass::ObjectCreation => UpgradeEffect::ObjectCreation { list: None },
+            UpgradeClass::PassengersFire => UpgradeEffect::PassengersFire,
+            UpgradeClass::CommandSet => UpgradeEffect::CommandSet {
                 set: None,
                 alt: None,
             },
-            lower if lower.ends_with("upgrade") => UpgradeEffect::Other(class.to_owned()),
-            _ => return None,
+            UpgradeClass::Other => UpgradeEffect::Other(token.to_owned()),
         };
-        Some(Self {
+        Self {
             effect,
             triggers: Vec::new(),
             conflicts: Vec::new(),
             all: false,
-        })
+        }
     }
 
     /// The name of its module's class, as the game names it.
@@ -151,13 +161,7 @@ impl IniUpgradeModule {
                 *alt = Some(at.value()?.to_owned());
             }
             ("changetype", UpgradeEffect::MaxHealth { change, .. }) => {
-                *change = match at.value()?.to_ascii_uppercase().as_str() {
-                    "SAME_CURRENTHEALTH" => HealthChange::SameCurrent,
-                    "PRESERVE_RATIO" => HealthChange::PreserveRatio,
-                    "ADD_CURRENT_HEALTH_TOO" => HealthChange::AddCurrentToo,
-                    "FULLY_HEAL" => HealthChange::FullyHeal,
-                    _ => return Err(IniError::NotListed { line: at.number }),
-                };
+                *change = at.listed(&HealthChange::NAMED)?;
             }
             _ => {}
         }

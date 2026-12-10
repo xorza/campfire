@@ -39,7 +39,7 @@ impl TimedProcess for ActionPassives {
 
 impl ActionPassives {
     /// Pushes the grants of each unit's passives and holds as its slots stand: the passive of each
-    /// action with a rank whose `when` the unit's tags pass, and with `passive_while_ready` off
+    /// action with a rank whose `when` the unit's tags pass, and with its `while_ready` off
     /// cooldown, and the `hold` of each toggle that is on, each from the unit itself at the
     /// action's rank; and none of each other. What a unit wants follows from its slots, its
     /// modifiers, its tags and the books, and from the tick only as a cooldown a passive waits for

@@ -7,6 +7,7 @@ use super::*;
 use crate::zero_hour::format::map::chunk_reader::samples::ChunkWriter;
 use crate::zero_hour::format::map::map_file::samples::{HEIGHTS, map};
 use crate::zero_hour::format::map::map_object::Waypoint;
+use crate::zero_hour::format::ref_pack::error::RefPackError;
 use crate::zero_hour::format::ref_pack::samples::literal;
 
 #[test]
@@ -176,27 +177,27 @@ fn a_map_reads_its_heights_terrain_and_kept_objects_packed_or_not() {
         }]
     );
     // The road's end is read and kept, as is every template; the object at 2,000 is not.
-    let templates: Vec<&[u8]> = read
+    let templates: Vec<&str> = read
         .objects
         .iter()
-        .map(|object| object.template.as_slice())
+        .map(|object| object.template.as_str())
         .collect();
     assert_eq!(
         templates,
         [
-            &b"AmericaTankCrusader"[..],
-            b"Rocks1",
-            b"*Waypoints/Waypoint",
-            b"GravelRoad",
-            b"GravelRoad",
-            b"Oak",
-            b"Rock",
-            b"RockRed",
-            b"Bush",
-            b"FortressWall",
-            b"Ghost",
-            b"Nowhere",
-            b"rock",
+            "AmericaTankCrusader",
+            "Rocks1",
+            "*Waypoints/Waypoint",
+            "GravelRoad",
+            "GravelRoad",
+            "Oak",
+            "Rock",
+            "RockRed",
+            "Bush",
+            "FortressWall",
+            "Ghost",
+            "Nowhere",
+            "rock",
         ]
     );
     assert_eq!(read.objects[0].position, [30.0, 5.0, 0.0]);
@@ -250,13 +251,43 @@ fn a_packed_map_reads_as_its_plain_file() {
         &literal(&plain),
     ]
     .concat();
+    let header = RefPackError::Header {
+        stated: plain.len(),
+        len: plain.len() + 1,
+    };
+    assert_eq!(ZeroHourMap::read(&long), Err(MapReadError::RefPack(header)));
+    // A zlib stream that inflates to fewer bytes than its header's size.
+    let fewer = [
+        &b"ZL5\0"[..],
+        &(u32::from_le_bytes(len) + 1).to_le_bytes(),
+        &compress_to_vec_zlib(&plain, 5),
+    ]
+    .concat();
     assert_eq!(
-        ZeroHourMap::read(&long),
+        ZeroHourMap::read(&fewer),
         Err(MapReadError::PackedSize {
             written: plain.len(),
             len: plain.len() + 1
         })
     );
+    // A size of 64 MiB unpacks; one byte more is refused under each tag before its stream is
+    // read, which here holds nothing.
+    let most = 64_usize << 20;
+    assert_eq!(ZeroHourMap::MOST_UNPACKED_BYTES, most);
+    for tag in [b"EAR\0", b"ZL5\0"] {
+        let stating = |len: usize| {
+            let len = u32::try_from(len).unwrap().to_le_bytes();
+            ZeroHourMap::read(&[&tag[..], &len].concat())
+        };
+        assert!(matches!(
+            stating(most),
+            Err(MapReadError::RefPack(RefPackError::Short) | MapReadError::Zlib(_))
+        ));
+        assert_eq!(
+            stating(most + 1),
+            Err(MapReadError::Unpacked { len: most + 1 })
+        );
+    }
     let nox = [&b"NOX\0"[..], &len, &plain].concat();
     assert_eq!(
         ZeroHourMap::read(&nox),

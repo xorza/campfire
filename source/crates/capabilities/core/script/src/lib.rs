@@ -64,9 +64,8 @@ pub use crate::scripts::script_facts::{
 };
 pub use crate::scripts::script_failures::{FailureText, ScriptFailure, ScriptFailures};
 pub use crate::scripts::script_lasting::ScriptLasting;
-pub use crate::scripts::script_limits::ScriptLimits;
+pub use crate::scripts::script_limits::{LimitsError, ScriptLimits, ScriptLimitsData};
 pub use crate::scripts::script_position::ScriptPosition;
-pub use crate::scripts::script_radius::ScriptRadius;
 pub use crate::scripts::script_role::{ParamScope, ScriptRole};
 pub use crate::scripts::script_text::ScriptText;
 pub use crate::scripts::script_ticks::ScriptTicks;
@@ -76,9 +75,10 @@ pub use crate::scripts::script_value::script_map::ScriptMap;
 pub use crate::scripts::script_value::{ScriptType, ScriptValue};
 pub use crate::scripts::script_window::ScriptWindow;
 pub use crate::scripts::scripts_world::ScriptsWorld;
+pub use crate::scripts::state_buffer::StateBuffer;
 pub use crate::scripts::state_decl::state_field_decl::{Audience, StateFieldDecl};
 pub use crate::scripts::state_decl::state_schema::{StateField, StatePlace, StateSchema};
-pub use crate::scripts::state_decl::{StateDecl, StateDefault};
+pub use crate::scripts::state_decl::{StateDecl, StateDeclError, StateDefault};
 pub use crate::scripts::state_type::StateType;
 pub use crate::scripts::state_value::StateValue;
 pub use crate::scripts::status::Status;
@@ -111,10 +111,11 @@ pub mod internals {
 pub mod bench {
     use criterion::Criterion;
 
-    use crate::script_host;
+    use crate::{script_host, scripts};
 
     /// Runs each bench of the crate whose id criterion's filter takes.
     pub fn run(c: &mut Criterion) {
         script_host::bench::script(c);
+        scripts::bench::ctx(c);
     }
 }

@@ -3,7 +3,7 @@ use std::path::Path;
 use crate::os::Native;
 
 /// A link to a file, which a test makes to see that a walk refuses it: a symbolic link on every
-/// OS; and a named pipe, which a read refuses without waiting.
+/// OS; a named pipe, which a read refuses without waiting; and a socket, which no open opens.
 #[derive(Debug)]
 pub struct FileLink;
 
@@ -22,5 +22,11 @@ impl FileLink {
     /// false where the OS names no pipe in the file system, as Windows.
     pub fn make_pipe(path: &Path) -> bool {
         Native::make_pipe(path).unwrap()
+    }
+
+    /// Makes `path` a socket's file, which the OS opens as no file; false where a test makes
+    /// none, as on Windows.
+    pub fn make_socket(path: &Path) -> bool {
+        Native::make_socket(path).unwrap()
     }
 }

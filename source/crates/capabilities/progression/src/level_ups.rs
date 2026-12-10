@@ -17,8 +17,8 @@ use crate::experience::Experience;
 use crate::player_experience::PlayerExperience;
 use crate::player_points::PlayerPoints;
 use crate::points::Points;
-use crate::track_book::TrackBook;
-use crate::type_tracks::{TrackStart, TypeTracks};
+use crate::tracks::track_book::TrackBook;
+use crate::tracks::type_tracks::{TrackStart, TypeTracks};
 
 /// The levels units reached, in the order reached, whose `on_level_up` has yet to run. The Mode
 /// stage runs the calls from the front; the level-ups whose call found the mode budget spent stay,
@@ -111,54 +111,57 @@ impl LevelUps {
     /// of its type's start levels on each track that holds, always or by a modifier its player
     /// holds, as `grant` raises a level: the spawn callback of progression
     /// (04-capabilities/progression.md, A start level by a modifier).
-    pub(crate) fn start(world: &mut World, entity: Entity) {
-        let unit = world.entity(entity);
-        let (Some(&unit_type), Some(&id)) = (unit.get::<UnitType>(), unit.get::<StableId>()) else {
-            return;
-        };
-        let owner = unit.get::<Owner>().map(|owner| owner.player_slot());
-        let Some(types) = world.get_resource::<ById<UnitType, TypeTracks>>() else {
-            return;
-        };
-        let Some(tracks) = types
-            .get(unit_type)
-            .filter(|tracks| !tracks.starts().is_empty())
-        else {
-            return;
-        };
-        let tracks = tracks.clone();
-        let held = owner
-            .and_then(|owner| world.player_entity(owner))
-            .and_then(|player| world.get::<PlayerModifiers>(player));
-        let book = world.resource::<TrackBook>().clone();
-        // The highest level of each track's starts that hold, as one grant reaches it.
-        let mut highest = [None::<Level>; TrackId::LIMIT];
-        let holds = |start: &&TrackStart| {
-            start
-                .requires
-                .is_none_or(|requires| held.is_some_and(|held| held.holds(requires)))
-        };
-        for start in tracks.starts().iter().filter(holds) {
-            let at = &mut highest[start.track.index()];
-            *at = Some(at.map_or(start.level, |level| level.max(start.level)));
-        }
-        let mut gains = [None; TrackId::LIMIT];
-        for (at, level) in highest.into_iter().enumerate() {
-            let Some(level) = level else {
+    pub(crate) fn start(world: &mut World, entities: &[Entity]) {
+        for &entity in entities {
+            let unit = world.entity(entity);
+            let (Some(&unit_type), Some(&id)) = (unit.get::<UnitType>(), unit.get::<StableId>())
+            else {
                 continue;
             };
-            let track = TrackId::at(at);
-            let xp = world
-                .get::<Experience>(entity)
-                .and_then(|experience| experience.get(track))
-                .map_or(Num::ZERO, |held| held.xp);
-            let needed = tracks.thresholds(track, &book).of_level(level);
-            gains[at] = needed
-                .filter(|&needed| needed > xp)
-                .map(|needed| (track, needed - xp));
-        }
-        for (track, amount) in gains.into_iter().flatten() {
-            Self::grant(world, entity, id, track, amount);
+            let owner = unit.get::<Owner>().map(|owner| owner.player_slot());
+            let Some(types) = world.get_resource::<ById<UnitType, TypeTracks>>() else {
+                continue;
+            };
+            let Some(tracks) = types
+                .get(unit_type)
+                .filter(|tracks| !tracks.starts().is_empty())
+            else {
+                continue;
+            };
+            let tracks = tracks.clone();
+            let held = owner
+                .and_then(|owner| world.player_entity(owner))
+                .and_then(|player| world.get::<PlayerModifiers>(player));
+            let book = world.resource::<TrackBook>().clone();
+            // The highest level of each track's starts that hold, as one grant reaches it.
+            let mut highest = [None::<Level>; TrackId::LIMIT];
+            let holds = |start: &&TrackStart| {
+                start
+                    .requires
+                    .is_none_or(|requires| held.is_some_and(|held| held.holds(requires)))
+            };
+            for start in tracks.starts().iter().filter(holds) {
+                let at = &mut highest[start.track.index()];
+                *at = Some(at.map_or(start.level, |level| level.max(start.level)));
+            }
+            let mut gains = [None; TrackId::LIMIT];
+            for (at, level) in highest.into_iter().enumerate() {
+                let Some(level) = level else {
+                    continue;
+                };
+                let track = TrackId::at(at);
+                let xp = world
+                    .get::<Experience>(entity)
+                    .and_then(|experience| experience.get(track))
+                    .map_or(Num::ZERO, |held| held.xp);
+                let needed = tracks.thresholds(track, &book).of_level(level);
+                gains[at] = needed
+                    .filter(|&needed| needed > xp)
+                    .map(|needed| (track, needed - xp));
+            }
+            for (track, amount) in gains.into_iter().flatten() {
+                Self::grant(world, entity, id, track, amount);
+            }
         }
     }
 }

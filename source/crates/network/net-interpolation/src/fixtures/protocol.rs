@@ -6,8 +6,8 @@ use campfire_net_replication::AppComponentExt;
 use campfire_net_replication::internals::CompRepliconDiff;
 use serde::{Deserialize, Serialize};
 
-use crate::interpolation_fns::InterpolationFns;
 use crate::interpolation_registration_ext::InterpolationRegistrationExt;
+use crate::interpolation_rule::InterpolationRule;
 
 #[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq, Reflect)]
 pub struct CompFull(pub f32);
@@ -31,12 +31,12 @@ impl Plugin for InterpolationProtocolPlugin {
     fn build(&self, app: &mut App) {
         app.register_component::<CompFull>()
             .replicate()
-            .interpolate(InterpolationFns::linear());
+            .interpolate(InterpolationRule::linear());
         app.register_component::<CompCustomInterp>()
             .replicate()
-            .interpolate(InterpolationFns::history_only());
+            .interpolate(InterpolationRule::history_only());
         app.register_component::<CompRepliconDiff>()
             .already_replicated_diff()
-            .interpolate(InterpolationFns::history_only());
+            .interpolate(InterpolationRule::history_only());
     }
 }

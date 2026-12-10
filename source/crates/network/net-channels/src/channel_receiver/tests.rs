@@ -1,12 +1,9 @@
+use core::ops::{Deref, DerefMut};
+
 use super::*;
-use crate::channel::Channel;
-use crate::fragment_receiver::PARTIAL_COST;
+use crate::fixtures::LoneChannel;
 use crate::fragmented_message::FragmentedMessage;
 use crate::packet::FRAGMENT_LEN;
-
-#[derive(Debug)]
-struct TestChannel;
-impl Channel for TestChannel {}
 
 /// A message or a fragment as a packet carries it, with the packet's tick.
 #[derive(Debug)]
@@ -15,42 +12,84 @@ enum Part {
     Fragment(FragmentBody, NetTick),
 }
 
-impl ChannelReceiver {
+/// A channel's receiver with the budget its stores are charged to.
+#[derive(Debug)]
+struct Receiving {
+    channel: ChannelReceiver,
+    budget: ReceiveBudget,
+}
+
+impl Deref for Receiving {
+    type Target = ChannelReceiver;
+
+    fn deref(&self) -> &ChannelReceiver {
+        &self.channel
+    }
+}
+
+impl DerefMut for Receiving {
+    fn deref_mut(&mut self) -> &mut ChannelReceiver {
+        &mut self.channel
+    }
+}
+
+impl Receiving {
     /// Stores `part`, as a packet's read does.
-    fn receive_part(
-        &mut self,
-        part: Part,
-        budget: &mut ReceiveBudget,
-    ) -> Result<BufferOutcome, ReceiveError> {
+    fn receive_part(&mut self, part: Part) -> Result<BufferOutcome, ReceiveError> {
         match part {
-            Part::Single(single, tick) => self.receive_single(single, tick, budget),
-            Part::Fragment(fragment, tick) => self.receive_fragment(fragment, tick, budget),
+            Part::Single(single, tick) => {
+                self.channel.receive_single(single, tick, &mut self.budget)
+            }
+            Part::Fragment(fragment, tick) => {
+                self.channel
+                    .receive_fragment(fragment, tick, &mut self.budget)
+            }
         }
+    }
+
+    /// Starts a frame at `millis`.
+    fn update(&mut self, millis: u64) {
+        let now = Instant::from_millis(millis);
+        self.channel.update(now, &mut self.budget);
+    }
+
+    /// The bytes the budget holds for the channel.
+    const fn held(&self) -> usize {
+        self.budget.held()
     }
 }
 
 fn message(id: Option<u16>, tick: u32, bytes: &'static [u8]) -> Part {
     Part::Single(
         SingleBody::new(id.map(MessageId), Bytes::from_static(bytes)),
-        NetTick(tick),
+        NetTick::new(tick),
     )
 }
 
-/// Receives with room to spare.
-fn receive(channel: &mut ChannelReceiver, part: Part) -> Result<BufferOutcome, ReceiveError> {
-    channel.receive_part(part, &mut ReceiveBudget::new(usize::MAX))
+fn receive(channel: &mut Receiving, part: Part) -> Result<BufferOutcome, ReceiveError> {
+    channel.receive_part(part)
 }
 
-fn channel(mode: ChannelMode) -> ChannelReceiver {
-    ChannelReceiver::new(
-        ChannelTypeId::of::<TestChannel>(),
-        "TestChannel",
+/// A channel of `mode` with room to spare.
+fn channel(mode: ChannelMode) -> Receiving {
+    channel_within(mode, usize::MAX)
+}
+
+/// A channel of `mode` under a budget of `limit` bytes.
+fn channel_within(mode: ChannelMode, limit: usize) -> Receiving {
+    let channel = ChannelReceiver::new(
+        ChannelTypeId::of::<LoneChannel>(),
+        "LoneChannel",
         &ChannelSetup {
             mode,
             ..ChannelSetup::default()
         },
         ChannelReader::Messages,
-    )
+    );
+    Receiving {
+        channel,
+        budget: ReceiveBudget::new(limit),
+    }
 }
 
 #[test]
@@ -64,7 +103,7 @@ fn every_channel_mode_constructs_one_channel_receive() {
     ] {
         assert_eq!(
             channel(mode).channel_type_id(),
-            ChannelTypeId::of::<TestChannel>()
+            ChannelTypeId::of::<LoneChannel>()
         );
     }
 }
@@ -106,16 +145,11 @@ fn an_ordered_reliable_channel_buffers_across_the_wrap_of_the_message_id() {
         Some(MessageId(0))
     );
     // The store gives back each delivered message: it waits for the next id, empty.
-    let ReceiveState::ReliableOrdered {
-        pending,
-        ready,
-        waiting,
-    } = &channel.state
-    else {
+    let ReceiveState::ReliableOrdered { pending, ready, .. } = &channel.state else {
         unreachable!("the channel was built in `ReliableOrdered` mode")
     };
     assert_eq!(
-        (*pending, ready.len(), waiting.held()),
+        (*pending, ready.len(), channel.held()),
         (MessageId(1), 0, 0)
     );
 }
@@ -133,7 +167,7 @@ fn a_message_far_past_the_gap_holds_its_entry_and_a_copy_of_its_bytes() {
     let far = |id| {
         Part::Single(
             SingleBody::new(Some(MessageId(id)), packet.slice(10..14)),
-            NetTick(0),
+            NetTick::new(0),
         )
     };
     receive(&mut channel, far(16_383)).unwrap();
@@ -146,13 +180,14 @@ fn a_message_far_past_the_gap_holds_its_entry_and_a_copy_of_its_bytes() {
         receive(&mut unordered, far(16_384)),
         Err(ReceiveError::PastWindow)
     );
+    let Receiving { channel, budget } = &mut channel;
     let ReceiveState::ReliableOrdered { waiting, .. } = &mut channel.state else {
         unreachable!("the channel was built in `ReliableOrdered` mode")
     };
-    let held = waiting.pop(MessageId(16_383)).unwrap();
+    let held = waiting.pop(MessageId(16_383), budget).unwrap();
     assert!(!packet.as_ptr_range().contains(&held.bytes.as_ptr()));
     assert_eq!(held.bytes, packet.slice(10..14));
-    assert_eq!(channel.held(), 0);
+    assert_eq!(budget.held(), 0);
 }
 
 #[test]
@@ -237,10 +272,7 @@ fn an_unordered_reliable_channel_advances_and_drops_copies_across_the_wrap_of_th
         unreachable!("the channel was built in `ReliableUnordered` mode")
     };
     assert_eq!(*pending, MessageId(1));
-    let ReceiveState::ReliableUnordered { received, .. } = &channel.state else {
-        unreachable!("the channel was built in `ReliableUnordered` mode")
-    };
-    assert_eq!(received.held(), 0, "the store drops the received prefix");
+    assert_eq!(channel.held(), 0, "the store drops the received prefix");
 
     receive(&mut channel, message(Some(u16::MAX), 2, b"duplicate max")).unwrap();
     receive(&mut channel, message(Some(0), 3, b"duplicate zero")).unwrap();
@@ -299,7 +331,7 @@ fn fragments(id: u16) -> [Part; 2] {
         FragmentedMessage::split(MessageId(id), bytes, FRAGMENT_LEN).fragment_body(),
     )
     .unwrap();
-    [first, second].map(|fragment| Part::Fragment(fragment, NetTick(u32::from(id))))
+    [first, second].map(|fragment| Part::Fragment(fragment, NetTick::new(u32::from(id))))
 }
 
 /// In both sequenced modes, message 2 supersedes the half-received message 1, whose partial is
@@ -336,10 +368,13 @@ fn a_sequenced_channel_drops_a_superseded_partial_and_a_copy_of_a_completed_one(
     }
 }
 
-/// After 3 s of silence an unreliable unordered partial expires; a reliable one does not, since
-/// its acked fragments are never resent, and completes when its last fragment arrives.
+/// An unreliable unordered partial expires once it got no fragment for 3 s, and gives back what
+/// it was charged: one whose fragment came at the start of time is held 1 s and 2,999 ms later,
+/// and gone at 3 s. A reliable one does not expire, since its acked fragments are never resent,
+/// and completes when its last fragment arrives.
 #[test]
 fn only_the_partials_of_an_unreliable_unordered_channel_expire() {
+    let partial = PARTIAL_COST + 2 * FRAGMENT_LEN + size_of::<u64>();
     for (mode, expires) in [
         (ChannelMode::UnorderedUnreliable, true),
         (ChannelMode::OrderedReliable, false),
@@ -347,16 +382,59 @@ fn only_the_partials_of_an_unreliable_unordered_channel_expire() {
     ] {
         let mut channel = channel(mode);
         let [first, second] = fragments(0);
-        channel.update(Instant::ZERO);
+        channel.update(0);
         receive(&mut channel, first).unwrap();
-        channel.update(Instant::from_elapsed(Duration::from_secs(4)));
+        for millis in [1_000, 2_999] {
+            channel.update(millis);
+            assert_eq!(
+                (channel.partial_fragments(), channel.held()),
+                (1, partial),
+                "{mode:?} at {millis}"
+            );
+        }
+        channel.update(3_000);
         assert_eq!(
-            channel.partial_fragments(),
-            usize::from(!expires),
+            (channel.partial_fragments(), channel.held()),
+            if expires { (0, 0) } else { (1, partial) },
             "{mode:?}"
         );
         receive(&mut channel, second).unwrap();
         assert_eq!(channel.read_message().is_some(), !expires, "{mode:?}");
+    }
+}
+
+/// A sequenced channel keeps the message it has until a newer one is whole: message 0 waits
+/// to be read while message 1 has one fragment of its two, which on an unreliable channel may
+/// never get the other, and the second fragment replaces it with message 1.
+#[test]
+fn a_sequenced_channel_keeps_its_message_until_a_newer_one_completes() {
+    for mode in [
+        ChannelMode::SequencedUnreliable,
+        ChannelMode::SequencedReliable,
+    ] {
+        for read_between in [true, false] {
+            let mut channel = channel(mode);
+            let [first_of_1, second_of_1] = fragments(1);
+            receive(&mut channel, message(Some(0), 0, b"zero")).unwrap();
+            receive(&mut channel, first_of_1).unwrap();
+            let mut delivered = Vec::new();
+            if read_between {
+                delivered.extend(channel.read_message());
+            }
+            receive(&mut channel, message(Some(0), 0, b"a copy")).unwrap();
+            receive(&mut channel, second_of_1).unwrap();
+            delivered.extend(core::iter::from_fn(|| channel.read_message()));
+            let ids = delivered
+                .iter()
+                .map(|message| message.message_id.unwrap().0)
+                .collect::<Vec<_>>();
+            assert_eq!(
+                ids,
+                if read_between { vec![0, 1] } else { vec![1] },
+                "{mode:?}"
+            );
+            assert_eq!(channel.held(), 0, "{mode:?}");
+        }
     }
 }
 
@@ -392,26 +470,19 @@ fn a_whole_and_a_fragmented_message_of_one_id_deliver_once() {
 #[test]
 fn ordered_messages_behind_a_gap_hold_budget() {
     let slot = GapStore::<ChannelMessage>::SLOT;
-    let mut channel = channel(ChannelMode::OrderedReliable);
-    let mut budget = ReceiveBudget::new(2 * slot + 10);
+    let mut channel = channel_within(ChannelMode::OrderedReliable, 2 * slot + 10);
     let behind = |id, bytes| message(Some(id), 0, bytes);
     assert_eq!(
-        channel
-            .receive_part(behind(1, b"sixsix"), &mut budget)
-            .unwrap(),
+        channel.receive_part(behind(1, b"sixsix")).unwrap(),
         BufferOutcome::Stored
     );
     assert_eq!(
-        channel
-            .receive_part(behind(2, b"fives"), &mut budget)
-            .unwrap(),
+        channel.receive_part(behind(2, b"fives")).unwrap(),
         BufferOutcome::OverBudget
     );
     assert_eq!(channel.held(), slot + 6);
     assert_eq!(
-        channel
-            .receive_part(behind(0, b"the head"), &mut budget)
-            .unwrap(),
+        channel.receive_part(behind(0, b"the head")).unwrap(),
         BufferOutcome::Stored
     );
     assert_eq!(channel.held(), 0);
@@ -426,46 +497,43 @@ fn ordered_messages_behind_a_gap_hold_budget() {
     assert_eq!(channel.read_message(), None, "message 2 was never stored");
 }
 
-/// A partial of two fragments of `FRAGMENT_LEN` costs its map entry, its reassembly buffer of
+/// A partial of two fragments of `FRAGMENT_LEN` costs its slot, its reassembly buffer of
 /// 2 · FRAGMENT_LEN bytes and its word of receipts: FRAGMENT_LEN bytes of room do not hold it on
 /// an unordered channel, which refuses the fragment and keeps no partial. The ordered head is
 /// reserved past the room, and its completed message is delivered and holds nothing. Message 2,
-/// behind the gap of message 1, holds its partial, then its entry and its 2 · FRAGMENT_LEN - 1
-/// bytes.
+/// behind the gap of message 1, holds its partial, in a budget of no byte more, then its slot
+/// and its 2 · FRAGMENT_LEN - 1 bytes, which it keeps of its partial's charge and asks no room
+/// for; the first fragment of message 3 then has none.
 #[test]
 fn reassembly_reserves_budget_and_the_head_is_reserved_anyway() {
     let partial = PARTIAL_COST + 2 * FRAGMENT_LEN + size_of::<u64>();
-    let mut unordered = channel(ChannelMode::UnorderedReliable);
+    let mut unordered = channel_within(ChannelMode::UnorderedReliable, FRAGMENT_LEN);
     let [first, _] = fragments(0);
-    let mut budget = ReceiveBudget::new(FRAGMENT_LEN);
     assert_eq!(
-        unordered.receive_part(first, &mut budget).unwrap(),
+        unordered.receive_part(first).unwrap(),
         BufferOutcome::OverBudget
     );
     assert_eq!((unordered.partial_fragments(), unordered.held()), (0, 0));
 
-    let mut ordered = channel(ChannelMode::OrderedReliable);
+    let mut ordered = channel_within(ChannelMode::OrderedReliable, FRAGMENT_LEN);
     let [first, second] = fragments(0);
-    let mut budget = ReceiveBudget::new(FRAGMENT_LEN);
-    assert_eq!(
-        ordered.receive_part(first, &mut budget).unwrap(),
-        BufferOutcome::Stored
-    );
+    assert_eq!(ordered.receive_part(first).unwrap(), BufferOutcome::Stored);
     assert_eq!(ordered.held(), partial);
-    assert_eq!(
-        ordered.receive_part(second, &mut budget).unwrap(),
-        BufferOutcome::Stored
-    );
+    assert_eq!(ordered.receive_part(second).unwrap(), BufferOutcome::Stored);
     assert_eq!(ordered.held(), 0);
     assert!(ordered.read_message().is_some());
 
     let [first, second] = fragments(2);
-    let mut budget = ReceiveBudget::new(usize::MAX);
-    ordered.receive_part(first, &mut budget).unwrap();
+    ordered.budget = ReceiveBudget::new(partial);
+    assert_eq!(ordered.receive_part(first).unwrap(), BufferOutcome::Stored);
     assert_eq!(ordered.held(), partial);
-    ordered.receive_part(second, &mut budget).unwrap();
+    assert_eq!(ordered.receive_part(second).unwrap(), BufferOutcome::Stored);
+    let stored = GapStore::<ChannelMessage>::SLOT + 2 * FRAGMENT_LEN - 1;
+    assert_eq!(ordered.held(), stored);
+    let [first, _] = fragments(3);
     assert_eq!(
-        ordered.held(),
-        GapStore::<ChannelMessage>::SLOT + 2 * FRAGMENT_LEN - 1
+        ordered.receive_part(first).unwrap(),
+        BufferOutcome::OverBudget
     );
+    assert_eq!((ordered.partial_fragments(), ordered.held()), (0, stored));
 }

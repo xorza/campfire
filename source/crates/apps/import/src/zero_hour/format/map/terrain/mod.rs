@@ -96,8 +96,9 @@ impl Terrain {
 
     /// The terrain of `terrain`, its cells rows of `columns`, the heights' width; an error
     /// unless its cells fill whole rows, every index each cell, blend and cliff names is in its
-    /// list, each class's tiles are within its count, and each class is no wider than the atlas
-    /// holds.
+    /// list, each cliff's corners are finite, each class's tiles are within its count, each
+    /// class and edge class is no wider than the atlas holds, and each class holds its width
+    /// squared of tiles.
     pub(crate) fn new(terrain: TerrainFields, columns: usize) -> Result<Self, TerrainError> {
         if columns == 0 || !terrain.cells.len().is_multiple_of(columns) {
             return Err(TerrainError::Shape);
@@ -130,8 +131,11 @@ impl Terrain {
                 TerrainError::EdgeClass,
             )?;
         }
-        for cliff in &terrain.cliffs {
+        for (at, cliff) in terrain.cliffs.iter().enumerate() {
             tile(cliff.tile)?;
+            if !cliff.corners.as_flattened().iter().all(|uv| uv.is_finite()) {
+                return Err(TerrainError::CliffUvNotFinite(at));
+            }
         }
         let within = |classes: &[TextureClass], tiles: u32, error: fn(usize) -> TerrainError| {
             classes.iter().enumerate().try_for_each(|(at, class)| {
@@ -142,18 +146,24 @@ impl Terrain {
             })
         };
         within(&terrain.classes, terrain.tiles, TerrainError::Class)?;
-        if let Some(at) = terrain
-            .classes
-            .iter()
-            .position(|class| class.width > Self::MOST_CLASS_WIDTH)
-        {
+        let wide = |class: &TextureClass| class.width > Self::MOST_CLASS_WIDTH;
+        if let Some(at) = terrain.classes.iter().position(wide) {
             return Err(TerrainError::ClassWidth(at));
+        }
+        // The atlas places a class as a square of its width, a tile each from its first, so a
+        // class of other than its width squared would take or leave a tile of the next.
+        let square = |class: &TextureClass| class.tiles == class.width * class.width;
+        if let Some(at) = terrain.classes.iter().position(|class| !square(class)) {
+            return Err(TerrainError::ClassTiles(at));
         }
         within(
             &terrain.edge_classes,
             terrain.edge_tiles,
             TerrainError::EdgeClassTiles,
         )?;
+        if let Some(at) = terrain.edge_classes.iter().position(wide) {
+            return Err(TerrainError::EdgeClassWidth(at));
+        }
         Ok(Self { fields: terrain })
     }
 

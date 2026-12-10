@@ -35,7 +35,7 @@ impl UpgradeConflicts {
         let mut conflicts = BTreeMap::new();
         for (unit_type, upgrades) in book {
             let named = (upgrades.0.iter())
-                .flat_map(|upgrade| upgrade.triggers.iter().chain(&upgrade.conflicts));
+                .flat_map(|upgrade| upgrade.test.triggers().iter().chain(&upgrade.conflicts));
             for &modifier in named {
                 let conflict = Conflict {
                     withheld: upgrades.withheld(modifier).collect(),

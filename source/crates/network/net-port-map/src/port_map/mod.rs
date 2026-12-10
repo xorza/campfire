@@ -4,20 +4,23 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use campfire_common::ErrorReport;
-
+use campfire_net_core::Random;
 use campfire_threads::{Job, Worker};
 use polling::Poller;
 use tracing::{info, warn};
 
-use crate::listening::TurnWait;
-use crate::port_mapper::{MapRequest, MapTimes, PortMapper, Routes};
+use crate::map_times::MapTimes;
+use crate::mapping::MapRequest;
+use crate::port_mapper::{PortMapper, Routes};
 use crate::thread_stop::ThreadStop;
+use crate::turn_wait::TurnWait;
 
 /// A server's port, which its router forwards from outside, on a thread of its own
 /// (11-net-stack/port-map.md, A server maps its own port): it maps the port by PCP or NAT-PMP at
 /// the default gateway, else by UPnP, renews the mapping, maps it anew when a renewal fails, and
 /// tries again while no router maps it, in 30 minutes, when a PCP refusal's lifetime ends, or at
-/// once when a router at an address not heard before announces itself, logging each change.
+/// once when a router at an address not heard before announces itself, and maps it again within
+/// seconds of its gateway's announcement that it started again, logging each change.
 /// Dropped, it stops the thread's turn before its next request, has the thread delete the mapping,
 /// and joins it.
 #[derive(Debug)]
@@ -39,7 +42,7 @@ impl PortMap {
             internal_port: local.port(),
             name,
         };
-        let mapper = PortMapper::new(request, Routes::System, MapTimes::DEFAULT);
+        let mapper = PortMapper::new(request, Routes::System, MapTimes::DEFAULT, Random::os());
         match Self::of(mapper) {
             Ok(map) => Some(map),
             Err(error) => {
@@ -64,8 +67,8 @@ impl PortMap {
             stopped: AtomicBool::new(false),
             poller: Poller::new()?,
         });
-        let listening = TurnWait::open(Arc::clone(&stop), mapper.routes())?;
-        let worker = Worker::start(Job::PortMap, move || listening.run(mapper));
+        let wait = TurnWait::open(Arc::clone(&stop), mapper.routes())?;
+        let worker = Worker::start(Job::PortMap, move || wait.run(mapper));
         Ok(Self {
             stop,
             _worker: worker,

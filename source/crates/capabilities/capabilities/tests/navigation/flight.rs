@@ -153,10 +153,8 @@ fn a_winged_flier_never_stands_in_the_air_and_circles_the_place_it_holds() {
     for tick in 7..=52 {
         let speed = if tick <= 40 { Num::HALF } else { Num::ONE };
         let moved = places[tick - 1].ground_offset(places[tick]).length();
-        assert!(
-            speed - rounding <= moved && moved <= speed + rounding,
-            "tick {tick}: {moved}"
-        );
+        assert!(speed - rounding <= moved, "tick {tick}: {moved}");
+        assert!(moved <= speed + rounding, "tick {tick}: {moved}");
         let turned = Facing::of(facings[tick - 1]).apart(Facing::of(facings[tick]));
         assert!(turned <= Num::int(15), "tick {tick}: {turned}");
     }

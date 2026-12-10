@@ -4,9 +4,10 @@
 use campfire_package::{
     Language, LoadError, LoadProblem, LocalePackage, LocaleProblem, PackageRef, Texts,
 };
-use campfire_test_packages::Edit;
+use campfire_test_packages::{Edit, PackageTree};
 use campfire_values::{PackageName, TextId};
 
+use crate::moba;
 use crate::moba::{edited, edited_at, load};
 
 fn named(name: &str) -> PackageName {
@@ -17,18 +18,20 @@ fn language(text: &str) -> Language {
     Language::parse(text).unwrap()
 }
 
-/// The German locale package of the MOBA packages, with `edits` made.
+/// The German locale package of the MOBA packages `base`, with `edits` made.
 fn german<'a>(
+    base: &PackageTree,
     edits: impl IntoIterator<Item = (&'a str, Edit<'a>)>,
 ) -> Result<LocalePackage, LoadError> {
-    LocalePackage::read(&edited_at("moba/locales/de", edits).files().unwrap())
+    LocalePackage::read(&edited_at(base, "moba/locales/de", edits).files().unwrap())
 }
 
 #[test]
 fn a_heros_name_reads_in_the_players_language_or_else_in_the_heros_own() {
-    let packages = load(&edited([])).unwrap();
+    let base = moba::tree();
+    let packages = load(&edited(&base, [])).unwrap();
     let name = TextId::new("hero-name").unwrap();
-    let texts = Texts::new(&packages, &[german([]).unwrap()]).unwrap();
+    let texts = Texts::new(&packages, &[german(&base, []).unwrap()]).unwrap();
     let text =
         |package, language_text| texts.text(&named(package), &name, &language(language_text));
     // German from the locale package; English, the hero's own; French, which no package gives,
@@ -59,8 +62,8 @@ fn a_heros_name_reads_in_the_players_language_or_else_in_the_heros_own() {
         "moba/heroes/husk/locale/de.ftl",
         Edit::Create("hero-name = Hüllenwesen\n"),
     );
-    let packages = load(&edited([own])).unwrap();
-    let texts = Texts::new(&packages, &[german([]).unwrap()]).unwrap();
+    let packages = load(&edited(&base, [own])).unwrap();
+    let texts = Texts::new(&packages, &[german(&base, []).unwrap()]).unwrap();
     assert_eq!(
         texts
             .text(&named("hero-husk"), &name, &language("de"))
@@ -77,6 +80,7 @@ fn a_heros_name_reads_in_the_players_language_or_else_in_the_heros_own() {
 
 #[test]
 fn a_locale_package_translates_only_the_messages_of_the_packages_it_depends_on() {
+    let base = moba::tree();
     let file_name = |error: LoadError, file: &str| {
         assert_eq!(
             error.package,
@@ -91,17 +95,17 @@ fn a_locale_package_translates_only_the_messages_of_the_packages_it_depends_on()
     // that is no language.
     let lancer = "moba/locales/de/locale/hero-lancer/de.ftl";
     file_name(
-        german([(lancer, Edit::Create("hero-name = Lanzer\n"))]).unwrap_err(),
+        german(&base, [(lancer, Edit::Create("hero-name = Lanzer\n"))]).unwrap_err(),
         "locale/hero-lancer/de.ftl",
     );
     let loose = "moba/locales/de/locale/de.ftl";
     file_name(
-        german([(loose, Edit::Create("hero-name = Hülse\n"))]).unwrap_err(),
+        german(&base, [(loose, Edit::Create("hero-name = Hülse\n"))]).unwrap_err(),
         "locale/de.ftl",
     );
     let english = "moba/locales/de/locale/hero-husk/english.ftl.txt";
     file_name(
-        german([(english, Edit::Create("hero-name = Husk\n"))]).unwrap_err(),
+        german(&base, [(english, Edit::Create("hero-name = Husk\n"))]).unwrap_err(),
         "locale/hero-husk/english.ftl.txt",
     );
 
@@ -110,8 +114,8 @@ fn a_locale_package_translates_only_the_messages_of_the_packages_it_depends_on()
         "moba/locales/de/locale/hero-husk/de.ftl",
         Edit::Replace("hero-name", "hero-nme"),
     );
-    let packages = load(&edited([])).unwrap();
-    let error = Texts::new(&packages, &[german([stray]).unwrap()]).unwrap_err();
+    let packages = load(&edited(&base, [])).unwrap();
+    let error = Texts::new(&packages, &[german(&base, [stray]).unwrap()]).unwrap_err();
     assert_eq!(
         error.package,
         PackageRef::Name(PackageName::new("moba-de").unwrap())
@@ -122,6 +126,6 @@ fn a_locale_package_translates_only_the_messages_of_the_packages_it_depends_on()
     );
 
     // A mode is no locale package.
-    let mode = LocalePackage::read(&edited([]).files().unwrap()).unwrap_err();
+    let mode = LocalePackage::read(&edited(&base, []).files().unwrap()).unwrap_err();
     assert!(matches!(*mode.problem, LoadProblem::WrongKind), "{mode}");
 }

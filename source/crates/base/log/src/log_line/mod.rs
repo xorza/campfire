@@ -36,10 +36,14 @@ impl LogLine {
         Json::parse(text)
     }
 
-    /// The event of type `E`, when the line has its message; an error when its fields do not
-    /// read as `E`.
-    pub fn read<E: LogEvent>(&self) -> Option<Result<E, JsonError>> {
-        (self.fields.text("message")? == E::MESSAGE).then(|| self.fields.read())
+    /// The event of type `E`; none when the line has another message, or none, and an error
+    /// when it has `E`'s and its fields do not read as `E`.
+    pub fn read<E: LogEvent>(&self) -> Result<Option<E>, JsonError> {
+        if self.fields.text("message") == Some(E::MESSAGE) {
+            self.fields.read().map(Some)
+        } else {
+            Ok(None)
+        }
     }
 
     /// The text of field `field` of the span named `span` the line was logged in; none when it

@@ -4,7 +4,7 @@ use bevy_ecs::query::Has;
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
-use campfire_players::{Player, PlayerRows};
+use campfire_players::PlayerRows;
 use campfire_sim::StableId;
 use campfire_units::{Dead, Life, Owner};
 use campfire_values::{ModifierId, TagSet, UnitTags, UnitType};
@@ -44,10 +44,7 @@ impl UpgradeGrants {
     /// the units of a type with upgrades or that hold an upgrade's modifier.
     pub(crate) fn want(
         book: Res<'_, ById<UnitType, TypeUpgrades>>,
-        (players, changed_players): (
-            PlayerRows<'_, '_, PlayerModifiers>,
-            Query<'_, '_, (&Player, Ref<'_, PlayerModifiers>)>,
-        ),
+        players: PlayerRows<'_, '_, PlayerModifiers>,
         mut revisits: Revisits<'_, '_>,
         mut grants: ResMut<'_, Grants>,
         units: Query<'_, '_, UpgradedUnit>,
@@ -57,16 +54,7 @@ impl UpgradeGrants {
             Local<'_, Vec<ModifierId>>,
         ),
     ) {
-        changed.clear();
-        changed.extend(
-            changed_players
-                .iter()
-                .filter(|(_, held)| held.is_changed())
-                .map(|(player, _)| player.player_slot()),
-        );
-        again.clear();
-        again.extend(revisits.read());
-        again.sort_unstable();
+        revisits.read_into(&mut changed, &mut again);
         let every = book.is_changed();
         for (entity, &id, unit_type, owner, tags, modifiers, life, dead) in &units {
             let upgrades = book.get(*unit_type);

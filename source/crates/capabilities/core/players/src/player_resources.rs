@@ -51,7 +51,7 @@ impl PlayerResources {
     /// Adds `gain`, which is none or more, up to the most an amount holds and no further, so no
     /// gain is lost (04-capabilities/games.md, A gain stops at the most an amount holds).
     pub fn gain(&mut self, resource: ResourceId, gain: i64) {
-        debug_assert!(gain >= 0, "a gain is none or more");
+        assert!(gain >= 0, "a gain is none or more");
         let at = self.at(resource);
         self.0[at] = self.0[at].saturating_add(gain);
     }
@@ -72,7 +72,7 @@ impl PlayerResources {
 
     /// Takes `costs`, which it affords.
     pub fn pay(&mut self, costs: &[ResourceAmount]) {
-        debug_assert!(self.affords(costs), "the player affords the cost");
+        assert!(self.affords(costs), "the player affords the cost");
         for cost in costs {
             let at = self.at(cost.resource);
             self.0[at] -= cost.amount;
@@ -132,5 +132,22 @@ mod tests {
         assert_eq!(held.amount(gold), i64::MAX);
         assert_eq!(held.add(gold, 1), None);
         assert_eq!(held.amount(gold), i64::MAX);
+    }
+    #[test]
+    #[should_panic(expected = "the player affords the cost")]
+    fn a_payment_the_player_does_not_afford_is_refused() {
+        let gold = ResourceId::new(0);
+        let mut held = PlayerResources::new(1);
+        held.add(gold, 5).unwrap();
+        held.pay(&[ResourceAmount {
+            resource: gold,
+            amount: 6,
+        }]);
+    }
+
+    #[test]
+    #[should_panic(expected = "a gain is none or more")]
+    fn a_gain_below_none_is_refused() {
+        PlayerResources::new(1).gain(ResourceId::new(0), -1);
     }
 }

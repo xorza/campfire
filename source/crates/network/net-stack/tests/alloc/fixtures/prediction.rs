@@ -1,7 +1,7 @@
 use bevy::prelude::{App, Entity, FixedUpdate, Query, With};
 use campfire_net_connection::NetworkTarget;
 use campfire_net_interpolation::internals::CompFull;
-use campfire_net_prediction::PredictionHistory;
+use campfire_net_prediction::{PredictionCounts, PredictionHistory};
 use campfire_net_replication::Predicted;
 use campfire_net_replication::PredictionTarget;
 use campfire_net_replication::Replicate;
@@ -49,6 +49,57 @@ fn a_sealed_predicted_update_each_tick_stays_in_its_budget() {
     audit_prediction(ClientKind::Udp);
 }
 
+/// The ticks between two faults of the misprediction audit, longer than the client's lead and
+/// its link's round trip, so each fault is confirmed and rolled back before the next.
+const FAULT_TICKS: usize = 16;
+
+/// Every `FAULT_TICKS` frames the client's prediction is put one off, which the server's value
+/// of that tick refutes: the client rolls back once for each fault, to the server's value, and
+/// plays its ticks since again, in a frame that allocates nothing over a predicted update's.
+#[test]
+fn a_misprediction_every_sixteen_ticks_rolls_back_in_its_budget() {
+    let mut stepper = Stepper::new(FullStack, StepperSetup::single());
+    stepper.server_app_mut().add_systems(FixedUpdate, increment);
+    stepper
+        .client_app_mut(0)
+        .add_systems(FixedUpdate, increment_predicted);
+    let server_entity = stepper
+        .server_world_mut()
+        .spawn((
+            CompFull(0.0),
+            Replicate::to_clients(NetworkTarget::All),
+            PredictionTarget::to_clients(NetworkTarget::All),
+        ))
+        .id();
+    let client_entity = fixtures::replicate_to(&mut stepper, 0, server_entity);
+    stepper.step(SETTLE, stepper.frame_interval(), StepOrder::ServerFirst);
+    let rollbacks = |stepper: &Stepper<FullStack>| {
+        let counts = stepper.client_world(0).resource::<PredictionCounts>();
+        counts.rollbacks
+    };
+    let before = rollbacks(&stepper);
+    let ahead = lead(&stepper, server_entity, client_entity);
+    let mut frame = 0;
+    AUDIT.budget(&CHANGED).run(|| {
+        if frame % FAULT_TICKS == 0 {
+            let world = stepper.client_world_mut(0);
+            world.get_mut::<CompFull>(client_entity).unwrap().0 += 1.0;
+        }
+        frame += 1;
+        stepper.step(1, stepper.frame_interval(), StepOrder::ServerFirst);
+    });
+    // The audit's 128 frames of warmup and 256 measured hold 384 / 16 = 24 faults, the last 16
+    // frames before the end, so each was rolled back, and the client is as far ahead of the
+    // server as before the first.
+    assert_eq!(rollbacks(&stepper) - before, 24);
+    assert_eq!(lead(&stepper, server_entity, client_entity), ahead);
+}
+
+/// How far the client's predicted value is ahead of the server's.
+fn lead(stepper: &Stepper<FullStack>, server_entity: Entity, client_entity: Entity) -> f32 {
+    value(stepper.client_app(0), client_entity) - value(stepper.server_app(), server_entity)
+}
+
 #[track_caller]
 fn audit_prediction(kind: ClientKind) {
     let mut stepper = Stepper::new(FullStack, StepperSetup::with_clients(kind, 1));
@@ -64,7 +115,7 @@ fn audit_prediction(kind: ClientKind) {
             PredictionTarget::to_clients(NetworkTarget::All),
         ))
         .id();
-    let client_entity = fixtures::replicate_to_client(&mut stepper, server_entity);
+    let client_entity = fixtures::replicate_to(&mut stepper, 0, server_entity);
     stepper.step(SETTLE, stepper.frame_interval(), StepOrder::ServerFirst);
     AUDIT.budget(&CHANGED).run(|| {
         let server = value(stepper.server_app_mut(), server_entity);

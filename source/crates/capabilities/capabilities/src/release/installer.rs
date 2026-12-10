@@ -8,16 +8,14 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::{IntoScheduleConfigs, Schedule, SystemCondition};
 use bevy_ecs::system::{IntoObserverSystem, IntoSystem};
 use bevy_ecs::world::World;
-use campfire_declarations::NamesFn;
 use campfire_declarations::{
     Book, BuildFn, BuiltBooks, Cache, Callbacks, ColumnFill, Declarations, EntityKind, EntityParts,
-    ExtendFn, Fact, InstallFacts, KindSpawn, KindVisitor, Listed, ModuleSystems, OneShot, Report,
-    Role, RuleFn, Scratch, Section, SpawnParts,
+    InstallFacts, KindSpawn, KindVisitor, ModuleSystems, OneShot, Report, Role, Scratch,
+    SpawnParts, ignored,
 };
 use campfire_mode::{ModeQueue, ModeQueues};
 use campfire_script::{
-    ApiBuilder, CallExtension, CallParams, Ctx, EventPhase, HookDecl, ModeEvents,
-    PlannedCapability, RowReads, Status, ViewColumn,
+    CallExtension, CallParams, Ctx, EventPhase, ModeEvents, RowReads, ViewColumn,
 };
 use campfire_sim::{
     Breach, Capability, DueIndex, HostRule, OwnResources, Removals, SimComponent, SimEdgeSystems,
@@ -25,8 +23,6 @@ use campfire_sim::{
 };
 use campfire_states::{Replication, StateTypes};
 use campfire_units::{EntityKinds, ViewReader};
-use campfire_values::EngineTag;
-use campfire_values::{MatchScope, NameId, Named, Names};
 
 use crate::release::stage_span_systems::StageSpanSystems;
 
@@ -116,7 +112,7 @@ impl KindVisitor for Installer<'_> {
         self.world.get_resource_or_init::<EntityKinds>().add(id);
     }
 
-    fn state<K: EntityKind, S: Component>(&mut self) {}
+    ignored!(state);
 }
 
 impl Declarations for Installer<'_> {
@@ -136,19 +132,6 @@ impl Declarations for Installer<'_> {
         self.registry.add_check::<C>(check);
     }
 
-    fn fact<F: Fact>(&mut self, _: BuildFn<F>) {}
-
-    fn names<I: NameId + Named + 'static>(&mut self, _: NamesFn<I>)
-    where
-        Names<I>: Send + Sync,
-        I::Scope: MatchScope,
-    {
-    }
-
-    fn extend<B: Send + Sync + 'static>(&mut self, _: ExtendFn<B>) {}
-
-    fn rule(&mut self, _: RuleFn) {}
-
     /// The book its builder made, in place before its module installs, so the install reads it;
     /// the script view takes what it copies of it.
     fn book<B: Book>(&mut self, _: BuildFn<B>) {
@@ -159,10 +142,6 @@ impl Declarations for Installer<'_> {
             B::share_in(self.world);
         }
     }
-
-    fn section<S: Section>(&mut self) {}
-
-    fn listed<L: Listed>(&mut self) {}
 
     fn sets<S: ModuleSystems>(&mut self) {
         for &set in S::ALL {
@@ -254,14 +233,6 @@ impl Declarations for Installer<'_> {
         self.registry.add_check::<C>(EntityParts::<H>::check::<C>);
     }
 
-    fn engine_tags(&mut self, _: &'static [EngineTag]) {}
-
-    fn api(&mut self, _: fn(&mut ApiBuilder<'_>)) {}
-
-    fn hook<H: HookDecl>(&mut self, _: Status) {}
-
-    fn plan_hook<H: HookDecl>(&mut self, _: PlannedCapability) {}
-
     fn observer<E: EventPattern, M>(&mut self, observer: impl IntoObserverSystem<E, M>) {
         self.world.add_observer(observer);
     }
@@ -295,11 +266,10 @@ impl Declarations for Installer<'_> {
         }
     }
 
-    fn loaded<R: Resource>(&mut self) {}
-
     fn package_data<R: Resource + Default>(&mut self) {
         self.world.insert_resource(R::default());
     }
+
     /// Each stage checks `condition` once, as it starts, with `SimEdgeSystems::Start` before them
     /// all, so the stage it turns false in is the last to run, its closing set with it.
     fn stages_run_if<M>(&mut self, condition: impl SystemCondition<M> + Clone) {
@@ -314,9 +284,23 @@ impl Declarations for Installer<'_> {
             ));
         }
     }
+
+    ignored!(
+        fact,
+        names,
+        extend,
+        rule,
+        section,
+        listed,
+        engine_tags,
+        api,
+        hook,
+        plan_hook,
+        loaded
+    );
 }
 
 impl OwnResources for Installer<'_> {
-    /// The build puts it in, some as it ends, as the registry and the schedule.
-    fn own<R: Resource>(&mut self) {}
+    // The build puts it in, some as it ends, as the registry and the schedule.
+    ignored!(own);
 }

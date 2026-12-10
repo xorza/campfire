@@ -3,7 +3,7 @@ use core::time::Duration;
 
 use campfire_common::Secret;
 use campfire_math::TickRate;
-use campfire_net_emulator::DuplexModel;
+use campfire_net_emulator::{DuplexModel, StreamSeed};
 use campfire_net_packets::PacketSessionSetup;
 use campfire_net_udp::{ServerIdentity, ServerSecret};
 
@@ -11,6 +11,9 @@ use crate::client_kind::ClientKind;
 
 /// The tick rate of a stepper by default, 100 Hz, whose 10 ms period is also its frame interval.
 const TICK_RATE: TickRate = TickRate::hertz(NonZeroU32::new(100).unwrap());
+
+/// The frames a stepper's clients are ready within by default, half a second of them.
+const READY_FRAMES: usize = 50;
 
 /// The ALPN of every sealed link of a stepper by default.
 const ALPN: &[u8] = b"campfire-stepper";
@@ -43,11 +46,15 @@ pub struct StepperSetup {
     /// How many remote clients it starts with.
     pub clients: usize,
     pub init: Init,
-    /// How each remote client's link carries packets; client `i`'s draws follow `seed + i`.
+    /// The most frames `Stepper::init` steps for every client to be connected and ready.
+    pub ready_frames: usize,
+    /// How each remote client's link carries packets.
     pub link: DuplexModel,
     /// The packet sessions of every endpoint: their keep-alive, idle timeout and rate.
     pub packet_session: PacketSessionSetup,
-    pub seed: u64,
+    /// The root of the run's streams, which a run that draws more of its own splits before it
+    /// gives the rest here.
+    pub seed: StreamSeed,
     /// Makes the identity of the server's sealed endpoint, at each start of the server, which
     /// each sealed client pins: a fixed raw key by default.
     pub identity: fn() -> ServerIdentity,
@@ -65,9 +72,10 @@ impl StepperSetup {
             kind,
             clients,
             init: Init::Ready,
+            ready_frames: READY_FRAMES,
             link: DuplexModel::default(),
             packet_session: PacketSessionSetup::default(),
-            seed: 0,
+            seed: StreamSeed::new(0),
             identity: Self::raw_key,
             alpn: ALPN,
         }

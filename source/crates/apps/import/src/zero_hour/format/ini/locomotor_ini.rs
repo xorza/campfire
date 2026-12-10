@@ -59,6 +59,19 @@ pub(crate) enum Appearance {
     Motorcycle,
 }
 
+impl Appearance {
+    /// Each look the import tells apart by its name, of `TheLocomotorAppearanceNames`.
+    const NAMED: [(&'static str, Self); 7] = [
+        ("THRUST", Self::Thrust),
+        ("HOVER", Self::Hover),
+        ("WINGS", Self::Wings),
+        ("TREADS", Self::Treads),
+        ("FOUR_WHEELS", Self::Wheels),
+        ("TWO_LEGS", Self::Legs),
+        ("MOTORCYCLE", Self::Motorcycle),
+    ];
+}
+
 /// The springs a locomotor's chassis pitches and rolls on, as `LocomotorTemplate` reads them: its
 /// `PitchStiffness` and `RollStiffness`, 0.1 by default, its `PitchDamping` and `RollDamping`, 0.9
 /// by default, its `UniformAxialDamping`, 1 by default, its `ForwardAccelerationPitchFactor` and
@@ -221,24 +234,7 @@ impl Locomotor {
             "preferredheight" => self.preferred_height = at.real()?,
             "airbornetargetingheight" => self.airborne_height = Some(at.int()?),
             "appearance" => {
-                let value = at.value()?;
-                self.appearance = if value.eq_ignore_ascii_case("thrust") {
-                    Appearance::Thrust
-                } else if value.eq_ignore_ascii_case("hover") {
-                    Appearance::Hover
-                } else if value.eq_ignore_ascii_case("wings") {
-                    Appearance::Wings
-                } else if value.eq_ignore_ascii_case("treads") {
-                    Appearance::Treads
-                } else if value.eq_ignore_ascii_case("four_wheels") {
-                    Appearance::Wheels
-                } else if value.eq_ignore_ascii_case("two_legs") {
-                    Appearance::Legs
-                } else if value.eq_ignore_ascii_case("motorcycle") {
-                    Appearance::Motorcycle
-                } else {
-                    Appearance::Other
-                };
+                self.appearance = at.listed_or(&Appearance::NAMED, Appearance::Other)?;
             }
             _ => {}
         }

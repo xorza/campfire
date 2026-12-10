@@ -1,5 +1,6 @@
 use bytes::Bytes;
 use campfire_net_bytes::ToBytes;
+use campfire_net_bytes::VarInt;
 use campfire_net_bytes::WriteInteger;
 
 use crate::message_id::MessageId;
@@ -166,21 +167,23 @@ impl<'a> FragmentRef<'a> {
     /// message id, the fragment's index and count, and its bytes.
     pub(crate) fn write(self, buffer: &mut impl WriteInteger) {
         self.message.message_id.to_bytes(buffer);
-        buffer.write_varint(u64::from(self.index));
-        buffer.write_varint(u64::from(self.message.fragments()));
+        buffer.write_varint(VarInt::from(self.index));
+        buffer.write_varint(VarInt::from(self.message.fragments()));
         let payload = self.payload();
-        buffer.write_varint(payload.len() as u64);
+        buffer.write_varint(VarInt::of_len(payload.len()));
         buffer.write_bytes(payload);
     }
 }
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
+    use bytes::Bytes;
+    use campfire_net_bytes::VarInt;
+
     use crate::fragment_body::FragmentBody;
     use crate::fragment_count::FragmentCount;
     use crate::fragment_index::FragmentIndex;
     use crate::fragmented_message::{FragmentRef, FragmentedMessage};
-    use bytes::Bytes;
 
     impl FragmentedMessage {
         /// Each fragment as the receiver reads it.
@@ -196,8 +199,8 @@ pub(crate) mod internals {
         pub(crate) fn data(self) -> FragmentBody {
             FragmentBody {
                 message_id: self.message.message_id,
-                fragment_index: FragmentIndex(u64::from(self.index)),
-                fragments: FragmentCount(u64::from(self.message.fragments())),
+                fragment_index: FragmentIndex(VarInt::from(self.index)),
+                fragments: FragmentCount(VarInt::from(self.message.fragments())),
                 bytes: Bytes::copy_from_slice(self.payload()),
             }
         }
@@ -206,13 +209,14 @@ pub(crate) mod internals {
 
 #[cfg(test)]
 mod tests {
+    use campfire_net_bytes::Reader;
+    use campfire_net_bytes::Writer;
+
     use super::*;
     use crate::fragment_body::FragmentBody;
     use crate::fragment_count::FragmentCount;
     use crate::fragment_index::FragmentIndex;
     use crate::packet::FRAGMENT_LEN;
-    use campfire_net_bytes::Reader;
-    use campfire_net_bytes::Writer;
 
     fn split(len: usize) -> FragmentedMessage {
         FragmentedMessage::split(
@@ -245,8 +249,8 @@ mod tests {
                 read,
                 FragmentBody {
                     message_id: MessageId(7),
-                    fragment_index: FragmentIndex(u64::from(index)),
-                    fragments: FragmentCount(3),
+                    fragment_index: FragmentIndex(VarInt::from(index)),
+                    fragments: FragmentCount(VarInt::from_u32(3)),
                     bytes: bytes.slice(range),
                 }
             );

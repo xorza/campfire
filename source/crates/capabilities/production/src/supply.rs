@@ -1,7 +1,4 @@
-use std::any::TypeId;
-
 use bevy_ecs::query::{Has, QueryData};
-use campfire_script::RowReads;
 use campfire_units::Dead;
 use campfire_values::UnitType;
 
@@ -41,24 +38,6 @@ impl SupplyPartsItem<'_, '_> {
     /// The unit's type, when it is living and complete, as a requirement finds it.
     pub(crate) fn held(&self) -> Option<UnitType> {
         self.unit_type.copied().filter(|_| !self.dead && !self.site)
-    }
-}
-
-impl RowReads for SupplyParts {
-    type Changed = <(
-        Option<&'static UnitType>,
-        Has<Dead>,
-        Option<&'static TrainQueue>,
-        Has<Site>,
-    ) as RowReads>::Changed;
-
-    fn components(into: &mut Vec<(TypeId, &'static str)>) {
-        <(
-            Option<&'static UnitType>,
-            Has<Dead>,
-            Option<&'static TrainQueue>,
-            Has<Site>,
-        ) as RowReads>::components(into);
     }
 }
 

@@ -125,7 +125,7 @@ fn a_link_receives_inputs_only_once_joined() {
         world
             .get_mut::<Transport>(link)
             .unwrap()
-            .channel_receiver_mut(channel)
+            .receiver_mut(channel)
             .is_some()
     };
     assert_eq!(

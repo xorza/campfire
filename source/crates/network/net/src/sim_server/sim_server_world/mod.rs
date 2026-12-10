@@ -3,14 +3,11 @@ use std::sync::Arc;
 use bevy_app::AppExit;
 use bevy_ecs::world::World;
 use campfire_common::ErrorReport;
-use campfire_host::Checkpoints;
 use campfire_host::Fault;
 use campfire_host::JournalWatch;
 use campfire_host::ServerDir;
-use campfire_host::ServerPhase;
 use campfire_host::ServerSetup;
 use campfire_host::SessionDir;
-use campfire_host::SnapshotWriteError;
 use campfire_host::WorkerFaults;
 use campfire_host::{SessionEnd, SessionWritten};
 use campfire_log::LogEvent;
@@ -21,24 +18,17 @@ use campfire_runner::{Session, SessionWorld};
 use campfire_sim::SimWorld;
 use tracing::{Span, error, info_span};
 
-use crate::sim_server::door::Door;
 use crate::sim_server::lobby::Lobby;
 use crate::sim_server::pending_replay::PendingReplay;
 use crate::sim_server::pending_restore::PendingRestore;
+use crate::sim_server::server_session::ServerSession;
+use crate::sim_server::server_session::live_match::LiveMatch;
 
 /// What the sim server module gives a world, for every crate.
 pub trait SimServerWorld {
     /// Opens the server's session: `opening`'s lobby, open to its players from the next frame
     /// on, or the session it restores in the next frame.
     fn open_session(&mut self, opening: SessionOpening);
-
-    /// Ends the session before the next tick, as the mode ended the match or aborted when it did
-    /// not: logs the record of the checkpoint on its thread first; then the result, which the
-    /// server key signs; reveals the seed; and from then on runs no tick and logs nothing, as each
-    /// such system checks that the session runs. The server then publishes the log. An error when
-    /// the checkpoint's snapshot was not written, as the log can then not be published: the session
-    /// ends with no result.
-    fn end_session(&mut self) -> Result<(), SnapshotWriteError>;
 
     /// How the server of the session exits in this frame, when it does: as `WorkerFaults`
     /// says, once a worker failed, which for its journal or a checkpoint's snapshot is with
@@ -111,35 +101,11 @@ pub enum StopRequest {
 
 impl SimServerWorld for World {
     fn open_session(&mut self, opening: SessionOpening) {
-        let phase = match opening {
-            SessionOpening::New(lobby) => {
-                self.insert_resource(*lobby);
-                ServerPhase::Lobby
-            }
-            SessionOpening::Restored(restore) => {
-                self.insert_resource(*restore);
-                ServerPhase::Restoring
-            }
-            SessionOpening::Replayed(replay) => {
-                self.insert_resource(*replay);
-                ServerPhase::Replaying
-            }
+        *self.resource_mut::<ServerSession>() = match opening {
+            SessionOpening::New(lobby) => ServerSession::Lobby(lobby),
+            SessionOpening::Restored(restore) => ServerSession::Restoring(restore),
+            SessionOpening::Replayed(replay) => ServerSession::ReplayWaiting(replay),
         };
-        phase.go(self);
-    }
-
-    fn end_session(&mut self) -> Result<(), SnapshotWriteError> {
-        if self.contains_resource::<Checkpoints>() {
-            Checkpoints::settle(self)?;
-            self.remove_resource::<Checkpoints>();
-        }
-        let result = self.session_result();
-        let mut session = self.resource_mut::<Session>();
-        session
-            .serve_result(result)
-            .expect("the server's own result holds");
-        session.reveal_seed();
-        Ok(())
     }
 
     fn session_end(&self, stop: StopRequest) -> Option<SessionEnd> {
@@ -149,7 +115,7 @@ impl SimServerWorld for World {
             // bots alone runs on until its match ends or a stop (08-sessions.md, A local session
             // may hold bots alone).
             let bots_alone = !log.header().terms.places_a_player();
-            if stop == StopRequest::NotAsked && (bots_alone || !Door::is_empty(self)) {
+            if stop == StopRequest::NotAsked && (bots_alone || !LiveMatch::is_empty(self)) {
                 return None;
             }
         }
@@ -167,12 +133,12 @@ impl SimServerWorld for World {
         if let Some(exit) = WorkerFaults::apply(self) {
             return Some(exit);
         }
-        if ServerPhase::now(self) != ServerPhase::Running {
+        if !self.resource::<ServerSession>().is_started() {
             return (stop == StopRequest::Asked).then_some(AppExit::Success);
         }
         let end = self.session_end(stop)?;
         if self.resource::<Session>().log().result().is_none()
-            && let Err(error) = self.end_session()
+            && let Err(error) = ServerSession::end(self)
         {
             self.resource_mut::<WorkerFaults>()
                 .report(Fault::Snapshot(error));
@@ -185,29 +151,30 @@ impl SimServerWorld for World {
         }
         let session = self.resource::<Session>();
         let id = session.log().session_id();
-        let last = session.last_seed();
         let hash = self.state_hash();
         let data = self.resource::<ServerDir>();
         let Some(shape) = shape else {
             error!(session = %id, "the session kept no journal, so no log is written");
             return Some(AppExit::error());
         };
-        Some(match SessionDir::publish(data, id, &shape, last) {
-            Ok(file) => {
-                SessionWritten {
-                    session: id,
-                    end,
-                    file,
-                    hash,
+        Some(
+            match SessionDir::publish(data, id, &shape, session.seed_for(&shape)) {
+                Ok(file) => {
+                    SessionWritten {
+                        session: id,
+                        end,
+                        file,
+                        hash,
+                    }
+                    .log();
+                    AppExit::Success
                 }
-                .log();
-                AppExit::Success
-            }
-            Err(error) => {
-                error!(session = %id, error = %ErrorReport::of(&error), "could not write the session log");
-                AppExit::error()
-            }
-        })
+                Err(error) => {
+                    error!(session = %id, error = %ErrorReport::of(&error), "could not write the session log");
+                    AppExit::error()
+                }
+            },
+        )
     }
 }
 
@@ -216,19 +183,24 @@ pub(crate) mod internals {
     use bevy_ecs::entity::Entity;
     use bevy_ecs::world::World;
     use campfire_common::{PlayerSlot, Tick};
-    use campfire_runner::SessionWorld;
-    use campfire_sim::MatchRate;
-
-    use crate::sim_server::receipts::Receipts;
     use campfire_host::BotDriver;
     use campfire_host::Checkpoints;
     use campfire_host::Fault;
-    use campfire_host::PlayerLink;
+    use campfire_host::MatchClock;
     use campfire_host::PlayerSlotBot;
+    use campfire_host::SnapshotWriteError;
     use campfire_host::WorkerFaults;
+    use campfire_runner::SessionWorld;
+    use campfire_sim::MatchRate;
+
+    use crate::sim_server::seat::Seat;
+    use crate::sim_server::server_session::ServerSession;
 
     /// What a server's world gives the tests and benches of any crate.
     pub trait SimServerWorldInternals {
+        /// Ends the session before the next tick, as `ServerSession::end` does.
+        fn end_session(&mut self) -> Result<(), SnapshotWriteError>;
+
         /// Makes the server give its receipts in its next update, as if their second passed.
         fn give_receipts(&mut self);
 
@@ -252,18 +224,25 @@ pub(crate) mod internals {
         /// link of no player.
         fn link_player_slot(&self, link: Entity) -> Option<PlayerSlot>;
 
-        /// Whether the log refused one of the messages of the client link `link`; none for a
-        /// link of no player.
-        fn link_refused(&self, link: Entity) -> Option<bool>;
+        /// The clock of the server's match, while one runs.
+        fn match_clock(&self) -> Option<MatchClock>;
     }
 
     impl SimServerWorldInternals for World {
+        fn end_session(&mut self) -> Result<(), SnapshotWriteError> {
+            ServerSession::end(self)
+        }
+
         fn give_receipts(&mut self) {
-            self.resource_mut::<Receipts>().due_now();
+            self.resource_mut::<ServerSession>()
+                .live_mut()
+                .give_receipts_now();
         }
 
         fn hold_receipts(&mut self) {
-            self.resource_mut::<Receipts>().hold();
+            self.resource_mut::<ServerSession>()
+                .live_mut()
+                .hold_receipts();
         }
 
         fn planned_bots(&self, player_slots: Vec<PlayerSlotBot>, next: Tick) -> Vec<PlayerSlot> {
@@ -284,11 +263,11 @@ pub(crate) mod internals {
         }
 
         fn link_player_slot(&self, link: Entity) -> Option<PlayerSlot> {
-            self.get::<PlayerLink>(link).map(|link| link.player_slot())
+            self.get::<Seat>(link).and_then(Seat::player_slot)
         }
 
-        fn link_refused(&self, link: Entity) -> Option<bool> {
-            self.get::<PlayerLink>(link).map(|link| link.is_refused())
+        fn match_clock(&self) -> Option<MatchClock> {
+            self.resource::<ServerSession>().clock()
         }
     }
 }

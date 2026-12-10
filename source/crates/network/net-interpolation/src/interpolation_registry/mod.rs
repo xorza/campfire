@@ -1,18 +1,17 @@
 use bevy_app::App;
-use bevy_ecs::archetype::{Archetype, Archetypes};
-use bevy_ecs::component::Components;
 use bevy_ecs::prelude::*;
-use campfire_net_core::RegistrySeal;
-use campfire_net_frame_interpolation::ArchetypeSet;
+use campfire_net_frame_interpolation::RuleFilter;
 use campfire_net_replication::HistoryComponent;
 use campfire_net_replication::ReplicationKind;
-use campfire_net_replication::{ComponentTable, ComponentTypeId, PendingInstalls};
+use campfire_net_replication::{ComponentTable, ComponentTypeId, RuleInstalls};
 
-use crate::interpolation_holders::InterpolationHolders;
-use crate::interpolation_rule_id::InterpolationRuleId;
-use crate::member_mode::MemberMode;
-use crate::registered_rule::RegisteredRule;
-use crate::rule_resolution::{ResolvedRule, RuleResolutionScratch};
+use crate::interpolation_registry::member_mode::{HistoryFns, MemberMode};
+use crate::interpolation_registry::registered_rule::{
+    InterpolationRuleId, RegisteredRule, RuleMember,
+};
+
+pub(crate) mod member_mode;
+pub(crate) mod registered_rule;
 
 /// The interpolation rules and what each component interpolates with, which the registration
 /// APIs, [`InterpolationRegistrationExt::interpolate`](crate::InterpolationRegistrationExt) and
@@ -20,18 +19,20 @@ use crate::rule_resolution::{ResolvedRule, RuleResolutionScratch};
 /// seals as the app finishes its plugins.
 #[derive(Resource, Debug, Default)]
 pub struct InterpolationRegistry {
-    /// All registered interpolation rules in insertion order.
-    ///
-    /// [`InterpolationRuleId`] is an index into this vector. Equal-priority
-    /// rules preserve this order, matching Replicon's "first registered wins"
-    /// behavior for ties.
+    /// Every built rule in registration order: an [`InterpolationRuleId`] is its index here.
     rules: Vec<RegisteredRule>,
-    /// Sealed as the app finishes its plugins, after which a rule would install no system.
-    seal: RegistrySeal<()>,
-    /// The rules registered so far, built by [`finish`] once every member's mode is known.
-    pending: PendingInstalls,
+    /// The rules by descending priority, the first registered first among equals, as Replicon
+    /// breaks its ties: the order the holders resolve an archetype in, kept as each rule comes.
+    by_priority: Vec<InterpolationRuleId>,
+    /// The rules registered so far, built by [`finish`] once every member's mode is known, and
+    /// the seal after which a rule would install no system.
+    installs: RuleInstalls,
     /// What the registry holds of each component.
     components: ComponentTable<ComponentEntry>,
+    /// Whether the app runs the delayed pipeline, a client's, as [`finish`] was told: a rule
+    /// installs its systems only there, as the rules of a shared protocol register on both
+    /// sides.
+    runs_pipeline: bool,
 }
 
 /// What the registry holds of one component.
@@ -45,34 +46,40 @@ struct ComponentEntry {
     marker_fns: bool,
 }
 
+/// The priority of a rule of one component, unless it gives its own.
+pub(crate) const SINGLE_COMPONENT_RULE_PRIORITY: usize = 1;
+/// The priority of a component's default rule, its `.interpolate`: the lowest, below every rule
+/// registered beside it.
+pub(crate) const DEFAULT_RULE_PRIORITY: usize = 0;
+
 /// The app's interpolation registry, created by its first registration, which must come before
 /// the app finishes its plugins.
 pub(crate) fn open(app: &mut App) -> Mut<'_, InterpolationRegistry> {
     let registry = app
         .world_mut()
         .get_resource_or_init::<InterpolationRegistry>();
-    registry.assert_open();
+    registry.installs.assert_open(InterpolationRegistry::NAME);
     registry
 }
 
-/// Builds every registered rule, now that each member's mode is known, and finalizes the
-/// registry: `InterpolationRegistryPlugin::finish`.
-pub(crate) fn finish(app: &mut App) {
-    open(app).pending.take().run(app);
-    app.world_mut()
-        .resource_mut::<InterpolationRegistry>()
-        .finalize();
+/// Builds every registered rule, now that each member's mode is known, with its systems where
+/// the app `runs_pipeline`, the delayed one, and seals the registry:
+/// `InterpolationRegistryPlugin::finish`.
+pub(crate) fn finish(app: &mut App, runs_pipeline: bool) {
+    let mut registry = open(app);
+    registry.runs_pipeline = runs_pipeline;
+    let pending = registry.installs.take();
+    pending.run(app);
+    let mut registry = app.world_mut().resource_mut::<InterpolationRegistry>();
+    registry.installs.seal(InterpolationRegistry::NAME);
 }
 
 impl InterpolationRegistry {
-    /// The mode `type_id` recorded, if it did.
-    pub(crate) fn member_mode(&self, type_id: &ComponentTypeId) -> Option<MemberMode> {
-        self.component(type_id)?.mode
-    }
+    const NAME: &'static str = "interpolation registry";
 
     /// Queues `rule` for [`finish`].
     pub(crate) fn defer(&mut self, rule: impl FnOnce(&mut App) + Send + Sync + 'static) {
-        self.pending.push(rule);
+        self.installs.defer(Self::NAME, rule);
     }
 
     /// Records how `C`'s confirmed history is written.
@@ -92,90 +99,95 @@ impl InterpolationRegistry {
         );
     }
 
-    const NAME: &'static str = "interpolation registry";
-
-    pub(crate) fn finalize(&mut self) {
-        self.seal.seal(Self::NAME, ());
+    /// Whether the app runs the delayed pipeline, as [`finish`] was told.
+    pub(crate) fn runs_pipeline(app: &App) -> bool {
+        app.world().resource::<Self>().runs_pipeline
     }
 
-    /// Whether `type_id`'s confirmed history system, for `replication`, is still to install, which
-    /// it then is.
+    /// The mode `type_id` recorded, if it did.
+    pub(crate) fn member_mode(&self, type_id: ComponentTypeId) -> Option<MemberMode> {
+        self.components.get(type_id)?.mode
+    }
+
+    /// Builds the member of `C` of a rule that `holds_history` or not, whose confirmed history
+    /// is then written as the mode it recorded says, its receive fns set under the interpolation
+    /// markers, once for the component.
     ///
     /// # Panics
     ///
-    /// When `type_id`'s system is installed for the other replication: one component's confirmed
-    /// history is written one way, by one system, whichever rule holds it.
-    pub(crate) fn install_history_once(
-        &mut self,
-        type_id: ComponentTypeId,
-        replication: ReplicationKind,
-    ) -> bool {
-        let installed = self
-            .component_mut(type_id)
-            .history_system
-            .replace(replication);
-        assert!(
-            installed.is_none_or(|installed| installed == replication),
-            "a component's confirmed history is maintained in one mode"
-        );
-        installed.is_none()
+    /// When the rule holds the history of a component no network replicates, or of one that
+    /// recorded no mode, which its caller records first.
+    pub(crate) fn build_member<C: HistoryComponent>(
+        app: &mut App,
+        holds_history: bool,
+    ) -> RuleMember {
+        let history = holds_history.then(|| Self::member_history::<C>(app));
+        RuleMember::of::<C>(app.world_mut(), history)
     }
 
-    /// Whether `type_id`'s receive fns are still to set under the interpolation markers, which
-    /// they then are.
-    pub(crate) fn set_marker_fns_once(&mut self, type_id: ComponentTypeId) -> bool {
-        !core::mem::replace(&mut self.component_mut(type_id).marker_fns, true)
+    fn member_history<C: HistoryComponent>(app: &mut App) -> HistoryFns {
+        let type_id = ComponentTypeId::of::<C>();
+        let mut registry = app.world_mut().resource_mut::<Self>();
+        let fns = match registry.member_mode(type_id) {
+            Some(MemberMode::Replicated(fns)) => fns,
+            Some(MemberMode::Local) => panic!(
+                "an interpolation rule holds the history of {}, which no network replicates",
+                core::any::type_name::<C>()
+            ),
+            None => panic!(
+                "the mode of {} is recorded before a rule that holds its history is built",
+                core::any::type_name::<C>()
+            ),
+        };
+        let set = core::mem::replace(&mut registry.component_mut(type_id).marker_fns, true);
+        if !set {
+            (fns.register_markers)(app);
+        }
+        fns
     }
 
-    fn component(&self, type_id: &ComponentTypeId) -> Option<&ComponentEntry> {
-        self.components.get(*type_id)
+    /// Adds the rule of `members` on the archetypes `filter` matches, and installs the systems
+    /// that maintain its members' histories where the app runs the delayed pipeline, once for
+    /// each component.
+    ///
+    /// # Panics
+    ///
+    /// When two of `members` are one component, or a member's history is maintained in the
+    /// other mode already: one component's confirmed history is written one way, by one system,
+    /// whichever rule holds it.
+    pub(crate) fn build_rule(
+        app: &mut App,
+        members: Vec<RuleMember>,
+        filter: RuleFilter,
+        priority: usize,
+    ) -> InterpolationRuleId {
+        let runs_pipeline = Self::runs_pipeline(app);
+        for member in &members {
+            let Some(history) = member.history else {
+                continue;
+            };
+            let mut registry = app.world_mut().resource_mut::<Self>();
+            let entry = registry.component_mut(member.type_id);
+            let installed = entry.history_system.replace(history.replication);
+            assert!(
+                installed.is_none_or(|installed| installed == history.replication),
+                "a component's confirmed history is maintained in one mode"
+            );
+            if installed.is_none() && runs_pipeline {
+                (history.install_history)(app);
+            }
+        }
+        let rule = RegisteredRule {
+            members,
+            priority,
+            filter,
+        };
+        app.world_mut().resource_mut::<Self>().insert_rule(rule)
     }
 
     /// The entry of `type_id`, which goes in if it is not there.
     fn component_mut(&mut self, type_id: ComponentTypeId) -> &mut ComponentEntry {
         self.components.entry(type_id, ComponentEntry::default)
-    }
-
-    fn assert_open(&self) {
-        self.seal.assert_open(Self::NAME);
-    }
-
-    /// Resolves into `holders` the archetypes created since their last refresh.
-    pub(crate) fn refresh_holders(
-        &self,
-        holders: &mut InterpolationHolders,
-        archetypes: &Archetypes,
-        components: &Components,
-    ) {
-        let old_generation = core::mem::replace(&mut holders.generation, archetypes.generation());
-        let InterpolationHolders {
-            marker_component_id,
-            apply,
-            history,
-            scratch,
-            ..
-        } = holders;
-        for archetype in archetypes[old_generation..]
-            .iter()
-            .filter(|archetype| archetype.contains(*marker_component_id))
-        {
-            let id = archetype.id();
-            for resolved in self.resolved_rules_for_archetype(components, archetype, scratch) {
-                let rule = self.rule(resolved.rule_id);
-                if resolved.holds_apply {
-                    let rule_index = resolved.rule_id.0;
-                    if apply.len() <= rule_index {
-                        apply.resize(rule_index + 1, ArchetypeSet::new());
-                    }
-                    apply[rule_index].insert(id);
-                }
-                for member in &rule.members {
-                    if resolved.holds_history && member.confirmed.is_some() {
-                        history.entry(member.type_id).or_default().insert(id);
-                    }
-                }
-            }
-        }
     }
 
     /// A rule by ID.
@@ -184,115 +196,18 @@ impl InterpolationRegistry {
     ///
     /// When this registry did not make `rule_id`.
     pub(crate) fn rule(&self, rule_id: InterpolationRuleId) -> &RegisteredRule {
-        self.rules
-            .get(rule_id.0)
-            .expect("interpolation rule ID should belong to this registry")
+        &self.rules[rule_id.0]
     }
 
-    /// Resolves history and apply holding for one archetype.
-    ///
-    /// Candidates are ordered by descending priority and then by registration
-    /// order. History and apply are then resolved independently, with separate
-    /// claimed-member sets:
-    ///
-    /// - For history, a member is available when either its live component or
-    ///   its confirmed history is present.
-    /// - For apply, a member is available only when its live component is
-    ///   present. History presence does not affect apply selection.
-    /// - A winning rule claims all of its members for that job. A later rule
-    ///   cannot reuse any of them for the same job.
-    ///
-    /// The jobs must be independent because history maintenance controls
-    /// delayed component presence. If replication has received `B` into
-    /// `History<B>` but the interpolation timeline has not reached B's
-    /// insertion tick, the entity has `(A, History<A>, History<B>)`. The bundle
-    /// cannot apply without live `B`, but it must still win history so its
-    /// history callbacks continue running and eventually insert live `B`.
-    /// Meanwhile, the standalone `A` rule can keep interpolating live `A`.
-    ///
-    /// For example, consider a higher-priority `(A, B)` rule and a
-    /// lower-priority `A` rule, both registered with
-    /// `InterpolationFns::with`:
-    ///
-    /// - With `(A, B, History<A>)`, both live members exist. The bundle wins
-    ///   both jobs even though `History<B>` is missing. Missing history does not
-    ///   make the resolver fall back to `A`; the bundle's history callback will
-    ///   normally create `History<B>`.
-    /// - With `(A, History<A>, History<B>)`, live `B` is absent during delayed
-    ///   insertion or after delayed removal. The bundle wins history because
-    ///   both members have a history representation, but it cannot win apply.
-    ///   The `A` rule therefore applies live `A` while the bundle maintains both
-    ///   histories.
-    /// - With `(A, History<A>)`, neither live `B` nor `History<B>` exists. The
-    ///   bundle is unavailable for both jobs, so the `A` rule wins both.
-    ///
-    /// History preparation runs before interpolation application. If creating
-    /// a missing history inserts or removes a live component, the apply phase
-    /// resolves the resulting archetype before choosing its apply rule.
-    pub(crate) fn resolved_rules_for_archetype<'a>(
+    /// Each rule with its id, by descending priority, the first registered first among equals.
+    pub(crate) fn by_priority(
         &self,
-        components: &Components,
-        archetype: &Archetype,
-        scratch: &'a mut RuleResolutionScratch,
-    ) -> &'a [ResolvedRule] {
-        let RuleResolutionScratch {
-            candidates,
-            history_claimed_members,
-            apply_claimed_members,
-            resolved_rules,
-        } = scratch;
-        candidates.clear();
-        history_claimed_members.clear();
-        apply_claimed_members.clear();
-        resolved_rules.clear();
-
-        candidates.extend(
-            self.rules
-                .iter()
-                .enumerate()
-                .filter(|(_, rule)| (rule.matches_archetype)(components, archetype))
-                .map(|(index, _)| InterpolationRuleId(index)),
-        );
-        candidates.sort_by(|lhs, rhs| {
-            self.rules[rhs.0]
-                .priority
-                .cmp(&self.rules[lhs.0].priority)
-                .then_with(|| lhs.0.cmp(&rhs.0))
-        });
-        for rule_id in candidates.iter().copied() {
-            let rule = &self.rules[rule_id.0];
-            let history = rule.members.iter().all(|member| {
-                archetype.contains(member.live_component_id)
-                    || archetype.contains(member.confirmed_history_component_id)
-            }) && !rule
-                .members()
-                .any(|member| history_claimed_members.contains(&member));
-            let apply = rule
-                .members
-                .iter()
-                .all(|member| archetype.contains(member.live_component_id))
-                && !rule
-                    .members()
-                    .any(|member| apply_claimed_members.contains(&member));
-            if history {
-                history_claimed_members.extend(rule.members());
-            }
-            if apply {
-                apply_claimed_members.extend(rule.members());
-            }
-            if history || apply {
-                resolved_rules.push(ResolvedRule {
-                    rule_id,
-                    holds_history: history,
-                    holds_apply: apply,
-                });
-            }
-        }
-        resolved_rules
+    ) -> impl Iterator<Item = (InterpolationRuleId, &RegisteredRule)> {
+        self.by_priority.iter().map(|&id| (id, &self.rules[id.0]))
     }
 
     pub(crate) fn insert_rule(&mut self, rule: RegisteredRule) -> InterpolationRuleId {
-        self.assert_open();
+        self.installs.assert_open(Self::NAME);
         for (index, member) in rule.members.iter().enumerate() {
             assert!(
                 !rule.members[..index]
@@ -301,8 +216,12 @@ impl InterpolationRegistry {
                 "interpolation bundle rules cannot contain duplicate component types"
             );
         }
-
         let rule_id = InterpolationRuleId(self.rules.len());
+        // After each rule of its priority or a higher, which came before it.
+        let at = self
+            .by_priority
+            .partition_point(|held| self.rules[held.0].priority >= rule.priority);
+        self.by_priority.insert(at, rule_id);
         self.rules.push(rule);
         rule_id
     }
@@ -312,7 +231,7 @@ impl InterpolationRegistry {
         let type_id = ComponentTypeId::of::<C>();
         self.rules
             .iter()
-            .any(|rule| rule.members().any(|member| member == type_id))
+            .any(|rule| rule.member_types().any(|member| member == type_id))
     }
 }
 

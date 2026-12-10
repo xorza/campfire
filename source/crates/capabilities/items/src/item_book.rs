@@ -6,13 +6,12 @@ use campfire_actions::ActionBook;
 use campfire_common::DeclaredName;
 use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section};
 use campfire_names::{MatchNames, UnknownName};
-use campfire_players::ResourceAmount;
+use campfire_players::{ResourceAmount, ResourceBook};
 use campfire_stats::ModifierBook;
 use campfire_values::{
     ActionId, ItemId, ModifierId, NameId, Named, Names, PackageIndex, ResourceId,
 };
 
-use crate::Items;
 use crate::error::ItemError;
 use crate::items_data::ItemsData;
 
@@ -139,7 +138,7 @@ impl ItemBook {
             .unwrap_or(&none);
         let ids: Names<ItemId> = Names::unique(items.0.keys().map(DeclaredName::as_str));
         let no_resources = Names::default();
-        let resources = Items::resources(cx, &no_resources)?;
+        let resources = Self::resources(cx, &no_resources)?;
         let modifiers = cx.book::<ModifierBook>()?;
         let actions = cx.book::<ActionBook>()?;
         let mut specs = Vec::with_capacity(items.0.len());
@@ -193,6 +192,15 @@ impl ItemBook {
             };
             BookError::rule(index, at, error)
         })
+    }
+
+    /// The names of the players' resources, `none` in a match without them.
+    pub(crate) fn resources<'c>(
+        cx: &'c BookCx<'_>,
+        none: &'c Names<ResourceId>,
+    ) -> Result<&'c Names<ResourceId>, BookError> {
+        let resources = cx.book_if::<ResourceBook>()?;
+        Ok(resources.map_or(none, |resources| &*resources.0))
     }
 }
 

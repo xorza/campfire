@@ -141,6 +141,15 @@ impl Scratch for PassQueue {
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
+    use bevy_ecs::world::World;
+    use campfire_math::Num;
+    use campfire_names::MatchNames;
+    use campfire_sim::StableId;
+    use campfire_values::DamageKind;
+
+    use crate::Combat;
+    use crate::damage::{Damage, DamageCause};
+    use crate::damage_pass::DamagePass;
     use crate::pass_queue::{PassEntry, PassQueue};
 
     impl PassQueue {
@@ -152,6 +161,60 @@ pub(crate) mod internals {
         /// Empties the queue, as a test that strikes again starts from none.
         pub fn clear(&mut self) {
             self.empty();
+        }
+    }
+
+    impl Combat {
+        /// Queues `amount` of the damage kind `kind` from `source` to `target` for the tick's
+        /// damage pass, as an effect of no action deals it: for a test that deals what no input
+        /// can.
+        pub fn queue_damage(
+            world: &mut World,
+            source: Option<StableId>,
+            target: StableId,
+            amount: Num,
+            kind: &str,
+        ) {
+            let kind = world
+                .resource::<MatchNames>()
+                .named(kind)
+                .unwrap_or_else(|| panic!("the mode declares the damage kind {kind}"));
+            DamagePass::queue(
+                world,
+                PassEntry::Damage(Damage {
+                    source,
+                    target,
+                    amount,
+                    kind,
+                    cause: DamageCause::Effect,
+                    action: None,
+                    depth: 0,
+                    hit: None,
+                }),
+            );
+        }
+
+        /// Queues `amount` of damage from `source` to `target`, dealt by `cause`.
+        pub fn damage(
+            world: &mut World,
+            source: Option<StableId>,
+            target: StableId,
+            amount: i64,
+            cause: DamageCause,
+        ) {
+            DamagePass::queue(
+                world,
+                PassEntry::Damage(Damage {
+                    source,
+                    target,
+                    amount: Num::int(amount),
+                    kind: DamageKind::new(0),
+                    cause,
+                    action: None,
+                    depth: 0,
+                    hit: None,
+                }),
+            );
         }
     }
 }

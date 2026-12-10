@@ -16,6 +16,7 @@ use crate::flaws::{Flaw, fails_each};
 use crate::moba::{edited, load};
 use crate::module_rules::{entry, rule, rule_at, unit_type};
 
+use crate::moba;
 /// A flaw, the package it is in, and the problem it fails the load with.
 use crate::mode_package::{
     CHAIN_FIRE, CREEP_AI, HUSK, HUSK_MANIFEST, LASH_OUT, MANIFEST, MAP, MODE, MODE_DATA,
@@ -263,6 +264,27 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
                 problem,
                 "data/units.toml",
                 "a sight range is a number that is not negative",
+            )
+        },
+    ),
+    // A passive is one table that names its modifier, so its hold only while ready does not
+    // stand without one, and the two keys it was are no keys of an action
+    // (04-capabilities/actions.md, An action's passive is one table).
+    Flaw::of(
+        HUSK,
+        Edit::Set("actions.lash_out.passive", "{ while_ready = true }"),
+        "hero-husk",
+        |problem| read_fails(problem, "data/avatar.toml", "missing field `modifier`"),
+    ),
+    Flaw::of(
+        HUSK,
+        Edit::Set("actions.dread.passive_while_ready", "true"),
+        "hero-husk",
+        |problem| {
+            read_fails(
+                problem,
+                "data/avatar.toml",
+                "unknown field `passive_while_ready`",
             )
         },
     ),
@@ -555,7 +577,7 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
         MODE_DATA,
         Edit::Replace(
             "[actions.melee_creep_attack]",
-            "[modifiers.surge]\nstats = { attack_damage = { param = \"surge\" } }\n\n[modifiers.vamp]\nstats = { spell_vamp = { param = \"vamp\" } }\n[modifiers.vamp.params]\nvamp = { base = 0, attack_damage = \"1\" }\n\n[actions.surge]\ntargeting = \"none\"\npassive_modifier = \"surge\"\n[actions.surge.params]\nsurge = { base = 0, spell_vamp = \"10\" }\n\n[actions.melee_creep_attack]",
+            "[modifiers.surge]\nstats = { attack_damage = { param = \"surge\" } }\n\n[modifiers.vamp]\nstats = { spell_vamp = { param = \"vamp\" } }\n[modifiers.vamp.params]\nvamp = { base = 0, attack_damage = \"1\" }\n\n[actions.surge]\ntargeting = \"none\"\npassive = { modifier = \"surge\" }\n[actions.surge.params]\nsurge = { base = 0, spell_vamp = \"10\" }\n\n[actions.melee_creep_attack]",
         ),
         MODE,
         |problem| stat_loop(problem, ["attack_damage", "spell_vamp"]),
@@ -581,5 +603,8 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
 
 #[test]
 fn every_flaw_of_an_action_or_a_loop_of_stats_fails_its_load_with_its_own_problem() {
-    fails_each(ACTION_FLAWS, |edits| load(&edited(edits.iter().copied())));
+    let base = moba::tree();
+    fails_each(ACTION_FLAWS, |edits| {
+        load(&edited(&base, edits.iter().copied()))
+    });
 }

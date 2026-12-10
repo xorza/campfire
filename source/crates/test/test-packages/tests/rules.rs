@@ -14,17 +14,21 @@ const MODE_DATA: &str = "modes/ruled/data/mode.toml";
 /// The ruled mode's list: the rules package's script alone.
 const LIST: &str = "scripts = [{ package = \"test-rules\", path = \"scripts/mode.rhai\" }]";
 
-/// The ruled mode, with each of `edits` made first.
-fn ruled(edits: &[(&str, Edit<'_>)]) -> Result<ModePackages, LoadError> {
+/// The ruled mode's tree, read from disk.
+fn ruled_tree() -> PackageTree {
     PackageTree::of(TestMode::Ruled)
-        .edit_all(edits.iter().copied())
-        .load()
+}
+
+/// The ruled mode of a copy of `base`, with each of `edits` made first.
+fn ruled(base: &PackageTree, edits: &[(&str, Edit<'_>)]) -> Result<ModePackages, LoadError> {
+    base.clone().edit_all(edits.iter().copied()).load()
 }
 
 #[test]
 fn a_mode_runs_its_rules_package_s_script_and_fails_on_one_it_does_not_hold() {
+    let base = ruled_tree();
     // The mode holds no script: the rules package's is the first a match compiles.
-    let packages = ruled(&[]).unwrap();
+    let packages = ruled(&base, &[]).unwrap();
     assert_eq!(packages.mode_scripts(), ModeScripts::one(ScriptId::nth(0)));
     let problem = |result: Result<ModePackages, LoadError>| {
         let error = result.unwrap_err();
@@ -32,33 +36,39 @@ fn a_mode_runs_its_rules_package_s_script_and_fails_on_one_it_does_not_hold() {
     };
     let named = |name| PackageRef::Name(PackageName::new(name).unwrap());
     // A package the mode does not depend on, or one that is no rules package, is none to run.
-    let (at, refused) = problem(ruled(&[(
-        MODE_DATA,
-        Edit::Replace("test-rules", "test-other"),
-    )]));
+    let (at, refused) = problem(ruled(
+        &base,
+        &[(MODE_DATA, Edit::Replace("test-rules", "test-other"))],
+    ));
     assert_eq!(at, named("test-ruled"));
     assert!(matches!(refused, LoadProblem::ScriptPackage(name) if name == "test-other"));
     // A path the rules package lacks fails that package's load with it.
-    let (at, refused) = problem(ruled(&[(
-        MODE_DATA,
-        Edit::Replace("scripts/mode.rhai", "scripts/rule.rhai"),
-    )]));
+    let (at, refused) = problem(ruled(
+        &base,
+        &[(
+            MODE_DATA,
+            Edit::Replace("scripts/mode.rhai", "scripts/rule.rhai"),
+        )],
+    ));
     assert_eq!(at, named("test-rules"));
     assert!(matches!(
         refused,
         LoadProblem::Script { path, problem: ScriptProblem::Missing } if path.as_str() == "scripts/rule.rhai"
     ));
     // A mode that runs its own script leaves the rules package's one no data names.
-    let (at, refused) = problem(ruled(&[
-        (
-            "modes/ruled/scripts/own.rhai",
-            Edit::Create("fn on_match_start(ctx) {}"),
-        ),
-        (
-            MODE_DATA,
-            Edit::Replace(LIST, "scripts = [\"scripts/own.rhai\"]"),
-        ),
-    ]));
+    let (at, refused) = problem(ruled(
+        &base,
+        &[
+            (
+                "modes/ruled/scripts/own.rhai",
+                Edit::Create("fn on_match_start(ctx) {}"),
+            ),
+            (
+                MODE_DATA,
+                Edit::Replace(LIST, "scripts = [\"scripts/own.rhai\"]"),
+            ),
+        ],
+    ));
     assert_eq!(at, named("test-rules"));
     assert!(matches!(
         refused,
@@ -113,7 +123,8 @@ fn a_mode_names_its_bots_each_a_script_of_a_rules_package_or_its_own() {
     // `army`, which its script reads.
     let army = think("fn on_bot_think(ctx) { let army = ctx.params.army; }");
     let named = bot(rules, "params = { army = 4 }\n");
-    let packages = ruled(&[army, (MODE_DATA, Edit::Append(&named))]).unwrap();
+    let base = ruled_tree();
+    let packages = ruled(&base, &[army, (MODE_DATA, Edit::Append(&named))]).unwrap();
     let raider = packages.bot(&DeclaredName::new("raider").unwrap()).unwrap();
     assert_eq!(raider.script, ScriptId::nth(0));
     assert_eq!(packages.mode_scripts(), ModeScripts::one(ScriptId::nth(1)));
@@ -127,13 +138,16 @@ fn a_mode_names_its_bots_each_a_script_of_a_rules_package_or_its_own() {
     );
     // A param the bot lacks, and a hook of the mode's, fail the script's load.
     let unknown = think("fn on_bot_think(ctx) { let navy = ctx.params.navy; }");
-    let refused = problem(ruled(&[unknown, (MODE_DATA, Edit::Append(&named))]));
+    let refused = problem(ruled(&base, &[unknown, (MODE_DATA, Edit::Append(&named))]));
     assert!(
         matches!(&refused, LoadProblem::Unknown { of: Param::NAMES, name, .. } if name == "navy"),
         "{refused:?}"
     );
     let mode_hook = think("fn on_match_start(ctx) {}");
-    let refused = problem(ruled(&[mode_hook, (MODE_DATA, Edit::Append(&named))]));
+    let refused = problem(ruled(
+        &base,
+        &[mode_hook, (MODE_DATA, Edit::Append(&named))],
+    ));
     assert!(
         matches!(&refused, LoadProblem::Script { problem: ScriptProblem::UnknownHook(name), .. } if name == "on_match_start"),
         "{refused:?}"
@@ -144,14 +158,14 @@ fn a_mode_names_its_bots_each_a_script_of_a_rules_package_or_its_own() {
         "{ package = \"test-other\", path = \"scripts/bot.rhai\" }",
         "",
     );
-    let refused = problem(ruled(&[(MODE_DATA, Edit::Append(&other))]));
+    let refused = problem(ruled(&base, &[(MODE_DATA, Edit::Append(&other))]));
     assert!(matches!(refused, LoadProblem::ScriptPackage(name) if name == "test-other"));
     let still = think("fn on_bot_think(ctx) {}");
     for named in [
         bot(rules, "").replace("think_ms = 250", "think_ms = 0"),
         bot(rules, "army = 4\n"),
     ] {
-        let refused = problem(ruled(&[still, (MODE_DATA, Edit::Append(&named))]));
+        let refused = problem(ruled(&base, &[still, (MODE_DATA, Edit::Append(&named))]));
         assert!(
             matches!(refused, LoadProblem::Content(_)),
             "{named}: {refused:?}"
@@ -170,74 +184,87 @@ fn a_mode_lists_scripts_in_order_and_only_its_own_ends_the_match() {
     // The rules package's script, marked the mode's own, then the mode's: the match compiles
     // the mode's first, as script 0, and the rules package's next.
     let own = (OWN, Edit::Create("fn on_match_start(ctx) {}"));
-    let listed = ruled(&[
-        own,
-        (
-            MODE_DATA,
-            Edit::Replace(
-                LIST,
-                "scripts = [{ package = \"test-rules\", path = \"scripts/mode.rhai\", mode = \
+    let base = ruled_tree();
+    let listed = ruled(
+        &base,
+        &[
+            own,
+            (
+                MODE_DATA,
+                Edit::Replace(
+                    LIST,
+                    "scripts = [{ package = \"test-rules\", path = \"scripts/mode.rhai\", mode = \
                  true }, \"scripts/own.rhai\"]",
+                ),
             ),
-        ),
-    ])
+        ],
+    )
     .unwrap();
     let scripts = ModeScripts::new([ScriptId::nth(1), ScriptId::nth(0)], ListPlace::FIRST);
     assert_eq!(listed.mode_scripts(), scripts);
     // Marked the other way, the rules package's script is a rules script, and its `ctx.win`
     // fails its package's load: only the mode's own script ends the match.
-    let (at, refused) = problem(ruled(&[
-        own,
-        (
-            MODE_DATA,
-            Edit::Replace(
-                LIST,
-                "scripts = [{ package = \"test-rules\", path = \"scripts/mode.rhai\" }, { path \
+    let (at, refused) = problem(ruled(
+        &base,
+        &[
+            own,
+            (
+                MODE_DATA,
+                Edit::Replace(
+                    LIST,
+                    "scripts = [{ package = \"test-rules\", path = \"scripts/mode.rhai\" }, { path \
                  = \"scripts/own.rhai\", mode = true }]",
+                ),
             ),
-        ),
-    ]));
+        ],
+    ));
     assert_eq!(at, named("test-rules"));
     assert!(
         matches!(&refused, LoadProblem::Script { path, problem: ScriptProblem::OwnScriptOnly(name) } if path.as_str() == "scripts/mode.rhai" && name == "win"),
         "{refused:?}"
     );
     // So does its read of the mode's state, of a field the mode declares.
-    let (_, refused) = problem(ruled(&[
-        own,
-        (
-            MODE_DATA,
-            Edit::Append("[state]\nphase = { type = \"int\" }\n"),
-        ),
-        (
-            "rules/scripts/mode.rhai",
-            Edit::Replace("ctx.win(ctx.teams[0]);", "let phase = ctx.state.phase;"),
-        ),
-        (
-            MODE_DATA,
-            Edit::Replace(
-                LIST,
-                "scripts = [{ package = \"test-rules\", path = \"scripts/mode.rhai\" }, { path \
-                 = \"scripts/own.rhai\", mode = true }]",
+    let (_, refused) = problem(ruled(
+        &base,
+        &[
+            own,
+            (
+                MODE_DATA,
+                Edit::Append("[state]\nphase = { type = \"int\" }\n"),
             ),
-        ),
-    ]));
+            (
+                "rules/scripts/mode.rhai",
+                Edit::Replace("ctx.win(ctx.teams[0]);", "let phase = ctx.state.phase;"),
+            ),
+            (
+                MODE_DATA,
+                Edit::Replace(
+                    LIST,
+                    "scripts = [{ package = \"test-rules\", path = \"scripts/mode.rhai\" }, { path \
+                 = \"scripts/own.rhai\", mode = true }]",
+                ),
+            ),
+        ],
+    ));
     assert!(
         matches!(&refused, LoadProblem::Script { problem: ScriptProblem::OwnScriptOnly(name), .. } if name == "state"),
         "{refused:?}"
     );
     // A rules package the list names that the mode does not depend on fails as the one script.
-    let (at, refused) = problem(ruled(&[
-        own,
-        (
-            MODE_DATA,
-            Edit::Replace(
-                LIST,
-                "scripts = [{ package = \"test-other\", path = \"scripts/mode.rhai\" }, { path \
+    let (at, refused) = problem(ruled(
+        &base,
+        &[
+            own,
+            (
+                MODE_DATA,
+                Edit::Replace(
+                    LIST,
+                    "scripts = [{ package = \"test-other\", path = \"scripts/mode.rhai\" }, { path \
                  = \"scripts/own.rhai\", mode = true }]",
+                ),
             ),
-        ),
-    ]));
+        ],
+    ));
     assert_eq!(at, named("test-ruled"));
     assert!(matches!(refused, LoadProblem::ScriptPackage(name) if name == "test-other"));
 }
@@ -281,10 +308,14 @@ fn a_rules_package_s_data_lies_under_the_mode_s_and_its_needs_refuse_a_mode_that
     // give, which the mode's value takes.
     let rules = "[state]\nround = { type = \"int\" }\nphase = { type = \"string\" }\n";
     let phase = "[state]\nphase = { type = \"int\", default = 2 }\n";
-    let packages = ruled(&[
-        (RULES_DATA, Edit::Create(rules)),
-        (MODE_DATA, Edit::Append(phase)),
-    ])
+    let base = ruled_tree();
+    let packages = ruled(
+        &base,
+        &[
+            (RULES_DATA, Edit::Create(rules)),
+            (MODE_DATA, Edit::Append(phase)),
+        ],
+    )
     .unwrap();
     let state = &packages.data().state;
     let initial = |name: &str| {
@@ -311,7 +342,7 @@ fn a_rules_package_s_data_lies_under_the_mode_s_and_its_needs_refuse_a_mode_that
         ("scripts", "scripts = [\"scripts/mode.rhai\"]\n"),
         ("units", "[units]\n"),
     ] {
-        let refused = problem(ruled(&[(RULES_DATA, Edit::Create(data))]));
+        let refused = problem(ruled(&base, &[(RULES_DATA, Edit::Create(data))]));
         assert!(
             matches!(&refused, LoadProblem::RulesKey(given) if given == key),
             "{refused:?}"
@@ -322,14 +353,14 @@ fn a_rules_package_s_data_lies_under_the_mode_s_and_its_needs_refuse_a_mode_that
     let needs = |needs: &'static str| (RULES_MANIFEST, Edit::Append(needs));
     let rules_name = PackageName::new("test-rules").unwrap();
     assert!(matches!(
-        problem(ruled(&[needs("capabilities = [\"combat\"]\n")])),
+        problem(ruled(&base, &[needs("capabilities = [\"combat\"]\n")])),
         LoadProblem::RulesCapability { package, capability: Capability::Combat } if package == rules_name
     ));
     assert!(matches!(
-        problem(ruled(&[needs("tick_hz = { min = 60, max = 60 }\n")])),
+        problem(ruled(&base, &[needs("tick_hz = { min = 60, max = 60 }\n")])),
         LoadProblem::RulesRate(package) if package == rules_name
     ));
-    assert!(ruled(&[needs("tick_hz = { min = 20, max = 30 }\n")]).is_ok());
+    assert!(ruled(&base, &[needs("tick_hz = { min = 20, max = 30 }\n")]).is_ok());
 }
 
 #[test]
@@ -381,11 +412,12 @@ fn a_victory_of_a_tag_no_type_holds_fails_the_load() {
 /// as the ruled mode is, that gives either fails its load with the section.
 #[test]
 fn a_victory_and_a_bounty_need_combat() {
+    let base = ruled_tree();
     for (key, section) in [
         ("victory", "[victory]\ncounts = \"hero\""),
         ("bounty", "[bounty]\nkiller = \"enemies:hero\""),
     ] {
-        let refused = ruled(&[(MODE_DATA, Edit::Append(section))]).unwrap_err();
+        let refused = ruled(&base, &[(MODE_DATA, Edit::Append(section))]).unwrap_err();
         assert!(
             matches!(
                 *refused.problem,

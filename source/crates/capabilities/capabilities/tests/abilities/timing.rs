@@ -1,13 +1,14 @@
 use std::collections::BTreeMap;
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroUsize};
 
+use campfire_abilities::internals::MANA;
 use campfire_abilities::*;
 use campfire_actions::internals::LooseDues;
 use campfire_actions::{
     ActionBook, ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, ActionTarget,
     Actions, ChannelData, ChannelPaysData, ChargeRule, ChargeUpData, ChargesData, CooldownHolder,
     InProgress, OrderPhase, PlayerCooldowns, ProgressDues, RangeField, SlotKind, SlotTimes,
-    SlotsMut, Targeting, TimedSlots, Toggle,
+    SlotsMut, StartedOrder, Targeting, TimedSlots, Toggle,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Order, Release};
@@ -17,20 +18,20 @@ use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
 use campfire_math::{Num, Rng, RngStream, Vec3};
 use campfire_navigation::{Navigation, Paths};
-use campfire_orders::{HeldOrder, OrdersDirective};
-use campfire_players::PlayersWorld;
+use campfire_orders::{HeldOrder, OrderDropCause, Orders, OrdersDirective, Resetting, UnitOrder};
+use campfire_players::{DroppedOrders, PlayersWorld};
 use campfire_progression::{Experience, TrackBook, TrackSet};
 use campfire_script::FailureKind;
 use campfire_script::internals::FailedCall;
-use campfire_script::{BudgetOf, CapabilityRefusal, ScriptBudgets, ScriptLimits};
+use campfire_script::{BudgetOf, CapabilityRefusal, ScriptBudgets, ScriptLimits, ScriptLimitsData};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, DueIndex, Position, SimComponent, SimRng, SimWorld, StableId};
-use campfire_stats::{ModifierData, Modifiers, Stats};
+use campfire_stats::{ModifierData, Modifiers, Pools, Stats};
 use campfire_units::internals::Spawn;
-use campfire_units::{GroundPoint, Life, Owner, UnitTypeCore, Units};
+use campfire_units::{GroundPoint, Life, MoveStep, Owner, UnitTypeCore, Units};
 use campfire_values::{
-    ActionStart, Block, FilterData, Number, PackageIndex, PackagePath, Rank, Ranked, ResourceId,
-    Scalar, Team, TrackId,
+    ActionStart, Block, FilterData, Number, PackageIndex, PackagePath, Param, Rank, Ranked,
+    ResourceId, Scalar, Team, TrackId,
 };
 
 use crate::abilities::{LASH_OUT, STRIKE, abilities_match, cost, int, lash_out};
@@ -398,6 +399,161 @@ fn on_interrupt(ctx, caster, target) {
 }
 
 #[test]
+fn a_channel_cut_by_an_order_and_the_one_it_ordered_cut_in_the_same_tick_both_interrupt() {
+    // Drain channels with no end and strikes its target for 7 as it is cut; Chant channels at
+    // once, damage cuts it, and it strikes its target for 3 as it is cut; Jab strikes its target
+    // for 5 as it resolves.
+    let channel = |script: &str, damage_interrupts| {
+        let targeting = || Targeting::Unit(FilterData::parse("enemies").unwrap());
+        ActionData {
+            keys: ActionKeys {
+                script: Some(PackagePath::parse(script).unwrap()),
+                range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
+                    Num::int(5),
+                )))),
+                channel: Some(ChannelData {
+                    duration_ms: None,
+                    tick_ms: Ranked::One(int(1000)),
+                    damage_interrupts,
+                    windup_spread: None,
+                    wind_down_ms: None,
+                    pays: None,
+                }),
+                ..ActionData::of(targeting(), CastData::default()).keys
+            },
+            ..ActionData::of(targeting(), CastData::default())
+        }
+    };
+    let mut game = abilities_match();
+    Abilities::load_stats(&mut game);
+    let cut = |amount: u8| {
+        format!(
+            "fn on_interrupt(ctx, caster, target) {{ ctx.damage(target, \"true\", {amount}); }}"
+        )
+    };
+    let drain = channel("drain.rhai", false);
+    let drain = Abilities::load(&mut game, "drain", &drain, &cut(7));
+    let chant = channel("chant.rhai", true);
+    let chant = Abilities::load(&mut game, "chant", &chant, &cut(3));
+    let jab = ActionData {
+        keys: ActionKeys {
+            script: Some(PackagePath::parse("jab.rhai").unwrap()),
+            ..channel("jab.rhai", false).keys
+        },
+        ..channel("jab.rhai", false)
+    };
+    let jab = ActionData {
+        keys: ActionKeys {
+            channel: None,
+            ..jab.keys
+        },
+        ..jab
+    };
+    let strike = "fn on_resolve(ctx, caster, target) { ctx.damage(target, \"true\", 5); }";
+    let jab = Abilities::load(&mut game, "jab", &jab, strike);
+
+    // The channeler, of the lower id, holds Drain and Chant; an enemy beside it holds Jab, and
+    // both channels aim at a third unit, the channeler's enemy.
+    let slot = |action| (action, SlotKind::new(0), Rank::new(1));
+    let slots = TimedSlots::new(ActionSlots::new([slot(drain), slot(chant)]));
+    let channeler = Spawn::named(&game, "caster", Vec3::ZERO)
+        .parts((Owner::new(PlayerSlot::new(0)), slots))
+        .place(&mut game);
+    let jabber = Spawn::named(&game, "caster", (1, 0, 0))
+        .team(Team::new(1))
+        .parts(Abilities::caster_parts(jab, 1))
+        .place(&mut game);
+    let struck = Spawn::named(&game, "combatant", (0, 0, 1))
+        .team(Team::new(1))
+        .place(&mut game);
+    assert!(channeler < jabber);
+    Abilities::cast(&mut game, channeler, ActionTarget::Unit(struck));
+    game.step();
+    assert_eq!(game.part::<ActionProgress>(channeler).channeling(), Some(0));
+
+    // In one tick the channeler is ordered Chant, which cuts Drain, and the jabber Jab at it.
+    // Chant resolves at once and channels; Drain's `on_interrupt` runs in that tick's step of
+    // the channels, and Jab's damage, in the tick's Resolve, cuts Chant, whose `on_interrupt`
+    // runs in the next tick's: neither cut is lost to the other.
+    for (unit, slot, target) in [(channeler, 1, struck), (jabber, 0, channeler)] {
+        ProgressDues::change_unit(&mut game, unit, |progress, dues| {
+            progress.order(slot, ActionTarget::Unit(target), dues);
+        });
+    }
+    let healths = |game: &Match| [channeler, struck].map(|unit| Stats::health(game, unit));
+    assert_eq!(healths(&game), [500, 500]);
+    game.step();
+    assert_eq!(healths(&game), [495, 493]);
+    assert_eq!(game.part::<ActionProgress>(channeler).in_progress(), None);
+    game.step();
+    assert_eq!(healths(&game), [495, 490]);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+}
+
+#[test]
+fn a_cast_keeps_the_rank_it_started_with_through_a_rank_learned_in_its_windup() {
+    // Surge winds up 300 ms, 9 ticks, costs 50 mana at rank 1 and 80 at rank 2, cools down 10 s
+    // and 6 s, and deals its rank's `damage`, 10 and 40. Cast at rank 1 in tick 0 by a caster of
+    // 60 mana, its slot learns rank 2 in the windup: it resolves in tick 9 as the rank 1 it
+    // started, paying 50, dealing 10 and ready 10 s, 300 ticks, later; where the slot's rank at
+    // the resolve would cost 80, past the caster's 60, and stop the cast unpaid.
+    let targeting = || Targeting::Unit(FilterData::parse("enemies").unwrap());
+    let ranked = |values: [i64; 2]| Ranked::PerRank(values.map(int).to_vec());
+    let surge = ActionData {
+        keys: ActionKeys {
+            script: Some(PackagePath::parse("surge.rhai").unwrap()),
+            range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
+                Num::int(5),
+            )))),
+            windup_ms: Some(Ranked::One(int(300))),
+            cooldown_ms: Some(ranked([10_000, 6000])),
+            cost: BTreeMap::from([(DeclaredName::new("mana").unwrap(), ranked([50, 80]))]),
+            params: BTreeMap::from([(
+                DeclaredName::new("damage").unwrap(),
+                Param::Ranked(Ranked::PerRank(vec![Scalar::Int(10), Scalar::Int(40)])),
+            )]),
+            ..ActionData::of(targeting(), CastData::default()).keys
+        },
+        ..ActionData::of(targeting(), CastData::default())
+    };
+    let mut game = abilities_match();
+    Abilities::load_stats(&mut game);
+    let script = Units::compile_hooked(&mut game, STRIKE).unwrap();
+    let surge = Actions::load(
+        &mut game,
+        PackageIndex::MODE,
+        "surge",
+        &surge,
+        Some(script),
+        2,
+    )
+    .unwrap();
+    let caster = Abilities::caster(&mut game, surge, 1);
+    game.part_mut::<Pools>(caster).take(MANA, Num::int(40));
+    let target = Spawn::named(&game, "combatant", (1, 0, 0))
+        .team(Team::new(1))
+        .place(&mut game);
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(target));
+    game.part_mut::<ActionSlots>(caster).learn(0);
+    let read = |game: &Match| {
+        let time = game.part::<SlotTimes>(caster).slot(0).unwrap();
+        (
+            Abilities::pool(game, caster),
+            Stats::health(game, target),
+            time.ready_at,
+        )
+    };
+    game.run_until(9);
+    assert_eq!(read(&game), (60, 500, Tick::ZERO));
+    game.step();
+    assert_eq!(read(&game), (10, 490, Tick::new(309)));
+    assert_eq!(game.part::<ActionProgress>(caster).in_progress(), None);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+    // Its next cast is of the rank its slot holds now, once it is ready and can pay.
+    assert_eq!(Abilities::slot(&game, caster).rank, Rank::new(2));
+}
+
+#[test]
 fn a_charged_cast_resolves_at_its_release_or_full_with_its_share_and_its_origin() {
     // Draw: charges up to 3000 ms, 90 ticks, for 10 mana at its release. It deals its target its
     // share times 90, and ten times how far the caster stands from where it started.
@@ -529,7 +685,12 @@ fn on_resolve(ctx, caster, target) {
             charge,
         };
         let target = ActionTarget::Unit(target);
-        progress.schedule(Tick::new(5), target, start, &mut loose.dues());
+        let started = StartedOrder {
+            resolves_at: Tick::new(5),
+            start,
+            rank: Rank::FIRST,
+        };
+        progress.schedule(target, started, &mut loose.dues());
         slots.check(&game, entity) && progress.check_against(&slots, &game)
     };
     let past = [Num::ONE + Num::EPSILON, Num::ZERO - Num::EPSILON];
@@ -538,7 +699,8 @@ fn on_resolve(ctx, caster, target) {
         [true; 2]
     );
     assert!(checked(plain, None));
-    assert!(!checked(draw, None) && !checked(plain, Some(Num::ZERO)));
+    assert!(!checked(draw, None));
+    assert!(!checked(plain, Some(Num::ZERO)));
     assert_eq!(past.map(|charge| checked(draw, Some(charge))), [false; 2]);
 }
 
@@ -612,8 +774,9 @@ fn on_resolve(ctx, caster, target) {
     let opener = game.resource::<SimRng>().opener();
     let sequence = |caster: StableId| opener.open(RngStream::new("script.draw"), caster);
     let damage = |mut rng: Rng| {
-        let tens = i64::try_from(rng.pick(9)).unwrap() + 1;
-        let ones = i64::try_from(rng.pick(9)).unwrap() + 1;
+        let digits = NonZeroUsize::new(9).unwrap();
+        let tens = i64::try_from(rng.pick(digits)).unwrap() + 1;
+        let ones = i64::try_from(rng.pick(digits)).unwrap() + 1;
         tens * 10 + ones
     };
     let expected = [first, second].map(|caster| 500 - damage(sequence(caster)));
@@ -633,10 +796,11 @@ fn a_cast_draws_from_its_casters_player_budget() {
     // does alone.
     let mut left = Vec::new();
     for spins in [true, false] {
-        let limits = ScriptLimits {
-            player: ScriptLimits::ROOMY.per_call.get(),
-            ..ScriptLimits::ROOMY
-        };
+        let limits = ScriptLimits::new(ScriptLimitsData {
+            player: ScriptLimits::ROOMY.per_call().get(),
+            ..ScriptLimits::ROOMY.into()
+        })
+        .unwrap();
         let declared = [Capability::Stats, Capability::Combat, Capability::Abilities];
         let mut game = Abilities::match_of(limits, &declared);
         let data = ActionData {
@@ -683,7 +847,7 @@ fn a_cast_draws_from_its_casters_player_budget() {
         let spent = if spins {
             0
         } else {
-            ScriptLimits::ROOMY.per_call.get()
+            ScriptLimits::ROOMY.per_call().get()
         };
         assert_eq!(
             budgets.get_mut(BudgetOf::Player(PlayerSlot::new(0))).left(),
@@ -692,7 +856,7 @@ fn a_cast_draws_from_its_casters_player_budget() {
         left.push(budgets.get_mut(BudgetOf::Player(PlayerSlot::new(1))).left());
     }
     assert_eq!(left[0], left[1]);
-    assert!(left[0] < ScriptLimits::ROOMY.per_call.get());
+    assert!(left[0] < ScriptLimits::ROOMY.per_call().get());
 }
 
 #[test]
@@ -849,7 +1013,100 @@ fn a_channel_with_no_end_pays_by_its_level_until_an_order_waits_out_its_wind_dow
 }
 
 #[test]
-fn a_cooldown_its_player_keeps_is_shared_by_its_units_alone_and_a_restore_keeps_it() {
+fn a_reset_held_through_a_wind_down_marks_its_unit_as_it_is_given() {
+    // A chant channels with no end, and an order that cuts it waits 100 ms, 3 ticks. Its unit,
+    // of stable id 0, thinks every 250 ms, 8 ticks, in ticks 0, 8 and so on, and resets when
+    // more than a meter from where it spawned, the origin.
+    let declared = [
+        Capability::Stats,
+        Capability::Combat,
+        Capability::Abilities,
+        Capability::Navigation,
+        Capability::Orders,
+    ];
+    let mut game = Abilities::match_of(ScriptLimits::ROOMY, &declared);
+    Navigation::load_paths(&mut game, Paths::default());
+    let cast = || ActionData::of(Targeting::None, CastData::default());
+    let chant = ActionData {
+        keys: ActionKeys {
+            channel: Some(ChannelData {
+                duration_ms: None,
+                tick_ms: Ranked::One(int(100)),
+                damage_interrupts: false,
+                windup_spread: None,
+                wind_down_ms: Some(Ranked::One(int(100))),
+                pays: None,
+            }),
+            ..cast().keys
+        },
+        ..cast()
+    };
+    let chant = Actions::load(&mut game, PackageIndex::MODE, "chant", &chant, None, 1).unwrap();
+    let ai = "fn on_think(ctx, unit) {
+        if unit.position.distance_to(unit.spawn_position) > unit.params.leash { ctx.order_reset(); }
+    }";
+    let leash = [("leash", Scalar::Decimal(Num::ONE))];
+    let chanter = Orders::ai_type(&mut game, &[], &leash, Some(ai));
+    Abilities::give_caster(&mut game, chanter, 100, 20);
+    Units::give_type(&mut game, chanter, MoveStep::new(Num::ONE).unwrap());
+    let unit = Spawn::of(chanter, Vec3::ZERO)
+        .parts(Abilities::caster_parts(chant, 1))
+        .place(&mut game);
+    assert_eq!(unit.get(), 0);
+    let entity = game.unit_entity(unit);
+    let mut life = game.entity_mut(entity);
+    life.get_mut::<Life>().unwrap().take(Num::int(60));
+    Abilities::cast(&mut game, unit, ActionTarget::None);
+    // After each tick: what is under way, the order it holds, whether it resets, where it
+    // stands, and its health.
+    let state = |game: &Match| {
+        (
+            game.part::<ActionProgress>(unit).in_progress(),
+            game.part::<HeldOrder>(unit).get(),
+            game.try_part::<Resetting>(unit).is_some(),
+            game.part::<Position>(unit).get().x,
+            Stats::health(game, unit),
+        )
+    };
+    let after = |game: &mut Match, tick: u64| game.run_until(tick + 1);
+    let x = Num::int;
+
+    // Put 5 m out before its think of tick 8, it orders its reset there, which cuts the chant:
+    // the unit winds down to tick 11 and holds the reset, and no reset is under way yet.
+    after(&mut game, 6);
+    *game.part_mut::<Position>(unit) = Position::from((5, 0, 0));
+    let wind_down = Some(InProgress::WindDown {
+        slot: 0,
+        until: Tick::new(11),
+    });
+    let held = Some(UnitOrder::Reset);
+    for tick in 8..11 {
+        after(&mut game, tick);
+        assert_eq!(state(&game), (wind_down, held, false, x(5), 440));
+    }
+    after(&mut game, 11);
+    assert_eq!(state(&game), (None, held, false, x(5), 440));
+    // Tick 12 gives the reset, as its wind-down ended: the unit resets from there, so the move
+    // its player orders in that tick finds no unit, and it walks home a meter a tick.
+    let away = GroundPoint {
+        x: Num::int(5),
+        z: Num::int(9),
+    };
+    let walk = Order::one(unit, OrdersDirective::Move { to: away });
+    game.step_orders(PlayerSlot::new(0), &[walk]);
+    assert_eq!(state(&game), (None, None, true, x(4), 440));
+    let dropped = game.resource::<DroppedOrders<OrderDropCause>>();
+    let drops: Vec<_> = dropped.iter().map(|drop| (drop.unit, drop.cause)).collect();
+    assert_eq!(drops, [(None, OrderDropCause::NoUnit)]);
+    // Home after tick 16, its reset ends as tick 17 thinks, its pools full.
+    after(&mut game, 16);
+    assert_eq!(state(&game), (None, None, true, x(0), 440));
+    after(&mut game, 17);
+    assert_eq!(state(&game), (None, None, false, x(0), 500));
+}
+
+#[test]
+fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_and_a_toggle() {
     // Power: a cooldown of 1000 ms, 30 ticks, its player's, at 10 mana a cast. Player 0's two
     // casters share it, and player 1's caster has its own: in tick 0 the first of player 0 casts,
     // in tick 1 its second may not and player 1's may, and in tick 30 player 0's second may.
@@ -874,6 +1131,28 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_alone_and_a_restore_keeps_
         &power,
         "fn on_resolve(ctx, caster, target) {}",
     );
+    // Trim takes 500 ms, 15 ticks, off its caster's Power; Aura is a toggle at no cost, its
+    // cooldown of 1000 ms its player's too.
+    let plain = ActionData {
+        keys: ActionKeys {
+            script: Some(PackagePath::parse("cast.rhai").unwrap()),
+            ..ActionData::of(Targeting::None, CastData::default()).keys
+        },
+        ..ActionData::of(Targeting::None, CastData::default())
+    };
+    let trim = r#"fn on_resolve(ctx, caster, target) { ctx.cut_cooldown(caster, "power", 500); }"#;
+    let trim = Abilities::load(&mut game, "trim", &plain, trim);
+    let aura = ActionData {
+        keys: ActionKeys {
+            toggle: Some(Toggle::CostPerSecond(BTreeMap::new())),
+            cooldown_ms: Some(Ranked::One(int(1000))),
+            cooldown_holder: CooldownHolder::Player,
+            ..plain.clone().keys
+        },
+        ..plain
+    };
+    let idle = "fn on_resolve(ctx, caster, target) {}";
+    let aura = Abilities::load(&mut game, "aura", &aura, idle);
     for player_slot in [0, 1] {
         let player = game.player_entity(PlayerSlot::new(player_slot)).unwrap();
         game.entity_mut(player).insert(PlayerCooldowns::default());
@@ -882,7 +1161,9 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_alone_and_a_restore_keeps_
         Spawn::named(game, "caster", (x, 0, 0))
             .parts((
                 Owner::new(PlayerSlot::new(player_slot)),
-                TimedSlots::new(ActionSlots::new([(power, SlotKind::new(0), Rank::new(1))])),
+                TimedSlots::new(ActionSlots::new(
+                    [power, trim, aura].map(|action| (action, SlotKind::new(0), Rank::new(1))),
+                )),
             ))
             .place(game)
     };
@@ -913,4 +1194,39 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_alone_and_a_restore_keeps_
     game.entity_mut(player).insert(PlayerCooldowns::default());
     game.restore_in_place(&snapshot).unwrap();
     assert_eq!(held(&game), kept);
+    // Tick 31: the first's Trim cuts 15 ticks off the 29 left of the player's Power, which the
+    // second's cast started, to tick 45: in tick 44 the first may not cast it, in tick 45 it does.
+    let order = |game: &mut Match, unit, slot| {
+        ProgressDues::change_unit(game, unit, |progress, dues| {
+            progress.order(slot, ActionTarget::None, dues);
+        });
+        game.step();
+    };
+    assert_eq!(game.now(), Tick::new(31));
+    order(&mut game, first, 1);
+    assert_eq!(held(&game).ready_at(power), Tick::new(45));
+    game.run_until(44);
+    Abilities::cast(&mut game, first, ActionTarget::None);
+    assert_eq!(mana(&game), [90, 90, 90]);
+    Abilities::cast(&mut game, first, ActionTarget::None);
+    assert_eq!(mana(&game), [80, 90, 90]);
+    assert_eq!(held(&game).ready_at(power), Tick::new(75));
+    // Tick 46: the first turns Aura on, which cools down to tick 76 for its player. Turned off
+    // in tick 76, it cools down again, to tick 106, for the player too: the second may not turn
+    // it on in tick 77, and does in tick 106, to pay from a second on.
+    let aura_on = |game: &Match, unit| game.part::<SlotTimes>(unit).slot(2).unwrap().toggle;
+    order(&mut game, first, 2);
+    assert_eq!(aura_on(&game, first), Some(Tick::new(76)));
+    assert_eq!(held(&game).ready_at(aura), Tick::new(76));
+    game.run_until(76);
+    order(&mut game, first, 2);
+    assert_eq!(aura_on(&game, first), None);
+    assert_eq!(held(&game).ready_at(aura), Tick::new(106));
+    order(&mut game, second, 2);
+    assert_eq!(aura_on(&game, second), None);
+    game.run_until(106);
+    order(&mut game, second, 2);
+    assert_eq!(aura_on(&game, second), Some(Tick::new(136)));
+    assert_eq!(held(&game).ready_at(aura), Tick::new(136));
+    assert_eq!(Abilities::failed_calls(&mut game), []);
 }

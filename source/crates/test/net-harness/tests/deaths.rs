@@ -11,7 +11,8 @@ use campfire_harness::MatchUnits;
 use campfire_math::Num;
 use campfire_navigation::Progress;
 use campfire_net_emulator::LinkModel;
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
+use campfire_net_harness::{InProcessMatch, InProcessSetup};
+use campfire_net_stepper::AppId;
 use campfire_sim::{SimTick, SimWorld, StableId, Unpredicted};
 use campfire_units::{Dead, Life, Owner};
 use campfire_values::Team;
@@ -70,8 +71,8 @@ fn a_death_reaches_the_client_through_the_servers_longest_frame() {
     local.stall_server(9);
     let ran = local.server().world().resource::<SimTick>().start().get() - before.get();
     assert_eq!(ran, SimTick::FRAME_MOST.get());
-    assert!(local.unit(End::Server, id).contains::<Dead>());
-    let decay = local.unit(End::Server, id).get::<Decay>().copied();
+    assert!(local.unit(AppId::Server, id).contains::<Dead>());
+    let decay = local.unit(AppId::Server, id).get::<Decay>().copied();
     assert_eq!(
         decay.map(|decay| decay.at),
         Some(before.after(SimTick::FRAME_MOST))
@@ -81,7 +82,7 @@ fn a_death_reaches_the_client_through_the_servers_longest_frame() {
     // Its decay reaches the client with its death, so the client tells its end from its leaving
     // the client's sight (04-capabilities/combat.md, A death's decay reaches its clients).
     assert_eq!(
-        local.unit(End::Client(0), id).get::<Decay>().copied(),
+        local.unit(AppId::Client(0), id).get::<Decay>().copied(),
         decay
     );
     // It goes at the end of the 9th tick after its death, on the server and then on the client.

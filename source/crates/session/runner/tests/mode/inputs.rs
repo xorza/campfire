@@ -103,12 +103,12 @@ fn player_inputs_choose_heroes_and_spells_and_a_failed_call_changes_nothing() {
     assert_eq!(next.get(), 7);
     // The heroes, 5 and 6, at their teams' spawns under their players' control: player 0's
     // with its own ability unlearned, then its spell learned.
-    let heroes: Vec<_> = Mode::placed_units(&game)[5..].to_vec();
+    let heroes: Vec<_> = Mode::spawned_units(&game)[5..].to_vec();
     assert_eq!(
         heroes,
         [
-            (5, Vec3::from((0, 0, -5)), 0, None),
-            (6, Vec3::from((0, 0, 5)), 1, None)
+            spawned(5, Vec3::from((0, 0, -5)), 0, None),
+            spawned(6, Vec3::from((0, 0, 5)), 1, None)
         ]
     );
     let hero = Mode::entity_by_id(&game, 5);
@@ -433,7 +433,7 @@ fn a_players_avatar_is_the_unit_it_owns_of_an_avatar_type() {
     // Player 0 picks hero X, of an avatar's type, and owns a grunt besides; player 1 owns only a
     // grunt, and player 2 nothing. A second hero of player 0 of a higher id is not its avatar.
     let mut game = mode_match(SCRIPT, ScriptLimits::ROOMY);
-    let hero = Mode::pick(&mut game, 0, "hero-x");
+    let hero = Mode::pick(&mut game, 0, "hero", "hero-x");
     let grunt = *game.get::<UnitType>(Mode::entity_by_id(&game, 1)).unwrap();
     let hero_type = *game.get::<UnitType>(hero).unwrap();
     let position = Vec3::ZERO;
@@ -540,10 +540,7 @@ fn take_input(ctx, player, name, value) {
     let player_slots: String = (0..players)
         .map(|at| if at == 1 { 'o' } else { 'h' })
         .collect();
-    assert_eq!(
-        Mode::field(&game, "kind"),
-        StateValue::Text(player_slots.into())
-    );
+    assert_eq!(Mode::field(&game, "kind"), StateValue::Text(player_slots));
     let grunt = |game: &mut Match, slot| {
         let owner = Owner::new(PlayerSlot::new(slot));
         Spawn::named(game, "grunt", Vec3::ZERO)

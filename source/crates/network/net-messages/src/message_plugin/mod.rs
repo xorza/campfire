@@ -1,24 +1,20 @@
-use std::sync::Arc;
-
 use bevy_app::App;
 use bevy_app::Last;
 use bevy_app::Plugin;
-use bevy_app::PostUpdate;
 use bevy_app::PreUpdate;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::prelude::Add;
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::On;
 use bevy_ecs::prelude::Res;
-use bevy_ecs::query::Has;
 use bevy_ecs::query::With;
+use bevy_ecs::query::{Has, QueryBuilder, QueryData, QueryFilter};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::ParamBuilder;
 use bevy_ecs::system::Query;
 use bevy_ecs::system::QueryParamBuilder;
 use bevy_ecs::system::SystemParamBuilder;
 use bevy_ecs::world::FilteredEntityMut;
-use bevy_ecs::world::World;
 use bytes::Bytes;
 use campfire_net_bytes::Reader;
 use campfire_net_bytes::ToBytes;
@@ -38,26 +34,24 @@ use campfire_net_core::NetTick;
 use campfire_net_core::PeerId;
 use campfire_net_link::Unlink;
 use campfire_net_payload::UnlinkReason;
-use campfire_net_transport::ChannelRegistry;
 use campfire_net_transport::ProtocolHashes;
 use campfire_net_transport::Transport;
 use campfire_net_transport::TransportSystems;
 use tracing::debug;
 use tracing::trace;
 
-use crate::link_messages::LinkMessages;
+use crate::link_entities::LinkEntities;
 use crate::message_error::MessageError;
 use crate::message_receive_cx::MessageReceiveCx;
 use crate::message_receive_cx::ReceivedMessageHeader;
-use crate::message_registry::MessageModeFns;
+use crate::message_registry::MessageDelivery;
 use crate::message_registry::MessageRegistry;
 use crate::message_systems::MessageSystems;
 use crate::receive_map_view::ReceiveMapView;
 use crate::replicon_map_param::RepliconMapParam;
-use crate::send_map_view::SendMapView;
-use crate::send_queue::SendLink;
 
-/// Receives and sends each link's registered messages and events over its transport.
+/// Receives each link's registered messages and events over its transport; a send is a call of
+/// `MessageSender`, which stages it in the link's transport at once.
 #[derive(Debug)]
 pub struct MessagePlugin;
 
@@ -66,14 +60,12 @@ impl Plugin for MessagePlugin {
         app.init_resource::<MessageRegistry>();
         app.init_resource::<ProtocolHashes>();
         app.add_observer(Self::handle_disconnection);
-
-        app.register_required_components::<Client, LinkMessages>();
-
-        app.register_required_components::<ClientOf, LinkMessages>();
+        app.register_required_components::<Client, LinkEntities>();
+        app.register_required_components::<ClientOf, LinkEntities>();
     }
 
-    // NOTE: this should only be called once all messages are registered, because we use the list of
-    // registered messages to provide the dynamic access
+    // Once every message is registered, as the registered receivers are what the two systems
+    // may reach of a link.
     fn finish(&self, app: &mut App) {
         let mut registry = app
             .world_mut()
@@ -86,13 +78,7 @@ impl Plugin for MessagePlugin {
             .add(MessageRegistry::NAME, hash);
 
         let receive = (
-            QueryParamBuilder::new(|builder| {
-                builder.optional(|b| {
-                    for &component_id in registry.receive_component_ids().iter() {
-                        b.mut_id(component_id);
-                    }
-                });
-            }),
+            Self::receivers(&registry),
             ParamBuilder,
             ParamBuilder,
             // RepliconMapParam: replicon's shared map, and the server's entity check
@@ -101,48 +87,16 @@ impl Plugin for MessagePlugin {
             .build_state(app.world_mut())
             .build_system(Self::receive)
             .with_name("MessagePlugin::receive");
-
-        let clear = (
-            QueryParamBuilder::new(|builder| {
-                builder.optional(|b| {
-                    for &component_id in registry.receive_component_ids().iter() {
-                        b.mut_id(component_id);
-                    }
-                });
-            }),
-            ParamBuilder,
-        )
+        let clear = (Self::receivers(&registry), ParamBuilder)
             .build_state(app.world_mut())
             .build_system(Self::clear)
             .with_name("MessagePlugin::clear");
-
-        let send = (
-            QueryParamBuilder::new(|builder| {
-                builder.optional(|b| {
-                    registry.messages().for_each(|message| {
-                        b.mut_id(message.send().component_id);
-                    });
-                });
-            }),
-            ParamBuilder,
-            ParamBuilder,
-            // RepliconMapParam: replicon's shared map, and the server's entity check
-            ParamBuilder,
-        )
-            .build_state(app.world_mut())
-            .build_system(Self::send)
-            .with_name("MessagePlugin::send");
 
         app.configure_sets(
             PreUpdate,
             MessageSystems::Receive.after(TransportSystems::Receive),
         );
-        app.configure_sets(
-            PostUpdate,
-            MessageSystems::Send.before(TransportSystems::Send),
-        );
         app.add_systems(PreUpdate, receive.in_set(MessageSystems::Receive));
-        app.add_systems(PostUpdate, send.in_set(MessageSystems::Send));
         app.add_systems(Last, clear.in_set(MessageSystems::Clear));
 
         app.world_mut().insert_resource(registry);
@@ -150,16 +104,16 @@ impl Plugin for MessagePlugin {
 }
 
 /// The link a pass of [`MessagePlugin::receive`] reads, and what every message on it shares.
-struct ReceiveLink<'a> {
+struct ReceiveLink<'a, 'q> {
     entity: Entity,
     peer: PeerId,
     /// The direction every message on this link travels: toward a client or toward a server.
     arriving: LinkDirection,
     registry: &'a MessageRegistry,
-    entity_map: &'a ReceiveMapView<'a>,
+    entity_map: &'a ReceiveMapView<'a, 'q, 'q>,
 }
 
-impl core::fmt::Debug for ReceiveLink<'_> {
+impl core::fmt::Debug for ReceiveLink<'_, '_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ReceiveLink")
             .field("entity", &self.entity)
@@ -180,34 +134,36 @@ struct ArrivedMessage {
 }
 
 impl MessagePlugin {
-    /// Resets receive state when a connection ends.
-    ///
-    /// Typed message receivers are recreated lazily, so removing them discards the payloads of
-    /// the previous connection.
+    /// The builder of a query of links that may reach the receiver of each registered message,
+    /// which a link holds or not by its side.
+    fn receivers<D: QueryData, F: QueryFilter>(
+        registry: &MessageRegistry,
+    ) -> QueryParamBuilder<Box<dyn FnOnce(&mut QueryBuilder<'_, D, F>)>> {
+        let receivers: Vec<_> = registry.receivers().collect();
+        QueryParamBuilder::new_box(move |builder| {
+            builder.optional(|link| {
+                for &receiver in &receivers {
+                    link.mut_id(receiver);
+                }
+            });
+        })
+    }
+
+    /// Forgets the pairs of a link whose connection ended, which its next names again; what its
+    /// receivers hold goes as the frame ends, as every frame's does.
     fn handle_disconnection(
         trigger: On<'_, '_, Add<Disconnected>>,
-        registry: Option<Res<'_, MessageRegistry>>,
-        mut commands: Commands<'_, '_>,
+        mut links: Query<'_, '_, &mut LinkEntities>,
     ) {
-        let Some(registry) = registry else {
-            return;
-        };
-        let receive_component_ids = Arc::clone(registry.receive_component_ids());
-        let entity = trigger.entity;
-        commands.queue(move |world: &mut World| {
-            let Ok(mut entity_mut) = world.get_entity_mut(entity) else {
-                return;
-            };
-            if let Some(mut link_messages) = entity_mut.get_mut::<LinkMessages>() {
-                link_messages.entity_mapper.clear();
-            }
-            entity_mut.remove_by_ids(&receive_component_ids);
-        });
+        if let Ok(mut entities) = links.get_mut(trigger.entity) {
+            entities.clear();
+        }
     }
+
     /// Delivers one message; an `Err` is the peer's protocol violation: bytes that do not
     /// decode, an unknown message, or a message against its registered direction.
     fn receive_message_bytes(
-        link: &ReceiveLink<'_>,
+        link: &ReceiveLink<'_, '_>,
         commands: &mut Commands<'_, '_>,
         receivers: &mut FilteredEntityMut<'_, '_>,
         message: ArrivedMessage,
@@ -226,10 +182,6 @@ impl MessagePlugin {
             tick,
             message_id,
         } = message;
-        trace!(
-            "Received message (id:{message_id:?}) from peer {:?} on channel {channel_type_id:?}. {entity:?}",
-            peer
-        );
         let mut reader = Reader::from(bytes);
         let net_id = NetId::from_bytes(&mut reader)?;
         let registered = registry
@@ -242,7 +194,7 @@ impl MessagePlugin {
             message_name = registry.name(net_id),
             message_net_id = net_id.get(),
             channel = channel_name,
-            remote_tick = tick.0,
+            remote_tick = tick.get(),
             message_id = ?message_id,
             remote_peer = ?peer,
             "received message bytes"
@@ -261,12 +213,12 @@ impl MessagePlugin {
                 message_id,
             },
             channel_name,
-            serialize_fns: &registered.serialize_fns,
+            codec: &registered.codec,
             entity_map,
         };
-        match &registered.mode {
-            MessageModeFns::Message { receive, .. } => (receive.receive_message_fn)(receivers, cx),
-            MessageModeFns::Event { receive, .. } => (receive.receive_event_fn)(cx),
+        match registered.delivery {
+            MessageDelivery::Buffered { receive, .. } => receive(receivers, cx),
+            MessageDelivery::Triggered { receive } => receive(cx),
         }
     }
 
@@ -279,7 +231,7 @@ impl MessagePlugin {
             '_,
             (
                 Entity,
-                &LinkMessages,
+                &LinkEntities,
                 &mut Transport,
                 &RemoteId,
                 Has<Client>,
@@ -294,10 +246,9 @@ impl MessagePlugin {
     ) {
         let replicon = &replicon;
         links.iter_mut().for_each(
-            |(entity, link_messages, mut transport, peer, is_client, mut receivers)| {
-                let map = &link_messages.entity_mapper;
+            |(entity, entities, mut transport, peer, is_client, mut receivers)| {
                 let view = if is_client {
-                    replicon.receive_view(map.remote_to_local())
+                    replicon.receive_view(entities.receiving())
                 } else {
                     replicon.checked_view(entity)
                 };
@@ -316,7 +267,7 @@ impl MessagePlugin {
                 // (11-net-stack/transport.md, A channel has one reader).
                 let read =
                     |receiver: &&mut ChannelReceiver| receiver.reader() == ChannelReader::Messages;
-                for channel_receiver in transport.channel_receivers_mut().filter(read) {
+                for channel_receiver in transport.receivers_mut().filter(read) {
                     let channel_type_id = channel_receiver.channel_type_id();
                     let channel_name = channel_receiver.name();
                     while let Some(ChannelMessage {
@@ -352,121 +303,18 @@ impl MessagePlugin {
         );
     }
 
-    /// Clears each link's message receivers, so no message outlives the frame it came in.
+    /// Clears each link's message receivers, so no message outlives the frame it came in, nor
+    /// the connection it came by.
     pub(crate) fn clear(
-        mut links: Query<
-            '_,
-            '_,
-            (
-                &LinkMessages,
-                // The link's receivers of every registered message.
-                FilteredEntityMut<'_, '_>,
-            ),
-            With<Connected>,
-        >,
+        // The link's receivers of every registered message.
+        mut links: Query<'_, '_, FilteredEntityMut<'_, '_>, With<LinkEntities>>,
         registry: Res<'_, MessageRegistry>,
     ) {
-        for (link_messages, mut receivers) in &mut links {
-            for &net_id in &link_messages.receivers {
-                let receive = registry
-                    .message(net_id)
-                    .receive_message()
-                    .expect("only a message has a receiver");
-                (receive.message_clear_fn)(&mut receivers);
-            }
-        }
-    }
-    /// Take the queued messages and events of each link's senders, serialize them, and buffer
-    /// them in its [`Transport`].
-    ///
-    /// A link that is not connected when the frame sends, before it connects or after it
-    /// disconnects, sends nothing: its queues are dropped, so that they do not outlive a packet
-    /// session or grow while there is none.
-    pub(crate) fn send(
-        mut links: Query<
-            '_,
-            '_,
-            (
-                Entity,
-                &mut Transport,
-                &mut LinkMessages,
-                Has<Client>,
-                Has<Connected>,
-                // The link's senders of every registered message.
-                FilteredEntityMut<'_, '_>,
-            ),
-        >,
-        registry: Res<'_, MessageRegistry>,
-        channels: Res<'_, ChannelRegistry>,
-        replicon: RepliconMapParam<'_, '_>,
-    ) {
-        let replicon = &replicon;
-        let registry = &registry;
-        let channels = &channels;
-        links.iter_mut().for_each(
-            |(entity, mut transport, mut link_messages, is_client, connected, mut endpoints)| {
-                if !connected {
-                    Self::discard_unsent(&mut endpoints, entity, &link_messages, registry);
-                    return;
+        for mut receivers in &mut links {
+            for message in registry.messages() {
+                if let MessageDelivery::Buffered { clear, .. } = message.delivery {
+                    clear(&mut receivers);
                 }
-                let LinkMessages {
-                    senders,
-                    writer,
-                    entity_mapper,
-                    ..
-                } = &mut *link_messages;
-                let view = if is_client {
-                    replicon.send_view(entity_mapper.local_to_remote())
-                } else {
-                    SendMapView::AsIs
-                };
-                let direction = if is_client {
-                    LinkDirection::ClientToServer
-                } else {
-                    LinkDirection::ServerToClient
-                };
-
-                for &net_id in senders.iter() {
-                    let registered = registry.message(net_id);
-                    let fns = registered.send();
-                    if !registered.travels(direction) {
-                        let dropped = (fns.discard_fn)(&mut endpoints);
-                        // A send against the registered direction misuses the public API.
-                        assert_eq!(
-                            dropped, 0,
-                            "a message is sent {direction:?}, against its registered direction"
-                        );
-                        continue;
-                    }
-                    let mut link = SendLink {
-                        writer,
-                        entity_map: &view,
-                        channels,
-                        transport: &mut transport,
-                    };
-                    (fns.send_fn)(&mut endpoints, net_id, &registered.serialize_fns, &mut link);
-                }
-            },
-        );
-    }
-
-    /// Drops every queue of `entity`'s senders, which `endpoints` holds.
-    fn discard_unsent(
-        endpoints: &mut FilteredEntityMut<'_, '_>,
-        entity: Entity,
-        link_messages: &LinkMessages,
-        registry: &MessageRegistry,
-    ) {
-        for &net_id in &link_messages.senders {
-            let fns = registry.message(net_id).send();
-            let dropped = (fns.discard_fn)(endpoints);
-            if dropped > 0 {
-                trace!(
-                    ?entity,
-                    ?net_id,
-                    dropped,
-                    "dropped messages queued while not connected"
-                );
             }
         }
     }

@@ -25,6 +25,7 @@ pub use crate::archetype_watch::ArchetypeWatch;
 pub use crate::error::ProbeWriteError;
 pub use crate::fixed_session::FixedSession;
 pub use crate::fixed_session::fixed_match::{CheckedMatch, FixedMatch};
+pub use crate::golden::Golden;
 pub use crate::hash_trail::{Difference, HashTrail};
 pub use crate::hero_walk::HeroWalk;
 pub use crate::match_record::MatchRecord;

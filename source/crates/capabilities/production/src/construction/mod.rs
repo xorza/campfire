@@ -3,7 +3,9 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Added, QueryState, Without};
 use bevy_ecs::system::{Commands, Local, ParamSet, Query, Res, ResMut, SystemState};
 use bevy_ecs::world::{EntityMut, World};
-use campfire_actions::{ActionBook, ActionKind, ActionSlots, Payer, SlotCommit, SlotTimes};
+use campfire_actions::{
+    ActionBook, ActionKind, ActionSlots, Cooldowns, Payer, SlotCommit, SlotTimes,
+};
 use campfire_common::Tick;
 use campfire_declarations::{ById, RoleForm};
 use campfire_geometry::Placed;
@@ -18,7 +20,7 @@ use campfire_units::{
     Body, BuildTarget, Dead, GridBuild, Life, MapBook, Owner, SpawnAt, Spawner, StatusTags,
     Unfinished, Walk,
 };
-use campfire_values::{Team, UnitTags, UnitType};
+use campfire_values::{Allegiance, Team, UnitTags, UnitType};
 use campfire_vision::TeamSight;
 
 use crate::Production;
@@ -35,7 +37,7 @@ use crate::power_book::PowerBook;
 use crate::producer_spec::ProducerSpec;
 use crate::site::{Site, SiteProgress, SiteStart};
 use crate::spawn_spec::SpawnSpec;
-use crate::trains::Trains;
+use crate::train_exit::TrainExit;
 
 pub(crate) mod build_view;
 pub(crate) mod building_at;
@@ -58,7 +60,7 @@ impl Construction {
         let spawns = world.get_resource::<ById<UnitType, SpawnSpec>>();
         let keeps = spawns.is_some_and(|spawns| spawns.get(unit_type).is_some());
         if frees {
-            Trains::free_units(world, entity);
+            TrainExit::free_units(world, entity);
         }
         if keeps {
             KeptSpawns::send(world, entity);
@@ -69,9 +71,11 @@ impl Construction {
     /// sends its free units and its kept spawns at once, as a site does as it completes, and a
     /// restore, which spawns nothing through the spawner, sends none again
     /// (04-capabilities/production.md, A building that spawns whole frees its units).
-    pub(crate) fn spawned(world: &mut World, entity: Entity) {
-        if !world.entity(entity).contains::<Site>() {
-            Self::send(world, entity);
+    pub(crate) fn spawned(world: &mut World, entities: &[Entity]) {
+        for &entity in entities {
+            if !world.entity(entity).contains::<Site>() {
+                Self::send(world, entity);
+            }
         }
     }
 
@@ -234,17 +238,14 @@ impl Construction {
         let mut times = world
             .get_mut::<SlotTimes>(entity)
             .expect("a builder has slot times");
-        times.commit(
-            SlotCommit {
-                slot: order.slot,
-                now,
-                ready_at: now.after(start.cooldown),
-                charges: start.charges,
-                toggle: None,
-                player: None,
-            },
-            None,
-        );
+        Cooldowns::of(&mut times, None).commit(SlotCommit {
+            slot: order.slot,
+            now,
+            ready_at: now.after(start.cooldown),
+            charges: start.charges,
+            toggle: None,
+            player: None,
+        });
         // The site is the server's, which a client predicts no spawn of: the order ends, so the
         // build starts once, and the server's, turned to the site, comes back by replication.
         if F::PREDICTS {
@@ -255,9 +256,11 @@ impl Construction {
         let at = SpawnAt {
             id,
             unit_type: start.unit_type,
-            team,
+            side: Allegiance {
+                team,
+                owner: owner.map(Owner::player_slot),
+            },
             position: start.position,
-            owner: owner.map(Owner::player_slot),
             angle: start.angle,
             variation: None,
         };

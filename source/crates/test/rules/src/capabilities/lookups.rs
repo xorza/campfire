@@ -15,7 +15,7 @@ const BOTS: &str = "crates/session/bots";
 /// arguments or none, as each lookup of an id by its name is spelled, a table's `named` the most. Each runs in a script call, which resolves the names it is
 /// given once, as its arguments' types take them, in the load, which resolves the packages' names
 /// once, or as a bot starts. The test fails when a lookup appears and when one listed here is gone.
-const LOOKUPS: [(&str, &str); 110] = [
+const LOOKUPS: [(&str, &str); 109] = [
     // The load, each module's books by their builders.
     ("actions/action_load.rs", "named"),
     ("actions/action_names.rs", "named"),
@@ -35,14 +35,13 @@ const LOOKUPS: [(&str, &str); 110] = [
     ("areas/area_spec.rs", "named"),
     ("areas/land_effect_data.rs", "named"),
     ("books/load_names.rs", "named"),
-    ("combat/armor.rs", "named"),
+    ("combat/armor_book.rs", "named"),
     ("combat/barrels/mod.rs", "named"),
     ("combat/combat_books.rs", "named"),
     ("combat/damage_effect_data.rs", "named"),
     ("combat/mode_combat_data.rs", "named"),
     ("combat/second_life.rs", "named"),
     ("combat/turret/mod.rs", "named"),
-    ("combat/type_armor.rs", "named"),
     ("combat/weapon_names.rs", "named"),
     ("declarations/book_cx/mod.rs", "named"),
     ("interaction/enter_spec.rs", "named"),
@@ -66,14 +65,17 @@ const LOOKUPS: [(&str, &str); 110] = [
     ("production/build_book.rs", "type_named"),
     ("production/requirement_book.rs", "named"),
     ("production/requirement_book.rs", "type_named"),
+    ("production/queued_spec.rs", "type_named"),
     ("production/research_spec.rs", "named"),
-    ("production/train_spec.rs", "type_named"),
     ("progression/experience_book.rs", "named"),
     ("progression/perk_book/mod.rs", "named"),
     ("progression/track_modifier_book.rs", "named"),
-    ("progression/type_tracks.rs", "named"),
+    ("progression/tracks/type_tracks.rs", "named"),
     ("progression/xp_effect_data.rs", "named"),
-    ("script/scripts/script_facts.rs", "hook_named"),
+    (
+        "script/scripts/script_facts/function_scopes.rs",
+        "hook_named",
+    ),
     ("stats/action_params.rs", "named"),
     ("stats/modifier_book.rs", "named"),
     ("stats/modifier_effect_data.rs", "named"),
@@ -86,10 +88,10 @@ const LOOKUPS: [(&str, &str); 110] = [
     ("stats/type_passive.rs", "named"),
     ("stats/type_pools.rs", "named"),
     ("stats/type_upgrades.rs", "named"),
-    ("units/collision_data.rs", "named"),
-    ("units/declared_tags.rs", "named"),
-    ("units/pool_id.rs", "named"),
-    ("units/unit_types.rs", "named"),
+    ("units/bodies/collision_data.rs", "named"),
+    ("units/contracts/pool_id.rs", "named"),
+    ("units/types/declared_tags.rs", "named"),
+    ("units/types/unit_types.rs", "named"),
     ("units/units_rules.rs", "named"),
     ("values/stat.rs", "named"),
     // The load of a sortie's stranded loss, its damage kind by name.
@@ -133,7 +135,7 @@ const LOOKUPS: [(&str, &str); 110] = [
     ("names/tag_names.rs", "named"),
     ("stats/param_table.rs", "named"),
     ("stats/stats_call.rs", "named"),
-    ("units/stat_id.rs", "named"),
+    ("units/contracts/stat_id.rs", "named"),
     ("values/name_table.rs", "named"),
 ];
 

@@ -19,19 +19,16 @@ use campfire_declarations::{
 use campfire_math::Num;
 use campfire_players::Player;
 use campfire_script::{ApiVersion, Status};
-use campfire_sim::{
-    Capability, MatchRate, SimEdgeSystems, SimSystems, SimTick, SimWorld, StableId,
-};
+use campfire_sim::{Capability, MatchRate, SimEdgeSystems, SimSystems, SimWorld, StableId};
 use campfire_units::{
     BodyUnit, Dead, DeclaredTags, Due, Owner, PoolId, SpawnCallbacks, StatId, UnitGrid, UnitSteps,
     UnitsSystems,
 };
-use campfire_values::{ActionId, ModifierId, Rank, Tag, UnitType};
+use campfire_values::{ActionId, ModifierId, Rank, UnitType};
 
 use crate::action_params::ActionParams;
 use crate::action_passives::ActionPassives;
-use crate::application::{Adding, ApplyAt};
-use crate::modifier_adds::ModifierAdd;
+use crate::modifier_adds::HeldModifierAdds;
 use crate::modifier_carriers::ModifierCarriers;
 use crate::modifier_intervals::{IntervalDue, OnInterval};
 use crate::player_grants::PlayerGrants;
@@ -185,7 +182,7 @@ pub use crate::stats_world::StatsWorld;
 pub use crate::type_passive::TypePassive;
 pub use crate::type_pools::TypePools;
 pub use crate::type_pools_data::TypePoolsData;
-pub use crate::type_upgrades::{TypeUpgrade, TypeUpgrades};
+pub use crate::type_upgrades::{TypeUpgrade, TypeUpgrades, UpgradeTest};
 pub use crate::unit_pools::{PoolMeters, PoolMetersMut, UnitPools, UnitPoolsReadOnly};
 pub use crate::unit_stats::UnitStats;
 pub use crate::upgrades_data::{UpgradeData, UpgradesData};
@@ -303,6 +300,7 @@ impl Module for Stats {
         d.component::<ModifierClocks>();
         d.component::<Pools>();
         d.scratch::<HeldModifiers>();
+        d.scratch::<HeldModifierAdds>();
         d.scratch::<Grants>();
         d.cache::<ModifierCarriers>();
         d.cache::<LiveCarriers>();
@@ -454,76 +452,6 @@ impl Stats {
         }
     }
 
-    /// Ends the applications of the modifiers `carrier` holds that grant `tag`: an instance no
-    /// hold keeps ends, and one a passive, an aura, an area or a player holds stays, as its holder
-    /// would apply it again.
-    fn purge(world: &mut World, carrier: StableId, tag: Tag) {
-        let Some(entity) = world.entity_of(carrier) else {
-            return;
-        };
-        let book = world.resource::<ModifierBook>().clone();
-        CarriedMut::with(world, entity, |carried| {
-            carried.purge(|id| book.tags(id).contains(tag));
-        });
-    }
-
-    /// Adds `add` from a world alone, as `HeldModifierAdds::add` adds it, its shares and state
-    /// held first: for a spawn's hook and a test, which hold no call's frame.
-    fn add_modifier(world: &mut World, add: ModifierAdd) {
-        let Some(entity) = world.entity_of(add.target) else {
-            return;
-        };
-        if world.entity(entity).contains::<Dead>() {
-            return;
-        }
-        let at = ApplyAt {
-            now: world.resource::<SimTick>().start(),
-            tick_rate: *world.resource::<MatchRate>(),
-            params: world.resource::<ParamBook>(),
-        };
-        let source = add
-            .applier
-            .source
-            .and_then(|source| ParamSource::of(world, source));
-        let adding = Adding {
-            id: add.id,
-            applier: add.applier,
-            source: source.as_ref(),
-            duration: add.duration,
-        };
-        let application = world
-            .resource::<ModifierBook>()
-            .application(at, adding)
-            .owned();
-        CarriedMut::with(world, entity, |carried| carried.apply(application));
-    }
-
-    fn remove_modifier(
-        world: &mut World,
-        carrier: StableId,
-        id: ModifierId,
-        source: Option<StableId>,
-    ) {
-        if let Some(entity) = world.entity_of(carrier) {
-            CarriedMut::with(world, entity, |carried| carried.remove(id, source));
-        }
-    }
-
-    /// Writes what a call wrote to `handle`, its stacks and state, to its instance, if it still
-    /// holds.
-    pub(crate) fn write_handle(world: &mut World, handle: &ModifierHandle) {
-        let data = handle.data();
-        if !data.written {
-            return;
-        }
-        let now = world.resource::<SimTick>().start();
-        if let Some(entity) = world.entity_of(data.carrier) {
-            CarriedMut::with(world, entity, |carried| {
-                carried.write(data.id, data.source, data.stacks, &data.state, now);
-            });
-        }
-    }
-
     /// `has_way` of the match's books at its rate.
     pub fn modifier_has_way(
         world: &World,
@@ -557,6 +485,7 @@ pub mod internals {
 
     use crate::Stats;
     use crate::applier::Applier;
+    use crate::carried_mut::CarriedMut;
     use crate::modifier_book::{ModifierBook, ModifierLoad, PackageModifier};
     use crate::modifier_data::ModifierData;
     use crate::modifiers::Modifiers;
@@ -599,7 +528,7 @@ pub mod internals {
             id: ModifierId,
             source: Option<StableId>,
         ) {
-            Self::remove_modifier(world, carrier, id, source);
+            CarriedMut::with_unit(world, carrier, |carried| carried.remove(id, source));
         }
 
         /// The modifiers `id` carries, each with its source, in their order.

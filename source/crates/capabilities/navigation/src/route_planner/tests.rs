@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+use std::num::NonZeroU64;
 
 use campfire_common::{SegmentSeed, Tick};
 use campfire_geometry::{Bounds, Radius, Shape};
@@ -64,7 +65,7 @@ fn walled(rows: &[&str]) -> Walled {
             }
         }
     }
-    let mut statics = BodyIndex::new(quarter);
+    let mut statics = BodyIndex::default();
     statics.update(&posts);
     grid.update(&statics);
     Walled { grid, statics }
@@ -135,7 +136,7 @@ fn a_route_goes_through_the_gap_and_never_across_a_blocked_corner() {
 
     // The same route from a planner that planned others, and from a new one.
     let mut other = Vec::new();
-    planner.plan(walkable, quarters(29, 1), quarters(1, 21), &mut other);
+    let _ = planner.plan(walkable, quarters(29, 1), quarters(1, 21), &mut other);
     let mut again = Vec::new();
     assert_eq!(planner.plan(walkable, start, goal, &mut again), first);
     assert_eq!(again, waypoints);
@@ -151,14 +152,18 @@ fn a_route_goes_through_the_gap_and_never_across_a_blocked_corner() {
     // of total 14 + 10, before (1, 2) of 10 + 14, then (2, 1) of 24 + 0. Its work: the test of
     // the goal, which is blocked, so no line to it is tested, the one region, through row 5, and
     // its 48 cells scanned for the nearest, the 3 cells expanded, and one line tested, from the
-    // start straight to (2.5, 1.5): 54.
+    // start straight to (2.5, 1.5): 54. And what the two tests search of the static index, in
+    // rows of a meter, within the two radii of each: the goal's, row 1 and the post it finds
+    // there, 2; the line's, rows 1 to 3, and the posts of column 3 in rows 1 and 2, which its
+    // columns there, 0 to 3, hold, where row 3's part of it, its end at x = 0.5, holds none, 5:
+    // 61.
     let blocked = planner.plan(walkable, start, quarters(14, 6), &mut waypoints);
     assert_eq!(
         blocked,
         Planned {
             cost: 24,
             expanded: 3,
-            work: 54,
+            work: 61,
             reached: false,
             through: false,
         }
@@ -188,7 +193,11 @@ fn a_route_goes_through_the_gap_and_never_across_a_blocked_corner() {
     // (3, 1): 4 cells, where a search with no regions spreads over all 12 open cells left of
     // the wall to learn that it fails. Its work: the test of the goal, the line to it, which the
     // wall blocks, the 2 regions and the 12 cells of the start's scanned, the 4 cells expanded,
-    // and two lines tested, to (2.5, 1.5) and to (3.5, 1.5): 22.
+    // and two lines tested, to (2.5, 1.5) and to (3.5, 1.5): 22. And of the static index, in rows
+    // of a meter: each test lies within the two radii of rows 1 and 2, which hold a post each.
+    // The goal's searches both and finds none in its columns, 2; the line to it stops at row 1's
+    // post, 2; the line to (2.5, 1.5) searches both, its columns 0 to 3 short of the wall, 2;
+    // and the line to (3.5, 1.5), whose columns reach 4, tests both posts, 4: 32.
     let Walled {
         grid: closed,
         statics: closed_statics,
@@ -207,7 +216,7 @@ fn a_route_goes_through_the_gap_and_never_across_a_blocked_corner() {
         Planned {
             cost: 30,
             expanded: 4,
-            work: 22,
+            work: 32,
             reached: false,
             through: false,
         }
@@ -216,14 +225,16 @@ fn a_route_goes_through_the_gap_and_never_across_a_blocked_corner() {
 
     // A goal in the start's cell is in sight: the line to it is the route, with no search, its
     // work the test of the goal and the line's (04-capabilities/navigation.md, A route in sight is
-    // a line).
+    // a line): 1 each, 2, and of the static index the rows of posts within
+    // the two radii, which hold none in the tests' columns, rows 1 and 2 for the goal at
+    // z = 2.25 and rows 1 to 3 for the line up to z = 2.5, 5: 7.
     let here = planner.plan(walkable, start, quarters(3, 9), &mut waypoints);
     assert_eq!(
         here,
         Planned {
             cost: 0,
             expanded: 0,
-            work: 2,
+            work: 7,
             reached: true,
             through: false,
         }
@@ -253,12 +264,15 @@ fn a_goal_seen_past_two_posts_that_meet_at_a_corner_is_the_line_the_cells_cannot
         goal,
         &mut waypoints,
     );
+    // Each test costs 1 with no wall, 2. Of the static index, the goal's searches row 1,
+    // whose post lies a column below its span, 1; and the line's lies within the two radii of
+    // rows 0 to 2, more than the two posts, so it passes over both, and tests both, 4: 7.
     assert_eq!(
         planned,
         Planned {
             cost: 14,
             expanded: 0,
-            work: 2,
+            work: 7,
             reached: true,
             through: false,
         }
@@ -319,7 +333,7 @@ fn the_nearest_open_cell_is_the_nearest_of_the_grid_or_the_window_by_every_cell(
                     .min()
                     .map(|(_, at)| at);
                 assert_eq!(
-                    planner.nearest_open(walkable, goal, &mut 0),
+                    planner.nearest_open(walkable, goal).found,
                     scanned,
                     "{window:?} {x} {z}"
                 );
@@ -328,8 +342,9 @@ fn the_nearest_open_cell_is_the_nearest_of_the_grid_or_the_window_by_every_cell(
     }
 
     // A window with no cell a walker may stand in holds no nearest cell, and a short route in
-    // it plans nothing: no waypoint, not reached. Its work: the test of the goal, and the
-    // rings out from the goal's cell (0, 0) to the window's 9 cells, 1, 3 and 5 of them.
+    // it plans nothing: no waypoint, not reached. Its work: the test of the goal, 1, with a row
+    // of the static index and the post it finds there, 3, and the rings out from the goal's cell
+    // (0, 0) to the window's 9 cells, 1, 3 and 5 of them.
     let Walled {
         grid: walls,
         statics,
@@ -352,17 +367,28 @@ fn the_nearest_open_cell_is_the_nearest_of_the_grid_or_the_window_by_every_cell(
         Planned {
             cost: 0,
             expanded: 0,
-            work: 10,
+            work: 12,
             reached: false,
             through: false,
         }
     );
     assert_eq!(waypoints, []);
-    // A stand's scan in it, which must answer at once, finds none and counts the 9 cells its
-    // rings visit against the tick's limit, as the plan's 10 did before it.
-    planner.begin_tick();
-    assert_eq!(planner.stand_at(walkable, quarters(2, 2)), None);
-    assert_eq!(*planner.spent.get_mut(), 9);
+    // A stand's scan in it, which must answer at once, finds none, at the plan's work before it:
+    // the test of the point, 3 with the static index's part, and the 9 cells its rings visit.
+    let stand = Scan {
+        found: None,
+        work: 12,
+    };
+    assert_eq!(planner.stand_at(walkable, quarters(2, 2)), stand);
+    // A point a walker may stand on is the place, at its test's work: (4.5, 4.5) on the open
+    // grid of the first test, of no post, 1.
+    let open = walled(&["....."; 5]);
+    let walkable = Walkable::of(open.grid.clearance(walker()), &open.statics);
+    let stand = Scan {
+        found: Some(quarters(18, 18)),
+        work: 1,
+    };
+    assert_eq!(planner.stand_at(walkable, quarters(18, 18)), stand);
 }
 
 #[test]
@@ -468,7 +494,7 @@ fn a_route_costs_what_a_search_of_every_cell_finds() {
     // a route is clear of every post, and a search expands no more cells than are open.
     let stream = RngStream::new("posts");
     let mut rng = Rng::new(&SegmentSeed::ZERO, stream, 7, Tick::ZERO);
-    let mut draw = |bound: u64| rng.below(bound);
+    let mut draw = |bound: u64| rng.below(NonZeroU64::new(bound).unwrap());
     for odds in [6, 4, 3] {
         let rows: Vec<String> = (0..12)
             .map(|_| {

@@ -43,6 +43,8 @@ use crate::view::float_num::{self, FloatNum};
 use crate::view::match_colors::{Paint, Tint};
 use crate::view::model_scenes::ModelScenes;
 use crate::view::unit_looks::UnitLooks;
+use crate::view::unit_looks::look_model::ModelSpawn;
+use crate::view::unit_looks::look_scenes::LookScenes;
 
 /// The build preview (02-engine-core.md, A command panel from the actions): while the player places
 /// a build, its building's look follows the ground point under the cursor, at its type's angle,
@@ -155,7 +157,11 @@ impl BuildPreviewPlugin {
         placing: Option<Res<'_, Placing>>,
         ghost: Option<Single<'_, '_, (Entity, &Ghost)>>,
         (builds, looks): (Res<'_, BuildBook>, Res<'_, UnitLooks>),
-        (assets, mut scenes): (Res<'_, AssetServer>, ResMut<'_, ModelScenes>),
+        (assets, scenes, mut loaded): (
+            Res<'_, AssetServer>,
+            Res<'_, LookScenes>,
+            ResMut<'_, ModelScenes>,
+        ),
         tints: Res<'_, Tints>,
         mut meshes: ResMut<'_, Assets<Mesh>>,
         mut commands: Commands<'_, '_>,
@@ -207,8 +213,13 @@ impl BuildPreviewPlugin {
             ))
             .add_child(footprint)
             .id();
+        let mut spawn = ModelSpawn {
+            scenes: &scenes,
+            loaded: &mut loaded,
+            assets: &assets,
+        };
         for model in looks.look(placing.building, None).unwrap_or_default() {
-            let bundle = model.bundle(&mut scenes, &assets, Paint::default());
+            let bundle = model.bundle(&mut spawn, Paint::default());
             commands.spawn((bundle, ChildOf(root)));
         }
     }

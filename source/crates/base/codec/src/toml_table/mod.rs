@@ -21,10 +21,13 @@ impl TomlTable {
         self.0.keys().map(String::as_str)
     }
 
-    /// The value of `key`, taken out of it and read as a `T`; none when it holds no `key`.
-    pub fn take<T: DeserializeOwned>(&mut self, key: &str) -> Option<Result<T, TomlError>> {
-        let value = self.0.remove(key)?;
-        Some(T::deserialize(value).map_err(TomlError::from))
+    /// The value of `key`, taken out of it and read as a `T`; none when it holds no `key`, and
+    /// an error for a value that is no `T`.
+    pub fn take<T: DeserializeOwned>(&mut self, key: &str) -> Result<Option<T>, TomlError> {
+        let Some(value) = self.0.remove(key) else {
+            return Ok(None);
+        };
+        Ok(Some(T::deserialize(value)?))
     }
 
     /// The value of `key`, taken out of it and kept whole; none when it holds no `key`.

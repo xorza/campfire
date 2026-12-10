@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::approach::Approach;
@@ -48,7 +48,7 @@ impl Metric {
 
     /// Whether `range` from the edge of the body `from` reaches the edge of the body `to`: the
     /// distance at most it, as `order` gives it.
-    pub fn reaches(self, from: Placed, range: Num, to: Placed) -> bool {
+    pub fn reaches(self, from: Placed, range: Distance, to: Placed) -> bool {
         self.order(from, range, to) != Ordering::Greater
     }
 
@@ -58,7 +58,7 @@ impl Metric {
     /// test (04-capabilities/00-overview.md, One reach rule). A point is a circle of radius 0. A
     /// reach past what a number holds is past every distance within the bound. A box lies only on
     /// a planar map.
-    pub fn order(self, from: Placed, range: Num, to: Placed) -> Ordering {
+    pub fn order(self, from: Placed, range: Distance, to: Placed) -> Ordering {
         let (
             Placed {
                 position: from,
@@ -69,7 +69,7 @@ impl Metric {
                 shape: to_shape,
             },
         ) = (from, to);
-        debug_assert!(range >= Num::ZERO);
+        let range = range.get();
         let to_box = |body: &BodyBox, position: Vec3, other: Vec3, radius: Num| {
             debug_assert!(self == Self::Planar, "a box lies on a planar map");
             range
@@ -110,9 +110,10 @@ impl Metric {
         }
     }
 
-    /// Whether the straight path from `from` to `to` comes within `reach` of `body`, each
-    /// distance to the nearest bit; and if it does, the place along the path of its point nearest
-    /// the body, the first where it enters a box, its distance from `from`.
+    /// Whether the straight path from `from` to `to` comes within `reach` of `body`, a circle's
+    /// center at the path's end exactly and each other distance to the nearest bit; and if it
+    /// does, the place along the path of its point nearest the body, the first where it enters a
+    /// box, its distance from `from`.
     pub fn meets(self, from: Vec3, to: Vec3, body: Placed, reach: Num) -> Option<Num> {
         let approach = self.approach(body, from, to, reach);
         (approach.nearest != Ordering::Greater).then_some(approach.place)

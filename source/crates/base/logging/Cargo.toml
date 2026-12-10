@@ -28,6 +28,7 @@ clap = { workspace = true, features = [
     "suggestions",
     "usage",
 ] }
+serde = { workspace = true, features = ["derive", "std"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
 tracing-subscriber = { workspace = true, features = [
     "ansi",

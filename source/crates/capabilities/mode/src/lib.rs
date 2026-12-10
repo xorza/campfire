@@ -28,7 +28,7 @@ use campfire_units::{
     AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, Owner, ScriptBook, SpawnAt,
     Spawner, UnitEntity, UnitsSystems,
 };
-use campfire_values::{Relations, UnitType};
+use campfire_values::{Allegiance, Relations, UnitType};
 
 use crate::bounty_book::Bounty;
 use crate::game_map::GameMap;
@@ -167,7 +167,7 @@ pub use crate::saves_data::{SaveBy, SavesData};
 pub use crate::team_data::TeamData;
 pub use crate::team_manifest::TeamManifest;
 pub use crate::timer_id::TimerId;
-pub use crate::timers::{Timer, TimerStart, Timers};
+pub use crate::timers::{Firing, Timer, TimerStart, Timers};
 pub use crate::unanswered_player_slot_events::UnansweredPlayerSlotEvents;
 pub use crate::victory::{VictoryBook, VictoryHolders};
 pub use crate::victory_data::{Defeat, VictoryData};
@@ -249,31 +249,12 @@ impl Module for Mode {
         d.part::<MatchEntity, Relations>(|at| {
             Some(at.world().resource::<MatchMode>().relations.clone())
         });
-        d.part::<MatchEntity, ModeState<AudienceNone>>(|at| {
-            Some(ModeState::initial(
-                &at.world().resource::<MatchMode>().schema,
-            ))
-        });
-        d.part::<MatchEntity, ModeState<AudienceAll>>(|at| {
-            Some(ModeState::initial(
-                &at.world().resource::<MatchMode>().schema,
-            ))
-        });
-        d.part::<Player, PlayerState<AudienceNone>>(|at| {
-            Some(PlayerState::initial(
-                &at.world().resource::<MatchMode>().schema.players,
-            ))
-        });
-        d.part::<Player, PlayerState<AudienceOwner>>(|at| {
-            Some(PlayerState::initial(
-                &at.world().resource::<MatchMode>().schema.players,
-            ))
-        });
-        d.part::<Player, PlayerState<AudienceTeam>>(|at| {
-            Some(PlayerState::initial(
-                &at.world().resource::<MatchMode>().schema.players,
-            ))
-        });
+        d.part::<MatchEntity, ModeState<AudienceNone>>(ModeState::spawned);
+        d.part::<MatchEntity, ModeState<AudienceAll>>(ModeState::spawned);
+        d.part::<Player, PlayerState<AudienceNone>>(PlayerState::spawned);
+        d.part::<Player, PlayerState<AudienceOwner>>(PlayerState::spawned);
+        d.part::<Player, PlayerState<AudienceTeam>>(PlayerState::spawned);
+        d.part::<Player, PlayerState<AudienceAll>>(PlayerState::spawned);
         d.component::<IncomeClock>();
         d.part::<UnitEntity, IncomeClock>(|at| {
             let income = at.of_type::<TypeIncome>()?;
@@ -288,11 +269,6 @@ impl Module for Mode {
         d.part::<Player, BountyShare>(|at| {
             let start = at.world().resource::<BountyBook>().start();
             start.map(BountyShare)
-        });
-        d.part::<Player, PlayerState<AudienceAll>>(|at| {
-            Some(PlayerState::initial(
-                &at.world().resource::<MatchMode>().schema.players,
-            ))
         });
         d.api(ModeApi::register);
         d.hook::<OnMatchStart>(Status::Runs(ApiVersion::FIRST));
@@ -469,27 +445,31 @@ impl Mode {
                 holder,
             }),
         );
-        for placed in &book.placed {
-            let at = SpawnAt {
-                id: world.resource_mut::<IdAllocator>().allocate(),
-                unit_type: placed.unit_type,
-                team: placed.team,
-                position: placed.position,
-                owner: None,
-                angle: placed.angle,
-                variation: placed.variation,
-            };
-            match placed.path {
-                None => Spawner::spawn(world, at, ()),
-                Some(PlacedPath { path, from: None }) => {
-                    Spawner::spawn(world, at, OnPath::new(path))
-                }
-                Some(PlacedPath {
-                    path,
-                    from: Some(from),
-                }) => Spawner::spawn(world, at, WalkerOnPath::new(path, from, at.id)),
-            };
-        }
+        // The map's placed units are one batch: each stands before a capability reacts to any,
+        // so the bodies that stand cost one update of what tracks them.
+        Spawner::spawn_all(world, |batch| {
+            for placed in &book.placed {
+                let at = SpawnAt {
+                    id: batch.world().resource_mut::<IdAllocator>().allocate(),
+                    unit_type: placed.unit_type,
+                    side: Allegiance {
+                        team: placed.team,
+                        owner: None,
+                    },
+                    position: placed.position,
+                    angle: placed.angle,
+                    variation: placed.variation,
+                };
+                match placed.path {
+                    None => batch.unit(at, ()),
+                    Some(PlacedPath { path, from: None }) => batch.unit(at, OnPath::new(path)),
+                    Some(PlacedPath {
+                        path,
+                        from: Some(from),
+                    }) => batch.unit(at, WalkerOnPath::new(path, from, at.id)),
+                };
+            }
+        });
         if book.schema.hooks.contains(Hook::of::<OnMatchStart>()) {
             let now = world.resource::<SimTick>().start();
             Calls::scope(world, now, |call| {
@@ -525,7 +505,7 @@ pub mod internals {
     use campfire_players::PlayerSlotHolder;
     use campfire_script::FailureKind;
     use campfire_script::{
-        ActionCast, CallError, CallStart, Ctx, ScriptFailures, ScriptRole, ScriptValue, StateValue,
+        ActionCast, CallError, CallStart, Ctx, ScriptFailures, ScriptValue, StateValue,
     };
     use campfire_sim::internals::SimWorldInternals;
     use campfire_sim::{
@@ -542,6 +522,27 @@ pub mod internals {
     use crate::mode_ctx::ModeCtx;
     use crate::mode_input::{InputValue, ModeInput};
     use crate::mode_world::ModeWorld;
+
+    /// A unit as a test of a match's start reads it: its id, where it stands, its team, and the
+    /// end of a path it walks from.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct SpawnedUnit {
+        pub id: u64,
+        pub position: Vec3,
+        pub team: usize,
+        pub walks_from: Option<PathEnd>,
+    }
+
+    /// The call a probe runs as: the mode's, a unit's AI's, a bot's, a cast of the mode's action
+    /// it names, or a hook of the mode's modifier it names.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ProbeRole<'a> {
+        Mode,
+        Ai,
+        Bot,
+        Action(&'a str),
+        Modifier(&'a str),
+    }
 
     /// A marker a reader finds: of the tag `tag`, whose param `param` is the text `value`.
     #[derive(Debug, Clone, Copy)]
@@ -574,10 +575,11 @@ pub mod internals {
             usize::try_from(players).expect("player slots fit usize")
         }
 
-        /// Player `player_slot` picks `hero` in a tick: the hero it then owns.
-        pub fn pick(world: &mut World, player_slot: u32, hero: &str) -> Entity {
+        /// Player `player_slot` picks `hero` by the mode's input `choice` in a tick: the hero it
+        /// then owns.
+        pub fn pick(world: &mut World, player_slot: u32, choice: &str, hero: &str) -> Entity {
             let input = ModeInput {
-                name: "hero",
+                name: choice,
                 value: InputValue::String(hero),
             };
             Self::tick_inputs(world, &[(player_slot, input)]);
@@ -645,11 +647,6 @@ pub mod internals {
             units.find(|(unit, _)| unit.get() == id).unwrap().1
         }
 
-        /// The state fields `phase`, `seen`, `count` and `inputs`.
-        pub fn tracked_state(world: &World) -> [StateValue; 4] {
-            ["phase", "seen", "count", "inputs"].map(|name| Self::field(world, name))
-        }
-
         /// The state field `name`: the state holds the fields in the order of their names.
         pub fn field(world: &World, name: &str) -> StateValue {
             let ctx = world.non_send::<Ctx>();
@@ -664,20 +661,20 @@ pub mod internals {
             world.mode_state()[at].clone()
         }
 
-        /// Each unit: its id, where it stands, its team, and the end of a path it walks from.
-        pub fn placed_units(world: &World) -> Vec<(u64, Vec3, usize, Option<PathEnd>)> {
+        /// Each unit of the match, by stable id.
+        pub fn spawned_units(world: &World) -> Vec<SpawnedUnit> {
             world
                 .resource::<EntityIndex>()
                 .iter()
                 .filter(|&(_, entity)| world.entity(entity).contains::<UnitType>())
                 .map(|(id, entity)| {
                     let unit = world.entity(entity);
-                    (
-                        id.get(),
-                        unit.get::<Position>().unwrap().get(),
-                        unit.get::<Team>().unwrap().index(),
-                        unit.get::<PathWalker>().map(|walker| walker.walks_from()),
-                    )
+                    SpawnedUnit {
+                        id: id.get(),
+                        position: unit.get::<Position>().unwrap().get(),
+                        team: unit.get::<Team>().unwrap().index(),
+                        walks_from: unit.get::<PathWalker>().map(|walker| walker.walks_from()),
+                    }
                 })
                 .collect()
         }
@@ -718,12 +715,11 @@ pub mod internals {
         }
 
         /// Runs `probe(ctx, unit)` of `source` as a call of `role`, acting as `actor` but in the
-        /// mode's, then applies its effects: what it returned, or why it failed. An action's call
-        /// is the mode's Strike's, a modifier's its Blessing's.
+        /// mode's, then applies its effects: what it returned, or why it failed.
         pub fn probe_as(
             world: &mut World,
             source: &str,
-            role: ScriptRole,
+            role: ProbeRole<'_>,
             actor: StableId,
             id: StableId,
         ) -> Result<ScriptValue, CallError> {
@@ -731,15 +727,15 @@ pub mod internals {
             ctx.view().read(world);
             let now = world.resource::<SimTick>().start();
             match role {
-                ScriptRole::Mode => {
+                ProbeRole::Mode => {
                     let place = world.resource::<MatchMode>().schema.mode;
                     let start = CallStart::listed(place, now);
                     ctx.begin_alone(world, start).unwrap();
                 }
-                ScriptRole::Ai => ctx
+                ProbeRole::Ai => ctx
                     .begin_alone(world, CallStart::think(actor, now))
                     .unwrap(),
-                ScriptRole::Bot => {
+                ProbeRole::Bot => {
                     let player_slot = PlayerSlot::new(0);
                     let team = world
                         .team_of(player_slot)
@@ -751,10 +747,10 @@ pub mod internals {
                     };
                     ctx.begin_alone(world, CallStart::bot(player, now)).unwrap();
                 }
-                ScriptRole::Action => {
-                    let strike = Actions::named(world, PackageIndex::MODE, "strike").unwrap();
+                ProbeRole::Action(action) => {
+                    let action = Actions::named(world, PackageIndex::MODE, action).unwrap();
                     let cast = ActionCast {
-                        action: strike,
+                        action,
                         rank: Rank::FIRST,
                         caster: actor,
                         allegiance: world.allegiance_of(actor).unwrap(),
@@ -763,11 +759,11 @@ pub mod internals {
                     let start = CallStart::cast(cast, now);
                     ctx.begin_alone(world, start).unwrap();
                 }
-                ScriptRole::Modifier => {
-                    let blessing = Stats::modifier(world, PackageIndex::MODE, "blessing").unwrap();
+                ProbeRole::Modifier(modifier) => {
+                    let modifier = Stats::modifier(world, PackageIndex::MODE, modifier).unwrap();
                     let start = CallStart {
                         acting: Some(actor),
-                        ..CallStart::hook(blessing, PackageIndex::MODE, 1, now)
+                        ..CallStart::hook(modifier, PackageIndex::MODE, 1, now)
                     };
                     ctx.begin_alone(world, start).unwrap();
                 }

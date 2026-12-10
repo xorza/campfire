@@ -3,7 +3,7 @@ use campfire_math::Num;
 use campfire_navigation::{NavigationBook, PathEnd, WalkerOnPath};
 use campfire_sim::StableId;
 use campfire_units::{SpawnAt, Spawner};
-use campfire_values::{PathId, Team, UnitType};
+use campfire_values::{Allegiance, PathId, Team, UnitType};
 
 /// Units of `team` a call spawns in order at the end `from` of `path`, walking it from there as
 /// one group.
@@ -38,8 +38,10 @@ impl SpawnGroup {
             let at = SpawnAt {
                 id,
                 unit_type,
-                team: self.team,
-                owner: None,
+                side: Allegiance {
+                    team: self.team,
+                    owner: None,
+                },
                 position,
                 angle: Num::ZERO,
                 variation: None,

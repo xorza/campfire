@@ -1,0 +1,174 @@
+use bevy_ecs::entity::Entity;
+use bevy_ecs::world::{EntityMut, World};
+use campfire_common::{Tick, Ticks};
+use campfire_players::PlayersWorld;
+use campfire_units::Owner;
+use campfire_values::ActionId;
+
+use crate::action_call::ResolvedCast;
+use crate::action_slots::slot_times::SlotTimes;
+use crate::action_slots::{ActionSlot, ActionSlots};
+use crate::cut::Cut;
+use crate::player_cooldowns::PlayerCooldowns;
+use crate::rank_values::ChargeRule;
+use crate::slot_kind::SlotKind;
+
+/// The one writer of a unit's cooldowns, and of its player's for an action its player keeps, so
+/// no caller chooses whether the player's time follows (04-capabilities/actions.md, A cut reaches
+/// the holder of the cooldown).
+#[derive(Debug)]
+pub struct Cooldowns<'a> {
+    times: &'a mut SlotTimes,
+    /// The cooldowns of the unit's player; none for a unit of no player, or a match that keeps
+    /// none.
+    player: Option<&'a mut PlayerCooldowns>,
+}
+
+/// What the commit of an action spends of its slot: the slot, the tick `now` it commits at, the
+/// first tick it may start again, its action's charge rule at its rank, for a toggle it turns on,
+/// the tick it pays its cost each second from, and the action, when its player keeps its
+/// cooldown.
+#[derive(Debug, Clone, Copy)]
+pub struct SlotCommit {
+    pub slot: u8,
+    pub now: Tick,
+    pub ready_at: Tick,
+    pub charges: Option<ChargeRule>,
+    pub toggle: Option<Tick>,
+    pub player: Option<ActionId>,
+}
+
+/// The slots a cut of cooldowns picks: those of one action, or those of one kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlotSelect {
+    Action(ActionId),
+    Kind(SlotKind),
+}
+
+impl SlotCommit {
+    /// What the cast `resolved` commits of its slot as it resolves at `now`: its cooldown and
+    /// charge, and its toggle turned on to pay a `second` from now.
+    pub fn cast(resolved: &ResolvedCast, now: Tick, second: Ticks) -> Self {
+        Self {
+            slot: resolved.call.aim.slot,
+            now,
+            ready_at: now.after(resolved.values.cooldown),
+            charges: resolved.values.charges,
+            toggle: resolved.values.toggle.map(|_| now.after(second)),
+            player: resolved.holder.kept(resolved.action),
+        }
+    }
+}
+
+impl SlotSelect {
+    fn picks(self, slot: ActionSlot) -> bool {
+        match self {
+            Self::Action(action) => slot.action == Some(action),
+            Self::Kind(kind) => slot.kind == kind,
+        }
+    }
+}
+
+impl<'a> Cooldowns<'a> {
+    pub const fn of(times: &'a mut SlotTimes, player: Option<&'a mut PlayerCooldowns>) -> Self {
+        Self { times, player }
+    }
+
+    /// Runs `change` on the cooldowns of the unit of `entity` and of its owner's player, with the
+    /// unit's slots, as an effect or an exclusive system changes them; none for a unit without
+    /// slots.
+    pub fn with<R>(
+        world: &mut World,
+        entity: Entity,
+        change: impl FnOnce(&ActionSlots, Cooldowns<'_>) -> R,
+    ) -> Option<R> {
+        let owner = world.get::<Owner>(entity).map(|owner| owner.player_slot());
+        let Some(player) = owner.and_then(|owner| world.player_entity(owner)) else {
+            let [unit] = world.entity_mut([entity]);
+            return Self::with_unit(unit, None, change);
+        };
+        let [unit, mut player] = world.entity_mut([entity, player]);
+        let mut held = player.get_mut::<PlayerCooldowns>();
+        Self::with_unit(unit, held.as_deref_mut(), change)
+    }
+
+    fn with_unit<R>(
+        mut unit: EntityMut<'_>,
+        player: Option<&mut PlayerCooldowns>,
+        change: impl FnOnce(&ActionSlots, Cooldowns<'_>) -> R,
+    ) -> Option<R> {
+        let (slots, mut times) = unit
+            .get_components_mut::<(&ActionSlots, &mut SlotTimes)>()
+            .ok()?;
+        Some(change(slots, Cooldowns::of(&mut times, player)))
+    }
+
+    /// The commit step's spend of the slot's time, which each kind takes at its own moment, as its
+    /// cost goes through `Payer::pay`: its cooldown to `commit.ready_at`, on its player's
+    /// cooldowns too for an action its player keeps, and under its charge rule a charge, the
+    /// timer of the next starting as the slot falls below its most; and the toggle it turns on.
+    pub fn commit(&mut self, commit: SlotCommit) {
+        let SlotCommit {
+            slot,
+            now,
+            ready_at,
+            charges,
+            toggle,
+            player: kept,
+        } = commit;
+        self.cool_down(slot, kept, ready_at);
+        let held = self.times.slot_mut(slot);
+        if let Some(rule) = charges {
+            let charges = held
+                .charges
+                .as_mut()
+                .expect("an action with charges filled them");
+            if charges.count == rule.max.get() {
+                charges.next = now.after(rule.recharge);
+            }
+            charges.count = charges
+                .count
+                .checked_sub(1)
+                .expect("an action starts only with a charge");
+        }
+        if let Some(next) = toggle {
+            held.toggle = Some(next);
+        }
+    }
+
+    /// Puts `slot` on cooldown until `ready_at`, and `kept`, the slot's action when its player
+    /// keeps its cooldown, on the player's.
+    pub fn cool_down(&mut self, slot: u8, kept: Option<ActionId>, ready_at: Tick) {
+        self.times.slot_mut(slot).ready_at = ready_at;
+        if let (Some(action), Some(player)) = (kept, &mut self.player) {
+            player.cool_down(action, ready_at);
+        }
+    }
+
+    /// Takes `cut` off what is left at `now` of the cooldown of each slot of `slots` that
+    /// `select` picks, and of the time to its next charge, to no earlier than `now`; and off the
+    /// player's time of each action a picked slot holds, once an action, however many slots hold
+    /// it.
+    pub fn cut(&mut self, slots: &ActionSlots, select: SlotSelect, cut: Cut, now: Tick) {
+        for (held, time) in self.times.paired_mut(slots) {
+            if !select.picks(held) {
+                continue;
+            }
+            time.ready_at = cut.of(time.ready_at, now);
+            if let Some(charges) = &mut time.charges {
+                charges.next = cut.of(charges.next, now);
+            }
+        }
+        if let Some(player) = &mut self.player {
+            let picked = |action| {
+                slots
+                    .iter()
+                    .any(|slot| select.picks(slot) && slot.action == Some(action))
+            };
+            player.cut(picked, cut, now);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

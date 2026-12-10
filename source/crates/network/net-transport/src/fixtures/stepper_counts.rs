@@ -18,6 +18,6 @@ fn of_world(world: &mut World) -> TransportCounts {
         .query::<&Transport>()
         .iter(world)
         .fold(TransportCounts::default(), |counts, transport| {
-            counts + transport.counts()
+            counts + transport.channels().counts()
         })
 }

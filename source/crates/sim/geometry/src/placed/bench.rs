@@ -1,6 +1,6 @@
 use std::hint::black_box;
 
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_measure::{INPUTS, Kind, Scale};
 use criterion::Criterion;
 
@@ -54,7 +54,7 @@ fn beside(seed: u64, boxes: bool) -> Vec<Beside> {
 pub(crate) fn placed(c: &mut Criterion) {
     let mut group = Kind::Atomic.group(c, "placed", Scale::Sample);
     group.throughput(campfire_measure::elements(INPUTS));
-    let reach = Num::HALF;
+    let reach = Distance::new(Num::HALF).unwrap();
     for (case, boxes) in [("comes_closer_circle", false), ("comes_closer_box", true)] {
         let inputs = beside(3 + u64::from(boxes), boxes);
         group.bench_function(case, |bench| {

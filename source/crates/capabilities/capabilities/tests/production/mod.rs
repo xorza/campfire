@@ -11,17 +11,17 @@ use campfire_common::{PlayerSlot, Tick, Ticks};
 use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
 use campfire_declarations::{ById, PerId};
-use campfire_math::{Num, Rounding, Vec3};
-use campfire_players::{Players, PlayersWorld, ResourceAmount};
+use campfire_math::{Distance, Num, Rounding, Vec3};
+use campfire_players::{DroppedOrders, Players, PlayersWorld, ResourceAmount};
 use campfire_production::*;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, SimComponent, SimTick, SimWorld, StableId, UnitDues, Unpredicted};
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    BodyForm, BodyShape, Dead, Destination, Layer, MoveStep, Owner, SpawnAt, SpawnPoint, Spawner,
-    StatusTags, UnitTypeCore, Units, Variation, Variations,
+    Body, BodyForm, BodyShape, Dead, Destination, Layer, MoveStep, Owner, SpawnAt, SpawnPoint,
+    Spawner, StatusTags, UnitTypeCore, Units, Variation, Variations,
 };
-use campfire_values::{ActionId, Rank, ResourceId, Team, TypeScope, UnitType};
+use campfire_values::{ActionId, Allegiance, Rank, ResourceId, Team, TypeScope, UnitType};
 
 /// A match of production alone, for a shop.
 fn shop_match() -> Match {
@@ -46,6 +46,11 @@ fn ordering_match() -> Match {
 /// A match of `declared`, with production among them.
 fn shop_match_of(declared: &[Capability]) -> Match {
     Match::builder(declared).role(Role::Rules).build()
+}
+
+/// A shop's match of `declared` that runs scripts, as the timed lives end only in one.
+fn scripted_shop_match_of(declared: &[Capability]) -> Match {
+    Match::builder(declared).build()
 }
 
 /// A shop's match: a grunt type to train, a circle of 0.5 m that walks 1 m a tick; a producer
@@ -166,9 +171,8 @@ impl Shop {
         let at = SpawnAt {
             id,
             unit_type: self.barracks,
-            team,
+            side: Allegiance { team, owner },
             position: Vec3::new(Num::int(x), Num::ZERO, Num::ZERO),
-            owner,
             angle: Num::ZERO,
             variation: None,
         };
@@ -200,14 +204,18 @@ impl Shop {
 
     /// Player 0's hall at `position`.
     fn hall(self, game: &mut World, position: impl Into<Vec3>) -> StableId {
-        let position = position.into();
+        self.hall_spawn(position).place(game)
+    }
+
+    /// The spawn of player 0's hall at `position`, a box of 4 by 2 m.
+    fn hall_spawn(self, position: impl Into<Vec3>) -> Spawn<(Owner, Body)> {
         let body = BodyForm::new(
             BodyShape::box_sized([Num::int(4), Num::int(2)]).unwrap(),
             Layer::FIRST,
         )
         .at(Num::ZERO);
         let parts = (Owner::new(PlayerSlot::new(0)), body);
-        Spawn::of(self.depot, position).parts(parts).place(game)
+        Spawn::of(self.depot, position).parts(parts)
     }
 }
 
@@ -241,13 +249,57 @@ fn queue(train: ActionId, times: &[u64]) -> TrainQueue {
     queue
 }
 
+/// The orders of production the last tick dropped: each drop's unit, its cause, and whether no
+/// one took its order.
+fn production_drops(game: &Match) -> Vec<(Option<StableId>, ProductionDropCause, bool)> {
+    let dropped = game.resource::<DroppedOrders<ProductionDropCause>>();
+    assert_eq!(
+        dropped.tick().get() + 1,
+        game.resource::<SimTick>().start().get()
+    );
+    let drops = dropped.iter();
+    drops
+        .map(|drop| (drop.unit, drop.cause, drop.untaken))
+        .collect()
+}
+
+/// A queue of `train`, an entry of `time` ticks for each of `paid`, the gold it paid, pushed at
+/// tick 0.
+fn paid_queue(train: ActionId, time: u64, paid: &[i64]) -> TrainQueue {
+    let mut queue = TrainQueue::default();
+    for &amount in paid {
+        let queued = Queued {
+            action: train,
+            rank: Rank::FIRST,
+            time: Ticks::new(time),
+            paid: 1,
+        };
+        let amount = ResourceAmount {
+            resource: ResourceId::new(0),
+            amount,
+        };
+        queue.push(
+            queued,
+            &[amount],
+            Tick::new(0),
+            QueuePace::Own,
+            &mut UnitDues::loose(),
+        );
+    }
+    queue
+}
+
 #[test]
 fn trains_spawn_by_their_producers_stable_id_and_a_dead_producers_queue_waits() {
     let mut game = shop_match();
     let shop = Shop::place(&mut game);
     // Two variations of the grunt's own body, so a train draws one for each unit and moves none.
     let half = BodyForm::new(BodyShape::circle(Num::HALF).unwrap(), Layer::FIRST);
-    Shop::give(&mut game, shop.grunt, Variations::from([half, half]));
+    Shop::give(
+        &mut game,
+        shop.grunt,
+        Variations::new([half, half]).unwrap(),
+    );
     let train = Production::add_train(&mut game, shop.grunt, Ticks::ZERO, None);
     let player = PlayerSlot::new(0);
     // The first id goes to the producer spawned second, so the world holds them out of id order.
@@ -467,7 +519,12 @@ fn a_train_queue_is_state_and_restores() {
     // A queue of two trains, the first ordered at tick 0 to be done at tick 3.
     let mut game = shop_match();
     let shop = Shop::place(&mut game);
+    let gold = |amount| ResourceAmount {
+        resource: shop.gold,
+        amount,
+    };
     let train = Production::add_train(&mut game, shop.grunt, Ticks::new(3), None);
+    Production::add_train(&mut game, shop.grunt, Ticks::new(3), Some(gold(30)));
     let id = Production::allocate_id(&mut game);
     shop.producer(
         &mut game,
@@ -479,10 +536,11 @@ fn a_train_queue_is_state_and_restores() {
         queue(train, &[3, 3]),
     );
     game.step();
-    // A restore loads the match's books first: the same train.
+    // A restore loads the match's books first: the same train, and one of 30 gold after it.
     let mut restored = shop_match();
-    let restored_shop = Shop::place(&mut restored);
-    Production::add_train(&mut restored, restored_shop.grunt, Ticks::new(3), None);
+    let grunt = Shop::place(&mut restored).grunt;
+    Production::add_train(&mut restored, grunt, Ticks::new(3), None);
+    let costly = Production::add_train(&mut restored, grunt, Ticks::new(3), Some(gold(30)));
     Release::restore_into(&game, &mut restored);
     // A train of the longest time, pushed at tick 0, is done at the limit; pushed a tick later,
     // or a tick longer, it fails to decode.
@@ -505,13 +563,38 @@ fn a_train_queue_is_state_and_restores() {
         Binary::decodes_again(&queue) && queue.check(&restored, entity)
     };
     assert!(check(0, Tick::LIMIT.get()));
-    assert!(!check(1, Tick::LIMIT.get()) && !check(0, Tick::LIMIT.get() + 1));
+    assert!(!check(1, Tick::LIMIT.get()));
+    assert!(!check(0, Tick::LIMIT.get() + 1));
     // A head started before the tick the match runs next ends at most its time after it: one of
     // 3 ticks pushed in that tick holds; pushed a tick later, it would wait past what any train
     // waits, and fails.
     let now = restored.resource::<SimTick>().start().get();
-    assert!(check(now, 3) && !check(now + 1, 3));
+    assert!(check(now, 3));
+    assert!(!check(now + 1, 3));
     assert_eq!(restored.part::<TrainQueue>(id), game.part::<TrainQueue>(id));
+    // An entry paid its action's cost at its rank, which a cancel refunds: of a train of 30 gold,
+    // one that paid the 30 holds, and one that paid 1, 31 or nothing fails.
+    let paying = |paid: &[ResourceAmount]| {
+        let mut queue = TrainQueue::default();
+        let queued = Queued {
+            action: costly,
+            rank: Rank::FIRST,
+            time: Ticks::new(3),
+            paid: u8::try_from(paid.len()).unwrap(),
+        };
+        queue.push(
+            queued,
+            paid,
+            Tick::new(0),
+            QueuePace::Own,
+            &mut UnitDues::loose(),
+        );
+        queue.check(&restored, entity)
+    };
+    assert!(paying(&[gold(30)]));
+    assert!(!paying(&[gold(1)]));
+    assert!(!paying(&[gold(31)]));
+    assert!(!paying(&[]));
 }
 
 #[test]
@@ -623,6 +706,42 @@ fn a_producers_door_opens_before_its_unit_leaves_and_closes_after_its_open_time(
         held: false,
     };
     assert!(!Doors::of([Some(early)]).check(&restored, entity));
+    // Doors of no time let a unit through in the tick it is done: a train of no time ordered in
+    // tick 0 leaves in it, where a wait for the door's tick, the same one, would never end
+    // (04-capabilities/production.md, A door that opens at once lets its unit through).
+    let mut instant = shop_match();
+    let instant_shop = Shop::place(&mut instant);
+    let mut spec = instant
+        .resource::<ById<UnitType, ProducerSpec>>()
+        .get(instant_shop.barracks)
+        .unwrap()
+        .clone();
+    spec.doors = Some(DoorTimes {
+        count: 1,
+        opening: Ticks::ZERO,
+        open: Ticks::ZERO,
+        closing: Ticks::ZERO,
+    });
+    Shop::regive(&mut instant, instant_shop.barracks, spec);
+    let train = Production::add_train(&mut instant, instant_shop.grunt, Ticks::ZERO, None);
+    let quick = Production::allocate_id(&mut instant);
+    instant_shop.producer(
+        &mut instant,
+        quick,
+        10,
+        Team::new(1),
+        None,
+        train,
+        queue(train, &[0, 0]),
+    );
+    instant.step();
+    assert_eq!(instant_shop.spawns(&mut instant).len(), 2);
+    let left = OpenedDoor {
+        open_at: Tick::new(1),
+        left: Tick::new(1),
+        held: false,
+    };
+    assert_eq!(instant.part::<Doors>(quick).get(0), Some(left));
     // Closed from time 9, the door begins to open again for a third train ordered in tick 9, done
     // at its end, time 10: its unit leaves at time 12.
     for _ in 0..5 {

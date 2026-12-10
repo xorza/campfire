@@ -14,6 +14,9 @@ pub enum CombatDataError {
     /// No life pool for its units to die at the end of.
     #[error("the mode declares combat, and no life pool")]
     NoLifePool,
+    /// A time a strike is remembered below the assist window.
+    #[error("attackers_ms is at least assist_window_ms")]
+    AttackersKept,
     /// An attack that aims at something but a unit.
     #[error("an attack aims at a unit")]
     AttackAims,
@@ -59,8 +62,8 @@ pub enum CombatDataError {
     /// the weapon's.
     #[error("a splash's outer ring goes with a weapon's own amount")]
     OuterBesideStat,
-    /// A streak of no stage, or of stages whose shots do not strictly grow.
-    #[error("a streak has stages, their shots strictly growing")]
+    /// A streak of no stage, of more than 256, or of stages whose shots do not strictly grow.
+    #[error("a streak has 1 to 256 stages, their shots strictly growing")]
     Stages,
 }
 
@@ -76,6 +79,8 @@ pub enum CombatRefusal {
     RespawnAlive,
     /// A unit to respawn whose type despawns when it dies.
     RespawnDespawns,
+    /// A window of recent attackers past the time the mode remembers a strike.
+    WindowPastKept,
 }
 
 impl CapabilityRefusal for CombatRefusal {
@@ -89,6 +94,7 @@ impl CapabilityRefusal for CombatRefusal {
             Self::NoAttack => "unit has no attack",
             Self::RespawnAlive => "unit to respawn is alive",
             Self::RespawnDespawns => "unit to respawn despawns when it dies",
+            Self::WindowPastKept => "window is longer than the mode remembers a strike",
         }
     }
 }

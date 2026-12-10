@@ -24,7 +24,7 @@ use crate::moba_3v3::Moba3v3;
 /// modules would save.
 pub(crate) fn build(c: &mut Criterion) {
     let moba = LazyCell::new(Moba3v3::load);
-    let per_call = || moba.packages().manifest().script_limits.per_call;
+    let per_call = || moba.packages().manifest().script_limits.per_call();
     let mut group = Kind::Integration.group(c, "package_load", Scale::Frame);
     group.bench_function("3v3", |b| {
         let (dir, map) = (TestMode::Moba3v3.dir(), TestMode::Moba3v3.map());

@@ -1,26 +1,20 @@
 use bevy_app::prelude::*;
 use bevy_ecs::component::Mutable;
 use bevy_ecs::entity_disabling::DefaultQueryFilters;
-use bevy_ecs::error;
 use bevy_ecs::prelude::*;
 use bevy_replicon::shared::replication::diff::Diffable;
-use campfire_net_despawns::DespawnReplicated;
 use campfire_net_replication::HistoryComponent;
 use campfire_net_replication::ReplicationSystems;
-use campfire_net_sync::InputTimelineSetup;
-use campfire_net_timeline::LocalTimeline;
 use campfire_net_timeline::Rollback;
 
 use crate::disabled_during_rollback::DisabledDuringRollback;
-use crate::locally_predicted::LocalOnly;
 use crate::prediction_despawned::PredictionDespawned;
 use crate::prediction_history::PredictionHistory;
 use crate::prediction_registry;
 use crate::prediction_setup::PredictionSetup;
 use crate::prediction_systems::PredictionSystems;
+use crate::rollback_check::RollbackCheck;
 use crate::rollback_check_systems::RollbackCheckSystems;
-use crate::rollback_plugin::RollbackPlugin;
-use crate::rollback_scan::RollbackScan;
 use crate::rollback_systems::RollbackSystems;
 use crate::unseeded_histories::UnseededHistories;
 
@@ -50,12 +44,8 @@ pub(crate) fn add_non_networked_rollback_systems<C: Component<Mutability = Mutab
         PredictionHistory::<C>::update.in_set(PredictionSystems::UpdateHistory),
     );
     app.add_systems(
-        PostUpdate,
-        PredictionHistory::<C>::prune_predicted.in_set(PredictionSystems::All),
-    );
-    app.add_systems(
         PreUpdate,
-        RollbackPlugin::prepare_rollback::<C>.in_set(RollbackSystems::Prepare),
+        PredictionHistory::<C>::restore.in_set(RollbackSystems::Prepare),
     );
 }
 
@@ -63,6 +53,7 @@ pub(crate) fn add_non_networked_rollback_systems<C: Component<Mutability = Mutab
 /// history's that it checks the prediction against.
 pub(crate) fn add_prediction_systems<C: HistoryComponent>(app: &mut App) {
     add_non_networked_rollback_systems::<C>(app);
+    app.add_observer(PredictionHistory::<C>::seed_absence);
     app.add_observer(PredictionHistory::<C>::backfill_confirmed);
     app.init_resource::<UnseededHistories<C>>();
     app.add_systems(
@@ -83,8 +74,8 @@ pub(crate) fn add_prediction_systems<C: HistoryComponent>(app: &mut App) {
     app.add_systems(
         PreUpdate,
         (
-            RollbackScan::survey_check_targets::<C>.in_set(RollbackCheckSystems::Survey),
-            RollbackScan::scan_mismatches::<C>.in_set(RollbackCheckSystems::Scan),
+            RollbackCheck::survey_check_targets::<C>.in_set(RollbackCheckSystems::Survey),
+            RollbackCheck::scan_mismatches::<C>.in_set(RollbackCheckSystems::Scan),
         ),
     );
     app.add_systems(
@@ -97,7 +88,7 @@ pub(crate) fn add_prediction_diff_systems<C: HistoryComponent + Diffable>(app: &
     app.add_observer(PredictionHistory::<C>::add_diff_receiver);
     app.add_systems(
         PreUpdate,
-        RollbackScan::survey_pending_diffs::<C>.in_set(RollbackCheckSystems::Survey),
+        RollbackCheck::survey_pending_diffs::<C>.in_set(RollbackCheckSystems::Survey),
     );
 }
 
@@ -163,42 +154,13 @@ impl Plugin for PredictionPlugin {
         );
         app.add_systems(
             FixedPostUpdate,
-            (Self::finalize_local_despawns,).in_set(PredictionSystems::EntityDespawn),
+            PredictionDespawned::finalize_local.in_set(PredictionSystems::EntityDespawn),
         );
 
         app.configure_sets(
             PostUpdate,
             PredictionSystems::All.run_if(PredictionSetup::should_run),
         );
-    }
-}
-
-impl PredictionPlugin {
-    /// Permanently removes the entities this end alone holds once their despawn tick is outside
-    /// the rollback window; one the server holds, or a pre-spawn, waits for confirmed replication.
-    pub(crate) fn finalize_local_despawns(
-        mut commands: Commands<'_, '_>,
-        timeline: Res<'_, LocalTimeline>,
-        prediction_setup: Res<'_, PredictionSetup>,
-        input_setup: Res<'_, InputTimelineSetup>,
-        query: Query<
-            '_,
-            '_,
-            (Entity, &PredictionDespawned),
-            (LocalOnly, Allow<PredictionDespawned>),
-        >,
-    ) {
-        let oldest = prediction_setup.oldest_rollback_tick(timeline.tick(), &input_setup);
-        for (entity, disabled) in &query {
-            // Keep the entity while its disable tick can still be reached by an accepted rollback.
-            // Once it is older than the same effective bound enforced by
-            // `RollbackPlugin::check_rollback`, no later reconciliation can restore it.
-            if disabled.tick < oldest {
-                commands
-                    .entity(entity)
-                    .queue_handled(DespawnReplicated, error::warn);
-            }
-        }
     }
 }
 
@@ -209,15 +171,13 @@ mod tests {
 
     use campfire_net_connection::NetworkTopology;
 
-    use crate::fixtures::prediction_stack::PredictionStack;
-    use crate::locally_predicted::LocallyPredicted;
+    use crate::fixtures::prediction_layer::PredictionStack;
     use campfire_net_core::NetTick;
-    use campfire_net_replication::{ComponentRegistry, PreSpawned, Predicted};
+    use campfire_net_replication::ComponentRegistry;
     use campfire_net_stepper::{Stepper, StepperSetup};
 
     use crate::prediction_plugins::PredictionPlugins;
     use crate::prediction_registry_plugin::PredictionRegistryPlugin;
-    use bevy_ecs::system::RunSystemOnce;
     use campfire_net_frame_interpolation::FrameRegistryPlugin;
 
     #[derive(Debug, Resource, Default)]
@@ -251,7 +211,7 @@ mod tests {
         app.world_mut().run_schedule(FixedPreUpdate);
         assert_eq!(app.world().resource::<SnapRuns>().0, 0);
 
-        app.insert_resource(Rollback(NetTick(0)));
+        app.insert_resource(Rollback::within(NetTick::new(0), NetTick::new(0), 0).unwrap());
         app.world_mut().run_schedule(FixedPreUpdate);
         assert_eq!(app.world().resource::<SnapRuns>().0, 1);
     }
@@ -260,7 +220,7 @@ mod tests {
     /// follows the front the cut leaves in the same frame.
     #[test]
     fn the_diff_receiver_prune_follows_the_history_cut() {
-        let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+        let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
         stepper.frame_step(1);
         let app = stepper.client_app(0);
         let position = |system_type: &str, system_fn: &str| {
@@ -282,46 +242,5 @@ mod tests {
             position("PredictionHistory<", ">::prune_confirmed")
                 < position("HistoryDiffReceiver<", ">::prune")
         );
-    }
-
-    /// With a rollback window of `w` ticks at tick 100, an entity disabled at `100 - w - 1` can be
-    /// restored by no rollback and is despawned, while one disabled at `100 - w`, the oldest tick a
-    /// rollback restores, stays. A pre-spawn at `100 - w` is forgotten, as a rollback despawns only
-    /// what spawned after the tick it restores, and one at `100 - w + 1` stays listed.
-    #[test]
-    fn a_local_despawn_ends_once_it_leaves_the_rollback_window() {
-        let mut world = World::new();
-        world.init_resource::<PredictionSetup>();
-        world.init_resource::<InputTimelineSetup>();
-        let mut timeline = LocalTimeline::default();
-        timeline.shift(100);
-        world.insert_resource(timeline);
-        let window = u32::from(
-            world
-                .resource::<PredictionSetup>()
-                .max_rollback_ticks(world.resource::<InputTimelineSetup>()),
-        );
-        let mut disabled_at = |tick| {
-            world
-                .spawn((LocallyPredicted::default(), PredictionDespawned { tick }))
-                .id()
-        };
-        let gone = disabled_at(NetTick(100 - window - 1));
-        let kept = disabled_at(NetTick(100 - window));
-        // Past the window too, a locally predicted entity the server holds, or a pre-spawn, waits
-        // for confirmed replication.
-        let held = disabled_at(NetTick(100 - window - 1));
-        let pre_spawned = disabled_at(NetTick(100 - window - 1));
-        world.entity_mut(held).insert(Predicted);
-        world.entity_mut(pre_spawned).insert(PreSpawned::new(1));
-
-        world
-            .run_system_once(PredictionPlugin::finalize_local_despawns)
-            .unwrap();
-
-        assert!(world.get_entity(gone).is_err());
-        for stays in [kept, held, pre_spawned] {
-            assert!(world.get_entity(stays).is_ok());
-        }
     }
 }

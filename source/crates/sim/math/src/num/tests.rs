@@ -5,11 +5,7 @@ use campfire_codec::{Binary, Toml};
 use proptest::prelude::*;
 
 use super::*;
-
-/// The cases of each property a run, of new random inputs each run, as proptest draws by
-/// default: a failure saves its seed under `proptest-regressions/`, which goes into version
-/// control, so every later run tries it first.
-pub(super) const CASES: u32 = 10_000;
+use crate::cases;
 
 pub(super) const ONE: i64 = 1 << 24;
 pub(super) const HALF: i64 = 1 << 23;
@@ -76,12 +72,10 @@ fn add_sub_neg() {
     // Saturating, a sum past either end stops at it, and one within is exact.
     assert_eq!(Num::MAX.saturating_add(Num::EPSILON), Num::MAX);
     assert_eq!(Num::MIN.saturating_add(-Num::EPSILON), Num::MIN);
-    // A distance from 0: of −3, 3; of `MAX`, itself; `MIN` has none of its size, so only the
-    // checked form takes it.
+    // A distance from 0: of −3, 3; of `MAX`, itself, and of the number after `MIN`, `MAX`.
     assert_eq!(Num::int(-3).abs(), Num::int(3));
     assert_eq!(Num::MAX.abs(), Num::MAX);
-    assert_eq!(Num::int(-3).checked_abs(), Some(Num::int(3)));
-    assert_eq!(Num::MIN.checked_abs(), None);
+    assert_eq!((Num::MIN + Num::EPSILON).abs(), Num::MAX);
     assert_eq!(
         n(ONE + HALF).saturating_add(n(2 * ONE + QUARTER)),
         n(3 * ONE + HALF + QUARTER)
@@ -247,6 +241,17 @@ fn int_operands() {
     // 1.5 · 3 = 4.5 exactly; ε/2 ties to 0, 3ε/2 and 5ε/2 tie to 2ε.
     assert_eq!(n(ONE + HALF) * 3, n(4 * ONE + HALF));
     assert_eq!(Num::MAX.checked_mul_int(2), None);
+    // A product's ceiling is whole and exact past what a `Num` holds: 0.5 · 3 = 1.5 up to 2,
+    // −0.5 · 3 = −1.5 up to −1, a whole product itself, and (2⁶³ − 1)² ÷ 2²⁴, 2¹⁰² − 2⁴⁰ and a
+    // bit, up to the next.
+    assert_eq!(n(HALF).mul_int_ceil(3), 2);
+    assert_eq!(n(-HALF).mul_int_ceil(3), -1);
+    assert_eq!(n(3 * ONE).mul_int_ceil(-4), -12);
+    assert_eq!(Num::ZERO.mul_int_ceil(i64::MAX), 0);
+    assert_eq!(
+        Num::MAX.mul_int_ceil(i64::MAX),
+        (1_i128 << 102) - (1 << 40) + 1
+    );
     assert_eq!(n(1) / 2, n(0));
     assert_eq!(n(3) / 2, n(2));
     assert_eq!(n(5) / 2, n(2));
@@ -418,7 +423,7 @@ fn a_raw_sum_rounds_as_the_shift_at_its_edges() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(CASES))]
+    #![proptest_config(cases::config())]
 
     #[test]
     fn a_raw_sum_rounds_as_the_shift(sum in any::<i128>(), shift in 0_u32..100) {
@@ -543,7 +548,7 @@ fn sqrt_rounds_to_nearest(a: i64) -> bool {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(CASES))]
+    #![proptest_config(cases::config())]
 
     #[test]
     fn sqrt_is_nearest(a in 0_i64..=i64::MAX) {
@@ -599,4 +604,10 @@ fn an_integer_converts_exactly_or_is_refused_past_the_range() {
             "{refused}"
         );
     }
+}
+
+#[test]
+#[should_panic(expected = "the distance of a number from 0 fits a number")]
+fn the_least_number_has_no_distance_from_0() {
+    let _ = Num::MIN.abs();
 }

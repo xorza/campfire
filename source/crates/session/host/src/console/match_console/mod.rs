@@ -25,7 +25,6 @@ use campfire_values::{Team, TypeScope};
 use crate::console::console_stdio::SEEN_POISONED;
 use crate::console::log_seen::LogSeen;
 use crate::pace::{Pace, PaceSpeed};
-use crate::server::server_phase::ServerPhase;
 
 /// A match's console: the requests its transport queued, which the frame answers between two
 /// ticks as the world stands, and the replies the transport sends; and a local match's run, which
@@ -122,10 +121,10 @@ impl MatchConsole {
         replies.append(&mut self.queues().replies);
     }
 
-    /// Answers each request queued, in its order, as the world stands between two ticks; a run
-    /// starts, and its reply comes as it ends. A system of read-only parameters, so a read moves
-    /// no change tick (08-sessions.md, A read changes nothing).
-    pub fn answer(world: &World) {
+    /// Answers each request queued, in its order, as the world stands between two ticks, its
+    /// server's session in `phase`; a run starts, and its reply comes as it ends. It reads the
+    /// world alone, so a read moves no change tick (08-sessions.md, A read changes nothing).
+    pub fn answer(world: &World, phase: SessionPhase) {
         let console = world.resource::<Self>();
         let mut queues = console.queues();
         if queues.requests.is_empty() {
@@ -134,7 +133,7 @@ impl MatchConsole {
         let tick = Self::ran(world);
         for request in mem::take(&mut queues.requests) {
             let answer = match request.ask {
-                ConsoleAsk::Status => Some(ConsoleAnswer::Status(console.status(world))),
+                ConsoleAsk::Status => Some(ConsoleAnswer::Status(console.status(world, phase))),
                 ConsoleAsk::Units(ask) => Some(Self::units(world, &ask)),
                 ConsoleAsk::Run(ask) => console.start(world, &mut queues.run, request.id, &ask),
                 ConsoleAsk::Cancel(run) => {
@@ -223,8 +222,7 @@ impl MatchConsole {
             || session.is_some_and(|session| session.log().result().is_some())
     }
 
-    fn status(&self, world: &World) -> SessionStatus {
-        let phase = SessionPhase::from(ServerPhase::now(world));
+    fn status(&self, world: &World, phase: SessionPhase) -> SessionStatus {
         let book = world.get_resource::<ResourceBook>();
         let entities = world.get_resource::<EntityIndex>().into_iter();
         let mut players: Vec<PlayerStatus> = entities

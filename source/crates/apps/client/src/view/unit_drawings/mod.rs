@@ -1,0 +1,449 @@
+use std::collections::BTreeMap;
+
+use bevy::asset::{Assets, Handle};
+use bevy::camera::visibility::Visibility;
+use bevy::ecs::bundle::Bundle;
+use bevy::ecs::change_detection::DetectChangesMut;
+use bevy::ecs::component::Component;
+use bevy::ecs::entity::Entity;
+use bevy::ecs::entity_disabling::Disabled;
+use bevy::ecs::lifecycle::{Add, Remove, RemovedComponents};
+use bevy::ecs::observer::On;
+use bevy::ecs::query::{Added, Allow, Changed, Has, Or, With, Without};
+use bevy::ecs::system::{Commands, EntityCommands, Local, Query, Res, ResMut};
+use bevy::math::{Quat, Vec3};
+use bevy::mesh::{Mesh, Mesh3d, Meshable};
+use bevy::pbr::{MeshMaterial3d, StandardMaterial};
+use bevy::shape::{Capsule3d, Cuboid};
+use bevy::time::{Fixed, Time};
+use bevy::transform::components::Transform;
+use campfire_actions::{ActionProgress, SlotTimes};
+use campfire_sim::{EntityIndex, Position, Unpredicted};
+use campfire_units::{Avatar, Body, BodyUnit, Dead, Facing, MoveStep, Variation};
+use campfire_values::{Team, UnitType};
+
+use crate::view::drawing::{Drawing, DrawingOf, Drawn, Undrawn};
+use crate::view::effects::chassis_run::Tilts;
+use crate::view::fire_seen::FireSeen;
+use crate::view::float_num::FloatNum;
+use crate::view::footing::Footing;
+use crate::view::ghost::LeavesGhost;
+use crate::view::glide::{Follows, FrameClock, Glide, Spot};
+use crate::view::look::{Condition, Look, Pose, ShapeKind, UnitShape};
+use crate::view::look_states::LookStates;
+use crate::view::map_metric::{self, Lifts};
+use crate::view::match_colors::MatchColors;
+use crate::view::palette::Palette;
+use crate::view::unit_looks::UnitLooks;
+
+/// Draws each unit: a root on the ground, which glides between the places the sim gives its unit,
+/// and over it its type's models or the figure of its shape, which leans as its unit attacks and
+/// lies as it dies; the unit's despawn takes its drawing along.
+#[derive(Debug)]
+pub(crate) struct UnitDrawings;
+
+/// On a drawing's root that turns as its unit faces: one of models, which turn whole; a figure
+/// leans by its own rotation, and turns none.
+#[derive(Component, Debug)]
+pub(super) struct Turns;
+
+/// On the figure of a drawing: the child of its root that wears the mesh, and leans and lies down.
+#[derive(Component, Debug)]
+pub(super) struct Figure;
+
+/// The units not drawn yet, projectiles, areas and units whose drawings were torn off apart:
+/// where each stands, its team, whether it
+/// walks, whether it is a player's avatar, whether it is dead, whether the client only receives
+/// it, else it is the client's own, which it predicts, its body, its type and the way it faces.
+type NewUnits<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Position,
+        &'static Team,
+        Has<MoveStep>,
+        Has<Avatar>,
+        Has<Dead>,
+        Has<Unpredicted>,
+        Option<&'static Body>,
+        &'static UnitType,
+        Option<&'static Variation>,
+        Option<&'static Facing>,
+        Option<&'static SlotTimes>,
+    ),
+    (
+        With<BodyUnit>,
+        Without<Drawing>,
+        Without<Undrawn>,
+        Allow<Unpredicted>,
+    ),
+>;
+
+/// The drawn units the client only receives whose sim place or facing changed.
+type MovedUnits<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Position, Option<&'static Facing>, &'static Drawing),
+    (Or<(Changed<Position>, Changed<Facing>)>, With<Unpredicted>),
+>;
+
+/// How far a unit in its attack's windup leans towards its target, in radians.
+const LEAN: f32 = 0.35;
+
+/// The living units with actions, each with the attack it may be in.
+type Attackers<'w, 's> =
+    Query<'w, 's, (&'static Drawing, &'static ActionProgress), (Without<Dead>, Allow<Unpredicted>)>;
+
+/// The living units whose actions changed, each with the attack it may now be in.
+type Started<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static ActionProgress),
+    (Changed<ActionProgress>, Without<Dead>, Allow<Unpredicted>),
+>;
+
+impl UnitDrawings {
+    /// Gives each unit the client received a drawing at its place: a root at its height above the
+    /// ground, and over it its type's models, turned the way it faces, or the figure of its
+    /// shape, posed as the unit lives or lies dead.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a system takes each resource and query it reads"
+    )]
+    pub(super) fn draw_new(
+        palette: Res<'_, Palette>,
+        time: Res<'_, Time>,
+        units: NewUnits<'_, '_>,
+        looks: Res<'_, UnitLooks>,
+        (lifts, colors): (Lifts<'_>, Res<'_, MatchColors>),
+        mut meshes: ResMut<'_, Assets<Mesh>>,
+        mut capsules: Local<'_, BTreeMap<[u32; 2], Handle<Mesh>>>,
+        mut cuboids: Local<'_, BTreeMap<[u32; 3], Handle<Mesh>>>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        let heights = lifts.get();
+        for (
+            unit,
+            &position,
+            team,
+            walks,
+            avatar,
+            dead,
+            received,
+            body,
+            &unit_type,
+            variation,
+            facing,
+            times,
+        ) in &units
+        {
+            let at = map_metric::ground(position, heights);
+            let variation = variation.copied();
+            match looks.draws(unit_type, variation) {
+                // A look of no draws draws nothing: its drawing has no shape to point at, ring or
+                // gauge, only the place its unit stands.
+                Some(draws) if draws.is_empty() => {
+                    let spot = Spot {
+                        point: at,
+                        yaw: 0.0,
+                    };
+                    let root = (
+                        DrawingOf(unit),
+                        Transform::from_translation(at),
+                        Visibility::default(),
+                        Glide::rest(spot, Follows::of(received), time.elapsed()),
+                    );
+                    Self::spawn_root(&mut commands, root, times);
+                    continue;
+                }
+                // Its states pick and spawn its models.
+                Some(draws) => {
+                    let spot = Spot {
+                        point: at,
+                        yaw: yaw(facing),
+                    };
+                    let shape = UnitShape::of(ShapeKind::of(avatar, walks), body, draws.top());
+                    let root = (
+                        DrawingOf(unit),
+                        Turns,
+                        Transform::from_translation(at)
+                            .with_rotation(Quat::from_rotation_y(spot.yaw)),
+                        Visibility::default(),
+                        Glide::rest(spot, Follows::of(received), time.elapsed()),
+                        shape,
+                        LookStates::new(unit_type, variation, draws, unit.to_bits()),
+                    );
+                    let mut drawing = Self::spawn_root(&mut commands, root, times);
+                    if !walks {
+                        drawing.insert(LeavesGhost);
+                    }
+                    continue;
+                }
+                None => {}
+            }
+            let shape = UnitShape::of(ShapeKind::of(avatar, walks), body, None);
+            let mesh = match shape.footing {
+                Footing::Circle(_) => capsules
+                    .entry([shape.radius.to_bits(), shape.length().to_bits()])
+                    .or_insert_with(|| {
+                        meshes.add(Capsule3d::new(shape.radius, shape.length()).mesh())
+                    }),
+                Footing::Box { half, .. } => {
+                    let size = [2.0 * half[0], shape.height, 2.0 * half[1]];
+                    cuboids.entry(size.map(f32::to_bits)).or_insert_with(|| {
+                        meshes.add(Cuboid::new(size[0], size[1], size[2]).mesh())
+                    })
+                }
+            };
+            let alive = if received {
+                &palette.teams[colors.place(*team)]
+            } else {
+                &palette.own
+            };
+            let figure = commands.spawn((Figure, Drawn, Mesh3d(mesh.clone()))).id();
+            let look = Look {
+                figure,
+                alive: alive.clone(),
+            };
+            let Pose {
+                material,
+                transform,
+            } = look.pose(shape, Condition::of(dead), &palette.dead);
+            commands.entity(figure).insert((material, transform));
+            let root = (
+                DrawingOf(unit),
+                Transform::from_translation(at),
+                Visibility::default(),
+                Glide::rest(
+                    Spot {
+                        point: at,
+                        yaw: 0.0,
+                    },
+                    Follows::of(received),
+                    time.elapsed(),
+                ),
+                look,
+                shape,
+            );
+            Self::spawn_root(&mut commands, root, times).add_child(figure);
+        }
+    }
+
+    /// Spawns the root of a drawing of `parts`, whole: with its sight of its unit's shots, of a
+    /// unit of slots, at `times`, so nothing gives it one later.
+    fn spawn_root<'a>(
+        commands: &'a mut Commands<'_, '_>,
+        parts: impl Bundle,
+        times: Option<&SlotTimes>,
+    ) -> EntityCommands<'a> {
+        match times {
+            Some(times) => commands.spawn((parts, FireSeen::new(times))),
+            None => commands.spawn(parts),
+        }
+    }
+
+    /// Leans each living unit in its attack's windup towards its target, kept as its attack
+    /// starts, and stands it upright again as the attack ends; a figure's pose changes only when
+    /// its lean does. A unit that dies leaves the leaning ones, its pose then its death's.
+    pub(super) fn lean(
+        index: Res<'_, EntityIndex>,
+        (started, attackers): (Started<'_, '_>, Attackers<'_, '_>),
+        drawn: Query<'_, '_, &Drawing, Allow<Unpredicted>>,
+        roots: Query<'_, '_, (&Transform, Option<&Look>, &UnitShape), Without<Figure>>,
+        mut figures: Query<'_, '_, &mut Transform, With<Figure>>,
+        mut leaning: Local<'_, Vec<Entity>>,
+    ) {
+        // The leaning units, in order, each once.
+        for (unit, progress) in &started {
+            if progress.attacking().is_some()
+                && let Err(at) = leaning.binary_search(&unit)
+            {
+                leaning.insert(at, unit);
+            }
+        }
+        leaning.retain(|&unit| {
+            let Ok((drawing, progress)) = attackers.get(unit) else {
+                return false;
+            };
+            let attacking = progress.attacking();
+            // A unit its models draw has no figure to lean, nor a target to look up.
+            let Ok((root, Some(look), shape)) = roots.get(drawing.root()) else {
+                return attacking.is_some();
+            };
+            let Ok(mut figure) = figures.get_mut(look.figure) else {
+                return attacking.is_some();
+            };
+            let aim = attacking
+                .and_then(|target| index.get(target))
+                .and_then(|target| drawn.get(target).ok())
+                .and_then(|target| roots.get(target.root()).ok())
+                .map(|(transform, _, _)| transform.translation);
+            let lean = aim.map_or(Quat::IDENTITY, |to| lean_toward(root.translation, to));
+            let rotation = lean * shape.footing.upright();
+            if figure.rotation != rotation {
+                figure.rotation = rotation;
+            }
+            attacking.is_some()
+        });
+    }
+
+    /// Poses each unit whose death or return to life the client learned this frame as it stands
+    /// now, dead or alive: a rollback across a predicted death both takes `Dead` away and gives
+    /// it back in one frame, and the unit's present state is what it shows.
+    pub(super) fn mourn(
+        palette: Res<'_, Palette>,
+        died: Query<'_, '_, Entity, (Added<Dead>, Allow<Unpredicted>)>,
+        mut revived: RemovedComponents<'_, '_, Dead>,
+        units: Query<'_, '_, (&Drawing, Has<Dead>), Allow<Unpredicted>>,
+        roots: Query<'_, '_, (&Look, &UnitShape)>,
+        mut figures: Query<
+            '_,
+            '_,
+            (&mut MeshMaterial3d<StandardMaterial>, &mut Transform),
+            With<Figure>,
+        >,
+        mut touched: Local<'_, Vec<Entity>>,
+    ) {
+        touched.clear();
+        touched.extend(died.iter().chain(revived.read()));
+        touched.sort_unstable();
+        touched.dedup();
+        for &unit in &*touched {
+            let Ok((drawing, dead)) = units.get(unit) else {
+                continue;
+            };
+            let Ok((look, &shape)) = roots.get(drawing.root()) else {
+                continue;
+            };
+            let Ok((mut material, mut transform)) = figures.get_mut(look.figure) else {
+                continue;
+            };
+            let pose = look.pose(shape, Condition::of(dead), &palette.dead);
+            *material = pose.material;
+            *transform = pose.transform;
+        }
+    }
+
+    /// Gives each predicted unit's drawing the unit's place and facing after the tick, in every
+    /// tick the client runs, a rollback's included, so the last two ticks it draws between are
+    /// the ones that hold now.
+    pub(super) fn step(
+        units: Query<'_, '_, (&Position, Option<&Facing>, &Drawing)>,
+        lifts: Lifts<'_>,
+        mut roots: Query<'_, '_, &mut Glide>,
+    ) {
+        let heights = lifts.get();
+        for (&position, facing, drawing) in &units {
+            if let Ok(mut glide) = roots.get_mut(drawing.root()) {
+                glide.tick(Spot {
+                    point: map_metric::ground(position, heights),
+                    yaw: yaw(facing),
+                });
+            }
+        }
+    }
+
+    /// Starts a glide to each received unit's new sim place and facing, from where its drawing
+    /// stands and the way it faces: the yaw of its facing, its model's `x`, on the ground, which a
+    /// chassis's pitch and roll leave as they are.
+    pub(super) fn follow(
+        time: Res<'_, Time>,
+        units: MovedUnits<'_, '_>,
+        lifts: Lifts<'_>,
+        mut roots: Query<'_, '_, (&Transform, &mut Glide)>,
+    ) {
+        let heights = lifts.get();
+        for (&position, facing, drawing) in &units {
+            if let Ok((transform, mut glide)) = roots.get_mut(drawing.root()) {
+                let forward = transform.rotation * Vec3::X;
+                let drawn = Spot {
+                    point: transform.translation,
+                    yaw: (-forward.z).atan2(forward.x),
+                };
+                let to = Spot {
+                    point: map_metric::ground(position, heights),
+                    yaw: yaw(facing),
+                };
+                glide.head(drawn, to, time.elapsed());
+            }
+        }
+    }
+
+    /// Moves each root along its glide, by the fixed clock as it runs now, at any speed of a
+    /// local match.
+    pub(super) fn glide(
+        time: Res<'_, Time>,
+        fixed: Res<'_, Time<Fixed>>,
+        mut roots: Query<'_, '_, (&Glide, &mut Transform, Has<Turns>, Has<Tilts>)>,
+    ) {
+        let clock = FrameClock {
+            timestep: fixed.timestep(),
+            fraction: fixed.overstep_fraction(),
+        };
+        for (glide, mut transform, turns, tilts) in &mut roots {
+            let spot = glide.at(time.elapsed(), clock);
+            // A drawing at rest keeps its transform, unchanged, until it glides again.
+            if transform.translation != spot.point {
+                transform.translation = spot.point;
+            }
+            let rotation = Quat::from_rotation_y(spot.yaw);
+            // A root its chassis tilts its chassis turns.
+            if turns && !tilts && transform.rotation != rotation {
+                transform.rotation = rotation;
+            }
+        }
+    }
+
+    /// Hides the drawing of a unit that leaves the world, as a rider does (02-engine-core.md, The
+    /// client orders entries by the right click).
+    pub(super) fn hide(
+        added: On<'_, '_, Add<Disabled>>,
+        units: Query<'_, '_, &Drawing, (Allow<Disabled>, Allow<Unpredicted>)>,
+        mut shown: Query<'_, '_, &mut Visibility>,
+    ) {
+        Self::show_drawing(added.entity, Visibility::Hidden, &units, &mut shown);
+    }
+
+    /// Shows again the drawing of a unit that comes back into the world.
+    pub(super) fn unhide(
+        removed: On<'_, '_, Remove<Disabled>>,
+        units: Query<'_, '_, &Drawing, (Allow<Disabled>, Allow<Unpredicted>)>,
+        mut shown: Query<'_, '_, &mut Visibility>,
+    ) {
+        Self::show_drawing(removed.entity, Visibility::Inherited, &units, &mut shown);
+    }
+
+    /// Sets the drawing of `unit`, of `units`, to `visibility`, for a unit drawn.
+    fn show_drawing(
+        unit: Entity,
+        visibility: Visibility,
+        units: &Query<'_, '_, &Drawing, (Allow<Disabled>, Allow<Unpredicted>)>,
+        shown: &mut Query<'_, '_, &mut Visibility>,
+    ) {
+        let root = units.get(unit).map(Drawing::root);
+        if let Ok(mut root) = root.and_then(|root| shown.get_mut(root)) {
+            root.set_if_neq(visibility);
+        }
+    }
+}
+
+/// The turn that leans a standing drawing at `from` by `LEAN` towards `to` on the ground plane:
+/// about the horizontal axis square to the way to `to`, so its top moves towards `to`. No lean
+/// when the two stand on one spot.
+fn lean_toward(from: Vec3, to: Vec3) -> Quat {
+    let way = Vec3::new(to.x - from.x, 0.0, to.z - from.z).normalize_or_zero();
+    Quat::from_axis_angle(
+        Vec3::Y.cross(way).normalize_or(Vec3::X),
+        LEAN * way.length(),
+    )
+}
+
+/// The yaw a drawing turns by, in radians, of a unit facing `facing`; none for one that faces
+/// none.
+fn yaw(facing: Option<&Facing>) -> f32 {
+    facing.map_or(0.0, |facing| facing.degrees().float().to_radians())
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,10 +1,10 @@
 use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_math::Num;
+use campfire_math::Distance;
 use campfire_names::{Filter, UnknownName};
+use campfire_players::ResourceAmount;
 use campfire_units::UnitTypes;
 use campfire_values::{ItemId, Named, Names, Relation, ResourceId, Share, TagSet, UnitType};
 
-use crate::Items;
 use crate::item_book::ItemBook;
 use crate::shop_data::ShopData;
 
@@ -15,7 +15,7 @@ use crate::shop_data::ShopData;
 pub struct Shop {
     sells: Vec<ItemId>,
     resource: ResourceId,
-    reach: Num,
+    reach: Distance,
     buyers: Filter,
     sell_share: Share,
 }
@@ -34,7 +34,7 @@ impl Shop {
     pub const fn new(
         sells: Vec<ItemId>,
         resource: ResourceId,
-        reach: Num,
+        reach: Distance,
         buyers: Filter,
         sell_share: Share,
     ) -> Self {
@@ -68,8 +68,14 @@ impl Shop {
 
     /// Whether it serves `buyer`: a unit its buyers select, dead from anywhere, as a dead unit
     /// stands nowhere, else one that `reaches` says its reach meets from the shop's edge.
-    pub(crate) fn serves(&self, buyer: Buyer, reaches: impl FnOnce(Num) -> bool) -> bool {
+    pub(crate) fn serves(&self, buyer: Buyer, reaches: impl FnOnce(Distance) -> bool) -> bool {
         self.selects(buyer) && (buyer.dead || reaches(self.reach))
+    }
+
+    /// Whether it buys back an item of `cost`: each amount is of the resource it takes, as each
+    /// item it sells costs (04-capabilities/items.md, What a sale refunds).
+    pub(crate) fn takes(&self, cost: &[ResourceAmount]) -> bool {
+        cost.iter().all(|cost| cost.resource == self.resource)
     }
 
     /// What a sale of `count` items of `cost` each gives back, no more than a stack of the item:
@@ -92,7 +98,7 @@ impl Shop {
     pub fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
         let items = cx.book::<ItemBook>()?.names();
         let no_resources = Names::default();
-        let resources = Items::resources(cx, &no_resources)?;
+        let resources = ItemBook::resources(cx, &no_resources)?;
         let tags = cx.fact::<UnitTypes>()?.tags();
         let mut book = ByIdBuilder::default();
         for unit in cx.standing() {

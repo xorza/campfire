@@ -22,6 +22,8 @@ pub struct LatestWriter<T, E> {
 struct LatestShared<T, E> {
     latest: WorkerLock<Latest<T, E>>,
     wake: Condvar,
+    /// Notified as the worker ends a write.
+    written: Condvar,
 }
 
 #[derive(Debug)]
@@ -30,6 +32,8 @@ struct Latest<T, E> {
     newest: Option<T>,
     /// The newest failure the holder has not taken yet.
     failure: Option<E>,
+    /// Whether the worker writes a value it took.
+    writing: bool,
     closing: bool,
 }
 
@@ -43,9 +47,11 @@ impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
             latest: WorkerLock::new(Latest {
                 newest: None,
                 failure: None,
+                writing: false,
                 closing: false,
             }),
             wake: Condvar::new(),
+            written: Condvar::new(),
         });
         let writing = Arc::clone(&shared);
         let worker = Worker::start(name, move || {
@@ -57,10 +63,16 @@ impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
                 let Some(value) = latest.newest.take() else {
                     return;
                 };
+                latest.writing = true;
                 drop(latest);
-                if let Err(error) = write(&value) {
-                    writing.latest.lock().failure = Some(error);
+                let written = write(&value);
+                let mut latest = writing.latest.lock();
+                latest.writing = false;
+                if let Err(error) = written {
+                    latest.failure = Some(error);
                 }
+                drop(latest);
+                writing.written.notify_all();
             }
         });
         Self {
@@ -95,6 +107,24 @@ impl<T, E> Drop for LatestWriter<T, E> {
         latest.closing = true;
         drop(latest);
         self.shared.wake.notify_one();
+    }
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use core::time::Duration;
+
+    use crate::latest_writer::LatestWriter;
+
+    impl<T, E> LatestWriter<T, E> {
+        /// Waits until the worker wrote each value it was given, or `timeout` passes; whether it
+        /// did. A test that reads what the writer wrote waits here, not in a loop of sleeps.
+        pub fn wait_settled(&self, timeout: Duration) -> bool {
+            let shared = &self.shared;
+            shared.latest.wait_for(&shared.written, timeout, |latest| {
+                latest.newest.is_none() && !latest.writing
+            })
+        }
     }
 }
 

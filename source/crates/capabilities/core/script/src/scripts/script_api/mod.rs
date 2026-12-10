@@ -271,8 +271,8 @@ impl ScriptApi {
             Ok(at) => {
                 let held = &mut self.members[at];
                 let args = ArgKinds {
-                    names: merged(&held.decl.names, &decl.names, &decl),
-                    enums: merged(&held.decl.enums, &decl.enums, &decl),
+                    names: merged(&held.decl.args.names, &decl.args.names, &decl),
+                    enums: merged(&held.decl.args.enums, &decl.args.enums, &decl),
                 };
                 assert!(
                     held.decl.with_args(args) == decl.with_args(args) && held.status == status,

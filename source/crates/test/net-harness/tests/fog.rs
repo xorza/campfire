@@ -7,13 +7,15 @@ use bevy_replicon::client::confirm_history::ConfirmHistory;
 use campfire_common::Tick;
 use campfire_harness::MatchUnits;
 use campfire_host::internals::TickHashes;
-use campfire_host::{JoinError, JoinRefused, JoinState, MatchClock};
+use campfire_host::{JoinError, JoinRefused, JoinState};
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{Progress, Route};
+use campfire_net::internals::SimServerWorldInternals;
 use campfire_net::{CloseCode, LinkLossCause, LinkLost};
 use campfire_net_emulator::LinkModel;
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
+use campfire_net_harness::{InProcessMatch, InProcessSetup};
 use campfire_net_replication::ConfirmedTickMap;
+use campfire_net_stepper::AppId;
 use campfire_orders::OrdersDirective;
 use campfire_sim::{Position, SimTick, SimWorld, StableId, Unpredicted};
 use campfire_units::{GroundPoint, Owner, SeenBy, SpawnPoint, Units, UnitsWorld};
@@ -128,15 +130,15 @@ fn an_enemy_reaches_the_client_in_the_tick_it_comes_into_sight() {
     // The state only an owner's prediction reads reaches the owner's link alone: the client's
     // hero, which walked, holds its route and its progress; a west creep, which the client sees
     // walk and no player owns, holds neither there, though the server's does.
-    let hero_on_client = local.unit(End::Client(0), local.avatar(0));
+    let hero_on_client = local.unit(AppId::Client(0), local.avatar(0));
     assert!(hero_on_client.contains::<Route>() && hero_on_client.contains::<Progress>());
     let (creep, _) = unit(&local, |unit| {
         unit.contains::<Progress>()
             && !unit.contains::<Owner>()
             && unit.get::<Team>() == Some(&Team::new(0))
     });
-    assert!(local.unit(End::Server, creep).contains::<Route>());
-    let creep_on_client = local.unit(End::Client(0), creep);
+    assert!(local.unit(AppId::Server, creep).contains::<Route>());
+    let creep_on_client = local.unit(AppId::Client(0), creep);
     assert!(creep_on_client.contains::<Position>());
     assert!(!creep_on_client.contains::<Route>() && !creep_on_client.contains::<Progress>());
 }
@@ -232,7 +234,7 @@ fn sent_in(local: &InProcessMatch, entity: Entity) -> Tick {
         .resource::<ConfirmedTickMap>()
         .message_tick(history.last_tick())
         .unwrap();
-    let clock = local.server().world().resource::<MatchClock>();
+    let clock = local.server().world().match_clock().unwrap();
     clock.sim_tick(net_tick).unwrap()
 }
 
@@ -276,7 +278,7 @@ fn a_new_owner_reaches_the_clients_and_takes_the_owners_kinds_to_its_own() {
     assert!(hashes.is_some());
     let (hero, other) = (local.avatar(0), local.avatar(1));
     let on_server = |local: &InProcessMatch, unit| {
-        let unit = local.unit(End::Server, unit);
+        let unit = local.unit(AppId::Server, unit);
         (*unit.get::<Owner>().unwrap(), *unit.get::<Team>().unwrap())
     };
     let (west_owner, west) = on_server(&local, hero);

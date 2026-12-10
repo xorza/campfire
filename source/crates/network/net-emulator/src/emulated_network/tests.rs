@@ -1,4 +1,4 @@
-use campfire_math::Num;
+use crate::probability::Probability;
 
 use super::*;
 use crate::link_model::LinkModel;
@@ -12,12 +12,12 @@ struct Harness {
 impl Harness {
     fn new(models: DuplexModel) -> Self {
         let network = EmulatedNetwork::new(TimeSource::Driven);
-        let pair = network.pair(models);
+        let pair = network.pair(models, StreamSeed::new(0));
         Self { network, pair }
     }
 
     fn frame_at(&self, now: Duration) {
-        self.network.set_time(now);
+        self.network.set_time(Instant::from_elapsed(now));
     }
 
     fn send_from_client(&self, payload: Bytes) {
@@ -43,6 +43,10 @@ impl Harness {
 
 fn ms(millis: u64) -> Duration {
     Duration::from_millis(millis)
+}
+
+fn at(millis: u64) -> Instant {
+    Instant::from_elapsed(ms(millis))
 }
 
 #[test]
@@ -77,10 +81,10 @@ fn an_outage_loses_packets_until_the_recovery() {
     let harness = Harness::new(DuplexModel::default());
     let link = harness.emulated_link();
     let up = LinkDirection::ClientToServer;
-    harness.network.add_phase(link, up, Phase::outage(ms(100)));
+    harness.network.add_phase(link, up, Phase::outage(at(100)));
     harness
         .network
-        .add_phase(link, up, Phase::recovery(ms(200), LinkModel::perfect()));
+        .add_phase(link, up, Phase::recovery(at(200), LinkModel::perfect()));
     harness.frame_at(ms(50));
     harness.send_from_client(Bytes::from_static(b"before"));
     harness.frame_at(ms(150));
@@ -100,10 +104,10 @@ fn a_stall_releases_what_it_held_at_its_end() {
     let up = LinkDirection::ClientToServer;
     harness
         .network
-        .add_phase(link, up, Phase::stall(ms(0), LinkModel::perfect()));
+        .add_phase(link, up, Phase::stall(at(0), LinkModel::perfect()));
     harness
         .network
-        .add_phase(link, up, Phase::recovery(ms(300), LinkModel::perfect()));
+        .add_phase(link, up, Phase::recovery(at(300), LinkModel::perfect()));
     harness.frame_at(ms(100));
     harness.send_from_client(Bytes::from_static(b"1"));
     harness.frame_at(ms(200));
@@ -131,7 +135,7 @@ fn the_link_mtu_is_each_ends_in_every_phase() {
     harness.network.add_phase(
         harness.emulated_link(),
         up,
-        Phase::recovery(ms(0), LinkModel::perfect()),
+        Phase::recovery(at(0), LinkModel::perfect()),
     );
     harness.frame_at(ms(10));
     harness.send_from_client(Bytes::from(vec![0_u8; 1300]));
@@ -152,7 +156,7 @@ fn the_link_mtu_is_each_ends_in_every_phase() {
 fn each_link_names_its_client_end_by_its_own_address() {
     let network = EmulatedNetwork::new(TimeSource::Driven);
     let addresses = [(); 2].map(|()| {
-        let pair = network.pair(DuplexModel::default());
+        let pair = network.pair(DuplexModel::default(), StreamSeed::new(0));
         let address = pair.client.client_address();
         assert_eq!(pair.server.remote_address(), address);
         assert_eq!(pair.client.remote_address(), EmulatedIo::SERVER_ADDR);
@@ -191,7 +195,7 @@ fn a_receive_hands_at_most_its_bound() {
 #[test]
 fn a_read_over_many_ends_bounds_them_together() {
     let network = EmulatedNetwork::new(TimeSource::Driven);
-    let pairs = [(); 2].map(|()| network.pair(DuplexModel::perfect()));
+    let pairs = [(); 2].map(|()| network.pair(DuplexModel::perfect(), StreamSeed::new(0)));
     for (pair, count) in pairs.iter().zip([3_u8, 2]) {
         pair.client
             .send((0..count).map(|byte| Bytes::from(vec![byte])));
@@ -221,7 +225,7 @@ fn a_read_over_many_ends_bounds_them_together() {
 #[test]
 fn a_duplicated_packet_arrives_twice() {
     let harness = Harness::new(DuplexModel::symmetric(
-        LinkModel::perfect().with_duplicate(Num::ONE),
+        LinkModel::perfect().with_duplicate(Probability::ALWAYS),
     ));
     harness.send_from_client(Bytes::from_static(b"a"));
     assert_eq!(
@@ -247,7 +251,8 @@ fn the_edge_preset_sends_at_its_rate_after_its_latency() {
 fn counts_follow_each_packets_fate() {
     const MTU: usize = 1_200;
     let harness = Harness::new(
-        DuplexModel::symmetric(LinkModel::perfect().with_duplicate(Num::ONE)).with_mtu(MTU),
+        DuplexModel::symmetric(LinkModel::perfect().with_duplicate(Probability::ALWAYS))
+            .with_mtu(MTU),
     );
     harness.send_from_client(Bytes::from_static(b"a"));
     harness.send_from_client(Bytes::from(vec![0_u8; MTU + 1]));
@@ -266,4 +271,31 @@ fn counts_follow_each_packets_fate() {
             delivered: 2,
         }
     );
+}
+
+/// A link's two directions draw apart, and so do two links split from one seed: of each seed
+/// from 0 to 15, two links' four directions draw 64 words each, 16 × 4 × 64 = 4,096 in all, and
+/// no two are equal. A link of the same seed draws the same.
+#[test]
+fn the_directions_of_the_links_of_neighbouring_seeds_share_no_draw() {
+    let directions = [LinkDirection::ClientToServer, LinkDirection::ServerToClient];
+    let draws = |seed: u64| {
+        let network = EmulatedNetwork::new(TimeSource::Driven);
+        let mut root = StreamSeed::new(seed);
+        let mut draws = Vec::new();
+        for _ in 0..2 {
+            let link = network
+                .pair(DuplexModel::default(), root.split())
+                .client
+                .link();
+            for direction in directions {
+                draws.extend(network.next_draws(link, direction, 64));
+            }
+        }
+        draws
+    };
+    let all: Vec<u64> = (0..16).flat_map(draws).collect();
+    let distinct: std::collections::BTreeSet<u64> = all.iter().copied().collect();
+    assert_eq!([all.len(), distinct.len()], [4096, 4096]);
+    assert_eq!(draws(3), draws(3));
 }

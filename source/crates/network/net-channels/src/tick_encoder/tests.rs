@@ -7,22 +7,28 @@ use super::*;
 fn a_tick_goes_short_once_the_peer_accepted_one() {
     let mut encoder = TickEncoder::default();
     assert_eq!(
-        encoder.encode(TickInstant::from(NetTick(100))).as_bytes(),
+        encoder
+            .encode(TickInstant::from(NetTick::new(100)))
+            .as_bytes(),
         [0x80, 0, 0, 0, 100, 0]
     );
-    encoder.on_sent(NetTick(100));
+    encoder.on_sent(NetTick::new(100));
     assert_eq!(
-        encoder.encode(TickInstant::from(NetTick(101))).len,
+        encoder.encode(TickInstant::from(NetTick::new(101))).len,
         EncodedTick::MAX_LEN
     );
-    encoder.on_delivered(NetTick(100));
+    encoder.on_delivered(NetTick::new(100));
     assert_eq!(
-        encoder.encode(TickInstant::from(NetTick(101))).as_bytes(),
+        encoder
+            .encode(TickInstant::from(NetTick::new(101)))
+            .as_bytes(),
         [0, 101, 0]
     );
     // 0x1_8005 keeps its low 15 bits, 0x0005, but is too far from 100 to go short.
     assert_eq!(
-        encoder.encode(TickInstant::from(NetTick(0x1_8005))).len,
+        encoder
+            .encode(TickInstant::from(NetTick::new(0x1_8005)))
+            .len,
         EncodedTick::MAX_LEN
     );
 }
@@ -32,33 +38,33 @@ fn a_tick_goes_short_once_the_peer_accepted_one() {
 #[test]
 fn a_tick_goes_short_only_near_the_accepted_and_the_sent() {
     let mut encoder = TickEncoder::default();
-    encoder.on_sent(NetTick(20_000));
-    encoder.on_delivered(NetTick(20_000));
+    encoder.on_sent(NetTick::new(20_000));
+    encoder.on_delivered(NetTick::new(20_000));
     assert_eq!(
         encoder
-            .encode(TickInstant::from(NetTick(20_000 + 16_383)))
+            .encode(TickInstant::from(NetTick::new(20_000 + 16_383)))
             .len,
         SHORT_TICK_LEN + OVERSTEP_LEN
     );
     assert_eq!(
         encoder
-            .encode(TickInstant::from(NetTick(20_000 + 16_384)))
+            .encode(TickInstant::from(NetTick::new(20_000 + 16_384)))
             .len,
         EncodedTick::MAX_LEN
     );
     assert_eq!(
         encoder
-            .encode(TickInstant::from(NetTick(20_000 - 16_383)))
+            .encode(TickInstant::from(NetTick::new(20_000 - 16_383)))
             .len,
         SHORT_TICK_LEN + OVERSTEP_LEN
     );
-    encoder.on_sent(NetTick(40_000));
+    encoder.on_sent(NetTick::new(40_000));
     assert_eq!(
-        encoder.encode(TickInstant::from(NetTick(23_000))).len,
+        encoder.encode(TickInstant::from(NetTick::new(23_000))).len,
         EncodedTick::MAX_LEN
     );
     assert_eq!(
-        encoder.encode(TickInstant::from(NetTick(30_000))).len,
+        encoder.encode(TickInstant::from(NetTick::new(30_000))).len,
         SHORT_TICK_LEN + OVERSTEP_LEN
     );
 }
@@ -68,7 +74,7 @@ fn a_tick_goes_short_only_near_the_accepted_and_the_sent() {
 #[test]
 fn a_late_delivery_keeps_the_largest_tick() {
     let mut encoder = TickEncoder::default();
-    encoder.on_delivered(NetTick(11));
-    encoder.on_delivered(NetTick(10));
-    assert_eq!(encoder.delivered, Some(NetTick(11)));
+    encoder.on_delivered(NetTick::new(11));
+    encoder.on_delivered(NetTick::new(10));
+    assert_eq!(encoder.delivered, Some(NetTick::new(11)));
 }

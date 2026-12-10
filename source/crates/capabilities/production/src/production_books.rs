@@ -8,23 +8,21 @@ use campfire_values::{ActionId, UnitType};
 use crate::held_places::HeldPlaces;
 use crate::holdings::Holdings;
 use crate::producer_spec::ProducerSpec;
+use crate::queued_spec::QueuedSpec;
 use crate::requirement_book::RequirementBook;
-use crate::research_spec::ResearchSpec;
 use crate::supply_book::SupplyBook;
 use crate::supply_cost_book::SupplyCostBook;
 use crate::train_queue::TrainQueue;
-use crate::train_spec::TrainSpec;
 
-/// The books a train is checked and paid by: the actions, each producer's data, what a train
-/// requires and makes, what it costs in supply, the supply rules, none in a match without supply,
-/// and the unit types' upgrades, none in a match without stats.
+/// The books a train or a research is checked and paid by: the actions, each producer's data,
+/// what each requires and makes, what a train costs in supply, the supply rules, none in a match
+/// without supply, and the unit types' upgrades, none in a match without stats.
 #[derive(SystemParam, Debug)]
 pub(crate) struct ProductionBooks<'w> {
     pub actions: Res<'w, ActionBook>,
     pub(crate) producers: Res<'w, ById<UnitType, ProducerSpec>>,
     pub(crate) requirements: Res<'w, RequirementBook>,
-    pub(crate) trains: Res<'w, ById<ActionId, TrainSpec>>,
-    pub(crate) researches: Res<'w, ById<ActionId, ResearchSpec>>,
+    pub(crate) queued: Res<'w, ById<ActionId, QueuedSpec>>,
     pub(crate) costs: Res<'w, SupplyCostBook>,
     pub(crate) rules: Res<'w, SupplyBook>,
     pub(crate) upgrades: Option<Res<'w, ById<UnitType, TypeUpgrades>>>,
@@ -79,10 +77,10 @@ impl ProductionBooks<'_> {
         if !room || !holdings.meet(owner, modifiers, self.requirements.of(action)) {
             return TrainAdmission::Refused;
         }
-        let Some(made) = self.trains.get(action) else {
+        let Some(made) = self.queued.get(action).and_then(|made| made.train()) else {
             return TrainAdmission::Free;
         };
-        if places.is_some_and(|places| !places.admits(action, queue, &self.trains)) {
+        if places.is_some_and(|places| !places.admits(action, queue, &self.queued)) {
             return TrainAdmission::Refused;
         }
         let cost = self.costs.cost(made.unit_type);

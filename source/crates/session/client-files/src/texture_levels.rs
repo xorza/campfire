@@ -1,3 +1,5 @@
+use std::num::NonZeroU32;
+
 use bevy_math::UVec2;
 
 use crate::error::TextureLevelsError;
@@ -12,20 +14,26 @@ use crate::texture_format::TextureFormat;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextureLevels {
     size: UVec2,
-    levels: u32,
+    levels: NonZeroU32,
     data: Vec<u8>,
+}
+
+/// A level of a file as it is read: its sides in texels, its blocks, where the file holds them,
+/// and the bytes of its texels.
+#[derive(Debug, Clone, Copy)]
+struct LevelBlocks<'a> {
+    sides: UVec2,
+    blocks: &'a [u8],
+    texels: usize,
 }
 
 impl TextureLevels {
     /// A texture of `size` texels and its first `levels` levels, `data` their texels, one level
     /// after another, the largest first.
-    pub fn new(size: UVec2, levels: u32, data: Vec<u8>) -> Self {
-        assert!(
-            size.cmpgt(UVec2::ZERO).all() && levels > 0,
-            "a texel and a level"
-        );
+    pub fn new(size: UVec2, levels: NonZeroU32, data: Vec<u8>) -> Self {
+        assert!(size.cmpgt(UVec2::ZERO).all(), "a texel");
         let texture = Self { size, levels, data };
-        let bytes = (0..levels).map(|level| Self::level_len(size, level));
+        let bytes = (0..levels.get()).map(|level| Self::level_len(size, level));
         assert_eq!(
             Some(texture.data.len()),
             bytes.sum::<Option<usize>>(),
@@ -37,8 +45,7 @@ impl TextureLevels {
     /// The first `levels` levels of a KTX2 file's `bytes`: a 2D texture of `R8G8B8A8_SRGB` or of
     /// BC1 to BC3's sRGB blocks, of no supercompression, with at least `levels` levels, each of its
     /// size's bytes, decoded.
-    pub fn of_ktx2(bytes: &[u8], levels: u32) -> Result<Self, TextureLevelsError> {
-        debug_assert!(levels > 0, "a level wanted");
+    pub fn of_ktx2(bytes: &[u8], levels: NonZeroU32) -> Result<Self, TextureLevelsError> {
         if bytes.get(..IDENTIFIER.len()) != Some(&IDENTIFIER[..]) {
             return Err(TextureLevelsError::NotKtx2);
         }
@@ -61,26 +68,46 @@ impl TextureLevels {
         if !plain || supercompression != 0 {
             return Err(TextureLevelsError::NotPlain);
         }
-        if held < levels {
+        if held < levels.get() {
             return Err(TextureLevelsError::Levels {
                 held,
-                wanted: levels,
+                wanted: levels.get(),
             });
         }
         let size = UVec2::new(width, height);
-        let mut data = Vec::new();
-        for level in 0..levels {
+        // A level's blocks, where the file holds them, of its size's bytes, and its texels'
+        // bytes, which fit memory.
+        let blocks_of = |level: u32| -> Result<LevelBlocks<'_>, TextureLevelsError> {
             let entry = LEVEL_INDEX + LEVEL_ENTRY * level as usize;
             let [at, len] = [wide(entry)?, wide(entry + 8)?];
             let sides = (size >> level).max(UVec2::ONE);
-            // A level's texels fit memory before its blocks are taken for them.
-            Self::level_len(size, level).ok_or(TextureLevelsError::LevelBytes(level))?;
+            let texels =
+                Self::level_len(size, level).ok_or(TextureLevelsError::LevelBytes(level))?;
             if Some(len) != format.level_bytes(sides.x, sides.y) {
                 return Err(TextureLevelsError::LevelBytes(level));
             }
             let end = at.checked_add(len).ok_or(TextureLevelsError::Short)?;
-            let level = bytes.get(at..end).ok_or(TextureLevelsError::Short)?;
-            format.decode(sides, level, &mut data);
+            let blocks = bytes.get(at..end).ok_or(TextureLevelsError::Short)?;
+            Ok(LevelBlocks {
+                sides,
+                blocks,
+                texels,
+            })
+        };
+        // Every level is read before a texel is kept, so the one buffer is reserved for texels
+        // the file holds the blocks of, and an untrusted size alone reserves nothing.
+        let mut total = 0_usize;
+        for level in 0..levels.get() {
+            let texels = blocks_of(level)?.texels;
+            total = total
+                .checked_add(texels)
+                .ok_or(TextureLevelsError::LevelBytes(level))?;
+        }
+        let mut data = Vec::new();
+        data.reserve_exact(total);
+        for level in 0..levels.get() {
+            let level = blocks_of(level)?;
+            format.decode(level.sides, level.blocks, &mut data);
         }
         Ok(Self { size, levels, data })
     }
@@ -90,12 +117,12 @@ impl TextureLevels {
     }
 
     pub const fn levels(&self) -> u32 {
-        self.levels
+        self.levels.get()
     }
 
     /// The texels of level `level`, rows from the top.
     pub fn level(&self, level: u32) -> &[u8] {
-        debug_assert!(level < self.levels, "a level it holds");
+        debug_assert!(level < self.levels.get(), "a level it holds");
         let start: usize = (0..level).map(|above| self.level_bytes(above)).sum();
         &self.data[start..start + self.level_bytes(level)]
     }
@@ -147,18 +174,24 @@ mod tests {
     use super::*;
     use crate::ktx2_image::Ktx2Image;
 
+    const THREE: NonZeroU32 = NonZeroU32::new(3).unwrap();
+
     #[test]
     fn a_texture_takes_its_first_levels_the_largest_first() {
         // 8 × 4 texels: levels of 128, 32 and 8 bytes, each of its number.
         let numbered = |level: u32| [u8::try_from(level).unwrap(); 4];
         let texture =
-            TextureLevels::of_ktx2(&TextureLevels::ktx2(UVec2::new(8, 4), 4, numbered), 3).unwrap();
+            TextureLevels::of_ktx2(&TextureLevels::ktx2(UVec2::new(8, 4), 4, numbered), THREE)
+                .unwrap();
         assert_eq!((texture.size(), texture.levels()), (UVec2::new(8, 4), 3));
         let expected: Vec<u8> = [(0, 128), (1, 32), (2, 8)]
             .into_iter()
             .flat_map(|(level, len)| vec![level; len])
             .collect();
-        assert_eq!(texture, TextureLevels::new(UVec2::new(8, 4), 3, expected));
+        assert_eq!(
+            texture,
+            TextureLevels::new(UVec2::new(8, 4), THREE, expected)
+        );
         assert_eq!(texture.level(1), [1; 32]);
         assert_eq!(texture.level(2), [2; 8]);
         // BC1 blocks of 8 × 4 texels, endpoints 0 and indices 0, decode to opaque black at each
@@ -171,26 +204,27 @@ mod tests {
             height: 4,
             levels: &blocks,
         };
-        let bc1 = TextureLevels::of_ktx2(&bc1.encode(), 3).unwrap();
+        let bc1 = TextureLevels::of_ktx2(&bc1.encode(), THREE).unwrap();
         let black: Vec<u8> = [0, 0, 0, 255].repeat(32 + 8 + 2);
-        assert_eq!(bc1, TextureLevels::new(UVec2::new(8, 4), 3, black));
+        assert_eq!(bc1, TextureLevels::new(UVec2::new(8, 4), THREE, black));
         // Another format, too few levels, a file cut short, or no KTX2 at all, give none.
         let mut other = TextureLevels::ktx2(UVec2::new(8, 4), 4, numbered);
         other[12] = 37;
         assert_eq!(
-            TextureLevels::of_ktx2(&other, 3),
+            TextureLevels::of_ktx2(&other, THREE),
             Err(TextureLevelsError::Format(37))
         );
-        let two = TextureLevels::of_ktx2(&TextureLevels::ktx2(UVec2::new(8, 4), 2, numbered), 3);
+        let two =
+            TextureLevels::of_ktx2(&TextureLevels::ktx2(UVec2::new(8, 4), 2, numbered), THREE);
         assert_eq!(two, Err(TextureLevelsError::Levels { held: 2, wanted: 3 }));
         let mut cut = TextureLevels::ktx2(UVec2::new(8, 4), 4, numbered);
         cut.truncate(cut.len() - 1);
         assert_eq!(
-            TextureLevels::of_ktx2(&cut, 3),
+            TextureLevels::of_ktx2(&cut, THREE),
             Err(TextureLevelsError::Short)
         );
         assert_eq!(
-            TextureLevels::of_ktx2(b"no", 3),
+            TextureLevels::of_ktx2(b"no", THREE),
             Err(TextureLevelsError::NotKtx2)
         );
     }
@@ -201,7 +235,7 @@ mod tests {
         // sizes, its index and its texels, is refused or reads levels that hold their bytes.
         let numbered = |level: u32| [u8::try_from(level).unwrap(); 4];
         let bytes = TextureLevels::ktx2(UVec2::new(8, 4), 4, numbered);
-        TextureLevels::of_ktx2(&bytes, 3).unwrap();
+        TextureLevels::of_ktx2(&bytes, THREE).unwrap();
         for at in 0..bytes.len() {
             let short = if at < IDENTIFIER.len() {
                 TextureLevelsError::NotKtx2
@@ -209,14 +243,14 @@ mod tests {
                 TextureLevelsError::Short
             };
             assert_eq!(
-                TextureLevels::of_ktx2(&bytes[..at], 3).err(),
+                TextureLevels::of_ktx2(&bytes[..at], THREE).err(),
                 Some(short),
                 "truncated to {at} bytes"
             );
             for flip in [0x01, 0x80, 0xFF] {
                 let mut flawed = bytes.clone();
                 flawed[at] ^= flip;
-                if let Ok(texture) = TextureLevels::of_ktx2(&flawed, 3) {
+                if let Ok(texture) = TextureLevels::of_ktx2(&flawed, THREE) {
                     for level in 0..texture.levels() {
                         assert_eq!(
                             Some(texture.level(level).len()),
@@ -231,5 +265,20 @@ mod tests {
         // a `usize`: none, as the decode refuses.
         assert_eq!(TextureLevels::level_len(UVec2::splat(u32::MAX), 0), None);
         assert_eq!(TextureLevels::level_len(UVec2::new(8, 4), 1), Some(32));
+    }
+
+    #[test]
+    #[should_panic(expected = "a level holds the bytes of its 4 × 2 texels")]
+    fn a_file_of_a_level_a_byte_short_is_never_written() {
+        // 8 × 4 texels of RGBA: 128 bytes, then 32 for 4 × 2, of which the second holds 31.
+        let levels = [vec![0; 128], vec![0; 31]];
+        let levels: Vec<&[u8]> = levels.iter().map(Vec::as_slice).collect();
+        let image = Ktx2Image {
+            format: TextureFormat::Rgba8,
+            width: 8,
+            height: 4,
+            levels: &levels,
+        };
+        drop(image.encode());
     }
 }

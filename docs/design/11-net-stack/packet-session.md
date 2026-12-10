@@ -32,9 +32,9 @@ packet stream under the transport's messages. The sealed handshake is in [UDP](u
   with a perfect model is the in-process link. Refused: crossbeam as a third IO with the same
   behaviour.
 - **One endpoint core and one pass for each IO.** An endpoint holds its packet sessions and its
-  establishment behind one mutex, its core, and its IO beside it, which the IO thread reads, writes
-  and waits on outside the lock; its pass takes the IO's datagrams, opens them,
-  runs the timers and sends. On the OS clock its IO thread runs the pass when a datagram may have
+  establishment behind one mutex, its core, and its pass owns its IO, which it reads, writes and
+  waits on outside the lock; the pass takes the IO's datagrams, opens them, runs the timers and
+  sends. On the OS clock its IO thread runs the pass when a datagram may have
   come, a timer is due or the frame wakes it, so a frame that stalls stops no timer and no
   keep-alive; on a driven clock the frame runs the same pass itself, so a seed gives the same run.
   The frame takes the lock in the endpoint's two systems alone. Refused: a thread in lockstep on a
@@ -61,19 +61,43 @@ packet stream under the transport's messages. The sealed handshake is in [UDP](u
   TLS server's first flight costs 58 µs ([Endpoint holds](../../research/endpoint-holds.md)); quinn
   starts each accepted connection under a hold of its own. Refused: a smaller batch, which slows
   every burst for a cost only a start has.
-- **The IO thread wakes only for a deadline it does not know.** The frame's send wakes it only when
-  the core's next deadline is earlier than the one it sleeps to, as quinn moves its timer only when
-  `poll_timeout` changes. Refused: a flag set when the frame took a payload, which wakes for
-  datagrams already sent.
-- **The IO thread sends, planned.** On the OS clock the frame seals each link's packets under the
-  lock, queues them, and wakes the IO thread, which makes the sends, so the frame pays one wake
-  however many peers it sends to; a driven clock sends in the frame's pass as now. This replaces
-  the wake only for an unknown deadline for a frame that queues datagrams. Source: quinn, which
-  sends from its endpoint driver, and `quinn-udp`, which sends one destination a call, so a
-  server's tick of one packet per client gets no GSO batch. Refused: a send per peer on the frame
-  thread, which grows each frame with its players, 1.5 to 3 ms of a 16.7 ms tick at a thousand
-  clients; `sendmmsg` across peers, `unsafe` of our own on Linux alone, before a measurement shows
-  the IO thread is the limit.
+- **The IO thread wakes only for a send or a deadline it does not know.** The frame's last step
+  wakes it when it sealed datagrams for it to send, or when the core's next deadline is earlier
+  than the one it sleeps to, as quinn moves its timer only when `poll_timeout` changes. Refused: a
+  wake from each frame, which an idle link's frames would raise sixty times a second.
+- **The pass owns the IO.** `DatagramIo` takes `&mut self`, and every other thread holds its
+  `IoHandle`, which wakes the pass. The frame seals each link's packets under the lock into the
+  core and wakes the pass, which makes the sends, so the frame pays one wake however many peers it
+  sends to, and a socket's buffers need no lock. Source: quinn, which sends from its endpoint
+  driver; quinn-udp, whose `recv(&self, socket, bufs: &mut [IoSliceMut], meta: &mut [RecvMeta])`
+  takes its caller's buffers (`quinn-udp-0.6.3/src/unix.rs:253-258`), and which sends one
+  destination a call, so a server's tick of one packet per client gets no GSO batch. Refused: a
+  send per peer on the frame thread, which grows each frame with its players, 1.5 to 3 ms of a
+  16.7 ms tick at a thousand clients; `&self` with a reader's and a sender's scratch a caller,
+  which keeps two senders and the socket's join buffer contended; `sendmmsg` across peers,
+  `unsafe` of our own on Linux alone, before a measurement shows the IO thread is the limit.
+- **The endpoint core takes `now`.** Each entry of the core takes its moment from its caller, the
+  frame its clock's and the IO thread the OS's since the clock's origin. The core keeps only the
+  latest it was named, which no later entry runs before, as two threads each read their own, and
+  which a drop, which reads no clock, closes at. Source: quinn-proto's
+  `Endpoint::handle(&mut self, now: Instant, remote: SocketAddr, ..)`
+  ([endpoint.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/endpoint.rs)).
+  Refused: a time base the core stores, set from eight sites and read once a link under the lock.
+- **The frame holds the pass until a thread takes it.** An endpoint's driver holds the pass while
+  the frame runs it: on a driven clock for good, and on the OS's until the first frame, which
+  moves it to its thread, so "not yet driven" and "driven by the frame" are one state, which
+  differ only by the clock the frame reads. Refused: an optional driver beside an optional pass,
+  four states for two; the choice at construction, which would pass a clock through every caller
+  that builds an endpoint.
+- **A packet session opens in a pass,** which reads its MTU from the IO it owns: what a start's
+  establishment made waits for the next pass, and a start runs one where the frame holds it.
+  Refused: an MTU the host names as it carries the packet session, which left a client's sized
+  nothing until its host read the news.
+- **The frame's steps are the runtime's,** which each host serves through `Host`: the engine's by
+  its entities and a test's plain host by its numbers, so both run the same steps. A host carries
+  a packet session as it hears of it, and the carry hands it what the packet session has, so a
+  link is sized before it is linked. Refused: steps written in each host, which had come to
+  differ; a carrier the host returns, which leaves a server's new link no queues to size.
 - **A path check is a server's capability,** which both routes by connection ID and challenges a new
   path, as only the server routes so ([UDP](udp.md)). Refused: a `bool` beside a challenge method,
   which leaves a client methods it cannot reach.
@@ -119,6 +143,11 @@ packet stream under the transport's messages. The sealed handshake is in [UDP](u
 - **The first bit of each datagram is the IO's,** for its handshake, Retry and reset packets.
 - **A packet number goes as its low 16 bits,** which the receiver makes whole against the largest
   it opened, as RFC 9000 §A.3 does; a sender sends nothing past the numbers its peer reads whole.
+  A payload waits there for an ACK, and a packet of the session's own ends the packet session as
+  a protocol violation: its peer acknowledged nothing through 32,766 packets, which also bounds
+  the packets that wait for an ACK. Refused: the reach for payloads alone, under which keep-alives
+  and probes to a peer that never acknowledges walk past what it reads, and their record grows
+  without end.
 - **One window of 64 packets is the ACK bits, the replay window and a frame's payloads.** An ACK
   names its largest and the 64 below it, a frame holds the payloads of the 64 numbers at and below
   the largest opened, so one ACK names every packet one frame accepts. A packet older than the
@@ -128,6 +157,21 @@ packet stream under the transport's messages. The sealed handshake is in [UDP](u
   its oldest for want of a bit, sent them again and halved the congestion window; ACK ranges, as
   QUIC and GameNetworkingSockets send them, more code for bursts the frame already bounds at 64.
   Source: RFC 4303 §3.4.3, which prefers a window of 64.
+- **The sender keeps its payloads inside the window.** A payload goes out only while the numbers
+  from the oldest payload neither acknowledged nor lost to the next are fewer than 64, so its
+  receiver's frame holds every payload the sender waits for and one ACK names them; the frame
+  reads that room with its budget, and a payload it queues past it is lost before its send. Cost:
+  64 packets, 76.8 kB, a round trip, about 660 kB/s at an RTT of 100 ms and a 60 Hz receiver; and
+  a packet of the session's own still takes a number, so a receiver whose frame stalls past its
+  sender's probe timeout with 64 payloads waiting loses the oldest to the probe. Refused: a bound
+  in bytes alone, under which the 65th packet of a burst is dropped unacknowledged, found lost,
+  and halves the window; an advertised receive room, as QUIC's `MAX_DATA` (RFC 9000 §4), which
+  bounds the receiver's memory and not what one 64-bit ACK names; ACK ranges, refused above, the
+  option to reopen if a measured bulk transfer needs more.
+- **An ACK of a number never sent ends the packet session,** as a protocol violation, where a
+  dropped one hid a peer that reads the numbers wrong. Source: [RFC
+  9000](https://www.rfc-editor.org/rfc/rfc9000) §13.1 ("An endpoint SHOULD treat receipt of an
+  acknowledgment for a packet it did not send as a connection error of type PROTOCOL_VIOLATION").
 - **The packet session carries 2 bits of its payload's kind, which it does not read,** as IP's
   protocol field names the layer above.
 - **Each ACK says how long its largest waited,** in a byte of quarter milliseconds, so each ACK
@@ -139,20 +183,66 @@ packet stream under the transport's messages. The sealed handshake is in [UDP](u
 - **The RTT comes from the ACKs.** The packet session keeps RFC 9002's estimate for its timers; a
   reader outside it takes each sample less the peer's whole ACK delay. Source: RFC 9002 §5.
 - **Loss is found by the packet threshold of 3, or by 9/8 of the RTT,** and the probe timeout
-  sends a `Ping`, whose ACK lets loss detection find what was lost. Refused: sending data again at
-  the timeout, which saves a round trip only when the lost packet was the last one sent. Source:
-  RFC 9002 §6.
+  sends a `Ping`, whose ACK lets loss detection find what was lost; no probe timeout runs while a
+  loss time is set, which finds that loss without a packet. Refused: sending data again at the
+  timeout, which saves a round trip only when the lost packet was the last one sent. Source: RFC
+  9002 §6, and §6.2.1 ("The PTO timer MUST NOT be set if a timer is set for time threshold loss
+  detection").
 - **An ACK-only packet goes when an accepted packet waited 25 ms and no packet carried its ACK.**
   The delay is a protocol constant, so no link negotiates it; and one goes at the end of a frame
   whose accepted packets no ACK named pass half the window, so a second such frame leaves none
   unnamed, as QUIC acknowledges every second packet. Source: RFC 9000 §13.2.1, §13.2.2.
+- **The ACK delay's cap is 25 ms.** The RTT estimator caps a peer's reported delay at the ACK-only
+  timer's 25 ms, and this is what that costs: a peer acknowledges what its frame accepted, so
+  against a peer whose frame is longer the smoothed RTT is long by the mean excess, about 1 ms at
+  30 Hz, 6 ms at 20 Hz and 28 ms at 10 Hz, which slows loss detection and loses nothing. Reopened
+  when a server runs under 25 Hz. Refused: the cap sent in the establishment, as QUIC's
+  `max_ack_delay`, a wire change for a value a client's changing frame rate would outdate; no
+  cap, which RFC 9002 §5.3 keeps against a peer that over-reports.
 - **Congestion control is NewReno, in the packet session.** The budget is the smaller of the
   window's room and the app's `BandwidthLimit`, so one budget exists; the initial window is 10
   packets, 12,000 bytes. Refused: Cubic or BBR, more code for app-limited traffic; pacing, which a
   tick's burst does not need; the transport's own rate limiter, a second budget. Source: RFC 9002
   §7.
+- **Whether the sender was limited is a fact of the send.** The controller reads its window's room
+  as each frame's send ends: a frame that left a datagram of it unused, whatever held it back,
+  grows no window by its acknowledgements, and each packet of one ACK reads that same answer.
+  Refused: the test as each packet is acknowledged, which reads the bytes in flight as one ACK
+  lowers them, so an ACK of ten datagrams grew a full window by one; a flag the packet session
+  sets from the frame's budget, which calls a frame that the app's rate or the window of 64 held
+  back window-limited, and grows a window it does not fill; one summed event an ACK, which
+  neither RFC 9002's `OnPacketAcked` nor quinn does, and which would have to split an ACK that
+  crosses the slow start threshold. Source: [RFC 9002](https://www.rfc-editor.org/rfc/rfc9002)
+  §7.8 ("When bytes in flight is smaller than the congestion window and sending is not pacing
+  limited, the congestion window is underutilized") and Appendix B.5 (`if
+  (IsAppOrFlowControlLimited()) return`, for each packet); quinn-proto, whose `poll_transmit` sets
+  `app_limited` as its send ends and whose acknowledgement of each packet passes it to
+  `congestion.on_ack`
+  ([connection/mod.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/connection/mod.rs)).
+- **A path to another host starts its RTT and window again,** and one to another port of the same
+  host keeps both, as a NAT's new mapping is the same path. The packets in flight stay in flight,
+  and those sent before the move neither grow nor halve the new window nor sample its RTT; a
+  challenge of a candidate is never in flight, so its silence is no loss on the path that works.
+  Refused: keeping both across any move, which calls packets lost on a slower path before their
+  ACKs can arrive. Source: [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000) §9.4 ("an endpoint
+  MUST immediately reset the congestion controller and round-trip time estimator for the new path
+  to initial values … unless the only change in the peer's address is its port number"; "packets
+  sent on the old path MUST NOT contribute to congestion control or RTT estimation for the new
+  path"); quinn-proto's `migrate`, which keeps both through `PathData::from_previous` only where
+  the remote's IP is the same and builds `PathData::new` otherwise
+  ([connection/mod.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/connection/mod.rs)).
 - **The keep-alive and the idle timeout are the packet session's,** on every IO, and only an
   authenticated packet resets the idle timer.
+- **A setup's times are checked as it is made.** `PacketSessionSetup::new` is the one way to a
+  setup, and panics unless its keep-alive is the timers' granularity of 1 ms or more and under
+  its idle timeout, and its idle timeout a day or less: code makes each setup, so a wrong one is
+  a bug, which a constant shows as it compiles. A keep-alive of no time is due again as soon as
+  it is sent, and an idle timeout past what a deadline holds overflows it. Refused: public
+  fields with a check in the endpoint, which a packet session made elsewhere skips and a release
+  build's debug check does not run; an error, for a value no outside input sets; the bound of
+  QUIC's `max_idle_timeout`, 2^62 ms, which a deadline in nanoseconds does not hold. Source:
+  quinn's `IdleTimeout`, a type checked at its bound as it is made
+  ([config/transport.rs](https://github.com/quinn-rs/quinn/blob/main/quinn-proto/src/config/transport.rs)).
 - **A close carries its code,** and a closed packet session answers the packets of the next 3 probe
   timeouts with its close again, the 1st, the 2nd, the 4th and each power of two after, so a peer
   that keeps sending draws ever fewer; the peer's own close ends that at once. Source: RFC 9000

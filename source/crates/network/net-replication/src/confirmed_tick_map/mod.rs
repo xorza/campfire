@@ -39,14 +39,16 @@ pub struct ConfirmedTickMap {
     /// Each retained confirmed tick and its authoritative tick, sorted by Replicon tick, oldest
     /// first: the mutations arrive in any order, and only the newest window is kept.
     entries: VecDeque<(RepliconTick, NetTick)>,
-    /// The confirmed tick older than every retained one that came last: a mutation Replicon
-    /// buffered past the window gives its userdata only as it applies, so its writes, which
-    /// follow at once, find their tick here.
-    late: Option<(RepliconTick, NetTick)>,
+    /// The confirmed tick of the message Replicon applies now, as its userdata named it:
+    /// Replicon gives a message's userdata as it starts to apply it, so the message's writes,
+    /// which follow at once, find their tick here, one of a mutation buffered past the window
+    /// too.
+    applying: Option<ConfirmedTick>,
     last_confirmed: Option<ConfirmedTick>,
     faults: ConfirmedTickFaults,
-    /// [`ConfirmedTickFaults::unmapped_messages`], counted by a receive that reads the map shared,
-    /// as a replicated entity's write gives it the world only to read.
+    /// [`ConfirmedTickFaults::unmapped_messages`], counted by a receive that reads the map shared:
+    /// a write and a removal of a replicated entity give it the world only to read, and a
+    /// removal's and a despawn's contexts hold none of Replicon's storage.
     unmapped_messages: AtomicU64,
 }
 
@@ -54,7 +56,7 @@ impl Default for ConfirmedTickMap {
     fn default() -> Self {
         Self {
             entries: VecDeque::with_capacity(MAX_CONFIRMED_TICKS),
-            late: None,
+            applying: None,
             last_confirmed: None,
             faults: ConfirmedTickFaults::default(),
             unmapped_messages: AtomicU64::new(0),
@@ -75,15 +77,19 @@ pub struct ConfirmedTickFaults {
 }
 
 impl ConfirmedTickMap {
-    /// Record the authoritative server simulation tick for a Replicon confirmed tick.
+    /// Record the authoritative server simulation tick for the Replicon confirmed tick of the
+    /// message that applies now.
     ///
     /// Multiple Replicon ticks may legitimately map to the same authoritative [`NetTick`]. That
     /// happens when several replication sends are produced for the same simulation step.
     ///
-    /// A confirmed tick older than every retained one, once the map is full, stays apart as the
-    /// late one, until the next such tick: the window holds the newest confirmed ticks, and the
-    /// late one the mutation that applies past them.
+    /// A confirmed tick older than every retained one, once the map is full, is the applying
+    /// message's alone: the window holds the newest confirmed ticks.
     pub(crate) fn record(&mut self, replicon_tick: RepliconTick, authoritative_tick: NetTick) {
+        self.applying = Some(ConfirmedTick {
+            replicon_tick,
+            tick: authoritative_tick,
+        });
         let mut index = match self.search(replicon_tick) {
             Ok(index) => {
                 self.entries[index].1 = authoritative_tick;
@@ -93,7 +99,6 @@ impl ConfirmedTickMap {
         };
         if self.entries.len() == MAX_CONFIRMED_TICKS {
             if index == 0 {
-                self.late = Some((replicon_tick, authoritative_tick));
                 return;
             }
             self.entries.pop_front();
@@ -103,21 +108,26 @@ impl ConfirmedTickMap {
             .insert(index, (replicon_tick, authoritative_tick));
     }
 
-    /// The authoritative tick a retained confirmed tick maps to.
+    /// The authoritative tick a retained confirmed tick maps to, or the applying message's.
     pub(crate) fn get(&self, replicon_tick: RepliconTick) -> Option<NetTick> {
         match self.search(replicon_tick) {
             Ok(index) => Some(self.entries[index].1),
-            Err(_) => (self.late)
-                .filter(|&(late, _)| late == replicon_tick)
-                .map(|(_, tick)| tick),
+            Err(_) => self.applying_tick(replicon_tick),
         }
     }
 
-    /// The authoritative tick of a received message's confirmed tick: the tick to record its values
-    /// at. A message that no retained confirmed tick maps is counted as a fault, as the mapping
-    /// comes from the peer.
+    /// The authoritative tick of the message that applies now, when it is of `replicon_tick`.
+    fn applying_tick(&self, replicon_tick: RepliconTick) -> Option<NetTick> {
+        (self.applying)
+            .filter(|applying| applying.replicon_tick == replicon_tick)
+            .map(|applying| applying.tick)
+    }
+
+    /// The authoritative tick of a received message's confirmed tick, the tick to record its
+    /// values at: the message's own userdata gave it as the message started to apply. A message
+    /// whose userdata named no tick is counted as a fault, as the mapping comes from the peer.
     pub fn message_tick(&self, replicon_tick: RepliconTick) -> Option<NetTick> {
-        let tick = self.get(replicon_tick);
+        let tick = self.applying_tick(replicon_tick);
         if tick.is_none() {
             self.unmapped_messages.fetch_add(1, Ordering::Relaxed);
         }
@@ -253,7 +263,7 @@ impl ConfirmedTickMap {
     /// Forgets the link's confirmed ticks; the fault counts last.
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
-        self.late = None;
+        self.applying = None;
         self.last_confirmed = None;
     }
 

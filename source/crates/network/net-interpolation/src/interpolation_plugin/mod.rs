@@ -1,14 +1,11 @@
 use bevy_app::{App, Plugin, Update};
-use bevy_ecs::archetype::Archetypes;
-use bevy_ecs::component::Components;
 use bevy_ecs::prelude::*;
+use bevy_replicon::client::confirm_history::ConfirmHistory;
 use campfire_net_despawns::DespawnReplicated;
 use campfire_net_replication::{DelayedDespawn, InterpolatedDespawn};
-use campfire_net_timeline::NetworkTimeline;
 
 use crate::interpolation_holders::InterpolationHolders;
 use crate::interpolation_phase_systems::InterpolationPhaseSystems;
-use crate::interpolation_registry::InterpolationRegistry;
 use crate::interpolation_systems::InterpolationSystems;
 use crate::interpolation_timeline::InterpolationTimeline;
 
@@ -55,33 +52,26 @@ impl Plugin for InterpolationPlugin {
         app.add_systems(
             Update,
             (
-                Self::refresh_delayed_holders.in_set(InterpolationPhaseSystems::RefreshHistory),
-                Self::refresh_delayed_holders.in_set(InterpolationPhaseSystems::RefreshApply),
+                InterpolationHolders::refresh.in_set(InterpolationPhaseSystems::RefreshHistory),
+                InterpolationHolders::refresh.in_set(InterpolationPhaseSystems::RefreshApply),
             ),
         );
     }
 }
 
 impl InterpolationPlugin {
-    /// Resolves the delayed interpolation of the archetypes created since the last refresh.
-    fn refresh_delayed_holders(
-        mut holders: ResMut<'_, InterpolationHolders>,
-        archetypes: &Archetypes,
-        components: &Components,
-        registry: Res<'_, InterpolationRegistry>,
-    ) {
-        registry.refresh_holders(&mut holders, archetypes, components);
-    }
-
-    /// Despawns each entity whose delayed despawn's tick the interpolation timeline reached.
+    /// Despawns each entity whose delayed despawn's tick the interpolation timeline reached, and
+    /// lets live one the server showed again since its despawn.
     fn despawn_interpolated_entities(
         interpolation: Res<'_, InterpolationTimeline>,
-        query: Query<'_, '_, (Entity, &DelayedDespawn)>,
+        query: Query<'_, '_, (Entity, &DelayedDespawn, Option<&ConfirmHistory>)>,
         mut commands: Commands<'_, '_>,
     ) {
         let interpolation_tick = interpolation.now().tick();
-        for (entity, despawn) in &query {
-            if interpolation_tick >= despawn.tick() {
+        for (entity, despawn, confirmed) in &query {
+            if confirmed.is_some_and(|confirmed| despawn.is_revoked_by(confirmed)) {
+                commands.entity(entity).remove::<DelayedDespawn>();
+            } else if interpolation_tick >= despawn.tick() {
                 commands.entity(entity).queue_silenced(DespawnReplicated);
             }
         }

@@ -165,15 +165,14 @@ impl Bounty {
             }
             let player_slot = owner.player_slot();
             let amount = match pays {
-                Pays::Amount(amount) => Some(i64::from(amount)),
+                Pays::Amount(amount) => i64::from(amount),
                 Pays::Cost(cost) => {
                     let player = world.player_entity(player_slot);
                     let share = player.and_then(|player| world.get::<BountyShare>(player));
-                    let share = share.map_or(Num::ZERO, |share| share.0);
-                    share.checked_mul_int(i64::from(cost)).map(Num::ceil)
+                    share.map_or(0, |share| share.of_cost(cost))
                 }
             };
-            if let Some(amount) = amount.filter(|&amount| amount > 0) {
+            if amount > 0 {
                 payments.push(Payment {
                     player_slot,
                     resource,

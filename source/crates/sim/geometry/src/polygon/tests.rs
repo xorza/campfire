@@ -119,10 +119,16 @@ fn a_polygon_holds_the_points_inside_it_and_on_its_edge_exactly() {
         [17, 8],
         [8, 3],
     ];
+    // One pass tells each point's side: the first is inside, the rest of the held on the edge.
+    let sides: Vec<PointSide> = held.iter().map(|&at| arrow.side(quarters(at))).collect();
+    let mut expected = vec![PointSide::Edge; held.len()];
+    expected[0] = PointSide::Inside;
+    assert_eq!(sides, expected);
     for at in held {
         assert!(arrow.holds(quarters(at)), "{at:?}");
     }
     for at in out {
+        assert_eq!(arrow.side(quarters(at)), PointSide::Outside, "{at:?}");
         assert!(!arrow.holds(quarters(at)), "{at:?}");
     }
     // Inside alone, off the edge: the tip's middle, not the vertices or the edges' points, and

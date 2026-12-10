@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bevy_app::{App, First};
-use bevy_ecs::world::{EntityWorldMut, World};
+use bevy_ecs::world::World;
 use bevy_state::app::StatesPlugin;
 use bevy_time::TimePlugin;
 use campfire_app_threads::OneThreadPlugins;
@@ -10,8 +10,8 @@ use campfire_host::{Hosting, JoinRole, Os, Pace, ServerPin, SessionSigner, UnixC
 use campfire_math::TickRate;
 use campfire_net::{LocalPacePlugin, SimClientPlugin, SimServerPlugins};
 use campfire_net_prediction::{PredictionSetup, RollbackMode};
-use campfire_net_stepper::Stack;
-use campfire_net_sync::{LocalTimelineSync, TimelineSync};
+use campfire_net_stepper::StackLayer;
+use campfire_net_sync::LocalTimelineSync;
 use campfire_package::ModePackages;
 use campfire_protocol::internals::TestKey;
 use campfire_values::TeamSet;
@@ -22,7 +22,7 @@ use crate::in_process_match::link_layout::{LinkLayout, LinkRows};
 
 /// The apps of an `InProcessMatch`, as its stepper adds them: a server of the session's mode, at
 /// its default rate, and each remote client the client of its joiner.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) struct MatchStack {
     pub(crate) packages: Arc<ModePackages>,
     /// The pause and the speed every app follows.
@@ -44,10 +44,13 @@ pub(crate) enum Joiner {
     Spectator(usize),
 }
 
-impl Stack for MatchStack {
+impl StackLayer for MatchStack {
+    /// None: each end's plugins hold what both run.
+    fn shared(&self, _: &mut App, _: TickRate) {}
+
     /// The client of `client`'s joiner, at the packages' default rate, following the pace and
     /// reading the clock.
-    fn add_client(&self, app: &mut App, client: usize, _: TickRate) {
+    fn client(&self, app: &mut App, client: usize) {
         let tick_hz = self.packages.manifest().tick_hz.default();
         let (keys, role, rollback) = match self.joiners[client] {
             Joiner::Player(player) => (
@@ -93,7 +96,7 @@ impl Stack for MatchStack {
 
     /// The local server of the mode, which keeps the state hash after every tick, and lays its
     /// links out as the setup says.
-    fn add_server(&self, app: &mut App, _: TickRate) {
+    fn server(&self, app: &mut App) {
         let manifest = self.packages.manifest();
         app.add_plugins(SimServerPlugins {
             tick_hz: manifest.tick_hz.default(),
@@ -112,17 +115,11 @@ impl Stack for MatchStack {
     }
 
     /// None: each end's plugins register the session's protocol.
-    fn add_protocol(&self, _: &mut App) {}
-
-    fn client_link(&self, link: &mut EntityWorldMut<'_>) {
-        SimClientPlugin::insert_parts(link);
-    }
-
-    fn server_link(&self, _: &mut EntityWorldMut<'_>) {}
+    fn protocol(&self, _: &mut App) {}
 
     fn is_ready(&self, world: &World) -> bool {
         world
             .get_resource::<LocalTimelineSync>()
-            .is_some_and(TimelineSync::is_synced)
+            .is_some_and(LocalTimelineSync::is_synced)
     }
 }

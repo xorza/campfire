@@ -7,6 +7,7 @@
 
 mod capability_directive;
 mod commanded_units;
+mod dropped_orders;
 mod held_at_start;
 mod held_out;
 mod match_entity;
@@ -29,6 +30,7 @@ mod tick_selects;
 
 pub use crate::capability_directive::CapabilityDirective;
 pub use crate::commanded_units::CommandedUnits;
+pub use crate::dropped_orders::{DroppedOrder, DroppedOrders};
 pub use crate::held_at_start::{PlayerSlotHolder, StartingPlayerSlot};
 pub use crate::held_out::HeldOut;
 pub use crate::match_entity::MatchEntity;

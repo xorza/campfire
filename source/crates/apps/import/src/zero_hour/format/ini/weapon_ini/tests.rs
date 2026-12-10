@@ -186,6 +186,10 @@ fn a_weapon_reads_its_numbers_its_type_its_times_and_its_projectile() {
     }
     assert!(!ini.get("Stinger").unwrap().anti_ground);
     // A line outside a block, and a block left open, are refused.
-    assert!(WeaponIni::default().read(b"PrimaryDamage = 5\r\n").is_err());
-    assert!(WeaponIni::default().read(b"Weapon Open\r\n").is_err());
+    let read = |text: &[u8]| WeaponIni::default().read(text);
+    assert_eq!(
+        read(b"PrimaryDamage = 5\r\n"),
+        Err(IniError::NotBlock { line: 1 })
+    );
+    assert_eq!(read(b"Weapon Open\r\n"), Err(IniError::Unclosed));
 }

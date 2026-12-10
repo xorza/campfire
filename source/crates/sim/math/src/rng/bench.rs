@@ -1,4 +1,5 @@
 use std::hint::black_box;
+use std::num::{NonZeroU64, NonZeroUsize};
 
 use campfire_common::{SegmentSeed, Tick};
 use campfire_measure::{INPUTS, Kind, Scale};
@@ -11,12 +12,14 @@ use crate::rng::split_mix64::SplitMix64;
 
 /// The sim's random sequences, each operation `INPUTS` times: opening an entity's stream, and
 /// drawing from an open one a word, a value below a bound within 1000, an index below such a
-/// length, a fraction, a chance, and a chance of a ratio below such a bound.
+/// length, a fraction and a chance.
 pub(crate) fn rng(c: &mut Criterion) {
     let seed = SegmentSeed::new([7; 32]);
     let tick = Tick::new(1);
     let mut words = SplitMix64::new(6);
-    let bounds: Vec<u64> = (0..INPUTS).map(|_| 1 + words.next_u64() % 1000).collect();
+    let bounds: Vec<NonZeroU64> = (0..INPUTS)
+        .map(|_| NonZeroU64::MIN.saturating_add(words.next_u64() % 1000))
+        .collect();
     let chances: Vec<Num> = (0..INPUTS)
         .map(|_| {
             Num::from_bits(
@@ -27,9 +30,9 @@ pub(crate) fn rng(c: &mut Criterion) {
             )
         })
         .collect();
-    let lens: Vec<usize> = bounds
+    let lens: Vec<NonZeroUsize> = bounds
         .iter()
-        .map(|&bound| usize::try_from(bound).unwrap())
+        .map(|&bound| NonZeroUsize::try_from(bound).unwrap())
         .collect();
     let mut entity = 0_u64;
     let mut rng = Rng::new(&seed, RngStream::new("bench"), u64::MAX, tick);
@@ -77,13 +80,6 @@ pub(crate) fn rng(c: &mut Criterion) {
         b.iter(|| {
             for &probability in &chances {
                 black_box(rng.chance(black_box(probability)));
-            }
-        });
-    });
-    group.bench_function("chance_ratio", |b| {
-        b.iter(|| {
-            for &denominator in &bounds {
-                black_box(rng.chance_ratio(black_box(denominator / 2), denominator));
             }
         });
     });

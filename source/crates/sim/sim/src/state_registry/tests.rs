@@ -1,7 +1,9 @@
 use std::any::TypeId;
 use std::num::NonZeroU32;
 
+use bevy_ecs::change_detection::{DetectChangesMut, Tick as ChangeTick};
 use bevy_ecs::component::Component;
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::resource::Resource;
 use blake3::Hasher;
 use campfire_common::SegmentSeed;
@@ -11,11 +13,17 @@ use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::*;
-use crate::host_rule::{Either, OnAny};
+use crate::host_rule::{Either, HostRule, OnAny};
+use crate::id_allocator::IdAllocator;
 use crate::match_rate::MatchRate;
+use crate::prediction_started::PredictionStarted;
 use crate::sim_tick::SimTick;
 use crate::sim_world::SimWorld;
 use crate::sim_world_builder::SimWorldBuilder;
+use crate::stable_id::state_changes::StateChanges;
+use crate::state_registry::restore::read_section;
+use crate::state_registry::state_delta::StateDelta;
+use crate::unpredicted::Unpredicted;
 
 #[derive(Component, Debug, Clone, Copy, Serialize, Deserialize)]
 struct Life(Num);
@@ -159,6 +167,18 @@ fn frame(sections: &[(&str, Vec<u8>)]) -> Vec<u8> {
     bytes
 }
 
+/// The body of the section `name` of `snapshot`, which holds one.
+fn section<'a>(snapshot: &'a [u8], name: &str) -> &'a [u8] {
+    let mut rest = &snapshot[SNAPSHOT_TAG.len() + VERSION_BYTES..];
+    loop {
+        let section = read_section(rest).unwrap();
+        if section.name == name.as_bytes() {
+            return section.body;
+        }
+        rest = section.rest;
+    }
+}
+
 fn encoded<T: Serialize>(values: &[T]) -> Vec<u8> {
     values
         .iter()
@@ -291,6 +311,30 @@ fn snapshot_restores_the_same_state() {
         })
     );
     assert_eq!(restore(SNAPSHOT_TAG).err(), Some(SnapshotError::Truncated));
+    // A type's section holds each holder's id and value, in id order: the entity out of the
+    // world is in it, and the despawned id 2 and the entity 3 with no life are not. A type no
+    // entity holds has an empty one.
+    let ids = [0, 1, 3, 4].map(StableId::new);
+    assert_eq!(section(&bytes, ENTITIES), encoded(&ids));
+    assert_eq!(
+        section(&bytes, Life::NAME),
+        encoded(&[
+            (ids[0], life(10)),
+            (ids[1], life(20)),
+            (ids[3], Life(Num::MIN))
+        ])
+    );
+    assert_eq!(
+        section(&bytes, Position::NAME),
+        encoded(&[
+            (ids[0], position(1)),
+            (
+                ids[3],
+                Position(Vec3::new(Num::MAX, Num::MIN, Num::EPSILON))
+            )
+        ])
+    );
+    assert!(section(&bytes, "sim.position").is_empty());
     let mut restored = restore(&bytes).unwrap();
     assert_eq!(registry().hash(&restored), registry().hash(&original));
     // A restore gives the hash of the state it restored, the snapshot's own.

@@ -7,7 +7,8 @@ use std::time::Duration;
 use bevy_time::{Fixed, Time};
 use campfire_host::{JoinState, PaceSpeed};
 use campfire_net_emulator::LinkModel;
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
+use campfire_net_harness::{InProcessMatch, InProcessSetup};
+use campfire_net_stepper::AppId;
 use campfire_sim::MatchRate;
 
 #[test]
@@ -22,7 +23,7 @@ fn a_paused_match_runs_no_tick_and_at_speed_2_runs_two_ticks_a_frame() {
         local.step();
     }
     let ticks = |local: &InProcessMatch| {
-        [End::Server, End::Client(0), End::Client(1)].map(|end| local.next_tick(end))
+        [AppId::Server, AppId::Client(0), AppId::Client(1)].map(|end| local.next_tick(end))
     };
 
     // Paused for 60 frames: no end runs a tick.
@@ -38,7 +39,7 @@ fn a_paused_match_runs_no_tick_and_at_speed_2_runs_two_ticks_a_frame() {
     let [server, ..] = paused;
     for frames in 1..=5 {
         local.step();
-        assert_eq!(local.next_tick(End::Server), server + frames);
+        assert_eq!(local.next_tick(AppId::Server), server + frames);
     }
 
     // At speed 2, a tick lasts half the session's, rounded up to the nanosecond: 16,666,667 ns of
@@ -50,13 +51,13 @@ fn a_paused_match_runs_no_tick_and_at_speed_2_runs_two_ticks_a_frame() {
     assert_eq!(tick, Duration::from_nanos(33_333_333));
     let mut held = local.server().world().resource::<Time<Fixed>>().overstep();
     local.pace().set_speed(PaceSpeed::Double);
-    let mut next = local.next_tick(End::Server);
+    let mut next = local.next_tick(AppId::Server);
     for _ in 0..30 {
         local.step();
         let ran = (held + tick).as_nanos() / half.as_nanos();
         held = held + tick - half * u32::try_from(ran).unwrap();
         next += u64::try_from(ran).unwrap();
-        assert_eq!(local.next_tick(End::Server), next);
+        assert_eq!(local.next_tick(AppId::Server), next);
     }
     let fixed = local.server().world().resource::<Time<Fixed>>();
     assert_eq!((fixed.timestep(), fixed.overstep()), (half, held));

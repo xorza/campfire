@@ -13,7 +13,7 @@ use crate::projectile_flight::ProjectileFlight;
 use crate::projectile_spec::ProjectileSpec;
 
 /// A projectile a call queued: `id`, the id the call took for it, of `by`, of `unit_type`, from
-/// `from`, toward a direction or homing on a unit.
+/// `from`, toward what `Toward` says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ProjectilesEffect {
     pub id: StableId,
@@ -23,7 +23,8 @@ pub(crate) struct ProjectilesEffect {
     pub(crate) toward: Toward,
 }
 
-/// Where a projectile flies: along a direction, or homing on a unit.
+/// Where a projectile flies: along a direction, a line type; to a point, a curve or a steered
+/// type; or at a unit, homing on it, on a curve to it or steered toward it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Toward {
     Direction(Vec3),

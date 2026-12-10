@@ -8,14 +8,13 @@ use syn::visit::Visit;
 use syn::{AttrStyle, Attribute, Meta, Path, Token};
 
 use campfire_codec::Toml;
-use campfire_store::InputFile;
 use campfire_store::internals::PinnedFile;
 
 use crate::allowlist::Allowlist;
 use crate::named_path::NamedPath;
 use crate::parsed_code::ParsedCode;
 use crate::source_file::SourceFile;
-use crate::workspace::{Workspace, read, sim_closure, source};
+use crate::workspace::{ClippyFiles, FILE_LEN, Workspace, sim_closure, source};
 
 /// A proxy crate: the one crate that makes the calls of its group of `clippy.toml`'s bans, through
 /// an `expect` of the lints at its crate root alone, and gives every other crate what it needs
@@ -211,9 +210,10 @@ const DESPAWN_METHODS: [&str; 19] = [
     "bevy_ecs::world::World::try_despawn_no_free",
 ];
 
-/// The lints of the bans, and the groups that hold them.
+/// The lints of the bans, and the groups that hold them: clippy's two, and rustc's of every
+/// lint that warns, which an `allow` or an `expect` of turns off with the rest.
 const LINTS: [&str; 2] = ["clippy::disallowed_methods", "clippy::disallowed_types"];
-const GROUPS: [&str; 2] = ["clippy::style", "clippy::all"];
+const GROUPS: [&str; 3] = ["clippy::style", "clippy::all", "warnings"];
 
 /// Every proxy crate, each the owner of one group of the bans.
 pub(crate) const PROXIES: [Proxy; 7] = [
@@ -305,7 +305,7 @@ pub(crate) const PROXIES: [Proxy; 7] = [
         crates: None,
     },
     Proxy {
-        dir: "sim/schedule",
+        dir: "base/schedule",
         lints: &[LINTS[0]],
         methods: &SCHEDULE_METHODS,
         types: &[],
@@ -600,9 +600,9 @@ pub(crate) fn misplaced_exemptions(path: &str, text: &ParsedCode<'_>) -> Vec<usi
             }
         }
     }
-    // Each lint and group it reads is clippy's, so a file that names no lint of clippy's holds
-    // none, and its parse is skipped.
-    if !text.code.contains("clippy") {
+    // Each lint and group it reads is clippy's or `warnings`, so a file that holds neither word
+    // holds none, and its parse is skipped.
+    if !text.code.contains("clippy") && !text.code.contains(GROUPS[2]) {
         return Vec::new();
     }
     let paths = text.paths();
@@ -680,13 +680,16 @@ pub(crate) fn foreign_names(proxy: &Proxy, text: &ParsedCode<'_>) -> Vec<&'stati
 }
 
 pub(crate) fn each_banned_call_goes_through_its_proxy_alone(workspace: &Workspace) {
-    let clippy = ClippyBans::of(&read(source().join("clippy.toml").to_str().unwrap()));
+    let files = workspace.clippy();
+    let clippy = ClippyBans::of(&files.workspace);
     let sources = workspace.sources();
     for proxy in &PROXIES {
         let own: Vec<ClippyBans> = (proxy.crates.iter())
             .flat_map(|crates| crates.dirs)
-            .map(|dir| crate_clippy(dir).expect("a proxy's crate has its own clippy.toml"))
-            .map(|text| ClippyBans::of(&text))
+            .map(|dir| {
+                let text = files.own.get(&format!("crates/{dir}/clippy.toml"));
+                ClippyBans::of(text.expect("a proxy's crate has its own clippy.toml"))
+            })
             .collect();
         let bans = if own.is_empty() {
             std::slice::from_ref(&clippy)
@@ -756,16 +759,6 @@ pub(crate) fn each_banned_call_goes_through_its_proxy_alone(workspace: &Workspac
     assert_eq!(misplaced, Vec::<String>::new());
 }
 
-/// The text of the `clippy.toml` of the crate at `dir`, under `source/crates/`, when it has one.
-fn crate_clippy(dir: &str) -> Option<String> {
-    let path = source().join("crates").join(dir).join("clippy.toml");
-    let bytes = InputFile::read_if_present(&path, CLIPPY_LEN).unwrap()?;
-    Some(String::from_utf8(bytes).expect("a clippy.toml is text"))
-}
-
-/// The most bytes a `clippy.toml` holds: far past the workspace's.
-const CLIPPY_LEN: usize = 1 << 16;
-
 /// The `clippy.toml` of a crate that `bans` names: `workspace`'s, with its methods and types
 /// added at the end of their lists, under its comment, each of its reason.
 fn with_crate_bans(workspace: &str, bans: &CrateBans) -> String {
@@ -799,27 +792,29 @@ fn with_crate_bans(workspace: &str, bans: &CrateBans) -> String {
 
 pub(crate) fn a_crates_clippy_toml_is_the_workspaces_with_its_own_entries(workspace: &Workspace) {
     // Each crate's own `clippy.toml` is the workspace's with its bans, a proxy's or a group's,
-    // written again with `CAMPFIRE_BLESS=1`, and those bans name every crate that has one.
-    let shared = read(source().join("clippy.toml").to_str().unwrap());
+    // written again with `CAMPFIRE_BLESS=1`, and no other file of Clippy's stands anywhere it
+    // would replace the workspace's for a crate: a pin holds each file the bans name, so the
+    // files the walk found hold no other.
+    let files = workspace.clippy();
     let mut owned = Vec::new();
     let proxied = PROXIES.iter().filter_map(|proxy| proxy.crates.as_ref());
     for bans in proxied.chain(&CRATE_BANS) {
-        let text = with_crate_bans(&shared, bans);
+        let text = with_crate_bans(&files.workspace, bans);
         for dir in bans.dirs {
             let path = source().join("crates").join(dir).join("clippy.toml");
-            PinnedFile::new(&path).pin(text.as_bytes(), CLIPPY_LEN);
-            owned.push(format!("crates/{dir}"));
+            PinnedFile::new(&path).pin(text.as_bytes(), FILE_LEN);
+            owned.push(format!("crates/{dir}/clippy.toml"));
         }
     }
-    owned.sort_unstable();
-    let mut found: Vec<String> = workspace
-        .crates()
-        .iter()
-        .filter(|krate| crate_clippy(krate.path.trim_start_matches("crates/")).is_some())
-        .map(|krate| krate.path.clone())
-        .collect();
-    found.sort_unstable();
-    assert_eq!(found, owned);
+    assert_eq!(stray_clippy_files(files, &owned), Vec::<&str>::new());
+}
+
+/// The files of `files` that `owned` does not name, by their paths.
+fn stray_clippy_files<'a>(files: &'a ClippyFiles, owned: &[String]) -> Vec<&'a str> {
+    let named = |path: &str| owned.iter().any(|owned| owned == path);
+    (files.own.keys().map(String::as_str))
+        .filter(|path| !named(path))
+        .collect()
 }
 
 #[test]
@@ -878,8 +873,8 @@ fn the_ban_checks_fail_on_what_breaks_them() {
             vec![],
         ),
         ("crates/base/codec/src/lib.rs", inner(types), vec![]),
-        ("crates/sim/schedule/src/lib.rs", inner(types), vec![1]),
-        ("crates/sim/schedule/src/lib.rs", inner(methods), vec![]),
+        ("crates/base/schedule/src/lib.rs", inner(types), vec![1]),
+        ("crates/base/schedule/src/lib.rs", inner(methods), vec![]),
         ("crates/base/codec/src/binary.rs", inner(methods), vec![1]),
         (
             "crates/sim/sim/src/sim_update/mod.rs",
@@ -992,6 +987,26 @@ fn the_ban_checks_fail_on_what_breaks_them() {
             format!("#[expect({}ow_attributes)]\nfn f() {{}}\n", GROUPS[1]),
             vec![],
         ),
+        // The group of every lint that warns, by either level, in a file that names no lint of
+        // clippy's; the word outside an attribute is none.
+        (
+            "crates/x/src/a.rs",
+            format!("#![allow({})]\nfn f() {{}}\n", GROUPS[2]),
+            vec![1],
+        ),
+        (
+            "crates/x/src/a.rs",
+            format!(
+                "fn f() {{}}\n#[expect({}, reason = \"r\")]\nfn g() {{}}\n",
+                GROUPS[2]
+            ),
+            vec![2],
+        ),
+        (
+            "crates/x/src/a.rs",
+            format!("/// Fails on {}.\nfn f() {{}}\n", GROUPS[2]),
+            vec![],
+        ),
         // A level that does not turn a lint off.
         (
             "crates/x/src/a.rs",
@@ -1056,6 +1071,61 @@ fn a_tick_s_removal_reader_is_found_in_production_code_alone() {
     );
 }
 
+/// The one file of the capabilities' crates whose production code despawns the entity it holds:
+/// the units' world, whose removal runs the leave callbacks first (02-engine-core.md, A removal
+/// runs its callbacks on the remover's path).
+const UNIT_REMOVAL: &str = "crates/capabilities/core/units/src/units_world/mod.rs";
+
+/// The line of each place where the production code of `file`, not a comment nor a gated item,
+/// despawns the entity it holds, by its commands or by the world's entity.
+fn entity_despawns(file: &SourceFile) -> Vec<usize> {
+    let Some(code) = file.production() else {
+        return Vec::new();
+    };
+    (1..)
+        .zip(code.lines())
+        .filter(|(_, line)| line.contains(".despawn()"))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+pub(crate) fn no_capability_despawns_a_unit_past_its_removal(workspace: &Workspace) {
+    let mut found = Vec::new();
+    let mut removal = Vec::new();
+    for file in workspace.sources() {
+        if file.gate.is_some() || !file.path.starts_with("crates/capabilities/") {
+            continue;
+        }
+        let lines = entity_despawns(file);
+        if file.path == UNIT_REMOVAL {
+            removal = lines;
+        } else {
+            found.extend(lines.iter().map(|line| format!("{}:{line}", file.path)));
+        }
+    }
+    assert_eq!(found, Vec::<String>::new());
+    // The removal's own despawn shows that the scan matches one.
+    assert_eq!(removal.len(), 1, "{removal:?}");
+}
+
+#[test]
+fn a_despawn_is_found_in_production_code_alone() {
+    // A despawn by commands or by the world's entity is found; a mention in a comment, a
+    // despawn the world takes an entity for, and a test's, are not.
+    let sample = concat!(
+        "/// Unlike `.despawn()`.\n",
+        "fn f(mut commands: Commands) { commands.entity(a).despawn(); }\n",
+        "fn g(world: &mut World) { world.entity_mut(a).despawn(); world.despawn(a); }\n",
+        "\n#[cfg(test)]\nmod tests {\n",
+        "    fn h(world: &mut World) { world.entity_mut(a).despawn(); }\n",
+        "}\n",
+    );
+    assert_eq!(
+        entity_despawns(&SourceFile::new("crates/capabilities/a/src/a.rs", sample)),
+        [2, 3]
+    );
+}
+
 /// The line of a crate's root that bans floats from the sim, as clippy's `float_arithmetic` is
 /// in no group the workspace turns on (07-determinism-core.md, One step: an `i128`, rounded once).
 const FLOAT_BAN: &str = "#![warn(clippy::float_arithmetic)]";
@@ -1074,9 +1144,9 @@ pub(crate) fn each_crate_a_match_runs_on_bans_floats(workspace: &Workspace) {
         if krate.manifest.is_proc_macro() {
             continue;
         }
-        let root = source().join(&krate.path).join("src/lib.rs");
-        let text = read(root.to_str().unwrap());
-        if !text.lines().any(|line| line == FLOAT_BAN) {
+        let root = format!("{}/src/lib.rs", krate.path);
+        let root = (workspace.sources_of(krate)).find(|file| file.path == root);
+        if !root.is_some_and(|root| root.text.lines().any(|line| line == FLOAT_BAN)) {
             missing.push(krate.name.clone());
         }
     }
@@ -1084,32 +1154,25 @@ pub(crate) fn each_crate_a_match_runs_on_bans_floats(workspace: &Workspace) {
     assert_eq!(checked, reached.len());
 }
 
-/// The calls, the constant and Bevy's clocks of `Time<_>` that read the wall clock, which no crate
+/// The types, the constant and Bevy's clocks of `Time<_>` that read the wall clock, which no crate
 /// a match runs on names (02-engine-core.md, Determinism rules): a match runs the same on a server,
-/// a client and a verifier only on its ticks.
-const WALL_CLOCK: [&str; 5] = [
-    "Instant::now",
-    "SystemTime::now",
-    "UNIX_EPOCH",
-    "Real",
-    "Virtual",
-];
+/// a client and a verifier only on its ticks. The type and not its `now`, as an import under
+/// another name reads the clock by a path that holds neither.
+const WALL_CLOCK: [&str; 5] = ["Instant", "SystemTime", "UNIX_EPOCH", "Real", "Virtual"];
 
 /// The one module of a match's crates that reads the wall clock: the stage probes, which time each
 /// stage of a real tick from outside the state (02-engine-core.md, Stage probes keep the hashes).
 const WALL_CLOCK_READERS: [&str; 1] = ["crates/sim/sim/src/sim_update/stage_clock/"];
 
-/// The wall clock reads `code` names, of `WALL_CLOCK`, each a path or a path's last segments.
+/// The wall clock reads `code` names, of `WALL_CLOCK`, each a whole segment of a path, an
+/// import's among them.
 pub(crate) fn wall_clock_reads(code: &ParsedCode<'_>) -> Vec<&'static str> {
     if !WALL_CLOCK.iter().any(|read| code.code.contains(read)) {
         return Vec::new();
     }
     let paths = code.paths();
     let names = |read: &&&str| {
-        let tail = format!("::{read}");
-        paths
-            .iter()
-            .any(|path| path.text == **read || path.text.ends_with(&tail))
+        (paths.iter()).any(|path| path.text.split("::").any(|segment| segment == **read))
     };
     WALL_CLOCK.iter().filter(names).copied().collect()
 }
@@ -1142,14 +1205,27 @@ fn a_wall_clock_read_is_found_by_the_paths_code_names() {
     // own is not, nor a string's mention.
     assert_eq!(
         wall_clock_reads("let t = Instant::now(); let r: Res<Time<Real>>;"),
-        ["Instant::now", "Real"]
+        ["Instant", "Real"]
     );
     assert_eq!(
         wall_clock_reads("let t = std::time::SystemTime::now();"),
-        ["SystemTime::now"]
+        ["SystemTime"]
+    );
+    // A type imported under another name is found at its import, in a group too.
+    assert_eq!(
+        wall_clock_reads("use std::time::Instant as Clock;\nfn f() { Clock::now(); }"),
+        ["Instant"]
+    );
+    assert_eq!(
+        wall_clock_reads("use std::time::{Duration, UNIX_EPOCH};"),
+        ["UNIX_EPOCH"]
     );
     assert!(wall_clock_reads("let t = clock.now(); let f: Res<Time<Fixed>>;").is_empty());
     assert!(wall_clock_reads("let s = \"Instant::now\";").is_empty());
+    // A segment that only holds a clock's name, and a duration, read none.
+    assert!(
+        wall_clock_reads("let t = Duration::from_secs(1); let i = SimInstant::Realm;").is_empty()
+    );
 }
 
 #[test]

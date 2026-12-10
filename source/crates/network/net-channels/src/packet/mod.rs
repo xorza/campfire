@@ -16,9 +16,9 @@ use crate::tick_encoder::EncodedTick;
 /// fragment id and count reserve two bytes each.
 pub(crate) const MAX_FRAGMENTS: usize = 16_383;
 
-const MAX_FRAGMENT_CHANNEL_ID_BYTES: usize = VarInt::new(u16::MAX as u64).encoded_len();
-const MAX_FRAGMENT_ID_BYTES: usize = VarInt::new(MAX_FRAGMENTS as u64 - 1).encoded_len();
-const MAX_FRAGMENT_COUNT_BYTES: usize = VarInt::new(MAX_FRAGMENTS as u64).encoded_len();
+const MAX_FRAGMENT_CHANNEL_ID_BYTES: usize = VarInt::from_u32(u16::MAX as u32).encoded_len();
+const MAX_FRAGMENT_ID_BYTES: usize = VarInt::from_u32(MAX_FRAGMENTS as u32 - 1).encoded_len();
+const MAX_FRAGMENT_COUNT_BYTES: usize = VarInt::from_u32(MAX_FRAGMENTS as u32).encoded_len();
 const FIXED_FRAGMENT_METADATA_BYTES: usize = MAX_FRAGMENT_CHANNEL_ID_BYTES
     + 2 // MessageId
     + MAX_FRAGMENT_ID_BYTES
@@ -40,7 +40,7 @@ pub(crate) const MIN_FRAGMENT_PAYLOAD: usize = FIXED_FRAGMENT_PACKET_BYTES
 /// message's fragments, so the two peers' links do not have to agree. Reserving the long tick and
 /// the largest identifier encodings ensures every fragment produced at this size fits even for
 /// long-running packet sessions and very large logical messages.
-pub(crate) const fn fragment_len_for_max_payload(max_payload: usize) -> Option<usize> {
+const fn fragment_len_for_max_payload(max_payload: usize) -> Option<usize> {
     let Some(available) = max_payload.checked_sub(FIXED_FRAGMENT_PACKET_BYTES) else {
         return None;
     };
@@ -49,13 +49,28 @@ pub(crate) const fn fragment_len_for_max_payload(max_payload: usize) -> Option<u
     // largest payload whose own length prefix plus bytes fit in that space.
     let mut fragment_len = available;
     while fragment_len > 0 {
-        let length_prefix_bytes = VarInt::new(fragment_len as u64).encoded_len();
+        let length_prefix_bytes = VarInt::of_len(fragment_len).encoded_len();
         if fragment_len <= available.saturating_sub(length_prefix_bytes) {
             return Some(fragment_len);
         }
         fragment_len -= 1;
     }
     None
+}
+
+/// The fragment size of a link whose packet session carries at most `max_payload` bytes, which
+/// its flush splits by and the layers above size their messages to; the default payload's while
+/// the session named none, 0. A payload too small for a byte of fragment is a link no channel
+/// can send on.
+pub fn fragment_len(max_payload: usize) -> usize {
+    if max_payload == 0 {
+        return FRAGMENT_LEN;
+    }
+    fragment_len_for_max_payload(max_payload).unwrap_or_else(|| {
+        panic!(
+            "a payload of {max_payload} bytes holds no fragment: it needs {MIN_FRAGMENT_PAYLOAD}"
+        )
+    })
 }
 
 /// The largest payload of a datagram of [`DEFAULT_MTU`] bytes under the packet session's longest
@@ -98,16 +113,6 @@ impl Packet {
 
     pub(crate) fn record_message(&mut self, message: PacketMessage) {
         self.messages.push(message);
-    }
-}
-
-#[cfg(feature = "internals")]
-pub(crate) mod internals {
-    use crate::packet::fragment_len_for_max_payload;
-
-    /// The fragment size of a link whose packets carry at most `max_payload` bytes.
-    pub const fn fragment_len(max_payload: usize) -> Option<usize> {
-        fragment_len_for_max_payload(max_payload)
     }
 }
 

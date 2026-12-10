@@ -1,8 +1,11 @@
-use bevy_ecs::system::{Query, Res};
+use bevy_ecs::entity::Entity;
+use bevy_ecs::system::{Query, Res, ResMut};
 use campfire_actions::ActionSlots;
-use campfire_players::{OrderedUnits, TickCommands};
-use campfire_sim::{EntityIndex, StableId};
+use campfire_declarations::RoleForm;
+use campfire_players::{DroppedOrders, OrderedUnits, TickCommands};
+use campfire_sim::{EntityIndex, SimTick, StableId};
 use campfire_stats::{Level, PlayerModifiers};
+use campfire_values::PerkId;
 
 use crate::learning::Learning;
 use crate::perk_book::{Learner, PerkBook};
@@ -11,6 +14,7 @@ use crate::player_perks::PlayerPerks;
 use crate::player_points::PlayerPoints;
 use crate::points::Points;
 use crate::progression_directive::ProgressionDirective;
+use crate::progression_drop_cause::ProgressionDropCause;
 
 /// The tick's orders that learn the next rank of a slot's action, or a perk.
 #[derive(Debug)]
@@ -25,71 +29,91 @@ type PlayerLearns = (
 );
 
 impl LearnOrders {
-    /// Applies each learn order of the tick, in input order, to each of its units by stable id, so
-    /// a second learn in a tick sees the point the first spent: to a unit its player controls, dead
-    /// or not, the next rank of the action in the slot, for a point, when the unit's level reaches
-    /// the one the slot's kind gives that rank. It changes nothing under way. An order that fails a
-    /// check is dropped: a client can send anything.
-    pub(super) fn learn_ranks(
-        mut orders: TickCommands<'_, '_, ProgressionDirective>,
+    /// Applies each learn order of the tick, in input order, so a second learn in a tick sees the
+    /// point the first spent, and writes each drop, with its cause, in `dropped`: a client can
+    /// send anything (04-capabilities/control.md, One system applies a capability's orders). A
+    /// learn of a slot goes to each of its units by stable id that its player controls, dead or
+    /// not: the next rank of the action in the slot, for a point, when the unit's level reaches
+    /// the one the slot's kind gives that rank; it changes nothing under way. A learn of a perk
+    /// goes to the order's player, which then holds the perk and its modifier, for its cost, when
+    /// the player has its points, its level and the perks it requires, and lacks it
+    /// (04-capabilities/progression.md, A science is a perk of a player); it is the server's,
+    /// as no client predicts its player's state, so a predicting form `F` skips it.
+    pub(super) fn learn<F: RoleForm>(
+        tick: Res<'_, SimTick>,
+        (mut orders, mut dropped): (
+            TickCommands<'_, '_, ProgressionDirective>,
+            ResMut<'_, DroppedOrders<ProgressionDropCause>>,
+        ),
         learning: Learning<'_>,
         mut units: OrderedUnits<'_, '_, (&mut ActionSlots, &mut Points, &Level)>,
-    ) {
-        orders.for_each(|order| {
-            let ProgressionDirective::Learn { slot } = order.directive else {
-                return;
-            };
-            units.for_each_mut(&order, |_, _, (mut slots, mut points, &level)| {
-                let learnable = slots
-                    .slot(slot)
-                    .is_some_and(|held| learning.learnable(held, *points, level));
-                if learnable {
-                    points.spend();
-                    slots.learn(slot);
-                }
-            });
-        });
-    }
-
-    /// Applies each perk's learn order of the tick, in input order, so a second learn in a tick
-    /// sees the points the first spent: the perk, for its cost, to the order's player, which then
-    /// holds its modifier, when the player has its points, its level and the perks it requires, and
-    /// lacks it (04-capabilities/progression.md, A science is a perk of a player). An order of a
-    /// perk no player learns, or that fails a check, is dropped: a client can send anything. The
-    /// server's, as no client predicts its player's state.
-    pub(super) fn learn_perks(
-        mut orders: TickCommands<'_, '_, ProgressionDirective>,
-        book: Res<'_, PerkBook>,
-        index: Res<'_, EntityIndex>,
+        (book, index): (Res<'_, PerkBook>, Res<'_, EntityIndex>),
         mut players: Query<'_, '_, PlayerLearns>,
     ) {
-        orders.for_each(|order| {
-            let ProgressionDirective::LearnPerk { perk } = order.directive else {
-                return;
-            };
-            if !book.names().has(perk) {
-                return;
+        dropped.start(tick.start());
+        orders.for_each(|order| match order.directive {
+            ProgressionDirective::Learn { slot } => {
+                dropped.open(order.player_slot, order.number);
+                let mut controlled = false;
+                units.for_each_mut(&order, |id, _, (mut slots, mut points, &level)| {
+                    controlled = true;
+                    let learnable = slots
+                        .slot(slot)
+                        .is_some_and(|held| learning.learnable(held, *points, level));
+                    if learnable {
+                        points.spend();
+                        slots.learn(slot);
+                        dropped.take();
+                    } else {
+                        dropped.refuse(Some(id), ProgressionDropCause::NotLearnable);
+                    }
+                });
+                if !controlled {
+                    dropped.refuse(None, ProgressionDropCause::NoUnit);
+                }
             }
-            let Some(entity) = index.get(StableId::of_player(order.player_slot)) else {
-                return;
-            };
-            let (mut perks, mut points, experience, mut modifiers) = players
-                .get_mut(entity)
-                .expect("a player of a mode of perks holds its perks and modifiers");
-            let held = Learner {
-                perks: perks.get(),
-                points: points.as_deref().map(|points| points.get()),
-                experience: experience.map(PlayerExperience::get),
-            };
-            let Some(cost) = book.learn_cost(perk, held) else {
-                return;
-            };
-            points
-                .as_mut()
-                .expect("a perk of a cost is learned for points")
-                .spend(cost);
-            perks.add(perk);
-            modifiers.add(book.modifier(perk));
+            ProgressionDirective::LearnPerk { .. } if F::PREDICTS => {}
+            ProgressionDirective::LearnPerk { perk } => {
+                dropped.open(order.player_slot, order.number);
+                let player = StableId::of_player(order.player_slot);
+                let learned = Self::learn_perk(&book, perk, index.get(player), &mut players);
+                match learned {
+                    Ok(()) => dropped.take(),
+                    Err(cause) => dropped.refuse(None, cause),
+                }
+            }
         });
+        dropped.close();
+    }
+
+    /// Gives the player `player` the perk `perk` of `book`, for its cost.
+    fn learn_perk(
+        book: &PerkBook,
+        perk: PerkId,
+        player: Option<Entity>,
+        players: &mut Query<'_, '_, PlayerLearns>,
+    ) -> Result<(), ProgressionDropCause> {
+        if !book.names().has(perk) {
+            return Err(ProgressionDropCause::NoPerk);
+        }
+        let player = player.ok_or(ProgressionDropCause::NoUnit)?;
+        let (mut perks, mut points, experience, mut modifiers) = players
+            .get_mut(player)
+            .expect("a player of a mode of perks holds its perks and modifiers");
+        let held = Learner {
+            perks: perks.get(),
+            points: points.as_deref().map(|points| points.get()),
+            experience: experience.map(PlayerExperience::get),
+        };
+        let cost = book
+            .learn_cost(perk, held)
+            .ok_or(ProgressionDropCause::PerkRefused)?;
+        points
+            .as_mut()
+            .expect("a perk of a cost is learned for points")
+            .spend(cost);
+        perks.add(perk);
+        modifiers.add(book.modifier(perk));
+        Ok(())
     }
 }

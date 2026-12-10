@@ -10,7 +10,7 @@ use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
 
 use super::*;
-use crate::fixtures::prediction_stack::PredictionStack;
+use crate::fixtures::prediction_layer::PredictionStack;
 use crate::prediction_despawn_commands_ext::PredictionDespawnCommandsExt;
 
 #[derive(Component, Debug, PartialEq)]
@@ -20,7 +20,7 @@ struct TestComponent(usize);
 /// The rollback re-adds the predicted entity.
 #[test]
 fn rollback_restores_a_prediction_despawned_entity() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -176,11 +176,13 @@ fn a_prediction_despawn_disables_where_the_app_predicts() {
 
     assert_eq!(
         world.get::<PredictionDespawned>(entity),
-        Some(&PredictionDespawned { tick: NetTick(7) })
+        Some(&PredictionDespawned {
+            tick: NetTick::new(7)
+        })
     );
     // Outside `FixedMain`, which no replay runs, an entity this end alone predicts goes at once,
     // as no rollback must bring it back.
-    let local = world.spawn(LocallyPredicted::default()).id();
+    let local = world.spawn(LocallyPredicted::Protected { ticks: 0 }).id();
     PredictionDespawnCommand { entity: local }.apply(&mut world);
     assert!(world.get_entity(local).is_err());
 }

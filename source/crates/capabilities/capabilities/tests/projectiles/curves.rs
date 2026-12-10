@@ -10,16 +10,13 @@ use super::*;
 /// quarter and three quarters of the way, its end following its target by `follow` m/s, its life
 /// `life_ms`.
 fn shell(speed: i64, width: Num, follow: i64, life_ms: Option<u32>) -> ProjectileData {
-    ProjectileData {
-        width,
-        curve: Some(CurveData {
-            first: [Num::QUARTER, Num::int(4)],
-            second: [Num::QUARTER * 3, Num::int(4)],
-            follow: Num::int(follow),
-            life_ms,
-        }),
-        ..ProjectileData::flying(Num::int(speed))
-    }
+    let curve = CurveData {
+        first: [Num::QUARTER, Num::int(4)],
+        second: [Num::QUARTER * 3, Num::int(4)],
+        follow: Num::int(follow),
+        life_ms,
+    };
+    ProjectileData::flying_as(Num::int(speed), ProjectileFlightData::Curve(curve)).wide(width)
 }
 
 /// The unit types of a shelling: shells of `data`, a shooter of them, and targets of a body of
@@ -89,11 +86,11 @@ fn a_shell_stands_at_a_point_of_its_curve_each_tick_and_hits_its_target_at_the_l
     assert_eq!(Projectiles::projectiles(&game), [Vec3::ZERO]);
     game.step();
     let end = Vec3::from((8, 0, 0));
-    let flown = FlightState::Curve {
-        flown: Num::int(5),
+    let flown = FlightState::Curve(CurveState {
+        flown: Distance::new(Num::int(5)).unwrap(),
         steps: 2,
         end,
-    };
+    });
     assert_eq!(flight(&mut game), curve);
     assert_eq!(state(&mut game), flown);
     assert_eq!(Projectiles::projectiles(&game), [Vec3::from((4, 3, 0))]);
@@ -122,8 +119,10 @@ fn a_shells_end_follows_its_target_by_follow_a_tick_past_a_tenth_of_a_square_met
         (game, target)
     };
     let end = |game: &mut Match| match state(game) {
-        FlightState::Curve { end, .. } => end,
-        FlightState::Flown { .. } | FlightState::Steered { .. } => panic!("a curve's state"),
+        FlightState::Curve(curve) => curve.end,
+        FlightState::Homing(_) | FlightState::Line(_) | FlightState::Steered(_) => {
+            panic!("a curve's state")
+        }
     };
     let (mut game, target) = run(30, Num::int(2));
     game.step();
@@ -160,10 +159,7 @@ fn a_shells_sphere_meets_the_lowest_id_it_selects_on_its_way_and_never_its_sourc
     // its inner points rise to 5 m, and its middle is (4, (1 + 15 + 15 + 1) ÷ 8 = 4, 0).
     let filters = |names: &[&str]| {
         let filters = names.iter().map(|name| FilterData::parse(name).unwrap());
-        ProjectileData {
-            hits: ProjectileHits::Units(filters.collect()),
-            ..shell(120, Num::int(2), 0, None)
-        }
+        shell(120, Num::int(2), 0, None).hitting(ProjectileHits::Units(filters.collect()))
     };
     let both = filters(&["hostiles", "allies"]);
     let fixture = |game: &mut Match, data: &ProjectileData| {
@@ -306,10 +302,12 @@ fn a_restored_curve_holds_its_points_and_its_state_within_them() {
     let made = [0, 1, (1 << 26) + 1, (1 << 26) + 2]
         .map(|points| Projectile::new(shooter, of(points), payload).is_some());
     assert_eq!(made, [false, true, true, false]);
-    let curve = |steps, end| FlightState::Curve {
-        flown: Num::ZERO,
-        steps,
-        end,
+    let curve = |steps, end| {
+        FlightState::Curve(CurveState {
+            flown: Distance::ZERO,
+            steps,
+            end,
+        })
     };
     let past = Vec3::new(Vec3::BOUND + Num::ONE, Num::ZERO, Num::ZERO);
     let checks = [
@@ -317,14 +315,15 @@ fn a_restored_curve_holds_its_points_and_its_state_within_them() {
         curve(3, to),
         curve(4, to),
         curve(1, past),
-        FlightState::START,
+        FlightState::Homing(HomingState::default()),
+        FlightState::Line(LineState::default()),
     ]
     .map(|state| state.check(&game, entity));
-    assert_eq!(checks, [true, true, false, false, false]);
+    assert_eq!(checks, [true, true, false, false, false, false]);
     let homing = Projectile::new(shooter, Flight::Homing { target }, payload);
     assert!(!homing.unwrap().check(&game, entity));
     assert!(projectile.check(&game, entity));
-    let negative = FlightState::Curve {
+    let negative = RawState::Curve {
         flown: -Num::EPSILON,
         steps: 0,
         end: to,
@@ -344,8 +343,17 @@ struct Shot {
 
 impl Shot {
     fn new(arm: impl FnOnce(Armed) -> Armed, place: impl FnOnce(&mut Match, Shelling)) -> Self {
+        Self::of(&shell(120, Num::ZERO, 0, None), arm, place)
+    }
+
+    /// As `new`, its shells of `data`.
+    fn of(
+        data: &ProjectileData,
+        arm: impl FnOnce(Armed) -> Armed,
+        place: impl FnOnce(&mut Match, Shelling),
+    ) -> Self {
         let mut game = volley_match();
-        let mut volley = Shelling::place(&mut game, &shell(120, Num::ZERO, 0, None), Num::ZERO);
+        let mut volley = Shelling::place(&mut game, data, Num::ZERO);
         volley.shooter = arm(shooter(volley.shell)).load(&mut game);
         let shooter = Spawn::of(volley.shooter, (0, 0, 0)).place(&mut game);
         let target = Spawn::of(volley.flat, (8, 0, 0))
@@ -445,6 +453,59 @@ fn a_shells_splash_damages_the_units_of_its_relations_within_its_radius_once_eac
     };
     assert_eq!(ringed(Num::int(2)), [70, 70, 90, 90, 100]);
     assert_eq!(ringed(Num::ZERO), [70, 90, 90, 90, 100]);
+}
+
+#[test]
+fn a_flight_that_meets_a_unit_ends_at_the_center_of_its_volume() {
+    // A homing bolt of half a meter a tick, its splash 5 m at the enemies, fired from the ground
+    // at a unit 20 m up and 8 m along, each body of a radius of 1 m: on a planar map it keeps its
+    // launch height, and reaches the unit's body, 7 m along, in its 14th tick, tick 16. Its
+    // splash measures from the unit's center, (8, 20, 0): the unit takes the 30, and so do one
+    // 4 m beside it in the air and one whose edge lies exactly 5 m from the center; one a bit
+    // past that takes nothing, nor one on the ground under it, 20 m away.
+    let splash = Splash::new(Num::int(5), RelationSet::Enemies, true).unwrap();
+    let mut near = Vec::new();
+    let mut shot = Shot::of(
+        &projectile(true, Num::ZERO, None, false),
+        |armed| armed.splashing(splash),
+        |game, volley| {
+            let edge = Num::int(6);
+            for position in [
+                Vec3::from((8, 20, 4)),
+                Vec3::new(Num::int(8), Num::int(20), -edge),
+                Vec3::new(Num::int(8), Num::int(20) + edge + Num::EPSILON, Num::ZERO),
+                Vec3::from((8, 0, 0)),
+            ] {
+                let unit = Spawn::of(volley.flat, (0, 0, 9))
+                    .team(Team::new(1))
+                    .place(game);
+                put(game, unit, position);
+                near.push(unit);
+            }
+        },
+    );
+    put(&mut shot.game, shot.target, Vec3::from((8, 20, 0)));
+    let healths = |shot: &Shot| {
+        let units = [shot.target, near[0], near[1], near[2], near[3]];
+        units.map(|id| Stats::health(&shot.game, id))
+    };
+    shot.through(15);
+    assert_eq!(healths(&shot), [100; 5]);
+    shot.game.step();
+    assert_eq!(healths(&shot), [70, 70, 70, 100, 100]);
+
+    // A shell 4 m wide of 1 m a tick, its splash 1 m, flies 10 points from tick 4. Its 8th, in
+    // tick 11, is (6.592, 1.92, 0): 3 × 0.04 × 0.8 × 2 + 3 × 0.2 × 0.64 × 6 + 0.512 × 8 along,
+    // and 3 × 0.04 × 0.8 × 4 + 3 × 0.2 × 0.64 × 4 up. Its sphere of 2 m meets the target's body
+    // there, √(0.408² + 1.92²) = 1.963 m from its edge, which is past the splash's 1 m, and the
+    // target it met takes the 30 all the same.
+    let splash = Splash::new(Num::ONE, RelationSet::Enemies, true).unwrap();
+    let wide = shell(30, Num::int(4), 0, None);
+    let mut shot = Shot::of(&wide, |armed| armed.splashing(splash), |_, _| {});
+    shot.through(10);
+    assert_eq!(Stats::health(&shot.game, shot.target), 100);
+    shot.game.step();
+    assert_eq!(Stats::health(&shot.game, shot.target), 70);
 }
 
 #[test]

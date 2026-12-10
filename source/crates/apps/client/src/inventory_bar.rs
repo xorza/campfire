@@ -26,7 +26,7 @@ use crate::input_map::{ChordRow, InputMap};
 use crate::name_texts::NameTexts;
 use crate::own_player::OwnPlayer;
 use crate::ui_style::{self, BACK, TEXT};
-use crate::view::ViewSystems;
+use crate::view::view_systems::ViewSystems;
 
 /// The inventory bar, always shown : each of the own avatar's inventory slots,
 /// with its key, its item's name, its stack or uses, and its cooldown. A right click on a slot
@@ -110,7 +110,7 @@ impl InventoryBarPlugin {
     ) {
         let avatar = own.avatar();
         let carrier = avatar.and_then(|avatar| carriers.get(avatar.entity).ok());
-        let first = carrier.and_then(|(_, group, _, held)| Some(held?.first_of(group?.kind())));
+        let first = carrier.and_then(|(_, group, _, held)| held?.first_of(group?.kind()));
         let clock = BarClock {
             now: tick.start(),
             hz: rate.hz().get(),
@@ -244,7 +244,7 @@ mod tests {
             line
         };
         let potions = ItemStack {
-            item: ItemId::nth(0),
+            item: ItemId::new(0),
             count: NonZeroU32::new(3).unwrap(),
             uses: Some(NonZeroU32::new(1).unwrap()),
         };

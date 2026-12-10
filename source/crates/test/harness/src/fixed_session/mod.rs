@@ -9,7 +9,8 @@ use campfire_package::ModePackages;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{
     Delegation, DelegationTerms, InputChain, InputRules, PlayerSlotPlan, PlayerSlotStart,
-    SeedChain, SeedContribution, ServerSeed, ServerSeeds, SessionHeader, SessionLog, SessionTerms,
+    SeedChain, SeedContribution, SegmentCount, ServerSeed, ServerSeeds, SessionHeader, SessionLog,
+    SessionTerms,
 };
 use campfire_runner::{HostChoices, Session, SessionRules, SessionSource, UncheckedSource};
 use secp256k1::XOnlyPublicKey;
@@ -30,7 +31,7 @@ pub struct FixedSession {
 }
 
 /// The seed chain of a fixed session, of room for a few checkpoints, which `segments` lengthens.
-const SEED_CHAIN: SeedChain = TestKey::seed_chain(NonZeroU32::new(4).unwrap());
+const SEED_CHAIN: SeedChain = TestKey::seed_chain(SegmentCount::new(4).unwrap());
 fn server_key() -> XOnlyPublicKey {
     TestKey::server().x_only_public_key().0
 }
@@ -96,7 +97,7 @@ impl FixedSession {
     /// `segments` − 1 times. The chain's first seed, which the terms commit to, is another than
     /// the default chain's, so a match's draws change with it.
     #[must_use]
-    pub fn segments(mut self, segments: NonZeroU32) -> Self {
+    pub fn segments(mut self, segments: SegmentCount) -> Self {
         self.chain = TestKey::seed_chain(segments);
         self.terms.seed_commitment = self.chain.commitment();
         self

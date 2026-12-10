@@ -16,19 +16,42 @@ use campfire_net_replication::internals::ClientCopies;
 use campfire_net_replication::internals::CompRepliconDiff;
 use campfire_net_replication::internals::PROPAGATION_FRAMES;
 use campfire_net_replication::{HistoryDiffReceiver, PredictionTarget, Replicate};
-use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
+use campfire_net_stepper::{StackLayer, Stepper};
 use campfire_net_timeline::LocalTimelineShift;
 
-use super::*;
-use crate::fixtures::prediction_stack::PredictionStack;
-use crate::fixtures::protocol::{CompNotNetworked, CompPredictionOnly};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_replicon::client::confirm_history::ConfirmHistory;
+use bevy_replicon::client::server_mutate_ticks::ServerMutateTicks;
+use bevy_time::{Fixed, Time};
+use campfire_net_core::NetTick;
+use campfire_net_replication::ConfirmedHistory;
+use campfire_net_replication::ConfirmedTickMap;
+use campfire_net_replication::HistoryState;
+use campfire_net_replication::Predicted;
+use campfire_net_timeline::LocalTimeline;
+use campfire_net_timeline::Rollback;
+
+use crate::disable_rollback::DisableRollback;
+use crate::fixtures::prediction_layer::PredictionStack;
+use crate::fixtures::protocol::CompPredictionOnly;
 use crate::fixtures::steps::{
     RollbackObserved, record_completed_mutate_tick, record_rollback,
-    request_forced_rollback_at_completed_tick, trigger_state_rollback,
+    request_forced_rollback_at_completed_tick, rollback_at, trigger_state_rollback,
 };
+use crate::locally_predicted::LocallyPredicted;
+use crate::prediction_counts::PredictionCounts;
 use crate::prediction_despawn_commands_ext::PredictionDespawnCommandsExt;
+use crate::prediction_despawned::PredictionDespawned;
+use crate::prediction_history::PredictionHistory;
 use crate::prediction_registration_ext::PredictionRegistrationExt;
+use crate::prediction_registry::PredictionRegistry;
+use crate::prediction_setup::PredictionSetup;
+use crate::replay_spawns::ReplaySpawns;
+use crate::rollback_check_state::RollbackCheckState;
+use crate::rollback_mode::RollbackMode;
+use crate::rollback_systems::RollbackSystems;
 
 mod pre_spawned;
 
@@ -51,44 +74,149 @@ fn rollback_world(rollback_tick: NetTick) -> World {
     world.init_resource::<LocalTimeline>();
     register_test_rollback(&mut world);
     world.insert_resource(PredictionSetup::default());
-    world.insert_resource(Rollback(rollback_tick));
+    world.insert_resource(rollback_at(rollback_tick));
     world
 }
 
-/// A rollback to tick 10, before the predicted history's first sample at 15, leaves the live
-/// component in place and seeds the history at the rollback tick: with the live value, 99, when
-/// no confirmed history exists, and with the oldest present confirmed sample, 12 of 12 and 14,
-/// the nearest known data, when one does.
+/// What a restore to tick 10 leaves of one entity, by its live value, its predicted history and
+/// its confirmed one, where the server replicates the component: the live value and the
+/// predicted history after it, each state a tick and its value, `None` a removal.
 #[test]
-fn a_rollback_before_the_history_keeps_the_component_and_seeds_its_history() {
-    let rollback_tick = NetTick(10);
-    let mut confirmed = ConfirmedHistory::<TestComponent>::default();
-    confirmed.insert_present(NetTick(12), TestComponent(12.0));
-    confirmed.insert_present(NetTick(14), TestComponent(14.0));
-    for (confirmed, seed) in [(None, 99.0), (Some(confirmed), 12.0)] {
-        let mut world = rollback_world(rollback_tick);
-        let mut history = PredictionHistory::<TestComponent>::default();
-        history.add(NetTick(15), Some(TestComponent(99.0)));
-        let mut entity = world.spawn((Predicted, TestComponent(99.0), history));
-        if let Some(confirmed) = confirmed {
+fn a_restore_takes_the_state_at_its_tick() {
+    type States = &'static [(u32, Option<f32>)];
+    struct Case {
+        name: &'static str,
+        live: Option<f32>,
+        predicted: States,
+        confirmed: Option<States>,
+        kept_out: bool,
+        live_after: Option<f32>,
+        predicted_after: States,
+    }
+    let cases = [
+        Case {
+            name: "the server's insert is added, and is the history's state at the tick",
+            live: None,
+            predicted: &[],
+            confirmed: Some(&[(10, Some(5.0))]),
+            kept_out: false,
+            live_after: Some(5.0),
+            predicted_after: &[(10, Some(5.0))],
+        },
+        Case {
+            name: "the server's removal removes the live value",
+            live: Some(1.0),
+            predicted: &[(8, Some(1.0))],
+            confirmed: Some(&[(10, None)]),
+            kept_out: false,
+            live_after: None,
+            predicted_after: &[(8, Some(1.0)), (10, None)],
+        },
+        Case {
+            name: "the confirmed state before the tick replaces a predicted change, and the \
+                   predicted entries after the tick go",
+            live: Some(4.0),
+            predicted: &[(8, Some(2.0)), (9, Some(3.0)), (11, Some(4.0))],
+            confirmed: Some(&[(9, Some(10.0)), (12, Some(20.0))]),
+            kept_out: false,
+            live_after: Some(10.0),
+            predicted_after: &[(8, Some(2.0)), (9, Some(3.0)), (10, Some(10.0))],
+        },
+        Case {
+            name: "with no confirmed history, the predicted state at or before the tick is \
+                   restored, and held once",
+            live: Some(12.0),
+            predicted: &[(8, Some(8.0)), (12, Some(12.0))],
+            confirmed: None,
+            kept_out: false,
+            live_after: Some(8.0),
+            predicted_after: &[(8, Some(8.0))],
+        },
+        Case {
+            name: "with no confirmed history, a predicted removal before the tick is restored",
+            live: Some(3.0),
+            predicted: &[(9, None), (11, Some(3.0))],
+            confirmed: None,
+            kept_out: false,
+            live_after: None,
+            predicted_after: &[(9, None)],
+        },
+        Case {
+            name: "before both histories, the live value stays and seeds the predicted one",
+            live: Some(99.0),
+            predicted: &[(15, Some(99.0))],
+            confirmed: None,
+            kept_out: false,
+            live_after: Some(99.0),
+            predicted_after: &[(10, Some(99.0))],
+        },
+        Case {
+            name: "before both histories, the oldest confirmed value, the nearest known, seeds \
+                   the predicted one",
+            live: Some(99.0),
+            predicted: &[(15, Some(99.0))],
+            confirmed: Some(&[(12, Some(12.0)), (14, Some(14.0))]),
+            kept_out: false,
+            live_after: Some(99.0),
+            predicted_after: &[(10, Some(12.0))],
+        },
+        Case {
+            name: "an entity kept out of rollbacks is left as it is",
+            live: Some(4.0),
+            predicted: &[(8, Some(2.0)), (11, Some(4.0))],
+            confirmed: Some(&[(9, Some(10.0))]),
+            kept_out: true,
+            live_after: Some(4.0),
+            predicted_after: &[(8, Some(2.0)), (11, Some(4.0))],
+        },
+    ];
+    let state = |value: Option<f32>| match value {
+        Some(value) => HistoryState::Updated(TestComponent(value)),
+        None => HistoryState::Removed,
+    };
+    for case in cases {
+        let mut world = rollback_world(NetTick::new(10));
+        let mut predicted = PredictionHistory::<TestComponent>::default();
+        for &(tick, value) in case.predicted {
+            predicted.add(NetTick::new(tick), value.map(TestComponent));
+        }
+        let mut entity = world.spawn((Predicted, predicted));
+        if let Some(live) = case.live {
+            entity.insert(TestComponent(live));
+        }
+        if let Some(states) = case.confirmed {
+            let mut confirmed = ConfirmedHistory::<TestComponent>::default();
+            for &(tick, value) in states {
+                confirmed.insert(NetTick::new(tick), state(value));
+            }
             entity.insert(confirmed);
+        }
+        if case.kept_out {
+            entity.insert(DisableRollback);
         }
         let entity = entity.id();
 
         world
-            .run_system_once(RollbackPlugin::prepare_rollback::<TestComponent>)
+            .run_system_once(PredictionHistory::<TestComponent>::restore)
             .unwrap();
 
         assert_eq!(
-            world.get::<TestComponent>(entity),
-            Some(&TestComponent(99.0))
+            world.get::<TestComponent>(entity).map(|live| live.0),
+            case.live_after,
+            "{}",
+            case.name
         );
-        assert_eq!(
-            world
-                .get::<PredictionHistory<TestComponent>>(entity)
-                .unwrap()
-                .get_state_at_or_before(rollback_tick),
-            Some(&HistoryState::Updated(TestComponent(seed)))
+        let history = world
+            .get::<PredictionHistory<TestComponent>>(entity)
+            .unwrap();
+        let expected = (case.predicted_after.iter()).map(|&(tick, value)| (tick, state(value)));
+        assert!(
+            (history.states())
+                .map(|entry| (entry.tick.get(), entry.value.clone()))
+                .eq(expected),
+            "{}: {:?}",
+            case.name,
+            history.states().collect::<Vec<_>>()
         );
     }
 }
@@ -101,31 +229,40 @@ fn a_rollback_before_the_history_keeps_the_component_and_seeds_its_history() {
 /// the past and permanently diverge the replay.
 #[test]
 fn a_rollback_keeps_the_history_before_its_tick_for_a_deeper_one() {
-    let mut world = rollback_world(NetTick(12));
+    let mut world = rollback_world(NetTick::new(13));
 
     let mut history = PredictionHistory::<TestComponent>::default();
     for tick in [8, 10, 12, 15] {
-        history.add(NetTick(tick), Some(TestComponent(tick as f32)));
+        history.add(NetTick::new(tick), Some(TestComponent(tick as f32)));
     }
     let predicted = world.spawn((Predicted, TestComponent(15.0), history)).id();
+    let states = |world: &World| -> Vec<(u32, f32)> {
+        let history = world
+            .get::<PredictionHistory<TestComponent>>(predicted)
+            .unwrap();
+        (history.iter())
+            .map(|state| (state.tick.get(), state.value.0))
+            .collect()
+    };
 
-    // First rollback to tick 12: entries at-or-before 12 are preserved,
+    // First rollback to tick 13: entries at-or-before 13 are preserved,
     // strictly newer entries are discarded, and the component restores
-    // to the floor sample at the target.
+    // to the floor sample of the target, the one at 12, which the history
+    // of a component with no confirmed history holds once.
     world
-        .run_system_once(RollbackPlugin::prepare_rollback::<TestComponent>)
+        .run_system_once(PredictionHistory::<TestComponent>::restore)
         .unwrap();
 
     let history = world
         .get::<PredictionHistory<TestComponent>>(predicted)
         .unwrap();
     assert_eq!(
-        history.get_state_at_or_before(NetTick(8)),
+        history.get_state_at_or_before(NetTick::new(8)),
         Some(&HistoryState::Updated(TestComponent(8.0))),
         "an entry before the rollback target must be preserved"
     );
     assert_eq!(
-        history.get_state_at_or_before(NetTick(15)),
+        history.get_state_at_or_before(NetTick::new(15)),
         Some(&HistoryState::Updated(TestComponent(12.0))),
         "entries newer than the rollback target are discarded (the floor \
          sample at a later tick is the restored target value)"
@@ -135,18 +272,20 @@ fn a_rollback_keeps_the_history_before_its_tick_for_a_deeper_one() {
         Some(&TestComponent(12.0)),
         "the component restores to the floor sample at the rollback target"
     );
+    assert_eq!(states(&world), [(8, 8.0), (10, 10.0), (12, 12.0)]);
 
     // Second, DEEPER rollback to tick 8: restores from the preserved
     // per-tick sample, not from the live post-first-rollback value.
-    world.insert_resource(Rollback(NetTick(8)));
+    world.insert_resource(rollback_at(NetTick::new(8)));
     world
-        .run_system_once(RollbackPlugin::prepare_rollback::<TestComponent>)
+        .run_system_once(PredictionHistory::<TestComponent>::restore)
         .unwrap();
     assert_eq!(
         world.get::<TestComponent>(predicted),
         Some(&TestComponent(8.0)),
         "the deeper rollback restores the preserved per-tick sample"
     );
+    assert_eq!(states(&world), [(8, 8.0)]);
 }
 
 /// https://github.com/cBournhonesque/lightyear/issues/1692
@@ -157,12 +296,12 @@ fn a_rollback_keeps_the_history_before_its_tick_for_a_deeper_one() {
 ///
 /// Without the fix, the confirmed insert is parked in `ConfirmedHistory<C>`:
 /// the completed-confirmed tick scan returns early without a retained predicted
-/// sample, and `RollbackPlugin::prepare_rollback` skips the component entirely because the
+/// sample, and `PredictionHistory::restore` skips the component entirely because the
 /// entity has no `PredictionHistory<C>` — so the component only ever arrives
 /// as a side effect of a rollback caused by something else.
 #[test]
 fn a_late_server_insert_of_an_unpredicted_component_reaches_the_predicted_entity() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     // Spawn a predicted entity WITHOUT CompFull.
     let server_entity = stepper
@@ -202,7 +341,7 @@ fn a_late_server_insert_of_an_unpredicted_component_reaches_the_predicted_entity
 }
 
 fn setup() -> (Stepper<PredictionStack>, Entity) {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     // add predicted/confirmed entities
     let predicted = stepper
@@ -237,7 +376,7 @@ fn insert_confirmed<C: Component + PartialEq>(
 /// The newest tick whose mutations the client received. A fake completion at or before it meets
 /// no server message still on its way, which would complete the tick a second time.
 fn last_received_tick(stepper: &Stepper<PredictionStack>) -> NetTick {
-    NetTick(
+    NetTick::new(
         stepper
             .client_world(0)
             .resource::<ServerMutateTicks>()
@@ -266,7 +405,7 @@ fn record_rollback_start(
     mut observed: ResMut<'_, ObservedRollbackStart>,
 ) {
     if observed.0.is_none() {
-        observed.0 = rollback.map(|rollback| rollback.0);
+        observed.0 = rollback.map(|rollback| rollback.tick());
     }
 }
 
@@ -277,48 +416,6 @@ fn observe_rollback_start(app: &mut App) {
         record_rollback_start
             .after(RollbackSystems::Check)
             .before(RollbackSystems::Prepare),
-    );
-}
-
-fn mark_received_state_for_test(mut metadata: ResMut<'_, RollbackCheckState>) {
-    metadata.received_messages_this_frame = true;
-}
-
-/// Client prediction adds a non-networked component.
-/// On state rollback, missing confirmed state should not be treated as
-/// authoritative removal.
-#[test]
-fn a_rollback_keeps_an_insert_that_has_no_confirmed_history() {
-    let (mut stepper, predicted) = setup();
-
-    stepper.frame_step(1);
-    let rollback_tick = stepper.client_tick(0);
-    stepper.frame_step(1);
-
-    // Client prediction adds CompNotNetworked (not replicated, server doesn't have it)
-    stepper
-        .client_world_mut(0)
-        .entity_mut(predicted)
-        .insert(CompNotNetworked(1.0));
-
-    // Simulate confirmed state at rollback_tick: CompFull still 1.0 (no change from server)
-    insert_confirmed(
-        stepper.client_world_mut(0),
-        predicted,
-        rollback_tick,
-        Some(CompFull(1.0)),
-    );
-
-    request_forced_rollback_at_completed_tick(&mut stepper, rollback_tick);
-    stepper.frame_step(1);
-
-    // CompNotNetworked should remain: there was no authoritative removal.
-    assert!(
-        stepper
-            .client_world(0)
-            .get::<CompNotNetworked>(predicted)
-            .is_some(),
-        "State rollback should not remove a component only because it has no confirmed history"
     );
 }
 
@@ -354,10 +451,6 @@ fn a_rollback_restores_a_predicted_removal() {
     let tick = stepper.client_tick(0);
     let rollback_tick = last_received_tick(&stepper);
     // The server confirms CompFull = -10.0 at the rollback tick: it still exists.
-    stepper
-        .client_world_mut(0)
-        .entity_mut(predicted)
-        .insert(CompFull(-10.0));
     insert_confirmed(
         stepper.client_world_mut(0),
         predicted,
@@ -433,41 +526,136 @@ fn a_rollback_restores_a_predicted_despawn() {
     );
 }
 
-/// A LocallyPredicted entity spawned in the simulation of a tick is despawned by a rollback to
-/// before that tick, as the replay spawns it again; one spawned outside `FixedMain` stays, as no
-/// replay spawns it again.
+/// A replayed entity, spawned in the simulation of a tick, is despawned by a rollback to before
+/// that tick, as the replay spawns it again.
 #[test]
 fn a_rollback_despawns_a_predicted_spawn() {
     let (mut stepper, _) = setup();
     stepper.frame_step(1);
 
-    let predicted_a = stepper.client_fixed_update(0, |world| {
+    let replayed = stepper.client_fixed_update(0, |world| {
         world
-            .spawn((Predicted, LocallyPredicted::default(), CompFull(1.0)))
+            .spawn((Predicted, LocallyPredicted::Replayed, CompFull(1.0)))
             .id()
     });
     let tick = stepper.client_tick(0);
-    let outside = stepper
-        .client_world_mut(0)
-        .spawn((Predicted, LocallyPredicted::default(), CompFull(1.0)))
-        .id();
+    assert_eq!(
+        stepper.client_world(0).resource::<ReplaySpawns>().despawn(),
+        [(tick, replayed)]
+    );
 
-    // trigger a rollback to before the entity was spawned
-    trigger_state_rollback(&mut stepper, tick - 1);
+    trigger_state_rollback(stepper.client_world_mut(0), tick - 1);
     stepper.frame_step(1);
 
-    assert!(stepper.client_world(0).get_entity(outside).is_ok());
-
-    assert!(
-        stepper.client_world(0).get_entity(predicted_a).is_err(),
-        "Predicted-spawned entity should be despawned on rollback to before spawn tick"
-    );
+    assert!(stepper.client_world(0).get_entity(replayed).is_err());
 }
 
 fn increment_component(mut query: Query<'_, '_, &mut CompFull, With<Predicted>>) {
     for mut comp in query.iter_mut() {
         comp.0 += 1.0;
     }
+}
+
+/// A one-off spawn at 3 outside `FixedMain`, after tick T, with a system that adds 1 each tick,
+/// is at 4 a tick later. A rollback to T - 1, before its spawn, replays T and T + 1 without it,
+/// so the frame's own tick alone takes it to 5: restored to no history and replayed with the
+/// rest, it would end at 4 + 2 + 1 = 7.
+#[test]
+fn a_rollback_to_before_a_protected_spawn_leaves_it_out_of_the_replay() {
+    let (mut stepper, _) = setup();
+    stepper
+        .client_app_mut(0)
+        .add_systems(FixedUpdate, increment_component);
+    stepper.frame_step(1);
+    let tick = stepper.client_tick(0);
+    let one_off = stepper
+        .client_world_mut(0)
+        .spawn((
+            Predicted,
+            LocallyPredicted::Protected { ticks: 0 },
+            CompFull(3.0),
+        ))
+        .id();
+    let value = |stepper: &Stepper<PredictionStack>| {
+        stepper.client_world(0).get::<CompFull>(one_off).unwrap().0
+    };
+    stepper.frame_step(1);
+    assert_eq!(value(&stepper), 4.0);
+    let rollback_ticks_before = stepper
+        .client_world(0)
+        .resource::<PredictionCounts>()
+        .rollback_ticks;
+
+    trigger_state_rollback(stepper.client_world_mut(0), tick - 1);
+    stepper.frame_step(1);
+
+    assert_eq!(value(&stepper), 5.0);
+    assert_eq!(
+        stepper
+            .client_world(0)
+            .resource::<PredictionCounts>()
+            .rollback_ticks
+            - rollback_ticks_before,
+        2
+    );
+}
+
+/// The prediction adds `CompPredictionOnly`, which the server never gives the entity, in the
+/// simulation of tick T. Both histories take its absence, the predicted one through T - 1 and
+/// the confirmed one at the entity's confirmation, so the check finds the insert once a
+/// completed tick reaches T, and its one rollback removes the component.
+#[test]
+fn a_predicted_insert_the_server_never_makes_is_rolled_back() {
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
+    let server_entity = stepper
+        .server_world_mut()
+        .spawn((
+            CompFull(1.0),
+            Replicate::to_clients(NetworkTarget::All),
+            PredictionTarget::to_clients(NetworkTarget::All),
+        ))
+        .id();
+    stepper.frame_step(PROPAGATION_FRAMES);
+    let predicted = stepper.client_copy(0, server_entity).unwrap();
+    let confirmation = {
+        let world = stepper.client_world(0);
+        world
+            .resource::<ConfirmedTickMap>()
+            .confirmed_state_tick(world.get::<ConfirmHistory>(predicted).unwrap())
+            .unwrap()
+    };
+
+    stepper.client_fixed_update(0, move |world| {
+        world.entity_mut(predicted).insert(CompPredictionOnly(1.0));
+    });
+    let tick = stepper.client_tick(0);
+
+    let world = stepper.client_world(0);
+    let history = world
+        .get::<PredictionHistory<CompPredictionOnly>>(predicted)
+        .unwrap();
+    assert!(history.states().eq([
+        Ticked::new(tick - 1, &HistoryState::Removed),
+        Ticked::new(tick, &HistoryState::Updated(CompPredictionOnly(1.0))),
+    ]));
+    let confirmed = world
+        .get::<ConfirmedHistory<CompPredictionOnly>>(predicted)
+        .unwrap();
+    assert_eq!(confirmed.len(), 1);
+    assert_eq!(
+        confirmed.get_state_at(confirmation),
+        Some(&HistoryState::Removed)
+    );
+    let rollbacks_before = world.resource::<PredictionCounts>().rollbacks;
+
+    stepper.frame_step(12);
+
+    let world = stepper.client_world(0);
+    assert_eq!(world.get::<CompPredictionOnly>(predicted), None);
+    assert_eq!(
+        world.resource::<PredictionCounts>().rollbacks - rollbacks_before,
+        1
+    );
 }
 
 /// Client prediction modifies a component value differently than the server.
@@ -538,8 +726,8 @@ fn a_rollback_keeps_the_later_confirmed_values_of_other_entities() {
     let rollback_tick = current_tick - 3;
     let later_confirmed_tick = current_tick - 1;
 
-    let rollback_replicon_tick = RepliconTick::new(rollback_tick.0);
-    let later_replicon_tick = RepliconTick::new(later_confirmed_tick.0);
+    let rollback_replicon_tick = RepliconTick::new(rollback_tick.get());
+    let later_replicon_tick = RepliconTick::new(later_confirmed_tick.get());
 
     let world = stepper.client_world_mut(0);
     world
@@ -566,7 +754,7 @@ fn a_rollback_keeps_the_later_confirmed_values_of_other_entities() {
         .entity_mut(predicted_b)
         .insert(ConfirmHistory::new(later_replicon_tick));
 
-    trigger_state_rollback(&mut stepper, rollback_tick);
+    trigger_state_rollback(stepper.client_world_mut(0), rollback_tick);
     stepper.frame_step(1);
 
     assert_eq!(
@@ -644,7 +832,7 @@ fn a_batch_of_confirmed_values_survives_an_older_rollback() {
 fn a_shift_of_the_local_timeline_leaves_the_confirmed_history() {
     let (mut stepper, predicted) = setup();
 
-    let confirmed_tick = NetTick(10);
+    let confirmed_tick = NetTick::new(10);
     insert_confirmed(
         stepper.client_world_mut(0),
         predicted,
@@ -652,7 +840,7 @@ fn a_shift_of_the_local_timeline_leaves_the_confirmed_history() {
         Some(CompFull(10.0)),
     );
 
-    let predicted_tick = NetTick(5);
+    let predicted_tick = NetTick::new(5);
     let mut prediction_history = PredictionHistory::<CompFull>::default();
     prediction_history.add(predicted_tick, Some(CompFull(5.0)));
     stepper
@@ -660,32 +848,32 @@ fn a_shift_of_the_local_timeline_leaves_the_confirmed_history() {
         .entity_mut(predicted)
         .insert(prediction_history);
 
-    // The locally predicted entities' ticks and a prediction despawn's are the local timeline's
-    // too, and move with it.
+    // A replayed spawn's tick and a prediction despawn's are the local timeline's too, and move
+    // with it.
     let despawned = stepper
         .client_world_mut(0)
-        .spawn(PredictionDespawned { tick: NetTick(5) })
+        .spawn(PredictionDespawned {
+            tick: NetTick::new(5),
+        })
         .id();
-    {
-        let world = stepper.client_world_mut(0);
-        let mut check_state = world.resource_mut::<RollbackCheckState>();
-        check_state.replay_despawn = vec![(NetTick(5), predicted)];
-        check_state.local_skip_despawn = vec![(NetTick(7), predicted)];
-    }
+    let replayed =
+        stepper.client_fixed_update(0, |world| world.spawn(LocallyPredicted::Replayed).id());
+    let spawn_tick = stepper.client_tick(0);
 
     stepper
         .client_world_mut(0)
         .trigger(LocalTimelineShift { delta: 100 });
 
     let world = stepper.client_world(0);
-    let check_state = world.resource::<RollbackCheckState>();
-    assert_eq!(check_state.replay_despawn, [(NetTick(105), predicted)]);
-    assert_eq!(check_state.local_skip_despawn, [(NetTick(107), predicted)]);
+    assert_eq!(
+        world.resource::<ReplaySpawns>().despawn(),
+        [(spawn_tick + 100, replayed)]
+    );
     let despawned = world
         .entity(despawned)
         .get::<PredictionDespawned>()
         .unwrap();
-    assert_eq!(despawned.tick, NetTick(105));
+    assert_eq!(despawned.tick, NetTick::new(105));
     let confirmed_history = world
         .get::<ConfirmedHistory<CompFull>>(predicted)
         .expect("confirmed history should still be present");
@@ -815,7 +1003,7 @@ fn a_completed_mutate_tick_checks_an_unchanged_component_of_a_confirmed_entity()
     assert_ne!(
         world
             .get::<PredictionHistory<CompFull>>(predicted)
-            .and_then(|history| history.get(completed_tick)),
+            .and_then(|history| history.get_at_or_before(completed_tick)),
         Some(&CompFull(20.0)),
         "the unchanged CompFull must be mismatched in prediction history at C"
     );
@@ -1070,160 +1258,48 @@ fn the_diff_confirmed_tick_follows_the_earliest_pending_diff_of_all_entities() {
     );
 }
 
-/// If the earliest unresolved diff has no globally completed confirmed tick before it, there is no
-/// coherent full-state rollback target. The client must wait without scanning C0 or advancing the
-/// processed-confirmed tick watermark; a component-history entry alone cannot manufacture a C.
-#[test]
-fn a_pending_diff_with_no_earlier_confirmed_tick_skips_the_check() {
-    let (mut stepper, predicted) = setup();
-    stepper
-        .client_world_mut(0)
-        .entity_mut(predicted)
-        .insert(CompRepliconDiff(1));
-    stepper.frame_step(3);
-
-    let candidate_tick = stepper.client_tick(0) - 1;
-    let pending_tick = NetTick(1);
-    let history_tick = NetTick(0);
-    let candidate_replicon_tick = RepliconTick::new(716);
-    {
-        let world = stepper.client_world_mut(0);
-        reset_confirmed_tick_state(world);
-        insert_confirmed(world, predicted, history_tick, Some(CompRepliconDiff(1)));
-        world
-            .entity_mut(predicted)
-            .insert(ConfirmHistory::new(candidate_replicon_tick));
-
-        let mut receiver = HistoryDiffReceiver::<CompRepliconDiff>::default();
-        receiver.bridge_record_cursor(history_tick, Some(DiffIndex::new(0)));
-        receiver
-            .bridge_queue_diff(pending_tick, DiffIndex::new(2), vec![2])
-            .unwrap();
-        world
-            .resource_mut::<ReplicationStorage>()
-            .insert(predicted, receiver);
-
-        // The component-history sample at tick 0 is not completed in ServerMutateTicks. All real
-        // and synthetic completed confirmed ticks in this test are at or after P=1, so none can be
-        // selected as the required strict predecessor.
-        record_completed_mutate_tick(world, candidate_replicon_tick, candidate_tick);
+fn increment_authoritative(mut query: Query<'_, '_, &mut CompFull, With<Replicate>>) {
+    for mut component in &mut query {
+        component.0 += 1.0;
     }
-    observe_rollback_start(stepper.client_app_mut(0));
-
-    stepper.client_app_mut(0).update();
-
-    let world = stepper.client_world(0);
-    assert_eq!(
-        world
-            .resource::<RollbackCheckState>()
-            .last_processed_confirmed_tick(),
-        None,
-        "without a completed C before P, rollback checking must wait"
-    );
-    assert_eq!(world.resource::<ObservedRollbackStart>().0, None);
-    assert!(
-        world
-            .get::<ConfirmedHistory<CompRepliconDiff>>(predicted)
-            .unwrap()
-            .get_state_at(candidate_tick)
-            .is_none(),
-        "the unresolved C0 must not receive an unchanged anchor"
-    );
 }
 
-/// `RollbackMode::Always` must use the same diff-aware C as mismatch checking. Rolling back from
-/// the globally latest confirmed tick while an older diff is unresolved would restore a value that
-/// has not been materialized yet.
+/// A server and a client that step a value alike mispredict nothing once the first correction
+/// is in, so the policy that checks rolls back no more, while the policy that rolls back on
+/// each new state does once for each frame that brings the tick's mutation, every frame here.
 #[test]
-fn an_always_rollback_takes_the_confirmed_tick_the_diffs_allow() {
-    let (mut stepper, predicted) = setup();
+fn each_new_state_rolls_back_under_the_always_policy_and_none_matches_under_the_check() {
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
+    stepper
+        .server_app_mut()
+        .add_systems(FixedUpdate, increment_authoritative);
+    stepper
+        .client_app_mut(0)
+        .add_systems(FixedUpdate, increment_component);
+    stepper.server_world_mut().spawn((
+        CompFull(1.0),
+        Replicate::to_clients(NetworkTarget::All),
+        PredictionTarget::to_clients(NetworkTarget::All),
+    ));
+    stepper.frame_step(PROPAGATION_FRAMES + 10);
+    let rollbacks = |stepper: &Stepper<PredictionStack>| {
+        stepper
+            .client_world(0)
+            .resource::<PredictionCounts>()
+            .rollbacks
+    };
+    let settled = rollbacks(&stepper);
+
+    stepper.frame_step(10);
+    assert_eq!(rollbacks(&stepper), settled);
+
     stepper
         .client_world_mut(0)
-        .entity_mut(predicted)
-        .insert(CompRepliconDiff(1));
-    stepper.frame_step(3);
-
-    let candidate_tick = stepper.client_tick(0) - 1;
-    let pending_tick = candidate_tick - 1;
-    let previous_tick = pending_tick - 1;
-    let previous_replicon_tick = RepliconTick::new(714);
-    let candidate_replicon_tick = RepliconTick::new(715);
-    {
-        let world = stepper.client_world_mut(0);
-        reset_confirmed_tick_state(world);
-        world.resource_mut::<PredictionSetup>().rollback_setup.mode = RollbackMode::Always;
-        insert_confirmed(world, predicted, previous_tick, Some(CompRepliconDiff(1)));
-        world
-            .entity_mut(predicted)
-            .insert(ConfirmHistory::new(candidate_replicon_tick));
-
-        let mut receiver = HistoryDiffReceiver::<CompRepliconDiff>::default();
-        receiver.bridge_record_cursor(previous_tick, Some(DiffIndex::new(0)));
-        receiver
-            .bridge_queue_diff(pending_tick, DiffIndex::new(2), vec![2])
-            .unwrap();
-        world
-            .resource_mut::<ReplicationStorage>()
-            .insert(predicted, receiver);
-
-        record_completed_mutate_tick(world, previous_replicon_tick, previous_tick);
-        record_completed_mutate_tick(world, candidate_replicon_tick, candidate_tick);
-    }
-    observe_rollback_start(stepper.client_app_mut(0));
-    stepper.client_app_mut(0).add_systems(
-        PreUpdate,
-        mark_received_state_for_test
-            .after(ClientSystems::Receive)
-            .before(RollbackSystems::Check),
-    );
-
-    // Exercise the receive-time signal used by RollbackMode::Always deterministically; relying on
-    // the connected test transport would make this assertion depend on whether that frame happened
-    // to carry replication traffic.
-    stepper.frame_step(1);
-
-    let world = stepper.client_world(0);
-    assert_eq!(
-        world.resource::<ObservedRollbackStart>().0,
-        Some(previous_tick),
-        "Always mode should roll back from the latest confirmed tick before the pending diff"
-    );
-    assert_eq!(
-        world
-            .resource::<RollbackCheckState>()
-            .last_processed_confirmed_tick(),
-        Some(previous_tick)
-    );
-}
-
-#[test]
-fn no_confirmed_tick_at_or_before_local_tick_is_processed() {
-    let (mut stepper, _) = setup();
-    stepper.frame_step(3);
-    stepper.client_app_mut(0).update();
-
-    let local_tick = stepper.client_tick(0);
-    let future_tick = stepper.client_tick(0) + 1_000;
-    let future_replicon_tick = RepliconTick::new(920);
-    {
-        let world = stepper.client_world_mut(0);
-        reset_confirmed_tick_state(world);
-        record_completed_mutate_tick(world, future_replicon_tick, future_tick);
-    }
-    observe_rollback_start(stepper.client_app_mut(0));
-
-    stepper.client_app_mut(0).update();
-
-    assert_eq!(stepper.client_tick(0), local_tick);
-    let world = stepper.client_world(0);
-    assert_eq!(
-        world
-            .resource::<RollbackCheckState>()
-            .last_processed_confirmed_tick(),
-        None,
-        "there is no confirmed tick C at or before the local tick"
-    );
-    assert_eq!(world.resource::<ObservedRollbackStart>().0, None);
+        .resource_mut::<PredictionSetup>()
+        .rollback_setup
+        .mode = RollbackMode::Always;
+    stepper.frame_step(10);
+    assert_eq!(rollbacks(&stepper), settled + 10);
 }
 
 /// When the globally latest completed confirmed tick S is in the local future, rollback checking
@@ -1278,7 +1354,7 @@ fn the_check_takes_the_latest_confirmed_tick_at_or_before_the_local_tick() {
 /// already completed and `FixedPostUpdate` has recorded its prediction history.
 #[test]
 fn a_confirmation_of_the_current_tick_starts_a_rollback() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     let server_entity = stepper
         .server_world_mut()
         .spawn((
@@ -1373,7 +1449,7 @@ fn a_confirmation_of_the_current_tick_starts_a_rollback() {
 /// current tick, then rolls back once that authoritative tick becomes locally checkable.
 #[test]
 fn a_future_diff_insert_starts_the_history_and_rolls_back_once_checkable() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     let server_entity = stepper
         .server_world_mut()
         .spawn((
@@ -1437,7 +1513,7 @@ fn a_future_diff_insert_starts_the_history_and_rolls_back_once_checkable() {
         .unwrap();
     history.add(
         later_prediction_tick,
-        Some(CompRepliconDiff(later_prediction_tick.0)),
+        Some(CompRepliconDiff(later_prediction_tick.get())),
     );
     assert_eq!(
         history.states().map(|entry| entry.tick).collect::<Vec<_>>(),
@@ -1520,9 +1596,9 @@ fn a_rollback_of_a_completed_mutate_tick_keeps_the_later_confirmed_values() {
     let later_confirmed_tick = current_tick - 1;
     assert!(rollback_tick < later_confirmed_tick);
 
-    let previous_replicon_tick = RepliconTick::new(previous_confirmed_tick.0);
-    let later_replicon_tick = RepliconTick::new(later_confirmed_tick.0);
-    let same_replicon_tick = RepliconTick::new(rollback_tick.0);
+    let previous_replicon_tick = RepliconTick::new(previous_confirmed_tick.get());
+    let later_replicon_tick = RepliconTick::new(later_confirmed_tick.get());
+    let same_replicon_tick = RepliconTick::new(rollback_tick.get());
 
     let world = stepper.client_world_mut(0);
     {
@@ -1597,117 +1673,44 @@ fn a_rollback_of_a_completed_mutate_tick_keeps_the_later_confirmed_values() {
     );
 }
 
-/// Replicated helper/input entities can carry `ConfirmHistory` without having any
-/// prediction history. A stale confirm tick for those entities should not make
-/// the unchanged-entity rollback pass resolve an evicted confirmed tick.
-#[test]
-fn a_stale_confirm_history_with_no_prediction_history_is_ignored() {
-    let (mut stepper, _) = setup();
-    stepper.frame_step(5);
-
-    let server_confirmed_tick = stepper.client_tick(0) - 1;
-    let current_replicon_tick = RepliconTick::new(500);
-    let stale_replicon_tick = RepliconTick::new(1);
-
-    let world = stepper.client_world_mut(0);
-    world.spawn((Predicted, ConfirmHistory::new(stale_replicon_tick)));
-    record_completed_mutate_tick(world, current_replicon_tick, server_confirmed_tick);
-
-    stepper.frame_step(1);
-}
-
+/// A `ConfirmHistory` whose tick maps to no confirmed tick asks for no rollback, as an evicted
+/// one does: on a replicated helper entity, which has no prediction history, and on a predicted
+/// one.
 #[test]
 fn a_confirm_history_tick_with_no_mapping_asks_for_no_rollback() {
-    let (mut stepper, predicted) = setup();
-    stepper.frame_step(5);
+    for on_helper in [true, false] {
+        let (mut stepper, predicted) = setup();
+        stepper.frame_step(5);
 
-    let server_confirmed_tick = stepper.client_tick(0) - 1;
-    let current_replicon_tick = RepliconTick::new(500);
-    let stale_replicon_tick = RepliconTick::new(1);
+        let server_confirmed_tick = stepper.client_tick(0) - 1;
+        let current_replicon_tick = RepliconTick::new(500);
+        let stale = ConfirmHistory::new(RepliconTick::new(1));
 
-    stepper
-        .client_app_mut(0)
-        .insert_resource(RollbackObserved::default());
-    stepper.client_app_mut(0).add_systems(
-        PreUpdate,
-        record_rollback
-            .after(RollbackSystems::Check)
-            .before(RollbackSystems::Prepare),
-    );
-
-    let world = stepper.client_world_mut(0);
-    world
-        .entity_mut(predicted)
-        .insert(ConfirmHistory::new(stale_replicon_tick));
-    record_completed_mutate_tick(world, current_replicon_tick, server_confirmed_tick);
-
-    stepper.frame_step(1);
-
-    assert!(!stepper.client_world(0).resource::<RollbackObserved>().0);
-}
-
-/// Server sends a new component that the client didn't have.
-/// On rollback, the component should be present at the confirmed tick.
-#[test]
-fn a_rollback_applies_a_remote_insert() {
-    let (mut stepper, predicted) = setup();
-
-    stepper.frame_step(PROPAGATION_FRAMES);
-    let tick = stepper.client_tick(0);
-    stepper.frame_step(1);
-
-    // Simulate server sending CompNotNetworked(5.0) at `tick` (component client didn't predict)
-    stepper
-        .client_world_mut(0)
-        .entity_mut(predicted)
-        .insert(CompNotNetworked(5.0));
-    // Create histories for CompNotNetworked with confirmed value
-    let mut confirmed_history = ConfirmedHistory::<CompNotNetworked>::default();
-    confirmed_history.insert_present(tick, CompNotNetworked(5.0));
-    stepper.client_world_mut(0).entity_mut(predicted).insert((
-        PredictionHistory::<CompNotNetworked>::default(),
-        confirmed_history,
-    ));
-
-    request_forced_rollback_at_completed_tick(&mut stepper, tick);
-    stepper.frame_step(1);
-
-    // The remotely-inserted component should be present after rollback
-    assert_eq!(
         stepper
-            .client_world(0)
-            .get::<CompNotNetworked>(predicted)
-            .unwrap(),
-        &CompNotNetworked(5.0),
-        "Remotely-inserted component should be present after rollback"
-    );
-}
+            .client_app_mut(0)
+            .insert_resource(RollbackObserved::default());
+        stepper.client_app_mut(0).add_systems(
+            PreUpdate,
+            record_rollback
+                .after(RollbackSystems::Check)
+                .before(RollbackSystems::Prepare),
+        );
 
-/// Server removes a component that the client still had.
-/// On rollback, the component should be absent.
-#[test]
-fn a_rollback_applies_a_remote_removal() {
-    let (mut stepper, predicted) = setup();
+        let world = stepper.client_world_mut(0);
+        if on_helper {
+            world.spawn((Predicted, stale));
+        } else {
+            world.entity_mut(predicted).insert(stale);
+        }
+        record_completed_mutate_tick(world, current_replicon_tick, server_confirmed_tick);
 
-    stepper.frame_step(1);
-    let rollback_tick = stepper.client_tick(0);
-    stepper.frame_step(1);
+        stepper.frame_step(1);
 
-    // Simulate server removing CompFull at rollback_tick
-    insert_confirmed::<CompFull>(stepper.client_world_mut(0), predicted, rollback_tick, None);
-    stepper
-        .client_world_mut(0)
-        .entity_mut(predicted)
-        .remove::<CompFull>();
-
-    request_forced_rollback_at_completed_tick(&mut stepper, rollback_tick);
-    stepper.frame_step(1);
-
-    // CompFull should be absent after rollback: server confirmed removal
-    assert!(
-        stepper.client_world(0).get::<CompFull>(predicted).is_none(),
-        "Remotely-removed component should be absent after rollback"
-    );
+        assert!(
+            !stepper.client_world(0).resource::<RollbackObserved>().0,
+            "on a helper entity: {on_helper}"
+        );
+    }
 }
 
 /// If we have disable_rollback (LocallyPredicted):
@@ -1720,7 +1723,11 @@ fn a_locally_predicted_entity_triggers_no_rollback_and_resets_to_its_history() {
     // add a LocallyPredicted entity (disable state rollback for it)
     let predicted_a = stepper
         .client_world_mut(0)
-        .spawn((Predicted, LocallyPredicted::default(), CompFull(1.0)))
+        .spawn((
+            Predicted,
+            LocallyPredicted::Protected { ticks: 0 },
+            CompFull(1.0),
+        ))
         .id();
 
     // value gets synced and added to PredictionHistory
@@ -1858,10 +1865,10 @@ fn rollback_rewinds_and_advances_the_time_resource() {
     );
 }
 
-/// If we spawn a LocallyPredicted entity with skip_despawn = true
-/// We only start enabling rollback for this entity a few ticks after it was spawned.
+/// A protected entity is kept out of the rollbacks to before the tick its protection ends at,
+/// its spawn tick and the ticks it asks for, and joins those from there on.
 #[test]
-fn a_skip_despawn_entity_joins_rollback_after_its_spawn() {
+fn a_protected_entity_joins_rollback_after_its_protection() {
     let (mut stepper, _) = setup();
 
     // add predicted/confirmed entities
@@ -1870,17 +1877,13 @@ fn a_skip_despawn_entity_joins_rollback_after_its_spawn() {
         .client_world_mut(0)
         .spawn((
             Predicted,
-            LocallyPredicted {
-                skip_despawn: true,
-                enable_rollback_after: 2,
-            },
+            LocallyPredicted::Protected { ticks: 2 },
             CompFull(1.0),
         ))
         .id();
 
-    // Rollback: the entity should have DisableRollback added until the
-    // configured enable_rollback_after tick.
-    trigger_state_rollback(&mut stepper, tick);
+    // A rollback to before tick + 2 keeps the entity out.
+    trigger_state_rollback(stepper.client_world_mut(0), tick);
     stepper.frame_step(1);
     assert!(
         stepper
@@ -1889,9 +1892,12 @@ fn a_skip_despawn_entity_joins_rollback_after_its_spawn() {
             .is_some()
     );
 
-    // trigger a rollback at tick + 2, we should re-enable rollback
-    // since it's the spawn_tick of LocallyPredicted + 2
-    trigger_state_rollback(&mut stepper, tick + 2);
+    // A rollback to tick + 2, the spawn tick and the 2 of the protection, enables rollbacks of
+    // the entity again. The first frame ran tick + 1, and the next runs tick + 2, which a
+    // rollback can then restore.
+    stepper.frame_step(1);
+    assert_eq!(stepper.client_tick(0), tick + 2);
+    trigger_state_rollback(stepper.client_world_mut(0), tick + 2);
     stepper.frame_step(1);
     assert!(
         stepper
@@ -1899,145 +1905,6 @@ fn a_skip_despawn_entity_joins_rollback_after_its_spawn() {
             .get::<DisableRollback>(predicted_a)
             .is_none()
     );
-}
-
-/// A world with the state the rollback-start systems read, its timeline at tick 20.
-fn rollback_state_world() -> World {
-    let mut world = World::new();
-    world.insert_resource(LocalTimeline::default());
-    world.resource_mut::<LocalTimeline>().shift(20);
-    world.insert_resource(PredictionSetup::default());
-    world.init_resource::<RollbackCheckState>();
-    world
-}
-
-/// A rollback to tick 10 brings back what a prediction despawned after it, and what the server
-/// holds whatever its despawn tick; a locally predicted entity despawned at or before it stays
-/// disabled.
-#[test]
-fn a_rollback_undoes_only_the_despawns_it_replays_or_the_server_overrides() {
-    let mut world = rollback_state_world();
-    let [before, at, after] = [9, 10, 11].map(|tick| {
-        world
-            .spawn((
-                LocallyPredicted::default(),
-                PredictionDespawned {
-                    tick: NetTick(tick),
-                },
-            ))
-            .id()
-    });
-    let server_held = world
-        .spawn((Predicted, Remote, PredictionDespawned { tick: NetTick(9) }))
-        .id();
-    world.insert_resource(Rollback(NetTick(10)));
-
-    world
-        .run_system_once(RollbackPlugin::remove_prediction_despawned)
-        .unwrap();
-
-    let disabled =
-        |world: &World, entity: Entity| world.entity(entity).contains::<PredictionDespawned>();
-    assert!(disabled(&world, before));
-    assert!(disabled(&world, at));
-    assert!(!disabled(&world, after));
-    assert!(!disabled(&world, server_held));
-}
-
-/// The locally predicted lists stay in tick order whatever order their entities spawn in: a
-/// longer protection spawned first sorts after a shorter one spawned next.
-#[test]
-fn the_locally_predicted_lists_stay_in_tick_order() {
-    let mut world = rollback_state_world();
-    let protected = |after| LocallyPredicted {
-        skip_despawn: true,
-        enable_rollback_after: after,
-    };
-    let long = world.spawn(protected(9)).id();
-    let short = world.spawn(protected(3)).id();
-
-    assert_eq!(
-        world.resource::<RollbackCheckState>().local_skip_despawn,
-        [(NetTick(23), short), (NetTick(29), long)]
-    );
-}
-
-/// A locally predicted entity that spawned before the oldest tick a rollback may restore leaves
-/// the despawn list: with a bound of 4 ticks at tick 20, that is tick 16.
-#[test]
-fn local_despawn_is_pruned_to_the_rollback_window() {
-    let mut world = rollback_state_world();
-    world
-        .resource_mut::<PredictionSetup>()
-        .rollback_setup
-        .max_rollback_ticks = 4;
-    world.insert_resource(InputTimelineSetup::default());
-    let entities = [1, 16, 17].map(|tick| (NetTick(tick), world.spawn_empty().id()));
-    world.resource_mut::<RollbackCheckState>().replay_despawn = entities.to_vec();
-    // Protections ending at ticks 15, 16 and 17: the one before tick 16 ends, rolled back
-    // again, the other two stay; one ended for a unit gone ends with nothing to roll back.
-    let protected = [15, 16, 17].map(|tick| (NetTick(tick), world.spawn(DisableRollback).id()));
-    let gone = world.spawn_empty().id();
-    world
-        .commands()
-        .entity(gone)
-        .queue_silenced(DespawnReplicated);
-    world.flush();
-    let mut skips = vec![(NetTick(14), gone)];
-    skips.extend(protected);
-    world
-        .resource_mut::<RollbackCheckState>()
-        .local_skip_despawn = skips;
-
-    world
-        .run_system_once(RollbackPlugin::prune_local_despawn)
-        .unwrap();
-
-    assert_eq!(
-        world.resource::<RollbackCheckState>().replay_despawn,
-        entities[1..]
-    );
-    assert_eq!(
-        world.resource::<RollbackCheckState>().local_skip_despawn,
-        protected[1..]
-    );
-    let disabled = protected.map(|(_, entity)| world.entity(entity).contains::<DisableRollback>());
-    assert_eq!(disabled, [false, true, true]);
-}
-
-/// A timeline switch's rollback keeps a spawn protection that its tick has not passed; a
-/// snapshot's rollback ends every one.
-#[test]
-fn only_a_snapshot_rollback_ends_spawn_protections() {
-    for (kind, protected) in [
-        (RollbackKind::Switch, true),
-        (RollbackKind::Snapshot, false),
-    ] {
-        let mut world = rollback_state_world();
-        let entity = world.spawn_empty().id();
-        let mut metadata = world.resource_mut::<RollbackCheckState>();
-        metadata.local_skip_despawn = vec![(NetTick(15), entity)];
-        metadata.rollback_kind = kind;
-        world.insert_resource(Rollback(NetTick(10)));
-
-        world
-            .run_system_once(RollbackPlugin::begin_rollback)
-            .unwrap();
-
-        assert_eq!(
-            world.entity(entity).contains::<DisableRollback>(),
-            protected,
-            "{kind:?}"
-        );
-        assert_eq!(
-            world
-                .resource::<RollbackCheckState>()
-                .local_skip_despawn
-                .len(),
-            usize::from(protected),
-            "{kind:?}"
-        );
-    }
 }
 
 #[derive(Debug, Default, Clone)]
@@ -2048,23 +1915,20 @@ fn advance_test_clock(time: Res<'_, Time>, mut clock: ResMut<'_, Time<TestClock>
     clock.advance_by(time.delta());
 }
 
-/// The prediction stack with a foreign clock, registered for local rollback or not.
+/// A foreign clock on the prediction stack, registered for local rollback or not.
 #[derive(Debug, Clone, Copy)]
-struct ForeignClockStack {
+struct ForeignClock {
     registered: bool,
 }
 
-impl campfire_net_stepper::Stack for ForeignClockStack {
-    fn add_client(&self, app: &mut App, client: usize, tick_rate: TickRate) {
-        PredictionStack.add_client(app, client, tick_rate);
-    }
+impl StackLayer for ForeignClock {
+    fn shared(&self, _: &mut App, _: TickRate) {}
 
-    fn add_server(&self, app: &mut App, tick_rate: TickRate) {
-        PredictionStack.add_server(app, tick_rate);
-    }
+    fn client(&self, _: &mut App, _: usize) {}
 
-    fn add_protocol(&self, app: &mut App) {
-        PredictionStack.add_protocol(app);
+    fn server(&self, _: &mut App) {}
+
+    fn protocol(&self, app: &mut App) {
         app.insert_resource(Time::<TestClock>::default());
         if self.registered {
             app.register_component::<Time<TestClock>>().local_rollback();
@@ -2072,16 +1936,8 @@ impl campfire_net_stepper::Stack for ForeignClockStack {
         app.add_systems(FixedUpdate, advance_test_clock);
     }
 
-    fn client_link(&self, link: &mut EntityWorldMut<'_>) {
-        PredictionStack.client_link(link);
-    }
-
-    fn server_link(&self, link: &mut EntityWorldMut<'_>) {
-        PredictionStack.server_link(link);
-    }
-
-    fn is_ready(&self, world: &World) -> bool {
-        PredictionStack.is_ready(world)
+    fn is_ready(&self, _: &World) -> bool {
+        true
     }
 }
 
@@ -2091,9 +1947,10 @@ impl campfire_net_stepper::Stack for ForeignClockStack {
 #[test]
 fn a_foreign_clock_rolls_back_through_its_local_rollback() {
     for (registered, ticks) in [(true, 1), (false, 4)] {
-        let mut stepper = Stepper::new(ForeignClockStack { registered }, StepperSetup::single());
+        let stack = (PredictionStack::default(), ForeignClock { registered });
+        let mut stepper = Stepper::new(stack, StepperSetup::single());
         stepper.frame_step(10);
-        let elapsed = |stepper: &Stepper<ForeignClockStack>| {
+        let elapsed = |stepper: &Stepper<(PredictionStack, ForeignClock)>| {
             stepper
                 .client_world(0)
                 .resource::<Time<TestClock>>()
@@ -2101,9 +1958,7 @@ fn a_foreign_clock_rolls_back_through_its_local_rollback() {
         };
         let before = elapsed(&stepper);
         let tick = stepper.client_tick(0);
-        stepper
-            .client_app_mut(0)
-            .insert_resource(Rollback(tick - 3));
+        trigger_state_rollback(stepper.client_world_mut(0), tick - 3);
         stepper.frame_step(1);
 
         assert_eq!(

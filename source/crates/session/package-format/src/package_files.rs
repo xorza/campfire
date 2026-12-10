@@ -18,7 +18,7 @@ const READ_DIRS: [&str; 3] = ["data", PackageFiles::SCRIPTS, PackageFiles::LOCAL
 /// against their rows, each file's bytes by its path in the package, and its reader. A load
 /// parses only these bytes, so what it parses is what the fingerprint names; any other file it
 /// reads on demand through the reader, checked the same way.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct PackageFiles {
     /// In the order of their paths.
     files: BTreeMap<PackagePath, Vec<u8>>,
@@ -32,6 +32,9 @@ impl PackageFiles {
     pub const SCRIPTS: &str = "scripts";
     /// The directory of a package's locales, one directory for each language.
     pub const LOCALE: &str = "locale";
+    /// The directory of a package's maps, one directory for each, whose files a load on that map
+    /// reads on demand.
+    pub const MAPS: &str = "map";
 
     /// The package of `source`: its index, and the files a load reads, the manifest's and those
     /// under `data/`, `scripts/` and `locale/`, each read once into memory and checked against
@@ -39,7 +42,7 @@ impl PackageFiles {
     /// list reads. The open finds where the source holds each row's bytes, by exact name, and
     /// fails on the first row it holds nowhere (`PackageReader::open`). Nothing changes an open
     /// package, so a read after the open takes the path as it is.
-    pub fn read(source: Arc<dyn PackageSource>) -> Result<Self, ContentError> {
+    pub fn read(source: Box<dyn PackageSource>) -> Result<Self, ContentError> {
         let index = FileIndex::decode(&source.read_index()?)?;
         Self::read_indexed(source, Arc::new(index))
     }
@@ -47,7 +50,7 @@ impl PackageFiles {
     /// The files of the package `source` holds, by its `index`, which a caller read from it
     /// already, as `read` reads them.
     pub fn read_indexed(
-        source: Arc<dyn PackageSource>,
+        source: Box<dyn PackageSource>,
         index: Arc<FileIndex>,
     ) -> Result<Self, ContentError> {
         let reader = PackageReader::open(index, source)?;
@@ -80,9 +83,9 @@ impl PackageFiles {
         self.reader.fingerprint()
     }
 
-    /// Its reader of any file on demand, which its package keeps.
-    pub const fn reader(&self) -> &PackageReader {
-        &self.reader
+    /// Its reader alone, which its package keeps once the load parsed what it read.
+    pub fn into_reader(self) -> PackageReader {
+        self.reader
     }
 
     /// The files under the directory `dir` that a load reads, in the order of their paths.

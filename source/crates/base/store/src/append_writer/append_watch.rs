@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use crate::append_writer::AppendShared;
 use crate::append_writer::error::AppendError;
@@ -19,21 +20,20 @@ impl AppendWatch {
     /// Whether the writer synced every record appended so far, or stopped at a failure, after
     /// which it keeps none.
     pub fn is_settled(&self) -> bool {
-        let pending = self.0.pending.lock();
-        pending.stopped || self.durable() == pending.records
+        let state = self.0.state.lock();
+        state.stopped || self.durable() == state.records
     }
 
     /// The failure that stopped the writer, the first time it is asked after the failure; none
     /// before it, and after. A write and its sync that run past `AppendWriter::HUNG_SYNC` as it
     /// is asked stop the writer, so a holder that asks each frame sees a hung disk.
     pub fn take_failure(&self) -> Option<AppendError> {
-        self.0.check_hung();
-        self.0.failure.take()
+        self.0.take_failure(Instant::now())
     }
 
     /// The slowest sync since the last call, when one was slow.
     pub fn take_slow_sync(&self) -> Option<SlowSync> {
-        self.0.slow.lock().take()
+        self.0.state.lock().slow.take()
     }
 }
 
@@ -49,11 +49,9 @@ pub(crate) mod internals {
         /// it settled. A test that reads what the writer wrote waits here, not in a loop of sleeps.
         pub fn wait_settled(&self, timeout: Duration) -> bool {
             let shared = &self.0;
-            shared
-                .pending
-                .wait_for(&shared.settled, timeout, |pending| {
-                    pending.stopped || shared.durable.load(Ordering::Acquire) == pending.records
-                })
+            shared.state.wait_for(&shared.settled, timeout, |state| {
+                state.stopped || shared.durable.load(Ordering::Acquire) == state.records
+            })
         }
     }
 }

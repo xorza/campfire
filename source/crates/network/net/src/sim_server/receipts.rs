@@ -1,24 +1,23 @@
 use std::time::Duration;
 
-use bevy_ecs::resource::Resource;
-use bevy_ecs::system::{Query, Res, ResMut};
+use bevy_ecs::entity::Entity;
+use bevy_ecs::system::Query;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_host::JournalWatch;
-use campfire_host::PlayerSlotLinks;
 use campfire_net_messages::MessageSender;
-use campfire_net_timeline::Clock;
 use campfire_protocol::{DurableHead, Receipt, SessionId, SignedReceipt};
 use campfire_runner::Session;
 
 use crate::net_protocol::MatchChannel;
+use crate::sim_server::seat::Seat;
 
 /// How often the server gives receipts.
 const INTERVAL: Duration = Duration::from_secs(1);
 
-/// The receipts the server gave: about once a second, for each placed player whose chain stands
+/// The receipts the server gave: about once a second, for each seated player whose chain stands
 /// further in the journal's synced records than their last receipt said, the server signs where
 /// it stands and sends it.
-#[derive(Resource, Debug)]
+#[derive(Debug)]
 pub(crate) struct Receipts {
     /// The last durable head each player slot's player got a receipt of, by player slot.
     given: Vec<Option<DurableHead>>,
@@ -34,27 +33,29 @@ impl Receipts {
         }
     }
 
-    /// Gives each placed player whose durable head moved a receipt of it, once a second.
-    pub(crate) fn give(
-        clock: Res<'_, Clock>,
-        mut receipts: ResMut<'_, Self>,
-        mut session: ResMut<'_, Session>,
-        journal: Option<Res<'_, JournalWatch>>,
-        player_slot_links: Res<'_, PlayerSlotLinks>,
-        mut links: Query<'_, '_, &mut MessageSender<SignedReceipt>>,
-    ) {
-        let now = clock.now().elapsed();
-        if now < receipts.next {
-            return;
+    /// Whether a round goes out at `now`, by the server's real clock: the next one then goes
+    /// out `INTERVAL` later.
+    pub(crate) fn is_due(&mut self, now: Duration) -> bool {
+        if now < self.next {
+            return false;
         }
-        receipts.next = now + INTERVAL;
-        let Some(durable) = journal.map(|journal| journal.0.durable()) else {
-            return;
-        };
+        self.next = now + INTERVAL;
+        true
+    }
+
+    /// Gives each player seated at one of `links` whose durable head moved, in the records
+    /// `journal` synced, a receipt of it, which `session`'s signer signs.
+    pub(crate) fn give(
+        &mut self,
+        session: &mut Session,
+        journal: &JournalWatch,
+        links: &Query<'_, '_, (Entity, &Seat)>,
+        sender: &mut MessageSender<'_, '_>,
+    ) {
         session
             .journal_mut()
             .expect("a session with a journal's watch keeps its journal")
-            .advance_durable(durable);
+            .advance_durable(journal.0.durable());
         let signer = session
             .signer()
             .expect("a server's session holds its signer");
@@ -62,24 +63,23 @@ impl Receipts {
         let journal = session
             .journal()
             .expect("a session with a journal's watch keeps its journal");
-        for (player_slot, player_slot_link) in player_slot_links.iter() {
-            let (Some(link), Some(head)) =
-                (player_slot_link.link, journal.durable_head(player_slot))
-            else {
+        for (link, seat) in links {
+            let Some(player_slot) = seat.player_slot() else {
                 continue;
             };
-            let given = &mut receipts.given[player_slot.index()];
+            let Some(head) = journal.durable_head(player_slot) else {
+                continue;
+            };
+            let given = &mut self.given[player_slot.index()];
             if *given == Some(head) {
                 continue;
             }
-            let Ok(mut sender) = links.get_mut(link) else {
-                continue;
-            };
             let receipt = Self::receipt(log.session_id(), player_slot, log.next_tick(), head);
-            sender.send::<MatchChannel>(SignedReceipt {
+            let signed = SignedReceipt {
                 receipt,
                 signature: signer.sign(&receipt),
-            });
+            };
+            sender.send::<_, MatchChannel>(&signed, [link]);
             *given = Some(head);
         }
     }

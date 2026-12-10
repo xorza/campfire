@@ -8,13 +8,12 @@
 )]
 
 mod app_component_ext;
-mod app_filter_ext;
 mod authoritative_tick;
 #[cfg(feature = "internals")]
 pub mod bench;
-mod client_replication_plugin;
+mod client_bridge_plugin;
+mod client_receive_plugin;
 mod client_replication_plugins;
-mod client_replicon_plugin;
 mod component_codec;
 mod component_registration;
 mod component_registrator;
@@ -32,8 +31,9 @@ mod controlled_send;
 mod deferred_entity_commands;
 mod delayed_despawn;
 mod despawn;
-mod detached_bit;
 mod disable_replicate_hierarchy;
+#[cfg(test)]
+mod end_to_end;
 #[cfg(feature = "internals")]
 mod fixtures;
 mod hello_channel;
@@ -45,6 +45,7 @@ mod history_diff_receiver;
 mod history_seed;
 mod inheritance_plugin;
 mod interpolated_despawn;
+mod interpolation_target_plugin;
 mod interpolation_yield;
 mod manual_visibility;
 mod marker_priority;
@@ -55,7 +56,9 @@ mod persistent;
 mod pre_spawned;
 mod pre_spawned_plugin;
 mod pre_spawned_receiver;
+mod pre_spawned_receiver_plugin;
 mod pre_spawned_systems;
+mod receive_faults;
 mod remote_parent;
 mod replicate_like;
 mod replication_kind;
@@ -75,10 +78,11 @@ mod room_allocator;
 mod room_id;
 mod room_plugin;
 mod rooms;
+mod rule_installs;
 mod sender_hello;
 mod sent_marker;
+mod server_bridge_plugin;
 mod server_replication_plugins;
-mod server_replicon_plugin;
 mod server_send_plugin;
 mod shared_component_registration_plugin;
 mod visibility_bits;
@@ -89,9 +93,9 @@ mod history_state;
 mod interpolated;
 mod predicted;
 mod targets_overlap;
+mod to_senders;
 
 pub use crate::app_component_ext::AppComponentExt;
-pub use crate::app_filter_ext::AppFilterExt;
 pub use crate::client_replication_plugins::ClientReplicationPlugins;
 pub use crate::component_registration::ComponentRegistration;
 pub use crate::component_registrator::ComponentRegistrator;
@@ -104,6 +108,7 @@ pub use crate::confirmed_history::ReceivedValue;
 pub use crate::confirmed_tick::ConfirmedTick;
 pub use crate::confirmed_tick_map::ConfirmedTickFaults;
 pub use crate::confirmed_tick_map::ConfirmedTickMap;
+pub use crate::control_plugin::ControlPlugin;
 pub use crate::controlled::Controlled;
 pub use crate::controlled_by::ControlledBy;
 pub use crate::controlled_by::ControlledByRemote;
@@ -119,8 +124,10 @@ pub use crate::history_seed::{LiveValue, Seed};
 pub use crate::history_state::HistoryState;
 pub use crate::interpolated::Interpolated;
 pub use crate::interpolated_despawn::InterpolatedDespawn;
+pub use crate::interpolation_target_plugin::InterpolationTargetPlugin;
 pub use crate::manual_visibility::ManualVisibility;
 pub use crate::marker_priority::MarkerPriority;
+pub use crate::network_visibility_plugin::NetworkVisibilityPlugin;
 pub use crate::overridden::Overridden;
 pub use crate::pending_installs::PendingInstalls;
 pub use crate::persistent::Persistent;
@@ -151,8 +158,10 @@ pub use crate::room_allocator::RoomAllocator;
 pub use crate::room_id::RoomId;
 pub use crate::room_plugin::RoomPlugin;
 pub use crate::rooms::Rooms;
+pub use crate::rule_installs::RuleInstalls;
 pub use crate::sender_hello::SenderHello;
 pub use crate::server_replication_plugins::ServerReplicationPlugins;
+pub use crate::server_send_plugin::STACK_FILTER_SCOPES;
 pub use crate::visibility_ext::VisibilityExt;
 
 /// What the tests and benches of the layers above share: this layer's stack, test protocol,
@@ -167,7 +176,7 @@ pub mod internals {
         ReplicationProtocolPlugin,
     };
     pub use crate::fixtures::replication_counts::summed_replication_counts;
-    pub use crate::fixtures::replication_stack::ReplicationStack;
+    pub use crate::fixtures::replication_layer::{ReplicationLayer, ReplicationStack};
     pub use crate::fixtures::replicon_apps::{replicon_app, shared_replicon_app};
     pub use crate::fixtures::steps::{ClientCopies, PROPAGATION_FRAMES};
 }

@@ -1,14 +1,15 @@
 use std::panic;
+use std::sync::Arc;
 
-use campfire_declarations::Role;
-
-use campfire_capabilities::Match;
+use campfire_capabilities::{Match, Release};
 use campfire_common::PlayerSlot;
+use campfire_declarations::Role;
+use campfire_names::{MatchNames, Teams};
 use campfire_players::*;
-use campfire_sim::Capability;
+use campfire_sim::{Capability, SimComponent, SnapshotError, StableId};
 use campfire_stats::PlayerModifiers;
 use campfire_units::UnitsWorld;
-use campfire_values::{Relations, Team};
+use campfire_values::{Names, Relations, Team};
 
 #[test]
 fn a_match_with_no_mode_starts_with_its_entity_then_its_players_and_none_joins_one_unstarted() {
@@ -48,4 +49,34 @@ fn a_match_with_no_mode_starts_with_its_entity_then_its_players_and_none_joins_o
         refusal.downcast_ref::<&str>(),
         Some(&"players join a match that started, which holds its entity")
     );
+}
+
+#[test]
+fn a_player_restores_only_on_the_team_it_plays_for() {
+    // Two teams of a player slot each: player 0 plays for the first, player 1 for the second.
+    let start = || {
+        let mut game = Match::builder(&[Capability::Stats])
+            .role(Role::Rules)
+            .unstarted()
+            .build();
+        let mut names = Names::default();
+        for name in ["north", "south"] {
+            names.add(name);
+        }
+        let teams = Teams::new(names, [1, 1], 2).unwrap();
+        game.resource_mut::<MatchNames>().set_teams(Arc::new(teams));
+        Players::start_without_mode(&mut game, [Team::new(0), Team::new(1)], 0);
+        game
+    };
+    let mut game = start();
+    assert_eq!(Release::refusal_into(&game, &mut start()), None);
+    // A snapshot whose player 0 holds the other team is refused at that player: vision would
+    // fill its sight by the team its entity holds.
+    let player = game.player_entity(PlayerSlot::new(0)).unwrap();
+    game.entity_mut(player).insert(Team::new(1));
+    let refused = SnapshotError::Invalid {
+        ty: Player::NAME,
+        id: Some(StableId::of_player(PlayerSlot::new(0))),
+    };
+    assert_eq!(Release::refusal_into(&game, &mut start()), Some(refused));
 }

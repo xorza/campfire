@@ -44,7 +44,7 @@ pub(crate) fn atomic(criterion: &mut Criterion) {
                         let mut reassembled = FragmentOutcome::Pending;
                         for fragment in built {
                             reassembled = receiver
-                                .receive_fragment(fragment, NetTick(0), &CX, &mut budget)
+                                .receive_fragment(fragment, NetTick::new(0), &CX, &mut budget)
                                 .unwrap();
                         }
                         debug_assert!(matches!(

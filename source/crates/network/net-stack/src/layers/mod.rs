@@ -6,7 +6,7 @@ use core::num::NonZeroU32;
 
 use bevy_app::PluginGroupBuilder;
 use campfire_math::TickRate;
-use campfire_net_connection::{ConnectionPlugins, ServerConnectionPlugin};
+use campfire_net_connection::{ClientPlugin, ConnectionPlugins, ServerPlugin};
 #[cfg(any(feature = "emulator", feature = "udp"))]
 use campfire_net_endpoint::{EndpointPlugin, PacketSessionLinkPlugin};
 use campfire_net_frame_interpolation::FrameRegistryPlugin;
@@ -60,6 +60,7 @@ pub(crate) fn shared(group: PluginGroupBuilder, tick_rate: TickRate) -> PluginGr
 /// A client's own layers, on the shared ones.
 pub(crate) fn client(group: PluginGroupBuilder) -> PluginGroupBuilder {
     group
+        .add(ClientPlugin)
         .add_group(ClientSyncPlugins)
         .add_group(ClientReplicationPlugins)
         .add_group(PredictionPlugins)
@@ -71,7 +72,7 @@ pub(crate) fn server(group: PluginGroupBuilder) -> PluginGroupBuilder {
     group
         .add(ServerLinkPlugin)
         .add_group(ServerReplicationPlugins)
-        .add(ServerConnectionPlugin)
+        .add(ServerPlugin)
 }
 
 #[cfg(test)]

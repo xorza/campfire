@@ -74,14 +74,10 @@ impl LinkEstimator {
             }
             if !handshake {
                 let overrun = self.since_sample - interval;
-                self.since_sample = if overrun < interval {
-                    overrun
-                } else if interval.is_zero() {
+                self.since_sample = if interval.is_zero() {
                     Duration::ZERO
                 } else {
-                    Duration::from_nanos(
-                        u64::try_from(overrun.as_nanos() % interval.as_nanos()).unwrap(),
-                    )
+                    Duration::from_nanos_u128(overrun.as_nanos() % interval.as_nanos())
                 };
             }
             self.rtt_estimator_ewma.update_with_new_sample(sample);
@@ -114,6 +110,24 @@ impl LinkEstimator {
     ) {
         if let Ok(mut estimator) = query.get_mut(trigger.entity) {
             estimator.reset();
+        }
+    }
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use core::time::Duration;
+
+    use crate::link_estimator::LinkEstimator;
+
+    impl LinkEstimator {
+        /// An estimator that took its handshake's samples, each of `rtt`: its estimate is `rtt`,
+        /// with the jitter its first samples leave, `rtt · 25/144` after the default's 3.
+        pub fn sampled(rtt: Duration) -> Self {
+            let mut estimator = Self::default();
+            let samples = usize::from(estimator.setup.handshake_samples);
+            estimator.take(Duration::ZERO, &vec![rtt; samples]);
+            estimator
         }
     }
 }

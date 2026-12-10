@@ -2,7 +2,8 @@ use std::fs;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc;
-use std::thread;
+
+use campfire_threads::internals::Spin;
 
 use crate::test_dir::TestDir;
 
@@ -51,6 +52,9 @@ impl AppendFile for GatedFile {
     }
 }
 
+/// How long a test waits for a writer's worker before it fails.
+const SETTLE: Duration = Duration::from_secs(10);
+
 /// Sends on its channel when dropped, so a test sees a drop return.
 #[derive(Debug)]
 struct SendOnDrop(mpsc::Sender<()>);
@@ -68,21 +72,13 @@ fn a_writer_whose_file_fails_reports_the_failure_once_and_keeps_nothing_after() 
             AppendWriter::start(ThreadName::fixture("failing"), FailingFile { append, sync });
         let watch = writer.watch();
         writer.append(1, |out| out.extend_from_slice(b"lost"));
-        while !watch.is_settled() {
-            thread::yield_now();
-        }
+        assert!(watch.wait_settled(SETTLE));
         // Stopped, it takes no record more, and its worker runs on until the close, as a worker
         // ends only so. The failure is taken once, through the watch after a drop, or from the
         // close.
         writer.append(1, |_| unreachable!("a stopped writer takes no record"));
         let mut writer = writer;
-        #[expect(
-            clippy::used_underscore_binding,
-            reason = "the writer holds its worker to join, which no other code reads"
-        )]
-        {
-            writer._worker.check();
-        }
+        writer.worker.check();
         let failure = if append {
             drop(writer);
             watch.take_failure()
@@ -107,14 +103,13 @@ fn a_writer_whose_file_fails_reports_the_failure_once_and_keeps_nothing_after() 
 }
 
 #[test]
-fn a_writer_is_settled_once_its_records_are_synced_and_a_slow_sync_is_seen() {
-    // Syncs past 200 ms are slow, for a test that holds one 300 ms, not a second; one answered
-    // at once takes microseconds, far below.
-    let slow_after = Duration::from_millis(200);
+fn a_writer_is_settled_once_its_records_are_synced_and_keeps_its_slowest_sync() {
+    // Any sync that takes time is slow here, so the one the worker times is kept with no wait
+    // of the test's, and the bound's edge is 0 ns.
     let (sync, gate) = mpsc::channel();
     let (entered, in_sync) = mpsc::channel();
     let bounds = AppendBounds {
-        slow_after,
+        slow_after: Duration::ZERO,
         ..AppendWriter::BOUNDS
     };
     let writer = AppendWriter::start_bounded(
@@ -123,43 +118,59 @@ fn a_writer_is_settled_once_its_records_are_synced_and_a_slow_sync_is_seen() {
         bounds,
     );
     let watch = writer.watch();
+    let shared = &writer.shared;
     assert!(watch.is_settled());
+    // A sync of exactly the bound is not slow; one a nanosecond past it is, and is taken once.
+    let nanos = Duration::from_nanos;
+    shared.note_sync(Duration::ZERO);
+    assert_eq!(watch.take_slow_sync(), None);
+    shared.note_sync(nanos(1));
+    assert_eq!(watch.take_slow_sync(), Some(SlowSync { took: nanos(1) }));
+    assert_eq!(watch.take_slow_sync(), None);
+    // The slowest since the last one taken is kept, whichever came first.
+    for took in [2, 5, 3] {
+        shared.note_sync(nanos(took));
+    }
+    assert_eq!(watch.take_slow_sync(), Some(SlowSync { took: nanos(5) }));
+
+    // The worker times its own sync: held until the test's word, it took time, so it is kept.
     writer.append(1, |out| out.extend_from_slice(b"held"));
     assert!(!watch.is_settled());
     in_sync.recv().unwrap();
+    assert!(!watch.wait_settled(Duration::ZERO));
     sync.send(()).unwrap();
-    while watch.durable() < 1 {
-        thread::yield_now();
-    }
-    assert!(watch.is_settled());
-    assert_eq!(watch.take_slow_sync(), None);
-
-    // Held 300 ms from when the sync began, after the writer's clock started: slow, by at least
-    // that, and taken once.
-    writer.append(1, |out| out.extend_from_slice(b"slow"));
-    in_sync.recv().unwrap();
-    let held = Duration::from_millis(300);
-    thread::sleep(held);
-    sync.send(()).unwrap();
-    while watch.durable() < 2 {
-        thread::yield_now();
-    }
-    let slow = watch.take_slow_sync().expect("the held sync is slow");
-    assert!(slow.took >= held, "{slow:?}");
+    assert!(watch.wait_settled(SETTLE));
+    assert_eq!(watch.durable(), 1);
+    let slow = watch.take_slow_sync().expect("the held sync took time");
+    assert!(slow.took > Duration::ZERO, "{slow:?}");
     assert_eq!(watch.take_slow_sync(), None);
     drop(sync);
 }
 
+/// Drops `writer` on a thread of its own, and fails the test when the drop has not returned in
+/// time, as the drop of a writer that joins a worker whose sync never returns does.
+fn drop_returns(writer: AppendWriter) {
+    let (returned, dropped) = mpsc::channel();
+    let holder = Worker::start(ThreadName::fixture("holder"), move || {
+        let _returned = SendOnDrop(returned);
+        drop(writer);
+    });
+    dropped
+        .recv_timeout(SETTLE)
+        .expect("the drop returns while the sync does not");
+    drop(holder);
+}
+
 #[test]
 fn a_writer_fails_once_its_sync_hangs_or_its_records_wait_past_the_bound() {
-    // Hung past 100 ms, for a test that holds the sync 150 ms; the bound of the records that
-    // wait is 8 bytes, so only the second record of 5 bytes passes it.
+    // The bound of the records that wait is 8 bytes, so only the second record of 5 bytes
+    // passes it; a sync is hung past 100 ms, at instants the test states, with no wait.
+    let hung_after = Duration::from_millis(100);
     let bounds = AppendBounds {
-        hung_after: Duration::from_millis(100),
+        hung_after,
         max_behind: 8,
         ..AppendWriter::BOUNDS
     };
-    let held = Duration::from_millis(150);
     for hung in [true, false] {
         let (release, gate) = mpsc::channel();
         let (entered, in_sync) = mpsc::channel();
@@ -171,28 +182,67 @@ fn a_writer_fails_once_its_sync_hangs_or_its_records_wait_past_the_bound() {
         let watch = writer.watch();
         writer.append(1, |out| out.extend_from_slice(b"held"));
         in_sync.recv().unwrap();
-        if hung {
-            // Asked before the bound, the sync that runs is no failure yet.
-            assert!(watch.take_failure().is_none());
-            thread::sleep(held);
+        let shared = &writer.shared;
+        let since = shared.state.lock().running.expect("the sync runs");
+        let failure = if hung {
+            // At the bound the sync that runs is no failure yet; a nanosecond past it, it is.
+            assert!(shared.take_failure(since + hung_after).is_none());
+            assert!(!watch.is_settled());
+            shared.take_failure(since + hung_after + Duration::from_nanos(1))
         } else {
+            // Asked at the instant the sync began, so no time the test's thread lost counts.
             writer.append(1, |out| out.extend_from_slice(b"five!"));
-            assert!(watch.take_failure().is_none());
+            assert!(shared.take_failure(since).is_none());
             writer.append(1, |out| out.extend_from_slice(b"five!"));
-        }
-        let failure = watch.take_failure();
+            shared.take_failure(since)
+        };
         match (hung, &failure) {
-            (true, Some(AppendError::Hung { running })) => assert!(*running >= held, "{running:?}"),
+            (true, Some(AppendError::Hung { running })) => {
+                assert_eq!(*running, hung_after + Duration::from_nanos(1));
+            }
             (false, Some(AppendError::Behind { bytes: 10 })) => {}
             _ => panic!("{hung}: {failure:?}"),
         }
-        // Stopped, it takes no record more, and the sync that returns late fails it no more.
+        // Stopped, it takes no record more, and its failure is taken once.
         assert!(watch.is_settled());
+        assert!(shared.take_failure(since).is_none());
         writer.append(1, |_| unreachable!("a stopped writer takes no record"));
-        release.send(()).unwrap();
-        assert!(writer.close().is_none());
-        assert_eq!(watch.durable(), 1);
+        if hung {
+            // The sync never returns while the test holds its gate, and the writer's drop
+            // returns all the same: it leaves the worker, which a join would wait on forever.
+            drop_returns(writer);
+            assert_eq!(watch.durable(), 0);
+            drop(release);
+        } else {
+            // The sync that returns late fails the writer no more, and counts its record; the
+            // worker is out of its write then, so the close joins it.
+            release.send(()).unwrap();
+            Spin::until("the late sync counts its record", || watch.durable() == 1);
+            assert!(writer.close().is_none());
+        }
     }
+}
+
+#[test]
+fn a_writer_that_is_not_stopped_joins_its_worker_as_it_drops() {
+    // The sync waits for a word that an opener sends only once the drop began, so a drop that
+    // returns found the record synced: it joined the worker, where one that left it returns
+    // before the word is sent.
+    let (release, gate) = mpsc::channel();
+    let (entered, in_sync) = mpsc::channel();
+    let writer = AppendWriter::start(ThreadName::fixture("held"), GatedFile { gate, entered });
+    let watch = writer.watch();
+    writer.append(1, |out| out.extend_from_slice(b"held"));
+    in_sync.recv().unwrap();
+    let shared = Arc::clone(&writer.shared);
+    let opener = Worker::start(ThreadName::fixture("opener"), move || {
+        Spin::until("the writer closes", || shared.state.lock().closing);
+        release.send(()).unwrap();
+    });
+    drop(writer);
+    assert_eq!(watch.durable(), 1);
+    assert!(watch.take_failure().is_none());
+    drop(opener);
 }
 
 #[test]

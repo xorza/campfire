@@ -11,7 +11,8 @@ How an app registers its protocol and names what the stack publishes.
   which leaves an app built from the layer crates open.
 - **A registry's hash holds its final entries, in the order of their ids.** Each entry's type and
   what the wire depends on enter it: a message's directions and its entity mapping, a channel's
-  setup and directions, a component's replication. Refused: a hash fed by each registration
+  mode, largest message, directions and whether a gate holds it, a component's replication; what
+  one end alone reads, as a channel's send interval and priority, stays out. Refused: a hash fed by each registration
   call, which tells apart two orders of the calls that make one protocol and misses what a later
   call adds.
 - **The registry hash is a domain hash.** The registry hashes through `common`'s `DomainHasher`
@@ -55,6 +56,11 @@ How an app registers its protocol and names what the stack publishes.
 - **The stack stays on Bevy's plugins.** Its layers are plugins in groups, as `net` is. Refused:
   the layers as Campfire's `Module`s, each one entry of a match's list with a capability, books and
   the sim's stages, which a network layer has none of.
+- **A receiver is a required component of its side.** A message's direction makes its
+  `MessageReceiver` a required component of each link of the side it arrives at, so a link spawns
+  with its receivers, and the frame's end clears them. Refused: the insert at the first message of
+  a type, which costs an archetype move a type at a frame a peer picks, against the Direction's
+  "an entity spawns whole".
 
 ## Surface
 

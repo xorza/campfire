@@ -1,6 +1,7 @@
 //! One workload each, on one remote client or on one part, audited a frame at a time.
 
 mod idle;
+mod interpolation;
 mod messages;
 mod prediction;
 mod replication;
@@ -10,7 +11,6 @@ use bevy::prelude::Entity;
 use campfire_measure::{AllocAudit, Allowed, CallSite};
 use campfire_net_replication::internals::ClientCopies;
 use campfire_net_stack::internals::FullStack;
-use campfire_net_stepper::StepOrder;
 use campfire_net_stepper::Stepper;
 
 /// Frames before the measured run. The last buffer to grow is bevy_replicon's mutation message,
@@ -26,19 +26,27 @@ const FRAMES: usize = 256;
 /// that each allocate nothing unless its fixture's budget allows it.
 const AUDIT: AllocAudit = AllocAudit::new(WARMUP).frames(FRAMES);
 
-/// What each frame of a connected link allocates, each by bevy_replicon's file, as a stack names
-/// a function of a crate built with its line tables by its short name alone.
+/// A file of bevy_replicon's, at `path` inside the crate, whatever its version: a stack names a
+/// function of a crate built with its line tables by its short name alone.
+const fn replicon(path: &'static str) -> CallSite {
+    CallSite::CrateFile {
+        name: "bevy_replicon",
+        path,
+    }
+}
+
+/// What each frame of a connected link allocates, each by bevy_replicon's file.
 const LINK: [Allowed; 3] = [
     Allowed {
-        site: CallSite::File("bevy_replicon-0.45.11/src/server/replication_messages/mutations.rs"),
+        site: replicon("src/server/replication_messages/mutations.rs"),
         why: "bevy_replicon's server mutation message",
     },
     Allowed {
-        site: CallSite::File("bevy_replicon-0.45.11/src/client.rs"),
+        site: replicon("src/client.rs"),
         why: "the client's acknowledgement as a `Vec`",
     },
     Allowed {
-        site: CallSite::File("bevy_replicon-0.45.11/src/shared/backend/client_messages.rs"),
+        site: replicon("src/shared/backend/client_messages.rs"),
         why: "the client's acknowledgement as `Bytes`",
     },
 ];
@@ -55,15 +63,18 @@ const CHANGED: [Allowed; 4] = [
     },
 ];
 
-/// Steps the server first until `server_entity` reaches the client, and returns the client's
+/// What each frame of two links allocates that changes one replicated component both take.
+const TWO_CHANGED: [Allowed; 8] = [
+    CHANGED[0], CHANGED[1], CHANGED[2], CHANGED[3], CHANGED[0], CHANGED[1], CHANGED[2], CHANGED[3],
+];
+
+/// Steps until the server's `server_entity` reaches client `client`, and returns the client's
 /// entity.
-fn replicate_to_client(stepper: &mut Stepper<FullStack>, server_entity: Entity) -> Entity {
-    for _ in 0..8 {
-        stepper.step(1, stepper.frame_interval(), StepOrder::ServerFirst);
-        let mapped = stepper.client_copy(0, server_entity);
-        if let Some(client_entity) = mapped {
-            return client_entity;
-        }
-    }
-    panic!("the server entity did not reach the client in 8 frames");
+fn replicate_to(stepper: &mut Stepper<FullStack>, client: usize, server_entity: Entity) -> Entity {
+    stepper.step_until(8, "the server's entity reaches the client", |stepper| {
+        stepper.client_copy(client, server_entity).is_some()
+    });
+    stepper
+        .client_copy(client, server_entity)
+        .expect("the copy it waited for")
 }

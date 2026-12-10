@@ -11,7 +11,7 @@ use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
 
 use super::*;
-use crate::fixtures::replication_stack::ReplicationStack;
+use crate::fixtures::replication_layer::ReplicationStack;
 use crate::fixtures::steps::ClientCopies;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
 use crate::replication_target::Replicate;
@@ -206,7 +206,7 @@ fn a_new_client_evaluates_preexisting_room_entities() {
 /// The new client's `Rooms` are already on its link when replicon inserts `ClientVisibility`.
 #[test]
 fn a_new_client_receives_only_the_entities_in_its_rooms() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
     let room_a = stepper
         .server_world_mut()

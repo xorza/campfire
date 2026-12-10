@@ -1,3 +1,5 @@
+use std::num::NonZeroU64;
+
 use campfire_common::Tick;
 use campfire_geometry::{Bounds, Metric, Radius};
 use campfire_math::SplitMix64;
@@ -112,12 +114,13 @@ fn a_query_finds_what_a_walk_of_every_row_finds_and_charges_the_classes_it_selec
     ]
     .map(|text| tags.filter(text));
     let mut random = SplitMix64::new(7);
+    let below = |random: &mut SplitMix64, bound| random.below(NonZeroU64::new(bound).unwrap());
     let drawn = |random: &mut SplitMix64, id| {
-        let team = u8::try_from(random.below(3)).unwrap();
-        let set = tags.sets[usize::try_from(random.below(4)).unwrap()];
-        let at = [0, 1].map(|_| i64::try_from(random.below(400)).unwrap() - 200);
-        let mut unit = row(id, team, set, at, i64::try_from(random.below(15)).unwrap());
-        unit.targetable = random.below(8) != 0;
+        let team = u8::try_from(below(random, 3)).unwrap();
+        let set = tags.sets[usize::try_from(below(random, 4)).unwrap()];
+        let at = [0, 1].map(|_| i64::try_from(below(random, 400)).unwrap() - 200);
+        let mut unit = row(id, team, set, at, i64::try_from(below(random, 15)).unwrap());
+        unit.targetable = below(random, 8) != 0;
         unit
     };
     let mut ids = IdAllocator::default();
@@ -125,17 +128,17 @@ fn a_query_finds_what_a_walk_of_every_row_finds_and_charges_the_classes_it_selec
         .map(|_| drawn(&mut random, ids.allocate()))
         .collect();
     let mut index = TargetIndex::default();
-    let charge = CallCharge::default();
+    let meter = CallMeter::default();
     for read in 0..6 {
         if read > 0 && read != 3 {
             for unit in &mut units {
-                match random.below(6) {
+                match below(&mut random, 6) {
                     0 => *unit = drawn(&mut random, unit.id),
                     1 => unit.position.x += Num::ONE / 10,
                     _ => {}
                 }
             }
-            units.retain(|_| random.below(20) != 0);
+            units.retain(|_| below(&mut random, 20) != 0);
         }
         let rows = rows(units.clone());
         index.forget();
@@ -147,18 +150,18 @@ fn a_query_finds_what_a_walk_of_every_row_finds_and_charges_the_classes_it_selec
                 team: Team::new(team),
                 from: Vec3::new(Num::int(3), Num::ZERO, Num::int(-2)),
                 shape: Shape::Circle(Radius::new(Num::HALF).unwrap()),
-                radius: Num::int(radius) / 10,
+                radius: Distance::new(Num::int(radius) / 10).unwrap(),
                 filter,
             };
             let seen = |at: usize| at % 7 != 3;
             let expected = walked(&rows, query, seen);
-            let found = index.find(&rows, query, (|_: &ViewColumns, at| seen(at), &charge));
+            let found = index.find(&rows, query, (|_: &ViewColumns, at| seen(at), &meter));
             assert_eq!(found, expected, "read {read}");
             let mut visited = Vec::new();
             index.visit(
                 &rows,
                 query,
-                (|_: &ViewColumns, at| seen(at), &charge),
+                (|_: &ViewColumns, at| seen(at), &meter),
                 |entry| {
                     visited.push(entry.key);
                 },
@@ -191,12 +194,12 @@ fn a_query_finds_what_a_walk_of_every_row_finds_and_charges_the_classes_it_selec
             team: Team::new(0),
             from: Vec3::ZERO,
             shape: Shape::POINT,
-            radius: Num::ONE,
+            radius: Distance::new(Num::ONE).unwrap(),
             filter: &filter,
         };
-        charge.clear();
-        let rows_found = index.find(&rows, query, (|_: &ViewColumns, _| true, &charge));
+        meter.start(u64::MAX);
+        let rows_found = index.find(&rows, query, (|_: &ViewColumns, _| true, &meter));
         assert_eq!(rows_found, found, "{text}");
-        assert_eq!(charge.get(), steps, "{text}");
+        assert_eq!(meter.spent(), steps, "{text}");
     }
 }

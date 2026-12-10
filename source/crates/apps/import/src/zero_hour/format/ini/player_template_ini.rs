@@ -194,7 +194,8 @@ mod tests {
         assert!(civilian.intrinsic.is_empty());
         assert_eq!(ini.named("FactionAmerica").unwrap().color, None);
         let wrong = b"PlayerTemplate A\n PreferredColor = R:256 G:0 B:0\nEnd\n";
-        assert!(PlayerTemplateIni::default().read(wrong).is_err());
+        let refused = PlayerTemplateIni::default().read(wrong);
+        assert_eq!(refused, Err(IniError::Range { line: 2 }));
 
         let fails = |text: &[u8]| PlayerTemplateIni::default().read(text).unwrap_err();
         assert_eq!(

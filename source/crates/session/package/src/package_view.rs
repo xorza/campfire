@@ -1,6 +1,5 @@
 use campfire_capabilities::PackageContent;
 use campfire_values::PackageIndex;
-use campfire_values::ScriptSource;
 
 use crate::avatar_unit::AvatarUnit;
 use crate::package::Package;
@@ -21,16 +20,4 @@ pub enum ViewKind<'a> {
     Avatar(&'a AvatarUnit),
     Loadout,
     Rules,
-}
-
-impl PackageView<'_> {
-    /// Whether it holds `source`, a script of the mode's list: it is the mode's, or the rules
-    /// package `source` names.
-    pub(crate) fn holds(&self, source: &ScriptSource) -> bool {
-        match (source.package(), self.kind) {
-            (None, ViewKind::Mode) => true,
-            (Some(name), ViewKind::Rules) => self.package.header.name == *name,
-            _ => false,
-        }
-    }
 }

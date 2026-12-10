@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use super::*;
@@ -52,6 +53,7 @@ fn an_aircraft_falls_by_its_share_hits_the_ground_and_blows_up_after() {
         ),
         (heli, play(Some(SPIRAL), 0.0, None)),
     ]);
+    let play_of = |unit_type: UnitType| &plays[&unit_type];
     let mut run = FallRun::default();
     let [jet_root, heli_root, parked] = [1, 2, 3].map(Entity::from_raw_u32).map(Option::unwrap);
     let from = |root, unit_type, y| FallFrom {
@@ -83,11 +85,16 @@ fn an_aircraft_falls_by_its_share_hits_the_ground_and_blows_up_after() {
     let ground = |_: f32, _: f32| 0.0;
     let mut events = Vec::new();
     for _ in 0..7 {
-        run.step(STEP, -64.0, &plays, &ground, &mut events);
+        run.step(STEP, -64.0, &play_of, &ground, &mut events);
     }
     assert_eq!(events, []);
     assert_eq!(run.falls()[0].at.y, 1.0 - 56.0 / 64.0);
-    run.step(STEP, -64.0, &plays, &ground, &mut events);
+    // It is drawn between its place before its seventh step, 1 − 42/64 high at 24/32 along
+    // `x`, and its place after it, at 28/32: half way at 1 − 49/64 and 26/32.
+    let drawn = run.falls()[0].transform(0.5).translation;
+    assert_eq!(drawn, Vec3::new(0.8125, 1.0 - 49.0 / 64.0, 0.0));
+    assert_eq!(run.falls()[0].transform(1.0).translation, run.falls()[0].at);
+    run.step(STEP, -64.0, &play_of, &ground, &mut events);
     let hit = Transform::from_xyz(1.0, 0.0, 0.0)
         .with_rotation(Quat::from_rotation_x(FRAC_PI_2 * 8.0 / 32.0))
         .compute_affine();
@@ -106,10 +113,10 @@ fn an_aircraft_falls_by_its_share_hits_the_ground_and_blows_up_after() {
     // A quarter second after its hit, 8 steps, the jet blows up where it lies, and goes.
     events.clear();
     for _ in 0..7 {
-        run.step(STEP, -64.0, &plays, &ground, &mut events);
+        run.step(STEP, -64.0, &play_of, &ground, &mut events);
     }
     assert_eq!(events, []);
-    run.step(STEP, -64.0, &plays, &ground, &mut events);
+    run.step(STEP, -64.0, &play_of, &ground, &mut events);
     assert!(matches!(events.as_slice(), [FallEvent::BlowUp { root, .. }] if *root == jet_root));
     assert_eq!(run.falls().len(), 1);
 }

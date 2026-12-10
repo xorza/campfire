@@ -45,7 +45,7 @@ mod struck_units;
 pub use crate::error::{
     ProjectileDataError, ProjectileDeliveryError, ProjectileError, ProjectilesRefusal,
 };
-pub use crate::flight_state::FlightState;
+pub use crate::flight_state::{CurveState, FlightState, HomingState, LineState, SteeredState};
 pub use crate::flying::Flying;
 pub use crate::heading::Heading;
 pub use crate::launching::Launching;
@@ -53,8 +53,8 @@ pub use crate::projectile::{Flight, Payload, Projectile};
 pub use crate::projectile_launches::{Launch, LaunchPayload, ProjectileLaunches};
 
 pub use crate::projectile_data::{
-    CruiseData, CurveData, ProjectileData, ProjectileDataBuilder, ProjectileHits, SteerData,
-    SteerDataBuilder,
+    CruiseData, CurveData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData,
+    SteerDataBuilder, StraightData,
 };
 pub use crate::projectile_delivery_data::ProjectileDeliveryData;
 pub use crate::projectile_flight::ProjectileFlight;

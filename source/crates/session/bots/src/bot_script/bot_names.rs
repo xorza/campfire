@@ -141,8 +141,10 @@ impl RefMap<NamedRefs, Loaded> for LoadRefs<'_, '_> {
     /// action of any of the match's packages.
     fn slot(&mut self, slot: DeclaredName) -> Result<ActionName, BotScriptError> {
         let actions = self.names.actions.actions_named(slot.as_str());
-        let actions = actions.ok_or_else(|| UnknownName::new(ActionId::NAMES, &slot))?;
-        let name = ActionName(Arc::clone(actions));
+        if actions.is_empty() {
+            return Err(UnknownName::new(ActionId::NAMES, &slot).into());
+        }
+        let name = ActionName(Arc::from(actions));
         debug_assert!(self.slot.is_none(), "an action names one slot");
         self.slot = Some(name.clone());
         Ok(name)

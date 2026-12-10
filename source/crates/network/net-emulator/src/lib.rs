@@ -18,9 +18,12 @@ mod link_model_run;
 mod loss_state;
 mod phase;
 mod phase_mode;
+mod probability;
 mod rate_limit;
 mod ready_buffer;
 mod side;
+mod stream_seed;
+mod wire_clock;
 
 pub use crate::direction_counts::DirectionCounts;
 pub use crate::duplex_model::DuplexModel;
@@ -33,10 +36,7 @@ pub use crate::link_conditioning::LinkConditioning;
 pub use crate::link_model::LinkModel;
 pub use crate::phase::Phase;
 pub use crate::phase_mode::PhaseMode;
+pub use crate::probability::{NotProbability, Probability};
 pub use crate::rate_limit::RateLimit;
 pub use crate::side::Side;
-
-#[cfg(feature = "internals")]
-pub mod internals {
-    pub use crate::link_model::internals::per_mille;
-}
+pub use crate::stream_seed::StreamSeed;

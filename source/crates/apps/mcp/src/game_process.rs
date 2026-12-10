@@ -1,329 +1,338 @@
 use std::collections::{BTreeMap, VecDeque};
-use std::ffi::OsString;
 use std::future;
+use std::io::{self, Write as _};
 use std::mem;
-use std::path::Path;
-use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
 
 use campfire_codec::Json;
 use campfire_common::ErrorReport;
 use campfire_console::{
-    ConsoleAnswer, ConsoleAsk, ConsoleEvent, ConsoleOpening, EventLevel, Output, Reply, Request,
-    RequestId,
+    ConsoleAsk, ConsoleEvent, ConsoleOpening, EventLevel, Output, Reply, Request, RequestId,
 };
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use tokio::sync::{self, Notify, oneshot};
-use tokio::time;
+use tokio::io::AsyncWriteExt;
+use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::{self, Instant};
 use tracing::{info, warn};
 
 use crate::error::GameFailure;
+use crate::event_ring::EventRing;
+use crate::game_command::{Asked, GameCommand};
+use crate::game_end::GameEnd;
+use crate::game_limits::GameLimits;
+use crate::line_reader::{LineError, LineReader};
+use crate::line_tail::LineTail;
 use crate::process_exit::ProcessExit;
 
-/// A game this server started, with its console on the game's standard streams: the requests it
-/// sends, each answered by id; the latest events of the game's log, in a ring; and how the game
-/// ended, once it did (02-engine-core.md, A game's end answers its calls).
+/// A game's process and all of its state, owned by the one task that runs it: its pipes, the
+/// calls it has not answered, the latest events of its log, and its stop (02-engine-core.md, A
+/// game is one task). `run` alone touches the process, and waits on no pipe alone, so a game
+/// that reads or writes nothing delays neither its stop nor its other pipes.
 #[derive(Debug)]
 pub(crate) struct GameProcess {
-    input: sync::Mutex<Option<ChildStdin>>,
-    state: Arc<Mutex<GameState>>,
-    ended: Arc<Notify>,
-    kill: Mutex<Option<oneshot::Sender<()>>>,
-    next: AtomicU64,
-}
-
-/// A game that started, and its opening line.
-#[derive(Debug)]
-pub(crate) struct StartedGame {
-    pub(crate) game: GameProcess,
-    pub(crate) opening: ConsoleOpening,
-}
-
-/// What a game's reader and its callers share.
-#[derive(Debug, Default)]
-struct GameState {
-    opening: Option<oneshot::Sender<ConsoleOpening>>,
+    child: Child,
+    /// None once a stop closed it, or the game did.
+    input: Option<ChildStdin>,
+    /// The requests the game has not read, of `limits.input_len` bytes at most.
+    outbox: VecDeque<u8>,
+    output: LineReader<ChildStdout>,
+    errors: LineReader<ChildStderr>,
+    commands: mpsc::Receiver<GameCommand>,
+    limits: GameLimits,
+    next: u64,
+    /// A request's line, written here before it joins the outbox.
+    request: String,
+    opened: Option<oneshot::Sender<ConsoleOpening>>,
+    /// At most `limits.pending`.
     pending: BTreeMap<RequestId, oneshot::Sender<Result<Reply, GameFailure>>>,
-    events: VecDeque<ConsoleEvent>,
-    end: Option<GameEnd>,
+    events: EventRing,
+    stderr_tail: LineTail,
+    stop: Option<PendingStop>,
 }
 
-/// How a game ended: its exit status, and its log's last errors.
-#[derive(Debug, Clone)]
-struct GameEnd {
-    status: ProcessExit,
-    errors: String,
-}
-
-/// Which of a game's events a read takes: at a level or above, of a target's prefix, of a tick
-/// or after, the latest `limit`.
-#[derive(Debug, Clone)]
-pub(crate) struct EventFilter {
-    pub(crate) level: EventLevel,
-    pub(crate) target: Option<String>,
-    pub(crate) since_tick: Option<u64>,
-    pub(crate) limit: usize,
+/// A stop under way: when the OS ends the game, whether it was asked to, and who waits for the
+/// game's end.
+#[derive(Debug)]
+struct PendingStop {
+    kill_at: Instant,
+    killed: bool,
+    ends: Vec<oneshot::Sender<GameEnd>>,
 }
 
 impl GameProcess {
-    /// The most events the ring keeps.
-    const EVENTS: usize = 4096;
+    /// The lines of a game's standard error a failure names when its log sent no error.
+    const STDERR_TAIL: usize = 20;
 
-    /// The errors of the log a failure of an exited game names.
-    const LAST_ERRORS: usize = 5;
-
-    /// Starts `binary` with `args` and its console on its standard streams, and gives it once its
-    /// opening line came; a game that exits before fails with its exit status.
-    pub(crate) async fn start(
-        binary: &Path,
-        args: &[OsString],
-    ) -> Result<StartedGame, GameFailure> {
-        let mut child = Command::new(binary)
-            .args(args)
-            .arg("--console")
-            .arg("stdio")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(GameFailure::Spawn)?;
+    /// The process `child`, of piped standard streams, which takes `commands` and sends its
+    /// opening line to `opened`.
+    pub(crate) fn new(
+        mut child: Child,
+        commands: mpsc::Receiver<GameCommand>,
+        opened: oneshot::Sender<ConsoleOpening>,
+        limits: GameLimits,
+    ) -> Self {
         let input = child.stdin.take().expect("a piped input");
         let output = child.stdout.take().expect("a piped output");
-        let (opened, opening) = oneshot::channel();
-        let state = Arc::new(Mutex::new(GameState {
-            opening: Some(opened),
-            ..GameState::default()
-        }));
-        let ended = Arc::new(Notify::new());
-        let (kill, killed) = oneshot::channel();
-        tokio::spawn(Self::read(
+        let errors = child.stderr.take().expect("a piped standard error");
+        Self {
             child,
-            output,
-            killed,
-            Arc::clone(&state),
-            Arc::clone(&ended),
-        ));
-        let game = Self {
-            input: sync::Mutex::new(Some(input)),
-            state,
-            ended,
-            kill: Mutex::new(Some(kill)),
-            next: AtomicU64::new(1),
-        };
-        match opening.await {
-            Ok(opening) => Ok(StartedGame { game, opening }),
-            Err(_) => Err(game.failure()),
+            input: Some(input),
+            outbox: VecDeque::new(),
+            output: LineReader::new(output, limits.line_len),
+            errors: LineReader::new(errors, limits.line_len),
+            commands,
+            limits,
+            next: 1,
+            request: String::new(),
+            opened: Some(opened),
+            pending: BTreeMap::new(),
+            events: EventRing::default(),
+            stderr_tail: LineTail::new(Self::STDERR_TAIL),
+            stop: None,
         }
     }
 
-    /// Sends `ask` and gives the game's reply; a refusal fails, and so does a game that exited.
-    pub(crate) async fn ask(&self, ask: ConsoleAsk) -> Result<Reply, GameFailure> {
-        self.ask_until(ask, future::pending()).await
-    }
-
-    /// Sends `ask` and gives the game's reply, as `ask` does, until `cancelled` comes: the game
-    /// is then asked to end the run `ask` started, and the reply is given up, as MCP's cancel
-    /// asks (08-sessions.md, A cancel pauses the run).
-    pub(crate) async fn ask_until(
-        &self,
-        ask: ConsoleAsk,
-        cancelled: impl Future<Output = ()>,
-    ) -> Result<Reply, GameFailure> {
-        let id = RequestId(self.next.fetch_add(1, Ordering::Relaxed));
-        let (answered, reply) = oneshot::channel();
-        {
-            let mut state = self.state();
-            if state.end.is_some() {
-                drop(state);
-                return Err(self.failure());
-            }
-            state.pending.insert(id, answered);
-        }
-        self.send(&Request { id, ask }).await;
-        let reply = tokio::select! {
-            reply = reply => reply,
-            () = cancelled => {
-                let cancel = RequestId(self.next.fetch_add(1, Ordering::Relaxed));
-                self.send(&Request { id: cancel, ask: ConsoleAsk::Cancel(id) }).await;
-                self.state().pending.remove(&id);
-                return Err(GameFailure::Cancelled);
-            }
-        };
-        let reply = reply.unwrap_or_else(|_| Err(self.failure()))?;
-        match reply.answer {
-            ConsoleAnswer::Refused(refusal) => Err(GameFailure::Refused(refusal)),
-            _ => Ok(reply),
-        }
-    }
-
-    /// The latest events `filter` takes, the oldest first.
-    pub(crate) fn events(&self, filter: &EventFilter) -> Vec<ConsoleEvent> {
-        let state = self.state();
-        let takes = |event: &&ConsoleEvent| {
-            event.level >= filter.level
-                && (filter.target.as_ref()).is_none_or(|target| event.target.starts_with(target))
-                && (filter.since_tick)
-                    .is_none_or(|since| event.tick.is_some_and(|tick| tick >= since))
-        };
-        let mut taken: Vec<ConsoleEvent> = state
-            .events
-            .iter()
-            .rev()
-            .filter(takes)
-            .take(filter.limit)
-            .cloned()
-            .collect();
-        taken.reverse();
-        taken
-    }
-
-    /// Stops the game as MCP's stdio stops a server: its input closed, a wait of `patience`,
-    /// then the OS's end; gives its exit status.
-    pub(crate) async fn stop(&self, patience: Duration) -> ProcessExit {
-        self.input.lock().await.take();
-        if time::timeout(patience, self.until_ended()).await.is_err() {
-            if let Some(kill) = self
-                .kill
-                .lock()
-                .expect("no code panics holding a game's kill")
-                .take()
-            {
-                kill.send(()).ok();
-            }
-            self.until_ended().await;
-        }
-        self.state()
-            .end
-            .clone()
-            .map_or(ProcessExit::Running, |end| end.status)
-    }
-
-    /// Waits for the game's end.
-    async fn until_ended(&self) {
+    /// Runs the game to its end, then answers its callers until the last of them is gone. While
+    /// it runs: the opening, each reply to its request and each event into the ring, a stray
+    /// line, as a dependency's print, to the log (02-engine-core.md, A line that is no reply is
+    /// logged); its standard error copied to this process's. A game with no caller left is
+    /// stopped. At its end, its exit fails each request it did not answer (02-engine-core.md, A
+    /// game's end answers its calls).
+    pub(crate) async fn run(mut self) {
+        let mut callers = true;
+        let mut exited: Option<ProcessExit> = None;
+        let mut drained_at = None;
         loop {
-            let notified = self.ended.notified();
-            if self.state().end.is_some() {
-                return;
-            }
-            notified.await;
-        }
-    }
-
-    /// Writes `request` to the game's input; a game that closed its input fails the request as
-    /// it ends.
-    async fn send(&self, request: &Request) {
-        let mut line = Json::write(request);
-        line.push('\n');
-        let mut input = self.input.lock().await;
-        if let Some(input) = input.as_mut() {
-            input.write_all(line.as_bytes()).await.ok();
-            input.flush().await.ok();
-        }
-    }
-
-    /// Reads the game's output to its end: the opening, each reply to its request, each event into
-    /// the ring; a stray line, as a dependency's print, goes to the log (02-engine-core.md, A line
-    /// that is no reply is logged). At the end, the game's exit fails each request it did not
-    /// answer.
-    async fn read(
-        mut child: Child,
-        output: ChildStdout,
-        mut killed: oneshot::Receiver<()>,
-        state: Arc<Mutex<GameState>>,
-        ended: Arc<Notify>,
-    ) {
-        let mut lines = BufReader::new(output).lines();
-        let mut kill_sent = false;
-        loop {
-            let line = tokio::select! {
-                line = lines.next_line() => line,
-                _ = &mut killed, if !kill_sent => {
-                    kill_sent = true;
-                    child.start_kill().ok();
-                    continue;
-                }
-            };
-            let Ok(Some(line)) = line else {
+            if exited.is_some() && self.output.ended() && self.errors.ended() {
                 break;
+            }
+            let wake = match &self.stop {
+                _ if exited.is_some() => drained_at,
+                Some(stop) if !stop.killed => Some(stop.kill_at),
+                _ => None,
             };
-            let mut state = state.lock().expect("no code panics holding a game's state");
-            match Json::parse::<Output>(&line) {
-                Ok(Output::Opening(opening)) => {
-                    if let Some(opened) = state.opening.take() {
-                        opened.send(opening).ok();
+            tokio::select! {
+                status = self.child.wait(), if exited.is_none() => {
+                    exited = Some(match status {
+                        Ok(status) => status.into(),
+                        Err(error) => {
+                            warn!(
+                                error = %ErrorReport::of(&error),
+                                "the game's exit status does not read"
+                            );
+                            ProcessExit::Unread
+                        }
+                    });
+                    // What the game wrote before it exited is still in its pipes.
+                    drained_at = Some(Instant::now() + self.limits.patience);
+                }
+                line = self.output.next_or_never() => match line {
+                    Ok(Some(line)) => {
+                        let line = String::from_utf8_lossy(line);
+                        if let Ok(output) = Json::parse::<Output>(&line) {
+                            self.hear(output);
+                        } else {
+                            info!(%line, "the game wrote a line that is no console's");
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => self.pipe_failed(&error),
+                },
+                line = self.errors.next_or_never() => match line {
+                    Ok(Some(line)) => {
+                        let mut stderr = io::stderr().lock();
+                        stderr.write_all(line).ok();
+                        stderr.write_all(b"\n").ok();
+                        self.stderr_tail.push(&String::from_utf8_lossy(line));
+                    }
+                    Ok(None) => {}
+                    Err(error) => self.pipe_failed(&error),
+                },
+                command = self.commands.recv(), if callers => {
+                    if let Some(command) = command {
+                        self.take(command);
+                    } else {
+                        callers = false;
+                        self.stop(None);
                     }
                 }
-                Ok(Output::Reply(reply)) => {
-                    if let Some(answered) = state.pending.remove(&reply.id) {
-                        answered.send(Ok(reply)).ok();
+                written = write_some(&mut self.input, self.outbox.as_slices().0) => {
+                    match written {
+                        Ok(count) if count > 0 => {
+                            self.outbox.drain(..count);
+                        }
+                        // The game closed its input: it reads no more requests, and those it
+                        // read it may still answer.
+                        Ok(_) | Err(_) => self.close_input(),
                     }
                 }
-                Ok(Output::Event(event)) => {
-                    if state.events.len() == Self::EVENTS {
-                        state.events.pop_front();
+                () = sleep_until(wake) => match &mut self.stop {
+                    // A process the game started holds its pipes open: what it writes is not
+                    // the game's.
+                    _ if exited.is_some() => break,
+                    Some(stop) => {
+                        stop.killed = true;
+                        self.child.start_kill().ok();
                     }
-                    state.events.push_back(event);
-                }
-                Err(_) => info!(line, "the game wrote a line that is no console's"),
+                    None => unreachable!("only an exit or a stop sets a time to wake at"),
+                },
             }
         }
-        let status = match child.wait().await {
-            Ok(status) => status.into(),
-            Err(error) => {
-                warn!(error = %ErrorReport::of(&error), "the game's exit status does not read");
-                ProcessExit::Unread
-            }
-        };
-        let mut state = state.lock().expect("no code panics holding a game's state");
-        let mut errors: Vec<String> = (state.events.iter().rev())
-            .filter(|event| event.level == EventLevel::Error)
-            .take(Self::LAST_ERRORS)
-            .map(|event| {
-                format!(
-                    "{}: {}",
-                    event.target,
-                    event.message.as_deref().unwrap_or("")
-                )
-            })
-            .collect();
-        errors.reverse();
         let end = GameEnd {
-            status,
-            errors: errors.join("\n"),
+            status: exited.expect("the loop ends after the exit"),
+            errors: self.last_errors(),
         };
-        for (_, answered) in mem::take(&mut state.pending) {
-            answered
-                .send(Err(GameFailure::Exited {
-                    status: end.status,
-                    errors: end.errors.clone(),
-                }))
-                .ok();
+        self.opened = None;
+        for answered in mem::take(&mut self.pending).into_values() {
+            answered.send(Err(end.clone().into())).ok();
         }
-        state.opening = None;
-        state.end = Some(end);
-        drop(state);
-        ended.notify_waiters();
+        for waiting in self.stop.take().into_iter().flat_map(|stop| stop.ends) {
+            waiting.send(end.clone()).ok();
+        }
+        while let Some(command) = self.commands.recv().await {
+            match command {
+                GameCommand::Ask { asked, .. } => {
+                    asked.send(Err(end.clone().into())).ok();
+                }
+                GameCommand::Cancel(_) => {}
+                GameCommand::Events { filter, events } => {
+                    events.send(self.events.latest(&filter)).ok();
+                }
+                GameCommand::Stop { end: waiting } => {
+                    waiting.send(end.clone()).ok();
+                }
+            }
+        }
     }
 
-    fn state(&self) -> MutexGuard<'_, GameState> {
-        self.state
-            .lock()
-            .expect("no code panics holding a game's state")
+    /// Takes a line of the game's console.
+    fn hear(&mut self, output: Output) {
+        match output {
+            Output::Opening(opening) => {
+                if let Some(opened) = self.opened.take() {
+                    opened.send(opening).ok();
+                }
+            }
+            Output::Reply(reply) => {
+                if let Some(answered) = self.pending.remove(&reply.id) {
+                    answered.send(Ok(reply)).ok();
+                }
+            }
+            Output::Event(event) => self.events.push(event),
+        }
     }
 
-    /// The failure of a call of the game that ended.
-    fn failure(&self) -> GameFailure {
-        let end = self.state().end.clone().unwrap_or_else(|| GameEnd {
-            status: ProcessExit::Running,
-            errors: String::new(),
+    /// Ends a game one of whose pipes gives no more lines, as it would block on the pipe once it
+    /// filled; the failure joins its log's errors, which its end names.
+    fn pipe_failed(&mut self, error: &LineError) {
+        self.events.push(ConsoleEvent {
+            level: EventLevel::Error,
+            target: env!("CARGO_CRATE_NAME").to_owned(),
+            tick: None,
+            message: Some(ErrorReport::of(error).to_string()),
+            fields: BTreeMap::new(),
         });
-        GameFailure::Exited {
-            status: end.status,
-            errors: end.errors,
+        self.child.start_kill().ok();
+    }
+
+    fn take(&mut self, command: GameCommand) {
+        match command {
+            GameCommand::Ask { ask, asked } => {
+                asked.send(self.ask(ask)).ok();
+            }
+            GameCommand::Cancel(id) => {
+                if self.pending.remove(&id).is_some()
+                    && let Err(failure) = self.send(ConsoleAsk::Cancel(id))
+                {
+                    warn!(
+                        error = %ErrorReport::of(&failure),
+                        "a cancel does not reach the game, whose run plays on"
+                    );
+                }
+            }
+            GameCommand::Events { filter, events } => {
+                events.send(self.events.latest(&filter)).ok();
+            }
+            GameCommand::Stop { end } => self.stop(Some(end)),
         }
+    }
+
+    /// Sends the game a request of `ask` whose reply a caller waits for.
+    fn ask(&mut self, ask: ConsoleAsk) -> Result<Asked, GameFailure> {
+        if self.pending.len() >= self.limits.pending {
+            return Err(self.busy());
+        }
+        let id = self.send(ask)?;
+        let (answered, reply) = oneshot::channel();
+        self.pending.insert(id, answered);
+        Ok(Asked { id, reply })
+    }
+
+    /// Queues a request of `ask` for the game's input, and gives its id.
+    fn send(&mut self, ask: ConsoleAsk) -> Result<RequestId, GameFailure> {
+        if self.input.is_none() {
+            return Err(GameFailure::NoInput);
+        }
+        let id = RequestId(self.next);
+        self.request.clear();
+        Json::write_into(&Request { id, ask }, &mut self.request).expect("a string takes text");
+        self.request.push('\n');
+        if self.outbox.len() + self.request.len() > self.limits.input_len {
+            return Err(self.busy());
+        }
+        self.next += 1;
+        self.outbox.extend(self.request.bytes());
+        Ok(id)
+    }
+
+    fn busy(&self) -> GameFailure {
+        GameFailure::Busy {
+            waiting: self.pending.len(),
+        }
+    }
+
+    /// Starts the game's stop, as MCP's stdio stops a server: its input closed, then, after
+    /// `limits.patience`, the OS's end (02-engine-core.md, A game stops as its console's input
+    /// ends); `end` hears how it ended.
+    fn stop(&mut self, end: Option<oneshot::Sender<GameEnd>>) {
+        let kill_at = Instant::now() + self.limits.patience;
+        let stop = self.stop.get_or_insert_with(|| PendingStop {
+            kill_at,
+            killed: false,
+            ends: Vec::new(),
+        });
+        stop.ends.extend(end);
+        self.close_input();
+    }
+
+    fn close_input(&mut self) {
+        self.input = None;
+        self.outbox.clear();
+    }
+
+    /// The last errors of the game's log, or with none the last lines of its standard error.
+    fn last_errors(&self) -> String {
+        let errors = self.events.last_errors();
+        if errors.is_empty() {
+            self.stderr_tail.text()
+        } else {
+            errors
+        }
+    }
+}
+
+/// Writes what it can of `bytes` to `input` and gives its count, cancel safe as one write is; no
+/// answer with no input or nothing to write.
+async fn write_some(input: &mut Option<ChildStdin>, bytes: &[u8]) -> io::Result<usize> {
+    match input {
+        Some(input) if !bytes.is_empty() => input.write(bytes).await,
+        _ => future::pending().await,
+    }
+}
+
+/// Waits until `wake`, and without end for none.
+async fn sleep_until(wake: Option<Instant>) {
+    match wake {
+        Some(wake) => time::sleep_until(wake).await,
+        None => future::pending().await,
     }
 }

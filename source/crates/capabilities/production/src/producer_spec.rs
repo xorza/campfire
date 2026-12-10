@@ -1,5 +1,7 @@
 use std::num::NonZeroU8;
 
+use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
 use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
 use campfire_sim::Capability;
 use campfire_values::UnitType;
@@ -58,5 +60,12 @@ impl ProducerSpec {
             book.set(unit.unit_type, spec);
         }
         Ok(book.build())
+    }
+
+    /// The production of the type of the unit of `entity` in `world`; none for a type that
+    /// produces nothing, or an entity of no type.
+    pub(crate) fn of_unit(world: &World, entity: Entity) -> Option<&Self> {
+        let unit_type = *world.get::<UnitType>(entity)?;
+        world.resource::<ById<UnitType, Self>>().get(unit_type)
     }
 }

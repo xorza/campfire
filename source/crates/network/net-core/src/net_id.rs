@@ -24,15 +24,15 @@ impl NetId {
 
 impl ToBytes for NetId {
     fn bytes_len(&self) -> usize {
-        VarInt::new(u64::from(self.0)).encoded_len()
+        VarInt::from(self.0).encoded_len()
     }
 
     fn to_bytes(&self, buffer: &mut impl WriteInteger) {
-        buffer.write_varint(u64::from(self.0));
+        buffer.write_varint(VarInt::from(self.0));
     }
 
     fn from_bytes(buffer: &mut Reader) -> Result<Self, SerializationError> {
-        u16::try_from(buffer.read_varint()?)
+        u16::try_from(buffer.read_varint()?.get())
             .map(Self)
             .map_err(|_| SerializationError::InvalidValue)
     }

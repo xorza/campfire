@@ -1,4 +1,4 @@
-use campfire_math::{Direction, Num, Vec3};
+use campfire_math::{Direction, Distance, Num, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::body_box::BodyBox;
@@ -25,9 +25,11 @@ impl Shape {
 
     /// It grown by `by` at each side: a circle's radius, or a box as `BodyBox::grown` grows it;
     /// `None` past `MAX_BOUND`.
-    pub fn grown(&self, by: Num) -> Option<Self> {
+    pub fn grown(&self, by: Distance) -> Option<Self> {
         match self {
-            Self::Circle(radius) => Radius::new(radius.get().checked_add(by)?).map(Self::Circle),
+            Self::Circle(radius) => {
+                Radius::new(radius.get().checked_add(by.get())?).map(Self::Circle)
+            }
             Self::Box(body) => body.grown(by).map(Self::Box),
         }
     }

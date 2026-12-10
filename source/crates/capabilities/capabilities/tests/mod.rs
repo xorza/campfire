@@ -25,6 +25,14 @@ mod stats;
 mod units;
 mod vision;
 
+/// A meter in raw units, as a test writes a place by its bits.
+const ONE: i64 = 1 << 24;
+
+/// The declared name `text`.
+fn name(text: &str) -> DeclaredName {
+    DeclaredName::new(text).unwrap()
+}
+
 /// The value of the param `name`.
 fn param(name: &str) -> Number {
     Number::Param(ParamRef {

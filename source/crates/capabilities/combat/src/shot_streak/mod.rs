@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::attack_data::AttackData;
 use crate::streak_shots::{FiredShot, StreakShot, StreakShots};
-use crate::weapon::{Streak, Weapon};
+use crate::weapon::{StageIndex, Streak, Weapon};
 
 /// A unit's shots in a row of its streak weapons, none before its first and after it stops
 /// (04-capabilities/combat.md, A shot streak gives a stage's modifier): the weapon of its last
@@ -49,7 +49,7 @@ struct Shots {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum Heat {
     Cold,
-    Stage(u8),
+    Stage(StageIndex),
     Fallen,
 }
 
@@ -105,23 +105,15 @@ impl ShotStreak {
             }
             _ => 1,
         };
-        let last = streak.stages.len() - 1;
-        let rises = |at: usize| {
-            let stage = streak.stages.get(at);
-            stage.is_some_and(|stage| count > stage.shots)
-        };
+        let stages = &streak.stages;
+        let rises = |to: StageIndex| count > stages.get(to).shots;
         let stage = match before.map_or(Heat::Cold, |before| before.stage) {
             Heat::Stage(at) => {
-                let at = usize::from(at).min(last);
-                if count < streak.stages[at].shots {
-                    None
-                } else if rises(at + 1) {
-                    Some(Heat::stage(at + 1))
-                } else {
-                    Some(Heat::stage(at))
-                }
+                let at = stages.capped(at);
+                let risen = stages.next(at).filter(|&next| rises(next));
+                (count >= stages.get(at).shots).then_some(Heat::Stage(risen.unwrap_or(at)))
             }
-            _ if rises(0) => Some(Heat::Stage(0)),
+            _ if rises(stages.first()) => Some(Heat::Stage(stages.first())),
             Heat::Fallen => Some(Heat::cooled(streak)),
             Heat::Cold => Some(Heat::Cold),
         };
@@ -180,7 +172,7 @@ impl ShotStreak {
         let streak = weapons.get(shots.weapon)?.streak.as_ref()?;
         match shots.stage {
             Heat::Cold => None,
-            Heat::Stage(at) => Some(streak.stages[usize::from(at)].modifier),
+            Heat::Stage(at) => Some(streak.stages.get(at).modifier),
             Heat::Fallen => Some(streak.fall?.modifier),
         }
     }
@@ -279,11 +271,6 @@ impl ShotStreak {
 }
 
 impl Heat {
-    /// The stage at `at` among its weapon's stages, which fit `u8`.
-    fn stage(at: usize) -> Self {
-        Self::Stage(u8::try_from(at).expect("a streak's stages fit u8"))
-    }
-
     /// Where a streak of a weapon of `streak` stands as it cools down from a stage: fallen, when
     /// the weapon has a fall, else cold.
     const fn cooled(streak: &Streak) -> Self {
@@ -325,7 +312,7 @@ impl SimComponent for ShotStreak {
         streak.is_some_and(|streak| {
             let stage = match shots.stage {
                 Heat::Cold => true,
-                Heat::Stage(at) => usize::from(at) < streak.stages.len(),
+                Heat::Stage(at) => streak.stages.holds(at),
                 Heat::Fallen => streak.fall.is_some(),
             };
             stage && shots.target.is_some() == (shots.count > 0)

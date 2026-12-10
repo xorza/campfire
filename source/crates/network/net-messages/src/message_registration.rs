@@ -1,14 +1,18 @@
 use bevy_app::App;
-use bevy_ecs::component::Component;
+use bevy_ecs::component::{Component, RequiredComponentsError};
 use bevy_ecs::entity::MapEntities;
+use campfire_common::ErrorReport;
 use campfire_net_connection::Client;
 use campfire_net_connection::ClientOf;
 use campfire_net_connection::LinkSide;
 use campfire_net_core::LinkDirections;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use crate::message::Message;
-use crate::message_registry::{MessageRegistry, mapped_cx_deserialize, mapped_cx_serialize};
-use crate::message_sender::MessageSender;
+use crate::message_codec::ErasedCodec;
+use crate::message_receiver::MessageReceiver;
+use crate::message_registry::MessageRegistry;
 
 #[derive(Debug)]
 pub struct MessageRegistration<'a, M> {
@@ -17,39 +21,52 @@ pub struct MessageRegistration<'a, M> {
 }
 
 impl<M: Message> MessageRegistration<'_, M> {
-    /// Specify that the message contains entities which should be mapped from the remote world to
-    /// the local world upon deserialization
+    /// Says that the message names entities, which a client maps between the server's world and
+    /// its own as it writes and reads them.
     pub fn add_map_entities(&mut self) -> &mut Self
     where
-        M: Clone + MapEntities + 'static,
+        M: Serialize + DeserializeOwned + Clone + MapEntities,
     {
         let mut registry = self.app.world_mut().resource_mut::<MessageRegistry>();
-        registry.add_map_entities::<M>(mapped_cx_serialize, mapped_cx_deserialize);
+        registry.map_entities::<M>(ErasedCodec::mapped::<M>());
         self
     }
 
-    /// Adds the sender component on each side that sends this message.
-    ///
-    /// Receiver components are inserted lazily when a payload arrives.
+    /// Widens the directions the message travels in, and gives each link of a side that receives
+    /// it in `directions` its receiver, which comes with the link.
     pub fn add_direction(&mut self, directions: impl Into<LinkDirections>) -> &mut Self {
-        add_senders::<M, MessageSender<M>>(self.app, directions.into());
+        let directions = directions.into();
+        MessageRegistry::add_directions::<M>(self.app, directions);
+        receive_on::<MessageReceiver<M>>(self.app, directions);
         self
     }
 }
 
-/// Widens the directions `M` travels in, and gives each link of a side that sends it in
-/// `directions` its sender `S`. A receiver goes on lazily when a payload arrives.
-pub(crate) fn add_senders<M: 'static, S: Component + Default>(
-    app: &mut App,
-    directions: LinkDirections,
-) {
-    app.world_mut()
-        .resource_mut::<MessageRegistry>()
-        .add_direction::<M>(directions);
-    if directions.contains(Client::SENDS) {
-        app.try_register_required_components::<Client, S>().ok();
-    }
+/// Makes `R` a required component of each link of a side that receives what travels in
+/// `directions`: a client receives what its server's side sends, and a server's link what its
+/// client's sends.
+fn receive_on<R: Component + Default>(app: &mut App, directions: LinkDirections) {
     if directions.contains(ClientOf::SENDS) {
-        app.try_register_required_components::<ClientOf, S>().ok();
+        require::<Client, R>(app);
+    }
+    if directions.contains(Client::SENDS) {
+        require::<ClientOf, R>(app);
+    }
+}
+
+/// Makes `R` a required component of each link of the side `S`, which a direction declared
+/// twice leaves as it is.
+///
+/// # Panics
+///
+/// When a link of the side exists, as it would hold no `R` for what its peer sends.
+fn require<S: LinkSide, R: Component + Default>(app: &mut App) {
+    match app.try_register_required_components::<S, R>() {
+        Ok(()) | Err(RequiredComponentsError::DuplicateRegistration(..)) => {}
+        Err(error) => panic!(
+            "{} declares its direction before a link of its side exists: {}",
+            core::any::type_name::<R>(),
+            ErrorReport::of(&error)
+        ),
     }
 }

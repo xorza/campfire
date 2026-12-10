@@ -44,7 +44,7 @@ impl KindSection for TrainData {
                 PipelineField::CooldownMs,
                 PipelineField::Cost,
                 PipelineField::WindupMs,
-                PipelineField::PassiveModifier,
+                PipelineField::Passive,
             ],
         )
     }

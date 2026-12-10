@@ -5,7 +5,7 @@ How Zero Hour stores and draws its roads, read on 26 October 2026: the game's co
 ## In a map
 
 - **A road is a pair of map objects.** An object flagged `FLAG_ROAD_POINT1` (`0x02`) starts a segment, and the object after it in the list, flagged `FLAG_ROAD_POINT2` (`0x04`), ends it; the start's template names its road type. An end's other flags: `FLAG_ROAD_CORNER_ANGLED` (`0x08`) makes the corner there a miter, not a curve; `FLAG_ROAD_CORNER_TIGHT` (`0x40`), read on the start alone, makes a curve's radius 0.5 road widths, not 1.5; `FLAG_ROAD_JOIN` (`0x80`) asks for an alpha join to a road of another type there. Bridges are their own flags, `0x10` and `0x20` (`W3DRoadBuffer::addMapObjects`).
-- **The import skips them.** `map_import` passes over each object of a road's or a bridge's flags, and records no loss of them (`apps/import/src/zero_hour/map_import/mod.rs`).
+- **The import skips them.** `map_import` passes over each object of a road's or a bridge's flags, and records no loss of them (`apps/import/src/zero_hour/map/map_import/mod.rs`).
 
 ## In the install
 

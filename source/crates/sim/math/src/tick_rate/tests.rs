@@ -108,3 +108,9 @@ fn a_conversion_saturates() {
         Num::MAX
     );
 }
+
+#[test]
+#[should_panic(expected = "a duration of -1 ticks")]
+fn a_duration_of_negative_ticks_is_refused_in_every_build() {
+    let _ = rate(30).duration_of(Num::int(-1));
+}

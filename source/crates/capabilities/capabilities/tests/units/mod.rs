@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::panic::{self, AssertUnwindSafe};
+use std::sync::Arc;
 
 use bevy_ecs::bundle::{Bundle, NoBundleEffect};
 use bevy_ecs::change_detection::{CHECK_TICK_THRESHOLD, DetectChangesMut};
@@ -8,15 +9,16 @@ use campfire_actions::{ActionSlots, AttackTarget, ProgressDues};
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
 use campfire_combat::internals::Armed;
-use campfire_combat::{Combat, CombatRefusal, RecentAttackers};
-use campfire_common::{ErrorReport, PlayerSlot, Tick};
+use campfire_combat::{Combat, CombatBook, CombatRefusal, RecentAttack, RecentAttackers};
+use campfire_common::{ErrorReport, PlayerSlot, Tick, Ticks};
 use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
 use campfire_deliveries::Deliveries;
 use campfire_geometry::{BodyBox, Bounds, Metric};
 use campfire_math::{Num, Vec3};
-use campfire_names::{Filter, MatchNames};
+use campfire_names::{Filter, MatchNames, Teams};
 use campfire_navigation::OnPath;
+use campfire_script::internals::ScriptsWorldInternals;
 use campfire_script::{
     ApiError, CapabilityRefusal, FailureKind, NumError, ScriptList, ScriptValue, Unit, View,
 };
@@ -29,8 +31,8 @@ use campfire_stats::{Level, StatRule, Stats, StatsRefusal};
 use campfire_units::internals::Spawn;
 use campfire_units::*;
 use campfire_values::{
-    Block, Named, PackageIndex, Param, PathId, Scalar, Stat, Tag, Team, TeamSet, TypeScope,
-    UnitTags, UnitType,
+    Allegiance, Block, Named, Names, PackageIndex, Param, PathId, Scalar, Stat, Tag, TagSet, Team,
+    TeamSet, TypeScope, UnitTags, UnitType,
 };
 
 use crate::arm;
@@ -453,6 +455,48 @@ fn a_read_fills_again_the_rows_whose_parts_changed_came_or_went() {
 }
 
 #[test]
+fn a_load_in_place_drops_the_rows_of_units_the_save_lacks() {
+    // Each read here is one of a build with no debug assertions, whose reader is the one a
+    // server runs: `b` comes into the view in the last read before the load, the save lacks it,
+    // and the read after the load visits the rows the view holds, so its row goes.
+    let mut game = units_match();
+    let ids = |game: &Match| -> Vec<StableId> {
+        let view = game.non_send::<View>();
+        view.rows().units().iter().map(|row| row.id).collect()
+    };
+    let a = melee(&mut game, (0, 0, 0), Team::new(0), ());
+    ViewReader::read_plain(&mut game);
+    let mut snapshot = Vec::new();
+    game.snapshot(&mut snapshot);
+    let b = melee(&mut game, (3, 0, 4), Team::new(1), ());
+    ViewReader::read_plain(&mut game);
+    assert_eq!(ids(&game), [a, b]);
+    Release::clear(&mut game);
+    game.restore(&snapshot).unwrap();
+    ViewReader::read_plain(&mut game);
+    assert_eq!(ids(&game), [a]);
+    assert!(game.non_send::<View>().row(b).is_none());
+    // A read with its check agrees, and leaves the reader as the plain one does.
+    game.read_view();
+    assert_eq!(ids(&game), [a]);
+
+    // A unit that despawns is recorded once, whatever count of its parts the sources read, and
+    // two in the order they went; the next read drops their rows.
+    let c = melee(&mut game, (1, 0, 1), Team::new(1), ());
+    ViewReader::read_plain(&mut game);
+    assert_eq!(ids(&game), [a, c]);
+    assert_eq!(ViewReader::pending_removals(&game), []);
+    for unit in [c, a] {
+        let entity = game.unit_entity(unit);
+        game.despawn(entity);
+    }
+    assert_eq!(ViewReader::pending_removals(&game), [c, a]);
+    ViewReader::read_plain(&mut game);
+    assert_eq!(ids(&game), []);
+    assert_eq!(ViewReader::pending_removals(&game), []);
+}
+
+#[test]
 fn a_handle_reads_its_units_fields_as_the_view_read_them() {
     let mut game = units_match();
     let window = ("help_window_ms", Scalar::Int(2000));
@@ -483,7 +527,14 @@ fn a_handle_reads_its_units_fields_as_the_view_read_them() {
     let mut attackers = RecentAttackers::default();
     // A strike later than the view's tick, as a rollback can leave, is not recent either.
     for (source, tick) in [(near, 39), (recent, 40), (fallen, 100), (bare, 101)] {
-        attackers.record(source, Tick::new(tick), index);
+        attackers.record(
+            RecentAttack {
+                source,
+                tick: Tick::new(tick),
+            },
+            index,
+            None,
+        );
     }
     *game.get_mut::<RecentAttackers>(entity).unwrap() = attackers;
 
@@ -558,6 +609,19 @@ fn a_handle_reads_its_units_fields_as_the_view_read_them() {
         let error = read(&mut game, expression).unwrap_err();
         assert_eq!(error.kind(), FailureKind::Api(refusal), "{expression}");
     }
+    // A mode that remembers a strike 62 ticks answers that window, 2034 ms, and refuses one a
+    // tick longer, 2067 ms, 62.01 ticks up to 63, as it holds no strike that old.
+    CombatBook::amend(&mut game, |_, book| {
+        book.set_attackers_kept(Some(Ticks::new(62)));
+    });
+    let attackers = value(&mut game, "of.recent_attackers(2034)");
+    assert_eq!(Unit::ids(attackers), [near, recent]);
+    let error = read(&mut game, "of.recent_attackers(2067)").unwrap_err();
+    assert_eq!(
+        error.kind(),
+        FailureKind::Api(CombatRefusal::WindowPastKept.refused()),
+        "{error:?}"
+    );
     let error = Units::probe(&mut game, "fn probe(ctx, of) { of.attack_range }", bare).unwrap_err();
     assert_eq!(
         error.kind(),
@@ -717,7 +781,8 @@ fn an_entity_is_of_the_one_kind_its_marker_names() {
     game.insert_resource(Restoring);
     game.entity_mut(restored).insert(DeliveryEntity);
     game.remove_resource::<Restoring>();
-    assert!(BodyUnit.check(&game, entity) && !BodyUnit.check(&game, restored));
+    assert!(BodyUnit.check(&game, entity));
+    assert!(!BodyUnit.check(&game, restored));
     // Outside a restore, a second kind is a logic error.
     let second = panic::catch_unwind(AssertUnwindSafe(|| {
         game.entity_mut(entity).insert(DeliveryEntity);
@@ -741,6 +806,15 @@ fn a_unit_holds_its_types_tags_on_every_path_in_a_match_without_stats() {
     let spawned = Spawn::of(creep, (0, 0, 0)).place(&mut game);
     let own = game.resource::<TagBook>().own(creep);
     assert_eq!(own.iter().count(), 1);
+    // Its type's own tags say whether a unit is an avatar, and a type the book was not given
+    // has none.
+    let unloaded = UnitType::new(2);
+    let book = game.resource::<TagBook>();
+    assert_eq!(
+        [hero, creep, unloaded].map(|unit_type| book.is_avatar(unit_type)),
+        [true, false, false]
+    );
+    assert_eq!(book.own(unloaded), TagSet::NONE);
     let tags = |game: &Match, id| {
         game.get::<UnitTags>(game.unit_entity(id))
             .map(|tags| tags.tags)
@@ -762,7 +836,12 @@ fn a_unit_holds_its_types_tags_on_every_path_in_a_match_without_stats() {
         game.get::<UnitTags>(received).map(|tags| tags.tags),
         Some(own)
     );
-    // A unit of a type tagged `avatar` is marked an avatar exactly while its type is one.
+    // A unit of a type tagged `avatar` is marked an avatar exactly while its type is one, from
+    // its spawn on.
+    let spawned_hero = Spawn::of(hero, (0, 0, 0)).place(&mut game);
+    let avatars =
+        [spawned_hero, spawned].map(|id| game.entity(game.unit_entity(id)).contains::<Avatar>());
+    assert_eq!(avatars, [true, false]);
     assert!(!game.entity(received).contains::<Avatar>());
     game.entity_mut(received).insert(hero);
     assert!(game.entity(received).contains::<Avatar>());
@@ -772,7 +851,7 @@ fn a_unit_holds_its_types_tags_on_every_path_in_a_match_without_stats() {
 
 #[test]
 fn a_unit_of_a_type_of_variations_takes_its_draws_body_and_a_restore_keeps_it() {
-    // A type of three variations, circles of 1, 2 and 3 m, its type's body the largest: each of
+    // A type of three variations, circles of 1, 2 and 3 m, its type's body their bound: each of
     // 24 spawns draws one variation on the stream of its own stable id and takes its body, and a
     // restore keeps each; a type of no variations takes its own body and no `Variation`.
     let start = || {
@@ -782,12 +861,57 @@ fn a_unit_of_a_type_of_variations_takes_its_draws_body_and_a_restore_keeps_it() 
         let plain = Units::load_type(&mut game, TypeScope::Mode, "plain", &core);
         let circle = |radius| BodyShape::circle(Num::int(radius)).unwrap();
         let forms = [1, 2, 3].map(|radius| BodyForm::new(circle(radius), Layer::FIRST));
-        Units::give_type(&mut game, varied, Variations::from(forms));
-        Units::give_type(&mut game, varied, forms[2]);
+        let variations = Variations::new(forms).unwrap();
+        Units::give_type(&mut game, varied, variations.bound());
+        Units::give_type(&mut game, varied, variations);
         Units::give_type(&mut game, plain, forms[0]);
         (game, varied, plain, forms)
     };
     let (mut game, varied, plain, forms) = start();
+
+    // The bound is the least body that holds each variation: of circles the widest, else a box of
+    // the greatest width and the greatest depth, a circle counted as the square of its diameter,
+    // at the tallest height; and no variations, more than 256, layers apart and a bound no box
+    // takes are refused (04-capabilities/00-overview.md, The type's body bounds its variations).
+    let circle = |radius| BodyShape::circle(Num::int(radius)).unwrap();
+    let boxed = |width, depth| BodyShape::box_sized([Num::int(width), Num::int(depth)]).unwrap();
+    let bound = |shapes: &[BodyShape]| {
+        Variations::new(
+            shapes
+                .iter()
+                .map(|&shape| BodyForm::new(shape, Layer::FIRST)),
+        )
+        .map(|variations| variations.bound().shape())
+    };
+    assert_eq!(bound(&[circle(1), circle(3), circle(2)]), Ok(circle(3)));
+    assert_eq!(bound(&[boxed(20, 2), boxed(12, 12)]), Ok(boxed(20, 12)));
+    assert_eq!(bound(&[boxed(6, 6), circle(4)]), Ok(boxed(8, 8)));
+    assert_eq!(bound(&[circle(4), boxed(6, 6)]), Ok(boxed(8, 8)));
+    assert_eq!(bound(&[circle(2), boxed(6, 3)]), Ok(boxed(6, 4)));
+    let raised = |shape: BodyShape, height| shape.raised(Num::int(height)).unwrap();
+    assert_eq!(
+        bound(&[raised(circle(2), 1), raised(circle(1), 3)]),
+        Ok(raised(circle(2), 3))
+    );
+    assert_eq!(bound(&[boxed(20, 2)]), Ok(boxed(20, 2)));
+    // A circle of 2,048 m is a square of 4,096 m, whose diagonal is past the 4,094 m a box takes.
+    assert_eq!(
+        bound(&[circle(2048), boxed(1, 1)]),
+        Err(UnitTypeError::VariationBound)
+    );
+    assert_eq!(bound(&[circle(2048), circle(1)]), Ok(circle(2048)));
+    assert_eq!(bound(&[]), Err(UnitTypeError::VariationCount(0)));
+    assert_eq!(bound(&[circle(1); 256]), Ok(circle(1)));
+    assert_eq!(
+        bound(&[circle(1); 257]),
+        Err(UnitTypeError::VariationCount(257))
+    );
+    let apart = [Layer::FIRST, Layer::new(1)].map(|layer| BodyForm::new(circle(1), layer));
+    assert_eq!(
+        Variations::new(apart).map(|variations| variations.len()),
+        Err(UnitTypeError::VariationLayers)
+    );
+
     let units: Vec<StableId> = (0..24)
         .map(|at| Spawn::of(varied, (at, 0, 0)).place(&mut game))
         .collect();
@@ -839,6 +963,48 @@ fn a_unit_of_a_type_of_variations_takes_its_draws_body_and_a_restore_keeps_it() 
 }
 
 #[test]
+fn a_spawn_refuses_a_side_the_match_has_not() {
+    // Two teams of a player slot each: player 0 plays for the first, player 1 for the second.
+    let mut game = units_match();
+    let mut names = Names::default();
+    for name in ["north", "south"] {
+        names.add(name);
+    }
+    let teams = Teams::new(names, [1, 1], 2).unwrap();
+    game.resource_mut::<MatchNames>().set_teams(Arc::new(teams));
+    let spawn = |game: &mut Match, team, owner: Option<u32>| {
+        let spawn = Spawn::named(game, "unit", (0, 0, 0)).team(Team::new(team));
+        let spawn = match owner {
+            Some(slot) => spawn.owner(PlayerSlot::new(slot)),
+            None => spawn,
+        };
+        spawn.place(game)
+    };
+    // A unit spawns for a team of the match, owned by none or by a player of that team.
+    for (team, owner) in [(0, Some(0)), (1, Some(1)), (0, None), (1, None)] {
+        let unit = spawn(&mut game, team, owner);
+        let side = Allegiance {
+            team: Team::new(team),
+            owner: owner.map(PlayerSlot::new),
+        };
+        assert_eq!(game.allegiance_of(unit), Some(side));
+    }
+    // An owner who plays for the other team, or for none, and a team past the match's two are
+    // each refused in every build, where the next restore alone would refuse the unit.
+    let refused = |game: &mut Match, team, owner| {
+        let spawned = panic::catch_unwind(AssertUnwindSafe(|| spawn(game, team, owner)));
+        *spawned.unwrap_err().downcast_ref::<&str>().unwrap()
+    };
+    let off_team = "a unit's owner plays for its team";
+    assert_eq!(refused(&mut game, 1, Some(0)), off_team);
+    assert_eq!(refused(&mut game, 0, Some(1)), off_team);
+    assert_eq!(refused(&mut game, 0, Some(2)), off_team);
+    let no_team = "a unit's team is one of the match's";
+    assert_eq!(refused(&mut game, 2, None), no_team);
+    assert_eq!(refused(&mut game, 2, Some(0)), no_team);
+}
+
+#[test]
 fn a_spawn_gives_its_declared_parts_in_one_move() {
     // A melee unit spawns with its core and the parts combat, stats and actions declare for it,
     // `Life`, `Level` and `ActionSlots` among them: written at once after its kind, they reach
@@ -872,9 +1038,15 @@ mod unit_types;
 #[test]
 fn a_timed_life_ends_with_the_tick_before_its_end_also_after_a_restore() {
     // A life that ends at time 3 despawns as tick 2 ends: it lives through ticks 0, 1 and 2. The
-    // index of the lives that end gives the unit due at tick 2 alone.
-    let lived = |restore: bool| {
-        let mut game = units_match();
+    // index of the lives that end gives the unit due at tick 2 alone. A match of the rules alone,
+    // which runs no script, ends it as a server's does, as it computes the state.
+    let rules = || {
+        let mut game = Match::builder(&[]).role(Role::Rules).build();
+        Units::load_type(&mut game, TypeScope::Mode, "unit", &UnitTypeCore::default());
+        game
+    };
+    let lived = |restore: bool, of: &dyn Fn() -> Match| {
+        let mut game = of();
         let id = Spawn::named(&game, "unit", (0, 0, 0))
             .parts(Lifespan::until(Tick::new(3)))
             .place(&mut game);
@@ -883,7 +1055,7 @@ fn a_timed_life_ends_with_the_tick_before_its_end_also_after_a_restore() {
             // A restore's write of the unit pushes it as a spawn's does.
             let mut snapshot = Vec::new();
             game.snapshot(&mut snapshot);
-            let mut fresh = units_match();
+            let mut fresh = of();
             Release::clear(&mut fresh);
             fresh.restore(&snapshot).unwrap();
             game = fresh;
@@ -896,8 +1068,11 @@ fn a_timed_life_ends_with_the_tick_before_its_end_also_after_a_restore() {
         alive
     };
     // Before ticks 1, 2, 3 and 4: alive, alive, gone, gone.
-    assert_eq!(lived(false), [true, true, false, false]);
-    assert_eq!(lived(true), [true, true, false, false]);
+    let matches: [&dyn Fn() -> Match; 2] = [&units_match, &rules];
+    for of in matches {
+        assert_eq!(lived(false, of), [true, true, false, false]);
+        assert_eq!(lived(true, of), [true, true, false, false]);
+    }
     // A dead unit's life waits, as its death owns it: dead past its end it stays, and once it
     // lives again, before tick 3, its life ends as that tick ends.
     let mut game = units_match();

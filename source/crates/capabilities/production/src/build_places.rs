@@ -10,15 +10,17 @@ use campfire_vision::TeamSight;
 
 use crate::build_book::BuildBook;
 use crate::placement::Placement;
+use crate::search_order::SearchOrder;
 use crate::site::Site;
 
-/// What a search for a build's place reads: the builds, of a match with production, the builders,
-/// and the placement a build order tests, by `S` (04-capabilities/control.md, A bot finds a
+/// What a search for a build's place reads: the builds and the order of a search's points, of a
+/// match with production, the builders, and the placement a build order tests, by `S` (04-capabilities/control.md, A bot finds a
 /// building's place as the build tests it).
 #[derive(SystemParam, Debug)]
 pub struct BuildPlaces<'w, 's, S: TeamSight> {
     index: Res<'w, EntityIndex>,
     builds: Option<Res<'w, BuildBook>>,
+    order: Option<Res<'w, SearchOrder>>,
     builders: Query<
         'w,
         's,
@@ -66,12 +68,13 @@ impl<S: TeamSight> BuildPlaces<'_, '_, S> {
         } = search;
         let (from, &team, slots, _) = self.builders.get(self.index.get(builder)?).ok()?;
         let spec = self.builds.as_deref()?.of(slots.slot(slot)?.action?)?;
+        let order = self.order.as_deref()?.get();
         let body = spec.form.at(angle);
         let grid = GridSearch {
             position: Vec3::new(near.x, from.get().y, near.z),
             reach,
         };
-        let found = grid.nearest(|at| self.placement.passes(team, at, body, spec));
+        let found = grid.nearest(order, |at| self.placement.passes(team, at, body, spec));
         found.map(GroundPoint::under)
     }
 

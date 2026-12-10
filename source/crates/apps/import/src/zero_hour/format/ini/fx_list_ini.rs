@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use campfire_client_files::Spread;
 
 use crate::zero_hour::format::ini::error::IniError;
-use crate::zero_hour::format::ini::ini_text::{IniLine, IniText};
+use crate::zero_hour::format::ini::ini_text::{IniBlock, IniLine, IniList, IniText};
 
 /// The effect lists of Zero Hour's `FXList.ini` files, as `FXListStore` reads them: a name read
 /// again replaces the list read before, as `parseFXListDefinition` clears it.
@@ -51,62 +51,17 @@ pub(crate) struct ParticleNugget {
     pub(crate) callers_radius: bool,
 }
 
-/// A nugget being read: a particle system's, a sound's and the name it reads, or one of another
-/// kind, which skips its fields.
-#[derive(Debug)]
-enum Open {
-    Particles(ParticleNugget),
-    Sound(String),
-    Other(NuggetKind),
-}
-
 impl FxListIni {
     /// Reads one INI file of `FXList` blocks, each of nuggets, each a block of its own up to its
     /// `End`.
     pub(crate) fn read(&mut self, bytes: &[u8]) -> Result<(), IniError> {
         let text = IniText::of(bytes);
-        let mut list: Option<(String, Vec<FxNugget>)> = None;
-        let mut nugget: Option<Open> = None;
-        for line in text.lines().iter() {
-            let word = line.word();
-            let Some((_, nuggets)) = &mut list else {
-                let number = line.number;
-                match word {
-                    "fxlist" => {
-                        let name = line
-                            .tokens
-                            .get(1)
-                            .ok_or(IniError::NoName { line: number })?;
-                        list = Some(((*name).to_owned(), Vec::new()));
-                    }
-                    "end" => return Err(IniError::StrayEnd { line: number }),
-                    _ => return Err(IniError::NotBlock { line: number }),
-                }
-                continue;
-            };
-            if word == "end" {
-                match nugget.take() {
-                    Some(Open::Particles(particles)) => {
-                        nuggets.push(FxNugget::ParticleSystem(particles));
-                    }
-                    Some(Open::Sound(name)) => nuggets.push(FxNugget::Sound(name)),
-                    Some(Open::Other(kind)) => nuggets.push(FxNugget::Other(kind)),
-                    None => {
-                        let (name, nuggets) = list.take().expect("a list is open");
-                        self.lists.insert(name, nuggets);
-                    }
-                }
-                continue;
-            }
-            match &mut nugget {
-                None => nugget = Some(Self::open(word, &line)?),
-                Some(Open::Particles(particles)) => particles.set(&line)?,
-                Some(Open::Sound(name)) if word == "name" => line.value()?.clone_into(name),
-                Some(Open::Sound(_) | Open::Other(_)) => {}
-            }
-        }
-        if list.is_some() {
-            return Err(IniError::Unclosed);
+        let lines = text.lines();
+        for list in lines.lists("fxlist", |_| false) {
+            let IniList { name, nuggets } = list?;
+            let nuggets = nuggets.iter().map(FxNugget::of);
+            self.lists
+                .insert(name.to_owned(), nuggets.collect::<Result<_, _>>()?);
         }
         Ok(())
     }
@@ -115,20 +70,40 @@ impl FxListIni {
     pub(crate) const fn lists(&self) -> &BTreeMap<String, Vec<FxNugget>> {
         &self.lists
     }
+}
 
-    /// The nugget a line of `word` in a list opens.
-    fn open(word: &str, line: &IniLine<'_>) -> Result<Open, IniError> {
-        Ok(match word {
-            "particlesystem" => Open::Particles(ParticleNugget::new()),
-            "sound" => Open::Sound(String::new()),
-            "rayeffect" => Open::Other(NuggetKind::RayEffect),
-            "tracer" => Open::Other(NuggetKind::Tracer),
-            "lightpulse" => Open::Other(NuggetKind::LightPulse),
-            "viewshake" => Open::Other(NuggetKind::ViewShake),
-            "terrainscorch" => Open::Other(NuggetKind::TerrainScorch),
-            "fxlistatbonepos" => Open::Other(NuggetKind::FxListAtBonePos),
-            _ => return Err(IniError::NotBlock { line: line.number }),
-        })
+impl FxNugget {
+    /// The nugget of `block`, by its head word: a particle system's, each of its fields set; a
+    /// sound's, of its `Name`; or one of another kind, whose fields the import skips. A head of
+    /// no kind of nugget is an error.
+    fn of(block: &IniBlock<'_>) -> Result<Self, IniError> {
+        let other = match block.head.word() {
+            "particlesystem" => {
+                let mut particles = ParticleNugget::new();
+                for line in &block.fields {
+                    particles.set(line)?;
+                }
+                return Ok(Self::ParticleSystem(particles));
+            }
+            "sound" => {
+                let mut name = String::new();
+                for line in block.fields.iter().filter(|line| line.word() == "name") {
+                    line.value()?.clone_into(&mut name);
+                }
+                return Ok(Self::Sound(name));
+            }
+            "rayeffect" => NuggetKind::RayEffect,
+            "tracer" => NuggetKind::Tracer,
+            "lightpulse" => NuggetKind::LightPulse,
+            "viewshake" => NuggetKind::ViewShake,
+            "terrainscorch" => NuggetKind::TerrainScorch,
+            "fxlistatbonepos" => NuggetKind::FxListAtBonePos,
+            _ => {
+                let line = block.head.number;
+                return Err(IniError::NotBlock { line });
+            }
+        };
+        Ok(Self::Other(other))
     }
 }
 

@@ -46,6 +46,13 @@ fn on_resolve(ctx, caster, target) {
     Abilities::load_stats(&mut game);
     let clamped = Abilities::load(&mut game, "leap", &leap(true), script);
     let plain = Abilities::load(&mut game, "hop", &leap(false), script);
+    // Pin strikes within no distance of the point it resolves at.
+    let pin = Abilities::load(
+        &mut game,
+        "pin",
+        &leap(true),
+        &script.replace("num(1) / 2", "num(0)"),
+    );
     let point = |x, z| ActionTarget::Point(Vec3::from((x, 0, z)));
     let enemy = |game: &mut Match, x, z| {
         Spawn::named(game, "combatant", (x, 0, z))
@@ -103,6 +110,27 @@ fn on_resolve(ctx, caster, target) {
         .place(&mut game);
     Abilities::cast(&mut game, caster, point(9, 12));
     assert_eq!(Stats::health(&game, struck), 490);
+    // Either shape's farthest step is searched for, and is the exact one where the line allows
+    // it: a circle of radius 1 m and a box of 2 by 2 m at the origin reach 4 m from their edge at
+    // x = 1, so an aim at (30, 0) lands at exactly (5, 0), where Pin strikes the enemy, and not
+    // the one a bit of a number past it.
+    let bodies = [
+        Body::new(Num::ONE).unwrap(),
+        Body::of_box(BodyBox::new([Num::int(2), Num::int(2)], Num::ZERO).unwrap()),
+    ];
+    for body in bodies {
+        let caster = Abilities::caster(&mut game, pin, 1);
+        game.insert_parts(caster, body);
+        let past = Vec3::from((Num::int(5) + Num::from_bits(1), 0, 0));
+        let [struck, missed] = [Vec3::from((5, 0, 0)), past].map(|at| {
+            Spawn::named(&game, "combatant", at)
+                .team(Team::new(1))
+                .place(&mut game)
+        });
+        Abilities::cast(&mut game, caster, point(30, 0));
+        assert_eq!(Stats::health(&game, struck), 490);
+        assert_eq!(Stats::health(&game, missed), 500);
+    }
     assert_eq!(Abilities::failed_calls(&mut game), []);
 }
 

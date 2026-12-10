@@ -97,6 +97,26 @@ impl StateAnimation {
         &self.clips
     }
 
+    /// Adds to `files` the file of each of its clips.
+    pub(crate) fn model_files<'a>(&'a self, files: &mut Vec<&'a PackagePath>) {
+        let Self {
+            clips,
+            idle: _,
+            mode: _,
+            start: _,
+            maintain: _,
+            restart: _,
+            speed: _,
+        } = self;
+        files.extend(clips.iter().map(|clip| {
+            let StateClip {
+                animation,
+                stride: _,
+            } = clip;
+            animation
+        }));
+    }
+
     pub const fn idle(&self) -> bool {
         self.idle
     }

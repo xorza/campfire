@@ -67,7 +67,7 @@ script = "scripts/snow_owl.rhai"
 targeting = "point"
 range = ["25", "32.5", "40", "47.5", "55"]
 cooldown_ms = 60000
-passive_modifier = "snow_owl_bounty"
+passive = { modifier = "snow_owl_bounty" }
 delivery = { projectile = "snow_owl" }
 
 [actions.snow_owl.params]

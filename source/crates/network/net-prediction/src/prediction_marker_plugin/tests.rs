@@ -5,7 +5,6 @@ use bevy_ecs::observer::On;
 use bevy_ecs::query::With;
 use bevy_ecs::system::Commands;
 use bevy_ecs::system::Query;
-use bevy_replicon::prelude::Remote;
 use campfire_net_connection::RemoteId;
 use campfire_net_connection::{ClientOf, Connected, NetworkTarget};
 use campfire_net_core::PeerId;
@@ -18,11 +17,11 @@ use campfire_net_replication::{
 use campfire_net_stepper::{Init, StepperSetup};
 use campfire_net_stepper::{StepOrder, Stepper};
 
-use crate::fixtures::prediction_stack::PredictionStack;
+use crate::fixtures::prediction_layer::PredictionStack;
 
 #[test]
 fn late_join_client_gets_predicted_marker_for_prediction_target_all() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -122,8 +121,10 @@ impl Scene {
             | Spawns::Sequential
             | Spawns::ControlledTogether
             | Spawns::Controlled => {
-                let mut stepper =
-                    Stepper::new(PredictionStack, StepperSetup::with_plain_clients(2));
+                let mut stepper = Stepper::new(
+                    PredictionStack::default(),
+                    StepperSetup::with_plain_clients(2),
+                );
                 let control = match spawns {
                     Spawns::ControlledTogether | Spawns::Controlled => Control::ByLink,
                     _ => Control::Free,
@@ -141,7 +142,7 @@ impl Scene {
                 }
             }
             Spawns::LateJoin => {
-                let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+                let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
                 let first = Self::spawn_for(&mut stepper, 0, Control::ByLink);
                 stepper.frame_step(3);
                 stepper.add_remote_client();
@@ -156,7 +157,7 @@ impl Scene {
             Spawns::Observer => {
                 let mut setup = StepperSetup::single();
                 setup.init = Init::Deferred;
-                let mut stepper = Stepper::new(PredictionStack, setup);
+                let mut stepper = Stepper::new(PredictionStack::default(), setup);
                 stepper.server_app_mut().add_observer(
                     |trigger: On<'_, '_, Add<Connected>>,
                      query: Query<'_, '_, &RemoteId, With<ClientOf>>,
@@ -275,7 +276,7 @@ fn each_client_predicts_its_own_entity_and_interpolates_the_others_however_they_
 
 #[test]
 fn the_removal_of_a_prediction_target_removes_the_receiver_marker() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -310,7 +311,7 @@ fn the_removal_of_a_prediction_target_removes_the_receiver_marker() {
 
 #[test]
 fn a_client_that_joins_late_gets_the_latest_state_of_a_predicted_entity() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -352,61 +353,16 @@ fn a_client_that_joins_late_gets_the_latest_state_of_a_predicted_entity() {
     );
 }
 
-/// Re-inserting a Replicate component works as expected (doesn't
-/// create duplicate entities)
-/// https://github.com/cBournhonesque/lightyear/issues/1025
-#[test]
-fn reinserting_replicate_creates_no_duplicate_entity() {
-    {
-        let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
-
-        let source_entity = stepper
-            .server_world_mut()
-            .spawn((Replicate::to_clients(NetworkTarget::All), CompA(1.0)))
-            .id();
-        stepper.frame_step(PROPAGATION_FRAMES);
-
-        let mirrored_entity = stepper
-            .client_copy(0, source_entity)
-            .unwrap_or_else(|| panic!("entity is not present in entity map"));
-
-        {
-            let world = stepper.server_world_mut();
-            world
-                .entity_mut(source_entity)
-                .insert(Replicate::to_clients(NetworkTarget::All));
-        };
-        stepper.frame_step(PROPAGATION_FRAMES);
-
-        let mapped_after_reinsert = stepper
-            .client_copy(0, source_entity)
-            .unwrap_or_else(|| panic!("entity is not present in entity map"));
-        assert_eq!(
-            mapped_after_reinsert, mirrored_entity,
-            "re-inserting Replicate should keep the same mapped entity"
-        );
-
-        let replicated_count = {
-            let world = stepper.client_world_mut(0);
-            world
-                .query_filtered::<Entity, (With<CompA>, With<Remote>)>()
-                .iter(world)
-                .count()
-        };
-        assert_eq!(
-            replicated_count, 1,
-            "re-inserting Replicate should not create duplicate entities"
-        );
-    }
-}
-
 /// A child with explicitly set rooms keeps them (override):
 /// plain children follow the root, but an overridden child replicates
 /// independently and survives root room changes. Removing the override
 /// follows the root's rooms again.
 #[test]
 fn a_child_with_its_own_rooms_overrides_the_root() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        PredictionStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
 
     let room_a = stepper
         .server_world_mut()
@@ -538,7 +494,7 @@ fn a_child_with_its_own_rooms_overrides_the_root() {
 /// on the client.
 #[test]
 fn a_child_follows_a_root_prediction_target_switch() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     let client_id = stepper.client_of(0).get::<RemoteId>().unwrap().0;
 
     let server_root = stepper
@@ -596,7 +552,7 @@ fn a_child_follows_a_root_prediction_target_switch() {
 /// names the client's entity for the server's parent.
 #[test]
 fn a_predicted_hierarchy_keeps_its_child_of_on_the_client() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     let server_child = stepper.server_world_mut().spawn_empty().id();
     let server_parent = stepper

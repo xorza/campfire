@@ -1,3 +1,4 @@
+use campfire_mode::internals::ProbeRole;
 use campfire_script::{CapabilityRefusal, Ctx, RoleSet, ScriptList, ScriptValue};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_values::Named;
@@ -48,7 +49,7 @@ fn every_role_reads_the_match_and_all_but_the_ai_deal_damage_heal_and_restore() 
         let changes = if role == ScriptRole::Ai { "" } else { changes };
         let probe = format!("fn probe(ctx, unit) {{ {changes} {reads} }}");
         let before = gold(&game);
-        let read = Mode::probe_as(&mut game, &probe, role, actor, target).unwrap();
+        let read = Mode::probe_as(&mut game, &probe, probe_role(role), actor, target).unwrap();
         let after = at + i64::from(!changes.is_empty());
         assert_eq!(gold(&game), before + 5 * (after - at), "{role:?}");
         let read: ScriptList = read.cast();
@@ -106,7 +107,8 @@ fn every_role_reads_the_match_and_all_but_the_ai_deal_damage_heal_and_restore() 
     ];
     for (call, role) in refused {
         let source = format!("fn probe(ctx, unit) {{ {call} }}");
-        let failed = Mode::probe_as(&mut game, &source, role, actor, actor).unwrap_err();
+        let failed =
+            Mode::probe_as(&mut game, &source, probe_role(role), actor, actor).unwrap_err();
         assert_eq!(
             failed.kind(),
             FailureKind::Api(ApiError::NotForRole),
@@ -117,7 +119,7 @@ fn every_role_reads_the_match_and_all_but_the_ai_deal_damage_heal_and_restore() 
     // them.
     for role in RoleSet::SIM.iter().filter(|role| *role != ScriptRole::Ai) {
         let source = r#"fn probe(ctx, unit) { ctx.reveal(unit.position, 1, 100, "a") }"#;
-        let revealed = Mode::probe_as(&mut game, source, role, actor, actor);
+        let revealed = Mode::probe_as(&mut game, source, probe_role(role), actor, actor);
         assert!(revealed.is_ok(), "{role:?}: {revealed:?}");
     }
     // A call of a capability the match does not declare, `orders` or `areas`, is not bound,
@@ -128,7 +130,8 @@ fn every_role_reads_the_match_and_all_but_the_ai_deal_damage_heal_and_restore() 
     ];
     for (call, role) in unbound {
         let source = format!("fn probe(ctx, unit) {{ {call} }}");
-        let failed = Mode::probe_as(&mut game, &source, role, actor, actor).unwrap_err();
+        let failed =
+            Mode::probe_as(&mut game, &source, probe_role(role), actor, actor).unwrap_err();
         assert_eq!(
             failed.kind(),
             FailureKind::Runtime,
@@ -160,7 +163,7 @@ fn probe(ctx, unit) {
     // The counts of each filter, whether a regards the neutral team hostile and the neutral
     // team b, and the playing teams a may attack, b alone, as the neutral team does not play.
     let count = |game: &mut Match| -> (Vec<i64>, [bool; 2], Vec<String>) {
-        let read: ScriptList = Mode::probe_as(game, counts, ScriptRole::Mode, a, a)
+        let read: ScriptList = Mode::probe_as(game, counts, probe_role(ScriptRole::Mode), a, a)
             .unwrap()
             .cast();
         let counts = read[..3].iter().map(|count| count.as_int().unwrap());
@@ -178,7 +181,7 @@ fn probe(ctx, unit) {
     );
     // A unit's script, as a modifier's, turns the pair hostile; the grunt is a hostile then.
     let turn = r#"fn probe(ctx, unit) { ctx.set_relation("neutral", "a", Relation::Hostile) }"#;
-    let turned = Mode::probe_as(&mut game, turn, ScriptRole::Modifier, a, a).unwrap();
+    let turned = Mode::probe_as(&mut game, turn, probe_role(ScriptRole::Modifier), a, a).unwrap();
     assert!(turned.is_unit());
     assert_eq!(
         count(&mut game),
@@ -189,9 +192,10 @@ fn probe(ctx, unit) {
         [Relation::Hostile.to_string(), Relation::named("neutral") == Relation::Neutral,
          Relation::Hostile != Relation::Friendly, Relation::Hostile == Relation::Neutral]
     }"#;
-    let members: ScriptList = Mode::probe_as(&mut game, members, ScriptRole::Mode, a, a)
-        .unwrap()
-        .cast();
+    let members: ScriptList =
+        Mode::probe_as(&mut game, members, probe_role(ScriptRole::Mode), a, a)
+            .unwrap()
+            .cast();
     assert_eq!(members[0].clone().into_text().unwrap().as_str(), "hostile");
     let compared = members[1..].iter().map(|member| member.as_bool().unwrap());
     assert_eq!(compared.collect::<Vec<_>>(), [true, true, false]);
@@ -212,7 +216,8 @@ fn probe(ctx, unit) {
         ),
     ] {
         let source = format!("fn probe(ctx, unit) {{ {call} }}");
-        let failed = Mode::probe_as(&mut game, &source, ScriptRole::Mode, a, a).unwrap_err();
+        let failed =
+            Mode::probe_as(&mut game, &source, probe_role(ScriptRole::Mode), a, a).unwrap_err();
         assert_eq!(failed.kind(), FailureKind::Api(refused), "{call}: {failed}");
     }
 }
@@ -229,10 +234,10 @@ fn the_modes_damage_comes_from_the_source_it_names_else_from_none() {
         let deal = format!(
             r#"fn probe(ctx, unit) {{ for other in ctx.find(unit, unit.position, 100, "enemies") {{ {call} }} }}"#
         );
-        Mode::probe_as(game, &deal, ScriptRole::Mode, actor, actor).unwrap();
+        Mode::probe_as(game, &deal, probe_role(ScriptRole::Mode), actor, actor).unwrap();
         Mode::tick_inputs(game, &[]);
         let read = "fn probe(ctx, unit) { unit.recent_attackers(1000).len() }";
-        let read = Mode::probe_as(game, read, ScriptRole::Mode, actor, target).unwrap();
+        let read = Mode::probe_as(game, read, probe_role(ScriptRole::Mode), actor, target).unwrap();
         read.as_int().unwrap()
     };
     assert_eq!(attackers(&mut game, r#"ctx.damage(other, "true", 1)"#), 0);
@@ -275,9 +280,9 @@ fn a_bot_reads_only_the_units_its_team_sees_and_of_them_what_its_player_slots_cl
         [eye, near, far].map(|id| view.unit(id).is_some())
     };
     let empty = "fn probe(ctx, unit) {}";
-    Mode::probe_as(&mut game, empty, ScriptRole::Bot, eye, eye).unwrap();
+    Mode::probe_as(&mut game, empty, probe_role(ScriptRole::Bot), eye, eye).unwrap();
     assert_eq!(held(&game), [true, true, false]);
-    Mode::probe_as(&mut game, empty, ScriptRole::Mode, eye, eye).unwrap();
+    Mode::probe_as(&mut game, empty, probe_role(ScriptRole::Mode), eye, eye).unwrap();
     assert_eq!(held(&game), [true, true, true]);
 
     // Of its own eye the bot reads its every pool and what its team sees; of b's scout in sight,
@@ -287,7 +292,7 @@ fn a_bot_reads_only_the_units_its_team_sees_and_of_them_what_its_player_slots_cl
     let near_of = r#"ctx.find_visible(unit, unit.position, 10, "hostiles")[0]"#;
     let read = |game: &mut Match, call: &str, role| {
         let source = format!("fn probe(ctx, unit) {{ let other = {near_of}; {call} }}");
-        Mode::probe_as(game, &source, role, eye, eye)
+        Mode::probe_as(game, &source, probe_role(role), eye, eye)
     };
     let mana = read(&mut game, r#"unit.pool("mana")"#, ScriptRole::Bot).unwrap();
     assert_eq!(mana.cast::<Num>(), Num::int(100));
@@ -328,5 +333,17 @@ fn a_bot_reads_only_the_units_its_team_sees_and_of_them_what_its_player_slots_cl
         assert_eq!(failed.kind(), FailureKind::Api(refused), "{call}: {failed}");
         let read = read(&mut game, call, ScriptRole::Mode);
         assert!(read.is_ok(), "the mode reads {call}: {read:?}");
+    }
+}
+
+/// The probe of a call of `role`: an action's is a cast of the hooks mode's Strike, a modifier's
+/// a hook of its Blessing.
+const fn probe_role(role: ScriptRole) -> ProbeRole<'static> {
+    match role {
+        ScriptRole::Mode => ProbeRole::Mode,
+        ScriptRole::Ai => ProbeRole::Ai,
+        ScriptRole::Bot => ProbeRole::Bot,
+        ScriptRole::Action => ProbeRole::Action("strike"),
+        ScriptRole::Modifier => ProbeRole::Modifier("blessing"),
     }
 }

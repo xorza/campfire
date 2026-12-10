@@ -83,10 +83,6 @@ impl PacketBuilder {
         self.buffer_pool.recycle_packet(packet);
     }
 
-    pub(crate) fn recycle_packet_messages(&mut self, messages: Vec<PacketMessage>) {
-        self.buffer_pool.recycle_packet_messages(messages);
-    }
-
     /// Prepares the packet buffer pool for one transport send pass of packets of at most
     /// `max_payload` bytes.
     pub(crate) fn begin_send(&mut self, max_payload: usize) {
@@ -146,7 +142,9 @@ impl PacketBuilder {
                     },
                     len: BenchCounter::new(fragment.payload().len()),
                 });
-                debug_assert!(
+                // In every build: a fragment split for a larger payload than the packet
+                // session carries now would go out as a packet it drops.
+                assert!(
                     open.packet.payload.len() <= limit,
                     "a fragment of {} bytes passes the payload of {max_payload}",
                     open.packet.len()
@@ -192,7 +190,7 @@ impl PacketBuilder {
                     }
                     cursor.index += 1;
                 }
-                debug_assert!(
+                assert!(
                     open.packet.payload.len() <= limit,
                     "a whole message of {} bytes passes the payload of {max_payload}",
                     open.packet.len()

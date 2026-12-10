@@ -6,8 +6,8 @@ use campfire_net_channels::{ChannelMode, ChannelSetup};
 use campfire_net_connection::Connected;
 use campfire_net_core::PositiveTickSpan;
 use campfire_net_core::{LinkDirection, LinkDirections};
-use campfire_net_messages::LinkMessages;
-use campfire_net_messages::{AppEventExt, EventSender, RemoteEvent};
+use campfire_net_messages::LinkEntities;
+use campfire_net_messages::{AppEventExt, MessageSender, RemoteEvent};
 use campfire_net_timeline::TimelineRate;
 use campfire_net_transport::AppChannelExt;
 use tracing::debug;
@@ -46,37 +46,33 @@ impl HelloPlugin {
         trigger: On<'_, '_, Add<(Connected, ReplicationSender)>>,
         replication_timer: Res<'_, ReplicationTimer>,
         tick_rate: Res<'_, TimelineRate>,
-        mut query: Query<
-            '_,
-            '_,
-            (Entity, &mut EventSender<SenderHello>),
-            (With<Connected>, With<ReplicationSender>),
-        >,
+        links: Query<'_, '_, Entity, (With<Connected>, With<ReplicationSender>)>,
+        mut sender: MessageSender<'_, '_>,
     ) {
         let send_interval = replication_timer.timer.duration();
         let send_interval = PositiveTickSpan::from_duration(send_interval, tick_rate.0);
-        if let Ok((link, mut event_sender)) = query.get_mut(trigger.entity) {
+        if let Ok(link) = links.get(trigger.entity) {
             let hello = SenderHello {
                 send_interval,
                 link,
             };
-            event_sender.trigger::<HelloChannel>(hello);
+            sender.send::<_, HelloChannel>(&hello, [link]);
         }
     }
 
     /// Maps the link entity a remote peer's hello names to the local link entity.
     fn receive_sender_hello(
         trigger: On<'_, '_, RemoteEvent<SenderHello>>,
-        mut link_messages: Query<'_, '_, &mut LinkMessages>,
+        mut links: Query<'_, '_, &mut LinkEntities>,
     ) {
         let remote_entity = trigger.event.link;
         let local_entity = trigger.link;
-        if let Ok(mut messages) = link_messages.get_mut(local_entity) {
+        if let Ok(mut entities) = links.get_mut(local_entity) {
             debug!(
                 "Received SenderHello: mapping remote {:?} -> local {:?}",
                 remote_entity, local_entity
             );
-            messages.entity_mapper.insert(remote_entity, local_entity);
+            entities.insert(remote_entity, local_entity);
         }
     }
 }

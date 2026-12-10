@@ -60,7 +60,7 @@ impl KindSection for BuildData {
                 &[
                     PipelineField::CooldownMs,
                     PipelineField::Cost,
-                    PipelineField::PassiveModifier,
+                    PipelineField::Passive,
                 ],
             )
     }

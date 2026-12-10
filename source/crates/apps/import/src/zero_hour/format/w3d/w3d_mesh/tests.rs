@@ -1,5 +1,11 @@
 use super::*;
 use crate::zero_hour::format::w3d::w3d_chunks::samples::chunk;
+use crate::zero_hour::format::w3d::w3d_mesh::material_pass::{
+    STAGE_COORDINATES, TEXTURE_IDS, TEXTURE_STAGE,
+};
+use crate::zero_hour::format::w3d::w3d_mesh::shader::{
+    DestBlend, DetailColor, PrimaryGradient, SrcBlend,
+};
 
 /// A textured skin of three vertices and two triangles, of every list the reader reads.
 fn skin() -> W3dMesh {
@@ -25,7 +31,7 @@ fn skin() -> W3dMesh {
             shaders: Indexing::Each(vec![0, 0]),
             colors: Some(vec![[1, 2, 3, 4]; 3]),
             stage: Some(Stage {
-                textures: Indexing::Each(vec![0, Stage::NONE]),
+                textures: Some(Indexing::Each(vec![0, Stage::NONE])),
                 coordinates: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
             }),
             detail: None,
@@ -63,7 +69,7 @@ fn a_mesh_reads_as_written_and_its_lists_are_checked() {
     // A shader's primary gradient reads back; off, it draws its texture unlit, and with no
     // texture the vertices' light.
     let mut decal = skin();
-    decal.shaders[0].primary_gradient = GRADIENT_DISABLE;
+    decal.shaders[0].primary_gradient = PrimaryGradient::Disable;
     assert_eq!(W3dMesh::read(&decal.chunk()[8..]).unwrap(), decal);
     assert!(decal.shaders[0].is_unlit() && !Shader::DEFAULT.is_unlit());
     let bare = Shader {
@@ -72,48 +78,100 @@ fn a_mesh_reads_as_written_and_its_lists_are_checked() {
     };
     assert!(!bare.is_unlit());
 
-    refused(|mesh| mesh.normals.truncate(2), W3dError::Counts);
-    refused(|mesh| mesh.positions[1][2] = f32::NAN, W3dError::NotFinite);
+    // Each refusal names the first list that fails: a list that is not its header's count, which
+    // the sample writes of its positions and its triangles, a float that is not finite, a skin
+    // of no bone and a mesh of bones that is no skin.
+    let counts = W3dError::Counts;
+    refused(|mesh| mesh.normals.truncate(2), counts(W3dList::Normals));
+    refused(|mesh| mesh.bones = None, counts(W3dList::Influences));
+    refused(
+        |mesh| mesh.bones = Some(vec![0; 2]),
+        counts(W3dList::Influences),
+    );
+    refused(|mesh| mesh.flags = TWO_SIDED, counts(W3dList::Influences));
+    refused(
+        |mesh| mesh.positions[1][2] = f32::NAN,
+        W3dError::NotFinite(W3dList::Positions),
+    );
+    refused(
+        |mesh| mesh.normals[0][0] = f32::INFINITY,
+        W3dError::NotFinite(W3dList::Normals),
+    );
     refused(
         |mesh| mesh.materials[0].opacity = f32::NAN,
-        W3dError::NotFinite,
+        W3dError::NotFinite(W3dList::Opacities),
     );
-    refused(|mesh| mesh.bones = None, W3dError::Counts);
     refused(
         |mesh| mesh.flags = 0x0001_0000,
         W3dError::Geometry(0x0001_0000),
     );
-    refused(|mesh| mesh.triangles[1] = [0, 1, 3], W3dError::Index);
+    // An index past what it names, by its list: a triangle's vertex 3 in a mesh of 3, and a
+    // pass's vertex material 1 of 1.
+    let index = |list, index| W3dError::Index { list, index };
+    refused(
+        |mesh| mesh.triangles[1] = [0, 1, 3],
+        index(W3dList::Triangles, 3),
+    );
     refused(
         |mesh| mesh.passes[0].materials = Indexing::One(1),
-        W3dError::Index,
+        index(W3dList::MaterialIds, 1),
+    );
+    refused(
+        |mesh| mesh.passes[0].shaders = Indexing::Each(vec![0, 7]),
+        index(W3dList::ShaderIds, 7),
     );
     // One id is one for all, as `read_shader_ids` reads it; else one for each triangle.
     refused(
         |mesh| mesh.passes[0].shaders = Indexing::Each(vec![0; 3]),
-        W3dError::Index,
+        counts(W3dList::ShaderIds),
+    );
+    refused(
+        |mesh| mesh.passes[0].materials = Indexing::Each(vec![0; 2]),
+        counts(W3dList::MaterialIds),
     );
     refused(
         |mesh| mesh.passes[0].colors = Some(vec![[0; 4]; 2]),
-        W3dError::Index,
+        counts(W3dList::Colors),
     );
     // A triangle's texture `NONE` is untextured; one past the list, and `NONE` for all, are
     // refused, as `Peek_Texture` would read past its array.
     refused(
-        |mesh| stage_of(mesh).textures = Indexing::Each(vec![0, 1]),
-        W3dError::Index,
+        |mesh| stage_of(mesh).textures = Some(Indexing::Each(vec![0, 1])),
+        index(W3dList::TextureIds, 1),
     );
     refused(
-        |mesh| stage_of(mesh).textures = Indexing::One(Stage::NONE),
-        W3dError::Index,
+        |mesh| stage_of(mesh).textures = Some(Indexing::One(Stage::NONE)),
+        index(W3dList::TextureIds, Stage::NONE),
+    );
+    refused(
+        |mesh| stage_of(mesh).textures = Some(Indexing::Each(vec![0; 3])),
+        counts(W3dList::TextureIds),
     );
     refused(
         |mesh| stage_of(mesh).coordinates.truncate(2),
-        W3dError::Index,
+        counts(W3dList::Coordinates),
+    );
+    // The first list that fails is the one named: normals short and a triangle past its
+    // vertices name the normals.
+    refused(
+        |mesh| {
+            mesh.normals.truncate(2);
+            mesh.triangles[1] = [0, 1, 3];
+        },
+        counts(W3dList::Normals),
     );
     assert_eq!(
         W3dMesh::read(&chunk(VERTICES, false, &[])),
-        Err(W3dError::Missing)
+        Err(W3dError::Missing(W3dPart::MeshHeader))
+    );
+    // A texture of no name, and a list of ids that holds none.
+    assert_eq!(
+        W3dMesh::read(&chunk(TEXTURES, true, &chunk(TEXTURE, true, &[]))),
+        Err(W3dError::Missing(W3dPart::TextureName))
+    );
+    assert_eq!(
+        MaterialPass::read(&chunk(material_pass::SHADER_IDS, false, &[])),
+        Err(W3dError::Missing(W3dPart::Ids))
     );
     // A mesh of no material pass: the skin's chunk without its last, the pass.
     let mesh = skin();
@@ -121,8 +179,107 @@ fn a_mesh_reads_as_written_and_its_lists_are_checked() {
     let pass = chunk(MATERIAL_PASS, true, &mesh.passes[0].chunks());
     assert_eq!(
         W3dMesh::read(&bytes[8..bytes.len() - pass.len()]),
-        Err(W3dError::Missing)
+        Err(W3dError::Missing(W3dPart::MaterialPass))
     );
+}
+
+#[test]
+fn a_shaders_codes_read_as_their_names_and_an_unknown_one_keeps_its_code() {
+    assert_eq!(
+        [0, 1, 2, 3, 4].map(SrcBlend::of),
+        [
+            SrcBlend::Zero,
+            SrcBlend::One,
+            SrcBlend::SrcAlpha,
+            SrcBlend::OneMinusSrcAlpha,
+            SrcBlend::Other(4)
+        ]
+    );
+    // The destination's codes are not the source's: 2 is the source's color, and 4 its alpha.
+    assert_eq!(
+        [0, 1, 2, 3, 4, 5, 6].map(DestBlend::of),
+        [
+            DestBlend::Zero,
+            DestBlend::One,
+            DestBlend::SrcColor,
+            DestBlend::OneMinusSrcColor,
+            DestBlend::SrcAlpha,
+            DestBlend::OneMinusSrcAlpha,
+            DestBlend::Other(6)
+        ]
+    );
+    assert_eq!(
+        [0, 1, 2, 3].map(PrimaryGradient::of),
+        [
+            PrimaryGradient::Disable,
+            PrimaryGradient::Modulate,
+            PrimaryGradient::Add,
+            PrimaryGradient::Other(3)
+        ]
+    );
+    assert_eq!(
+        [0, 1, 2, 3, 4, 5].map(DetailColor::of),
+        [
+            DetailColor::Disable,
+            DetailColor::Detail,
+            DetailColor::Scale,
+            DetailColor::InvScale,
+            DetailColor::Add,
+            DetailColor::Other(5)
+        ]
+    );
+    // A shader's record: its depth write in byte 1, its destination in byte 3, its gradient in
+    // 5, its source in 7, its texturing in 8, its detail color in 9 and its alpha test in 12.
+    let mut record = [0; 16];
+    [record[1], record[3], record[5], record[7]] = [1, 5, 2, 2];
+    [record[8], record[9], record[12]] = [1, 4, 1];
+    let shader = Shader {
+        depth_write: true,
+        dest_blend: DestBlend::OneMinusSrcAlpha,
+        primary_gradient: PrimaryGradient::Add,
+        src_blend: SrcBlend::SrcAlpha,
+        texturing: true,
+        detail_color: DetailColor::Add,
+        alpha_test: true,
+    };
+    assert_eq!(Shader::read(&record), shader);
+    // An unknown code reads back, as its loss names it.
+    let mut odd = skin();
+    odd.shaders[0].src_blend = SrcBlend::Other(9);
+    odd.shaders[0].detail_color = DetailColor::Other(7);
+    assert_eq!(W3dMesh::read(&odd.chunk()[8..]).unwrap(), odd);
+}
+
+#[test]
+fn a_stage_that_names_no_texture_holds_none_but_the_first_of_a_mesh_of_a_texture() {
+    // The skin's first pass with a second stage, and a second pass, whose stages hold no texture
+    // ids: the first stage of the first pass alone takes the mesh's first texture, as the game
+    // installs it in the absence of an array.
+    let bare = Stage {
+        textures: None,
+        coordinates: Vec::new(),
+    };
+    let mut mesh = skin();
+    mesh.passes[0].stage = Some(bare.clone());
+    mesh.passes[0].detail = Some(bare.clone());
+    mesh.passes.push(MaterialPass {
+        detail: None,
+        ..mesh.passes[0].clone()
+    });
+    let read = W3dMesh::read(&mesh.chunk()[8..]).unwrap();
+    let first = Stage {
+        textures: Some(Indexing::One(0)),
+        ..bare.clone()
+    };
+    let stages = |pass: &MaterialPass| [pass.stage.clone(), pass.detail.clone()];
+    assert_eq!(stages(&read.passes[0]), [Some(first), Some(bare.clone())]);
+    assert_eq!(stages(&read.passes[1]), [Some(bare.clone()), None]);
+    assert_eq!(read.passes[0].detail.as_ref().unwrap().texture(1), None);
+    // A mesh of no texture reads, each of its stages of none.
+    mesh.textures.clear();
+    let read = W3dMesh::read(&mesh.chunk()[8..]).unwrap();
+    assert_eq!(read.passes[0].stage, Some(bare));
+    assert_eq!(read.passes[0].stage.as_ref().unwrap().texture(0), None);
 }
 
 #[test]
@@ -134,7 +291,7 @@ fn a_pass_keeps_the_first_chunk_of_each_list_and_its_second_stage_as_its_detail(
         shaders: Indexing::Each(vec![2, 3]),
         colors: Some(vec![[9; 4]]),
         stage: Some(Stage {
-            textures: Indexing::One(4),
+            textures: Some(Indexing::One(4)),
             coordinates: vec![[0.5, 0.25]],
         }),
         detail: None,
@@ -144,7 +301,7 @@ fn a_pass_keeps_the_first_chunk_of_each_list_and_its_second_stage_as_its_detail(
         shaders: Indexing::One(6),
         colors: Some(vec![[7; 4]]),
         stage: Some(Stage {
-            textures: Indexing::One(8),
+            textures: Some(Indexing::One(8)),
             coordinates: vec![[1.0, 1.0]],
         }),
         detail: None,
@@ -155,10 +312,10 @@ fn a_pass_keeps_the_first_chunk_of_each_list_and_its_second_stage_as_its_detail(
         detail: second.stage.clone(),
         ..first.clone()
     };
-    assert_eq!(W3dMesh::pass(&body).unwrap(), detailed);
+    assert_eq!(MaterialPass::read(&body).unwrap(), detailed);
     // A third stage, which the game cannot hold, is refused.
     body.extend(second.stage.as_ref().unwrap().chunk());
-    assert_eq!(W3dMesh::pass(&body), Err(W3dError::Stages));
+    assert_eq!(MaterialPass::read(&body), Err(W3dError::Stages));
     // Within one stage, the first texture ids and the first coordinates.
     let coordinates = |u: f32, v: f32| {
         chunk(
@@ -175,13 +332,13 @@ fn a_pass_keeps_the_first_chunk_of_each_list_and_its_second_stage_as_its_detail(
     ]
     .concat();
     assert_eq!(
-        W3dMesh::pass(&chunk(TEXTURE_STAGE, true, &doubled))
+        MaterialPass::read(&chunk(TEXTURE_STAGE, true, &doubled))
             .unwrap()
             .stage,
         first.stage
     );
     // A pass of no lists has id 0 for all.
-    let empty = W3dMesh::pass(&[]).unwrap();
+    let empty = MaterialPass::read(&[]).unwrap();
     assert_eq!(
         (empty.materials, empty.shaders, empty.colors, empty.stage),
         (Indexing::One(0), Indexing::One(0), None, None)

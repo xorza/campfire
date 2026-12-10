@@ -85,9 +85,9 @@ fn a_field_keeps_the_default_until_a_file_sets_it_and_the_last_file_wins() {
     ini.read(b"GameData\n  MakeTrackMarks = Yes\n  MaxTerrainTracks = 100\nEnd\n")
         .unwrap();
     assert_eq!((ini.track_marks, ini.most_tracks), (true, 100));
-    assert!(
-        ini.read(b"GameData\n  MaxTerrainTracks = 70000\nEnd\n")
-            .is_err()
+    assert_eq!(
+        ini.read(b"GameData\n  MaxTerrainTracks = 70000\nEnd\n"),
+        Err(IniError::Range { line: 2 })
     );
     // The ground's stiffness: 0.5 by default, the shipped 0.8 once it reads.
     assert_eq!(ini.ground_stiffness, 0.5);
@@ -156,10 +156,13 @@ End
         (ini.shroud_color, ini.shroud_levels),
         ([0, 64, 128], [255, 100, 20])
     );
-    assert!(ini.read(b"GameData\n  ClearAlpha = 256\nEnd\n").is_err());
-    assert!(
-        ini.read(b"GameData\n  ShroudColor = R:0 G:300 B:0\nEnd\n")
-            .is_err()
+    assert_eq!(
+        ini.read(b"GameData\n  ClearAlpha = 256\nEnd\n"),
+        Err(IniError::Range { line: 2 })
+    );
+    assert_eq!(
+        ini.read(b"GameData\n  ShroudColor = R:0 G:300 B:0\nEnd\n"),
+        Err(IniError::Range { line: 2 })
     );
 
     // The shipped camera's fields, which the camera's conversion reads.

@@ -1,6 +1,7 @@
 use campfire_common::Tick;
 use serde::{Deserialize, Serialize};
 
+use crate::input_seq::InputSeq;
 use crate::stamp_count::error::StampError;
 
 pub(crate) mod error;
@@ -11,7 +12,7 @@ pub(crate) mod error;
 pub(crate) struct StampCount {
     pub(crate) last: Option<Tick>,
     pub(crate) at_last: u32,
-    pub(crate) total: u64,
+    pub(crate) total: InputSeq,
 }
 
 impl StampCount {
@@ -31,7 +32,7 @@ impl StampCount {
                 self.at_last = 1;
             }
         }
-        self.total += 1;
+        self.total = self.total.next();
         Ok(())
     }
 }

@@ -4,7 +4,7 @@ use std::ops::ControlFlow;
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::Without;
-use bevy_ecs::system::{Query, Res};
+use bevy_ecs::system::{Query, Res, ResMut};
 use campfire_declarations::ById;
 use campfire_geometry::{Bounds, Placed, Radius, Shape};
 use campfire_math::{Num, SinCos, Vec3};
@@ -21,6 +21,7 @@ use crate::body_index::BodyIndex;
 use crate::flight_data::FlightData;
 use crate::landing_book::LandingBook;
 use crate::pathing_grid::PathingGrid;
+use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Walkable};
 use crate::segment::Segment;
 use crate::walker::Walker;
@@ -109,7 +110,7 @@ impl Fliers {
     pub(crate) fn find_ground(
         (grid, planner, statics, landing): (
             Option<Res<'_, PathingGrid>>,
-            Option<Res<'_, RoutePlanner>>,
+            Option<(Res<'_, RoutePlanner>, ResMut<'_, RouteBudget>)>,
             Res<'_, BodyIndex>,
             Res<'_, LandingBook>,
         ),
@@ -129,7 +130,7 @@ impl Fliers {
         >,
         bodies: Query<'_, '_, &Body, Without<Dead>>,
     ) {
-        let (Some(grid), Some(planner)) = (grid, planner) else {
+        let (Some(grid), Some((planner, mut budget))) = (grid, planner) else {
             return;
         };
         let LandingBook(landing) = *landing;
@@ -198,7 +199,7 @@ impl Fliers {
                 let first =
                     Self::first_clear(ground, ring, cells.bounds(), &mut work, probe_clears);
                 let Some(first) = first else {
-                    planner.count(work);
+                    budget.count(work);
                     break 'found ground;
                 };
                 let spiral = landing.cells.map_or_else(
@@ -209,7 +210,7 @@ impl Fliers {
                     planner.spiral_open_where(walkable, first, (spiral, &mut work), |cell| {
                         clear_of_units(cells.center(cell, Num::ZERO), shape)
                     });
-                planner.count(work);
+                budget.count(work);
                 cell.map_or(first, |cell| cells.center(cell, Num::ZERO))
             };
             if point != ground {

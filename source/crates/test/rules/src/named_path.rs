@@ -5,7 +5,8 @@ use crate::parsed_code::ParsedCode;
 /// A path the code of a source names: its segments joined by `::`, each group of a `use` given
 /// whole, so `use std::{fs, io}` names `std::fs` and `std::io`; with the line of its first
 /// segment, and the line of the `cfg`, `cfg_attr` or `cfg!` whose parenthesis holds it. A comment
-/// names none, nor a string.
+/// names none, nor a string; a macro's variable keeps its `$`, so `$crate::Item`, which the code
+/// that calls the macro resolves, is no path of the file's own crate.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct NamedPath {
     pub(crate) text: String,
@@ -36,7 +37,10 @@ fn walk(tokens: TokenStream, prefix: &str, cfg: Option<usize>, found: &mut Vec<N
         match &tokens[at] {
             TokenTree::Ident(first) => {
                 let line = first.span().start().line;
-                let mut text = format!("{prefix}{first}");
+                let variable = at > 0
+                    && matches!(&tokens[at - 1], TokenTree::Punct(sign) if sign.as_char() == '$');
+                let sign = if variable { "$" } else { "" };
+                let mut text = format!("{prefix}{sign}{first}");
                 at += 1;
                 let mut grouped = false;
                 while separator(&tokens[at..]) {
@@ -123,6 +127,22 @@ fn a_path_reads_whole_through_groups_and_never_from_a_comment() {
             ("f", 4, None),
             ("windows", 4, Some(4)),
             ("cfg", 4, None),
+        ]
+    );
+    // A macro's variable keeps its sign, a group under it too.
+    assert_eq!(
+        text("macro_rules! m { ($ty:ty) => { impl $crate::A for $ty {} use $crate::{b::C}; }; }"),
+        [
+            "macro_rules",
+            "m",
+            "$ty",
+            "ty",
+            "impl",
+            "$crate::A",
+            "for",
+            "$ty",
+            "use",
+            "$crate::b::C"
         ]
     );
     assert!(NamedPath::holds(&paths, "unix"));

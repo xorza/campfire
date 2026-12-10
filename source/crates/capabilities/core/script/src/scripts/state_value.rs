@@ -1,7 +1,6 @@
-use std::sync::Arc;
-
 use campfire_math::{Num, Vec3};
 use campfire_sim::StableId;
+use rhai::Dynamic;
 use serde::{Deserialize, Serialize};
 
 use crate::script_host::error::{NumError, Raised};
@@ -15,22 +14,57 @@ use crate::scripts::view::unit::Unit;
 
 /// A value of script state, of one of the declared types; an enum's is its member's place among
 /// its field's members, which its field's declaration reads as the member's text. Units are held
-/// by stable id, so a value outlives the handles a call holds. A text and a list are shared, so a
-/// copy of a value counts a reference.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// by stable id, so a value outlives the handles a call holds. A text and a list are the value's
+/// own, so what a snapshot, a hash and a client hold is the value itself (02-engine-core.md,
+/// Script state owns its texts and lists).
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StateValue {
     Int(i64),
     Num(Num),
     Bool(bool),
-    Text(Arc<str>),
+    Text(String),
     Unit(Option<StableId>),
-    UnitList(Arc<[StableId]>),
+    UnitList(Vec<StableId>),
     Vec(Vec3),
-    IntList(Arc<[i64]>),
-    NumList(Arc<[Num]>),
-    BoolList(Arc<[bool]>),
-    TextList(Arc<[Arc<str>]>),
+    IntList(Vec<i64>),
+    NumList(Vec<Num>),
+    BoolList(Vec<bool>),
+    TextList(Vec<String>),
     Member(u8),
+}
+
+/// By hand for its `clone_from`, which copies a text or a list into the buffer it replaces, where
+/// the derived one assigns a fresh clone (02-engine-core.md, A state value copies into the buffer
+/// it replaces).
+impl Clone for StateValue {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Int(value) => Self::Int(*value),
+            Self::Num(value) => Self::Num(*value),
+            Self::Bool(value) => Self::Bool(*value),
+            Self::Text(text) => Self::Text(text.clone()),
+            Self::Unit(id) => Self::Unit(*id),
+            Self::UnitList(ids) => Self::UnitList(ids.clone()),
+            Self::Vec(vec) => Self::Vec(*vec),
+            Self::IntList(items) => Self::IntList(items.clone()),
+            Self::NumList(items) => Self::NumList(items.clone()),
+            Self::BoolList(items) => Self::BoolList(items.clone()),
+            Self::TextList(items) => Self::TextList(items.clone()),
+            Self::Member(at) => Self::Member(*at),
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        match (self, source) {
+            (Self::Text(held), Self::Text(text)) => held.clone_from(text),
+            (Self::UnitList(held), Self::UnitList(ids)) => held.clone_from(ids),
+            (Self::IntList(held), Self::IntList(items)) => held.clone_from(items),
+            (Self::NumList(held), Self::NumList(items)) => held.clone_from(items),
+            (Self::BoolList(held), Self::BoolList(items)) => held.clone_from(items),
+            (Self::TextList(held), Self::TextList(items)) => held.clone_from(items),
+            (held, source) => *held = source.clone(),
+        }
+    }
 }
 
 impl StateValue {
@@ -48,45 +82,46 @@ impl StateValue {
     }
 
     /// `value` as a field of type `kind`, when it is one, as `from_value` takes it; never for an
-    /// enum, whose declaration takes its members.
+    /// enum, whose declaration takes its members. It reads the script's value in place and copies
+    /// only what it keeps.
     pub fn of_kind(kind: StateType, value: &ScriptValue) -> Option<Self> {
+        let value = value.as_engine();
         Some(match kind {
-            StateType::Int => Self::Int(value.as_int()?),
+            StateType::Int => Self::Int(value.as_int().ok()?),
             StateType::Num => Self::Num(Self::num(value)?),
-            StateType::Bool => Self::Bool(value.as_bool()?),
+            StateType::Bool => Self::Bool(value.as_bool().ok()?),
             StateType::String => Self::Text(Self::text(value)?),
             StateType::Unit if value.is_unit() => Self::Unit(None),
-            StateType::Unit => Self::Unit(Some(value.clone().try_cast::<Unit>()?.id)),
-            StateType::UnitList => Self::UnitList(Self::items(value, |unit| {
-                Some(unit.try_cast::<Unit>()?.id)
-            })?),
-            StateType::Vec => Self::Vec(value.clone().try_cast::<Vec3>()?),
-            StateType::IntList => Self::IntList(Self::items(value, |item| item.as_int())?),
-            StateType::NumList => Self::NumList(Self::items(value, |item| Self::num(&item))?),
-            StateType::BoolList => Self::BoolList(Self::items(value, |item| item.as_bool())?),
-            StateType::StringList => Self::TextList(Self::items(value, |item| Self::text(&item))?),
+            StateType::Unit => Self::Unit(Some(Self::unit(value)?)),
+            StateType::UnitList => Self::UnitList(Self::items(value, Self::unit)?),
+            StateType::Vec => Self::Vec(*value.read_lock::<Vec3>()?),
+            StateType::IntList => Self::IntList(Self::items(value, |item| item.as_int().ok())?),
+            StateType::NumList => Self::NumList(Self::items(value, Self::num)?),
+            StateType::BoolList => Self::BoolList(Self::items(value, |item| item.as_bool().ok())?),
+            StateType::StringList => Self::TextList(Self::items(value, Self::text)?),
             StateType::Enum => return None,
         })
     }
 
     /// A number, or an integer within a `Num`.
-    fn num(value: &ScriptValue) -> Option<Num> {
+    fn num(value: &Dynamic) -> Option<Num> {
         match value.as_int() {
-            Some(int) => Num::from_int(int),
-            None => value.clone().try_cast::<Num>(),
+            Ok(int) => Num::from_int(int),
+            Err(_) => value.read_lock::<Num>().map(|num| *num),
         }
     }
 
-    fn text(value: &ScriptValue) -> Option<Arc<str>> {
-        Some(Arc::from(value.clone().into_text()?.as_str()))
+    fn text(value: &Dynamic) -> Option<String> {
+        Some(value.as_immutable_string_ref().ok()?.as_str().to_owned())
+    }
+
+    fn unit(value: &Dynamic) -> Option<StableId> {
+        Some(value.read_lock::<Unit>()?.id)
     }
 
     /// The items of `value`, a list, each as `item` takes it; `None` when one is not of its type.
-    fn items<T>(
-        value: &ScriptValue,
-        item: impl FnMut(ScriptValue) -> Option<T>,
-    ) -> Option<Arc<[T]>> {
-        value.clone().into_list()?.into_iter().map(item).collect()
+    fn items<T>(value: &Dynamic, item: impl FnMut(&Dynamic) -> Option<T>) -> Option<Vec<T>> {
+        value.as_array_ref().ok()?.iter().map(item).collect()
     }
 
     /// The type of field the value is of.
@@ -118,7 +153,7 @@ impl StateValue {
             Self::Int(value) => ScriptValue::of(*value),
             Self::Num(value) => ScriptValue::of(*value),
             Self::Bool(value) => ScriptValue::of(*value),
-            Self::Text(text) => ScriptValue::of(ScriptText::from(&**text)),
+            Self::Text(text) => ScriptValue::of(ScriptText::from(text.as_str())),
             Self::Unit(id) => view.unit_value(*id),
             Self::UnitList(ids) => list(
                 &mut ids
@@ -133,7 +168,7 @@ impl StateValue {
             Self::TextList(items) => list(
                 &mut items
                     .iter()
-                    .map(|item| ScriptValue::of(ScriptText::from(&**item))),
+                    .map(|item| ScriptValue::of(ScriptText::from(item.as_str()))),
             ),
             Self::Member(_) => panic!("an enum's member reads through its field's declaration"),
         }

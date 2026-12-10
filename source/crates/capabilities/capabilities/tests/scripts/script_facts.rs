@@ -380,3 +380,54 @@ fn every_use_of_ctx_but_a_name_on_it_or_a_call_argument_breaks_the_convention() 
     let facts = ScriptFacts::read(&host, "fn on_x(c, ctx) {}", &api).unwrap();
     assert!(!facts.functions[0].ctx_first);
 }
+
+#[test]
+fn the_facts_go_function_by_function_in_the_scripts_order() {
+    // Rhai keeps a script's functions in a hash map, whose order is none of the script's: eight
+    // functions written from `h` back to `a` give their facts in that order, and the first
+    // misuse of `ctx` is the first function's, a binding, though seven more stray after it.
+    let host = ScriptHost::new(NonZeroU64::new(1000).unwrap());
+    let api = Release::script_api();
+    let names = ["h", "g", "f", "e", "d", "c", "b", "a"];
+    let reads = names.map(|name| format!("fn {name}(ctx) {{ ctx.params.{name}; }}"));
+    let facts = ScriptFacts::read(&host, &reads.join("\n"), &api).unwrap();
+    assert_eq!(facts.params, names);
+    let mut misuses = names.map(|name| format!("fn {name}(ctx) {{ let kept = ctx; }}"));
+    misuses[0] = "fn h(ctx) { let ctx = 1; }".to_owned();
+    let facts = ScriptFacts::read(&host, &misuses.join("\n"), &api).unwrap();
+    assert_eq!(facts.ctx_misuse, Some(CtxMisuse::Bound));
+    // The statements outside the functions come first, wherever they are written.
+    let outside = "fn b(v) { #{ b: v } }\nlet v = 1;\nlet m = #{ top: v };\nfn a(v) { #{ a: v } }";
+    let facts = ScriptFacts::read(&host, outside, &api).unwrap();
+    assert_eq!(facts.map_keys, ["top", "b", "a"]);
+    assert!(facts.top_level);
+}
+
+#[test]
+fn a_function_written_inside_a_hook_is_a_scope_of_its_own() {
+    // A parameter of an anonymous function named as its hook's parameter of names is no name
+    // of the hook's, written as one expression or as a block: the check follows neither, and
+    // still follows the hook's own after them.
+    let mut host = ScriptHost::new(NonZeroU64::new(1000).unwrap());
+    let api = Release::bind_script_api(&mut host);
+    let inside = r#"let a = |name| name == "wave"; let b = |name| { name == "dusk" };"#;
+    let source = format!("fn on_timer(ctx, name, data) {{ {inside} }}");
+    let facts = ScriptFacts::read(&host, &source, &api).unwrap();
+    assert_eq!(facts.compared, []);
+    let source = format!("fn on_timer(ctx, name, data) {{ {inside} if name == \"wave\" {{}} }}");
+    let facts = ScriptFacts::read(&host, &source, &api).unwrap();
+    assert_eq!(
+        facts.compared,
+        [ComparedName {
+            member: "name".to_owned(),
+            kind: TimerId::NAMES,
+            name: "wave".to_owned(),
+        }]
+    );
+    // A name the inner function binds is bound there alone, and the hook's stays followed.
+    let source =
+        r#"fn on_timer(ctx, name, data) { let f = |x| { let name = x; }; if name == "dusk" {} }"#;
+    let facts = ScriptFacts::read(&host, source, &api).unwrap();
+    assert_eq!(facts.compared.len(), 1);
+    assert_eq!(facts.compared[0].name, "dusk");
+}

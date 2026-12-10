@@ -4,8 +4,8 @@ use bevy_reflect::Reflect;
 use campfire_net_frame_interpolation::{
     AppFrameInterpolationExt, FrameInterpolationPlugin, FrameRule, InterpolationSampleCx,
 };
-use campfire_net_interpolation::InterpolationFns;
 use campfire_net_interpolation::InterpolationRegistrationExt;
+use campfire_net_interpolation::InterpolationRule;
 use campfire_net_interpolation::internals::CompFull;
 use campfire_net_replication::AppComponentExt;
 use campfire_net_replication::internals::{CompMap, CompRepliconDiff};
@@ -78,7 +78,7 @@ impl Plugin for PredictionProtocolPlugin {
             .replicate()
             .predict()
             .correct_linear::<ShownCorr, ShownCorr>()
-            .interpolate(InterpolationFns::linear());
+            .interpolate(InterpolationRule::linear());
         app.register_frame_rule::<CompCorr, ShownCorr, ()>(FrameRule::new(show_corr));
         app.register_component::<CompMap>()
             .already_replicated()

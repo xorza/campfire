@@ -1,4 +1,4 @@
-use std::num::NonZeroI64;
+use std::num::{NonZeroI64, NonZeroU8};
 use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
@@ -13,15 +13,15 @@ use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Order, Release};
 use campfire_codec::Toml;
 use campfire_combat::internals::TestWeapon;
-use campfire_combat::{BonusStats, Combat, Rate, WeaponDamage};
+use campfire_combat::{BonusStats, Combat, PerRank, Rate, WeaponDamage};
 use campfire_common::{PlayerSlot, Tick, Ticks};
 use campfire_declarations::ById;
 use campfire_declarations::ByIdBuilder;
 use campfire_declarations::internals::BookLoad;
 use campfire_geometry::{Bounds, Grid};
 use campfire_interaction::{
-    EnterActionData, EnterSpec, FireSpec, Interaction, RiderCount, RiderPayload, RiderSize, Riders,
-    Riding, UseSlot, Using,
+    Boarding, EnterActionData, EnterSpec, FirePoint, FireSpec, HeldFrom, Interaction, Rider,
+    RiderCount, RiderPayload, RiderSize, Riders, Riding, UseSlot, Using,
 };
 use campfire_math::{Num, Vec3};
 use campfire_names::{Filter, Filters};
@@ -30,11 +30,16 @@ use campfire_navigation::{
 };
 use campfire_orders::Orders;
 use campfire_orders::OrdersDirective;
-use campfire_players::Players;
+use campfire_players::{Players, PlayersWorld, ResourceAmount};
+use campfire_production::{
+    ProducerSpec, Production, ProductionDirective, QueuePace, Queued, TrainQueue,
+};
 use campfire_script::ScriptFailures;
 use campfire_script::internals::FailedCall;
 use campfire_sim::internals::SimWorldInternals;
-use campfire_sim::{MatchRate, Position, SimWorld, StableId};
+use campfire_sim::{
+    Capability, MatchRate, Position, SimComponent, SimWorld, SnapshotError, StableId, UnitDues,
+};
 use campfire_stats::ModifierData;
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
@@ -44,12 +49,12 @@ use campfire_units::{
     StatusTags, UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
-    FilterData, ModifierId, Number, PackageIndex, Rank, Ranked, Scalar, Share, Team, TeamSet,
-    TypeScope, UnitType,
+    FilterData, ModifierId, Number, PackageIndex, Rank, Ranked, ResourceId, Scalar, Share, Team,
+    TeamSet, TypeScope, UnitType,
 };
 
 use crate::halves;
-use crate::interaction::{USES, order, users_match};
+use crate::interaction::{USES, order, users_match_with};
 
 /// The containers of a match of riders, each of 500 life that stays as it dies: a `humvee`, which
 /// drives a meter a tick, takes 3 of its allies' riders by their sizes, lets them out 2 ticks
@@ -71,14 +76,24 @@ impl Rides {
     /// A match of `stats`, `combat`, `navigation`, `abilities`, `orders` and `interaction`,
     /// with its containers and riders loaded, its two players, and no unit.
     fn load() -> (Match, Self) {
-        let (mut game, rides) = Self::books();
+        Self::load_with(&[])
+    }
+
+    /// The match `load` gives, of the capabilities `more` besides.
+    fn load_with(more: &[Capability]) -> (Match, Self) {
+        let (mut game, rides) = Self::books_with(more);
         Players::spawn(&mut game, 2, 1);
         (game, rides)
     }
 
     /// The match `load` gives, with no player: one a snapshot restores into.
     fn books() -> (Match, Self) {
-        let mut game = users_match();
+        Self::books_with(&[])
+    }
+
+    /// The match `books` gives, of the capabilities `more` besides.
+    fn books_with(more: &[Capability]) -> (Match, Self) {
+        let mut game = users_match_with(more);
         for (rider, size) in [("walking caster", 1), ("caster", 2)] {
             let rider = Units::type_named(&game, rider).unwrap();
             Units::give_type(&mut game, rider, UseSlot::new(USES));
@@ -312,6 +327,115 @@ fn a_container_takes_no_rider_past_its_room_its_filter_its_size_its_side_or_its_
 }
 
 #[test]
+fn a_restore_refuses_riders_that_break_a_rule_of_their_container() {
+    // Two walking casters, of room 1 each, ride a humvee of room 3 and of no fire point; a
+    // second humvee is empty; and two ride a garrison of two points, the first at point 0 and
+    // the second at point 1. The match restores.
+    let fresh = || {
+        let (mut fresh, rides) = Rides::books();
+        garrison(&mut fresh, rides);
+        fresh
+    };
+    let (mut game, rides) = Rides::load();
+    let garrison = garrison(&mut game, rides);
+    let humvee = container(&mut game, rides.humvee, 0, 0, Some(0));
+    let empty = container(&mut game, rides.humvee, 20, 0, Some(0));
+    let bunker = container(&mut game, garrison, 40, 0, Some(0));
+    let [first, second] = [1, -1].map(|x| rider(&mut game, "walking caster", x, 0, 0));
+    let [third, fourth] = [41, 39].map(|x| rider(&mut game, "walking caster", x, 0, 0));
+    for (rider, container) in [(first, humvee), (second, humvee)] {
+        enter(&mut game, 0, rider, container);
+    }
+    for (rider, container) in [(third, bunker), (fourth, bunker)] {
+        enter(&mut game, 0, rider, container);
+    }
+    let own = |id, room, point: Option<u8>| Rider {
+        id,
+        room,
+        leaves: false,
+        point: point.map(FirePoint::at),
+    };
+    let held = |game: &Match, container| game.part::<Riders>(container).clone();
+    assert_eq!(
+        held(&game, humvee),
+        Riders::unchecked([own(first, 1, None), own(second, 1, None)], None)
+    );
+    assert_eq!(
+        held(&game, bunker).iter().copied().collect::<Vec<_>>(),
+        [own(third, 1, Some(0)), own(fourth, 1, Some(1))]
+    );
+    Release::restore_into(&game, &mut fresh());
+    // Each flaw is of one container's riders alone, which its restore refuses by name: rooms
+    // that sum past the humvee's 3, and past a `u32`; one rider twice; a rider that rides
+    // another container; a side held with no rider; a point in a container of none; a point
+    // past the garrison's two; and one point held by two riders.
+    let from = HeldFrom {
+        owner: None,
+        team: Team::new(0),
+    };
+    let most = u32::MAX;
+    let flaws = [
+        (
+            humvee,
+            vec![own(first, 2, None), own(second, 2, None)],
+            None,
+        ),
+        (
+            humvee,
+            vec![own(first, most, None), own(second, most, None)],
+            None,
+        ),
+        (
+            humvee,
+            vec![
+                own(first, 1, None),
+                own(second, 1, None),
+                own(first, 1, None),
+            ],
+            None,
+        ),
+        (empty, vec![own(first, 1, None)], None),
+        (empty, vec![], Some(from)),
+        (
+            humvee,
+            vec![own(first, 1, Some(0)), own(second, 1, None)],
+            None,
+        ),
+        (
+            bunker,
+            vec![own(third, 1, Some(0)), own(fourth, 1, Some(2))],
+            None,
+        ),
+        (
+            bunker,
+            vec![own(third, 1, Some(1)), own(fourth, 1, Some(1))],
+            None,
+        ),
+    ];
+    for (container, riders, held_from) in flaws {
+        let entity = game.unit_entity(container);
+        let kept = held(&game, container);
+        let flawed = Riders::unchecked(riders, held_from);
+        game.entity_mut(entity).insert(flawed.clone());
+        let refused = SnapshotError::Invalid {
+            ty: Riders::NAME,
+            id: Some(container),
+        };
+        assert_eq!(
+            Release::refusal_into(&game, &mut fresh()),
+            Some(refused),
+            "{flawed:?}"
+        );
+        game.entity_mut(entity).insert(kept);
+    }
+    // Rooms of 2 and 1 fill the humvee's 3, and restore.
+    let full = Riders::unchecked([own(first, 2, None), own(second, 1, None)], None);
+    let entity = game.unit_entity(humvee);
+    game.entity_mut(entity).insert(full);
+    Release::restore_into(&game, &mut fresh());
+}
+
+#[test]
 fn an_entry_opens_only_while_its_container_holds_the_tags_it_names() {
     // A humvee open while it holds no rider, as its tag `holding` says: of two riders ordered in
     // one tick, the first enters, and the second, which reaches it in the same tick, finds it
@@ -357,9 +481,11 @@ fn a_free_building_takes_its_first_riders_side_until_it_empties_and_none_at_its_
         let read = move |using: Using<'_, '_>| using.entry(entity, bunker).is_some();
         game.run_system_once(read).unwrap()
     };
-    assert!(entry(&mut game, first) && entry(&mut game, foe));
+    assert!(entry(&mut game, first));
+    assert!(entry(&mut game, foe));
     enter(&mut game, 0, first, bunker);
-    assert!(entry(&mut game, second) && !entry(&mut game, foe));
+    assert!(entry(&mut game, second));
+    assert!(!entry(&mut game, foe));
     let side = |game: &Match| {
         let owner = game
             .try_part::<Owner>(bunker)
@@ -384,6 +510,72 @@ fn a_free_building_takes_its_first_riders_side_until_it_empties_and_none_at_its_
     assert_eq!(Stats::health(&game, bunker), 175);
     enter(&mut game, 1, foe, bunker);
     assert_eq!(riders(&game, bunker), []);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_free_building_s_queue_refunds_the_player_it_leaves() {
+    // A bunker of no player that trains, held by player 0's rider: its queue holds a train that
+    // paid 30 of player 0's 100, which holds 70. Its rider leaves, so it goes back to no player:
+    // player 0 holds 100 again and the queue is empty. Player 1's rider then takes it, and its
+    // cancel of place 0 finds no entry, so player 1 gains nothing of what player 0 paid
+    // (04-capabilities/production.md, A queue's money follows its producer out).
+    let (mut game, rides) = Rides::load_with(&[Capability::Production]);
+    let production = ProducerSpec {
+        queue: NonZeroU8::new(3).unwrap(),
+        exit: None,
+        rally: None,
+        gathers: false,
+        free: Box::new([]),
+        places: Box::new([]),
+        doors: None,
+    };
+    Units::give_type(&mut game, rides.bunker, production);
+    let walking = Units::type_named(&game, "walking caster").unwrap();
+    let train = Production::add_train(&mut game, walking, Ticks::new(1000), None);
+    let gold = ResourceId::new(0);
+    let bunker = container(&mut game, rides.bunker, 0, 2, None);
+    let first = rider(&mut game, "walking caster", 1, 0, 0);
+    let foe = rider(&mut game, "walking caster", -1, 1, 1);
+    let held = |game: &Match, player| {
+        let resources = game.player_resources(PlayerSlot::new(player)).unwrap();
+        resources.amount(gold)
+    };
+    let owner = |game: &Match| {
+        game.try_part::<Owner>(bunker)
+            .map(|owner| owner.player_slot().get())
+    };
+    let entries = |game: &Match| game.part::<TrainQueue>(bunker).entries().len();
+    enter(&mut game, 0, first, bunker);
+    assert_eq!(owner(&game), Some(0));
+    let mut queue = TrainQueue::default();
+    let queued = Queued {
+        action: train,
+        rank: Rank::FIRST,
+        time: Ticks::new(1000),
+        paid: 1,
+    };
+    let paid = ResourceAmount {
+        resource: gold,
+        amount: 30,
+    };
+    let now = game.now();
+    queue.push(queued, &[paid], now, QueuePace::Own, &mut UnitDues::loose());
+    game.insert_parts(bunker, queue);
+    let mut resources = game.player_resources_mut(PlayerSlot::new(0)).unwrap();
+    resources.gain(gold, 70);
+    order(&mut game, 0, bunker, OrdersDirective::Evacuate);
+    assert_eq!(owner(&game), None);
+    assert_eq!((held(&game, 0), entries(&game)), (100, 0));
+    enter(&mut game, 1, foe, bunker);
+    assert_eq!(owner(&game), Some(1));
+    Production::tick_ordering(
+        &mut game,
+        1,
+        bunker,
+        ProductionDirective::CancelTrain { place: 0 },
+    );
+    assert_eq!([held(&game, 0), held(&game, 1)], [100, 0]);
     assert_eq!(failed(&mut game), []);
 }
 
@@ -895,6 +1087,28 @@ fn a_riders_timers_wait_inside_and_act_on_its_first_tick_out() {
 }
 
 #[test]
+fn a_rider_takes_a_modifier_added_while_it_rides() {
+    // The one route that adds a modifier reaches a unit out of the world, as an object research
+    // gives one to each unit of its player, a rider among them: the rider holds it at once,
+    // from its source, and still as it comes out.
+    let (mut game, rides) = Rides::load();
+    let (_, garrisoned) = arm(&mut game);
+    let humvee = container(&mut game, rides.humvee, 0, 0, Some(0));
+    let rider = rider(&mut game, "walking caster", 1, 0, 0);
+    enter(&mut game, 0, rider, humvee);
+    assert!(is_out(&mut game, rider));
+    assert_eq!(Stats::carried_modifiers(&game, rider), []);
+    Stats::apply_unending(&mut game, rider, garrisoned, humvee);
+    let held = [(garrisoned, Some(humvee))];
+    assert_eq!(Stats::carried_modifiers(&game, rider), held);
+    order(&mut game, 0, humvee, OrdersDirective::Exit { rider });
+    game.steps(2);
+    assert!(!is_out(&mut game, rider));
+    assert_eq!(Stats::carried_modifiers(&game, rider), held);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
 fn a_container_of_a_payload_comes_with_its_riders_inside() {
     let (mut game, rides) = Rides::load();
     let crawler = container(&mut game, rides.crawler, 0, 0, Some(0));
@@ -920,9 +1134,11 @@ fn a_container_of_a_payload_comes_with_its_riders_inside() {
 fn arm(game: &mut Match) -> (ActionSlots, ModifierId) {
     let bonus = StatId::new(2);
     let weapon = TestWeapon {
-        rate: Rate::Period(Box::new([Ticks::new(3)])),
-        damage: WeaponDamage::Amount(Box::new([Num::int(10)])),
-        damage_bonus: Some(BonusStats::from([bonus])),
+        rate: Rate::period([Ticks::new(3)]),
+        damage: WeaponDamage::Amount {
+            amounts: PerRank::of([Num::int(10)]),
+            bonus: Some(BonusStats::from([bonus])),
+        },
         range_bonus: Some(RangeBonus::from([bonus])),
         ..TestWeapon::new(
             Filter::of_match(game, "enemies"),
@@ -1030,11 +1246,9 @@ fn a_rider_fires_from_its_container_as_its_fire_lets_it_with_the_containers_modi
     assert_eq!(failed(&mut game), []);
 }
 
-#[test]
-fn a_garrisons_rider_fires_from_the_free_point_nearest_its_target() {
-    let (mut game, rides) = Rides::load();
-    let (slots, _) = arm(&mut game);
-    // A bunker of two fire points, 1 m each side of it on x, which lets every rider fire.
+/// The type `garrison`, loaded into `game`: a bunker of two fire points, 1 m each side of it on
+/// x, which lets every rider fire.
+fn garrison(game: &mut Match, rides: Rides) -> UnitType {
     let spec = EnterSpec {
         fire: FireSpec::Points(Box::new([[Num::int(-1), Num::ZERO], [Num::ONE, Num::ZERO]])),
         ..game
@@ -1044,9 +1258,17 @@ fn a_garrisons_rider_fires_from_the_free_point_nearest_its_target() {
             .clone()
     };
     let core = UnitTypeCore::default();
-    let garrison = Units::load_type(&mut game, TypeScope::Mode, "garrison", &core);
-    Abilities::give_combatant(&mut game, garrison);
-    Units::give_type(&mut game, garrison, spec);
+    let garrison = Units::load_type(game, TypeScope::Mode, "garrison", &core);
+    Abilities::give_combatant(game, garrison);
+    Units::give_type(game, garrison, spec);
+    garrison
+}
+
+#[test]
+fn a_garrisons_rider_fires_from_the_free_point_nearest_its_target() {
+    let (mut game, rides) = Rides::load();
+    let (slots, _) = arm(&mut game);
+    let garrison = garrison(&mut game, rides);
     let bunker = container(&mut game, garrison, 0, 0, Some(0));
     let rider = gunner(&mut game, &slots, 1);
     enter(&mut game, 0, rider, bunker);
@@ -1077,24 +1299,28 @@ fn a_garrisons_rider_fires_from_the_free_point_nearest_its_target() {
 
 #[test]
 fn a_flier_lands_for_its_riders_and_climbs_once_none_waits() {
-    let (mut game, rides) = Rides::load();
     // A chinook of the humvee's room, which flies at 8 m, climbing a meter a tick, and lets its
     // riders out a tick apart.
-    let spec = EnterSpec {
-        exit: Ticks::new(1),
-        ..game
-            .resource::<ById<UnitType, EnterSpec>>()
-            .get(rides.humvee)
-            .unwrap()
-            .clone()
+    let start = || {
+        let (mut game, rides) = Rides::load();
+        let spec = EnterSpec {
+            exit: Ticks::new(1),
+            ..game
+                .resource::<ById<UnitType, EnterSpec>>()
+                .get(rides.humvee)
+                .unwrap()
+                .clone()
+        };
+        let core = UnitTypeCore::default();
+        let chinook = Units::load_type(&mut game, TypeScope::Mode, "chinook", &core);
+        Abilities::give_combatant(&mut game, chinook);
+        Units::give_type(&mut game, chinook, spec);
+        let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
+        let flight = FlightData::new(Num::int(8), Num::int(hz), Num::int(3)).unwrap();
+        Navigation::load_flight(&mut game, chinook, flight);
+        (game, chinook)
     };
-    let core = UnitTypeCore::default();
-    let chinook = Units::load_type(&mut game, TypeScope::Mode, "chinook", &core);
-    Abilities::give_combatant(&mut game, chinook);
-    Units::give_type(&mut game, chinook, spec);
-    let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
-    let flight = FlightData::new(Num::int(8), Num::int(hz), Num::int(3)).unwrap();
-    Navigation::load_flight(&mut game, chinook, flight);
+    let (mut game, chinook) = start();
     let flier = container(&mut game, chinook, 0, 0, Some(0));
     // Its height and how many ride in it after each of `ticks` ticks from the next.
     let trace = |game: &mut Match, ticks: usize| -> Vec<(i64, usize)> {
@@ -1113,6 +1339,18 @@ fn a_flier_lands_for_its_riders_and_climbs_once_none_waits() {
     // the air, so it waits; once the chinook stands on the ground it enters again, from the next
     // tick's Act, and in 3 ticks. Then the chinook climbs back to 8 m, as none waits.
     let rider = rider(&mut game, "walking caster", 1, 0, 0);
+    // Who comes to the chinook is no part of its riders: from before the order to the tick its
+    // rider enters, 8 ticks down and 4 on the ground, its riders' part is not marked changed,
+    // sent or hashed again, while its boarders' part holds the rider.
+    let changed = |game: &Match| {
+        let entity = game.unit_entity(flier);
+        game.entity(entity)
+            .get_change_ticks::<Riders>()
+            .unwrap()
+            .changed
+    };
+    let before = changed(&game);
+    assert_eq!(*game.part::<Boarding>(flier), Boarding::unchecked([]));
     let payload = Order::payload(&[Order::one(rider, OrdersDirective::Enter { target: flier })]);
     game.push_input(PlayerSlot::new(0), &payload);
     let down = [
@@ -1137,20 +1375,27 @@ fn a_flier_lands_for_its_riders_and_climbs_once_none_waits() {
         (8, 1),
         (8, 1),
     ];
-    // While the rider waits and the chinook comes down, no tick changes who boards it, so its
-    // riders' part is not marked changed, sent or hashed again.
-    let changed = |game: &Match| {
-        let entity = game.unit_entity(flier);
-        game.entity(entity)
-            .get_change_ticks::<Riders>()
-            .unwrap()
-            .changed
-    };
     let mut traced = trace(&mut game, 4);
-    let waiting = changed(&game);
-    traced.extend(trace(&mut game, 3));
-    assert_eq!(changed(&game), waiting);
-    traced.extend(trace(&mut game, 15));
+    // A restore keeps who comes to the chinook, and refuses a unit that comes to it twice.
+    let coming = game.part::<Boarding>(flier).clone();
+    assert_ne!(coming, Boarding::unchecked([]));
+    let (mut restored, _) = start();
+    assert_eq!(Release::refusal_into(&game, &mut restored), None);
+    assert_eq!(*restored.part::<Boarding>(flier), coming);
+    let entity = game.unit_entity(flier);
+    game.entity_mut(entity)
+        .insert(Boarding::unchecked([rider, rider]));
+    let refused = SnapshotError::Invalid {
+        ty: Boarding::NAME,
+        id: Some(flier),
+    };
+    assert_eq!(Release::refusal_into(&game, &mut start().0), Some(refused));
+    game.entity_mut(entity).insert(coming);
+    traced.extend(trace(&mut game, 8));
+    assert_eq!(changed(&game), before);
+    traced.extend(trace(&mut game, 10));
+    assert_ne!(changed(&game), before);
+    assert_eq!(*game.part::<Boarding>(flier), Boarding::unchecked([]));
     assert_eq!(traced, [&down[..], &board, &up].concat());
     // Its rider's exit, ordered in the air, lands it, and the rider leaves on the ground; then
     // it climbs again.

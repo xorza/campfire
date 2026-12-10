@@ -6,10 +6,10 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use async_lock::{Semaphore, SemaphoreGuardArc};
+use async_lock::{Semaphore, SemaphoreGuard};
 use bevy::asset::io::{
-    AssetReader, AssetReaderError, AssetReaderFuture, PathStream, Reader, ReaderNotSeekableError,
-    STACK_FUTURE_SIZE, SeekableReader, StackFuture, VecReader,
+    AssetReader, AssetReaderError, AssetReaderFuture, AssetSourceBuilder, PathStream, Reader,
+    ReaderNotSeekableError, STACK_FUTURE_SIZE, SeekableReader, StackFuture, VecReader,
 };
 use bevy::tasks::ConditionalSendFuture;
 use bevy::tasks::futures_lite::AsyncRead;
@@ -31,17 +31,20 @@ use tracing::error;
 /// #21954); a load that waits for a permit yields instead. No model's load waits on another
 /// model's, which would hold every permit and wait forever once four did: Bevy's glTF loader loads
 /// its textures apart and reads a `.gltf`'s buffers, which are no models.
-#[derive(Debug, Clone)]
+///
+/// The asset server holds the one source, so it owns its permits plainly, and a read borrows its
+/// permit from it; each package's reader is the one its package holds.
+#[derive(Debug)]
 pub(crate) struct PackageAssets {
     /// By place.
-    packages: Vec<PackageReader>,
-    models: Arc<Semaphore>,
+    packages: Vec<Arc<PackageReader>>,
+    models: Semaphore,
 }
 
 /// A file's bytes, and the permit of a model's load, which ends as the asset server drops it.
-struct HeldReader {
+struct HeldReader<'a> {
     bytes: VecReader,
-    permit: Option<SemaphoreGuardArc>,
+    permit: Option<SemaphoreGuard<'a>>,
 }
 
 /// The models that load at once.
@@ -52,19 +55,27 @@ impl PackageAssets {
     pub(crate) const NAME: &'static str = "package";
 
     pub(crate) fn of(packages: &ModePackages) -> Self {
-        Self::new(
-            packages
-                .packages()
-                .map(|view| view.package.files.clone())
-                .collect(),
-        )
+        let packages = packages.packages();
+        Self::new(packages.map(|view| Arc::clone(&view.package.files)))
     }
 
-    fn new(packages: Vec<PackageReader>) -> Self {
+    fn new(packages: impl IntoIterator<Item = Arc<PackageReader>>) -> Self {
         Self {
-            packages,
-            models: Arc::new(Semaphore::new(MODELS_AT_ONCE)),
+            packages: packages.into_iter().collect(),
+            models: Semaphore::new(MODELS_AT_ONCE),
         }
+    }
+
+    /// The builder of the asset source it is, which Bevy's asset plugin builds once.
+    pub(crate) fn into_builder(self) -> AssetSourceBuilder {
+        let mut source = Some(self);
+        AssetSourceBuilder::new(move || {
+            Box::new(
+                source
+                    .take()
+                    .expect("an asset source builds its reader once"),
+            )
+        })
     }
 
     /// Whether the file at `path` is a glTF model, whose load holds a permit.
@@ -112,7 +123,7 @@ impl AssetReader for PackageAssets {
     fn read<'a>(&'a self, path: &'a Path) -> impl AssetReaderFuture<Value: Reader + 'a> {
         async move {
             let permit = if Self::is_model(path) {
-                Some(self.models.acquire_arc().await)
+                Some(self.models.acquire().await)
             } else {
                 None
             };
@@ -145,7 +156,7 @@ impl AssetReader for PackageAssets {
     }
 }
 
-impl AsyncRead for HeldReader {
+impl AsyncRead for HeldReader<'_> {
     fn poll_read(
         self: Pin<&mut Self>,
         context: &mut Context<'_>,
@@ -155,7 +166,7 @@ impl AsyncRead for HeldReader {
     }
 }
 
-impl Reader for HeldReader {
+impl Reader for HeldReader<'_> {
     fn read_to_end<'a>(
         &'a mut self,
         buf: &'a mut Vec<u8>,
@@ -168,7 +179,7 @@ impl Reader for HeldReader {
     }
 }
 
-impl fmt::Debug for HeldReader {
+impl fmt::Debug for HeldReader<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("HeldReader")
@@ -197,8 +208,7 @@ pub(crate) mod reach_in {
         PackageDir::new(test_dir.path(dir))
             .files()
             .unwrap()
-            .reader()
-            .clone()
+            .into_reader()
     }
 }
 

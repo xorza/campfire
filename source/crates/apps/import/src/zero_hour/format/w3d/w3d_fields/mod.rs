@@ -33,12 +33,13 @@ impl<'a> W3dFields<'a> {
     /// What is left as `u32`s, which must be whole.
     pub(crate) fn u32s(&mut self) -> Result<Vec<u32>, W3dError> {
         let records = self.records::<4>()?;
-        Ok(records.into_iter().map(u32::from_le_bytes).collect())
+        Ok(records.iter().copied().map(u32::from_le_bytes).collect())
     }
 
-    /// What is left as whole records of `N` bytes.
-    pub(crate) fn records<const N: usize>(&mut self) -> Result<Vec<[u8; N]>, W3dError> {
-        Ok(self.cursor.rest_records::<N>()?.to_vec())
+    /// What is left as whole records of `N` bytes, borrowed from the chunk, so the reader that
+    /// maps a list copies it once.
+    pub(crate) fn records<const N: usize>(&mut self) -> Result<&'a [[u8; N]], W3dError> {
+        Ok(self.cursor.rest_records::<N>()?)
     }
 }
 

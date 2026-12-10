@@ -7,9 +7,11 @@ use bevy_replicon::prelude::RepliconTick;
 use campfire_net_core::NetTick;
 use campfire_net_replication::ConfirmedTickMap;
 use campfire_net_stepper::Stepper;
-use campfire_net_timeline::Rollback;
+use campfire_net_sync::InputTimelineSetup;
+use campfire_net_timeline::{LocalTimeline, Rollback};
 
-use crate::fixtures::prediction_stack::PredictionStack;
+use crate::fixtures::prediction_layer::PredictionStack;
+use crate::prediction_setup::PredictionSetup;
 use crate::rollback_check_state::RollbackCheckState;
 
 /// Completes the server's mutate tick `replicon_tick`, which confirms `tick`, as the rollback
@@ -31,7 +33,7 @@ pub(crate) fn record_completed_mutate_tick(
 
 /// Completes the server's mutate tick of `tick`'s number, which confirms `tick`.
 pub(crate) fn record_completed_mutate_tick_for_rollback_check(world: &mut World, tick: NetTick) {
-    record_completed_mutate_tick(world, RepliconTick::new(tick.0), tick);
+    record_completed_mutate_tick(world, RepliconTick::new(tick.get()), tick);
 }
 
 /// Records a completed confirmed tick and requests the one-shot rollback, for tests of rollback
@@ -47,8 +49,21 @@ pub(crate) fn request_forced_rollback_at_completed_tick(
         .request_forced_rollback(tick);
 }
 
-pub(crate) fn trigger_state_rollback(stepper: &mut Stepper<PredictionStack>, tick: NetTick) {
-    stepper.client_app_mut(0).insert_resource(Rollback(tick));
+/// Starts a rollback of a client's `world` to `tick`, which is in its window, with no check of a
+/// mismatch.
+pub(crate) fn trigger_state_rollback(world: &mut World, tick: NetTick) {
+    let now = world.resource::<LocalTimeline>().tick();
+    let max_ticks = world
+        .resource::<PredictionSetup>()
+        .max_rollback_ticks(world.resource::<InputTimelineSetup>());
+    let rollback = Rollback::within(tick, now, max_ticks)
+        .unwrap_or_else(|| panic!("{tick:?} is within {max_ticks} ticks before {now:?}"));
+    world.insert_resource(rollback);
+}
+
+/// A rollback to `tick` under way, for a test of one system of it that reads no present tick.
+pub(crate) fn rollback_at(tick: NetTick) -> Rollback {
+    Rollback::within(tick, tick, 0).expect("a tick is within its own window")
 }
 
 /// Whether a frame ran a rollback, as `record_rollback` sees it.

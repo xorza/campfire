@@ -9,6 +9,7 @@ use campfire_package_format::{
 use campfire_values::PackagePath;
 
 use crate::error::IndexError;
+use crate::package_dir::PackageDir;
 use crate::read_bound::ReadBound;
 
 /// A package at `root` of a tree of files in memory, keyed by their paths from the tree's root,
@@ -31,18 +32,16 @@ impl TreeDir {
 
     /// `files` with the index of each package in it, each directory that holds a
     /// `manifest.toml`, written again from its files, as its builder would after an edit.
-    pub fn reindexed(files: BTreeMap<PathBuf, Vec<u8>>) -> BTreeMap<PathBuf, Vec<u8>> {
-        let tree = Arc::new(files);
-        let indexes: Vec<(PathBuf, Vec<u8>)> = tree
+    pub fn reindexed(mut files: BTreeMap<PathBuf, Vec<u8>>) -> BTreeMap<PathBuf, Vec<u8>> {
+        let indexes: Vec<(PathBuf, Vec<u8>)> = files
             .keys()
             .filter(|path| path.file_name() == Some(PackageFiles::MANIFEST.as_ref()))
             .map(|path| {
                 let root = path.parent().expect("a manifest is in a directory");
-                let index = Self::new(Arc::clone(&tree), root).index_files().unwrap();
+                let index = Self::index_at(&files, root).unwrap();
                 (root.join(FileIndex::PATH), index.bytes)
             })
             .collect();
-        let mut files = Arc::into_inner(tree).expect("no package holds the tree");
         files.extend(indexes);
         files
     }
@@ -54,15 +53,18 @@ impl TreeDir {
 
     /// The index of the tree's files under the root but its index, in the order of their paths.
     pub fn index_files(&self) -> Result<EncodedIndex, IndexError> {
+        Self::index_at(&self.tree, &self.root)
+    }
+
+    /// The index of the package at `root` among `files`: of its files but its index, in the
+    /// order of their paths.
+    pub fn index_at(
+        files: &BTreeMap<PathBuf, Vec<u8>>,
+        root: &Path,
+    ) -> Result<EncodedIndex, IndexError> {
         let mut walk = PackageWalk::new();
-        for (path, bytes) in self
-            .tree
-            .iter()
-            .filter(|(path, _)| path.starts_with(&self.root))
-        {
-            let relative = path
-                .strip_prefix(&self.root)
-                .expect("a file under the root");
+        for (path, bytes) in files.iter().filter(|(path, _)| path.starts_with(root)) {
+            let relative = path.strip_prefix(root).expect("a file under the root");
             let names = relative
                 .components()
                 .map(|component| component.as_os_str().to_str())
@@ -81,9 +83,7 @@ impl TreeDir {
 
     /// The tree's key of the file at `path`.
     fn file(&self, path: &PackagePath) -> PathBuf {
-        path.as_str()
-            .split('/')
-            .fold(self.root.clone(), |at, name| at.join(name))
+        PackageDir::path_of(&self.root, path.as_str())
     }
 
     /// The bytes of the file at `path`, as many as `bound` takes; a file not there is missing.
@@ -104,8 +104,7 @@ impl TreeDir {
 
 impl PackageSource for TreeDir {
     fn read_index(&self) -> Result<Vec<u8>, ContentError> {
-        let path = PackagePath::parse(FileIndex::PATH).expect("the index's path is a package's");
-        self.read_bytes(&path, ReadBound::AtMost(FileIndex::MAX_LEN))
+        self.read_bytes(&FileIndex::path(), ReadBound::AtMost(FileIndex::MAX_LEN))
     }
 
     /// The tree keys each file by its exact name.
@@ -127,9 +126,7 @@ impl PackagePlace for TreeDir {
     /// The directory at `relative` from this one, each `..` taking the name before it away, as
     /// the tree keys its files.
     fn join(&self, relative: &DependencyPath) -> Self {
-        let root = relative
-            .names()
-            .fold(self.root.clone(), |root, name| root.join(name));
+        let root = PackageDir::path_of(&self.root, relative.as_str());
         Self::new(Arc::clone(&self.tree), root)
     }
 

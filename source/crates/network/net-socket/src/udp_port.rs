@@ -5,6 +5,7 @@
 
 use std::io::{self, ErrorKind, IoSliceMut};
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -29,10 +30,8 @@ pub(crate) struct UdpPort {
     socket: UdpSocket,
     state: UdpSocketState,
     poller: Poller,
-    /// Level where the poller has it, so a wait sets nothing up again; else oneshot, which each
-    /// wait arms anew.
-    mode: PollMode,
-    wake: Wake,
+    /// Shared with each handle of the socket's IO, which other threads wake its pass by.
+    wake: Arc<Wake>,
 }
 
 /// The app's wake of the thread: a byte it sends from one loopback datagram socket to the other,
@@ -41,7 +40,7 @@ pub(crate) struct UdpPort {
 /// takes it). `polling`'s own `notify` allocates on each call where it runs on kqueue, as on
 /// macOS, and a frame that sends wakes the thread.
 #[derive(Debug)]
-struct Wake {
+pub(crate) struct Wake {
     sender: UdpSocket,
     receiver: UdpSocket,
     pending: AtomicBool,
@@ -52,27 +51,26 @@ impl UdpPort {
         let socket = DualStack::bind(address)?;
         let state = UdpSocketState::new((&socket).into())?;
         let poller = Poller::new()?;
-        let mode = if poller.supports_level() {
-            PollMode::Level
-        } else {
-            PollMode::Oneshot
-        };
-        let wake = Wake::pair()?;
-        Self::watch(&poller, &socket, SOCKET, mode)?;
-        Self::watch(&poller, &wake.receiver, WAKE, mode)?;
+        assert!(
+            poller.supports_level(),
+            "each OS the engine runs on polls by level"
+        );
+        let wake = Arc::new(Wake::pair()?);
+        Self::watch(&poller, &socket, SOCKET)?;
+        Self::watch(&poller, &wake.receiver, WAKE)?;
         Ok(Self {
             socket,
             state,
             poller,
-            mode,
             wake,
         })
     }
 
-    fn watch(poller: &Poller, socket: &UdpSocket, key: usize, mode: PollMode) -> io::Result<()> {
+    /// Watches `socket` by level, so a wait sets nothing up again.
+    fn watch(poller: &Poller, socket: &UdpSocket, key: usize) -> io::Result<()> {
         // SAFETY: `UdpPort::drop` deletes each socket from this poller before the socket drops
         // (11-net-stack/api.md, No `unsafe` but what an outside API requires).
-        unsafe { poller.add_with_mode(socket, Event::readable(key), mode) }
+        unsafe { poller.add_with_mode(socket, Event::readable(key), PollMode::Level) }
     }
 
     pub(crate) fn local_address(&self) -> io::Result<SocketAddr> {
@@ -92,25 +90,19 @@ impl UdpPort {
     /// Waits until the socket is readable, `timeout` passes, or `wake` is called; a wake that came
     /// since the last wait returns at once.
     pub(crate) fn wait(&self, events: &mut Events, timeout: Option<Duration>) -> io::Result<()> {
-        if matches!(self.mode, PollMode::Oneshot) {
-            self.poller.modify(&self.socket, Event::readable(SOCKET))?;
-            self.poller
-                .modify(&self.wake.receiver, Event::readable(WAKE))?;
-        }
         events.clear();
         self.poller.wait(events, timeout)?;
-        // A wake that came is drained, and only then: in level mode an undrained wake would end
-        // the next wait at once, and in oneshot mode the wait arms it anew.
+        // A wake that came is drained, and only then: an undrained wake would end the next wait
+        // at once.
         if events.iter().any(|event| event.key == WAKE) {
             self.wake.take();
         }
         Ok(())
     }
 
-    /// Ends the thread's wait, or its next one. A wake allocates nothing, as each frame that
-    /// sends calls it.
-    pub(crate) fn wake(&self) {
-        self.wake.send();
+    /// What ends the thread's wait, or its next one, from another thread.
+    pub(crate) fn wake(&self) -> Arc<Wake> {
+        Arc::clone(&self.wake)
     }
 
     /// Reads one batch; `WouldBlock` when none waits. A peer's ICMP refusal, which Windows
@@ -151,11 +143,12 @@ impl Wake {
         })
     }
 
-    /// Sends a byte, unless one is pending. A send that would block leaves the wake pending, as
-    /// the full buffer holds a byte the thread has yet to take, and an interrupted one sends
-    /// again; any other failure panics, as no flag can keep a wake it lost from stalling the
-    /// thread (11-net-stack/udp.md, A wake that fails ends the process).
-    fn send(&self) {
+    /// Ends the thread's wait, or its next one: sends a byte, unless one is pending, so a wake
+    /// allocates nothing, as each frame that sends calls it. A send that would block leaves the
+    /// wake pending, as the full buffer holds a byte the thread has yet to take, and an
+    /// interrupted one sends again; any other failure panics, as no flag can keep a wake it lost
+    /// from stalling the thread (11-net-stack/udp.md, A wake that fails ends the process).
+    pub(crate) fn send(&self) {
         if self.pending.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -204,15 +197,15 @@ mod tests {
         // Two wakes before a wait: it ends on the wake, and takes both, as the second sent no
         // byte; a loopback datagram may reach its socket a moment after its send, as on macOS,
         // which a second byte in flight would end the next wait with.
-        port.wake();
-        port.wake();
+        port.wake.send();
+        port.wake.send();
         port.wait(&mut events, None).unwrap();
         assert!(woke(&events));
         // None since: a wait of no time finds nothing. A wake then ends a wait, which waits for
         // its byte.
         port.wait(&mut events, Some(Duration::ZERO)).unwrap();
         assert!(!woke(&events));
-        port.wake();
+        port.wake.send();
         port.wait(&mut events, Some(Duration::from_secs(5)))
             .unwrap();
         assert!(woke(&events));

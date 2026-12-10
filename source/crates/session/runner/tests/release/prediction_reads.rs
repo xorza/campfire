@@ -159,8 +159,7 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
     // The server builds each system that computes its own state, and the client none: the pay of
     // ability and attack toggles, the slow weapons' hits, the hits, the damage and the deaths,
     // the forgetting of attackers, the despawns of the dead and of empty nodes, the trades, the
-    // idle scans, the supply's count, the rallies, the sales' start and end, the trains' finish
-    // and the places freed, the levels shown, the sight, the areas' landings, at their two
+    // idle scans, the supply's count, the sales' end, the trains' finish and the places freed, the levels shown, the sight, the areas' landings, at their two
     // places, and triggers, the projectiles' shots, launches and flight, and the containers' aim,
     // carry, holds, landings, falls and exits.
     let mut server = World::new();
@@ -179,9 +178,9 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_areas::area_life::AreaLife::land",
         "campfire_areas::area_life::AreaLife::trigger",
         "campfire_capabilities::release::match_core::MatchCore::count_unread",
-        "campfire_combat::attacks::Attacks::land_held",
-        "campfire_combat::attacks::Attacks::pay_attack_toggles",
-        "campfire_combat::attacks::Attacks::take_hits",
+        "campfire_combat::attacks::hits::Hits::land_held",
+        "campfire_combat::attacks::hits::Hits::take_hits",
+        "campfire_combat::attacks::striking::Striking::pay_attack_toggles",
         "campfire_combat::damage_pass::DamagePass::run",
         "campfire_combat::dying::Dying::decay",
         "campfire_combat::dying::Dying::die",
@@ -201,9 +200,7 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_production::kept_spawns::KeptSpawns::bring_back",
         "campfire_production::kept_spawns::KeptSpawns::follow_deaths",
         "campfire_production::player_supply::PlayerSupply::refresh",
-        "campfire_production::production_orders::ProductionOrders::set_rallies",
         "campfire_production::sales::Sales::end_sales",
-        "campfire_production::sales::Sales::start_sales",
         "campfire_production::trains::Trains::finish_trains",
         "campfire_production::trains::Trains::free_places",
         "campfire_progression::experience::Experience::show_levels",
@@ -212,17 +209,19 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_projectiles::launching::Launching::take_shots",
         // The refresh of the unit grid before the area trigger, the hits, the flight and the
         // scan.
-        "campfire_units::unit_grid::UnitGrid::refresh",
-        "campfire_units::unit_grid::UnitGrid::refresh",
-        "campfire_units::unit_grid::UnitGrid::refresh",
-        "campfire_units::unit_grid::UnitGrid::refresh",
+        "campfire_units::index::unit_grid::UnitGrid::refresh",
+        "campfire_units::index::unit_grid::UnitGrid::refresh",
+        "campfire_units::index::unit_grid::UnitGrid::refresh",
+        "campfire_units::index::unit_grid::UnitGrid::refresh",
+        // The end of the timed lives, which a client hears of as its units go.
+        "campfire_units::unit_ticks::UnitTicks::end_lifespans",
         "campfire_vision::seeing::Seeing::refill",
         "campfire_vision::seeing::Seeing::see",
         "campfire_vision::seeing::Seeing::share",
     ];
     assert_eq!(server, own);
     // The grid's refresh runs before each of its readers, a client's among them.
-    let refresh = "campfire_units::unit_grid::UnitGrid::refresh";
+    let refresh = "campfire_units::index::unit_grid::UnitGrid::refresh";
     for name in server.iter().filter(|name| *name != refresh) {
         let name = name.replace("campfire_capabilities::", "");
         assert!(!client.contains(&name), "{name}");

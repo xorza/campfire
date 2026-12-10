@@ -7,7 +7,7 @@ use core::time::Duration;
 
 use bevy::prelude::*;
 use campfire_math::TickRate;
-use campfire_net_channels::{Channel, Channels};
+use campfire_net_channels::Channel;
 use campfire_net_connection::Connected;
 use campfire_net_core::LinkDirection;
 use campfire_net_emulator::DuplexModel;
@@ -20,16 +20,11 @@ use campfire_net_stepper::ClientKind;
 use campfire_net_stepper::StepOrder;
 use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
-use campfire_net_sync::LinkEstimator;
 use campfire_net_transport::Transport;
 use campfire_net_transport::internals::{Channel1, ChannelOrderedReliable};
 
 use crate::fixtures::full_stack::FullStack;
 
-#[cfg(test)]
-mod tests;
-
-/// The tick of every case: 60 Hz, to the nanosecond.
 /// The rate the wire costs are measured at, 60 Hz.
 pub(crate) const TICK_RATE: TickRate = TickRate::hertz(NonZeroU32::new(60).unwrap());
 /// Its tick, 16,666,667 ns, which is also the server's frame interval.
@@ -123,8 +118,8 @@ struct Traffic;
 
 impl WireCase {
     /// The counts of the window, which opens once the link connected, synced and ran `WARMUP`.
-    /// Each end takes its RTT samples and sends its heartbeat at the default interval, not in
-    /// each frame as the sync stack does for its tests.
+    /// Each end takes its RTT samples and sends its heartbeat at production's pace, as the full
+    /// stack does.
     pub(crate) fn measure(&self) -> WireCost {
         let mut setup = StepperSetup::with_clients(self.kind, 1);
         setup.tick_rate = TICK_RATE;
@@ -133,14 +128,6 @@ impl WireCase {
         setup.link = self.link.clone();
         let mut stepper = Stepper::new(FullStack, setup);
         stepper.set_frame_interval(AppId::Client(0), self.client_frame);
-        let defaults = |mut end: EntityWorldMut<'_>| {
-            end.insert(LinkEstimator::default());
-            end.get_mut::<Transport>()
-                .unwrap()
-                .set_heartbeat(Channels::DEFAULT_HEARTBEAT);
-        };
-        defaults(stepper.client_mut(0));
-        defaults(stepper.client_of_mut(0));
         let send = match self.delivery {
             Reliability::Unreliable => send_each_tick::<Channel1>,
             Reliability::Reliable => send_each_tick::<ChannelOrderedReliable>,
@@ -162,11 +149,11 @@ impl WireCase {
 }
 
 fn send_each_tick<C: Channel>(
-    mut ends: Query<'_, '_, &mut MessageSender<StringMessage>, (With<Traffic>, With<Connected>)>,
+    ends: Query<'_, '_, Entity, (With<Traffic>, With<Connected>)>,
+    mut sender: MessageSender<'_, '_>,
 ) {
-    for mut sender in &mut ends {
-        sender.send::<C>(StringMessage("x".repeat(MESSAGE_BYTES)));
-    }
+    let message = StringMessage("x".repeat(MESSAGE_BYTES));
+    sender.send::<_, C>(&message, ends.iter());
 }
 
 /// The counts of both directions of client 0's link since it was made.
@@ -183,7 +170,7 @@ fn read(stepper: &Stepper<FullStack>) -> WireCost {
             .packet_session_counts(end.id())
             .unwrap();
         let transport = end.get::<Transport>().unwrap();
-        let counts = transport.counts();
+        let counts = transport.channels().counts();
         DirectionCost {
             datagrams: network.sent,
             bytes: network.sent_bytes,
@@ -197,3 +184,5 @@ fn read(stepper: &Stepper<FullStack>) -> WireCost {
         server_to_client: direction(LinkDirection::ServerToClient),
     }
 }
+
+mod tests;

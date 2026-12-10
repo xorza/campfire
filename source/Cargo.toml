@@ -41,6 +41,7 @@ default-members = [
     "crates/base/log",
     "crates/base/logging",
     "crates/base/platform",
+    "crates/base/schedule",
     "crates/base/store",
     "crates/base/threads",
     "crates/capabilities/abilities",
@@ -102,7 +103,6 @@ default-members = [
     "crates/session/runner",
     "crates/sim/geometry",
     "crates/sim/math",
-    "crates/sim/schedule",
     "crates/sim/sim",
     "crates/test/measure",
     "crates/test/rules",
@@ -183,7 +183,7 @@ campfire-package-disk = { path = "crates/session/package-disk" }
 campfire-package-format = { path = "crates/session/package-format" }
 campfire-protocol = { path = "crates/session/protocol" }
 campfire-runner = { path = "crates/session/runner" }
-campfire-schedule = { path = "crates/sim/schedule" }
+campfire-schedule = { path = "crates/base/schedule" }
 campfire-names = { path = "crates/capabilities/core/names" }
 campfire-script = { path = "crates/capabilities/core/script" }
 campfire-sim = { path = "crates/sim/sim" }
@@ -250,6 +250,7 @@ signal-hook = { version = "=0.4.6", default-features = false }
 smallvec = { version = "=1.16.6", default-features = false }
 socket2 = { version = "=0.6.5", default-features = false }
 strsim = { version = "=0.11.1", default-features = false }
+subtle = { version = "=2.6.1", default-features = false }
 syn = { version = "=3.0.10", default-features = false }
 tempfile = { version = "=3.27.0", default-features = false }
 thiserror = { version = "=2.0.21", default-features = false }
@@ -418,8 +419,5 @@ useless_let_if_seq = "warn"
 verbose_file_reads = "warn"
 wildcard_dependencies = "warn"
 
-[workspace.lints.rustdoc]
-broken_intra_doc_links = "warn"
-private_intra_doc_links = "warn"
-redundant_explicit_links = "warn"
-unescaped_backticks = "warn"
+# No rustdoc lints: only rustdoc runs them, and no task runs rustdoc (02-engine-core.md, No docs
+# lane).

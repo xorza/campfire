@@ -15,13 +15,13 @@ use campfire_net_replication::internals::shared_replicon_app;
 use campfire_net_replication::{AppComponentExt, Predicted};
 use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
-use campfire_net_timeline::SetTickRate;
+use campfire_net_timeline::{LocalTimeline, SetTickRate};
 
 use super::*;
 use crate::correction_ease::CorrectionEase;
-use crate::fixtures::prediction_stack::PredictionStack;
+use crate::fixtures::prediction_layer::PredictionStack;
 use crate::fixtures::protocol::{CompCorr, CompPredictionOnly, ShownCorr, show_corr};
-use crate::fixtures::steps::trigger_state_rollback;
+use crate::fixtures::steps::{rollback_at, trigger_state_rollback};
 use crate::prediction_marker_plugin::PredictionMarkerPlugin;
 use crate::prediction_plugins::PredictionPlugins;
 use crate::prediction_registration::prediction_frame_samples;
@@ -231,6 +231,52 @@ fn a_component_takes_one_correction() {
         .correct_linear::<ShownCorr, ShownCorr>();
 }
 
+/// A custom correction has the rollback save the value the component held before it, which the
+/// app's own correction measures from, on a predicted entity and not on an interpolated one,
+/// whose visual is the presentation's; a component with no correction saves none.
+#[test]
+fn a_custom_correction_saves_the_value_a_rollback_moves() {
+    for (custom, saved) in [(true, Some(9.0)), (false, None)] {
+        let mut app = app_with_replication_markers();
+        let registration = app
+            .register_component::<CompPredictionOnly>()
+            .replicate()
+            .predict();
+        if custom {
+            registration.correct_custom();
+        }
+        app.init_resource::<LocalTimeline>();
+        app.insert_resource(rollback_at(NetTick::new(5)));
+        let [predicted, interpolated] = [false, true].map(|interpolated| {
+            let mut entity = app.world_mut().spawn((
+                CompPredictionOnly(9.0),
+                history(NetTick::new(5), CompPredictionOnly(4.0)),
+            ));
+            if interpolated {
+                entity.insert(Interpolated);
+            }
+            entity.id()
+        });
+
+        app.world_mut()
+            .run_system_once(PredictionHistory::<CompPredictionOnly>::restore)
+            .unwrap();
+
+        let world = app.world();
+        let previous = |entity| {
+            world
+                .get::<PreviousVisual<CompPredictionOnly>>(entity)
+                .and_then(|previous| previous.0.as_ref())
+                .map(|value| value.0)
+        };
+        assert_eq!(previous(predicted), saved, "custom: {custom}");
+        assert_eq!(previous(interpolated), None, "custom: {custom}");
+        for entity in [predicted, interpolated] {
+            assert_eq!(world.get::<CompPredictionOnly>(entity).unwrap().0, 4.0);
+        }
+    }
+}
+
 #[test]
 fn an_entity_correction_policy_overrides_the_global_one() {
     let mut app = linear_app();
@@ -242,7 +288,7 @@ fn an_entity_correction_policy_overrides_the_global_one() {
             CompCorr(10.0),
             VisualCorrection::active(ShownCorr(1.0), Duration::ZERO),
             FrameInterpolate,
-            CorrectionPolicy::new(0.5, Duration::from_millis(50)),
+            CorrectionPolicy::exponential(0.5, Duration::from_millis(50)),
         ))
         .id();
     let plain = app
@@ -562,7 +608,10 @@ fn freeze_correction(stepper: &mut Stepper<PredictionStack>, entity: Entity) {
     stepper
         .client_world_mut(0)
         .entity_mut(entity)
-        .insert(CorrectionPolicy::new(1.0, Duration::from_secs(3600)));
+        .insert(CorrectionPolicy::exponential(
+            1.0,
+            Duration::from_secs(3600),
+        ));
 }
 
 /// Runs the rest of the frame after `PreUpdate`: frame interpolation writes the
@@ -577,7 +626,7 @@ fn finish_frame_with_correction(stepper: &mut Stepper<PredictionStack>) {
 /// history on the entity still holds.
 #[test]
 fn frame_interpolation_reads_the_replayed_prediction_history() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     stepper
         .client_app_mut(0)
         .add_systems(FixedUpdate, replay_prediction_only);
@@ -597,7 +646,7 @@ fn frame_interpolation_reads_the_replayed_prediction_history() {
         ))
         .id();
 
-    trigger_state_rollback(&mut stepper, rollback_tick);
+    trigger_state_rollback(stepper.client_world_mut(0), rollback_tick);
     stepper.client_world_mut(0).run_schedule(PreUpdate);
 
     let world = stepper.client_world_mut(0);
@@ -618,7 +667,7 @@ fn frame_interpolation_reads_the_replayed_prediction_history() {
 /// 5 − 5 = 0, while the component holds 10.
 #[test]
 fn a_rollback_holds_the_visual_where_it_was_and_the_component_takes_the_replay() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     set_correction_sampling_time(&mut stepper);
     stepper
         .client_app_mut(0)
@@ -644,7 +693,7 @@ fn a_rollback_holds_the_visual_where_it_was_and_the_component_takes_the_replay()
         Some(&ShownCorr(0.0))
     );
 
-    trigger_state_rollback(&mut stepper, rollback_tick);
+    trigger_state_rollback(stepper.client_world_mut(0), rollback_tick);
     stepper.client_world_mut(0).run_schedule(PreUpdate);
     {
         let world = stepper.client_world(0);
@@ -724,7 +773,7 @@ fn an_exponential_correction_ends_at_its_window() {
 /// ambiguous with another on `PostUpdate`.
 #[test]
 fn the_correction_systems_have_one_order() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     stepper.frame_step(1);
     let app = stepper.client_app(0);
     let schedules = app.world().resource::<Schedules>();

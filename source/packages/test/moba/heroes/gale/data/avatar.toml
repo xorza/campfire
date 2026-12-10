@@ -55,8 +55,7 @@ targeting = "enemies"
 range = "6.0"
 cooldown_ms = 8000
 cost = { mana = [60, 70, 80, 90, 100] }
-passive_modifier = "gust_speed"
-passive_while_ready = true
+passive = { modifier = "gust_speed", while_ready = true }
 
 [actions.gust.params]
 damage = { base = [60, 115, 170, 225, 280], ability_power = "0.6" }

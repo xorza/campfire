@@ -3,7 +3,7 @@ use std::ops::Range;
 use bevy_ecs::resource::Resource;
 use campfire_actions::{ActionBook, ActionSlots, LoadedAction};
 use campfire_declarations::{Book, BookCx, BookError, ById};
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use campfire_names::{Filter, MatchNames, UnknownName};
 use campfire_units::{BodyForm, Owner, UnitTypes};
 use campfire_values::{ActionId, Named, Share, TypeScope, UnitType};
@@ -61,7 +61,7 @@ enum StoredStyle {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlacementCheck {
     pub filter: Filter,
-    pub distance: Num,
+    pub distance: Distance,
 }
 
 /// One build's spec, as `BuildBook` holds it.
@@ -98,7 +98,7 @@ impl BuildSpec<'_> {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Building<'a> {
     pub(crate) spec: BuildSpec<'a>,
-    pub(crate) range: Num,
+    pub(crate) range: Distance,
 }
 
 /// What one build loads with.
@@ -227,7 +227,7 @@ impl BuildBook {
             let check = |rule: &PlacementRule| {
                 Ok(PlacementCheck {
                     filter: Filter::resolve(&rule.filter, tags)?,
-                    distance: rule.distance.get(),
+                    distance: rule.distance,
                 })
             };
             let rules = |of: fn(&PlacementData) -> &[PlacementRule]| {

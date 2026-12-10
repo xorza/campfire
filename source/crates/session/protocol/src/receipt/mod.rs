@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::delegation::delegation_id::DelegationId;
 use crate::input_hash::InputHash;
+use crate::input_seq::InputSeq;
 use crate::session_id::SessionId;
 use crate::signature::Signature;
 use crate::signed::{SignatureDomain, Signed};
@@ -20,7 +21,7 @@ pub struct Receipt {
     pub player_slot: PlayerSlot,
     pub delegation: DelegationId,
     pub tick: Tick,
-    pub seq: u64,
+    pub seq: InputSeq,
     pub head: InputHash,
 }
 
@@ -41,7 +42,7 @@ impl Signed for Receipt {
         message.extend_from_slice(&self.player_slot.get().to_le_bytes());
         message.extend_from_slice(self.delegation.as_bytes());
         message.extend_from_slice(&self.tick.get().to_le_bytes());
-        message.extend_from_slice(&self.seq.to_le_bytes());
+        message.extend_from_slice(&self.seq.get().to_le_bytes());
         message.extend_from_slice(self.head.as_bytes());
     }
 }

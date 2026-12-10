@@ -2,10 +2,16 @@ use campfire_common::Ticks;
 use campfire_deliveries::{DashDelivering, DeliveryQueue};
 use campfire_script::{Effect, Frame};
 use campfire_sim::{SimComponent, SnapshotError};
-use campfire_units::{DashTo, ForcedMove, MoveStep};
+use campfire_units::{DashTo, ForcedMove, ForcedStep, MoveStep};
 use campfire_values::{ActionId, DashDelivery, Rank};
 
 use super::*;
+use crate::ONE;
+
+/// A dash's step of `meters` a tick.
+const fn step(meters: Num) -> ForcedStep {
+    ForcedStep::new(meters).unwrap()
+}
 
 /// Half a meter.
 const HALF: Num = Num::from_bits(ONE / 2);
@@ -38,7 +44,7 @@ fn a_dash_moves_its_unit_exactly_to_a_point_or_to_the_unit_it_follows() {
         dasher,
         ForcedMove::Dash {
             to,
-            step: Num::int(2),
+            step: step(Num::int(2)),
         },
     );
     // A walker of 0.5 m walks a meter a tick along x from (10, 0, 20); a chaser of 0.5 m dashes 3
@@ -58,7 +64,7 @@ fn a_dash_moves_its_unit_exactly_to_a_point_or_to_the_unit_it_follows() {
         chaser,
         ForcedMove::Dash {
             to,
-            step: Num::int(3),
+            step: step(Num::int(3)),
         },
     );
     let mut dash_path = Vec::new();
@@ -106,9 +112,9 @@ fn a_restore_refuses_a_forced_move_whose_unit_cannot_take_it_or_whose_numbers_ov
         game.insert_parts(id, forced);
         (Release::refusal_into(&game, &mut walk_match()), id)
     };
-    let dash = |step: Num| ForcedMove::Dash {
+    let dash = |meters: Num| ForcedMove::Dash {
         to: DashTo::Point(Vec3::from((5, 0, 0))),
-        step,
+        step: step(meters),
     };
     let knock_back = |left: u64| ForcedMove::KnockBack {
         to: Vec3::from((Num::int(3), Num::ZERO, Num::ZERO)),
@@ -120,14 +126,11 @@ fn a_restore_refuses_a_forced_move_whose_unit_cannot_take_it_or_whose_numbers_ov
             id: Some(id),
         })
     };
-    // A dash of twice the world's bound a tick, 2²¹ m, and a knock back of `Tick::LIMIT` ticks
-    // restore; one bit or one tick more is refused, as a step past a body's reach and a share of
-    // the way would overflow.
+    // A dash of twice the world's bound a tick, 2²¹ m, the longest a forced step is, and a knock
+    // back of `Tick::LIMIT` ticks restore; one tick more is refused, as a share of the way would
+    // overflow.
     let reach = Num::from_bits(2 * Vec3::BOUND.to_bits());
-    let past = Num::from_bits(reach.to_bits() + 1);
     assert_eq!(refusal(true, dash(reach)).0, None);
-    let (refused, id) = refusal(true, dash(past));
-    assert_eq!(refused, invalid(id));
     assert_eq!(refusal(true, knock_back(Tick::LIMIT.get())).0, None);
     let (refused, id) = refusal(true, knock_back(Tick::LIMIT.get() + 1));
     assert_eq!(refused, invalid(id));
@@ -197,7 +200,7 @@ fn a_knock_back_moves_its_unit_away_by_equal_shares_and_a_new_move_replaces_it()
         NavigationEffect::Dash {
             id: off_itself,
             to: DashTo::Point(Vec3::from((11, 0, 4))),
-            step: Num::int(2),
+            step: step(Num::int(2)),
             delivers: None,
         },
     );
@@ -243,7 +246,7 @@ fn a_knock_back_moves_its_unit_away_by_equal_shares_and_a_new_move_replaces_it()
     let dash = |delivers| NavigationEffect::Dash {
         id: thirds,
         to: DashTo::Point(Vec3::from((5, 0, 10))),
-        step: Num::ONE,
+        step: step(Num::ONE),
         delivers,
     };
     let delivering = |game: &Match| game.try_part::<DashDelivering>(thirds).copied();
@@ -284,7 +287,7 @@ fn a_forced_move_stops_before_a_static_body_and_on_the_bounds() {
         dasher,
         ForcedMove::Dash {
             to: DashTo::Point(Vec3::from((4, 0, 0))),
-            step: Num::int(2),
+            step: step(Num::int(2)),
         },
     );
     // A knock back of 9 m over 3 ticks from (−2, 0, 2) along x: 1, then 4, on the bound, then
@@ -343,7 +346,7 @@ fn a_teleport_puts_its_unit_where_it_may_stand_at_once_and_ends_its_move() {
         id,
         ForcedMove::Dash {
             to: DashTo::Point(Vec3::from((3, 0, -3))),
-            step: HALF,
+            step: step(HALF),
         },
     );
     game.step();
@@ -432,7 +435,7 @@ fn a_knock_back_stops_before_a_wall_and_a_dash_crosses_one_to_a_cell_it_may_stan
         crosser,
         ForcedMove::Dash {
             to: DashTo::Point(point(21, 11)),
-            step: Num::int(2),
+            step: step(Num::int(2)),
         },
     );
     // A dash of 2 m a tick from (2.5, 1.5) to (6, 1.5) ends there in tick 1, in column 6. The
@@ -451,7 +454,7 @@ fn a_knock_back_stops_before_a_wall_and_a_dash_crosses_one_to_a_cell_it_may_stan
         (
             ForcedMove::Dash {
                 to: DashTo::Point(point(12, 3)),
-                step: Num::int(2),
+                step: step(Num::int(2)),
             },
             DashDelivering::new(delivery),
         ),

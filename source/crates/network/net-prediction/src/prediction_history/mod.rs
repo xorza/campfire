@@ -6,7 +6,7 @@
 use core::fmt::{self, Debug, Display};
 use core::iter::FilterMap;
 
-use bevy_ecs::component::ComponentIdFor;
+use bevy_ecs::component::{ComponentIdFor, Mutable};
 use bevy_ecs::prelude::*;
 use bevy_ecs::resource::IsResource;
 use bevy_ecs::world::DeferredWorld;
@@ -25,16 +25,21 @@ use campfire_net_replication::DeferredEntityCommands;
 use campfire_net_replication::HistoryComponent;
 use campfire_net_replication::HistoryDiffReceiver;
 use campfire_net_replication::HistoryState;
+use campfire_net_replication::Interpolated;
 use campfire_net_replication::PreSpawned;
 use campfire_net_replication::Predicted;
 use campfire_net_replication::{LiveValue, Seed};
 use campfire_net_sync::{InputTimelineSetup, SyncedLocalTimeline};
 use campfire_net_timeline::LocalTimeline;
 use campfire_net_timeline::LocalTimelineShift;
-use tracing::trace;
+use campfire_net_timeline::Rollback;
+use tracing::{debug, trace};
 
+use crate::disable_rollback::DisableRollback;
 use crate::locally_predicted::LocallyPredicted;
+use crate::prediction_registry::PredictionRegistry;
 use crate::prediction_setup::PredictionSetup;
+use crate::previous_visual::PreviousVisual;
 use crate::unseeded_histories::UnseededHistories;
 
 /// Holds the history of locally predicted component states, to allow for rollback.
@@ -74,25 +79,20 @@ impl<C> PredictionHistory<C> {
         self.buffer.is_empty()
     }
 
-    /// The value at the specified tick.
-    pub fn get(&self, tick: NetTick) -> Option<&C> {
+    /// The value at `tick`: the one the latest state at or before it holds.
+    pub fn get_at_or_before(&self, tick: NetTick) -> Option<&C> {
         self.get_state_at_or_before(tick)?.value()
     }
 
-    /// The full state at the specified tick.
+    /// The state at `tick`: the latest at or before it.
     pub fn get_state_at_or_before(&self, tick: NetTick) -> Option<&HistoryState<C>> {
         let index = self.buffer.index_at_or_before(tick)?;
         self.buffer.get(index).map(|entry| entry.value)
     }
 
-    /// Reset the history for this value
-    pub fn clear(&mut self) {
-        self.buffer.clear();
-    }
-
     /// Clear states older than the specified tick while keeping the effective
     /// state at `tick` as the new oldest anchor.
-    pub fn clear_until_tick(&mut self, tick: NetTick) {
+    pub(crate) fn clear_until_tick(&mut self, tick: NetTick) {
         let Some(anchor) = self.buffer.index_at_or_before(tick) else {
             return;
         };
@@ -104,12 +104,12 @@ impl<C> PredictionHistory<C> {
     /// Add a state to the history, replacing one at the same tick.
     /// The tick must not be older than the most recent update in the history: the lookups rely
     /// on the order.
-    pub fn add_state(&mut self, tick: NetTick, state: HistoryState<C>) {
+    pub(crate) fn add_state(&mut self, tick: NetTick, state: HistoryState<C>) {
         self.buffer.push(tick, state);
     }
 
     /// Add a value to the history, or the component's absence, as [`Self::add_state`] does.
-    pub fn add(&mut self, tick: NetTick, value: Option<C>) {
+    pub(crate) fn add(&mut self, tick: NetTick, value: Option<C>) {
         self.add_state(
             tick,
             match value {
@@ -121,7 +121,7 @@ impl<C> PredictionHistory<C> {
 
     /// Shift every tick by `delta`, as the local timeline does. Entries that would saturate at
     /// tick 0 together keep only the newest.
-    pub fn shift(&mut self, delta: i32) {
+    pub(crate) fn shift(&mut self, delta: i32) {
         self.buffer.shift(delta, |_, _| {});
     }
 
@@ -131,7 +131,7 @@ impl<C> PredictionHistory<C> {
     }
 
     /// Clear all states strictly newer than the specified tick.
-    pub fn clear_after_tick(&mut self, tick: NetTick) {
+    pub(crate) fn clear_after_tick(&mut self, tick: NetTick) {
         self.buffer.truncate_after(tick);
     }
 }
@@ -171,52 +171,35 @@ impl<C: Debug> Display for PredictionHistory<C> {
 }
 
 impl<T: Component + Clone> PredictionHistory<T> {
-    /// Store every update on the predicted entity in the [`PredictionHistory`], of the entities
-    /// whose component changed alone, as change detection tells in a rollback's replay too.
+    /// Records each changed `T` of a predicted entity at the local tick, the replayed one in a
+    /// rollback, as change detection tells there too, and cuts the history it wrote to the
+    /// rollback horizon: a history only grows here, so one this system does not visit holds what
+    /// its last cut left, the entries of one window at most, and a front older than the horizon
+    /// misleads no lookup, each of which takes the state at or before its tick.
     ///
     /// [`SyncedLocalTimeline`] skips this system until timeline synchronization has completed, so
-    /// pre-sync component values are never recorded under invalid local tick labels. This system
-    /// only handles changes; removals are handled by [`PredictionHistory::record_removal`], and
-    /// the cut to the rollback horizon by [`PredictionHistory::prune_predicted`].
+    /// pre-sync component values are never recorded under invalid local tick labels. Removals
+    /// are [`PredictionHistory::record_removal`]'s.
     pub(crate) fn update(
+        setup: Res<'_, PredictionSetup>,
+        input_setup: Res<'_, InputTimelineSetup>,
         mut query: Query<'_, '_, (Entity, &T, &mut Self), Changed<T>>,
         timeline: SyncedLocalTimeline<'_, '_>,
     ) {
-        // tick for which we will record the history (either the current client tick or the current
-        // rollback tick)
         let tick = timeline.tick();
+        let oldest_rollback_tick = setup.oldest_rollback_tick(tick, &input_setup);
         for (entity, component, mut history) in query.iter_mut() {
             history.add(tick, Some(component.clone()));
-            // Structured per-entity snapshot — `entity` is included so queries
-            // against the JSONL can segment history growth/reset by entity
-            // (e.g. to tell a locally predicted entity's history apart from a
-            // just-arrived replicated player's history).
+            history.clear_until_tick(oldest_rollback_tick);
             trace!(
                 target: "campfire_net_debug::prediction",
                 kind = "prediction_history_predicted",
                 entity = ?entity,
                 component = ?DebugName::type_name::<T>(),
-                local_tick = tick.0,
+                local_tick = tick.get(),
                 history_len = history.len(),
                 "recorded predicted component history"
             );
-        }
-    }
-
-    /// Prunes the predicted history of every entity to the rollback horizon, once a frame in
-    /// `PostUpdate`, after the fixed loop recorded it: a cut at a later tick drains what the cuts
-    /// of each tick before it would have. A cut is no update, so it marks no history changed.
-    pub(crate) fn prune_predicted(
-        setup: Res<'_, PredictionSetup>,
-        input_setup: Res<'_, InputTimelineSetup>,
-        mut query: Query<'_, '_, &mut Self>,
-        timeline: SyncedLocalTimeline<'_, '_>,
-    ) {
-        let oldest_rollback_tick = setup.oldest_rollback_tick(timeline.tick(), &input_setup);
-        for mut history in query.iter_mut() {
-            history
-                .bypass_change_detection()
-                .clear_until_tick(oldest_rollback_tick);
         }
     }
 
@@ -285,7 +268,7 @@ impl<C: Component> PredictionHistory<C> {
                 kind = "prediction_history_removed",
                 entity = ?trigger.entity,
                 component = ?DebugName::type_name::<C>(),
-                local_tick = tick.0,
+                local_tick = tick.get(),
                 history_len = history.len(),
                 "recorded predicted component removal"
             );
@@ -325,7 +308,207 @@ impl<C: Component + Clone> PredictionHistory<C> {
     }
 }
 
+impl<C: Component<Mutability = Mutable> + Clone> PredictionHistory<C> {
+    /// Restores `C` to its state at the rollback's tick, on each entity that keeps its history
+    /// and is not kept out of rollbacks: the confirmed state at or before the tick where the
+    /// server replicates the component, else the predicted one. The predicted entries after the
+    /// tick go, as the replay writes them again, and the confirmed ones stay, as the replay
+    /// snaps to them. Neither history is marked changed, as their types define.
+    pub(crate) fn restore(
+        timeline: Res<'_, LocalTimeline>,
+        rollback: Res<'_, Rollback>,
+        registry: Res<'_, PredictionRegistry>,
+        mut query: Query<
+            '_,
+            '_,
+            (
+                Entity,
+                Option<&mut C>,
+                Option<&ConfirmedHistory<C>>,
+                &mut Self,
+                Has<Interpolated>,
+            ),
+            Without<DisableRollback>,
+        >,
+        mut deferred: Deferred<'_, DeferredEntityCommands>,
+    ) {
+        let current_tick = timeline.tick();
+        let rollback_tick = rollback.tick();
+        let kind = DebugName::type_name::<C>();
+        // Interpolated visuals are presentation-owned: rollback must still rewind these components
+        // for replay consistency, but it must not capture them for a correction. The stack's own
+        // correction saves the visual it shows in a system of its own.
+        let corrected = registry.corrects_custom::<C>();
+        for (entity_id, mut live, confirmed_history, mut predicted_history, interpolated) in
+            &mut query
+        {
+            let predicted_history = predicted_history.bypass_change_detection();
+            // Only the entries past the target go, as the replay writes them again: those at or
+            // before it are the floor a deeper rollback in the same frame needs, which would
+            // otherwise seed the history with the current tick's live value, a future value in
+            // the past that no later update mends.
+            predicted_history.clear_after_tick(rollback_tick);
+            let restore_state = if let Some(confirmed_history) = confirmed_history {
+                // The policy's rollback is to a completed confirmed tick, whose completion proves
+                // that a component with no update there is unchanged since its confirmed state
+                // before, even where the check wrote no anchor as it stopped at the first
+                // mismatch. A forced rollback's caller seeded the confirmed history at its tick.
+                let state = confirmed_history
+                    .get_state_at_or_before(rollback_tick)
+                    .cloned();
+                if let Some(state) = &state {
+                    predicted_history.add_state(rollback_tick, state.clone());
+                }
+                state
+            } else {
+                // A component no network replicates has no authoritative history: its predicted
+                // one, which the cut left the state at or before the tick, is the source.
+                predicted_history
+                    .get_state_at_or_before(rollback_tick)
+                    .cloned()
+            };
+            if restore_state.is_none()
+                && let Some(live) = &live
+            {
+                // No state exists at rollback_tick (e.g. the entity was revealed to
+                // this client after the rollback target). Prefer the oldest present
+                // confirmed sample when one exists: it is the nearest known data
+                // to the target (its interval to any tick in the youth gap is a
+                // subset of the live value's), so a later restore that floors onto
+                // this seed starts from real data instead of a future value. The
+                // live component is still left in place either way, and replay
+                // snap-corrects onto confirmed samples tick by tick as it reaches
+                // them. Without any confirmed data, the replay starts from the
+                // current component value, so seed the history with it.
+                let seed = confirmed_history
+                    .and_then(ConfirmedHistory::start_present)
+                    .map_or_else(|| (**live).clone(), |entry| entry.value.clone());
+                predicted_history.add_state(rollback_tick, HistoryState::Updated(seed));
+            }
+            trace!(
+                target: "campfire_net_debug::prediction",
+                kind = "prepare_rollback_component",
+                entity = ?entity_id,
+                component = ?kind,
+                local_tick = current_tick.get(),
+                rollback_tick = rollback_tick.get(),
+                history_len = predicted_history.len(),
+                "prepared component rollback"
+            );
+
+            // Keep track of the value before the rollback so the app's correction can smooth
+            // the jump from it, whatever the rollback is about to do to the component: it may
+            // leave the value alone, remove it, or replace it. The component may also be
+            // removed now and re-added later in the replay, and the saved value is what the
+            // correction is measured against when it comes back.
+            if corrected
+                && !interpolated
+                && let Some(predicted_component) = live.as_deref().cloned()
+            {
+                // The slot came with the history, so the write moves no table.
+                deferred.insert(entity_id, PreviousVisual(Some(predicted_component)));
+                trace!(
+                    target: "campfire_net_debug::prediction",
+                    kind = "previous_visual_stored",
+                    entity = ?entity_id,
+                    component = ?kind,
+                    local_tick = current_tick.get(),
+                    rollback_tick = rollback_tick.get(),
+                    "stored previous visual for correction"
+                );
+            }
+
+            match restore_state {
+                // No state exists at rollback_tick. This is not an explicit
+                // removal, so leave the current component value in place.
+                None => {
+                    trace!(
+                        entity = ?entity_id,
+                        ?kind,
+                        ?rollback_tick,
+                        "No history entry for component at rollback tick; leaving current value in place"
+                    );
+                }
+                // An explicit removal means the component was authoritatively removed at
+                // rollback_tick.
+                Some(HistoryState::Removed) => {
+                    if live.is_some() {
+                        deferred.remove::<C>(entity_id);
+                    }
+                    trace!("Removing component from predicted entity for rollback");
+                }
+                Some(HistoryState::Updated(correct)) => {
+                    if let Some(live) = &mut live {
+                        **live = correct;
+                    } else {
+                        debug!("Re-adding deleted component to predicted");
+                        deferred.insert(entity_id, correct);
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl<C: HistoryComponent> PredictionHistory<C> {
+    /// Records the absence of `C` before the prediction adds it to an entity the server holds and
+    /// sent no `C` for, in both histories, so the check compares the insert once a completed tick
+    /// reaches it and a rollback removes one the server did not make
+    /// (11-net-stack/replication.md, Absence is seeded in both histories when a component is
+    /// predicted on a server-held entity).
+    ///
+    /// The predicted absence holds through the tick before the one whose history records the
+    /// insert. The confirmed one holds at the tick of the entity's latest confirmation: each `C`
+    /// the server sends for a predicted entity goes into its confirmed history, so one with none
+    /// held no `C` there, and an insert the server makes later lands after it.
+    pub(crate) fn seed_absence(trigger: On<'_, '_, Add<C>>, mut world: DeferredWorld<'_>) {
+        let entity = trigger.entity;
+        let found = world.entity(entity);
+        let Some(confirm_history) = found.get::<ConfirmHistory>() else {
+            return;
+        };
+        if !found.contains::<Predicted>()
+            || found.contains::<Self>()
+            || found.contains::<ConfirmedHistory<C>>()
+        {
+            return;
+        }
+        let Some(confirmed_tick) = world
+            .get_resource::<ConfirmedTickMap>()
+            .and_then(|ticks| ticks.confirmed_state_tick(confirm_history))
+        else {
+            debug!(
+                ?entity,
+                component = ?DebugName::type_name::<C>(),
+                "no confirmation of the entity resolves to a tick; its absence is not seeded"
+            );
+            return;
+        };
+        let timeline = world.resource::<LocalTimeline>();
+        // In `FixedMain` the history records the insert at the simulated tick, and outside it
+        // at the next one.
+        let before = timeline
+            .simulated_tick()
+            .map_or_else(|| timeline.tick(), |simulated| simulated - 1);
+        trace!(
+            target: "campfire_net_debug::prediction",
+            kind = "seed_absence_for_predicted_insert",
+            ?entity,
+            component = ?DebugName::type_name::<C>(),
+            predicted_tick = before.get(),
+            confirmed_tick = confirmed_tick.get(),
+            "seeding both histories with absence for a predicted insert on a server-held entity"
+        );
+        let mut predicted = Self::default();
+        predicted.add_state(before, HistoryState::Removed);
+        let mut confirmed = ConfirmedHistory::<C>::default();
+        confirmed.insert_removed(confirmed_tick);
+        world
+            .commands()
+            .entity(entity)
+            .insert((predicted, confirmed));
+    }
+
     /// Seeds the last replicated value when [`Predicted`] is added manually to an
     /// already-replicated entity on the receiver.
     ///
@@ -423,8 +606,8 @@ impl<C: HistoryComponent> PredictionHistory<C> {
                                     kind = "PredictionHistory::snap_to_confirmed",
                                     entity = ?entity_id,
                                     component = ?DebugName::type_name::<C>(),
-                                    local_tick = tick.0,
-                                    confirmed_tick = (tick - 1).0,
+                                    local_tick = tick.get(),
+                                    confirmed_tick = (tick - 1).get(),
                                     value = ?confirmed_value,
                                     "snapped predicted component to confirmed value during rollback"
                                 );
@@ -436,8 +619,8 @@ impl<C: HistoryComponent> PredictionHistory<C> {
                                 kind = "snap_to_confirmed_insert",
                                 entity = ?entity_id,
                                 component = ?DebugName::type_name::<C>(),
-                                local_tick = tick.0,
-                                confirmed_tick = (tick - 1).0,
+                                local_tick = tick.get(),
+                                confirmed_tick = (tick - 1).get(),
                                 value = ?confirmed_value,
                                 "inserted confirmed component during rollback"
                             );
@@ -451,8 +634,8 @@ impl<C: HistoryComponent> PredictionHistory<C> {
                                 kind = "snap_to_confirmed_remove",
                                 entity = ?entity_id,
                                 component = ?DebugName::type_name::<C>(),
-                                local_tick = tick.0,
-                                confirmed_tick = (tick - 1).0,
+                                local_tick = tick.get(),
+                                confirmed_tick = (tick - 1).get(),
                                 "removed component for confirmed removal during rollback"
                             );
                             deferred.remove::<C>(entity_id);

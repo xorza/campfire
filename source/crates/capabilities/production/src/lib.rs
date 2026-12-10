@@ -6,24 +6,27 @@
     reason = "a Bevy query names its data and its filters in one type"
 )]
 
+use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::{IntoScheduleConfigs, ScheduleConfigs, SystemSet};
 use bevy_ecs::system::ScheduleSystem;
+use bevy_ecs::world::World;
 use campfire_actions::ActionsSystems;
 use campfire_common::EnumAll;
 use campfire_declarations::{
     ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, ServerForm, SetPlace,
 };
-use campfire_players::Player;
+use campfire_players::{DroppedOrders, Player, PlayersWorld};
 use campfire_script::{ApiVersion, EventPhase, Status};
-use campfire_sim::{Capability, SimEdgeSystems, SimSystems};
+use campfire_sim::{Capability, SimEdgeSystems, SimSystems, SimTick, SimWorld, StableId};
 use campfire_stats::{ModifierAppliers, StatsSystems};
 use campfire_units::{
-    AtWork, BodyUnit, Leader, LivingSpawns, OpenCellRun, SpawnCallbacks, SpawnOf, UnitGrid,
-    UnitTypes, UnitsSystems,
+    AtWork, BodyUnit, Leader, LeaveCallbacks, LeaveCause, LivingSpawns, OpenCellRun, Owner,
+    SpawnCallbacks, SpawnOf, UnitGrid, UnitTypes, UnitsSystems,
 };
 use campfire_values::{ActionId, Block, EngineTag, TagProperties, UnitType};
 use campfire_vision::{ByHolding, ByVision, TeamSight};
 
+use crate::held_places::ProducerPlaces;
 use crate::holdings::Holdings;
 use crate::kept_spawns::KeptSpawns;
 use crate::leaders::Leaders;
@@ -62,6 +65,7 @@ mod node;
 mod node_book;
 mod node_data;
 mod order_dues;
+mod orders_form;
 mod placement;
 mod placement_data;
 mod player_power;
@@ -75,16 +79,20 @@ mod production_books;
 mod production_column;
 mod production_data;
 mod production_directive;
+mod production_drop_cause;
 mod production_orders;
 mod queue_pace;
+mod queued_spec;
 mod rally;
 mod rally_target;
 mod requirement_book;
 mod requires_data;
+mod research_check;
 mod research_data;
 mod research_spec;
 mod resource_set;
 mod sales;
+mod search_order;
 mod sell_data;
 mod site;
 mod sold;
@@ -96,6 +104,7 @@ mod supply_book;
 mod supply_cost_book;
 mod supply_data;
 mod train_data;
+mod train_exit;
 mod train_queue;
 mod train_spec;
 mod trained_units;
@@ -140,8 +149,10 @@ pub use crate::production_api::ProductionApi;
 pub use crate::production_column::ProductionColumn;
 pub use crate::production_data::{PlaceData, ProductionData};
 pub use crate::production_directive::ProductionDirective;
+pub use crate::production_drop_cause::ProductionDropCause;
 pub use crate::production_orders::ProductionOrders;
 pub use crate::queue_pace::QueuePace;
+pub use crate::queued_spec::QueuedSpec;
 pub use crate::rally::Rally;
 pub use crate::rally_target::RallyTarget;
 pub use crate::requirement_book::{Required, RequirementBook};
@@ -149,6 +160,7 @@ pub use crate::requires_data::{RequiredUnit, RequiresData};
 pub use crate::research_data::{ResearchData, ResearchHolder};
 pub use crate::research_spec::ResearchSpec;
 pub use crate::resource_set::ResourceSet;
+pub use crate::search_order::SearchOrder;
 pub use crate::sell_data::{SellData, SellSpec};
 pub use crate::site::{Progressed, Site, SiteProgress, SiteStart};
 pub use crate::sold::Sold;
@@ -237,6 +249,8 @@ impl Module for Production {
         d.timed::<TrainQueue>();
         d.observer(TrainQueue::revived);
         d.cache::<Holdings>();
+        d.report::<DroppedOrders<ProductionDropCause>>();
+        d.cache::<SearchOrder>();
         d.observer(Holdings::inserted);
         d.observer(Holdings::removed);
         d.observer(Holdings::aged);
@@ -266,6 +280,7 @@ impl Module for Production {
         d.state::<BodyUnit, LivingSpawns>();
         d.component::<Leader>();
         d.callback::<SpawnCallbacks>(Capability::Production, Construction::spawned);
+        d.callback::<LeaveCallbacks>(Capability::Production, Self::leave);
         d.resource::<TrainedUnits>();
         d.resource::<CompletedSites>();
         d.mode_events::<TrainedUnits>(EventPhase::Makes);
@@ -282,8 +297,7 @@ impl Module for Production {
         d.listed::<ResearchData>();
         d.listed::<BuildData>();
         d.listed::<GatherData>();
-        d.book::<ById<ActionId, TrainSpec>>(TrainSpec::book);
-        d.book::<ById<ActionId, ResearchSpec>>(ResearchSpec::book);
+        d.book::<ById<ActionId, QueuedSpec>>(QueuedSpec::book);
         d.extend::<ModifierAppliers>(ResearchSpec::applied_ways);
         d.extend::<ModifierAppliers>(PowerBook::applied_ways);
         d.book::<ById<ActionId, GatherSpec>>(GatherSpec::book);
@@ -346,13 +360,8 @@ impl Module for Production {
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.by_role(
             ProductionSystems::Commands,
-            ProductionOrders::apply_cancels::<ByVision>,
-            ProductionOrders::apply_cancels::<ByHolding>,
-        );
-        cx.server(ProductionSystems::Commands, ProductionOrders::set_rallies);
-        cx.server(
-            ProductionSystems::Commands,
-            Sales::start_sales.after(ProductionOrders::apply_cancels::<ByVision>),
+            ProductionOrders::apply::<ByVision>,
+            ProductionOrders::apply::<ByHolding>,
         );
         cx.server(
             ProductionSystems::Finish,
@@ -433,6 +442,69 @@ impl Production {
     /// The engine tag of a site that grew in the tick, as a builder builds it.
     pub const BEING_BUILT: EngineTag = EngineTag::new(10, "being_built", TagProperties::NONE);
 
+    /// Production's leave callback, for each of `entities` that is still in the match, in their
+    /// order. By either cause the unit's owner gains what its train queue's entries paid, and the
+    /// queue is empty (04-capabilities/production.md, A queue's money follows its producer out).
+    /// One that leaves the match also lets its kept spawns fall, is lost to its spawner as a
+    /// spawn that died with no killer, and frees the place it was made at: each does nothing a
+    /// second time, so a unit that died first loses nothing twice.
+    fn leave(world: &mut World, entities: &[Entity], cause: LeaveCause) {
+        for &entity in entities {
+            let Ok(mut unit) = world.get_entity_mut(entity) else {
+                continue;
+            };
+            let queued =
+                (unit.get::<TrainQueue>()).is_some_and(|queue| !queue.entries().is_empty());
+            if !queued {
+                continue;
+            }
+            let owner = unit.get::<Owner>().copied();
+            let paid = unit.get_mut::<TrainQueue>().expect("its queue").take_paid();
+            let resources = owner.and_then(|owner| world.player_resources_mut(owner.player_slot()));
+            if let Some(mut resources) = resources {
+                for paid in &paid {
+                    resources.gain(paid.resource, paid.amount);
+                }
+            }
+        }
+        if cause == LeaveCause::Owner {
+            return;
+        }
+        let tick = *world.resource::<SimTick>();
+        for &entity in entities {
+            let Ok(unit) = world.get_entity(entity) else {
+                continue;
+            };
+            let id = *unit.get::<StableId>().expect("a unit has an id");
+            let spawn_of = unit.get::<SpawnOf>().copied();
+            let made = unit.get::<MadeAt>().copied();
+            KeptSpawns::fall(world, entity);
+            if let Some(spawn_of) = spawn_of {
+                KeptSpawns::lost(world, spawn_of.spawner(), id, tick.start(), None);
+            }
+            let Some(MadeAt { producer, place }) = made else {
+                continue;
+            };
+            let Some(producer) = world.entity_of(producer) else {
+                continue;
+            };
+            // Read first, so a unit that died, whose place is free since, marks nothing changed.
+            let held = world.get::<HeldPlaces>(producer);
+            if held.is_none_or(|held| held.holder(place) != Some(id)) {
+                continue;
+            }
+            let mut producer = world.entity_mut(producer);
+            let (mut held, mut doors) = producer
+                .get_components_mut::<(&mut HeldPlaces, Option<&mut Doors>)>()
+                .expect("its places, and its doors apart from them");
+            let mut places = ProducerPlaces {
+                held: &mut held,
+                doors: doors.as_deref_mut(),
+            };
+            places.release(place, id, tick.end());
+        }
+    }
+
     /// The checks of build and gather orders, each placement testing the units `S` sees.
     fn check_builds<S: TeamSight>() -> ScheduleConfigs<ScheduleSystem> {
         UnitGrid::before_reading(
@@ -485,6 +557,7 @@ pub mod internals {
     use crate::mode_supply_data::ModeSupplyData;
     use crate::power_book::{PowerBook, PowerRules};
     use crate::power_speed::PowerSpeed;
+    use crate::queued_spec::QueuedSpec;
     use crate::research_data::ResearchHolder;
     use crate::research_spec::ResearchSpec;
     use crate::site::SiteProgress;
@@ -519,12 +592,12 @@ pub mod internals {
                 ..TestAction::new(ActionKind::Train, Aim::None, ActionRange::Global, time)
             };
             let id = Actions::add(world, "train", action);
-            if world.contains_resource::<ById<ActionId, TrainSpec>>() {
-                let spec = TrainSpec {
+            if world.contains_resource::<ById<ActionId, QueuedSpec>>() {
+                let spec = QueuedSpec::Train(TrainSpec {
                     unit_type,
                     at_place: false,
-                };
-                ById::<ActionId, TrainSpec>::amend(world, |_, book| book.set(id, spec));
+                });
+                ById::<ActionId, QueuedSpec>::amend(world, |_, book| book.set(id, spec));
             }
             id
         }
@@ -533,16 +606,14 @@ pub mod internals {
         /// unit at a free place of its producer.
         pub fn add_train_at_place(world: &mut World, unit_type: UnitType, time: Ticks) -> ActionId {
             let id = Self::add_train(world, unit_type, time, None);
-            ById::<ActionId, TrainSpec>::amend(world, |_, book| {
+            let spec = QueuedSpec::Train(TrainSpec {
+                unit_type,
+                at_place: true,
+            });
+            ById::<ActionId, QueuedSpec>::amend(world, |_, book| {
                 let mut built = mem::take(book).reopen();
                 built.take(id);
-                built.set(
-                    id,
-                    TrainSpec {
-                        unit_type,
-                        at_place: true,
-                    },
-                );
+                built.set(id, spec);
                 *book = built.build();
             });
             id
@@ -563,8 +634,8 @@ pub mod internals {
                 ..TestAction::new(ActionKind::Research, Aim::None, ActionRange::Global, time)
             };
             let id = Actions::add(world, "research", action);
-            let spec = ResearchSpec { modifier, holder };
-            ById::<ActionId, ResearchSpec>::amend(world, |_, book| book.set(id, spec));
+            let spec = QueuedSpec::Research(ResearchSpec { modifier, holder });
+            ById::<ActionId, QueuedSpec>::amend(world, |_, book| book.set(id, spec));
             id
         }
 
@@ -573,21 +644,19 @@ pub mod internals {
         pub fn load_action(world: &mut World, loaded: &LoadedAction<'_>) {
             let action = loaded.action;
             let modifiers = world.get_resource::<ModifierBook>();
-            let research = ResearchSpec::of(loaded, modifiers).expect("a test's research resolves");
-            if let Some(spec) = research {
-                ById::<ActionId, ResearchSpec>::amend(world, |_, book| book.set(action, spec));
+            let names = world.resource::<MatchNames>();
+            let unit_type = |scope, name: &str| names.named((scope, name));
+            let queued = QueuedSpec::of(loaded, unit_type, modifiers).expect(
+                "a test's train makes a type of its package, its research gives a modifier",
+            );
+            if let Some(spec) = queued {
+                ById::<ActionId, QueuedSpec>::amend(world, |_, book| book.set(action, spec));
             }
             let resources = world.get_resource::<ResourceBook>();
             let rate = *world.resource::<MatchRate>();
             let gather = GatherSpec::of(loaded, resources, rate).expect("a test's gather resolves");
             if let Some(spec) = gather {
                 ById::<ActionId, GatherSpec>::amend(world, |_, book| book.set(action, spec));
-            }
-            let names = world.resource::<MatchNames>();
-            let train = TrainSpec::of(loaded, |scope, name| names.named((scope, name)))
-                .expect("a test's train makes a type of its package");
-            if let Some(spec) = train {
-                ById::<ActionId, TrainSpec>::amend(world, |_, book| book.set(action, spec));
             }
         }
 
@@ -634,8 +703,10 @@ pub mod internals {
             for &(unit_type, supply) in supplies {
                 types.set(unit_type, supply);
             }
-            let costs =
-                SupplyCostBook::new(types.build(), world.resource::<ById<ActionId, TrainSpec>>());
+            let costs = SupplyCostBook::new(
+                types.build(),
+                world.resource::<ById<ActionId, QueuedSpec>>(),
+            );
             costs.load_into(world);
             (SupplyBook(Some(ModeSupplyData { max }))).load_into(world);
         }

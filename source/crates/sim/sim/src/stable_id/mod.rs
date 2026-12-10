@@ -73,7 +73,7 @@ fn index_on_insert(mut world: DeferredWorld<'_>, context: HookContext) {
     let previous = world
         .resource_mut::<EntityIndex>()
         .insert(id, context.entity);
-    debug_assert!(previous.is_none(), "{id:?} is already in use");
+    assert!(previous.is_none(), "{id:?} is already in use");
     if let Some(mut changes) = world.get_resource_mut::<StateChanges>() {
         changes.gain(id);
     }
@@ -138,5 +138,14 @@ mod tests {
         assert_eq!(number.get(), player.get());
         assert_eq!(StableId::from(number), player);
         assert_eq!(Binary::encode(&number), Binary::encode(&player));
+    }
+
+    #[test]
+    #[should_panic(expected = "StableId(1) is already in use")]
+    fn two_entities_of_one_id_are_refused_in_every_build() {
+        let mut world = World::new();
+        world.init_resource::<EntityIndex>();
+        world.spawn(StableId::new(1));
+        world.spawn(StableId::new(1));
     }
 }

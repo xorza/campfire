@@ -1,6 +1,8 @@
+use std::iter;
 use std::num::NonZeroU32;
 
 use blake3::Hasher;
+use campfire_codec::{Binary, BinaryError};
 use campfire_common::{
     AfterLeave, MapName, PackageFingerprint, SegmentSeed, StateHash, Ticks, Version,
 };
@@ -8,24 +10,40 @@ use campfire_threads::Parallel;
 use secp256k1::{Keypair, XOnlyPublicKey};
 
 use super::*;
+
+use crate::checkpoint::error::CheckpointDecodeError;
+use crate::checkpoint::log_carry::{CarriedInput, CarriedPlayerSlot, LogCarry};
+use crate::delegation::Delegation;
 use crate::delegation::DelegationTerms;
 use crate::delegation::error::{DelegationError, ScopeError};
 use crate::delegation::seed_contribution::SeedContribution;
 use crate::harness::test_key::TestKey;
 use crate::input_hash::InputHash;
 use crate::input_rules::InputRules;
+use crate::input_seq::InputSeq;
+use crate::player_input::PlayerInput;
+use crate::player_slot_change::PlayerSlotChangeKind;
+use crate::player_slot_change::Taken;
 use crate::player_slot_plan::PlayerSlotPlan;
 use crate::seed_chain::SeedChain;
-use crate::server_input::LeaveReason;
+use crate::seed_chain::segment_count::SegmentCount;
 use crate::server_input::error::ServerInputDecodeError;
-use crate::session_log::error::{JournalReplayError, PublishError, PublishWriteError, WalkStopped};
+use crate::server_input::{LeaveReason, PlacedInput, ServerInput};
+use crate::session_log::durable_head::DurableHead;
+use crate::session_log::error::{
+    CarryFlaw, CheckpointError, InputError, JournalReplayError, LogError, LogLoadError,
+    PublishError, PublishWriteError, ResultError, ServerInputError, WalkStopped,
+};
 use crate::session_log::file::{LOG_TAG, PACKET_ENTRY};
-use crate::session_log::journal::journal_frames::JournalFrames;
+use crate::session_log::journal::journal_frames::internals::JournalRecords;
 use crate::session_log::journal::tests::MemorySink;
 use crate::session_log::journal_replay::ReplayedJournal;
 use crate::session_log::journal_shape::JournalShape;
+use crate::session_log::player_packet::PlayerPacket;
 use crate::session_result::{Outcome, SessionResult};
 use crate::session_terms::SessionTerms;
+use crate::signature::Signature;
+use crate::signed::InSession;
 use crate::snapshot_fingerprint::SnapshotFingerprint;
 use crate::spill::Spill;
 use crate::stamp_count::StampCount;
@@ -36,7 +54,7 @@ const MAX_INPUTS_PER_TICK: u32 = 2;
 /// Above 127, so its varint takes two bytes.
 const TICK_HZ: NonZeroU32 = NonZeroU32::new(300).unwrap();
 /// Two segments: the root `[5; 32]` is segment 1's seed, and its hash segment 0's.
-const SEED_CHAIN: SeedChain = SeedChain::new([5; 32], NonZeroU32::new(2).unwrap());
+const SEED_CHAIN: SeedChain = SeedChain::new([5; 32], SegmentCount::new(2).unwrap());
 const CONTRIBUTIONS: [[u8; 32]; 2] = [[6; 32], [7; 32]];
 const RELEASE: Version = Version::new(0, 1, 0);
 /// What the terms carry of the visibility, which the protocol does not read.
@@ -132,7 +150,7 @@ struct Sent<'a> {
 
 impl Sent<'_> {
     /// Records the packet into `log`, as the server does when it arrives.
-    fn submit(&self, log: &mut SessionLog, applied: &mut Vec<Applied>) -> Result<(), InputError> {
+    fn submit(&self, log: &mut SessionLog, applied: &mut Vec<Tick>) -> Result<(), InputError> {
         self.submit_to(log, applied, None)
     }
 
@@ -140,7 +158,7 @@ impl Sent<'_> {
     fn submit_to(
         &self,
         log: &mut SessionLog,
-        applied: &mut Vec<Applied>,
+        applied: &mut Vec<Tick>,
         journal: Option<&mut Journal>,
     ) -> Result<(), InputError> {
         let inputs = self.inputs.iter().map(|input| (input.stamp, input.payload));
@@ -164,7 +182,7 @@ impl Sent<'_> {
 fn published_from(file: &[u8]) -> Result<Vec<u8>, PublishError> {
     let mut out = Vec::new();
     let mut walk = |visit: &mut dyn FnMut(&[u8])| {
-        for record in JournalFrames::new(file).unwrap() {
+        for record in JournalRecords::read(file).unwrap().records() {
             visit(record);
         }
         Ok(())
@@ -209,8 +227,8 @@ fn tail_applied() -> PerTick {
 type Sends = &'static [(u32, u64, &'static [u8])];
 
 /// What the players send before each tick, 0 to 4, each player's stamps never back. Player 0
-/// sends b, c, g, h, m, n; player 1 sends a, e, f, d, i, j. Before tick 3, e and f are one
-/// packet, g and h another, d and i a third.
+/// sends b, c, g, h, m, n; player 1 sends a, e, f, d, j. Before tick 3, e and f are one
+/// packet, g and h another, d a third.
 const SCRIPT: [Sends; 5] = [
     &[(1, 0, b"a"), (0, 1, b"b")],
     &[(0, 1, b"c")],
@@ -221,7 +239,6 @@ const SCRIPT: [Sends; 5] = [
         (0, 2, b"g"),
         (0, 2, b"h"),
         (1, 5, b"d"),
-        (1, 6, b"i"),
         (0, 3, b"m"),
     ],
     &[(0, 4, b"n"), (1, 6, b"j")],
@@ -375,26 +392,25 @@ fn inputs_apply_by_the_delay_rule_in_player_slot_order() {
         }
         drop(log.seal_tick(None));
     }
-    // Applied at max(stamp, next tick), however long after its stamp; early when the stamp is
-    // more than 2 ticks ahead; and a player's inputs fill each tick
+    // Applied at max(stamp, next tick), however long after its stamp, and a player's inputs
+    // fill each tick
     // up to 2, in chain order, the rest spilling to the next. Player 0's g, h and m arrive before
     // one tick, one past the max of 2, as a network that holds packets groups them: no stamp
     // holds more than 2, so the log takes all three, and m spills.
     assert_eq!(
         outcomes,
         [
-            (&b"a"[..], Applied::At(Tick::new(0))), // stamp 0, before tick 0
-            (b"b", Applied::At(Tick::new(1))),      // stamp 1 is ahead of tick 0
-            (b"c", Applied::At(Tick::new(1))),      // stamp 1, before tick 1: the second of tick 1
-            (b"e", Applied::At(Tick::new(3))),      // stamp 0, before tick 3: at the next tick
-            (b"f", Applied::At(Tick::new(3))), // stamp 1, before tick 3: the second of player 1's
-            (b"g", Applied::At(Tick::new(3))), // stamp 2, before tick 3
-            (b"h", Applied::At(Tick::new(3))), // the second of player 0's tick 3
-            (b"d", Applied::At(Tick::new(5))), // stamp 5, before tick 3: 2 ticks ahead, the most allowed
-            (b"i", Applied::Early),            // stamp 6, before tick 3: 3 ticks ahead
-            (b"m", Applied::At(Tick::new(4))), // stamp 3, before tick 3: g and h fill it, so tick 4
-            (b"n", Applied::At(Tick::new(4))), // stamp 4, before tick 4: the second of tick 4
-            (b"j", Applied::At(Tick::new(6))), // stamp 6, before tick 4: the chain goes on after i
+            (&b"a"[..], Tick::new(0)), // stamp 0, before tick 0
+            (b"b", Tick::new(1)),      // stamp 1 is ahead of tick 0
+            (b"c", Tick::new(1)),      // stamp 1, before tick 1: the second of tick 1
+            (b"e", Tick::new(3)),      // stamp 0, before tick 3: at the next tick
+            (b"f", Tick::new(3)),      // stamp 1, before tick 3: the second of player 1's
+            (b"g", Tick::new(3)),      // stamp 2, before tick 3
+            (b"h", Tick::new(3)),      // the second of player 0's tick 3
+            (b"d", Tick::new(5)),      // stamp 5, before tick 3: 2 ticks ahead, the most allowed
+            (b"m", Tick::new(4)),      // stamp 3, before tick 3: g and h fill it, so tick 4
+            (b"n", Tick::new(4)),      // stamp 4, before tick 4: the second of tick 4
+            (b"j", Tick::new(6)),      // stamp 6, before tick 4: 2 ticks ahead
         ]
     );
     assert_eq!(log.next_tick(), Tick::new(5));
@@ -555,6 +571,39 @@ fn sends_past_limits() -> [Tamper; 6] {
 }
 
 #[test]
+fn an_input_stamped_past_the_max_lead_refuses_its_packet() {
+    // Before tick 0, with a max lead of 2: a packet stamped 3 is refused, and leaves the log as
+    // it was; one stamped 2 applies in tick 2.
+    let mut log = new_log();
+    let before = encoded(&log);
+    let mut applied = Vec::new();
+    let past = resent(1, &[&[(3, b"x")]], 1);
+    assert_eq!(
+        past[0].submit(&mut log, &mut applied),
+        Err(InputError::AheadOfTime)
+    );
+    assert_eq!(encoded(&log), before);
+    assert_eq!(log.last_stamp(PlayerSlot::new(1)), None);
+    let within = resent(1, &[&[(2, b"x")]], 1);
+    within[0].submit(&mut log, &mut applied).unwrap();
+    assert_eq!(applied, [Tick::new(2)]);
+    // A packet of two inputs, the second past the lead, is refused whole.
+    let mut log = new_log();
+    let mixed = resent(1, &[&[(2, b"x"), (3, b"y")]], 1);
+    assert_eq!(
+        mixed[0].submit(&mut log, &mut applied),
+        Err(InputError::AheadOfTime)
+    );
+    assert_eq!(encoded(&log), before);
+    // The ticks sealed, the inputs apply where they were stamped.
+    let mut log = new_log();
+    within[0].submit(&mut log, &mut applied).unwrap();
+    assert_eq!(seal(&mut log), []);
+    assert_eq!(seal(&mut log), []);
+    assert_eq!(seal(&mut log), [(1, b"x".to_vec())]);
+}
+
+#[test]
 fn a_late_input_past_the_max_lead_refuses_its_packet() {
     // Player 1 sends nothing for 1,000 ticks, then late inputs, two of each stamp. They spill two
     // a tick from tick 1,000, and the max lead of 2 holds ticks 1,000 to 1,002: the fourth packet,
@@ -571,7 +620,7 @@ fn a_late_input_past_the_max_lead_refuses_its_packet() {
     ];
     let packets = resent(1, &sends, 1);
     let mut applied = Vec::new();
-    let at = |tick| [Applied::At(Tick::new(tick)); 2];
+    let at = |tick| [Tick::new(tick); 2];
     for (packet, tick) in packets[..3].iter().zip(1000..) {
         packet.submit(&mut log, &mut applied).unwrap();
         assert_eq!(applied, at(tick));
@@ -615,12 +664,12 @@ fn an_entry_past_the_files_or_the_journals_bound_is_refused() {
     // player slot, its count, a's stamp, length and byte, and the 64-byte signature, 69 bytes: 70
     // in the file with its kind's byte, and 4 + 1 + 69 + 32 = 106 in the journal, framed.
     let (unit, kept) = (9_570, 4 * 9_570);
-    let start = new_log().file_len;
+    let start = new_log().room.file_len();
     assert_eq!(start, len(encoded(&new_log()).len()));
     let bounded = |file: u64| {
         let mut log = new_log();
         assert_eq!(log.unit, unit);
-        log.bounds.file = start + file;
+        log.room.bound(start + file);
         log
     };
     let sent = resent(1, &[&[(0, b"a")], &[(0, b"b")]], 1);
@@ -631,11 +680,11 @@ fn an_entry_past_the_files_or_the_journals_bound_is_refused() {
         sent[0].submit(&mut log, &mut applied),
         Err(InputError::LogFull)
     );
-    assert_eq!(log.file_len, start);
+    assert_eq!(log.room.file_len(), start);
     // At the bound: taken. The log is full, as it refuses the next packet, and a server input.
     let mut log = bounded(70 + kept);
     sent[0].submit(&mut log, &mut applied).unwrap();
-    assert_eq!(log.file_len, start + 70);
+    assert_eq!(log.room.file_len(), start + 70);
     assert!(log.is_full(None));
     assert_eq!(
         sent[1].submit(&mut log, &mut applied),
@@ -670,12 +719,12 @@ fn an_entry_past_the_files_or_the_journals_bound_is_refused() {
     let mut log = new_log();
     let mut journal = Journal::start(&log, MemorySink::new().boxed());
     let before = journal.file_len();
-    log.bounds.journal = before + 106 + kept - 1;
+    log.journal_most = before + 106 + kept - 1;
     assert_eq!(
         sent[0].submit_to(&mut log, &mut applied, Some(&mut journal)),
         Err(InputError::LogFull)
     );
-    log.bounds.journal += 1;
+    log.journal_most += 1;
     sent[0]
         .submit_to(&mut log, &mut applied, Some(&mut journal))
         .unwrap();
@@ -687,7 +736,7 @@ fn an_entry_past_the_files_or_the_journals_bound_is_refused() {
     for _ in 0..128 {
         drop(log.seal_tick(None));
     }
-    assert_eq!(log.file_len, start + 129);
+    assert_eq!(log.room.file_len(), start + 129);
     assert_eq!(len(encoded(&log).len()), start + 129);
     // A checkpoint begun keeps the room of its record: a seal and the begin, whose count of
     // segments stays a byte and whose own count of ticks takes one, leave a log of 2 bytes more
@@ -696,7 +745,7 @@ fn an_entry_past_the_files_or_the_journals_bound_is_refused() {
     drop(log.seal_tick(None));
     assert!(!log.is_full(None));
     log.begin_checkpoint(None).unwrap();
-    assert_eq!(log.file_len, start + 2);
+    assert_eq!(log.room.file_len(), start + 2);
     assert!(log.is_full(None));
 }
 
@@ -726,9 +775,9 @@ fn a_refused_packet_leaves_the_log_unchanged() {
         Err(InputError::TooManyInputs)
     );
     assert_eq!(b.submit(&mut log, &mut applied), Ok(()));
-    assert_eq!(applied, [Applied::At(Tick::new(1))]);
+    assert_eq!(applied, [Tick::new(1)]);
     assert_eq!(c.submit(&mut log, &mut applied), Ok(()));
-    assert_eq!(applied, [Applied::At(Tick::new(1))]);
+    assert_eq!(applied, [Tick::new(1)]);
 }
 
 #[test]
@@ -807,7 +856,7 @@ fn a_delegation_for_another_server_or_session_is_refused() {
         |terms| terms.inputs.max_lead = Ticks::new(terms.inputs.max_lead.get() + 1),
         |terms| terms.inputs.max_payload_len += 1,
         |terms| terms.inputs.max_per_tick += 1,
-        |terms| terms.seed_commitment = SeedChain::new([6; 32], NonZeroU32::MIN).commitment(),
+        |terms| terms.seed_commitment = SeedChain::new([6; 32], SegmentCount::MIN).commitment(),
         |terms| terms.release = Version::new(0, 1, 1),
         |terms| terms.mode = PackageFingerprint::new([50; 32]),
         |terms| terms.map = MapName::parse("lanes").unwrap(),
@@ -951,7 +1000,7 @@ fn frame(
     tail: &[Sent<'_>],
     revealed: Option<&ServerSeed>,
 ) -> Vec<u8> {
-    let mut bytes = b"campfire/session-log/v13".to_vec();
+    let mut bytes = b"campfire/session-log/v14".to_vec();
     let terms = &header.terms;
     put(&mut bytes, &terms.server_key.serialize());
     put(&mut bytes, &terms.tick_hz);
@@ -1083,7 +1132,7 @@ fn a_log_file_has_its_layout() {
 
     let [first, second] = [0, 1].map(delegation);
     let expected = [
-        &b"campfire/session-log/v13"[..],
+        &b"campfire/session-log/v14"[..],
         // The terms, and no session id: it is their hash.
         &server_key().serialize(),
         // 300 ticks a second = 0b10_0101100: varint 0xAC 0x02. Max input lead 2, payload length
@@ -1132,7 +1181,7 @@ fn a_log_file_has_its_layout() {
     assert_eq!(encoded(&log), expected);
 
     // A rate of 0 ticks a second does not decode.
-    let tick_at = b"campfire/session-log/v13".len() + 32;
+    let tick_at = b"campfire/session-log/v14".len() + 32;
     let zero_rate = [&expected[..tick_at], &[0], &expected[tick_at + 2..]].concat();
     assert!(matches!(
         SessionLog::decode(&zero_rate),
@@ -1176,7 +1225,7 @@ fn play_minimal(log: &mut SessionLog, journal: Option<&mut Journal>) {
         session_id: session_id(),
         record: &record,
     });
-    log.record_checkpoint(record, &signature, journal.as_deref_mut())
+    log.record_save(record, &signature, journal.as_deref_mut())
         .unwrap();
     sent[1]
         .submit_to(log, &mut applied, journal.as_deref_mut())
@@ -1214,7 +1263,7 @@ fn assert_truncations_and_flips_refused(bytes: &[u8]) {
         SessionLog::decode(bytes).map(|log| log.next_tick()),
         Ok(Tick::new(1))
     );
-    let tag = b"campfire/session-log/v13".len();
+    let tag = b"campfire/session-log/v14".len();
     // Each byte on a core of its own, as the sweep is long (02-engine-core.md, A sweep runs on
     // every core).
     Parallel::map_init(bytes.len(), Vec::new, |corrupt, at| {
@@ -1751,7 +1800,7 @@ impl SessionLog {
     /// it must start that segment, at its tick, and carry the log's own state there, which a
     /// log file that starts at the checkpoint starts from. A refused record leaves the log
     /// unchanged.
-    pub(crate) fn record_checkpoint(
+    pub(crate) fn record_save(
         &mut self,
         record: Checkpoint,
         signature: &Signature,
@@ -1762,6 +1811,6 @@ impl SessionLog {
         } else {
             Past::InLog
         };
-        self.record_checkpoint_in(record, signature, journal, past)
+        self.record_checkpoint(record, signature, journal, past)
     }
 }

@@ -182,9 +182,7 @@ impl SimComponent for ClipShots {
     fn check(&self, world: &World, _: Entity) -> bool {
         let weapons = world.resource::<ById<ActionId, Weapon>>();
         self.0.iter().all(|fired| {
-            let clips = weapons
-                .get(fired.action)
-                .and_then(|weapon| weapon.clip.as_deref());
+            let clips = weapons.get(fired.action).and_then(Weapon::clip_rules);
             clips.is_some_and(|clips| {
                 clips.iter().any(|clip| match clip.refill {
                     ClipRefill::Time => fired.shots < clip.shots.get(),

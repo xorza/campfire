@@ -9,12 +9,9 @@ use crate::app_code::AppCode;
 /// Why a link is unlinked: the request an `Unlink` makes, and the account `Unlinked` keeps from the
 /// frame the link unlinks to the frame it links again. An IO layer tells how its connection ended
 /// in the cases its protocol can tell apart; one that cannot tell a case reports the nearest.
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "reflect", derive(Reflect))]
 pub enum UnlinkReason {
-    /// The link has not linked yet.
-    #[default]
-    Initial,
     /// This end closed the link with its code.
     Closed(AppCode),
     /// The link's server stopped, which ends every link it holds.
@@ -75,7 +72,6 @@ impl UnlinkReason {
 impl fmt::Display for UnlinkReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Initial => f.write_str("not linked yet"),
             Self::Closed(code) => write!(f, "closed with code {}", code.get()),
             Self::ServerStopped => f.write_str("the server stopped"),
             Self::TimedOut => f.write_str("the peer timed out"),

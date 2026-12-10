@@ -3,6 +3,7 @@ use std::marker::PhantomData;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
+use campfire_declarations::KindSpawn;
 use campfire_players::MatchEntity;
 use campfire_script::StateValue;
 use campfire_sim::SimComponent;
@@ -12,7 +13,6 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::match_mode::MatchMode;
-use crate::mode_schema::ModeSchema;
 
 /// The fields of the mode's script state whose `audience` is `S`'s, on the match's entity: a value
 /// for each such field its data declares, in the order of their names. Each class is a component of
@@ -62,10 +62,17 @@ impl<S: ModeAudience> ModeState<S> {
         self.values.as_mut_slice()
     }
 
-    /// The fields of its class that `schema` declares, each at its first value, in the order of
-    /// their names.
-    pub(crate) fn initial(schema: &ModeSchema) -> Self {
-        Self::new(schema.state.initial_in(S::AUDIENCE).cloned().collect())
+    /// The state the match's entity spawns with: the fields of its class that the mode's schema
+    /// declares, each at its first value, in the order of their names.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "a part's start gives none for a spawn that holds none, and every one holds this"
+    )]
+    pub(crate) fn spawned(at: &KindSpawn<'_, MatchEntity>) -> Option<Self> {
+        let schema = &at.world().resource::<MatchMode>().schema;
+        Some(Self::new(
+            schema.state.initial_in(S::AUDIENCE).cloned().collect(),
+        ))
     }
 }
 

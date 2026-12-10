@@ -9,8 +9,9 @@ use campfire_units::ScriptBook;
 
 use crate::Projectiles;
 use crate::error::{ProjectileDeliveryError, ProjectileError};
-use crate::projectile_data::{ProjectileData, ProjectileHits};
+use crate::projectile_data::{ProjectileData, ProjectileFlightData, ProjectileHits};
 use crate::projectile_delivery_data::ProjectileDeliveryData;
+use crate::projectile_flight::ProjectileFlight;
 
 impl Projectiles {
     /// The rule of every projectile type: a homing one is faster than the mode's move speed cap,
@@ -26,17 +27,22 @@ impl Projectiles {
                 let at = BookPlace::UnitType(unit.place());
                 Err(BookError::rule(unit.package, at, problem))
             };
-            if projectile.gravity.is_some() {
-                return fail(ProjectileError::Gravity);
-            }
-            if projectile.homing && projectile.speed <= cap {
-                return fail(ProjectileError::NotFaster);
-            }
-            let hits_aside = projectile.homing
-                || projectile.stop_on_hit
-                || projectile.once_per_cast
-                || (projectile.width > Num::ZERO && projectile.curve.is_none());
-            if projectile.hits == ProjectileHits::Nothing && hits_aside {
+            let wide = projectile.width() > Num::ZERO;
+            let hits_aside = match projectile.flight() {
+                ProjectileFlightData::Line(line) | ProjectileFlightData::Homing(line)
+                    if line.gravity.is_some() =>
+                {
+                    return fail(ProjectileError::Gravity);
+                }
+                ProjectileFlightData::Homing(_) if projectile.speed() <= cap => {
+                    return fail(ProjectileError::NotFaster);
+                }
+                ProjectileFlightData::Homing(_) => true,
+                ProjectileFlightData::Line(line) => line.stop_on_hit || line.once_per_cast || wide,
+                ProjectileFlightData::Curve(_) => false,
+                ProjectileFlightData::Steered(_) => wide,
+            };
+            if *projectile.hits() == ProjectileHits::Nothing && hits_aside {
                 return fail(ProjectileError::HitsNothing);
             }
         }
@@ -86,22 +92,24 @@ impl Projectiles {
                     .and_then(|path| cx.script(package, path).ok());
                 let hooks = scripts.map(|scripts| scripts.defines(script, ScriptRole::Action));
                 let hooks_hit = hooks.is_some_and(|hooks| hooks.contains(ListHook::OnHit.hook()));
-                let problem = if action.keys.targeting == Targeting::None {
-                    ProjectileDeliveryError::NoAim
-                } else if projectile.homing && (!at_unit || count.get() > 1) {
-                    ProjectileDeliveryError::Homing
-                } else if projectile.curve.is_some() && (along || count.get() > 1) {
-                    ProjectileDeliveryError::Curve
-                } else if projectile.steer.is_some() && (along || count.get() > 1) {
-                    ProjectileDeliveryError::Steered
-                } else if projectile.hits == ProjectileHits::Nothing
-                    && projectile.curve.is_none()
-                    && projectile.steer.is_none()
-                    && (hooks_hit || !action.on_hit.is_empty())
-                {
-                    ProjectileDeliveryError::NoHit
-                } else {
-                    continue;
+                let kind = projectile.kind();
+                let several = count.get() > 1;
+                let problem = match kind {
+                    _ if action.keys.targeting == Targeting::None => ProjectileDeliveryError::NoAim,
+                    ProjectileFlight::Homing if !at_unit || several => {
+                        ProjectileDeliveryError::Homing
+                    }
+                    ProjectileFlight::Curve if along || several => ProjectileDeliveryError::Curve,
+                    ProjectileFlight::Steered if along || several => {
+                        ProjectileDeliveryError::Steered
+                    }
+                    ProjectileFlight::Line | ProjectileFlight::Homing
+                        if *projectile.hits() == ProjectileHits::Nothing
+                            && (hooks_hit || !action.on_hit.is_empty()) =>
+                    {
+                        ProjectileDeliveryError::NoHit
+                    }
+                    _ => continue,
                 };
                 return fail(problem);
             }
@@ -118,7 +126,7 @@ impl Projectiles {
         let mut by_type = mem::take(&mut aims.0).reopen();
         for unit in cx.types() {
             if let Some(projectile) = unit.data.section::<ProjectileData>() {
-                by_type.set(unit.unit_type, projectile.flight().aim());
+                by_type.set(unit.unit_type, projectile.kind().aim());
             }
         }
         aims.0 = by_type.build();

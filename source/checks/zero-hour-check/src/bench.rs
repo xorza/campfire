@@ -3,10 +3,11 @@
 //! and no CI runs them.
 
 use std::env;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
+use std::path::Path;
 use std::time::Duration;
 
-use campfire_common::MapName;
+use campfire_common::{ErrorReport, MapName};
 use campfire_harness::FixedSession;
 use campfire_import::ZeroHour;
 use campfire_measure::{Kind, RunCost, Scale};
@@ -14,6 +15,7 @@ use campfire_package::ModePackages;
 use campfire_package_disk::PackageDir;
 use campfire_sim::SimSystems;
 use campfire_sim::internals::StageClock;
+use campfire_store::{DirEntries, PathError, ReadError};
 use criterion::Criterion;
 
 use crate::attack_play::AttackPlay;
@@ -24,7 +26,7 @@ use crate::pins::{HZ, MAP};
 
 /// The ticks of a run: 200 s at the plays' 30 ticks a second, as long as the 3v3's server tick
 /// runs, through each play's building and its first fights.
-const TICKS: u64 = 6000;
+const TICKS: NonZeroU64 = NonZeroU64::new(6000).unwrap();
 
 /// A play of the check whose ticks a case times.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,18 +102,21 @@ enum Clocked {
 /// case its worst over a run of `TICKS` ticks, the first among them, or its mean.
 pub fn run(c: &mut Criterion) {
     let map = MapName::parse(MAP).expect("a map's name");
-    let game = env::home_dir()
-        .map(|home| PackageDir::new(home.join(CommandLine::HOME_PACKAGES).join(ZeroHour::GAME)));
-    let sessions = Play::ALL.map(|play| {
-        let packages = game.as_ref().map(|game| ModePackages::at(game, Some(&map)));
-        packages
-            .and_then(Result::ok)
-            .map(|packages| play.session(packages))
-    });
-    let [Some(bases), Some(attack)] = sessions else {
+    let dir =
+        env::home_dir().map(|home| home.join(CommandLine::HOME_PACKAGES).join(ZeroHour::GAME));
+    let Some(dir) = dir.filter(|dir| import_held(dir)) else {
         skipped();
         return;
     };
+    // An import that no longer loads fails the bench with its reason: a panic is a bench
+    // binary's one way to fail.
+    let game = PackageDir::new(dir);
+    let [bases, attack] = Play::ALL.map(|play| {
+        let packages = ModePackages::at(&game, Some(&map)).unwrap_or_else(|error| {
+            panic!("the import does not load: {}", ErrorReport::of(&error))
+        });
+        play.session(packages)
+    });
     let played = [(Play::Bases, &bases), (Play::Attack, &attack)];
     let mut group = Kind::Integration.group(c, "zero_hour_tick", Scale::Frame);
     for (play, session) in played {
@@ -140,6 +145,13 @@ pub fn run(c: &mut Criterion) {
     group.finish();
 }
 
+/// Whether `dir` holds an import: any directory there, which a load then reads, so only a
+/// directory that is not there skips the cases.
+fn import_held(dir: &Path) -> bool {
+    let missing = |error: &PathError<ReadError>| matches!(error.error, ReadError::Missing);
+    !DirEntries::read(dir).is_err_and(|error| missing(&error))
+}
+
 /// Tells the bench's runner that its cases skip, and why.
 #[expect(
     clippy::print_stderr,
@@ -151,4 +163,21 @@ fn skipped() {
          `cargo zero-hour` writes one",
         CommandLine::HOME_PACKAGES
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use campfire_store::internals::TestDir;
+
+    use super::*;
+
+    #[test]
+    fn only_a_directory_that_is_not_there_holds_no_import() {
+        let test_dir = TestDir::new();
+        assert!(!import_held(&test_dir.path("zero-hour")));
+        test_dir.write("zero-hour/package.toml", b"");
+        assert!(import_held(&test_dir.path("zero-hour")));
+        // What is there and is no directory is the load's to refuse, with its reason.
+        assert!(import_held(&test_dir.path("zero-hour/package.toml")));
+    }
 }

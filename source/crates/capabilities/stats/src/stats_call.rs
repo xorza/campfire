@@ -2,11 +2,10 @@ use bevy_ecs::world::World;
 use campfire_script::{
     CallError, CallExtension, CallParams, CallStart, Commit, Frame, ParamScope, ScriptValue,
 };
-use campfire_sim::StableId;
+use campfire_sim::{SimTick, StableId};
 use campfire_values::{ActionId, ModifierId, NameId, Scalar};
 
-use crate::Stats;
-use crate::modifier_adds::HeldModifierAdds;
+use crate::carried_mut::CarriedMut;
 use crate::modifier_handle::ModifierHandle;
 use crate::param_book::ParamBook;
 use crate::param_source::ParamSource;
@@ -26,8 +25,6 @@ pub struct StatsCall {
     handles: Vec<ModifierHandle>,
     /// The handles of earlier calls that no script holds, for new handles to fill again.
     spare: Vec<ModifierHandle>,
-    /// What the calls' effects add modifiers by.
-    adds: HeldModifierAdds,
 }
 
 impl CallExtension for StatsCall {
@@ -74,9 +71,17 @@ impl CallExtension for StatsCall {
         Ok(())
     }
 
+    /// Writes what the call wrote to each handle, its stacks and state, to its instance, if it
+    /// still holds.
     fn commit(&mut self, world: &mut World) {
+        let now = world.resource::<SimTick>().start();
         for handle in self.handles.drain(..) {
-            Stats::write_handle(world, &handle);
+            let data = handle.data();
+            if data.written {
+                CarriedMut::with_unit(world, data.carrier, |carried| {
+                    carried.write(data.id, data.source, data.stacks, &data.state, now);
+                });
+            }
         }
     }
 }
@@ -144,11 +149,6 @@ impl StatsCall {
         frame
             .extension_mut()
             .expect("a match whose calls take modifier handles has stats")
-    }
-
-    /// What the calls' effects add modifiers by.
-    pub(crate) const fn adds(&mut self) -> &mut HeldModifierAdds {
-        &mut self.adds
     }
 }
 

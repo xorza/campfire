@@ -119,11 +119,12 @@ fn on_level_up(ctx, unit, track, level) {
     for i in 0..50 { spun += i; }
 }
 "#;
-    let limits = ScriptLimits {
+    let limits = ScriptLimits::new(ScriptLimitsData {
         per_call: NonZeroU64::new(300).unwrap(),
         mode: 300,
-        ..ScriptLimits::ROOMY
-    };
+        ..ScriptLimits::ROOMY.into()
+    })
+    .unwrap();
     let mut game = listed_match(&[rules, own], 1, limits).unwrap();
     Mode::tick_inputs(&mut game, &[(0, input("hero", "hero-x"))]);
     Mode::tick_inputs(&mut game, &[(0, input("phase", ""))]);

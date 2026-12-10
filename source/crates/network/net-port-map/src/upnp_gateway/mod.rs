@@ -1,9 +1,7 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use campfire_common::ErrorReport;
-
 use campfire_net_core::Random;
 use tracing::debug;
 use ureq::Agent;
@@ -12,7 +10,8 @@ use xmltree::Element;
 use crate::control_schema::ControlSchema;
 use crate::error::{PortMapError, SoapError};
 use crate::facing_socket::FacingSocket;
-use crate::mapping::{MapAsk, MappedBy, Mapping};
+use crate::map_turn::MapTurn;
+use crate::mapping::{MapRequest, MappedBy, Mapping};
 use crate::router_description::RouterDescription;
 use crate::router_url::RouterUrl;
 use crate::soap_call::SoapCall;
@@ -56,16 +55,13 @@ struct Lease<'a> {
 
 impl UpnpGateway {
     /// The first router on IPv4 that answers a search sent to `ssdp` and whose documents read,
-    /// all within `timeout`, as `igd-next` bounded its search. A router whose documents do not
-    /// read is passed over for the next that answers. The map's stop ends it between two reads.
-    pub(crate) fn search(
-        ssdp: SocketAddr,
-        timeout: Duration,
-        stop: &AtomicBool,
-    ) -> Result<Self, PortMapError> {
-        let search = SsdpSearch::send(ssdp, timeout).map_err(PortMapError::Io)?;
+    /// all within the turn's search time, as `igd-next` bounded its search. A router whose
+    /// documents do not read is passed over for the next that answers. The map's stop ends it
+    /// between two reads.
+    pub(crate) fn search(ssdp: SocketAddr, turn: &MapTurn<'_>) -> Result<Self, PortMapError> {
+        let search = SsdpSearch::send(ssdp, turn.times.search).map_err(PortMapError::Io)?;
         while let Some(location) = search.next_location() {
-            match Self::at(&location, || search.remaining(), stop) {
+            match Self::at(&location, || search.remaining(), turn) {
                 Ok(router) => return Ok(router),
                 Err(PortMapError::Stopped) => return Err(PortMapError::Stopped),
                 Err(error) => {
@@ -76,14 +72,13 @@ impl UpnpGateway {
         Err(PortMapError::NoUpnpRouter)
     }
 
-    /// The router of `announcement`, each of its documents read within `timeout`. The map's stop
-    /// ends it between the two reads.
+    /// The router of `announcement`, each of its documents read within the turn's search time.
+    /// The map's stop ends it between the two reads.
     pub(crate) fn announced(
         announcement: &SsdpAnnouncement,
-        timeout: Duration,
-        stop: &AtomicBool,
+        turn: &MapTurn<'_>,
     ) -> Result<Self, PortMapError> {
-        Self::at(announcement.location(), || timeout, stop)
+        Self::at(announcement.location(), || turn.times.search, turn)
     }
 
     /// The router whose description is at `location`: its description and its service schema,
@@ -91,20 +86,13 @@ impl UpnpGateway {
     fn at(
         location: &RouterUrl,
         within: impl Fn() -> Duration,
-        stop: &AtomicBool,
+        turn: &MapTurn<'_>,
     ) -> Result<Self, PortMapError> {
-        // As `igd-next`'s client did, it follows no redirect, so each URL is at the address the
-        // router was found at, and it keeps no connection, which a router may close between two
-        // requests, and a SOAP action is not sent again.
-        let http = Agent::config_builder()
-            .max_redirects(0)
-            .max_idle_connections(0)
-            .build()
-            .new_agent();
+        let http = Self::agent();
         let description = Self::fetch(&http, location, within())?;
         let description = RouterDescription::parse(&description, location)
             .ok_or(PortMapError::UpnpDescription)?;
-        running(stop)?;
+        turn.running()?;
         let schema = Self::fetch(&http, description.schema(), within())?;
         let schema = ControlSchema::parse(&schema).ok_or(PortMapError::UpnpSchema)?;
         let local = FacingSocket::connect(location.address())
@@ -117,6 +105,20 @@ impl UpnpGateway {
             schema,
             local,
         })
+    }
+
+    /// The client of a router's HTTP. As `igd-next`'s did, it follows no redirect, so each URL is
+    /// at the address the router was found at, and it keeps no connection, which a router may
+    /// close between two requests, and a SOAP action is not sent again. It takes no proxy, where
+    /// `ureq` takes the environment's: a router is on the host's own network, which a proxy
+    /// outside it does not reach (11-net-stack/port-map.md, The UPnP agent takes no proxy).
+    fn agent() -> Agent {
+        Agent::config_builder()
+            .proxy(None)
+            .max_redirects(0)
+            .max_idle_connections(0)
+            .build()
+            .new_agent()
     }
 
     /// The document at `url`, within `timeout` and `MAX_DOCUMENT` bytes.
@@ -134,25 +136,24 @@ impl UpnpGateway {
             .read_to_vec()
     }
 
-    /// Maps as `ask` says: anew at the same port outside, or at any other one when another host
-    /// holds that; or the renewed mapping again at its port outside. A router that takes only a
-    /// lease that never ends gets one, which the mapping still renews within the lifetime, as a
-    /// router that restarted forgets it. A port drawn comes from `random`. The map's stop ends it
-    /// between two requests, each of which waits at most `ACTION_TIMEOUT`. The grant names no
-    /// address outside: `address` reads it.
+    /// Maps `request`'s port for the turn's lifetime: anew at the same port outside, or at any
+    /// other one when another host holds that; or `renewed` again at its port outside. A router
+    /// that takes only a lease that never ends gets one, which the mapping still renews within the
+    /// lifetime, as a router that restarted forgets it. A port drawn comes from the turn's draws.
+    /// The map's stop ends it between two requests, each of which waits at most `ACTION_TIMEOUT`.
+    /// The grant names no address outside: `address` reads it.
     pub(crate) fn map(
         &self,
-        ask: MapAsk<'_>,
-        stop: &AtomicBool,
-        random: &mut Random,
+        request: MapRequest,
+        renewed: Option<&Mapping>,
+        turn: &mut MapTurn<'_>,
     ) -> Result<Mapping, PortMapError> {
-        let MapAsk {
+        let MapRequest {
             internal_port,
             name,
-            renewed,
-            lifetime,
-        } = ask;
-        running(stop)?;
+        } = request;
+        let lifetime = turn.times.lifetime;
+        turn.running()?;
         let mut lease = Lease {
             internal_port,
             seconds: u32::try_from(lifetime.as_secs())
@@ -162,7 +163,7 @@ impl UpnpGateway {
         let external_port = renewed.map_or(internal_port, |mapping| mapping.external_port);
         let added = match self.add(external_port, lease) {
             Err(SoapError::Refused(ONLY_PERMANENT_LEASES_SUPPORTED)) => {
-                running(stop)?;
+                turn.running()?;
                 lease.seconds = 0;
                 self.add(external_port, lease)
             }
@@ -171,14 +172,14 @@ impl UpnpGateway {
         let external_port = match added {
             Ok(()) => external_port,
             Err(SoapError::Refused(CONFLICT_IN_MAPPING_ENTRY)) if renewed.is_none() => {
-                running(stop)?;
-                match self.add_any(lease, stop, random) {
+                turn.running()?;
+                match self.add_any(lease, turn) {
                     Err(PortMapError::UpnpAddAny(SoapError::Refused(
                         ONLY_PERMANENT_LEASES_SUPPORTED,
                     ))) => {
-                        running(stop)?;
+                        turn.running()?;
                         lease.seconds = 0;
-                        self.add_any(lease, stop, random)
+                        self.add_any(lease, turn)
                     }
                     added => added,
                 }?
@@ -230,14 +231,9 @@ impl UpnpGateway {
     /// Maps `lease` at a port outside the router picks, by `AddAnyPortMapping`, or else, as
     /// `igd-next` did, at a port drawn: past up to `DRAWS` ports another host holds, and at the
     /// port inside for a router that maps only a port to the same one.
-    fn add_any(
-        &self,
-        lease: Lease<'_>,
-        stop: &AtomicBool,
-        random: &mut Random,
-    ) -> Result<u16, PortMapError> {
+    fn add_any(&self, lease: Lease<'_>, turn: &mut MapTurn<'_>) -> Result<u16, PortMapError> {
         if let Some(arguments) = self.schema.arguments("AddAnyPortMapping") {
-            let wished = Self::draw(random);
+            let wished = Self::draw(turn.random);
             let reply = self
                 .call("AddAnyPortMapping", arguments, |name| {
                     self.value(name, wished, lease)
@@ -251,13 +247,13 @@ impl UpnpGateway {
                 .ok_or(PortMapError::UpnpAddAny(SoapError::Reply));
         }
         for _ in 0..DRAWS {
-            running(stop)?;
-            let external_port = Self::draw(random);
+            turn.running()?;
+            let external_port = Self::draw(turn.random);
             match self.add(external_port, lease) {
                 Ok(()) => return Ok(external_port),
                 Err(SoapError::Refused(CONFLICT_IN_MAPPING_ENTRY)) => {}
                 Err(SoapError::Refused(SAME_PORT_VALUES_REQUIRED)) => {
-                    running(stop)?;
+                    turn.running()?;
                     return self
                         .add(lease.internal_port, lease)
                         .map(|()| lease.internal_port)
@@ -335,14 +331,6 @@ impl UpnpGateway {
     fn draw(random: &mut Random) -> u16 {
         0x8000 | u16::from_le_bytes(random.array())
     }
-}
-
-/// An error once the map stopped, which ends a turn between two requests.
-fn running(stop: &AtomicBool) -> Result<(), PortMapError> {
-    if stop.load(Ordering::SeqCst) {
-        return Err(PortMapError::Stopped);
-    }
-    Ok(())
 }
 
 #[cfg(test)]

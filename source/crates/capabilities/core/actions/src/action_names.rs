@@ -15,7 +15,8 @@ use crate::delivery::{DeliveryAim, DeliveryAims};
 pub struct ActionNames<'a> {
     tables: &'a KindNames,
     tags: &'a TagNames,
-    /// How each projectile type flies; none in a match with no projectiles.
+    /// How each delivery type aims, as the module that delivers it gives; none in a match that
+    /// delivers nothing.
     aims: Option<&'a DeliveryAims>,
 }
 

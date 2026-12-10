@@ -8,7 +8,7 @@ use campfire_net_stepper::StepperSetup;
 use super::*;
 use crate::app_component_ext::AppComponentExt;
 use crate::fixtures::protocol::{CompA, CompReplicateOnce, CompRepliconDiff};
-use crate::fixtures::replication_stack::ReplicationStack;
+use crate::fixtures::replication_layer::ReplicationStack;
 use crate::fixtures::steps::ClientCopies;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
 use crate::replication_target::Replicate;
@@ -88,7 +88,7 @@ fn already_replicated_diff_needs_an_earlier_diff_replication() {
 #[test]
 fn a_replicate_once_component_sends_only_its_insert() {
     {
-        let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+        let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
         let source_entity = stepper
             .server_world_mut()

@@ -1,0 +1,588 @@
+use campfire_declarations::{Section, SectionTable};
+use campfire_geometry::MAX_BOUND;
+use campfire_math::Num;
+use campfire_script::{ApiVersion, Status};
+use campfire_script::{DataSection, DataTable};
+use campfire_values::{FilterData, RelationSet};
+use serde::de::Error;
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use crate::error::ProjectileDataError;
+use crate::projectile_flight::ProjectileFlight;
+
+/// A unit type's `projectile` section, which makes its units projectiles: they fly `speed`
+/// meters a second, `width` meters wide, as `flight` says, at most `speed`, and hit what `hits`
+/// says, the units of `enemies` by default. `new` is the one way in, which the read goes through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectileData {
+    speed: Num,
+    width: Num,
+    hits: ProjectileHits,
+    flight: ProjectileFlightData,
+}
+
+/// How a projectile flies, each way with what only it takes: along a line or homing on a unit,
+/// each straight, on a curve, or steered (04-capabilities/actions.md, A steer is a section like the
+/// curve). In data, the section's `homing`, `curve` and `steer` say which.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectileFlightData {
+    Line(StraightData),
+    Homing(StraightData),
+    Curve(CurveData),
+    Steered(SteerData),
+}
+
+/// What a straight flight takes, along a line or homing: `range` meters, its action's range with
+/// none; whether it ends at its first hit; whether a unit one projectile of a cast hit is no hit
+/// for another of the same cast; and its gravity, which the release does not read yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StraightData {
+    pub range: Option<Num>,
+    pub stop_on_hit: bool,
+    pub once_per_cast: bool,
+    pub gravity: Option<Num>,
+}
+
+/// A projectile's `steer` (04-capabilities/actions.md, A projectile may be steered): it leaves at
+/// `launch_speed` m/s, gains `acceleration` m/s each second up to its projectile's speed, flies
+/// straight for `straight` meters, then turns toward its target by at most `turn_rate` degrees a
+/// second; it flies straight at its target within `lock` meters on the ground, or at its point
+/// within `point_lock`, `lock` when it has none; it holds `cruise`'s height over its target until
+/// within its dive; it ends as `fuel_ms` runs out; and, unless it `tracks` its target, it flies to
+/// the point where its target stood as it launched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SteerData {
+    pub(crate) launch_speed: Option<Num>,
+    pub(crate) acceleration: Num,
+    pub(crate) turn_rate: Num,
+    pub(crate) straight: Num,
+    pub(crate) lock: Num,
+    pub(crate) point_lock: Option<Num>,
+    pub(crate) fuel_ms: u32,
+    pub(crate) cruise: Option<CruiseData>,
+    pub(crate) tracks: bool,
+}
+
+/// A steered projectile's `cruise` (04-capabilities/actions.md, A steered projectile may cruise):
+/// the height in meters over the ground under its target it holds, until it comes within `dive`
+/// meters of its target on the ground.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CruiseData {
+    pub(crate) height: Num,
+    pub(crate) dive: Num,
+}
+
+/// A steer as `SteerData::builder` gathers it, which `build` checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SteerDataBuilder(SteerData);
+
+/// A projectile's `curve`, a cubic Bézier curve from its launch to its target
+/// (04-capabilities/actions.md, A projectile may fly a curve): its inner points at `first`'s and
+/// `second`'s fractions of the way, `[fraction, height]` each, their heights above the highest
+/// of its ends and the ground between them; its end following its target by `follow` meters a
+/// second; and its life, `life_ms`, none for a life that lasts its curve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CurveData {
+    pub first: [Num; 2],
+    pub second: [Num; 2],
+    pub follow: Num,
+    pub life_ms: Option<u32>,
+}
+
+/// What a projectile hits. In data: `none`, a filter of the units it hits, or a list of filters,
+/// any one of which selects a unit it hits (04-capabilities/actions.md, A projectile hits by any
+/// of its filters).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProjectileHits {
+    /// No unit: it flies to its end, as Snow Owl flies to its point.
+    Nothing,
+    /// The units any of its filters selects, of which it holds one at least.
+    Units(Vec<FilterData>),
+}
+
+impl ProjectileData {
+    /// A projectile of `speed` m/s, `width` meters wide, which hits `hits` and flies as `flight`
+    /// says; an error for a speed that is not positive, a width that is negative or whose half,
+    /// the radius of the circle it flies as, is past `MAX_BOUND`, a straight flight of a negative
+    /// range, or a steer that leaves faster than `speed`.
+    pub fn new(
+        speed: Num,
+        width: Num,
+        hits: ProjectileHits,
+        flight: ProjectileFlightData,
+    ) -> Result<Self, ProjectileDataError> {
+        if speed <= Num::ZERO {
+            return Err(ProjectileDataError::Speed);
+        }
+        if width < Num::ZERO {
+            return Err(ProjectileDataError::NegativeWidth);
+        }
+        if width.to_bits() > 2 * MAX_BOUND.to_bits() {
+            return Err(ProjectileDataError::WideWidth);
+        }
+        match flight {
+            ProjectileFlightData::Line(straight) | ProjectileFlightData::Homing(straight)
+                if straight.range.is_some_and(|range| range < Num::ZERO) =>
+            {
+                return Err(ProjectileDataError::Range);
+            }
+            ProjectileFlightData::Steered(steer)
+                if steer.launch_speed.is_some_and(|launch| launch > speed) =>
+            {
+                return Err(ProjectileDataError::SteerLaunch);
+            }
+            _ => {}
+        }
+        Ok(Self {
+            speed,
+            width,
+            hits,
+            flight,
+        })
+    }
+
+    /// In meters a second, above 0.
+    pub const fn speed(&self) -> Num {
+        self.speed
+    }
+
+    /// In meters, from 0 to twice `MAX_BOUND`.
+    pub const fn width(&self) -> Num {
+        self.width
+    }
+
+    pub const fn hits(&self) -> &ProjectileHits {
+        &self.hits
+    }
+
+    pub const fn flight(&self) -> ProjectileFlightData {
+        self.flight
+    }
+
+    /// How it flies.
+    pub const fn kind(&self) -> ProjectileFlight {
+        match self.flight {
+            ProjectileFlightData::Line(_) => ProjectileFlight::Line,
+            ProjectileFlightData::Homing(_) => ProjectileFlight::Homing,
+            ProjectileFlightData::Curve(_) => ProjectileFlight::Curve,
+            ProjectileFlightData::Steered(_) => ProjectileFlight::Steered,
+        }
+    }
+}
+
+/// Data is untrusted, so a projectile `ProjectileData::new` refuses fails to read, and so does a
+/// curve or a steer beside what another flight takes.
+impl<'de> Deserialize<'de> for ProjectileData {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Debug, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            speed: Num,
+            #[serde(default)]
+            width: Num,
+            range: Option<Num>,
+            #[serde(default)]
+            homing: bool,
+            #[serde(default)]
+            stop_on_hit: bool,
+            #[serde(default)]
+            once_per_cast: bool,
+            hits: Option<ProjectileHits>,
+            gravity: Option<Num>,
+            curve: Option<CurveData>,
+            steer: Option<SteerData>,
+        }
+        let fields = Fields::deserialize(deserializer)?;
+        let straight = StraightData {
+            range: fields.range,
+            stop_on_hit: fields.stop_on_hit,
+            once_per_cast: fields.once_per_cast,
+            gravity: fields.gravity,
+        };
+        let of_a_line = fields.homing || straight != StraightData::default();
+        let flight = match (fields.curve, fields.steer) {
+            (Some(_), _) if of_a_line => Err(ProjectileDataError::CurveOfLine),
+            (Some(_), Some(_)) => Err(ProjectileDataError::SteerOfLine),
+            (None, Some(_)) if of_a_line => Err(ProjectileDataError::SteerOfLine),
+            (Some(curve), None) => Ok(ProjectileFlightData::Curve(curve)),
+            (None, Some(steer)) => Ok(ProjectileFlightData::Steered(steer)),
+            (None, None) if fields.homing => Ok(ProjectileFlightData::Homing(straight)),
+            (None, None) => Ok(ProjectileFlightData::Line(straight)),
+        };
+        let hits = fields.hits.unwrap_or_else(ProjectileHits::enemies);
+        flight
+            .and_then(|flight| Self::new(fields.speed, fields.width, hits, flight))
+            .map_err(D::Error::custom)
+    }
+}
+
+/// As data writes it, what `Deserialize` reads: each key that is not its default.
+impl Serialize for ProjectileData {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let (straight, homing) = match self.flight {
+            ProjectileFlightData::Line(straight) => (straight, false),
+            ProjectileFlightData::Homing(straight) => (straight, true),
+            ProjectileFlightData::Curve(_) | ProjectileFlightData::Steered(_) => {
+                (StraightData::default(), false)
+            }
+        };
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("speed", &self.speed)?;
+        if self.width != Num::ZERO {
+            map.serialize_entry("width", &self.width)?;
+        }
+        if let Some(range) = straight.range {
+            map.serialize_entry("range", &range)?;
+        }
+        if homing {
+            map.serialize_entry("homing", &true)?;
+        }
+        if straight.stop_on_hit {
+            map.serialize_entry("stop_on_hit", &true)?;
+        }
+        if straight.once_per_cast {
+            map.serialize_entry("once_per_cast", &true)?;
+        }
+        if self.hits != ProjectileHits::enemies() {
+            map.serialize_entry("hits", &self.hits)?;
+        }
+        if let Some(gravity) = straight.gravity {
+            map.serialize_entry("gravity", &gravity)?;
+        }
+        match &self.flight {
+            ProjectileFlightData::Curve(curve) => map.serialize_entry("curve", curve)?,
+            ProjectileFlightData::Steered(steer) => map.serialize_entry("steer", steer)?,
+            ProjectileFlightData::Line(_) | ProjectileFlightData::Homing(_) => {}
+        }
+        map.end()
+    }
+}
+
+impl CurveData {
+    /// A curve through `first` and `second`, following its target by `follow` meters a second,
+    /// for `life_ms`, or its curve's length with none; an error for a fraction outside 0 to 1, a
+    /// height past `MAX_BOUND` either way, a negative `follow` or a life of 0.
+    pub fn new(
+        first: [Num; 2],
+        second: [Num; 2],
+        follow: Num,
+        life_ms: Option<u32>,
+    ) -> Result<Self, ProjectileDataError> {
+        let holds = |[fraction, height]: [Num; 2]| {
+            (Num::ZERO..=Num::ONE).contains(&fraction)
+                && height.to_bits().unsigned_abs() <= MAX_BOUND.to_bits().unsigned_abs()
+        };
+        if !holds(first) || !holds(second) {
+            return Err(ProjectileDataError::CurvePoint);
+        }
+        if follow < Num::ZERO {
+            return Err(ProjectileDataError::CurveFollow);
+        }
+        if life_ms == Some(0) {
+            return Err(ProjectileDataError::CurveLife);
+        }
+        Ok(Self {
+            first,
+            second,
+            follow,
+            life_ms,
+        })
+    }
+}
+
+/// Data is untrusted, so a curve `CurveData::new` refuses fails to read.
+impl<'de> Deserialize<'de> for CurveData {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Debug, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            first: [Num; 2],
+            second: [Num; 2],
+            #[serde(default)]
+            follow: Num,
+            life_ms: Option<u32>,
+        }
+        let fields = Fields::deserialize(deserializer)?;
+        Self::new(fields.first, fields.second, fields.follow, fields.life_ms)
+            .map_err(D::Error::custom)
+    }
+}
+
+/// As data writes it, what `Deserialize` reads.
+impl Serialize for CurveData {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("first", &self.first)?;
+        map.serialize_entry("second", &self.second)?;
+        if self.follow != Num::ZERO {
+            map.serialize_entry("follow", &self.follow)?;
+        }
+        if let Some(life_ms) = self.life_ms {
+            map.serialize_entry("life_ms", &life_ms)?;
+        }
+        map.end()
+    }
+}
+
+impl SteerData {
+    /// A steer that turns by at most `turn_rate` degrees a second and flies for `fuel_ms`, leaving
+    /// at its projectile's speed, straight at once, with no lock and no cruise, and tracking its
+    /// target, until a setter gives it more.
+    pub const fn builder(turn_rate: Num, fuel_ms: u32) -> SteerDataBuilder {
+        SteerDataBuilder(Self {
+            launch_speed: None,
+            acceleration: Num::ZERO,
+            turn_rate,
+            straight: Num::ZERO,
+            lock: Num::ZERO,
+            point_lock: None,
+            fuel_ms,
+            cruise: None,
+            tracks: true,
+        })
+    }
+}
+
+impl SteerDataBuilder {
+    #[must_use]
+    pub const fn launch_speed(mut self, launch_speed: Num) -> Self {
+        self.0.launch_speed = Some(launch_speed);
+        self
+    }
+
+    #[must_use]
+    pub const fn acceleration(mut self, acceleration: Num) -> Self {
+        self.0.acceleration = acceleration;
+        self
+    }
+
+    #[must_use]
+    pub const fn straight(mut self, straight: Num) -> Self {
+        self.0.straight = straight;
+        self
+    }
+
+    #[must_use]
+    pub const fn lock(mut self, lock: Num) -> Self {
+        self.0.lock = lock;
+        self
+    }
+
+    #[must_use]
+    pub const fn point_lock(mut self, point_lock: Num) -> Self {
+        self.0.point_lock = Some(point_lock);
+        self
+    }
+
+    #[must_use]
+    pub const fn cruise(mut self, cruise: CruiseData) -> Self {
+        self.0.cruise = Some(cruise);
+        self
+    }
+
+    #[must_use]
+    pub const fn tracks(mut self, tracks: bool) -> Self {
+        self.0.tracks = tracks;
+        self
+    }
+
+    /// The steer; an error for a fuel of 0, a turn rate or an acceleration below 0, or a launch
+    /// speed, a straight run, a lock, a point's lock or a cruise's height or dive below 0 or past
+    /// `MAX_BOUND`.
+    pub fn build(self) -> Result<SteerData, ProjectileDataError> {
+        let steer = self.0;
+        if steer.fuel_ms == 0 {
+            return Err(ProjectileDataError::SteerFuel);
+        }
+        let holds = |value: Num| (Num::ZERO..=MAX_BOUND).contains(&value);
+        let numbers = [
+            steer.launch_speed.unwrap_or(Num::ZERO),
+            steer.straight,
+            steer.lock,
+            steer.point_lock.unwrap_or(Num::ZERO),
+        ];
+        let cruise = steer
+            .cruise
+            .map_or([Num::ZERO; 2], |cruise| [cruise.height, cruise.dive]);
+        let rates = [steer.turn_rate, steer.acceleration];
+        if rates.into_iter().any(|rate| rate < Num::ZERO)
+            || !numbers.into_iter().chain(cruise).all(holds)
+        {
+            return Err(ProjectileDataError::SteerNumber);
+        }
+        Ok(steer)
+    }
+}
+
+impl CruiseData {
+    /// A cruise `height` meters over its target's ground until within `dive` meters of it.
+    pub const fn new(height: Num, dive: Num) -> Self {
+        Self { height, dive }
+    }
+}
+
+/// Data is untrusted, so a steer `SteerData::builder` refuses fails to read.
+impl<'de> Deserialize<'de> for SteerData {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Debug, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            launch_speed: Option<Num>,
+            #[serde(default)]
+            acceleration: Num,
+            turn_rate: Num,
+            #[serde(default)]
+            straight: Num,
+            #[serde(default)]
+            lock: Num,
+            point_lock: Option<Num>,
+            fuel_ms: u32,
+            cruise: Option<CruiseData>,
+            tracks: Option<bool>,
+        }
+        let fields = Fields::deserialize(deserializer)?;
+        let mut builder = Self::builder(fields.turn_rate, fields.fuel_ms)
+            .acceleration(fields.acceleration)
+            .straight(fields.straight)
+            .lock(fields.lock)
+            .tracks(fields.tracks.unwrap_or(true));
+        if let Some(launch) = fields.launch_speed {
+            builder = builder.launch_speed(launch);
+        }
+        if let Some(point_lock) = fields.point_lock {
+            builder = builder.point_lock(point_lock);
+        }
+        if let Some(cruise) = fields.cruise {
+            builder = builder.cruise(cruise);
+        }
+        builder.build().map_err(D::Error::custom)
+    }
+}
+
+/// As data writes it, what `Deserialize` reads: each field that is not its default.
+impl Serialize for SteerData {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        if let Some(launch) = self.launch_speed {
+            map.serialize_entry("launch_speed", &launch)?;
+        }
+        if self.acceleration != Num::ZERO {
+            map.serialize_entry("acceleration", &self.acceleration)?;
+        }
+        map.serialize_entry("turn_rate", &self.turn_rate)?;
+        if self.straight != Num::ZERO {
+            map.serialize_entry("straight", &self.straight)?;
+        }
+        if self.lock != Num::ZERO {
+            map.serialize_entry("lock", &self.lock)?;
+        }
+        if let Some(point_lock) = self.point_lock {
+            map.serialize_entry("point_lock", &point_lock)?;
+        }
+        map.serialize_entry("fuel_ms", &self.fuel_ms)?;
+        if let Some(cruise) = &self.cruise {
+            map.serialize_entry("cruise", cruise)?;
+        }
+        if !self.tracks {
+            map.serialize_entry("tracks", &false)?;
+        }
+        map.end()
+    }
+}
+
+impl ProjectileHits {
+    /// The units of `enemies`, which a projectile hits when its data names none.
+    pub fn enemies() -> Self {
+        Self::Units(vec![FilterData {
+            relations: RelationSet::Enemies,
+            tags: Vec::new(),
+        }])
+    }
+}
+
+/// As data writes it: `none`, or the list of its filters.
+impl Serialize for ProjectileHits {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Nothing => serializer.serialize_str("none"),
+            Self::Units(filters) => filters.serialize(serializer),
+        }
+    }
+}
+
+/// Data is untrusted, so a list of no filter, which `none` says, fails to read.
+impl<'de> Deserialize<'de> for ProjectileHits {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Debug, Deserialize)]
+        #[serde(untagged)]
+        enum Fields {
+            One(String),
+            Any(Vec<String>),
+        }
+        let filter = |text: &str| {
+            FilterData::parse(text).ok_or_else(|| D::Error::custom(format!("filter {text:?}")))
+        };
+        match Fields::deserialize(deserializer)? {
+            Fields::One(text) if text == "none" => Ok(Self::Nothing),
+            Fields::One(text) => Ok(Self::Units(vec![filter(&text)?])),
+            Fields::Any(texts) if texts.is_empty() => Err(D::Error::custom(
+                "a list of hits holds a filter at least; `none` hits no unit",
+            )),
+            Fields::Any(texts) => texts
+                .iter()
+                .map(|text| filter(text))
+                .collect::<Result<_, _>>()
+                .map(Self::Units),
+        }
+    }
+}
+
+impl DataSection for ProjectileData {
+    const TABLE: DataTable = DataTable::new("A unit type's `projectile`");
+}
+
+impl Section for ProjectileData {
+    const TABLE: SectionTable = SectionTable::DeliveryType;
+    const KEY: &'static str = "projectile";
+    const STATUS: Status = Status::Runs(ApiVersion::FIRST);
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use campfire_math::Num;
+
+    use crate::projectile_data::{
+        ProjectileData, ProjectileFlightData, ProjectileHits, StraightData,
+    };
+
+    impl ProjectileData {
+        /// A projectile of `speed` m/s and nothing more, as a section that names its speed alone
+        /// reads: no width, its action's range, along a line, through the units of `enemies`.
+        pub fn flying(speed: Num) -> Self {
+            Self::flying_as(speed, ProjectileFlightData::Line(StraightData::default()))
+        }
+
+        /// A projectile of `speed` m/s that flies as `flight` says, with no width, through the
+        /// units of `enemies`.
+        pub fn flying_as(speed: Num, flight: ProjectileFlightData) -> Self {
+            Self::new(speed, Num::ZERO, ProjectileHits::enemies(), flight).unwrap()
+        }
+
+        /// It, `width` meters wide.
+        #[must_use]
+        pub fn wide(self, width: Num) -> Self {
+            Self::new(self.speed, width, self.hits, self.flight).unwrap()
+        }
+
+        /// It, hitting `hits`.
+        #[must_use]
+        pub fn hitting(self, hits: ProjectileHits) -> Self {
+            Self::new(self.speed, self.width, hits, self.flight).unwrap()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

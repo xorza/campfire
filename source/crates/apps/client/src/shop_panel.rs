@@ -25,7 +25,7 @@ use crate::input_map::{Act, InputMap};
 use crate::name_texts::NameTexts;
 use crate::own_player::OwnPlayer;
 use crate::ui_style::{self, Corner, DIMMED, Panel, PanelFunds, PanelRow, PanelRows, TEXT};
-use crate::view::ViewSystems;
+use crate::view::view_systems::ViewSystems;
 
 /// The shop panel, as League of Legends': the shop chord, P of the engine's, opens and closes
 /// it; it shows the nearest living shop unit whose buyers select the own avatar, its items in

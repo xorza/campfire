@@ -17,6 +17,7 @@ use crate::component_codec::ComponentCodec;
 use crate::confirmed_history::{self, ConfirmedHistory, ReceivedValue};
 use crate::history_component::HistoryComponent;
 use crate::history_state::HistoryState;
+use crate::receive_faults::ReceiveFaults;
 
 /// Why a diff message could not be queued or materialized.
 #[derive(Debug)]
@@ -156,8 +157,19 @@ impl<C: HistoryComponent + Diffable> HistoryDiffReceiver<C> {
     /// A message that the entity's confirmed ticks do not map is dropped. An entity without a
     /// confirmed history gets one: its values are written there and read back for the diffs they
     /// make ready, as the entity's own component goes on only when the message's changes are
-    /// flushed.
+    /// flushed. A message that does not decode, or a diff that does not apply, is counted as a
+    /// fault of the peer's, as Replicon drops the rest of its message.
     pub fn receive(
+        ctx: &mut WriteCtx<'_>,
+        entity: &mut DeferredEntity<'_>,
+        message: &mut Bytes,
+        before_write: impl FnMut(&mut DeferredEntity<'_>, ReceivedValue<'_, C>),
+    ) -> Result<(), BevyError> {
+        Self::write(ctx, entity, message, before_write)
+            .inspect_err(|_| ReceiveFaults::count_undecodable(ctx))
+    }
+
+    fn write(
         ctx: &mut WriteCtx<'_>,
         entity: &mut DeferredEntity<'_>,
         message: &mut Bytes,

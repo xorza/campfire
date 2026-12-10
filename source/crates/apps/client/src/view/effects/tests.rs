@@ -1,0 +1,371 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use bevy::animation::AnimationClip;
+use bevy::animation::graph::AnimationGraph;
+use bevy::asset::AssetApp;
+use bevy::camera::Camera3d;
+use bevy::camera::visibility::Visibility;
+use bevy::ecs::hierarchy::Children;
+use bevy::ecs::query::With;
+use bevy::math::Vec3;
+use bevy::mesh::{Mesh, Mesh3d};
+use bevy::pbr::MeshMaterial3d;
+use bevy::render::storage::ShaderBuffer;
+use bevy::time::TimeUpdateStrategy;
+use bevy::transform::components::GlobalTransform;
+use bevy::world_serialization::WorldAsset;
+use campfire_actions::{ActionProgress, ActionSlots, Cooldowns, ShotDamage, SlotKind, SlotTimes};
+use campfire_client_files::{ClientUnits, EffectsFile};
+use campfire_codec::Toml;
+use campfire_combat::Decay;
+use campfire_common::Tick;
+use campfire_host::ReceivedTick;
+use campfire_math::Num;
+use campfire_projectiles::{Flight, Payload, Projectile};
+use campfire_sim::{IdAllocator, MatchRate, Position, Unpredicted};
+use campfire_units::{BodyUnit, Dead, TypeOrigin};
+use campfire_values::{ActionId, DamageKind, Names, Rank, Team, UnitType};
+
+use super::*;
+use crate::test_app;
+use crate::view::ViewPlugin;
+use crate::view::drawing::Drawing;
+use crate::view::fire_seen::{DrawnShot, ShotSeen};
+use crate::view::look_states::LookStatesPlugin;
+use crate::view::unit_looks::look_model::LookNodes;
+use crate::view::unit_looks::look_scenes::LookScenes;
+use crate::view::unit_looks::{LookTypes, UnitLooks};
+use crate::view::unit_models::dressed::Dressed;
+
+/// A system of one particle a step, each alive `lifetime` steps, for `system_lifetime` steps, or
+/// for ever at 0, drawn of the texture `texture`.
+fn system(texture: &str, lifetime: u32, system_lifetime: u32) -> String {
+    format!(
+        r#"
+        blend = {{ mode = "alpha" }}
+        texture = "client/textures/{texture}.ktx2"
+        ground_aligned = false
+        up_towards_emitter = false
+        above_ground_only = false
+        angle = [0.0, 0.0]
+        angular_rate = [0.0, 0.0]
+        angular_damping = [1.0, 1.0]
+        velocity_damping = [1.0, 1.0]
+        gravity = 0.0
+        drift = [0.0, 0.0, 0.0]
+        lifetime = [{lifetime}.0, {lifetime}.0]
+        system_lifetime = {system_lifetime}
+        size = [1.0, 1.0]
+        start_size_rate = [0.0, 0.0]
+        size_rate = [0.0, 0.0]
+        size_rate_damping = [1.0, 1.0]
+        alpha = [{{ alpha = [1.0, 1.0], at = 0 }}]
+        color = [{{ color = [1.0, 1.0, 1.0], at = 0 }}]
+        color_scale = [0.0, 0.0]
+        burst_delay = [0.0, 0.0]
+        burst_count = [1.0, 1.0]
+        initial_delay = [0.0, 0.0]
+        velocity = {{ kind = "still" }}
+        volume = {{ kind = "point" }}
+        hollow = false
+        "#
+    )
+}
+
+/// A list's entry of one of the system `system` at its source, on its object or not.
+fn listed(list: &str, system: &str, attached: bool) -> String {
+    format!(
+        r#"
+        [[lists.{list}.systems]]
+        system = "{system}"
+        count = 1
+        offset = [0.0, 0.0, 0.0]
+        radius = [0.0, 0.0]
+        height = [0.0, 0.0]
+        rotation = [0.0, 0.0, 0.0, 1.0]
+        orient_to_object = false
+        attach_to_object = {attached}
+        at_ground = false
+        callers_radius = false
+        ricochet = false
+        "#
+    )
+}
+
+/// Effects of steps of 1/32 s: the smoke, which emits for ever; the puff, which emits for 2
+/// steps particles of one step, so it is gone after its second; and the flare, which emits one
+/// particle of 100 steps. A burst is a puff on its object and a flare; a blast is a flare.
+fn effects() -> EffectsFile {
+    let text = [
+        "step = 0.03125\ncap = 100\n[systems.smoke]".to_owned(),
+        system("smoke", 100, 0),
+        "[systems.puff]".to_owned(),
+        system("puff", 1, 2),
+        "[systems.flare]".to_owned(),
+        system("flare", 100, 1),
+        listed("burst", "puff", true),
+        listed("burst", "flare", false),
+        listed("blast", "flare", false),
+    ]
+    .join("\n");
+    Toml::parse(&text).unwrap()
+}
+
+/// A tank whose cannon fires from its muzzle and shows its flash for 100 ms, a burst, and whose
+/// death plays a blast as it starts and as it ends; and a shell that trails the smoke and ends in
+/// a blast.
+const UNITS: &str = r#"
+    [units.tank]
+    weapons = [["cannon"]]
+    draws = [{ states = [
+        { sets = [[]], models = [{ model = "tank.glb" }], fire_bones = [{ slot = 0, model = 0, barrels = [{ bone = "muzzle", flash = { node = "flash", ms = 100 } }] }] },
+    ] }]
+    death = { start = ["blast"], end = ["blast"] }
+    [units.shell]
+    draws = []
+    end = "blast"
+    trail = "smoke"
+    [actions.cannon]
+    fire = "burst"
+"#;
+
+/// A frame of one step of the effects.
+const FRAME: Duration = Duration::from_micros(31_250);
+
+/// A view that plays the effects `effects`, or of a mode of none, with the looks of `UNITS`: its
+/// app, its tank's and its shell's types, and its cannon.
+struct Stage {
+    app: App,
+    tank: UnitType,
+    shell: UnitType,
+    cannon: ActionId,
+    ids: IdAllocator,
+}
+
+impl Stage {
+    fn new(effects: Option<EffectsFile>) -> Self {
+        let mut app = test_app::view();
+        // What the file material's fog reads, which a window's plugins bring.
+        app.init_asset::<Image>();
+        app.init_asset::<ShaderBuffer>();
+        app.init_asset::<WorldAsset>();
+        app.init_asset::<AnimationClip>();
+        app.init_asset::<AnimationGraph>();
+        app.add_plugins((ViewPlugin, LookStatesPlugin, EffectsPlugin));
+        let mut data = ClientLoad::of_looks([Toml::parse::<ClientUnits>(UNITS).unwrap()]);
+        data.effects = effects;
+        let origins: TypeOriginBook = ["tank", "shell"]
+            .map(|name| TypeOrigin {
+                package: PackageIndex::MODE,
+                name: name.into(),
+            })
+            .into_iter()
+            .collect();
+        let [tank, shell] = [0, 1].map(|at| origins.iter().nth(at).unwrap().0);
+        let mut actions = Names::<ActionId>::default();
+        let cannon = actions.add((PackageIndex::MODE, "cannon"));
+        let mut names = MatchNames::default();
+        names.set_table(Arc::new(actions));
+        let types = LookTypes {
+            origins: &origins,
+            variations: None,
+            names: &names,
+        };
+        let mut scenes = LookScenes::default();
+        app.insert_resource(UnitLooks::of(types, &data, &mut scenes));
+        app.insert_resource(scenes);
+        app.insert_resource(data);
+        app.insert_resource(origins);
+        app.insert_resource(names);
+        app.insert_resource(MatchRate::new(32.try_into().unwrap()));
+        app.world_mut().spawn(Camera3d::default());
+        let mut stage = Self {
+            app,
+            tank,
+            shell,
+            cannon,
+            ids: IdAllocator::default(),
+        };
+        stage.frame();
+        stage
+    }
+
+    fn frame(&mut self) {
+        self.app
+            .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
+        self.app.update();
+    }
+
+    /// Spawns a tank the client only receives, of one slot of its cannon, and runs a frame, which
+    /// draws it; then dresses its model as its scene would: a `muzzle` at (5, 1, 0) and a hidden
+    /// `flash`. The unit, its drawing's root, and the two nodes.
+    fn tank(&mut self) -> [Entity; 4] {
+        let slots = ActionSlots::new([(self.cannon, SlotKind::new(0), Some(Rank::FIRST))]);
+        let times = SlotTimes::ready(&slots);
+        let parts = (BodyUnit, Position::from((0, 0, 0)), Team::new(0));
+        let armed = (
+            self.tank,
+            slots,
+            times,
+            ActionProgress::default(),
+            Unpredicted,
+        );
+        let id = self.ids.allocate();
+        let unit = self.app.world_mut().spawn((id, parts, armed)).id();
+        self.frame();
+        let world = self.app.world_mut();
+        let root = world.get::<Drawing>(unit).unwrap().root();
+        let model = world.get::<Children>(root).unwrap()[0];
+        let scene = world.get::<LookNodes>(model).unwrap().scene;
+        let muzzle = GlobalTransform::from_translation(Vec3::new(5.0, 1.0, 0.0));
+        let muzzle = world.spawn(muzzle).id();
+        let flash = world.spawn(Visibility::Hidden).id();
+        let scenes = world.resource::<LookScenes>();
+        let place = |name| scenes.place(scene, name).unwrap();
+        let mut placed = [(place("muzzle"), muzzle), (place("flash"), flash)];
+        let dressed = Dressed::naming(scenes.names(scene).len(), &mut placed);
+        world.entity_mut(model).insert(dressed);
+        [unit, root, muzzle, flash]
+    }
+
+    /// Fires the slot of `unit`, ready again at `ready`, and runs a frame, which sees its shot.
+    fn fire(&mut self, unit: Entity, ready: u64) {
+        let mut times = self.app.world_mut().get_mut::<SlotTimes>(unit).unwrap();
+        Cooldowns::of(&mut times, None).cool_down(0, None, Tick::new(ready));
+        self.frame();
+    }
+
+    /// Where each particle alive stands, in the order of their slots.
+    fn particles(&self) -> Vec<Vec3> {
+        let run = self.app.world().resource::<ParticleRun>();
+        run.particles().map(|particle| particle.position).collect()
+    }
+
+    /// The systems that follow a drawing on its object, and the projectiles in flight.
+    fn follows(&self) -> [usize; 2] {
+        self.app.world().resource::<DrawingFollows>().counts()
+    }
+
+    /// The vertices and the indices of each draw group's mesh, from the fewest.
+    fn meshes(&mut self) -> Vec<[usize; 2]> {
+        let world = self.app.world_mut();
+        let mut drawn = world.query_filtered::<&Mesh3d, With<MeshMaterial3d<FileMaterial>>>();
+        let meshes = world.resource::<Assets<Mesh>>();
+        let mut sizes: Vec<[usize; 2]> = drawn
+            .iter(world)
+            .map(|mesh| {
+                let mesh = meshes.get(&mesh.0).unwrap();
+                [mesh.count_vertices(), mesh.indices().unwrap().len()]
+            })
+            .collect();
+        sizes.sort_unstable();
+        sizes
+    }
+}
+
+#[test]
+fn a_shot_and_a_death_play_their_lists_and_a_group_draws_its_particles() {
+    let mut stage = Stage::new(Some(effects()));
+    let [unit, root, muzzle, flash] = stage.tank();
+    assert_eq!(stage.particles(), []);
+    // Its shot fires from its muzzle, and shows its flash: its burst plays there, its flare's
+    // particle of the frame's step at the muzzle, and its puff follows the tank's drawing.
+    stage.fire(unit, 20);
+    let world = stage.app.world();
+    let shot = ShotSeen {
+        unit,
+        slot: 0,
+        action: stage.cannon,
+        tick: Tick::default(),
+    };
+    let fired = DrawnShot {
+        shot,
+        root,
+        at: muzzle,
+    };
+    assert_eq!(world.resource::<SeenShots>().fired(), [fired]);
+    assert_eq!(world.get::<Visibility>(flash), Some(&Visibility::Inherited));
+    assert_eq!(stage.particles(), [Vec3::new(5.0, 1.0, 0.0)]);
+    assert_eq!(stage.follows(), [1, 0]);
+    // The next frame holds no shot. The puff ends with its second step, and the frame after
+    // finds it gone and lets it go: the followers are those of the systems alive.
+    stage.frame();
+    assert_eq!(stage.app.world().resource::<SeenShots>().fired(), []);
+    assert_eq!(stage.follows(), [1, 0]);
+    stage.frame();
+    assert_eq!(stage.follows(), [0, 0]);
+    // Its death plays its start where its drawing stood, its flare's particle in the slot the
+    // puff's left, and waits for its end.
+    let decay = Decay { at: Tick::new(50) };
+    stage.app.world_mut().entity_mut(unit).insert((Dead, decay));
+    stage.frame();
+    let at_muzzle = Vec3::new(5.0, 1.0, 0.0);
+    assert_eq!(stage.particles(), [Vec3::ZERO, at_muzzle]);
+    assert_eq!(stage.app.world().resource::<DeathsUnderWay>().len(), 1);
+    // Its unit gone with the state of a tick past its decay: its end plays, and its death is
+    // done.
+    stage
+        .app
+        .insert_resource(ReceivedTick::new(Some(Tick::new(51))));
+    stage.app.world_mut().entity_mut(unit).despawn();
+    stage.frame();
+    assert_eq!(stage.particles(), [Vec3::ZERO, at_muzzle, Vec3::ZERO]);
+    assert_eq!(stage.app.world().resource::<DeathsUnderWay>().len(), 0);
+    // The flares' group draws its 3 particles, a quad each: 4 vertices and 2 triangles. The
+    // puffs' group, whose particles each lived one step, never held one, so it has no mesh.
+    assert_eq!(stage.meshes(), [[12, 18]]);
+}
+
+#[test]
+fn a_projectile_trails_its_system_and_ends_in_its_list_where_it_stood() {
+    let mut stage = Stage::new(Some(effects()));
+    let source = stage.ids.allocate();
+    let payload = Payload::Attack(ShotDamage {
+        action: stage.cannon,
+        amount: Num::ONE,
+        outer: None,
+        kind: DamageKind::new(0),
+        rank: Rank::FIRST,
+        roll: Num::ZERO,
+    });
+    let projectile = Projectile::new(source, Flight::Homing { target: source }, payload).unwrap();
+    let at = Position::from((1, 3, 0));
+    let id = stage.ids.allocate();
+    let shell = (id, at, stage.shell, projectile);
+    let shell = stage.app.world_mut().spawn(shell).id();
+    // Drawn, it is in flight, and its trail emits a particle a step where it stands.
+    stage.frame();
+    let stood = Vec3::new(1.0, 3.0, 0.0);
+    assert_eq!(stage.follows(), [0, 1]);
+    assert_eq!(stage.particles(), [stood]);
+    stage.frame();
+    assert_eq!(stage.particles(), [stood; 2]);
+    // Its drawing gone, its trail emits no more, and its end plays where it stood last.
+    stage.app.world_mut().entity_mut(shell).despawn();
+    stage.frame();
+    assert_eq!(stage.follows(), [0, 0]);
+    assert_eq!(stage.particles(), [stood; 3]);
+    stage.frame();
+    assert_eq!(stage.particles(), [stood; 3]);
+    // The smoke's group draws 2 particles and the flare's 1.
+    assert_eq!(stage.meshes(), [[4, 6], [8, 12]]);
+}
+
+#[test]
+fn a_mode_of_no_effects_shows_a_shot_s_flash_and_drops_its_deaths() {
+    let mut stage = Stage::new(None);
+    assert!(!stage.app.world().contains_resource::<EffectBook>());
+    assert!(!stage.app.world().contains_resource::<ParticleRun>());
+    let [unit, root, _, flash] = stage.tank();
+    // A shot and a death seen in one frame: the flash shows, the shot is fired for the frame,
+    // and the death is dropped unplayed.
+    stage.app.world_mut().entity_mut(unit).insert(Dead);
+    assert_eq!(stage.app.world().resource::<SeenDeaths>().0.len(), 1);
+    stage.fire(unit, 20);
+    let world = stage.app.world();
+    assert_eq!(world.get::<Visibility>(flash), Some(&Visibility::Inherited));
+    assert_eq!(world.resource::<SeenShots>().fired().len(), 1);
+    assert_eq!(world.resource::<SeenShots>().fired()[0].root, root);
+    assert_eq!(world.resource::<SeenDeaths>().0, []);
+}

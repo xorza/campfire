@@ -211,7 +211,7 @@ impl Vec3 {
     /// target's. `None` when the offset does not fit a `Num`, or has a component past ±2⁴⁷ bits,
     /// 2²³ m, beyond any offset of two places.
     pub fn checked_step_toward(self, target: Self, step: Num) -> Option<Self> {
-        debug_assert!(step >= Num::ZERO, "Vec3::step_toward with a negative step");
+        assert!(step >= Num::ZERO, "Vec3::step_toward with a negative step");
         if self.within(target, step) {
             return Some(target);
         }

@@ -12,7 +12,9 @@ use campfire_script::{
 };
 use campfire_sim::{Capability, StableId};
 use campfire_units::{Body, SpawnAt, Units};
-use campfire_values::{ActionId, NameId, Named, PathId, Relation, ResourceId, Tag, Team, UnitType};
+use campfire_values::{
+    ActionId, Allegiance, NameId, Named, PathId, Relation, ResourceId, Tag, Team, UnitType,
+};
 use campfire_visibility::DataKind;
 
 use crate::bounty_data::{BountyData, ModeBountyData};
@@ -704,9 +706,8 @@ impl ModeApi {
         let spawn = SpawnAt {
             id,
             unit_type,
-            team,
+            side: Allegiance { team, owner },
             position,
-            owner,
             angle: Num::ZERO,
             variation: None,
         };
@@ -740,7 +741,9 @@ impl ModeApi {
             layer: Body::layer_of(body.as_ref()),
         };
         let frame = ctx.frame();
-        let found = NavigationColumn::room_near(ctx.view(), search, &ModeCall::of(&frame).bodies);
+        let call = ModeCall::of(&frame);
+        let order = &call.search_order;
+        let found = NavigationColumn::room_near(ctx.view(), order, search, &call.bodies);
         Ok(found.map_or(ScriptValue::UNIT, ScriptValue::of))
     }
 

@@ -46,17 +46,10 @@ pub(crate) struct FallMoment {
 }
 
 impl IniFall {
-    /// The module a `Behavior` line of the class `class`, of either case, opens, as the game
-    /// makes it, every field 0 and none; none for a class of no fall.
-    pub(crate) fn module(class: &str) -> Option<Self> {
-        let kind = if class.eq_ignore_ascii_case("jetslowdeathbehavior") {
-            FallKind::Jet
-        } else if class.eq_ignore_ascii_case("helicopterslowdeathbehavior") {
-            FallKind::Helicopter
-        } else {
-            return None;
-        };
-        Some(Self {
+    /// The fall of an aircraft of `kind`, as the game makes its module: no gravity, turn or
+    /// speed, a damping of 1, a braking of 99,999, and nothing played.
+    pub(crate) fn new(kind: FallKind) -> Self {
+        Self {
             kind,
             gravity: 0.0,
             roll: 0.0,
@@ -73,15 +66,12 @@ impl IniFall {
             blow_up: FallMoment::default(),
             ground: FallMoment::default(),
             left: FallMoment::default(),
-        })
+        }
     }
 
     /// Takes the module's line of `word`, if it is one of the fall's fields; whether it was.
     pub(crate) fn field(&mut self, word: &str, at: &IniLine<'_>) -> Result<bool, IniError> {
-        let named = || -> Result<Option<String>, IniError> {
-            let value = at.value()?;
-            Ok((!value.eq_ignore_ascii_case("none")).then(|| value.to_owned()))
-        };
+        let named = || Ok::<_, IniError>(at.named()?.map(str::to_owned));
         let jet = self.kind == FallKind::Jet;
         match word {
             "fallhowfast" => self.gravity = at.real()? / 100.0,

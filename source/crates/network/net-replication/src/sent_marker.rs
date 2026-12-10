@@ -8,6 +8,8 @@ use bytes::Bytes;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::receive_faults::ReceiveFaults;
+
 /// A marker the sender replicates in place of the one its receiver gets, so an authoritative
 /// entity never carries a receiver's marker.
 pub(crate) trait SentMarker:
@@ -29,7 +31,9 @@ pub(crate) trait SentMarker:
         entity: &mut DeferredEntity<'_>,
         message: &mut Bytes,
     ) -> Result<()> {
-        let _ = rule_fns.deserialize(ctx, message)?;
+        rule_fns
+            .deserialize(ctx, message)
+            .inspect_err(|_| ReceiveFaults::count_undecodable(ctx))?;
         entity.insert(Self::Received::default());
         Ok(())
     }

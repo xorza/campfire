@@ -2,10 +2,11 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Changed, Without};
 use bevy_ecs::system::{Query, Res, ResMut, SystemParam};
 use campfire_actions::{
-    ActionBook, ActionCheck, ActionSlots, ActionTarget, Caster, Purse, SlotAim, SlotTimes,
+    ActionBook, ActionCheck, ActionSlots, ActionTarget, Caster, CheckRank, Purse, SlotAim,
+    SlotTimes,
 };
 use campfire_geometry::{Metric, Placed};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Vec3};
 use campfire_players::{PlayerResources, PlayerRows};
 use campfire_sim::{EntityIndex, Position, SimTick, StableId};
 use campfire_stats::{PlayerModifiers, PoolBook, UnitPoolsReadOnly};
@@ -91,7 +92,7 @@ pub(super) struct BuildFootprint {
 impl BuildFootprint {
     /// Whether `builder`, with a build's `range`, reaches the building's box, in `metric`: from
     /// the edge of the one body to the edge of the other.
-    pub(super) fn reached_by(self, metric: Metric, builder: Placed, range: Num) -> bool {
+    pub(super) fn reached_by(self, metric: Metric, builder: Placed, range: Distance) -> bool {
         metric.reaches(
             builder,
             range,
@@ -168,6 +169,7 @@ impl<S: TeamSight> BuildView<'_, '_, S> {
             slots,
             purse,
             aim,
+            rank: CheckRank::Slots,
             relation: no_target,
             living: |_| None,
         };

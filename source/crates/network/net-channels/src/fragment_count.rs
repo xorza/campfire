@@ -6,11 +6,11 @@ use campfire_net_bytes::WriteInteger;
 
 /// How many fragments a fragmented message has, serialized as a varint.
 #[derive(Hash, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct FragmentCount(pub(crate) u64);
+pub(crate) struct FragmentCount(pub(crate) VarInt);
 
 impl ToBytes for FragmentCount {
     fn bytes_len(&self) -> usize {
-        VarInt::new(self.0).encoded_len()
+        self.0.encoded_len()
     }
 
     fn to_bytes(&self, buffer: &mut impl WriteInteger) {

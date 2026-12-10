@@ -23,23 +23,25 @@ fn deaths(packages: &ModePackages, types: &[&str]) -> Vec<OnDeath> {
     of_type.chain(avatars).collect()
 }
 
-fn load(mode: TestMode, edits: &[(&str, Edit<'_>)]) -> Result<ModePackages, LoadError> {
-    PackageTree::of(mode).edit_all(edits.iter().copied()).load()
+/// The mode of a copy of `base` with `edits` made.
+fn load(base: &PackageTree, edits: &[(&str, Edit<'_>)]) -> Result<ModePackages, LoadError> {
+    base.clone().edit_all(edits.iter().copied()).load()
 }
 
 #[test]
 fn a_modes_default_lies_under_each_unit_types_section_and_the_types_own_field_stays() {
     const MODE: &str = "modes/lane/data/mode.toml";
     const UNITS: &str = "modes/lane/data/units.toml";
+    let lane_tree = PackageTree::of(TestMode::Lane);
     // The lane's creep and tower and its two heroes give `combat` with no death, which
     // despawns.
-    let lane = load(TestMode::Lane, &[]).unwrap();
+    let lane = load(&lane_tree, &[]).unwrap();
     assert_eq!(deaths(&lane, &["creep", "tower"]), [OnDeath::Despawn; 4]);
     // The mode's default makes each stay, but the tower, which gives its own.
     let tower = "attack_speed = { base = \"0.83\" } }\ncombat = {}";
     let own = "attack_speed = { base = \"0.83\" } }\ncombat = { on_death = \"despawn\" }";
     let defaulted = load(
-        TestMode::Lane,
+        &lane_tree,
         &[
             (
                 MODE,
@@ -70,7 +72,7 @@ fn a_modes_default_lies_under_each_unit_types_section_and_the_types_own_field_st
             "defaults.ground is no section of a unit type",
         ),
     ] {
-        let error = load(TestMode::Lane, &[(MODE, Edit::Append(defaults))]).unwrap_err();
+        let error = load(&lane_tree, &[(MODE, Edit::Append(defaults))]).unwrap_err();
         let LoadProblem::Content(ContentError::Data { path, error }) = &*error.problem else {
             panic!("{error:?}");
         };
@@ -91,7 +93,8 @@ fn a_rules_packages_defaults_lie_under_the_modes_unit_types_and_the_modes_own_ov
         Edit::Replace("combat = { on_death = \"despawn\" }", "combat = {}"),
     );
     let rules = (RULES, Edit::Set("defaults.combat.on_death", "\"stay\""));
-    let ruled = load(TestMode::Skirmish, &[center, rules]).unwrap();
+    let skirmish_tree = PackageTree::of(TestMode::Skirmish);
+    let ruled = load(&skirmish_tree, &[center, rules]).unwrap();
     assert_eq!(
         deaths(&ruled, &["center", "dozer"]),
         [OnDeath::Stay, OnDeath::Despawn]
@@ -101,7 +104,7 @@ fn a_rules_packages_defaults_lie_under_the_modes_unit_types_and_the_modes_own_ov
         MODE,
         Edit::Append("\n[defaults.combat]\non_death = \"despawn\"\n"),
     );
-    let over = load(TestMode::Skirmish, &[center, rules, mode]).unwrap();
+    let over = load(&skirmish_tree, &[center, rules, mode]).unwrap();
     assert_eq!(
         deaths(&over, &["center", "dozer"]),
         [OnDeath::Despawn, OnDeath::Despawn]
@@ -116,7 +119,8 @@ fn a_zero_hour_type_takes_the_games_fixed_rules_from_its_rules_data() {
     const UNITS: &str = "test/engine/modes/skirmish/data/units.toml";
     let gunner = "\n[units.gunner]\npools = [\"life\"]\nstats = { life = { base = 100 } }\ncombat = {}\n\
                   turret = { turn_rate = 60 }\n";
-    let skirmish = load(TestMode::Skirmish, &[(UNITS, Edit::Append(gunner))]).unwrap();
+    let skirmish_tree = PackageTree::of(TestMode::Skirmish);
+    let skirmish = load(&skirmish_tree, &[(UNITS, Edit::Append(gunner))]).unwrap();
     let unit = &skirmish.content().units[&DeclaredName::new("gunner").unwrap()];
     let tolerance = Num::from_bits(33_644_228);
     let weapon = DeclaredName::new("weapon").unwrap();

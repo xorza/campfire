@@ -22,23 +22,21 @@ pub fn run(criterion: &mut Criterion) {
 fn varint(criterion: &mut Criterion) {
     // Each length's values step down from its largest by at most 63, so they keep its length.
     let inputs = u64::try_from(INPUTS).expect("a bench's inputs fit u64");
-    let values: Vec<u64> = (0..inputs)
+    let values: Vec<VarInt> = (0..inputs)
         .map(|i| LARGEST[(i % 4) as usize] - i / 4 % 64)
+        .map(|value| VarInt::try_from(value).expect("at most the largest varint"))
         .collect();
-    let bytes: usize = values
-        .iter()
-        .map(|&value| VarInt::new(value).encoded_len())
-        .sum();
-    let mut encoded = Writer::with_capacity(bytes);
+    let bytes: usize = values.iter().map(|value| value.encoded_len()).sum();
+    let mut encoded = Writer::default();
     for &value in &values {
         encoded.write_varint(value);
     }
-    let encoded = encoded.into_bytes();
+    let encoded = encoded.take_written();
 
     let mut group = Kind::Atomic.group(criterion, "var_int", Scale::Sample);
     group.throughput(campfire_measure::elements(INPUTS));
     group.bench_function("write", |bencher| {
-        let mut writer = Writer::with_capacity(bytes);
+        let mut writer = Writer::default();
         bencher.iter(|| {
             writer.reset();
             for &value in &values {

@@ -1,5 +1,3 @@
-use core::time::Duration;
-
 use bytes::Bytes;
 use campfire_net_core::Instant;
 
@@ -9,6 +7,7 @@ use crate::link_model_run::{Arrival, LinkModelRun};
 use crate::phase::Phase;
 use crate::phase_mode::PhaseMode;
 use crate::ready_buffer::ReadyBuffer;
+use crate::stream_seed::StreamSeed;
 
 /// One direction of an emulated link: its model, its timeline of phases, and the packets on it.
 #[derive(Debug)]
@@ -23,7 +22,7 @@ pub(crate) struct EmulatedDirection {
 }
 
 impl EmulatedDirection {
-    pub(crate) const fn new(model: LinkModel, seed: u64) -> Self {
+    pub(crate) const fn new(model: LinkModel, seed: StreamSeed) -> Self {
         Self {
             run: LinkModelRun::new(seed),
             base: model,
@@ -48,31 +47,26 @@ impl EmulatedDirection {
 
     /// Puts `payload` on the wire at wire time `now`, under the phase that holds then; one past
     /// the link's `mtu` is dropped in any phase.
-    pub(crate) fn send(&mut self, payload: Bytes, now: Duration, mtu: Option<usize>) {
+    pub(crate) fn send(&mut self, payload: Bytes, now: Instant, mtu: Option<usize>) {
         self.counts.sent += 1;
         self.counts.sent_bytes += u64::try_from(payload.len()).unwrap();
         let fits = mtu.is_none_or(|mtu| payload.len() <= mtu);
-        let delivery = if fits {
+        let arrival = if fits {
             self.admit(payload.len(), now)
         } else {
             None
         };
-        let Some(delivery) = delivery else {
+        let Some(arrival) = arrival else {
             self.counts.dropped += 1;
             return;
         };
-        if let Some(copy_at) = delivery.copy_at {
-            self.counts.duplicated += 1;
-            self.in_flight.push(delivery.at, payload.clone());
-            self.in_flight.push(copy_at, payload);
-        } else {
-            self.in_flight.push(delivery.at, payload);
-        }
+        self.counts.duplicated += u64::from(arrival.copy_at.is_some());
+        self.in_flight.push_arrival(arrival, payload);
     }
 
     /// When a packet of `bytes` sent at wire time `now` arrives, under the phase that holds then,
     /// or `None` when it is lost.
-    fn admit(&mut self, bytes: usize, now: Duration) -> Option<Arrival> {
+    fn admit(&mut self, bytes: usize, now: Instant) -> Option<Arrival> {
         let current = self.phases.partition_point(|phase| phase.start <= now);
         let (model, hold_until) = match current.checked_sub(1).map(|i| &self.phases[i]) {
             None => (&self.base, None),
@@ -84,9 +78,8 @@ impl EmulatedDirection {
                 }
             }
         };
-        let delivery = self.run.admit(model, bytes, Instant::from_elapsed(now))?;
-        let held =
-            |at: Instant| hold_until.map_or(at, |until| at.max(Instant::from_elapsed(until)));
+        let delivery = self.run.admit(model, bytes, now)?;
+        let held = |at: Instant| hold_until.map_or(at, |until| at.max(until));
         Some(Arrival {
             at: held(delivery.at),
             copy_at: delivery.copy_at.map(held),
@@ -94,19 +87,18 @@ impl EmulatedDirection {
     }
 
     /// The wire time the next packet in flight is due at.
-    pub(crate) fn next_due(&self) -> Option<Duration> {
-        self.in_flight.next_key().map(|at| at.elapsed())
+    pub(crate) fn next_due(&self) -> Option<Instant> {
+        self.in_flight.next_key().copied()
     }
 
     /// Hands the packets due by wire time `now` to `deliver`, in the order they are due, at
     /// most `max` of them, and returns how many: the rest stay due.
     pub(crate) fn deliver_due(
         &mut self,
-        now: Duration,
+        now: Instant,
         max: usize,
         mut deliver: impl FnMut(Bytes),
     ) -> usize {
-        let now = Instant::from_elapsed(now);
         let mut delivered = 0;
         while delivered < max
             && let Some(payload) = self.in_flight.pop_ready(&now)
@@ -116,5 +108,17 @@ impl EmulatedDirection {
             deliver(payload);
         }
         delivered
+    }
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use super::*;
+
+    impl EmulatedDirection {
+        /// The next `count` words its run draws, which it does not take.
+        pub(crate) fn next_draws(&self, count: usize) -> Vec<u64> {
+            self.run.next_draws(count)
+        }
     }
 }

@@ -1,3 +1,4 @@
+use std::mem;
 use std::num::{NonZeroU8, NonZeroU32, NonZeroUsize};
 
 use bevy_ecs::component::Component;
@@ -194,7 +195,9 @@ impl Inventory {
             mut dues,
             group,
         } = carrier;
-        let first = unit.slots().first_of(group.kind());
+        let Some(first) = unit.slots().first_of(group.kind()) else {
+            return;
+        };
         for (at, (slot, &was)) in self.slots.iter().zip(before).enumerate() {
             let item = slot.map(|carried| carried.item);
             if item != was {
@@ -222,8 +225,8 @@ impl Inventory {
             group,
         } = carrier;
         let first = unit.slots().first_of(group.kind());
-        let Some(at) = slot
-            .checked_sub(first)
+        let Some(at) = first
+            .and_then(|first| slot.checked_sub(first))
             .filter(|&at| usize::from(at) < self.slots.len())
         else {
             return;
@@ -264,8 +267,8 @@ impl Inventory {
         if let Some(CarrierSlots {
             mut unit, group, ..
         }) = carrier
+            && let Some(first) = unit.slots().first_of(group.kind())
         {
-            let first = unit.slots().first_of(group.kind());
             unit.swap(first + from, first + to);
         }
     }
@@ -342,6 +345,28 @@ impl Inventory {
             book.set(unit.unit_type, UseGroup::new(kind));
         }
         Ok(book.build())
+    }
+
+    /// Adds the empty slots of each inventory to its unit type's slots, of its slot kind.
+    pub(crate) fn type_slots(
+        cx: &BookCx<'_>,
+        slots: &mut ById<UnitType, ActionSlots>,
+    ) -> Result<(), BookError> {
+        let inventories = cx.book::<ById<UnitType, Self>>()?;
+        let groups = cx.book::<ById<UnitType, UseGroup>>()?;
+        let mut built = mem::take(slots).reopen();
+        for unit in cx.standing() {
+            let (Some(inventory), Some(&group)) =
+                (inventories.get(unit.unit_type), groups.get(unit.unit_type))
+            else {
+                continue;
+            };
+            let held = built.take(unit.unit_type);
+            let held = held.unwrap_or_else(|| ActionSlots::new([]));
+            built.set(unit.unit_type, inventory.extend_slots(held, group));
+        }
+        *slots = built.build();
+        Ok(())
     }
 }
 

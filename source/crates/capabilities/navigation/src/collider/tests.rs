@@ -1,66 +1,108 @@
 use std::array;
+use std::ops::{Deref, DerefMut};
 
 use bevy_ecs::world::World;
-use campfire_geometry::Radius;
+use campfire_geometry::{BodyBox, Radius};
 use campfire_sim::IdAllocator;
 
 use campfire_units::Facing;
 
 use super::*;
 use crate::broadphase::Broadphase;
-use crate::broadphase::internals::statics;
-/// Colliders of radius 1 at each place on the ground, in id order, each movable as given, and
+/// A body of a test's row: a walker's collider, or, `fixed`, a circle that stands where a
+/// walker's would, which the stage holds in its static index and never pushes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Staged {
+    collider: Collider,
+    fixed: bool,
+}
+
+impl Deref for Staged {
+    type Target = Collider;
+
+    fn deref(&self) -> &Collider {
+        &self.collider
+    }
+}
+
+impl DerefMut for Staged {
+    fn deref_mut(&mut self) -> &mut Collider {
+        &mut self.collider
+    }
+}
+
+impl Staged {
+    /// Its body as the static index holds it.
+    fn indexed(&self) -> IndexedBody {
+        IndexedBody {
+            id: self.id,
+            position: self.point,
+            shape: Shape::Circle(Radius::new(self.radius).unwrap()),
+            layer: self.layer,
+        }
+    }
+}
+
+/// Bodies of radius 1 at each place on the ground, in id order, each movable as given, and
 /// walking when movable.
-fn row(at: &[(Num, Num, bool)]) -> Vec<Collider> {
+fn row(at: &[(Num, Num, bool)]) -> Vec<Staged> {
     let mut ids = IdAllocator::default();
     let mut world = World::new();
     at.iter()
-        .map(|&(x, z, movable)| Collider {
-            id: ids.allocate(),
-            entity: world.spawn_empty().id(),
-            point: Vec3::new(x, Num::int(2), z),
-            shape: Shape::Circle(Radius::new(Num::ONE).unwrap()),
-            layer: Layer::FIRST,
-            movable,
-            walking: movable,
-            gathering: false,
-            weight: Num::ONE,
-            way: None,
-            team: None,
-            leaving: false,
-            into: None,
-            going: None,
-            stepping: Stepping::NONE,
-            pinned: false,
+        .map(|&(x, z, movable)| Staged {
+            collider: Collider {
+                id: ids.allocate(),
+                entity: world.spawn_empty().id(),
+                point: Vec3::new(x, Num::int(2), z),
+                radius: Num::ONE,
+                layer: Layer::FIRST,
+                walking: movable,
+                gathering: false,
+                weight: Num::ONE,
+                way: None,
+                team: None,
+                leaving: false,
+                into: None,
+                going: None,
+                stepping: Stepping::NONE,
+                pinned: false,
+            },
+            fixed: !movable,
         })
         .collect()
 }
 
-/// Runs `stage` as the Collide stage does: on the walkers among `colliders`, with their contacts
+/// Runs `stage` as the Collide stage does: on the walkers among `bodies`, with their contacts
 /// and the static index of the others; then writes the walkers back.
 fn staged<T>(
-    colliders: &mut [Collider],
+    bodies: &mut [Staged],
     stage: impl FnOnce(&mut [Collider], &[Contact], &BodyIndex) -> T,
 ) -> T {
-    let index = statics(colliders);
-    let mut walkers: Vec<Collider> = colliders.iter().filter(|c| c.movable).copied().collect();
+    let fixed: Vec<IndexedBody> = (bodies.iter().filter(|body| body.fixed))
+        .map(Staged::indexed)
+        .collect();
+    let mut index = BodyIndex::default();
+    index.update(&fixed);
+    let mut walkers: Vec<Collider> = (bodies.iter().filter(|body| !body.fixed))
+        .map(|body| body.collider)
+        .collect();
     let contacts = Broadphase::default().contacts(&walkers, &index).to_vec();
     let result = stage(&mut walkers, &contacts, &index);
     let mut moved = walkers.into_iter();
-    for collider in colliders.iter_mut().filter(|c| c.movable) {
-        *collider = moved.next().unwrap();
+    for body in bodies.iter_mut().filter(|body| !body.fixed) {
+        body.collider = moved.next().unwrap();
     }
     result
 }
 
 /// Parts the bodies of `colliders` that overlap; the pairs it left deep.
-fn resolve(colliders: &mut [Collider]) -> usize {
+fn resolve(colliders: &mut [Staged]) -> usize {
     staged(colliders, |walkers, contacts, _| {
         Collider::resolve(walkers, contacts)
     })
 }
 
-fn places(colliders: &[Collider]) -> Vec<(Num, Num)> {
+fn places(colliders: &[Staged]) -> Vec<(Num, Num)> {
     colliders.iter().map(|c| (c.point.x, c.point.z)).collect()
 }
 
@@ -201,7 +243,7 @@ fn parted_bodies_lie_the_sum_of_their_radii_apart_rounded_up_to_a_bit() {
             ),
         ]);
         for (collider, radius) in pair.iter_mut().zip(radii) {
-            collider.shape = Shape::Circle(Radius::new(Num::int(radius)).unwrap());
+            collider.radius = Num::int(radius);
         }
         let before: [[i64; 2]; 2] =
             array::from_fn(|i| [pair[i].point.x, pair[i].point.z].map(Num::to_bits));
@@ -271,7 +313,7 @@ fn two_gatherers_or_a_walker_and_the_unit_it_walks_into_pass_through_each_other(
             (Num::ONE + half, Num::ZERO, true),
         ]);
         pair[walker].into = Some(pair[1 - walker].id);
-        assert!(!pair[0].overlaps(&pair[1]) && !pair[0].near(&pair[1]));
+        assert!(!pair[0].overlaps(&pair[1]) && !pair[0].near_walker(&pair[1]));
         resolve(&mut pair);
         assert_eq!(
             places(&pair),
@@ -285,7 +327,7 @@ fn two_gatherers_or_a_walker_and_the_unit_it_walks_into_pass_through_each_other(
         (Num::int(10), Num::ZERO, true),
     ]);
     three[0].into = Some(three[2].id);
-    assert!(three[0].near(&three[1]));
+    assert!(three[0].near_walker(&three[1]));
     // Two walkers that step 1.5 m apart, one facing 90° off the other's way, a dot of 0, pass
     // through each other (04-capabilities/navigation.md, Walkers that step pass those that step
     // another way); facing 60° off, a dot of a half, or both standing, they part a quarter meter
@@ -402,5 +444,47 @@ fn passes_part_a_chain_within_its_slack_and_a_static_body_pins_a_walker() {
     assert_eq!(
         places(&walled)[..2],
         [(x(meters(1) / 4), x(0)), (x(meters(9) / 4), x(0))]
+    );
+}
+
+#[test]
+fn a_walker_parts_from_a_body_that_stands_and_takes_the_whole_overlap() {
+    // A walker of 1 m at the origin and a box of 2 by 2 m at (1.5, 0), from x = 0.5: the walker
+    // overlaps it by half a meter, and moves that far along −x, out of its nearest edge, and a
+    // bit past, as a box's push rounds away from it; parted, it parts no more.
+    let mut walker = row(&[(Num::ZERO, Num::ZERO, true)])[0].collider;
+    let sides = [Num::int(2), Num::int(2)];
+    let boxed = IndexedBody {
+        id: IdAllocator::default().allocate(),
+        position: Vec3::new(Num::ONE + Num::HALF, Num::ZERO, Num::ZERO),
+        shape: Shape::Box(BodyBox::new(sides, Num::ZERO).unwrap()),
+        layer: Layer::FIRST,
+    };
+    assert!(walker.near_fixed(&boxed) && walker.overlaps_fixed(&boxed));
+    assert!(walker.part(Other::Fixed(&boxed), Pass::Last));
+    let out = -Num::HALF - Num::EPSILON;
+    assert_eq!(walker.point, Vec3::new(out, Num::int(2), Num::ZERO));
+    assert!(walker.pinned && !walker.overlaps_fixed(&boxed));
+    assert!(!walker.part(Other::Fixed(&boxed), Pass::Last));
+    // One of another layer, or that walks into the box, has no contact with it.
+    let mut above = row(&[(Num::ZERO, Num::ZERO, true)])[0].collider;
+    above.layer = Layer::new(1);
+    let mut entering = row(&[(Num::ZERO, Num::ZERO, true)])[0].collider;
+    entering.into = Some(boxed.id);
+    for mut walker in [above, entering] {
+        assert!(!walker.near_fixed(&boxed) && !walker.part(Other::Fixed(&boxed), Pass::Last));
+        assert_eq!(walker.point.x, Num::ZERO);
+    }
+    // Two walkers a meter apart part by half a meter each, the lower id towards −x.
+    let mut pair = row(&[(Num::ZERO, Num::ZERO, true), (Num::ONE, Num::ZERO, true)]);
+    let (one, other) = pair.split_at_mut(1);
+    assert!(
+        one[0]
+            .collider
+            .part(Other::Walker(&mut other[0].collider), Pass::Last)
+    );
+    assert_eq!(
+        places(&pair),
+        [(-Num::HALF, Num::ZERO), (Num::ONE + Num::HALF, Num::ZERO)]
     );
 }

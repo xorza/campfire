@@ -27,6 +27,11 @@ impl TypesError {
     }
 }
 
+/// A negative number where a turn's or an acceleration's step stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("a step is a number from 0")]
+pub struct NegativeStep;
+
 /// Why a unit type breaks a rule of the units. Packages are untrusted, so each is an expected
 /// failure.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -50,6 +55,9 @@ pub enum UnitTypeError {
     /// Variations on layers apart, where one type moves on one layer.
     #[error("a type's `variations` lie on one layer")]
     VariationLayers,
+    /// Variations that no one body a unit takes holds, as a circle and a box too wide together.
+    #[error("a type's `variations` fit one body")]
+    VariationBound,
 }
 
 /// Why a map's ground does not load: its coarse cells do not fit its height grid. Packages are

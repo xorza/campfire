@@ -64,9 +64,6 @@ pub enum RetaliationError {
     /// The chase is too long to count in ticks.
     #[error("retaliation's chase: {0}")]
     Time(#[from] TimeTooLarge),
-    /// A distance, a radius, a leash or a reach is below 0.
-    #[error("a retaliation's distance, radius, leash and reach are at least 0")]
-    Negative,
     /// The type has no weapon to answer with.
     #[error("a type that retaliates has a weapon")]
     NoWeapon,

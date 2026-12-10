@@ -1,4 +1,5 @@
 use campfire_common::DeclaredName;
+use campfire_values::PackagePath;
 use serde::{Deserialize, Serialize};
 
 use crate::client_model::ClientModel;
@@ -25,6 +26,19 @@ pub struct LookVariant {
 }
 
 impl ObjectLook {
+    /// Adds to `files` the file of each model it draws, and of each its variants draw.
+    pub(crate) fn model_files<'a>(&'a self, files: &mut Vec<&'a PackagePath>) {
+        let Self { models, variants } = self;
+        let varied = variants.iter().flat_map(|variant| {
+            let LookVariant {
+                conditions: _,
+                models,
+            } = variant;
+            models
+        });
+        files.extend(models.iter().chain(varied).map(ClientModel::file));
+    }
+
     /// The look of `models`, of no variant.
     pub const fn new(models: Vec<ClientModel>) -> Self {
         Self {

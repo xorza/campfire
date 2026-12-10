@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use campfire_common::{SegmentSeed, Tick};
 use campfire_geometry::{Bounds, Radius, Shape};
 use campfire_math::{Num, Rng, RngStream, Vec3};
@@ -40,8 +42,9 @@ fn counts_kept_through_moves_are_those_counted_afresh() {
     assert_eq!(order, vec![[0, 1, 2].map(Team::new).to_vec(); 2]);
     let mut ids = IdAllocator::default();
     let mut rng = Rng::new(&SegmentSeed::ZERO, RngStream::new("crowd"), 3, Tick::ZERO);
+    let pick = |rng: &mut Rng, len| rng.pick(NonZeroUsize::new(len).unwrap());
     let tenths = |rng: &mut Rng, low: usize, high: usize| {
-        Num::int(i64::try_from(low + rng.pick(high - low)).unwrap()) / 10
+        Num::int(i64::try_from(low + pick(rng, high - low)).unwrap()) / 10
     };
     let mut units: Vec<Stamp> = (0..30)
         .map(|_| Stamp {
@@ -60,18 +63,18 @@ fn counts_kept_through_moves_are_those_counted_afresh() {
                 Some(Team::new(0)),
                 Some(Team::new(1)),
                 Some(Team::new(2)),
-            ][rng.pick(4)],
-            standing: [Standing::Movable, Standing::Held, Standing::Hemmed][rng.pick(3)],
+            ][pick(&mut rng, 4)],
+            standing: [Standing::Movable, Standing::Held, Standing::Hemmed][pick(&mut rng, 3)],
         })
         .collect();
     for _ in 0..40 {
         for unit in &mut units {
-            match rng.pick(8) {
+            match pick(&mut rng, 8) {
                 0 => {
                     unit.standing =
-                        [Standing::Movable, Standing::Held, Standing::Hemmed][rng.pick(3)];
+                        [Standing::Movable, Standing::Held, Standing::Hemmed][pick(&mut rng, 3)];
                 }
-                1 => unit.team = [None, Some(Team::new(0)), Some(Team::new(2))][rng.pick(3)],
+                1 => unit.team = [None, Some(Team::new(0)), Some(Team::new(2))][pick(&mut rng, 3)],
                 2..=5 => {
                     let step = |rng: &mut Rng| tenths(rng, 0, 9) - Num::int(4) / 10;
                     unit.body.position += Vec3::new(step(&mut rng), Num::ZERO, step(&mut rng));

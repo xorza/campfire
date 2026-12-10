@@ -19,11 +19,13 @@ pub use crate::link_start::LinkStart;
 pub use crate::link_state::Linked;
 pub use crate::link_state::Linking;
 pub use crate::link_state::Unlinked;
+pub use crate::link_state::exclusive;
 pub use crate::link_systems::LinkSystems;
 pub use crate::local_address::LocalAddress;
 pub use crate::remote_address::RemoteAddress;
+pub use crate::server::LinkOf;
+pub use crate::server::Links;
 pub use crate::server::Server;
 pub use crate::unlink::Unlink;
 
-pub use crate::server::LinkOf;
 pub use crate::server_link_plugin::ServerLinkPlugin;

@@ -15,12 +15,14 @@ use campfire_values::{EngineTag, TagProperties, UnitType};
 use crate::containers::Containers;
 use crate::use_orders::UseOrders;
 
+mod boarding;
 mod containers;
 mod enter_action_data;
 mod enter_data;
 mod enter_spec;
 mod entering;
 mod error;
+mod fire_point;
 mod interaction_api;
 mod interaction_books;
 mod interaction_effect;
@@ -37,10 +39,12 @@ mod use_spec;
 mod uses_data;
 mod using;
 
+pub use crate::boarding::Boarding;
 pub use crate::enter_action_data::EnterActionData;
 pub use crate::enter_data::{EnterData, FireData, PayloadData, RiderCount};
-pub use crate::enter_spec::{EnterSpec, EnterSpecBuilder, FireSpec, RiderPayload};
+pub use crate::enter_spec::{EnterSpec, FireSpec, RiderPayload};
 pub use crate::error::{EnterError, UseError};
+pub use crate::fire_point::FirePoint;
 pub use crate::interaction_api::InteractionApi;
 pub use crate::rider_size::RiderSize;
 pub use crate::riders::{HeldFrom, Rider, Riders};
@@ -185,6 +189,8 @@ impl Module for Interaction {
         d.component::<Riders>();
         d.timed::<Riders>();
         d.part::<BodyUnit, Riders>(|at| at.of_type::<EnterSpec>().map(|_| Riders::default()));
+        d.component::<Boarding>();
+        d.part::<BodyUnit, Boarding>(|at| at.of_type::<EnterSpec>().map(|_| Boarding::default()));
         d.callback::<SpawnCallbacks>(Capability::Interaction, Containers::fill);
         d.observer(Containers::ordered);
         d.observer(Containers::called_out);
@@ -214,4 +220,9 @@ impl Module for Interaction {
         cx.server(InteractionSystems::Fall, Containers::fall);
         cx.server(InteractionSystems::Exit, Containers::let_out);
     }
+}
+
+#[cfg(feature = "internals")]
+pub mod internals {
+    pub use crate::enter_spec::internals::EnterSpecBuilder;
 }

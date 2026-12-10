@@ -29,6 +29,9 @@ struct DeferredChecks {
     boundaries: VecDeque<usize>,
     /// The journal record the checks taken now are of.
     record: u64,
+    /// The journal record of the latest checkpoint's record taken: the base's own, which a load
+    /// goes back to.
+    base_record: Option<u64>,
 }
 
 /// A signature to check: whose key, over which bytes of the messages, of which journal record.
@@ -100,6 +103,7 @@ impl SignatureChecks {
         let Some(deferred) = &mut self.deferred else {
             return;
         };
+        deferred.base_record = Some(deferred.record);
         let Some(boundary) = deferred.boundaries.pop_front() else {
             return;
         };
@@ -117,15 +121,34 @@ impl SignatureChecks {
         }
     }
 
-    /// Trusts every check kept, as a load goes back to a checkpoint whose record the log holds,
-    /// and drops the checkpoints begun after it.
+    /// Drops each check kept but those of the base's own record, as a load goes back to the
+    /// latest checkpoint whose record the log holds and cuts what came after its boundary, and
+    /// drops the checkpoints begun after it: the base's record is what the restore stands on, so
+    /// `finish` checks it whatever the journal holds after it.
     pub(super) fn load(&mut self) {
-        if let Some(deferred) = &mut self.deferred {
-            *deferred = DeferredChecks {
-                record: deferred.record,
-                ..DeferredChecks::default()
-            };
-        }
+        let Some(deferred) = &mut self.deferred else {
+            return;
+        };
+        let DeferredChecks {
+            messages,
+            checks,
+            boundaries,
+            base_record,
+            ..
+        } = deferred;
+        let mut kept = 0;
+        checks.retain_mut(|check| {
+            if Some(check.record) != *base_record {
+                return false;
+            }
+            let len = check.message.len();
+            messages.copy_within(check.message.clone(), kept);
+            check.message = kept..kept + len;
+            kept += len;
+            true
+        });
+        messages.truncate(kept);
+        boundaries.clear();
     }
 
     /// Checks each signature kept, and checks each at once from now on; the journal record of the

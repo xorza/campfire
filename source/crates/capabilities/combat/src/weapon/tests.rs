@@ -1,6 +1,7 @@
 use std::str::FromStr;
 
 use campfire_geometry::Placed;
+use campfire_math::Distance;
 
 use super::*;
 
@@ -16,21 +17,41 @@ fn weapon() -> Weapon {
 /// A weapon of its own periods and amounts at its two ranks, in ticks.
 fn own(periods: [u64; 2], amounts: [i64; 2]) -> Weapon {
     Weapon {
-        rate: Rate::Period(Box::new(periods.map(Ticks::new))),
-        rate_bonus: None,
-        range_bonus: None,
-        damage: WeaponDamage::Amount(Box::new(amounts.map(Num::int))),
-        damage_bonus: None,
+        rate: Rate::period(periods.map(Ticks::new)),
+        damage: WeaponDamage::amount(amounts.map(Num::int)),
         kind: DamageKind::new(0),
+        delivery: WeaponDelivery::AtOnce,
         prefers: None,
         clip: None,
-        splash: None,
-        scatter: None,
         pitch: None,
-        speed: None,
         streak: None,
         pre_attack: None,
         aim: None,
+    }
+}
+
+/// `weapon`, of a period of its own, sped by the stats `stats`.
+fn sped<const N: usize>(mut weapon: Weapon, stats: [u16; N]) -> Weapon {
+    let Rate::Period { bonus, .. } = &mut weapon.rate else {
+        panic!("a weapon of a period of its own");
+    };
+    *bonus = Some(BonusStats::from(stats.map(StatId::new)));
+    weapon
+}
+
+/// `weapon`, of an amount of its own, scaled by the stats `stats`.
+fn scaled<const N: usize>(mut weapon: Weapon, stats: [u16; N]) -> Weapon {
+    let WeaponDamage::Amount { bonus, .. } = &mut weapon.damage else {
+        panic!("a weapon of an amount of its own");
+    };
+    *bonus = Some(BonusStats::from(stats.map(StatId::new)));
+    weapon
+}
+
+impl StageIndex {
+    /// The index `at`, of stages that hold it, for the crate's tests.
+    pub(crate) const fn at(at: u8) -> Self {
+        Self(at)
     }
 }
 
@@ -99,7 +120,7 @@ fn a_weapon_of_its_own_period_and_amount_reads_them_at_its_rank_and_no_stat() {
         refill: ClipRefill::Time,
     });
     let clipped = Weapon {
-        clip: Some(Box::new(clips)),
+        clip: Some(PerRank::of(clips)),
         ..weapon
     };
     assert_eq!(clipped.clip(&stats, second), Some(clips[1]));
@@ -121,9 +142,8 @@ fn a_rate_bonus_divides_its_own_period_and_reload_by_one_more_than_it_rounded_do
         refill: ClipRefill::Time,
     };
     let weapon = Weapon {
-        rate_bonus: Some(BonusStats::from([StatId::new(0)])),
-        clip: Some(Box::new([clip, clip])),
-        ..own([8, 8], [1, 1])
+        clip: Some(PerRank::of([clip, clip])),
+        ..sped(own([8, 8], [1, 1]), [0])
     };
     let ticks = |bonus: Num, windup: u64| {
         let stats = [bonus];
@@ -149,13 +169,16 @@ fn a_damage_bonus_scales_its_amount_and_its_outer_ring_rounded_once() {
     // 10 + 10 × 2⁻²⁴, ten bits more. With no bonus, or a stat the unit lacks, the weapon deals
     // its own amounts.
     let splash = Splash::new(Num::ONE, RelationSet::Enemies, true)
-        .and_then(|splash| splash.with_outer(Num::int(3), Box::new([Num::int(4), Num::int(4)])))
+        .and_then(|splash| splash.with_outer(Num::int(3), [Num::int(4), Num::int(4)]))
         .unwrap();
-    let weapon = Weapon {
-        damage_bonus: Some(BonusStats::from([StatId::new(0)])),
-        splash: Some(splash),
+    let plain = Weapon {
+        delivery: WeaponDelivery::Projectile {
+            splash: Some(splash),
+            scatter: None,
+        },
         ..own([1, 1], [10, 10])
     };
+    let weapon = scaled(plain.clone(), [0]);
     let dealt = |weapon: &Weapon, stats: &[Num]| {
         let outer = weapon.outer_amount(stats, Rank::FIRST).unwrap();
         [weapon.damage(stats, Rank::FIRST), outer]
@@ -175,19 +198,16 @@ fn a_damage_bonus_scales_its_amount_and_its_outer_ring_rounded_once() {
     );
     assert_eq!(dealt(&weapon, &[]), [Num::int(10), Num::int(4)]);
     // A bonus of two stats takes their sum: 0.25 and 0.25 scale as one of 0.5, 15 and 6.
-    let summed = Weapon {
-        damage_bonus: Some(BonusStats::from([StatId::new(0), StatId::new(1)])),
-        ..weapon.clone()
-    };
+    let summed = scaled(plain.clone(), [0, 1]);
     assert_eq!(
         dealt(&summed, &[Num::QUARTER, Num::QUARTER]),
         [Num::int(15), Num::int(6)]
     );
-    let plain = Weapon {
-        damage_bonus: None,
-        ..weapon
-    };
     assert_eq!(dealt(&plain, &[Num::HALF]), [Num::int(10), Num::int(4)]);
+    // A weapon of no splash has no outer ring, and each of the other deliveries has neither.
+    assert_eq!(own([1, 1], [10, 10]).outer_amount(&[], Rank::FIRST), None);
+    assert_eq!(plain.splash().map(Splash::reach), Some(Num::int(3)));
+    assert!(own([1, 1], [0, 0]).splash().is_none() && plain.scatter().is_none());
 }
 
 #[test]
@@ -240,7 +260,7 @@ fn a_pitch_bound_reaches_a_target_whose_pitches_from_bottom_to_top_meet_it() {
     let from = Vec3::from((1, 2, 3));
     let volume = |along: i32, up: i32, height: i64| {
         let base = Placed::point(from + Vec3::from((along, up, 0)));
-        Volume::new(base, Num::int(height))
+        Volume::new(base, Distance::new(Num::int(height)).unwrap())
     };
     let reached = [(4, 3), (3, 4), (5, 5), (4, -1), (4, 0)]
         .map(|(along, up)| pitch.reaches(from, &volume(along, up, 0)));
@@ -261,9 +281,10 @@ fn a_slow_weapons_hit_lands_its_distance_over_its_speed_a_tick_after_its_shot() 
     // 30 m/s at 30 Hz, 1 m a tick: 7.5 m lands in ⌈7.5⌉ = 8 ticks, 1 m in exactly 1, a bit
     // more in 2, a bit less at once, 0 m at once; a weapon of no speed at once.
     let slow = Weapon {
-        speed: Speed::new(Num::int(30)),
+        delivery: WeaponDelivery::Slow(Speed::new(Num::int(30)).unwrap()),
         ..own([1, 1], [0, 0])
     };
+    assert!(slow.is_slow() && !own([1, 1], [0, 0]).is_slow());
     let delay = |distance: Num| slow.delay(distance, 30);
     let e = Num::EPSILON;
     assert_eq!(delay(Num::int(15) / 2), Some(Ticks::new(8)));
@@ -274,4 +295,42 @@ fn a_slow_weapons_hit_lands_its_distance_over_its_speed_a_tick_after_its_shot() 
     assert_eq!(own([1, 1], [0, 0]).delay(Num::int(10), 30), None);
     // At 60 Hz the same weapon flies half a meter a tick: 1 m is 2 ticks.
     assert_eq!(slow.delay(Num::ONE, 60), Some(Ticks::new(2)));
+}
+
+#[test]
+fn a_streak_has_1_to_256_stages_of_strictly_growing_shots() {
+    let stages = |shots: &[u32]| {
+        let modifier = ModifierId::new(0);
+        Stages::new(shots.iter().map(|&shots| StreakStage { shots, modifier }))
+    };
+    let growing: Vec<u32> = (0..257).collect();
+    for refused in [growing.as_slice(), &[], &[3, 3], &[3, 2]] {
+        assert_eq!(stages(refused), Err(CombatDataError::Stages), "{refused:?}");
+    }
+    // The most, 256: each index follows the one before, to 255, the last.
+    let most = stages(&growing[..Stages::MOST]).unwrap();
+    let mut at = most.first();
+    for shots in 0..=255 {
+        assert_eq!(
+            (at, most.get(at).shots),
+            (StageIndex(shots), u32::from(shots))
+        );
+        match most.next(at) {
+            Some(next) => at = next,
+            None => assert_eq!(shots, 255),
+        }
+    }
+    // Of two stages, the second is the last: an index past it, another streak's, is not theirs,
+    // and counts as the last.
+    let two = stages(&[1, 5]).unwrap();
+    let last = two.next(two.first()).unwrap();
+    assert_eq!((last, two.next(last)), (StageIndex(1), None));
+    assert_eq!(
+        [0, 1, 2, 255].map(|at| two.holds(StageIndex(at))),
+        [true, true, false, false]
+    );
+    assert_eq!(
+        [0, 1, 2, 255].map(|at| two.capped(StageIndex(at))),
+        [0, 1, 1, 1].map(StageIndex)
+    );
 }

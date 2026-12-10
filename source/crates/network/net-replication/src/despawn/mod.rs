@@ -10,7 +10,8 @@ use crate::interpolated_despawn::InterpolatedDespawn;
 
 /// Replicon's despawn of a received entity. An interpolated entity, when interpolation delays
 /// it, waits as [`DelayedDespawn`] for the interpolation timeline to reach the tick the server
-/// despawned it at; one whose tick no confirmed tick maps is despawned at once.
+/// despawned it at, unless the server shows it again before; one whose tick no confirmed tick
+/// maps is despawned at once.
 pub(crate) fn receive(ctx: &DespawnCtx, mut entity: EntityWorldMut<'_>) {
     let delays = entity.contains::<Interpolated>()
         && entity
@@ -23,7 +24,7 @@ pub(crate) fn receive(ctx: &DespawnCtx, mut entity: EntityWorldMut<'_>) {
             .get_resource::<ConfirmedTickMap>()
             .and_then(|confirmed_ticks| confirmed_ticks.message_tick(ctx.message_tick));
         if let Some(tick) = tick {
-            entity.insert(DelayedDespawn::new(tick));
+            entity.insert(DelayedDespawn::new(tick, ctx.message_tick));
             return;
         }
         debug!(

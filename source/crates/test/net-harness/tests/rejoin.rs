@@ -1,8 +1,6 @@
 //! Players whose links fail and come back, who log in again, whose delegations expire, who stay
 //! away past the grace period, and who join late, each on the server's door.
 
-use std::time::Duration;
-
 use bevy_app::AppExit;
 use campfire_bots::OrderScript;
 use campfire_common::{AfterLeave, PlayerSlot};
@@ -15,8 +13,9 @@ use campfire_mode::PlayersData;
 use campfire_net::internals::SimServerWorldInternals;
 use campfire_net::{CloseCode, LinkLossCause, LinkLost, SimServerWorld, StopRequest};
 use campfire_net_emulator::LinkModel;
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
+use campfire_net_harness::{InProcessMatch, InProcessSetup};
 use campfire_net_link::Unlinked;
+use campfire_net_stepper::AppId;
 use campfire_orders::OrdersDirective;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{Controller, LeaveReason, ServerInput};
@@ -191,7 +190,7 @@ fn of_two_logins_in_one_frame_the_later_takes_the_slot() {
     let slot = slot_of(&local, 0);
     // Two more clients of the same player log in through equal links, so the server checks both
     // answers in one frame: the later one in its order takes the slot and dismisses the earlier,
-    // which it placed in the same frame, as `PlayerSlotLinks` records the link it placed last.
+    // which it seated in the same frame, as a seat is taken in the world at once.
     let logins = [local.add_client(0), local.add_client(0)];
     let placed = |local: &InProcessMatch, client: usize| {
         local.server().world().link_player_slot(local.link(client))
@@ -310,10 +309,7 @@ fn left_past_grace(rules: PlayersData) -> (InProcessMatch, PlayerSlot) {
     let setup = InProcessSetup::duo(LinkModel::perfect(), InProcessMatch::SEED_CHAIN)
         .into_builder()
         .rules(rules)
-        .times(SessionTimes {
-            grace: Duration::from_secs(1),
-            restore_window: Duration::from_secs(1),
-        })
+        .times(SessionTimes::new(1, 1))
         .build();
     let mut local = InProcessMatch::new(setup);
     local.start_match();
@@ -336,10 +332,7 @@ fn a_session_whose_players_all_left_ends_and_names_it() {
     let test_dir = TestDir::new();
     let setup = InProcessSetup::duo(LinkModel::perfect(), InProcessMatch::SEED_CHAIN)
         .into_builder()
-        .times(SessionTimes {
-            grace: Duration::from_secs(1),
-            restore_window: Duration::from_secs(1),
-        })
+        .times(SessionTimes::new(1, 1))
         .build();
     let mut local = InProcessMatch::new(setup);
     local.keep_data(test_dir.path("data"));
@@ -456,7 +449,7 @@ fn every_client_rejoins_a_restored_server() {
     // ahead past the max input lead.
     let script = format!(
         "[[order]]\ntick = {}\ndirective.orders.move.to = [3, -2]\n",
-        local.next_tick(End::Server)
+        local.next_tick(AppId::Server)
     );
     for client in [0, 1] {
         local.play(client, &OrderScript::parse(&script).unwrap());
@@ -471,7 +464,7 @@ fn every_client_rejoins_a_restored_server() {
         assert!(inputs.contains(&ServerInput::Disconnected { player_slot }));
         assert!(inputs.contains(&ServerInput::Connected { player_slot }));
     }
-    assert!(local.next_tick(End::Server) > u64::try_from(before.len()).unwrap());
+    assert!(local.next_tick(AppId::Server) > u64::try_from(before.len()).unwrap());
     let walking = |local: &mut InProcessMatch| {
         slots.map(|slot| destination(local, slot) != Destination::default())
     };

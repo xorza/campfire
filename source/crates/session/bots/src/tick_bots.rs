@@ -2,8 +2,10 @@ use bevy_ecs::world::World;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_script::Budget;
 
+use crate::bot_script::BotScript;
+use crate::bot_script::bot_buffers::BotBuffers;
 use crate::bot_script::bot_names::BotNames;
-use crate::bot_script::{BotBuffers, BotScript, BotSink};
+use crate::bot_script::bot_sink::BotSink;
 use crate::bot_view::HeldBotView;
 use crate::thinking_bot::{PacedBot, Think};
 

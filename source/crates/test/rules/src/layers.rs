@@ -3,14 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::allowlist::Allowlist;
 use crate::workspace::{Crate, Workspace};
-
-/// The dependencies on a higher layer that hold for a reason, each by its crate's name and the
-/// crate it requires: `app-threads` sets the executor of an app's schedules through `schedule`,
-/// the proxy of schedule settings, which depends on no crate and sits with the sim it serves
-/// (02-engine-core.md, A directory names a domain, and the manifest the kind).
-const UPWARD: [(&str, &str); 1] = [("campfire-app-threads", "campfire-schedule")];
 
 /// The layers of the workspace's crates by their directory under `source/`, lowest first: the
 /// base crates, the sim's, the network stack's `net-<name>` crates, the contracts below the
@@ -32,9 +25,8 @@ const LAYERS: [&[&str]; 8] = [
 /// Where the network stack's crates lie.
 const STACK: &str = "crates/network/net-";
 
-/// What a stack crate takes of the sim's layer below it: the numbers and the schedule settings,
-/// which hold no match's type.
-const STACK_TAKES_OF_SIM: [&str; 2] = ["campfire-math", "campfire-schedule"];
+/// What a stack crate takes of the sim's layer below it: the numbers, which hold no match's type.
+const STACK_TAKES_OF_SIM: [&str; 1] = ["campfire-math"];
 
 /// The layer of the crate at `path`; none for one no layer names.
 fn layer(path: &str) -> Option<usize> {
@@ -44,9 +36,8 @@ fn layer(path: &str) -> Option<usize> {
         .position(|prefixes| prefixes.iter().any(|prefix| within.starts_with(prefix)))
 }
 
-/// Each required dependency of `crates` on a crate of a higher layer but those `allowed` holds,
-/// and each crate of no layer.
-fn upward(crates: &[Crate], allowed: &Allowlist<(&str, &str)>) -> Vec<String> {
+/// Each required dependency of `crates` on a crate of a higher layer, and each crate of no layer.
+fn upward(crates: &[Crate]) -> Vec<String> {
     let layers: BTreeMap<&str, Option<usize>> = crates
         .iter()
         .map(|krate| (krate.name.as_str(), layer(&krate.path)))
@@ -61,7 +52,6 @@ fn upward(crates: &[Crate], allowed: &Allowlist<(&str, &str)>) -> Vec<String> {
         for other in krate.manifest.required() {
             if let Some(&Some(theirs)) = layers.get(other)
                 && theirs > own
-                && !allowed.allows(|&(from, to)| from == krate.name && to == other)
             {
                 found.push(format!(
                     "{} requires {other}, of a higher layer",
@@ -80,9 +70,7 @@ fn upward(crates: &[Crate], allowed: &Allowlist<(&str, &str)>) -> Vec<String> {
 }
 
 pub(crate) fn each_crate_requires_only_its_own_layer_or_lower(workspace: &Workspace) {
-    let allowed = Allowlist::new(&UPWARD);
-    assert_eq!(upward(workspace.crates(), &allowed), Vec::<String>::new());
-    assert_eq!(allowed.unused(), Vec::<&(&str, &str)>::new());
+    assert_eq!(upward(workspace.crates()), Vec::<String>::new());
 }
 
 #[test]
@@ -128,7 +116,7 @@ fn the_layer_rule_fails_on_what_breaks_it() {
         sample("crates/other/x", "x", ""),
     ];
     assert_eq!(
-        upward(&crates, &Allowlist::new(&[])),
+        upward(&crates),
         [
             "common requires campfire-math, of a higher layer",
             "net-core requires host, of a higher layer",

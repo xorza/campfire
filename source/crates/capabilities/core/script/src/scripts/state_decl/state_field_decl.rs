@@ -1,12 +1,13 @@
 use campfire_common::EnumAll;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 
-use crate::scripts::state_decl::{DeclFields, StateDecl, StateDefault};
+use crate::scripts::state_decl::{DeclFields, StateDecl, StateDeclError, StateDefault};
 use crate::scripts::state_type::StateType;
 
 /// A declared field of the mode's or a unit type's script state: its type, its first value, and
 /// the clients it is sent to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "FieldDeclFields", into = "FieldDeclFields")]
 pub struct StateFieldDecl {
     pub decl: StateDecl,
     pub audience: Audience,
@@ -34,7 +35,7 @@ impl Audience {
 /// and writes the same keys.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Fields {
+struct FieldDeclFields {
     #[serde(rename = "type")]
     kind: StateType,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -45,33 +46,38 @@ struct Fields {
     audience: Audience,
 }
 
-impl Serialize for StateFieldDecl {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let DeclFields {
-            kind,
-            default,
-            values,
-        } = self.decl.fields();
-        Fields {
-            kind,
-            default,
-            values,
-            audience: self.audience,
-        }
-        .serialize(serializer)
-    }
-}
+/// Through its declaration's own conversion, so the declaration's check runs in one place.
+impl TryFrom<FieldDeclFields> for StateFieldDecl {
+    type Error = StateDeclError;
 
-/// A default not of its field's type fails to read, where the data enters.
-impl<'de> Deserialize<'de> for StateFieldDecl {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let Fields {
+    fn try_from(fields: FieldDeclFields) -> Result<Self, StateDeclError> {
+        let FieldDeclFields {
             kind,
             default,
             values,
             audience,
-        } = Fields::deserialize(deserializer)?;
-        let decl = StateDecl::of::<D::Error>(kind, default, values)?;
+        } = fields;
+        let decl = StateDecl::try_from(DeclFields {
+            kind,
+            default,
+            values,
+        })?;
         Ok(Self { decl, audience })
+    }
+}
+
+impl From<StateFieldDecl> for FieldDeclFields {
+    fn from(field: StateFieldDecl) -> Self {
+        let DeclFields {
+            kind,
+            default,
+            values,
+        } = field.decl.into();
+        Self {
+            kind,
+            default,
+            values,
+            audience: field.audience,
+        }
     }
 }

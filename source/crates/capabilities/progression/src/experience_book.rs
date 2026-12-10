@@ -7,7 +7,7 @@ use bevy_ecs::world::World;
 use campfire_actions::Targets;
 use campfire_declarations::{Book, BookCx, BookError, BookPlace, ById, ByIdBuilder, Section};
 use campfire_geometry::Placed;
-use campfire_math::{Num, Rounding};
+use campfire_math::{Distance, Num, Rounding};
 use campfire_names::{Filter, MatchNames, UnknownName};
 use campfire_sim::{EntityIndex, Position, StableId};
 use campfire_stats::Level;
@@ -18,8 +18,8 @@ use crate::error::ExperienceError;
 use crate::experience::Experience;
 use crate::experience_data::{ExperienceData, ExperienceTo, Gives, ModeExperienceData};
 use crate::level_ups::LevelUps;
-use crate::track_book::TrackBook;
-use crate::track_data::TrackHolder;
+use crate::tracks::track_book::TrackBook;
+use crate::tracks::track_data::TrackHolder;
 
 /// How the mode's deaths give experience, as its `[[experience]]` shares and its unit types'
 /// `gives` give it; none for a mode of no shares. Package data, not state.
@@ -43,7 +43,7 @@ pub(crate) struct ExperienceShare {
 enum To {
     Killer { killer: Filter },
     Player { killer: Filter },
-    Near { radius: Num, filter: Filter },
+    Near { radius: Distance, filter: Filter },
 }
 
 /// Experience a death gives a unit, on a share's track.
@@ -288,7 +288,7 @@ impl ExperienceShare {
                             let from = Placed::point(position.get());
                             units_near
                                 .current()
-                                .visit_near(position.get(), radius, |body| {
+                                .visit_near(position.get(), radius.get(), |body| {
                                     let Some(unit) = targets.target_at(body.key) else {
                                         return ControlFlow::Continue(());
                                     };

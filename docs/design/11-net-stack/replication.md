@@ -49,24 +49,46 @@ visibility.
   receiver that drops `Interpolated` beside `Predicted`, which leaves an entity on neither
   timeline when the prediction target goes; a field of `InterpolationTarget` kept in step, which
   hierarchy inheritance compares and would rewrite.
-- **A filter reads a disabled entity for every link.** Every visibility filter goes through
-  `AppFilterExt::add_filter`, which adds Replicon's filter and evaluates it for the disabled
-  entities as a link connects and as its client component comes or goes, as Replicon's own
-  observers there skip them though its evaluation as the filter comes reads them (`bevy_replicon`
-  0.45.2 and its main branch of 2026-10-29, `server/visibility.rs`); without it a rider the server
-  holds disabled kept, on a link that joined while it rode, a filter's bit unset: its owner's
-  state stayed hidden for good, and an enemy's rider reached the link. Refused: a fork of
-  Replicon, a dependency to keep in step for three query filters; a fix in each filter of the
-  stack, which the next filter forgets; a ban of Replicon's own call, which needs a proxy crate of
-  its own, as `net-replication`'s root may not exempt the despawns its `clippy.toml` bans, so
-  review holds the rule. Planned: `add_filter` goes, and every filter goes back to
-  `add_visibility_filter`, once a Replicon release evaluates the disabled entities for each link,
-  as the fork's branch `disabled-visibility` of `xorza/bevy_replicon` does.
+- **A filter reads a disabled entity for every link.** Every visibility filter is Replicon's own
+  `add_visibility_filter`, whose observers read the disabled entities as the filter comes, as a
+  link connects and as its client component comes or goes (`bevy_replicon` 0.45.11,
+  `server/visibility.rs`), and a test of the rooms holds it: without it a rider the server holds
+  disabled kept, on a link that joined while it rode, a filter's bit unset, so its owner's state
+  stayed hidden for good, and an enemy's rider reached the link. Refused: the stack's own three
+  observers beside Replicon's, which `bevy_replicon` 0.45.2 needed and its later releases repeat.
+- **Each gate of a link and an entity is a Replicon filter, and each query over replicated
+  entities reads the disabled ones.** A link shows an entity exactly while it holds its
+  `ReplicationSender`, by `ToSenders`, a filter `Replicated` requires; and the queries of the
+  hierarchy, its inheritance, the yield to a prediction target, a controlling link's end and a
+  disconnect's cleanup take `Allow<Disabled>`, as the server holds a rider disabled and replicates
+  it. Refused: a filter bit swept by three observers of the stack's own, which skipped the
+  disabled entities: a disabled rider was not hidden at a detach, and one disabled between the
+  detach and the new sender stayed hidden for good. Source: `bevy_replicon` 0.45.11,
+  `server/visibility.rs`, whose observers each query with `AllowDisabling`.
+- **The stack takes three of Replicon's 32 scopes and each optional plugin its own.**
+  `Replicate`, `PredictionTarget` and `ToSenders` are the stack's, as `STACK_FILTER_SCOPES`
+  states and a test of the built server pins; a server adds `RoomPlugin`, `ControlPlugin`,
+  `NetworkVisibilityPlugin` or `InterpolationTargetPlugin` for the feature it uses, of one, one,
+  three and two scopes. Refused: every plugin in the server's group, which took ten scopes of a
+  server that used four and left the sim's kinds none to grow into; merging two data kinds into
+  one filter, which frees a bit at the price of a mode that cannot set them apart, the option
+  left when the 32 are spent. Source: `bevy_replicon` 0.45.11,
+  `server/visibility/registry.rs`, whose `register_scope` panics at the 33rd.
 - **Each frame prunes every diff receiver to its history's front.** The prune drops a late pending
   diff below the front; such a diff would hold interpolation's floor, and so the front, for good.
   Refused: a prune only on a confirmed tick change or a moved front, which then never runs; a late
   diff refused at the receive with the prune moved into the holders, a change of two holders to
   spare one storage lookup for each entity.
+- **A write function counts a peer's faults in Replicon's storage.** A value or a diff that does
+  not decode is counted in `ReceiveFaults`, a value of `ReplicationStorage::global`, which each
+  write borrows mutably through its `WriteCtx`, and the frame's end unlinks the server on a new
+  one: Replicon drops the rest of the message, and the reliable updates are never sent again. A
+  message of a tick no userdata named stays an atomic count of `ConfirmedTickMap`, as a removal's
+  and a despawn's contexts hold no storage and one fact has one counter. Refused: a count in the
+  map by its observers, which do not see a write's result. Source: the storage's own doc, "Storage
+  for data not tied to a specific entity" (`bevy_replicon` 0.45.11,
+  `shared/replication/storage.rs`), and its `client.rs`, which takes the storage out of the world
+  while a message applies.
 - **The server alone ends a replicated entity's life on the receiver.** The server sends a despawn
   for each entity it despawns or hides, so the receiver's despawn of an entity detaches each
   `Remote` entity that only local entities hold under it and despawns those local entities with it,
@@ -107,8 +129,40 @@ visibility.
   Entities 1.6.1 moved its predicted spawns into the prediction loop for the same reason.
 - **An unmatched pre-spawn expires when the server's applied state reaches its tick.** Replicon
   applies a mutate message only after its update tick, and sends one on each send, so the latest
-  completed confirmed tick means that each entity the server spawned through its tick is here.
-  Refused: a timer, which despawns too early under a long send interval and RTT, and so makes a
+  completed confirmed tick means that each entity the server spawned through its tick is here. A
+  client lists each pre-spawn it makes, with a link or before one, and a link's end expires them
+  all, as no later state of that server reaches their ticks; a server lists none and keeps its
+  own. Refused: a list of the pre-spawns made under a link alone, which left one made before the
+  link with no expiry; a timer, which despawns too early under a long send interval and RTT, and so makes a
   duplicate. Source: Netcode for Entities destroys an unclassified predicted spawn when the
   client's interpolation tick reaches its spawn tick, and its `ClientTickRate` docs note that
   snapshot congestion can make that too early, which a completed confirmed tick is not.
+- **A matched pre-spawn is the server's entity.** A match takes it off the list of the entities a
+  rollback despawns and its signature off Replicon's map, so the copy a replay pre-spawns again
+  takes the hash and expires unmatched once the server's applied state reaches its tick. Refused:
+  its despawn by a rollback to before its tick, today's form, which the server's one spawn never
+  brings back; a memory of matched hashes, which the expiry makes needless; the signature kept on
+  the match, which makes the copy's a collision that Replicon logs as an error. Source: Replicon's
+  receive takes a signature removed while it runs off its map before it ends
+  (`bevy_replicon-0.45.11/src/client.rs`, `cleanup_signature_removals`).
+- **A rollback is made inside its window.** `Rollback::within` is the one way to a rollback, and
+  gives none for a tick after the present or further back than the window, so a replay never
+  moves the timeline forward nor runs more ticks than the histories hold. Refused: a clamp of a
+  rollback past the window, which would restore a state the histories no longer hold; a public
+  field, as lightyear's `Rollback` resource has
+  (`crates/replication/prediction/src/rollback.rs` at `54e6be2`), which each maker must check.
+- **The check's decision is a pure function.** Whether a frame scans, rolls back or does nothing is
+  `CheckInputs::decide`, a function of plain values the check's first stage gathers and of what the
+  surveys of the predicted components report, tested as a table on no app; the stages hand one value
+  on, each replacing it, so no stage reads what another may have left unset. Refused: the decision
+  inside the systems that read the world, the port's form, whose every case needed a connected
+  client and server made inert by fake completions; one system for the whole check, as each
+  predicted component's survey and scan is a system of its own, which a registration adds.
+- **Absence is seeded in both histories when a component is predicted on a server-held entity.**
+  The predicted one holds it through the tick before the insert, and the confirmed one at the
+  entity's latest confirmation, so the check compares the insert and a rollback removes one the
+  server did not make. Refused: an empty history, which means both "absent before" and "unknown
+  before". Source: GGPO, whose `save_game_state` "should create a buffer containing enough
+  information to restore the current state of the game"
+  ([Developer guide](https://github.com/pond3r/ggpo/blob/master/doc/DeveloperGuide.md)): a
+  whole-state rollback gets absence for nothing, a rollback of each component must record it.

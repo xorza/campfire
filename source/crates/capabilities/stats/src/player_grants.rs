@@ -19,18 +19,30 @@ use crate::player_modifiers::PlayerModifiers;
 #[derive(Debug)]
 pub(crate) struct PlayerGrants;
 
-/// The units whose player grants a run visits again though no part of theirs changed: those
-/// that lost their owner, or came back to life, since the last run.
+/// What a run of the grants visits again though no part of its unit changed: the units of the
+/// players whose modifiers changed, and those that lost their owner, or came back to life, since
+/// the last run.
 #[derive(SystemParam, Debug)]
 pub(crate) struct Revisits<'w, 's> {
+    players: Query<'w, 's, (&'static Player, Ref<'static, PlayerModifiers>)>,
     unowned: Removals<'w, 's, Owner>,
     revived: Removals<'w, 's, Dead>,
 }
 
 impl Revisits<'_, '_> {
-    /// The units that lost their owner or came back to life since this reader's last run.
-    pub(crate) fn read(&mut self) -> impl Iterator<Item = Entity> + '_ {
-        self.unowned.read().chain(self.revived.read())
+    /// Fills `changed` with the players whose modifiers changed, and `again`, by entity, with
+    /// the units that lost their owner or came back to life, since this reader's last run.
+    pub(crate) fn read_into(&mut self, changed: &mut Vec<PlayerSlot>, again: &mut Vec<Entity>) {
+        changed.clear();
+        changed.extend(
+            self.players
+                .iter()
+                .filter(|(_, held)| held.is_changed())
+                .map(|(player, _)| player.player_slot()),
+        );
+        again.clear();
+        again.extend(self.unowned.read().chain(self.revived.read()));
+        again.sort_unstable();
     }
 }
 
@@ -52,10 +64,7 @@ impl PlayerGrants {
     /// its last, unless the book changed.
     pub(crate) fn want(
         book: Res<'_, ModifierBook>,
-        (players, changed_players): (
-            PlayerRows<'_, '_, PlayerModifiers>,
-            Query<'_, '_, (&Player, Ref<'_, PlayerModifiers>)>,
-        ),
+        players: PlayerRows<'_, '_, PlayerModifiers>,
         mut revisits: Revisits<'_, '_>,
         mut grants: ResMut<'_, Grants>,
         units: Query<'_, '_, PlayerUnit>,
@@ -65,16 +74,7 @@ impl PlayerGrants {
             Local<'_, Vec<ModifierId>>,
         ),
     ) {
-        changed.clear();
-        changed.extend(
-            changed_players
-                .iter()
-                .filter(|(_, held)| held.is_changed())
-                .map(|(player, _)| player.player_slot()),
-        );
-        again.clear();
-        again.extend(revisits.read());
-        again.sort_unstable();
+        revisits.read_into(&mut changed, &mut again);
         let every = book.is_changed();
         for (entity, &id, owner, tags, modifiers, dead) in &units {
             let visits = every

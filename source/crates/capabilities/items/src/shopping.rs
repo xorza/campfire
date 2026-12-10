@@ -8,7 +8,7 @@ use campfire_sim::{EntityIndex, Position, StableId, Unpredicted};
 use campfire_units::{Body, Dead, MapBook};
 use campfire_values::{ItemId, Relation, Relations, TagSet, Team, UnitTags, UnitType};
 
-use crate::inventory::{Inventory, Purchase};
+use crate::inventory::{Inventory, ItemStack, Purchase};
 use crate::item_book::ItemBook;
 use crate::shop::{Buyer, Shop};
 use crate::shop_index::ShopIndex;
@@ -146,5 +146,23 @@ impl Shopping<'_, '_> {
     ) -> Option<Purchase> {
         shop.sells(item)
             .then(|| inventory.purchase(&self.items, item, shop.resource(), given_up))
+    }
+    /// What selling `stack` at `shop` gives back: the shop's share of the cost of its whole items,
+    /// which an item on top with uses spent is not, so a stack of one used item gives nothing
+    /// back and still sells; none for an item that costs in a resource the shop does not take,
+    /// which it does not buy back (04-capabilities/items.md, What a sale refunds).
+    pub fn sale(&self, shop: &Shop, stack: ItemStack) -> Option<i64> {
+        let spec = self
+            .items
+            .get(stack.item)
+            .expect("a carried item is in the book");
+        shop.takes(&spec.cost).then(|| {
+            let used = stack
+                .uses
+                .zip(spec.uses)
+                .is_some_and(|(left, of)| left < of);
+            let whole = stack.count.get() - u32::from(used);
+            shop.refund(spec.cost_in(shop.resource()), whole)
+        })
     }
 }

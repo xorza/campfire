@@ -1,4 +1,5 @@
 use campfire_log::LogEvent;
+use campfire_protocol::InputSeq;
 use serde::Deserialize;
 use tracing::warn;
 
@@ -6,7 +7,7 @@ use tracing::warn;
 /// an input ahead of them: the client keeps its inputs' ticks in order, so it refuses the ack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct InputAckRefused {
-    pub first: u64,
+    pub first: InputSeq,
 }
 
 impl LogEvent for InputAckRefused {
@@ -14,7 +15,7 @@ impl LogEvent for InputAckRefused {
         "the server placed an input before one ahead of it; the client refuses its ack";
 
     fn log(&self) {
-        warn!(first = self.first, "{}", Self::MESSAGE);
+        warn!(first = self.first.get(), "{}", Self::MESSAGE);
     }
 }
 
@@ -26,6 +27,8 @@ mod tests {
 
     #[test]
     fn the_event_reads_back_what_it_logs() {
-        round_trip(&InputAckRefused { first: 9 });
+        round_trip(&InputAckRefused {
+            first: InputSeq::new(9),
+        });
     }
 }

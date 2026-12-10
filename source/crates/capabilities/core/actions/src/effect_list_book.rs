@@ -29,10 +29,14 @@ use crate::lists_of::ListsOf;
 /// Package data, not state, which a clone shares.
 #[derive(Resource, Debug, Clone, Default)]
 #[component(immutable)]
-pub struct EffectListBook {
-    effects: Arc<[EffectSpec]>,
-    runs: Arc<[[Range<u32>; 3]]>,
-    launches: Arc<[[Range<u32>; 2]]>,
+pub struct EffectListBook(Arc<EffectLists>);
+
+/// What one load made of its lists, which a book and its clones share.
+#[derive(Debug, Clone, Default)]
+struct EffectLists {
+    effects: Box<[EffectSpec]>,
+    runs: Box<[[Range<u32>; 3]]>,
+    launches: Box<[[Range<u32>; 2]]>,
 }
 
 /// An `EffectListBook` as the load fills it, action by action.
@@ -59,11 +63,11 @@ pub struct ListCall {
 
 impl EffectListBuilder {
     pub(crate) fn build(self) -> EffectListBook {
-        EffectListBook {
+        EffectListBook(Arc::new(EffectLists {
             effects: self.effects.into(),
             runs: self.runs.into(),
             launches: self.launches.into(),
-        }
+        }))
     }
 
     /// Adds the lists of `action`, which loaded last, from `data`, their names resolved by
@@ -171,19 +175,23 @@ impl EffectListBook {
     pub fn of(&self, of: ListsOf) -> &[EffectSpec] {
         let run = match of {
             ListsOf::Action(action, hook) => self
+                .0
                 .runs
                 .get(action.index())
                 .map(|runs| &runs[hook.index()]),
-            ListsOf::Launch(launch, hook) => Some(&self.launches[launch.0 as usize][hook.index()]),
+            ListsOf::Launch(launch, hook) => {
+                let launch = self.0.launches.get(launch.0 as usize);
+                Some(&launch.expect("a launch the restore checked")[hook.index()])
+            }
         };
         run.map_or(&[], |run| {
-            &self.effects[run.start as usize..run.end as usize]
+            &self.0.effects[run.start as usize..run.end as usize]
         })
     }
 
     /// Whether the match loaded `launch`.
     pub fn has_launch(&self, launch: LaunchId) -> bool {
-        (launch.0 as usize) < self.launches.len()
+        (launch.0 as usize) < self.0.launches.len()
     }
 
     /// Queues the list of `call` in the call `ctx` runs, of the list's action at its rank, which
@@ -245,7 +253,7 @@ pub(crate) mod internals {
     use campfire_values::ActionId;
 
     use crate::action_data::ActionData;
-    use crate::effect_list_book::{EffectListBook, EffectListBuilder};
+    use crate::effect_list_book::{EffectListBook, EffectListBuilder, EffectLists};
     use crate::effect_names::EffectNames;
     use crate::error::ActionError;
     use crate::launch_id::LaunchId;
@@ -259,10 +267,15 @@ pub(crate) mod internals {
             data: &ActionData,
             names: EffectNames<'_>,
         ) -> Result<Self, ActionError> {
+            let EffectLists {
+                effects,
+                runs,
+                launches,
+            } = (*self.0).clone();
             let mut builder = EffectListBuilder {
-                effects: self.effects.to_vec(),
-                runs: self.runs.to_vec(),
-                launches: self.launches.to_vec(),
+                effects: effects.into_vec(),
+                runs: runs.into_vec(),
+                launches: launches.into_vec(),
             };
             builder.push(action, data, names)?;
             Ok(builder.build())
@@ -271,7 +284,7 @@ pub(crate) mod internals {
 
     impl LaunchId {
         /// The launch at `at` among the match's launches.
-        pub const fn nth(at: u32) -> Self {
+        pub const fn new(at: u32) -> Self {
             Self(at)
         }
     }

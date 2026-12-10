@@ -8,7 +8,7 @@ use criterion::Criterion;
 
 use crate::bench::WalledScene;
 use crate::body_index::IndexedBody;
-use crate::broadphase::internals::{indexed, scene};
+use crate::broadphase::internals::{SceneUnit, scene};
 use crate::route_planner::{Passage, RoutePlanner, Short, Walkable, Window};
 use crate::segment::Segment;
 use crate::steering::Steering;
@@ -37,7 +37,7 @@ pub(crate) fn route_planner(c: &mut Criterion) {
     let standing: Vec<IndexedBody> = scene(9, KernelScene::UNITS, span, 1, false)
         .iter()
         .filter(|body| body.movable)
-        .map(indexed)
+        .map(SceneUnit::indexed)
         .collect();
     let walkable = walled.walkable();
     let cells = &walled.cells;
@@ -77,11 +77,9 @@ pub(crate) fn route_planner(c: &mut Criterion) {
     });
     group.bench_function("nearest_open", |bench| {
         bench.iter(|| {
-            let mut work = 0;
             for &goal in &goals {
-                black_box(planner.nearest_open(walkable, black_box(goal), &mut work));
+                let _ = black_box(planner.nearest_open(walkable, black_box(goal)));
             }
-            black_box(work);
         });
     });
     group.bench_function("yield_place", |bench| {
@@ -101,7 +99,7 @@ pub(crate) fn route_planner(c: &mut Criterion) {
                     radius: walled.walker.radius,
                 };
                 let to = at + Vec3::from((0, 0, 1));
-                black_box(planner.yield_place(short, yielding.friend, to, passage));
+                let _ = black_box(planner.yield_place(short, yielding.friend, to, passage));
             }
         });
     });

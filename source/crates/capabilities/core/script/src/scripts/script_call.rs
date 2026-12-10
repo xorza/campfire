@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use bevy_ecs::world::World;
 use campfire_math::{Num, Rng, RngStream};
 use campfire_sim::{RngOpener, SimRng, StableId};
@@ -62,9 +64,8 @@ impl ScriptCall {
         self.sequence().chance(probability)
     }
 
-    /// An index into `len` entries, each as likely; `len` is not zero.
-    pub(crate) fn pick(&mut self, len: usize) -> usize {
-        debug_assert!(len > 0, "a pick from no entries");
+    /// An index into `len` entries, each as likely.
+    pub(crate) fn pick(&mut self, len: NonZeroUsize) -> usize {
         self.sequence().pick(len)
     }
 
@@ -98,6 +99,7 @@ mod tests {
 
     #[test]
     fn each_drawer_draws_on_its_own_sequence_whatever_the_order() {
+        const ENTRIES: NonZeroUsize = NonZeroUsize::new(1000).unwrap();
         let opener = SimRng::new(SegmentSeed::new([7; 32])).opener();
         let mut ids = IdAllocator::default();
         let units: [StableId; 4] = array::from_fn(|_| ids.allocate());
@@ -119,7 +121,7 @@ mod tests {
         let mut drawn: Vec<(Option<usize>, usize)> = Vec::new();
         for drawer in order {
             call.drawer = drawer.map(|at| units[at]);
-            drawn.push((drawer, call.pick(1000)));
+            drawn.push((drawer, call.pick(ENTRIES)));
         }
         // Each drawer's picks are its own sequence's, in its own order.
         for drawer in [None, Some(0), Some(1), Some(3)] {
@@ -129,7 +131,7 @@ mod tests {
             };
             let own = drawn.iter().filter(|&&(by, _)| by == drawer);
             for &(_, pick) in own {
-                assert_eq!(pick, rng.pick(1000), "{drawer:?}");
+                assert_eq!(pick, rng.pick(ENTRIES), "{drawer:?}");
             }
         }
         let held: Vec<_> = call.open.iter().map(|&(drawer, _)| drawer).collect();

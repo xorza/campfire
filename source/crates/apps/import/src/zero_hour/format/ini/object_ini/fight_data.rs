@@ -1,7 +1,8 @@
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{FlagSet, IniLine};
-use crate::zero_hour::format::ini::object_ini::SLOTS;
+use crate::zero_hour::format::ini::object_ini::module_class::AiClass;
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// What an object gives combat, as `ThingTemplate` and its modules read it: its body, none with
 /// none, its weapon sets and armor sets in the order it gives them, each appended as
@@ -87,7 +88,7 @@ pub(crate) struct IniMissile {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IniTurret {
     pub(crate) turn_rate: f32,
-    pub(crate) slots: [bool; 3],
+    pub(crate) slots: [bool; WeaponSlot::ALL.len()],
     pub(crate) allows_pitch: bool,
     pub(crate) pitch: IniTurretPitch,
 }
@@ -136,14 +137,9 @@ pub(crate) enum BodyKind {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct WeaponSet {
     pub(crate) conditions: SetConditions,
-    pub(crate) weapons: [Option<String>; Self::SLOTS],
-    pub(crate) preferred: [Option<PreferredKinds>; Self::SLOTS],
-    pub(crate) locked: [bool; Self::SLOTS],
-}
-
-impl WeaponSet {
-    /// The slots of a set, `PRIMARY`, `SECONDARY` and `TERTIARY`.
-    pub(crate) const SLOTS: usize = 3;
+    pub(crate) weapons: [Option<String>; WeaponSlot::ALL.len()],
+    pub(crate) preferred: [Option<PreferredKinds>; WeaponSlot::ALL.len()],
+    pub(crate) locked: [bool; WeaponSlot::ALL.len()],
 }
 
 /// The kinds of a weapon set's `PreferredAgainst`, a target of all of which the slot's weapon is
@@ -308,8 +304,8 @@ const fn percent(percent: f32) -> f32 {
 
 impl FightData {
     /// The block a line of an object's own block of `word` and `tokens` opens, of those combat
-    /// reads, once it began it; none for another line. `Body` opens with its module's name,
-    /// `WeaponSet` and `ArmorSet` alone on their line.
+    /// reads that are no behavior module's, once it began it; none for another line. `Body` opens
+    /// with its module's name, `WeaponSet` and `ArmorSet` alone on their line.
     pub(crate) fn open(&mut self, word: &str, tokens: &[&str]) -> Option<FightBlock> {
         match word {
             "body" => {
@@ -340,28 +336,22 @@ impl FightData {
                 self.armor_sets.push(ArmorSet::default());
                 Some(FightBlock::ArmorSet)
             }
-            "behavior" => {
-                let module = tokens.get(1)?.to_ascii_lowercase();
-                if module == "dumbprojectilebehavior" {
-                    self.shell = Some(IniShell::DEFAULT);
-                    Some(FightBlock::Shell)
-                } else if module == "missileaiupdate" {
-                    self.missile = Some(IniMissile::DEFAULT);
-                    Some(FightBlock::Missile)
-                } else if module.ends_with("aiupdate") || module.ends_with("aiupdateinterface") {
-                    self.ai = true;
-                    if module == "jetaiupdate" {
-                        self.jet = Some(IniJet::default());
-                    }
-                    if module == "assaulttransportaiupdate" {
-                        self.assault = Some(0.0);
-                    }
-                    Some(FightBlock::Ai)
-                } else {
-                    None
-                }
-            }
             _ => None,
+        }
+    }
+
+    /// Starts its AI module of `class`, as the game starts it: an object of one answers by
+    /// itself, a jet's holds its sortie, and an assault transport's its riders' share of life.
+    pub(crate) fn open_ai(&mut self, class: AiClass) {
+        self.ai = true;
+        match class {
+            AiClass::Jet => self.jet = Some(IniJet::default()),
+            AiClass::AssaultTransport => self.assault = Some(0.0),
+            AiClass::SupplyTruck
+            | AiClass::Worker
+            | AiClass::Chinook
+            | AiClass::HackInternet
+            | AiClass::Other => {}
         }
     }
 
@@ -400,7 +390,7 @@ impl FightData {
                     .tokens
                     .get(2)
                     .ok_or(IniError::NoValue { line: at.number })?;
-                self.last_weapons().weapons[slot] = named(name);
+                self.last_weapons().weapons[slot.index()] = named(name);
             }
             (FightBlock::WeaponSet, "preferredagainst") => {
                 let slot = Self::slot(at)?;
@@ -411,7 +401,7 @@ impl FightData {
                     }
                 }
                 let any = kinds != PreferredKinds::default();
-                self.last_weapons().preferred[slot] = any.then_some(kinds);
+                self.last_weapons().preferred[slot.index()] = any.then_some(kinds);
             }
             (FightBlock::WeaponSet, "autochoosesources") => {
                 let slot = Self::slot(at)?;
@@ -419,7 +409,7 @@ impl FightData {
                 let none = sources
                     .iter()
                     .all(|source| source.eq_ignore_ascii_case("none"));
-                self.last_weapons().locked[slot] = none;
+                self.last_weapons().locked[slot.index()] = none;
             }
             (FightBlock::ArmorSet, "conditions") => self.last_armor().conditions = conditions(),
             (FightBlock::ArmorSet, "armor") => self.last_armor().armor = named(at.value()?),
@@ -472,7 +462,7 @@ impl FightData {
             (FightBlock::Ai, "turret") if at.tokens.len() == 1 && self.turret.is_none() => {
                 self.turret = Some(IniTurret {
                     turn_rate: IniTurret::default_turn_rate(),
-                    slots: [false; 3],
+                    slots: [false; WeaponSlot::ALL.len()],
                     allows_pitch: false,
                     pitch: IniTurretPitch {
                         rate: IniTurret::default_turn_rate(),
@@ -494,12 +484,11 @@ impl FightData {
                 self.turret_mut().pitch.rest = at.real()?;
             }
             (FightBlock::Turret, "controlledweaponslots") => {
-                let mut slots = [false; 3];
+                let mut slots = [false; WeaponSlot::ALL.len()];
                 for slot in &at.tokens[1..] {
-                    let slot = slot.to_ascii_lowercase();
-                    let at_slot = SLOTS.iter().position(|known| *known == slot);
-                    let at_slot = at_slot.ok_or(IniError::WeaponSlot { line: at.number })?;
-                    slots[at_slot] = true;
+                    let slot = WeaponSlot::of(slot);
+                    let slot = slot.ok_or(IniError::WeaponSlot { line: at.number })?;
+                    slots[slot.index()] = true;
                 }
                 self.turret_mut().slots = slots;
             }
@@ -509,12 +498,8 @@ impl FightData {
     }
 
     /// The slot a weapon set's line `at` names first, of `TheWeaponSlotTypeNames`.
-    fn slot(at: &IniLine<'_>) -> Result<usize, IniError> {
-        let slot = at.value()?.to_ascii_lowercase();
-        SLOTS
-            .iter()
-            .position(|known| *known == slot)
-            .ok_or(IniError::WeaponSlot { line: at.number })
+    fn slot(at: &IniLine<'_>) -> Result<WeaponSlot, IniError> {
+        WeaponSlot::of(at.value()?).ok_or(IniError::WeaponSlot { line: at.number })
     }
 
     /// Its `JetAIUpdate`'s sortie, which the module's line opened.
@@ -569,20 +554,19 @@ impl FightData {
 
     /// How many of its weapon sets and armor sets it neither starts with nor takes by an upgrade,
     /// nor, of an armor set, in its second life, as each is of a condition the import does not
-    /// convert.
+    /// convert. A set is counted once whatever takes it: an armor set of `SECOND_LIFE` alone that
+    /// the object also starts with is converted once.
     pub(crate) fn unconverted_sets(&self) -> usize {
-        let unconverted = |conditions: Vec<SetConditions>| {
-            let chosen = SetConditions::chosen(conditions.iter().copied());
-            conditions.len() - chosen.iter().flatten().count()
-        };
-        let second_lives = self
-            .armor_sets
-            .iter()
-            .filter(|set| set.conditions.second_life_alone())
-            .count();
-        unconverted(self.weapon_sets.iter().map(|set| set.conditions).collect())
-            + unconverted(self.armor_sets.iter().map(|set| set.conditions).collect())
-            - second_lives
+        fn count(sets: impl Iterator<Item = (SetConditions, bool)> + Clone) -> usize {
+            let chosen = SetConditions::chosen(sets.clone().map(|(conditions, _)| conditions));
+            sets.enumerate()
+                .filter(|&(at, (_, converted))| !converted && !chosen.contains(&Some(at)))
+                .count()
+        }
+        let weapons = self.weapon_sets.iter().map(|set| (set.conditions, false));
+        let armors = self.armor_sets.iter();
+        count(weapons)
+            + count(armors.map(|set| (set.conditions, set.conditions.second_life_alone())))
     }
 
     const fn body_mut(&mut self) -> &mut IniBody {

@@ -38,25 +38,60 @@ pub struct EffectsFile {
     lists: BTreeMap<DeclaredName, EffectList>,
 }
 
-/// What an effects file names: its particle systems, its sounds and its lists, each by name.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct EffectSets {
+/// What an effects file is made of, unchecked, as its text holds it and as a writer gives it:
+/// the one way in is `EffectsFile::new`, which checks the parts together.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EffectsFields {
+    pub step: f32,
+    #[serde(default)]
+    pub wrecks: WreckGround,
+    #[serde(default)]
+    pub treads: TreadDust,
+    #[serde(default)]
+    pub tracks: TrackMarks,
+    pub cap: u32,
+    #[serde(default)]
     pub systems: BTreeMap<DeclaredName, ParticleSystem>,
+    #[serde(default)]
     pub sounds: BTreeMap<DeclaredName, SoundEvent>,
+    #[serde(default)]
     pub lists: BTreeMap<DeclaredName, EffectList>,
 }
 
+impl EffectsFields {
+    /// The fields of a file of steps of `step` seconds and at most `cap` particles, which names
+    /// nothing and meets no ground.
+    pub const fn new(step: f32, cap: u32) -> Self {
+        Self {
+            step,
+            wrecks: WreckGround::NONE,
+            treads: TreadDust::NONE,
+            tracks: TrackMarks::NONE,
+            cap,
+            systems: BTreeMap::new(),
+            sounds: BTreeMap::new(),
+            lists: BTreeMap::new(),
+        }
+    }
+}
+
 impl EffectsFile {
-    /// The effects of `sets`, each step `step` seconds long, of at most `cap` particles; refused
-    /// for a step not above 0 or not finite, a system or a list's entry of a number not finite or
-    /// of keys out of order, a sound that does not hold, or a name of a system or a sound it does
-    /// not hold, as a read refuses it.
-    pub fn new(step: f32, cap: u32, sets: EffectSets) -> Result<Self, EffectsError> {
-        let EffectSets {
+    /// The effects of `fields`; refused for a step not above 0 or not finite, a system or a
+    /// list's entry of a number not finite or of keys out of order, a sound that does not hold, a
+    /// name of a system or a sound it does not hold, or a ground, a dust or tracks that do not
+    /// hold, as a read refuses it.
+    pub fn new(fields: EffectsFields) -> Result<Self, EffectsError> {
+        let EffectsFields {
+            step,
+            wrecks,
+            treads,
+            tracks,
+            cap,
             systems,
             sounds,
             lists,
-        } = sets;
+        } = fields;
         if !(step > 0.0 && step.is_finite()) {
             return Err(EffectsError::Step);
         }
@@ -85,11 +120,20 @@ impl EffectsFile {
         if let Some(name) = heard.into_iter().find(|name| !sounds.contains_key(*name)) {
             return Err(EffectsError::UnknownSound(name.clone()));
         }
+        if !wrecks.holds() {
+            return Err(EffectsError::Wrecks);
+        }
+        if !treads.holds() {
+            return Err(EffectsError::Treads);
+        }
+        if !tracks.holds() {
+            return Err(EffectsError::Tracks);
+        }
         Ok(Self {
             step,
-            wrecks: WreckGround::NONE,
-            treads: TreadDust::NONE,
-            tracks: TrackMarks::NONE,
+            wrecks,
+            treads,
+            tracks,
             cap,
             systems,
             sounds,
@@ -97,50 +141,9 @@ impl EffectsFile {
         })
     }
 
-    /// Meets the ground with its wrecks as `wrecks` says; refused for a ground that does not
-    /// hold, which leaves it as it was.
-    pub fn set_wrecks(&mut self, wrecks: WreckGround) -> Result<(), EffectsError> {
-        if !wrecks.holds() {
-            return Err(EffectsError::Wrecks);
-        }
-        self.wrecks = wrecks;
-        Ok(())
-    }
-
-    /// Holds `sounds` beside its own, one of a name it holds in that one's place; refused for one
-    /// that does not hold, which leaves it as it was.
-    pub fn add_sounds(
-        &mut self,
-        sounds: BTreeMap<DeclaredName, SoundEvent>,
-    ) -> Result<(), EffectsError> {
-        if let Some((name, _)) = sounds.iter().find(|(_, sound)| !sound.holds()) {
-            return Err(EffectsError::Sound(name.clone()));
-        }
-        self.sounds.extend(sounds);
-        Ok(())
-    }
-
     /// How a wreck meets the ground.
     pub const fn wrecks(&self) -> WreckGround {
         self.wrecks
-    }
-
-    /// Throws its treads' dust as `treads` says and lays their tracks as `tracks` says; refused
-    /// for either that does not hold, which leaves it as it was.
-    pub fn set_treads(
-        &mut self,
-        treads: TreadDust,
-        tracks: TrackMarks,
-    ) -> Result<(), EffectsError> {
-        if !treads.holds() {
-            return Err(EffectsError::Treads);
-        }
-        if !tracks.holds() {
-            return Err(EffectsError::Tracks);
-        }
-        self.treads = treads;
-        self.tracks = tracks;
-        Ok(())
     }
 
     /// How a tread throws its dust.
@@ -188,43 +191,7 @@ impl ClientFile for EffectsFile {
 /// A package's file is untrusted, so one `new` refuses fails to read.
 impl<'de> Deserialize<'de> for EffectsFile {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Debug, Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Fields {
-            step: f32,
-            #[serde(default)]
-            wrecks: WreckGround,
-            #[serde(default)]
-            treads: TreadDust,
-            #[serde(default)]
-            tracks: TrackMarks,
-            cap: u32,
-            #[serde(default)]
-            systems: BTreeMap<DeclaredName, ParticleSystem>,
-            #[serde(default)]
-            sounds: BTreeMap<DeclaredName, SoundEvent>,
-            #[serde(default)]
-            lists: BTreeMap<DeclaredName, EffectList>,
-        }
-        let Fields {
-            step,
-            wrecks,
-            treads,
-            tracks,
-            cap,
-            systems,
-            sounds,
-            lists,
-        } = Fields::deserialize(deserializer)?;
-        let sets = EffectSets {
-            systems,
-            sounds,
-            lists,
-        };
-        let mut file = Self::new(step, cap, sets).map_err(D::Error::custom)?;
-        file.set_wrecks(wrecks).map_err(D::Error::custom)?;
-        file.set_treads(treads, tracks).map_err(D::Error::custom)?;
-        Ok(file)
+        Self::new(EffectsFields::deserialize(deserializer)?).map_err(D::Error::custom)
     }
 }
 

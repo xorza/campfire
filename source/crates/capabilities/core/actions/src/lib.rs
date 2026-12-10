@@ -27,6 +27,7 @@ mod action;
 mod action_book;
 mod action_call;
 mod action_data;
+mod action_keys;
 mod action_kind;
 mod action_load;
 mod action_names;
@@ -46,7 +47,9 @@ mod channel_call;
 mod channel_pay;
 mod checked_action;
 mod cooldown_holder;
+mod cooldowns;
 mod cost_target;
+mod cut;
 mod delivery;
 mod delivery_section;
 mod dyn_eq;
@@ -91,9 +94,10 @@ mod type_slots_data;
 
 pub use crate::action::{Action, Aim, Passive};
 pub use crate::action_book::{ActionBook, PackageAction};
-pub use crate::action_call::{ActionCall, ResolvedCast, StartedOrder};
-pub use crate::action_data::{
-    ActionData, ActionKeys, ChannelData, ChannelPaysData, ChargeUpData, ChargesData, Toggle,
+pub use crate::action_call::{ActionCall, DueCast, ResolvedCast, StartedOrder};
+pub use crate::action_data::ActionData;
+pub use crate::action_keys::{
+    ActionKeys, ActionPassiveData, ChannelData, ChannelPaysData, ChargeUpData, ChargesData, Toggle,
 };
 pub use crate::action_kind::ActionKind;
 pub use crate::action_load::ActionLoad;
@@ -109,22 +113,24 @@ pub use crate::action_slots::action_progress::progress_dues::{
 };
 pub use crate::action_slots::caster::Caster;
 pub use crate::action_slots::slot_times::{
-    ActionCheck, Cut, SlotCharges, SlotCommit, SlotSelect, SlotTime, SlotTimes, StartChecked,
-    StartFrom,
+    ActionCheck, CheckRank, SlotCharges, SlotTime, SlotTimes, StartChecked, StartFrom,
 };
+pub use crate::action_slots::slots_mut::{SlotsMut, SlotsMutItem};
 pub use crate::action_slots::timed_slots::TimedSlots;
 pub use crate::action_slots::use_group::UseGroup;
-pub use crate::action_slots::{ActionSlot, ActionSlots, SlotsMut, SlotsMutItem, TargetTest};
+pub use crate::action_slots::{ActionSlot, ActionSlots, TargetTest};
 pub use crate::action_target::ActionTarget;
 pub use crate::actions_column::{ActionsColumn, SlotRow};
 pub use crate::actions_data::ActionsData;
 pub use crate::amount::Amount;
 pub use crate::cast_spends::CastSpends;
-pub use crate::channel_call::{ChannelCall, ChannelStep};
+pub use crate::channel_call::{ChannelCall, ChannelStep, CutChannels};
 pub use crate::channel_pay::ChannelPay;
 pub use crate::checked_action::CheckedAction;
 pub use crate::cooldown_holder::CooldownHolder;
+pub use crate::cooldowns::{Cooldowns, SlotCommit, SlotSelect};
 pub use crate::cost_target::CostTarget;
+pub use crate::cut::Cut;
 pub use crate::delivery::{Delivery, DeliveryAim, DeliveryAims};
 pub use crate::delivery_section::{DeliverySection, DeliverySections};
 pub use crate::dyn_eq::DynEq;
@@ -322,13 +328,13 @@ pub mod internals {
     use bevy_ecs::world::World;
     use campfire_common::Ticks;
     use campfire_declarations::internals::BookLoad;
-    use campfire_math::Num;
+    use campfire_math::{Distance, Num};
     use campfire_names::MatchNames;
     use campfire_players::ResourceAmount;
     use campfire_script::HookSet;
     use campfire_sim::Capability;
     use campfire_units::PoolCost;
-    use campfire_values::{ActionId, Distance, PackageIndex, UnitType};
+    use campfire_values::{ActionId, PackageIndex, UnitType};
 
     use crate::Actions;
     use crate::action::{Action, Aim};
@@ -425,6 +431,12 @@ pub mod internals {
                     cooldown_holder: CooldownHolder::Unit,
                 },
             )
+        }
+
+        /// Adds a rank to the action `id` of the match's book: its last one's values, winding up
+        /// `windup`.
+        pub fn add_rank(world: &mut World, id: ActionId, windup: Ticks) {
+            ActionBook::amend(world, |_, book| book.add_rank(id, windup));
         }
 
         /// Adds `action`, named `name` in its package, to the match's action book, and shares

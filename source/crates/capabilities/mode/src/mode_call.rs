@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use bevy_ecs::world::World;
+use campfire_geometry::GridOrder;
 use campfire_navigation::IndexedBody;
 use campfire_script::{
     CallError, CallExtension, CallParams, CallStart, Commit, Frame, ListPlace, ParamScope,
@@ -21,8 +22,10 @@ use crate::player_states::PlayerStates;
 /// the players' state, which every call reads and writes back; as a call of the mode's scripts
 /// sees them, the players' choices and how the match ended, before the call or in it; as a call of
 /// the mode's own script sees it, the mode's state, which it writes and reads back, and which
-/// commits with the choices it makes before its effects apply; and the bodies the batch's calls
-/// spawned, which a body spawned next needs room from, as the batch's view holds none of them.
+/// commits with the choices it makes before its effects apply; the bodies the batch's calls
+/// spawned, which a body spawned next needs room from, as the batch's view holds none of them;
+/// and the order its searches for room visit a grid's points in, made as the mode installs, so
+/// no call orders them (04-capabilities/navigation.md, A search's order has an owner).
 #[derive(Debug)]
 pub(crate) struct ModeCall {
     book: Arc<ModeSpec>,
@@ -42,6 +45,7 @@ pub(crate) struct ModeCall {
     pub(crate) players: PlayerStates,
     /// How many of `bodies` the batch's committed calls spawned.
     committed: usize,
+    pub(crate) search_order: GridOrder,
 }
 
 impl CallExtension for ModeCall {
@@ -54,7 +58,8 @@ impl CallExtension for ModeCall {
         self.bodies.clear();
         self.committed = 0;
         let players = self.book.teams.players();
-        self.players.read(world, &self.book.schema.players, players);
+        self.players
+            .refresh(world, &self.book.schema.players, players);
     }
 
     /// A call of the mode's scripts reads the choices and the match's end as `world` holds them,
@@ -131,6 +136,7 @@ impl ModeCall {
             bodies: Vec::new(),
             committed: 0,
             players: PlayerStates::default(),
+            search_order: GridOrder::build(),
         }
     }
 

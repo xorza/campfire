@@ -38,13 +38,12 @@ campfire-net-replication.workspace = true
 
 bytes = { workspace = true, features = ["std"] }
 criterion = { workspace = true, features = ["cargo_bench_support"], optional = true }
-serde = { workspace = true, features = ["derive", "rc", "std"], optional = true }
+serde = { workspace = true, features = ["derive", "std"], optional = true }
 tracing = { workspace = true, features = ["attributes", "std"] }
 variadics_please = { workspace = true, features = ["alloc"] }
 
 bevy_app.workspace = true
 bevy_curve = { workspace = true, features = ["std"] }
-bevy_derive.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_platform = { workspace = true, features = ["std"] }
 bevy_reflect = { workspace = true, features = ["smallvec", "std"] }

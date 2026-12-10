@@ -14,14 +14,13 @@ use campfire_net_payload::{
 use crate::bandwidth_limiter::BandwidthLimiter;
 use crate::connection_id::ConnectionId;
 use crate::header::{AckFields, CHALLENGE_LEN, CLOSE_LEN, Header, PacketType};
-use crate::new_reno::NewReno;
 use crate::packet_numbers;
 use crate::packet_session_setup::PacketSessionSetup;
+use crate::path_state::PathState;
 use crate::protection::Protection;
-use crate::received_window::ReceivedWindow;
-use crate::rtt_estimator::RttEstimator;
+use crate::received_window::{ReceivedWindow, WINDOW};
 use crate::seal::TAG_LEN;
-use crate::sent_packets::{Ack, SentPackets};
+use crate::sent_packets::{Ack, Sent, SentPackets};
 use crate::transmit::{Path, Transmit};
 
 /// The bytes a packet session splits its control packets from, about 20 of the largest: a pass
@@ -55,8 +54,7 @@ pub(crate) struct PacketSession {
     next_number: PacketNumber,
     received: ReceivedWindow,
     sent: SentPackets,
-    rtt: RttEstimator,
-    reno: NewReno,
+    path: PathState,
     /// The app's rate below the window, if it set one.
     limiter: Option<BandwidthLimiter>,
     last_sent: Instant,
@@ -139,10 +137,6 @@ impl PacketSession {
         setup: PacketSessionSetup,
         now: Instant,
     ) -> Self {
-        debug_assert!(
-            setup.keep_alive < setup.idle_timeout,
-            "an endpoint checks its packet sessions' setup"
-        );
         Self {
             protection,
             prefix,
@@ -150,10 +144,9 @@ impl PacketSession {
             next_number: PacketNumber(0),
             received: ReceivedWindow::default(),
             sent: SentPackets::default(),
-            rtt: RttEstimator::default(),
-            reno: NewReno::default(),
+            path: PathState::default(),
             limiter: setup
-                .bandwidth
+                .bandwidth()
                 .map(|limit| BandwidthLimiter::new(limit, now)),
             last_sent: now,
             last_received: now,
@@ -185,19 +178,28 @@ impl PacketSession {
         self.prefix.map_or(0, |_| ConnectionId::LEN) + Header::MAX_LEN + self.protection.tag_len()
     }
 
-    /// The bytes on the wire the packet session sends at `now`: the window's room within the app's
-    /// rate, and none past the packet numbers the peer reads whole, or once the packet session
-    /// closed.
-    pub(crate) fn room(&self, now: Instant) -> usize {
-        let open = matches!(self.state, State::Open);
-        if !open || !packet_numbers::is_in_reach(self.next_number, self.sent.largest_acked()) {
-            return 0;
-        }
+    /// The bytes on the wire the packet session sends at `now`: the window's room within the
+    /// app's rate.
+    fn room(&self, now: Instant) -> usize {
         let rate = self
             .limiter
             .as_ref()
             .map_or(usize::MAX, |limiter| limiter.available(now));
-        self.reno.room().min(rate)
+        self.path.reno.room().min(rate)
+    }
+
+    /// The payloads the packet session sends now, whatever their bytes: those that fit before
+    /// the numbers from its oldest payload that waits reach the window, past which the peer's
+    /// frame holds no payload (11-net-stack/packet-session.md, The sender keeps its payloads
+    /// inside the window), and none past the packet numbers the peer reads whole, or once the
+    /// packet session closed.
+    fn payload_room(&self) -> usize {
+        let open = matches!(self.state, State::Open);
+        if !open || !packet_numbers::is_in_reach(self.next_number, self.sent.largest_acked()) {
+            return 0;
+        }
+        let span = self.sent.payload_span(self.next_number);
+        usize::try_from(WINDOW.saturating_sub(span)).expect("a window of 64 fits a usize")
     }
 
     /// Whether it opened a payload its host has not taken yet.
@@ -224,7 +226,7 @@ impl PacketSession {
             queues.push_fate(fate);
         }
         queues.set_rtt_samples(self.rtt_samples.drain(..));
-        queues.set_room(self.room(now), self.overhead());
+        queues.set_room(self.room(now), self.overhead(), self.payload_room());
         queues.set_max_payload(mtu.saturating_sub(self.overhead()));
     }
 
@@ -243,6 +245,10 @@ impl PacketSession {
                 .iter()
                 .position(|handed| handed.number == number)
             else {
+                debug_assert!(
+                    false,
+                    "the frame accepts {number:?}, which it was not handed after its last accept"
+                );
                 continue;
             };
             let handed = self.handed[cursor + offset];
@@ -255,18 +261,26 @@ impl PacketSession {
         for handed in self.handed.drain(..) {
             self.received.settle(handed.number);
         }
+        // A packet of the session's own may have taken a number since the frame read its room:
+        // a payload that no longer fits the window is lost before its send, for its frame to
+        // send again.
+        let mut room = self.payload_room();
         for payload in queues.take_sends() {
+            if room == 0 {
+                self.fates.push(PayloadFate::Lost(payload.token));
+                continue;
+            }
+            room -= 1;
             self.send_payload(now, payload, out);
         }
+        self.path.reno.on_frame_sent();
         if self.received.acks_due_now() {
             self.send_control(now, PacketType::AckOnly, &[], Path::Peer, out);
         }
     }
 
+    /// Sends `payload`, which has room, as the packet session is open.
     fn send_payload(&mut self, now: Instant, payload: OutgoingPayload, out: &mut Vec<Transmit>) {
-        if !matches!(self.state, State::Open) {
-            return;
-        }
         let number = self.take_number();
         let acks = self.received.ack_fields(now);
         let header = Header {
@@ -282,13 +296,13 @@ impl PacketSession {
         if let Some(limiter) = &mut self.limiter {
             limiter.consume(datagram.len(), now);
         }
-        self.sent.on_sent(
+        let sent = Sent {
             number,
-            now,
-            datagram.len(),
-            Some(payload.token),
-            &mut self.reno,
-        );
+            at: now,
+            bytes: datagram.len(),
+            token: Some(payload.token),
+        };
+        self.sent.on_sent(sent, &mut self.path.reno);
         self.last_sent = now;
         out.push(Transmit {
             path: Path::Peer,
@@ -297,6 +311,9 @@ impl PacketSession {
     }
 
     /// Sends a packet of the packet session's own of `packet_type`, carrying `content`, on `path`.
+    /// Past the packet numbers the peer reads whole it sends none and the packet session ends: a
+    /// peer that acknowledged nothing through that many packets breaks the protocol, and the
+    /// packets that wait for its ACK stay within the reach.
     fn send_control(
         &mut self,
         now: Instant,
@@ -305,6 +322,14 @@ impl PacketSession {
         path: Path,
         out: &mut Vec<Transmit>,
     ) {
+        if !packet_numbers::is_in_reach(self.next_number, self.sent.largest_acked()) {
+            self.state = State::Ended(match self.state {
+                State::Closing { code, .. } => UnlinkReason::Closed(code),
+                State::Open => UnlinkReason::ProtocolViolation,
+                State::Ended(reason) => reason,
+            });
+            return;
+        }
         let number = self.take_number();
         let acks = if packet_type == PacketType::AckOnly {
             self.received.ack_fields(now)
@@ -322,9 +347,16 @@ impl PacketSession {
         if acks.is_some() {
             self.received.acks_sent();
         }
-        if packet_type.is_ack_eliciting() {
-            self.sent
-                .on_sent(number, now, datagram.len(), None, &mut self.reno);
+        // A challenge of a candidate path waits for its answer by its own timer: its silence is
+        // no loss on the path that works, and its ACK no sample of it.
+        if packet_type.is_ack_eliciting() && path == Path::Peer {
+            let sent = Sent {
+                number,
+                at: now,
+                bytes: datagram.len(),
+                token: None,
+            };
+            self.sent.on_sent(sent, &mut self.path.reno);
         }
         self.last_sent = now;
         #[cfg(feature = "internals")]
@@ -454,8 +486,11 @@ impl PacketSession {
         let largest = self.received.is_largest(number);
         self.received.opened(number);
         self.last_received = now;
-        if let Some(acks) = header.acks {
-            self.read_acks(now, acks);
+        if let Some(acks) = header.acks
+            && !self.read_acks(now, acks)
+        {
+            self.state = State::Ended(UnlinkReason::ProtocolViolation);
+            return Received::Dropped;
         }
         datagram.advance(header_len);
         datagram.truncate(content_len);
@@ -501,27 +536,27 @@ impl PacketSession {
         Received::Read { largest }
     }
 
-    /// Takes the peer's acknowledgements, read against this end's own largest number sent; ones
-    /// that name a number this end never sent are dropped.
-    fn read_acks(&mut self, now: Instant, acks: AckFields) {
+    /// Takes the peer's acknowledgements, read against this end's own largest number sent, and
+    /// returns whether they are ones a peer may send: an ACK of a number this end never sent
+    /// breaks the protocol (RFC 9000 §13.1).
+    fn read_acks(&mut self, now: Instant, acks: AckFields) -> bool {
         let Some(largest_sent) = self.next_number.0.checked_sub(1) else {
-            return;
+            return false;
         };
         let largest = packet_numbers::expand(Some(PacketNumber(largest_sent)), acks.largest);
         if largest.0 > largest_sent {
-            return;
+            return false;
         }
         let ack = Ack {
             largest,
             bits: acks.bits,
             delay: acks.delay(),
         };
-        let report = self
-            .sent
-            .on_ack(ack, now, &mut self.rtt, &mut self.reno, &mut self.fates);
+        let report = self.sent.on_ack(ack, now, &mut self.path, &mut self.fates);
         if let Some(sample) = report.rtt_sample {
             self.rtt_samples.push(sample);
         }
+        true
     }
 
     /// Runs the timers due at `now`: the close's end, the idle timeout, the loss time, the probe,
@@ -537,24 +572,24 @@ impl PacketSession {
             }
             State::Open => {}
         }
-        if now >= self.last_received + self.setup.idle_timeout {
+        if now >= self.last_received + self.setup.idle_timeout() {
             self.state = State::Ended(UnlinkReason::TimedOut);
             return;
         }
         if self.sent.loss_time().is_some_and(|time| time <= now) {
             self.sent
-                .detect_losses(now, &self.rtt, &mut self.reno, &mut self.fates);
+                .detect_losses(now, &mut self.path, &mut self.fates);
         }
         if self
             .sent
-            .probe_deadline(&self.rtt)
+            .probe_deadline(&self.path.rtt)
             .is_some_and(|deadline| deadline <= now)
         {
             self.sent.on_probe();
             self.send_control(now, PacketType::Ping, &[], Path::Peer, out);
         }
         if let Some(challenge) = self.challenge
-            && now >= challenge.sent_at + self.rtt.probe_timeout()
+            && now >= challenge.sent_at + self.path.rtt.probe_timeout()
         {
             if challenge.tries >= CHALLENGE_TRIES {
                 self.challenge = None;
@@ -581,7 +616,7 @@ impl PacketSession {
         {
             self.send_control(now, PacketType::AckOnly, &[], Path::Peer, out);
         }
-        if now >= self.last_sent + self.setup.keep_alive {
+        if now >= self.last_sent + self.setup.keep_alive() {
             self.send_control(now, PacketType::Ping, &[], Path::Peer, out);
         }
     }
@@ -592,13 +627,13 @@ impl PacketSession {
             State::Ended(_) => None,
             State::Closing { until, .. } => Some(until),
             State::Open => [
-                Some(self.last_received + self.setup.idle_timeout),
+                Some(self.last_received + self.setup.idle_timeout()),
                 self.sent.loss_time(),
-                self.sent.probe_deadline(&self.rtt),
+                self.sent.probe_deadline(&self.path.rtt),
                 self.challenge
-                    .map(|challenge| challenge.sent_at + self.rtt.probe_timeout()),
+                    .map(|challenge| challenge.sent_at + self.path.rtt.probe_timeout()),
                 self.received.ack_deadline(),
-                Some(self.last_sent + self.setup.keep_alive),
+                Some(self.last_sent + self.setup.keep_alive()),
             ]
             .into_iter()
             .flatten()
@@ -614,7 +649,7 @@ impl PacketSession {
         }
         self.state = State::Closing {
             code,
-            until: now + self.rtt.probe_timeout() * CLOSING_PROBE_TIMEOUTS,
+            until: now + self.path.rtt.probe_timeout() * CLOSING_PROBE_TIMEOUTS,
             received: 0,
         };
         self.send_control(
@@ -655,6 +690,12 @@ impl PacketSession {
     /// What the last path check came to, once.
     pub(crate) const fn take_path_outcome(&mut self) -> Option<PathOutcome> {
         self.path_outcome.take()
+    }
+
+    /// The peer answers from another host from `now`: the path to it starts its RTT and its
+    /// window again (RFC 9000 §9.4).
+    pub(crate) fn restart_path(&mut self, now: Instant) {
+        self.path = self.path.restarted(now);
     }
 }
 

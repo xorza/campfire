@@ -1,7 +1,7 @@
 //! The server's bots: one of the plan's slots, which plays its script's orders and mode inputs in
 //! their ticks, and the bot that takes a slot over after its player left.
 
-use std::time::Duration;
+use std::sync::Arc;
 
 use campfire_common::{AfterLeave, PlayerSlot, StateHash};
 use campfire_host::SessionTimes;
@@ -11,7 +11,8 @@ use campfire_mode::PlayersData;
 use campfire_mode::internals::ModeWorldInternals;
 use campfire_net::internals::SimServerWorldInternals;
 use campfire_net_emulator::LinkModel;
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
+use campfire_net_harness::{InProcessMatch, InProcessSetup};
+use campfire_net_stepper::AppId;
 use campfire_players::PlayersWorld;
 use campfire_progression::{PerkBook, PlayerPerks, PlayerPoints};
 use campfire_protocol::{Controller, ServerInput};
@@ -46,10 +47,10 @@ fn a_server_bot_plays_its_orders_and_its_pick_in_their_ticks_and_its_log_verifie
     let session = local.server().world().resource::<Session>();
     assert_eq!(session.log().controller(bot), Some(Controller::Bot));
     let mut seen = Vec::new();
-    while local.next_tick(End::Server) < 12 {
-        let tick = local.next_tick(End::Server);
+    while local.next_tick(AppId::Server) < 12 {
+        let tick = local.next_tick(AppId::Server);
         local.step();
-        if local.next_tick(End::Server) > tick {
+        if local.next_tick(AppId::Server) > tick {
             let walking = destination(&local, bot) != Destination::default();
             seen.push((tick, picked(&local), walking));
         }
@@ -94,10 +95,7 @@ fn a_leavers_slot_under_bot_plays_the_takeover_bots_orders() {
             leaver: AfterLeave::Bot,
             ..PlayersData::DEFAULT
         })
-        .times(SessionTimes {
-            grace: Duration::from_secs(1),
-            restore_window: Duration::from_secs(1),
-        })
+        .times(SessionTimes::new(1, 1))
         .takeover(Some(
             "[[order]]\ntick = 2\ndirective.orders.move.to = [-3, 2]\n",
         ))
@@ -163,13 +161,13 @@ fn played(setup: InProcessSetup, stop: bool, end: u64) -> Played {
     local.start_match();
     let bot = PlayerSlot::new(1);
     let (mut walks, mut restarted) = (Vec::new(), false);
-    while local.next_tick(End::Server) < end {
-        let tick = local.next_tick(End::Server);
+    while local.next_tick(AppId::Server) < end {
+        let tick = local.next_tick(AppId::Server);
         local.step();
-        if local.next_tick(End::Server) > tick && (tick == 10 || tick == 11) {
+        if local.next_tick(AppId::Server) > tick && (tick == 10 || tick == 11) {
             walks.push(destination(&local, bot));
         }
-        if stop && tick == 10 && local.next_tick(End::Server) == 11 {
+        if stop && tick == 10 && local.next_tick(AppId::Server) == 11 {
             local.restart_server();
             restarted = true;
         }
@@ -224,10 +222,10 @@ fn a_mode_bot_thinks_at_its_period_and_the_log_holds_its_orders_as_its_inputs() 
     let session = local.server().world().resource::<Session>();
     assert_eq!(session.log().controller(bot), Some(Controller::Bot));
     let mut seen = Vec::new();
-    while local.next_tick(End::Server) < 12 {
-        let tick = local.next_tick(End::Server);
+    while local.next_tick(AppId::Server) < 12 {
+        let tick = local.next_tick(AppId::Server);
         local.step();
-        if local.next_tick(End::Server) > tick {
+        if local.next_tick(AppId::Server) > tick {
             seen.push((tick, local.server_inputs().len()));
         }
     }
@@ -275,14 +273,14 @@ fn a_mode_bot_learns_a_perk_by_an_order_of_no_units_and_its_log_learns_the_same(
             "modes/lane/scripts/walk_bot.rhai",
             Edit::Replace("fn on_bot_think(ctx) {\n", LEARN),
         );
-    let mut local = InProcessMatch::of_mode(walk(), tree.packages());
+    let mut local = InProcessMatch::of_mode(walk(), Arc::new(tree.packages()));
     local.start_match();
     let bot = PlayerSlot::new(1);
     let mut seen = Vec::new();
-    while local.next_tick(End::Server) < 6 {
-        let tick = local.next_tick(End::Server);
+    while local.next_tick(AppId::Server) < 6 {
+        let tick = local.next_tick(AppId::Server);
         local.step();
-        if local.next_tick(End::Server) > tick {
+        if local.next_tick(AppId::Server) > tick {
             let world = local.server().world();
             let player = world.player_entity(bot).unwrap();
             let book = world.resource::<PerkBook>();

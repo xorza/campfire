@@ -14,15 +14,12 @@ pub(crate) struct Mapping {
     pub(crate) by: MappedBy,
 }
 
-/// What a map asks of a gateway or a router: `internal_port` for `lifetime`, anew, or `renewed`
-/// again at its port outside.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct MapAsk<'a> {
+/// What the map asks routers to forward: the server socket's port, at the same port outside where
+/// it can, and the name the mapping goes by in a UPnP router's list of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MapRequest {
     pub(crate) internal_port: u16,
-    /// What the mapping is for, in a UPnP router's list of them.
     pub(crate) name: &'static str,
-    pub(crate) renewed: Option<&'a Mapping>,
-    pub(crate) lifetime: Duration,
 }
 
 /// The protocol a mapping was granted by, which its renewal and deletion speak.

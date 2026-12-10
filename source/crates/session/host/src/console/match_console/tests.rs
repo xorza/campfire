@@ -1,4 +1,3 @@
-use bevy_state::state::{NextState, State};
 use campfire_common::Tick;
 use campfire_console::{FailedScriptCall, ScriptFailureCount};
 use campfire_log::{LogLevel, LogRecord, LogValue};
@@ -24,8 +23,6 @@ fn failed_call(tick: u64) -> LogRecord {
 /// fail.
 fn lobby(pace: Option<Arc<Pace>>) -> World {
     let mut world = World::new();
-    world.insert_resource(State::new(ServerPhase::Lobby));
-    world.init_resource::<NextState<ServerPhase>>();
     world.init_resource::<Time<Real>>();
     world.init_resource::<Time<Fixed>>();
     let seen = Arc::new(Mutex::new(LogSeen::default()));
@@ -42,7 +39,7 @@ fn answers(world: &World, asks: impl IntoIterator<Item = ConsoleAsk>) -> Vec<Rep
         id: RequestId(id),
         ask,
     }));
-    MatchConsole::answer(world);
+    MatchConsole::answer(world, SessionPhase::Lobby);
     let mut replies = Vec::new();
     world.resource::<MatchConsole>().take_replies(&mut replies);
     replies

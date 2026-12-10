@@ -6,6 +6,7 @@ use campfire_script::{Audience, StateField, StateSchema, StateValue};
 use campfire_units::{AudienceAll, AudienceNone, AudienceOwner, AudienceTeam};
 use campfire_values::NameId;
 
+use crate::mode_schema;
 use crate::player_state::{PlayerAudience, PlayerState};
 
 /// The players' script state as a call sees it: each player's fields in turn, every field in the
@@ -30,27 +31,29 @@ struct PlayerWrite {
 }
 
 impl PlayerStates {
-    /// Reads the fields of `schema` of each of `players` players as `world` holds them.
-    pub(crate) fn read(&mut self, world: &World, schema: &StateSchema, players: u32) {
-        self.values.clear();
+    /// Makes its values the fields of `schema` of each of `players` players as `world` holds them,
+    /// each copied in place, as `mode_schema::refresh` copies.
+    pub(crate) fn refresh(&mut self, world: &World, schema: &StateSchema, players: u32) {
         self.fields = schema.len();
+        // A mode whose players hold no state reads no player, as a match may hold none yet.
         if schema.is_empty() {
+            self.values.clear();
             return;
         }
-        let count = usize::try_from(players).expect("players fit usize");
-        self.values.reserve_exact(schema.len() * count);
-        for slot in (0..players).map(PlayerSlot::new) {
+        let slots = (0..players).map(PlayerSlot::new);
+        let fields = slots.flat_map(|slot| {
             let entity = Self::entity(world, slot);
-            for place in schema.places() {
+            schema.places().iter().map(move |place| {
                 let class = match place.audience {
                     Audience::None => Self::class::<AudienceNone>(world, entity),
                     Audience::Owner => Self::class::<AudienceOwner>(world, entity),
                     Audience::Team => Self::class::<AudienceTeam>(world, entity),
                     Audience::All => Self::class::<AudienceAll>(world, entity),
                 };
-                self.values.push(class[place.at].clone());
-            }
-        }
+                &class[place.at]
+            })
+        });
+        mode_schema::refresh(&mut self.values, fields);
     }
 
     /// Drops the writes of the call before, which did not commit.

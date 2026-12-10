@@ -4,7 +4,6 @@ use std::sync::Arc;
 use bevy::DefaultPlugins;
 use bevy::app::{App, PluginGroup};
 use bevy::asset::AssetApp;
-use bevy::asset::io::AssetSourceBuilder;
 use bevy::log::LogPlugin;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimePlugin;
@@ -103,39 +102,54 @@ pub(crate) enum ClientModule {
 }
 
 /// The client's own end: a bot's, whose script the sim client plays, with no window, or a
-/// window's, which draws the match, of a match on a local server whose pace its keys change, or
-/// of a remote one, with the client's data directory when it keeps one, the directory of the
-/// mode it plays, and a replayed report's camera, where the window's starts.
+/// window's, which draws the match, with what it keeps of the match, the directory of the mode
+/// it plays, and a replayed report's camera, where the window's starts.
 #[derive(Debug)]
 pub(crate) enum ClientEnd {
     Bot,
     Window {
-        local: Option<Arc<Pace>>,
-        data: Option<ClientLayout>,
+        keeps: WindowKeeps,
         mode_dir: PathBuf,
         camera: Option<ReportCamera>,
     },
 }
 
 /// What the modules of a window's end read as they add their plugins: the mode's packages and
-/// directory, the pace of a local match, the client's data directory, and a replayed report's
-/// camera.
+/// directory, what the window keeps of its match, and a replayed report's camera.
 #[derive(Debug)]
 struct WindowCx<'a> {
     packages: &'a Arc<ModePackages>,
     mode_dir: &'a Path,
-    local: Option<&'a Arc<Pace>>,
-    data: Option<&'a ClientLayout>,
+    keeps: &'a WindowKeeps,
     camera: Option<&'a ReportCamera>,
 }
 
 /// What a window's end keeps of its match, which some modules need: no data directory, the
-/// client's data directory of a remote match, or that of a local match, whose server runs in it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// client's data directory of a remote match, or that of a local match and the pace of its
+/// server, which its keys change.
+#[derive(Debug)]
 pub(crate) enum WindowKeeps {
     Nothing,
-    Remote,
-    Local,
+    Remote { data: ClientLayout },
+    Local { data: ClientLayout, pace: Arc<Pace> },
+}
+
+impl WindowKeeps {
+    /// The client's data directory, when it keeps one.
+    const fn data(&self) -> Option<&ClientLayout> {
+        match self {
+            Self::Nothing => None,
+            Self::Remote { data } | Self::Local { data, .. } => Some(data),
+        }
+    }
+
+    /// The pace of a local match.
+    const fn pace(&self) -> Option<&Arc<Pace>> {
+        match self {
+            Self::Nothing | Self::Remote { .. } => None,
+            Self::Local { pace, .. } => Some(pace),
+        }
+    }
 }
 
 impl ClientModule {
@@ -181,10 +195,10 @@ impl ClientModule {
 
     /// Whether the module joins a window's end that keeps `keeps`: the local keys a local
     /// match's alone, the report chord's one that keeps a data directory, every other module any.
-    const fn joins(self, keeps: WindowKeeps) -> bool {
+    const fn joins(self, keeps: &WindowKeeps) -> bool {
         match self {
-            Self::LocalKeys => matches!(keeps, WindowKeeps::Local),
-            Self::Report => !matches!(keeps, WindowKeeps::Nothing),
+            Self::LocalKeys => keeps.pace().is_some(),
+            Self::Report => keeps.data().is_some(),
             Self::Window
             | Self::ClientFiles
             | Self::View
@@ -224,10 +238,7 @@ impl ClientModule {
 
     /// The modules of the list that join a window's end that keeps `keeps`, in a mode of
     /// `capabilities`, in the list's order.
-    pub(crate) fn of(
-        keeps: WindowKeeps,
-        capabilities: CapabilitySet,
-    ) -> impl Iterator<Item = Self> {
+    fn of(keeps: &WindowKeeps, capabilities: CapabilitySet) -> impl Iterator<Item = Self> {
         Self::ALL.into_iter().filter(move |module| {
             module.joins(keeps)
                 && module
@@ -243,7 +254,7 @@ impl ClientEnd {
     /// window's end in the mode of `packages`, in the list's order, as Bevy builds its asset
     /// sources as its asset plugin is added, so the window's source goes first.
     pub(crate) fn add(self, app: &mut App, packages: &Arc<ModePackages>) {
-        let (local, data, mode_dir, camera) = match self {
+        let (keeps, mode_dir, camera) = match self {
             Self::Bot => {
                 app.add_plugins((
                     OneThreadPlugins,
@@ -254,26 +265,19 @@ impl ClientEnd {
                 return;
             }
             Self::Window {
-                local,
-                data,
+                keeps,
                 mode_dir,
                 camera,
-            } => (local, data, mode_dir, camera),
-        };
-        let keeps = match (&local, &data) {
-            (Some(_), _) => WindowKeeps::Local,
-            (None, Some(_)) => WindowKeeps::Remote,
-            (None, None) => WindowKeeps::Nothing,
+            } => (keeps, mode_dir, camera),
         };
         let cx = WindowCx {
             packages,
             mode_dir: &mode_dir,
-            local: local.as_ref(),
-            data: data.as_ref(),
+            keeps: &keeps,
             camera: camera.as_ref(),
         };
         let capabilities = packages.manifest().capabilities;
-        for module in ClientModule::of(keeps, capabilities) {
+        for module in ClientModule::of(&keeps, capabilities) {
             module.add(app, &cx);
         }
     }
@@ -285,13 +289,8 @@ impl ClientModule {
         let packages = cx.packages;
         match self {
             Self::Window => {
-                // Every reader the builder makes shares the one source's bound on the models
-                // that load.
-                let source = PackageAssets::of(packages);
-                app.register_asset_source(
-                    PackageAssets::NAME,
-                    AssetSourceBuilder::new(move || Box::new(source.clone())),
-                );
+                let source = PackageAssets::of(packages).into_builder();
+                app.register_asset_source(PackageAssets::NAME, source);
                 let window = WindowPlugin {
                     primary_window: Some(Window {
                         title: "Campfire".to_owned(),
@@ -302,14 +301,13 @@ impl ClientModule {
                 app.add_plugins(DefaultPlugins.set(window).disable::<LogPlugin>());
             }
             Self::LocalKeys => {
-                let pace = cx.local.expect("the local keys join a local match alone");
+                let pace = (cx.keeps.pace()).expect("the local keys join a local match alone");
                 app.add_plugins(LocalKeysPlugin {
                     pace: Arc::clone(pace),
                 });
             }
             Self::Report => {
-                let data = cx
-                    .data
+                let data = (cx.keeps.data())
                     .expect("the report chord joins a window that keeps data alone");
                 app.add_plugins(ReportPlugin {
                     data: data.clone(),
@@ -439,6 +437,19 @@ mod tests {
     use super::*;
     use crate::test_app;
 
+    /// A client's data directory, which no test opens.
+    fn data() -> ClientLayout {
+        ClientLayout::at(PathBuf::from("client"))
+    }
+
+    /// What the window of a local match keeps.
+    fn local() -> WindowKeeps {
+        WindowKeeps::Local {
+            data: data(),
+            pace: Arc::new(Pace::default()),
+        }
+    }
+
     #[test]
     fn every_module_s_systems_take_no_conflicting_access() {
         // Bevy checks that a system's queries do not conflict as it initializes the system: each
@@ -446,13 +457,10 @@ mod tests {
         let mut app = test_app::headless();
         test_app::add_match(&mut app);
         let packages = Arc::new(TestMode::Lane.packages());
-        let pace = Arc::new(Pace::default());
-        let data = ClientLayout::at(PathBuf::from("client"));
         let cx = WindowCx {
             packages: &packages,
             mode_dir: &TestMode::Lane.dir(),
-            local: Some(&pace),
-            data: Some(&data),
+            keeps: &local(),
             camera: None,
         };
         for module in ClientModule::ALL {
@@ -475,7 +483,11 @@ mod tests {
 
     #[test]
     fn a_window_adds_the_modules_whose_capabilities_its_mode_holds() {
-        let (remote, local) = (WindowKeeps::Nothing, WindowKeeps::Local);
+        let (remote, local, kept) = (
+            &WindowKeeps::Nothing,
+            &local(),
+            &WindowKeeps::Remote { data: data() },
+        );
         let of = |keeps, capabilities: &[Capability]| {
             let set = (capabilities.iter()).fold(CapabilitySet::CORE, |set, &of| set.with(of));
             ClientModule::of(keeps, set).collect::<Vec<_>>()
@@ -505,12 +517,12 @@ mod tests {
         // upgrades' conflicts only with stats; combat its deaths' keeps and its weapons' clips,
         // and the shots' stand-ins only with projectiles; items the shop, the inventory and their
         // names; areas their discs; interaction the use click; progression the learn keys.
-        let with = |extra: &[ClientModule], keeps: WindowKeeps| {
+        let with = |extra: &[ClientModule], keeps: &WindowKeeps| {
             let mut modules = core.to_vec();
-            if keeps == WindowKeeps::Local {
+            if matches!(keeps, WindowKeeps::Local { .. }) {
                 modules.push(ClientModule::LocalKeys);
             }
-            if keeps != WindowKeeps::Nothing {
+            if !matches!(keeps, WindowKeeps::Nothing) {
                 modules.push(ClientModule::Report);
             }
             modules.extend_from_slice(extra);
@@ -518,7 +530,6 @@ mod tests {
             modules
         };
         assert_eq!(of(local, &[]), with(&[], local));
-        let kept = WindowKeeps::Remote;
         assert_eq!(of(kept, &[]), with(&[], kept));
         let panel = [
             ClientModule::ProducerDoors,

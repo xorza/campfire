@@ -1,8 +1,9 @@
 use std::fmt::{self, Debug, Formatter};
-use std::sync::Arc;
+use std::num::NonZeroUsize;
 
+use bevy::animation::AnimationClip;
 use bevy::animation::graph::AnimationGraph;
-use bevy::asset::{AssetServer, Assets};
+use bevy::asset::Assets;
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
@@ -13,20 +14,35 @@ use crate::view::clip_clock::{ClipClock, ClipStart};
 use crate::view::drawing::Drawn;
 use crate::view::look_clips::{ClipTiming, LookClip, LookClips};
 use crate::view::match_colors::Paint;
-use crate::view::model_scenes::ModelScenes;
-use crate::view::unit_looks::{DrawStates, LookModel, Showing};
-use crate::view::unit_models::{AtBone, Redress, Replaces};
+use crate::view::unit_looks::look_model::{LookModel, ModelSpawn};
+use crate::view::unit_looks::{DrawStates, Showing};
+use crate::view::unit_models::Replaces;
+use crate::view::unit_models::at_bone::AtBone;
 use crate::view::view_dice::ViewDice;
 
 /// A draw as a drawing shows it, as `W3DModelDraw` holds its current state and its next: what it
 /// shows, a state or a transition, none before its first; the state it shows next, once what it
-/// shows completes its clip; the models spawned of what it shows; and the clip it plays.
+/// shows completes its clip; the models spawned of what it shows; the clip it plays; and whether
+/// that clip moves.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DrawShow {
     showing: Option<Showing>,
     pending: Option<usize>,
     models: Vec<Entity>,
     play: Option<ClipPlay>,
+    run: ClipRun,
+}
+
+/// Whether a draw's clip moves: `Moving` while a frame may pose its models anew; `Settling` for
+/// the one frame its last pose is applied in, as its models' players play it still; and `Held`
+/// once they stopped, which no frame poses until the draw shows anew or a model of it is dressed
+/// (02-engine-core.md, A clip at rest is held).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ClipRun {
+    #[default]
+    Moving,
+    Settling,
+    Held,
 }
 
 /// A clip a draw plays: its clip, of its graph; its place among the clips of what the draw shows;
@@ -63,20 +79,22 @@ pub(crate) struct ClipPose<'a> {
 
 /// What a change of what a draw shows reads and spawns through: the drawing's root, its models'
 /// paint, the tested conditions its unit holds and the rounds its weapon groups' clips lack, which
-/// show and hide its models' nodes, its dice, the scenes and clips loaded, the clips' timings, the
-/// graphs, the asset server, the models waiting to replace others, and the commands.
+/// show and hide its models' nodes, its dice, the scenes and clips loaded, the clips' timings and
+/// their animations, the graphs, the asset server, the models waiting to replace others, and the
+/// commands.
 pub(crate) struct ShowCx<'a, 'w, 's> {
     pub(crate) root: Entity,
     pub(crate) paint: Paint,
     pub(crate) held: u64,
     pub(crate) lacks: &'a [u16],
     pub(crate) dice: &'a mut ViewDice,
-    pub(crate) scenes: &'a mut ModelScenes,
+    pub(crate) spawn: ModelSpawn<'a>,
     pub(crate) clips: &'a mut LookClips,
     pub(crate) timings: &'a Assets<ClipTiming>,
+    pub(crate) animations: &'a Assets<AnimationClip>,
     pub(crate) graphs: &'a mut Assets<AnimationGraph>,
-    pub(crate) assets: &'a AssetServer,
     pub(crate) replacing: &'a Query<'a, 'a, &'static Replaces>,
+    pub(crate) at_bones: &'a Query<'a, 'a, &'static AtBone>,
     pub(crate) commands: &'a mut Commands<'w, 's>,
 }
 
@@ -108,6 +126,13 @@ pub(crate) enum Relacked {
     Same,
 }
 
+/// Whether a draw's clip rests after a frame's step, so no later frame moves it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClipRest {
+    Moves,
+    Rests,
+}
+
 /// What a draw showed as it starts what it shows: that, none before its first; and the share
 /// of its frames its clip stood at, kept across states, none for a clip that keeps none.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -119,6 +144,17 @@ struct Before {
 impl DrawShow {
     pub(crate) fn models(&self) -> &[Entity] {
         &self.models
+    }
+
+    /// Whether a frame may pose its models anew: its clip is not held.
+    pub(crate) fn moves(&self) -> bool {
+        self.run != ClipRun::Held
+    }
+
+    /// Has the next frame pose its models again, as a model of it dressed since its clip was held
+    /// holds no pose of it.
+    pub(crate) const fn wake(&mut self) {
+        self.run = ClipRun::Moving;
     }
 
     /// Its model at the place `place` among the models of the state it shows; none during a
@@ -149,7 +185,7 @@ impl DrawShow {
             if model.upgraded() & changed != 0 || rounds {
                 cx.commands
                     .entity(entity)
-                    .insert((model.held_nodes(cx.held, cx.lacks), Redress));
+                    .insert(model.held_nodes(cx.held, cx.lacks));
             }
         }
     }
@@ -208,13 +244,27 @@ impl DrawShow {
     /// once its clip completed, it shows the state it shows next, and then draws another idle
     /// clip, or starts again a clip of a state that says so; a clip of a stride takes the rate
     /// that walks it at its unit's speed; and a clip that just started stands at its start frame,
-    /// which a frame draws before the clip moves, as `Set_Animation` starts it.
+    /// which a frame draws before the clip moves, as `Set_Animation` starts it. Gives how its clip
+    /// runs this frame: a clip that rests settles in its first frame at rest, and is held from
+    /// the next.
     pub(crate) fn advance(
         &mut self,
         draw: &DrawStates,
         step: ClipStep,
         cx: &mut ShowCx<'_, '_, '_>,
-    ) {
+    ) -> ClipRun {
+        self.restart(draw, cx);
+        self.run = match (self.step_clock(draw, step, cx), self.run) {
+            (ClipRest::Moves, _) => ClipRun::Moving,
+            (ClipRest::Rests, ClipRun::Moving) => ClipRun::Settling,
+            (ClipRest::Rests, ClipRun::Settling | ClipRun::Held) => ClipRun::Held,
+        };
+        self.run
+    }
+
+    /// Once its clip completed, shows the state it shows next, and then draws another idle clip,
+    /// or starts again a clip of a state that says so.
+    fn restart(&mut self, draw: &DrawStates, cx: &mut ShowCx<'_, '_, '_>) {
         if self.complete() {
             if let Some(next) = self.pending.take() {
                 self.request(draw, next, cx);
@@ -230,22 +280,46 @@ impl DrawShow {
                 self.start_clip(draw, before, cx);
             }
         }
+    }
+
+    /// Moves its clip's clock by `step`, and says whether the clip then rests: no clip; or one
+    /// whose animation loaded, so its pose is applied, that no later frame moves, as a manual
+    /// clip, one of no speed and no stride, or one that completed with no state to show next and
+    /// no clip to start again. A clip whose clock starts this frame moves, as a frame draws its
+    /// start.
+    fn step_clock(
+        &mut self,
+        draw: &DrawStates,
+        step: ClipStep,
+        cx: &mut ShowCx<'_, '_, '_>,
+    ) -> ClipRest {
         let Some(play) = &mut self.play else {
-            return;
+            return ClipRest::Rests;
         };
         let Some(timing) = cx.timings.get(&play.clip.timing) else {
-            return;
+            return ClipRest::Moves;
         };
         if let Some(stride) = play.stride
             && step.speed > 0.0
         {
             play.speed = timing.walked(stride, step.speed);
         }
-        if let Some(clock) = &mut play.clock {
-            clock.advance(step.seconds * timing.rate as f32 * play.speed);
-        } else {
+        let Some(clock) = &mut play.clock else {
             let start = play.start.clip_start(timing.frames, cx.dice);
             play.clock = Some(ClipClock::start(timing.frames, play.mode, start));
+            return ClipRest::Moves;
+        };
+        clock.advance(step.seconds * timing.rate as f32 * play.speed);
+        let stands = play.mode == AnimationMode::Manual;
+        let ends = clock.is_complete() && self.pending.is_none() && {
+            let shown = self.showing.expect("a clip plays of what its draw shows");
+            let animation = draw.shown(shown).animation.as_ref();
+            !animation.is_some_and(|animation| animation.idle || animation.restart)
+        };
+        if (stands || ends) && cx.animations.contains(play.clip.animation) {
+            ClipRest::Rests
+        } else {
+            ClipRest::Moves
         }
     }
 
@@ -308,12 +382,17 @@ impl DrawShow {
             kept,
         } = before;
         let shown = self.showing.expect("a clip starts as a draw shows");
+        // What it shows now is posed anew, of a clip or of none: its models may be new.
+        self.run = ClipRun::Moving;
         let Some(animation) = &draw.shown(shown).animation else {
             return;
         };
-        let count = animation.clips.len();
+        // An animation of no clip plays none.
+        let Some(count) = NonZeroUsize::new(animation.clips.len()) else {
+            return;
+        };
         let at = match (&self.play, before == Some(shown)) {
-            _ if count == 1 => 0,
+            _ if count.get() == 1 => 0,
             (Some(play), true) => loop {
                 let at = cx.dice.below(count);
                 if at != play.at {
@@ -333,7 +412,7 @@ impl DrawShow {
         let file = &animation.clips[at];
         let [least, most] = animation.speed;
         self.play = Some(ClipPlay {
-            clip: cx.clips.clip(&file.path, cx.assets, cx.graphs),
+            clip: cx.clips.clip(&file.path, cx.spawn.assets, cx.graphs),
             at,
             stride: file.stride,
             mode: animation.mode,
@@ -352,8 +431,11 @@ impl PlayStart {
             Self::Frame(StartFrame::First) => ClipStart::First,
             Self::Frame(StartFrame::Last) => ClipStart::Last,
             Self::Frame(StartFrame::Random) => {
-                let frame = dice.below(usize::try_from(frames).expect("a u32 fits usize"));
-                ClipStart::At(u32::try_from(frame).expect("below a u32"))
+                let frames = usize::try_from(frames).expect("a u32 fits usize");
+                // A clip of no frame starts at its first, the only place it has.
+                NonZeroUsize::new(frames).map_or(ClipStart::First, |frames| {
+                    ClipStart::At(u32::try_from(dice.below(frames)).expect("below a u32"))
+                })
             }
             Self::Kept(share) => ClipStart::Kept(share),
         }
@@ -382,14 +464,17 @@ impl ShowCx<'_, '_, '_> {
             let kept = old.filter(|_| {
                 before
                     .get(at)
-                    .is_some_and(|before| before.same_scene(model))
+                    .is_some_and(|before| before.same_model(model))
             });
             if let Some(kept) = kept {
                 let mut kept_model = cx.commands.entity(kept);
-                kept_model.insert((model.held_nodes(cx.held, cx.lacks), Redress));
-                // A model at a bone follows the state's first model, which may be a new one.
-                if let (Some(bone), Some(&host)) = (&model.bone, next.first()) {
-                    kept_model.insert(AtBone::new(host, Arc::clone(bone), model.scale));
+                kept_model.insert(model.held_nodes(cx.held, cx.lacks));
+                // A model at a bone follows the state's first model: one kept keeps the node
+                // it found, and a new host is searched once it is dressed.
+                if let (Some(bone), Some(&host)) = (model.bone, next.first())
+                    && !cx.at_bones.get(kept).is_ok_and(|at| at.follows(host))
+                {
+                    kept_model.insert(AtBone::new(host, bone, model.scale));
                 }
                 next.push(kept);
                 continue;
@@ -403,10 +488,10 @@ impl ShowCx<'_, '_, '_> {
                 }
                 Err(_) => old,
             });
-            let bundle = model.bundle(cx.scenes, cx.assets, cx.paint);
+            let bundle = model.bundle(&mut cx.spawn, cx.paint);
             let mut spawned = cx.commands.spawn((bundle, Drawn, ChildOf(cx.root)));
-            if let (Some(bone), Some(&host)) = (&model.bone, next.first()) {
-                spawned.insert(AtBone::new(host, Arc::clone(bone), model.scale));
+            if let (Some(bone), Some(&host)) = (model.bone, next.first()) {
+                spawned.insert(AtBone::new(host, bone, model.scale));
             }
             if model.upgraded() & cx.held != 0 || model.shows_rounds() {
                 spawned.insert(model.held_nodes(cx.held, cx.lacks));
@@ -438,6 +523,10 @@ pub(crate) mod reach_in {
 
         pub(crate) const fn pending(&self) -> Option<usize> {
             self.pending
+        }
+
+        pub(crate) const fn run(&self) -> ClipRun {
+            self.run
         }
 
         /// The place of the clip it plays among what it shows, and that clip's frame, none

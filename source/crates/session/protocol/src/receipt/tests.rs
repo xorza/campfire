@@ -13,7 +13,7 @@ fn a_receipt_round_trips_and_holds_only_under_its_key_over_its_head() {
         player_slot: PlayerSlot::new(1),
         delegation: DelegationId::new([2; 32]),
         tick: Tick::new(90),
-        seq: 7,
+        seq: InputSeq::new(7),
         head: InputHash::new([3; 32]),
     };
     let signed = SignedReceipt {
@@ -47,7 +47,10 @@ fn a_receipt_round_trips_and_holds_only_under_its_key_over_its_head() {
             head: InputHash::new([4; 32]),
             ..receipt
         },
-        Receipt { seq: 8, ..receipt },
+        Receipt {
+            seq: InputSeq::new(8),
+            ..receipt
+        },
         Receipt {
             delegation: DelegationId::new([5; 32]),
             ..receipt

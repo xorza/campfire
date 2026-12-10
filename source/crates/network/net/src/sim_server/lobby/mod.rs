@@ -1,27 +1,21 @@
-use std::fmt;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::system::{Commands, Local, Query, ResMut};
+use bevy_ecs::system::EntityCommand;
 use bevy_ecs::world::World;
 use campfire_common::PlayerSlot;
+use campfire_host::Dismissed;
 use campfire_host::JoinError;
-use campfire_host::Joined;
-use campfire_host::PlayerSlots;
 use campfire_host::ServerBots;
 use campfire_host::ServerDir;
-use campfire_host::ServerPhase;
 use campfire_host::ServerSetup;
 use campfire_host::{SessionDir, SessionFiles};
 use campfire_mode::{HostPicks, OptionPicks, OptionValue, PlayerSlotPick, PlayerSlotPicks};
-use campfire_net_connection::Connected;
 use campfire_package::ModePackages;
 use campfire_protocol::{
-    Delegation, InputRules, PlayerSlotPlan, PlayerSlotStart, SeedChain, SessionHeader, SessionLog,
-    SessionPrivate, SessionTerms,
+    Delegation, InputRules, PlayerSlotPlan, PlayerSlotStart, SeedChain, SegmentCount, ServerSeeds,
+    SessionHeader, SessionLog, SessionPrivate, SessionTerms,
 };
 use campfire_runner::{CheckedTerms, HostChoices, OfferedTerms, SessionRules};
 use campfire_values::TeamSet;
@@ -29,19 +23,18 @@ use campfire_visibility::HostVisibility;
 use tracing::info;
 
 use crate::sim_server::lobby::error::{KeepFilesError, LobbyError, LobbyOpenError};
-use crate::sim_server::offering::{CheckedJoins, Dismissing, JoinLinks, Offering};
-use crate::sim_server::server_match::{MatchBegin, MatchSource, NewMatch, ServerMatch};
+use crate::sim_server::offering::Offering;
+use crate::sim_server::seat::{LobbySeat, Seat};
 use crate::sim_server::spectators::Spectators;
-use crate::sim_server::spectators::spectators_world::SpectatorsWorld;
-use crate::sim_server::viewer::Viewer;
 
 pub(crate) mod error;
 
 /// A session open for players to join: the server offers each connected client the terms and a
 /// challenge, checks each answer, gives the players player slots in the order they joined, those of
 /// one frame in `Offering::check_all`'s order, and starts the match when every player slot is
-/// taken. A main key that joined again takes its player slot back, and its older link ends.
-#[derive(Resource, Debug)]
+/// taken. A main key that joined again takes its place back, and its older link ends. Who joined
+/// is each link's seat, and no record of the lobby's.
+#[derive(Debug)]
 pub struct Lobby {
     offering: Offering,
     seed_chain: SeedChain,
@@ -52,8 +45,6 @@ pub struct Lobby {
     start: LobbyStart,
     bots: ServerBots,
     server: ServerSetup,
-    /// The links that joined, by player slot, with their delegations.
-    joined: Vec<(Entity, Delegation)>,
     /// The session's terms as the mode's rules made them: its visibility, which bounds its
     /// spectators, and its picks.
     checked: CheckedTerms,
@@ -102,10 +93,19 @@ pub struct LobbySetup {
     pub player_slots: usize,
 }
 
-impl AsRef<Offering> for Lobby {
-    fn as_ref(&self) -> &Offering {
-        &self.offering
-    }
+/// What a lobby that starts gives its match: the log of its header, with each joined player in
+/// their player slot, the seeds of its segments, its files when the server keeps them, each
+/// player's link with its player slot, and what the lobby opened with.
+#[derive(Debug)]
+pub(crate) struct StartedLobby {
+    pub(crate) log: SessionLog,
+    pub(crate) seeds: ServerSeeds,
+    pub(crate) files: Option<SessionFiles>,
+    pub(crate) clients: Vec<(PlayerSlot, Entity)>,
+    pub(crate) packages: Arc<ModePackages>,
+    pub(crate) server: ServerSetup,
+    pub(crate) bots: ServerBots,
+    pub(crate) checked: CheckedTerms,
 }
 
 impl Lobby {
@@ -120,7 +120,7 @@ impl Lobby {
         let tick_hz = manifest.tick_hz.default();
         let mut lobby = Self::new(LobbySetup {
             opening,
-            seed_chain: SeedChain::new(root, SeedChain::MAX_LEN),
+            seed_chain: SeedChain::new(root, SegmentCount::MAX),
             tick_hz,
             inputs: InputRules::LAN,
             player_slots,
@@ -211,7 +211,6 @@ impl Lobby {
             start,
             bots,
             server,
-            joined: Vec::with_capacity(players),
             checked,
             files: None,
         })
@@ -236,8 +235,8 @@ impl Lobby {
         &self.checked
     }
 
-    pub fn terms(&self) -> &SessionTerms {
-        &self.offering.terms
+    pub const fn terms(&self) -> &SessionTerms {
+        self.offering.terms()
     }
 
     /// The packages of the session's mode.
@@ -250,61 +249,113 @@ impl Lobby {
         &self.server
     }
 
-    /// How many players joined so far.
-    const fn joined(&self) -> usize {
-        self.joined.len()
+    pub(crate) const fn offering_mut(&mut self) -> &mut Offering {
+        &mut self.offering
     }
 
-    /// Takes each offered link's join: a player who answered their challenge joins in the next free
-    /// player slot, or the player slot their main key held, whose older link ends; one who answered
-    /// to watch takes a spectator's place while one is free; a refused link keeps its reason. The
-    /// joins of one frame take their player slots in `Offering::check_all`'s order.
-    pub(crate) fn take_joins(
-        mut lobby: ResMut<'_, Self>,
-        mut links: JoinLinks<'_, '_>,
-        viewers: Query<'_, '_, &Viewer>,
-        mut commands: Commands<'_, '_>,
-        mut checked: Local<'_, CheckedJoins>,
-    ) {
-        let joins = links.iter_mut().filter_map(Offering::received);
-        lobby.offering.check_all(joins, &mut checked);
-        let watching = Spectators::count(viewers.iter());
-        checked.admit(&mut LobbyPlayerSlots {
-            lobby: &mut lobby,
-            commands: &mut commands,
-            watching,
-        });
-    }
-
-    /// Starts the match once every player slot is taken and, of a watched lobby, its watcher
-    /// joined, and closes the lobby: the door takes the joins from then on.
-    pub(crate) fn start_when_full(world: &mut World) {
-        let lobby = world.resource::<Self>();
-        if lobby.joined.len() < lobby.players {
-            return;
-        }
-        if lobby.start == LobbyStart::Watched {
-            let mut viewers = world.query::<&Viewer>();
-            if Spectators::count(viewers.iter(world)) == 0 {
-                return;
+    /// Seats the player of `link`, whose `delegation` the offering checked, in `world`: at the
+    /// place their main key holds, whose older link is dismissed, or else at the next one, while
+    /// a player slot is left.
+    pub(crate) fn seat_player(
+        &self,
+        world: &mut World,
+        link: Entity,
+        delegation: Delegation,
+    ) -> Result<(), JoinError> {
+        let (mut joined, mut next, mut older) = (0, 0, None);
+        for (holder, seat) in world.query::<(Entity, &Seat)>().iter(world) {
+            if let Seat::Lobby(LobbySeat::Player {
+                delegation: held,
+                place,
+            }) = seat
+            {
+                joined += 1;
+                next = next.max(place + 1);
+                if held.main_key() == delegation.main_key() {
+                    older = Some((holder, *place));
+                }
             }
         }
-        let lobby = world.remove_resource::<Self>().expect("the lobby is open");
-        let terms = SessionTerms::clone(&lobby.offering.terms);
-        let mut joined = lobby.joined.into_iter();
-        let mut links = Vec::with_capacity(lobby.players);
+        let place = match older {
+            Some((older, place)) => {
+                info!(?older, "a newer login took the player's place");
+                Seat::dismiss(world, older, Dismissed::Superseded);
+                place
+            }
+            None if joined == self.players => return Err(JoinError::Full),
+            None => {
+                joined += 1;
+                next
+            }
+        };
+        let delegation = Box::new(delegation);
+        Seat::Lobby(LobbySeat::Player { delegation, place }).apply(world.entity_mut(link));
+        info!(
+            link = link.to_bits(),
+            joined,
+            of = self.players,
+            "a player joined"
+        );
+        Ok(())
+    }
+
+    /// Seats the spectator of `link`, which chose to watch `teams`, with `watching` spectators
+    /// in the lobby, while a place is free: it watches the match once it starts.
+    pub(crate) fn seat_spectator(
+        &self,
+        world: &mut World,
+        link: Entity,
+        teams: TeamSet,
+        watching: usize,
+    ) -> Result<(), JoinError> {
+        let watching = Spectators::place(&self.checked.visibility, watching, teams)?;
+        Seat::Lobby(LobbySeat::Spectator(watching)).apply(world.entity_mut(link));
+        info!(link = link.to_bits(), "a spectator joined");
+        Ok(())
+    }
+
+    /// Whether its match starts with `joined` players and `watching` spectators in it: every
+    /// player slot taken and, of a watched lobby, its watcher joined.
+    pub(crate) fn is_full(&self, joined: usize, watching: usize) -> bool {
+        joined == self.players && (self.start == LobbyStart::Players || watching > 0)
+    }
+
+    /// Starts its match with the players seated in `seats`, one for each player slot the players
+    /// take: they take those player slots in the order of their places.
+    pub(crate) fn start<'s>(
+        self,
+        seats: impl IntoIterator<Item = (Entity, &'s Seat)>,
+    ) -> StartedLobby {
+        let mut joined: Vec<(u64, Entity, &Delegation)> = seats
+            .into_iter()
+            .filter_map(|(link, seat)| match seat {
+                Seat::Lobby(LobbySeat::Player { delegation, place }) => {
+                    Some((*place, link, &**delegation))
+                }
+                _ => None,
+            })
+            .collect();
+        joined.sort_unstable_by_key(|&(place, ..)| place);
+        let terms = self.offering.terms().clone();
+        let mut joined = joined.into_iter();
+        let mut clients = Vec::with_capacity(self.players);
         let mut player_slots = Vec::with_capacity(terms.player_slots.len());
         for (player_slot, plan) in (0..).map(PlayerSlot::new).zip(&terms.player_slots) {
             player_slots.push(match plan {
                 PlayerSlotPlan::Player => {
-                    let (link, delegation) = joined.next().expect("a player for each player slot");
-                    links.push((player_slot, link));
-                    PlayerSlotStart::player(delegation)
+                    let (_, link, delegation) =
+                        joined.next().expect("a player for each player slot");
+                    clients.push((player_slot, link));
+                    PlayerSlotStart::player(delegation.clone())
                 }
                 PlayerSlotPlan::Bot => PlayerSlotStart::Bot,
                 PlayerSlotPlan::Open => PlayerSlotStart::Open,
             });
         }
+        assert!(
+            joined.next().is_none(),
+            "a lobby starts with one player for each player slot"
+        );
         let header = SessionHeader {
             terms,
             player_slots,
@@ -312,116 +363,17 @@ impl Lobby {
         let session = header.terms.session_id();
         let log = SessionLog::new(header)
             .expect("every delegation names this session, one main key each");
-        info!(%session, players = links.len(), "every player slot is taken; the match starts");
-        let seeds = lobby.seed_chain.seeds();
-        let begin = MatchBegin {
-            source: MatchSource::New(NewMatch {
-                log,
-                seeds,
-                files: lobby.files,
-                clients: &links,
-            }),
-            packages: &lobby.packages,
-            server: &lobby.server,
-            bots: lobby.bots,
-            checked: lobby.checked,
-        };
-        ServerMatch::begin(world, begin).expect("the lobby's terms come from its own packages");
-        ServerPhase::Running.go(world);
-        world.start_spectators();
-    }
-
-    /// Frees the player slot of each joined link that is no longer connected, so a match starts
-    /// only with live links, and the player slot goes to the next player who joins.
-    pub(crate) fn free_player_slots(
-        mut lobby: ResMut<'_, Self>,
-        live: Query<'_, '_, (), (With<Connected>, With<Joined>)>,
-        mut commands: Commands<'_, '_>,
-    ) {
-        lobby.joined.retain(|&(link, _)| {
-            let connected = live.contains(link);
-            if !connected {
-                info!(
-                    link = link.to_bits(),
-                    "a player left the lobby; their player slot is free"
-                );
-                if let Ok(mut gone) = commands.get_entity(link) {
-                    gone.remove::<Joined>();
-                }
-            }
-            connected
-        });
-    }
-
-    /// Places the player of `link`, whose `delegation` the offering checked: in the player slot
-    /// their main key holds, whose older link it gives, or else in the next free player slot.
-    fn player_slot(
-        &mut self,
-        link: Entity,
-        delegation: Delegation,
-    ) -> Result<Option<Entity>, JoinError> {
-        let main_key = delegation.main_key();
-        if let Some(joined) = self
-            .joined
-            .iter_mut()
-            .find(|(_, held)| held.main_key() == main_key)
-        {
-            let older = joined.0;
-            *joined = (link, delegation);
-            return Ok(Some(older));
+        info!(%session, players = clients.len(), "every player slot is taken; the match starts");
+        StartedLobby {
+            log,
+            seeds: self.seed_chain.seeds(),
+            files: self.files,
+            clients,
+            packages: self.packages,
+            server: self.server,
+            bots: self.bots,
+            checked: self.checked,
         }
-        if self.joined.len() == self.players {
-            return Err(JoinError::Full);
-        }
-        self.joined.push((link, delegation));
-        Ok(None)
-    }
-}
-
-/// The lobby's player slots for a frame's joins, with the spectators already watching.
-struct LobbyPlayerSlots<'a, 'w, 's> {
-    lobby: &'a mut Lobby,
-    commands: &'a mut Commands<'w, 's>,
-    watching: usize,
-}
-
-/// The player slots by their lobby and their count of spectators; the commands show nothing.
-impl fmt::Debug for LobbyPlayerSlots<'_, '_, '_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("LobbyPlayerSlots")
-            .field("lobby", &self.lobby)
-            .field("watching", &self.watching)
-            .finish_non_exhaustive()
-    }
-}
-
-impl<'w, 's> PlayerSlots<'w, 's> for LobbyPlayerSlots<'_, 'w, 's> {
-    fn commands(&mut self) -> &mut Commands<'w, 's> {
-        self.commands
-    }
-
-    fn watch(&mut self, link: Entity, teams: TeamSet) -> Result<(), JoinError> {
-        let viewer = Spectators::place(&self.lobby.checked.visibility, self.watching, teams)?;
-        self.commands.entity(link).insert((Joined, viewer));
-        self.watching += 1;
-        info!(link = link.to_bits(), "a spectator joined");
-        Ok(())
-    }
-
-    fn player_slot(&mut self, link: Entity, delegation: Delegation) -> Result<(), JoinError> {
-        let older = self.lobby.player_slot(link, delegation)?;
-        info!(
-            link = link.to_bits(),
-            joined = self.lobby.joined(),
-            of = self.lobby.players,
-            "a player joined"
-        );
-        self.commands.entity(link).insert(Joined);
-        if let Some(older) = older {
-            info!(?older, "a newer login took the player's player slot");
-            Dismissing::refuse(self.commands, older, JoinError::Superseded);
-        }
-        Ok(())
     }
 }
 

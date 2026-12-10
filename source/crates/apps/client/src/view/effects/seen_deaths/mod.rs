@@ -115,6 +115,11 @@ impl SeenDeaths {
             .filter(move |death| revived.binary_search(&death.unit).is_err() || !stands(death.unit))
     }
 
+    /// Drops the deaths seen, unplayed, in a match of no effects, which plays none.
+    pub(crate) fn drop_unplayed(mut deaths: ResMut<'_, Self>) {
+        deaths.0.clear();
+    }
+
     /// Takes the death of the unit that `Dead` reached, of a drawn unit alone.
     pub(crate) fn see(
         added: On<'_, '_, Add<Dead>>,

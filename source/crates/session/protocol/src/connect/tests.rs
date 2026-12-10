@@ -11,6 +11,7 @@ use crate::harness::test_key::TestKey;
 use crate::input_rules::InputRules;
 use crate::player_slot_plan::PlayerSlotPlan;
 use crate::seed_chain::SeedChain;
+use crate::seed_chain::segment_count::SegmentCount;
 use crate::session_id::SessionId;
 use crate::signed;
 
@@ -25,7 +26,7 @@ fn terms() -> SessionTerms {
             max_payload_len: 64,
             max_per_tick: 4,
         },
-        seed_commitment: SeedChain::new([6; 32], NonZeroU32::MIN).commitment(),
+        seed_commitment: SeedChain::new([6; 32], SegmentCount::MIN).commitment(),
         release: Version::new(0, 1, 0),
         mode: PackageFingerprint::new([5; 32]),
         map: MapName::parse("lane").unwrap(),

@@ -29,13 +29,13 @@ fn idx(value: u16) -> DiffIndex {
 #[test]
 fn a_diff_range_waits_for_its_base_state() {
     let mut history = ConfirmedHistory::<TestDiffValue>::default();
-    history.insert_present(NetTick(0), TestDiffValue(0));
+    history.insert_present(NetTick::new(0), TestDiffValue(0));
 
     let mut receiver = HistoryDiffReceiver::<TestDiffValue>::default();
-    receiver.record_cursor(NetTick(0), Some(idx(0)));
+    receiver.record_cursor(NetTick::new(0), Some(idx(0)));
 
     receiver
-        .queue_diffs(NetTick(5), idx(4), vec![4, 5])
+        .queue_diffs(NetTick::new(5), idx(4), vec![4, 5])
         .unwrap();
 
     assert_eq!(receiver.take_ready_update(&history).unwrap(), None);
@@ -50,21 +50,24 @@ fn a_diff_range_waits_for_its_base_state() {
 #[test]
 fn a_diff_range_at_or_before_the_kept_base_is_ignored() {
     let mut history = ConfirmedHistory::<TestDiffValue>::default();
-    history.insert_present(NetTick(0), TestDiffValue(0));
-    history.insert_present(NetTick(3), TestDiffValue(3));
+    history.insert_present(NetTick::new(0), TestDiffValue(0));
+    history.insert_present(NetTick::new(3), TestDiffValue(3));
 
     let mut receiver = HistoryDiffReceiver::<TestDiffValue>::default();
-    receiver.record_cursor(NetTick(0), Some(idx(0)));
-    receiver.record_cursor(NetTick(3), Some(idx(3)));
-    receiver.clear_before_tick(NetTick(3), true);
+    receiver.record_cursor(NetTick::new(0), Some(idx(0)));
+    receiver.record_cursor(NetTick::new(3), Some(idx(3)));
+    receiver.clear_before_tick(NetTick::new(3), true);
 
     receiver
-        .queue_diffs(NetTick(3), idx(1), vec![1, 2, 3])
+        .queue_diffs(NetTick::new(3), idx(1), vec![1, 2, 3])
         .unwrap();
 
     assert!(receiver.pending.is_empty());
     assert_eq!(receiver.take_ready_update(&history).unwrap(), None);
-    assert_eq!(receiver.tick_for_cursor(Some(idx(3))), Some(NetTick(3)));
+    assert_eq!(
+        receiver.tick_for_cursor(Some(idx(3))),
+        Some(NetTick::new(3))
+    );
 }
 
 /// A newer `S3 -> S5` message can arrive before the older `S0 -> S3`
@@ -77,45 +80,51 @@ fn a_diff_range_at_or_before_the_kept_base_is_ignored() {
 #[test]
 fn an_older_diff_range_writes_the_newer_one_it_waited_for() {
     let mut history = ConfirmedHistory::<TestDiffValue>::default();
-    history.insert_present(NetTick(0), TestDiffValue(0));
+    history.insert_present(NetTick::new(0), TestDiffValue(0));
 
     let mut receiver = HistoryDiffReceiver::<TestDiffValue>::default();
-    receiver.record_cursor(NetTick(0), Some(idx(0)));
+    receiver.record_cursor(NetTick::new(0), Some(idx(0)));
 
     receiver
-        .queue_diffs(NetTick(5), idx(4), vec![4, 5])
+        .queue_diffs(NetTick::new(5), idx(4), vec![4, 5])
         .unwrap();
     assert_eq!(receiver.take_ready_update(&history).unwrap(), None);
 
     receiver
-        .queue_diffs(NetTick(3), idx(1), vec![1, 2, 3])
+        .queue_diffs(NetTick::new(3), idx(1), vec![1, 2, 3])
         .unwrap();
     let Ticked { tick, value } = receiver.take_ready_update(&history).unwrap().unwrap();
-    assert_eq!(tick, NetTick(3));
+    assert_eq!(tick, NetTick::new(3));
     assert_eq!(value, TestDiffValue(3));
     history.insert_present(tick, value);
 
     let Ticked { tick, value } = receiver.take_ready_update(&history).unwrap().unwrap();
-    assert_eq!(tick, NetTick(5));
+    assert_eq!(tick, NetTick::new(5));
     assert_eq!(value, TestDiffValue(5));
     history.insert_present(tick, value);
 
     assert_eq!(
         history
-            .get_state_at(NetTick(3))
+            .get_state_at(NetTick::new(3))
             .and_then(HistoryState::value)
             .cloned(),
         Some(TestDiffValue(3))
     );
     assert_eq!(
         history
-            .get_state_at(NetTick(5))
+            .get_state_at(NetTick::new(5))
             .and_then(HistoryState::value)
             .cloned(),
         Some(TestDiffValue(5))
     );
-    assert_eq!(receiver.tick_for_cursor(Some(idx(3))), Some(NetTick(3)));
-    assert_eq!(receiver.tick_for_cursor(Some(idx(5))), Some(NetTick(5)));
+    assert_eq!(
+        receiver.tick_for_cursor(Some(idx(3))),
+        Some(NetTick::new(3))
+    );
+    assert_eq!(
+        receiver.tick_for_cursor(Some(idx(5))),
+        Some(NetTick::new(5))
+    );
 }
 
 /// A later message can use an older available base and overlap an earlier pending message. Once
@@ -123,26 +132,29 @@ fn an_older_diff_range_writes_the_newer_one_it_waited_for() {
 #[test]
 fn a_newer_range_that_overlaps_supersedes_an_older_pending_one() {
     let mut history = ConfirmedHistory::<TestDiffValue>::default();
-    history.insert_present(NetTick(0), TestDiffValue(0));
+    history.insert_present(NetTick::new(0), TestDiffValue(0));
 
     let mut receiver = HistoryDiffReceiver::<TestDiffValue>::default();
-    receiver.record_cursor(NetTick(0), Some(idx(0)));
+    receiver.record_cursor(NetTick::new(0), Some(idx(0)));
 
     // S3 -> S5 cannot be applied because S3 is not materialized.
     receiver
-        .queue_diffs(NetTick(5), idx(4), vec![4, 5])
+        .queue_diffs(NetTick::new(5), idx(4), vec![4, 5])
         .unwrap();
     assert_eq!(receiver.take_ready_update(&history).unwrap(), None);
 
     // S0 -> S6 overlaps the pending range but can be applied from S0.
     receiver
-        .queue_diffs(NetTick(6), idx(1), vec![1, 2, 3, 4, 5, 6])
+        .queue_diffs(NetTick::new(6), idx(1), vec![1, 2, 3, 4, 5, 6])
         .unwrap();
     let Ticked { tick, value } = receiver.take_ready_update(&history).unwrap().unwrap();
-    assert_eq!((tick, value), (NetTick(6), TestDiffValue(6)));
+    assert_eq!((tick, value), (NetTick::new(6), TestDiffValue(6)));
 
     assert!(receiver.pending.is_empty());
-    assert_eq!(receiver.tick_for_cursor(Some(idx(6))), Some(NetTick(6)));
+    assert_eq!(
+        receiver.tick_for_cursor(Some(idx(6))),
+        Some(NetTick::new(6))
+    );
 }
 
 /// Receiver cleanup must not retire bases or discard pending diff messages
@@ -152,29 +164,32 @@ fn a_newer_range_that_overlaps_supersedes_an_older_pending_one() {
 #[test]
 fn a_pending_diff_range_holds_the_cleanup_until_it_is_written() {
     let mut history = ConfirmedHistory::<TestDiffValue>::default();
-    history.insert_present(NetTick(0), TestDiffValue(0));
+    history.insert_present(NetTick::new(0), TestDiffValue(0));
 
     let mut receiver = HistoryDiffReceiver::<TestDiffValue>::default();
-    receiver.record_cursor(NetTick(0), Some(idx(0)));
+    receiver.record_cursor(NetTick::new(0), Some(idx(0)));
 
     receiver
-        .queue_diffs(NetTick(5), idx(4), vec![4, 5])
+        .queue_diffs(NetTick::new(5), idx(4), vec![4, 5])
         .unwrap();
     // The history keeps its value at tick 0, the floor the pruner passes.
-    receiver.clear_before_tick(NetTick(0), true);
+    receiver.clear_before_tick(NetTick::new(0), true);
 
     assert_eq!(receiver.pending.len(), 1);
-    assert_eq!(receiver.tick_for_cursor(Some(idx(0))), Some(NetTick(0)));
+    assert_eq!(
+        receiver.tick_for_cursor(Some(idx(0))),
+        Some(NetTick::new(0))
+    );
 
     receiver
-        .queue_diffs(NetTick(3), idx(1), vec![1, 2, 3])
+        .queue_diffs(NetTick::new(3), idx(1), vec![1, 2, 3])
         .unwrap();
     let Ticked { tick, value } = receiver.take_ready_update(&history).unwrap().unwrap();
-    assert_eq!((tick, value.clone()), (NetTick(3), TestDiffValue(3)));
+    assert_eq!((tick, value.clone()), (NetTick::new(3), TestDiffValue(3)));
     history.insert_present(tick, value);
 
     let Ticked { tick, value } = receiver.take_ready_update(&history).unwrap().unwrap();
-    assert_eq!((tick, value), (NetTick(5), TestDiffValue(5)));
+    assert_eq!((tick, value), (NetTick::new(5), TestDiffValue(5)));
 }
 
 /// A completed confirmed tick beyond a pending diff cannot receive an unchanged anchor until the
@@ -183,40 +198,43 @@ fn a_pending_diff_range_holds_the_cleanup_until_it_is_written() {
 #[test]
 fn an_older_pending_diff_holds_a_later_unchanged_anchor_until_it_is_written() {
     let mut history = ConfirmedHistory::<TestDiffValue>::default();
-    history.insert_present(NetTick(0), TestDiffValue(0));
+    history.insert_present(NetTick::new(0), TestDiffValue(0));
 
     let mut receiver = HistoryDiffReceiver::<TestDiffValue>::default();
-    receiver.record_cursor(NetTick(0), Some(idx(0)));
+    receiver.record_cursor(NetTick::new(0), Some(idx(0)));
 
     receiver
-        .queue_diffs(NetTick(5), idx(4), vec![4, 5])
+        .queue_diffs(NetTick::new(5), idx(4), vec![4, 5])
         .unwrap();
     assert_eq!(receiver.take_ready_update(&history).unwrap(), None);
     assert_eq!(
-        receiver.earliest_pending_tick_at_or_before(NetTick(6)),
-        Some(NetTick(5))
+        receiver.earliest_pending_tick_at_or_before(NetTick::new(6)),
+        Some(NetTick::new(5))
     );
     assert_eq!(
-        receiver.earliest_pending_tick_at_or_before(NetTick(4)),
+        receiver.earliest_pending_tick_at_or_before(NetTick::new(4)),
         None
     );
-    assert!(receiver.has_pending_diff_at_or_before(NetTick(5)));
-    assert!(receiver.has_pending_diff_at_or_before(NetTick(6)));
-    assert!(!receiver.has_pending_diff_at_or_before(NetTick(4)));
-    assert!(history.get_state_at(NetTick(6)).is_none());
+    assert!(receiver.has_pending_diff_at_or_before(NetTick::new(5)));
+    assert!(receiver.has_pending_diff_at_or_before(NetTick::new(6)));
+    assert!(!receiver.has_pending_diff_at_or_before(NetTick::new(4)));
+    assert!(history.get_state_at(NetTick::new(6)).is_none());
 
     receiver
-        .queue_diffs(NetTick(3), idx(1), vec![1, 2, 3])
+        .queue_diffs(NetTick::new(3), idx(1), vec![1, 2, 3])
         .unwrap();
     while let Some(Ticked { tick, value }) = receiver.take_ready_update(&history).unwrap() {
         history.insert_present(tick, value);
     }
 
-    assert!(!receiver.has_pending_diff_at_or_before(NetTick(6)));
-    assert_eq!(history.push_unchanged(NetTick(6)), Some(NetTick(5)));
+    assert!(!receiver.has_pending_diff_at_or_before(NetTick::new(6)));
+    assert_eq!(
+        history.push_unchanged(NetTick::new(6)),
+        Some(NetTick::new(5))
+    );
     assert_eq!(
         history
-            .get_state_at(NetTick(6))
+            .get_state_at(NetTick::new(6))
             .and_then(HistoryState::value)
             .cloned(),
         Some(TestDiffValue(5))
@@ -229,16 +247,16 @@ fn an_older_pending_diff_holds_a_later_unchanged_anchor_until_it_is_written() {
 #[test]
 fn an_overlapping_diff_range_is_cut_to_the_kept_base() {
     let mut history = ConfirmedHistory::<TestDiffValue>::default();
-    history.insert_present(NetTick(0), TestDiffValue(0));
-    history.insert_present(NetTick(3), TestDiffValue(3));
+    history.insert_present(NetTick::new(0), TestDiffValue(0));
+    history.insert_present(NetTick::new(3), TestDiffValue(3));
 
     let mut receiver = HistoryDiffReceiver::<TestDiffValue>::default();
-    receiver.record_cursor(NetTick(0), Some(idx(0)));
-    receiver.record_cursor(NetTick(3), Some(idx(3)));
-    receiver.clear_before_tick(NetTick(3), true);
+    receiver.record_cursor(NetTick::new(0), Some(idx(0)));
+    receiver.record_cursor(NetTick::new(3), Some(idx(3)));
+    receiver.clear_before_tick(NetTick::new(3), true);
 
     receiver
-        .queue_diffs(NetTick(5), idx(1), vec![1, 2, 3, 4, 5])
+        .queue_diffs(NetTick::new(5), idx(1), vec![1, 2, 3, 4, 5])
         .unwrap();
 
     assert_eq!(receiver.pending.len(), 1);
@@ -246,9 +264,12 @@ fn an_overlapping_diff_range_is_cut_to_the_kept_base() {
     assert_eq!(receiver.pending[0].base_cursor(), idx(3));
 
     let Ticked { tick, value } = receiver.take_ready_update(&history).unwrap().unwrap();
-    assert_eq!((tick, value), (NetTick(5), TestDiffValue(5)));
+    assert_eq!((tick, value), (NetTick::new(5), TestDiffValue(5)));
     assert!(receiver.pending.is_empty());
-    assert_eq!(receiver.tick_for_cursor(Some(idx(5))), Some(NetTick(5)));
+    assert_eq!(
+        receiver.tick_for_cursor(Some(idx(5))),
+        Some(NetTick::new(5))
+    );
 }
 
 /// Replicon's diff indexes wrap at u16::MAX. A message ending at cursor 3
@@ -256,19 +277,26 @@ fn an_overlapping_diff_range_is_cut_to_the_kept_base() {
 #[test]
 fn a_queued_diff_takes_a_wrapped_diff_index() {
     let mut history = ConfirmedHistory::<TestDiffValue>::default();
-    history.insert_present(NetTick(0), TestDiffValue(0));
+    history.insert_present(NetTick::new(0), TestDiffValue(0));
 
     let mut receiver = HistoryDiffReceiver::<TestDiffValue>::default();
-    receiver.record_cursor(NetTick(0), Some(idx(u16::MAX - 6)));
+    receiver.record_cursor(NetTick::new(0), Some(idx(u16::MAX - 6)));
 
     receiver
-        .queue_diff(NetTick(10), idx(3), vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+        .queue_diff(
+            NetTick::new(10),
+            idx(3),
+            vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        )
         .unwrap();
 
     let Ticked { tick, value } = receiver.take_ready_update(&history).unwrap().unwrap();
-    assert_eq!((tick, value), (NetTick(10), TestDiffValue(10)));
+    assert_eq!((tick, value), (NetTick::new(10), TestDiffValue(10)));
     assert!(receiver.pending.is_empty());
-    assert_eq!(receiver.tick_for_cursor(Some(idx(3))), Some(NetTick(10)));
+    assert_eq!(
+        receiver.tick_for_cursor(Some(idx(3))),
+        Some(NetTick::new(10))
+    );
 }
 
 /// Pruning promotes the newest known cursor at or before the processed tick
@@ -277,17 +305,23 @@ fn a_queued_diff_takes_a_wrapped_diff_index() {
 #[test]
 fn a_prune_makes_the_processed_tick_the_kept_base() {
     let mut receiver = HistoryDiffReceiver::<TestDiffValue>::default();
-    receiver.record_cursor(NetTick(0), Some(idx(0)));
-    receiver.record_cursor(NetTick(3), Some(idx(3)));
-    receiver.record_cursor(NetTick(5), Some(idx(5)));
+    receiver.record_cursor(NetTick::new(0), Some(idx(0)));
+    receiver.record_cursor(NetTick::new(3), Some(idx(3)));
+    receiver.record_cursor(NetTick::new(5), Some(idx(5)));
 
-    receiver.clear_before_tick(NetTick(3), true);
+    receiver.clear_before_tick(NetTick::new(3), true);
 
     assert_eq!(receiver.base_cursor, Some(idx(3)));
-    assert_eq!(receiver.base_tick, Some(NetTick(3)));
+    assert_eq!(receiver.base_tick, Some(NetTick::new(3)));
     assert_eq!(receiver.tick_for_cursor(None), None);
-    assert_eq!(receiver.tick_for_cursor(Some(idx(3))), Some(NetTick(3)));
-    assert_eq!(receiver.tick_for_cursor(Some(idx(5))), Some(NetTick(5)));
+    assert_eq!(
+        receiver.tick_for_cursor(Some(idx(3))),
+        Some(NetTick::new(3))
+    );
+    assert_eq!(
+        receiver.tick_for_cursor(Some(idx(5))),
+        Some(NetTick::new(5))
+    );
     assert!(
         receiver
             .diff_ticks
@@ -302,21 +336,24 @@ fn a_prune_makes_the_processed_tick_the_kept_base() {
 #[test]
 fn a_prune_older_than_the_kept_base_changes_nothing() {
     let mut receiver = HistoryDiffReceiver::<TestDiffValue>::default();
-    receiver.record_cursor(NetTick(128), Some(idx(0)));
-    receiver.clear_before_tick(NetTick(128), true);
+    receiver.record_cursor(NetTick::new(128), Some(idx(0)));
+    receiver.clear_before_tick(NetTick::new(128), true);
 
     assert_eq!(
         (receiver.base_cursor, receiver.base_tick),
-        (Some(idx(0)), Some(NetTick(128)))
+        (Some(idx(0)), Some(NetTick::new(128)))
     );
 
-    receiver.clear_before_tick(NetTick(126), true);
+    receiver.clear_before_tick(NetTick::new(126), true);
 
     assert_eq!(
         (receiver.base_cursor, receiver.base_tick),
-        (Some(idx(0)), Some(NetTick(128)))
+        (Some(idx(0)), Some(NetTick::new(128)))
     );
-    assert_eq!(receiver.tick_for_cursor(Some(idx(0))), Some(NetTick(128)));
+    assert_eq!(
+        receiver.tick_for_cursor(Some(idx(0))),
+        Some(NetTick::new(128))
+    );
 }
 
 /// A pending range that falls behind the kept history can never land in it: the pruner drops
@@ -324,21 +361,29 @@ fn a_prune_older_than_the_kept_base_changes_nothing() {
 #[test]
 fn a_pending_range_behind_the_floor_is_dropped() {
     let mut receiver = HistoryDiffReceiver::<TestDiffValue>::default();
-    receiver.record_cursor(NetTick(0), Some(idx(0)));
-    receiver.record_cursor(NetTick(2), Some(idx(1)));
+    receiver.record_cursor(NetTick::new(0), Some(idx(0)));
+    receiver.record_cursor(NetTick::new(2), Some(idx(1)));
     receiver
-        .queue_diffs(NetTick(5), idx(4), vec![4, 5])
+        .queue_diffs(NetTick::new(5), idx(4), vec![4, 5])
         .unwrap();
-    receiver.queue_diffs(NetTick(9), idx(8), vec![8]).unwrap();
+    receiver
+        .queue_diffs(NetTick::new(9), idx(8), vec![8])
+        .unwrap();
 
-    receiver.clear_before_tick(NetTick(6), true);
+    receiver.clear_before_tick(NetTick::new(6), true);
     assert_eq!(receiver.pending.len(), 1);
-    assert_eq!(receiver.pending[0].tick, NetTick(9));
-    assert_eq!(receiver.tick_for_cursor(Some(idx(0))), Some(NetTick(0)));
+    assert_eq!(receiver.pending[0].tick, NetTick::new(9));
+    assert_eq!(
+        receiver.tick_for_cursor(Some(idx(0))),
+        Some(NetTick::new(0))
+    );
 
-    receiver.clear_before_tick(NetTick(10), true);
+    receiver.clear_before_tick(NetTick::new(10), true);
     assert!(!receiver.has_pending_diffs());
-    assert_eq!(receiver.tick_for_cursor(Some(idx(1))), Some(NetTick(10)));
+    assert_eq!(
+        receiver.tick_for_cursor(Some(idx(1))),
+        Some(NetTick::new(10))
+    );
 }
 
 /// A message with more diffs than a cursor range spans is refused with its count.
@@ -347,7 +392,7 @@ fn a_message_of_too_many_diffs_is_refused() {
     let mut receiver = HistoryDiffReceiver::<TestDiffValue>::default();
     let diffs = vec![0; usize::from(u16::MAX) + 2];
     assert!(matches!(
-        receiver.queue_diffs(NetTick(1), idx(0), diffs),
+        receiver.queue_diffs(NetTick::new(1), idx(0), diffs),
         Err(HistoryDiffError::TooManyDiffs { diff_count: 65_537 })
     ));
 }
@@ -367,14 +412,17 @@ fn a_seed_bases_the_receiver_on_the_last_applied_diff() {
         .set_last_applied(idx(3));
     storage.insert(unapplied, DiffBuffer::<TestDiffValue>::default());
 
-    HistoryDiffReceiver::<TestDiffValue>::seed(&mut storage, entity, NetTick(7));
-    HistoryDiffReceiver::<TestDiffValue>::seed(&mut storage, unapplied, NetTick(7));
-    HistoryDiffReceiver::<TestDiffValue>::seed(&mut storage, entity, NetTick(9));
+    HistoryDiffReceiver::<TestDiffValue>::seed(&mut storage, entity, NetTick::new(7));
+    HistoryDiffReceiver::<TestDiffValue>::seed(&mut storage, unapplied, NetTick::new(7));
+    HistoryDiffReceiver::<TestDiffValue>::seed(&mut storage, entity, NetTick::new(9));
 
     let receiver = storage
         .get::<HistoryDiffReceiver<TestDiffValue>>(entity)
         .unwrap();
-    assert_eq!(receiver.tick_for_cursor(Some(idx(3))), Some(NetTick(7)));
+    assert_eq!(
+        receiver.tick_for_cursor(Some(idx(3))),
+        Some(NetTick::new(7))
+    );
     assert!(
         storage
             .get::<HistoryDiffReceiver<TestDiffValue>>(unapplied)
@@ -382,13 +430,15 @@ fn a_seed_bases_the_receiver_on_the_last_applied_diff() {
     );
 
     let mut history = ConfirmedHistory::<TestDiffValue>::default();
-    history.insert_present(NetTick(7), TestDiffValue(3));
+    history.insert_present(NetTick::new(7), TestDiffValue(3));
     let mut receiver = storage
         .remove::<HistoryDiffReceiver<TestDiffValue>>(entity)
         .unwrap();
-    receiver.queue_diffs(NetTick(8), idx(4), vec![4]).unwrap();
+    receiver
+        .queue_diffs(NetTick::new(8), idx(4), vec![4])
+        .unwrap();
     assert_eq!(
         receiver.take_ready_update(&history).unwrap(),
-        Some(Ticked::new(NetTick(8), TestDiffValue(4)))
+        Some(Ticked::new(NetTick::new(8), TestDiffValue(4)))
     );
 }

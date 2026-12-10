@@ -70,6 +70,8 @@ fn a_terrain_reads_back_what_it_writes_and_each_flaw_is_refused() {
     assert!(file.quads().fits(3, 2));
     assert!(!file.quads().fits(3, 3));
     assert!(!file.quads().fits(2, 2));
+    assert!(!file.quads().fits(0, 5));
+    assert!(!file.quads().fits(5, 0));
     let refused = |change: fn(&mut TerrainFileFields)| {
         let mut fields = fields();
         change(&mut fields);

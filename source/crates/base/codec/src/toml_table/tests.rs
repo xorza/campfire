@@ -28,11 +28,15 @@ fn a_table_gives_its_keys_out_and_reads_the_rest_as_a_type() {
     let mut table: TomlTable = Toml::parse("cell = 10\nstep = 5\nname = \"grid\"").unwrap();
     assert!(table.holds("step") && !table.holds("none"));
     assert_eq!(table.keys().collect::<Vec<_>>(), ["cell", "name", "step"]);
-    assert_eq!(table.take::<String>("name").unwrap().unwrap(), "grid");
-    assert!(table.take::<String>("name").is_none());
+    assert_eq!(
+        table.take::<String>("name").unwrap(),
+        Some("grid".to_owned())
+    );
+    // An absent key is no error and no value; a present one of another type is its error.
+    assert_eq!(table.take::<String>("name").unwrap(), None);
     assert!(table.clone().take_value("step").is_some());
     assert!(table.take_value("name").is_none());
-    assert!(table.take::<String>("cell").unwrap().is_err());
+    assert!(table.take::<String>("cell").is_err());
     // `cell` went with its failed read; `step` and the absent `none` split off.
     let kept: Vec<_> = table.clone().into_entries().collect();
     assert_eq!(kept.len(), 1);

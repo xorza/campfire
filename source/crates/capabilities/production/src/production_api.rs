@@ -150,8 +150,8 @@ impl ProductionApi {
         let supply = ProductionColumn::supply(view, player)
             .ok_or_else(|| ProductionRefusal::NoSupply.fail())?;
         let count = match count {
-            SupplyCount::Used => supply.used,
-            SupplyCount::Cap => supply.cap,
+            SupplyCount::Used => supply.used(),
+            SupplyCount::Cap => supply.cap(),
         };
         Ok(i64::try_from(count).expect("a supply count fits an integer"))
     }

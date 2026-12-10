@@ -2,7 +2,7 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::world::{DeferredWorld, World};
-use campfire_actions::{ActionBook, LaunchId, ShotDamage};
+use campfire_actions::{ActionBook, EffectListBook, LaunchId, ShotDamage};
 use campfire_declarations::ById;
 use campfire_math::{Num, Vec3};
 use campfire_names::MatchNames;
@@ -235,8 +235,8 @@ impl SimComponent for Projectile {
     type Host = DeliveryEntity;
 
     // A projectile of a type with no flight or another flight, of an action the book lacks or at
-    // a rank past its ranks, or of a damage kind the mode lacks, has no rules for its flight or
-    // its hit; its action's start lies within the world's bound, as every place does.
+    // a rank past its ranks, of a launch past the book's, or of a damage kind the mode lacks, has
+    // no rules for its flight or its hit; its action's start lies within the world's bound, as every place does.
     fn check(&self, world: &World, entity: Entity) -> bool {
         let specs = world.resource::<ById<UnitType, ProjectileSpec>>();
         let flies = world
@@ -262,8 +262,16 @@ impl SimComponent for Projectile {
                 action,
                 rank,
                 start,
+                launch,
                 ..
-            } => book.is_ranked(action, rank) && start.is_none_or(ActionStart::check),
+            } => {
+                let launched = launch.is_none_or(|launch| {
+                    world
+                        .get_resource::<EffectListBook>()
+                        .is_some_and(|lists| lists.has_launch(launch))
+                });
+                book.is_ranked(action, rank) && launched && start.is_none_or(ActionStart::check)
+            }
         };
         flies && origin && carries
     }

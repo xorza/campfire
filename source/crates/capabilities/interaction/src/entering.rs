@@ -9,6 +9,7 @@ use campfire_units::{Dead, Destination, FlightGoal, Life, Owner, UnitsWorld};
 use campfire_values::{Share, TagSet, Team, UnitTags, UnitType};
 
 use crate::Interaction;
+use crate::boarding::Boarding;
 use crate::containers::{ContainerFrame, Containers};
 use crate::enter_spec::EnterSpec;
 use crate::interaction_effect::InteractionEffect;
@@ -50,10 +51,10 @@ impl Riders {
             let id = *world
                 .get::<StableId>(rider)
                 .expect("a rider has a stable id");
-            let mut riders = world
-                .get_mut::<Self>(container)
-                .expect("a container holds its riders");
-            riders.wait(id);
+            let mut boarding = world
+                .get_mut::<Boarding>(container)
+                .expect("a container holds who comes to it");
+            boarding.wait(id);
             return false;
         }
         let rider_unit = world.entity(rider);
@@ -112,7 +113,7 @@ impl Riders {
         .give(&mut unit);
         if takes_side {
             let owner = owner.expect("a free building takes a player's side");
-            world.entity_mut(container).insert((owner, team));
+            world.change_side(container, Some(owner), team);
         }
         Containers::holding(world, container, true);
         true
@@ -167,7 +168,7 @@ impl Riders {
             .map(|owner| owner.player_slot());
         let side = spec.sides(held_by, owner);
         let room = spec.counts.room_of(size.get());
-        let fits = u64::from(riders.room()) + u64::from(room) <= u64::from(spec.capacity);
+        let fits = riders.room() + u64::from(room) <= u64::from(spec.capacity);
         (!full && spec.admits(relation, tags) && side && fits).then_some(room)
     }
 

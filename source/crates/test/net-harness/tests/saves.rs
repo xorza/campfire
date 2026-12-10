@@ -4,34 +4,37 @@
 //! it, and the published log's segments verify. A save due as the server stopped begins as its
 //! restore reaches the boundary.
 
-use std::iter;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
 use bevy_ecs::entity::Entity;
 use bevy_time::{Time, Virtual};
-use campfire_common::{PlayerSlot, Tick};
+use campfire_common::{AfterLeave, PlayerSlot, Tick};
 use campfire_host::{
     InputsDiscarded, JoinState, JournalCommand, JournalRefusal, JournalRefused, JournalWatch,
-    PaceSpeed, ServerDir, SessionDir,
+    PaceSpeed, ServerDir, SessionDir, SessionTimes,
 };
-use campfire_mode::{SaveBy, SavesData};
+use campfire_math::Vec3;
+use campfire_mode::{PlayersData, SaveBy, SavesData};
 use campfire_net::internals::SimServerWorldInternals;
-use campfire_net::{PendingJournalCommands, SimServerWorld};
+use campfire_net::{LinkLossCause, LinkLost, PendingJournalCommands};
 use campfire_net_connection::Connected;
 use campfire_net_emulator::LinkModel;
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
+use campfire_net_harness::{InProcessMatch, InProcessSetup};
+use campfire_net_stepper::AppId;
 use campfire_net_timeline::TimelineRate;
-use campfire_protocol::{JournalFrames, SeedChain, SessionLog};
+use campfire_protocol::internals::JournalRecords;
+use campfire_protocol::{SeedChain, SegmentCount, SessionLog};
 use campfire_runner::{Replay, SessionWorld};
 use campfire_sim::{MatchRate, SimWorld};
 use campfire_store::InputFile;
 use campfire_store::internals::TestDir;
+use campfire_units::Destination;
 
-use crate::session_log;
+use crate::{destination, session_log};
 
 /// A chain of room for three checkpoints.
-const SEED_CHAIN: SeedChain = SeedChain::new([9; 32], NonZeroU32::new(4).unwrap());
+const SEED_CHAIN: SeedChain = SeedChain::new([9; 32], SegmentCount::new(4).unwrap());
 
 /// The scenario's match, its mode's `[saves] by` `save_by`, its server keeping its data in
 /// `scratch`, after 30 steps.
@@ -81,11 +84,9 @@ fn loads(test_dir: &TestDir, local: &InProcessMatch) -> usize {
         .join(id)
         .join("journal");
     let bytes = test_dir.read(&journal);
-    let mut frames = JournalFrames::new(&bytes).unwrap();
     // A load's record is the journal's kind 7.
-    iter::from_fn(|| frames.next())
-        .filter(|record| record[0] == 7)
-        .count()
+    let journal = JournalRecords::read(&bytes).unwrap();
+    journal.records().filter(|record| record[0] == 7).count()
 }
 
 /// Whether the server's link to each client is still the one of `links`, and connected.
@@ -118,6 +119,86 @@ fn a_players_save_is_refused_when_the_mode_alone_saves() {
             refusal: JournalRefusal::ByMode,
         }]
     );
+}
+
+#[test]
+fn a_load_plays_a_leavers_takeover_script_on_from_its_leave() {
+    // Client 1 leaves after a second of grace, and its slot becomes a bot's, which plays the
+    // takeover script from the tick its leave applies in: a walk to (−3, 2) 2 ticks after, and
+    // one to (5, 5) 90 ticks after. A save after the first walk, and a load of it 20 ticks on:
+    // the driver planned again holds the script still, and plays it on from the leave the log
+    // holds, so the second walk comes at its tick, after the save's.
+    let test_dir = TestDir::new();
+    let saves = SavesData {
+        by: SaveBy::Player,
+        autosave_ms: None,
+    };
+    let setup = InProcessSetup::duo(LinkModel::perfect(), SEED_CHAIN)
+        .into_builder()
+        .saves(saves)
+        .rules(PlayersData {
+            late_join: false,
+            bot_takeover: false,
+            leaver: AfterLeave::Bot,
+            ..PlayersData::DEFAULT
+        })
+        .times(SessionTimes::new(1, 1))
+        .takeover(Some(
+            "[[order]]\ntick = 2\ndirective.orders.move.to = [-3, 2]\n[[order]]\ntick = 90\n\
+             directive.orders.move.to = [5, 5]\n",
+        ))
+        .build();
+    let mut local = InProcessMatch::new(setup);
+    local.keep_data(test_dir.path("data"));
+    local.start_match();
+    let world = local.server().world();
+    let player_slot = world.link_player_slot(local.link(1)).unwrap();
+    local.cut_link(1);
+    for _ in 0..40 {
+        if !session_log(&local).changes().is_empty() {
+            break;
+        }
+        local.step();
+    }
+    let [left] = <[_; 1]>::try_from(session_log(&local).changes()).unwrap();
+    let left = left.tick.get();
+    let walks = |x: i32, z: i32| Destination::to(Some(Vec3::from((x, 0, z))));
+    let step_to = |local: &mut InProcessMatch, tick: u64| {
+        while session_log(local).next_tick().get() < tick {
+            local.step();
+        }
+    };
+    step_to(&mut local, left + 6);
+    assert_eq!(destination(&local, player_slot), walks(-3, 2));
+
+    command(&mut local, JournalCommand::Save);
+    for _ in 0..10 {
+        local.step();
+    }
+    local.server_mut().world_mut().settle_checkpoint();
+    let save = session_log(&local).checkpoints().next().unwrap().tick;
+    assert!(save.get() < left + 90, "{save:?} {left}");
+    for _ in 0..20 {
+        local.step();
+    }
+    command(&mut local, JournalCommand::LoadLatest);
+    for _ in 0..10 {
+        local.step();
+        if session_log(&local).next_tick() == save {
+            break;
+        }
+    }
+    assert_eq!(session_log(&local).next_tick(), save);
+    // It stands where its first walk ended until the script's second order.
+    step_to(&mut local, left + 90);
+    assert_eq!(destination(&local, player_slot), Destination::default());
+    step_to(&mut local, left + 94);
+    assert_eq!(destination(&local, player_slot), walks(5, 5));
+    // The client whose link was cut found it lost, once its retries ended.
+    let lost = LinkLost {
+        cause: LinkLossCause::RetriesEnded,
+    };
+    assert_eq!(local.log_check().take::<LinkLost>(), [lost]);
 }
 
 #[test]
@@ -176,12 +257,12 @@ fn a_quick_load_goes_back_to_the_save_and_every_client_plays_on_from_it() {
     for _ in 0..300 {
         local.step();
         assert!(linked(&local, links));
-        if playing_on(&local) && local.next_tick(End::Server) > save.tick.get() + 30 {
+        if playing_on(&local) && local.next_tick(AppId::Server) > save.tick.get() + 30 {
             break;
         }
     }
     assert!(playing_on(&local));
-    assert!(local.next_tick(End::Server) > save.tick.get() + 30);
+    assert!(local.next_tick(AppId::Server) > save.tick.get() + 30);
     // Each player's order after the save never applies.
     let mut discarded = local.log_check().take::<InputsDiscarded>();
     discarded.sort_by_key(|event| event.player_slot);
@@ -238,14 +319,13 @@ fn a_save_due_as_the_server_stopped_begins_as_its_restore_reaches_the_boundary()
     let session = test_dir.path("data").join("sessions").join(id.to_string());
     let journal = session.join("journal");
     let bytes = test_dir.read(&journal);
-    let mut frames = JournalFrames::new(&bytes).unwrap();
-    let begun = loop {
-        let start = frames.whole();
-        let record = frames.next().expect("the journal holds the save's begin");
-        if record[0] == 6 {
-            break start;
-        }
-    };
+    let framed = JournalRecords::read(&bytes).unwrap();
+    let mut begins = framed.frames().filter(|framed| framed.record[0] == 6);
+    let begun = begins
+        .next()
+        .expect("the journal holds the save's begin")
+        .frame
+        .start;
     test_dir.write(&journal, &bytes[..begun]);
     let snapshot = session.join("snapshots").join(save.snapshot.to_string());
     test_dir.remove(&snapshot);
@@ -253,7 +333,7 @@ fn a_save_due_as_the_server_stopped_begins_as_its_restore_reaches_the_boundary()
     // The restore replays to tick 30 and begins the save there: the same record, its snapshot
     // written again.
     local.restart_server();
-    assert_eq!(local.next_tick(End::Server), 30);
+    assert_eq!(local.next_tick(AppId::Server), 30);
     local.server_mut().world_mut().settle_checkpoint();
     assert_eq!(session_log(&local).checkpoint_at(save.tick), Some(&save));
     assert!(test_dir.exists(&snapshot));

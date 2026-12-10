@@ -1,16 +1,29 @@
+use std::collections::BTreeSet;
+
+use proc_macro2::Ident;
 use syn::visit::Visit;
 use syn::{ItemExternCrate, ItemMacro, ItemUse, UseTree, Visibility};
 
 use crate::manifests::COMMON_DERIVE;
 use crate::parsed_code::ParsedCode;
+use crate::source_file::SourceFile;
 use crate::workspace::Workspace;
 
-/// A `pub use` of any visibility, or a `pub extern crate`, of a file: its line, and the first
-/// segment of each path it names, with whether that path is that one name alone.
+/// A `pub use` of any visibility, or a `pub extern crate`, of a file: its line, and each path it
+/// names.
 #[derive(Debug)]
 struct PubUse {
     line: usize,
-    roots: Vec<(String, bool)>,
+    paths: Vec<UsedPath>,
+}
+
+/// A path a `pub use` names: its first segment, whether it is that one name alone, and the name
+/// it gives its item where it stands, none for a glob's and a `self`'s.
+#[derive(Debug)]
+struct UsedPath {
+    root: String,
+    alone: bool,
+    leaf: Option<String>,
 }
 
 /// The `pub use`s and `pub extern crate`s of `text`, at any depth of its modules, and the names
@@ -21,23 +34,38 @@ fn pub_uses(text: &ParsedCode<'_>) -> (Vec<PubUse>, Vec<String>) {
         uses: Vec<PubUse>,
         macros: Vec<String>,
     }
-    fn roots(tree: &UseTree, found: &mut Vec<(String, bool)>) {
+    /// Takes each path of `tree`, which stands under `root`, the first segment of its path, or
+    /// starts one.
+    fn paths(tree: &UseTree, root: Option<&Ident>, found: &mut Vec<UsedPath>) {
+        let mut take = |name: &Ident, given: Option<&Ident>| {
+            found.push(UsedPath {
+                root: root.unwrap_or(name).to_string(),
+                alone: root.is_none(),
+                leaf: given
+                    .filter(|given| *given != "self")
+                    .map(ToString::to_string),
+            });
+        };
         match tree {
-            UseTree::Path(path) => found.push((path.ident.to_string(), false)),
-            UseTree::Name(name) => found.push((name.ident.to_string(), true)),
-            UseTree::Rename(rename) => found.push((rename.ident.to_string(), true)),
-            UseTree::Group(group) => group.items.iter().for_each(|tree| roots(tree, found)),
-            UseTree::Glob(_) => {}
+            UseTree::Path(path) => paths(&path.tree, Some(root.unwrap_or(&path.ident)), found),
+            UseTree::Name(name) => take(&name.ident, Some(&name.ident)),
+            UseTree::Rename(rename) => take(&rename.ident, Some(&rename.rename)),
+            UseTree::Group(group) => (group.items.iter()).for_each(|tree| paths(tree, root, found)),
+            UseTree::Glob(_) => {
+                if let Some(root) = root {
+                    take(root, None);
+                }
+            }
         }
     }
     impl<'ast> Visit<'ast> for Uses {
         fn visit_item_use(&mut self, item: &'ast ItemUse) {
             if !matches!(item.vis, Visibility::Inherited) {
                 let mut found = Vec::new();
-                roots(&item.tree, &mut found);
+                paths(&item.tree, None, &mut found);
                 self.uses.push(PubUse {
                     line: item.use_token.span.start().line,
-                    roots: found,
+                    paths: found,
                 });
             }
         }
@@ -46,7 +74,11 @@ fn pub_uses(text: &ParsedCode<'_>) -> (Vec<PubUse>, Vec<String>) {
             if !matches!(item.vis, Visibility::Inherited) {
                 self.uses.push(PubUse {
                     line: item.extern_token.span.start().line,
-                    roots: vec![(item.ident.to_string(), false)],
+                    paths: vec![UsedPath {
+                        root: item.ident.to_string(),
+                        alone: false,
+                        leaf: None,
+                    }],
                 });
             }
         }
@@ -80,8 +112,9 @@ pub(crate) fn foreign_re_exports(text: &ParsedCode<'_>) -> Vec<usize> {
     let mut lines: Vec<usize> = uses
         .iter()
         .filter(|used| {
-            used.roots.iter().any(|(root, alone)| {
-                !OWN_ROOTS.contains(&root.as_str()) && (!*alone || !macros.contains(root))
+            used.paths.iter().any(|path| {
+                !OWN_ROOTS.contains(&path.root.as_str())
+                    && (!path.alone || !macros.contains(&path.root))
             })
         })
         .map(|used| used.line)
@@ -122,7 +155,7 @@ pub(crate) fn inner_re_exports(path: &str, text: &ParsedCode<'_>) -> Vec<usize> 
     }
     let (uses, _) = pub_uses(text);
     uses.iter()
-        .filter(|used| (used.roots.iter()).any(|(root, _)| OWN_ROOTS.contains(&root.as_str())))
+        .filter(|used| (used.paths.iter()).any(|path| OWN_ROOTS.contains(&path.root.as_str())))
         .map(|used| used.line)
         .collect()
 }
@@ -137,6 +170,124 @@ pub(crate) fn no_module_re_exports_its_own_crates_item(workspace: &Workspace) {
         })
         .collect();
     assert_eq!(found, Vec::<String>::new());
+}
+
+/// The names `text`, a crate's root, re-exports from the modules of its crate: what each
+/// `pub use crate::…` of any visibility gives its item at the root; none of another file.
+pub(crate) fn root_re_exports(path: &str, text: &ParsedCode<'_>) -> BTreeSet<String> {
+    if !(path.ends_with("/lib.rs") || path.ends_with("/main.rs")) {
+        return BTreeSet::new();
+    }
+    let (uses, _) = pub_uses(text);
+    (uses.into_iter())
+        .flat_map(|used| used.paths)
+        .filter(|path| path.root == "crate" && !path.alone)
+        .filter_map(|path| path.leaf)
+        .collect()
+}
+
+/// What starts each path of `production`, a file's production code, at its crate's root: the
+/// segment after `crate::`. A macro's `$crate::` is none, as the crate that calls the macro reads
+/// it, which sees the root's names alone.
+pub(crate) fn crate_firsts(production: &ParsedCode<'_>) -> BTreeSet<String> {
+    (production.paths().iter())
+        .filter_map(|path| path.text.strip_prefix("crate::"))
+        .map(|rest| rest.split("::").next().unwrap_or(rest).to_owned())
+        .collect()
+}
+
+/// Each file of `sources` under `src`, a crate's sources, whose production code names an item by
+/// the re-export of the root, `src/lib.rs` or else `src/main.rs`, and not by its module, with the
+/// names: `crate::Item`
+/// for the `crate::module::Item` the root publishes. One canonical path holds each item, and the
+/// cycle rule reads a module's edges from the modules its paths name (02-engine-core.md,
+/// Structural rules), so a path through the root hides an edge. A root, the library's or a
+/// binary's, names its own, and a name that is a module of the root's too is read as the module.
+fn named_by_re_export(src: &str, sources: &[SourceFile]) -> Vec<String> {
+    let root = |name: &str| {
+        let path = format!("{src}/{name}");
+        sources.iter().find(|file| file.path == path)
+    };
+    let Some(root) = root("lib.rs").or_else(|| root("main.rs")) else {
+        return Vec::new();
+    };
+    let re_exports = &root.findings().root_re_exports;
+    let prefix = format!("{src}/");
+    let inner: Vec<(&SourceFile, &str)> = sources
+        .iter()
+        .filter_map(|file| Some((file, file.path.strip_prefix(&prefix)?)))
+        .filter(|(_, rest)| !["lib.rs", "main.rs"].contains(rest) && !rest.starts_with("bin/"))
+        .collect();
+    let modules: BTreeSet<&str> = (inner.iter())
+        .map(|(_, rest)| {
+            rest.split('/')
+                .next()
+                .unwrap_or(rest)
+                .trim_end_matches(".rs")
+        })
+        .collect();
+    let mut found = Vec::new();
+    for (file, _) in &inner {
+        let named: Vec<&str> = (file.findings().crate_firsts.iter())
+            .map(String::as_str)
+            .filter(|first| re_exports.contains(*first) && !modules.contains(first))
+            .collect();
+        if !named.is_empty() {
+            found.push(format!("{}: {}", file.path, named.join(", ")));
+        }
+    }
+    found
+}
+
+pub(crate) fn no_module_names_a_sibling_by_the_roots_re_export(workspace: &Workspace) {
+    let sources = workspace.sources();
+    let found: Vec<String> = (workspace.crates().iter())
+        .flat_map(|krate| named_by_re_export(&format!("{}/src", krate.path), sources))
+        .collect();
+    assert_eq!(found, Vec::<String>::new());
+}
+
+#[test]
+fn a_path_through_the_roots_re_export_is_found() {
+    // The root re-exports `A`, `B` as `C`, all of `d`, and `d`'s `d`; `b.rs` names `A` and `C` by
+    // the root, `c.rs` each by its module, `B` and `E`, which the root gives no name, `d`, a
+    // module's name, and `A` in a test alone; the roots name their own, and `y`'s file another
+    // crate's root's.
+    let sources = [
+        (
+            "crates/x/src/lib.rs",
+            "mod a;\nmod b;\nmod c;\nmod d;\npub use crate::a::{A, B as C};\npub use crate::d::*;\npub(crate) use crate::d::d;\nfn f() -> crate::A {}\n",
+        ),
+        ("crates/x/src/main.rs", "fn main() { crate::A; }\n"),
+        ("crates/x/src/bin/t.rs", "fn main() { crate::C; }\n"),
+        (
+            "crates/x/src/b.rs",
+            "use crate::{A, C};\nfn f(a: crate::A) {}\n",
+        ),
+        (
+            "crates/x/src/c.rs",
+            "use crate::a::{A, B};\nuse crate::d::E;\nfn f() { crate::B; crate::E; }\n#[cfg(test)]\nfn t() { crate::A; }\n",
+        ),
+        ("crates/x/src/d/mod.rs", "pub fn d() {}\n"),
+        ("crates/y/src/lib.rs", "mod a;\n"),
+        ("crates/y/src/a.rs", "use crate::A;\n"),
+        ("crates/z/src/main.rs", "mod a;\nmod b;\npub(crate) use crate::a::A;\n"),
+        ("crates/z/src/b.rs", "use crate::A;\n"),
+    ]
+    .map(|(path, text)| SourceFile::new(path, text));
+    assert_eq!(
+        named_by_re_export("crates/x/src", &sources),
+        ["crates/x/src/b.rs: A, C"]
+    );
+    assert_eq!(
+        named_by_re_export("crates/y/src", &sources),
+        Vec::<String>::new()
+    );
+    // A binary's root is its `main.rs`.
+    assert_eq!(
+        named_by_re_export("crates/z/src", &sources),
+        ["crates/z/src/b.rs: A"]
+    );
 }
 
 #[test]

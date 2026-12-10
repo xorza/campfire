@@ -65,7 +65,7 @@ fn step_predicted_mover(mut units: Query<'_, '_, &mut CompPredictionOnly, With<P
 /// units and one mover, settled.
 fn army(mode: RollbackMode) -> Stepper<PredictionStack> {
     let mut stepper = Stepper::new(
-        PredictionStack,
+        PredictionStack::default(),
         StepperSetup::with_clients(ClientKind::Plain, 1),
     );
     stepper

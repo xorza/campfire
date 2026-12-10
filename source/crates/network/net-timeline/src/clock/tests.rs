@@ -30,10 +30,7 @@ fn frame_clock_follows_the_driven_time() {
     app.update();
     app.update();
     let clock = app.world().resource::<Clock>();
-    assert_eq!(
-        clock.now(),
-        Instant::from_elapsed(Duration::from_millis(32))
-    );
+    assert_eq!(clock.now(), Instant::from_millis(32));
     assert_eq!(clock.frame(), clock.now());
     assert_eq!(clock.delta(), Duration::from_millis(16));
 }
@@ -50,7 +47,7 @@ fn auto_follows_a_driven_time_and_reads_the_os_otherwise() {
     driven.update();
     assert_eq!(
         driven.world().resource::<Clock>().now(),
-        Instant::from_elapsed(Duration::from_millis(32))
+        Instant::from_millis(32)
     );
     // A driven clock has no OS origin for a thread to read by.
     assert_eq!(driven.world().resource::<Clock>().os_origin(), None);

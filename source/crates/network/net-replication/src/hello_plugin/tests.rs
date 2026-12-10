@@ -4,7 +4,7 @@ use campfire_net_stepper::Stepper;
 use campfire_net_stepper::{Init, StepperSetup};
 
 use super::*;
-use crate::fixtures::replication_stack::ReplicationStack;
+use crate::fixtures::replication_layer::ReplicationStack;
 
 #[derive(Debug, Resource, Default)]
 struct Received(usize);
@@ -20,8 +20,8 @@ fn a_hello_maps_on_the_link_it_arrived_on() {
     let mut world = World::new();
     world.add_observer(HelloPlugin::receive_sender_hello);
     let peer = PeerId::Entity(1);
-    let dying = world.spawn((LinkMessages::default(), RemoteId(peer))).id();
-    let new = world.spawn((LinkMessages::default(), RemoteId(peer))).id();
+    let dying = world.spawn((LinkEntities::default(), RemoteId(peer))).id();
+    let new = world.spawn((LinkEntities::default(), RemoteId(peer))).id();
     let remote = Entity::from_raw_u32(7).unwrap();
 
     world.trigger(RemoteEvent {
@@ -33,15 +33,7 @@ fn a_hello_maps_on_the_link_it_arrived_on() {
         link: new,
     });
 
-    let local = |link| {
-        world
-            .get::<LinkMessages>(link)
-            .unwrap()
-            .entity_mapper
-            .remote_to_local()
-            .get(&remote)
-            .copied()
-    };
+    let local = |link| world.get::<LinkEntities>(link).unwrap().local_of(remote);
     assert_eq!(local(new), Some(new));
     assert_eq!(local(dying), None);
 }
@@ -51,7 +43,7 @@ fn a_hello_maps_on_the_link_it_arrived_on() {
 fn a_replicating_link_sends_its_hello_once() {
     let mut setup = StepperSetup::single();
     setup.init = Init::Deferred;
-    let mut stepper = Stepper::new(ReplicationStack, setup);
+    let mut stepper = Stepper::new(ReplicationStack::default(), setup);
     stepper.client_app_mut(0).init_resource::<Received>();
     stepper.client_app_mut(0).add_observer(count);
     stepper.init();

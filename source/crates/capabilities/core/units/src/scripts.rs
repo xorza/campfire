@@ -12,8 +12,8 @@ use campfire_script::{
 };
 use campfire_sim::{Capability, MatchRate, SimTick};
 
+use crate::script::view_reader::ViewReader;
 use crate::units::UnitsSystems;
-use crate::view_reader::ViewReader;
 
 /// The scripts' steps of each tick, within the core's first and last.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash, EnumAll)]
@@ -65,9 +65,7 @@ impl Module for Scripts {
         });
         d.non_send::<ScriptHost>(|world, role| {
             let setup = role.budgets()?;
-            let mut host = ScriptHost::new(setup.limits.per_call);
-            world.non_send::<Ctx>().tag(&mut host);
-            Some(host)
+            Some(world.non_send::<Ctx>().host(setup.limits.per_call()))
         });
         d.report::<ScriptBudgets>();
         d.report::<ScriptPrints>();

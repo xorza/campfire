@@ -1,19 +1,19 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
-use std::sync::Arc;
 
 use campfire_capabilities::{Match, Release};
 use campfire_common::Ticks;
 use campfire_math::Num;
 use campfire_names::{Filter, UnknownName};
+use campfire_script::StateSchema;
 use campfire_stats::*;
 use campfire_units::{StatId, UnitTypes};
 use campfire_values::{
     FilterData, ModifierId, NameId, Named, Names, Number, Param, Ranked, Scalar, Stat,
 };
 
+use crate::name;
 use crate::param;
-use crate::stats::name;
 
 #[test]
 fn a_spec_resolves_every_name_of_its_modifier_at_load() {
@@ -107,7 +107,7 @@ fn a_spec_resolves_every_name_of_its_modifier_at_load() {
             modifier: ModifierId::new(7),
         }),
         affects: Some(filter("allies:!rooted")),
-        state: Arc::default(),
+        state: StateSchema::default(),
     };
     assert_eq!(spec, Ok(expected));
     assert_eq!(appliers.texts().collect::<Vec<_>>(), ["stun_ms"]);

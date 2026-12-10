@@ -20,6 +20,7 @@ use crate::flaws::{Flaw, fails_each};
 use crate::moba::{edited, load};
 use crate::module_rules::{entry, rule, rule_at, rule_of, unit_type};
 
+use crate::moba;
 /// A flaw, the package it is in, and the problem it fails the load with.
 use crate::mode_package::{
     CINDER, CREEP_AI, GALE, HUSK, HUSK_MANIFEST, HUSK_TEXT, MANIFEST, MAP, MODE, MODE_DATA,
@@ -218,7 +219,10 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
     // `withering_touch`, and Lash Out `lash_out_guard`.
     Flaw::of(
         HUSK,
-        Edit::Set("actions.lash_out.passive_modifier", r#""withering_touch""#),
+        Edit::Set(
+            "actions.lash_out.passive",
+            r#"{ modifier = "withering_touch" }"#,
+        ),
         "hero-husk",
         |problem| {
             shared_passive(
@@ -231,7 +235,10 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
     ),
     Flaw::of(
         HUSK,
-        Edit::Set("actions.dread.passive_modifier", r#""lash_out_guard""#),
+        Edit::Set(
+            "actions.dread.passive",
+            r#"{ modifier = "lash_out_guard" }"#,
+        ),
         "hero-husk",
         |problem| shared_passive(problem, "lash_out_guard", action_place("dread"), "lash_out"),
     ),
@@ -242,8 +249,8 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
         also: &[(
             MODE_DATA,
             Edit::Set(
-                "actions.tower_attack.passive_modifier",
-                r#""warden_blessing""#,
+                "actions.tower_attack.passive",
+                r#"{ modifier = "warden_blessing" }"#,
             ),
         )],
         package: MODE,
@@ -258,10 +265,10 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
     },
     Flaw {
         file: "moba/spells/data/loadout.toml",
-        edit: Edit::Set("actions.blink.passive_modifier", r#""haste""#),
+        edit: Edit::Set("actions.blink.passive", r#"{ modifier = "haste" }"#),
         also: &[(
             "moba/spells/data/loadout.toml",
-            Edit::Set("actions.haste.passive_modifier", r#""haste""#),
+            Edit::Set("actions.haste.passive", r#"{ modifier = "haste" }"#),
         )],
         package: "player-spells",
         refused: |problem| shared_passive(problem, "haste", action_place("blink"), "haste"),
@@ -369,6 +376,40 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
         "hero-rime",
         |problem| slow_fails(problem, Some(&Way::NoAction), ParamProblem::Missing),
     ),
+    // So does a script of the mode's list: Hardened reads `guard` of Harden, which applies it,
+    // and of no action once the mode's own script applies it too.
+    Flaw {
+        file: MODE_SCRIPT,
+        edit: Edit::Replace(
+            r#"ctx.add_modifier(hero, "warden_blessing");"#,
+            r#"ctx.add_modifier(hero, "hardened");"#,
+        ),
+        also: &[
+            (
+                MODE_DATA,
+                Edit::Set(
+                    "modifiers.hardened.stats",
+                    r#"{ armor = { pct = { param = "guard" } } }"#,
+                ),
+            ),
+            (
+                MODE_DATA,
+                Edit::Set("actions.harden.params.guard", r#""0.5""#),
+            ),
+        ],
+        package: MODE,
+        refused: |problem| {
+            rule_at(
+                problem,
+                &entry("modifiers", "hardened"),
+                &AppliedError::Param {
+                    param: name("guard"),
+                    way: Some(Way::NoAction),
+                    problem: ParamProblem::Missing,
+                },
+            )
+        },
+    },
     // Its own per-rank param has a value at each rank of each action that applies it, and a
     // time reads no scaling param, whose value only the source knows as it applies.
     Flaw::of(
@@ -716,6 +757,19 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
         MODE,
         |problem| read_fails(problem, "data/mode.toml", "a stat's min passes its max"),
     ),
+    // A mode remembers a strike for its assist window, 10 seconds, at the least.
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set("combat.attackers_ms", "9999"),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &Place::Section("combat"),
+                &CombatDataError::AttackersKept,
+            )
+        },
+    ),
     // An armor of a damage kind the mode does not declare, or a unit type of an armor the mode
     // does not declare, fails.
     Flaw::of(
@@ -806,12 +860,15 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
 
 #[test]
 fn every_flaw_of_a_stat_a_modifier_or_a_text_fails_its_load_with_its_own_problem() {
-    fails_each(STAT_FLAWS, |edits| load(&edited(edits.iter().copied())));
+    let base = moba::tree();
+    fails_each(STAT_FLAWS, |edits| {
+        load(&edited(&base, edits.iter().copied()))
+    });
     // `has_modifier` only names a modifier: Rime's passive's script may ask for the Slow it
     // gives no param of, where an application of it is a flaw.
     let asks = Edit::Replace(
         "m.stacks += 1;",
         r#"if m.carrier.has_modifier("slow") { m.stacks += 1; }"#,
     );
-    assert!(load(&edited([(STILLNESS, asks)])).is_ok());
+    assert!(load(&edited(&base, [(STILLNESS, asks)])).is_ok());
 }

@@ -10,6 +10,7 @@ mod projectiles;
 mod stats;
 
 use std::hint::black_box;
+use std::num::NonZeroU64;
 use std::time::Instant;
 
 use campfire_measure::RunCost;
@@ -48,7 +49,7 @@ impl Ticked for Match {
 fn run_cases<S: Ticked>(
     group: &mut BenchmarkGroup<'_, WallTime>,
     scene: &str,
-    ticks: u64,
+    ticks: NonZeroU64,
     build: impl Fn() -> S,
 ) {
     let run = || {

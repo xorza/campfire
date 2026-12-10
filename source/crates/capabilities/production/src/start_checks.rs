@@ -1,8 +1,9 @@
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::query::{Allow, Without};
 use bevy_ecs::system::{Query, Res, SystemParam};
 use campfire_actions::{
-    ActionBook, ActionCheck, ActionKind, ActionSlots, ActionTarget, Caster, Purse, SlotAim,
-    SlotTimes, StartChecked,
+    ActionBook, ActionCheck, ActionKind, ActionSlots, ActionTarget, Caster, CheckRank, Purse,
+    SlotAim, SlotTimes, StartChecked,
 };
 use campfire_common::Tick;
 use campfire_players::{PlayerResources, PlayerRows};
@@ -14,8 +15,8 @@ use campfire_values::{Motion, Relation, UnitTags, UnitType};
 use crate::held_places::HeldPlaces;
 use crate::holdings::Holdings;
 use crate::production_books::{ProductionBooks, TrainAdmission, TrainAsk};
+use crate::research_check::{Queues, ResearchCheck};
 use crate::train_queue::TrainQueue;
-use crate::trains::{Queues, ResearchCheck};
 
 /// What tells whether a unit may start the train, the research or the build one of its slots
 /// holds: the
@@ -47,7 +48,7 @@ pub struct StartChecks<'w, 's> {
         ),
         (Without<Dead>, Allow<Unpredicted>),
     >,
-    queues: Query<'w, 's, Queues, Allow<Unpredicted>>,
+    queues: Query<'w, 's, Queues, (Allow<Unpredicted>, Allow<Disabled>)>,
 }
 
 impl StartChecks<'_, '_> {
@@ -93,6 +94,7 @@ impl StartChecks<'_, '_> {
             slots,
             purse: Purse::of(pools.of(life), self.resources.of(owner)),
             aim: SlotAim { slot, target },
+            rank: CheckRank::Slots,
             relation: |_| Relation::Friendly,
             living: |_| None,
         };
@@ -103,15 +105,19 @@ impl StartChecks<'_, '_> {
         let modifiers = self.modifiers.of(owner);
         match action.kind {
             ActionKind::Research
-                if books.researches.get(checked.id).is_some_and(|&spec| {
-                    let check = ResearchCheck {
-                        players: &self.modifiers,
-                        researches: &books.researches,
-                        upgrades: books.upgrades.as_deref(),
-                        queues: &self.queues,
-                    };
-                    check.refuses(spec, id, entity)
-                }) =>
+                if books
+                    .queued
+                    .get(checked.id)
+                    .and_then(|made| made.research())
+                    .is_some_and(|spec| {
+                        let check = ResearchCheck {
+                            players: &self.modifiers,
+                            queued: &books.queued,
+                            upgrades: books.upgrades.as_deref(),
+                            queues: &self.queues,
+                        };
+                        check.refuses(spec, id, entity)
+                    }) =>
             {
                 false
             }

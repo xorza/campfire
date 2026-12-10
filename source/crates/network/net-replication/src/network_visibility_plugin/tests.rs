@@ -1,15 +1,13 @@
-use bevy_replicon::server::visibility::registry::FilterRegistry;
-use bevy_replicon::shared::replication::registry::ReplicationRegistry;
 use campfire_net_connection::NetworkTarget;
 use campfire_net_despawns::DespawnReplicated;
-use campfire_net_messages::LinkMessages;
+use campfire_net_messages::LinkEntities;
 use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
 use tracing::info;
 
 use super::*;
 use crate::fixtures::protocol::*;
-use crate::fixtures::replication_stack::ReplicationStack;
+use crate::fixtures::replication_layer::ReplicationStack;
 use crate::fixtures::steps::ClientCopies;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
 use crate::inheritance_plugin::InheritancePlugin;
@@ -142,7 +140,7 @@ fn a_direct_write_on_a_root_marks_nothing() {
 
 #[test]
 fn losing_visibility_despawns_the_entity() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -171,7 +169,7 @@ fn losing_visibility_despawns_the_entity() {
 
 #[test]
 fn losing_retained_visibility_keeps_the_entity() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -228,7 +226,7 @@ fn losing_retained_visibility_keeps_the_entity() {
 
 #[test]
 fn retained_visibility_before_the_first_replication_sends_nothing() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -257,7 +255,7 @@ fn retained_visibility_before_the_first_replication_sends_nothing() {
 
 #[test]
 fn always_present_visibility_spawns_a_hidden_entity() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -322,7 +320,7 @@ fn always_present_visibility_spawns_a_hidden_entity() {
 
 #[test]
 fn a_despawn_reaches_a_retained_entity() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -352,7 +350,7 @@ fn a_despawn_reaches_a_retained_entity() {
 
 #[test]
 fn removing_replicate_suppresses_the_despawn_of_a_retained_entity() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -384,7 +382,10 @@ fn removing_replicate_suppresses_the_despawn_of_a_retained_entity() {
 /// is only sent to clients that have visibility on it.
 #[test]
 fn a_despawn_reaches_only_the_clients_that_see_the_entity() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        ReplicationStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
 
     let server_entity_0 = stepper
         .server_world_mut()
@@ -418,9 +419,8 @@ fn a_despawn_reaches_only_the_clients_that_see_the_entity() {
     // client_entity_1 This only works because the replication group is the same for both entities.
     stepper
         .client_mut(1)
-        .get_mut::<LinkMessages>()
+        .get_mut::<LinkEntities>()
         .unwrap()
-        .entity_mapper
         .insert(server_entity_0, client_entity_1);
 
     DespawnReplicated.apply(stepper.server_world_mut().entity_mut(server_entity_0));
@@ -438,7 +438,7 @@ fn a_despawn_reaches_only_the_clients_that_see_the_entity() {
 /// but that is not visible to a client
 #[test]
 fn despawning_an_entity_hidden_from_a_client_logs_nothing() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     let server_parent = stepper
         .server_world_mut()
         .spawn((Replicate::to_clients(NetworkTarget::All), CompA(1.0)))
@@ -461,7 +461,7 @@ fn despawning_an_entity_hidden_from_a_client_logs_nothing() {
 /// Repeated `lose_visibility` calls should not disturb the entity's replication target.
 #[test]
 fn repeated_lose_visibility_keeps_the_replication_target() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -511,7 +511,10 @@ fn repeated_lose_visibility_keeps_the_replication_target() {
 /// then re-insert Replicate targeting all clients. Client 2 should still not see the entity.
 #[test]
 fn visibility_overrides_survive_a_replication_target_change() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        ReplicationStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
 
     let server_entity = stepper
         .server_world_mut()

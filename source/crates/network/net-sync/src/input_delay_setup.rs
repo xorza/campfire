@@ -2,6 +2,7 @@ use core::time::Duration;
 
 use bevy_reflect::Reflect;
 use campfire_math::TickRate;
+use campfire_net_core::TickSpan;
 
 use crate::link_estimate::LinkEstimate;
 use crate::sync_setup::SyncSetup;
@@ -53,9 +54,9 @@ impl InputDelaySetup {
         let (rtt, jitter) = estimate.map_or((Duration::ZERO, Duration::ZERO), |estimate| {
             (estimate.rtt(), estimate.jitter())
         });
-        let jitter_margin = sync_setup.jitter_margin(jitter, tick_rate);
-        let effective_rtt = rtt + jitter_margin;
-        let rtt_ticks = u16::try_from(tick_rate.ticks_covering(effective_rtt)).unwrap_or(u16::MAX);
+        let covered = TickSpan::from_duration(rtt, tick_rate)
+            + sync_setup.jitter_margin_span(jitter, tick_rate);
+        let rtt_ticks = u16::try_from(covered.to_i32_ceil()).unwrap_or(u16::MAX);
         // if the rtt is lower than the minimum input delay, we will apply the minimum input delay
         if rtt_ticks <= self.min_input_delay_ticks {
             return self.min_input_delay_ticks;

@@ -1,6 +1,6 @@
 use bevy_reflect::Reflect;
 
-#[derive(Debug, Clone, Copy, Default, Reflect)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Reflect)]
 pub enum RollbackMode {
     /// We always rollback on newly received confirmed state, without comparing it with the
     /// predicted history.

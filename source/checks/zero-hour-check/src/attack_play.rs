@@ -67,12 +67,9 @@ impl AttackPlay {
         tools: PlayTools,
         steps: impl FnOnce(&mut MatchPlay<'_>) -> T,
     ) -> Result<T, CheckFailure> {
-        let mut play = MatchPlay::new(session.start(), session.packages(), tools);
-        let stepped = Self::start(&mut play, session.packages()).map(|()| steps(&mut play));
-        let closed = play.end();
-        let stepped = stepped?;
-        closed?;
-        Ok(stepped)
+        MatchPlay::play(session, tools, |play, packages| {
+            Self::start(play, packages).map(|()| steps(play))
+        })
     }
 
     /// The attacker in player slot 0 and the builder in player slot 1 of `play`, of `packages`,

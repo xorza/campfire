@@ -10,6 +10,9 @@ pub enum ArchiveError {
     /// Its header, or its list of entries, ends past the file or its own length.
     #[error("its header ends past its length")]
     Short,
+    /// Its header gives a length past the most an archive's list of entries holds.
+    #[error("its header gives a length of {len} bytes, past the most a list of entries holds")]
+    Header { len: u32 },
     /// An entry's bytes lie past the file's end.
     #[error("{0}'s bytes lie past its end")]
     EntryPastEnd(String),

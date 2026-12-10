@@ -17,6 +17,7 @@ mod harness;
 mod input_chain;
 mod input_hash;
 mod input_rules;
+mod input_seq;
 mod main_key;
 mod nsec;
 mod player_input;
@@ -58,6 +59,7 @@ pub use crate::entropy::Entropy;
 pub use crate::input_chain::{InputChain, SignedHead};
 pub use crate::input_hash::{InputHash, InputHashMeaning};
 pub use crate::input_rules::InputRules;
+pub use crate::input_seq::InputSeq;
 pub use crate::main_key::{MainKey, MainKeyMeaning};
 pub use crate::nsec::error::NsecError;
 pub use crate::nsec::{MAX_NSEC_FILE_LEN, decode_nsec, encode_nsec};
@@ -68,13 +70,13 @@ pub use crate::player_slot_plan::error::NotPlayerSlotPlan;
 pub use crate::player_slot_start::PlayerSlotStart;
 pub use crate::receipt::{Receipt, SignedReceipt};
 pub use crate::seed_chain::SeedChain;
+pub use crate::seed_chain::segment_count::SegmentCount;
 pub use crate::seed_commitment::{SeedCommitment, SeedCommitmentMeaning};
 pub use crate::server_input::error::ServerInputDecodeError;
 pub use crate::server_input::{InputPlace, LeaveReason, ServerInput};
 pub use crate::server_seed::ServerSeed;
 pub use crate::server_seeds::ServerSeeds;
 pub use crate::session_id::{SessionId, SessionIdMeaning};
-pub use crate::session_log::applied::Applied;
 pub use crate::session_log::durable_head::DurableHead;
 pub use crate::session_log::error::{
     CarryFlaw, CheckpointError, HeaderError, InputError, JournalReplayError, LogError,
@@ -90,8 +92,9 @@ pub use crate::session_log::journal_shape::JournalShape;
 pub use crate::session_log::log_entry::{HeldStart, LogEntry, LoggedPacket, LoggedServerInput};
 pub use crate::session_log::log_replay::LogReplay;
 pub use crate::session_log::player_packet::PlayerPacket;
+pub use crate::session_log::server_entries::ServerServe;
 pub use crate::session_log::session_header::SessionHeader;
-pub use crate::session_log::{AppliedInput, ServerServe, SessionLog};
+pub use crate::session_log::{AppliedInput, SessionLog};
 pub use crate::session_private::SessionPrivate;
 pub use crate::session_result::{Outcome, SessionResult};
 pub use crate::session_terms::SessionTerms;
@@ -104,6 +107,9 @@ pub use crate::verifier::Verifier;
 #[cfg(feature = "internals")]
 pub mod internals {
     pub use crate::harness::test_key::{PlayerKeys, TestKey};
+    pub use crate::session_log::journal::journal_frames::internals::{
+        FramedRecord, JournalRecords,
+    };
 }
 
 #[cfg(feature = "internals")]

@@ -9,7 +9,9 @@ use campfire_sim::MatchRate;
 use campfire_units::UnitTypes;
 use campfire_values::UnitType;
 
-use crate::projectile_data::{CruiseData, ProjectileData, ProjectileHits};
+use crate::projectile_data::{
+    CruiseData, ProjectileData, ProjectileFlightData, ProjectileHits, StraightData,
+};
 use crate::projectile_flight::ProjectileFlight;
 
 /// A projectile type as a match runs it: its speed a tick, half its width, the radius of the
@@ -77,7 +79,7 @@ impl ProjectileSpec {
         tags: &TagNames,
         rate: MatchRate,
     ) -> Result<Self, UnknownName> {
-        let hits = match &data.hits {
+        let hits = match data.hits() {
             ProjectileHits::Nothing => Filters::default(),
             ProjectileHits::Units(filters) => Filters::resolve(filters, tags)?,
         };
@@ -87,14 +89,16 @@ impl ProjectileSpec {
                 .expect("a speed over a tick rate fits")
         };
         let hz = NonZeroI64::from(rate.hz()).get();
-        let straight = StraightSpec {
-            range: data.range,
-            stop_on_hit: data.stop_on_hit,
-            once_per_cast: data.once_per_cast,
+        let straight = |straight: StraightData| StraightSpec {
+            range: straight.range,
+            stop_on_hit: straight.stop_on_hit,
+            once_per_cast: straight.once_per_cast,
         };
-        let flight = match (data.homing, data.curve, data.steer) {
-            (true, ..) => FlightSpec::Homing(straight),
-            (false, Some(curve), _) => FlightSpec::Curve(CurveSpec {
+        let speed = data.speed();
+        let flight = match data.flight() {
+            ProjectileFlightData::Homing(homing) => FlightSpec::Homing(straight(homing)),
+            ProjectileFlightData::Line(line) => FlightSpec::Line(straight(line)),
+            ProjectileFlightData::Curve(curve) => FlightSpec::Curve(CurveSpec {
                 first: curve.first,
                 second: curve.second,
                 follow: per_tick(curve.follow),
@@ -103,13 +107,13 @@ impl ProjectileSpec {
                         .expect("a life of 32 bits of milliseconds counts in ticks")
                 }),
             }),
-            (false, None, Some(steer)) => {
+            ProjectileFlightData::Steered(steer) => {
                 let degrees = steer
                     .turn_rate
                     .checked_div_int(hz, Rounding::NearestEven)
                     .expect("a turn rate over a tick rate fits");
                 FlightSpec::Steered(SteerSpec {
-                    launch: per_tick(steer.launch_speed.unwrap_or(data.speed)),
+                    launch: per_tick(steer.launch_speed.unwrap_or(speed)),
                     acceleration: steer
                         .acceleration
                         .checked_div_int(hz * hz, Rounding::NearestEven)
@@ -125,12 +129,11 @@ impl ProjectileSpec {
                     tracks: steer.tracks,
                 })
             }
-            (false, None, None) => FlightSpec::Line(straight),
         };
         Ok(Self {
-            speed: per_tick(data.speed),
-            half_width: Radius::new(data.width / 2)
-                .expect("the decode bounds a projectile's width"),
+            speed: per_tick(speed),
+            half_width: Radius::new(data.width() / 2)
+                .expect("a projectile's data holds a width a radius holds twice"),
             hits,
             flight,
         })

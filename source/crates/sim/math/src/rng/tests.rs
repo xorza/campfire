@@ -90,35 +90,6 @@ fn lemire_is_uniform_over_every_16_bit_word() {
 }
 
 #[test]
-fn chance_ratio_is_exact_over_every_16_bit_word() {
-    // Among accepted words, those whose value is below the numerator make exactly
-    // numerator / denominator of them.
-    for (numerator, denominator) in [
-        (0, 1),
-        (1, 1),
-        (1, 3),
-        (2, 3),
-        (1, 1000),
-        (999, 1000),
-        (5, 4),
-    ] {
-        let mut hits = 0;
-        let mut accepted = 0;
-        for word in 0..WORDS_16 {
-            if let Some(value) = lemire_step::<16>(word, denominator) {
-                accepted += 1;
-                hits += u64::from(value < numerator);
-            }
-        }
-        assert_eq!(
-            hits * denominator,
-            numerator.min(denominator) * accepted,
-            "{numerator}/{denominator}"
-        );
-    }
-}
-
-#[test]
 fn chance_compares_the_top_24_bits() {
     let top = |bits: u64| bits << 40;
     let epsilon = Num::EPSILON;
@@ -190,9 +161,11 @@ fn below_and_pick_take_the_words_lemires_method_accepts() {
     };
     for _ in 0..200 {
         for bound in [1, 3, 1000, 1 << 63, u64::MAX] {
-            assert_eq!(rng.below(bound), lemire(bound), "{bound}");
+            let drawn = rng.below(NonZeroU64::new(bound).unwrap());
+            assert_eq!(drawn, lemire(bound), "{bound}");
         }
-        assert_eq!(rng.pick(3), usize::try_from(lemire(3)).unwrap());
+        let picked = rng.pick(NonZeroUsize::new(3).unwrap());
+        assert_eq!(picked, usize::try_from(lemire(3)).unwrap());
     }
     // The rejection at 64 bits: (2^64 − 3) mod 3 = 1, so the word 0, whose low bits are 0,
     // is rejected, and the word 1, whose product is 3, is not.

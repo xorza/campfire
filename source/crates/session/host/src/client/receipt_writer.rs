@@ -67,3 +67,18 @@ impl ReceiptWriter {
         }
     }
 }
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use core::time::Duration;
+
+    use crate::client::receipt_writer::ReceiptWriter;
+
+    impl ReceiptWriter {
+        /// Waits until the writer wrote each receipt it was given, or `timeout` passes; whether
+        /// it did. A test that reads a receipt's file waits here.
+        pub fn wait_settled(&self, timeout: Duration) -> bool {
+            self.0.wait_settled(timeout)
+        }
+    }
+}

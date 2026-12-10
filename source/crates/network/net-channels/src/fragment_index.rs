@@ -9,11 +9,11 @@ use campfire_net_bytes::WriteInteger;
 /// It will be serialized as a varint, so it will take only 1 byte if there
 /// are less than 64 fragments in the message.
 #[derive(Hash, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct FragmentIndex(pub(crate) u64);
+pub(crate) struct FragmentIndex(pub(crate) VarInt);
 
 impl ToBytes for FragmentIndex {
     fn bytes_len(&self) -> usize {
-        VarInt::new(self.0).encoded_len()
+        self.0.encoded_len()
     }
 
     fn to_bytes(&self, buffer: &mut impl WriteInteger) {

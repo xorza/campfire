@@ -157,6 +157,11 @@ impl TestDir {
         FileLink::make_pipe(&self.path(name))
     }
 
+    /// Makes `name`, relative to the root, a socket's file; false where a test makes none.
+    pub fn socket(&self, name: impl AsRef<Path>) -> bool {
+        FileLink::make_socket(&self.path(name))
+    }
+
     /// Lets other users read the file or the directory `relative`.
     pub fn expose(&self, relative: impl AsRef<Path>) {
         UserOnly::expose(&self.path(relative));

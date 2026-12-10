@@ -9,7 +9,7 @@ use campfire_net_connection::{Client, Disconnected};
 use campfire_net_sync::SyncedLocalTimeline;
 use tracing::info;
 
-use crate::sim_client::LeaveRequest;
+use crate::sim_client::join_link::LeaveRequest;
 
 /// The leave of a client a bot script plays, after the tick the script ends at: whether it asked
 /// to leave yet.

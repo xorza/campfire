@@ -3,11 +3,11 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use campfire_actions::{ActionBook, ActionKind};
 use campfire_math::{Num, Rounding};
-use campfire_players::{PlayersWorld, ResourceAmount};
+use campfire_players::ResourceAmount;
 use campfire_sim::{SimComponent, StableId};
 use campfire_states::{Replication, SentPredicted};
 use campfire_units::{Unfinished, UnitEntity};
-use campfire_values::{ActionId, NameId, Rank};
+use campfire_values::{ActionId, Rank};
 use campfire_visibility::DataKind;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -150,23 +150,18 @@ impl SimComponent for Site {
     type Host = UnitEntity;
 
     // A build the book lacks, or of a rank past its ranks, has no time to grow toward, and a time
-    // other than its build's would grow another site; a paid resource the mode lacks, or an
-    // amount below 0, has no refund to give.
+    // other than its build's would grow another site; one that paid other than its build's cost
+    // at its rank would refund what nobody paid.
     fn check(&self, world: &World, _: Entity) -> bool {
-        let build = world
+        world
             .resource::<ActionBook>()
             .get(self.action)
             .is_some_and(|action| {
                 action.kind == ActionKind::Build
                     && action.has_rank(self.rank)
                     && action.windup_ticks(self.rank) == Some(self.time)
-            });
-        let resources = world.declared_resources();
-        let paid = self
-            .paid
-            .iter()
-            .all(|paid| paid.resource.index() < resources && paid.amount >= 0);
-        build && paid
+                    && action.resource_cost(self.rank) == self.paid
+            })
     }
 }
 

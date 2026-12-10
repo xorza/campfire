@@ -1,4 +1,4 @@
-use crate::zero_hour::format::w3d::error::W3dError;
+use crate::zero_hour::format::w3d::error::{W3dError, W3dPart};
 use crate::zero_hour::format::w3d::w3d_chunks::W3dChunks;
 use crate::zero_hour::format::w3d::w3d_fields::W3dFields;
 
@@ -52,7 +52,7 @@ impl Hlod {
                 _ => {}
             }
         }
-        let (levels, name, hierarchy) = header.ok_or(W3dError::Missing)?;
+        let (levels, name, hierarchy) = header.ok_or(W3dError::Missing(W3dPart::HlodHeader))?;
         if levels != 1 {
             return Err(W3dError::Levels(levels));
         }
@@ -163,6 +163,6 @@ mod tests {
             Hlod::read(&hlod.chunk_with(1, 0)[8..]),
             Err(W3dError::LodArrays(0))
         );
-        assert_eq!(Hlod::read(&[]), Err(W3dError::Missing));
+        assert_eq!(Hlod::read(&[]), Err(W3dError::Missing(W3dPart::HlodHeader)));
     }
 }

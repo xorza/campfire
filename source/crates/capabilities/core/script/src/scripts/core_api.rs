@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use campfire_math::Num;
 use campfire_values::{Block, TagProperty};
 
@@ -82,11 +84,11 @@ impl CoreApi {
 
     /// Draws an entry of `list`, each as likely, on the running call's sequence.
     fn pick(ctx: &Ctx, list: &[ScriptValue]) -> Checked<ScriptValue> {
-        if list.is_empty() {
+        let Some(len) = NonZeroUsize::new(list.len()) else {
             return Err(ApiError::EmptyPick.fail().into());
-        }
+        };
         let mut frame = ctx.drawing()?;
-        let at = Self::draws(&mut frame).pick(list.len());
+        let at = Self::draws(&mut frame).pick(len);
         Ok(list[at].clone())
     }
 

@@ -8,6 +8,7 @@ use campfire_net_core::Instant;
 use campfire_net_payload::{PacketNumber, PayloadFate, PayloadToken};
 
 use crate::new_reno::NewReno;
+use crate::path_state::PathState;
 use crate::received_window::{MAX_ACK_DELAY, WINDOW};
 use crate::rtt_estimator::{GRANULARITY, RttEstimator};
 
@@ -35,29 +36,26 @@ struct SentPacket {
     flags: u8,
 }
 
-impl SentPacket {
-    const CARRIES_PAYLOAD: u8 = 1;
-    /// Acknowledged or lost, and kept until every older packet is too.
-    const SETTLED: u8 = 1 << 1;
-
-    fn new(
-        number: PacketNumber,
-        sent_at: Instant,
-        bytes: usize,
-        token: Option<PayloadToken>,
-    ) -> Self {
+impl From<Sent> for SentPacket {
+    fn from(sent: Sent) -> Self {
         Self {
-            number,
-            sent_at,
-            token: token.unwrap_or(PayloadToken(0)),
-            bytes: u32::try_from(bytes).expect("a datagram is under 4 GiB"),
-            flags: if token.is_some() {
+            number: sent.number,
+            sent_at: sent.at,
+            token: sent.token.unwrap_or(PayloadToken(0)),
+            bytes: u32::try_from(sent.bytes).expect("a datagram is under 4 GiB"),
+            flags: if sent.token.is_some() {
                 Self::CARRIES_PAYLOAD
             } else {
                 0
             },
         }
     }
+}
+
+impl SentPacket {
+    const CARRIES_PAYLOAD: u8 = 1;
+    /// Acknowledged or lost, and kept until every older packet is too.
+    const SETTLED: u8 = 1 << 1;
 
     /// The frame's payload it carried, if any.
     const fn token(&self) -> Option<PayloadToken> {
@@ -104,23 +102,28 @@ impl SentPackets {
         self.largest_acked
     }
 
-    /// Records a packet of `bytes` that needs an ACK, sent at `sent_at`, carrying `token`.
-    pub(crate) fn on_sent(
-        &mut self,
-        number: PacketNumber,
-        sent_at: Instant,
-        bytes: usize,
-        token: Option<PayloadToken>,
-        reno: &mut NewReno,
-    ) {
+    /// The numbers from the oldest payload neither acknowledged nor lost to `next`, the number
+    /// the next packet takes; none while no payload waits. A payload goes out only while they
+    /// are fewer than `WINDOW`, so the peer's frame holds every payload its sender still waits
+    /// for (11-net-stack/packet-session.md, The sender keeps its payloads inside the window).
+    /// The walk passes the packets before that payload, the session's own that wait for their
+    /// ACK, which the packet-number reach bounds.
+    pub(crate) fn payload_span(&self, next: PacketNumber) -> u64 {
+        self.packets
+            .iter()
+            .find(|packet| !packet.is_settled() && packet.token().is_some())
+            .map_or(0, |oldest| next.0 - oldest.number.0)
+    }
+
+    /// Records `sent`, a packet that needs an ACK.
+    pub(crate) fn on_sent(&mut self, sent: Sent, reno: &mut NewReno) {
         debug_assert!(
-            self.packets.back().is_none_or(|last| last.number < number),
+            (self.packets.back()).is_none_or(|last| last.number < sent.number),
             "packets are sent in number order"
         );
-        self.packets
-            .push_back(SentPacket::new(number, sent_at, bytes, token));
-        self.last_sent = Some(sent_at);
-        reno.on_sent(bytes);
+        self.packets.push_back(sent.into());
+        self.last_sent = Some(sent.at);
+        reno.on_sent(sent.bytes);
     }
 
     /// Takes an acknowledgement of `largest`, the 64 numbers below it that `bits` names, and the
@@ -131,8 +134,7 @@ impl SentPackets {
         &mut self,
         ack: Ack,
         now: Instant,
-        rtt: &mut RttEstimator,
-        reno: &mut NewReno,
+        path: &mut PathState,
         fates: &mut Vec<PayloadFate>,
     ) -> AckReport {
         let Ack {
@@ -168,7 +170,7 @@ impl SentPackets {
             if let Some(token) = packet.token() {
                 fates.push(PayloadFate::Delivered(token));
             }
-            reno.on_acked(packet.bytes(), packet.sent_at);
+            path.reno.on_acked(packet.bytes(), packet.sent_at);
         }
         if self.largest_acked.is_none_or(|known| largest > known) {
             self.largest_acked = Some(largest);
@@ -178,9 +180,13 @@ impl SentPackets {
         }
         // A delay past what the header holds would make the sample the delay's own length.
         let rtt_sample = largest_sent_at
+            .filter(|&sent_at| path.carried(sent_at))
             .zip(delay)
-            .map(|(sent_at, delay)| rtt.update(now.saturating_duration_since(sent_at), delay, now));
-        self.detect_losses(now, rtt, reno, fates);
+            .map(|(sent_at, delay)| {
+                let latest = now.saturating_duration_since(sent_at);
+                path.rtt.update(latest, delay, now)
+            });
+        self.detect_losses(now, path, fates);
         AckReport { rtt_sample }
     }
 
@@ -190,10 +196,10 @@ impl SentPackets {
     pub(crate) fn detect_losses(
         &mut self,
         now: Instant,
-        rtt: &RttEstimator,
-        reno: &mut NewReno,
+        path: &mut PathState,
         fates: &mut Vec<PayloadFate>,
     ) {
+        let (rtt, reno) = (&path.rtt, &mut path.reno);
         self.loss_time = None;
         let Some(largest_acked) = self.largest_acked else {
             return;
@@ -265,9 +271,11 @@ impl SentPackets {
     }
 
     /// When the probe timeout fires: the probe timeout after the last packet that needs an ACK,
-    /// doubled for each probe in a row; none while no such packet waits for one.
+    /// doubled for each probe in a row; none while no such packet waits for one, nor while the
+    /// loss time is set, which finds the loss a probe would ask after (RFC 9002 §6.2.1, "The PTO
+    /// timer MUST NOT be set if a timer is set for time threshold loss detection").
     pub(crate) fn probe_deadline(&self, rtt: &RttEstimator) -> Option<Instant> {
-        if self.packets.iter().all(SentPacket::is_settled) {
+        if self.loss_time.is_some() || self.packets.iter().all(SentPacket::is_settled) {
             return None;
         }
         let last_sent = self.last_sent?;
@@ -278,6 +286,17 @@ impl SentPackets {
     pub(crate) const fn on_probe(&mut self) {
         self.probes = self.probes.saturating_add(1);
     }
+}
+
+/// A packet this end sent that needs an ACK.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Sent {
+    pub(crate) number: PacketNumber,
+    pub(crate) at: Instant,
+    /// Its datagram's bytes, which count in flight.
+    pub(crate) bytes: usize,
+    /// The frame's payload it carries, if any.
+    pub(crate) token: Option<PayloadToken>,
 }
 
 /// An acknowledgement, its numbers whole.

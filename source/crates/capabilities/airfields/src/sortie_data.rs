@@ -9,6 +9,7 @@ use campfire_names::UnknownName;
 use campfire_navigation::FlightData;
 use campfire_script::{ApiVersion, DataSection, DataTable, Status};
 use campfire_sim::MatchRate;
+use campfire_units::ForcedStep;
 use campfire_values::{DamageKind, Named, UnitType};
 use serde::{Deserialize, Serialize};
 
@@ -47,8 +48,8 @@ pub struct StrandedData {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SortieSpec {
     pub pause: Ticks,
-    pub acceleration: Num,
-    pub taxi_step: Num,
+    pub acceleration: ForcedStep,
+    pub taxi_step: ForcedStep,
     pub idle: Option<Ticks>,
     pub stranded: Option<StrandedLoss>,
 }
@@ -63,9 +64,9 @@ pub struct StrandedLoss {
 
 impl SortieSpec {
     /// The sortie of each unit type that stands with a `sortie` section, at the match's rate; an
-    /// error for a type of no `flight`, which nothing flies, for an acceleration that gains no step
-    /// a tick, for a stranded loss of no share of a life above 0 to 1, and for one of a damage kind
-    /// the match does not have.
+    /// error for a type of no `flight`, which nothing flies, for an acceleration or a taxi speed
+    /// that is no step a tick, for a stranded loss of no share of a life above 0 to 1, and for one
+    /// of a damage kind the match does not have.
     pub(crate) fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
         let rate = cx.rate();
         let kinds = cx.names_if::<DamageKind>()?;
@@ -97,19 +98,30 @@ impl SortieSpec {
                     })
                 })
                 .transpose()?;
-            let spec = Self::of(data, stranded, rate);
-            if spec.acceleration <= Num::ZERO {
-                return Err(broken(AirfieldDataError::Acceleration));
-            }
-            book.set(unit.unit_type, spec);
+            book.set(
+                unit.unit_type,
+                Self::of(data, stranded, rate).map_err(broken)?,
+            );
         }
         Ok(book.build())
     }
 
-    /// `data` at `rate`, of its loss `stranded`.
-    fn of(data: &SortieData, stranded: Option<StrandedLoss>, rate: MatchRate) -> Self {
+    /// `data` at `rate`, of its loss `stranded`; an error for an acceleration or a taxi speed that
+    /// is no step a tick, as one of 0, which would never end its taxi or leave its runway.
+    fn of(
+        data: &SortieData,
+        stranded: Option<StrandedLoss>,
+        rate: MatchRate,
+    ) -> Result<Self, AirfieldDataError> {
         let hz = NonZeroI64::from(rate.hz()).get();
-        Self {
+        let acceleration = data
+            .acceleration
+            .checked_div_int(hz * hz, Rounding::NearestEven)
+            .and_then(ForcedStep::new)
+            .ok_or(AirfieldDataError::Acceleration)?;
+        let taxi_step =
+            ForcedStep::of_speed(data.taxi_speed, rate).ok_or(AirfieldDataError::TaxiSpeed)?;
+        Ok(Self {
             pause: rate
                 .ticks(u64::from(data.pause_ms))
                 .expect("a pause of a u32 of milliseconds fits the ticks"),
@@ -117,16 +129,10 @@ impl SortieSpec {
                 rate.ticks(u64::from(ms))
                     .expect("an idle time of a u32 of milliseconds fits the ticks")
             }),
-            acceleration: data
-                .acceleration
-                .checked_div_int(hz * hz, Rounding::NearestEven)
-                .expect("an acceleration over a rate squared fits"),
-            taxi_step: data
-                .taxi_speed
-                .checked_div_int(hz, Rounding::NearestEven)
-                .expect("a speed over a rate fits"),
+            acceleration,
+            taxi_step,
             stranded,
-        }
+        })
     }
 }
 
@@ -142,4 +148,63 @@ impl Section for SortieData {
     const TABLE: SectionTable = SectionTable::UnitType;
     const KEY: &'static str = "sortie";
     const STATUS: Status = Status::Runs(ApiVersion::FIRST);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU32;
+
+    use super::*;
+
+    #[test]
+    fn a_sorties_acceleration_and_taxi_speed_are_steps_at_the_rate() {
+        let rate = MatchRate::new(NonZeroU32::new(30).unwrap());
+        let of = |acceleration: Num, taxi_speed: Num| {
+            let data = SortieData {
+                pause_ms: 100,
+                acceleration,
+                taxi_speed,
+                idle_ms: Some(1000),
+                stranded: None,
+            };
+            SortieSpec::of(&data, None, rate)
+        };
+        // 900 m a second a second is a meter a tick a tick at 30 ticks a second, 15 m a second
+        // half a meter a tick; 100 ms are 3 ticks and a second 30.
+        let step = |meters| ForcedStep::new(meters).unwrap();
+        assert_eq!(
+            of(Num::int(900), Num::int(15)),
+            Ok(SortieSpec {
+                pause: Ticks::new(3),
+                acceleration: step(Num::ONE),
+                taxi_step: step(Num::HALF),
+                idle: Some(Ticks::new(30)),
+                stranded: None,
+            })
+        );
+        // A taxi of no speed never reaches its prep point, and a roll that gains none never
+        // leaves its runway: neither is a sortie, and neither is one backwards, nor one past
+        // 2²¹ m a tick, 2²¹ × 30 m a second or 2²¹ × 900 m a second a second.
+        let most = Num::int(1 << 21);
+        for refused in [Num::ZERO, Num::int(-3), most * Num::int(30) + Num::int(30)] {
+            assert_eq!(
+                of(Num::int(900), refused),
+                Err(AirfieldDataError::TaxiSpeed)
+            );
+        }
+        for refused in [
+            Num::ZERO,
+            Num::int(-3),
+            most * Num::int(900) + Num::int(900),
+        ] {
+            assert_eq!(
+                of(refused, Num::int(15)),
+                Err(AirfieldDataError::Acceleration)
+            );
+        }
+        assert_eq!(
+            of(most * Num::int(900), most * Num::int(30)).map(|spec| spec.taxi_step),
+            Ok(step(most))
+        );
+    }
 }

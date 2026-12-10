@@ -32,6 +32,8 @@ mod manifest;
 #[cfg(test)]
 mod manifests;
 #[cfg(test)]
+mod named_crates;
+#[cfg(test)]
 mod named_path;
 #[cfg(test)]
 mod nextest_filters;

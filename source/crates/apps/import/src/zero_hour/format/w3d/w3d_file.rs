@@ -1,4 +1,4 @@
-use crate::zero_hour::format::w3d::error::W3dError;
+use crate::zero_hour::format::w3d::error::{W3dError, W3dPart};
 use crate::zero_hour::format::w3d::hierarchy::Hierarchy;
 use crate::zero_hour::format::w3d::hlod::Hlod;
 use crate::zero_hour::format::w3d::w3d_animation::W3dAnimation;
@@ -69,7 +69,8 @@ impl W3dFile {
                     file.boxes.push(fields.name(BOX_NAME)?);
                 }
                 EMITTER => {
-                    let header = W3dChunks::of(chunk.body).first_of(EMITTER_HEADER)?;
+                    let header = W3dChunks::of(chunk.body)
+                        .first_of(EMITTER_HEADER, W3dPart::EmitterHeader)?;
                     let mut fields = W3dFields::of(header.body);
                     fields.cursor.take(EMITTER_HEAD)?;
                     file.emitters.push(fields.name(EMITTER_NAME)?);
@@ -127,7 +128,13 @@ mod tests {
         assert_eq!(file.emitters, ["spray"]);
         assert!(file.meshes.is_empty() && file.hierarchies.is_empty() && file.hlods.is_empty());
         assert!(file.take_animation("tank_fire").is_none());
-        assert_eq!(file.take_animation("tank_skl.tank_fire").unwrap().frames, 2);
+        assert_eq!(
+            file.take_animation("tank_skl.tank_fire")
+                .unwrap()
+                .frames
+                .get(),
+            2
+        );
         assert!(file.take_animation("tank_skl.tank_fire").is_none());
         // A size past the end, and a head of fewer than 8 bytes.
         let mut long = chunk(0x2C0, false, &[1, 2, 3]);
@@ -137,7 +144,7 @@ mod tests {
         // An emitter with no header.
         assert!(matches!(
             W3dFile::read(&chunk(EMITTER, true, &[])),
-            Err(W3dError::Missing)
+            Err(W3dError::Missing(W3dPart::EmitterHeader))
         ));
     }
 }

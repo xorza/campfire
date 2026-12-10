@@ -21,6 +21,10 @@ pub struct ModeCombatData {
     pub damage_kinds: Vec<DeclaredName>,
     /// How long after damage a unit counts as having assisted a kill.
     pub assist_window_ms: Option<u64>,
+    /// How long a unit remembers who struck it, at least the assist window; for as long as the
+    /// attacker lives, with none (04-capabilities/combat.md, A mode may bound how long a strike is
+    /// remembered).
+    pub attackers_ms: Option<u64>,
     /// The pool that is life, which damage takes from and heals add to.
     pub life: Option<DeclaredName>,
     pub leech: Option<LeechData>,
@@ -39,6 +43,8 @@ pub struct ModeCombatPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assist_window_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub attackers_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub life: Option<DeclaredName>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub leech: Option<LeechData>,
@@ -55,6 +61,7 @@ impl Patched for ModeCombatData {
         Ok(Self {
             damage_kinds: patch.damage_kinds.unwrap_or_default(),
             assist_window_ms: patch.assist_window_ms,
+            attackers_ms: patch.attackers_ms,
             life: patch.life,
             leech: patch.leech,
             heal_scale: patch.heal_scale,

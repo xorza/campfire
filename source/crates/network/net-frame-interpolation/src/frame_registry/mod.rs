@@ -1,15 +1,10 @@
 use bevy_app::App;
-use bevy_ecs::archetype::Archetype;
-use bevy_ecs::component::{ComponentId, Components};
+use bevy_ecs::component::ComponentId;
 use bevy_ecs::prelude::*;
-use bevy_ecs::query::ArchetypeFilter;
-use campfire_net_core::RegistrySeal;
-use campfire_net_replication::{ComponentTable, ComponentTypeId, PendingInstalls};
+use campfire_net_replication::{ComponentTable, ComponentTypeId, PendingInstalls, RuleInstalls};
 
+use crate::archetype_set::RuleFilter;
 use crate::frame_source::FrameSource;
-
-/// Whether a rule's filter matches an archetype.
-pub(crate) type FrameFilterFn = fn(&Components, &Archetype) -> bool;
 
 /// The frame rules and what each fixed-tick component is shown through, which
 /// `AppFrameInterpolationExt` fills and `FrameRegistryPlugin` seals as the app finishes its
@@ -22,8 +17,7 @@ pub struct FrameRegistry {
     components: ComponentTable<FrameComponent>,
     /// The frame histories of every component a rule shows, each once, set as it seals.
     history_component_ids: Vec<ComponentId>,
-    pending: PendingInstalls,
-    seal: RegistrySeal<()>,
+    installs: RuleInstalls,
 }
 
 /// One frame rule, as the holders resolve it against each archetype: its typed system was
@@ -35,7 +29,7 @@ pub(crate) struct RegisteredFrameRule {
     pub(crate) priority: usize,
     /// Whether it writes the visual, which a disabled rule does not.
     pub(crate) writes: bool,
-    pub(crate) matches_archetype: FrameFilterFn,
+    pub(crate) filter: RuleFilter,
 }
 
 /// The id of a built frame rule, its place among the registry's rules.
@@ -59,7 +53,7 @@ struct FrameComponent {
 /// its plugins.
 pub(crate) fn open(app: &mut App) -> Mut<'_, FrameRegistry> {
     let registry = app.world_mut().get_resource_or_init::<FrameRegistry>();
-    registry.assert_open();
+    registry.installs.assert_open(FrameRegistry::NAME);
     registry
 }
 
@@ -68,7 +62,7 @@ impl FrameRegistry {
 
     /// Queues `rule`, which the registry builds as it seals.
     pub(crate) fn defer(&mut self, rule: impl FnOnce(&mut App) + Send + Sync + 'static) {
-        self.pending.push(rule);
+        self.installs.defer(Self::NAME, rule);
     }
 
     /// Records that a rule shows `C` through `V`, whose frame history is `history_component_id`.
@@ -106,7 +100,7 @@ impl FrameRegistry {
     ///
     /// After the app finished its plugins, which sealed the registry.
     pub fn set_frame_source<C: 'static>(&mut self, source: FrameSource) {
-        self.assert_open();
+        self.installs.assert_open(Self::NAME);
         self.component_mut(ComponentTypeId::of::<C>()).source = Some(source);
     }
 
@@ -139,27 +133,11 @@ impl FrameRegistry {
         !core::mem::replace(&mut entry.history_installed, true)
     }
 
-    /// Adds the rule of `C` that `writes`, on the archetypes `F` matches that hold `C`.
-    pub(crate) fn insert_rule<C: 'static, F: ArchetypeFilter + 'static>(
-        &mut self,
-        components: &Components,
-        live_component_id: ComponentId,
-        priority: usize,
-        writes: bool,
-    ) -> FrameRuleId {
-        self.assert_open();
-        assert!(
-            F::get_state(components).is_some(),
-            "a frame rule's filter is initialized as it registers"
-        );
+    /// Adds `rule`, and returns its id.
+    pub(crate) fn insert_rule(&mut self, rule: RegisteredFrameRule) -> FrameRuleId {
+        self.installs.assert_open(Self::NAME);
         let id = FrameRuleId(self.rules.len());
-        self.rules.push(RegisteredFrameRule {
-            component: ComponentTypeId::of::<C>(),
-            live_component_id,
-            priority,
-            writes,
-            matches_archetype: matches_filter::<F>,
-        });
+        self.rules.push(rule);
         id
     }
 
@@ -169,8 +147,8 @@ impl FrameRegistry {
 
     /// The rules registered since the last take, to build as the registry seals.
     pub(crate) fn take_pending(&mut self) -> PendingInstalls {
-        self.assert_open();
-        self.pending.take()
+        self.installs.assert_open(Self::NAME);
+        self.installs.take()
     }
 
     pub(crate) fn seal(&mut self) {
@@ -179,7 +157,7 @@ impl FrameRegistry {
             .iter()
             .filter_map(|(_, entry)| entry.history_component_id)
             .collect();
-        self.seal.seal(Self::NAME, ());
+        self.installs.seal(Self::NAME);
     }
 
     fn component(&self, type_id: &ComponentTypeId) -> Option<&FrameComponent> {
@@ -190,18 +168,6 @@ impl FrameRegistry {
     fn component_mut(&mut self, type_id: ComponentTypeId) -> &mut FrameComponent {
         self.components.entry(type_id, FrameComponent::default)
     }
-
-    fn assert_open(&self) {
-        self.seal.assert_open(Self::NAME);
-    }
-}
-
-fn matches_filter<F>(components: &Components, archetype: &Archetype) -> bool
-where
-    F: ArchetypeFilter + 'static,
-{
-    F::get_state(components)
-        .is_some_and(|state| F::matches_component_set(&state, &|id| archetype.contains(id)))
 }
 
 #[cfg(test)]

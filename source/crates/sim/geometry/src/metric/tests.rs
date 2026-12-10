@@ -17,6 +17,11 @@ fn a_reach_runs_from_edge_to_edge() {
         (Num::ZERO, num(8) - Num::EPSILON, num(2), Ordering::Greater),
         // A reach past what a number holds reaches all.
         (MAX_BOUND, Num::MAX, Num::ZERO, Ordering::Less),
+        // A range of 0 reaches what its body touches: bodies of 4 and 6 touch, a bit less of
+        // one leaves a gap, and a bit more overlaps.
+        (num(4), Num::ZERO, num(6), Ordering::Equal),
+        (num(4), Num::ZERO, num(6) - Num::EPSILON, Ordering::Greater),
+        (num(4), Num::ZERO, num(6) + Num::EPSILON, Ordering::Less),
     ];
     let circle = |radius| Shape::Circle(Radius::new(radius).unwrap());
     for (from_radius, range, to_radius, order) in cases {
@@ -25,9 +30,13 @@ fn a_reach_runs_from_edge_to_edge() {
             Placed::new(to, circle(to_radius)),
         );
         let case = format!("{from_radius:?} + {range:?} + {to_radius:?}");
-        assert_eq!(Metric::Planar.order(a, range, b), order, "{case}");
         assert_eq!(
-            Metric::Planar.reaches(a, range, b),
+            Metric::Planar.order(a, range.try_into().unwrap(), b),
+            order,
+            "{case}"
+        );
+        assert_eq!(
+            Metric::Planar.reaches(a, range.try_into().unwrap(), b),
             order != Ordering::Greater,
             "{case}"
         );
@@ -35,11 +44,19 @@ fn a_reach_runs_from_edge_to_edge() {
     // 4 m up and 3 m along: 3 apart on a planar map, 5 on a spatial one.
     let above = Vec3::from((3, 4, 0));
     let point = Shape::POINT;
-    assert!(Metric::Planar.reaches(Placed::new(from, point), num(3), Placed::new(above, point)));
-    assert!(!Metric::Spatial.reaches(Placed::new(from, point), num(4), Placed::new(above, point)));
+    assert!(Metric::Planar.reaches(
+        Placed::new(from, point),
+        num(3).try_into().unwrap(),
+        Placed::new(above, point)
+    ));
+    assert!(!Metric::Spatial.reaches(
+        Placed::new(from, point),
+        num(4).try_into().unwrap(),
+        Placed::new(above, point)
+    ));
     assert!(Metric::Spatial.reaches(
         Placed::new(from, circle(num(1))),
-        num(3),
+        num(3).try_into().unwrap(),
         Placed::new(above, circle(num(1)))
     ));
     // A box of 4 × 2 m at 10 m along x, its near edge at 8 m: a point reaches it at 8, a
@@ -57,8 +74,16 @@ fn a_reach_runs_from_edge_to_edge() {
         (circle(num(1)), Num::MAX, far, true),
     ];
     for (shape, range, other, reaches) in shapes {
-        let there = Metric::Planar.reaches(Placed::new(from, shape), range, Placed::new(to, other));
-        let back = Metric::Planar.reaches(Placed::new(to, other), range, Placed::new(from, shape));
+        let there = Metric::Planar.reaches(
+            Placed::new(from, shape),
+            range.try_into().unwrap(),
+            Placed::new(to, other),
+        );
+        let back = Metric::Planar.reaches(
+            Placed::new(to, other),
+            range.try_into().unwrap(),
+            Placed::new(from, shape),
+        );
         assert_eq!((there, back), (reaches, reaches), "{shape:?} {range:?}");
     }
 }
@@ -161,6 +186,10 @@ fn a_path_meets_a_point_within_reach_of_its_nearest_point() {
         Metric::Planar.meets(from, to, Placed::new(far, huge), Num::MAX),
         Some(num(4))
     );
-    assert!(Placed::new(far, huge).comes_closer(from, to, Num::MAX));
-    assert!(Metric::Planar.reaches(Placed::new(from, huge), Num::MAX, Placed::new(far, point)));
+    assert!(Placed::new(far, huge).comes_closer(from, to, Num::MAX.try_into().unwrap()));
+    assert!(Metric::Planar.reaches(
+        Placed::new(from, huge),
+        Num::MAX.try_into().unwrap(),
+        Placed::new(far, point)
+    ));
 }

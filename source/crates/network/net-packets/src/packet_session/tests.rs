@@ -2,13 +2,17 @@ use campfire_net_payload::PayloadToken;
 
 use super::*;
 use crate::bandwidth_limit::BandwidthLimit;
+use crate::new_reno::MAX_DATAGRAM;
 use crate::open_error::OpenError;
 use crate::received_window::MAX_ACK_DELAY;
 use crate::rtt_estimator::INITIAL_RTT;
 use crate::seal::Seal;
 
-fn at(millis: u64) -> Instant {
-    Instant::from_elapsed(Duration::from_millis(millis))
+impl PacketSession {
+    /// What the packet session knows of its path.
+    pub(crate) const fn path(&self) -> PathState {
+        self.path
+    }
 }
 
 /// A seal for tests: each byte XORed with the packet number's low byte, and a tag of the
@@ -53,16 +57,6 @@ impl Seal for TestSeal {
     }
 }
 
-/// A payload of `data` with its headroom and tailroom.
-fn outgoing(token: u64, data: &[u8]) -> BytesMut {
-    let mut payload =
-        BytesMut::with_capacity(OutgoingPayload::HEADROOM + data.len() + OutgoingPayload::TAILROOM);
-    payload.resize(OutgoingPayload::HEADROOM, 0);
-    payload.extend_from_slice(data);
-    let _ = token;
-    payload
-}
-
 /// Two packet sessions and the frame's queues of each, joined by a wire that delivers at once.
 #[derive(Debug)]
 struct Pair {
@@ -78,7 +72,7 @@ struct End {
 impl Pair {
     fn new(protection: impl Fn() -> Protection, setup: PacketSessionSetup) -> Self {
         let end = || End {
-            packet_session: PacketSession::new(protection(), None, setup, at(0)),
+            packet_session: PacketSession::new(protection(), None, setup, Instant::from_millis(0)),
             queues: PacketSessionQueues::default(),
         };
         Self {
@@ -104,7 +98,7 @@ impl Pair {
         end.queues.send(
             PayloadToken(token),
             PayloadKind::new(1),
-            outgoing(token, data),
+            OutgoingPayload::buffer(data),
         );
         let mut out = Vec::new();
         end.packet_session.take_over(&mut end.queues, now, &mut out);
@@ -175,7 +169,8 @@ impl Pair {
 
     fn fates(&mut self, end: usize) -> Vec<PayloadFate> {
         let end = &mut self.ends[end];
-        end.packet_session.hand_over(&mut end.queues, 1_200, at(0));
+        end.packet_session
+            .hand_over(&mut end.queues, 1_200, Instant::from_millis(0));
         end.queues.fates().collect()
     }
 
@@ -199,10 +194,28 @@ fn an_accepted_payload_is_delivered_and_gives_a_sample() {
         } else {
             Pair::plain()
         };
-        pair.send(0, 7, b"hello", at(10), Some(at(15)));
-        assert_eq!(pair.take(1, true, at(17)), [b"hello".to_vec()]);
-        pair.send(1, 8, b"reply", at(20), Some(at(25)));
-        assert_eq!(pair.take(0, true, at(30)), [b"reply".to_vec()]);
+        pair.send(
+            0,
+            7,
+            b"hello",
+            Instant::from_millis(10),
+            Some(Instant::from_millis(15)),
+        );
+        assert_eq!(
+            pair.take(1, true, Instant::from_millis(17)),
+            [b"hello".to_vec()]
+        );
+        pair.send(
+            1,
+            8,
+            b"reply",
+            Instant::from_millis(20),
+            Some(Instant::from_millis(25)),
+        );
+        assert_eq!(
+            pair.take(0, true, Instant::from_millis(30)),
+            [b"reply".to_vec()]
+        );
         assert_eq!(
             pair.rtt_samples(0),
             [Duration::from_millis(10)],
@@ -221,14 +234,32 @@ fn an_accepted_payload_is_delivered_and_gives_a_sample() {
 #[test]
 fn a_refused_payload_is_never_acknowledged_and_is_lost() {
     let mut pair = Pair::plain();
-    pair.send(0, 0, b"refused", at(0), Some(at(0)));
-    pair.take(1, false, at(1));
+    pair.send(
+        0,
+        0,
+        b"refused",
+        Instant::from_millis(0),
+        Some(Instant::from_millis(0)),
+    );
+    pair.take(1, false, Instant::from_millis(1));
     for token in 1..=3 {
-        pair.send(0, token, b"accepted", at(token), Some(at(token)));
-        pair.take(1, true, at(token));
+        pair.send(
+            0,
+            token,
+            b"accepted",
+            Instant::from_millis(token),
+            Some(Instant::from_millis(token)),
+        );
+        pair.take(1, true, Instant::from_millis(token));
     }
-    pair.send(1, 100, b"acks", at(5), Some(at(5)));
-    pair.take(0, true, at(5));
+    pair.send(
+        1,
+        100,
+        b"acks",
+        Instant::from_millis(5),
+        Some(Instant::from_millis(5)),
+    );
+    pair.take(0, true, Instant::from_millis(5));
     assert_eq!(
         pair.fates(0),
         [
@@ -245,74 +276,272 @@ fn a_refused_payload_is_never_acknowledged_and_is_lost() {
 fn a_replayed_datagram_is_dropped() {
     let mut pair = Pair::plain();
     let end = &mut pair.ends[0];
-    end.queues
-        .send(PayloadToken(0), PayloadKind::new(1), outgoing(0, b"once"));
+    end.queues.send(
+        PayloadToken(0),
+        PayloadKind::new(1),
+        OutgoingPayload::buffer(b"once"),
+    );
     let mut out = Vec::new();
     end.packet_session
-        .take_over(&mut end.queues, at(0), &mut out);
+        .take_over(&mut end.queues, Instant::from_millis(0), &mut out);
     let datagram = out.pop().unwrap().datagram;
     let receiver = &mut pair.ends[1].packet_session;
     let mut answers = Vec::new();
     for _ in 0..2 {
-        receiver.receive(at(1), datagram.clone(), Path::Peer, &mut answers);
+        receiver.receive(
+            Instant::from_millis(1),
+            datagram.clone(),
+            Path::Peer,
+            &mut answers,
+        );
     }
-    assert_eq!(pair.take(1, true, at(2)), [b"once".to_vec()]);
+    assert_eq!(
+        pair.take(1, true, Instant::from_millis(2)),
+        [b"once".to_vec()]
+    );
     let receiver = &mut pair.ends[1].packet_session;
     assert_eq!(
-        receiver.receive(at(3), datagram, Path::Peer, &mut answers),
+        receiver.receive(Instant::from_millis(3), datagram, Path::Peer, &mut answers),
         Received::Dropped
     );
     assert!(answers.is_empty());
 }
 
-/// A frame that stalls through 100 payloads finds the newest 64 waiting, as the pending bits hold
-/// 64 numbers: payloads 36 to 99. The 36 older ones leave the wait unacknowledged.
+/// A sender keeps its payloads inside the window of 64 its receiver's frame holds: of 100
+/// payloads its frame has, the first frame sends 64, numbers 0 to 63, and has no budget for the
+/// 65th while none is acknowledged; the receiver's one frame finds all 64 and acknowledges them
+/// at once, and the next frame sends the other 36. Every payload is delivered, in order, and no
+/// loss halves the window, which stays 12,000 as neither frame filled it.
 #[test]
-fn a_stalled_frame_finds_the_newest_payloads_waiting() {
+fn a_sender_keeps_its_payloads_inside_the_receivers_window() {
     let mut pair = Pair::plain();
-    for token in 0..100_u64 {
-        pair.send(0, token, &token.to_be_bytes(), at(0), Some(at(1)));
+    let mut tokens = 0..100_u64;
+    let mut received = Vec::new();
+    for (now, sends) in [
+        (Instant::from_millis(0), 64),
+        (Instant::from_millis(10), 36),
+    ] {
+        let end = &mut pair.ends[0];
+        end.packet_session.hand_over(&mut end.queues, 1_200, now);
+        let mut sent = 0;
+        while end.queues.budget() >= size_of::<u64>()
+            && let Some(token) = tokens.next()
+        {
+            let payload = OutgoingPayload::buffer(&token.to_be_bytes());
+            end.queues
+                .send(PayloadToken(token), PayloadKind::new(1), payload);
+            sent += 1;
+        }
+        assert_eq!(sent, sends);
+        let mut out = Vec::new();
+        end.packet_session.take_over(&mut end.queues, now, &mut out);
+        assert_eq!(out.len(), sends);
+        pair.deliver(1, out, now);
+        received.extend(pair.take(1, true, now));
     }
-    let expected: Vec<Vec<u8>> = (36..100_u64)
+    let expected: Vec<Vec<u8>> = (0..100_u64)
         .map(|token| token.to_be_bytes().to_vec())
         .collect();
-    assert_eq!(pair.take(1, true, at(2)), expected);
+    assert_eq!(received, expected);
+    let delivered: Vec<PayloadFate> = (0..100)
+        .map(|token| PayloadFate::Delivered(PayloadToken(token)))
+        .collect();
+    assert_eq!(pair.fates(0), delivered);
+    assert_eq!(pair.ends[0].packet_session.path().reno.window(), 12_000);
 }
 
-/// A payload the frame holds while 40 Pings pass it leaves the accept window: the frame's accept
-/// of it changes nothing, and a copy of it is dropped as too old.
+/// A payload its frame queued after a packet of the session's own took the window's last number
+/// is lost before its send, for its frame to send again: with payload 0 waiting and 63 `Ping`s
+/// after it, numbers 1 to 63, the next number is 64 past it. With 62 `Ping`s the payload takes
+/// number 63, the window's last.
+#[test]
+fn a_payload_past_the_window_is_lost_before_its_send() {
+    for (pings, fates) in [(62, vec![]), (63, vec![PayloadFate::Lost(PayloadToken(1))])] {
+        let mut pair = Pair::plain();
+        pair.send(0, 0, b"waits", Instant::from_millis(0), None);
+        let end = &mut pair.ends[0];
+        let mut out = Vec::new();
+        for _ in 0..pings {
+            end.packet_session.ping(Instant::from_millis(0), &mut out);
+        }
+        out.clear();
+        end.queues.send(
+            PayloadToken(1),
+            PayloadKind::new(1),
+            OutgoingPayload::buffer(b"late"),
+        );
+        end.packet_session
+            .take_over(&mut end.queues, Instant::from_millis(0), &mut out);
+        assert_eq!(out.len(), usize::from(fates.is_empty()), "{pings}");
+        assert_eq!(pair.fates(0), fates, "{pings}");
+        assert_eq!(pair.ends[0].queues.budget(), 0, "{pings}");
+    }
+}
+
+/// A payload that waits for its frame while packets of its sender's own pass it stays in the
+/// wait through 63 of them, which leave it the lowest of the 64 pending numbers, and leaves it
+/// at the 64th, unacknowledged: its sender learns its loss from the ACK of what passed it.
+#[test]
+fn a_payload_leaves_the_wait_once_64_numbers_pass_it() {
+    let cases = [
+        (63, 1, PayloadFate::Delivered(PayloadToken(0))),
+        (64, 0, PayloadFate::Lost(PayloadToken(0))),
+    ];
+    for (pings, found, fate) in cases {
+        let mut pair = Pair::plain();
+        pair.send(
+            0,
+            0,
+            b"waits",
+            Instant::from_millis(0),
+            Some(Instant::from_millis(1)),
+        );
+        for _ in 0..pings {
+            let mut out = Vec::new();
+            pair.ends[0]
+                .packet_session
+                .ping(Instant::from_millis(1), &mut out);
+            pair.deliver(1, out, Instant::from_millis(1));
+        }
+        assert_eq!(
+            pair.take(1, true, Instant::from_millis(2)).len(),
+            found,
+            "{pings}"
+        );
+        assert_eq!(pair.fates(0), [fate], "{pings}");
+    }
+}
+
+/// A payload the frame holds while `Ping`s pass it is accepted while an ACK can name it, 64
+/// numbers below the largest accepted, and its accept is skipped at 65, so it is never
+/// acknowledged and its sender learns its loss; a copy of it is dropped either way, as accepted
+/// or as too old to tell.
 #[test]
 fn an_accept_behind_the_window_is_skipped() {
-    let mut pair = Pair::plain();
-    let end = &mut pair.ends[0];
-    end.queues
-        .send(PayloadToken(0), PayloadKind::new(1), outgoing(0, b"held"));
-    let mut out = Vec::new();
-    end.packet_session
-        .take_over(&mut end.queues, at(0), &mut out);
-    let held = out.pop().unwrap().datagram;
-    let mut answers = Vec::new();
-    pair.ends[1]
-        .packet_session
-        .receive(at(1), held.clone(), Path::Peer, &mut answers);
-    let end = &mut pair.ends[1];
-    end.packet_session.hand_over(&mut end.queues, 1_200, at(1));
-    for _ in 0..40 {
-        let mut pings = Vec::new();
-        pair.ends[0].packet_session.ping(at(1), &mut pings);
-        pair.deliver(1, pings, at(1));
+    let cases = [
+        (64, PayloadFate::Delivered(PayloadToken(0))),
+        (65, PayloadFate::Lost(PayloadToken(0))),
+    ];
+    for (pings, fate) in cases {
+        let mut pair = Pair::plain();
+        let end = &mut pair.ends[0];
+        end.queues.send(
+            PayloadToken(0),
+            PayloadKind::new(1),
+            OutgoingPayload::buffer(b"held"),
+        );
+        let mut out = Vec::new();
+        end.packet_session
+            .take_over(&mut end.queues, Instant::from_millis(0), &mut out);
+        let held = out[0].datagram.clone();
+        pair.deliver(1, out, Instant::from_millis(1));
+        let end = &mut pair.ends[1];
+        end.packet_session
+            .hand_over(&mut end.queues, 1_200, Instant::from_millis(1));
+        for _ in 0..pings {
+            let mut out = Vec::new();
+            pair.ends[0]
+                .packet_session
+                .ping(Instant::from_millis(1), &mut out);
+            pair.deliver(1, out, Instant::from_millis(1));
+        }
+        let end = &mut pair.ends[1];
+        let number = end.queues.opened().next().unwrap().number;
+        end.queues.accept(number);
+        let mut out = Vec::new();
+        end.packet_session
+            .take_over(&mut end.queues, Instant::from_millis(2), &mut out);
+        pair.deliver(0, out, Instant::from_millis(3));
+        assert_eq!(pair.fates(0), [fate], "{pings}");
+        let mut answers = Vec::new();
+        assert_eq!(
+            pair.ends[1].packet_session.receive(
+                Instant::from_millis(3),
+                held,
+                Path::Peer,
+                &mut answers
+            ),
+            Received::Dropped,
+            "{pings}"
+        );
     }
-    let end = &mut pair.ends[1];
-    let number = end.queues.opened().next().unwrap().number;
-    end.queues.accept(number);
-    end.packet_session
-        .take_over(&mut end.queues, at(2), &mut out);
+}
+
+/// A peer that answers and acknowledges nothing is one that breaks the protocol: each `Ping`
+/// takes a number, and the one past the last number the peer reads whole against none
+/// acknowledged, 32,765, ends the packet session instead of going out, with the 32,766 packets
+/// before it the most that wait for an ACK. A closing packet session there ends as closed.
+#[test]
+fn a_control_packet_past_the_reach_ends_the_packet_session() {
+    let setup = PacketSessionSetup::default();
+    let mut packet_session =
+        PacketSession::new(Protection::Plain, None, setup, Instant::from_millis(0));
+    let mut out = Vec::new();
+    for _ in 0..32_766 {
+        packet_session.ping(Instant::from_millis(0), &mut out);
+        out.clear();
+    }
+    assert_eq!(packet_session.ended(), None);
+    assert_eq!(packet_session.sent.len(), 32_766);
+    packet_session.ping(Instant::from_millis(0), &mut out);
+    assert!(out.is_empty());
     assert_eq!(
-        pair.ends[1]
-            .packet_session
-            .receive(at(3), held, Path::Peer, &mut answers),
-        Received::Dropped
+        packet_session.ended(),
+        Some(UnlinkReason::ProtocolViolation)
     );
+    assert_eq!(packet_session.sent.len(), 32_766);
+
+    let mut packet_session =
+        PacketSession::new(Protection::Plain, None, setup, Instant::from_millis(0));
+    packet_session.next_number = PacketNumber(32_766);
+    let code = AppCode::new(AppCode::FIRST);
+    packet_session.close(Instant::from_millis(0), code, &mut out);
+    assert!(out.is_empty());
+    assert_eq!(packet_session.ended(), Some(UnlinkReason::Closed(code)));
+}
+
+/// An ACK names only numbers its reader sent: one of the next number, 1 past the largest sent,
+/// ends the packet session as a protocol violation (RFC 9000 §13.1), and so does any ACK to an
+/// end that sent nothing, while an ACK of the largest sent is read.
+#[test]
+fn an_ack_of_a_number_never_sent_ends_the_packet_session() {
+    // The peer's payload acknowledges `largest`, whose low 16 bits its header holds.
+    let acking = |largest: u16| {
+        let header = Header {
+            packet_type: PacketType::Payload,
+            kind: PayloadKind::new(1),
+            number: 0,
+            acks: Some(AckFields::new(largest, 0, Duration::ZERO)),
+        };
+        let mut datagram = BytesMut::zeroed(header.len());
+        header.write(&mut datagram);
+        datagram
+    };
+    for (pings, largest, ended) in [
+        (2, 1, None),
+        (2, 2, Some(UnlinkReason::ProtocolViolation)),
+        (0, 0, Some(UnlinkReason::ProtocolViolation)),
+    ] {
+        let setup = PacketSessionSetup::default();
+        let mut packet_session =
+            PacketSession::new(Protection::Plain, None, setup, Instant::from_millis(0));
+        let mut out = Vec::new();
+        for _ in 0..pings {
+            packet_session.ping(Instant::from_millis(0), &mut out);
+        }
+        let received = packet_session.receive(
+            Instant::from_millis(1),
+            acking(largest),
+            Path::Peer,
+            &mut out,
+        );
+        assert_eq!(packet_session.ended(), ended, "{pings} {largest}");
+        assert_eq!(
+            received == Received::Dropped,
+            ended.is_some(),
+            "{pings} {largest}"
+        );
+    }
 }
 
 /// The control packets split from the packet session's arena: with each one dropped once it is
@@ -325,7 +554,9 @@ fn control_packets_reuse_their_arena() {
     let starts: Vec<*const u8> = (0..=fit)
         .map(|_| {
             let mut out = Vec::new();
-            pair.ends[0].packet_session.ping(at(0), &mut out);
+            pair.ends[0]
+                .packet_session
+                .ping(Instant::from_millis(0), &mut out);
             out.pop().unwrap().datagram.as_ptr()
         })
         .collect();
@@ -338,11 +569,17 @@ fn control_packets_reuse_their_arena() {
 #[test]
 fn an_ack_only_packet_waits_for_the_ack_delay() {
     let mut pair = Pair::plain();
-    pair.send(0, 0, b"data", at(0), Some(at(0)));
-    pair.take(1, true, at(0));
-    let due = at(0) + MAX_ACK_DELAY;
+    pair.send(
+        0,
+        0,
+        b"data",
+        Instant::from_millis(0),
+        Some(Instant::from_millis(0)),
+    );
+    pair.take(1, true, Instant::from_millis(0));
+    let due = Instant::from_millis(0) + MAX_ACK_DELAY;
     assert_eq!(pair.ends[1].packet_session.next_deadline(), Some(due));
-    assert!(pair.poll(1, at(24), false).is_empty());
+    assert!(pair.poll(1, Instant::from_millis(24), false).is_empty());
     assert_eq!(pair.poll(1, due, false), [PacketType::AckOnly]);
     assert_eq!(pair.fates(0), [PayloadFate::Delivered(PayloadToken(0))]);
 }
@@ -352,10 +589,13 @@ fn an_ack_only_packet_waits_for_the_ack_delay() {
 #[test]
 fn a_silent_session_keeps_alive_and_a_deaf_one_times_out() {
     let mut pair = Pair::plain();
-    assert_eq!(pair.poll(0, at(999), true), []);
-    assert_eq!(pair.poll(0, at(1_000), true), [PacketType::Ping]);
+    assert_eq!(pair.poll(0, Instant::from_millis(999), true), []);
+    assert_eq!(
+        pair.poll(0, Instant::from_millis(1_000), true),
+        [PacketType::Ping]
+    );
     assert_eq!(pair.ends[0].packet_session.ended(), None);
-    pair.poll(0, at(5_000), true);
+    pair.poll(0, Instant::from_millis(5_000), true);
     assert_eq!(
         pair.ends[0].packet_session.ended(),
         Some(UnlinkReason::TimedOut)
@@ -367,14 +607,11 @@ fn a_silent_session_keeps_alive_and_a_deaf_one_times_out() {
 /// counts from it, doubled: 2,048 ms later. A keep-alive of 4 s stays out of the way.
 #[test]
 fn an_unacknowledged_payload_is_probed_at_the_probe_timeout() {
-    let setup = PacketSessionSetup {
-        keep_alive: Duration::from_secs(4),
-        ..PacketSessionSetup::default()
-    };
+    let setup = PacketSessionSetup::new(Duration::from_secs(4), Duration::from_secs(5));
     let mut pair = Pair::new(|| Protection::Plain, setup);
-    pair.send(0, 0, b"data", at(0), None);
-    let probe = at(0) + INITIAL_RTT + INITIAL_RTT * 2 + MAX_ACK_DELAY;
-    assert_eq!(probe, at(1_024));
+    pair.send(0, 0, b"data", Instant::from_millis(0), None);
+    let probe = Instant::from_millis(0) + INITIAL_RTT + INITIAL_RTT * 2 + MAX_ACK_DELAY;
+    assert_eq!(probe, Instant::from_millis(1_024));
     assert_eq!(pair.ends[0].packet_session.next_deadline(), Some(probe));
     assert_eq!(pair.poll(0, probe, true), [PacketType::Ping]);
     assert_eq!(
@@ -390,36 +627,45 @@ fn a_close_carries_its_code_and_answers_for_three_probe_timeouts() {
     let mut pair = Pair::plain();
     let code = AppCode::new(42);
     let mut out = Vec::new();
-    pair.ends[0].packet_session.close(at(0), code, &mut out);
+    pair.ends[0]
+        .packet_session
+        .close(Instant::from_millis(0), code, &mut out);
     let close = out.pop().unwrap().datagram;
     pair.ends[1]
         .packet_session
-        .receive(at(1), close, Path::Peer, &mut out);
+        .receive(Instant::from_millis(1), close, Path::Peer, &mut out);
     assert_eq!(
         pair.ends[1].packet_session.ended(),
         Some(UnlinkReason::ClosedByPeer(code))
     );
     // A packet the peer sent before it read the close.
     let mut late = Pair::plain();
-    late.ends[1]
-        .queues
-        .send(PayloadToken(0), PayloadKind::new(1), outgoing(0, b"late"));
-    late.ends[1]
-        .packet_session
-        .take_over(&mut late.ends[1].queues, at(1), &mut out);
+    late.ends[1].queues.send(
+        PayloadToken(0),
+        PayloadKind::new(1),
+        OutgoingPayload::buffer(b"late"),
+    );
+    late.ends[1].packet_session.take_over(
+        &mut late.ends[1].queues,
+        Instant::from_millis(1),
+        &mut out,
+    );
     let late = out.pop().unwrap().datagram;
     let answered: Vec<usize> = (1..=8)
         .filter(|_| {
-            pair.ends[0]
-                .packet_session
-                .receive(at(2), late.clone(), Path::Peer, &mut out);
+            pair.ends[0].packet_session.receive(
+                Instant::from_millis(2),
+                late.clone(),
+                Path::Peer,
+                &mut out,
+            );
             out.pop().is_some_and(|answer| {
                 Header::read(&answer.datagram).unwrap().packet_type == PacketType::Close
             })
         })
         .collect();
     assert_eq!(answered, [1, 2, 4, 8]);
-    let until = at(0) + Duration::from_millis(1_024) * 3;
+    let until = Instant::from_millis(0) + Duration::from_millis(1_024) * 3;
     pair.poll(0, until.saturating_sub(Duration::from_nanos(1)), true);
     assert_eq!(pair.ends[0].packet_session.ended(), None);
     pair.poll(0, until, true);
@@ -446,7 +692,7 @@ fn two_ends_that_close_at_once_end_at_each_others_close() {
             let mut out = Vec::new();
             pair.ends[end]
                 .packet_session
-                .close(at(0), codes[end], &mut out);
+                .close(Instant::from_millis(0), codes[end], &mut out);
             out.pop().unwrap().datagram
         });
         if seal == "sealed" {
@@ -454,17 +700,23 @@ fn two_ends_that_close_at_once_end_at_each_others_close() {
             let last = forged.len() - 1;
             forged[last] ^= 1;
             let mut answers = Vec::new();
-            pair.ends[1]
-                .packet_session
-                .receive(at(1), forged, Path::Peer, &mut answers);
+            pair.ends[1].packet_session.receive(
+                Instant::from_millis(1),
+                forged,
+                Path::Peer,
+                &mut answers,
+            );
             assert_eq!(pair.ends[1].packet_session.ended(), None, "{seal}");
             assert_eq!(answers.len(), 1, "{seal}");
         }
         for (end, close) in closes.into_iter().enumerate() {
             let mut answers = Vec::new();
-            pair.ends[1 - end]
-                .packet_session
-                .receive(at(1), close, Path::Peer, &mut answers);
+            pair.ends[1 - end].packet_session.receive(
+                Instant::from_millis(1),
+                close,
+                Path::Peer,
+                &mut answers,
+            );
             assert!(answers.is_empty(), "{seal}");
         }
         for (end, code) in codes.into_iter().enumerate() {
@@ -485,18 +737,24 @@ fn a_tampered_sealed_packet_is_unauthentic() {
         PacketSessionSetup::default(),
     );
     let end = &mut pair.ends[0];
-    end.queues
-        .send(PayloadToken(0), PayloadKind::new(1), outgoing(0, b"sealed"));
+    end.queues.send(
+        PayloadToken(0),
+        PayloadKind::new(1),
+        OutgoingPayload::buffer(b"sealed"),
+    );
     let mut out = Vec::new();
     end.packet_session
-        .take_over(&mut end.queues, at(0), &mut out);
+        .take_over(&mut end.queues, Instant::from_millis(0), &mut out);
     let mut datagram = out.pop().unwrap().datagram;
     // 3 bytes of header, 6 of data, 16 of tag.
     assert_eq!(datagram.len(), 3 + 6 + TAG_LEN);
     datagram[4] ^= 1;
-    let received = pair.ends[1]
-        .packet_session
-        .receive(at(1), datagram, Path::Peer, &mut out);
+    let received = pair.ends[1].packet_session.receive(
+        Instant::from_millis(1),
+        datagram,
+        Path::Peer,
+        &mut out,
+    );
     assert_eq!(received, Received::Unauthentic);
 }
 
@@ -509,20 +767,24 @@ fn a_prefix_starts_each_datagram_and_counts_in_the_overhead() {
         Protection::Plain,
         Some(PREFIX),
         PacketSessionSetup::default(),
-        at(0),
+        Instant::from_millis(0),
     );
     assert_eq!(packet_session.overhead(), 22);
     let sealed = PacketSession::new(
         Protection::Sealed(Box::new(TestSeal)),
         Some(PREFIX),
         PacketSessionSetup::default(),
-        at(0),
+        Instant::from_millis(0),
     );
     assert_eq!(sealed.overhead(), 38);
     let mut queues = PacketSessionQueues::default();
-    queues.send(PayloadToken(0), PayloadKind::new(3), outgoing(0, b"x"));
+    queues.send(
+        PayloadToken(0),
+        PayloadKind::new(3),
+        OutgoingPayload::buffer(b"x"),
+    );
     let mut out = Vec::new();
-    packet_session.take_over(&mut queues, at(0), &mut out);
+    packet_session.take_over(&mut queues, Instant::from_millis(0), &mut out);
     let datagram = &out[0].datagram;
     assert_eq!(datagram[..8], PREFIX.to_bytes());
     let header = Header::read(&datagram[8..]).unwrap();
@@ -536,10 +798,12 @@ fn a_prefix_starts_each_datagram_and_counts_in_the_overhead() {
 fn a_path_check_validates_an_answer_and_fails_silence() {
     let mut pair = Pair::plain();
     let mut out = Vec::new();
-    pair.ends[0]
-        .packet_session
-        .start_challenge(at(0), [9; CHALLENGE_LEN], &mut out);
-    pair.deliver(1, out, at(1));
+    pair.ends[0].packet_session.start_challenge(
+        Instant::from_millis(0),
+        [9; CHALLENGE_LEN],
+        &mut out,
+    );
+    pair.deliver(1, out, Instant::from_millis(1));
     assert_eq!(
         pair.ends[0].packet_session.take_path_outcome(),
         Some(PathOutcome::Validated)
@@ -547,12 +811,14 @@ fn a_path_check_validates_an_answer_and_fails_silence() {
 
     let mut pair = Pair::plain();
     let mut out = Vec::new();
-    pair.ends[0]
-        .packet_session
-        .start_challenge(at(0), [9; CHALLENGE_LEN], &mut out);
+    pair.ends[0].packet_session.start_challenge(
+        Instant::from_millis(0),
+        [9; CHALLENGE_LEN],
+        &mut out,
+    );
     assert_eq!(out[0].path, Path::Candidate);
     let timeout = Duration::from_millis(1_024);
-    let mut now = at(0);
+    let mut now = Instant::from_millis(0);
     for _ in 0..2 {
         now += timeout;
         let mut out = Vec::new();
@@ -564,20 +830,68 @@ fn a_path_check_validates_an_answer_and_fails_silence() {
         pair.ends[0].packet_session.take_path_outcome(),
         Some(PathOutcome::Failed)
     );
+    // The silence of a candidate is no loss on the path that works: its three challenges were
+    // never in flight, and leave the window as it was. The one packet that waits for an ACK is
+    // the keep-alive of the last poll, a second after the last challenge: a `Ping` of 3 bytes.
+    let end = &pair.ends[0].packet_session;
+    assert_eq!(end.path().reno.window(), 12_000);
+    assert_eq!(end.path().reno.bytes_in_flight(), 3);
+    assert_eq!(end.sent.len(), 1);
+    assert_eq!(pair.fates(0), []);
 }
 
-/// The room is the window's, and none past the numbers the peer reads whole.
+/// A path that starts again takes the initial RTT and window, 333 ms and 12,000, in place of
+/// what the packet session learned: here a sample of 10 ms and, after a frame of ten datagrams
+/// that its ACK doubled, a window of 24,000.
+#[test]
+fn a_path_that_starts_again_takes_the_initial_rtt_and_window() {
+    let mut pair = Pair::plain();
+    let end = &mut pair.ends[0];
+    for token in 0..10 {
+        // A datagram of 1,200 bytes with its header of 3, which acknowledges nothing.
+        let payload = OutgoingPayload::buffer(&[0; MAX_DATAGRAM - 3]);
+        end.queues
+            .send(PayloadToken(token), PayloadKind::new(1), payload);
+    }
+    let mut out = Vec::new();
+    end.packet_session
+        .take_over(&mut end.queues, Instant::from_millis(0), &mut out);
+    pair.deliver(1, out, Instant::from_millis(5));
+    pair.take(1, true, Instant::from_millis(5));
+    // The peer's reply carries its ACK, 10 ms after the frame's send, with no ACK delay.
+    pair.send(
+        1,
+        100,
+        b"reply",
+        Instant::from_millis(5),
+        Some(Instant::from_millis(10)),
+    );
+    let end = &mut pair.ends[0].packet_session;
+    assert_eq!(end.path().rtt.smoothed(), Duration::from_millis(10));
+    assert_eq!(end.path().reno.window(), 24_000);
+    end.restart_path(Instant::from_millis(20));
+    assert_eq!(end.path().rtt.smoothed(), INITIAL_RTT);
+    assert_eq!(end.path().reno.window(), 12_000);
+}
+
+/// The room is the window's, of 64 payloads, and of none past the numbers the peer reads whole.
 #[test]
 fn the_room_stops_where_the_peer_cannot_read_a_number() {
     let mut packet_session = PacketSession::new(
         Protection::Plain,
         None,
         PacketSessionSetup::default(),
-        at(0),
+        Instant::from_millis(0),
     );
-    assert_eq!(packet_session.room(at(0)), 12_000);
+    assert_eq!(packet_session.room(Instant::from_millis(0)), 12_000);
+    assert_eq!(packet_session.payload_room(), 64);
+    packet_session.next_number = PacketNumber(32_765);
+    assert_eq!(packet_session.payload_room(), 64);
     packet_session.next_number = PacketNumber(32_766);
-    assert_eq!(packet_session.room(at(0)), 0);
+    assert_eq!(packet_session.payload_room(), 0);
+    let mut queues = PacketSessionQueues::default();
+    packet_session.hand_over(&mut queues, 1_200, Instant::from_millis(0));
+    assert_eq!(queues.budget(), 0);
 }
 
 /// An app's rate holds the room below the window: a burst of 2,000 at 1,000 B/s. A payload of
@@ -585,35 +899,44 @@ fn the_room_stops_where_the_peer_cannot_read_a_number() {
 /// refill 100: 2,000 − 1,003 + 100 = 1,097.
 #[test]
 fn the_apps_rate_holds_the_room_below_the_window() {
-    let setup = PacketSessionSetup {
-        bandwidth: Some(BandwidthLimit::new(1_000).with_burst(2_000)),
-        ..PacketSessionSetup::default()
-    };
-    let mut packet_session = PacketSession::new(Protection::Plain, None, setup, at(0));
-    assert_eq!(packet_session.room(at(0)), 2_000);
+    let limit = BandwidthLimit::new(1_000).with_burst(2_000);
+    let setup = PacketSessionSetup::default().with_bandwidth(limit);
+    let mut packet_session =
+        PacketSession::new(Protection::Plain, None, setup, Instant::from_millis(0));
+    assert_eq!(packet_session.room(Instant::from_millis(0)), 2_000);
     let mut queues = PacketSessionQueues::default();
     let payload = OutgoingPayload::buffer(&[0; 1_000]);
     queues.send(PayloadToken(1), PayloadKind::new(0), payload);
-    packet_session.take_over(&mut queues, at(0), &mut Vec::new());
-    assert_eq!(packet_session.room(at(100)), 1_097);
+    packet_session.take_over(&mut queues, Instant::from_millis(0), &mut Vec::new());
+    assert_eq!(packet_session.room(Instant::from_millis(100)), 1_097);
 }
 
 /// Datagrams of each type a packet session sends: a payload that acknowledges the peer's, a ping, a
 /// path challenge and a close, each under `protection`.
 fn datagrams_of_each_type(protection: impl Fn() -> Protection) -> Vec<BytesMut> {
     let mut pair = Pair::new(protection, PacketSessionSetup::default());
-    pair.send(0, 1, b"first", at(10), Some(at(15)));
-    pair.take(1, true, at(16));
+    pair.send(
+        0,
+        1,
+        b"first",
+        Instant::from_millis(10),
+        Some(Instant::from_millis(15)),
+    );
+    pair.take(1, true, Instant::from_millis(16));
     let end = &mut pair.ends[1];
-    end.queues
-        .send(PayloadToken(2), PayloadKind::new(2), outgoing(2, b"reply"));
+    end.queues.send(
+        PayloadToken(2),
+        PayloadKind::new(2),
+        OutgoingPayload::buffer(b"reply"),
+    );
     let mut out = Vec::new();
     end.packet_session
-        .take_over(&mut end.queues, at(20), &mut out);
-    end.packet_session.ping(at(21), &mut out);
+        .take_over(&mut end.queues, Instant::from_millis(20), &mut out);
+    end.packet_session.ping(Instant::from_millis(21), &mut out);
     end.packet_session
-        .start_challenge(at(22), [9; CHALLENGE_LEN], &mut out);
-    end.packet_session.close(at(23), AppCode::new(40), &mut out);
+        .start_challenge(Instant::from_millis(22), [9; CHALLENGE_LEN], &mut out);
+    end.packet_session
+        .close(Instant::from_millis(23), AppCode::new(40), &mut out);
     out.into_iter().map(|transmit| transmit.datagram).collect()
 }
 
@@ -627,7 +950,7 @@ fn a_control_packet_of_another_body_length_is_dropped() {
             Protection::Plain,
             None,
             PacketSessionSetup::default(),
-            at(0),
+            Instant::from_millis(0),
         )
     };
     for original in &datagrams[1..] {
@@ -636,12 +959,21 @@ fn a_control_packet_of_another_body_length_is_dropped() {
         for changed in [&*longer, shorter] {
             let mut receiver = fresh();
             let mut answers = Vec::new();
-            let received =
-                receiver.receive(at(30), BytesMut::from(changed), Path::Peer, &mut answers);
+            let received = receiver.receive(
+                Instant::from_millis(30),
+                BytesMut::from(changed),
+                Path::Peer,
+                &mut answers,
+            );
             assert_eq!(received, Received::Dropped, "{changed:?}");
             assert!(answers.is_empty());
         }
-        let received = fresh().receive(at(30), original.clone(), Path::Peer, &mut Vec::new());
+        let received = fresh().receive(
+            Instant::from_millis(30),
+            original.clone(),
+            Path::Peer,
+            &mut Vec::new(),
+        );
         assert!(matches!(received, Received::Read { .. }), "{original:?}");
     }
 }
@@ -665,13 +997,17 @@ fn a_mutated_datagram_is_refused_or_read() {
     for (name, protection) in protections {
         let [mut read, mut refused] = [0; 2];
         for original in datagrams_of_each_type(protection) {
-            let mut receiver =
-                PacketSession::new(protection(), None, PacketSessionSetup::default(), at(0));
+            let mut receiver = PacketSession::new(
+                protection(),
+                None,
+                PacketSessionSetup::default(),
+                Instant::from_millis(0),
+            );
             for _ in 0..2_048 {
                 mutations.mutate(&original, &mut mutated);
                 let parses = Header::read(&mutated).is_ok();
                 let received = receiver.receive(
-                    at(30),
+                    Instant::from_millis(30),
                     BytesMut::from(&*mutated),
                     Path::Peer,
                     &mut Vec::new(),
@@ -697,11 +1033,23 @@ fn a_mutated_datagram_is_refused_or_read() {
 fn a_burst_one_frame_accepts_is_acknowledged_whole() {
     let mut pair = Pair::plain();
     for token in 0..40 {
-        pair.send(0, token, b"burst", at(1), Some(at(2)));
+        pair.send(
+            0,
+            token,
+            b"burst",
+            Instant::from_millis(1),
+            Some(Instant::from_millis(2)),
+        );
     }
-    assert_eq!(pair.take(1, true, at(3)).len(), 40);
-    pair.send(1, 100, b"reply", at(4), Some(at(5)));
-    pair.take(0, true, at(5));
+    assert_eq!(pair.take(1, true, Instant::from_millis(3)).len(), 40);
+    pair.send(
+        1,
+        100,
+        b"reply",
+        Instant::from_millis(4),
+        Some(Instant::from_millis(5)),
+    );
+    pair.take(0, true, Instant::from_millis(5));
     let fates = pair.fates(0);
     let lost: Vec<_> = fates
         .iter()
@@ -724,11 +1072,15 @@ fn two_frames_of_a_burst_leave_no_packet_unnamed() {
                 0,
                 frame * 40 + token,
                 b"burst",
-                at(at_ms),
-                Some(at(at_ms + 1)),
+                Instant::from_millis(at_ms),
+                Some(Instant::from_millis(at_ms + 1)),
             );
         }
-        assert_eq!(pair.take(1, true, at(3 + frame * 10)).len(), 40);
+        assert_eq!(
+            pair.take(1, true, Instant::from_millis(3 + frame * 10))
+                .len(),
+            40
+        );
     }
     let fates = pair.fates(0);
     assert!(

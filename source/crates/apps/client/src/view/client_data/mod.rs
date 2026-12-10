@@ -17,25 +17,30 @@ use tracing::error;
 
 use crate::client_packages::ClientPackages;
 use crate::input_map::InputMap;
+use crate::view::client_data::terrain_image::TerrainImage;
 use crate::view::ground_heights::GroundHeights;
 use crate::view::map_metric::MapMetric;
 use crate::view::match_colors::MatchColors;
 use crate::view::match_hud::MatchHud;
 use crate::view::match_picking::MatchPicking;
 
+pub(crate) mod terrain_image;
+
 /// The client data of the mode's packages that the client's start alone reads, which then goes:
 /// each package's unit looks, by the package's place; the mode's own package's camera,
 /// `client/camera.toml`; the map's lights, `client/maps/<map>/lights.toml`, its client objects,
 /// `client/maps/<map>/objects.toml`, whose looks are its package's, and its terrain,
-/// `client/maps/<map>/terrain.bin`, kept when its quads are the heights' cells. Each file is read
-/// once, as the view starts, and checked against its package's index; one that does not read is
-/// logged, and drawn as if it were not there.
+/// `client/maps/<map>/terrain.bin`, kept when its quads are the heights' cells, with its texture,
+/// composed of the package's. Each file is read once, as the view starts, and checked against its
+/// package's index; one that does not read is logged, and drawn as if it were not there.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct ClientLoad {
     pub(crate) packages: Vec<PackageClient>,
     /// The map's terrain over its heights; none for a map of no heights, of no terrain file, or
     /// of one that does not read or is not the heights' shape.
     pub(crate) terrain: Option<TerrainFile>,
+    /// The texture of the terrain kept, which the terrain's draw takes.
+    pub(crate) terrain_image: Option<TerrainImage>,
     /// The mode's own package's camera file.
     pub(crate) camera: Option<CameraFile>,
     /// The mode's own package's effects, `client/effects.toml`, none for a package of none.
@@ -141,8 +146,9 @@ impl ClientLoad {
     }
 
     /// Reads the terrain of `map` over `grid`, the map's heights, which the packages read as they
-    /// load, kept when its quads are the grid's cells; and gives the ground's heights, split as
-    /// the terrain draws its cells, none for a map of no heights.
+    /// load, kept when its quads are the grid's cells, and composes its texture of `mode`'s; and
+    /// gives the ground's heights, split as the terrain draws its cells, none for a map of no
+    /// heights.
     fn read_ground(
         &mut self,
         mode: &PackageReader,
@@ -158,6 +164,8 @@ impl ClientLoad {
             }
             fits.then_some(file)
         });
+        let texture = self.terrain.as_ref().map(TerrainFile::texture);
+        self.terrain_image = texture.map(|texture| TerrainImage::compose(texture, mode));
         let quads = self.terrain.as_ref().map(TerrainFile::quads);
         grid.map(|grid| GroundHeights::of(grid, quads))
     }
@@ -207,7 +215,7 @@ impl ClientLoad {
 
     /// The bytes of the file at `path`; none for a file the package lacks, and none, logged, for
     /// one that does not read.
-    pub(super) fn read_file(files: &PackageReader, path: &PackagePath) -> Option<Vec<u8>> {
+    fn read_file(files: &PackageReader, path: &PackagePath) -> Option<Vec<u8>> {
         match files.read_file(path) {
             Ok(bytes) => Some(bytes),
             Err(ContentError::Missing { .. }) => None,
@@ -223,25 +231,22 @@ impl ClientLoad {
     }
 
     /// `result`'s value; none, logged with `path`, for its error.
-    pub(super) fn logged<T, E: Error + 'static>(
-        path: &PackagePath,
-        result: Result<T, E>,
-    ) -> Option<T> {
+    fn logged<T, E: Error + 'static>(path: &PackagePath, result: Result<T, E>) -> Option<T> {
         result
             .map_err(|problem| error!(path = %path, error = %ErrorReport::of(&problem), "a client data file does not read"))
             .ok()
     }
 }
 
-#[cfg(test)]
-pub(crate) mod reach_in {
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
     use campfire_client_files::ClientUnits;
 
     use crate::view::client_data::{ClientLoad, PackageClient};
 
     impl ClientLoad {
         /// The client data of packages of the looks `units`, in their places' order, as a test
-        /// of the looks draws.
+        /// or a bench of the looks draws.
         pub(crate) fn of_looks(units: impl IntoIterator<Item = ClientUnits>) -> Self {
             let packages = units.into_iter().map(|units| PackageClient { units });
             Self {

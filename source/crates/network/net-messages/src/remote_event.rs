@@ -1,6 +1,5 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::event::{EntityEvent, Event};
-use bevy_utils::prelude::DebugName;
 use campfire_net_core::PeerId;
 use tracing::trace;
 
@@ -24,28 +23,24 @@ impl<M: EntityEvent> EntityEvent for RemoteEvent<M> {
     }
 }
 
-/// Deserializes an event of type `M`, applying receive-side entity mapping, and triggers it as a
+/// Reads an event of type `M`, its entities as the link's side maps them, and triggers it as a
 /// [`RemoteEvent<M>`].
-///
-/// # Safety
-///
-/// `serialize_fns` must be the serialization fns registered for `M`.
 pub(crate) fn receive_event_typed<M: Message + Event>(
-    cx: MessageReceiveCx<'_, '_, '_>,
+    cx: MessageReceiveCx<'_, '_, '_, '_>,
 ) -> Result<(), MessageError> {
     let MessageReceiveCx {
         commands,
         link,
         peer: from,
         reader,
-        serialize_fns,
+        codec,
         entity_map,
         ..
     } = cx;
-    let trigger = serialize_fns.deserialize::<M>(reader, entity_map)?;
+    let trigger = codec.read::<M>(reader, entity_map)?;
     trace!(
         "Received trigger message: {:?} from: {from:?}",
-        DebugName::type_name::<M>()
+        core::any::type_name::<M>()
     );
     commands.trigger(RemoteEvent {
         event: trigger,

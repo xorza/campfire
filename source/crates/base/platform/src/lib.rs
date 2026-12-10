@@ -6,18 +6,15 @@
     clippy::disallowed_types,
     reason = "the OS's files, which clippy.toml denies the crates above the platform"
 )]
-// Windows names and exposes files by its own calls, so Unix alone makes the banned ones.
-#![cfg_attr(
-    unix,
-    expect(
-        clippy::disallowed_methods,
-        reason = "the OS's file calls, which clippy.toml denies the crates above the platform"
-    )
+#![expect(
+    clippy::disallowed_methods,
+    reason = "the OS's file calls, which clippy.toml denies the crates above the platform"
 )]
 
 mod debug_split;
 mod dual_stack;
 mod durable_name;
+mod executable_name;
 #[cfg(feature = "internals")]
 mod file_link;
 mod no_follow;
@@ -34,7 +31,8 @@ mod os;
 pub use crate::debug_split::{BuildVar, DebugSplit, MoveBy, SplitMove};
 pub use crate::dual_stack::DualStack;
 pub use crate::durable_name::DurableName;
-pub use crate::no_follow::NoFollow;
+pub use crate::executable_name::ExecutableName;
+pub use crate::no_follow::{NoFollow, NoFollowOpen};
 pub use crate::positional_read::PositionalRead;
 pub use crate::shared_port::SharedPort;
 pub use crate::stop_signals::StopSignals;

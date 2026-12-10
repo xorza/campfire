@@ -1,8 +1,7 @@
 use proptest::prelude::*;
 
 use super::*;
-
-const CASES: u32 = 10_000;
+use crate::cases;
 
 /// Whether each axis of `scaled`, `length` along `vector`, lies from its true value to less than
 /// a unit past it, away from zero; the reference lies within 2⁻¹⁰ of a unit of the true one.
@@ -179,7 +178,7 @@ fn a_direction_measures_by_hand() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(CASES))]
+    #![proptest_config(cases::config())]
 
     #[test]
     fn each_measure_is_its_rounded_product(

@@ -1,23 +1,18 @@
-use core::net::SocketAddr;
 use core::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::{Resource, With};
-use bevy_ecs::system::ResMut;
+use bevy_ecs::system::{ResMut, RunSystemOnce};
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use campfire_common::ChannelBinding;
-use campfire_net_core::Instant;
 use campfire_net_core::TimeSource;
-use campfire_net_emulator::internals::per_mille;
+use campfire_net_emulator::Probability;
 use campfire_net_emulator::{
-    DuplexModel, EmulatedIo, EmulatedNetwork, LinkConditioning, LinkModel,
+    DuplexModel, EmulatedIo, EmulatedNetwork, LinkConditioning, LinkModel, StreamSeed,
 };
 use campfire_net_link::{LinkPlugin, Unlinked};
-use campfire_net_packets::EmulatedWires;
-use campfire_net_packets::{
-    ClientEstablish, ConnectionId, Datagram, EndpointSetup, Establish, Established, Establishing,
-    PathCheck, Protection, ReadCost, ServerEstablish,
-};
+use campfire_net_packets::internals::ScriptedEstablishment;
+use campfire_net_packets::{EmulatedWires, EndpointSetup};
 use campfire_net_payload::{OutgoingPayload, PayloadFate, PayloadKind, PayloadToken};
 use campfire_net_timeline::ClockPlugin;
 use campfire_net_timeline::ClockSource;
@@ -94,14 +89,14 @@ impl Harness {
     }
 
     /// A server's endpoint of `server_parts`, and a client's that `client_parts` makes of its
-    /// wire.
+    /// wire, whose draws follow one seed in every test.
     fn with_endpoints(
         models: DuplexModel,
         server_parts: EndpointPieces<EmulatedWires>,
         client_parts: impl FnOnce(EmulatedIo) -> EndpointPieces<EmulatedWires>,
     ) -> Self {
         let network = EmulatedNetwork::new(TimeSource::Driven);
-        let pair = network.pair(models);
+        let pair = network.pair(models, StreamSeed::new(7));
         let app = || {
             let mut app = App::new();
             app.insert_resource(Clock::new(ClockSource::Frame));
@@ -120,7 +115,7 @@ impl Harness {
         let mut client = app();
         let mut server = app();
         let server_endpoint = Endpoint::from(server_parts);
-        server_endpoint.io().add(pair.server);
+        server_endpoint.handle().add(pair.server);
         let server_entity = server.world_mut().spawn(server_endpoint).id();
         server.world_mut().trigger(LinkStart {
             entity: server_entity,
@@ -144,7 +139,7 @@ impl Harness {
     /// Runs `n` frames of each app, the client's first, on the wire time.
     fn frames(&mut self, n: usize) {
         for _ in 0..n {
-            self.network.set_time(self.now);
+            self.network.set_time(Instant::from_elapsed(self.now));
             self.client.update();
             self.server.update();
             self.now += FRAME;
@@ -175,6 +170,7 @@ impl Harness {
 
 /// The client links at once and its first packet makes the server spawn its link, whose peer is
 /// the client's address; a payload then crosses each way, and each sender learns its delivery.
+/// A move the host then hears of the link's peer is the link's `RemoteAddress`.
 /// The client has nothing to send after the pong, so it acknowledges it in an ACK-only packet
 /// 25 ms after it arrived: the pong goes in the server's first frame, arrives in the next, and
 /// its acknowledgement reaches the server 3.5 frames later, in the fifth.
@@ -204,7 +200,7 @@ fn a_client_links_and_payloads_cross_both_ways() {
     assert_eq!(
         server_world.get::<RemoteAddress>(link).unwrap().0,
         EmulatedNetwork::new(TimeSource::Driven)
-            .pair(DuplexModel::default())
+            .pair(DuplexModel::default(), StreamSeed::new(0))
             .server
             .remote_address(),
         "the first link's client end has the first link's address"
@@ -228,6 +224,28 @@ fn a_client_links_and_payloads_cross_both_ways() {
     assert_eq!(
         client_inbox.fates,
         [(client, PayloadFate::Delivered(PayloadToken(1)))]
+    );
+
+    let moved = SocketAddr::from(([10, 9, 8, 7], 6));
+    harness
+        .server
+        .world_mut()
+        .run_system_once(
+            move |endpoints: Query<'_, '_, (Entity, &Endpoint<EmulatedWires>)>,
+                  mut links: LinkWorld<'_, '_>| {
+                let (endpoint, held) = endpoints.single().unwrap();
+                let mut host = EndpointHost {
+                    endpoint,
+                    runtime: &held.runtime,
+                    links: &mut links,
+                };
+                host.moved(link, moved);
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        harness.server.world().get::<RemoteAddress>(link),
+        Some(&RemoteAddress(moved))
     );
 }
 
@@ -273,11 +291,8 @@ fn each_payload_has_one_fate_and_a_seed_repeats_exactly() {
     let run = || {
         let model = LinkModel::perfect()
             .with_latency(Duration::from_millis(15))
-            .with_fixed_loss(per_mille(200));
-        let mut harness = Harness::new(DuplexModel {
-            seeds: [7, 7],
-            ..DuplexModel::symmetric(model)
-        });
+            .with_fixed_loss(Probability::per_mille(200));
+        let mut harness = Harness::new(DuplexModel::symmetric(model));
         harness.frames(3);
         let client = harness.client_entity;
         for token in 0..100 {
@@ -357,6 +372,45 @@ fn a_close_reaches_the_peer_with_its_code() {
     );
 }
 
+/// A client unlinked before a frame heard its packet session open never links: the packet
+/// session closes with the unlink's code, which each link the server made of it reads, and the
+/// client's entity carries none.
+#[test]
+fn a_client_unlinked_before_its_frame_heard_it_linked_never_links() {
+    let mut harness = Harness::new(DuplexModel::perfect());
+    let client = harness.client_entity;
+    // A plain packet session opened at the `LinkStart`, and its news waits for the first frame.
+    let code = AppCode::new(40);
+    harness.client.world_mut().trigger(Unlink {
+        entity: client,
+        reason: UnlinkReason::Closed(code),
+    });
+    harness.frames(3);
+    let world = harness.client.world();
+    assert!(world.get::<Linked>(client).is_none());
+    assert!(world.get::<Linking>(client).is_none());
+    assert!(world.get::<PacketSessionLink>(client).is_none());
+    assert_eq!(
+        world
+            .get::<Unlinked>(client)
+            .map(|unlinked| unlinked.reason),
+        Some(UnlinkReason::Closed(code))
+    );
+    // A plain server takes each datagram of an address it holds no packet session of as a new
+    // peer's, so the client's repeats of its close make links of their own.
+    let world = harness.server.world_mut();
+    let mut links = world.query_filtered::<Option<&Unlinked>, With<LinkOf>>();
+    let reasons: Vec<_> = links
+        .iter(world)
+        .map(|unlinked| unlinked.map(|unlinked| unlinked.reason))
+        .collect();
+    assert!(!reasons.is_empty());
+    assert_eq!(
+        reasons,
+        vec![Some(UnlinkReason::ClosedByPeer(code)); reasons.len()]
+    );
+}
+
 /// A start of a linked client keeps its packet session. A client that unlinked and starts again
 /// opens a new packet session on its endpoint: the server's last link unlinks at the close, a new
 /// one links, and a payload crosses on it.
@@ -401,7 +455,7 @@ fn a_client_connects_again_on_its_endpoint() {
 #[test]
 fn a_real_clock_runs_the_pass_on_a_thread() {
     let network = EmulatedNetwork::new(TimeSource::Os);
-    let pair = network.pair(DuplexModel::default());
+    let pair = network.pair(DuplexModel::default(), StreamSeed::new(0));
     let app = || {
         let mut app = App::new();
         app.insert_resource(Clock::new(ClockSource::Os));
@@ -419,7 +473,7 @@ fn a_real_clock_runs_the_pass_on_a_thread() {
     let mut client = app();
     let mut server = app();
     let server_endpoint = Endpoint::from(EndpointPieces::plain_server(EndpointSetup::default()));
-    server_endpoint.io().add(pair.server);
+    server_endpoint.handle().add(pair.server);
     let server_entity = server.world_mut().spawn(server_endpoint).id();
     server.world_mut().trigger(LinkStart {
         entity: server_entity,
@@ -473,67 +527,8 @@ fn a_real_clock_runs_the_pass_on_a_thread() {
     assert_eq!(opened[0].1, b"threaded");
 }
 
-/// The binding every packet session of [`Bound`] carries.
+/// The binding every packet session of the test's establishments carries.
 const BINDING: ChannelBinding = ChannelBinding::new([7; 32]);
-
-/// Plain packet sessions that each carry [`BINDING`], as a sealed establishment's carry their TLS
-/// packet session's: a client's opens at its connect, and a server takes each peer by its first
-/// datagram.
-#[derive(Debug, Default)]
-struct Bound {
-    accepting: bool,
-}
-
-impl Bound {
-    const fn established(peer: SocketAddr) -> Established {
-        Established {
-            peer,
-            local: None,
-            protection: Protection::Plain,
-            prefix: None,
-            route: None,
-            reset_token: None,
-            binding: Some(BINDING),
-            early: Vec::new(),
-        }
-    }
-}
-
-impl Establish for Bound {
-    fn receive(&mut self, _: Instant, _: Datagram, _: &mut Establishing) -> ReadCost {
-        ReadCost::Light
-    }
-
-    fn poll(&mut self, _: Instant, _: &mut Establishing) {}
-
-    fn next_deadline(&self) -> Option<Instant> {
-        None
-    }
-
-    fn ended(&mut self, _: Option<ConnectionId>) {}
-}
-
-impl ClientEstablish for Bound {
-    fn connect(&mut self, _: Instant, server: SocketAddr, out: &mut Establishing) {
-        out.established.push(Self::established(server));
-    }
-}
-
-impl ServerEstablish for Bound {
-    fn unknown(&mut self, _: Instant, datagram: &Datagram, out: &mut Establishing) {
-        if self.accepting {
-            out.established.push(Self::established(datagram.from));
-        }
-    }
-
-    fn set_accepting(&mut self, accepting: bool) {
-        self.accepting = accepting;
-    }
-
-    fn path_check(&mut self) -> Option<&mut dyn PathCheck> {
-        None
-    }
-}
 
 /// A packet session's binding goes on the entity that carries it, as `LinkBinding`: the client's
 /// own and the server's link hold the same one.
@@ -543,7 +538,7 @@ fn a_bound_packet_session_puts_its_binding_on_its_link() {
         DuplexModel::perfect(),
         EndpointPieces::server(
             EmulatedWires::server(),
-            Box::new(Bound::default()),
+            Box::new(ScriptedEstablishment::default().with_binding(BINDING)),
             EndpointSetup::default(),
         ),
         |wire| {
@@ -551,7 +546,7 @@ fn a_bound_packet_session_puts_its_binding_on_its_link() {
             EndpointPieces::client(
                 EmulatedWires::client(wire),
                 server,
-                Box::new(Bound::default()),
+                Box::new(ScriptedEstablishment::default().with_binding(BINDING)),
                 EndpointSetup::default(),
             )
         },

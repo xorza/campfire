@@ -1,8 +1,7 @@
 use core::time::Duration;
 
-use campfire_math::Num;
-
-use crate::link_model::{LinkModel, per_mille};
+use crate::link_model::LinkModel;
+use crate::probability::Probability;
 use crate::rate_limit::RateLimit;
 
 /// The models of both directions of an `EmulatedIo` link (11-net-stack/testing.md, Presets are
@@ -18,10 +17,6 @@ pub struct DuplexModel {
     /// The largest packet the link carries each way, in bytes; a larger one is dropped, in every
     /// phase. `None` carries any size. The packet session sizes its payloads by it.
     pub mtu: Option<usize>,
-    /// The seed each direction's draws follow, indexed by
-    /// [`LinkDirection::index`](campfire_net_core::Direction::index): two runs of one model on the
-    /// same packet sequence condition it identically.
-    pub seeds: [u64; 2],
 }
 
 impl DuplexModel {
@@ -44,7 +39,7 @@ impl DuplexModel {
         Self::preset(
             OneWay::new(6_250_000, 65),
             OneWay::new(6_250_000, 50),
-            Num::ZERO,
+            Probability::NEVER,
         )
     }
 
@@ -53,7 +48,7 @@ impl DuplexModel {
         Self::preset(
             OneWay::new(25_000, 440),
             OneWay::new(30_000, 400),
-            Num::ZERO,
+            Probability::NEVER,
         )
     }
 
@@ -62,11 +57,11 @@ impl DuplexModel {
         Self::preset(
             OneWay::new(125_000, 500),
             OneWay::new(125_000, 500),
-            per_mille(100),
+            Probability::per_mille(100),
         )
     }
 
-    fn preset(up: OneWay, down: OneWay, loss: Num) -> Self {
+    fn preset(up: OneWay, down: OneWay, loss: Probability) -> Self {
         let one_way = |direction: OneWay| {
             LinkModel::perfect()
                 .with_latency(Duration::from_millis(direction.millis))
@@ -81,13 +76,6 @@ impl DuplexModel {
             server_to_client: one_way(down),
             ..Self::default()
         }
-    }
-
-    /// Both directions with their seeds replaced, so two links of one preset draw apart.
-    #[must_use]
-    pub const fn with_seed(mut self, seed: u64) -> Self {
-        self.seeds = [seed, seed ^ 0x9E37_79B9_7F4A_7C15];
-        self
     }
 
     /// Replaces [`mtu`](Self::mtu).

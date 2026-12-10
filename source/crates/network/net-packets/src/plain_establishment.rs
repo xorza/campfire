@@ -43,6 +43,11 @@ impl Establish for PlainEstablishment {
     }
 
     fn ended(&mut self, _: Option<ConnectionId>) {}
+
+    /// A plain packet session opens at once, so none is under way.
+    fn abandon(&mut self, _: &mut Establishing) {
+        self.accepting = false;
+    }
 }
 
 impl ClientEstablish for PlainEstablishment {
@@ -58,8 +63,8 @@ impl ServerEstablish for PlainEstablishment {
         }
     }
 
-    fn set_accepting(&mut self, accepting: bool) {
-        self.accepting = accepting;
+    fn accept(&mut self) {
+        self.accepting = true;
     }
 
     /// None: a plain packet session routes by address, so its peer never moves.

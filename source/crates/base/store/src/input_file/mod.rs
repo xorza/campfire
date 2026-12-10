@@ -1,10 +1,10 @@
-use std::fs::{self, File, Metadata};
+use std::fs::{File, Metadata};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use campfire_platform::NoFollow;
 use campfire_platform::PositionalRead;
+use campfire_platform::{NoFollow, NoFollowOpen};
 
 use crate::input_file::error::ReadError;
 use crate::path_error::PathError;
@@ -131,34 +131,23 @@ impl InputFile {
         open().map_err(PathError::at(path))
     }
 
-    /// The regular file at `path`, open, with its metadata; `Link` when its last name is a
-    /// link, which is not followed. The path's kind is checked before it opens, as PostgreSQL
-    /// checks a key file's: an open of a pipe waits for a writer, and Windows opens no directory
-    /// as a file. The open follows no link and the handle's own kind is checked again after, so
-    /// a file or a link swapped in between is still refused.
+    /// The regular file at `path`, open, with its handle's own metadata; `Link` when its last
+    /// name is a link, which is not followed, and `NotFile` for a directory, a pipe or another
+    /// thing that is no file, as the no-follow open tells each, with no call of its own
+    /// (02-engine-core.md, The no-follow open answers the kind).
     pub(crate) fn open(path: &Path) -> Result<Opened, ReadError> {
-        let missing = |error: io::Error| {
+        let opened = NoFollow::open(path).map_err(|error| {
             if error.kind() == io::ErrorKind::NotFound {
                 ReadError::Missing
             } else {
                 ReadError::Read(error)
             }
-        };
-        let named = fs::symlink_metadata(path).map_err(missing)?;
-        if named.is_symlink() {
-            return Err(ReadError::Link);
+        })?;
+        match opened {
+            NoFollowOpen::File { file, metadata } => Ok(Opened { file, metadata }),
+            NoFollowOpen::Link => Err(ReadError::Link),
+            NoFollowOpen::NotFile => Err(ReadError::NotFile),
         }
-        if !named.is_file() {
-            return Err(ReadError::NotFile);
-        }
-        let file = NoFollow::open(path)
-            .map_err(missing)?
-            .ok_or(ReadError::Link)?;
-        let metadata = file.metadata().map_err(ReadError::Read)?;
-        if !metadata.is_file() {
-            return Err(ReadError::NotFile);
-        }
-        Ok(Opened { file, metadata })
     }
 }
 

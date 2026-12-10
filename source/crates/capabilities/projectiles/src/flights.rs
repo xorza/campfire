@@ -6,13 +6,13 @@ use campfire_actions::{Reached, Targets};
 use campfire_common::{PlayerSlot, StableNumber};
 use campfire_deliveries::{AttackShot, Delivered, DeliveredPayload, Delivering, DeliveryQueue};
 use campfire_geometry::{BodyGrid, Metric, Placed, Shape, Volume};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_names::Filters;
 use campfire_sim::{Position, StableId};
 use campfire_values::{Allegiance, Hit, Team};
 
 use crate::curve::Curve;
-use crate::flight_state::FlightState;
+use crate::flight_state::{CurveState, FlightState, HomingState, LineState, SteeredState};
 use crate::projectile::{Flight, Payload, Projectile};
 use crate::projectile_spec::{ProjectileSpec, StraightSpec};
 use crate::struck_units::{Struck, StruckUnits};
@@ -29,21 +29,30 @@ pub(crate) struct TickFlights<'a> {
     pub(crate) met: &'a mut Vec<(Num, StableId)>,
 }
 
-/// A curve a projectile flies: its first and its last control point as it launched, the unit it
-/// aimed at, if one, and its count of points.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct CurveFlight {
+/// A homing flight as its step reads it: the unit it homes on, and its state.
+#[derive(Debug)]
+pub(crate) struct Homing<'a> {
+    target: StableId,
+    state: &'a mut HomingState,
+}
+
+/// A curve a projectile flies: its first control point as it launched, the unit it aimed at, if
+/// one, its count of points, and its state.
+#[derive(Debug)]
+pub(crate) struct CurveFlight<'a> {
     from: Vec3,
     aimed: Option<StableId>,
     points: u32,
+    state: &'a mut CurveState,
 }
 
-/// A steered flight as its step reads it: the unit it tracks, if one, and the point in space it
-/// flies to when it tracks none.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct SteeredFlight {
+/// A steered flight as its step reads it: the unit it tracks, if one, the point in space it
+/// flies to when it tracks none, and its state.
+#[derive(Debug)]
+pub(crate) struct SteeredFlight<'a> {
     tracks: Option<StableId>,
     to: Vec3,
+    state: &'a mut SteeredState,
 }
 
 /// A curve projectile's sphere where it stands: of radius `half` at the point in space `point`,
@@ -51,7 +60,7 @@ pub(crate) struct SteeredFlight {
 #[derive(Debug, Clone, Copy)]
 struct Sphere<'a> {
     point: Vec3,
-    half: Num,
+    half: Distance,
     team: Team,
     source: StableId,
     aimed: Option<StableId>,
@@ -66,16 +75,19 @@ struct Fired<'a> {
     owner: Option<PlayerSlot>,
 }
 
-/// A line a projectile flies: its origin, its unit direction and its range.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Line {
+/// A line a projectile flies: its origin, its unit direction and its range, the unit its action
+/// aimed at, which its hits and its end name as their action's target, and its state.
+#[derive(Debug)]
+pub(crate) struct Line<'a> {
     from: Vec3,
     direction: Vec3,
     range: Num,
+    aimed: Option<StableId>,
+    state: &'a mut LineState,
 }
 
 /// A projectile in flight this tick: its stable id, its team and its player, its type's spec,
-/// where it is, itself, and how far it flew.
+/// where it is, and itself.
 #[derive(Debug)]
 pub(crate) struct Aloft<'a> {
     pub id: StableId,
@@ -84,7 +96,6 @@ pub(crate) struct Aloft<'a> {
     pub(crate) spec: &'a ProjectileSpec,
     pub(crate) position: &'a mut Position,
     pub(crate) projectile: &'a Projectile,
-    pub(crate) state: &'a mut FlightState,
 }
 
 impl Aloft<'_> {
@@ -118,45 +129,70 @@ impl TickFlights<'_> {
     /// unit once, and once a cast for a type that says so; it ends at its first hit when its type
     /// stops on one, and at the end of its range. One on a curve flies as `curve` says, and a
     /// steered one as `steered` says.
-    pub(crate) fn fly(&mut self, targets: &Targets<'_, '_>, aloft: Aloft<'_>) -> bool {
-        match aloft.projectile.flight() {
-            Flight::Homing { target } => self.is_homing(targets, aloft, target),
-            Flight::Steered { tracks, to, .. } => {
-                self.steered(targets, aloft, SteeredFlight { tracks, to })
+    pub(crate) fn fly(
+        &mut self,
+        targets: &Targets<'_, '_>,
+        aloft: Aloft<'_>,
+        state: &mut FlightState,
+    ) -> bool {
+        match (aloft.projectile.flight(), state) {
+            (Flight::Homing { target }, FlightState::Homing(state)) => {
+                self.homing(targets, aloft, Homing { target, state })
             }
-            Flight::Curve {
-                from,
-                aimed,
-                points,
-                ..
-            } => self.curve(
-                targets,
-                aloft,
-                CurveFlight {
+            (Flight::Steered { tracks, to, .. }, FlightState::Steered(state)) => {
+                self.steered(targets, aloft, SteeredFlight { tracks, to, state })
+            }
+            (
+                Flight::Curve {
                     from,
                     aimed,
                     points,
+                    ..
                 },
-            ),
-            Flight::Line {
-                from,
-                direction,
-                range,
-                aimed,
-            } => self.line(
-                targets,
-                aloft,
-                Line {
+                FlightState::Curve(state),
+            ) => {
+                let curve = CurveFlight {
+                    from,
+                    aimed,
+                    points,
+                    state,
+                };
+                self.curve(targets, aloft, curve)
+            }
+            (
+                Flight::Line {
                     from,
                     direction,
                     range,
+                    aimed,
                 },
-                aimed,
-            ),
+                FlightState::Line(state),
+            ) => {
+                let line = Line {
+                    from,
+                    direction,
+                    range,
+                    aimed,
+                    state,
+                };
+                self.line(targets, aloft, line)
+            }
+            (
+                Flight::Homing { .. }
+                | Flight::Steered { .. }
+                | Flight::Curve { .. }
+                | Flight::Line { .. },
+                _,
+            ) => unreachable!("a flight's state is of its kind, as its launch makes it"),
         }
     }
 
-    fn is_homing(&mut self, targets: &Targets<'_, '_>, aloft: Aloft<'_>, target: StableId) -> bool {
+    fn homing(
+        &mut self,
+        targets: &Targets<'_, '_>,
+        aloft: Aloft<'_>,
+        Homing { target, state }: Homing<'_>,
+    ) -> bool {
         let Aloft {
             id,
             team,
@@ -164,21 +200,20 @@ impl TickFlights<'_> {
             spec,
             position,
             projectile,
-            state,
         } = aloft;
         let fired = Fired {
             projectile,
             team,
             owner,
         };
-        let (flown, lost) = (state.flown(), state.is_lost());
+        let HomingState { flown, lost } = *state;
         let from = *position;
         let Some(unit) = targets.target(target).filter(|_| !lost) else {
             let hit = Hit {
                 delivery: Some(id.into()),
                 target: Some(target.into()),
                 position: from.get(),
-                distance: flown,
+                distance: flown.get(),
                 direction: None,
             };
             self.reach(fired, Reached::End, hit);
@@ -187,14 +222,14 @@ impl TickFlights<'_> {
         let metric = targets.metric();
         let moved = metric.step_toward(from.get(), unit.position, spec.speed);
         let offset = metric.offset(from.get(), moved);
-        let flown = flown + offset.length();
+        let flown = flown.get() + offset.length();
         if !metric.reaches(
             Placed::new(moved, Shape::Circle(spec.half_width)),
-            Num::ZERO,
+            Distance::ZERO,
             Placed::new(unit.position, unit.shape),
         ) {
             *position = Position::from(moved);
-            state.fly_to(flown);
+            state.flown = Distance::new(flown).expect("a flight flies on");
             return false;
         }
         let hit = Hit {
@@ -204,26 +239,21 @@ impl TickFlights<'_> {
             distance: flown,
             direction: offset.normalized(),
         };
-        self.reach(fired, Reached::Hit(target), hit);
-        self.reach(fired, Reached::End, hit);
+        self.end_on(fired, targets, target, hit);
         true
     }
 
-    /// Flies `aloft` a step along its line, on from the meters of its range it flew, to its
-    /// place on the line from the line's origin; its hits and its end name `aimed` as their
-    /// action's target.
-    fn line(
-        &mut self,
-        targets: &Targets<'_, '_>,
-        aloft: Aloft<'_>,
-        Line {
+    /// Flies `aloft` a step along `line`, on from the meters of its range it flew, to its place
+    /// on the line from the line's origin.
+    fn line(&mut self, targets: &Targets<'_, '_>, aloft: Aloft<'_>, line: Line<'_>) -> bool {
+        let by = aloft.strikes_by();
+        let Line {
             from: origin,
             direction,
             range,
-        }: Line,
-        aimed: Option<StableId>,
-    ) -> bool {
-        let by = aloft.strikes_by();
+            aimed,
+            state,
+        } = line;
         let Aloft {
             id,
             team,
@@ -231,14 +261,13 @@ impl TickFlights<'_> {
             spec,
             position,
             projectile,
-            state,
         } = aloft;
         let fired = Fired {
             projectile,
             team,
             owner,
         };
-        let flown = state.flown();
+        let flown = state.flown.get();
         let from = *position;
         let step = spec.speed.min(range - flown);
         let line = |position, distance| Hit {
@@ -302,7 +331,7 @@ impl TickFlights<'_> {
             }
         }
         *position = Position::from(to);
-        state.fly_to(flown + step);
+        state.flown = Distance::new(flown + step).expect("a flight flies on");
         if flown + step < range {
             return false;
         }
@@ -326,7 +355,8 @@ impl TickFlights<'_> {
             from,
             aimed,
             points,
-        }: CurveFlight,
+            state,
+        }: CurveFlight<'_>,
     ) -> bool {
         let Aloft {
             id,
@@ -335,21 +365,18 @@ impl TickFlights<'_> {
             spec,
             position,
             projectile,
-            state,
         } = aloft;
         let fired = Fired {
             projectile,
             team,
             owner,
         };
-        let FlightState::Curve {
+        let CurveState {
             flown,
             steps,
             mut end,
-        } = *state
-        else {
-            panic!("a curve's state is a curve's");
-        };
+        } = *state;
+        let flown = flown.get();
         let shape = spec.curve().expect("a curve's type has a curve");
         let map = targets.map();
         let hit = |position, distance, direction| Hit {
@@ -386,14 +413,14 @@ impl TickFlights<'_> {
         let step = point - here;
         let flown = flown + step.length();
         *position = Position::from(moved);
-        *state = FlightState::Curve {
-            flown,
+        *state = CurveState {
+            flown: Distance::new(flown).expect("a flight flies on"),
             steps: steps + 1,
             end,
         };
         let sphere = Sphere {
             point,
-            half: spec.half_width.get(),
+            half: spec.half_width.into(),
             team,
             source: projectile.source(),
             aimed,
@@ -402,9 +429,7 @@ impl TickFlights<'_> {
         let Some(met) = self.met(targets, sphere) else {
             return false;
         };
-        let hit = hit(moved, flown, step.normalized());
-        self.reach(fired, Reached::Hit(met), hit);
-        self.reach(fired, Reached::End, hit);
+        self.end_on(fired, targets, met, hit(moved, flown, step.normalized()));
         true
     }
 
@@ -423,7 +448,7 @@ impl TickFlights<'_> {
         &mut self,
         targets: &Targets<'_, '_>,
         aloft: Aloft<'_>,
-        SteeredFlight { tracks, to }: SteeredFlight,
+        SteeredFlight { tracks, to, state }: SteeredFlight<'_>,
     ) -> bool {
         let Aloft {
             id,
@@ -432,23 +457,20 @@ impl TickFlights<'_> {
             spec,
             position,
             projectile,
-            state,
         } = aloft;
         let fired = Fired {
             projectile,
             team,
             owner,
         };
-        let FlightState::Steered {
+        let SteeredState {
             flown,
             steps,
             speed,
             heading,
             lost,
-        } = *state
-        else {
-            panic!("a steered flight's state is a steered one's");
-        };
+        } = *state;
+        let flown = flown.get();
         let steer = spec.steer().expect("a steered type has a steer");
         let map = targets.map();
         let hit = |position, distance, direction| Hit {
@@ -507,8 +529,8 @@ impl TickFlights<'_> {
         let step = point - here;
         let flown = flown + step.length();
         *position = Position::from(moved);
-        *state = FlightState::Steered {
-            flown,
+        *state = SteeredState {
+            flown: Distance::new(flown).expect("a flight flies on"),
             steps: steps + 1,
             speed,
             heading,
@@ -516,7 +538,7 @@ impl TickFlights<'_> {
         };
         let sphere = Sphere {
             point,
-            half: spec.half_width.get(),
+            half: spec.half_width.into(),
             team,
             source: projectile.source(),
             aimed: tracks,
@@ -524,9 +546,7 @@ impl TickFlights<'_> {
         };
         let direction = step.normalized();
         if let Some(met) = self.met(targets, sphere) {
-            let hit = hit(moved, flown, direction);
-            self.reach(fired, Reached::Hit(met), hit);
-            self.reach(fired, Reached::End, hit);
+            self.end_on(fired, targets, met, hit(moved, flown, direction));
             return true;
         }
         if tracks.is_none() && point == to {
@@ -552,7 +572,7 @@ impl TickFlights<'_> {
         let mut met = aimed.filter(|&aimed| aimed != source && meets(targets.volume_of(aimed)));
         if !hits.is_empty() {
             let grid = self.grid.expect("a curve finds the units near");
-            grid.visit_near(point, half, |body| {
+            grid.visit_near(point, half.get(), |body| {
                 let Some(unit) = targets.target_at(body.key) else {
                     return ControlFlow::Continue(());
                 };
@@ -565,6 +585,21 @@ impl TickFlights<'_> {
             });
         }
         met
+    }
+
+    /// Ends `fired` on `struck`, the unit its flight met: its hit as `hit` says, and its end at
+    /// the center of the unit's volume, so what measures from its end, as a splash, reaches the
+    /// unit it struck whatever the height the unit flies at or the projectile's width
+    /// (04-capabilities/combat.md, An attack may splash).
+    fn end_on(&mut self, fired: Fired<'_>, targets: &Targets<'_, '_>, struck: StableId, hit: Hit) {
+        self.reach(fired, Reached::Hit(struck), hit);
+        let volume = targets.volume_of(struck);
+        let center = volume.expect("a unit a flight met is a target").center();
+        let end = Hit {
+            position: targets.map().position(center),
+            ..hit
+        };
+        self.reach(fired, Reached::End, end);
     }
 
     /// What `fired` delivers as it reaches what `reach` says, as `hit` says: an attack's shot hit

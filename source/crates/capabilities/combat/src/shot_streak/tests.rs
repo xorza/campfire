@@ -4,7 +4,7 @@ use campfire_sim::IdAllocator;
 use campfire_values::DamageKind;
 
 use super::*;
-use crate::weapon::{Rate, WeaponDamage};
+use crate::weapon::{Rate, WeaponDamage, WeaponDelivery};
 
 /// The unit of stable id `index`, as an allocator gives them from 0.
 fn unit(index: u64) -> StableId {
@@ -34,6 +34,11 @@ fn shot(target: u64, now: u64, period: u64) -> StreakShot {
     }
 }
 
+/// A streak at the stage `at` of its weapon's stages.
+fn stage(at: u8) -> Heat {
+    Heat::Stage(StageIndex::at(at))
+}
+
 /// The count and the stage of `streak`.
 fn state(streak: ShotStreak) -> (u32, Heat) {
     let shots = streak.0.unwrap();
@@ -47,7 +52,7 @@ fn fast(streak: &Streak) -> ShotStreak {
     for now in 0..6 {
         fast.shoot(shot(3, now * 4, 4), streak);
     }
-    assert_eq!(state(fast), (6, Heat::Stage(1)));
+    assert_eq!(state(fast), (6, stage(1)));
     fast
 }
 
@@ -66,13 +71,34 @@ fn a_streak_rises_a_stage_at_a_time_past_each_stages_shots() {
         seen,
         [
             ((1, Heat::Cold), None),
-            ((2, Heat::Stage(0)), Some(8 + 8 + 60 + 1)),
-            ((3, Heat::Stage(0)), Some(16 + 4 + 61)),
-            ((4, Heat::Stage(0)), Some(20 + 4 + 61)),
-            ((5, Heat::Stage(0)), Some(24 + 4 + 61)),
-            ((6, Heat::Stage(1)), Some(28 + 4 + 61)),
-            ((7, Heat::Stage(1)), Some(32 + 2 + 61)),
+            ((2, stage(0)), Some(8 + 8 + 60 + 1)),
+            ((3, stage(0)), Some(16 + 4 + 61)),
+            ((4, stage(0)), Some(20 + 4 + 61)),
+            ((5, stage(0)), Some(24 + 4 + 61)),
+            ((6, stage(1)), Some(28 + 4 + 61)),
+            ((7, stage(1)), Some(32 + 2 + 61)),
         ]
+    );
+}
+
+#[test]
+fn a_streak_of_the_most_stages_rises_to_its_last_and_stays() {
+    // 256 stages above 1 to 256 shots: the shot that counts n, from 2, passes the n − 1 shots of
+    // stage n − 2, so the 256th holds stage 254, the 257th the last, 255, and the 258th keeps
+    // it, as no stage follows.
+    let stages: Vec<_> = (1..=256).map(|shots| (shots, ModifierId::new(7))).collect();
+    let streak = Streak::new(Ticks::new(60), &stages);
+    let mut shots = ShotStreak::default();
+    let mut seen = Vec::new();
+    for now in 0..258 {
+        shots.shoot(shot(3, now, 1), &streak);
+        seen.push(state(shots));
+    }
+    assert_eq!(seen[0], (1, Heat::Cold));
+    assert_eq!(seen[1], (2, stage(0)));
+    assert_eq!(
+        seen[255..],
+        [(256, stage(254)), (257, stage(255)), (258, stage(255))]
     );
 }
 
@@ -87,10 +113,10 @@ fn a_new_target_keeps_the_count_before_the_coast_ends_and_restarts_it_after() {
     streak.shoot(shot(3, 8, 8), &gattling);
     let mut kept = streak;
     kept.shoot(shot(4, 75, 8), &gattling);
-    assert_eq!(state(kept), (3, Heat::Stage(0)));
+    assert_eq!(state(kept), (3, stage(0)));
     let mut restarted = streak;
     restarted.shoot(shot(5, 76, 8), &gattling);
-    assert_eq!(state(restarted), (1, Heat::Stage(0)));
+    assert_eq!(state(restarted), (1, stage(0)));
     // Below every stage, past its coast, ending in tick 0 + 8 + 60 = 68: a shot at the same unit
     // in tick 69 counts one, as the streak cooled down in it, and one in tick 68 counts two.
     let mut cold = ShotStreak::default();
@@ -99,7 +125,7 @@ fn a_new_target_keeps_the_count_before_the_coast_ends_and_restarts_it_after() {
     late.shoot(shot(3, 69, 8), &gattling);
     assert_eq!(state(late), (1, Heat::Cold));
     cold.shoot(shot(3, 68, 8), &gattling);
-    assert_eq!(state(cold), (2, Heat::Stage(0)));
+    assert_eq!(state(cold), (2, stage(0)));
 }
 
 #[test]
@@ -126,7 +152,7 @@ fn a_shot_below_its_stage_cools_down_to_the_fall_and_the_next_counts_one() {
     streak.shoot(shot(3, 28, 4), &gattling);
     assert_eq!(state(streak), (1, Heat::Fallen));
     streak.shoot(shot(3, 32, 4), &gattling);
-    assert_eq!(state(streak), (2, Heat::Stage(0)));
+    assert_eq!(state(streak), (2, stage(0)));
     // A weapon of no fall goes cold, and a shot of it while fallen leaves the fall too, as it
     // holds none.
     let bare = Streak::new(
@@ -181,18 +207,13 @@ fn the_modifier_is_the_stages_or_the_falls() {
     // stopped.
     let gattling = gattling();
     let weapon = Weapon {
-        rate: Rate::Period(Box::new([Ticks::new(4)])),
-        rate_bonus: None,
-        range_bonus: None,
-        damage: WeaponDamage::Amount(Box::new([Num::ONE])),
-        damage_bonus: None,
+        rate: Rate::period([Ticks::new(4)]),
+        damage: WeaponDamage::amount([Num::ONE]),
         kind: DamageKind::new(0),
+        delivery: WeaponDelivery::AtOnce,
         prefers: None,
         clip: None,
-        splash: None,
-        scatter: None,
         pitch: None,
-        speed: None,
         streak: Some(gattling.clone()),
         pre_attack: None,
         aim: None,

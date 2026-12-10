@@ -2,8 +2,8 @@ use core::time::Duration;
 
 use campfire_net_core::Instant;
 use campfire_net_core::TimeSource;
-use campfire_net_emulator::internals::per_mille;
-use campfire_net_emulator::{DuplexModel, EmulatedNetwork, LinkModel};
+use campfire_net_emulator::Probability;
+use campfire_net_emulator::{DuplexModel, EmulatedNetwork, LinkModel, StreamSeed};
 use campfire_net_packets::EmulatedWires;
 use campfire_net_packets::internals::{CLIENT, PlainHost};
 use campfire_net_payload::{PayloadFate, PayloadToken, UnlinkReason};
@@ -30,16 +30,18 @@ impl Sim {
         Self::with_models(trust, setup, DuplexModel::default(), 1)
     }
 
-    /// A client and a server whose wire follows `models`, and whose random numbers follow `seed`.
+    /// A client and a server whose wire follows `models`, and whose wire's draws and random
+    /// numbers each follow a stream of `seed`.
     fn with_models(trust: &ServerTrust, setup: &UdpSetup, models: DuplexModel, seed: u64) -> Self {
+        let mut seed = StreamSeed::new(seed);
         let network = EmulatedNetwork::new(TimeSource::Driven);
-        let pair = network.pair(models.with_seed(seed));
-        let mut server =
-            PlainHost::driven(TestLink::server(setup.clone()).emulated(TestLink::roomy(), seed));
-        server.io().add(pair.server);
+        let pair = network.pair(models, seed.split());
+        let server = TestLink::server(setup.clone()).emulated(TestLink::roomy(), seed.split());
+        let mut server = PlainHost::driven(server);
+        server.handle().add(pair.server);
         server.start(Instant::ZERO);
         let client = UdpClient::new(trust.clone(), setup.clone());
-        let mut client = PlainHost::driven(client.emulated(pair.client, seed.wrapping_add(1)));
+        let mut client = PlainHost::driven(client.emulated(pair.client, seed.split()));
         client.start(Instant::ZERO);
         Self {
             network,
@@ -52,8 +54,8 @@ impl Sim {
     /// Runs `n` frames, the client's first and the server's unless `server` is false.
     fn frames(&mut self, n: usize, server: bool) {
         for _ in 0..n {
-            self.network.set_time(self.now);
             let now = Instant::from_elapsed(self.now);
+            self.network.set_time(now);
             self.client.frame(now);
             if server {
                 self.server.frame(now);
@@ -97,8 +99,8 @@ fn the_handshake_links_under_loss_reorder_and_duplicates() {
     let model = LinkModel::perfect()
         .with_latency(Duration::from_millis(20))
         .with_jitter(Duration::from_millis(20))
-        .with_fixed_loss(per_mille(100))
-        .with_duplicate(per_mille(100));
+        .with_fixed_loss(Probability::per_mille(100))
+        .with_duplicate(Probability::per_mille(100));
     for seed in 0..16 {
         let mut sim = Sim::with_models(
             &TestLink::pinned(),

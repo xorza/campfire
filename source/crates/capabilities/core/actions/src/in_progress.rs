@@ -4,32 +4,36 @@ use campfire_sim::StableId;
 use campfire_values::{ActionId, ActionStart, Rank};
 use serde::{Deserialize, Serialize};
 
-use crate::action_call::{ActionCall, StartedOrder};
+use crate::action_call::{ActionCall, DueCast, StartedOrder};
 use crate::channel_call::ChannelCall;
 use crate::slot_aim::SlotAim;
 
 /// What a unit has under way: an attack in its windup, or an action it was ordered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InProgress {
-    /// The weapon in `slot`, started at `target` from the attack target, to resolve in
-    /// `resolves_at`: an attack is under way only once started.
+    /// The weapon in `slot`, started in `started` at `target` from the attack target, to resolve
+    /// in `resolves_at`: an attack is under way only once started, and keeps its start, as its
+    /// weapon's windup may change under it with a rank its slot learns (04-capabilities/combat.md,
+    /// The chosen weapon is the attack's).
     Attack {
         slot: u8,
         target: StableId,
+        started: Tick,
         resolves_at: Tick,
     },
     /// The action `aim` names, as ordered, in its `phase`. Whether it casts or trains is its
     /// action's kind, and only a cast walks in range and starts.
     Order { aim: SlotAim, phase: OrderPhase },
     /// The charged action `aim` names, charging from `since` at the target its check kept, from
-    /// `origin`: full in `full`, and `released` once its order came again. It resolves when
-    /// released, or full.
+    /// `origin`, at the `rank` it began with: full in `full`, and `released` once its order came
+    /// again. It resolves when released, or full.
     Charge {
         aim: SlotAim,
         origin: Vec3,
         since: Tick,
         full: Tick,
         released: bool,
+        rank: Rank,
     },
     /// The channel of the action `aim` names, which resolved at its target, as it `start`ed: it
     /// ticks next in `next`, and ends in `ends`, or with none only as it is cut; an order that
@@ -124,14 +128,34 @@ impl InProgress {
         }
     }
 
-    /// The call of a started order that resolves by `now`: of a cast, as only a cast starts.
-    pub fn cast_due(self, now: Tick) -> Option<ActionCall> {
+    /// The call of a started order that resolves by `now`, with the rank it started with: of a
+    /// cast, as only a cast starts.
+    pub fn cast_due(self, now: Tick) -> Option<DueCast> {
         match self {
             Self::Order {
                 aim,
-                phase: OrderPhase::Started(StartedOrder { resolves_at, start }),
-            } if resolves_at <= now => Some(ActionCall { aim, start }),
+                phase:
+                    OrderPhase::Started(StartedOrder {
+                        resolves_at,
+                        start,
+                        rank,
+                    }),
+            } if resolves_at <= now => Some(DueCast {
+                call: ActionCall { aim, start },
+                rank,
+            }),
             _ => None,
+        }
+    }
+
+    /// The tick an attack started its windup in.
+    pub const fn started(self) -> Option<Tick> {
+        match self {
+            Self::Attack { started, .. } => Some(started),
+            Self::Order { .. }
+            | Self::Charge { .. }
+            | Self::Channel { .. }
+            | Self::WindDown { .. } => None,
         }
     }
 

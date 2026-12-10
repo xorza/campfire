@@ -1,17 +1,12 @@
 use campfire_net_core::{NetTick, TickInstant};
 
+use crate::wire::{LONG_TICK_MARK, SHORT_TICK_WINDOW};
+
 /// The bytes of a tick in its short form: 15 bits of it, read against the receiver's largest.
 pub(crate) const SHORT_TICK_LEN: usize = 2;
 
 /// The bytes of a tick in its long form: a marker byte and the whole tick.
 pub(crate) const LONG_TICK_LEN: usize = 5;
-
-/// The top bit of a tick's first byte, set in the long form.
-pub(crate) const LONG_TICK_MARK: u8 = 0x80;
-
-/// The ticks the short form names apart: 2^15, of which a receiver reads the nearest to its own
-/// largest.
-pub(crate) const SHORT_TICK_WINDOW: u32 = 1 << 15;
 
 /// The byte of the sender's overstep after its tick: the share of a tick it ran past the tick, a
 /// step of 1/256 rounded down, 0.13 ms at 30 Hz, under a link's jitter.
@@ -55,16 +50,18 @@ impl TickEncoder {
     pub(crate) fn encode(&self, at: TickInstant) -> EncodedTick {
         let tick = at.tick();
         let near = |reference: Option<NetTick>| {
-            reference.is_some_and(|reference| tick.0.abs_diff(reference.0) < SHORT_TICK_WINDOW / 2)
+            reference.is_some_and(|reference| {
+                tick.get().abs_diff(reference.get()) < SHORT_TICK_WINDOW / 2
+            })
         };
         let mut bytes = [0; EncodedTick::MAX_LEN];
         let len = if near(self.delivered) && near(self.largest_sent) {
-            let short = u16::try_from(tick.0 % SHORT_TICK_WINDOW).expect("15 bits fit a u16");
+            let short = u16::try_from(tick.get() % SHORT_TICK_WINDOW).expect("15 bits fit a u16");
             bytes[..SHORT_TICK_LEN].copy_from_slice(&short.to_be_bytes());
             SHORT_TICK_LEN
         } else {
             bytes[0] = LONG_TICK_MARK;
-            bytes[1..LONG_TICK_LEN].copy_from_slice(&tick.0.to_be_bytes());
+            bytes[1..LONG_TICK_LEN].copy_from_slice(&tick.get().to_be_bytes());
             LONG_TICK_LEN
         };
         bytes[len] = at.overstep().to_u8();

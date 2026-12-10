@@ -1,19 +1,21 @@
-use core::fmt::Debug;
-
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use bevy_reflect::Reflect;
 use campfire_net_core::PeerId;
+use campfire_net_link::exclusive;
 use campfire_net_payload::AppCode;
 use campfire_net_payload::UnlinkReason;
-use tracing::trace;
 
 use crate::networking_state::NetworkingState;
 
 /// A started server, which `peer_map` names as [`PeerId::Server`] while it lasts.
 #[derive(Component, Debug, Reflect)]
-#[component(on_add = Started::on_add, on_remove = Started::on_remove)]
+#[component(
+    on_add = Started::on_add,
+    on_insert = exclusive::<(Starting, Stopped, Stopping)>,
+    on_remove = Started::on_remove
+)]
 pub struct Started;
 
 impl Started {
@@ -22,11 +24,6 @@ impl Started {
             .resource_mut::<NetworkingState>()
             .peer_map
             .insert(PeerId::Server, context.entity);
-        trace!("Started added: removing Starting/Stopped/Stopping");
-        world
-            .commands()
-            .entity(context.entity)
-            .try_remove::<(Starting, Stopped, Stopping)>();
     }
 
     fn on_remove(mut world: DeferredWorld<'_>, context: HookContext) {
@@ -36,53 +33,25 @@ impl Started {
     }
 }
 
+/// A server whose link is being established.
 #[derive(Component, Debug, Reflect)]
-#[component(on_add = Starting::on_add)]
+#[component(on_insert = exclusive::<(Started, Stopped, Stopping)>)]
 pub struct Starting;
-
-impl Starting {
-    fn on_add(mut world: DeferredWorld<'_>, context: HookContext) {
-        trace!("Starting added: removing Started/Stopped/Stopping");
-        world
-            .commands()
-            .entity(context.entity)
-            .try_remove::<(Started, Stopped, Stopping)>();
-    }
-}
 
 /// A server that does not run, as its link unlinked or its app stopped it; a peer whose app went
 /// away closes with `AppCode::DROPPED` instead (11-net-stack/connection.md, "Stopped" names a
 /// server only).
 #[derive(Component, Default, Debug, Reflect)]
-#[component(on_add = Stopped::on_add)]
+#[component(on_insert = exclusive::<(Started, Starting, Stopping)>)]
 pub struct Stopped {
     /// Structured reason for the stop.
     pub reason: StopReason,
 }
 
-impl Stopped {
-    fn on_add(mut world: DeferredWorld<'_>, context: HookContext) {
-        trace!("Stopped added: removing Started/Starting/Stopping");
-        world
-            .commands()
-            .entity(context.entity)
-            .try_remove::<(Started, Starting, Stopping)>();
-    }
-}
-
+/// A server whose stop was asked for and whose link has not unlinked yet.
 #[derive(Component, Debug, Reflect)]
-#[component(on_add = Stopping::on_add)]
+#[component(on_insert = exclusive::<(Started, Starting, Stopped)>)]
 pub struct Stopping;
-
-impl Stopping {
-    fn on_add(mut world: DeferredWorld<'_>, context: HookContext) {
-        trace!("Stopping added: removing Started/Starting/Stopped");
-        world
-            .commands()
-            .entity(context.entity)
-            .try_remove::<(Started, Starting, Stopped)>();
-    }
-}
 
 /// Why a [`Stopped`] component was inserted on a server entity.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
@@ -100,7 +69,6 @@ impl From<UnlinkReason> for StopReason {
     /// A link this end closed is a stop this end requested.
     fn from(reason: UnlinkReason) -> Self {
         match reason {
-            UnlinkReason::Initial => Self::Initial,
             UnlinkReason::Closed(code) => Self::UserRequested(code),
             reason => Self::LinkFailed(reason),
         }

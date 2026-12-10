@@ -1,6 +1,5 @@
 use std::fmt::{self, Write as _};
 use std::num::NonZeroU64;
-use std::sync::Arc;
 
 use bevy_ecs::world::{EntityRef, World};
 use campfire_actions::{ActionProgress, ActionTarget, InProgress};
@@ -247,7 +246,7 @@ impl MatchProbe {
         unit: &EntityRef<'_>,
         doing: Activity,
         stuck: Option<u32>,
-        names: Option<&Arc<Names<UnitType>>>,
+        names: Option<&Names<UnitType>>,
     ) -> [String; COLUMNS.len()] {
         let none = || "-".to_owned();
         let at = unit.get::<Position>().map(|position| position.get());

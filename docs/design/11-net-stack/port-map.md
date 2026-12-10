@@ -36,6 +36,26 @@ in [UDP research](../../research/udp.md#port-mapping).
   mapper then asks over HTTP, so one any host could send, from any address it makes up, would aim
   the mapper at hosts of its choice. Refused: a sender's address alone, which an off-path host
   forges.
+- **The mapping's nonce is the mapper's, and the epoch is read.** One nonce names the map's one
+  mapping for as long as the map lives, so a mapping anew after a failed renewal comes under it: a
+  gateway holds a mapping to the nonce that made it and refuses any other, `NOT_AUTHORIZED` (RFC
+  6887 §11.3). The map keeps the gateway's Epoch time from each reply and listens at
+  224.0.0.1:5350 for PCP's `ANNOUNCE` (RFC 6887 §14.1) and NAT-PMP's announcement of its address
+  (RFC 6886 §3.2.1), from the gateway's address alone: one whose time shows a restart, by RFC 6887
+  §8.5 or RFC 6886 §3.6, or the first word of its time, starts a turn after a wait drawn of 0 to
+  5 s (RFC 6887 §14.1.3, RFC 6886 §3.7) and no sooner than 4 s after the mapping's last grant (RFC
+  6887 §11.2.1). Refused: a nonce for each connection to the gateway, which the gateway refuses
+  while the old mapping lives; the renewal alone, which leaves a gateway that started again with
+  no mapping for up to 75 minutes; the unicast `ANNOUNCE`, which a gateway that lost its state has
+  no client to send to.
+- **A PCP reply is its request's by nonce and port.** A grant and a refusal alike copy the
+  request's nonce, protocol and port (RFC 6887 §11.1), so a reply without them, or of the header
+  alone, answers no request, and a request first reads off what the socket holds: the answers
+  that came past the tries of the one before it.
+- **The UPnP agent takes no proxy.** `ureq` takes the environment's `HTTP_PROXY` or `ALL_PROXY` by
+  default (`Proxy::try_from_env`, `ureq-3.6.0/src/config.rs`), which sends a router's description
+  and each SOAP action to a host outside the LAN that does not reach the router: the agent is
+  built with `proxy(None)`.
 - **A mapping asks for 7,200 s and renews at 1/2 to 5/8 of what it got,** as RFC 6887 §11.2.1 has
   it; a UPnP router that takes only a lease that never ends gets one, which the map still renews.
   A map that fails is tried again in 30 minutes, or, after a PCP refusal, once the refusal's

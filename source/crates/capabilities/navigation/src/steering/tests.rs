@@ -32,8 +32,9 @@ fn a_wide_walker_counts_every_unit_that_blocks_a_cell_of_its_window() {
     );
     let cells = Grid::new(quarter, bounds.unwrap()).unwrap();
     let mut planner = RoutePlanner::new(&cells);
+    let mut budget = RouteBudget::new(planner.limit());
     let grid = PathingGrid::new(cells, WalkerKinds::from([walker]), &WallGrid::default());
-    let statics = BodyIndex::new(wide);
+    let statics = BodyIndex::default();
     let mut ids = IdAllocator::default();
     let (id, blocker) = (ids.allocate(), ids.allocate());
     let standing = IndexedBody {
@@ -52,7 +53,7 @@ fn a_wide_walker_counts_every_unit_that_blocks_a_cell_of_its_window() {
         idle: true,
         arrived: None,
     };
-    steering.read(&statics, Moves::Team, [still]);
+    steering.read(Moves::Team, [still]);
     let goal = eighths(64, 0);
     let route = PlannedRoute::new(goal, eighths(7, 0), &[goal]);
     let steered = Steered {
@@ -69,7 +70,13 @@ fn a_wide_walker_counts_every_unit_that_blocks_a_cell_of_its_window() {
         into: None,
         depth: AsideDepth::default(),
     };
-    steering.steer(&mut planner, &grid, &statics, steered, route.read().ahead());
+    steering.steer(
+        (&mut planner, &mut budget),
+        &grid,
+        &statics,
+        steered,
+        route.read().ahead(),
+    );
     assert_eq!(steering.blockers, [standing]);
 }
 
@@ -87,7 +94,7 @@ fn a_walker_that_gathers_steers_round_no_unit_that_gathers() {
     let bounds = Bounds::new([Num::int(-8); 2], [Num::int(8); 2]);
     let cells = Grid::new(quarter, bounds.unwrap()).unwrap();
     let grid = PathingGrid::new(cells, WalkerKinds::from([walker]), &WallGrid::default());
-    let statics = BodyIndex::new(quarter);
+    let statics = BodyIndex::default();
     let mut ids = IdAllocator::default();
     let (id, blocker) = (ids.allocate(), ids.allocate());
     let standing = IndexedBody {
@@ -100,6 +107,7 @@ fn a_walker_that_gathers_steers_round_no_unit_that_gathers() {
     let route = PlannedRoute::new(goal, eighths(0, 0), &[goal]);
     let detours = [true, false].map(|gathering| {
         let mut planner = RoutePlanner::new(&cells);
+        let mut budget = RouteBudget::new(planner.limit());
         let mut steering = Steering::default();
         let gathering_still = TickBody {
             body: standing,
@@ -110,7 +118,7 @@ fn a_walker_that_gathers_steers_round_no_unit_that_gathers() {
             idle: false,
             arrived: None,
         };
-        steering.read(&statics, Moves::Team, [gathering_still]);
+        steering.read(Moves::Team, [gathering_still]);
         let steered = Steered {
             id,
             position: eighths(0, 0),
@@ -126,7 +134,13 @@ fn a_walker_that_gathers_steers_round_no_unit_that_gathers() {
             depth: AsideDepth::default(),
         };
         steering
-            .steer(&mut planner, &grid, &statics, steered, route.read().ahead())
+            .steer(
+                (&mut planner, &mut budget),
+                &grid,
+                &statics,
+                steered,
+                route.read().ahead(),
+            )
             .is_some()
     });
     assert_eq!(detours, [false, true]);
@@ -149,7 +163,7 @@ fn a_walk_that_may_move_an_idle_friend_walks_through_it_and_one_too_deep_goes_ro
     let bounds = Bounds::new([Num::int(-8); 2], [Num::int(8); 2]);
     let cells = Grid::new(quarter, bounds.unwrap()).unwrap();
     let grid = PathingGrid::new(cells, WalkerKinds::from([walker]), &WallGrid::default());
-    let statics = BodyIndex::new(quarter);
+    let statics = BodyIndex::default();
     let mut ids = IdAllocator::default();
     let (id, friend) = (ids.allocate(), ids.allocate());
     let goal = eighths(16, 0);
@@ -182,8 +196,9 @@ fn a_walk_that_may_move_an_idle_friend_walks_through_it_and_one_too_deep_goes_ro
     ];
     let detours = cases.map(|(depth, idle)| {
         let mut planner = RoutePlanner::new(&cells);
+        let mut budget = RouteBudget::new(planner.limit());
         let mut steering = Steering::default();
-        steering.read(&statics, Moves::Team, [idle]);
+        steering.read(Moves::Team, [idle]);
         let steered = Steered {
             id,
             position: eighths(0, 0),
@@ -199,7 +214,13 @@ fn a_walk_that_may_move_an_idle_friend_walks_through_it_and_one_too_deep_goes_ro
             depth,
         };
         steering
-            .steer(&mut planner, &grid, &statics, steered, route.read().ahead())
+            .steer(
+                (&mut planner, &mut budget),
+                &grid,
+                &statics,
+                steered,
+                route.read().ahead(),
+            )
             .is_some()
     });
     assert_eq!(detours, [false, false, true, true]);
@@ -214,7 +235,6 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
     // stretch and the two radii at (5, 0), an idle enemy ahead at (0.875, −0.25), and a friend
     // ahead with something under way at (0.25, −0.875) stay; a mode that moves no unit moves none.
     let half = Num::HALF;
-    let statics = BodyIndex::new(Num::int(4));
     let mut ids = IdAllocator::default();
     let walker = ids.allocate();
     let body = |id, position| IndexedBody {
@@ -263,7 +283,7 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
     };
     let stretch = (eighths(64, 0), Num::int(4));
     let mut asides = |moves, depth| {
-        steering.read(&statics, moves, bodies);
+        steering.read(moves, bodies);
         let mut asides = Vec::new();
         let passage = 3..5;
         steering.asides(Steered { depth, ..steered }, stretch, &passage, &mut asides);
@@ -272,6 +292,7 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
     };
     let aside = |at: usize, to, depth| Aside {
         id: bodies[at].body.id,
+        by: steered.id,
         to,
         depth,
         passage: 3..5,
@@ -299,7 +320,7 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
     // (04-capabilities/navigation.md, A walker that steps moves no unit that drives aside).
     let mut driving = bodies;
     driving[1].gait = Gait::Drive;
-    steering.read(&statics, Moves::Team, driving);
+    steering.read(Moves::Team, driving);
     let mut moved = Vec::new();
     steering.asides(steered, stretch, &(3..5), &mut moved);
     assert_eq!(moved, [aside(0, eighths(7, 8), own)]);
@@ -332,7 +353,7 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
         into: Some(bodies[1].body.id),
         ..steered
     };
-    steering.read(&statics, Moves::Team, bodies);
+    steering.read(Moves::Team, bodies);
     let mut moved = Vec::new();
     steering.asides(into, stretch, &(3..5), &mut moved);
     assert_eq!(moved, [aside(0, eighths(7, 8), own)]);
@@ -346,7 +367,6 @@ fn a_goal_a_standing_unit_crowds_lies_within_the_two_radii_and_the_step_as_the_w
     // and none is by the unit its walk goes into (04-capabilities/navigation.md, No personal space
     // between walkers).
     let half = Num::HALF;
-    let statics = BodyIndex::new(half);
     let mut ids = IdAllocator::default();
     let (unit, walker) = (ids.allocate(), ids.allocate());
     let still = TickBody {
@@ -364,7 +384,7 @@ fn a_goal_a_standing_unit_crowds_lies_within_the_two_radii_and_the_step_as_the_w
         arrived: None,
     };
     let mut steering = Steering::default();
-    steering.read(&statics, Moves::Team, [still]);
+    steering.read(Moves::Team, [still]);
     let steered = |x: i64| Steered {
         id: walker,
         position: eighths(x, 0),

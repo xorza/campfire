@@ -6,6 +6,7 @@
     reason = "a Bevy query names its data and its filters in one type"
 )]
 
+mod check_inputs;
 mod correction;
 mod correction_ease;
 mod correction_policy;
@@ -25,7 +26,6 @@ mod prediction_despawn_command;
 mod prediction_despawn_commands_ext;
 mod prediction_despawned;
 mod prediction_diagnostics_plugin;
-mod prediction_gate;
 mod prediction_history;
 mod prediction_marker_plugin;
 mod prediction_mode;
@@ -38,14 +38,18 @@ mod prediction_registry_plugin;
 mod prediction_setup;
 mod prediction_systems;
 mod previous_visual;
+mod replay_spawns;
+mod rollback_check;
 mod rollback_check_state;
 mod rollback_check_systems;
+mod rollback_kind;
 mod rollback_mode;
 mod rollback_plugin;
 mod rollback_refused;
-mod rollback_scan;
+mod rollback_replay;
 mod rollback_setup;
 mod rollback_systems;
+mod rollback_window;
 mod switch_blend;
 mod switch_direction;
 mod switch_refused;
@@ -82,6 +86,7 @@ pub use crate::prediction_systems::PredictionSystems;
 pub use crate::previous_visual::PreviousVisual;
 pub use crate::rollback_check_state::RollbackCheckState;
 pub use crate::rollback_mode::RollbackMode;
+pub use crate::rollback_refused::RollbackRefused;
 pub use crate::rollback_setup::RollbackSetup;
 pub use crate::rollback_systems::RollbackSystems;
 pub use crate::switch_blend::SwitchBlend;
@@ -95,7 +100,7 @@ pub use crate::visual_diff::VisualDiff;
 /// fixtures and measurements.
 #[cfg(feature = "internals")]
 pub mod internals {
-    pub use crate::fixtures::prediction_stack::PredictionStack;
+    pub use crate::fixtures::prediction_layer::{PredictionLayer, PredictionStack};
     pub use crate::fixtures::protocol::{
         CompCorr, CompNotNetworked, CompPredictionOnly, PredictionProtocolPlugin, ShownCorr,
         show_corr,

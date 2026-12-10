@@ -7,11 +7,12 @@ use campfire_codec::Binary;
 use serde::Serialize;
 
 use crate::server_seed::ServerSeed;
+use crate::session_log::SessionLog;
 use crate::session_log::error::PublishWriteError;
 use crate::session_log::file::{LOG_TAG, PACKET_ENTRY, SERVER_ENTRY};
 use crate::session_log::journal_kinds::{JOURNAL_PACKET, JOURNAL_SEALED, JOURNAL_SERVER};
 use crate::session_log::journal_shape::{JournalShape, JournalWalk};
-use crate::session_log::{SessionLog, offset};
+use crate::session_log::wire::offset;
 
 /// Where the walk stands in the file it writes: the segment and its tick it writes, and
 /// the entries the tick still takes, while a tick is open.

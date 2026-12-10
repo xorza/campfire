@@ -361,17 +361,26 @@ impl GatherView<'_, '_> {
             Some(next) => Step::Retarget(next),
             None => Step::Stop,
         };
+        // A load of another resource than its gather's, as a restore or a slot that changed its
+        // gather leaves one, goes to a drop-off of its own before the gather takes any, so no
+        // take counts it as the gather's (04-capabilities/production.md, A worker delivers what
+        // it carries before it gathers another resource).
+        let load = gatherer.load();
+        let foreign = load.is_some_and(|load| load.resource != gather.spec.resource);
         let hauler = Hauler {
             worker,
             owner: owner.copied(),
             order,
-            load: gatherer.load(),
+            load,
             node,
             seeker,
             walk: walk.as_ref(),
         };
         match order.step {
             GatherStep::Ordered => Step::Hold,
+            GatherStep::ToNode | GatherStep::Waiting { .. } if foreign => {
+                self.haul(&hauler, None, None)
+            }
             GatherStep::ToNode => {
                 let Some(FoundNode { entity, location }) = node else {
                     return search();
@@ -401,6 +410,9 @@ impl GatherView<'_, '_> {
                 let (.., node, _, _) = self.nodes.get(entity).expect("a node found this tick");
                 if node.holder().is_some_and(|holder| holder != id) {
                     return search();
+                }
+                if foreign {
+                    return Step::Interrupt(entity);
                 }
                 if self.tick.start() >= since.after(Ticks::new(gather.time)) {
                     Step::Collect(entity)
@@ -502,15 +514,9 @@ impl GatherView<'_, '_> {
         if order.step != GatherStep::Ordered {
             return None;
         }
-        let checked = |order, load| {
-            Some(CheckedGather {
-                entity,
-                order,
-                load,
-            })
-        };
+        let checked = |order| Some(CheckedGather { entity, order });
         let Some(gather) = self.gather(slots, order.slot) else {
-            return checked(None, gatherer.load());
+            return checked(None);
         };
         let target = order.node.node;
         let seeker = Seeker {
@@ -523,21 +529,18 @@ impl GatherView<'_, '_> {
                 node: target,
                 position: found.location.position,
             };
-            let load = gatherer
-                .load()
-                .filter(|load| load.resource == gather.spec.resource);
-            let step = match load {
+            // A load of any resource goes to a drop-off of its own first
+            // (04-capabilities/production.md, A worker delivers what it carries before it gathers
+            // another resource).
+            let step = match gatherer.load() {
                 Some(_) => GatherStep::ToDropOff { drop_off: None },
                 None => GatherStep::ToNode,
             };
-            return checked(
-                Some(GatherOrder {
-                    node,
-                    step,
-                    ..order
-                }),
-                load,
-            );
+            return checked(Some(GatherOrder {
+                node,
+                step,
+                ..order
+            }));
         }
         let returns = gatherer.load().zip(owner).is_some_and(|(load, owner)| {
             let delivery = Haul {
@@ -548,7 +551,7 @@ impl GatherView<'_, '_> {
             location.is_some()
         });
         if !returns {
-            return checked(None, gatherer.load());
+            return checked(None);
         }
         let node = gatherer
             .last()
@@ -556,14 +559,11 @@ impl GatherView<'_, '_> {
         let step = GatherStep::ToDropOff {
             drop_off: Some(target),
         };
-        checked(
-            Some(GatherOrder {
-                node,
-                step,
-                ..order
-            }),
-            gatherer.load(),
-        )
+        checked(Some(GatherOrder {
+            node,
+            step,
+            ..order
+        }))
     }
 }
 

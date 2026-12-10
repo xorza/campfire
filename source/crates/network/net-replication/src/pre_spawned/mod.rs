@@ -172,7 +172,7 @@ pub(crate) fn compute_default_hash(
     let count = u32::try_from(ids.len()).expect("a registry's net ids are u16");
     let mut hasher = DomainHasher::new(DEFAULT_HASH_DOMAIN);
     hasher
-        .update(&tick.0.to_le_bytes())
+        .update(&tick.get().to_le_bytes())
         .update(&count.to_le_bytes());
     for id in ids {
         hasher.update(&id.get().to_le_bytes());

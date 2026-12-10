@@ -1,5 +1,5 @@
 /// What a timeline synchronization sample does to the controlled clock.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SyncAdjustment {
     /// Snap the clock to its objective.
     Resync,

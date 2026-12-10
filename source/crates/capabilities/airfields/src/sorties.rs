@@ -16,15 +16,15 @@ use campfire_navigation::FlightData;
 use campfire_production::{Doors, FramePoint, HeldPlaces, MadeAt, ProducerSpec, Rehome, Sold};
 use campfire_sim::{EntityIndex, Keyed, MatchRate, Ordered, Position, SimTick, StableId};
 use campfire_units::{
-    DashTo, Dead, Destination, Facing, FlightGoal, ForcedMove, Life, MoveStep, StatusTags,
-    Unfinished, UnitsWorld,
+    DashTo, Dead, Destination, Facing, FlightGoal, ForcedMove, ForcedStep, Life, MoveStep,
+    StatusTags, Unfinished, UnitsWorld,
 };
 use campfire_values::{ActionId, Team, UnitType};
 
 use crate::Airfields;
-use crate::airfield_data::{AirfieldData, ApproachData};
+use crate::airfield_spec::AirfieldSpec;
 use crate::runways::Runways;
-use crate::sortie::Sortie;
+use crate::sortie::{Home, RunwayAsk, Sortie, SortieInputs, Taxi};
 use crate::sortie_data::SortieSpec;
 
 /// The sorties of the units airfields park: each one's way from its place, along its runway, into
@@ -104,7 +104,7 @@ type KeptUnits<'w, 's> = Query<
 /// The books a sortie reads: the airfields', the sorties', the producers' places, the flights and
 /// the weapons.
 type SortieBooks<'w> = (
-    Res<'w, ById<UnitType, AirfieldData>>,
+    Res<'w, ById<UnitType, AirfieldSpec>>,
     Res<'w, ById<UnitType, SortieSpec>>,
     Res<'w, ById<UnitType, ProducerSpec>>,
     Res<'w, ById<UnitType, FlightData>>,
@@ -131,57 +131,59 @@ impl Sorties {
     /// place); one made at its place's exit taxis from there to its place first, as Zero Hour's jet
     /// leaves its hangar (04-capabilities/production.md, A hangar is a jet's start). One made at a
     /// place of a producer of no runways flies from there, as nothing would take it off.
-    pub(crate) fn park(world: &mut World, entity: Entity) {
-        let Some(&MadeAt { producer, place }) = world.get::<MadeAt>(entity) else {
-            return;
-        };
-        let Some(producer) = world.resource::<EntityIndex>().get(producer) else {
-            return;
-        };
-        let field = world.entity(producer);
-        if !field.contains::<Runways>() {
-            return;
-        }
-        let field = Field {
-            at: field.get::<Position>().expect("an airfield stands").get(),
-            angle: field
-                .get::<Facing>()
-                .map_or(Num::ZERO, |facing| facing.degrees()),
-        };
-        let field_type = *world
-            .get::<UnitType>(producer)
-            .expect("an airfield has a type");
-        let unit_type = *world.get::<UnitType>(entity).expect("a unit has a type");
-        let parked = world
-            .resource::<ById<UnitType, ProducerSpec>>()
-            .get(field_type)
-            .expect("an airfield produces")
-            .places[usize::from(place)];
-        let taxi = parked.exit.zip(
-            world
-                .resource::<ById<UnitType, SortieSpec>>()
-                .get(unit_type)
-                .map(|spec| spec.taxi_step),
-        );
-        let mut unit = world.entity_mut(entity);
-        let Some(mut sortie) = unit.get_mut::<Sortie>() else {
-            return;
-        };
-        *sortie = if taxi.is_some() {
-            Sortie::BackToPlace
-        } else {
-            Sortie::Parked
-        };
-        if let Some((exit, step)) = taxi {
-            let mut facing = unit.get_mut::<Facing>().expect("a unit of a sortie faces");
-            let dash = Self::dash(&mut facing, field.point(exit), field.point(parked.at), step);
-            unit.insert(dash);
-        }
-        if let Some(mut goal) = unit.get_mut::<FlightGoal>() {
-            *goal = FlightGoal::Ground;
-        }
-        if let Some(mut status) = unit.get_mut::<StatusTags>() {
-            *status = status.turned(Airfields::HELD, true);
+    pub(crate) fn park(world: &mut World, entities: &[Entity]) {
+        for &entity in entities {
+            let Some(&MadeAt { producer, place }) = world.get::<MadeAt>(entity) else {
+                continue;
+            };
+            let Some(producer) = world.resource::<EntityIndex>().get(producer) else {
+                continue;
+            };
+            let field = world.entity(producer);
+            if !field.contains::<Runways>() {
+                continue;
+            }
+            let field = Field {
+                at: field.get::<Position>().expect("an airfield stands").get(),
+                angle: field
+                    .get::<Facing>()
+                    .map_or(Num::ZERO, |facing| facing.degrees()),
+            };
+            let field_type = *world
+                .get::<UnitType>(producer)
+                .expect("an airfield has a type");
+            let unit_type = *world.get::<UnitType>(entity).expect("a unit has a type");
+            let parked = world
+                .resource::<ById<UnitType, ProducerSpec>>()
+                .get(field_type)
+                .expect("an airfield produces")
+                .places[usize::from(place)];
+            let taxi = parked.exit.zip(
+                world
+                    .resource::<ById<UnitType, SortieSpec>>()
+                    .get(unit_type)
+                    .map(|spec| spec.taxi_step),
+            );
+            let mut unit = world.entity_mut(entity);
+            let Some(mut sortie) = unit.get_mut::<Sortie>() else {
+                continue;
+            };
+            *sortie = if taxi.is_some() {
+                Sortie::BackToPlace
+            } else {
+                Sortie::Parked
+            };
+            if let Some((exit, step)) = taxi {
+                let mut facing = unit.get_mut::<Facing>().expect("a unit of a sortie faces");
+                let dash = Self::dash(&mut facing, field.point(exit), field.point(parked.at), step);
+                unit.insert(dash);
+            }
+            if let Some(mut goal) = unit.get_mut::<FlightGoal>() {
+                *goal = FlightGoal::Ground;
+            }
+            if let Some(mut status) = unit.get_mut::<StatusTags>() {
+                *status = status.turned(Airfields::HELD, true);
+            }
         }
     }
 
@@ -238,34 +240,20 @@ impl Sorties {
                     .into_iter()
                     .flat_map(|((clips, slots), weapons)| clips.at_home(slots, weapons))
             };
-            let aims = progress
-                .as_ref()
-                .is_some_and(|progress| progress.attack_target().is_some());
-            let ordered = destination.get().is_some() || aims;
             let empty = {
                 let mut at_home = home_clips().peekable();
                 at_home.peek().is_some() && at_home.all(|home| home.fired >= home.clip.shots.get())
             };
-            let idle_since = match *sortie {
-                Sortie::Flying { .. } if ordered => None,
-                Sortie::Flying { idle_since } => idle_since.or(Some(now)),
-                _ => None,
-            };
-            let idled = spec
-                .idle
-                .zip(idle_since)
-                .is_some_and(|(idle, since)| now >= since.after(idle));
-            let mut drop_target = || {
-                if let Some(progress) = progress.as_mut() {
-                    progress.set_attack_target(None, &mut indexes.of(id, entity));
-                }
-            };
+            let reload = home_clips()
+                .map(|home| home.reload_ticks())
+                .max()
+                .unwrap_or(Ticks::ZERO);
             let producer = index.get(made.producer);
-            let mut home = producer.filter(|&field| fields.contains(field));
+            let mut field = producer.filter(|&field| fields.contains(field));
             // A unit of a gone airfield that flies takes another of its team's with a free place;
             // one of a living producer of no runways keeps its place there.
             let gone = producer.is_none_or(|producer| !living.contains(producer));
-            if home.is_none() && gone && sortie.flies() {
+            if field.is_none() && gone && sortie.flies() {
                 let free =
                     fields
                         .iter()
@@ -273,8 +261,8 @@ impl Sorties {
                             let free = held.free().filter(|_| of == team)?;
                             Some((place.get().ground_offset(at).length(), field, free))
                         });
-                if let Some((_, field, place)) = free.min() {
-                    let entity = index.get(field).expect("a living airfield is indexed");
+                if let Some((_, taken, place)) = free.min() {
+                    let entity = index.get(taken).expect("a living airfield is indexed");
                     let (_, (&field_type, _), (_, mut held, doors)) =
                         fields.get_mut(entity).expect("an airfield");
                     let times = producers.get(field_type).and_then(|spec| spec.doors);
@@ -282,224 +270,123 @@ impl Sorties {
                     Rehome {
                         unit: id,
                         made: &mut made,
-                        producer: field,
+                        producer: taken,
                         place,
                         held: &mut held,
                         doors: doors.as_mut().map(|(doors, times)| (&mut **doors, *times)),
                         now,
                     }
                     .apply();
-                    home = Some(entity);
+                    field = Some(entity);
                 }
             }
-            let Some(home) = home else {
-                // With no airfield to go to, one that goes home circles where it stands, losing
-                // life, as Zero Hour's jet circles its dead airfield
-                // (`JetOrHeliCirclingDeadAirfieldState`); one of a living producer of no runways
-                // flies on.
-                let ground = at.ground();
-                let going = destination.get();
-                let mut strand = || {
-                    drop_target();
-                    Destination::route_to(&mut destination, Some(ground));
-                    Sortie::Stranded { at: ground }
-                };
-                let next = match *sortie {
-                    Sortie::Flying { .. } if gone && (empty || idled) => strand(),
-                    Sortie::Home => strand(),
-                    // An order takes one that still holds a shot back to the air; one whose clips
-                    // are empty circles on where it stands.
-                    Sortie::Stranded { at: circled } => {
-                        let away = aims || going.is_some_and(|to| to != circled);
-                        match (away, empty) {
-                            (false, _) => *sortie,
-                            (true, false) => Sortie::FLYING,
-                            (true, true) => strand(),
-                        }
-                    }
-                    Sortie::Flying { .. } => Sortie::Flying { idle_since },
-                    held => held,
-                };
-                sortie.set_if_neq(next);
-                let held = status.turned(Airfields::HELD, next.held());
-                status.set_if_neq(held);
-                continue;
-            };
-            let ((_, &field_at, field_facing), (&field_type, _), (mut runways, ..)) =
-                fields.get_mut(home).expect("a sortie's airfield");
-            let field = Field {
-                at: field_at.get(),
-                angle: field_facing.map_or(Num::ZERO, |facing| facing.degrees()),
-            };
-            let airfield = airfields
-                .get(field_type)
-                .expect("an airfield's type has its airfield");
-            let place = airfield.places[usize::from(made.place)];
-            let runway = airfield.runways[usize::from(place.runway)];
-            let parked = producers
-                .get(field_type)
-                .expect("an airfield produces")
-                .places[usize::from(made.place)];
-            let flight = flights.get(unit_type).expect("a sortie's type flies");
-            let (start, end) = (field.point(runway.start), field.point(runway.end));
-            let approach = Self::approach(start, end, airfield.approach);
-            let climb = flight
-                .climb()
-                .checked_div_int(hz, Rounding::NearestEven)
-                .expect("a climb over a rate fits");
-            // A jet lands at its least speed (`JetTakeoffOrLandingState::onEnter`).
-            let landing = match flight.wings() {
-                Some(wings) => wings
-                    .least_speed()
-                    .checked_div_int(hz, Rounding::NearestEven)
-                    .expect("a speed over a rate fits"),
-                None => step.get(),
-            };
-            let climbing = |lift: Num| FlightGoal::Toward {
-                height: airfield.approach.height,
-                climb: climb * lift,
-            };
-            let mut dash = |facing: &mut Mut<'_, Facing>, to: Vec3, step: Num| {
-                commands
-                    .entity(entity)
-                    .insert(Self::dash(facing, at, to, step));
-            };
-            let next = match *sortie {
-                Sortie::Flying { .. } if !empty && !idled => Sortie::Flying { idle_since },
-                // One empty or idle goes home, and so does one stranded that has a home again.
-                Sortie::Flying { .. } | Sortie::Stranded { .. } => {
-                    drop_target();
-                    Destination::route_to(&mut destination, Some(approach));
-                    Sortie::Home
-                }
-                // On its way home, an order takes one that still holds a shot back to the air, as
-                // Zero Hour's jet takes a command on its return (`JetAIUpdate::aiDoCommand`); one
-                // whose clips are empty heeds none and flies on to its approach, where it
-                // arrives as its walk there ends.
-                Sortie::Home => {
-                    let away = aims || destination.get().is_some_and(|to| to != approach);
-                    match destination.get() {
-                        _ if away && !empty => Sortie::FLYING,
-                        None => {
-                            goal.set_if_neq(climbing(Num::ONE));
-                            Sortie::Approach
-                        }
-                        Some(to) if to == approach => Sortie::Home,
-                        Some(_) => {
-                            drop_target();
-                            Destination::route_to(&mut destination, Some(approach));
-                            Sortie::Home
-                        }
-                    }
-                }
-                // From the approach it glides to the runway's end at its least speed, sinking to
-                // reach the ground there, then rolls to the runway's start, as Zero Hour's landing
-                // path runs.
-                Sortie::Approach if runways.take(place.runway, id) => {
-                    let along = at.ground_offset(end).length();
-                    let sink = if along > Num::ZERO {
-                        at.y.checked_mul_div(landing, along, Rounding::Ceiling)
-                            .expect("a height over a distance fits")
-                    } else {
-                        at.y
+            // What moves it down its runway is a step, and a unit slowed to none has none: it
+            // waits where its sortie stands until it has one.
+            let move_step = ForcedStep::new(step.get());
+            let (home, runway) = match field {
+                Some(field) => {
+                    let ((_, &field_at, field_facing), (&field_type, _), (runways, ..)) =
+                        fields.get(field).expect("a sortie's airfield");
+                    let stands = Field {
+                        at: field_at.get(),
+                        angle: field_facing.map_or(Num::ZERO, |facing| facing.degrees()),
                     };
-                    goal.set_if_neq(FlightGoal::Toward {
-                        height: Num::ZERO,
-                        climb: sink.min(Vec3::BOUND),
-                    });
-                    dash(&mut facing, end, landing);
-                    Sortie::Descent
+                    let airfield = airfields
+                        .get(field_type)
+                        .expect("an airfield's type has its airfield");
+                    let place = airfield.places[usize::from(made.place)];
+                    let strip = airfield.runways[usize::from(place.runway)];
+                    let parked = producers
+                        .get(field_type)
+                        .expect("an airfield produces")
+                        .places[usize::from(made.place)];
+                    let flight = flights.get(unit_type).expect("a sortie's type flies");
+                    let home = Home::Field {
+                        prep: stands.point(place.prep),
+                        parked: stands.point(parked.at),
+                        parked_facing: Facing::of(stands.angle + parked.angle),
+                        start: stands.point(strip.start),
+                        end: stands.point(strip.end),
+                        approach: stands.point(strip.approach).ground(),
+                        approach_height: airfield.approach_height,
+                        climb: flight
+                            .climb()
+                            .checked_div_int(hz, Rounding::NearestEven)
+                            .expect("a climb over a rate fits"),
+                        // A jet lands at its least speed (`JetTakeoffOrLandingState::onEnter`).
+                        landing: match flight.wings() {
+                            Some(wings) => ForcedStep::of_speed(wings.least_speed(), *rate),
+                            None => move_step,
+                        },
+                        runway_free: runways
+                            .holder(place.runway)
+                            .is_none_or(|holder| holder == id),
+                    };
+                    (home, Some((field, place.runway)))
                 }
-                Sortie::Descent if !moving => {
-                    goal.set_if_neq(FlightGoal::Ground);
-                    dash(&mut facing, start, landing);
-                    Sortie::Landing
-                }
-                Sortie::Landing if !moving => {
-                    runways.release(place.runway, id);
-                    dash(&mut facing, field.point(place.prep), spec.taxi_step);
-                    Sortie::BackToPrep
-                }
-                Sortie::BackToPrep if !moving => {
-                    dash(&mut facing, field.point(parked.at), spec.taxi_step);
-                    Sortie::BackToPlace
-                }
-                Sortie::BackToPlace if !moving => {
-                    facing.set_if_neq(Facing::of(field.angle + parked.angle));
-                    let reload = home_clips()
-                        .map(|home| home.reload_ticks())
-                        .max()
-                        .unwrap_or(Ticks::ZERO);
-                    if reload == Ticks::ZERO {
-                        Sortie::Parked
-                    } else {
-                        Sortie::Reload {
-                            from: now,
-                            until: now.after(reload),
-                        }
-                    }
-                }
-                Sortie::Reload { from, until } => {
-                    if let (Some(clips), Some(slots), Some(weapons)) =
-                        (clips.as_deref_mut(), slots, weapons.as_deref())
-                    {
-                        let total = until.since(from).expect("a reload ends after it starts");
-                        let passed = now.since(from).unwrap_or(Ticks::ZERO).min(total);
-                        let reload = HomeReload { passed, total };
-                        clips.reload_at_home(slots, weapons, reload);
-                    }
-                    if now >= until {
-                        Sortie::Parked
-                    } else {
-                        *sortie
-                    }
-                }
-                Sortie::Parked if ordered => Sortie::Waiting,
-                Sortie::Waiting if runways.take(place.runway, id) => {
-                    dash(&mut facing, field.point(place.prep), spec.taxi_step);
-                    Sortie::ToPrep
-                }
-                Sortie::ToPrep if !moving => {
-                    dash(&mut facing, field.point(runway.start), spec.taxi_step);
-                    Sortie::ToStart
-                }
-                Sortie::ToStart if !moving => {
-                    let (start, end) = (field.point(runway.start), field.point(runway.end));
-                    if let Some(way) = Facing::along([end.x - start.x, end.z - start.z]) {
-                        facing.set_if_neq(way);
-                    }
-                    Sortie::Pause {
-                        until: now.after(spec.pause),
-                    }
-                }
-                // It rolls from a stop, gaining its acceleration a tick to its speed, toward the
-                // approach past the runway's end, lifting more as it nears the end, and lets the
-                // runway go once past it, as Zero Hour's takeoff path runs.
-                Sortie::Pause { until } if now >= until => {
-                    let rolled = spec.acceleration.min(step.get());
-                    goal.set_if_neq(climbing(Self::lift(at, start, end)));
-                    dash(&mut facing, approach, rolled);
-                    Sortie::Roll { step: rolled }
-                }
-                Sortie::Roll { step: rolled } => {
-                    let past = start.ground_offset(end).dot(end.ground_offset(at)) >= Num::ZERO;
-                    if past || !moving {
-                        runways.release(place.runway, id);
-                    }
-                    if moving {
-                        let rolled = (rolled + spec.acceleration).min(step.get());
-                        goal.set_if_neq(climbing(Self::lift(at, start, end)));
-                        dash(&mut facing, approach, rolled);
-                        Sortie::Roll { step: rolled }
-                    } else {
-                        goal.set_if_neq(FlightGoal::Height);
-                        Sortie::FLYING
-                    }
-                }
-                held => held,
+                None if gone => (Home::Gone, None),
+                None => (Home::NoRunways, None),
             };
-            sortie.set_if_neq(next);
-            let held = status.turned(Airfields::HELD, next.held());
+            // Its clips take their shots back as its reload goes: combat's part, which the
+            // sortie's rule does not write.
+            if let Sortie::Reload { from, until } = *sortie
+                && runway.is_some()
+                && let (Some(clips), Some(slots), Some(weapons)) =
+                    (clips.as_deref_mut(), slots, weapons.as_deref())
+            {
+                let total = until.since(from).expect("a reload ends after it starts");
+                let passed = now.since(from).unwrap_or(Ticks::ZERO).min(total);
+                clips.reload_at_home(slots, weapons, HomeReload { passed, total });
+            }
+            let inputs = SortieInputs {
+                now,
+                at,
+                moving,
+                aims: progress
+                    .as_ref()
+                    .is_some_and(|progress| progress.attack_target().is_some()),
+                going: destination.get(),
+                empty,
+                move_step,
+                reload,
+                home,
+            };
+            let stepped = sortie.next(spec, &inputs);
+            if stepped.drop_target
+                && let Some(progress) = progress.as_mut()
+            {
+                progress.set_attack_target(None, &mut indexes.of(id, entity));
+            }
+            if let Some(to) = stepped.route_to {
+                Destination::route_to(&mut destination, Some(to));
+            }
+            if let Some(ask) = stepped.runway {
+                let (field, strip) = runway.expect("a sortie asks a runway of its airfield");
+                let (.., (mut runways, ..)) = fields.get_mut(field).expect("a sortie's airfield");
+                match ask {
+                    RunwayAsk::Take => {
+                        let taken = runways.take(strip, id);
+                        debug_assert!(taken, "a sortie takes a runway that is free");
+                    }
+                    // Each tick of a roll past its runway's end asks, and the first frees it.
+                    RunwayAsk::Release if runways.holder(strip) == Some(id) => {
+                        runways.release(strip, id);
+                    }
+                    RunwayAsk::Release => {}
+                }
+            }
+            if let Some(turned) = stepped.facing {
+                facing.set_if_neq(turned);
+            }
+            if let Some(Taxi { to, step }) = stepped.dash {
+                let dash = Self::dash(&mut facing, at, to, step);
+                commands.entity(entity).insert(dash);
+            }
+            if let Some(flight) = stepped.goal {
+                goal.set_if_neq(flight);
+            }
+            sortie.set_if_neq(stepped.next);
+            let held = status.turned(Airfields::HELD, stepped.next.held());
             status.set_if_neq(held);
         }
     }
@@ -507,7 +394,7 @@ impl Sorties {
     /// Frees the runway each unit of a sortie that died held, as it dies, so the next unit of its
     /// airfield takes it (04-capabilities/airfields.md, A jet takes off and lands on its runway).
     pub(crate) fn free_runways(
-        (index, airfields): (Res<'_, EntityIndex>, Res<'_, ById<UnitType, AirfieldData>>),
+        (index, airfields): (Res<'_, EntityIndex>, Res<'_, ById<UnitType, AirfieldSpec>>),
         dead: DeadSorties<'_, '_>,
         mut fields: Query<'_, '_, (&UnitType, &mut Runways)>,
     ) {
@@ -552,7 +439,7 @@ impl Sorties {
     /// jet goes home).
     pub(crate) fn upkeep(
         (rate, index): (Res<'_, MatchRate>, Res<'_, EntityIndex>),
-        airfields: Res<'_, ById<UnitType, AirfieldData>>,
+        airfields: Res<'_, ById<UnitType, AirfieldSpec>>,
         sorties: Res<'_, ById<UnitType, SortieSpec>>,
         units: KeptUnits<'_, '_>,
         fields: Query<'_, '_, &UnitType, (With<Runways>, Without<Dead>)>,
@@ -601,37 +488,9 @@ impl Sorties {
         }
     }
 
-    /// The ground point of the approach `approach` of the runway from `start` to `end`: past the
-    /// end by its share of the runway's length, where a jet climbs out to and lands from
-    /// (04-capabilities/airfields.md, A jet takes off as a jet).
-    fn approach(start: Vec3, end: Vec3, approach: ApproachData) -> Vec3 {
-        let past = start
-            .ground_offset(end)
-            .checked_mul(approach.past)
-            .expect("a runway past its end lies within the world");
-        end.ground() + past
-    }
-
-    /// The share of its climb a jet at `at` lifts by as it rolls down the runway from `start` to
-    /// `end`: `(1 − d / L)²`, `d` its distance to the end and `L` the runway's length, from none at
-    /// the start to all at the end, as `JetTakeoffOrLandingState::update` sets its lift.
-    fn lift(at: Vec3, start: Vec3, end: Vec3) -> Num {
-        let length = start.ground_offset(end).length();
-        if length == Num::ZERO {
-            return Num::ONE;
-        }
-        let left = at
-            .ground_offset(end)
-            .length()
-            .checked_div(length, Rounding::NearestEven)
-            .expect("a distance over a runway's length fits");
-        let share = (Num::ONE - left).clamp(Num::ZERO, Num::ONE);
-        share * share
-    }
-
     /// The dash of `step` a tick that sends a unit at `from` straight to `to`, which carries it as
     /// a forced move does, its `facing` turned along its way.
-    fn dash(facing: &mut Mut<'_, Facing>, from: Vec3, to: Vec3, step: Num) -> ForcedMove {
+    fn dash(facing: &mut Mut<'_, Facing>, from: Vec3, to: Vec3, step: ForcedStep) -> ForcedMove {
         if let Some(way) = Facing::along([to.x - from.x, to.z - from.z]) {
             facing.set_if_neq(way);
         }

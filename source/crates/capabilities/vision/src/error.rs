@@ -31,3 +31,8 @@ pub enum VisionDataError {
     #[error("the grid's cells times the match's teams pass what its sight's counts may take")]
     TooLarge,
 }
+
+/// A reveal past the most a match holds under way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("more reveals under way than a match holds")]
+pub struct TooManyReveals;

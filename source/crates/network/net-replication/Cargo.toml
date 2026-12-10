@@ -43,7 +43,7 @@ campfire-net-payload.workspace = true
 bytes = { workspace = true, features = ["std"] }
 campfire-measure = { workspace = true, optional = true }
 criterion = { workspace = true, features = ["cargo_bench_support"], optional = true }
-serde = { workspace = true, features = ["derive", "rc", "std"] }
+serde = { workspace = true, features = ["derive", "std"] }
 smallvec = { workspace = true, features = ["union"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
 

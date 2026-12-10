@@ -51,7 +51,8 @@ fn a_restore_check_needs_the_timers_in_order_and_numbered_below_the_next() {
     *last.next_seq_mut() = Tick::LIMIT.get();
     assert!(last.check(&world));
     let mut fired = last.clone();
-    fired.fire();
+    let firing = fired.due(Tick::new(u64::MAX)).unwrap().firing();
+    fired.fire(firing);
     assert_eq!(fired.timers_mut()[0].due, Tick::new(1 << 63));
     let changed = |change: fn(&mut Timers)| {
         let mut timers = last.clone();

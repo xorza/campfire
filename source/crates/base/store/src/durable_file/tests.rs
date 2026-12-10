@@ -23,8 +23,31 @@ fn a_durable_write_replaces_a_file_whole_and_leaves_no_temporary_file() {
     fs::write(&stale, b"stale and longer").unwrap();
     UserOnly::expose(&stale);
     assert!(UserOnly::exposure_at(&stale).unwrap().is_some());
+    // The file is whole beside it, as a crash before the rename leaves the two.
+    assert_eq!(fs::read(&path).unwrap(), b"second");
     DurableFile::write(&path, b"third").unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"third");
+    assert!(!stale.exists());
+    assert_eq!(UserOnly::exposure_at(&path).unwrap(), None);
+
+    // A write that fills its file as it goes takes the same temporary, a stale one removed, and
+    // the same name; one whose fill fails leaves the file as it was, and no temporary.
+    fs::write(&stale, b"stale").unwrap();
+    let mut fill = |file: &mut dyn Write| {
+        file.write_all(b"four")?;
+        file.write_all(b"th")
+    };
+    DurableFile::write_with(&path, &mut fill).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"fourth");
+    let mut failing = |file: &mut dyn Write| {
+        file.write_all(b"fif")?;
+        Err(io::Error::other("no more"))
+    };
+    assert!(matches!(
+        DurableFile::write_with(&path, &mut failing),
+        Err(PathError { error: DurableError::Write(error), .. }) if error.to_string() == "no more"
+    ));
+    assert_eq!(fs::read(&path).unwrap(), b"fourth");
     assert!(!stale.exists());
     assert_eq!(UserOnly::exposure_at(&path).unwrap(), None);
 

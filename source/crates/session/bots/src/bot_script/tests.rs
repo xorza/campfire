@@ -19,6 +19,7 @@ use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
 use campfire_geometry::GridReach;
 
 use super::*;
+use crate::bot_script::error::ThinkError;
 use crate::bot_view::HeldBotView;
 
 /// The books of the lane mode, its map with a marker of a region, `camp`, beside its spawns.
@@ -404,7 +405,7 @@ fn a_bot_finds_the_slot_of_the_first_stack_of_an_item_its_unit_carries() {
     let units = MatchUnits::of(fixed.game());
     let [walker, runner] = [0, 1].map(|slot| units.hero(slot));
     let stack = |item| ItemStack {
-        item: ItemId::nth(item),
+        item: ItemId::new(item),
         count: NonZeroU32::MIN,
         uses: None,
     };
@@ -415,7 +416,7 @@ fn a_bot_finds_the_slot_of_the_first_stack_of_an_item_its_unit_carries() {
     fixed.game_mut().entity_mut(entity).insert(inventory);
     let mut view = HeldBotView::new(fixed.game_mut());
     let view = view.get(fixed.game());
-    let carried = |unit, item| view.carried(unit, ItemId::nth(item));
+    let carried = |unit, item| view.carried(unit, ItemId::new(item));
     assert_eq!(
         [carried(walker, 0), carried(walker, 1), carried(walker, 2)],
         [Some(2), Some(1), None]

@@ -1,6 +1,5 @@
-use std::num::{NonZeroU8, NonZeroU32};
+use std::num::NonZeroU8;
 
-use bevy_state::state::{NextState, State};
 use campfire_bots::{BotNames, BotScript, OrderScript};
 use campfire_common::{AfterLeave, ExitStatus, PlayerSlot, Tick};
 use campfire_harness::{FixedMatch, FixedSession};
@@ -10,7 +9,7 @@ use campfire_mode::{HostPicks, PlayersData, SaveBy, SavesData};
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{
     Controller, InputRules, Journal, LeaveReason, PlayerSlotPlan, PlayerSlotStart, SeedChain,
-    ServerInput, SessionHeader, SessionLog,
+    SegmentCount, ServerInput, SessionHeader, SessionLog,
 };
 use campfire_runner::{HostChoices, SessionRules};
 use campfire_store::AppendWriter;
@@ -30,7 +29,7 @@ fn a_failed_journal_ends_the_server_with_its_exit_code() {
     let terms = rules
         .terms(HostChoices {
             server_key: key.x_only_public_key().0,
-            seed_commitment: SeedChain::new([9; 32], NonZeroU32::MIN).commitment(),
+            seed_commitment: SeedChain::new([9; 32], SegmentCount::MIN).commitment(),
             tick_hz: packages.manifest().tick_hz.default(),
             inputs: InputRules::LAN,
             player_slots: vec![PlayerSlotPlan::Open],
@@ -47,8 +46,7 @@ fn a_failed_journal_ends_the_server_with_its_exit_code() {
     let journal = SessionJournal::of(AppendWriter::failing_sync(ThreadName::fixture("journal")));
     let mut world = World::new();
     world.init_resource::<WorkerFaults>();
-    world.insert_resource(State::new(ServerPhase::Lobby));
-    world.init_resource::<NextState<ServerPhase>>();
+    world.init_resource::<ServerSession>();
     world.insert_resource(JournalWatch(journal.watch()));
     assert_eq!(world.exit_due(StopRequest::NotAsked), None);
     let journal = Journal::start(&log, Box::new(journal));

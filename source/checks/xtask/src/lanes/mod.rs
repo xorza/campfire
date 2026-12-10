@@ -1,7 +1,6 @@
-use std::env::consts::EXE_SUFFIX;
 use std::ffi::OsString;
 
-use campfire_platform::{DebugSplit, MoveBy};
+use campfire_platform::{DebugSplit, ExecutableName, MoveBy};
 
 use crate::build_dirs::BuildDirs;
 use crate::build_step::{BuildStep, StepVar, StepWork};
@@ -37,9 +36,11 @@ pub(crate) struct Lanes<'d> {
 }
 
 impl Lanes<'_> {
-    /// The format, then the lint of every target with every feature.
+    /// The format, then the lint of every target with every feature; in CI, the lockfile first.
     pub(crate) fn check(&self) -> Vec<BuildStep> {
-        vec![self.fmt(), self.lint()]
+        let mut steps = Vec::from_iter(self.lockfile());
+        steps.extend([self.fmt(), self.lint()]);
+        steps
     }
 
     /// The generated files, then the tests, with `nextest`'s arguments.
@@ -59,10 +60,11 @@ impl Lanes<'_> {
         }])
     }
 
-    /// Every check CI runs: the format, the lints, the shipped build's lint, `cross`, the tests,
-    /// the LAN check and the build of every bench.
+    /// Every check CI runs: in CI the lockfile, then the format, the lints, the shipped build's
+    /// lint, `cross`, the tests, the LAN check and the build of every bench.
     pub(crate) fn gate(&self, cross: Vec<BuildStep>) -> Vec<BuildStep> {
-        let mut steps = vec![self.fmt(), self.lint(), self.ship()];
+        let mut steps = Vec::from_iter(self.lockfile());
+        steps.extend([self.fmt(), self.lint(), self.ship()]);
         steps.extend(cross);
         steps.push(self.tests(&[]));
         steps.extend(self.lan());
@@ -99,7 +101,7 @@ impl Lanes<'_> {
         let target = &self.dirs.target;
         let check = target
             .join("debug")
-            .join(format!("campfire-lan-check{EXE_SUFFIX}"));
+            .join(ExecutableName::of("campfire-lan-check"));
         vec![
             BuildStep::process("lan-build", "cargo", build),
             BuildStep::process("lan", check, [target.join("lan-check").into()]),
@@ -129,7 +131,7 @@ impl Lanes<'_> {
             },
         ];
         for name in SHIPPED {
-            let built = release.join(format!("{name}{EXE_SUFFIX}"));
+            let built = release.join(ExecutableName::of(name));
             for split in DebugSplit::moves(name, &built, &out) {
                 let step_name = format!("{} {name}", split.makes);
                 steps.push(match split.by {
@@ -142,6 +144,18 @@ impl Lanes<'_> {
             }
         }
         steps
+    }
+
+    /// CI's first step, `lock`: the lockfile as the commit holds it. The `cargo run` that starts
+    /// the xtask takes no `--locked` and writes a stale lockfile up to date, so each `--locked`
+    /// step after it passes; this one fails then, and prints what changed. None on a local run,
+    /// where cargo may write the lockfile (02-engine-core.md, The lockfile is checked inside the
+    /// gate).
+    fn lockfile(&self) -> Option<BuildStep> {
+        self.ci.then(|| {
+            let args = words(["diff", "--exit-code", "--", "Cargo.lock"]);
+            BuildStep::process("lock", "git", args)
+        })
     }
 
     /// `cargo fmt` of every member, which CI checks rather than writes.

@@ -80,8 +80,10 @@ Every check, test and bench runs through `cargo xtask` or an alias of `source/.c
 | `cargo client [args]`, `cargo server [args]` | the client or the dedicated server, built in `release-dev`, to play, on request |
 | `cargo drive vocabulary [out]` | the repository's layout, the names its Rust files declare and the count of each word, on request: a review tool outside the workspace, the driver's, installed apart, which runs here once it takes a root with no drive table |
 | `cargo xtask generate` | each workspace package's `package.index` and the script API's reference, after a change to a package or the API, before a run of the client |
-| `cargo xtask gate` | `fmt`, the lints, the build that ships, the Windows lint where rustup holds its target, the tests, the LAN check and the build of every bench, to the first failure; where `CI` is set, as in CI, it checks the format and runs every step |
+| `cargo xtask gate` | `fmt`, the lints, the build that ships, the Windows lint where rustup holds its target, the tests, the LAN check and the build of every bench, to the first failure; where `CI` is set, as in CI, it checks the lockfile and the format and runs every step |
 | `cargo xtask package` | the release build of the shipped binaries, stripped, each with its debug info beside it in `target/package` |
+
+A change to a document, a note or a manifest alone ends with `cargo xtask test the_workspace_keeps_every_rule`.
 
 Each command runs whole: cargo builds only what a change reached, and the tests all run. `CAMPFIRE_BLESS=1` before `cargo xtask test` writes the tests' pinned files again, `CAMPFIRE_BLESS=1 cargo xtask test <test>` those of one test; before `cargo zero-hour`, the check's golden file. `CAMPFIRE_PROBE=<period_ms>:<units>` before `cargo xtask test <test>` writes a table of the units of each match the test plays, at that period, to `target/probe/<test>-<session>.probe`, the units `all`, `player=<n>` from 1, `team=<n>`, `type=<name>`, `ids=<id>,<id>` or `state=<state>`, as `state=stuck`. `RUST_LOG=<targets>` before `cargo xtask test <test>` writes the events a test logs at those targets, in tracing's targets syntax, as `campfire_runner=debug`, to its standard error, which a failed test's output holds; a script's `print` is a `debug` event of `campfire_runner`, in a debug build.
 

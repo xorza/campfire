@@ -52,7 +52,7 @@ fn listening(log: &Path) -> Option<Listening> {
         .filter(|line| line.ends_with('\n'))
         .find_map(|line| {
             let line = LogLine::parse(line).unwrap();
-            let listening = line.read::<Listening>()?.unwrap();
+            let listening = line.read::<Listening>().unwrap()?;
             let session = line.span_text("session", "id");
             assert!(
                 session.is_some_and(|id| id.parse::<SessionId>().is_ok()),

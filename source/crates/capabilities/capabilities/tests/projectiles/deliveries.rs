@@ -12,7 +12,8 @@ use campfire_combat::DamageEffectData;
 use campfire_common::DeclaredName;
 use campfire_math::{Num, Vec3};
 use campfire_projectiles::{
-    CurveData, Projectile, ProjectileData, ProjectileDeliveryData, Projectiles, ProjectilesRefusal,
+    CurveData, Projectile, ProjectileData, ProjectileDeliveryData, ProjectileFlightData,
+    Projectiles, ProjectilesRefusal, SteerData, StraightData,
 };
 use campfire_script::FailureKind;
 use campfire_script::{
@@ -41,10 +42,11 @@ fn a_delivery_hook_reads_its_projectile_and_the_unit_its_cast_aimed_at() {
         ],
     );
     let bolt = Units::load_type(&mut game, TypeScope::Mode, "bolt", &UnitTypeCore::default());
-    let data = ProjectileData {
+    let stopping = StraightData {
         stop_on_hit: true,
-        ..ProjectileData::flying(Num::int(15))
+        ..StraightData::default()
     };
+    let data = ProjectileData::flying_as(Num::int(15), ProjectileFlightData::Line(stopping));
     Projectiles::load_type(&mut game, bolt, &data);
     let shot = ActionData {
         delivery: Some(Arc::new(ProjectileDeliveryData {
@@ -111,8 +113,14 @@ fn a_delivery_hook_reads_its_projectile_and_the_unit_its_cast_aimed_at() {
 fn a_script_launches_a_projectile_only_in_the_form_its_type_flies() {
     // Each cast launches its own projectile in tick 0, and its `on_resolve` one more: at the
     // target, or toward a vector, the direction to it or its point. A line type flies only along
-    // a direction, a homing type only at a unit, and a curve at a unit or to a point; the other
-    // form fails the call, and a failed cast launches nothing.
+    // a direction, a homing type only at a unit, and a curve or a steered type at a unit or to a
+    // point; the other form fails the call, as its message says, and a failed cast launches
+    // nothing.
+    assert_eq!(
+        ProjectilesRefusal::OtherFlight.message(),
+        "a homing projectile flies at a unit, a curve or a steered one at a unit or a point, and \
+         a line projectile along a direction"
+    );
     let at_unit = "ctx.launch(caster.position, target)";
     let along = "ctx.launch(caster.position, caster.position.direction_to(target.position))";
     let to_point = "ctx.launch(caster.position, target.position)";
@@ -122,22 +130,21 @@ fn a_script_launches_a_projectile_only_in_the_form_its_type_flies() {
         follow: Num::ZERO,
         life_ms: None,
     };
-    let line = ProjectileData {
+    let stopping = StraightData {
         stop_on_hit: true,
-        ..ProjectileData::flying(Num::int(15))
+        ..StraightData::default()
     };
-    let homing = ProjectileData {
-        homing: true,
-        ..line.clone()
-    };
-    let curved = ProjectileData {
-        curve: Some(curve),
-        ..ProjectileData::flying(Num::int(15))
-    };
+    let flying = |flight| ProjectileData::flying_as(Num::int(15), flight);
+    let line = flying(ProjectileFlightData::Line(stopping));
+    let homing = flying(ProjectileFlightData::Homing(stopping));
+    let curved = flying(ProjectileFlightData::Curve(curve));
+    let steer = SteerData::builder(Num::int(90), 1000).build().unwrap();
+    let steered = flying(ProjectileFlightData::Steered(steer));
     for (data, launches) in [
         (&line, [(at_unit, false), (along, true)]),
         (&homing, [(at_unit, true), (along, false)]),
         (&curved, [(at_unit, true), (to_point, true)]),
+        (&steered, [(at_unit, true), (to_point, true)]),
     ] {
         for (call, launches) in launches {
             let mut game = Abilities::match_of(
@@ -226,10 +233,8 @@ fn a_delivery_a_script_creates_spawns_with_the_id_its_call_took_and_the_state_it
                 let delivery: Arc<dyn DeliverySection> = Arc::new(AreaDeliveryData { area });
                 (delivery, "ctx.land(target.position)")
             } else {
-                let data = ProjectileData {
-                    homing: true,
-                    ..ProjectileData::flying(Num::int(15))
-                };
+                let homing = ProjectileFlightData::Homing(StraightData::default());
+                let data = ProjectileData::flying_as(Num::int(15), homing);
                 Projectiles::load_type(&mut game, bolt, &data);
                 let bolt = DeclaredName::new("bolt").unwrap();
                 let delivery: Arc<dyn DeliverySection> =
@@ -361,11 +366,12 @@ fn fan_of_frost_from_data_alone_hits_exactly_the_units_in_reach() {
         "frost_arrow",
         &UnitTypeCore::default(),
     );
-    let data = ProjectileData {
-        width: half_meters(1),
+    let ranged = StraightData {
         range: Some(Num::int(6)),
-        ..ProjectileData::flying(Num::int(15))
+        ..StraightData::default()
     };
+    let data = ProjectileData::flying_as(Num::int(15), ProjectileFlightData::Line(ranged))
+        .wide(half_meters(1));
     Projectiles::load_type(&mut game, arrow, &data);
     let fan = fan_of_frost();
     let action =

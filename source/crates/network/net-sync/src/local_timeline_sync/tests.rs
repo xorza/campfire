@@ -1,29 +1,44 @@
 use core::time::Duration;
 
 use bevy_app::{App, Update};
-use bevy_utils::default;
+use campfire_math::Num;
 use campfire_net_core::{NetTick, PositiveTickSpan};
 use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
 use campfire_net_timeline::LocalTimeline;
-use campfire_net_timeline::NetworkTimeline;
 
 use super::*;
-use crate::fixtures::sync_stack::SyncStack;
+use crate::fixtures::sync_layer::SyncStack;
 use crate::input_delay_setup::InputDelaySetup;
-use crate::remote_timeline::RemoteTimeline;
+use crate::sync_setup::SyncMargins;
 use crate::synced_local_timeline::SyncedLocalTimeline;
 
-fn num(text: &str) -> campfire_math::Num {
-    text.parse().unwrap()
-}
+const RATE: TickRate = TickRate::hertz(core::num::NonZeroU32::new(100).unwrap());
+
+/// Localhost: zero RTT, zero jitter.
+const LOCALHOST: LinkEstimate = LinkEstimate::new(Duration::ZERO, Duration::ZERO);
 
 fn positive(text: &str) -> PositiveTickSpan {
-    PositiveTickSpan::try_from(num(text)).unwrap()
+    PositiveTickSpan::try_from(text.parse::<Num>().unwrap()).unwrap()
+}
+
+fn span(text: &str) -> TickSpan {
+    TickSpan::try_from(text.parse::<Num>().unwrap()).unwrap()
 }
 
 fn instant(text: &str) -> TickInstant {
-    TickInstant::try_from(num(text)).unwrap()
+    TickInstant::try_from(text.parse::<Num>().unwrap()).unwrap()
+}
+
+fn tick(tick: u32) -> TickInstant {
+    TickInstant::from(NetTick::new(tick))
+}
+
+/// The input timeline's setup with these margins and this fixed input delay.
+fn setup(margins: SyncMargins, input_delay_ticks: u16) -> InputTimelineSetup {
+    InputTimelineSetup::default()
+        .with_sync_setup(SyncSetup::from(margins))
+        .with_input_delay(InputDelaySetup::fixed_input_delay(input_delay_ticks))
 }
 
 #[derive(Debug, Resource, Default)]
@@ -48,106 +63,55 @@ fn the_synced_local_timeline_waits_for_its_sync() {
     app.update();
     assert_eq!(app.world().resource::<SyncedParamRuns>().0, 0);
 
-    {
-        let mut sync = app.world_mut().resource_mut::<LocalTimelineSync>();
-        sync.input_delay_ticks = 3;
-        sync.set_synced(true);
-    }
-
+    app.insert_resource(LocalTimelineSync::synced(3));
     app.update();
     assert_eq!(app.world().resource::<SyncedParamRuns>().0, 1);
 }
 
+/// At 100 Hz, over a link of 40 ms and 5 ms of jitter: RTT/2 is 2 ticks, 2 jitters and the tail
+/// of 1 tick are 2 ticks, and the server's input pipeline and a tick early are 2, so the lead is
+/// 6 ticks, whatever the band, which lies ahead of the objective. An input delay of 2 takes 2
+/// off, and on localhost with half a tick of tail it leaves half a tick.
 #[test]
-fn the_local_objective_leads_by_its_delays_and_two_ticks_whatever_its_band() {
-    let tick_rate = TickRate::try_from(100).unwrap();
-    let mut remote = RemoteTimeline::default();
-    remote.set_now(TickInstant::from(NetTick(100)));
-
-    let estimate = LinkEstimate::new(Duration::from_millis(40), Duration::from_millis(5));
-
-    let objective = |error_margin| {
-        let mut setup = InputTimelineSetup::default();
-        setup.sync.jitter_multiple = 2;
-        setup.sync.jitter_margin = positive("1");
-        setup.sync.error_margin = positive(error_margin);
-        LocalTimelineSync::default().sync_objective(&SyncSample {
-            remote: &remote,
-            setup: &setup,
-            estimate,
-            tick_rate,
-        })
+fn the_local_timeline_leads_by_its_delays_and_two_ticks_less_its_input_delay() {
+    let link = LinkEstimate::new(Duration::from_millis(40), Duration::from_millis(5));
+    let margins = |error_margin| SyncMargins {
+        jitter_multiple: 2,
+        jitter_margin: positive("1"),
+        error_margin: positive(error_margin),
+        ..SyncMargins::default()
     };
-
-    // remote 100 + RTT/2 2 ticks + jitter margin 2 ticks + server input pipeline 1 tick + a tick
-    // early 1 tick; the band, which lies ahead of the objective, moves it none.
-    assert_eq!(objective("0.75"), instant("106"));
-    assert_eq!(objective("1"), instant("106"));
-}
-
-#[test]
-fn the_input_delay_still_offsets_the_local_objective() {
-    let tick_rate = TickRate::try_from(100).unwrap();
-    let mut remote = RemoteTimeline::default();
-    remote.set_now(TickInstant::from(NetTick(100)));
-
-    let estimate = LinkEstimate::new(Duration::from_millis(40), Duration::from_millis(5));
-
-    let mut setup =
-        InputTimelineSetup::default().with_input_delay(InputDelaySetup::fixed_input_delay(2));
-    setup.sync.jitter_multiple = 2;
-    setup.sync.jitter_margin = positive("1");
-    setup.sync.error_margin = positive("0.75");
-
-    let timeline = LocalTimelineSync {
-        input_delay_ticks: 2,
-        ..Default::default()
+    let lead = |error_margin, input_delay| {
+        LocalTimelineSync::synced(input_delay).lead(
+            &setup(margins(error_margin), input_delay),
+            link,
+            RATE,
+        )
     };
+    assert_eq!(lead("0.75", 0), TickSpan::from(6));
+    assert_eq!(lead("1", 0), TickSpan::from(6));
+    assert_eq!(lead("0.75", 2), TickSpan::from(4));
 
-    let objective = timeline.sync_objective(&SyncSample {
-        remote: &remote,
-        setup: &setup,
-        estimate,
-        tick_rate,
-    });
-
-    assert_eq!(objective, instant("104"));
-}
-
-/// The server reads inputs in `FixedPreUpdate`, after receiving packets in `PreUpdate` and
-/// advancing its tick in `FixedFirst`, so an input must target `remote + 1` at least, and the
-/// objective keeps one tick more for a stall of every process. The controller steps any deficit
-/// (`SyncHysteresis::speed_adjustment`), so the local timeline stands at its objective at the
-/// least, and the input it sends there targets `remote + 2`.
-#[test]
-fn the_sync_objective_keeps_a_sent_input_a_tick_early() {
-    let tick_rate = TickRate::try_from(100).unwrap();
-    let mut remote = RemoteTimeline::default();
-    remote.set_now(TickInstant::from(NetTick(100)));
-
-    // Localhost — zero RTT, zero jitter.
-    let estimate = LinkEstimate::new(Duration::ZERO, Duration::ZERO);
-
-    // A `jitter_margin` tightened below 1 tick, with an input delay of 2: the local tick may stand
-    // behind `remote + 2`; the input it sends may not.
-    let mut setup =
-        InputTimelineSetup::default().with_input_delay(InputDelaySetup::fixed_input_delay(2));
-    setup.sync.jitter_margin = positive("0.5");
-
-    let timeline = LocalTimelineSync {
-        input_delay_ticks: 2,
-        ..Default::default()
-    };
-    let objective = timeline.sync_objective(&SyncSample {
-        remote: &remote,
-        setup: &setup,
-        estimate,
-        tick_rate,
-    });
-    // 100 + 0.5 + 2 − 2.
-    assert_eq!(objective, instant("100.5"));
-    let sent_input_tick = objective + TickSpan::from(2);
-    assert!(sent_input_tick >= TickInstant::from(NetTick(102)));
+    // The default has no tail: the 2 ticks alone.
+    assert_eq!(
+        LocalTimelineSync::default().lead(&InputTimelineSetup::default(), LOCALHOST, RATE),
+        TickSpan::from(2)
+    );
+    // The server reads inputs in `FixedPreUpdate`, after receiving packets in `PreUpdate` and
+    // advancing its tick in `FixedFirst`, so an input must target `remote + 1` at least, and the
+    // lead keeps one tick more for a stall of every process. With a tail tightened to half a tick
+    // and an input delay of 2, the local tick may stand behind `remote + 2`; the input it sends,
+    // stamped 2 later, may not.
+    let tight = setup(
+        SyncMargins {
+            jitter_margin: positive("0.5"),
+            ..SyncMargins::default()
+        },
+        2,
+    );
+    let lead = LocalTimelineSync::synced(2).lead(&tight, LOCALHOST, RATE);
+    assert_eq!(lead, span("0.5"));
+    assert!(tick(100) + lead + TickSpan::from(2) >= tick(102));
 }
 
 /// At 50 Hz a tick is 20 ms, and the default jitter margin adds one tick to the RTT, so the delay
@@ -171,6 +135,13 @@ fn the_input_delay_follows_the_rtt_within_its_bounds() {
     // 220 / 20 = 11 and 320 / 20 = 16 ticks, past 3 + 7: the delay takes all but the 7 predicted.
     assert_eq!(delay(config_1, Duration::from_millis(200)), 4);
     assert_eq!(delay(config_1, Duration::from_millis(300)), 9);
+    // A whole number of ticks is covered by as many, and a millisecond more by one more: with
+    // no bound but the latency, (40 + 20) / 20 = 3 and (41 + 20) / 20 = 3.05, so 4.
+    let unbounded = InputDelaySetup::new(0, 100, 0);
+    assert_eq!(delay(unbounded, Duration::from_millis(40)), 3);
+    assert_eq!(delay(unbounded, Duration::from_millis(41)), 4);
+    // No estimate counts as an RTT and a jitter of zero: the tail's tick alone.
+    assert_eq!(unbounded.input_delay_ticks(None, &sync_setup, rate), 1);
     // An RTT past `u16::MAX` ticks saturates there, and no prediction covers any of it.
     assert_eq!(
         delay(InputDelaySetup::new(0, 0, 0), Duration::from_secs(10_000)),
@@ -184,167 +155,87 @@ fn an_input_delay_setup_refuses_a_min_above_its_max() {
     InputDelaySetup::new(3, 2, 7);
 }
 
-const TICK_RATE: TickRate = TickRate::hertz(core::num::NonZeroU32::new(100).unwrap());
-
-fn remote_timeline_at(tick: u32) -> RemoteTimeline {
-    let mut remote = RemoteTimeline::default();
-    remote.set_now(TickInstant::from(NetTick(tick)));
-    remote
-}
-
-/// Localhost: zero RTT, zero jitter.
-const LOCALHOST: LinkEstimate = LinkEstimate::new(Duration::ZERO, Duration::ZERO);
-
+/// The first sample steps to its objective whatever the error, up to whole ticks: 102 from 0,
+/// and from half a tick the 101.5 round up to 102, ahead of the objective.
 #[test]
 fn the_first_sync_of_the_input_timeline_jumps_to_its_objective() {
-    let remote = remote_timeline_at(100);
-    let setup = InputTimelineSetup::default();
+    let setup = SyncSetup::default();
     let mut sync = LocalTimelineSync::default();
-
-    let tick_span = sync.sync(
-        TickInstant::ZERO,
-        &SyncSample {
-            remote: &remote,
-            setup: &setup,
-            estimate: LOCALHOST,
-            tick_rate: TICK_RATE,
-        },
-    );
-
-    // remote 100 + no tail margin + server input pipeline 1 tick + deadband 1 tick.
-    assert_eq!(tick_span, Some(102));
+    assert!(!sync.is_synced());
+    assert_eq!(sync.sync(&setup, TickInstant::ZERO, tick(102)), Some(102));
     assert!(sync.is_synced());
     assert_eq!(sync.relative_speed(), 1.0);
+
+    let mut from_half = LocalTimelineSync::default();
+    assert_eq!(from_half.sync(&setup, instant("0.5"), tick(102)), Some(102));
 }
 
 #[test]
 fn the_input_timeline_changes_its_speed_after_a_repeated_error() {
-    let remote = remote_timeline_at(100);
-    let setup = InputTimelineSetup::default().with_sync_setup(SyncSetup {
-        error_margin: positive("0.5"),
-        max_error_margin: positive("10"),
-        consecutive_errors_threshold: 2,
-        speedup_factor: 1.1,
-        ..default()
-    });
-    let mut sync = LocalTimelineSync::default();
-
-    // The objective is remote 100 + jitter margin 1 + input pipeline 1 + a tick early 1 = 103,
-    // and the resync shifts by its 103 ticks.
-    assert_eq!(
-        sync.sync(
-            TickInstant::ZERO,
-            &SyncSample {
-                remote: &remote,
-                setup: &setup,
-                estimate: LOCALHOST,
-                tick_rate: TICK_RATE,
-            },
-        ),
-        Some(103)
+    let setup = SyncSetup::new(
+        SyncMargins {
+            error_margin: positive("0.5"),
+            ..SyncMargins::default()
+        },
+        2,
+        1.1,
     );
-    let local_now = TickInstant::from(NetTick(104));
+    let mut sync = LocalTimelineSync::synced(0);
+    let objective = tick(103);
 
     // An error of 104 - 103 = 1 tick is past the 0.5 band ahead, but the first one is not
     // repeated yet.
-    assert_eq!(
-        sync.sync(
-            local_now,
-            &SyncSample {
-                remote: &remote,
-                setup: &setup,
-                estimate: LOCALHOST,
-                tick_rate: TICK_RATE,
-            },
-        ),
-        None
-    );
+    assert_eq!(sync.sync(&setup, tick(104), objective), None);
     assert_eq!(sync.relative_speed(), 1.0);
-    assert_eq!(
-        sync.sync(
-            local_now,
-            &SyncSample {
-                remote: &remote,
-                setup: &setup,
-                estimate: LOCALHOST,
-                tick_rate: TICK_RATE,
-            },
-        ),
-        None
-    );
+    assert_eq!(sync.sync(&setup, tick(104), objective), None);
 
     // The adjustment is 1 + (1.1 - 1) * (1 / 10) * 2 = 1.02, and a timeline ahead slows down.
     assert_eq!(sync.relative_speed(), 1.0 / 1.02);
 
     // Back inside the band, 103.25 is a quarter of a tick ahead: the speed is exactly nominal
     // again.
-    assert_eq!(
-        sync.sync(
-            instant("103.25"),
-            &SyncSample {
-                remote: &remote,
-                setup: &setup,
-                estimate: LOCALHOST,
-                tick_rate: TICK_RATE,
-            },
-        ),
-        None
-    );
+    assert_eq!(sync.sync(&setup, instant("103.25"), objective), None);
     assert_eq!(sync.relative_speed(), 1.0);
     // A quarter of a tick behind, inside what a band about the objective would keep, it steps
     // up to its objective: 0.25 ticks, rounded up to 1.
-    assert_eq!(
-        sync.sync(
-            instant("102.75"),
-            &SyncSample {
-                remote: &remote,
-                setup: &setup,
-                estimate: LOCALHOST,
-                tick_rate: TICK_RATE,
-            },
-        ),
-        Some(1)
-    );
+    assert_eq!(sync.sync(&setup, instant("102.75"), objective), Some(1));
+    // Past the largest error ahead, 10 ticks, it steps back: 10.5 ticks, up to -10.
+    assert_eq!(sync.sync(&setup, instant("113.5"), objective), Some(-10));
 }
 
-/// The first resync applies the delay the link calls for in the same step as its objective:
-/// at delay 0 the objective is 103, so at delay 2 it is 101, and from 0.5 the shift of 100.5 is
-/// rounded up to 101, ahead of the objective.
-/// A reset clears the delay with the link.
+/// A resync applies the delay the link calls for in the same step as its objective: at the
+/// applied delay 0 the objective is 103, so at the link's delay 2 it is 101, and from 0.5 the
+/// shift of 100.5 is rounded up to 101, ahead of the objective. A sample that only slews keeps
+/// the applied delay, and a reset clears both.
 #[test]
 fn a_resync_applies_the_link_input_delay_with_its_objective() {
-    let remote = remote_timeline_at(100);
-    let setup = InputTimelineSetup::default().with_sync_setup(SyncSetup {
-        error_margin: positive("0.5"),
-        ..default()
-    });
-    let mut sync = LocalTimelineSync {
-        link_input_delay_ticks: 2,
-        ..default()
-    };
+    let input_setup = setup(SyncMargins::default(), 2);
+    let sync_setup = SyncSetup::default();
+    let mut sync = LocalTimelineSync::default();
+    sync.set_link_input_delay(&input_setup, Some(LOCALHOST), RATE);
+    assert_eq!(sync.input_delay(), 0);
 
-    assert_eq!(
-        sync.sync(
-            instant("0.5"),
-            &SyncSample {
-                remote: &remote,
-                setup: &setup,
-                estimate: LOCALHOST,
-                tick_rate: TICK_RATE,
-            },
-        ),
-        Some(101)
-    );
+    assert_eq!(sync.sync(&sync_setup, instant("0.5"), tick(103)), Some(101));
     assert_eq!(sync.input_delay(), 2);
+
+    let wider = setup(SyncMargins::default(), 5);
+    sync.set_link_input_delay(&wider, Some(LOCALHOST), RATE);
+    assert_eq!(sync.sync(&sync_setup, tick(101), tick(101)), None);
+    assert_eq!(sync.input_delay(), 2);
+    // A tick behind steps: the objective at the delay of 5 is 3 earlier, 98, 2 behind the timeline.
+    assert_eq!(sync.sync(&sync_setup, tick(100), tick(101)), Some(-2));
+    assert_eq!(sync.input_delay(), 5);
 
     sync.reset();
     assert_eq!(sync.input_delay(), 0);
-    assert_eq!(sync.link_input_delay_ticks, 0);
+    assert!(!sync.is_synced());
+    assert_eq!(sync.sync(&sync_setup, TickInstant::ZERO, tick(7)), Some(7));
+    assert_eq!(sync.input_delay(), 0);
 }
 
 #[test]
 fn a_change_of_the_input_delay_setup_computes_the_delay_again() {
-    let mut stepper = Stepper::new(SyncStack, StepperSetup::single());
+    let mut stepper = Stepper::new(SyncStack::default(), StepperSetup::single());
     stepper.client_world_mut(0).insert_resource(
         InputTimelineSetup::default().with_input_delay(InputDelaySetup::fixed_input_delay(3)),
     );

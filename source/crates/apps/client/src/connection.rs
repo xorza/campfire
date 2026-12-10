@@ -15,6 +15,7 @@ use campfire_package::ModePackages;
 use campfire_sim::MatchRate;
 use campfire_store::DataDirError;
 
+use crate::client_module::WindowKeeps;
 use crate::command_line::PlayedServer;
 use crate::error::ClientLaunchError;
 
@@ -133,11 +134,20 @@ impl Connection {
         }
     }
 
-    /// The pace of a local match, which the player's keys set; none for a remote one.
-    pub(crate) const fn pace(&self) -> Option<&Arc<Pace>> {
+    /// What a window of the match keeps: the client's data directory, if it has one, and the pace
+    /// of a local match, which the player's keys set.
+    pub(crate) fn keeps(&self) -> WindowKeeps {
         match self {
-            Self::Remote { .. } => None,
-            Self::Local { pace, .. } => Some(pace),
+            Self::Remote { data: None, .. } => WindowKeeps::Nothing,
+            Self::Remote {
+                data: Some(data), ..
+            } => WindowKeeps::Remote {
+                data: data.layout().clone(),
+            },
+            Self::Local { data, pace, .. } => WindowKeeps::Local {
+                data: data.layout().clone(),
+                pace: Arc::clone(pace),
+            },
         }
     }
 
@@ -156,8 +166,8 @@ impl Connection {
 
     /// Links `client`, the client entity of `app`, to the server: over the stack's sealed UDP to a
     /// remote one, which takes only the TLS key the pin names; over the sealed emulated link to a
-    /// local one, whose pace the app then follows, at the session's rate, and whose new link after
-    /// each load it takes; an error when the client's socket does not open.
+    /// local one, whose pace the app then follows, at the session's rate, and whose link a load
+    /// keeps; an error when the client's socket does not open.
     pub(crate) fn link(&mut self, app: &mut App, client: Entity) -> Result<(), BindError> {
         match self {
             Self::Remote { pin, address, .. } => {

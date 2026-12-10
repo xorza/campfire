@@ -2,12 +2,12 @@ use std::ops::Range;
 
 use bevy_ecs::change_detection::{DetectChanges, Ref};
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::Without;
+use bevy_ecs::query::{With, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_common::Tick;
 use campfire_math::Vec3;
 use campfire_sim::{DueIndex, DueUnit, Position, Removals, SimTick, StableId, UnitDues};
-use campfire_units::{Body, Dead, Destination};
+use campfire_units::{Body, Dead, Destination, MoveStep};
 use campfire_values::Team;
 
 use crate::aside_depth::AsideDepth;
@@ -19,6 +19,7 @@ use crate::pathing_grid::PathingGrid;
 use crate::progress::Progress;
 use crate::route::{Route, RouteAsk, RouteMut};
 use crate::route_asks::{Ask, AskingUnits, PlanWalker, RouteAsks, RouteSearch};
+use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Walkable};
 use crate::segment::Segment;
 use crate::walker::Walker;
@@ -57,11 +58,11 @@ impl Routing {
                 &Position,
                 Ref<'_, Destination>,
                 RouteMut,
-                (&mut Progress, Option<&mut AsideDepth>, Option<&mut Hemmed>),
+                (&mut Progress, &mut AsideDepth, &mut Hemmed),
                 (Option<&Body>, Option<&Team>),
                 Option<&PathWalker>,
             ),
-            Without<Dead>,
+            (With<MoveStep>, Without<Dead>),
         >,
         (mut lived, mut returned): (Removals<'_, '_, Dead>, Local<'_, Vec<Entity>>),
         (mut asks, mut excused): (ResMut<'_, DueIndex<Route>>, Local<'_, Vec<Range<usize>>>),
@@ -75,7 +76,7 @@ impl Routing {
             &at,
             destination,
             mut route,
-            (mut progress, depth, hemmed),
+            (mut progress, mut depth, mut hemmed),
             (body, team),
             path,
         ) in &mut units
@@ -97,9 +98,7 @@ impl Routing {
                 Some(goal) => {
                     // A destination a step aside did not give, as it gives its route's goal with
                     // it, is a walk of the unit's own.
-                    let mut depth = depth.expect("a walker carries how deep its walk is");
                     AsideDepth::set(&mut depth, AsideDepth::default());
-                    let mut hemmed = hemmed.expect("a walker carries whether it is hemmed in");
                     Hemmed::free(&mut hemmed);
                     let from = match route.read().ahead() {
                         [.., before, _] => Some(*before),
@@ -173,7 +172,7 @@ impl Routing {
             Res<'_, BodyIndex>,
             Option<Res<'_, CrowdCosts>>,
         ),
-        mut planner: Option<ResMut<'_, RoutePlanner>>,
+        mut planner: Option<(ResMut<'_, RoutePlanner>, ResMut<'_, RouteBudget>)>,
         mut units: AskingUnits<'_, '_>,
         (mut asks, mut index, mut held): (
             Local<'_, RouteAsks>,
@@ -222,12 +221,13 @@ impl Routing {
         }));
         let search = grid
             .as_deref()
-            .zip(planner.as_deref_mut())
-            .map(|(grid, planner)| RouteSearch {
+            .zip(planner.as_mut())
+            .map(|(grid, (planner, budget))| RouteSearch {
                 grid,
                 statics: &statics,
                 crowd: crowd.as_deref(),
                 planner,
+                budget,
             });
         asks.plan(search, &mut |member, waypoints, found| {
             let units = units.get_mut(member.entity);

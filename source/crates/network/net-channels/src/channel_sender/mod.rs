@@ -50,7 +50,7 @@ pub(crate) struct ChannelSender {
 /// How a send flush ended, which decides whether unsent unreliable messages are dropped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SendFlushOutcome {
-    /// Every candidate that fit was sent, or staging stopped on an error.
+    /// Every candidate went to the packet session.
     Complete,
     /// The packet session's budget stopped the flush with candidates left.
     BudgetLimited,
@@ -67,7 +67,7 @@ struct UnreliableSendState {
     delivery: UnreliableDelivery,
     /// The messages in buffering order; a key names one by its index here, for one flush.
     queue: VecDeque<Pending>,
-    /// The bytes of the messages of `queue`.
+    /// The cost of the messages of `queue`.
     queued: usize,
     next_message_id: MessageId,
 }
@@ -159,8 +159,8 @@ impl ChannelSender {
         matches!(self.state, SendState::Reliable(_))
     }
 
-    /// The bytes of the messages the channel holds until it sends them, or on a reliable channel
-    /// until they are acknowledged.
+    /// What the messages the channel holds until it sends them, or on a reliable channel until
+    /// they are acknowledged, cost the link's send budget.
     pub(crate) const fn queued(&self) -> usize {
         match &self.state {
             SendState::Unreliable(state) => state.queued,
@@ -297,8 +297,9 @@ impl UnreliableSendState {
         fragment_len: usize,
     ) -> Option<MessageId> {
         if self.delivery == UnreliableDelivery::Sequenced {
-            // The receiver takes only the newest, so the message supersedes each one not started.
-            self.retain(QueuedMessage::is_started);
+            // The receiver takes only the newest, so the message supersedes each one but a
+            // fragmented one that started.
+            self.retain(QueuedMessage::has_fragments_sent);
         }
         let message_id = self.next_message_id;
         let is_fragmented = message.len() > fragment_len;
@@ -309,7 +310,7 @@ impl UnreliableSendState {
         } else {
             QueuedMessage::whole(SingleBody::new(has_id.then_some(message_id), message))
         };
-        self.queued += message.len();
+        self.queued += message.cost();
         self.queue.push_back(Pending::new(message, priority));
 
         has_id.then(|| {
@@ -373,13 +374,13 @@ impl UnreliableSendState {
         }
     }
 
-    /// Keeps the messages `keep` takes, and counts the bytes of the others off.
+    /// Keeps the messages `keep` takes, and counts the cost of the others off.
     fn retain(&mut self, keep: impl Fn(&QueuedMessage) -> bool) {
         let queued = &mut self.queued;
         self.queue.retain(|pending| {
             let kept = keep(&pending.message);
             if !kept {
-                *queued -= pending.message.len();
+                *queued -= pending.message.cost();
             }
             kept
         });

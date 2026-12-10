@@ -218,6 +218,40 @@ fn only_what_scripts_need_is_there() {
 }
 
 #[test]
+fn a_call_counts_its_native_work_on_the_meter_it_was_made_with() {
+    // A host of 100 operations a call, on a meter a list of 60 steps charges, as a view's does.
+    let meter = CallMeter::default();
+    let mut host = ScriptHost::metered(NonZeroU64::new(100).unwrap(), meter.clone());
+    host.engine_mut()
+        .register_fn("list", move || meter.charge(60));
+    // Two lists charge 120 steps, past the call's 100: the next operation, a variable's
+    // binding, ends the call at its limit, and the budget loses the limit and no more.
+    let twice = host
+        .compile("fn twice() { list(); list(); let x = 1; x }")
+        .unwrap();
+    let mut budget = Budget::new(1000);
+    assert!(matches!(
+        host.call(&mut budget, twice, "twice", ()),
+        Err(ScriptError::CallLimit)
+    ));
+    assert_eq!(budget.left(), 900);
+    // One list is within the limit, and costs its 60 steps beside Rhai's own 5 operations, the
+    // 3 of a function that gives a value and 2 for the statement of the list's call.
+    let once = host.compile("fn once() { list(); 1 }").unwrap();
+    assert_eq!(
+        host.call(&mut budget, once, "once", ()).unwrap().as_int(),
+        Ok(1)
+    );
+    assert_eq!(budget.left(), 900 - 60 - 5);
+    // A call starts its count at none: the charge of the call before is gone.
+    assert_eq!(
+        host.call(&mut budget, once, "once", ()).unwrap().as_int(),
+        Ok(1)
+    );
+    assert_eq!(budget.left(), 900 - 2 * (60 + 5));
+}
+
+#[test]
 fn calls_fail_at_their_limits_the_same_way_in_every_build() {
     let mut host = host();
     let spin = host.compile("fn spin() { loop {} }").unwrap();

@@ -1,0 +1,74 @@
+use campfire_net_channels::{Channel, ChannelSetup, ChannelTypeId};
+use campfire_net_core::LinkDirections;
+use campfire_net_stepper::StepperSetup;
+use campfire_net_stepper::{ProtocolLayer, Stepper};
+use campfire_net_transport::internals::Channel1;
+use campfire_net_transport::{AppChannelExt, ChannelRegistry, Transport};
+
+use super::*;
+use crate::fixtures::protocol::StringMessage;
+use crate::fixtures::received_messages::ReceivedMessages;
+use crate::message_sender::MessageSender;
+
+/// A channel its own layer reads.
+#[derive(Debug)]
+struct Owned;
+impl Channel for Owned {}
+
+/// The messages stack with `Owned`, both ways.
+type OwnedChannelStack = (MessagesStack, ProtocolLayer);
+
+fn owned_channel_stack() -> OwnedChannelStack {
+    let owned = ProtocolLayer(|app| {
+        app.register_channel::<Owned>(ChannelSetup::default())
+            .read_by_owner()
+            .add_direction(LinkDirections::BOTH);
+    });
+    (MessagesStack::default(), owned)
+}
+
+/// A message the server sends reaches the client.
+#[test]
+fn a_message_reaches_the_client() {
+    let mut stepper = Stepper::new(MessagesStack::default(), StepperSetup::single());
+    ReceivedMessages::<StringMessage>::collect_in(stepper.client_app_mut(0));
+    let link = stepper.client_of_entity(0);
+    let hello = StringMessage("hello".to_string());
+    MessageSender::send_in::<_, Channel1>(stepper.server_world_mut(), link, hello);
+    stepper.frame_step(2);
+    let received = &stepper
+        .client_world(0)
+        .resource::<ReceivedMessages<StringMessage>>()
+        .0;
+    let link = stepper.client_entity(0);
+    assert_eq!(received, &[(link, StringMessage("hello".to_string()))]);
+}
+
+/// The message layer reads no channel its owner reads: a message the server sends on `Owned`
+/// stays in the client's channel for its owner, and the one on `Channel1` reaches the message
+/// layer alone.
+#[test]
+fn the_message_layer_leaves_a_channel_its_owner_reads() {
+    let mut stepper = Stepper::new(owned_channel_stack(), StepperSetup::single());
+    ReceivedMessages::<StringMessage>::collect_in(stepper.client_app_mut(0));
+    let server_link = stepper.client_of_entity(0);
+    let server = stepper.server_world_mut();
+    let owned = StringMessage("owned".to_string());
+    MessageSender::send_in::<_, Owned>(server, server_link, owned);
+    let read = StringMessage("read".to_string());
+    MessageSender::send_in::<_, Channel1>(server, server_link, read);
+    stepper.frame_step(2);
+    let world = stepper.client_world(0);
+    let link = stepper.client_entity(0);
+    let received = &world.resource::<ReceivedMessages<StringMessage>>().0;
+    assert_eq!(received, &[(link, StringMessage("read".to_string()))]);
+    let owned = world
+        .resource::<ChannelRegistry>()
+        .net_id(ChannelTypeId::of::<Owned>())
+        .unwrap();
+    let mut client = stepper.client_mut(0);
+    let mut transport = client.get_mut::<Transport>().unwrap();
+    let receiver = transport.receiver_mut(owned).unwrap();
+    assert!(receiver.read_message().is_some());
+    assert!(receiver.read_message().is_none());
+}

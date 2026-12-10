@@ -7,6 +7,7 @@ fn a_reach_takes_the_least_level_twice_as_wide() {
     // level 1, as does twice 1 m; twice 1.2 m, 2.4 m, takes 4 m, level 2; twice 2,048 m,
     // 4,096 m = 2¹² m, level 12.
     let levels = CellLevels::new(Num::ONE);
+    let walkers = || CellLevels::new(Num::int(7) / 10);
     let bit = Num::from_bits(1);
     for (reach, level) in [
         (Num::ZERO, 0),
@@ -21,10 +22,29 @@ fn a_reach_takes_the_least_level_twice_as_wide() {
         assert!(level == 0 || levels.cell(level - 1) < 2 * reach.to_bits());
     }
     assert_eq!(levels.cell(12), Num::int(4096).to_bits());
+    // The narrowest base, 2²¹ bits: a reach below 0 and of 0 take it, as does half of it; a bit
+    // more than half takes twice it, as does the whole of it; and the greatest number, whose
+    // double is a bit short of 2⁶⁴, takes 2⁴³ of it.
+    let narrowest = CellLevels::new(CellLevels::MIN_BASE);
+    let reaches = [-1, 0, 1 << 20, (1 << 20) + 1, 1 << 21].map(Num::from_bits);
+    assert_eq!(reaches.map(|reach| narrowest.level(reach)), [0, 0, 0, 1, 1]);
+    assert_eq!(narrowest.level(Num::MAX), 43);
+    // The closed form is the search it replaces: the first level whose cell holds twice the
+    // reach, over reaches from 0 to 2³⁰ bits.
+    let searched = |levels: CellLevels, reach: i64| {
+        (0..u8::MAX)
+            .find(|&level| levels.cell(level) >= 2 * reach)
+            .unwrap()
+    };
+    for reach in (0..=1_i64 << 30).step_by((1 << 17) + 1) {
+        for levels in [levels, walkers(), narrowest] {
+            let level = levels.level(Num::from_bits(reach));
+            assert_eq!(level, searched(levels, reach), "{reach}");
+        }
+    }
     // A base of 0.7 m, for walkers of 0.35 m: 2,048 m takes 0.7 · 2¹³ = 5,734.4 m, where
     // 2¹² · 0.7 = 2,867.2 m falls short of 4,096.
-    let walkers = CellLevels::new(Num::int(7) / 10);
-    assert_eq!(walkers.level(Num::int(2048)), 13);
+    assert_eq!(walkers().level(Num::int(2048)), 13);
     // A base narrower than an eighth of a meter takes an eighth.
     assert_eq!(
         CellLevels::new(Num::from_bits(5)),

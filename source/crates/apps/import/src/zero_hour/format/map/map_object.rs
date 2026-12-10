@@ -4,6 +4,7 @@ use std::f32::consts::PI;
 use campfire_math::Num;
 
 use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::latin_1;
 use crate::zero_hour::format::map::chunk_reader::ChunkReader;
 use crate::zero_hour::format::map::error::MapReadError;
 use crate::zero_hour::format::map::map_dict::{self, DictValue};
@@ -17,7 +18,7 @@ pub(crate) struct MapObject {
     pub(crate) position: [f32; 3],
     pub(crate) angle: f32,
     pub(crate) flags: u32,
-    pub(crate) template: Vec<u8>,
+    pub(crate) template: String,
     pub(crate) waypoint: Option<Waypoint>,
 }
 
@@ -78,11 +79,8 @@ impl MapObject {
         let angle = body.cursor.f32()?;
         let flags = body.cursor.u32()?;
         let template = body.text()?;
-        let template = RENAMED
-            .iter()
-            .find(|(old, _)| *old == template)
-            .map_or(template, |(_, new)| new)
-            .to_vec();
+        let renamed = RENAMED.iter().find(|(old, _)| *old == template);
+        let template = latin_1::text(renamed.map_or(template, |(_, new)| new));
         // A key set twice keeps its last value and type, as the game's `Dict` does; the object is
         // a waypoint when its `waypointID` is an integer.
         let mut id = None;
@@ -162,23 +160,29 @@ impl MapObject {
         })
     }
 
+    /// The most turns an angle holds, where the game's own writers keep one within a turn: its
+    /// normalization steps a turn at a time, about 10⁷ steps for an angle near 2²⁶
+    /// (09-zero-hour.md, A size a file states has a named bound).
+    const MOST_TURNS: f32 = 32.0;
+
     /// `angle` as the game's `normalizeAngle` gives it, in `f32` steps: a NaN as 0, and any other
-    /// in (−π, π] by whole turns; `None` for one no turn moves.
+    /// in (−π, π] by whole turns; `None` for one past `MOST_TURNS` either way, an infinite one
+    /// among them.
     fn normalized(mut angle: f32) -> Option<f32> {
         // The source's `PI`, 3.14159265359f, is the `f32` nearest π, as `PI` is.
         let turn = 2.0 * PI;
         if angle.is_nan() {
             return Some(0.0);
         }
+        if angle.abs() > Self::MOST_TURNS * turn {
+            return None;
+        }
+        // Each step changes an angle this small, so both loops end.
         while angle > PI {
-            let next = angle - turn;
-            (next.to_bits() != angle.to_bits()).then_some(())?;
-            angle = next;
+            angle -= turn;
         }
         while angle <= -PI {
-            let next = angle + turn;
-            (next.to_bits() != angle.to_bits()).then_some(())?;
-            angle = next;
+            angle += turn;
         }
         Some(angle)
     }
@@ -287,7 +291,24 @@ mod tests {
         assert_eq!(MapObject::normalized(PI), Some(PI));
         assert_eq!(MapObject::normalized(f32::NAN), Some(0.0));
         assert_eq!(MapObject::normalized(f32::INFINITY), None);
+        assert_eq!(MapObject::normalized(f32::NEG_INFINITY), None);
         assert_eq!(MapObject::normalized(1e30), None);
+        // At most 32 turns either way: 31.25 turns takes 31 steps of 2π in `f32`, to a quarter
+        // turn; 32 turns, the most, takes 32, and the next angle past it is none.
+        let turn = 2.0 * PI;
+        let stepped = |from: f32, steps: u32| (0..steps).fold(from, |angle, _| angle - turn);
+        let quarter = MapObject::normalized(31.25 * turn).unwrap();
+        assert_eq!(quarter, stepped(31.25 * turn, 31));
+        assert!((quarter - PI / 2.0).abs() < 1e-4, "{quarter}");
+        assert_eq!(
+            MapObject::normalized(-31.25 * turn),
+            Some(-stepped(31.25 * turn, 31))
+        );
+        let most = 32.0 * turn;
+        assert_eq!(MapObject::normalized(most), Some(stepped(most, 32)));
+        assert_eq!(MapObject::normalized(most.next_up()), None);
+        assert_eq!(MapObject::normalized(33.0 * turn), None);
+        assert_eq!(MapObject::normalized(-33.0 * turn), None);
     }
 
     #[test]
@@ -316,10 +337,10 @@ mod tests {
             let object = MapObject::read(&mut ChunkReader::new(&bytes), &writer.table());
             object.unwrap().template
         };
-        assert_eq!(template("AmericaTankLeopard"), b"AmericaTankCrusader");
-        assert_eq!(template("AmericaVehicleHumVee"), b"AmericaVehicleHumvee");
-        assert_eq!(template("AmericaVehicleHumvee"), b"AmericaVehicleHumvee");
-        assert_eq!(template("americatankleopard"), b"americatankleopard");
+        assert_eq!(template("AmericaTankLeopard"), "AmericaTankCrusader");
+        assert_eq!(template("AmericaVehicleHumVee"), "AmericaVehicleHumvee");
+        assert_eq!(template("AmericaVehicleHumvee"), "AmericaVehicleHumvee");
+        assert_eq!(template("americatankleopard"), "americatankleopard");
 
         // The game drops an object past −1,000 or 1,593.75, not one at either, nor a NaN height,
         // whose placement the engine cannot hold.
@@ -338,7 +359,7 @@ mod tests {
             position: [30.0, 20.0, -4.5],
             angle: PI / 2.0,
             flags: 0,
-            template: b"Rock".to_vec(),
+            template: "Rock".to_owned(),
             waypoint: None,
         };
         let placement = object.placement().unwrap();

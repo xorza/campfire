@@ -30,10 +30,11 @@ macro_rules! rules {
     };
 }
 
-const RULES: [Rule; 53] = rules![
+const RULES: [Rule; 56] = rules![
     bans::each_banned_call_goes_through_its_proxy_alone,
     bans::a_crates_clippy_toml_is_the_workspaces_with_its_own_entries,
     bans::no_tick_reads_removals_that_age_with_the_app,
+    bans::no_capability_despawns_a_unit_past_its_removal,
     bans::each_crate_a_match_runs_on_bans_floats,
     bans::no_crate_a_match_runs_on_reads_the_wall_clock,
     capabilities::genre_words::no_capability_names_a_genres_words,
@@ -57,6 +58,7 @@ const RULES: [Rule; 53] = rules![
     manifests::the_sim_reads_no_file_and_logs_nothing_and_the_protocol_reads_no_file,
     manifests::each_crate_takes_the_workspaces_lints,
     manifests::a_version_is_the_workspaces_and_a_feature_its_users,
+    manifests::no_manifest_turns_on_a_refused_feature,
     manifests::each_crates_dir_is_its_package_name_without_the_prefix,
     manifests::a_test_build_turns_internals_on_and_code_has_one_gate_for_it,
     manifests::a_required_dependency_is_named_by_production_code,
@@ -70,6 +72,7 @@ const RULES: [Rule; 53] = rules![
     platform::only_the_platform_module_names_an_os,
     re_exports::no_crate_re_exports_another_crate,
     re_exports::no_module_re_exports_its_own_crates_item,
+    re_exports::no_module_names_a_sibling_by_the_roots_re_export,
     source_files::a_files_imports_go_std_then_other_crates_then_its_own,
     source_files::a_module_is_gated_by_a_bare_cfg_of_test_or_internals,
     suffixes::a_declared_name_keeps_its_suffix,

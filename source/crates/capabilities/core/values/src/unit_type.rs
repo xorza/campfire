@@ -32,7 +32,7 @@ impl NameId for UnitType {
     }
 
     fn index(self) -> usize {
-        self.0 as usize
+        usize::from(self.0)
     }
 }
 

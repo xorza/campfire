@@ -1,6 +1,8 @@
 use std::cmp::Ordering;
 
-use campfire_math::{Direction, Flat, FloorRoot, Num, RoundedRoot, Rounding, SinCos, Vec3};
+use campfire_math::{
+    Direction, Distance, Flat, FloorRoot, Num, RoundedRoot, Rounding, SinCos, Vec3,
+};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -121,8 +123,8 @@ impl BodyBox {
     /// length rounded down, each component rounded away from the position, so it holds the box
     /// grown exactly, which holds every point within `by` of a rectangle's edges. `None` for a
     /// box whose corners would reach past `MAX_BOUND`.
-    pub fn grown(&self, by: Num) -> Option<Self> {
-        debug_assert!(by >= Num::ZERO, "a box grows by a length");
+    pub fn grown(&self, by: Distance) -> Option<Self> {
+        let by = by.get();
         let mut half = self.half;
         for edge in &mut half {
             let bits = edge.map(|num| i128::from(num.to_bits()));

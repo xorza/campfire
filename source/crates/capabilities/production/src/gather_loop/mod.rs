@@ -12,7 +12,7 @@ use campfire_sim::{
     DueIndex, DueUnit, EntityIndex, Keyed, Ordered, Position, Removals, SimTick, StableId,
     UnitDues, Unpredicted,
 };
-use campfire_units::{Body, Dead, Owner, StatusTags, Walk, WalkReadOnly};
+use campfire_units::{Body, Dead, Owner, StatusTags, UnitsWorld, Walk, WalkReadOnly};
 use campfire_values::{ActionId, Team, UnitTags, UnitType};
 
 use crate::Production;
@@ -76,9 +76,10 @@ impl GatherLoop {
 
     /// Checks each gather order that applied since the last run, in Inputs, after the orders
     /// apply, and each a rally gave a trained unit: one aimed at a node its gather gathers goes
-    /// to it, first to a drop-off with a load of its resource, and drops a load of another; one
-    /// aimed at a drop-off of its player that takes its load returns the load, then goes back to
-    /// the node it gathered last; any other ends.
+    /// to it, first to a drop-off with a load, of its resource or another
+    /// (04-capabilities/production.md, A worker delivers what it carries before it gathers another
+    /// resource); one aimed at a drop-off of its player that takes its load returns the load,
+    /// then goes back to the node it gathered last; any other ends. Its load stays either way.
     pub(crate) fn check_gathers(
         mut parts: ParamSet<
             '_,
@@ -105,17 +106,11 @@ impl GatherLoop {
             }
         }
         let mut gatherers = parts.p1();
-        for &CheckedGather {
-            entity,
-            order,
-            load,
-        } in &*checked
-        {
+        for &CheckedGather { entity, order } in &*checked {
             let (&id, mut gatherer) = gatherers
                 .get_mut(entity)
                 .expect("a gatherer read this tick");
             gatherer.set(order, &mut UnitDues::new(&mut index, id, entity));
-            gatherer.carry(load);
         }
     }
 
@@ -396,7 +391,7 @@ impl GatherLoop {
             .map_or(0, |load| {
                 debug_assert_eq!(
                     load.resource, spec.resource,
-                    "a worker gathers what it carries"
+                    "a load of another resource is delivered before a take"
                 );
                 load.amount
             });
@@ -471,7 +466,7 @@ impl GatherLoop {
         Gatherer::set_in(world, entity, back);
     }
 
-    /// Despawns each node that ran out, as the tick ends, of those that changed since the last
+    /// Removes each node that ran out, as the tick ends, of those that changed since the last
     /// run, but one whose type stays empty; its waiting workers look for another as the loop next
     /// runs.
     pub(crate) fn despawn_empty_nodes(
@@ -481,7 +476,7 @@ impl GatherLoop {
     ) {
         for (entity, node, &unit_type) in &nodes {
             if node.amount() == 0 && !book.stays(unit_type) {
-                commands.entity(entity).despawn();
+                commands.queue(move |world: &mut World| world.remove_units(&[entity]));
             }
         }
     }

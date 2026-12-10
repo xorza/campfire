@@ -1,4 +1,5 @@
 use campfire_geometry::{Placed, Shape};
+use campfire_math::Distance;
 use campfire_names::Filter;
 use campfire_values::{Named, Param, Tag, Team, UnitType};
 use campfire_visibility::DataKind;
@@ -13,7 +14,6 @@ use crate::scripts::player_handle::PlayerHandle;
 use crate::scripts::role_set::RoleSet;
 use crate::scripts::script_api::api_builder::ApiBuilder;
 use crate::scripts::script_position::ScriptPosition;
-use crate::scripts::script_radius::ScriptRadius;
 use crate::scripts::script_value::ScriptValue;
 use crate::scripts::view::unit::Unit;
 
@@ -125,10 +125,10 @@ impl ViewApi {
                 &[&["unit", "range"]],
                 "whether `range` from the edge of its body reaches the other's, as a weapon's range and `nearest_visible` measure, boxes too",
             ),
-            |unit: Unit, other: Unit, range: ScriptRadius| {
+            |unit: Unit, other: Unit, range: Distance| {
                 let placed = |unit: &Unit| unit.read(|row| Placed::new(row.position, row.shape));
                 let (from, to) = (placed(&unit)?, placed(&other)?);
-                Ok(unit.view().metric().reaches(from, range.get(), to))
+                Ok(unit.view().metric().reaches(from, range, to))
             },
         )
         .method(
@@ -161,10 +161,10 @@ impl ViewApi {
             |ctx: &mut Ctx,
              of: Unit,
              position: ScriptPosition,
-             radius: ScriptRadius,
+             radius: Distance,
              filter: Filter| {
                 ctx.view()
-                    .find(&of, position.get(), radius.get(), &filter, |_, _| true)
+                    .find(&of, position.get(), radius, &filter, |_, _| true)
             },
         );
         let visible = MemberDecl::call(
@@ -178,17 +178,14 @@ impl ViewApi {
             |ctx: &mut Ctx,
              of: Unit,
              position: ScriptPosition,
-             radius: ScriptRadius,
+             radius: Distance,
              filter: Filter| {
                 let team = of.read(|row| row.team)?;
                 ctx.view().admit_sight(team)?;
-                ctx.view().find(
-                    &of,
-                    position.get(),
-                    radius.get(),
-                    &filter,
-                    |columns, row| columns.sees(row, team),
-                )
+                ctx.view()
+                    .find(&of, position.get(), radius, &filter, |columns, row| {
+                        columns.sees(row, team)
+                    })
             },
         );
         let nearest = MemberDecl::call(
@@ -199,13 +196,11 @@ impl ViewApi {
         .roles(RoleSet::SIM.and(RoleSet::BOT));
         api.call(
             nearest,
-            |ctx: &mut Ctx, of: Unit, radius: ScriptRadius, filter: Filter| {
+            |ctx: &mut Ctx, of: Unit, radius: Distance, filter: Filter| {
                 let team = of.read(|row| row.team)?;
                 ctx.view().admit_sight(team)?;
                 ctx.view()
-                    .nearest(&of, radius.get(), &filter, |columns, row| {
-                        columns.sees(row, team)
-                    })
+                    .nearest(&of, radius, &filter, |columns, row| columns.sees(row, team))
             },
         );
     }

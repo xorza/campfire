@@ -52,6 +52,7 @@ part BodyUnit Sortie
 part BodyUnit Inventory
 part BodyUnit UseGroup
 part BodyUnit Riders
+part BodyUnit Boarding
 part BodyUnit NextTurn<Acquire>
 part BodyUnit AttackMove
 part BodyUnit NextTurn<Ai>
@@ -61,9 +62,9 @@ part MatchEntity ModeState<AudienceAll>
 part Player PlayerState<AudienceNone>
 part Player PlayerState<AudienceOwner>
 part Player PlayerState<AudienceTeam>
+part Player PlayerState<AudienceAll>
 part UnitEntity IncomeClock
 part Player BountyShare
-part Player PlayerState<AudienceAll>
 book core UnitTypeBook
 book core UnitStateBook
 book core TypeOriginBook
@@ -105,7 +106,7 @@ book combat ById<ActionId, Weapon>
 book combat ById<ActionId, RangeBonus>
 book combat ById<UnitType, Life>
 book combat ById<UnitType, OnDeath>
-book combat ById<UnitType, TypeArmor>
+book combat ArmorBook
 book combat ById<UnitType, SecondLife>
 book navigation ById<UnitType, Walker>
 book navigation WalkerBook
@@ -123,8 +124,7 @@ book areas ById<UnitType, AreaSpec>
 book production ById<UnitType, SellSpec>
 book production ById<UnitType, ProducerSpec>
 book production ById<UnitType, SpawnSpec>
-book production ById<ActionId, TrainSpec>
-book production ById<ActionId, ResearchSpec>
+book production ById<ActionId, QueuedSpec>
 book production ById<ActionId, GatherSpec>
 book production RequirementBook
 book production SupplyCostBook
@@ -135,7 +135,7 @@ book production PowerBook
 book production ById<UnitType, Builder>
 book production ById<UnitType, Node>
 book production ById<UnitType, Gatherer>
-book airfields ById<UnitType, AirfieldData>
+book airfields ById<UnitType, AirfieldSpec>
 book airfields ById<UnitType, SortieSpec>
 book items ItemBook
 book items ById<UnitType, Shop>

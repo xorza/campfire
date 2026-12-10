@@ -1,13 +1,14 @@
 use bevy::app::{App, Plugin, Startup, Update};
-use bevy::asset::{AssetPath, AssetServer};
+use bevy::asset::{AssetPath, AssetServer, Handle};
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::component::Component;
 use bevy::ecs::hierarchy::ChildOf;
-use bevy::ecs::query::{With, Without};
+use bevy::ecs::query::{QueryData, With, Without};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::{Commands, Query, Res, Single};
+use bevy::image::Image;
 use bevy::math::Rect;
 use bevy::ui::widget::{ImageNode, NodeImageMode};
 use bevy::ui::{BackgroundColor, Node, PositionType, UiRect, Val};
@@ -17,10 +18,10 @@ use campfire_values::PackageIndex;
 
 use crate::own_player::OwnPlayer;
 use crate::ui_style::BACK;
-use crate::view::ViewSystems;
 use crate::view::float_num::FloatNum;
 use crate::view::match_hud::MatchHud;
 use crate::view::package_source::PackageAssets;
+use crate::view::view_systems::ViewSystems;
 
 /// The power bar, of a mode whose HUD file gives one: the player's power given as its fill, and its
 /// power used as its needle, as `W3DPowerDraw` draws Zero Hour's (02-engine-core.md, The panel
@@ -32,12 +33,14 @@ pub(crate) struct PowerBarPlugin;
 /// scale of its cells, 56 to the game's 50.
 const SIZE: [f32; 2] = [278.0 * 56.0 / 50.0, 6.0 * 56.0 / 50.0];
 
-/// The bar's root, its fill and its needle.
+/// The bar's root, its fill, with the state whose tile it shows, and its needle.
 #[derive(Component, Debug)]
 struct BarRoot;
 
 #[derive(Component, Debug)]
-struct BarFill;
+struct BarFill {
+    shown: PowerState,
+}
 
 #[derive(Component, Debug)]
 struct BarNeedle;
@@ -51,16 +54,16 @@ enum PowerState {
     Short,
 }
 
-/// Where the bar draws, in pixels from its left: its fill's end, its needle's left edge, none for
-/// no needle, and the fill it shows.
+/// Where the bar draws, in pixels from its left: its fill's end, and its needle's left edge, none
+/// for no needle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct BarDraw {
     fill: f32,
     needle: Option<f32>,
-    state: PowerState,
 }
 
-/// The widths `BarDraw::of` draws by, in pixels: the bar's, a fill's tile's and the needle's.
+/// The widths `BarDraw::of` draws by, in pixels: the bar's, the shown fill's tile's and the
+/// needle's.
 #[derive(Debug, Clone, Copy)]
 struct BarWidths {
     bar: f32,
@@ -97,20 +100,24 @@ impl PowerBarPlugin {
         let root = commands
             .spawn((root, BackgroundColor(BACK), Visibility::Hidden, BarRoot))
             .id();
-        let image = |icon: &PanelIcon, mode| {
+        let load = |icon: &PanelIcon| {
             let path = PackageAssets::asset_path(PackageIndex::MODE, &icon.texture);
-            let [left, top, right, bottom] = icon.rect.edges().map(f32::from);
-            ImageNode {
-                image: assets.load(AssetPath::from(path)),
-                rect: Some(Rect::new(left, top, right, bottom)),
-                image_mode: mode,
-                ..ImageNode::default()
-            }
+            assets.load(AssetPath::from(path))
         };
-        let tiled = NodeImageMode::Tiled {
-            tile_x: true,
-            tile_y: false,
-            stretch_value: 1.0,
+        let rect = |icon: &PanelIcon| {
+            let [left, top, right, bottom] = icon.rect.edges().map(f32::from);
+            Rect::new(left, top, right, bottom)
+        };
+        let tile = |icon: &PanelIcon| FillTile {
+            image: load(icon),
+            rect: rect(icon),
+            width: Self::scaled(icon.rect.edges()),
+        };
+        let fills = bar.fills();
+        let tiles = PowerTiles {
+            enough: tile(&fills.enough),
+            near: tile(&fills.near),
+            short: tile(&fills.short),
         };
         let placed = |width: f32| Node {
             position_type: PositionType::Absolute,
@@ -119,21 +126,27 @@ impl PowerBarPlugin {
             height: Val::Percent(100.0),
             ..Node::default()
         };
+        let shown = PowerState::Enough;
         commands.spawn((
-            image(&bar.fills().enough, tiled),
+            tiles.of(shown).image_node(),
             placed(0.0),
             ChildOf(root),
-            BarFill,
+            BarFill { shown },
         ));
-        let needle = Self::scaled(bar.needle().rect.edges());
+        let needle = ImageNode {
+            image: load(bar.needle()),
+            rect: Some(rect(bar.needle())),
+            image_mode: NodeImageMode::Stretch,
+            ..ImageNode::default()
+        };
         commands.spawn((
-            image(bar.needle(), NodeImageMode::Stretch),
-            placed(needle),
+            needle,
+            placed(Self::scaled(bar.needle().rect.edges())),
             Visibility::Hidden,
             ChildOf(root),
             BarNeedle,
         ));
-        commands.insert_resource(BarLook(bar));
+        commands.insert_resource(BarLook { bar, tiles });
     }
 
     /// A rectangle's width of `edges` at the bar's scale.
@@ -147,9 +160,8 @@ impl PowerBarPlugin {
         look: Option<Res<'_, BarLook>>,
         own: OwnPlayer<'_, '_>,
         root: Option<RootShown<'_, '_>>,
-        mut fill: FillNodes<'_, '_>,
+        mut fill: Query<'_, '_, FillParts, Without<BarNeedle>>,
         mut needle: NeedleNodes<'_, '_>,
-        assets: Res<'_, AssetServer>,
     ) {
         let (Some(look), Some(mut root)) = (look, root) else {
             return;
@@ -158,30 +170,16 @@ impl PowerBarPlugin {
             return;
         };
         root.set_if_neq(Visibility::Inherited);
-        let bar = &look.0;
+        let state = PowerState::of(&look.bar, power);
+        let tile = look.tiles.of(state);
         let widths = BarWidths {
             bar: SIZE[0],
-            tile: Self::scaled(bar.fills().enough.rect.edges()),
-            needle: Self::scaled(bar.needle().rect.edges()),
+            tile: tile.width,
+            needle: Self::scaled(look.bar.needle().rect.edges()),
         };
-        let draw = BarDraw::of(bar, power, widths);
-        if let Ok((mut node, mut image)) = fill.single_mut() {
-            let width = Val::Px(draw.fill);
-            if node.width != width {
-                node.width = width;
-            }
-            let icon = match draw.state {
-                PowerState::Enough => &bar.fills().enough,
-                PowerState::Near => &bar.fills().near,
-                PowerState::Short => &bar.fills().short,
-            };
-            let [left, top, right, bottom] = icon.rect.edges().map(f32::from);
-            let rect = Some(Rect::new(left, top, right, bottom));
-            if image.rect != rect {
-                let path = PackageAssets::asset_path(PackageIndex::MODE, &icon.texture);
-                image.image = assets.load(AssetPath::from(path));
-                image.rect = rect;
-            }
+        let draw = BarDraw::of(&look.bar, power, widths);
+        if let Ok(mut fill) = fill.single_mut() {
+            fill.show(draw.fill, state, tile);
         }
         if let Ok((mut node, mut shown)) = needle.single_mut() {
             match draw.needle {
@@ -204,9 +202,30 @@ impl PowerBarPlugin {
 type RootShown<'w, 's> =
     Single<'w, 's, &'static mut Visibility, (With<BarRoot>, Without<BarNeedle>)>;
 
-/// The fill's node and image.
-type FillNodes<'w, 's> =
-    Query<'w, 's, (&'static mut Node, &'static mut ImageNode), (With<BarFill>, Without<BarNeedle>)>;
+/// The fill's node, its image and the state it shows, to change.
+#[derive(QueryData, Debug)]
+#[query_data(mutable, derive(Debug))]
+struct FillParts {
+    node: &'static mut Node,
+    image: &'static mut ImageNode,
+    fill: &'static mut BarFill,
+}
+
+impl FillPartsItem<'_, '_> {
+    /// Draws the fill `width` pixels wide, of `tile`, the tile of `state`: the tile changes
+    /// when the fill shows another state's, whatever the two tiles' rectangles.
+    fn show(&mut self, width: f32, state: PowerState, tile: &FillTile) {
+        let width = Val::Px(width);
+        if self.node.width != width {
+            self.node.width = width;
+        }
+        if self.fill.shown != state {
+            self.image.image = tile.image.clone();
+            self.image.rect = Some(tile.rect);
+            self.fill.shown = state;
+        }
+    }
+}
 
 /// The needle's node and whether it shows.
 type NeedleNodes<'w, 's> = Query<
@@ -216,9 +235,75 @@ type NeedleNodes<'w, 's> = Query<
     (With<BarNeedle>, Without<BarRoot>),
 >;
 
-/// The match's power bar, as its HUD file gives it.
+/// The match's power bar, as its HUD file gives it, and its fill's tiles, loaded as it spawned.
 #[derive(Resource, Debug)]
-struct BarLook(PowerBar);
+struct BarLook {
+    bar: PowerBar,
+    tiles: PowerTiles,
+}
+
+/// The fill's tile of each state.
+#[derive(Debug)]
+struct PowerTiles {
+    enough: FillTile,
+    near: FillTile,
+    short: FillTile,
+}
+
+/// A tile the fill repeats: its texture, its rectangle in it, and its width at the bar's scale,
+/// in pixels.
+#[derive(Debug)]
+struct FillTile {
+    image: Handle<Image>,
+    rect: Rect,
+    width: f32,
+}
+
+impl PowerTiles {
+    const fn of(&self, state: PowerState) -> &FillTile {
+        match state {
+            PowerState::Enough => &self.enough,
+            PowerState::Near => &self.near,
+            PowerState::Short => &self.short,
+        }
+    }
+}
+
+impl FillTile {
+    /// The fill's image of this tile, repeated along the bar.
+    fn image_node(&self) -> ImageNode {
+        ImageNode {
+            image: self.image.clone(),
+            rect: Some(self.rect),
+            image_mode: NodeImageMode::Tiled {
+                tile_x: true,
+                tile_y: false,
+                stretch_value: 1.0,
+            },
+            ..ImageNode::default()
+        }
+    }
+}
+
+impl PowerState {
+    /// The state of `power` on `bar`: short when the use passes the power given, near when it
+    /// lies within the bar's margin below it or at it.
+    fn of(bar: &PowerBar, power: PlayerPower) -> Self {
+        let (given, used) = (power.given().float(), power.used().float());
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a margin of a few units of power is exact in f32"
+        )]
+        let margin = bar.margin() as f32;
+        if used > given {
+            Self::Short
+        } else if used > given - margin {
+            Self::Near
+        } else {
+            Self::Enough
+        }
+    }
+}
 
 impl BarDraw {
     /// Where a bar of `bar`'s look and of `widths` draws `power`, as `W3DPowerDraw` does: the
@@ -226,9 +311,7 @@ impl BarDraw {
     /// at most the width; the fill draws whole tiles to it and one more, cut at the bar's end;
     /// the needle stands centred at the used power's length, a use of 1 taken as 1.5, as
     /// `log₇(1)` shows nothing, at most at the bar's end and at least at its start, and is none
-    /// when the fill reached the bar's end or drew nothing and the use's length is none; the
-    /// state is short when the use passes the power given, near when it lies within the margin
-    /// below it or at it.
+    /// when the fill reached the bar's end or drew nothing and the use's length is none.
     fn of(bar: &PowerBar, power: PlayerPower, widths: BarWidths) -> Self {
         let (given, used) = (power.given().float(), power.used().float());
         let per_interval = widths.bar / bar.intervals().float();
@@ -252,23 +335,7 @@ impl BarDraw {
         } else {
             Some((at - widths.needle / 2.0).max(0.0))
         };
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "a margin of a few units of power is exact in f32"
-        )]
-        let margin = bar.margin() as f32;
-        let state = if used > given {
-            PowerState::Short
-        } else if used > given - margin {
-            PowerState::Near
-        } else {
-            PowerState::Enough
-        };
-        Self {
-            fill,
-            needle,
-            state,
-        }
+        Self { fill, needle }
     }
 }
 

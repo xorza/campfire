@@ -3,11 +3,10 @@
 //! leaves when it stops holds every input a receipt names. A receipt not written is logged, and
 //! the client plays on.
 
-use std::thread;
 use std::time::Duration;
 
 use campfire_host::{
-    JoinState, JournalWatch, ReceiptRefused, ReceiptUnsaved, ServerDir, SessionDir,
+    JoinState, JournalWatch, ReceiptRefused, ReceiptUnsaved, ReceiptWriter, ServerDir, SessionDir,
 };
 use campfire_math::Num;
 use campfire_net::LeaveRequest;
@@ -66,19 +65,16 @@ fn each_player_keeps_a_receipt_of_inputs_the_journal_holds() {
             .join(format!("client-{client}"))
             .join("receipts")
             .join(format!("{id}.receipt"));
-        // The writer thread writes it in its own time: once the file holds it, it stays.
-        let written = || {
-            InputFile::read_if_present(&file, RECEIPT_LEN)
-                .unwrap()
-                .map(|bytes| SignedReceipt::decode(&bytes))
-        };
-        for _ in 0..1000 {
-            if written() == Some(Ok(receipt)) {
-                break;
-            }
-            thread::sleep(Duration::from_millis(1));
-        }
-        assert_eq!(written(), Some(Ok(receipt)));
+        // The writer thread writes it in its own time: once it wrote, the file holds it.
+        let writer = local.client(client).world().resource::<ReceiptWriter>();
+        assert!(
+            writer.wait_settled(Duration::from_secs(5)),
+            "client {client}'s writer writes its receipt"
+        );
+        let written = InputFile::read_if_present(&file, RECEIPT_LEN)
+            .unwrap()
+            .map(|bytes| SignedReceipt::decode(&bytes));
+        assert_eq!(written, Some(Ok(receipt)));
         kept.push(receipt.receipt);
     }
 
@@ -97,7 +93,7 @@ fn each_player_keeps_a_receipt_of_inputs_the_journal_holds() {
         else {
             panic!("player slot {} has no player", receipt.player_slot.get());
         };
-        assert_eq!(chain.next_seq(), receipt.seq + 1, "{receipt:?}");
+        assert_eq!(chain.next_seq(), receipt.seq.next(), "{receipt:?}");
         let (_, delegation) = restored
             .log
             .header()
@@ -122,17 +118,28 @@ fn a_receipt_not_written_is_logged_and_the_client_plays_on() {
     test_dir.write(&place, b"");
     local.start_match();
     local.play_by_team(InProcessMatch::SCENARIO_SCRIPTS);
-    // The writer fails in its own time, after a receipt came; the client's `Faults` logs it.
-    let mut unsaved = Vec::new();
-    for _ in 0..2000 {
+    // As a match that keeps its receipts does: the journal syncs the orders by the disk's real
+    // time, the server gives their receipts within the next second, and each client's writer
+    // takes its own, in its own time. Client 0's write fails, and its next frame logs it.
+    for _ in 0..150 {
         local.step();
-        unsaved.extend(local.log_check().take::<ReceiptUnsaved>());
-        if !unsaved.is_empty() {
-            break;
-        }
-        thread::sleep(Duration::from_millis(1));
     }
-    assert!(!unsaved.is_empty());
+    let watch = local.server().world().resource::<JournalWatch>().0.clone();
+    assert!(
+        watch.wait_settled(Duration::from_secs(5)),
+        "the journal's writer syncs"
+    );
+    for _ in 0..60 {
+        local.step();
+    }
+    let writer = local.client(0).world().resource::<ReceiptWriter>();
+    assert!(
+        writer.wait_settled(Duration::from_secs(5)),
+        "the writer tries the receipt"
+    );
+    local.step();
+    let unsaved = local.log_check().take::<ReceiptUnsaved>();
+    assert_eq!(unsaved.len(), 1, "{unsaved:?}");
     // The client keeps its receipt and plays on.
     let state = local.client(0).world().resource::<JoinState>();
     assert!(state.receipt().is_some());
@@ -183,7 +190,7 @@ fn a_client_that_left_keeps_a_receipt_that_crosses_its_leave() {
     let Some(Controller::Player { chain, .. }) = session.log().controller(player_slot) else {
         panic!("player slot {} has no player", player_slot.get());
     };
-    let last = chain.next_seq() - 1;
+    let last = chain.next_seq().back(1).unwrap();
     let receipt = |local: &InProcessMatch| {
         let state = local.client(0).world().resource::<JoinState>();
         state.receipt().map(|kept| kept.receipt.seq)

@@ -1,3 +1,5 @@
+use core::num::NonZeroU64;
+
 use campfire_math::SplitMix64;
 
 /// A seeded stream of mutations of valid inputs, for a parser's robustness test: each flips a few
@@ -20,11 +22,11 @@ impl Mutations {
     pub fn mutate(&mut self, input: &[u8], out: &mut Vec<u8>) {
         out.clear();
         out.extend_from_slice(input);
-        match self.random.below(4) {
+        match self.below(4) {
             0 => {
-                for _ in 0..=self.random.below(4) {
+                for _ in 0..=self.below(4) {
                     if let Some(index) = self.index(out.len()) {
-                        out[index] ^= 1 << self.random.below(8);
+                        out[index] ^= 1 << self.below(8);
                     }
                 }
             }
@@ -33,7 +35,7 @@ impl Mutations {
                 out.truncate(len);
             }
             2 => {
-                for _ in 0..=self.random.below(16) {
+                for _ in 0..=self.below(16) {
                     out.push(self.byte());
                 }
             }
@@ -48,8 +50,10 @@ impl Mutations {
         }
     }
 
+    /// A draw below `bound`, which is above 0.
     fn below(&mut self, bound: usize) -> usize {
-        usize::try_from(self.random.below(u64::try_from(bound).unwrap())).unwrap()
+        let bound = NonZeroU64::new(u64::try_from(bound).unwrap()).expect("a bound above 0");
+        usize::try_from(self.random.below(bound)).unwrap()
     }
 
     /// An index into a slice of `len` bytes, none of an empty one.

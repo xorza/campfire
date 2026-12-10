@@ -5,10 +5,10 @@ use campfire_package::{ModePackages, Texts};
 
 /// The mode's packages the client plays, and their text in the mode's own language: the one
 /// resource every part of the client reads them from.
-#[derive(Resource, Debug, Clone)]
+#[derive(Resource, Debug)]
 pub(crate) struct ClientPackages {
     pub(crate) packages: Arc<ModePackages>,
-    pub(crate) texts: Arc<Texts>,
+    pub(crate) texts: Texts,
 }
 
 impl ClientPackages {
@@ -17,7 +17,7 @@ impl ClientPackages {
         let texts = Texts::new(packages, &[]).expect("a mode's own text, with no translation");
         Self {
             packages: Arc::clone(packages),
-            texts: Arc::new(texts),
+            texts,
         }
     }
 }

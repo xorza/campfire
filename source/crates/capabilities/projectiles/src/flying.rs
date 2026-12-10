@@ -46,7 +46,7 @@ impl Flying {
             states
                 .get_mut(projectile)
                 .expect("a projectile flies as it has a projectile's part")
-                .disjoint();
+                .lose_target();
         }
     }
 
@@ -109,10 +109,9 @@ impl Flying {
                     .expect("a projectile's type has a spec"),
                 position: &mut position,
                 projectile,
-                state: &mut state,
             };
             let by = aloft.strikes_by();
-            if flights.fly(&targets, aloft) {
+            if flights.fly(&targets, aloft, &mut state) {
                 flights.deliveries.end(entity);
             } else {
                 flying.push(by);

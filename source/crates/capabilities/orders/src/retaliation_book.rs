@@ -1,7 +1,7 @@
 use bevy_ecs::resource::Resource;
 use campfire_common::Ticks;
 use campfire_declarations::{Book, BookCx, BookError, BookPlace, Section};
-use campfire_math::Num;
+use campfire_math::Distance;
 use campfire_names::{Filter, MatchNames};
 use campfire_units::UnitTypes;
 use campfire_values::{PackageIndex, TimeTooLarge};
@@ -21,8 +21,8 @@ pub struct RetaliationBook(pub(crate) Option<RetaliationRule>);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RetaliationRule {
     pub(crate) aggressors: Filter,
-    pub(crate) distance: Num,
-    pub(crate) radius: Num,
+    pub(crate) distance: Distance,
+    pub(crate) radius: Distance,
     pub(crate) chase: Ticks,
 }
 
@@ -34,7 +34,7 @@ impl Book for RetaliationBook {
 
 impl RetaliationBook {
     /// The mode's `[retaliation]`, its filter resolved against the match's tags; an error for a
-    /// tag the match lacks, a chase too long to count, or a distance or a radius below 0.
+    /// tag the match lacks, or a chase too long to count.
     pub fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
         let Some(data) = cx.mode_section::<ModeRetaliationData>() else {
             return Ok(Self(None));
@@ -46,9 +46,6 @@ impl RetaliationBook {
             .map_err(|name| BookError::unknown(PackageIndex::MODE, at(), name))?;
         let chase = cx.rate().duration(data.chase_ms);
         let chase = chase.ok_or_else(|| rule(RetaliationError::Time(TimeTooLarge)))?;
-        if data.distance < Num::ZERO || data.radius < Num::ZERO {
-            return Err(rule(RetaliationError::Negative));
-        }
         Ok(Self(Some(RetaliationRule {
             aggressors,
             distance: data.distance,

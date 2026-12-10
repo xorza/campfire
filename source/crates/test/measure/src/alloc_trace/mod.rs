@@ -1,6 +1,6 @@
 use std::env;
 use std::fmt::Write as _;
-use std::path::{self, Path};
+use std::path::{self, Component, Path};
 
 use backtrace::{Backtrace, BacktraceFrame, BacktraceSymbol};
 
@@ -70,6 +70,9 @@ impl AllocTrace {
             CallSite::File(end) => symbols
                 .filter_map(BacktraceSymbol::filename)
                 .any(|file| file.ends_with(end)),
+            CallSite::CrateFile { name, path } => symbols
+                .filter_map(BacktraceSymbol::filename)
+                .any(|file| CallSite::lies_in(file, name, path)),
         }
     }
 
@@ -184,8 +187,13 @@ impl AllocTrace {
             None if Path::new(file).is_absolute() => return None,
             None => file,
         };
-        let relative = relative.replace(path::MAIN_SEPARATOR, "/");
-        Some(relative.trim_start_matches("./").to_owned())
+        let parts = Path::new(relative)
+            .components()
+            .filter_map(|part| match part {
+                Component::Normal(part) => part.to_str(),
+                _ => None,
+            });
+        Some(parts.collect::<Vec<_>>().join("/"))
     }
 
     /// The workspace's root, three levels over this crate's manifest: `crates/test/measure`.

@@ -46,17 +46,11 @@ impl IniExperience {
             .expect("a module's field follows its module");
         match word {
             "startinglevel" => {
-                let names = ["REGULAR", "VETERAN", "ELITE", "HEROIC"];
-                let value = at.value()?;
-                let level = names
-                    .iter()
-                    .position(|name| name.eq_ignore_ascii_case(value))
-                    .ok_or(IniError::NotListed { line: at.number })?;
-                start.level = u8::try_from(level).expect("four levels fit u8");
+                let levels = [("REGULAR", 0), ("VETERAN", 1), ("ELITE", 2), ("HEROIC", 3)];
+                start.level = at.listed(&levels)?;
             }
             "sciencerequired" => {
-                let value = at.value()?;
-                start.science = (!value.eq_ignore_ascii_case("none")).then(|| value.to_owned());
+                start.science = at.named()?.map(str::to_owned);
             }
             _ => {}
         }

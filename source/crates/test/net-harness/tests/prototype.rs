@@ -2,6 +2,7 @@
 //! predicting client over in-process channels, and the server's session log replayed in a bare
 //! `World` with the same state hash after every tick.
 use std::panic;
+use std::sync::Arc;
 
 use bevy_app::{App, AppExit};
 use bevy_ecs::entity::Entity;
@@ -18,10 +19,11 @@ use campfire_net::internals::SimServerWorldInternals;
 use campfire_net::{InputChannel, LinkLost, PendingOrders, SimServerWorld, StopRequest};
 use campfire_net_connection::{Client, Connected};
 use campfire_net_emulator::LinkModel;
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup, InProcessSetupBuilder};
+use campfire_net_harness::{InProcessMatch, InProcessSetup, InProcessSetupBuilder};
 use campfire_net_messages::MessageSender;
 use campfire_net_prediction::{PredictionSetup, RollbackMode};
 use campfire_net_replication::{Predicted, PredictionTarget, Replicate};
+use campfire_net_stepper::AppId;
 use campfire_orders::OrdersDirective;
 use campfire_players::{PlayerResources, PlayersWorld, ResourcesData};
 use campfire_projectiles::Projectile;
@@ -32,8 +34,8 @@ use campfire_stats::{Applier, Modifiers, Stats, StatsWorld};
 use campfire_store::internals::TestDir;
 use campfire_test_packages::TestMode;
 use campfire_units::{
-    AudienceAll, AudienceNone, DashTo, Dead, Destination, ForcedMove, GroundPoint, Life, MapBook,
-    MoveStep, Owner, PoolId, Units, UnitsWorld,
+    AudienceAll, AudienceNone, DashTo, Dead, Destination, ForcedMove, ForcedStep, GroundPoint,
+    Life, MapBook, MoveStep, Owner, PoolId, Units, UnitsWorld,
 };
 use campfire_values::{Names, PackageIndex, Relation, Relations, ResourceId, Team};
 
@@ -49,7 +51,7 @@ const fn move_to(x: i64, z: i64) -> OrdersDirective {
 }
 
 /// Where client 0's hero stands and walks to in `end`.
-fn hero(local: &InProcessMatch, end: End) -> HeroWalk {
+fn hero(local: &InProcessMatch, end: AppId) -> HeroWalk {
     HeroWalk::of(local.unit(end, local.avatar(0)))
 }
 
@@ -57,7 +59,7 @@ fn hero(local: &InProcessMatch, end: End) -> HeroWalk {
 /// after the client sends it: it is stamped `lead` ticks ahead, and moves the hero in that tick's
 /// step. The server's state of a tick the client predicted reaches it as many steps on.
 fn lead(local: &InProcessMatch) -> u64 {
-    local.next_tick(End::Client(0)) - local.next_tick(End::Server)
+    local.next_tick(AppId::Client(0)) - local.next_tick(AppId::Server)
 }
 
 #[test]
@@ -68,6 +70,8 @@ fn server_and_replay_agree_on_every_tick() {
     // the frames it ran alone before shift it: in two of the three, the input arrives in a frame
     // that runs no tick, and must be logged all the same. On the server, each unit spawns whole,
     // the parts its replication takes among them, which its kind's marker requires.
+    // Each case plays the lane mode as its package tree holds it, read and loaded once.
+    let packages = InProcessMatch::lane_packages(&InProcessSetup::SOLO);
     for (rollback, server_frames, shift) in [
         (RollbackMode::Check, 1, 0),
         (RollbackMode::Always, 1, 0),
@@ -76,11 +80,8 @@ fn server_and_replay_agree_on_every_tick() {
         (RollbackMode::Check, 3, 2),
     ] {
         let case = format!("{rollback:?}, {server_frames} frames, shift {shift}");
-        let mut local = InProcessMatch::new(InProcessSetup::solo(
-            rollback,
-            server_frames,
-            InProcessMatch::SEED_CHAIN,
-        ));
+        let setup = InProcessSetup::solo(rollback, server_frames, InProcessMatch::SEED_CHAIN);
+        let mut local = InProcessMatch::of_mode(setup, Arc::clone(&packages));
         for _ in 0..shift {
             local.server_frame();
         }
@@ -103,9 +104,9 @@ fn server_and_replay_agree_on_every_tick() {
             position: Vec3::from((-2, 0, 5)),
             destination: Destination::default(),
         };
-        assert_eq!(hero(&local, End::Server), arrived, "{case}");
-        assert_eq!(hero(&local, End::Client(0)), arrived, "{case}");
-        let client_hero = local.unit(End::Client(0), local.avatar(0));
+        assert_eq!(hero(&local, AppId::Server), arrived, "{case}");
+        assert_eq!(hero(&local, AppId::Client(0)), arrived, "{case}");
+        let client_hero = local.unit(AppId::Client(0), local.avatar(0));
         assert!(
             client_hero.contains::<Predicted>() && !client_hero.contains::<Unpredicted>(),
             "{case}"
@@ -122,8 +123,12 @@ fn server_and_replay_agree_on_every_tick() {
         assert_eq!(rollbacks, expected, "{case}");
 
         let link = local.link(0);
-        let server_world = local.server_mut().world_mut();
-        assert!(!server_world.link_refused(link).unwrap(), "{case}");
+        let server_world = local.server().world();
+        assert_eq!(
+            server_world.link_player_slot(link),
+            Some(PlayerSlot::new(0)),
+            "{case}"
+        );
         let record = local.server_record();
         let ticks = started + u64::try_from(MATCH_FRAMES).unwrap();
         assert_eq!(
@@ -151,11 +156,11 @@ fn a_burst_of_orders_waits_for_later_stamps_and_a_forged_message_ends_its_link()
         local.step();
     }
     assert_ne!(
-        hero(&local, End::Server).destination,
+        hero(&local, AppId::Server).destination,
         Destination::default()
     );
     let mut frames = 0;
-    while hero(&local, End::Server).destination != Destination::default() {
+    while hero(&local, AppId::Server).destination != Destination::default() {
         assert!(frames < 80, "the hero arrives");
         local.step();
         frames += 1;
@@ -164,29 +169,27 @@ fn a_burst_of_orders_waits_for_later_stamps_and_a_forged_message_ends_its_link()
         position: Vec3::from((-2, 0, 5)),
         destination: Destination::default(),
     };
-    assert_eq!(hero(&local, End::Server), arrived);
+    assert_eq!(hero(&local, AppId::Server), arrived);
     let link = local.link(0);
     let refused = |local: &InProcessMatch| {
         let world = local.server().world();
         (
-            world.link_refused(link),
+            world.link_player_slot(link),
             world
                 .get_entity(link)
                 .is_ok_and(|link| link.contains::<Connected>()),
         )
     };
-    assert_eq!(refused(&local), (Some(false), true));
+    assert_eq!(refused(&local), (Some(PlayerSlot::new(0)), true));
 
     // A message whose signature the player's session key did not make, stamped for the next tick
     // so that only its signature is wrong: the server refuses it, and ends the link.
-    let next_tick = Tick::new(local.next_tick(End::Server));
+    let next_tick = Tick::new(local.next_tick(AppId::Server));
     let forged = InputMessage::new([(next_tick, &b""[..])], Signature::from_bytes([0; 64]));
     let world = local.client_mut(0).world_mut();
-    let mut senders = world.query_filtered::<&mut MessageSender<InputMessage>, With<Client>>();
-    senders
-        .single_mut(world)
-        .unwrap()
-        .send::<InputChannel>(forged);
+    let mut clients = world.query_filtered::<Entity, With<Client>>();
+    let client = clients.single(world).unwrap();
+    MessageSender::send_in::<_, InputChannel>(world, client, forged);
     // A perfect link carries it in the step it is sent. The ended link carries the slot no more,
     // the connection layer despawns it, and its player's grace period runs.
     local.step();
@@ -196,7 +199,7 @@ fn a_burst_of_orders_waits_for_later_stamps_and_a_forged_message_ends_its_link()
         [InputMessageRefused {
             player_slot: PlayerSlot::new(0),
             next_tick,
-            error: InputError::BadSignature.to_string(),
+            error: InputError::BadSignature,
         }]
     );
 }
@@ -233,7 +236,7 @@ fn a_dead_hero_stays_where_it_died_then_respawns_at_its_spawn_on_the_server_and_
     };
     let mut seen = [false; 2];
     let mut frames = 0;
-    while !dead(&local, End::Server) {
+    while !dead(&local, AppId::Server) {
         assert!(frames < 400, "the tower kills the hero");
         local.step();
         frames += 1;
@@ -255,11 +258,11 @@ fn a_dead_hero_stays_where_it_died_then_respawns_at_its_spawn_on_the_server_and_
         position: Vec3::from((x, 0, z)),
         destination: Destination::default(),
     };
-    assert_eq!(hero(&local, End::Server), at(4, 0));
-    assert_eq!(hero(&local, End::Client(0)), at(4, 0));
-    assert!(dead(&local, End::Client(0)));
+    assert_eq!(hero(&local, AppId::Server), at(4, 0));
+    assert_eq!(hero(&local, AppId::Client(0)), at(4, 0));
+    assert!(dead(&local, AppId::Client(0)));
     let health = |local: &InProcessMatch| {
-        let hero = local.unit(End::Client(0), hero_id);
+        let hero = local.unit(AppId::Client(0), hero_id);
         hero.get::<Life>().unwrap().current()
     };
     assert_eq!(health(&local), Num::ZERO);
@@ -272,17 +275,17 @@ fn a_dead_hero_stays_where_it_died_then_respawns_at_its_spawn_on_the_server_and_
         at: Tick::new(died_in + 1 + 150),
     };
     assert_eq!(
-        local.unit(End::Client(0), hero_id).get::<Respawn>(),
+        local.unit(AppId::Client(0), hero_id).get::<Respawn>(),
         Some(&back)
     );
-    while dead(&local, End::Server) {
+    while dead(&local, AppId::Server) {
         local.step();
     }
     let respawned_in = local.server().world().resource::<SimTick>().start().get() - 1;
     assert_eq!(respawned_in, back.at.get());
-    assert_eq!(hero(&local, End::Server), at(0, -2));
-    assert_eq!(hero(&local, End::Client(0)), at(0, -2));
-    assert!(!dead(&local, End::Client(0)));
+    assert_eq!(hero(&local, AppId::Server), at(0, -2));
+    assert_eq!(hero(&local, AppId::Client(0)), at(0, -2));
+    assert!(!dead(&local, AppId::Client(0)));
     assert_eq!(health(&local), Num::int(600));
     assert_eq!(rollbacks(&local), 1);
 }
@@ -299,18 +302,10 @@ fn a_fallen_tower_ends_the_match_on_the_server_its_client_and_a_spectator() {
     local.keep_data(test_dir.path("data"));
     local.start_match();
     let spectator = local.add_spectator();
-    for _ in 0..300 {
-        if local
-            .client(spectator)
-            .world()
-            .resource::<JoinState>()
-            .watching_clock()
-            .is_some()
-        {
-            break;
-        }
-        local.step();
-    }
+    local.step_until(300, |local| {
+        let state = local.client(spectator).world().resource::<JoinState>();
+        state.watching_clock().is_some()
+    });
     // The east tower, of team 1, the one unit of that team that neither walks nor has an owner,
     // falls to one strike: the walker's attack on it ends the match, and the west, team 0, wins.
     let world = local.server().world();
@@ -328,14 +323,14 @@ fn a_fallen_tower_ends_the_match_on_the_server_its_client_and_a_spectator() {
     let slots =
         |local: &InProcessMatch, end| local.unit(end, hero_id).get::<ActionProgress>().copied();
     let attacking = |local: &InProcessMatch, end| slots(local, end)?.attacking();
-    let start = hero(&local, End::Server);
+    let start = hero(&local, AppId::Server);
     local.order(0, OrdersDirective::Attack { target: tower });
     for _ in 0..lead(&local) + 2 {
         local.step();
-        assert_eq!(attacking(&local, End::Server), None);
-        assert_eq!(attacking(&local, End::Client(0)), None);
+        assert_eq!(attacking(&local, AppId::Server), None);
+        assert_eq!(attacking(&local, AppId::Client(0)), None);
     }
-    assert_eq!(hero(&local, End::Server), start);
+    assert_eq!(hero(&local, AppId::Server), start);
     // Once the walker walks east until its client holds the tower, the same attack takes effect.
     local.order(0, move_to(4, -2));
     let held = |local: &InProcessMatch| {
@@ -357,7 +352,7 @@ fn a_fallen_tower_ends_the_match_on_the_server_its_client_and_a_spectator() {
         assert!(frames < 400, "the walker fells the tower");
         local.step();
         frames += 1;
-        for (windup, end) in windups.iter_mut().zip([End::Server, End::Client(0)]) {
+        for (windup, end) in windups.iter_mut().zip([AppId::Server, AppId::Client(0)]) {
             if windup.is_none() {
                 *windup = slots(&local, end).filter(|slots| slots.attacking() == Some(tower));
             }
@@ -375,15 +370,15 @@ fn a_fallen_tower_ends_the_match_on_the_server_its_client_and_a_spectator() {
     assert_eq!(local.client(spectator).world().match_end(), Some(end));
 
     // After the end neither end moves the hero, and the server's tick still counts on.
-    let still = hero(&local, End::Server);
+    let still = hero(&local, AppId::Server);
     let tick = local.server().world().resource::<SimTick>().start();
     local.order(0, move_to(-6, 0));
     let steps = lead(&local) + 1;
     for _ in 0..steps {
         local.step();
     }
-    assert_eq!(hero(&local, End::Server), still);
-    assert_eq!(hero(&local, End::Client(0)).position, still.position);
+    assert_eq!(hero(&local, AppId::Server), still);
+    assert_eq!(hero(&local, AppId::Client(0)).position, still.position);
     // A step runs one tick of the server's.
     let after = local.server().world().resource::<SimTick>().start();
     assert_eq!(after, tick.after(Ticks::new(steps)));
@@ -391,12 +386,7 @@ fn a_fallen_tower_ends_the_match_on_the_server_its_client_and_a_spectator() {
     // A second login of the player, which sits after the end, learns it as it sits.
     let second = local.add_client(0);
     let ended = |local: &InProcessMatch| local.client(second).world().match_end();
-    for _ in 0..300 {
-        if ended(&local).is_some() {
-            break;
-        }
-        local.step();
-    }
+    local.step_until(300, |local| ended(local).is_some());
     assert_eq!(ended(&local), Some(end));
     // The first client loses its link once told of the newer login.
     for _ in 0..5 {
@@ -425,7 +415,7 @@ fn a_slow_and_a_stun_end_on_the_client_in_the_tick_they_end_on_the_server() {
         local.step();
     }
     assert_ne!(
-        hero(&local, End::Server).destination,
+        hero(&local, AppId::Server).destination,
         Destination::default()
     );
     let rollbacks = |local: &InProcessMatch| local.rollbacks(0);
@@ -439,7 +429,7 @@ fn a_slow_and_a_stun_end_on_the_client_in_the_tick_they_end_on_the_server() {
         let modifier = Stats::modifier(world, PackageIndex::MODE, name).unwrap();
         Stats::give_modifier(world, avatar, modifier, Applier::MODE);
         let mut frames = 0;
-        while !carries(&local, End::Client(0)) {
+        while !carries(&local, AppId::Client(0)) {
             local.step();
             frames += 1;
             assert!(frames < 30, "the client learns the {name}");
@@ -447,7 +437,7 @@ fn a_slow_and_a_stun_end_on_the_client_in_the_tick_they_end_on_the_server() {
         // Learning it may roll the client back; from then on it predicts the hero's walk with
         // the modifier, and without it once it ends, as the server runs it.
         let learned = rollbacks(&local);
-        while carries(&local, End::Server) || carries(&local, End::Client(0)) {
+        while carries(&local, AppId::Server) || carries(&local, AppId::Client(0)) {
             local.step();
             frames += 1;
             assert!(frames < 60, "the {name} ends");
@@ -457,7 +447,7 @@ fn a_slow_and_a_stun_end_on_the_client_in_the_tick_they_end_on_the_server() {
         }
         assert_eq!(rollbacks(&local), learned, "{name}");
         assert_ne!(
-            hero(&local, End::Server).destination,
+            hero(&local, AppId::Server).destination,
             Destination::default()
         );
     }
@@ -482,19 +472,19 @@ fn a_client_continues_a_dash_it_learns_of_as_the_server_runs_it() {
     let world = local.server_mut().world_mut();
     let position = world.get::<Position>(entity).unwrap().get();
     let to = Vec3::new(position.x - Num::int(6), position.y, position.z);
-    let step = Num::ONE / 5;
+    let step = ForcedStep::new(Num::ONE / 5).unwrap();
     world.entity_mut(entity).insert(ForcedMove::Dash {
         to: DashTo::Point(to),
         step,
     });
     let mut frames = 0;
-    while !dashing(&local, End::Client(0)) {
+    while !dashing(&local, AppId::Client(0)) {
         local.step();
         frames += 1;
         assert!(frames < 30, "the client learns the dash");
     }
     let learned = rollbacks(&local);
-    while dashing(&local, End::Server) || dashing(&local, End::Client(0)) {
+    while dashing(&local, AppId::Server) || dashing(&local, AppId::Client(0)) {
         local.step();
         frames += 1;
         assert!(frames < 60, "the dash ends");
@@ -504,7 +494,7 @@ fn a_client_continues_a_dash_it_learns_of_as_the_server_runs_it() {
     }
     assert_eq!(rollbacks(&local), learned);
     assert_ne!(
-        hero(&local, End::Server).destination,
+        hero(&local, AppId::Server).destination,
         Destination::default()
     );
 }
@@ -552,7 +542,7 @@ fn each_link_holds_its_own_players_resources_and_every_link_the_match_and_its_pl
         .into_builder()
         .players(2)
         .build();
-    let mut local = InProcessMatch::of_mode(setup, packages);
+    let mut local = InProcessMatch::of_mode(setup, Arc::new(packages));
     local.start_match();
     // A player's gold as `app` holds it: `None` for a player's entity it lacks, `Some(None)` for
     // one whose resources it lacks.
@@ -668,7 +658,7 @@ impl Handoff {
         }
     }
 
-    fn at(&self, end: End) -> Vec3 {
+    fn at(&self, end: AppId) -> Vec3 {
         let app = self.local.app(end);
         app.world()
             .get::<Position>(self.entity_in(app))
@@ -743,9 +733,9 @@ fn a_unit_whose_owner_changes_mid_match_is_predicted_by_its_new_owners_client_al
     // the first takes it unpredicted. The second player's hero stands at its spawn, (0, 2), and
     // sees 6 m: the first hero walks within 5 m of it, so the second client, which receives what
     // its team sees, holds it throughout.
-    let spawn = game.at(End::Server);
+    let spawn = game.at(AppId::Server);
     game.local.order(0, move_to(-4, -1));
-    game.step_until(|game| game.at(End::Server) != spawn);
+    game.step_until(|game| game.at(AppId::Server) != spawn);
     game.set_owner(Some(second));
     game.step_until(|game| (game.held(0), game.held(1)) == (Held::Unpredicted, Held::Predicted));
     // The second client orders it, predicts the walk, and agrees with the server and the first
@@ -757,7 +747,7 @@ fn a_unit_whose_owner_changes_mid_match_is_predicted_by_its_new_owners_client_al
         .push(Order::one(hero, move_to(3, -1)));
     let end = Vec3::from((3, 0, -1));
     game.step_until(|game| {
-        [End::Server, End::Client(0), End::Client(1)]
+        [AppId::Server, AppId::Client(0), AppId::Client(1)]
             .into_iter()
             .all(|at| game.at(at) == end)
     });

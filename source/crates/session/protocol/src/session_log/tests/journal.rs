@@ -2,7 +2,7 @@ use super::*;
 
 /// The records of the journal `file` holds.
 fn records(file: &[u8]) -> Vec<&[u8]> {
-    JournalFrames::new(file).unwrap().collect()
+    JournalRecords::read(file).unwrap().records().collect()
 }
 
 /// How many entries `log` holds: those since its base's boundary, once it forgot those before.
@@ -141,12 +141,12 @@ fn the_log_follows_where_each_chain_stands_in_the_synced_records() {
     assert_eq!(journal.durable_head(player_slot), None);
     journal.advance_durable(2);
     assert_eq!(
-        journal.durable_head(player_slot).map(|head| head.seq),
+        journal.durable_head(player_slot).map(|head| head.seq.get()),
         Some(1)
     );
     journal.advance_durable(6);
     assert_eq!(
-        journal.durable_head(player_slot).map(|head| head.seq),
+        journal.durable_head(player_slot).map(|head| head.seq.get()),
         Some(1)
     );
     journal.advance_durable(8);
@@ -156,7 +156,7 @@ fn the_log_follows_where_each_chain_stands_in_the_synced_records() {
     }
     let head = DurableHead {
         delegation: *delegation(1).id(),
-        seq: 2,
+        seq: InputSeq::new(2),
         head: chain.head(),
     };
     assert_eq!(journal.durable_head(player_slot), Some(head));
@@ -185,7 +185,7 @@ fn a_renewal_forgets_where_the_chain_stands_durably() {
     journal.advance_durable(2);
     let player_slot = PlayerSlot::new(1);
     assert_eq!(
-        journal.durable_head(player_slot).map(|head| head.seq),
+        journal.durable_head(player_slot).map(|head| head.seq.get()),
         Some(1)
     );
 
@@ -224,11 +224,13 @@ fn a_journal_publishes_the_file_its_log_writes() {
     // a restore rebuilds.
     let bytes = file.bytes();
     let mut walk = |visit: &mut dyn FnMut(&[u8])| {
-        JournalFrames::new(&bytes).unwrap().for_each(visit);
+        let journal = JournalRecords::read(&bytes).unwrap();
+        journal.records().for_each(visit);
         Ok(())
     };
     assert_eq!(JournalShape::read(&mut walk).unwrap(), kept);
-    let replayed = ReplayedJournal::of(JournalFrames::new(&bytes).unwrap(), RELEASE).unwrap();
+    let journal = JournalRecords::read(&bytes).unwrap();
+    let replayed = ReplayedJournal::of(journal.records(), RELEASE).unwrap();
     assert_eq!(replayed.shape, kept);
 
     // A walk that stops short of the journal's end, as a read of its file fails, publishes
@@ -237,10 +239,10 @@ fn a_journal_publishes_the_file_its_log_writes() {
     let mut walks = 0;
     let mut walk = |visit: &mut dyn FnMut(&[u8])| {
         walks += 1;
-        for record in
-            JournalFrames::new(&bytes)
-                .unwrap()
-                .take(if walks == 1 { usize::MAX } else { 2 })
+        let journal = JournalRecords::read(&bytes).unwrap();
+        for record in journal
+            .records()
+            .take(if walks == 1 { usize::MAX } else { 2 })
         {
             visit(record);
         }

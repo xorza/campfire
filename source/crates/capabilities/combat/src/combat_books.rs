@@ -40,13 +40,19 @@ impl Combat {
         Ok(())
     }
 
-    /// The rule of the mode's `[combat]`: it names damage kinds and a life pool.
+    /// The rule of the mode's `[combat]`: it names damage kinds and a life pool, and remembers a
+    /// strike for its assist window at the least.
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         let data = cx.mode_section::<ModeCombatData>();
         let problem = if data.is_none_or(|data| data.damage_kinds.is_empty()) {
             Some(CombatDataError::NoDamageKinds)
         } else if data.is_none_or(|data| data.life.is_none()) {
             Some(CombatDataError::NoLifePool)
+        } else if data.is_some_and(|data| {
+            let times = data.attackers_ms.zip(data.assist_window_ms);
+            times.is_some_and(|(kept, window)| kept < window)
+        }) {
+            Some(CombatDataError::AttackersKept)
         } else {
             None
         };
@@ -94,7 +100,9 @@ impl Combat {
     }
 
     /// The error of `problem`, a rule the mode's `[combat]` breaks.
-    fn mode_error<E: Error + Clone + PartialEq + Send + Sync + 'static>(problem: E) -> BookError {
+    pub(crate) fn mode_error<E: Error + Clone + PartialEq + Send + Sync + 'static>(
+        problem: E,
+    ) -> BookError {
         BookError::rule(
             PackageIndex::MODE,
             BookPlace::Section(ModeCombatData::KEY),
@@ -108,12 +116,42 @@ impl Weapon {
     /// ticks at the match's rate; an error for a name the match does not have, a value that does
     /// not hold at a rank, or a field its delivery does not serve.
     pub fn book(cx: &BookCx<'_>) -> Result<ById<ActionId, Self>, BookError> {
+        let mut book = ByIdBuilder::default();
+        WeaponNames::each_attack(cx, |names, data| {
+            book.set(names.loaded.action, names.weapon(data)?);
+            Ok(())
+        })?;
+        Ok(book.build())
+    }
+}
+
+impl Combat {
+    /// The range bonus of each attack of one, as its data names it, for the scan and the chase,
+    /// which know no weapon.
+    pub(crate) fn range_bonuses(cx: &BookCx<'_>) -> Result<ById<ActionId, RangeBonus>, BookError> {
+        let mut book = ByIdBuilder::default();
+        WeaponNames::each_attack(cx, |names, data| {
+            if let Some(bonus) = names.range_bonus(data)? {
+                book.set(names.loaded.action, bonus);
+            }
+            Ok(())
+        })?;
+        Ok(book.build())
+    }
+}
+
+impl WeaponNames<'_> {
+    /// Gives `visit` each attack the match loaded, with what its weapon resolves by and its data,
+    /// in the order of the actions; the first error it gives.
+    fn each_attack(
+        cx: &BookCx<'_>,
+        mut visit: impl FnMut(WeaponNames<'_>, &AttackData) -> Result<(), BookError>,
+    ) -> Result<(), BookError> {
         let actions = cx.book::<ActionBook>()?;
         let stats = cx.book_if::<StatBook>()?;
         let kinds = cx.names_if::<DamageKind>()?.map(|kinds| &**kinds);
         let tags = cx.fact::<UnitTypes>()?.tags();
         let modifiers = cx.book_if::<ModifierBook>()?;
-        let mut book = ByIdBuilder::default();
         for loaded in LoadedAction::all(cx)? {
             let Some(data) = loaded.section::<AttackData>() else {
                 continue;
@@ -129,23 +167,9 @@ impl Weapon {
                 tags,
                 modifiers,
             };
-            book.set(loaded.action, names.weapon(data)?);
+            visit(names, data)?;
         }
-        Ok(book.build())
-    }
-}
-
-impl Weapon {
-    /// The range bonus of each weapon of one, for the scan and the chase, which know no weapon.
-    pub fn range_bonuses(cx: &BookCx<'_>) -> Result<ById<ActionId, RangeBonus>, BookError> {
-        let weapons = cx.book::<ById<ActionId, Self>>()?;
-        let mut book = ByIdBuilder::default();
-        for (action, weapon) in weapons {
-            if let Some(bonus) = &weapon.range_bonus {
-                book.set(action, bonus.clone());
-            }
-        }
-        Ok(book.build())
+        Ok(())
     }
 }
 

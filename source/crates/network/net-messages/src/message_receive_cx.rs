@@ -6,11 +6,11 @@ use campfire_net_channels::MessageId;
 use campfire_net_core::NetTick;
 use campfire_net_core::PeerId;
 
+use crate::message_codec::ErasedCodec;
 use crate::receive_map_view::ReceiveMapView;
-use crate::serialize_fns::ErasedSerializeFns;
 
 /// What a typed receive fn reads one received message with, and where it delivers it.
-pub(crate) struct MessageReceiveCx<'a, 'w, 's> {
+pub(crate) struct MessageReceiveCx<'a, 'w, 's, 'q> {
     pub(crate) commands: &'a mut Commands<'w, 's>,
     /// The link the message arrived on.
     pub(crate) link: Entity,
@@ -18,11 +18,11 @@ pub(crate) struct MessageReceiveCx<'a, 'w, 's> {
     pub(crate) reader: &'a mut Reader,
     pub(crate) header: ReceivedMessageHeader,
     pub(crate) channel_name: &'static str,
-    pub(crate) serialize_fns: &'a ErasedSerializeFns,
-    pub(crate) entity_map: &'a ReceiveMapView<'a>,
+    pub(crate) codec: &'a ErasedCodec,
+    pub(crate) entity_map: &'a ReceiveMapView<'a, 'q, 'q>,
 }
 
-impl core::fmt::Debug for MessageReceiveCx<'_, '_, '_> {
+impl core::fmt::Debug for MessageReceiveCx<'_, '_, '_, '_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("MessageReceiveCx")
             .field("link", &self.link)

@@ -8,7 +8,7 @@ use campfire_values::Team;
 use criterion::Criterion;
 
 use crate::bench::scene_cells;
-use crate::broadphase::internals::{indexed, scene};
+use crate::broadphase::internals::scene;
 use crate::crowd_costs::{CrowdCosts, Stamp, Standing};
 use crate::walker::Walker;
 use crate::walker_kinds::WalkerKinds;
@@ -26,7 +26,7 @@ pub(crate) fn crowd_costs(c: &mut Criterion) {
         .iter()
         .enumerate()
         .map(|(nth, body)| Stamp {
-            body: indexed(body),
+            body: body.indexed(),
             team: Some(Team::new(u8::try_from(nth % 2).unwrap())),
             standing: if body.movable {
                 Standing::Movable

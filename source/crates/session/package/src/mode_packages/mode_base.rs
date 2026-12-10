@@ -1,26 +1,31 @@
+use std::collections::BTreeMap;
 use std::iter;
 
 use campfire_capabilities::{PackageContent, Release};
 use campfire_codec::TomlTable;
+use campfire_common::DeclaredName;
+use campfire_declarations::{ScriptAt, SourceKind, SourcePackage};
 use campfire_mode::ModeData;
 use campfire_package_format::{ContentError, PackageFiles};
-use campfire_script::{ScriptApi, ScriptHost, ScriptUses};
+use campfire_script::{ScriptApi, ScriptHost, ScriptId, ScriptUses};
 use campfire_sim::Capability;
 use campfire_units::ScriptBook;
 use campfire_values::PackageIndex;
 use campfire_values::PackageName;
+use campfire_values::PackagePath;
 use campfire_values::ScriptSource;
 
 use crate::data_override::DataOverride;
 use crate::dependent::{Dependent, DependentKind, OpenedDependent};
 use crate::error::LoadError;
 use crate::error::load_problem::LoadProblem;
-use crate::files::bot_list::BotList;
+use crate::files::bot_list::{BotData, BotList};
 use crate::files::mode_file::ModeFile;
 use crate::files::mode_manifest::ModeManifest;
 use crate::files::script_list::ScriptOrder;
 use crate::files::units_file::UnitsFile;
 use crate::package::Package;
+use crate::package_view::{PackageView, ViewKind};
 
 /// A mode and the packages it depends on, read and parsed, its scripts compiled: what it is on
 /// any of its maps, which `ModeRead` reads once and each map's load shares, as an import checks
@@ -33,8 +38,13 @@ pub(crate) struct ModeBase {
     pub(crate) api: ScriptApi,
     /// The scripts it runs, in order, and which is its own.
     pub(crate) list: ScriptOrder,
+    /// The package that holds each script of `list`, in its order, resolved once as the read
+    /// checked it.
+    list_packages: Vec<PackageIndex>,
     /// The bots it names, by name.
     pub(crate) bots: BotList,
+    /// The package that holds each bot's script, by the bot's name.
+    bot_packages: BTreeMap<DeclaredName, PackageIndex>,
     pub(crate) data: ModeData,
     /// The mode's actions, modifiers, unit types and item types.
     pub(crate) content: PackageContent,
@@ -50,13 +60,13 @@ pub(crate) struct ModeBase {
 impl ModeBase {
     /// The mode of `files`, whose manifest is `manifest`, with each package its manifest names in
     /// `dependencies`, in the order of their names: its data read and laid, its unit types read,
-    /// its scripts compiled.
+    /// its scripts compiled. Of each package's files it keeps the reader alone.
     pub(crate) fn read(
-        files: &PackageFiles,
+        files: PackageFiles,
         manifest: ModeManifest,
-        dependencies: &[(PackageName, &PackageFiles)],
+        dependencies: Vec<(PackageName, PackageFiles)>,
     ) -> Result<Self, LoadError> {
-        let mut parser = ScriptHost::new(manifest.script_limits.per_call);
+        let mut parser = ScriptHost::new(manifest.script_limits.per_call());
         let api = Release::bind_script_api(&mut parser);
         let name = manifest.header.name.clone();
         let fail = |problem| LoadError::of(&name, problem);
@@ -74,8 +84,8 @@ impl ModeBase {
             .map_err(LoadProblem::Content)
             .map_err(fail)?;
         let mode = Package::read(files, &manifest.header, &parser, &api)?;
-        let mut opened: Vec<OpenedDependent<'_>> = dependencies
-            .iter()
+        let mut opened: Vec<OpenedDependent> = dependencies
+            .into_iter()
             .map(|(name, files)| Dependent::open(name, files))
             .collect::<Result<_, _>>()?;
         Self::check_needs(&manifest, &opened).map_err(fail)?;
@@ -107,20 +117,16 @@ impl ModeBase {
             .into_iter()
             .map(|opened| opened.read(&parser, &api, &defaults))
             .collect::<Result<_, _>>()?;
-        let bot_scripts = bots.iter().map(|(_, bot)| &bot.script);
-        for name in list
+        let list_packages = list
             .iter()
-            .chain(bot_scripts)
-            .filter_map(ScriptSource::package)
-        {
-            let rules = dependencies.iter().any(|dependent| {
-                dependent.package.header.name == *name
-                    && matches!(dependent.kind, DependentKind::Rules)
-            });
-            if !rules {
-                return Err(fail(LoadProblem::ScriptPackage(name.clone())));
-            }
-        }
+            .map(|source| Self::holder(&dependencies, source))
+            .collect::<Result<_, _>>()
+            .map_err(fail)?;
+        let bot_packages = bots
+            .iter()
+            .map(|(name, bot)| Ok((name.clone(), Self::holder(&dependencies, &bot.script)?)))
+            .collect::<Result<_, _>>()
+            .map_err(fail)?;
         let dependents = dependencies.iter().map(|dependent| &dependent.package);
         let scripts = Self::read_hooks(iter::once(&mode).chain(dependents.clone()), &api);
         let uses = Self::read_uses(iter::once(&mode).chain(dependents));
@@ -129,7 +135,9 @@ impl ModeBase {
             manifest,
             api,
             list,
+            list_packages,
             bots,
+            bot_packages,
             data,
             content,
             dependencies,
@@ -139,12 +147,144 @@ impl ModeBase {
         })
     }
 
+    /// The package that holds `source`, a script of the mode's list or of a bot: the mode's own,
+    /// or the rules package of `dependencies` that `source` names; a name of no rules package
+    /// of them is refused.
+    fn holder(
+        dependencies: &[Dependent],
+        source: &ScriptSource,
+    ) -> Result<PackageIndex, LoadProblem> {
+        let Some(name) = source.package() else {
+            return Ok(PackageIndex::MODE);
+        };
+        let at = dependencies.iter().position(|dependent| {
+            dependent.package.header.name == *name && matches!(dependent.kind, DependentKind::Rules)
+        });
+        let at = at.ok_or_else(|| LoadProblem::ScriptPackage(name.clone()))?;
+        Ok(PackageIndex::dependency(at).expect("the read checked the package count"))
+    }
+
+    /// The mode's own package.
+    pub(crate) const fn mode(&self) -> PackageView<'_> {
+        PackageView {
+            index: PackageIndex::MODE,
+            package: &self.mode,
+            content: &self.content,
+            kind: ViewKind::Mode,
+        }
+    }
+
+    /// Every one of its packages, the mode's first, then each it depends on, in the order of
+    /// their names in its manifest.
+    pub(crate) fn packages(&self) -> impl Iterator<Item = PackageView<'_>> {
+        let dependents = self
+            .dependencies
+            .iter()
+            .enumerate()
+            .map(|(at, dependent)| PackageView {
+                index: PackageIndex::dependency(at).expect("the read checked the package count"),
+                package: &dependent.package,
+                content: &dependent.content,
+                kind: match &dependent.kind {
+                    DependentKind::Avatar(avatar) => ViewKind::Avatar(avatar),
+                    DependentKind::Loadout => ViewKind::Loadout,
+                    DependentKind::Rules => ViewKind::Rules,
+                },
+            });
+        iter::once(self.mode()).chain(dependents)
+    }
+
+    /// Its package at `index`, a place its books or its list gave.
+    pub(crate) fn package(&self, index: PackageIndex) -> PackageView<'_> {
+        self.packages()
+            .nth(usize::from(index))
+            .expect("a place of one of the mode's packages")
+    }
+
+    /// Each script of its list, in its order, by the package that holds it.
+    pub(crate) fn listed(&self) -> impl ExactSizeIterator<Item = ScriptAt<'_>> {
+        let listed = self.list.iter().zip(&self.list_packages);
+        listed.map(|(source, &package)| ScriptAt {
+            package,
+            path: source.path(),
+        })
+    }
+
+    /// The paths of the scripts of its list that the package at `package` holds.
+    pub(crate) fn listed_in(&self, package: PackageIndex) -> impl Iterator<Item = &PackagePath> {
+        self.listed()
+            .filter(move |listed| listed.package == package)
+            .map(|listed| listed.path)
+    }
+
+    /// Its bots whose script the package at `package` holds.
+    pub(crate) fn bots_in(&self, package: PackageIndex) -> impl Iterator<Item = &BotData> {
+        let held = self
+            .bots
+            .iter()
+            .filter(move |(name, _)| self.bot_packages[*name] == package);
+        held.map(|(_, bot)| bot)
+    }
+
+    /// Each script of its list, in its order, by its place among the scripts a match compiles;
+    /// the load checked that its package holds each.
+    pub(crate) fn list_ids(&self) -> Vec<ScriptId> {
+        self.listed()
+            .map(|listed| self.script_id(listed.package, listed.path))
+            .collect()
+    }
+
+    /// The script of each of its bots, by the bot's name and its place among the scripts a
+    /// match compiles; the load checked that its package holds each.
+    pub(crate) fn bot_scripts(&self) -> BTreeMap<DeclaredName, ScriptId> {
+        let scripts = self.bots.iter().map(|(name, bot)| {
+            let id = self.script_id(self.bot_packages[name], bot.script.path());
+            (name.clone(), id)
+        });
+        scripts.collect()
+    }
+
+    /// The place among the scripts a match compiles of the script at `path` of the package at
+    /// `holder`: past every script of the packages before it.
+    fn script_id(&self, holder: PackageIndex, path: &PackagePath) -> ScriptId {
+        let before = self.packages().take(usize::from(holder));
+        let before: usize = before.map(|view| view.package.scripts.len()).sum();
+        let at = self
+            .package(holder)
+            .package
+            .script_index(path)
+            .expect("the load checked each script of the mode's list and its bots");
+        ScriptId::nth(before + at)
+    }
+
+    /// Its packages as its books are built from them, the mode's then each dependency's.
+    pub(crate) fn book_packages(&self) -> Vec<SourcePackage<'_>> {
+        let packages = self.packages().map(|view| SourcePackage {
+            name: view.package.header.name.as_str(),
+            units: &view.content.units,
+            content: &view.content.sections,
+            kind: match view.kind {
+                ViewKind::Mode => SourceKind::Mode,
+                ViewKind::Avatar(avatar) => SourceKind::Avatar(&avatar.unit),
+                ViewKind::Loadout => SourceKind::Loadout,
+                ViewKind::Rules => SourceKind::Rules,
+            },
+            scripts: view
+                .package
+                .scripts
+                .iter()
+                .map(|script| &script.path)
+                .collect(),
+        });
+        packages.collect()
+    }
+
     /// Refuses a mode of `manifest` that lacks what a rules package of `dependencies` needs: a
     /// capability, or tick rates within its own (03-game-scripting.md, A rules package states
     /// what it needs).
     fn check_needs(
         manifest: &ModeManifest,
-        dependencies: &[OpenedDependent<'_>],
+        dependencies: &[OpenedDependent],
     ) -> Result<(), LoadProblem> {
         for dependent in dependencies {
             let Some(needs) = dependent.needs() else {
@@ -177,7 +317,7 @@ impl ModeBase {
     fn lay_data(
         own: TomlTable,
         mode: &PackageName,
-        dependencies: &mut [OpenedDependent<'_>],
+        dependencies: &mut [OpenedDependent],
         overrides: &mut Vec<DataOverride>,
     ) -> TomlTable {
         let rules = dependencies.iter_mut().filter_map(|dependent| {

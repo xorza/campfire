@@ -2,10 +2,9 @@ use std::num::NonZeroU8;
 use std::ops::Range;
 
 use campfire_common::Ticks;
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use campfire_players::ResourceAmount;
 use campfire_units::PoolCost;
-use campfire_values::Distance;
 
 use crate::action_range::ActionRange;
 use crate::rank_toggle::RankToggle;

@@ -87,8 +87,8 @@ pub enum ProjectileDeliveryError {
 /// take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumAll)]
 pub enum ProjectilesRefusal {
-    /// A projectile launched in the other form than its type flies: a homing or a curve type at
-    /// a unit, a line type along a direction.
+    /// A projectile launched in another form than its type flies: a homing type at a unit, a
+    /// curve or a steered type at a unit or a point, a line type along a direction.
     OtherFlight,
 }
 
@@ -99,7 +99,7 @@ impl CapabilityRefusal for ProjectilesRefusal {
     fn message(self) -> &'static str {
         match self {
             Self::OtherFlight => {
-                "a homing or a curve projectile flies at a unit, and a line projectile along a direction"
+                "a homing projectile flies at a unit, a curve or a steered one at a unit or a point, and a line projectile along a direction"
             }
         }
     }

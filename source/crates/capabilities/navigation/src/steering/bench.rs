@@ -9,10 +9,11 @@ use criterion::Criterion;
 
 use crate::aside_depth::AsideDepth;
 use crate::bench::scene_cells;
-use crate::broadphase::internals::{indexed, scene, statics};
+use crate::broadphase::internals::{scene, statics};
 use crate::gait::Gait;
 use crate::moves::Moves;
 use crate::pathing_grid::PathingGrid;
+use crate::route_budget::RouteBudget;
 use crate::route_planner::RoutePlanner;
 use crate::steering::{Steered, Steering, TickBody};
 use crate::terrain::WallGrid;
@@ -33,7 +34,7 @@ pub(crate) fn steering(c: &mut Criterion) {
         .iter()
         .filter(|collider| collider.movable)
         .map(|collider| TickBody {
-            body: indexed(collider),
+            body: collider.indexed(),
             team: None,
             gait: Gait::Step,
             walks: collider.walking,
@@ -60,11 +61,12 @@ pub(crate) fn steering(c: &mut Criterion) {
         .collect();
     let mut steering = Steering::default();
     let mut planner = RoutePlanner::new(&cells);
+    let mut budget = RouteBudget::new(planner.limit());
 
     let mut group = Kind::Atomic.group(c, "steering", Scale::Sample);
     group.throughput(campfire_measure::elements(bodies.len()));
     group.bench_function("read", |bench| {
-        bench.iter(|| steering.read(&index, Moves::Team, black_box(bodies.iter().copied())));
+        bench.iter(|| steering.read(Moves::Team, black_box(bodies.iter().copied())));
     });
     group.throughput(campfire_measure::elements(INPUTS));
     group.bench_function("steer", |bench| {
@@ -84,9 +86,10 @@ pub(crate) fn steering(c: &mut Criterion) {
                     into: None,
                     depth: AsideDepth::default(),
                 };
-                planner.begin_tick();
+                budget.begin_tick();
                 let ahead = [goal];
-                black_box(steering.steer(&mut planner, &grid, &index, steered, &ahead));
+                let routes = (&mut planner, &mut budget);
+                black_box(steering.steer(routes, &grid, &index, steered, &ahead));
             }
         });
     });

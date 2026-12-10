@@ -5,14 +5,14 @@
 //! as `campfire_logging::Logging` says, `info` by default.
 
 use std::env;
-use std::io;
+use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 
 use campfire_common::ErrorReport;
 use campfire_common::ExitStatus;
 use campfire_log::LogEvent;
 use campfire_logging::Logging;
-use campfire_verifier::{ReportProbe, Verified, replay_report, show_file, verify_file};
+use campfire_verifier::{ReportProbe, ShowError, Verified, replay_report, show_file, verify_file};
 use tracing::error;
 
 use crate::command_line::{CommandLine, VerifierCommand};
@@ -44,13 +44,18 @@ fn main() -> ExitCode {
                 ExitCode::from(ExitStatus::Failure)
             }
         },
-        VerifierCommand::Show { log } => match show_file(&log, &mut io::stdout().lock()) {
-            Ok(()) => ExitCode::from(ExitStatus::Success),
-            Err(error) => {
-                error!(file = %log.display(), error = %ErrorReport::of(&error), "the log does not show");
-                ExitCode::from(ExitStatus::Failure)
+        VerifierCommand::Show { log } => {
+            // A long log's lines, one of each tick with an entry, in few writes.
+            let mut out = BufWriter::new(io::stdout().lock());
+            let shown = show_file(&log, &mut out);
+            match shown.and_then(|()| out.flush().map_err(ShowError::Write)) {
+                Ok(()) => ExitCode::from(ExitStatus::Success),
+                Err(error) => {
+                    error!(file = %log.display(), error = %ErrorReport::of(&error), "the log does not show");
+                    ExitCode::from(ExitStatus::Failure)
+                }
             }
-        },
+        }
         VerifierCommand::Report {
             report,
             probe,

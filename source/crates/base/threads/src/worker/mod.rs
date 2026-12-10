@@ -9,7 +9,9 @@ use crate::thread_name::ThreadName;
 /// thread passes on to the holder. Dropped while its own thread unwinds a panic, it does not
 /// join: a crash then ends the process at once, as a worker blocked on a disk that does not
 /// answer would hold it, and what the worker had not synced is lost, as a crash loses it; nor
-/// does it pass the worker's panic on, which would abort.
+/// does it pass the worker's panic on, which would abort. A holder that gave up on what its
+/// thread waits for leaves it, and its drop joins nothing (02-engine-core.md, Every thread is a
+/// job of one list).
 #[derive(Debug)]
 pub struct Worker {
     thread: Option<JoinHandle<()>>,
@@ -21,7 +23,8 @@ pub struct Worker {
 enum WorkerEnd {
     /// Joins it, once its holder told its job to close.
     Joined,
-    /// Leaves it to the process's exit, as no holder can wake its wait.
+    /// Leaves it to the process's exit, as no holder can wake its wait, or as its holder gave
+    /// up on the wait.
     Left,
 }
 
@@ -48,6 +51,13 @@ impl Worker {
             thread: Some(thread),
             end,
         }
+    }
+
+    /// Lets the thread go with no join at the drop: its holder gave up on what the thread waits
+    /// for, as a write to a disk that stopped answering, and reads nothing the thread still
+    /// writes.
+    pub const fn leave(&mut self) {
+        self.end = WorkerEnd::Left;
     }
 
     /// Passes on the panic of the thread when it ended while its holder still needs it, as a

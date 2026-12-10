@@ -1,4 +1,5 @@
 use bytes::Bytes;
+use campfire_net_bytes::VarInt;
 
 use super::*;
 use crate::fragment_body::FragmentBody;
@@ -56,8 +57,8 @@ fn a_fragment_body_reads_back_in_its_bytes_len() {
     for index in [0, 2] {
         let data = FragmentBody {
             message_id: MessageId(0),
-            fragment_index: FragmentIndex(index),
-            fragments: FragmentCount(3),
+            fragment_index: FragmentIndex(VarInt::from_u32(index)),
+            fragments: FragmentCount(VarInt::from_u32(3)),
             bytes: Bytes::from(vec![0; 10]),
         };
         let mut writer = vec![];

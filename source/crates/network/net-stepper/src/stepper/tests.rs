@@ -3,12 +3,12 @@ use bevy_ecs::system::{Res, ResMut};
 use tracing::warn;
 
 use super::*;
-use crate::connection_stack::ConnectionStack;
+use crate::connection_layer::ConnectionLayer;
 
 #[test]
 fn a_run_for_of_equal_intervals_repeats_the_frame_step() {
-    let mut lockstep = Stepper::new(ConnectionStack, StepperSetup::single());
-    let mut scheduled = Stepper::new(ConnectionStack, StepperSetup::single());
+    let mut lockstep = Stepper::new(ConnectionLayer, StepperSetup::single());
+    let mut scheduled = Stepper::new(ConnectionLayer, StepperSetup::single());
     lockstep.frame_step(100);
     scheduled.run_for(lockstep.frame_interval() * 100, StepOrder::ClientsFirst);
     assert_eq!(scheduled.now(), lockstep.now());
@@ -20,7 +20,7 @@ fn a_run_for_of_equal_intervals_repeats_the_frame_step() {
 /// 20 ms; its clock went on, so its frame at 30 ms runs the three ticks it missed.
 #[test]
 fn a_step_runs_each_app_once_unless_stalled() {
-    let mut stepper = Stepper::new(ConnectionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ConnectionLayer, StepperSetup::single());
     let (client, server) = (stepper.client_tick(0), stepper.server_tick());
     stepper.step(2, stepper.tick_rate().period(), StepOrder::ServerFirst);
     stepper.step(1, stepper.tick_rate().period(), StepOrder::ClientsFirst);
@@ -44,7 +44,7 @@ fn a_step_runs_each_app_once_unless_stalled() {
 #[test]
 fn a_client_disconnects_through_the_stack() {
     let mut stepper = Stepper::new(
-        ConnectionStack,
+        ConnectionLayer,
         StepperSetup::with_clients(ClientKind::Plain, 2),
     );
     let link = stepper.client_of_entity(1);
@@ -55,23 +55,18 @@ fn a_client_disconnects_through_the_stack() {
     assert!(stepper.client_of(0).contains::<Connected>());
 }
 
+/// A layer no client is ready with.
 #[derive(Debug, Clone, Copy)]
 struct NeverReady;
 
-impl Stack for NeverReady {
-    fn add_client(&self, app: &mut App, client: usize, tick_rate: TickRate) {
-        ConnectionStack.add_client(app, client, tick_rate);
-    }
+impl StackLayer for NeverReady {
+    fn shared(&self, _: &mut App, _: TickRate) {}
 
-    fn add_server(&self, app: &mut App, tick_rate: TickRate) {
-        ConnectionStack.add_server(app, tick_rate);
-    }
+    fn client(&self, _: &mut App, _: usize) {}
 
-    fn add_protocol(&self, _: &mut App) {}
+    fn server(&self, _: &mut App) {}
 
-    fn client_link(&self, _: &mut EntityWorldMut<'_>) {}
-
-    fn server_link(&self, _: &mut EntityWorldMut<'_>) {}
+    fn protocol(&self, _: &mut App) {}
 
     fn is_ready(&self, _: &World) -> bool {
         false
@@ -79,20 +74,42 @@ impl Stack for NeverReady {
 }
 
 /// `init` that can not finish names the client and its state, instead of returning as if it
-/// had.
+/// had, after the frames its setup gives it.
 #[test]
-#[should_panic(expected = "client 0 is connected but not ready after 50 ticks")]
+#[should_panic(expected = "client 0 is connected but not ready after 7 frames")]
 fn init_names_the_client_it_waits_for() {
-    Stepper::new(NeverReady, StepperSetup::single());
+    let setup = StepperSetup {
+        ready_frames: 7,
+        ..StepperSetup::single()
+    };
+    Stepper::new((ConnectionLayer, NeverReady), setup);
+}
+
+/// `step_until` steps no frame once its condition holds, and a frame at a time until it does;
+/// one that never holds panics with what it waited for.
+#[test]
+#[should_panic(expected = "the client's tick 4 more: not after 3 frames")]
+fn step_until_steps_until_its_condition_or_names_it() {
+    let mut stepper = Stepper::new(ConnectionLayer, StepperSetup::single());
+    let (now, start) = (stepper.now(), stepper.client_tick(0));
+    stepper.step_until(3, "nothing", |_| true);
+    assert_eq!(stepper.now(), now);
+    stepper.step_until(3, "the client's tick 3 more", |stepper| {
+        stepper.client_tick(0) == start + 3
+    });
+    assert_eq!(stepper.now(), now + stepper.tick_rate().period() * 3);
+    stepper.step_until(3, "the client's tick 4 more", |stepper| {
+        stepper.client_tick(0) == start + 7
+    });
 }
 
 /// A ready stepper has run its server's first frame with no client to wait for: one step of a
 /// tick period, whose frame runs the server's first tick.
 #[test]
 fn a_ready_stepper_of_no_client_has_stepped_its_server() {
-    let stepper = Stepper::new(ConnectionStack, StepperSetup::with_plain_clients(0));
+    let stepper = Stepper::new(ConnectionLayer, StepperSetup::with_plain_clients(0));
     assert_eq!(stepper.now(), stepper.tick_rate().period());
-    assert_eq!(stepper.server_tick(), NetTick(1));
+    assert_eq!(stepper.server_tick(), NetTick::new(1));
 }
 
 /// A deferred stepper leaves its client unconnected until `init`.
@@ -100,7 +117,7 @@ fn a_ready_stepper_of_no_client_has_stepped_its_server() {
 fn a_deferred_stepper_connects_on_init() {
     let mut setup = StepperSetup::single();
     setup.init = Init::Deferred;
-    let mut stepper = Stepper::new(ConnectionStack, setup);
+    let mut stepper = Stepper::new(ConnectionLayer, setup);
     assert!(!stepper.client(0).contains::<Connected>());
     stepper.init();
     assert!(stepper.client(0).contains::<Connected>());
@@ -111,10 +128,10 @@ fn a_deferred_stepper_connects_on_init() {
 /// moves no time.
 #[test]
 fn a_frame_runs_one_app_alone_at_its_next_frame() {
-    let mut stepper = Stepper::new(ConnectionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ConnectionLayer, StepperSetup::single());
     let (now, client, server) = (stepper.now(), stepper.client_tick(0), stepper.server_tick());
     let interval = stepper.frame_interval();
-    let state = |stepper: &Stepper<ConnectionStack>| {
+    let state = |stepper: &Stepper<ConnectionLayer>| {
         (stepper.now(), stepper.client_tick(0), stepper.server_tick())
     };
     stepper.frame(AppId::Client(0));
@@ -145,7 +162,7 @@ fn run_for_runs_the_frames_that_fall_together_in_its_order() {
         (StepOrder::ServerFirst, [AppId::Server, AppId::Client(0)]),
     ];
     for (ties, ran) in cases {
-        let mut stepper = Stepper::new(ConnectionStack, StepperSetup::single());
+        let mut stepper = Stepper::new(ConnectionLayer, StepperSetup::single());
         let order = Arc::new(Mutex::new(Vec::new()));
         for app in [AppId::Server, AppId::Client(0)] {
             let app_of = match app {
@@ -180,23 +197,19 @@ impl SawMark {
 /// server's fixed tick goes before its `FixedUpdate`, whose systems of that very tick see it.
 #[test]
 fn a_restarted_server_takes_its_client_again_and_a_fixed_run_comes_before_the_tick() {
-    let mut stepper = Stepper::new(ConnectionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ConnectionLayer, StepperSetup::single());
     stepper.disconnect(0);
     stepper.stop_server();
     let client = stepper.client_tick(0);
     stepper.frame_step(2);
     assert_eq!(stepper.client_tick(0), client + 2);
-    assert!(!stepper.server_world().contains_resource::<LocalTimeline>());
 
     stepper.restart_server(|world| world.insert_resource(Marked));
     assert!(stepper.server_world().contains_resource::<Marked>());
     stepper.connect_client(0);
-    for _ in 0..WAIT_TICKS {
-        if stepper.client(0).contains::<Connected>() {
-            break;
-        }
-        stepper.frame_step(1);
-    }
+    stepper.step_until(50, "the client connects again", |stepper| {
+        stepper.client(0).contains::<Connected>()
+    });
     assert!(stepper.client_of(0).contains::<Connected>());
 
     let world = stepper.server_world_mut();
@@ -218,9 +231,19 @@ fn warn_each_frame() {
 #[test]
 #[should_panic(expected = "the test logged events at Warn or Error that it did not take")]
 fn an_untaken_warning_of_an_app_fails_as_the_stepper_drops() {
-    let mut stepper = Stepper::new(ConnectionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ConnectionLayer, StepperSetup::single());
     stepper
         .server_app_mut()
         .add_systems(Update, warn_each_frame);
     stepper.frame_step(1);
+}
+
+/// A stopped server holds no app, so an accessor of it panics instead of answering from an empty
+/// one.
+#[test]
+#[should_panic(expected = "the server is stopped")]
+fn a_stopped_server_answers_no_accessor() {
+    let mut stepper = Stepper::new(ConnectionLayer, StepperSetup::with_plain_clients(0));
+    stepper.stop_server();
+    stepper.server_world();
 }

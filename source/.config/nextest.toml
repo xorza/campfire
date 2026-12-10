@@ -21,7 +21,7 @@ path = "junit.xml"
 # A test that takes every core, or several, runs first, at priority 100: nextest starts no test
 # past one that waits for cores, so one queued behind a long test held every other test back.
 #
-# The 3v3's scripted match plays on one thread, then replays its 16 segments in parallel on the
+# The 3v3's scripted match plays on one thread, then replays its 4 segments in parallel on the
 # cores the run leaves it (02-engine-core.md, A match's replay test replays its segments). As the
 # longest test, it starts once the tests that take every core end, so the rest run beside it.
 [[profile.default.overrides]]
@@ -64,6 +64,11 @@ priority = 100
 filter = 'package(campfire-rules) & test(=every_rule::the_workspace_keeps_every_rule)'
 threads-required = "num-cpus"
 priority = 100
+
+# A table of whole matches plays its cases in parallel, a thread for each of its two.
+[[profile.default.overrides]]
+filter = 'package(campfire-net-harness) & test(/^(leak::each_client_holds_exactly_what_each_kinds_audience_admits_at_both_extremes|scenario::a_1v1_plays_through_perfect_links_and_through_delayed_ones)$/)'
+threads-required = 2
 
 # The wire cost cases run in parallel, a thread for each of its five.
 [[profile.default.overrides]]

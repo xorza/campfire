@@ -3,8 +3,8 @@ use std::num::NonZeroU16;
 
 use campfire_actions::ActionRange;
 use campfire_airfields::{
-    AirfieldData, AirfieldPlace, ApproachData, RunwayData, Runways, Sortie, SortieSpec,
-    StrandedLoss,
+    AirfieldData, AirfieldPlace, AirfieldSpec, ApproachData, RunwayData, Runways, Sortie,
+    SortieSpec, StrandedLoss,
 };
 use campfire_combat::internals::{Armed, TestWeapon};
 use campfire_combat::{
@@ -15,7 +15,7 @@ use campfire_navigation::{FlightData, Navigation, WingsData};
 use campfire_sim::MatchRate;
 use campfire_sim::Position;
 use campfire_stats::Stats;
-use campfire_units::{FlightGoal, Unfinished};
+use campfire_units::{FlightGoal, ForcedMove, ForcedStep, Lifespan, Unfinished};
 use campfire_values::{DamageKind, FilterData};
 
 use super::*;
@@ -50,19 +50,18 @@ fn places(game: &mut Match, shop: Shop, idle: Option<Ticks>) {
     Navigation::load_flight(game, shop.grunt, flight.winged(wings));
     let sortie = SortieSpec {
         pause: Ticks::new(2),
-        acceleration: Num::ONE,
-        taxi_step: Num::HALF,
+        acceleration: ForcedStep::new(Num::ONE).unwrap(),
+        taxi_step: ForcedStep::new(Num::HALF).unwrap(),
         idle,
         stranded: None,
     };
     Shop::give(game, shop.grunt, sortie);
 }
 
-/// The places of `places` an airfield's, each waiting at (2, 4) and (2, −4) for its one runway
-/// from (4, 0) to (14, 0).
-fn airfield(game: &mut Match, shop: Shop, idle: Option<Ticks>) {
-    places(game, shop, idle);
-    let airfield = AirfieldData {
+/// An airfield's section for the places of `places`: each waits at (2, 4) and (2, −4) for its one
+/// runway from (4, 0) to (14, 0), whose approach is its end, 4 m up.
+fn airfield_data() -> AirfieldData {
+    AirfieldData {
         places: [4, -4]
             .map(|z| AirfieldPlace {
                 prep: frame(2, z),
@@ -78,8 +77,18 @@ fn airfield(game: &mut Match, shop: Shop, idle: Option<Ticks>) {
             past: Num::ZERO,
         },
         heal: None,
-    };
-    Shop::give(game, shop.barracks, airfield);
+    }
+}
+
+/// The airfield `data` gives the shop's barracks, of two places.
+fn airfield_of(data: &AirfieldData) -> AirfieldSpec {
+    AirfieldSpec::of(data, 2).unwrap()
+}
+
+/// The places of `places` an airfield's, as `airfield_data` gives it.
+fn airfield(game: &mut Match, shop: Shop, idle: Option<Ticks>) {
+    places(game, shop, idle);
+    Shop::give(game, shop.barracks, airfield_of(&airfield_data()));
 }
 
 /// A match of production, navigation and airfields.
@@ -153,12 +162,67 @@ fn a_producer_of_places_makes_each_unit_at_a_free_one_and_its_next_waits_for_one
             place: 0
         }
     );
+    // A restored unit's place is one of its producer's two, which each read of it indexes; of a
+    // unit that holds no places it is none, and of a producer that is gone any, as nothing reads
+    // it.
+    let gone = Production::allocate_id(&mut game);
+    let entity = game.unit_entity(first);
+    let restores = |producer, place| MadeAt { producer, place }.check(&game, entity);
+    assert_eq!(
+        [(barracks, 1), (barracks, 2), (second, 0), (gone, 9)]
+            .map(|(producer, place)| restores(producer, place)),
+        [true, false, false, true]
+    );
     game.insert_parts(first, Dead);
     game.step();
     let made = places(&mut game);
     assert_eq!(made.len(), 3);
     assert_eq!(made[2].1, at(4));
     assert_eq!(held(&game).holder(0), Some(made[2].0));
+}
+
+#[test]
+fn a_unit_that_goes_with_no_death_frees_its_place() {
+    // The barracks of two places, with three trains of no time: the first two are made in tick 0
+    // and the third waits. The first's timed life ends with tick 1, so it goes with no death:
+    // its place is free as tick 1 ends, and the third is made there in tick 2
+    // (04-capabilities/production.md, A jet holds a place).
+    let mut game = scripted_shop_match_of(&[
+        Capability::Stats,
+        Capability::Production,
+        Capability::Navigation,
+        Capability::Airfields,
+    ]);
+    let shop = Shop::place(&mut game);
+    airfield(&mut game, shop, None);
+    let train = Production::add_train_at_place(&mut game, shop.grunt, Ticks::ZERO);
+    let barracks = Production::allocate_id(&mut game);
+    let waiting = queue(train, &[0, 0, 0]);
+    shop.producer(&mut game, barracks, 10, Team::new(0), None, train, waiting);
+    game.step();
+    let made: Vec<StableId> = Shop::spawned(&mut game, shop.grunt)
+        .iter()
+        .map(|spawn| spawn.id)
+        .collect();
+    let [first, second] = made[..] else {
+        panic!("two units made: {made:?}");
+    };
+    let holders = |game: &Match| {
+        let held = game.part::<HeldPlaces>(barracks);
+        [held.holder(0), held.holder(1)]
+    };
+    assert_eq!(holders(&game), [Some(first), Some(second)]);
+    game.insert_parts(first, Lifespan::until(Tick::new(2)));
+    game.step();
+    assert_eq!(game.entity_of(first), None);
+    assert_eq!(holders(&game), [None, Some(second)]);
+    game.step();
+    let made = Shop::spawned(&mut game, shop.grunt);
+    let [_, third] = made[..] else {
+        panic!("the third takes the first's place: {made:?}");
+    };
+    assert_eq!(third.position, Vec3::from((10, 0, 4)));
+    assert_eq!(holders(&game), [Some(third.id), Some(second)]);
 }
 
 #[test]
@@ -450,15 +514,12 @@ fn a_jet_rolls_from_a_stop_lifts_by_the_runway_left_and_climbs_out_to_its_approa
         .resource::<ById<UnitType, SortieSpec>>()
         .get(shop.grunt)
         .unwrap();
-    sortie.acceleration = Num::from_bits(Num::ONE.to_bits() / 4);
+    let quarter = ForcedStep::new(Num::QUARTER).unwrap();
+    sortie.acceleration = quarter;
     Shop::regive(&mut game, shop.grunt, sortie);
-    let mut airfield = game
-        .resource::<ById<UnitType, AirfieldData>>()
-        .get(shop.barracks)
-        .unwrap()
-        .clone();
+    let mut airfield = airfield_data();
     airfield.approach.past = Num::HALF;
-    Shop::regive(&mut game, shop.barracks, airfield);
+    Shop::regive(&mut game, shop.barracks, airfield_of(&airfield));
     let jet = parked_jet(&mut game, shop);
     *game.part_mut::<Destination>(jet) = Destination::to(Some(Vec3::from((80, 0, 0))));
     let barracks = game.part::<MadeAt>(jet).producer;
@@ -482,15 +543,14 @@ fn a_jet_rolls_from_a_stop_lifts_by_the_runway_left_and_climbs_out_to_its_approa
     };
     let ticks: Vec<u64> = phases.iter().map(|&(tick, _)| tick).collect();
     assert_eq!(ticks, [1, 2, 6, 15, 17, 34]);
-    let quarter = Num::from_bits(Num::ONE.to_bits() / 4);
     assert_eq!(phases[4].1, Sortie::Roll { step: quarter });
     let place = |tick: usize| places[tick - 1];
     let x = |tick: usize| place(tick).x;
     assert_eq!(
         [17, 18, 19, 20, 28, 33].map(x),
         [
-            Num::int(14) + quarter,
-            Num::int(14) + Num::HALF + quarter,
+            Num::int(14) + Num::QUARTER,
+            Num::int(14) + Num::HALF + Num::QUARTER,
             Num::int(15) + Num::HALF,
             Num::int(16) + Num::HALF,
             Num::int(24) + Num::HALF,
@@ -651,8 +711,8 @@ fn an_empty_jet_flies_home_and_reloads_its_clip_at_its_place() {
         .resolve_filter(&FilterData::parse("enemies").unwrap())
         .unwrap();
     let weapon = TestWeapon {
-        rate: Rate::Period(Box::new([Ticks::new(3)])),
-        damage: WeaponDamage::Amount(Box::new([Num::int(5)])),
+        rate: Rate::period([Ticks::new(3)]),
+        damage: WeaponDamage::amount([Num::int(5)]),
         aim_deg: Some(Num::int(30)),
         clip: Some(ClipRule {
             shots: NonZeroU16::new(2).unwrap(),
@@ -796,13 +856,9 @@ fn kept_airfield_match(heal: Option<i64>, idle: Option<Ticks>) -> (Match, Shop, 
     let shop = Shop::place(&mut game);
     airfield(&mut game, shop, idle);
     let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
-    let mut airfield = game
-        .resource::<ById<UnitType, AirfieldData>>()
-        .get(shop.barracks)
-        .unwrap()
-        .clone();
+    let mut airfield = airfield_data();
     airfield.heal = heal.map(|heal| Num::int(heal * hz));
-    Shop::regive(&mut game, shop.barracks, airfield);
+    Shop::regive(&mut game, shop.barracks, airfield_of(&airfield));
     let mut sortie = *game
         .resource::<ById<UnitType, SortieSpec>>()
         .get(shop.grunt)
@@ -932,6 +988,51 @@ fn a_stranded_jet_circles_where_it_stands_and_loses_its_life_until_an_airfield_t
         game.step();
     }
     assert_eq!(Stats::health(&game, jet), 48);
+}
+
+#[test]
+fn a_jet_of_no_step_waits_at_its_runways_start_and_a_steep_landing_sinks_at_the_most() {
+    // The first jet of `jets_take_off_down_their_runway_one_at_a_time` waits at its runway's
+    // start from tick 15 to roll in tick 17. Slowed to no step in tick 16, it has none to roll
+    // by, and a dash of none would never leave the runway: it waits on, and rolls in the tick
+    // after it has its meter a tick again.
+    let (mut game, shop) = airfield_match();
+    let jet = parked_jet(&mut game, shop);
+    *game.part_mut::<Destination>(jet) = Destination::to(Some(Vec3::from((80, 0, 0))));
+    for _ in 1..=15 {
+        game.step();
+    }
+    assert!(matches!(game.part::<Sortie>(jet), Sortie::Pause { .. }));
+    let own = mem::replace(
+        &mut *game.part_mut::<MoveStep>(jet),
+        MoveStep::new(Num::ZERO).unwrap(),
+    );
+    for _ in 16..=20 {
+        game.step();
+        assert!(matches!(game.part::<Sortie>(jet), Sortie::Pause { .. }));
+        assert!(game.try_part::<ForcedMove>(jet).is_none());
+    }
+    *game.part_mut::<MoveStep>(jet) = own;
+    game.step();
+    let meter = ForcedStep::new(Num::ONE).unwrap();
+    assert_eq!(game.part::<Sortie>(jet), &Sortie::Roll { step: meter });
+    // A jet at its approach 2²⁰ m up and a bit short of its runway's end, at (24, 0, 0), lands at
+    // its least speed of a meter a tick: 2²⁰ m of height over a way of 2⁻²⁴ m is 2⁴⁴ m a tick,
+    // past a number, so it sinks at the most a climb may be, the world's bound.
+    let (mut game, shop) = airfield_match();
+    let jet = parked_jet(&mut game, shop);
+    let short = Vec3::new(Num::int(24) - Num::EPSILON, Vec3::BOUND, Num::ZERO);
+    *game.part_mut::<Position>(jet) = Position::from(short);
+    *game.part_mut::<Sortie>(jet) = Sortie::Approach;
+    game.step();
+    assert_eq!(game.part::<Sortie>(jet), &Sortie::Descent);
+    assert_eq!(
+        game.part::<FlightGoal>(jet),
+        &FlightGoal::Toward {
+            height: Num::ZERO,
+            climb: Vec3::BOUND,
+        }
+    );
 }
 
 /// The jet `shop`'s barracks at x = 10 of `game` makes at its first place, after tick 0.

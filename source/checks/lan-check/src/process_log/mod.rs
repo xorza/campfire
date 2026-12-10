@@ -85,10 +85,10 @@ impl ProcessLog {
         };
         let mut kept: Vec<OrdersSent> = Vec::new();
         for (index, line) in self.lines.iter().enumerate() {
-            if let Some(sent) = line.read::<OrdersSent>() {
-                kept.push(sent.map_err(failed(index))?);
-            } else if let Some(discarded) = line.read::<InputsDiscarded>() {
-                let mut count = discarded.map_err(failed(index))?.count;
+            if let Some(sent) = line.read::<OrdersSent>().map_err(failed(index))? {
+                kept.push(sent);
+            } else if let Some(discarded) = line.read::<InputsDiscarded>().map_err(failed(index))? {
+                let mut count = discarded.count;
                 while let Some(last) = kept.last_mut()
                     && count > 0
                 {
@@ -124,13 +124,12 @@ impl ProcessLog {
         (from..)
             .zip(&self.lines[from..])
             .filter_map(|(index, line)| {
-                line.read::<E>().map(|event| {
-                    event.map_err(|error| CheckError::Event {
-                        process: self.process,
-                        line: index + 1,
-                        error,
-                    })
-                })
+                let read = line.read::<E>().map_err(|error| CheckError::Event {
+                    process: self.process,
+                    line: index + 1,
+                    error,
+                });
+                read.transpose()
             })
     }
 }

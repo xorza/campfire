@@ -87,7 +87,7 @@ impl<P> DueIndex<P> {
     /// Visits the unit `id`, of `entity`, at `at`, or at the tick it is due at when that comes
     /// first.
     pub fn push(&mut self, at: Tick, id: StableId, entity: Entity) {
-        debug_assert_ne!(
+        assert_ne!(
             entity,
             Entity::PLACEHOLDER,
             "a unit's entity, as the index keeps a place for each entity index below the largest"

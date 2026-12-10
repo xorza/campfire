@@ -1,10 +1,12 @@
 use campfire_math::Vec3;
 use campfire_measure::{Kind, RunCost, Scale};
 use campfire_net_prediction::RollbackMode;
+use campfire_net_stepper::AppId;
 use criterion::Criterion;
 
+use crate::in_process_match::InProcessMatch;
+use crate::in_process_match::bench::StepCost;
 use crate::in_process_match::bench::{MATCH_TICKS, WALK_FRAMES};
-use crate::in_process_match::{End, InProcessMatch, StepCost};
 
 /// A predicting client's frame, one tick, and only the client's, each case its worst over a run,
 /// the first among them, or its mean, as `RunCost::cases` times it: in the lane mode while its
@@ -27,7 +29,7 @@ pub(crate) fn client_frame(c: &mut Criterion) {
         let mut frame: u64 = 0;
         RunCost::cases(&mut group, scene, WALK_FRAMES, || {
             let local = local.get_or_insert_with(|| InProcessMatch::walking(mode));
-            local.walk_run(&mut frame, &[Vec3::ZERO], |cost| cost.of(End::Client(0)))
+            local.walk_run(&mut frame, &[Vec3::ZERO], |cost| cost.of(AppId::Client(0)))
         });
     }
     let mut local = None;
@@ -44,7 +46,7 @@ pub(crate) fn client_frame(c: &mut Criterion) {
                 local.avatar_places(&mut around);
                 local
             });
-            local.walk_run(&mut frame, &around, |cost| cost.of(End::Client(client)))
+            local.walk_run(&mut frame, &around, |cost| cost.of(AppId::Client(client)))
         });
     }
     RunCost::cases(&mut group, "1v1", MATCH_TICKS, || {

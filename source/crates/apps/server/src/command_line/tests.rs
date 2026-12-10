@@ -40,10 +40,7 @@ fn the_command_line_reads_its_flags_in_any_order_or_its_flaw() {
     ])
     .unwrap();
     assert_eq!(args.data, PathBuf::from("d"));
-    assert_eq!(
-        (args.times.grace, args.times.restore_window),
-        (Duration::from_secs(5), Duration::from_secs(9))
-    );
+    assert_eq!(args.times, SessionTimes::new(5, 9));
     // The bots of the mode first, then the order scripts.
     let attacker = BotArg::Mode(DeclaredName::new("attacker").unwrap());
     let orders = BotArg::Orders(OrderFile::from(PathBuf::from("bot.toml")));

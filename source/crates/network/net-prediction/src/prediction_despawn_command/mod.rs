@@ -8,7 +8,7 @@ use tracing::debug;
 
 use crate::locally_predicted::LocallyPredicted;
 use crate::prediction_despawned::PredictionDespawned;
-use crate::prediction_gate;
+use crate::prediction_setup;
 use crate::prediction_setup::PredictionSetup;
 
 /// Despawns a predicted entity as a rollback can undo: the entity is disabled with
@@ -33,7 +33,7 @@ impl Command for PredictionDespawnCommand {
         let predicting = world
             .get_resource::<NetworkingState>()
             .is_some_and(|networking| {
-                prediction_gate::predicts(world.contains_resource::<PredictionSetup>(), networking)
+                prediction_setup::predicts(world.contains_resource::<PredictionSetup>(), networking)
             });
         let timeline = world.get_resource::<LocalTimeline>();
         let ticks = timeline.map(|timeline| (timeline.simulated_tick(), timeline.tick()));

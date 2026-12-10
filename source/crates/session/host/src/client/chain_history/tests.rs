@@ -17,7 +17,7 @@ fn a_history_gives_each_head_it_holds_and_cuts_to_one() {
         heads.push(chain.head());
     }
     assert_eq!(
-        [1, 2, 3, 4, 5, 6].map(|next_seq| history.head_at(next_seq)),
+        [1, 2, 3, 4, 5, 6].map(|next_seq| history.head_at(InputSeq::new(next_seq))),
         [
             None,
             Some(heads[0]),
@@ -28,17 +28,17 @@ fn a_history_gives_each_head_it_holds_and_cuts_to_one() {
         ]
     );
     // The log holds 3 of the 5: the two after it go.
-    assert_eq!(history.cut(3), 2);
-    assert_eq!(history.head_at(3), Some(heads[1]));
-    assert_eq!(history.head_at(4), None);
-    assert_eq!(history.cut(2), 1);
-    assert_eq!(history.cut(2), 0);
+    assert_eq!(history.cut(InputSeq::new(3)), 2);
+    assert_eq!(history.head_at(InputSeq::new(3)), Some(heads[1]));
+    assert_eq!(history.head_at(InputSeq::new(4)), None);
+    assert_eq!(history.cut(InputSeq::new(2)), 1);
+    assert_eq!(history.cut(InputSeq::new(2)), 0);
     // Two inputs again, then a receipt for the first, seq 2: the history holds from 3 on.
     history.push(heads[1]);
     history.push(heads[2]);
-    history.forget_before(3);
-    assert_eq!(history.head_at(2), None);
-    assert_eq!(history.head_at(3), Some(heads[1]));
-    assert_eq!(history.head_at(4), Some(heads[2]));
-    assert_eq!(history.head_at(5), None);
+    history.forget_before(InputSeq::new(3));
+    assert_eq!(history.head_at(InputSeq::new(2)), None);
+    assert_eq!(history.head_at(InputSeq::new(3)), Some(heads[1]));
+    assert_eq!(history.head_at(InputSeq::new(4)), Some(heads[2]));
+    assert_eq!(history.head_at(InputSeq::new(5)), None);
 }

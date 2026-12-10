@@ -5,8 +5,8 @@ use gltf_json::buffer::{Stride, Target, View};
 use gltf_json::texture::{Sampler, WrappingMode};
 use gltf_json::validation::{Checked, USize64, Validate};
 use gltf_json::{
-    Accessor, Animation, Asset, Buffer, Extras, Image, Index, Material, Node, Path, Root, Scene,
-    Texture,
+    Accessor, Animation, Asset, Buffer, Extras, Image, Index, Material, Mesh, Node, Path, Root,
+    Scene, Skin, Texture,
 };
 
 /// A glTF document of `gltf-json`'s schema and its one buffer, which `encode` writes as a GLB
@@ -14,7 +14,8 @@ use gltf_json::{
 /// zeros, each to 4 bytes.
 #[derive(Debug)]
 pub(crate) struct GlbBuilder {
-    pub(crate) document: Root,
+    /// The document, which only its own pushes write, so each buffer view has its run.
+    document: Root,
     /// The buffer, a run of bytes for each kind of data it holds: the run of the document's
     /// buffer view of the same place, in the order each kind first came (model-meshes.md, One
     /// buffer view for each kind of data in a file).
@@ -363,6 +364,26 @@ impl GlbBuilder {
         self.document.push(material)
     }
 
+    /// `node`'s index.
+    pub(crate) fn node(&mut self, node: Node) -> Index<Node> {
+        self.document.push(node)
+    }
+
+    /// `mesh`'s index.
+    pub(crate) fn mesh(&mut self, mesh: Mesh) -> Index<Mesh> {
+        self.document.push(mesh)
+    }
+
+    /// `skin`'s index.
+    pub(crate) fn skin(&mut self, skin: Skin) -> Index<Skin> {
+        self.document.push(skin)
+    }
+
+    /// The document as it stands, its buffer views of no offset or length until `encode`.
+    pub(crate) const fn document(&self) -> &Root {
+        &self.document
+    }
+
     /// `animation`'s index, with each extension it uses in `extensionsUsed`, in name order.
     pub(crate) fn animation(&mut self, animation: Animation) -> Index<Animation> {
         if let Some(extensions) = &animation.extensions {
@@ -391,7 +412,7 @@ impl GlbBuilder {
                 .map(|run| run.bytes.len().next_multiple_of(4))
                 .sum(),
         );
-        debug_assert_eq!(
+        assert_eq!(
             self.runs.len(),
             self.document.buffer_views.len(),
             "a run for each view"

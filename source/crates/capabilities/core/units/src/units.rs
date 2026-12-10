@@ -11,53 +11,54 @@ use campfire_script::{Listing, ScriptCall, ScriptList, StatePlace, StateSchema, 
 use campfire_sim::{Breach, Capability, Position, SimEdgeSystems, SimSystems};
 use campfire_values::{Relations, Tag, Team, UnitTags, UnitType};
 
-use crate::accel_step::AccelStep;
-use crate::arrived_short::ArrivedShort;
-use crate::avatar::Avatar;
-use crate::body::Body;
-use crate::body_form::BodyForm;
-use crate::collision_data::{CollisionData, VariationsData};
-use crate::dead::Dead;
-use crate::declared_tags::DeclaredTags;
-use crate::destination::Destination;
-use crate::facing::Facing;
-use crate::firing_rider::FiringRider;
-use crate::forced_move::ForcedMove;
-use crate::ground_data::GroundData;
-use crate::leaving::Leaving;
-use crate::lifespan::Lifespan;
-use crate::map_book::{BoundsData, MapBook, MetricData};
-use crate::move_step::MoveStep;
-use crate::new_unit_states::NewUnitStates;
-use crate::owner::Owner;
-use crate::script_book::ScriptBook;
-use crate::seeing_rider::SeeingRider;
-use crate::spawn_callbacks::SpawnCallbacks;
-use crate::spawn_point::SpawnPoint;
-use crate::status_tags::StatusTags;
-use crate::tag_book::TagBook;
-use crate::tag_data::ModeTagsData;
-use crate::turn_step::TurnStep;
-use crate::type_origin_book::TypeOriginBook;
-use crate::unit_entity::UnitEntity;
-use crate::unit_entity::body_unit::BodyUnit;
-use crate::unit_entity::delivery_entity::DeliveryEntity;
-use crate::unit_grid::{GridUnits, UnitGrid};
-use crate::unit_state::{
+use crate::bodies::accel_step::AccelStep;
+use crate::bodies::body::Body;
+use crate::bodies::body_form::BodyForm;
+use crate::bodies::collision_data::{CollisionData, VariationsData};
+use crate::bodies::facing::Facing;
+use crate::bodies::move_step::MoveStep;
+use crate::bodies::turn_step::TurnStep;
+use crate::contracts::arrived_short::ArrivedShort;
+use crate::contracts::destination::Destination;
+use crate::contracts::forced_move::ForcedMove;
+use crate::contracts::leave_callbacks::LeaveCallbacks;
+use crate::contracts::leaving::Leaving;
+use crate::contracts::lifespan::Lifespan;
+use crate::index::unit_grid::{GridUnits, UnitGrid};
+use crate::index::unit_tracker::UnitTracker;
+use crate::kind::avatar::Avatar;
+use crate::kind::dead::Dead;
+use crate::kind::firing_rider::FiringRider;
+use crate::kind::owner::Owner;
+use crate::kind::seeing_rider::SeeingRider;
+use crate::kind::unit_entity::UnitEntity;
+use crate::kind::unit_entity::body_unit::BodyUnit;
+use crate::kind::unit_entity::delivery_entity::DeliveryEntity;
+use crate::map::ground_data::GroundData;
+use crate::map::map_book::{BoundsData, MapBook, MetricData};
+use crate::script::script_book::ScriptBook;
+use crate::script::units_api::UnitsApi;
+use crate::script::units_call::UnitsCall;
+use crate::script::units_column::{StateRowReads, UnitsColumn};
+use crate::spawning::new_unit_states::NewUnitStates;
+use crate::spawning::spawn_callbacks::SpawnCallbacks;
+use crate::spawning::spawn_point::SpawnPoint;
+use crate::spawning::variation::Variation;
+use crate::spawning::variations::Variations;
+use crate::state::unit_state::{
     AudienceAll, AudienceCall, AudienceNone, AudienceOwner, AudienceTeam, StateAudience, UnitState,
 };
-use crate::unit_state_book::UnitStateBook;
-use crate::unit_steps::UnitSteps;
+use crate::state::unit_state_book::UnitStateBook;
+use crate::types::declared_tags::DeclaredTags;
+use crate::types::status_tags::StatusTags;
+use crate::types::tag_book::TagBook;
+use crate::types::tag_data::ModeTagsData;
+use crate::types::type_origin_book::TypeOriginBook;
+use crate::types::unit_steps::UnitSteps;
+use crate::types::unit_type_book::UnitTypeBook;
+use crate::types::unit_type_core::{TypeParamsData, TypeStateData, TypeTagsData};
+use crate::types::unit_types::UnitTypes;
 use crate::unit_ticks::UnitTicks;
-use crate::unit_tracker::UnitTracker;
-use crate::unit_type_book::UnitTypeBook;
-use crate::unit_type_core::{TypeParamsData, TypeStateData, TypeTagsData};
-use crate::unit_types::UnitTypes;
-use crate::units_api::UnitsApi;
-use crate::units_call::UnitsCall;
-use crate::units_column::{StateRowReads, UnitsColumn};
-use crate::variation::Variation;
-use crate::variations::Variations;
 
 /// The core's steps, the first and the last of each tick, which every module's start and end of
 /// the tick sit at.
@@ -66,8 +67,11 @@ pub enum UnitsSystems {
     /// The tick begins, before any input: the steps that start each tick, the scripts' among
     /// them.
     Begin,
-    /// The tick ends: the units whose lifespan ended despawn.
+    /// The tick ends: its last reads of the units it held, as the sight of each.
     End,
+    /// The tick's units leave, after its end read them: those whose lifespan ended, and what a
+    /// module above removes at its own step after this one.
+    Leave,
     /// The tick closes: the steps that end each tick, the scripts' among them, and the drop of
     /// the script states of units that never spawned.
     Close,
@@ -80,6 +84,7 @@ impl ModuleSystems for UnitsSystems {
         match self {
             Self::Begin => SetPlace::stage(SimSystems::Inputs),
             Self::End => SetPlace::stage(SimSystems::Vision),
+            Self::Leave => SetPlace::stage(SimSystems::Vision).after(Self::End),
             Self::Close => SetPlace::gap(SimEdgeSystems::After(SimSystems::Vision)),
         }
     }
@@ -99,6 +104,7 @@ impl Module for Units {
 
     fn declare<D: Declarations>(d: &mut D) {
         d.calls::<SpawnCallbacks>();
+        d.calls::<LeaveCallbacks>();
         d.engine_tags(&[Avatar::TAG, Dead::TAG]);
         d.section::<TypeTagsData>();
         d.section::<TypeParamsData>();
@@ -210,10 +216,10 @@ impl Module for Units {
         d.part::<BodyUnit, Leaving>(|at| at.of_type::<MoveStep>().map(|_| Leaving::default()));
     }
 
-    /// Adds the core to a match: as the tick ends, the units whose lifespan ended despawn, and its
-    /// writes to units that never spawned drop.
+    /// Adds the core to a match: after the tick's end, the units whose lifespan ended leave, and
+    /// as it closes its writes to units that never spawned drop.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
-        cx.scripted(UnitsSystems::End, UnitTicks::end_lifespans);
+        cx.server(UnitsSystems::Leave, UnitTicks::end_lifespans);
         cx.scripted(UnitsSystems::Close, UnitTicks::drop_unspawned_states);
     }
 }
@@ -332,14 +338,14 @@ pub(crate) mod internals {
     use campfire_sim::StableId;
     use campfire_values::{Block, PackageIndex, Relation, Scalar, Team, TypeScope, UnitType};
 
-    use crate::script_book::ScriptBook;
+    use crate::script::script_book::ScriptBook;
     use crate::scripts::Scripts;
-    use crate::tag_book::TagBook;
-    use crate::tag_data::TagData;
-    use crate::type_origin_book::TypeOrigin;
-    use crate::unit_type_book::UnitTypeBook;
-    use crate::unit_type_core::UnitTypeCore;
-    use crate::unit_types::UnitTypes;
+    use crate::types::tag_book::TagBook;
+    use crate::types::tag_data::TagData;
+    use crate::types::type_origin_book::TypeOrigin;
+    use crate::types::unit_type_book::UnitTypeBook;
+    use crate::types::unit_type_core::UnitTypeCore;
+    use crate::types::unit_types::UnitTypes;
     use crate::units::Units;
     use crate::units_world::UnitsWorld;
 

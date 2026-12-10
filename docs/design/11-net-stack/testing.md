@@ -8,6 +8,25 @@ How the stack is tested over an emulated network; the clocks are in [Time](time.
   `below`, `chance` and `fraction` keep the sim's `Rng`'s exact rules. Practice: FoundationDB's
   simulation and TigerBeetle's VOPR, which replay a run from its seed. Refused: a biased `below`
   and a float draw of the stack's own, a second meaning of a seeded draw.
+- **A stream's seed is drawn from its parent's, and a seed is spent once.** `StreamSeed::split`
+  gives a child the next word of a SplitMix64 at the parent, so children are points the output
+  function scatters over the one cycle of 2^64 states: two streams of L draws overlap with a
+  chance near 2L / 2^64. A `StreamSeed` has no copy and no arithmetic, a link's seed is given
+  where the link is made, and a setup that is copied, as a conditioner's, keeps a `u64`.
+  Refused: `seed + i` and `seed ^ k` on a generator whose state is its seed, where a link's two
+  directions were one draw apart on one sequence; a second gamma for each child, as Java's
+  `SplittableRandom` keeps, which `SplitMix64`, pinned to the reference words, has no place for.
+  Source: the Rand book, which recommends a seed made from "a smaller key plus a stream counter"
+  only "with cryptographic PRNGs"
+  ([Parallel RNGs](https://rust-random.github.io/book/guide-parallel.html)); Java's
+  `SplittableRandom::split`, which "constructs and returns a new SplittableRandom instance that
+  shares no mutable state with the current instance"
+  ([javadoc](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/SplittableRandom.html)).
+- **A swarm link's MTU is its own from the run's start.** The emulated wires give the packet
+  session the link's MTU, so a small one changes how every packet is packed, the handshake's too.
+  A sealed link's is never under 1,200 bytes, to which its handshake pads its first packets
+  ([RFC 9000 §14.1](https://www.rfc-editor.org/rfc/rfc9000#section-14.1), *unverified*), and a
+  plain link's goes down to 576, IPv4's smallest reassembly size (RFC 791).
 - **The stepper runs Campfire's strict schedules.** Each stepper app makes `Update` and
   `FixedUpdate` strict through `schedule`, so an ambiguity among a layer's systems fails the
   layer's own test, as it fails a server's build (02-engine-core.md, The server's frame declares
@@ -51,6 +70,18 @@ How the stack is tested over an emulated network; the clocks are in [Time](time.
   deliver a message twice.
 - **Invariants, not traces.** A scenario runs a workload under seeded faults, heals the network,
   and checks what each layer promises, so a change of timing that keeps every promise passes.
+- **A scenario's workload goes on past the heal.** Each channel must deliver a message sent
+  after the network healed, so a channel the faults shut for good fails where one that only lost
+  passes. Refused: stopping the workload at the heal, which an unreliable channel passes with
+  nothing delivered.
+- **A refused rollback is no failure until a run settles.** A latency near the rollback window's
+  length, or a stall, puts a client's tick further ahead of what the server confirms than the
+  window, and the client then refuses each rollback with a warning
+  ([Replication](replication.md), A rollback is made inside its window); a scenario takes those
+  warnings, and holds the last second of its drain to none, which a client that never came back
+  inside its window breaks. Refused: faults kept short of the window, which leaves the refusal
+  and the way back untested; a run held to no refusal only when its faults hold a stall, as a
+  one-way latency of 67 ms with jitter refuses some too.
 - **Swarm runs leave features out.** Each seed turns each fault on with probability one half,
   which finds more failures than one run with every fault on (Groce et al., ISSTA 2012). The
   default run fits the suite's time budget; `CAMPFIRE_SWARM_SEEDS` runs more, and
@@ -59,8 +90,8 @@ How the stack is tested over an emulated network; the clocks are in [Time](time.
   the UDP protocol, as linking a client takes a packet session's endpoint, plain or sealed, and no
   production crate below the facade has both connection and one. It holds only what is layer-free:
   apps, time, `EmulatedNetwork`, `AppSchedule`, the client kinds, the steps, and the connection
-  layer's stack and its tests. A stack value supplies each side's plugins, the per-link components
-  and the condition that ends `init`. Each layer's `internals` depends on it, so each edge that only
+  layer and its tests. A stack value supplies each side's plugins, with the parts its links
+  require, and the condition that ends `init`. Each layer's `internals` depends on it, so each edge that only
   tests need points to it, and each other edge is one the layer's code uses. A change to connection
   runs the stepper's tests too. Refused: the stepper in `net-connection::internals`, whose edges to
   the packet session and the UDP protocol no code of connection uses; a harness crate at the top
@@ -71,8 +102,15 @@ How the stack is tested over an emulated network; the clocks are in [Time](time.
 - **One replicon app for registry tests.** `net-replication::internals` gives the bare replicon app
   and the diff fixtures, generic over the component, which the layers above take. Refused: a shared
   manual clock or base app, as each hand-made app runs one system with the plugins its test needs.
-- **Each layer's `internals` gives its stack on the one below,** with its test protocol;
-  `net-stack`'s `internals` gives the full stack.
+- **A test stack is a flat list of layers.** Each layer's `internals` gives its layer, only what
+  is its own, with its test protocol, and its stack, a tuple of the layers below and it, called in
+  the tuple's order, as Bevy implements `Plugins` for tuples
+  (`bevy_app-0.20.1/src/plugin.rs:126-175`); a link's parts are required components of its side,
+  and `net-stack`'s `internals` gives the full stack from the plugin groups' own lists, at
+  production's pace. Refused: each stack delegating to the one below, whose diamond needs the
+  guards api.md refuses for production, and whose copies of the stack parted from it; the sync
+  layer's pace of a sample and a heartbeat each frame in the full stack, ten times production's,
+  under which no link is idle and no fault that needs 100 ms between samples occurs.
 - **A protocol's test runs on the plain host of `net-packets::internals`,** which drives an endpoint
   with a number for each packet session where the ECS has an entity, so a test of the packet session
   or the UDP protocol needs no engine; what the ECS adds, as a link's `LinkBinding`, is tested in

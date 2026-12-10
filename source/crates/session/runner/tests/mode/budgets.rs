@@ -20,11 +20,12 @@ fn on_input(ctx, player, name, value) {
     }
 }
 "#;
-    let limits = ScriptLimits {
+    let limits = ScriptLimits::new(ScriptLimitsData {
         per_call: NonZeroU64::new(1000).unwrap(),
         player: 1000,
-        ..ScriptLimits::ROOMY
-    };
+        ..ScriptLimits::ROOMY.into()
+    })
+    .unwrap();
     let mut game = mode_match(spin, limits);
     let inputs = |game: &Match| Mode::field(game, "inputs");
     Mode::tick_inputs(
@@ -59,11 +60,12 @@ fn on_timer(ctx, name, data) {
     loop {}
 }
 "#;
-    let limits = ScriptLimits {
+    let limits = ScriptLimits::new(ScriptLimitsData {
         per_call: NonZeroU64::new(1000).unwrap(),
         mode: 1500,
-        ..ScriptLimits::ROOMY
-    };
+        ..ScriptLimits::ROOMY.into()
+    })
+    .unwrap();
     let mut game = mode_match(spin, limits);
     let due = |game: &Match| {
         let timers = game.resource::<Timers>();
@@ -112,11 +114,12 @@ fn on_level_up(ctx, unit, track, level) {
     ctx.state.kind += `${track} ${level};`;
 }
 "#;
-    let limits = ScriptLimits {
+    let limits = ScriptLimits::new(ScriptLimitsData {
         per_call: NonZeroU64::new(500).unwrap(),
         mode: 500,
-        ..ScriptLimits::ROOMY
-    };
+        ..ScriptLimits::ROOMY.into()
+    })
+    .unwrap();
     // The grunts despawn when they die.
     let mut set = mode_packages(script);
     let kept = "move_speed = { base = 10 } }\ncombat = { on_death = \"stay\" }\nstate";
@@ -202,11 +205,12 @@ fn on_player_leave(ctx, player) {
     for i in 0..50 { spun += i; }
 }
 ";
-    let limits = ScriptLimits {
+    let limits = ScriptLimits::new(ScriptLimitsData {
         per_call: NonZeroU64::new(500).unwrap(),
         mode: 500,
-        ..ScriptLimits::ROOMY
-    };
+        ..ScriptLimits::ROOMY.into()
+    })
+    .unwrap();
     let mut game = mode_match(script, limits);
     // Player 2 leaves, and players 1 and 2 join, in one tick: the first two calls run, in that
     // order, and player 2's join waits.
@@ -254,7 +258,7 @@ fn on_input(ctx, player, name, value) {
     let mut spent = |name: &str| {
         Mode::tick_inputs(&mut game, &[(0, input(name, ""))]);
         let mut budgets = game.resource_mut::<ScriptBudgets>();
-        ScriptLimits::ROOMY.player - budgets.get_mut(BudgetOf::Player(PlayerSlot::new(0))).left()
+        ScriptLimits::ROOMY.player() - budgets.get_mut(BudgetOf::Player(PlayerSlot::new(0))).left()
     };
     let (once, twice) = (spent("phase"), spent("rich"));
     assert_eq!(twice - once, 8);
@@ -281,7 +285,7 @@ fn on_input(ctx, player, name, value) {
         Mode::tick_inputs(game, &[(0, input(name, ""))]);
         assert_eq!(Mode::failures(game), [], "{name}");
         let mut budgets = game.resource_mut::<ScriptBudgets>();
-        ScriptLimits::ROOMY.player - budgets.get_mut(BudgetOf::Player(PlayerSlot::new(0))).left()
+        ScriptLimits::ROOMY.player() - budgets.get_mut(BudgetOf::Player(PlayerSlot::new(0))).left()
     };
     let few = spent(&mut game, "phase");
     spent(&mut game, "rich");

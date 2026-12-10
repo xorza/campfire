@@ -25,9 +25,6 @@ pub enum JoinError {
     /// The log refused what the join would change.
     #[error(transparent)]
     Refused(ServerInputRefusal),
-    /// A newer login of the player took the link's player slot.
-    #[error("a newer login of the player took the player slot")]
-    Superseded,
     /// Every spectator's place the session admits is taken.
     #[error("every spectator's place is taken")]
     NoSpectatorPlace,

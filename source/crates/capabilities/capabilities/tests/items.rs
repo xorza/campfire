@@ -7,23 +7,25 @@ use bevy_ecs::system::{Query, RunSystemOnce};
 use bevy_ecs::world::World;
 use campfire_abilities::CastData;
 use campfire_actions::{
-    ActionData, ActionKeys, ActionSlots, ActionTarget, Actions, EffectData, EffectTo, SlotKind,
-    SlotTimes, Targeting, UseGroup,
+    ActionData, ActionKeys, ActionPassiveData, ActionSlots, ActionTarget, Actions, EffectData,
+    EffectTo, SlotKind, SlotTimes, Targeting, UseGroup,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Directive, Match, Order};
 use campfire_combat::{HealEffectData, OnDeath};
-use campfire_common::{PlayerSlot, Tick};
+use campfire_common::{DeclaredName, PlayerSlot, Tick};
 use campfire_declarations::MatchFacts;
 use campfire_declarations::internals::BookLoad;
 use campfire_items::*;
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_names::Filter;
 use campfire_orders::OrdersDirective;
 use campfire_players::{OutOfPlay, Players, PlayersWorld, ResourceAmount};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, Position, SimComponent, SimWorld, StableId};
-use campfire_stats::{Hold, ModifierData, Modifiers, StatChange, StatOp, StatRule, Stats};
+use campfire_stats::{
+    Hold, ModifierClocks, ModifierData, Modifiers, StatChange, StatOp, StatRule, Stats,
+};
 use campfire_units::internals::Spawn;
 use campfire_units::{Dead, Life, Owner, SeenBy, UnitTypeCore, Units};
 use campfire_values::Names;
@@ -42,8 +44,8 @@ const CHARM: u32 = 2;
 
 /// A carrier of three inventory slots, of slot kind 0, with 200 of its 500 life lost, its player
 /// 1000 gold, and a shop round it that sells: a potion, two to a slot, of one use, that heals 50; a
-/// flash of no effect and a cooldown of 1000 ms; and a charm whose carrier holds Might, 10 attack
-/// damage.
+/// flash of no effect and a cooldown of 1000 ms, whose carrier holds Focus, of an interval of
+/// 2000 ms, while it is off cooldown; and a charm whose carrier holds Might, 10 attack damage.
 #[derive(Debug, Clone, Copy)]
 struct Carrier {
     id: StableId,
@@ -51,6 +53,7 @@ struct Carrier {
     drink: ActionId,
     flash: ActionId,
     might: ModifierId,
+    focus: ModifierId,
 }
 
 impl Carrier {
@@ -77,6 +80,12 @@ impl Carrier {
             op: StatOp::Add,
             value: Number::Value(Scalar::Int(10)),
         };
+        let focus = ModifierData {
+            interval_ms: Some(Number::Value(Scalar::Int(2000))),
+            ..ModifierData::default()
+        };
+        Stats::load_modifier(game, PackageIndex::MODE, "focus", &focus, None);
+        let focus = Stats::modifier(game, PackageIndex::MODE, "focus").unwrap();
         let might = ModifierData {
             stats: BTreeMap::from([(attack_damage, change)]),
             ..ModifierData::default()
@@ -96,6 +105,10 @@ impl Carrier {
         let flash = ActionData {
             keys: ActionKeys {
                 cooldown_ms: Some(Ranked::One(Number::Value(Scalar::Int(1000)))),
+                passive: Some(ActionPassiveData {
+                    modifier: DeclaredName::new("focus").unwrap(),
+                    while_ready: true,
+                }),
                 ..ActionData::of(Targeting::None, CastData::default()).keys
             },
             ..ActionData::of(Targeting::None, CastData::default())
@@ -126,6 +139,7 @@ impl Carrier {
             drink,
             flash,
             might,
+            focus,
         }
     }
 
@@ -153,6 +167,20 @@ impl Carrier {
     fn actions(self, game: &World) -> Vec<Option<ActionId>> {
         let slots = game.part::<ActionSlots>(self.id);
         slots.iter().map(|slot| slot.action).collect()
+    }
+
+    /// The next tick of the interval of each instance of Focus the carrier holds, each from
+    /// itself as its flash's passive.
+    fn focus(self, game: &World) -> Vec<Tick> {
+        let modifiers = game.part::<Modifiers>(self.id);
+        let mut clocks = game.part::<ModifierClocks>(self.id).clone();
+        let held = modifiers.iter().enumerate().filter(|(_, instance)| {
+            instance.id == self.focus
+                && instance.source == Some(self.id)
+                && instance.lifetime.held_by(Hold::Passive)
+        });
+        let next = held.map(|(at, _)| clocks.clock_mut(at).interval.unwrap().next);
+        next.collect()
     }
 
     /// How many instances of Might the carrier holds, each from itself as a passive.
@@ -201,7 +229,7 @@ fn stock(game: &mut Match, [drink, flash]: [ActionId; 2], might: ModifierId) -> 
         )
         .unwrap(),
     );
-    let sells = [POTION, FLASH, CHARM].map(ItemId::nth).to_vec();
+    let sells = [POTION, FLASH, CHARM].map(ItemId::new).to_vec();
     Players::spawn(game, 1, 1);
     game.player_resources_mut(PlayerSlot::new(0))
         .unwrap()
@@ -214,7 +242,8 @@ fn stock(game: &mut Match, [drink, flash]: [ActionId; 2], might: ModifierId) -> 
 /// and gives `share` back on a sale.
 fn shop_type(game: &mut Match, sells: Vec<ItemId>, buyers: &str, share: Share) -> UnitType {
     let buyers = Filter::of_match(game, buyers);
-    let shop = Shop::new(sells, ResourceId::new(0), Num::int(5), buyers, share);
+    let reach = Distance::new(Num::int(5)).unwrap();
+    let shop = Shop::new(sells, ResourceId::new(0), reach, buyers, share);
     let shop_type = Units::load_next_type(game, &UnitTypeCore::default());
     Units::give_type(game, shop_type, shop);
     shop_type
@@ -227,7 +256,7 @@ fn spawn_shop(game: &mut Match, shop_type: UnitType) -> StableId {
 
 const fn buy(item: u32, shop: StableId) -> ItemsDirective {
     ItemsDirective::Buy {
-        item: ItemId::nth(item),
+        item: ItemId::new(item),
         shop,
     }
 }
@@ -256,18 +285,21 @@ fn an_items_action_sits_in_its_slot_and_spends_its_uses_in_the_use_group() {
         let inventory = Inventory::new(NonZeroU8::new(slots).unwrap());
         inventory.check(&game, game.unit_entity(carrier.id))
     };
-    assert!(sized(3) && !sized(2) && !sized(4));
+    assert!(sized(3));
+    assert!(!sized(2));
+    assert!(!sized(4));
     let restored = |item: u32, count: u32, uses: Option<u32>| {
         let mut inventory = Inventory::new(NonZeroU8::new(3).unwrap());
         let stack = ItemStack {
-            item: ItemId::nth(item),
+            item: ItemId::new(item),
             count: NonZeroU32::new(count).unwrap(),
             uses: uses.map(|uses| NonZeroU32::new(uses).unwrap()),
         };
         inventory.restore(0, stack);
         inventory.check(&game, game.unit_entity(carrier.id))
     };
-    assert!(restored(POTION, 2, Some(1)) && restored(FLASH, 1, None));
+    assert!(restored(POTION, 2, Some(1)));
+    assert!(restored(FLASH, 1, None));
     assert!(!restored(POTION, 3, Some(1)));
     assert!(!restored(POTION, 1, Some(2)));
     assert!(!restored(POTION, 1, None));
@@ -365,6 +397,31 @@ fn an_active_keeps_its_cooldown_across_a_swap_and_a_carried_item_holds_its_modif
         carrier.order(&mut game, &[directive]);
         assert_eq!(written(&game), before, "{directive:?}");
     }
+    // The flash's action holds Focus while it is off cooldown, and the one in slot 2 cools down
+    // until tick 30: the carrier holds none. A second flash, in slot 0, is ready: one action in
+    // two slots grants its passive once, by the slot that is ready, so the carrier holds one
+    // instance, which the next ticks leave as it is, its interval's next tick kept
+    // (04-capabilities/stats.md, Passives by one pass).
+    assert_eq!(carrier.focus(&game), []);
+    carrier.order(&mut game, &[buy(FLASH, shop)]);
+    let changed = |game: &Match| {
+        let entity = game.unit_entity(carrier.id);
+        let modifiers = game.entity(entity).get_ref::<Modifiers>().unwrap();
+        modifiers.last_changed()
+    };
+    let held = changed(&game);
+    for _ in 0..3 {
+        carrier.order::<ItemsDirective>(&mut game, &[]);
+        assert_eq!(carrier.focus(&game), [Tick::new(69)]);
+        assert_eq!(changed(&game), held);
+    }
+    // Both cooling down, it holds none; the first ready again, in tick 30, one.
+    carrier.order(&mut game, &[cast(0)]);
+    assert_eq!(carrier.focus(&game), []);
+    while game.now() <= ready {
+        carrier.order::<ItemsDirective>(&mut game, &[]);
+    }
+    assert_eq!(carrier.focus(&game), [Tick::new(90)]);
 }
 
 /// The items of `id`'s inventory, slot by slot, each by its book's index and its count.
@@ -426,8 +483,9 @@ fn trades(id: StableId, actions: &[ItemsDirective]) -> Vec<u8> {
 }
 
 /// A match of a blade of 300 gold, an edge of 1000 built from two blades, a potion of 50, three
-/// to a slot, and a charm of 125 the shop does not sell; and team 0's shop at the origin, which
-/// serves its allies within 5 m, the dead from anywhere, and gives 70% back on a sale.
+/// to a slot, and a charm of 125 and a salve of 150, of three uses and two to a slot, which the
+/// shop does not sell; and team 0's shop at the origin, which serves its allies within 5 m, the
+/// dead from anywhere, and gives 70% back on a sale.
 #[derive(Debug)]
 struct ShopMatch {
     game: Match,
@@ -436,6 +494,8 @@ struct ShopMatch {
     shopper: UnitType,
     /// A shop type that sells the potion to its living allies alone.
     living: UnitType,
+    /// A shop type that takes the second resource, wood, of which no item costs.
+    lumber: UnitType,
 }
 
 fn item_shop() -> ShopMatch {
@@ -447,13 +507,17 @@ fn item_shop() -> ShopMatch {
             resource: gold,
             amount: cost,
         }],
-        components: components.iter().map(|&at| ItemId::nth(at)).collect(),
+        components: components.iter().map(|&at| ItemId::new(at)).collect(),
         stack: NonZeroU32::new(stack).unwrap(),
         uses: None,
         modifiers: Vec::new(),
         action: None,
     };
-    let names = Names::unique(["boots", "blade", "potion", "ward"]);
+    let names = Names::unique(["boots", "blade", "potion", "ward", "salve"]);
+    let salve = ItemSpec {
+        uses: NonZeroU32::new(3),
+        ..item(150, &[], 2)
+    };
     let book = ItemBook::new(
         names,
         [
@@ -461,12 +525,13 @@ fn item_shop() -> ShopMatch {
             item(1000, &[0, 0], 1),
             item(50, &[], 3),
             item(125, &[], 1),
+            salve,
         ],
     )
     .unwrap();
-    let sells = [0, 1, 2].map(ItemId::nth).to_vec();
+    let sells = [0, 1, 2].map(ItemId::new).to_vec();
     book.load_into(&mut game);
-    Players::spawn(&mut game, 2, 1);
+    Players::spawn(&mut game, 2, 2);
     game.player_resources_mut(PlayerSlot::new(0))
         .unwrap()
         .add(gold, 2000)
@@ -476,14 +541,24 @@ fn item_shop() -> ShopMatch {
     Units::give_type(&mut game, shopper, Inventory::new(three));
     Units::give_type(&mut game, shopper, UseGroup::new(SlotKind::new(0)));
     let shop = shop_type(&mut game, sells, "allies", share("0.7"));
-    let potion = vec![ItemId::nth(2)];
+    let potion = vec![ItemId::new(2)];
     let living = shop_type(&mut game, potion, "allies:!dead", share("0.7"));
+    let wood = Shop::new(
+        Vec::new(),
+        ResourceId::new(1),
+        Distance::new(Num::int(5)).unwrap(),
+        Filter::of_match(&game, "allies"),
+        share("0.7"),
+    );
+    let lumber = Units::load_next_type(&mut game, &UnitTypeCore::default());
+    Units::give_type(&mut game, lumber, wood);
     let shop = spawn_shop(&mut game, shop);
     ShopMatch {
         game,
         shop,
         shopper,
         living,
+        lumber,
     }
 }
 
@@ -527,6 +602,7 @@ fn a_hero_buys_and_sells_at_its_shop_for_exactly_the_price_and_the_share() {
         shop,
         shopper,
         living,
+        lumber,
     } = item_shop();
     let owner = Owner::new(PlayerSlot::new(0));
     let hero = Spawn::of(shopper, (0, 0, 0)).parts(owner).place(&mut game);
@@ -536,7 +612,7 @@ fn a_hero_buys_and_sells_at_its_shop_for_exactly_the_price_and_the_share() {
     let held = |game: &Match| (player_gold(game), carried(game, hero));
     // The reader: the shop sells its three in its order; the edge costs its 1000 with no blade
     // held, a potion 50, and the charm, which it does not sell, nothing.
-    let read = |game: &mut Match, item: u32| ShopRead::of(game, shop, hero, ItemId::nth(item));
+    let read = |game: &mut Match, item: u32| ShopRead::of(game, shop, hero, ItemId::new(item));
     let sold: Vec<usize> = ShopRead::items(&mut game, shop)
         .iter()
         .map(|item| item.index())
@@ -644,7 +720,7 @@ fn a_hero_buys_and_sells_at_its_shop_for_exactly_the_price_and_the_share() {
         .team(Team::new(1))
         .parts(owner)
         .place(&mut game);
-    assert!(!ShopRead::of(&mut game, shop, other, ItemId::nth(0)).served);
+    assert!(!ShopRead::of(&mut game, shop, other, ItemId::new(0)).served);
     game.player_resources_mut(PlayerSlot::new(0))
         .unwrap()
         .add(resource, 300)
@@ -701,4 +777,40 @@ fn a_hero_buys_and_sells_at_its_shop_for_exactly_the_price_and_the_share() {
     assert_eq!(nearest(&mut game), Some(shop));
     game.insert_parts(hero, Dead);
     assert_eq!(nearest(&mut game), Some(shop));
+
+    // A shop that takes wood buys back no item that costs gold: the edge stays in its slot, and
+    // pays nothing in either resource.
+    let full = held(&game);
+    assert_eq!(full, (200, vec![Some((1, 1)), Some((2, 3)), None]));
+    let lumber = spawn_shop(&mut game, lumber);
+    let sell = |stack, shop| ItemsDirective::Sell { stack, shop };
+    step(&mut game, &[sell(0, lumber)]);
+    assert_eq!(held(&game), full);
+    let wood = |game: &Match| {
+        let resources = game.player_resources(PlayerSlot::new(0));
+        resources.unwrap().amount(ResourceId::new(1))
+    };
+    assert_eq!(wood(&game), 0);
+    // A sale counts the whole items of a stack, which one with a use spent is not: of two salves
+    // of 150, the top one with two of its three uses left, 70% of 150, 105; of one such salve
+    // alone, with two uses left or one, nothing, and it leaves; of two with every use left, 70%
+    // of 300, 210, and of one, 105.
+    let sales = [
+        (2, 2, 305),
+        (1, 2, 305),
+        (1, 1, 305),
+        (2, 3, 515),
+        (1, 3, 620),
+    ];
+    for (count, uses, gold) in sales {
+        let salves = ItemStack {
+            item: ItemId::new(4),
+            count: NonZeroU32::new(count).unwrap(),
+            uses: NonZeroU32::new(uses),
+        };
+        game.part_mut::<Inventory>(hero).restore(2, salves);
+        step(&mut game, &[sell(2, shop)]);
+        let sold = (gold, vec![Some((1, 1)), Some((2, 3)), None]);
+        assert_eq!(held(&game), sold, "{count} of {uses} uses");
+    }
 }

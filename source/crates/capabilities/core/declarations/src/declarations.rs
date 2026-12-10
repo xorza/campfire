@@ -175,3 +175,296 @@ pub trait Declarations: StateTypes + KindVisitor + OwnResources {
     /// with it.
     fn part_with<H: Component, C: Component + Default>(&mut self);
 }
+
+/// The empty bodies of the declarations a consumer does not read, each named by its method, in
+/// the impl block of the trait that holds it: a consumer writes the methods it reads and one
+/// list of the rest, so a new method still stops it until it reads or names it
+/// (02-engine-core.md, A consumer names the declarations it ignores).
+#[macro_export]
+macro_rules! ignored {
+    ($($method:ident),+ $(,)?) => {
+        $($crate::ignored_method!($method);)+
+    };
+}
+
+/// The empty body of one method of `Declarations` or of a trait above it, by its name: each
+/// signature as its trait gives it, its types by their whole paths, as a macro's are read where
+/// it is called.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! ignored_method {
+    (component) => {
+        fn component<C: ::campfire_states::Replication>(&mut self) {}
+    };
+    (sim_component) => {
+        fn sim_component<C: ::campfire_states::Replication>(&mut self) {}
+    };
+    (derived) => {
+        fn derived<C: ::bevy_ecs::component::Component>(&mut self) {}
+    };
+    (derived_sent) => {
+        fn derived_sent<
+            C: ::campfire_states::Replication
+                + ::bevy_ecs::component::Component<Mutability = ::bevy_ecs::component::Mutable>,
+        >(
+            &mut self,
+        ) {
+        }
+    };
+    (resource) => {
+        fn resource<R: ::campfire_sim::SimResource + Default>(&mut self) {}
+    };
+    (kind) => {
+        fn kind<K: $crate::EntityKind>(&mut self) {}
+    };
+    (state) => {
+        fn state<K: $crate::EntityKind, S: ::bevy_ecs::component::Component>(&mut self) {}
+    };
+    (own) => {
+        fn own<R: ::bevy_ecs::resource::Resource>(&mut self) {}
+    };
+    (module) => {
+        fn module(&mut self, _: Option<::campfire_sim::Capability>) {}
+    };
+    (require) => {
+        fn require<H: ::campfire_sim::SimComponent, C: ::campfire_sim::SimComponent>(&mut self) {}
+    };
+    (host) => {
+        fn host<C: ::campfire_sim::SimComponent, H: ::campfire_sim::HostRule>(&mut self) {}
+    };
+    (check) => {
+        fn check<C: ::campfire_sim::SimComponent>(
+            &mut self,
+            _: fn(&::bevy_ecs::world::World) -> Result<(), ::campfire_sim::Breach>,
+        ) {
+        }
+    };
+    (book) => {
+        fn book<B: $crate::Book>(&mut self, _: $crate::BuildFn<B>) {}
+    };
+    (fact) => {
+        fn fact<F: $crate::Fact>(&mut self, _: $crate::BuildFn<F>) {}
+    };
+    (names) => {
+        fn names<I: ::campfire_values::NameId + ::campfire_values::Named + 'static>(
+            &mut self,
+            _: $crate::NamesFn<I>,
+        ) where
+            ::campfire_values::Names<I>: Send + Sync,
+            I::Scope: ::campfire_values::MatchScope,
+        {
+        }
+    };
+    (extend) => {
+        fn extend<B: Send + Sync + 'static>(&mut self, _: $crate::ExtendFn<B>) {}
+    };
+    (rule) => {
+        fn rule(&mut self, _: $crate::RuleFn) {}
+    };
+    (section) => {
+        fn section<S: $crate::Section>(&mut self) {}
+    };
+    (listed) => {
+        fn listed<L: $crate::Listed>(&mut self) {}
+    };
+    (sets) => {
+        fn sets<S: $crate::ModuleSystems>(&mut self) {}
+    };
+    (scratch) => {
+        fn scratch<R: $crate::Scratch>(&mut self) {}
+    };
+    (cache) => {
+        fn cache<R: $crate::Cache>(&mut self) {}
+    };
+    (timed) => {
+        fn timed<P: ::campfire_sim::TimedProcess>(&mut self) {}
+    };
+    (report) => {
+        fn report<R: $crate::Report>(&mut self) {}
+    };
+    (mode_events) => {
+        fn mode_events<Q: ::campfire_script::ModeEvents>(
+            &mut self,
+            _: ::campfire_script::EventPhase,
+        ) {
+        }
+    };
+    (calls) => {
+        fn calls<C: $crate::Callbacks>(&mut self) {}
+    };
+    (callback) => {
+        fn callback<C: $crate::Callbacks>(&mut self, _: C::Key, _: C::Callback) {}
+    };
+    (column) => {
+        fn column<C: ::campfire_script::ViewColumn + Default, D: ::campfire_script::RowReads>(
+            &mut self,
+            _: $crate::ColumnFill<D, C>,
+        ) {
+        }
+    };
+    (call_extension) => {
+        fn call_extension<P: ::campfire_script::CallExtension + Default>(&mut self) {}
+    };
+    (call_params) => {
+        fn call_params<P: ::campfire_script::CallParams + Default>(&mut self) {}
+    };
+    (part) => {
+        fn part<
+            H: ::campfire_sim::HostRule + ::campfire_sim::SimComponent,
+            C: ::campfire_sim::SimComponent,
+        >(
+            &mut self,
+            _: fn(&$crate::KindSpawn<'_, H>) -> Option<C>,
+        ) {
+        }
+    };
+    (engine_tags) => {
+        fn engine_tags(&mut self, _: &'static [::campfire_values::EngineTag]) {}
+    };
+    (api) => {
+        fn api(&mut self, _: fn(&mut ::campfire_script::ApiBuilder<'_>)) {}
+    };
+    (hook) => {
+        fn hook<H: ::campfire_script::HookDecl>(&mut self, _: ::campfire_script::Status) {}
+    };
+    (plan_hook) => {
+        fn plan_hook<H: ::campfire_script::HookDecl>(
+            &mut self,
+            _: ::campfire_script::PlannedCapability,
+        ) {
+        }
+    };
+    (observer) => {
+        fn observer<E: ::bevy_ecs::event::EventPattern, M>(
+            &mut self,
+            _: impl ::bevy_ecs::system::IntoObserverSystem<E, M>,
+        ) {
+        }
+    };
+    (removals) => {
+        fn removals<C: ::bevy_ecs::component::Component>(&mut self) {}
+    };
+    (one_shot) => {
+        fn one_shot<R: $crate::OneShot, M>(
+            &mut self,
+            _: impl ::bevy_ecs::system::IntoSystem<R::In, R::Out, M> + 'static,
+        ) {
+        }
+    };
+    (on_insert) => {
+        fn on_insert<C: ::bevy_ecs::component::Component>(
+            &mut self,
+            _: ::bevy_ecs::lifecycle::ComponentHook,
+        ) {
+        }
+    };
+    (non_send) => {
+        fn non_send<R: 'static>(
+            &mut self,
+            _: fn(&::bevy_ecs::world::World, &$crate::Role) -> Option<R>,
+        ) {
+        }
+    };
+    (loaded) => {
+        fn loaded<R: ::bevy_ecs::resource::Resource>(&mut self) {}
+    };
+    (package_data) => {
+        fn package_data<R: ::bevy_ecs::resource::Resource + Default>(&mut self) {}
+    };
+    (stages_run_if) => {
+        fn stages_run_if<M>(&mut self, _: impl ::bevy_ecs::schedule::SystemCondition<M> + Clone) {}
+    };
+    (server_part) => {
+        fn server_part<
+            H: ::bevy_ecs::component::Component,
+            C: ::bevy_ecs::component::Component + Default,
+        >(
+            &mut self,
+        ) {
+        }
+    };
+    (part_with) => {
+        fn part_with<
+            H: ::bevy_ecs::component::Component,
+            C: ::bevy_ecs::component::Component + Default,
+        >(
+            &mut self,
+        ) {
+        }
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use campfire_sim::OwnResources;
+    use campfire_states::StateTypes;
+
+    use crate::declarations::Declarations;
+    use crate::kind_visitor::KindVisitor;
+
+    /// A consumer that reads nothing: it names every method of the four traits, so a method with
+    /// no arm of `ignored_method!`, or an arm whose signature is not its trait's, fails the build.
+    #[derive(Debug)]
+    struct ReadsNothing;
+
+    impl StateTypes for ReadsNothing {
+        ignored!(component, sim_component, derived, derived_sent, resource);
+    }
+
+    impl KindVisitor for ReadsNothing {
+        ignored!(kind, state);
+    }
+
+    impl OwnResources for ReadsNothing {
+        ignored!(own);
+    }
+
+    impl Declarations for ReadsNothing {
+        ignored!(
+            module,
+            require,
+            host,
+            check,
+            book,
+            fact,
+            names,
+            extend,
+            rule,
+            section,
+            listed,
+            sets,
+            scratch,
+            cache,
+            timed,
+            report,
+            mode_events,
+            calls,
+            callback,
+            column,
+            call_extension,
+            call_params,
+            part,
+            engine_tags,
+            api,
+            hook,
+            plan_hook,
+            observer,
+            removals,
+            one_shot,
+            on_insert,
+            non_send,
+            loaded,
+            package_data,
+            stages_run_if,
+            server_part,
+            part_with,
+        );
+    }
+
+    #[test]
+    fn a_consumer_that_reads_nothing_names_every_declaration() {
+        // The type builds, which is the check: each of the 45 methods has its arm.
+        fn reads<D: Declarations>(_: &D) {}
+        reads(&ReadsNothing);
+    }
+}

@@ -1,9 +1,11 @@
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::ResMut;
 use bevy_ecs::world::Mut;
-use campfire_combat::CombatRefusal;
+use campfire_codec::Binary;
+use campfire_combat::{CombatRefusal, RecentAttack};
 use campfire_common::Tick;
 use campfire_script::CapabilityRefusal;
+use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Position, SimEdgeSystems, SimSystems, SimUpdate};
 use campfire_values::Named;
 
@@ -56,7 +58,14 @@ fn on_input(ctx, player, name, value) {
     let (one, two, four) = (ids[1], ids[2], ids[4]);
     game.resource_scope(|world, index: Mut<'_, EntityIndex>| {
         let mut attackers = world.get_mut::<RecentAttackers>(victim).unwrap();
-        attackers.record(two, Tick::new(0), &index);
+        attackers.record(
+            RecentAttack {
+                source: two,
+                tick: Tick::new(0),
+            },
+            &index,
+            None,
+        );
     });
     DamagePass::queue(
         &mut game,
@@ -197,14 +206,14 @@ fn on_input(ctx, player, name, value) {
     let grunt = Mode::entity_by_id(&game, 1);
     let mut destination = game.get_mut::<Destination>(grunt).unwrap();
     *destination = Destination::to(Some(Vec3::from((5, 0, 0))));
-    let before = Mode::placed_units(&game);
+    let before = Mode::spawned_units(&game);
     Mode::tick_inputs(&mut game, &[(0, input("hero", "b"))]);
     let end = MatchEnd::new(Tick::new(2), MatchResult::Won(Team::new(1)));
     assert_eq!(game.match_end(), Some(end));
     Mode::tick_inputs(&mut game, &[(0, input("phase", "draw"))]);
     assert!(Mode::failures(&mut game).is_empty());
     assert_eq!(game.match_end(), Some(end));
-    assert_eq!(Mode::placed_units(&game), before);
+    assert_eq!(Mode::spawned_units(&game), before);
     assert_eq!(Mode::field(&game, "count"), StateValue::Int(2));
     assert_eq!(game.resource::<SimTick>().start(), Tick::new(4));
     assert_eq!(game.resource::<GapRuns>().0, 2);
@@ -275,4 +284,29 @@ fn a_bounty_share_is_0_or_more_and_of_a_mode_of_a_bounty() {
         start("num(1) / 2"),
         FailureKind::Api(ModeRefusal::NoBounty.refused())
     );
+}
+
+#[test]
+fn a_player_whose_units_are_on_two_teams_holds_once() {
+    // A mode whose victory counts grunts, and player slot 0 with a living grunt on each of two
+    // teams as the match starts: no spawn makes the second, whose owner does not play for its
+    // team, so it is its team's part written over one.
+    let mut tree = mode_packages(SCRIPT);
+    tree.edit(DATA, Edit::Append("[victory]\ncounts = \"grunt\"\n"));
+    let mut game = installed(&tree, ScriptLimits::ROOMY);
+    let [_, other] = [(); 2].map(|()| {
+        Spawn::named(&game, "grunt", (20, 0, 20))
+            .team(Team::new(0))
+            .owner(PlayerSlot::new(0))
+            .place(&mut game)
+    });
+    game.insert_parts(other, Team::new(1));
+    Mode::start_held(&mut game).unwrap();
+    // The list holds the slot once, so it decodes again, where a slot twice does not.
+    let holders = game.resource::<VictoryHolders>();
+    let once = vec![PlayerSlot::new(0)];
+    assert_eq!(Binary::encode(holders), Binary::encode(&once));
+    assert!(Binary::decodes_again(holders));
+    let twice = Binary::encode(&vec![PlayerSlot::new(0); 2]);
+    assert!(Binary::decode::<VictoryHolders>(&twice).is_err());
 }

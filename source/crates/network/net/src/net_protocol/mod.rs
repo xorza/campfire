@@ -67,8 +67,9 @@ pub struct NetProtocolPlugin {
     pub capabilities: CapabilitySet,
 }
 
-impl Plugin for NetProtocolPlugin {
-    fn build(&self, app: &mut App) {
+impl NetProtocolPlugin {
+    /// Registers the channels and the messages of a match, each with the direction it travels in.
+    pub(crate) fn register_messages(app: &mut App) {
         let reliable = ChannelSetup {
             mode: ChannelMode::OrderedReliable,
             ..ChannelSetup::default()
@@ -111,7 +112,12 @@ impl Plugin for NetProtocolPlugin {
             .add_direction(LinkDirection::ClientToServer);
         app.register_message::<Reply>()
             .add_direction(LinkDirection::ServerToClient);
+    }
+}
 
+impl Plugin for NetProtocolPlugin {
+    fn build(&self, app: &mut App) {
+        Self::register_messages(app);
         // A unit's identity, which no state type holds: the entity list holds it.
         app.register_component::<StableId>().replicate_once();
         Release::state_types(self.capabilities, &mut Replicated(app));

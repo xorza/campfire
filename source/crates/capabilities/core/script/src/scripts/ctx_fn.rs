@@ -171,10 +171,7 @@ fn args_of(names: &[Option<NameKind>], enums: &[Option<EngineEnum>]) -> ArgKinds
         names.len() <= MemberDecl::ARGS,
         "a form takes at most the arguments a spec records"
     );
-    let mut args = ArgKinds {
-        names: [None; MemberDecl::ARGS],
-        enums: [None; MemberDecl::ARGS],
-    };
+    let mut args = ArgKinds::NONE;
     for (at, (&name, &taken)) in names.iter().zip(enums).enumerate() {
         args.names[at] = name;
         args.enums[at] = taken;

@@ -17,7 +17,7 @@ pub enum AbilitiesRefusal {
     NoStart,
     /// A fraction below 0 or above 1.
     NotAFraction,
-    /// `ctx.charge` of an action that does not charge.
+    /// `ctx.charged` of an action that does not charge.
     NotCharged,
     /// An ability the unit does not hold.
     NotHeld,

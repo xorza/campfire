@@ -9,8 +9,8 @@ use campfire_mode::{Mode, SavesData};
 use campfire_package::ModePackages;
 use campfire_players::PlayerSlotHolder;
 use campfire_protocol::{
-    Applied, Checkpoint, CheckpointBegun, CheckpointError, Controller, Delegation, InputChain,
-    InputError, Journal, JournalShape, LogLoadError, LogReplay, PlayerInput, PlayerPacket,
+    Checkpoint, CheckpointBegun, CheckpointError, Controller, Delegation, InputChain, InputError,
+    Journal, JournalShape, LogLoadError, LogReplay, PlayerInput, PlayerPacket,
     PlayerSlotChangeKind, PlayerSlotStart, RecordSink, ResultError, SeedError, ServerInput,
     ServerInputError, ServerSeed, ServerSeeds, SessionLog, SessionResult, Signer,
     SnapshotFingerprint, Taken,
@@ -283,7 +283,7 @@ impl Session {
     pub fn record<'a, I>(
         &mut self,
         packet: PlayerPacket<'_, I>,
-        applied: &mut Vec<Applied>,
+        applied: &mut Vec<Tick>,
     ) -> Result<(), InputError>
     where
         I: IntoIterator<Item = (Tick, &'a [u8])>,
@@ -437,13 +437,15 @@ impl Session {
         }
     }
 
-    /// The server seed of the log's last segment, which a published log reveals: at the session's
-    /// end, or as a local server publishes the log so far into a player's report
-    /// (08-sessions.md, The log is the local server's, published at the report's tick).
-    pub fn last_seed(&self) -> &ServerSeed {
+    /// The server seed a publication of `shape`, the shape its journal had at the publication's
+    /// end, reveals: that of the last segment the shape holds, not of the log's, which a
+    /// checkpoint begun since moved on. At the session's end, or as a local server publishes the
+    /// log so far into a player's report (08-sessions.md, The log is the local server's,
+    /// published at the report's tick).
+    pub fn seed_for(&self, shape: &JournalShape) -> &ServerSeed {
         self.seeds
-            .seed(self.log.segment())
-            .expect("the seeds reach the log's last segment")
+            .seed(shape.last_segment())
+            .expect("the seeds reach each segment the journal holds")
     }
 
     /// The journal of the session's log, once the server keeps one.
@@ -505,7 +507,9 @@ impl Session {
     /// Publishes the log by adding the server seed of its last segment, which reveals every
     /// earlier one.
     pub fn reveal_seed(&mut self) {
-        self.log.reveal_seed(self.last_seed().clone());
+        let last = self.seeds.seed(self.log.segment());
+        let last = last.expect("the seeds reach the log's last segment");
+        self.log.reveal_seed(last.clone());
     }
 
     pub const fn log(&self) -> &SessionLog {
@@ -638,9 +642,9 @@ pub(crate) mod internals {
             Self::resume_match(source, at)
         }
 
-        /// Fills the session's log, as `SessionLog::fill` does.
-        pub fn fill_log(&mut self) {
-            self.log.fill();
+        /// Fills the session's log but for `room` bytes, as `SessionLog::fill` does.
+        pub fn fill_log(&mut self, room: u64) {
+            self.log.fill(room);
         }
     }
 }

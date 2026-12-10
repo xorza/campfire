@@ -120,6 +120,7 @@ mod tests {
         assert!(ini.get("humanarmor").is_none());
         // A type the game does not name is refused.
         let unknown = b"Armor Odd\r\n  Armor = FROST 50%\r\nEnd\r\n";
-        assert!(ArmorIni::default().read(unknown).is_err());
+        let refused = ArmorIni::default().read(unknown);
+        assert_eq!(refused, Err(IniError::NotListed { line: 2 }));
     }
 }

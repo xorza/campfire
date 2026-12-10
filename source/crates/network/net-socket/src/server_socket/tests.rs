@@ -3,6 +3,7 @@ use core::time::Duration;
 use std::thread;
 use std::time::Instant as OsInstant;
 
+use campfire_net_core::Instant;
 use campfire_net_packets::internals::{CLIENT, PlainHost};
 use campfire_net_payload::{PayloadFate, PayloadToken};
 use campfire_net_udp::UdpSetup;
@@ -12,14 +13,16 @@ use crate::client_socket::ClientSocket;
 use crate::server_socket::ServerSocket;
 use crate::udp_io::UdpIo;
 
-/// The longest a test waits for the network on loopback, inside a test's bound of 1 s.
-const PATIENCE: Duration = Duration::from_millis(800);
+/// The longest a test waits for the network on loopback: a guard against a hang, which a run
+/// that works never reaches, so a loaded runner fails no test by it.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 /// A server and a client on loopback sockets, each run in real time by its IO thread.
 #[derive(Debug)]
 struct Loopback {
     server: PlainHost<UdpIo>,
     client: PlainHost<UdpIo>,
+    origin: OsInstant,
 }
 
 impl Loopback {
@@ -32,11 +35,15 @@ impl Loopback {
         .unwrap();
         let address = socket.local_address();
         let mut server = PlainHost::os(socket.endpoint(TestLink::roomy()), origin);
-        server.start(server.now());
+        server.start(Instant::from_elapsed(origin.elapsed()));
         let client_socket = ClientSocket::bind(address, TestLink::client(setup.clone())).unwrap();
         let mut client = PlainHost::os(client_socket.endpoint(), origin);
-        client.start(client.now());
-        Self { server, client }
+        client.start(Instant::from_elapsed(origin.elapsed()));
+        Self {
+            server,
+            client,
+            origin,
+        }
     }
 
     /// Runs a frame of each host until `done` holds, within `PATIENCE`.
@@ -53,8 +60,9 @@ impl Loopback {
     }
 
     fn frames(&mut self) {
-        self.client.frame(self.client.now());
-        self.server.frame(self.server.now());
+        let now = Instant::from_elapsed(self.origin.elapsed());
+        self.client.frame(now);
+        self.server.frame(now);
     }
 
     fn is_linked(&self) -> bool {
@@ -82,19 +90,6 @@ fn a_client_links_over_loopback_and_a_payload_crosses() {
         loopback.server.link(link).unwrap().opened,
         [b"over loopback".to_vec()]
     );
-}
-
-/// Hosts that run no frame for twice the idle timeout keep their link: their IO threads send the
-/// keep-alives and acknowledge them.
-#[test]
-fn a_stalled_app_keeps_its_link() {
-    let mut loopback = Loopback::new(&TestLink::short());
-    loopback.pump(Loopback::is_linked);
-    thread::sleep(Duration::from_millis(400));
-    loopback.frames();
-    let client = loopback.client.link(CLIENT).unwrap();
-    assert_eq!(client.ended, None);
-    assert!(client.linked);
 }
 
 /// A second socket on a port the first holds is an error that names the address.

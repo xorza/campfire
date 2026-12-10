@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use campfire_protocol::{ConnectChallenge, SessionTerms};
 use serde::{Deserialize, Serialize};
 
@@ -10,8 +8,7 @@ use crate::session_times::SessionTimes;
 /// answer signs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionOffer {
-    /// Shared with the offering it comes from, so an offer sent again copies no term.
-    pub terms: Arc<SessionTerms>,
+    pub terms: SessionTerms,
     pub times: SessionTimes,
     pub challenge: ConnectChallenge,
 }

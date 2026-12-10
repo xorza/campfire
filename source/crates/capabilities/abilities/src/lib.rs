@@ -18,10 +18,12 @@ use campfire_units::Due;
 use crate::casts::CastDue;
 use crate::channels::ChannelDue;
 use crate::channels::{OnChannelTick, OnInterrupt};
+use crate::toggles::ToggledOn;
 
 mod abilities_api;
 mod abilities_effect;
 mod cast_data;
+mod cast_reads;
 mod casts;
 mod channels;
 mod error;
@@ -71,6 +73,7 @@ impl Module for Abilities {
     fn declare<D: Declarations>(d: &mut D) {
         d.scratch::<Due<CastDue>>();
         d.scratch::<Due<ChannelDue>>();
+        d.cache::<ToggledOn>();
         d.calls::<Deliverers>();
         d.calls::<CastSpends>();
         d.listed::<CastData>();

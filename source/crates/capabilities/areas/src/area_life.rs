@@ -9,7 +9,7 @@ use campfire_deliveries::{
     Delivered, DeliveredPayload, DeliveryQueue, DeliverySpawner, NewDelivery,
 };
 use campfire_geometry::Placed;
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use campfire_sim::{DueIndex, DueUnit, Keyed, Ordered, Position, SimTick, StableId};
 use campfire_units::UnitsNear;
 use campfire_values::{Hit, Team, UnitType};
@@ -89,13 +89,15 @@ impl AreaLife {
                 let spec = specs.get(unit_type).expect("an area's type has a spec");
                 reached.clear();
                 let grid = grid.expect("a trigger finds the units near");
+                let radius = Distance::new(spec.radius);
                 grid.visit_near(position.get(), spec.radius, |body| {
                     let Some(unit) = targets.living_at(body.key) else {
                         return ControlFlow::Continue(());
                     };
                     let relation = targets.relation(team, unit.team);
+                    let from = Placed::point(position.get());
                     if spec.affects.selects(relation, unit.tags)
-                        && targets.reaches(Placed::point(position.get()), spec.radius, &unit)
+                        && radius.is_some_and(|radius| targets.reaches(from, radius, &unit))
                     {
                         reached.push(unit.id);
                     }

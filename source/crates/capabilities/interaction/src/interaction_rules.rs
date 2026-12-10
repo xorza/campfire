@@ -143,10 +143,10 @@ impl Interaction {
             let rides = cx.type_of(unit_type).data.section::<RidesData>();
             let rides = rides.ok_or(EnterError::Payload)?;
             let each = enter.counts.room_of(rides.size.get());
-            room += u64::from(each) * u64::from(payload.count);
-        }
-        if room > u64::from(enter.capacity) {
-            return Err(EnterError::Payload);
+            room = room
+                .checked_add(u64::from(each) * u64::from(payload.count))
+                .filter(|&room| room <= u64::from(enter.capacity))
+                .ok_or(EnterError::Payload)?;
         }
         Ok(())
     }

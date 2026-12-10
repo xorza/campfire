@@ -380,7 +380,8 @@ impl ImportCheck<'_> {
             researches: self.kind_count(ActionKind::Research),
             modules,
             dropped: self.dropped(UpgradeDropCause::ALL, |loss| match loss {
-                ImportLoss::Upgrade(module) => Some(module.cause),
+                ImportLoss::Upgrade(object) => Some(object.cause),
+                ImportLoss::UpgradeModule { cause, .. } => Some(*cause),
                 _ => None,
             }),
         };

@@ -137,19 +137,28 @@ const fn no_ids(_: NetId) -> MessageIdTag {
     MessageIdTag::Untagged
 }
 
-/// A flush gives a packet's message list back before the next packet takes it, so one list of
-/// any size keeps its capacity: 1,000 messages' worth comes back, and a smaller list does not
-/// replace it.
+/// A flush gives a packet's message list back before the next packet takes it, so the one list
+/// keeps the capacity a packet grew it to: a list of 1,000 messages' room and one message comes
+/// back empty with its room.
 #[test]
 fn the_packet_message_list_keeps_its_capacity() {
     let mut pool = PacketBufferPool::new(DEFAULT_MTU);
-
-    pool.recycle_packet_messages(Vec::with_capacity(1_000));
+    let mut messages = pool.take_packet_messages();
+    messages.reserve_exact(1_000);
+    messages.push(PacketMessage {
+        commit: SendCommit {
+            channel_id: NetId::new(0),
+            key: SendMessageKey::of_id(MessageId(0), 0),
+        },
+        len: BenchCounter::new(1),
+    });
+    pool.recycle_packet(Packet {
+        payload: BytesMut::new(),
+        kind: PacketKind::Data,
+        messages,
+    });
     let messages = pool.take_packet_messages();
-    assert_eq!(messages.capacity(), 1_000);
-    pool.recycle_packet_messages(messages);
-    pool.recycle_packet_messages(Vec::with_capacity(10));
-    assert_eq!(pool.take_packet_messages().capacity(), 1_000);
+    assert_eq!((messages.len(), messages.capacity()), (0, 1_000));
 }
 
 /// A flush's payloads are views of a few chunks: 16 alive fill the first chunk, the next 16 take

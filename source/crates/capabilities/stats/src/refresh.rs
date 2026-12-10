@@ -125,6 +125,11 @@ impl Refresh {
         let ids = units.p1();
         let id_of = |entity| ids.get(entity).ok().map(|(&id, ..)| id);
         carriers.join_sources(&mut visits, id_of);
+        // A tick refreshes several times, mostly with no unit to visit: a live change whose
+        // source or carrier is gone is then forgotten at the next refresh that visits one.
+        if visits.is_empty() {
+            return;
+        }
         carriers.forget(
             &visits,
             |id| index.get(id).is_some(),

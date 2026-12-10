@@ -5,7 +5,6 @@ use campfire_net_core::NetTick;
 use campfire_net_sync::InputTimelineSetup;
 
 use crate::correction_policy::CorrectionPolicy;
-use crate::prediction_gate::predicts;
 use crate::rollback_setup::RollbackSetup;
 
 /// The settings of prediction and rollback, whose presence turns them on: the prediction systems
@@ -38,6 +37,12 @@ impl PredictionSetup {
     ) -> bool {
         predicts(setup.is_some(), &networking)
     }
+}
+
+/// Whether an app predicts: it has a prediction setup and is a client. What the prediction
+/// systems run on, and what a prediction despawn disables on.
+pub(crate) const fn predicts(has_setup: bool, networking: &NetworkingState) -> bool {
+    has_setup && networking.topology.is_client()
 }
 
 #[cfg(test)]

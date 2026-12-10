@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::math::Quat;
-use campfire_client_files::{EffectList, EffectSets, EffectsFile, ListedSystem, SlaveSystem};
+use campfire_client_files::{EffectList, EffectsFields, EffectsFile, ListedSystem, SlaveSystem};
 
 use super::*;
-use crate::view::effects::particle_run::reach_in::{book, name, system};
+use crate::view::effects::particle_run::internals::{book, name, system};
 
 /// Starts the system `text` of `book` at `at`.
 fn start(run: &mut ParticleRun, book: &EffectBook, text: &str, at: Vec3) -> SystemKey {
@@ -212,53 +212,104 @@ fn a_particle_s_size_grows_by_its_damped_rate_and_its_alpha_and_color_run_betwee
     );
 }
 
-#[test]
-fn past_the_cap_a_particle_removes_the_oldest_of_a_lower_rank_or_is_not_made() {
-    // A cap of 3: three particles of rank 0, then two of rank 1. The fourth passes the cap, as
-    // the game removes only past it; the fifth removes the oldest of rank 0.
-    let low = ParticleSystem {
-        burst_count: Spread::of(3.0),
-        system_lifetime: 1,
-        ..system()
-    };
-    let high = ParticleSystem {
-        rank: Some(1),
-        burst_count: Spread::of(2.0),
-        system_lifetime: 1,
-        ..system()
-    };
-    let always = ParticleSystem {
-        rank: None,
-        system_lifetime: 1,
-        ..system()
-    };
-    let book = book(3, [("low", low), ("high", high), ("always", always)]);
+/// A run of one system of `book`, and its slot, whose particles a test makes of any rank.
+fn ranked_run(book: &EffectBook) -> (ParticleRun, u32) {
     let mut run = ParticleRun::new(5);
-    start(&mut run, &book, "low", Vec3::ZERO);
-    run.step(&book, level);
-    start(&mut run, &book, "high", Vec3::ZERO);
-    run.step(&book, level);
-    let mut made: Vec<(Option<u8>, u64)> = run
-        .particles()
-        .map(|particle| (particle.rank, particle.made))
-        .collect();
-    made.sort_unstable();
-    assert_eq!(
-        made,
-        [(Some(0), 1), (Some(0), 2), (Some(1), 3), (Some(1), 4)]
-    );
-    // A particle of rank 0 finds none lower to remove, and is not made; one of no rank passes
-    // the cap.
-    start(&mut run, &book, "low", Vec3::ZERO);
-    start(&mut run, &book, "always", Vec3::ZERO);
-    run.step(&book, level);
-    assert_eq!(run.alive, 5);
-    assert_eq!(
-        run.particles()
-            .filter(|particle| particle.rank.is_none())
-            .count(),
-        1
-    );
+    let slot = start(&mut run, book, "plain", Vec3::ZERO).slot;
+    (run, slot)
+}
+
+/// The slots of the particles alive, in their order.
+fn alive(run: &ParticleRun) -> Vec<u32> {
+    let slots = (0..).zip(&run.particles);
+    slots
+        .filter(|(_, particle)| particle.alive)
+        .map(|(slot, _)| slot)
+        .collect()
+}
+
+#[test]
+fn past_the_cap_a_particle_removes_the_oldest_of_the_lowest_rank_below_it_or_is_not_made() {
+    // A cap of 6, and two particles of each of the ranks 0, 1 and 2, in the slots 0 to 5.
+    let book = book(6, [("plain", system())]);
+    let (mut run, slot) = ranked_run(&book);
+    let make = |run: &mut ParticleRun, rank: Option<u8>| {
+        let start = run.particle_start(&book, slot, 1, 1);
+        run.make_particle(&book, slot, &start, rank)
+    };
+    for rank in [0, 0, 1, 1, 2, 2] {
+        make(&mut run, Some(rank));
+    }
+    assert_eq!(alive(&run), [0, 1, 2, 3, 4, 5]);
+    // The seventh passes the cap, as the game removes only past it.
+    assert_eq!(make(&mut run, Some(2)), Some(6));
+    assert_eq!(alive(&run), [0, 1, 2, 3, 4, 5, 6]);
+    // The next of rank 2 removes the oldest of rank 0 and takes its slot, the next the second
+    // of rank 0, and the next, rank 0 holding none, the oldest of rank 1.
+    assert_eq!(make(&mut run, Some(2)), Some(0));
+    assert_eq!(make(&mut run, Some(2)), Some(1));
+    assert_eq!(make(&mut run, Some(2)), Some(2));
+    assert_eq!(alive(&run), [0, 1, 2, 3, 4, 5, 6]);
+    assert_eq!(run.particles[3].rank, Some(1));
+    // A particle of rank 1 finds none lower to remove, and is not made; nor is one of rank 0;
+    // one of no rank passes the cap.
+    assert_eq!(make(&mut run, Some(1)), None);
+    assert_eq!(make(&mut run, Some(0)), None);
+    assert_eq!(make(&mut run, None), Some(7));
+    assert_eq!(run.alive, 8);
+    // Two past the cap, a particle of rank 2 removes two: the last of rank 1, then none more of
+    // a rank below it, so it is not made.
+    assert_eq!(make(&mut run, Some(2)), None);
+    assert_eq!(alive(&run), [0, 1, 2, 4, 5, 6, 7]);
+}
+
+#[test]
+fn the_ranks_lists_remove_the_particles_a_scan_of_every_particle_would() {
+    // 1,000 draws at a cap of 8: three in four make a particle of no rank or of a rank from 0
+    // to 4, and the rest end one alive. Beside the run, the particles alive with their ranks
+    // and the order they were made in, which the scan the lists replaced orders them by: past
+    // the cap, the oldest of the lowest rank below the new one, as many as the excess, and no
+    // new particle once none is left.
+    let book = book(8, [("plain", system())]);
+    let (mut run, slot) = ranked_run(&book);
+    let mut dice = ViewDice::new(9);
+    let mut held: Vec<(u32, Option<u8>, u32)> = Vec::new();
+    let mut removed = 0;
+    for made in 0..1_000 {
+        if dice.below(NonZeroUsize::new(4).unwrap()) == 3 {
+            if let Some(&(index, ..)) = dice.pick(&held) {
+                run.kill(index);
+                held.retain(|&(other, ..)| other != index);
+            }
+        } else {
+            let rank = u8::try_from(dice.below(NonZeroUsize::new(6).unwrap())).unwrap();
+            let rank = rank.checked_sub(1);
+            let mut makes = true;
+            if let Some(rank) = rank {
+                for _ in 0..held.len().saturating_sub(8) {
+                    let below = held
+                        .iter()
+                        .filter(|(_, own, _)| own.is_some_and(|own| own < rank));
+                    let Some(&(oldest, ..)) = below.min_by_key(|&&(_, own, made)| (own, made))
+                    else {
+                        makes = false;
+                        break;
+                    };
+                    held.retain(|&(other, ..)| other != oldest);
+                    removed += 1;
+                }
+            }
+            let start = run.particle_start(&book, slot, 1, 1);
+            let index = run.make_particle(&book, slot, &start, rank);
+            assert_eq!(index.is_some(), makes, "the particle {made}");
+            held.extend(index.map(|index| (index, rank, made)));
+        }
+        let mut slots: Vec<u32> = held.iter().map(|&(index, ..)| index).collect();
+        slots.sort_unstable();
+        assert_eq!(alive(&run), slots, "after the draw {made}");
+    }
+    // The draws passed the cap and removed particles, so the lists were read.
+    assert!(removed > 100, "{removed}");
 }
 
 #[test]
@@ -368,12 +419,12 @@ fn a_list_starts_its_systems_turned_and_offset_as_its_source_and_delayed_as_it_s
             sounds: Vec::new(),
         },
     )]);
-    let sets = EffectSets {
+    let fields = EffectsFields {
         systems,
-        sounds: BTreeMap::new(),
         lists,
+        ..EffectsFields::new(1.0 / 30.0, 100)
     };
-    let book = EffectBook::new(&EffectsFile::new(1.0 / 30.0, 100, sets).unwrap());
+    let book = EffectBook::new(&EffectsFile::new(fields).unwrap());
     let mut run = ParticleRun::new(2);
     // The source at (10, 0, 0), turned a right angle about `y`: its `x` the world's `−z`.
     let source = Affine3A::from_rotation_translation(

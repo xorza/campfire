@@ -3,7 +3,7 @@ use core::any::TypeId;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use campfire_log::LogEvent;
-use campfire_net_channels::{SendGate, SendRefusal};
+use campfire_net_channels::SendRefusal;
 use campfire_net_connection::Disconnected;
 use campfire_net_connection::LinkSide;
 use campfire_net_connection::{Client, ClientOf};
@@ -15,8 +15,6 @@ use tracing::{debug, trace_span};
 
 use crate::channel_registry::{ChannelGate, ChannelRegistry};
 use crate::packet_received::PacketReceived;
-use crate::protocol_channel::ProtocolChannel;
-use crate::protocol_check::ProtocolCheck;
 use crate::protocol_differs::ProtocolDiffers;
 use crate::protocol_hashes::ProtocolHashes;
 use crate::transport::Transport;
@@ -35,7 +33,7 @@ impl TransportPlugin {
     ) {
         for (entity, mut link, mut transport) in &mut query {
             let _span = trace_span!("transport", ?entity).entered();
-            match transport.receive(&mut link.packet_session, clock.now(), clock.delta()) {
+            match transport.receive(&mut link.packet_session, clock.now()) {
                 Ok(Some(remote)) => commands.trigger(PacketReceived { entity, remote }),
                 Ok(None) => {}
                 Err(error) => {
@@ -49,30 +47,17 @@ impl TransportPlugin {
         }
     }
 
-    /// Takes the peer's protocol check on each link that waits for it: hashes that match this
-    /// end's open every channel, and others unlink the peer, naming the registries that differ. A
-    /// check that comes once the link passed is read and dropped.
+    /// Takes the peer's protocol check on each link: hashes that match this end's pass a check
+    /// that waits, and others unlink the peer, naming the registries that differ.
     fn take_checks(
         hashes: Res<'_, ProtocolHashes>,
         mut commands: Commands<'_, '_>,
-        mut query: Query<'_, '_, (Entity, &mut Transport, &mut ProtocolCheck), With<Linked>>,
+        mut query: Query<'_, '_, (Entity, &mut Transport), With<Linked>>,
     ) {
-        for (entity, mut transport, mut check) in &mut query {
-            let Some(receiver) = transport.channel_receiver_mut(ProtocolChannel::ID) else {
+        for (entity, mut transport) in &mut query {
+            let Some(remote) = transport.take_check(&hashes) else {
                 continue;
             };
-            let mut remote = None;
-            while let Some(message) = receiver.read_message() {
-                remote.get_or_insert(message.bytes);
-            }
-            let (Some(remote), ProtocolCheck::Waiting) = (remote, *check) else {
-                continue;
-            };
-            if remote == hashes.bytes() {
-                *check = ProtocolCheck::Passed;
-                transport.set_send_gate(SendGate::Open);
-                continue;
-            }
             ProtocolDiffers {
                 link: entity.to_bits(),
                 differing: hashes.differing(&remote).join(", "),
@@ -86,9 +71,9 @@ impl TransportPlugin {
     }
 
     /// Packs each link's staged messages into packets for its packet session, while its budget
-    /// lasts, each stamped with the instant the timeline stands at as the frame ends; and unlinks
-    /// a link whose reliable channel refused a message (11-net-stack/transport.md, A link's queued
-    /// bytes have a budget).
+    /// lasts, each stamped with the instant the timeline stands at as the frame ends, of the
+    /// channels its protocol check opens; and unlinks a link whose reliable channel refused a
+    /// message (11-net-stack/transport.md, A link's queued bytes have a budget).
     fn buffer_send(
         clock: Res<'_, Clock>,
         instant: LocalInstant<'_>,
@@ -113,50 +98,39 @@ impl TransportPlugin {
         }
     }
 
-    /// On disconnection, reset the Transport to its original state, and its protocol check with
-    /// it, which the next packet session makes again.
+    /// Resets the transport of a link whose connection ended.
     fn handle_disconnection(
         trigger: On<'_, '_, Add<Disconnected>>,
         mut query: Query<'_, '_, &mut Transport>,
-        mut commands: Commands<'_, '_>,
     ) {
         if let Ok(mut transport) = query.get_mut(trigger.entity) {
             transport.reset();
-            commands
-                .entity(trigger.entity)
-                .try_remove::<ProtocolCheck>();
         }
     }
 
     /// Gives a link of side `R`, as its transport comes, the sender of each channel its side sends
     /// on and the receiver of each open channel it receives on; a channel the link holds keeps
-    /// its state. A link linked already starts its protocol check.
+    /// its state. A link linked already starts its protocol check, unless its packet session's
+    /// start did.
     fn open_channels<R: LinkSide>(
         trigger: On<'_, '_, Insert<(Transport, R)>>,
-        mut query: Query<'_, '_, (&mut Transport, Has<Linked>, Has<ProtocolCheck>), With<R>>,
+        mut query: Query<'_, '_, (&mut Transport, Has<Linked>), With<R>>,
         registry: Res<'_, ChannelRegistry>,
         hashes: Res<'_, ProtocolHashes>,
-        mut commands: Commands<'_, '_>,
     ) {
-        let Ok((mut transport, linked, checking)) = query.get_mut(trigger.entity) else {
+        let Ok((mut transport, linked)) = query.get_mut(trigger.entity) else {
             return;
         };
         for channel in registry.channels() {
             if channel.directions.contains(R::SENDS) {
-                transport.open_send(channel.type_id, channel.name, channel.setup, channel.id);
+                transport.open_send(&channel);
             }
             if channel.directions.contains(R::RECEIVES) && channel.gate == ChannelGate::Open {
-                transport.open_receive(
-                    channel.type_id,
-                    channel.name,
-                    channel.setup,
-                    channel.id,
-                    channel.reader,
-                );
+                transport.open_receive(&channel);
             }
         }
-        if linked && !checking {
-            transport.start_check(trigger.entity, &hashes, &mut commands);
+        if linked {
+            transport.start_check(&hashes);
         }
     }
 
@@ -193,13 +167,7 @@ impl TransportPlugin {
         let gate = ChannelGate::After(TypeId::of::<G>());
         for channel in registry.channels() {
             if channel.directions.contains(R::RECEIVES) && channel.gate == gate {
-                transport.open_receive(
-                    channel.type_id,
-                    channel.name,
-                    channel.setup,
-                    channel.id,
-                    channel.reader,
-                );
+                transport.open_receive(&channel);
             }
         }
     }

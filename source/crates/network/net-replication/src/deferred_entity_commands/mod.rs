@@ -17,7 +17,8 @@ use bevy_replicon::shared::replication::deferred_entity::{DeferredEntity, Entity
 /// op in queue order, and each component a value in its type's own buffer, so queuing allocates
 /// nothing once the buffers have grown. When the system's buffers apply, the changes of each entity
 /// flush through one Replicon [`DeferredEntity`]: its removals as one bundle, then its insertions
-/// as one bundle, so an entity takes at most one insertion of a component in each apply.
+/// as one bundle, which holds a component once. So an entity takes the last change of each
+/// component in each apply, and the values of the changes before it are dropped.
 #[derive(Default)]
 pub struct DeferredEntityCommands {
     ops: Vec<DeferredOp>,
@@ -64,7 +65,7 @@ trait ErasedValues: Any + Send + Sync {
     /// Applies `change` to `entity`, taking its value out of the store.
     fn apply(&mut self, change: Change, entity: &mut DeferredEntity<'_>);
 
-    /// Drops every value left, of ops whose entity was gone.
+    /// Drops every value left, of ops whose entity was gone or that a later op replaced.
     fn clear(&mut self);
 
     #[cfg(test)]
@@ -130,8 +131,8 @@ impl DeferredEntityCommands {
         });
     }
 
-    /// Applies every queued change, those of each entity in one flush. The changes of a
-    /// despawned entity are dropped.
+    /// Applies every queued change, those of each entity in one flush, the last of each
+    /// component alone. The changes of a despawned entity are dropped.
     pub fn apply_to(&mut self, world: &mut World) {
         let mut ops = core::mem::take(&mut self.ops);
         ops.sort_unstable_by_key(|op| (op.entity, op.sequence));
@@ -140,8 +141,15 @@ impl DeferredEntityCommands {
                 continue;
             };
             let mut deferred = DeferredEntity::new(entity_mut, &mut self.scratch);
-            for op in group {
-                self.stores[op.store].apply(op.change, &mut deferred);
+            for (index, op) in group.iter().enumerate() {
+                // An entity's changes in one apply are a few components', so the scan of the
+                // later ones costs less than a set of the stores seen.
+                let replaced = group[index + 1..]
+                    .iter()
+                    .any(|later| later.store == op.store);
+                if !replaced {
+                    self.stores[op.store].apply(op.change, &mut deferred);
+                }
             }
             deferred.flush();
         }

@@ -99,6 +99,8 @@ pub enum Loss {
     Superseded,
     /// The server refused the player's join; its log says why.
     JoinRefused,
+    /// The server's match start names a player slot or a team the session does not hold.
+    StartUnfit,
 }
 
 /// What answers the server's offer: the player's identity, which signs the delegation, the server
@@ -111,12 +113,13 @@ pub struct Joining {
     pub packages: Arc<ModePackages>,
 }
 
-/// What the player's join fixed: the session its signatures name, and the terms' limits on its
-/// inputs.
+/// What the player's join fixed: the session its signatures name, the terms' limits on its
+/// inputs, and how many player slots the session plays.
 #[derive(Debug, Clone, Copy)]
 pub struct JoinedSession {
     pub id: SessionId,
     pub inputs: InputRules,
+    pub player_slot_count: usize,
 }
 
 /// What a player holds from their first answer on, through each link: the session, their
@@ -192,6 +195,9 @@ pub enum StartEffect {
     Playing { discarded: u64 },
     /// The server's copy of the chain is not the player's: the client stops.
     Rewritten,
+    /// The start names a player slot the session does not play or a team its mode does not
+    /// have: the client stops.
+    Unfit,
 }
 
 /// What a failed link did.
@@ -374,6 +380,7 @@ impl JoinState {
                         session: JoinedSession {
                             id: offer.terms.session_id(),
                             inputs: offer.terms.inputs,
+                            player_slot_count: offer.terms.player_slots.len(),
                         },
                         delegation: self.player.delegate(&offer.terms, signer, now),
                         renewed: None,
@@ -429,7 +436,9 @@ impl JoinState {
     /// copy, which a client with a history finds in it and cuts its own back to, and a client with
     /// none takes; after a load, which may drop inputs the client's history holds, every client of
     /// a local server takes it: only a local server loads a save, so only the match start of a
-    /// server `hosting` says is local is taken as a load. The client runs by `start.clock`.
+    /// server `hosting` says is local is taken as a load. The client runs by `start.clock`. A
+    /// start is untrusted: one that names a player slot the answered terms do not play, or a
+    /// team the mode does not have, stops the client, so nothing past here holds either.
     pub fn start(&mut self, start: MatchStart, hosting: Hosting) -> StartEffect {
         let answered = match mem::replace(&mut self.step, Step::Left) {
             Step::Answered(answered) if self.player.role == JoinRole::Play => answered,
@@ -438,6 +447,13 @@ impl JoinState {
                 return StartEffect::No;
             }
         };
+        let teams = self.player.packages.manifest().teams.len();
+        if start.player_slot.index() >= answered.member.session.player_slot_count
+            || usize::from(start.team.get()) >= teams
+        {
+            self.step = Step::Lost(Loss::StartUnfit);
+            return StartEffect::Unfit;
+        }
         let mut member = answered.member;
         // Any other server loads no save, so its word would let it rewrite the chain unseen.
         let loaded = start.loaded && hosting == Hosting::Local;
@@ -454,7 +470,7 @@ impl JoinState {
             // The session went back to a save: the player's chain stands where the save left it,
             // and the inputs after it never apply.
             (PlayerSlotChain::Held(head), Some(history)) if loaded => {
-                let discarded = history.next_seq().saturating_sub(head.next_seq);
+                let discarded = history.next_seq().since(head.next_seq).unwrap_or(0);
                 let chain = InputChain::resume(start.player_slot, head.head, head.next_seq);
                 (chain, ChainHistory::of(&chain), discarded, head.last_stamp)
             }
@@ -566,9 +582,7 @@ impl JoinState {
         let Step::Rejoining(rejoining) = &mut self.step else {
             return Retry::Wait;
         };
-        let times = rejoining.member.times;
-        let patience = times.grace + times.restore_window;
-        if now.saturating_sub(rejoining.lost_at) > patience {
+        if now.saturating_sub(rejoining.lost_at) > rejoining.member.times.patience() {
             self.step = Step::Lost(Loss::GaveUp);
             return Retry::GiveUp;
         }
@@ -620,7 +634,7 @@ impl JoinState {
         {
             return Err(ReceiptRefusal::Older);
         }
-        let next_seq = signed.seq.checked_add(1).ok_or(ReceiptRefusal::OtherHead)?;
+        let next_seq = signed.seq.next();
         if history.head_at(next_seq) != Some(signed.head) {
             return Err(ReceiptRefusal::OtherHead);
         }
@@ -731,14 +745,26 @@ pub(crate) mod internals {
     use std::num::NonZeroU32;
     use std::sync::Arc;
 
-    use campfire_net_core::TlsKey;
+    use campfire_common::{ChannelBinding, PlayerSlot, Tick};
+    use campfire_mode::HostPicks;
+    use campfire_net_core::{NetTick, TlsKey};
     use campfire_package::ModePackages;
     use campfire_protocol::internals::TestKey;
-    use campfire_protocol::{Entropy, Signer};
+    use campfire_protocol::{
+        ConnectChallenge, Entropy, InputHash, InputRules, PlayerSlotPlan, SeedChain, SegmentCount,
+        Signer,
+    };
+    use campfire_runner::{HostChoices, SessionRules};
+    use campfire_values::Team;
 
-    use crate::client::join_state::{JoinState, Joining};
+    use crate::client::join_state::{JoinState, Joining, StartEffect};
     use crate::client::server_pin::ServerPin;
+    use crate::hosting::Hosting;
+    use crate::match_clock::MatchClock;
     use crate::messages::join::JoinRole;
+    use crate::messages::match_start::{MatchStart, PlayerSlotChain};
+    use crate::messages::offer::SessionOffer;
+    use crate::session_times::SessionTimes;
 
     impl JoinState {
         /// A client of `packages`, main key 1, that means to play on the remote server of key 8
@@ -755,6 +781,47 @@ pub(crate) mod internals {
                 role: JoinRole::Play,
                 packages,
             })
+        }
+
+        /// The client `waiting` gives that answered its server's offer of a session of two
+        /// players, the mode's own picks, and plays its second player slot, of the mode's second
+        /// team, from sim tick 0, as a client stands in its match.
+        pub fn in_match(packages: Arc<ModePackages>, tick_hz: NonZeroU32) -> Self {
+            let rules = SessionRules::of(&packages);
+            let choices = HostChoices {
+                server_key: TestKey::of(8).x_only_public_key().0,
+                seed_commitment: SeedChain::new([7; 32], SegmentCount::MIN).commitment(),
+                tick_hz,
+                inputs: InputRules::LAN,
+                player_slots: vec![PlayerSlotPlan::Player; 2],
+                visibility: rules.visibility().settings(),
+                picks: &HostPicks::defaults(packages.data(), 2),
+            };
+            let offer = SessionOffer {
+                terms: rules.terms(choices).expect("terms of the mode's own").terms,
+                times: SessionTimes::DEFAULT,
+                challenge: ConnectChallenge::new([9; 32]),
+            };
+            let mut state = Self::waiting(packages, tick_hz);
+            let mut signer = Signer::new(TestKey::of(2), Entropy::Fixed(6));
+            let binding = ChannelBinding::new([3; 32]);
+            let answer = state.answer(&offer, &binding, &mut signer, TestKey::NOW);
+            answer
+                .expect("a waiting client answers")
+                .expect("the offer fits the client's packages");
+            let start = MatchStart {
+                clock: MatchClock::new(NetTick::new(40), Tick::new(0))
+                    .expect("a first tick under the latest"),
+                player_slot: PlayerSlot::new(1),
+                team: Team::new(1),
+                chain: PlayerSlotChain::New {
+                    root: InputHash::new([3; 32]),
+                },
+                loaded: false,
+            };
+            let effect = state.start(start, Hosting::Remote);
+            assert_eq!(effect, StartEffect::Playing { discarded: 0 });
+            state
         }
     }
 }

@@ -1,6 +1,5 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use campfire_bots::OrderScript;
 use campfire_common::MapName;
@@ -45,11 +44,11 @@ pub(crate) struct CommandLine {
     #[arg(long, value_name = "DIRECTORY")]
     data: PathBuf,
     /// How long a session a stop ended restores after its journal's last write
-    #[arg(long, value_name = "SECONDS", default_value_t = SessionTimes::DEFAULT.restore_window.as_secs())]
-    restore_window: u64,
+    #[arg(long, value_name = "SECONDS", default_value_t = SessionTimes::DEFAULT_RESTORE_WINDOW_S)]
+    restore_window: u32,
     /// How long a player whose link failed keeps their player_slot
-    #[arg(long, value_name = "SECONDS", default_value_t = SessionTimes::DEFAULT.grace.as_secs())]
-    grace: u64,
+    #[arg(long, value_name = "SECONDS", default_value_t = SessionTimes::DEFAULT_GRACE_S)]
+    grace: u32,
     /// A bot of the mode, by its name, in a player slot of the session's plan
     #[arg(long = "server-bot", value_name = "PLAYER_SLOT=BOT", value_parser = PlayerSlotBotArg::mode)]
     server_bots: Vec<PlayerSlotBotArg>,
@@ -98,10 +97,7 @@ impl From<CommandLine> for Args {
     fn from(line: CommandLine) -> Self {
         Self {
             data: line.data,
-            times: SessionTimes {
-                grace: Duration::from_secs(line.grace),
-                restore_window: Duration::from_secs(line.restore_window),
-            },
+            times: SessionTimes::new(line.grace, line.restore_window),
             bots: line
                 .server_bots
                 .into_iter()

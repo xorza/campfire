@@ -23,12 +23,13 @@ fn the_decoder_reads_what_the_encoder_writes() {
     let mut encoder = TickEncoder::default();
     let mut decoder = TickDecoder::default();
     for (tick, overstep) in [(0x7FF0_u32, 0), (0x7FF8, 1), (0x8003, 128), (0x8010, 255)] {
-        let at = TickInstant::from_tick_and_overstep(NetTick(tick), Overstep::from_u8(overstep));
+        let at =
+            TickInstant::from_tick_and_overstep(NetTick::new(tick), Overstep::from_u8(overstep));
         let encoded = encoder.encode(at);
         let mut reader = Reader::from(encoded.as_bytes().to_vec());
         assert_eq!(decoder.read(&mut reader).unwrap(), at);
-        encoder.on_sent(NetTick(tick));
-        encoder.on_delivered(NetTick(tick));
+        encoder.on_sent(NetTick::new(tick));
+        encoder.on_delivered(NetTick::new(tick));
     }
 }
 
@@ -46,6 +47,6 @@ fn a_tick_with_no_reference_or_a_bad_mark_is_refused() {
     ));
     assert_eq!(
         read(&mut decoder, &[0x80, 0, 0, 0, 1, 0]).unwrap(),
-        NetTick(1)
+        NetTick::new(1)
     );
 }

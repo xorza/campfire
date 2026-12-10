@@ -13,6 +13,7 @@ use crate::input_rules::InputRules;
 use crate::player_slot_plan::PlayerSlotPlan;
 use crate::player_slot_start::PlayerSlotStart;
 use crate::seed_chain::SeedChain;
+use crate::seed_chain::segment_count::SegmentCount;
 use crate::session_log::SessionLog;
 use crate::session_log::player_packet::PlayerPacket;
 use crate::session_log::session_header::SessionHeader;
@@ -60,7 +61,7 @@ impl TickPackets {
             server_key: server.x_only_public_key().0,
             tick_hz: NonZeroU32::new(30).expect("a rate"),
             inputs: InputRules::LAN,
-            seed_commitment: SeedChain::new([9; 32], NonZeroU32::MIN).commitment(),
+            seed_commitment: SeedChain::new([9; 32], SegmentCount::MIN).commitment(),
             release: Version::ENGINE,
             mode: PackageFingerprint::new([3; 32]),
             map: MapName::parse("lane").expect("a map's name"),

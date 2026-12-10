@@ -1,4 +1,5 @@
 use bevy_app::AppExit;
+use bevy_ecs::entity::Entity;
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::With;
 use bevy_ecs::resource::Resource;
@@ -95,7 +96,8 @@ impl ClientConsole {
     pub(crate) fn forward(
         mut console: ResMut<'_, Self>,
         (hosting, state): (Res<'_, Hosting>, Res<'_, JoinState>),
-        mut sender: Single<'_, '_, &mut MessageSender<Request>, With<Client>>,
+        client: Single<'_, '_, Entity, With<Client>>,
+        mut sender: MessageSender<'_, '_>,
     ) {
         let console = &mut *console;
         console.split_views();
@@ -112,7 +114,7 @@ impl ClientConsole {
             return;
         }
         for request in console.requests.drain(..) {
-            sender.send::<JoinChannel>(request);
+            sender.send::<_, JoinChannel>(&request, [*client]);
         }
     }
 
@@ -154,7 +156,7 @@ impl ClientConsole {
     }
 
     /// Queues the requests the standard input brought.
-    pub(crate) fn take_stdio(mut console: ResMut<'_, Self>, stdio: Res<'_, ConsoleStdio>) {
+    pub(crate) fn take_stdio(mut console: ResMut<'_, Self>, mut stdio: ResMut<'_, ConsoleStdio>) {
         stdio.take(&mut console.requests);
     }
 
@@ -170,6 +172,19 @@ impl ClientConsole {
         }
         if stdio.is_ended() {
             exit.write(AppExit::from_code(ExitStatus::Interrupted.code()));
+        }
+    }
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use crate::sim_client::client_console::{ClientConsole, ViewRequest};
+
+    impl ClientConsole {
+        /// Queues `view`, a request of the client's view, as the frame's forward queues one of
+        /// the requests it was given.
+        pub fn ask_view(&mut self, view: ViewRequest) {
+            self.views.push(view);
         }
     }
 }

@@ -18,9 +18,13 @@ pub struct PowerSpeed {
     slows: SlowedKinds,
 }
 
-/// The kinds of action a speed slows, a bit each by the kind's place.
+/// The kinds of action a speed slows, of those production times.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct SlowedKinds(u8);
+struct SlowedKinds {
+    train: bool,
+    research: bool,
+    build: bool,
+}
 
 /// A speed as a fraction, `over` above 0.
 #[derive(Debug, Clone, Copy)]
@@ -41,13 +45,12 @@ impl PowerSpeed {
         }
         let mut slows = SlowedKinds::default();
         for &kind in &data.slows {
-            if !matches!(
-                kind,
-                ActionKind::Train | ActionKind::Research | ActionKind::Build
-            ) {
-                return Err(ProductionDataError::PowerSlows(kind));
+            match kind {
+                ActionKind::Train => slows.train = true,
+                ActionKind::Research => slows.research = true,
+                ActionKind::Build => slows.build = true,
+                _ => return Err(ProductionDataError::PowerSlows(kind)),
             }
-            slows.0 |= 1 << kind as u8;
         }
         Ok(Self {
             penalty: data.penalty,
@@ -60,7 +63,12 @@ impl PowerSpeed {
 
     /// Whether it changes the time of an action of `kind`.
     pub(crate) const fn slows(self, kind: ActionKind) -> bool {
-        self.slows.0 & (1 << kind as u8) != 0
+        match kind {
+            ActionKind::Train => self.slows.train,
+            ActionKind::Research => self.slows.research,
+            ActionKind::Build => self.slows.build,
+            _ => false,
+        }
     }
 
     /// `time` at the speed of a player of `power`: the time over the speed, rounded down, from

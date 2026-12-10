@@ -52,10 +52,11 @@ fn a_line_reads_as_the_event_of_its_message_only() {
     };
     let other = line(r#"{"message":"closed","port":1}"#);
     assert_eq!((other.level, other.target.as_str()), (LogLevel::Info, "t"));
-    assert!(other.read::<Opened>().is_none());
+    // A line of another message is no error and no event.
+    assert_eq!(other.read::<Opened>().unwrap(), None);
     // The message names the event, and its fields do not read: an address with a fifth part.
     let flawed = line(r#"{"message":"opened","port":1,"address":"1.2.3.4.5"}"#);
-    assert!(matches!(flawed.read::<Opened>(), Some(Err(_))));
+    assert!(flawed.read::<Opened>().is_err());
     assert!(LogLine::parse("{").is_err());
     // A line names the spans it was logged in, root first: a field of each reads by its span.
     let lines = capture(|| {
@@ -64,6 +65,11 @@ fn a_line_reads_as_the_event_of_its_message_only() {
         info!("ran");
     });
     let ran = LogLine::parse(&lines[0]).unwrap();
+    // Each span once: the list holds the event's own last, so the line names it under no key
+    // of its own.
+    let names: Vec<_> = ran.spans.iter().map(|span| span.text("name")).collect();
+    assert_eq!(names, [Some("session"), Some("tick")]);
+    assert!(!lines[0].contains(r#""span":"#), "{}", lines[0]);
     assert_eq!(ran.span_text("session", "id"), Some("s1"));
     assert_eq!(ran.span_text("tick", "id"), None);
     assert_eq!(ran.span_text("frame", "id"), None);

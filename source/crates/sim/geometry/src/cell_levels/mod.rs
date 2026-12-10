@@ -34,15 +34,18 @@ impl CellLevels {
         }
     }
 
-    /// The least level whose cell is at least twice `reach`.
+    /// The least level whose cell is at least twice `reach`: the base cell doubled
+    /// `ceil(log2(ceil(2 * reach / base)))` times, in whole levels; level 0 for a reach of 0 or
+    /// less, which the base cell holds. No reach a number holds needs a level past a `u8`.
     pub const fn level(self, reach: Num) -> u8 {
-        debug_assert!(reach.to_bits() >= 0);
-        let need = reach.to_bits() * 2;
-        let mut level = 0;
-        while self.cell(level) < need {
-            level += 1;
+        if reach.to_bits() <= 0 {
+            return 0;
         }
-        level
+        let need = 2 * reach.to_bits().unsigned_abs() as u128;
+        let cells = need.div_ceil(self.base.unsigned_abs() as u128);
+        // The doublings that reach `cells` cells of the base: the bits of one less.
+        let doublings = (cells - 1).bit_width();
+        doublings.div_ceil(Self::RATIO_BITS) as u8
     }
 
     /// The side of `level`'s cells, in raw units.

@@ -18,7 +18,7 @@ use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::image::{Image, ImageSampler};
 use bevy::input::ButtonInput;
 use bevy::input::mouse::MouseButton;
-use bevy::math::{Vec2, Vec3};
+use bevy::math::{DVec2, Vec2, Vec3};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::transform::components::GlobalTransform;
 use bevy::ui::widget::ImageNode;
@@ -36,11 +36,11 @@ use crate::own_player::OwnPlayer;
 use crate::selection::{Selection, SelectionVoice};
 use crate::view::camera_rig::CameraRig;
 use crate::view::client_data::ClientLoad;
+use crate::view::client_data::terrain_image::TerrainImage;
 use crate::view::float_num::{FloatNum, ground_point};
 use crate::view::fog::{FogSight, MatchFog};
 use crate::view::match_colors::MatchColors;
 use crate::view::match_hud::MatchHud;
-use crate::view::terrain_image::TerrainImage;
 
 /// The minimap's terrain, as the client composes it at load (02-engine-core.md, The minimap is
 /// drawn from the terrain at load): its cells across and down, the frame that places them on the
@@ -60,6 +60,15 @@ pub(crate) struct TerrainSource<'t> {
     pub(crate) image: &'t TerrainImage,
     pub(crate) quads: &'t TerrainQuads,
     pub(crate) grid: &'t HeightGrid,
+}
+
+/// The fog that lights the minimap's terrain: as `sight` shows it, and each cell's fog cell, none
+/// for one past the fog's.
+#[derive(Debug, Clone, Copy)]
+struct FogLight<'f> {
+    fog: &'f MatchFog,
+    sight: FogSight<'f>,
+    cells: &'f [Option<usize>],
 }
 
 /// Where a square grid of `side` cells stands on the ground: its corner of the least x and z, and
@@ -236,6 +245,35 @@ impl MinimapGround {
     }
 }
 
+impl MinimapGround {
+    /// Writes the terrain over `texels`: each cell's color, lit as `fog` lights its fog cell, and
+    /// whole with no fog or past it.
+    fn terrain(&self, texels: &mut [u8], fog: Option<FogLight<'_>>) {
+        let texels = texels.as_chunks_mut::<4>().0.iter_mut();
+        for (at, (texel, color)) in texels.zip(&self.colors).enumerate() {
+            let light = fog.and_then(|light| {
+                let cell = light.cells.get(at).copied().flatten()?;
+                Some(light.fog.light(light.sight, cell))
+            });
+            let light = light.unwrap_or([u8::MAX; 3]);
+            let lit: [u8; 3] = std::array::from_fn(|channel| {
+                let product = u32::from(color[channel]) * u32::from(light[channel]);
+                u8::try_from((product + 127) / 255)
+                    .expect("a product of two bytes over 255 fits a byte")
+            });
+            *texel = [lit[0], lit[1], lit[2], u8::MAX];
+        }
+    }
+
+    /// Draws the unit at `point` of the ground on `texels`, a square of `dot` cells in `color`;
+    /// none of one past the minimap.
+    fn unit(&self, texels: &mut [u8], point: Vec2, dot: usize, color: [u8; 3]) {
+        if let Some(cell) = self.frame.cell_of(self.side, point) {
+            square(texels, self.side, cell, dot, color);
+        }
+    }
+}
+
 impl Frame {
     /// The center of cell `at` of a grid of `side` cells across, row by row.
     fn center(self, side: usize, at: usize) -> Vec2 {
@@ -264,11 +302,62 @@ impl Frame {
         self.corner + share * self.size
     }
 
-    /// The cell under `point`, clamped to the grid's, by its column and row as signed numbers, so
-    /// a line to a point past the minimap is drawn up to its edge.
-    fn cells_at(self, side: usize, point: Vec2) -> [i64; 2] {
-        let at = (point - self.corner) / self.size * side as f32;
-        [at.x.floor() as i64, at.y.floor() as i64]
+    /// The part of the segment from `from` to `to` within a grid of `side` cells across, as the
+    /// cells of its two ends; none for a segment that misses the grid, or whose end is no point.
+    /// The segment is cut on the grid's rectangle before it becomes cells, as Liang and Barsky
+    /// clip a line, so a line to a point however far past the minimap keeps its slope and is
+    /// drawn up to the edge (02-engine-core.md, A segment is clipped before it becomes cells). In
+    /// `f64`, as an end 10⁹ m away leaves an `f32` no cell's width.
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "a clipped place is cast once it stands within 0 and the side"
+    )]
+    fn clip(self, side: usize, from: Vec2, to: Vec2) -> Option<[[usize; 2]; 2]> {
+        let across = side as f64;
+        let cells = |point: Vec2| {
+            (point.as_dvec2() - self.corner.as_dvec2()) / self.size.as_dvec2() * across
+        };
+        let from = cells(from);
+        let way = cells(to) - from;
+        if !(from.is_finite() && way.is_finite()) {
+            return None;
+        }
+        // The shares of the way at which the segment enters and leaves the rectangle.
+        let (mut enters, mut leaves) = (0.0_f64, 1.0_f64);
+        for axis in 0..2 {
+            // Toward the edge at 0, then toward the one at `across`: how fast it nears each from
+            // inside, and how far inside it starts.
+            for (pace, room) in [(-way[axis], from[axis]), (way[axis], across - from[axis])] {
+                if pace == 0.0 {
+                    if room < 0.0 {
+                        return None;
+                    }
+                } else if pace < 0.0 {
+                    enters = enters.max(room / pace);
+                } else {
+                    leaves = leaves.min(room / pace);
+                }
+            }
+        }
+        if enters > leaves {
+            return None;
+        }
+        let cell = |share: f64| {
+            let at = (from + way * share).clamp(DVec2::ZERO, DVec2::splat(across));
+            // A point on the far edge is its last cell's.
+            [at.x, at.y].map(|at| (at as usize).min(side - 1))
+        };
+        Some([cell(enters), cell(leaves)])
+    }
+
+    /// Draws the outline through `corners`, in turn round it, on `texels`, a grid of `side` cells
+    /// across, in `color`: each side's part within the grid.
+    fn outline(self, texels: &mut [u8], side: usize, corners: [Vec2; 4], color: [u8; 3]) {
+        for at in 0..4 {
+            if let Some([from, to]) = self.clip(side, corners[at], corners[(at + 1) % 4]) {
+                line(texels, side, from, to, color);
+            }
+        }
     }
 }
 
@@ -463,25 +552,12 @@ impl MinimapView {
             return;
         };
         let texels = target.data.as_mut().expect("a minimap holds its texels");
-        for (at, (texel, color)) in texels
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(&ground.colors)
-            .enumerate()
-        {
-            let cell = fog_cells.get(at).copied().flatten();
-            let light = match (fog.as_deref(), cell) {
-                (Some(fog), Some(cell)) => fog.light(sight, cell),
-                _ => [u8::MAX; 3],
-            };
-            let lit: [u8; 3] = std::array::from_fn(|channel| {
-                let product = u32::from(color[channel]) * u32::from(light[channel]);
-                u8::try_from((product + 127) / 255)
-                    .expect("a product of two bytes over 255 fits a byte")
-            });
-            *texel = [lit[0], lit[1], lit[2], u8::MAX];
-        }
+        let light = fog.as_deref().map(|fog| FogLight {
+            fog,
+            sight,
+            cells: fog_cells,
+        });
+        ground.terrain(texels, light);
         let seen = seen.as_deref().map(SeenCells::cells);
         let own = own.player_slot();
         let dot = NonZeroUsize::from(look.dot).get();
@@ -505,20 +581,14 @@ impl MinimapView {
             if !sees {
                 continue;
             }
-            if let Some(cell) = ground.frame.cell_of(side, point) {
-                let color = teams
-                    .get(colors.place(team))
-                    .copied()
-                    .unwrap_or([u8::MAX; 3]);
-                square(texels, side, cell, dot, color);
-            }
+            let color = teams
+                .get(colors.place(team))
+                .copied()
+                .unwrap_or([u8::MAX; 3]);
+            ground.unit(texels, point, dot, color);
         }
-        let corners = view_corners(camera, place);
-        if let Some(corners) = corners {
-            let cells = corners.map(|corner| ground.frame.cells_at(side, corner));
-            for at in 0..4 {
-                line(texels, side, cells[at], cells[(at + 1) % 4], VIEW);
-            }
+        if let Some(corners) = view_corners(camera, place) {
+            ground.frame.outline(texels, side, corners, VIEW);
         }
     }
 
@@ -599,33 +669,48 @@ fn square(texels: &mut [u8], side: usize, [column, row]: [usize; 2], dot: usize,
     }
 }
 
-/// Draws the line from cell `from` to cell `to` of `texels`, `side` cells across, in `color`, each
-/// cell of it within the grid, as Bresenham steps it.
-fn line(texels: &mut [u8], side: usize, from: [i64; 2], to: [i64; 2], color: [u8; 3]) {
+/// Draws the line from cell `from` to cell `to` of `texels`, both cells of its grid of `side`
+/// cells across, in `color`, as Bresenham steps it: one cell more than the longer of its two
+/// spans, so at most `side` cells, each between its ends.
+fn line(texels: &mut [u8], side: usize, from: [usize; 2], to: [usize; 2], color: [u8; 3]) {
+    debug_assert!(
+        from.iter().chain(&to).all(|&at| at < side),
+        "a line's ends are cells of the grid"
+    );
+    let mut write = |[x, y]: [usize; 2]| {
+        let at = (y * side + x) * 4;
+        texels[at..at + 3].copy_from_slice(&color);
+    };
     let [mut x, mut y] = from;
-    let (dx, dy) = ((to[0] - x).abs(), -(to[1] - y).abs());
-    let (sx, sy) = ((to[0] - x).signum(), (to[1] - y).signum());
+    let (dx, dy) = (
+        to[0].abs_diff(x).cast_signed(),
+        -to[1].abs_diff(y).cast_signed(),
+    );
+    let toward = |from: usize, to: usize| if to > from { 1 } else { -1 };
+    let (sx, sy) = (toward(x, to[0]), toward(y, to[1]));
     let mut error = dx + dy;
-    let side_i = i64::try_from(side).expect("a minimap's side fits i64");
-    loop {
-        if (0..side_i).contains(&x) && (0..side_i).contains(&y) {
-            let at = (usize::try_from(y * side_i + x).expect("a cell within the grid")) * 4;
-            texels[at..at + 3].copy_from_slice(&color);
-        }
-        if [x, y] == to {
-            break;
-        }
+    for _ in 0..dx.max(-dy) {
+        write([x, y]);
         let twice = 2 * error;
         if twice >= dy {
             error += dy;
-            x += sx;
+            x = x
+                .checked_add_signed(sx)
+                .expect("a step between the line's ends");
         }
         if twice <= dx {
             error += dx;
-            y += sy;
+            y = y
+                .checked_add_signed(sy)
+                .expect("a step between the line's ends");
         }
     }
+    debug_assert_eq!([x, y], to, "the line ends at its end");
+    write(to);
 }
+
+#[cfg(feature = "internals")]
+pub(crate) mod bench;
 
 #[cfg(test)]
 mod tests;

@@ -1,5 +1,4 @@
 use std::num::NonZeroU32;
-use std::sync::Arc;
 
 use campfire_actions::{ActionProgress, SlotKinds, SlotTimes, TypeSlotsData};
 use campfire_bots::{
@@ -15,11 +14,11 @@ use campfire_math::{Num, Vec3};
 use campfire_mode::internals::MarkerOf;
 use campfire_mode::{MatchEnd, Mode, OptionPicks, OptionValue, PlayerSlotPick};
 use campfire_navigation::StalledWalkers;
-use campfire_orders::{DroppedOrders, OrdersDirective};
+use campfire_orders::{OrderDropCause, OrdersDirective};
 use campfire_package::ModePackages;
-use campfire_players::PlayersWorld;
-use campfire_production::Site;
-use campfire_progression::{PlayerExperience, PlayerPerks};
+use campfire_players::{DroppedOrders, PlayersWorld};
+use campfire_production::{ProductionDropCause, Site};
+use campfire_progression::{PlayerExperience, PlayerPerks, ProgressionDropCause};
 use campfire_protocol::PlayerSlotPlan;
 use campfire_runner::SessionWorld;
 use campfire_sim::MatchRate;
@@ -32,7 +31,7 @@ use campfire_vision::{CellBits, ExploredCells, SeenCells};
 use tracing::info;
 
 use crate::failure::CheckFailure;
-use crate::pins::{BotDrops, BotMatchEnd, HZ, SightSent};
+use crate::pins::{BotDrops, BotMatchEnd, DropCause, HZ, SightSent};
 
 /// America's command center, the building a skirmish starts a player with.
 pub(crate) const CENTER: &str = "americacommandcenter";
@@ -95,7 +94,7 @@ pub(crate) struct MatchPlay<'p> {
     /// held after the last tick, those it sees and those it explored.
     sight: SightSent,
     cells: [[CellBits; 2]; 2],
-    books: Arc<Books>,
+    books: &'p Books,
     due: DuePayloads,
     /// The record of each tick, when the play keeps one: its copy checked, and its log replayed
     /// to the same hashes as it ends, so a determinism bug names its tick (09-zero-hour.md, A
@@ -214,12 +213,7 @@ impl AgainstAmerica {
             .rate(rate)
             .picked(picks.places())
             .player_slot_picked(&[player, bot]);
-        let mut play = MatchPlay::new(session.start(), session.packages(), tools);
-        let played = steps(&mut play, session.packages());
-        let ended = play.end();
-        let played = played?;
-        ended?;
-        Ok(played)
+        MatchPlay::play(&session, tools, steps)
     }
 }
 
@@ -259,8 +253,21 @@ impl BaseStarts {
             .rate(rate)
             .picked(picks.places())
             .player_slot_picked(&player_slot_picks);
+        MatchPlay::play(&session, tools, |play, _| steps(play))
+    }
+}
+
+impl MatchPlay<'_> {
+    /// Plays `steps` in a new match of `session`, watched with `tools`, and ends the match: what
+    /// the steps measured, or their failure, which comes before the end's, as a failed step is
+    /// the cause of what the end then finds.
+    pub(crate) fn play<T>(
+        session: &FixedSession,
+        tools: PlayTools,
+        steps: impl FnOnce(&mut MatchPlay<'_>, &ModePackages) -> Result<T, CheckFailure>,
+    ) -> Result<T, CheckFailure> {
         let mut play = MatchPlay::new(session.start(), session.packages(), tools);
-        let played = steps(&mut play);
+        let played = steps(&mut play, session.packages());
         let ended = play.end();
         let played = played?;
         ended?;
@@ -273,9 +280,9 @@ impl<'p> MatchPlay<'p> {
     pub(crate) fn new(mut fixed: FixedMatch, packages: &'p ModePackages, tools: PlayTools) -> Self {
         let world = fixed.game_mut();
         let setup = world.resource::<MatchFacts>().role.budgets();
-        let think_limit = setup.expect("a check's match runs scripts").limits.think;
+        let think_limit = setup.expect("a check's match runs scripts").limits.think();
         let bots = TickBots::new(world, think_limit);
-        let books = Arc::clone(packages.load_books());
+        let books = packages.load_books();
         let PlayTools { probe, record } = tools;
         if let Some(probe) = probe {
             fixed.probe(probe);
@@ -485,7 +492,7 @@ impl<'p> MatchPlay<'p> {
     /// The bots' think for the tick the match runs next, as a server's bot driver runs it, which
     /// leaves their payloads due.
     fn think(&mut self) {
-        let names = BotNames::new(&self.books);
+        let names = BotNames::new(self.books);
         let tick = self.fixed.next_tick();
         let world = self.fixed.game_mut();
         let thinks = self.bots.play(world, tick, &names, &mut self.due);
@@ -511,24 +518,31 @@ impl<'p> MatchPlay<'p> {
         }
     }
 
+    /// Counts the orders of the cause `C`'s capability that the match's tick `tick` dropped, each
+    /// drop by its cause and each order no one took. A tick that checked no orders, as a match
+    /// that ended runs none, leaves an earlier tick's drops, which count no more.
+    fn count_drops<C: DropCause>(&mut self, tick: Tick) {
+        let dropped = self.fixed.game().get_resource::<DroppedOrders<C>>();
+        let Some(dropped) = dropped.filter(|dropped| dropped.tick() == tick) else {
+            return;
+        };
+        for drop in dropped {
+            drop.cause.count(self.due.drops_of(drop.player_slot));
+        }
+        for drop in dropped.untaken() {
+            self.due.drops_of(drop.player_slot).untaken += 1;
+        }
+    }
+
     /// Notes what the match's tick `tick` did that the play checks: its record, the orders it
     /// dropped, its stalls, and how far each bot's units stood from its home.
     fn observe(&mut self, tick: Tick) {
         if let Some(record) = &mut self.record {
             record.tick(self.fixed.game_mut());
         }
-        // A tick that checked no orders, as a match that ended runs none, leaves an earlier
-        // tick's drops.
-        let dropped = self.fixed.game().get_resource::<DroppedOrders>();
-        if let Some(dropped) = dropped.filter(|dropped| dropped.tick() == tick) {
-            for drop in dropped {
-                let drops = self.due.drops_of(drop.player_slot);
-                drops.dropped.count(drop.cause);
-            }
-            for drop in dropped.untaken() {
-                self.due.drops_of(drop.player_slot).untaken += 1;
-            }
-        }
+        self.count_drops::<OrderDropCause>(tick);
+        self.count_drops::<ProductionDropCause>(tick);
+        self.count_drops::<ProgressionDropCause>(tick);
         self.count_sight();
         let units = MatchUnits::of(self.fixed.game());
         let stalled = self.fixed.game().get_resource::<StalledWalkers>();
@@ -559,8 +573,8 @@ impl<'p> MatchPlay<'p> {
 
     /// Sends player `player_slot`'s `orders`, stamped for the tick it runs next.
     pub(crate) fn order_as(&mut self, player_slot: u32, orders: &[Order]) {
-        self.fixed
-            .send(player_slot, self.fixed.next_tick(), &Order::payload(orders));
+        let next = self.fixed.next_tick();
+        let _ = self.fixed.send(player_slot, next, &Order::payload(orders));
     }
 
     /// The living units player `player_slot` owns of the type `name`, by stable id; a failure when

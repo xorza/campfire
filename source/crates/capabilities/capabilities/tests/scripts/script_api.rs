@@ -6,8 +6,8 @@ use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 
 use campfire_actions::{
-    ActionData, DeliverySections, EffectData, KindSections, ListedEffects, PlannedEffect,
-    SlotKindData,
+    ActionData, ActionKeys, DeliverySections, EffectData, KindSections, ListedEffects,
+    PlannedEffect, SlotKindData,
 };
 use campfire_areas::{AreaData, AreaDeliveryData, AreaInsideData};
 use campfire_capabilities::Release;
@@ -306,8 +306,10 @@ fn every_hook_and_state_has_a_status_and_names_hold_their_roles() {
         );
     }
     let method = MemberKind::Method;
-    assert!(api.builtin("len", method) && api.builtin("max", method));
-    assert!(!api.builtin("position", method) && !api.builtin("position", MemberKind::Field));
+    assert!(api.builtin("len", method));
+    assert!(api.builtin("max", method));
+    assert!(!api.builtin("position", method));
+    assert!(!api.builtin("position", MemberKind::Field));
 }
 
 /// A misuse of the registry, and the panic it ends in.
@@ -385,12 +387,8 @@ fn a_binding_records_its_spec_once_and_whole() {
         (
             |api| {
                 let damage = api.member(ApiHolder::CTX, "damage").unwrap().decl;
-                let mut names = damage.names;
-                names[1] = Some(PoolId::NAMES);
-                let args = ArgKinds {
-                    names,
-                    ..damage.args()
-                };
+                let mut args = damage.args;
+                args.names[1] = Some(PoolId::NAMES);
                 let status = Status::Runs(ApiVersion::FIRST);
                 api.record_binding(binding(damage.with_args(args), status));
             },
@@ -545,8 +543,8 @@ fn the_reference_is_what_the_registry_writes() {
     });
     for member in methods {
         assert_eq!(
-            api.method(member.decl.name).map(MemberDecl::args),
-            Some(member.decl.args()),
+            api.method(member.decl.name).map(|decl| decl.args),
+            Some(member.decl.args),
             "{}",
             member.decl.name
         );
@@ -568,7 +566,7 @@ fn the_data_fields_are_the_schemas() {
     unit_type.sort_unstable();
     // An action's pipeline keys and its lists are every kind's, and the rest its kind's own,
     // each field once.
-    let mut action: Vec<&str> = ActionData::pipeline_keys().collect();
+    let mut action: Vec<&str> = ActionKeys::pipeline_keys().collect();
     let kinds = [
         StructFields::of::<AttackData>(),
         StructFields::of::<TrainData>(),

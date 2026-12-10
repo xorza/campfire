@@ -14,7 +14,7 @@ mod package_reader;
 mod package_source;
 mod package_walk;
 
-pub use crate::content_hash::{ContentHash, ContentHashMeaning, ContentHasher};
+pub use crate::content_hash::{ContentHash, ContentHashMeaning};
 pub use crate::dependency_path::DependencyPath;
 pub use crate::error::ContentError;
 pub use crate::file_index::{EncodedIndex, FileIndex};

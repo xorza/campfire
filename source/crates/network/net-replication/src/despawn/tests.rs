@@ -9,7 +9,7 @@ use super::*;
 fn world(policy: InterpolatedDespawn) -> World {
     let mut world = World::new();
     let mut confirmed_ticks = ConfirmedTickMap::default();
-    confirmed_ticks.record(RepliconTick::new(1), NetTick(10));
+    confirmed_ticks.record(RepliconTick::new(1), NetTick::new(10));
     world.insert_resource(confirmed_ticks);
     world.insert_resource(policy);
     world.init_resource::<ReplicationRegistry>();
@@ -38,7 +38,7 @@ fn only_a_mapped_interpolated_despawn_waits_under_the_delay() {
 
     assert_eq!(
         world.get::<DelayedDespawn>(waits),
-        Some(&DelayedDespawn::new(NetTick(10)))
+        Some(&DelayedDespawn::new(NetTick::new(10), RepliconTick::new(1)))
     );
     assert!(world.get_entity(unmapped).is_err());
     assert!(world.get_entity(predicted).is_err());

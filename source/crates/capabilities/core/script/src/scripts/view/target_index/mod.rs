@@ -1,12 +1,12 @@
 use std::ops::ControlFlow;
 
 use campfire_geometry::{BodyGrid, Indexed, Placed, Shape};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_names::Filter;
 use campfire_sim::StableId;
 use campfire_values::{TagSet, Team};
 
-use crate::script_host::call_charge::CallCharge;
+use crate::script_host::call_meter::CallMeter;
 use crate::scripts::view::unit_row::UnitRow;
 use crate::scripts::view::view_column::ViewColumns;
 use crate::scripts::view::view_rows::ViewRows;
@@ -35,15 +35,14 @@ struct TargetClass {
     bodies: BodyGrid<usize, StableId>,
 }
 
-/// What a query of the targets asks: those whose bodies `radius`, not negative, from the edge of
-/// a body of `shape` at `from` reaches in the map's metric, and that `filter` selects relative to
-/// `team`.
+/// What a query of the targets asks: those whose bodies `radius` from the edge of a body of
+/// `shape` at `from` reaches in the map's metric, and that `filter` selects relative to `team`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TargetQuery<'a> {
     pub(crate) team: Team,
     pub(crate) from: Vec3,
     pub(crate) shape: Shape,
-    pub(crate) radius: Num,
+    pub(crate) radius: Distance,
     pub(crate) filter: &'a Filter,
 }
 
@@ -95,29 +94,29 @@ impl TargetIndex {
 
     /// Calls `visit` with the body of each target of `rows` that `query` reaches and `seen` lets
     /// by the rows' columns, class by class, each in the order its grid holds them, which no
-    /// caller's result depends on; a step of `charge` for each body the grids give.
+    /// caller's result depends on; a step of `meter` for each body the grids give.
     pub(crate) fn visit(
         &mut self,
         rows: &ViewRows,
         query: TargetQuery<'_>,
-        (seen, charge): (impl Fn(&ViewColumns, usize) -> bool, &CallCharge),
+        (seen, meter): (impl Fn(&ViewColumns, usize) -> bool, &CallMeter),
         visit: impl FnMut(&Indexed<usize, StableId>),
     ) {
         self.index(rows.units());
-        Self::each_reached(&self.classes, rows, query, (seen, charge), visit);
+        Self::each_reached(&self.classes, rows, query, (seen, meter), visit);
     }
 
     /// The rows of the targets of `rows` that `query` reaches and `seen` lets, in row order; a
-    /// step of `charge` for each body the grids give.
+    /// step of `meter` for each body the grids give.
     pub(crate) fn find(
         &mut self,
         rows: &ViewRows,
         query: TargetQuery<'_>,
-        (seen, charge): (impl Fn(&ViewColumns, usize) -> bool, &CallCharge),
+        (seen, meter): (impl Fn(&ViewColumns, usize) -> bool, &CallMeter),
     ) -> &[usize] {
         self.index(rows.units());
         self.found.clear();
-        Self::each_reached(&self.classes, rows, query, (seen, charge), |entry| {
+        Self::each_reached(&self.classes, rows, query, (seen, meter), |entry| {
             self.found.push(entry.key);
         });
         self.found.sort_unstable();
@@ -125,13 +124,13 @@ impl TargetIndex {
     }
 
     /// Calls `visit` with each body of `classes` that `query` reaches and `seen` lets, walking
-    /// only the classes its filter selects, a step of `charge` for each body their grids give
+    /// only the classes its filter selects, a step of `meter` for each body their grids give
     /// (02-engine-core.md, A list costs a step a row).
     fn each_reached(
         classes: &[TargetClass],
         rows: &ViewRows,
         query: TargetQuery<'_>,
-        (seen, charge): (impl Fn(&ViewColumns, usize) -> bool, &CallCharge),
+        (seen, meter): (impl Fn(&ViewColumns, usize) -> bool, &CallMeter),
         mut visit: impl FnMut(&Indexed<usize, StableId>),
     ) {
         let TargetQuery {
@@ -141,7 +140,7 @@ impl TargetIndex {
             radius,
             filter,
         } = query;
-        let reach = shape.bound().checked_add(radius).unwrap_or(Num::MAX);
+        let reach = (shape.bound().checked_add(radius.get())).unwrap_or(Num::MAX);
         let metric = rows.metric();
         let from = Placed::new(from, shape);
         for class in classes {
@@ -149,7 +148,7 @@ impl TargetIndex {
                 continue;
             }
             class.bodies.visit_near(from.position, reach, |entry| {
-                charge.add(1);
+                meter.charge(1);
                 if metric.reaches(from, radius, entry.body) && seen(rows.columns(), entry.key) {
                     visit(entry);
                 }

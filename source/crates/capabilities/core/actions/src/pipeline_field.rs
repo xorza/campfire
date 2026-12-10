@@ -17,8 +17,7 @@ pub enum PipelineField {
     Hold,
     Charges,
     Charging,
-    PassiveModifier,
-    PassiveWhileReady,
+    Passive,
     CooldownHolder,
     Delivery,
     Params,
@@ -28,9 +27,8 @@ pub enum PipelineField {
 }
 
 impl PipelineField {
-    /// Whether another field's take decides it: a minimum range a range's, a passive's hold while
-    /// ready its passive's.
+    /// Whether another field's take decides it: a minimum range a range's.
     pub(crate) const fn follows(self) -> bool {
-        matches!(self, Self::MinRange | Self::PassiveWhileReady)
+        matches!(self, Self::MinRange)
     }
 }

@@ -6,6 +6,7 @@ use bevy_ecs::query::{Allow, Has, With, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut, SystemParam};
 use campfire_declarations::RoleForm;
 use campfire_geometry::Placed;
+use campfire_math::Distance;
 use campfire_players::OnMatch;
 use campfire_sim::{EntityIndex, Position, StableId, TickClock, Unpredicted};
 use campfire_units::{Dead, Life, MapBook, Owner, TagEffect, UnitsNear};
@@ -157,6 +158,9 @@ impl HeldPass {
         }
         let grid = near.current();
         for projection in &*projections {
+            let Some(radius) = Distance::new(projection.radius) else {
+                continue;
+            };
             grid.visit_near(projection.at, projection.radius, |entry| {
                 let Ok((&target, _, &other, tags, .., life)) = units.get(entry.key) else {
                     return ControlFlow::Continue(());
@@ -165,7 +169,7 @@ impl HeldPass {
                 let relation = relations.between(projection.team, other);
                 let at = Placed::point(projection.at);
                 if campfire_units::lives(false, life)
-                    && map.metric().reaches(at, projection.radius, entry.body)
+                    && map.metric().reaches(at, radius, entry.body)
                     && projection.selects(target, relation, tags)
                 {
                     held.push(Held {
@@ -212,7 +216,8 @@ impl HeldPass {
             carried.release_held(kept);
             for entry in mine {
                 let held = carried.modifiers().get(entry.modifier, entry.source);
-                if held.is_some_and(|instance| instance.lifetime.held_by(Hold::Held)) {
+                let held = held.map(|instance| instance.lifetime.held_by(Hold::Held));
+                if held == Some(true) {
                     continue;
                 }
                 // A modifier of one source a client holds from a source it cannot see is the
@@ -227,6 +232,12 @@ impl HeldPass {
                     })
                 };
                 if one && unseen_held() {
+                    continue;
+                }
+                // The hold joins an instance its source's application made, and applies it no
+                // more: no stack, no shield and no rank of it changes as its unit walks in.
+                if held.is_some() {
+                    carried.join(entry.modifier, entry.source, Hold::Held);
                     continue;
                 }
                 let applier = Applier {

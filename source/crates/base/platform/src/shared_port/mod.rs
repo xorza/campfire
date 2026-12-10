@@ -10,22 +10,14 @@ use crate::os::Native;
 /// `SO_REUSEADDR` and `SO_REUSEPORT`, as BSD and macOS bind a port twice only with the second; on
 /// Windows, `SO_REUSEADDR`. A socket bound without sharing keeps its port its own on every OS.
 #[derive(Debug)]
-pub struct SharedPort {
-    socket: UdpSocket,
-}
+pub struct SharedPort;
 
 impl SharedPort {
-    pub fn bind(address: SocketAddrV4) -> io::Result<Self> {
+    pub fn bind(address: SocketAddrV4) -> io::Result<UdpSocket> {
         let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
         Native::share_port(&socket)?;
         socket.bind(&SocketAddr::V4(address).into())?;
-        Ok(Self {
-            socket: socket.into(),
-        })
-    }
-
-    pub const fn socket(&self) -> &UdpSocket {
-        &self.socket
+        Ok(socket.into())
     }
 }
 

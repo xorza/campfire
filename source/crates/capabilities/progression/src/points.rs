@@ -9,8 +9,8 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::experience::Experience;
-use crate::track_book::TrackBook;
-use crate::track_set::TrackSet;
+use crate::tracks::track_book::TrackBook;
+use crate::tracks::track_set::TrackSet;
 
 /// The points a unit with the `level` track has to spend on ranks: those its levels there gave,
 /// less those it spent. State, not derived from the level, as `ctx.learn` spends none.
@@ -49,17 +49,18 @@ impl SimComponent for Points {
     const NAME: &'static str = "progression.points";
     type Host = UnitEntity;
 
-    // Points come from the levels of the `level` track, so only a unit that has it holds them,
-    // at most those its levels there gave.
+    // Points come from the levels of the `level` track, so only a unit that has it, where its
+    // levels give any, holds them, at most those its levels there gave. Its experience is read
+    // only once its levels are ones the track has.
     fn check(&self, world: &World, entity: Entity) -> bool {
         let book = world.resource::<TrackBook>();
         let experience = world.get::<Experience>(entity);
         book.level_track()
             .zip(experience)
             .is_some_and(|(track, experience)| {
-                experience
-                    .get(track)
-                    .is_some_and(|held| self.0 <= book.points_to(track, held.level))
+                let held = experience.get(track).filter(|_| experience.fits(book));
+                book.gives_points(track)
+                    && held.is_some_and(|held| self.0 <= book.points_to(track, held.level))
             })
     }
 }

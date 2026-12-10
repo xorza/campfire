@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 
-use bevy_platform::time::Instant as OsInstant;
 use bytes::Bytes;
+use campfire_net_core::Instant;
 use campfire_net_core::LinkDirection;
 use campfire_net_core::TimeSource;
 
@@ -18,6 +18,8 @@ use crate::emulated_direction::EmulatedDirection;
 use crate::emulated_link_id::EmulatedLinkId;
 use crate::phase::Phase;
 use crate::side::Side;
+use crate::stream_seed::StreamSeed;
+use crate::wire_clock::WireClock;
 
 /// An emulated network shared by the apps of one process: it makes [`EmulatedIo`] links and
 /// schedules every delivery on its own wire clock (11-net-stack/testing.md, The emulated network is
@@ -32,9 +34,7 @@ pub struct EmulatedNetwork {
 
 #[derive(Debug)]
 struct EmulatedNetworkState {
-    wire: TimeSource,
-    origin: OsInstant,
-    driven_now: Duration,
+    clock: WireClock,
     links: Vec<EmulatedLink>,
 }
 
@@ -52,29 +52,22 @@ impl EmulatedNetwork {
     pub fn new(wire: TimeSource) -> Self {
         Self {
             inner: Arc::new(Mutex::new(EmulatedNetworkState {
-                wire,
-                origin: OsInstant::now(),
-                driven_now: Duration::ZERO,
+                clock: WireClock::new(wire),
                 links: Vec::new(),
             })),
         }
     }
 
-    /// A new link whose two directions follow `models`, as its two ends.
-    pub fn pair(&self, models: DuplexModel) -> EmulatedPair {
+    /// A new link whose two directions follow `models`, as its two ends. Each direction's draws
+    /// follow a seed split from `seed`, the client's to the server first, so two runs of one
+    /// seed on the same packets condition them alike, and two links of one model draw apart.
+    pub fn pair(&self, models: DuplexModel, mut seed: StreamSeed) -> EmulatedPair {
         let mut state = self.lock();
         let link = EmulatedLinkId(state.links.len());
         state.links.push(EmulatedLink {
-            directions: [
-                EmulatedDirection::new(
-                    models.client_to_server,
-                    models.seeds[LinkDirection::ClientToServer.index()],
-                ),
-                EmulatedDirection::new(
-                    models.server_to_client,
-                    models.seeds[LinkDirection::ServerToClient.index()],
-                ),
-            ],
+            // In the order of `LinkDirection::index`.
+            directions: [models.client_to_server, models.server_to_client]
+                .map(|model| EmulatedDirection::new(model, seed.split())),
             wakers: [None, None],
             mtu: models.mtu,
         });
@@ -85,21 +78,9 @@ impl EmulatedNetwork {
         }
     }
 
-    /// Sets the wire time of a [`TimeSource::Driven`] network.
-    pub fn set_time(&self, now: Duration) {
-        let mut state = self.lock();
-        assert_eq!(
-            state.wire,
-            TimeSource::Driven,
-            "only a driven wire clock is set"
-        );
-        debug_assert!(now >= state.driven_now, "the wire time does not go back");
-        state.driven_now = now;
-    }
-
-    /// The wire time.
-    pub fn now(&self) -> Duration {
-        self.lock().now()
+    /// Sets the wire time of a [`TimeSource::Driven`] network, which no other takes.
+    pub fn set_time(&self, now: Instant) {
+        self.lock().clock.set(now);
     }
 
     /// From `phase.start`, `direction` of `link` follows `phase`, until a later phase.
@@ -127,7 +108,7 @@ impl EmulatedNetwork {
         mut deliver: impl FnMut(&EmulatedIo, Bytes),
     ) -> usize {
         let mut state = self.lock();
-        let now = state.now();
+        let now = state.clock.now();
         let mut left = max;
         for end in ends {
             debug_assert!(
@@ -147,13 +128,13 @@ impl EmulatedNetwork {
     /// is due now, under one hold of the network.
     pub fn until_due_ends(&self, ends: &[EmulatedIo]) -> Option<Duration> {
         let state = self.lock();
-        let now = state.now();
+        let now = state.clock.now();
         ends.iter()
             .filter_map(|end| {
                 state.links[end.link.0].directions[end.side.receives().index()].next_due()
             })
             .min()
-            .map(|due| due.saturating_sub(now))
+            .map(|due| due.saturating_duration_since(now))
     }
 
     /// Puts `payloads` on the wire from `side`'s end of `link`, at the wire time, and wakes the
@@ -165,7 +146,7 @@ impl EmulatedNetwork {
         payloads: impl Iterator<Item = Bytes>,
     ) {
         let mut state = self.lock();
-        let now = state.now();
+        let now = state.clock.now();
         let emulated_link = &mut state.links[link.0];
         let mtu = emulated_link.mtu;
         let direction = &mut emulated_link.directions[side.sends().index()];
@@ -188,15 +169,6 @@ impl EmulatedNetwork {
         self.inner
             .lock()
             .expect("no emulated network user panicked")
-    }
-}
-
-impl EmulatedNetworkState {
-    fn now(&self) -> Duration {
-        match self.wire {
-            TimeSource::Os => self.origin.elapsed(),
-            TimeSource::Driven => self.driven_now,
-        }
     }
 }
 
@@ -275,6 +247,24 @@ impl EmulatedIo {
 pub struct EmulatedPair {
     pub client: EmulatedIo,
     pub server: EmulatedIo,
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use super::*;
+
+    impl EmulatedNetwork {
+        /// The next `count` words `direction` of `link` draws, which it does not take: what a
+        /// test compares two streams by.
+        pub fn next_draws(
+            &self,
+            link: EmulatedLinkId,
+            direction: LinkDirection,
+            count: usize,
+        ) -> Vec<u64> {
+            self.lock().links[link.0].directions[direction.index()].next_draws(count)
+        }
+    }
 }
 
 #[cfg(test)]

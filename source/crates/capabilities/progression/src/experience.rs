@@ -15,9 +15,9 @@ use campfire_visibility::DataKind;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::track_book::TrackBook;
-use crate::track_data::TrackThresholds;
-use crate::track_set::TrackSet;
+use crate::tracks::track_book::TrackBook;
+use crate::tracks::track_data::TrackThresholds;
+use crate::tracks::track_set::TrackSet;
 
 /// A unit's experience and level on each of its tracks, in the order of their ids. A level is
 /// state, not derived from experience: experience raises it, and never lowers it. The unit's
@@ -62,6 +62,16 @@ impl Experience {
 
     pub fn get(&self, track: TrackId) -> Option<TrackXp> {
         self.tracks.iter().find(|held| held.track == track).copied()
+    }
+
+    /// Whether each of its tracks is one of `book`, at a level the track has: what a check tests
+    /// before it reads a level's points or thresholds.
+    pub(crate) fn fits(&self, book: &TrackBook) -> bool {
+        self.tracks.iter().all(|held| {
+            book.names().has(held.track)
+                && usize::try_from(held.level.get())
+                    .is_ok_and(|level| level <= book.levels(held.track))
+        })
     }
 
     /// Shows each unit's levels in its `TrackLevels` once its experience changed, as a server's
@@ -110,12 +120,8 @@ impl SimComponent for Experience {
     fn check(&self, world: &World, entity: Entity) -> bool {
         let book = world.resource::<TrackBook>();
         let unit_level = world.get::<Level>(entity).copied();
-        self.tracks.iter().all(|held| {
-            book.names().has(held.track)
-                && usize::try_from(held.level.get())
-                    .is_ok_and(|level| level <= book.levels(held.track))
-                && (book.level_track() != Some(held.track) || unit_level == Some(held.level))
-        })
+        let level = book.level_track().and_then(|track| self.get(track));
+        self.fits(book) && level.is_none_or(|held| unit_level == Some(held.level))
     }
 }
 

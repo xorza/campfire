@@ -13,13 +13,13 @@ fn the_start_spawns_the_map_then_runs_on_match_start_and_timers_never_fire_early
     // grunt, 1, at its marker; team a's spawn group of two, 2 and 3, at the path's start; team
     // b's spawn group of one, 4, at its end. Teams a and b are 0 and 1, neutral 2.
     assert_eq!(
-        Mode::placed_units(&game),
+        Mode::spawned_units(&game),
         [
-            (0, Vec3::from((-8, 0, 0)), 0, None),
-            (1, Vec3::from((0, 0, 0)), 2, None),
-            (2, Vec3::from((-10, 0, 0)), 0, Some(PathEnd::Start)),
-            (3, Vec3::from((-10, 0, 0)), 0, Some(PathEnd::Start)),
-            (4, Vec3::from((10, 0, 0)), 1, Some(PathEnd::End)),
+            spawned(0, Vec3::from((-8, 0, 0)), 0, None),
+            spawned(1, Vec3::from((0, 0, 0)), 2, None),
+            spawned(2, Vec3::from((-10, 0, 0)), 0, Some(PathEnd::Start)),
+            spawned(3, Vec3::from((-10, 0, 0)), 0, Some(PathEnd::Start)),
+            spawned(4, Vec3::from((10, 0, 0)), 1, Some(PathEnd::End)),
         ]
     );
     let tower = Mode::entity_by_id(&game, 0);
@@ -91,14 +91,14 @@ fn the_start_spawns_the_map_then_runs_on_match_start_and_timers_never_fire_early
     let tag = |name| game.resource::<MatchNames>().tags().named(name).unwrap();
     let layer_tags = [0, 1].map(|id| [tag("ground"), tag("air")].map(|tag| tags(id).contains(tag)));
     assert_eq!(layer_tags, [[false, true], [true, false]]);
-    assert_eq!(Mode::tracked_state(&game), state("start", 0, 0, 0));
+    assert_eq!(tracked_state(&game), state("start", 0, 0, 0));
 
     // Set at the start, time 0: "every" is due at 1, the end of tick 0, and every tick after;
     // "once", 250 ms, 2.5 ticks rounded up to 3, at the end of tick 2, with its data.
     let mut seen = Vec::new();
     for _ in 0..4 {
         Mode::tick_inputs(&mut game, &[]);
-        seen.push(Mode::tracked_state(&game));
+        seen.push(tracked_state(&game));
     }
     assert_eq!(
         seen,
@@ -171,19 +171,20 @@ fn on_input(ctx, player, name, value) {
     let mut game = started(&set, ScriptLimits::ROOMY).unwrap();
     assert_eq!(game.resource::<MapBook>().metric(), Metric::Spatial);
     let up = |x| Vec3::new(Num::int(x), Num::int(3), Num::ZERO);
-    let walkers = |game: &Match| <[_; 3]>::try_from(&Mode::placed_units(game)[1..]).unwrap();
+    let walkers = |game: &Match| <[_; 3]>::try_from(&Mode::spawned_units(game)[1..]).unwrap();
     assert_eq!(
         walkers(&game),
         [
-            (1, up(-10), 0, Some(PathEnd::Start)),
-            (2, up(10), 1, Some(PathEnd::End)),
-            (3, up(-10), 2, Some(PathEnd::Start)),
+            spawned(1, up(-10), 0, Some(PathEnd::Start)),
+            spawned(2, up(10), 1, Some(PathEnd::End)),
+            spawned(3, up(-10), 2, Some(PathEnd::Start)),
         ]
     );
     // Each walks to the last waypoint from its end: a and the neutral team to (10, 3, 0), b to
     // (−10, 3, 0).
     let paths = &game.resource::<NavigationBook>().paths;
-    let last = walkers(&game).map(|unit| paths.waypoint(PathId::new(0), 2, unit.3.unwrap()));
+    let last =
+        walkers(&game).map(|unit| paths.waypoint(PathId::new(0), 2, unit.walks_from.unwrap()));
     assert_eq!(last, [Some(up(10)), Some(up(-10)), Some(up(10))]);
     // A text that names no end fails the call of `named`, and a string in place of a member
     // fails the call of `spawn_group`, as no form of it takes one.
@@ -512,5 +513,45 @@ fn on_input(ctx, player, name, value) {
     assert_eq!(Mode::failures(&mut game), []);
     assert_eq!(Mode::field(&game, "count"), StateValue::Int(3));
     assert_eq!(Mode::field(&game, "seen"), StateValue::Int(5));
+    assert!(game.resource::<Timers>().due(Tick::new(u64::MAX)).is_none());
+}
+
+#[test]
+fn a_timer_its_own_call_cancels_ends_alone() {
+    // `every` repeats each 3 ticks, and `late` is due once, 10 ticks from the start; the third
+    // call of `every` cancels it, as the last timer of the list is `late`.
+    let script = r#"
+fn on_match_start(ctx) {
+    ctx.every("every", 300);
+    ctx.after("late", 1000);
+}
+
+fn on_timer(ctx, name, data) {
+    if name == "every" {
+        ctx.state.count += 1;
+        if ctx.state.count == 3 {
+            ctx.cancel_timer("every");
+        }
+    } else {
+        ctx.state.seen += 1;
+    }
+}
+"#;
+    let mut game = mode_match(script, ScriptLimits::ROOMY);
+    // A timer due n ticks from the start fires at the end of tick n − 1, as the timers of the
+    // test before: `every` at the ends of ticks 2, 5 and 8 and never after its cancel, and
+    // `late` once, at the end of tick 9.
+    let mut ran = Vec::new();
+    for _ in 0..13 {
+        Mode::tick_inputs(&mut game, &[]);
+        ran.push(["count", "seen"].map(|name| Mode::field(&game, name)));
+    }
+    let every = [0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3];
+    let late = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1];
+    let expected: Vec<_> = (every.into_iter().zip(late))
+        .map(|(count, seen)| [count, seen].map(StateValue::Int))
+        .collect();
+    assert_eq!(ran, expected);
+    assert_eq!(Mode::failures(&mut game), []);
     assert!(game.resource::<Timers>().due(Tick::new(u64::MAX)).is_none());
 }

@@ -1,6 +1,7 @@
+use core::num::NonZeroU32;
 use std::collections::BTreeMap;
 
-use crate::zero_hour::format::w3d::error::W3dError;
+use crate::zero_hour::format::w3d::error::{W3dError, W3dList, W3dPart};
 use crate::zero_hour::format::w3d::w3d_chunks::{W3dChunk, W3dChunks};
 use crate::zero_hour::format::w3d::w3d_fields::W3dFields;
 
@@ -11,9 +12,34 @@ use crate::zero_hour::format::w3d::w3d_fields::W3dFields;
 pub(crate) struct W3dAnimation {
     pub(crate) name: String,
     pub(crate) hierarchy: String,
-    pub(crate) frames: u32,
-    pub(crate) rate: u32,
+    pub(crate) frames: FrameCount,
+    pub(crate) rate: NonZeroU32,
     pub(crate) pivots: BTreeMap<usize, PivotChannels>,
+}
+
+/// The frames of an animation, 1 to [`Self::MOST`], so nothing a reader or a converter sizes by
+/// them passes what the format keys (09-zero-hour.md, An animation's frame count is a checked
+/// type).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct FrameCount(NonZeroU32);
+
+/// An animation's header, read whole: its names, its frames and their rate, and its version.
+#[derive(Debug)]
+struct AnimationHeader {
+    version: u32,
+    name: String,
+    hierarchy: String,
+    frames: FrameCount,
+    rate: NonZeroU32,
+}
+
+/// Which of the two headers a chunk holds, which differ past their frames.
+#[derive(Debug, Clone, Copy)]
+enum HeaderFlavor {
+    /// `W3dAnimHeaderStruct`: a rate of 32 bits.
+    Raw,
+    /// `W3dCompressedAnimHeaderStruct`: a rate of 16 bits, then the flavor of its channels.
+    Compressed,
 }
 
 /// A pivot's channels: its move along each of its parent's axes, its turn, and its visibility,
@@ -38,6 +64,8 @@ pub(crate) enum MotionKeys {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct FrameKeys {
     first: u32,
+    /// Its frames, of which `values` holds the floats of each.
+    count: u32,
     values: Vec<f32>,
 }
 
@@ -103,13 +131,14 @@ impl W3dAnimation {
     }
 
     fn read_raw(body: &[u8]) -> Result<Self, W3dError> {
-        let mut header = W3dFields::of(W3dChunks::of(body).first_of(HEADER)?.body);
-        let version = header.cursor.u32()?;
-        let mut animation = Self::named(&mut header)?;
-        animation.frames = header.cursor.u32()?;
-        animation.rate = header.cursor.u32()?;
-        animation.check_timing()?;
-        let shift = usize::from(version < VERSION_3);
+        let mut header = W3dFields::of(
+            W3dChunks::of(body)
+                .first_of(HEADER, W3dPart::AnimationHeader)?
+                .body,
+        );
+        let header = AnimationHeader::read(&mut header, HeaderFlavor::Raw)?;
+        let shift = usize::from(header.version < VERSION_3);
+        let mut animation = Self::from(header);
         for chunk in W3dChunks::of(body) {
             let chunk = chunk?;
             let mut fields = W3dFields::of(chunk.body);
@@ -128,6 +157,7 @@ impl W3dAnimation {
                     let values = finite_floats(&mut fields, floats)?;
                     let keys = MotionKeys::Frames(FrameKeys {
                         first: u32::from(first),
+                        count: frames,
                         values,
                     });
                     animation.channel(pivot).set(kind, keys);
@@ -157,16 +187,15 @@ impl W3dAnimation {
     }
 
     fn read_compressed(body: &[u8]) -> Result<Self, W3dError> {
-        let mut header = W3dFields::of(W3dChunks::of(body).first_of(COMPRESSED_HEADER)?.body);
-        header.cursor.u32()?;
-        let mut animation = Self::named(&mut header)?;
-        animation.frames = header.cursor.u32()?;
-        animation.rate = u32::from(header.cursor.u16()?);
-        let flavor = header.cursor.u16()?;
-        if flavor != TIMECODED {
-            return Err(W3dError::Flavor(flavor));
-        }
-        animation.check_timing()?;
+        let mut header = W3dFields::of(
+            W3dChunks::of(body)
+                .first_of(COMPRESSED_HEADER, W3dPart::AnimationHeader)?
+                .body,
+        );
+        let mut animation = Self::from(AnimationHeader::read(
+            &mut header,
+            HeaderFlavor::Compressed,
+        )?);
         for chunk in W3dChunks::of(body) {
             let chunk = chunk?;
             let mut fields = W3dFields::of(chunk.body);
@@ -188,7 +217,7 @@ impl W3dAnimation {
                             return Err(W3dError::Step);
                         }
                         let rises = frames.last().map_or(frame == 0, |&last| frame > last);
-                        if !rises || frame >= animation.frames {
+                        if !rises || frame > animation.frames.last() {
                             return Err(W3dError::TimeCodes);
                         }
                         frames.push(frame);
@@ -207,28 +236,73 @@ impl W3dAnimation {
         Ok(animation)
     }
 
-    /// An animation of the names a header's `fields` hold next, of no frame and no channel yet.
-    fn named(fields: &mut W3dFields<'_>) -> Result<Self, W3dError> {
-        let name = fields.name(NAME)?;
-        let hierarchy = fields.name(NAME)?;
-        Ok(Self {
-            name: format!("{hierarchy}.{name}"),
-            hierarchy,
-            frames: 0,
-            rate: 0,
-            pivots: BTreeMap::new(),
-        })
-    }
-
-    const fn check_timing(&self) -> Result<(), W3dError> {
-        if self.frames == 0 || self.rate == 0 {
-            return Err(W3dError::Timing);
-        }
-        Ok(())
-    }
-
     fn channel(&mut self, pivot: usize) -> &mut PivotChannels {
         self.pivots.entry(pivot).or_default()
+    }
+}
+
+impl From<AnimationHeader> for W3dAnimation {
+    /// The animation of `header`, of no channel yet.
+    fn from(header: AnimationHeader) -> Self {
+        Self {
+            name: header.name,
+            hierarchy: header.hierarchy,
+            frames: header.frames,
+            rate: header.rate,
+            pivots: BTreeMap::new(),
+        }
+    }
+}
+
+impl FrameCount {
+    /// A raw channel names a frame in 16 bits, and below 2^24 each frame is an exact `f32`.
+    pub(crate) const MOST: u32 = 1 << 16;
+
+    /// `frames` of an animation; an error for none, and for more than [`Self::MOST`].
+    pub(crate) fn new(frames: u32) -> Result<Self, W3dError> {
+        if frames > Self::MOST {
+            return Err(W3dError::Frames(frames));
+        }
+        NonZeroU32::new(frames).map(Self).ok_or(W3dError::Timing)
+    }
+
+    pub(crate) const fn get(self) -> u32 {
+        self.0.get()
+    }
+
+    /// Its last frame, which W3D's frame never passes, as `Compute_Current_Frame` wraps or holds
+    /// it there.
+    pub(crate) const fn last(self) -> u32 {
+        self.get() - 1
+    }
+}
+
+impl AnimationHeader {
+    /// The header of `flavor` that `fields` hold; an error for a count of frames or a rate no
+    /// animation has, and for a compressed one of channels other than time-coded.
+    fn read(fields: &mut W3dFields<'_>, flavor: HeaderFlavor) -> Result<Self, W3dError> {
+        let version = fields.cursor.u32()?;
+        let name = fields.name(NAME)?;
+        let hierarchy = fields.name(NAME)?;
+        let frames = fields.cursor.u32()?;
+        let rate = match flavor {
+            HeaderFlavor::Raw => fields.cursor.u32()?,
+            HeaderFlavor::Compressed => {
+                let rate = u32::from(fields.cursor.u16()?);
+                let flavor = fields.cursor.u16()?;
+                if flavor != TIMECODED {
+                    return Err(W3dError::Flavor(flavor));
+                }
+                rate
+            }
+        };
+        Ok(Self {
+            version,
+            name: format!("{hierarchy}.{name}"),
+            hierarchy,
+            frames: FrameCount::new(frames)?,
+            rate: NonZeroU32::new(rate).ok_or(W3dError::Timing)?,
+        })
     }
 }
 
@@ -262,20 +336,17 @@ impl ChannelKind {
 }
 
 impl MotionKeys {
-    /// The frames its keys fall on of an animation of `frames`, rising, and its last, `frames −
-    /// 1`, which W3D's frame never passes, as `Compute_Current_Frame` wraps or holds it there: a
-    /// value between two of them is linear.
-    pub(crate) fn key_frames(&self, frames: u32) -> Vec<u32> {
-        let last = frames - 1;
+    /// The frames a linear track needs for it in an animation of `frames`, rising, none past
+    /// the animation's last: of a key each frame, the frame before its first, where it is the
+    /// identity still, each of its own, and the frame after its last; of timed keys, their own.
+    /// A value between two of them is linear, and one outside them is the nearest's.
+    pub(crate) fn key_frames(&self, frames: FrameCount) -> Vec<u32> {
         match self {
-            Self::Frames(_) => (0..=last).collect(),
-            Self::Timed(keys) => {
-                let mut key_frames = keys.frames.clone();
-                if key_frames.last() != Some(&last) {
-                    key_frames.push(last);
-                }
-                key_frames
+            Self::Frames(keys) => {
+                let end = (keys.first + keys.count).min(frames.last());
+                (keys.first.saturating_sub(1)..=end).collect()
             }
+            Self::Timed(keys) => keys.frames.clone(),
         }
     }
 
@@ -347,15 +418,31 @@ impl VisibilityChannel {
         self.bits[bit / 8] & (1 << (bit % 8)) != 0
     }
 
-    /// The frames of `0..frames` it hides its pivot's meshes in: runs, each from its first frame
-    /// to before its end, in order, none touching the next.
-    pub(crate) fn hidden_runs(&self, frames: u32) -> Vec<[u32; 2]> {
+    /// The frames of an animation of `frames` it hides its pivot's meshes in: runs, each from
+    /// its first frame to before its end, in order, none touching the next. It walks its own
+    /// bits, and the frames outside them are a run each or none, by its default.
+    pub(crate) fn hidden_runs(&self, frames: FrameCount) -> Vec<[u32; 2]> {
+        let frames = frames.get();
         let mut runs: Vec<[u32; 2]> = Vec::new();
-        for frame in (0..frames).filter(|&frame| !self.shown(frame)) {
-            match runs.last_mut() {
-                Some(run) if run[1] == frame => run[1] += 1,
-                _ => runs.push([frame, frame + 1]),
+        let mut hide = |from: u32, to: u32| {
+            let to = to.min(frames);
+            if from >= to {
+                return;
             }
+            match runs.last_mut() {
+                Some(run) if run[1] == from => run[1] = to,
+                _ => runs.push([from, to]),
+            }
+        };
+        let end = self.first + self.count;
+        if !self.default {
+            hide(0, self.first);
+        }
+        for frame in (self.first..end.min(frames)).filter(|&frame| !self.shown(frame)) {
+            hide(frame, frame + 1);
+        }
+        if !self.default {
+            hide(end, frames);
         }
         runs
     }
@@ -364,7 +451,7 @@ impl VisibilityChannel {
 /// The frames of a channel from `first` to `last`; an error for a last before the first.
 fn channel_frames(first: u16, last: u16) -> Result<u32, W3dError> {
     let frames = u32::from(last).checked_sub(u32::from(first));
-    Ok(frames.ok_or(W3dError::Counts)? + 1)
+    Ok(frames.ok_or(W3dError::ChannelEnds { first, last })? + 1)
 }
 
 /// `count` floats, each finite.
@@ -373,7 +460,7 @@ fn finite_floats(fields: &mut W3dFields<'_>, count: usize) -> Result<Vec<f32>, W
         .map(|_| fields.cursor.f32())
         .collect::<Result<Vec<f32>, _>>()?;
     if !floats.iter().all(|float| float.is_finite()) {
-        return Err(W3dError::NotFinite);
+        return Err(W3dError::NotFinite(W3dList::ChannelKeys));
     }
     Ok(floats)
 }
@@ -415,7 +502,7 @@ pub(crate) mod samples {
     /// `len` floats from `values`.
     pub(crate) fn channel(pivot: u16, flags: u16, len: u16, first: u16, values: &[f32]) -> Vec<u8> {
         let frames = u16::try_from(values.len()).unwrap() / len;
-        let head = [first, first + frames - 1, len, flags, pivot, 0];
+        let head = [first, first + (frames - 1), len, flags, pivot, 0];
         let head: Vec<u8> = head.iter().flat_map(|field| field.to_le_bytes()).collect();
         chunk(CHANNEL, false, &[head, floats(values)].concat())
     }

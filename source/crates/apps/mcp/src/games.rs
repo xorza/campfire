@@ -1,20 +1,25 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
 use campfire_console::{ConsoleOpening, Output};
 use campfire_store::InputFile;
 use tokio::process::Command;
-use tokio::sync::Mutex;
+use tokio::task::JoinSet;
+use tokio::time;
 use tracing::info;
 
 use crate::error::GameFailure;
+use crate::game_client::{GameClient, StartedGame};
+use crate::game_handle::GameHandle;
 use crate::game_kind::{BuildProfile, GameKind};
-use crate::game_process::{GameProcess, StartedGame};
+use crate::game_limits::GameLimits;
+use crate::line_reader::LineReader;
+use crate::line_tail::LineTail;
 use crate::process_exit::ProcessExit;
 
 /// The games this server started, each by its handle, and where their builds are: the
@@ -26,8 +31,17 @@ pub(crate) struct Games {
     target: PathBuf,
     /// This server's own binary, and its time of change as it started, which a newer build moves.
     own: Option<OwnBinary>,
-    games: Mutex<BTreeMap<u32, Arc<GameProcess>>>,
-    next: AtomicU32,
+    limits: GameLimits,
+    /// Held across no await, so the standard mutex serves, as tokio's documentation of its own
+    /// advises.
+    table: Mutex<GameTable>,
+}
+
+/// The games that run, `limits.games` at most, and the handle of the next.
+#[derive(Debug)]
+struct GameTable {
+    next: GameHandle,
+    games: BTreeMap<GameHandle, GameClient>,
 }
 
 /// This server's binary, and its time of change as the server started.
@@ -41,21 +55,21 @@ struct OwnBinary {
 /// newer than its process.
 #[derive(Debug)]
 pub(crate) struct Launched {
-    pub(crate) handle: u32,
+    pub(crate) handle: GameHandle,
     pub(crate) opening: ConsoleOpening,
     pub(crate) own_newer: bool,
 }
 
 impl Games {
-    /// How long a stop waits for a game whose input closed before it ends it.
-    pub(crate) const PATIENCE: Duration = Duration::from_secs(5);
-
     /// The last lines of a failed build a failure names.
     const BUILD_TAIL: usize = 20;
 
+    /// How long a build of both games may take, from nothing built.
+    const BUILD_WAIT: Duration = Duration::from_mins(30);
+
     /// Games of the workspace whose target directory is `target`, in its parent, of this
-    /// server's binary at `own`, when it knows it.
-    pub(crate) fn new(target: PathBuf, own: Option<PathBuf>) -> Self {
+    /// server's binary at `own`, when it knows it, each under `limits`.
+    pub(crate) fn new(target: PathBuf, own: Option<PathBuf>, limits: GameLimits) -> Self {
         let source = target
             .parent()
             .expect("a target directory lies in the workspace")
@@ -68,19 +82,24 @@ impl Games {
             source,
             target,
             own,
-            games: Mutex::new(BTreeMap::new()),
-            next: AtomicU32::new(1),
+            limits,
+            table: Mutex::new(GameTable {
+                next: GameHandle::FIRST,
+                games: BTreeMap::new(),
+            }),
         }
     }
 
     /// Builds the games in `profile` through cargo, its output into the log, then starts
-    /// `kind` with `args` and its console; refuses a game of another console's fingerprint.
+    /// `kind` with `args` and its console; refuses a game of another console's fingerprint, and
+    /// one more game than `limits.games`, before it builds.
     pub(crate) async fn start(
         &self,
         kind: GameKind,
         args: &[OsString],
         profile: BuildProfile,
     ) -> Result<Launched, GameFailure> {
+        self.table().room(self.limits.games)?;
         self.build(profile).await?;
         self.launch(&kind.binary(&self.target, profile), args).await
     }
@@ -91,17 +110,25 @@ impl Games {
         binary: &Path,
         args: &[OsString],
     ) -> Result<Launched, GameFailure> {
-        let StartedGame { game, opening } = GameProcess::start(binary, args).await?;
+        self.table().room(self.limits.games)?;
+        let StartedGame { game, opening } = GameClient::start(binary, args, self.limits).await?;
         let own = Output::fingerprint();
         if opening.fingerprint != own {
-            game.stop(Self::PATIENCE).await;
+            game.stop().await;
             return Err(GameFailure::Fingerprint {
                 game: opening.fingerprint,
                 server: own,
             });
         }
-        let handle = self.next.fetch_add(1, Ordering::Relaxed);
-        self.games.lock().await.insert(handle, Arc::new(game));
+        // Another call may have started a game while this one did.
+        let placed = self.table().place(game.clone(), self.limits.games);
+        let handle = match placed {
+            Ok(handle) => handle,
+            Err(full) => {
+                game.stop().await;
+                return Err(full);
+            }
+        };
         let own_newer = self.own.as_ref().is_some_and(|own| {
             let now = InputFile::stamp(&own.path).map(|stamp| stamp.modified);
             now.is_ok_and(|now| now > own.modified)
@@ -114,80 +141,141 @@ impl Games {
     }
 
     /// The game of `handle`, or the only one with none.
-    pub(crate) async fn get(&self, handle: Option<u32>) -> Result<Arc<GameProcess>, GameFailure> {
-        let games = self.games.lock().await;
-        let handle = Self::chosen(&games, handle)?;
-        Ok(Arc::clone(&games[&handle]))
+    pub(crate) fn get(&self, handle: Option<GameHandle>) -> Result<GameClient, GameFailure> {
+        let table = self.table();
+        let handle = chosen(&table.games, handle)?;
+        Ok(table.games[&handle].clone())
     }
 
     /// Stops the game of `handle`, or the only one, and gives its handle and exit status; the game
-    /// leaves the list under the lock that found it, so a second stop of it finds none.
-    pub(crate) async fn stop(&self, handle: Option<u32>) -> Result<GameStopped, GameFailure> {
-        let mut games = self.games.lock().await;
-        let handle = Self::chosen(&games, handle)?;
-        let game = games.remove(&handle).expect("the game it chose");
-        drop(games);
-        let status = game.stop(Self::PATIENCE).await;
+    /// leaves the table under the lock that found it, so a second stop of it finds none.
+    pub(crate) async fn stop(
+        &self,
+        handle: Option<GameHandle>,
+    ) -> Result<GameStopped, GameFailure> {
+        let (handle, game) = {
+            let mut table = self.table();
+            let handle = chosen(&table.games, handle)?;
+            let game = table.games.remove(&handle).expect("the game it chose");
+            (handle, game)
+        };
+        let status = game.stop().await.status;
         Ok(GameStopped { handle, status })
     }
 
-    /// The handle of `games`' game of `handle`, or of the only one with none.
-    fn chosen<G>(games: &BTreeMap<u32, G>, handle: Option<u32>) -> Result<u32, GameFailure> {
-        let handles = || games.keys().copied().collect::<Vec<u32>>();
-        match handle {
-            Some(handle) if games.contains_key(&handle) => Ok(handle),
-            Some(handle) => Err(GameFailure::UnknownHandle {
-                handle,
-                games: handles(),
-            }),
-            None => match games.len() {
-                0 => Err(GameFailure::NoGame),
-                1 => Ok(*games.keys().next().expect("one game")),
-                _ => Err(GameFailure::Several { games: handles() }),
-            },
-        }
-    }
-
-    /// Stops every game, as this server stops (02-engine-core.md, A game stops as its console's
-    /// input ends).
+    /// Stops every game at once, as this server stops (02-engine-core.md, A game stops as its
+    /// console's input ends), so the stop of all takes the patience of one.
     pub(crate) async fn stop_all(&self) {
-        let games = std::mem::take(&mut *self.games.lock().await);
+        let games = mem::take(&mut self.table().games);
+        let mut stops = JoinSet::new();
         for game in games.into_values() {
-            game.stop(Self::PATIENCE).await;
+            stops.spawn(async move {
+                game.stop().await;
+            });
+        }
+        while let Some(stopped) = stops.join_next().await {
+            stopped.expect("no stop panics");
         }
     }
 
-    /// Builds both games in `profile` through its cargo alias, its output into the log; a
-    /// build that fails fails with its last lines.
+    fn table(&self) -> MutexGuard<'_, GameTable> {
+        (self.table.lock()).expect("no code panics holding the table of games")
+    }
+
+    /// Builds both games in `profile` through its cargo alias, each line of its output into the
+    /// log as it comes; a build that fails fails with its last lines, and one past
+    /// [`Self::BUILD_WAIT`] is ended.
     async fn build(&self, profile: BuildProfile) -> Result<(), GameFailure> {
-        let output = Command::new("cargo")
+        let mut cargo = Command::new("cargo")
             .arg(profile.command())
             .current_dir(&self.source)
             .stdin(Stdio::null())
-            .output()
-            .await
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
             .map_err(GameFailure::Cargo)?;
-        let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-        text.push_str(&String::from_utf8_lossy(&output.stderr));
-        for line in text.lines() {
-            info!(line, "the build of the games");
-        }
-        if output.status.success() {
+        let line_len = self.limits.line_len;
+        let mut output = LineReader::new(cargo.stdout.take().expect("a piped output"), line_len);
+        let mut errors = LineReader::new(
+            cargo.stderr.take().expect("a piped standard error"),
+            line_len,
+        );
+        let mut tail = LineTail::new(Self::BUILD_TAIL);
+        let built = async {
+            while !(output.ended() && errors.ended()) {
+                let line = tokio::select! {
+                    line = output.next_or_never() => line,
+                    line = errors.next_or_never() => line,
+                };
+                if let Some(line) = line.map_err(GameFailure::BuildOutput)? {
+                    let line = String::from_utf8_lossy(line);
+                    info!(%line, "the build of the games");
+                    tail.push(&line);
+                }
+            }
+            cargo.wait().await.map_err(GameFailure::Cargo)
+        };
+        let status = time::timeout(Self::BUILD_WAIT, built).await.map_err(|_| {
+            GameFailure::BuildTime {
+                waited: Self::BUILD_WAIT,
+            }
+        })??;
+        if status.success() {
             return Ok(());
         }
-        let lines: Vec<&str> = text.lines().collect();
-        let tail = lines[lines.len().saturating_sub(Self::BUILD_TAIL)..].join("\n");
         Err(GameFailure::Build {
-            status: output.status.into(),
-            tail,
+            status: status.into(),
+            tail: tail.text(),
         })
+    }
+}
+
+impl GameTable {
+    /// Fails when `most` games run.
+    fn room(&self, most: usize) -> Result<(), GameFailure> {
+        if self.games.len() < most {
+            return Ok(());
+        }
+        Err(GameFailure::TooManyGames {
+            games: self.games.keys().copied().collect(),
+        })
+    }
+
+    /// Takes `game` under a new handle, with room among `most`.
+    fn place(&mut self, game: GameClient, most: usize) -> Result<GameHandle, GameFailure> {
+        self.room(most)?;
+        let handle = self.next;
+        self.next = handle.next();
+        self.games.insert(handle, game);
+        Ok(handle)
+    }
+}
+
+/// The handle of `games`' game of `handle`, or of the only one with none.
+fn chosen<G>(
+    games: &BTreeMap<GameHandle, G>,
+    handle: Option<GameHandle>,
+) -> Result<GameHandle, GameFailure> {
+    let handles = || games.keys().copied().collect::<Vec<GameHandle>>();
+    match handle {
+        Some(handle) if games.contains_key(&handle) => Ok(handle),
+        Some(handle) => Err(GameFailure::UnknownHandle {
+            handle,
+            games: handles(),
+        }),
+        None => match games.len() {
+            0 => Err(GameFailure::NoGame),
+            1 => Ok(*games.keys().next().expect("one game")),
+            _ => Err(GameFailure::Several { games: handles() }),
+        },
     }
 }
 
 /// A game a stop ended: its handle and its exit status.
 #[derive(Debug)]
 pub(crate) struct GameStopped {
-    pub(crate) handle: u32,
+    pub(crate) handle: GameHandle,
     pub(crate) status: ProcessExit,
 }
 
@@ -197,23 +285,21 @@ mod tests {
 
     #[test]
     fn a_game_is_chosen_by_its_handle_or_as_the_only_one() {
-        let none = BTreeMap::<u32, u8>::new();
-        let one = BTreeMap::from([(4, 0_u8)]);
-        let two = BTreeMap::from([(4, 0_u8), (7, 0)]);
-        assert!(matches!(
-            Games::chosen(&none, None),
-            Err(GameFailure::NoGame)
-        ));
-        assert_eq!(Games::chosen(&one, None).unwrap(), 4);
-        assert_eq!(Games::chosen(&two, Some(7)).unwrap(), 7);
-        assert!(matches!(
-            Games::chosen(&two, None),
-            Err(GameFailure::Several { games }) if games == [4, 7]
-        ));
+        let [first, second] = [GameHandle::FIRST, GameHandle::FIRST.next()];
+        let none = BTreeMap::<GameHandle, u8>::new();
+        let one = BTreeMap::from([(first, 0_u8)]);
+        let two = BTreeMap::from([(first, 0_u8), (second, 0)]);
+        assert!(matches!(chosen(&none, None), Err(GameFailure::NoGame)));
+        assert_eq!(chosen(&one, None).unwrap(), first);
+        assert_eq!(chosen(&two, Some(second)).unwrap(), second);
+        assert_eq!(
+            chosen(&two, None).unwrap_err().to_string(),
+            "several games run, [1, 2]; name one by its handle"
+        );
         // A game a stop removed is unknown to the next.
-        assert!(matches!(
-            Games::chosen(&one, Some(7)),
-            Err(GameFailure::UnknownHandle { handle: 7, games }) if games == [4]
-        ));
+        assert_eq!(
+            chosen(&one, Some(second)).unwrap_err().to_string(),
+            "no game has the handle 2; the games are [1]"
+        );
     }
 }

@@ -38,4 +38,4 @@ pub use crate::tick_time::TickSpan;
 pub use crate::ticked::Ticked;
 pub use crate::time_source::TimeSource;
 pub use crate::tls_key::{TlsKey, TlsKeyMeaning};
-pub use crate::type_mapper::{RegisteredType, TypeMapper};
+pub use crate::type_mapper::{Registered, RegisteredType, TypeMapper};

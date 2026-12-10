@@ -1,5 +1,3 @@
-use std::cmp::Ordering;
-
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::query::Without;
 use bevy_ecs::system::{Local, Query, Res, ResMut};
@@ -10,7 +8,7 @@ use campfire_actions::{
 use campfire_common::Tick;
 use campfire_declarations::ById;
 use campfire_geometry::Placed;
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Vec3};
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick};
 use campfire_stats::UnitStats;
 use campfire_units::{Acting, Body, Dead, OnWings, StatusTags, Walk};
@@ -99,8 +97,8 @@ impl Destinations {
             // is chased to its leash).
             if let Some(TargetSource::Retaliation { from, until }) = progress.target_source() {
                 let retaliate = retaliates.get(*unit_type);
-                let past = |bound: Num, at: Vec3| {
-                    metric.order(Placed::point(from), bound, Placed::point(at)) == Ordering::Greater
+                let past = |bound: Distance, at: Vec3| {
+                    !metric.reaches(Placed::point(from), bound, Placed::point(at))
                 };
                 let ended = now >= until
                     || aimed.is_none_or(|(unit, _)| {
