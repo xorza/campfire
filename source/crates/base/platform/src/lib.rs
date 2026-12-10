@@ -12,6 +12,7 @@
 )]
 
 mod debug_split;
+mod default_gateway;
 mod dual_stack;
 mod durable_name;
 mod executable_name;
@@ -29,6 +30,7 @@ mod user_only;
 mod os;
 
 pub use crate::debug_split::{BuildVar, DebugSplit, MoveBy, SplitMove};
+pub use crate::default_gateway::DefaultGateway;
 pub use crate::dual_stack::DualStack;
 pub use crate::durable_name::DurableName;
 pub use crate::executable_name::ExecutableName;

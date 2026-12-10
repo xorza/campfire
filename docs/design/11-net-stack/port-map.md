@@ -10,7 +10,7 @@ in [UDP research](../../research/udp.md#port-mapping).
   every mapping the router made. An app that hosts where no router answers forwards the port by
   hand.
 - **PCP, then NAT-PMP, then UPnP-IGD.** Each in turn, with its own short tries, so the first that
-  answers wins within seconds: PCP's `MAP` to the default gateway, which `netdev` names; NAT-PMP
+  answers wins within seconds: PCP's `MAP` to the default gateway, which `platform`'s `DefaultGateway` reads from the OS; NAT-PMP
   when the gateway answers PCP with version 0; UPnP-IGD last.
 - **UPnP-IGD is the map's own SOAP, over `ureq` with plain HTTP alone.** It keeps `igd-next`'s
   practice: an action's arguments are the ones the router's schema names, a port drawn when the

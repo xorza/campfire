@@ -10,6 +10,7 @@ What a report of a bug the player saw needs, and how other projects take one, re
 - **The camera is a rig.** `CameraRig` holds a pivot on the ground plane, a yaw, a pitch and a height, which place the camera, and the camera file's limits (`apps/client/src/view/camera_rig/mod.rs`).
 - **Bevy captures a window's frame.** An entity of `Screenshot::primary_window()` triggers `ScreenshotCaptured` with the frame as an `Image`; `save_to_disk` encodes it with the `image` crate and writes it with `std::fs` (`bevy_render-0.20.0/src/view/window/screenshot.rs`).
 - **No PNG encoder is built.** The lockfile holds `image` 0.25.10 through `bevy_image`, of no `png` feature, and no `png` crate. A frame of the 7680 × 2160 monitor is 66 MB of RGBA uncompressed.
+- **A PNG of a large frame encodes in about a quarter second.** Measured 10 December 2026 in a test build, the compressors at opt-level 3, on a made frame of 7680 × 2160 of gradients, flat bands and noise: the `png` crate 0.18.1 at `Compression::Fast` took 243 ms for 19.5 MB; each row filtered by the one above and deflated by `miniz_oxide` 0.9.1 at level 1 took 215 ms and the filter 24 ms at opt-level 1, for 16.9 MB; level 2 took 314 ms for 13.6 MB, level 3 611 ms for 12.1 MB.
 - **No tool replays a published log to a tick.** The verifier replays a log whole to check its hashes; the Zero Hour check's probes table a play's units, not a log's.
 
 ## Other projects

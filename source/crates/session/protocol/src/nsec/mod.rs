@@ -1,18 +1,20 @@
 use std::str;
 
-use nostr::key::SecretKey as NostrKey;
-use nostr::nips::nip19::{FromBech32, ToBech32};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
 use zeroize::Zeroizing;
 
 use crate::nsec::error::NsecError;
 use crate::signer::Signer;
 
+pub(crate) mod bech32;
 pub(crate) mod error;
+
+/// NIP-19's prefix of a secret key.
+const NSEC: &str = "nsec";
 
 /// The characters of an `nsec`: its prefix `nsec`, the separator `1`, the 32-byte key in 52
 /// characters of 5 bits each, and a checksum of 6.
-const NSEC_LEN: usize = 4 + 1 + (32_usize * 8).div_ceil(5) + 6;
+const NSEC_LEN: usize = NSEC.len() + 1 + bech32::GROUPS + bech32::CHECKSUM;
 
 /// The most bytes a key file may hold: an `nsec`, and as many again of the white space around
 /// it, which `decode_nsec` trims and an editor may add.
@@ -22,23 +24,20 @@ pub const MAX_NSEC_FILE_LEN: usize = 2 * NSEC_LEN;
 /// when dropped, as is each copy of the key made on the way.
 pub fn encode_nsec(signer: &Signer) -> Zeroizing<String> {
     let bytes = signer.secret_bytes();
-    let secret = NostrKey::from_slice(&bytes[..]).expect("a keypair's secret is a key");
-    let Ok(nsec) = secret.to_bech32();
-    let nsec = Zeroizing::new(nsec);
-    // Sized whole, so the newline grows no buffer and leaves no copy behind.
+    // Sized whole, so no character grows the buffer and leaves a copy behind.
     let mut text = Zeroizing::new(String::with_capacity(NSEC_LEN + 1));
-    text.push_str(&nsec);
+    bech32::encode(NSEC, &bytes, &mut text);
     text.push('\n');
+    debug_assert_eq!(text.len(), NSEC_LEN + 1);
     text
 }
 
-/// The key `bytes` of a key file hold: an `nsec`, with any white space around it. The copy of
-/// the secret made on the way is zeroed as it drops.
+/// The key `bytes` of a key file hold: an `nsec`, in one case, with any white space around it.
+/// Each copy of the secret made on the way is zeroed as it drops.
 pub fn decode_nsec(bytes: &[u8]) -> Result<Keypair, NsecError> {
     let text = str::from_utf8(bytes).map_err(NsecError::NotText)?;
-    let key = NostrKey::from_bech32(text.trim()).map_err(NsecError::NotNsec)?;
-    let bytes = Zeroizing::new(key.to_secret_bytes());
-    let secret = SecretKey::from_byte_array(&bytes).expect("an nsec holds a valid secret key");
+    let bytes = bech32::decode(NSEC, text.trim())?;
+    let secret = SecretKey::from_byte_array(&bytes).map_err(|_| NsecError::NotKey)?;
     Ok(Keypair::from_secret_key(&Secp256k1::new(), &secret))
 }
 

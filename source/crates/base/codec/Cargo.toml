@@ -13,7 +13,7 @@ internals = []
 [dependencies]
 arrayvec.workspace = true
 base64 = { workspace = true, features = ["std"] }
-png.workspace = true
+miniz_oxide = { workspace = true, features = ["with-alloc"] }
 postcard = { workspace = true, features = ["use-std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }

@@ -16,13 +16,11 @@ use crate::workspace::Workspace;
 /// The lines that write an error's message alone and pass: Bevy's `BevyError`, a diff's, gives no
 /// source, so the message is all of it; clap writes its value parser's error into its own message,
 /// which `Logging::command_line` logs as the usage error; a script failure's text writes each
-/// error of its chain's message apart, in turn, which its text then writes as a report; and
-/// `netdev` gives a text for its error, which has no source to report.
-const ALONE: [&str; 4] = [
+/// error of its chain's message apart, in turn, which its text then writes as a report.
+const ALONE: [&str; 3] = [
     "Self::ApplyDiff(error) => write!(f, \"a diff did not apply to its base: {error}\"),",
     "error!(error = %error, \"the command line is refused\");",
     "write!(self.text, \"{error}\").expect(\"text writes into a string\");",
-    "debug!(%message, \"the OS names no default gateway\");",
 ];
 
 /// What a file's `#[error]` messages and its functions' bodies give the rule of the errors.

@@ -1,10 +1,54 @@
 use std::ffi::OsString;
+use std::fs::File;
+use std::io::{self, Read};
+use std::net::Ipv4Addr;
 use std::path::Path;
 
 use crate::debug_split::{BuildVar, MoveBy, SplitMove};
 use crate::os::Native;
 
+/// Linux's table of IPv4 routes, one line of each, the kernel's `%08X` of each address in host
+/// order.
+const ROUTES: &str = "/proc/net/route";
+
+/// The most bytes of the routes it reads: some 128 a route, far past any host's table.
+const ROUTES_LEN: u64 = 1 << 20;
+
+/// A route's flags of `<linux/route.h>`: the route is up, and its next hop a gateway.
+const RTF_UP: u32 = 0x1;
+const RTF_GATEWAY: u32 = 0x2;
+
 impl Native {
+    pub(crate) fn default_gateway() -> io::Result<Option<Ipv4Addr>> {
+        let mut table = String::new();
+        File::open(ROUTES)?
+            .take(ROUTES_LEN)
+            .read_to_string(&mut table)?;
+        Ok(Self::gateway_of(&table))
+    }
+
+    /// The gateway of `table`'s default route of the lowest metric, the first of equal ones, as
+    /// the kernel takes it: a route up, through a gateway, to `0.0.0.0` under the mask `0.0.0.0`.
+    /// A line of other columns is passed over.
+    fn gateway_of(table: &str) -> Option<Ipv4Addr> {
+        let routes = table.lines().skip(1).filter_map(|line| {
+            let columns: Vec<&str> = line.split_whitespace().collect();
+            let hex = |at: usize| u32::from_str_radix(columns.get(at)?, 16).ok();
+            let [destination, gateway, flags, mask] = [hex(1)?, hex(2)?, hex(3)?, hex(7)?];
+            let metric: u32 = columns.get(6)?.parse().ok()?;
+            let default = destination == 0 && mask == 0 && gateway != 0;
+            let through = flags & (RTF_UP | RTF_GATEWAY) == RTF_UP | RTF_GATEWAY;
+            (default && through).then(|| (metric, Ipv4Addr::from(gateway.to_ne_bytes())))
+        });
+        let mut best: Option<(u32, Ipv4Addr)> = None;
+        for (metric, gateway) in routes {
+            if best.is_none_or(|(least, _)| metric < least) {
+                best = Some((metric, gateway));
+            }
+        }
+        best.map(|(_, gateway)| gateway)
+    }
+
     /// Linux and the other Unix systems keep the debug info in the binary, which `objcopy` then
     /// moves out: Cargo's packed split keeps skeleton DWARF in the binary, so a strip of it
     /// orphans the `.dwp`.

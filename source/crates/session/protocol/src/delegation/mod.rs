@@ -1,14 +1,12 @@
 use std::str::FromStr;
 
 use campfire_common::Bytes32;
-use nostr::event::{Event, Kind, Signature, Tag, UnsignedEvent};
-use nostr::key::PublicKey;
-use nostr::types::Timestamp;
 use secp256k1::XOnlyPublicKey;
 
 use crate::delegation::delegation_id::DelegationId;
 use crate::delegation::delegation_tag::DelegationTag;
-use crate::delegation::error::{DelegationError, EventError, ScopeError};
+use crate::delegation::error::{DelegationError, ScopeError};
+use crate::delegation::nostr_event::NostrEvent;
 use crate::delegation::seed_contribution::SeedContribution;
 use crate::input_hash::InputHash;
 use crate::main_key::MainKey;
@@ -18,6 +16,7 @@ use crate::signer::Signer;
 pub(crate) mod delegation_id;
 pub(crate) mod delegation_tag;
 pub(crate) mod error;
+pub(crate) mod nostr_event;
 pub(crate) mod seed_contribution;
 
 /// The Nostr kind of a delegation. Ephemeral, so a relay sent one by mistake does not keep it.
@@ -69,40 +68,28 @@ impl Delegation {
             ),
             custom(DelegationTag::Expiration, terms.expiration.to_string()),
         ];
-        let unsigned = UnsignedEvent::new(
-            PublicKey::from(main.public_key()),
-            Timestamp::from_secs(created_at),
-            Kind::from_u16(KIND),
-            tags,
-            "",
-        );
-        let id = unsigned.compute_id();
-        let signature = Signature::from_byte_array(main.sign_event_id(id.as_bytes()).to_bytes());
-        let event = unsigned
-            .add_signature(signature)
-            .expect("a fresh signature holds");
-        Self::parse(&event.as_json()).expect("a signed delegation parses")
+        let event = NostrEvent::sign(main, created_at, KIND, tags.into(), String::new());
+        Self::parse(&event.json()).expect("a signed delegation parses")
     }
 
     /// Reads a delegation from its event's JSON, at most `MAX_JSON` bytes and in the one spelling
-    /// nostr writes, checking the event's id and signature, its kind, and each term's tag. Other
-    /// tags and the content are ignored.
+    /// its event writes, checking the event's id and signature, its kind, and each term's tag.
+    /// Other tags and the content are ignored.
     pub fn parse(json: &str) -> Result<Self, DelegationError> {
         if json.len() > Self::MAX_JSON {
             return Err(DelegationError::TooLong);
         }
-        let event = Event::from_json(json)
-            .map_err(|error| DelegationError::NotEvent(EventError::from(error)))?;
-        if event.as_json() != json {
+        let event = NostrEvent::parse(json).map_err(DelegationError::NotEvent)?;
+        if event.json() != json {
             return Err(DelegationError::NotCanonical);
         }
-        if !event.verify_id() {
+        if !event.id_holds() {
             return Err(DelegationError::WrongId);
         }
-        if !event.verify_signature() {
+        if !event.signature_holds() {
             return Err(DelegationError::BadSignature);
         }
-        if event.kind != Kind::from_u16(KIND) {
+        if event.kind != KIND {
             return Err(DelegationError::WrongKind);
         }
         let bytes = |delegation_tag: DelegationTag| -> Result<[u8; 32], DelegationError> {
@@ -120,8 +107,8 @@ impl Delegation {
         let server_key = key(DelegationTag::ServerKey)?;
         Ok(Self {
             json: json.to_owned(),
-            id: DelegationId::new(event.id.to_bytes()),
-            main_key: MainKey::new(event.pubkey.to_bytes()),
+            id: event.id,
+            main_key: MainKey::new(event.pubkey.get()),
             terms: DelegationTerms {
                 session_key,
                 server_key,
@@ -174,12 +161,15 @@ impl Delegation {
 }
 
 /// The tag `delegation_tag` with its one value.
-fn custom(delegation_tag: DelegationTag, value: String) -> Tag {
-    Tag::custom(delegation_tag.name(), [value])
+fn custom(delegation_tag: DelegationTag, value: String) -> Vec<String> {
+    vec![delegation_tag.name().to_owned(), value]
 }
 
 /// The one value of the tag `delegation_tag`, read as a `T`.
-fn parsed<T: FromStr>(event: &Event, delegation_tag: DelegationTag) -> Result<T, DelegationError> {
+fn parsed<T: FromStr>(
+    event: &NostrEvent,
+    delegation_tag: DelegationTag,
+) -> Result<T, DelegationError> {
     tag(event, delegation_tag)?
         .parse()
         .ok()
@@ -188,7 +178,7 @@ fn parsed<T: FromStr>(event: &Event, delegation_tag: DelegationTag) -> Result<T,
 
 /// The one value of the tag `delegation_tag`, in the one decimal spelling `to_string` writes:
 /// no sign and no leading zero, so each value has one event and one id.
-fn decimal(event: &Event, delegation_tag: DelegationTag) -> Result<u64, DelegationError> {
+fn decimal(event: &NostrEvent, delegation_tag: DelegationTag) -> Result<u64, DelegationError> {
     let text = tag(event, delegation_tag)?;
     let canonical = text == "0"
         || (text.starts_with(|first: char| first.is_ascii_digit() && first != '0')
@@ -198,10 +188,10 @@ fn decimal(event: &Event, delegation_tag: DelegationTag) -> Result<u64, Delegati
 }
 
 /// The one value of the tag `delegation_tag`.
-fn tag(event: &Event, delegation_tag: DelegationTag) -> Result<&str, DelegationError> {
+fn tag(event: &NostrEvent, delegation_tag: DelegationTag) -> Result<&str, DelegationError> {
     let name = delegation_tag.name();
     let mut found = None;
-    for tag in event.tags.iter() {
+    for tag in &event.tags {
         let [tag_name, values @ ..] = tag.as_slice() else {
             continue;
         };

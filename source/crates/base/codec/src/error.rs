@@ -101,15 +101,31 @@ pub(crate) mod internals {
 pub struct Base64Error(#[from] base64::DecodeError);
 
 /// Why a PNG file gives no image of 8-bit RGBA pixels.
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum PngError {
-    #[error(transparent)]
-    Decode(#[from] png::DecodingError),
+    /// It does not start with PNG's signature.
+    #[error("the file is no PNG")]
+    NotPng,
+    /// A chunk runs past the file's end, or the file ends before its `IEND`.
+    #[error("the PNG ends inside a chunk or before its end")]
+    Truncated,
+    #[error("a chunk's CRC does not hold")]
+    WrongCrc,
+    /// Its first chunk is no header of 13 bytes, or it holds a critical chunk an RGBA image
+    /// does not, as a palette.
+    #[error("the PNG's chunks break its format")]
+    Malformed,
+    /// It holds pixels other than 8-bit RGBA, or interlaced.
+    #[error("the PNG's pixels are not 8-bit RGBA of no interlace")]
+    NotRgba,
+    /// A side passes the most it reads.
+    #[error("the PNG is larger than any texture")]
+    TooLarge,
+    /// Its pixels do not inflate to its rows, or a row names no filter.
+    #[error("the PNG's pixels do not decode")]
+    BadPixels,
     #[error(transparent)]
     Image(#[from] RgbaImageError),
-    /// It holds pixels other than 8-bit RGBA.
-    #[error("the PNG's pixels are not 8-bit RGBA")]
-    NotRgba,
 }
 
 /// Why an image of 8-bit RGBA pixels is refused: a size of no pixel, or pixels of another

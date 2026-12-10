@@ -23,6 +23,7 @@ mod error;
 mod json;
 mod json_value;
 mod png;
+mod rgba_image;
 mod sink;
 mod struct_fields;
 mod toml;
@@ -39,7 +40,8 @@ pub use crate::error::{
 };
 pub use crate::json::Json;
 pub use crate::json_value::JsonValue;
-pub use crate::png::{Png, RgbaImage};
+pub use crate::png::Png;
+pub use crate::rgba_image::RgbaImage;
 pub use crate::sink::Sink;
 pub use crate::struct_fields::StructFields;
 pub use crate::toml::Toml;

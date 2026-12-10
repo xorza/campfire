@@ -9,10 +9,11 @@ use crate::pcp_map::PcpRefusal;
 /// the client's socket failed, or the map stopped.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum PortMapError {
-    #[error("the OS names no default gateway")]
+    /// The OS's routes could not be read.
+    #[error("the OS's routes could not be read")]
+    Routes(#[source] io::Error),
+    #[error("the OS names no IPv4 default gateway")]
     NoGateway,
-    #[error("the default gateway has no IPv4 address")]
-    NoIpv4Gateway,
     #[error("the gateway did not answer")]
     NoAnswer,
     #[error("no PCP or NAT-PMP server listens on the gateway's port")]

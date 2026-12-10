@@ -32,3 +32,42 @@ fn a_release_binary_gives_its_debug_info_to_the_file_its_os_reads() {
         ]
     );
 }
+
+#[test]
+fn the_default_gateway_is_the_lowest_metrics_default_route() {
+    // Linux's table: a route of a subnet, a default route of metric 600 by 10.0.0.1, one of 100
+    // by 192.168.0.1, one of 100 by 192.168.0.2 after it, one down, and one of no gateway flag.
+    // Each address is the kernel's hex of it in host order: 0x0100A8C0 is C0 A8 00 01 on a
+    // little-endian host, as every target the engine runs on, 192.168.0.1.
+    let header =
+        "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT";
+    let route = |gateway: &str, flags: &str, metric: u32, destination: &str, mask: &str| {
+        format!("eth0\t{destination}\t{gateway}\t{flags}\t0\t0\t{metric}\t{mask}\t0\t0\t0")
+    };
+    let lines = [
+        header.to_owned(),
+        route("00000000", "0001", 0, "0000A8C0", "00FFFFFF"),
+        route("0100000A", "0003", 600, "00000000", "00000000"),
+        route("0100A8C0", "0003", 100, "00000000", "00000000"),
+        route("0200A8C0", "0003", 100, "00000000", "00000000"),
+        route("0300A8C0", "0002", 50, "00000000", "00000000"),
+        route("0400A8C0", "0001", 50, "00000000", "00000000"),
+        "eth1\tbroken".to_owned(),
+    ];
+    let table = lines.join("\n");
+    assert_eq!(
+        Native::gateway_of(&table),
+        Some(Ipv4Addr::new(192, 168, 0, 1))
+    );
+    // With the two of metric 100 gone, the one of 600 is the default; with none, there is none,
+    // nor in an empty table.
+    let without: Vec<&str> = (lines.iter().map(String::as_str))
+        .filter(|line| !line.contains("\t100\t"))
+        .collect();
+    assert_eq!(
+        Native::gateway_of(&without.join("\n")),
+        Some(Ipv4Addr::new(10, 0, 0, 1))
+    );
+    assert_eq!(Native::gateway_of(&lines[..2].join("\n")), None);
+    assert_eq!(Native::gateway_of(""), None);
+}

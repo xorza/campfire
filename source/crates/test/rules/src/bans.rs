@@ -287,7 +287,7 @@ pub(crate) const PROXIES: [Proxy; 7] = [
         dependencies: &[
             "arrayvec",
             "base64",
-            "png",
+            "miniz_oxide",
             "postcard",
             "serde",
             "serde_json",
@@ -299,7 +299,6 @@ pub(crate) const PROXIES: [Proxy; 7] = [
             "postcard::",
             "serde_json::",
             "toml::",
-            "png::",
             "postcard_utils",
         ],
         crates: None,

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use campfire_common::ErrorReport;
 use campfire_net_core::Random;
-use campfire_platform::SharedPort;
+use campfire_platform::{DefaultGateway, SharedPort};
 use tracing::{debug, info, warn};
 
 use crate::epoch::Epoch;
@@ -104,13 +104,9 @@ impl Routes {
     fn pcp(self) -> Result<SocketAddrV4, PortMapError> {
         match self {
             Self::System => {
-                // `netdev` gives only a message, which goes to the log; the error names the case.
-                let gateway = netdev::get_default_gateway().map_err(|message| {
-                    debug!(%message, "the OS names no default gateway");
-                    PortMapError::NoGateway
-                })?;
-                let address = gateway.ipv4.first().ok_or(PortMapError::NoIpv4Gateway)?;
-                Ok(SocketAddrV4::new(*address, PCP_PORT))
+                let gateway = DefaultGateway::ipv4().map_err(PortMapError::Routes)?;
+                let address = gateway.ok_or(PortMapError::NoGateway)?;
+                Ok(SocketAddrV4::new(address, PCP_PORT))
             }
             #[cfg(test)]
             Self::At { pcp, .. } => Ok(pcp),

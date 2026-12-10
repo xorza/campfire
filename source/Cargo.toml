@@ -227,9 +227,6 @@ libc = { version = "=0.2.191", default-features = false }
 libm = { version = "=0.2.16", default-features = false }
 miniz_oxide = { version = "=0.9.1", default-features = false }
 naga = { version = "=30.0.2", default-features = false }
-netdev = { version = "=0.48.1", default-features = false }
-nostr = { version = "=0.45.10", default-features = false }
-png = { version = "=0.18.1", default-features = false }
 polling = { version = "=3.12.0", default-features = false }
 postcard = { version = "=1.2.0", default-features = false }
 proc-macro2 = { version = "=1.0.107", default-features = false }

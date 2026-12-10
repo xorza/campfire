@@ -1,4 +1,3 @@
-use nostr::error::{Error as NostrError, ErrorKind};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -12,10 +11,10 @@ pub enum DelegationError {
     /// The JSON holds more than `Delegation::MAX_JSON` bytes.
     #[error("delegation holds more than {} bytes", Delegation::MAX_JSON)]
     TooLong,
-    /// The JSON is not a Nostr event, of the kind nostr's error says.
+    /// The JSON is not a Nostr event, of the kind its error says.
     #[error("delegation is not a Nostr event")]
     NotEvent(#[source] EventError),
-    /// The JSON is an event, but not the one spelling nostr writes of it: no signature covers
+    /// The JSON is an event, but not the one spelling its event writes: no signature covers
     /// its whitespace, key order, escapes or hex case, so another spelling would give one log a
     /// second fingerprint.
     #[error("delegation is not its event's canonical JSON")]
@@ -47,33 +46,13 @@ pub enum ScopeError {
     OtherSession,
 }
 
-/// Why nostr reads no event from a JSON text: the kind of its error, as nostr sorts its errors,
-/// which a log keeps.
+/// Why a JSON text holds no Nostr event, which a log keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error, Serialize, Deserialize)]
 pub enum EventError {
+    /// The text is no JSON object of an event's fields, each of its type, each once.
     #[error("the text is no well-formed event")]
     Malformed,
+    /// A key or the signature is not hex of its length, or a tag has no name.
     #[error("the event breaks a rule of the protocol")]
     Invalid,
-    #[error("the event lacks required data")]
-    Missing,
-    #[error("the event holds a value nostr does not support")]
-    Unsupported,
-    #[error("a cryptographic operation failed")]
-    Crypto,
-    #[error("nostr refuses the event for another cause")]
-    Other,
-}
-
-impl From<NostrError> for EventError {
-    fn from(error: NostrError) -> Self {
-        match error.kind() {
-            ErrorKind::Malformed => Self::Malformed,
-            ErrorKind::Invalid => Self::Invalid,
-            ErrorKind::Missing => Self::Missing,
-            ErrorKind::Unsupported => Self::Unsupported,
-            ErrorKind::Crypto => Self::Crypto,
-            _ => Self::Other,
-        }
-    }
 }

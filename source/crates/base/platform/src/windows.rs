@@ -4,6 +4,7 @@
 )]
 
 use std::fs::{self, File, OpenOptions};
+use std::net::Ipv4Addr;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
@@ -13,7 +14,12 @@ use std::sync::{Arc, OnceLock};
 use std::{io, process, ptr, thread};
 
 use socket2::Socket;
-use windows::Win32::Foundation::{GENERIC_WRITE, HANDLE, HLOCAL, WIN32_ERROR};
+use windows::Win32::Foundation::{
+    ERROR_NETWORK_UNREACHABLE, GENERIC_WRITE, HANDLE, HLOCAL, NO_ERROR, WIN32_ERROR,
+};
+use windows::Win32::NetworkManagement::IpHelper::{
+    GetBestRoute, MIB_IPFORWARDROW, MIB_IPROUTE_TYPE_INDIRECT,
+};
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo,
     SDDL_REVISION_1, SE_FILE_OBJECT,
@@ -80,6 +86,22 @@ const SHARE: FILE_SHARE_MODE =
 const LONG: usize = 248;
 
 impl Native {
+    pub(crate) fn default_gateway() -> io::Result<Option<Ipv4Addr>> {
+        let mut route = MIB_IPFORWARDROW::default();
+        // The route to `0.0.0.0`, which the stack takes for a packet to the internet.
+        let code = WIN32_ERROR(unsafe { GetBestRoute(0, None, &mut route) });
+        if code == ERROR_NETWORK_UNREACHABLE {
+            return Ok(None);
+        }
+        if code != NO_ERROR {
+            return Err(io::Error::from_raw_os_error(code.0.cast_signed()));
+        }
+        // An indirect route's next hop is its gateway, in network order.
+        let indirect = unsafe { route.Anonymous1.ForwardType } == MIB_IPROUTE_TYPE_INDIRECT;
+        let gateway = Ipv4Addr::from(route.dwForwardNextHop.to_ne_bytes());
+        Ok((indirect && !gateway.is_unspecified()).then_some(gateway))
+    }
+
     /// The MSVC linker writes each binary's PDB beside it already.
     pub(crate) const DEBUG_BUILD_VARS: &[BuildVar] = &[];
 

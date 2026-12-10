@@ -265,7 +265,7 @@ Each rule has a check that fails when it breaks, as a rule only review holds dri
 ## Serialization
 
 - **One gateway.** Every serde encoding and decoding goes through `codec`, with one configuration, one canonical form and one error type for each format.
-- **Only `codec` depends on a format's crate.** A rule of `rules` lets only `codec` depend on base64, png, postcard, serde_json and toml, `store` on tempfile and `app-threads` on bevy_tasks, so `clippy.toml` bans only the doors through other crates: postcard, which `bevy_replicon` re-exports, serde_json, which `schemars`, `rmcp`, `gltf-json` and `bitcoin-internals` re-export, and bevy_tasks, which `bevy` re-exports. Refused: a ban of each method of each format, which left a format's `const` engines and its other entries open.
+- **Only `codec` depends on a format's crate.** A rule of `rules` lets only `codec` depend on base64, postcard, serde_json and toml, `store` on tempfile and `app-threads` on bevy_tasks, so `clippy.toml` bans only the doors through other crates: postcard, which `bevy_replicon` re-exports, serde_json, which `schemars`, `rmcp`, `gltf-json` and `bitcoin-internals` re-export, and bevy_tasks, which `bevy` re-exports. Refused: a ban of each method of each format, which left a format's `const` engines and its other entries open.
 - **A serialized shared pointer fails the builds by package.** No manifest of the workspace gives serde `rc`; `rmcp` still asks for it, so the builds that hold `campfire-mcp`, the workspace's lint and tests, keep the impls, and the builds by package, as the LAN check's, `cargo client`, `cargo server` and `cargo zero-hour`, have none, as Cargo unifies a dependency's features over the packages a command builds ([Features](https://doc.rust-lang.org/cargo/reference/features.html#feature-unification)). Refused: a rule of `rules` that reads each derive for a shared pointer, a second check of what the compiler refuses in the gate's LAN build; a patched `rmcp`, a fork to keep for a feature line.
 - **Three formats.** Postcard 1.x for every binary encoding, TOML for what a person writes, JSON for logged events and glTF; no other serde format.
 - **The import's client units stay TOML.** `client/units.toml` is written by the import, not by a
@@ -283,6 +283,7 @@ Each rule has a check that fails when it breaks, as a rule only review holds dri
 - **User-only files.** Mode 0600 or 0700 on Unix; on Windows a protected DACL for the user, a file checked as OpenSSH for Windows checks a key.
 - **Durable names.** A rename then a directory sync on Unix, `MoveFileExW` with write-through on Windows, never retried.
 - **One source of OS random bytes.** `getrandom`, which `protocol`'s `Entropy` and the network stack's `Random` read, and a seeded `Random` seeds every draw of a test's run; `clippy.toml` bans `ring`'s `SystemRandom`; TLS draws its own through its provider, `aws-lc-rs`. Refused: a source in `store`, which `protocol` does not require (The sim reads no file and logs nothing); `ring`'s source beside `getrandom`, two ways to one OS call.
+- **The default gateway from each OS's route table.** `DefaultGateway` reads Linux's `/proc/net/route`, its lowest metric's default route; macOS's routing table by `sysctl` of `NET_RT_FLAGS`, its unscoped default route before a scoped one; and Windows's `GetBestRoute` to `0.0.0.0`. Refused: `netdev`, fifteen crates over every target for one address; netlink on Linux, which needs a socket protocol and its parser for one address the kernel also writes as text.
 - **Stop signals.** The first `SIGINT`, `SIGTERM` or `SIGHUP`, or console event on Windows, raises a flag the app reads; a second ends the process with code 130.
 - **Unsafe only where an outside API asks.** Win32 through Microsoft's `windows` crate, `libc` on Unix, Bevy's `SystemParam` for the network stack's synced local timeline, Bevy's `BundleWriter` for a kind's spawn of its parts and the restore's entities, each spawned whole by component id, `polling`'s registration of a socket with its poller, and `GlobalAlloc` for a test's counting allocator, each block saying why it is sound; the one other is math's wide division ([Determinism core](07-determinism-core.md)). The workspace's `unsafe_code` lint holds it: each file that writes `unsafe` expects the lint at its head, with its reason. Refused: a scan of the sources for `unsafe`, which the compiler's lint makes twice.
 
@@ -601,7 +602,7 @@ Exact versions are pinned; each release tag pins its toolchain and `Cargo.lock`,
 | RNG | `blake3` keyed hash | A PRF by specification, counter-based as Random123; `rand` may change output in minor releases |
 | Binary encoding | `postcard` | A stable wire format since 1.0 |
 | Data files, log lines | `toml`, `serde_json` | Through `codec` |
-| Screenshots | `png` | Through `codec`; the `image` crate Bevy builds holds no PNG encoder, and its PNG feature brings formats no report writes ([The screenshot is the frame the window shows](#client)) |
+| Screenshots | Own PNG in `codec`, over `miniz_oxide` | Each row filtered by the one above and deflated at miniz's fastest level, as fast as the `png` crate's fastest and smaller ([Bug reports](../research/bug-reports.md#the-engine)), its five crates gone; the `image` crate Bevy builds holds no PNG encoder, and its PNG feature brings formats no report writes ([The screenshot is the frame the window shows](#client)) |
 | Client files' vectors | `bevy_math` | The client draws them with no conversion; the sim's vectors are `math`'s |
 | State hashes | `blake3` | |
 | File and package fingerprints | `sha2` | SHA-256, as Blossom addresses blobs |
@@ -609,9 +610,9 @@ Exact versions are pinned; each release tag pins its toolchain and `Cargo.lock`,
 | Secret comparison | `subtle` | Already in the build through `rustls` ([Secrets compare through `subtle`](#storage)) |
 | UDP sockets | `quinn-udp`, `polling` | The OS's batched UDP calls with no async runtime ([The stack's UDP](11-net-stack/udp.md)) |
 | Stop signals | `signal-hook` | A handler that does only what POSIX allows |
-| Port mapping | `ureq`, `xmltree`, `netdev` | UPnP-IGD's SOAP calls and descriptions, and the default gateway for PCP and NAT-PMP ([Port mapping](11-net-stack/port-map.md)) |
+| Port mapping | `ureq`, `xmltree`; the default gateway own code in `platform` | UPnP-IGD's SOAP calls and descriptions; the default gateway for PCP and NAT-PMP from each OS's own route table, `netdev`'s fifteen crates of netlink, macOS's configuration framework and a plist reader gone ([Port mapping](11-net-stack/port-map.md)) |
 | TLS | `rustls` over `aws-lc-rs`, `ring` | TLS 1.3 alone, a raw pinned Ed25519 key, a post-quantum key exchange ([The stack's UDP](11-net-stack/udp.md#handshake)); `ring` for the stack's HMACs, HKDF and raw key |
 | Errors, `Display` | `thiserror`, `derive_more` | |
 | Command lines | `clap` | |
-| Nostr | `nostr`, `nostr-sdk`, `nostr-connect` | Still alpha |
+| Nostr | Own code in `protocol` for the delegation's event and the key file's `nsec`; `nostr-sdk`, `nostr-connect` planned for relays and remote signers | The log keeps a delegation's JSON for good, so its spelling and its id are the protocol's, not a release's of a crate still alpha |
 | Lightning | `nwc` | Drives the host's own wallet, hold invoices included; no embedded node |
