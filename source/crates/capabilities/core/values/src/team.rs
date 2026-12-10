@@ -57,7 +57,8 @@ mod ecs {
         const NAME: &'static str = "units.team";
         type Host = OnAny;
 
-        // `units` declares its host, a unit or a player, and checks it against the mode's teams.
+        // Its host's kind checks it: `units` declares a unit's and holds it to the mode's teams,
+        // and `players` a player's, held to the team its slot plays for.
         fn check(&self, _: &World, _: Entity) -> bool {
             true
         }

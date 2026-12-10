@@ -219,7 +219,7 @@ impl Module for Units {
     /// Adds the core to a match: after the tick's end, the units whose lifespan ended leave, and
     /// as it closes its writes to units that never spawned drop.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
-        cx.scripted(UnitsSystems::Leave, UnitTicks::end_lifespans);
+        cx.server(UnitsSystems::Leave, UnitTicks::end_lifespans);
         cx.scripted(UnitsSystems::Close, UnitTicks::drop_unspawned_states);
     }
 }

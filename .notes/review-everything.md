@@ -7195,28 +7195,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 59: Restore and role checks
-
-Area: Units, players and visibility. Removes: R4, R8.
-
-Files: `capabilities/core/players/src/player.rs`, `capabilities/core/values/src/team.rs`,
-`capabilities/core/units/src/units.rs`, `capabilities/capabilities/tests/players.rs`,
-`capabilities/capabilities/tests/units/mod.rs`
-Needs: nothing
-Closes two holes a later module would inherit; each is one line once its test shows it.
-- [ ] `capabilities/core/players/src/player.rs:44-48`. **(suspected).** A player's `Team` is state on its entity and a
-  row of the names' teams; `Player::check` compares the id, the slot and the kind, and `Team::check` returns `true`,
-  so a snapshot whose player holds another team passes, and vision fills that player's sight by the entity's team.
-  First the test: in a match of two teams, insert the other team on the player of slot 0, take a snapshot, restore
-  it into a fresh match; the restore must fail, naming `players.player`. Target: `Player::check` holds
-  `world.get::<Team>(entity).is_some_and(|&team| names.plays_for(self.0, team))` in place of `has_player`; the
-  comment at `capabilities/core/values/src/team.rs:60` names `players`, which declares the host.
-- [ ] `capabilities/core/units/src/units.rs:216`. **(suspected).** `end_lifespans` is installed by `cx.scripted`, so a
-  match of `Role::Rules` fills the due index and never ends a timed life; today only a script's effect gives one.
-  First the test: `a_timed_life_ends_with_the_tick_before_its_end_also_after_a_restore` runs its `lived` over
-  `units_match()` and over `Match::builder(&[]).role(Role::Rules)`, each expecting `[true, true, false, false]`.
-  Target: `cx.server(UnitsSystems::End, UnitTicks::end_lifespans)`.
-
 ## Batch 60: One route adds a modifier
 
 Area: Stats, items and abilities. Removes: R4, R9.

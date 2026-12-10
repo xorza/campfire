@@ -960,9 +960,15 @@ mod unit_types;
 #[test]
 fn a_timed_life_ends_with_the_tick_before_its_end_also_after_a_restore() {
     // A life that ends at time 3 despawns as tick 2 ends: it lives through ticks 0, 1 and 2. The
-    // index of the lives that end gives the unit due at tick 2 alone.
-    let lived = |restore: bool| {
-        let mut game = units_match();
+    // index of the lives that end gives the unit due at tick 2 alone. A match of the rules alone,
+    // which runs no script, ends it as a server's does, as it computes the state.
+    let rules = || {
+        let mut game = Match::builder(&[]).role(Role::Rules).build();
+        Units::load_type(&mut game, TypeScope::Mode, "unit", &UnitTypeCore::default());
+        game
+    };
+    let lived = |restore: bool, of: &dyn Fn() -> Match| {
+        let mut game = of();
         let id = Spawn::named(&game, "unit", (0, 0, 0))
             .parts(Lifespan::until(Tick::new(3)))
             .place(&mut game);
@@ -971,7 +977,7 @@ fn a_timed_life_ends_with_the_tick_before_its_end_also_after_a_restore() {
             // A restore's write of the unit pushes it as a spawn's does.
             let mut snapshot = Vec::new();
             game.snapshot(&mut snapshot);
-            let mut fresh = units_match();
+            let mut fresh = of();
             Release::clear(&mut fresh);
             fresh.restore(&snapshot).unwrap();
             game = fresh;
@@ -984,8 +990,11 @@ fn a_timed_life_ends_with_the_tick_before_its_end_also_after_a_restore() {
         alive
     };
     // Before ticks 1, 2, 3 and 4: alive, alive, gone, gone.
-    assert_eq!(lived(false), [true, true, false, false]);
-    assert_eq!(lived(true), [true, true, false, false]);
+    let matches: [&dyn Fn() -> Match; 2] = [&units_match, &rules];
+    for of in matches {
+        assert_eq!(lived(false, of), [true, true, false, false]);
+        assert_eq!(lived(true, of), [true, true, false, false]);
+    }
     // A dead unit's life waits, as its death owns it: dead past its end it stays, and once it
     // lives again, before tick 3, its life ends as that tick ends.
     let mut game = units_match();

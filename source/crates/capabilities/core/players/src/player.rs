@@ -7,6 +7,7 @@ use campfire_names::MatchNames;
 use campfire_sim::{KindMarker, SimComponent, StableId};
 use campfire_states::{Replication, SentOnce};
 use campfire_units::EntityKinds;
+use campfire_values::Team;
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
@@ -39,11 +40,15 @@ impl SimComponent for Player {
     type Host = Self;
 
     // A player slot the session lacks has no place in the players' tables, and an id not the player
-    // slot's would hide the player's state from where it is looked for; and an entity is of one
-    // kind.
+    // slot's would hide the player's state from where it is looked for; a team other than the one
+    // its slot plays for would fill its sight by another team's, as vision reads the entity's;
+    // and an entity is of one kind.
     fn check(&self, world: &World, entity: Entity) -> bool {
+        let names = world.resource::<MatchNames>();
         world.get::<StableId>(entity) == Some(&StableId::of_player(self.0))
-            && world.resource::<MatchNames>().has_player(self.0)
+            && world
+                .get::<Team>(entity)
+                .is_some_and(|&team| names.plays_for(self.0, team))
             && EntityKinds::is_alone(world, entity)
     }
 }

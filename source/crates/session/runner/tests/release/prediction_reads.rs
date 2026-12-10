@@ -216,6 +216,8 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_units::unit_grid::UnitGrid::refresh",
         "campfire_units::unit_grid::UnitGrid::refresh",
         "campfire_units::unit_grid::UnitGrid::refresh",
+        // The end of the timed lives, which a client hears of as its units go.
+        "campfire_units::unit_ticks::UnitTicks::end_lifespans",
         "campfire_vision::seeing::Seeing::refill",
         "campfire_vision::seeing::Seeing::see",
         "campfire_vision::seeing::Seeing::share",
