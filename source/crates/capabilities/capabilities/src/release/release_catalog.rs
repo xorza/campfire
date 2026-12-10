@@ -2,29 +2,16 @@ use std::any::TypeId;
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use bevy_ecs::component::{Component, Mutable};
-use bevy_ecs::event::EventPattern;
-use bevy_ecs::lifecycle::ComponentHook;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::SystemCondition;
 #[cfg(feature = "internals")]
 use bevy_ecs::schedule::{InternedSystemSet, SystemSet};
-use bevy_ecs::system::{IntoObserverSystem, IntoSystem};
-use bevy_ecs::world::World;
 use campfire_declarations::{
-    Book, BuildFn, Cache, Callbacks, CapabilitySet, ColumnFill, Declarations, EntityKind, ExtendFn,
-    Fact, KindSpawn, KindVisitor, Listed, Module, ModuleSystems, ModuleVisitor, NamesFn, OneShot,
-    Report, Role, RuleFn, Scratch, Section, SectionReaders,
+    Callbacks, CapabilitySet, Declarations, KindVisitor, Listed, Module, ModuleSystems,
+    ModuleVisitor, Section, SectionReaders, ignored,
 };
-use campfire_script::{
-    ApiBuilder, CallExtension, CallParams, EventPhase, Hook, HookDecl, ModeEvents,
-    PlannedCapability, RowReads, Status, ViewColumn,
-};
-use campfire_sim::{
-    Breach, Capability, HostRule, OwnResources, SimComponent, SimResource, TimedProcess,
-};
-use campfire_states::{Replication, StateTypes};
-use campfire_values::{EngineTag, MatchScope, NameId, Named, Names};
+use campfire_script::{Hook, HookDecl, PlannedCapability, Status};
+use campfire_sim::{Capability, OwnResources};
+use campfire_states::StateTypes;
+use campfire_values::{EngineTag, NameId};
 
 use crate::release::Release;
 use crate::release::declaring::ScriptedPart;
@@ -179,47 +166,14 @@ impl ModuleVisitor for ReleaseCatalog {
 }
 
 impl StateTypes for ReleaseCatalog {
-    fn component<C: Replication>(&mut self) {}
-
-    fn derived<C: Component>(&mut self) {}
-
-    fn derived_sent<C: Replication + Component<Mutability = Mutable>>(&mut self) {}
-
-    fn resource<R: SimResource + Default>(&mut self) {}
-
-    fn sim_component<C: Replication>(&mut self) {}
+    ignored!(component, sim_component, derived, derived_sent, resource);
 }
 
 impl KindVisitor for ReleaseCatalog {
-    fn kind<K: EntityKind>(&mut self) {}
-
-    fn state<K: EntityKind, S: Component>(&mut self) {}
+    ignored!(kind, state);
 }
 
 impl Declarations for ReleaseCatalog {
-    fn module(&mut self, _: Option<Capability>) {}
-
-    fn require<H: SimComponent, C: SimComponent>(&mut self) {}
-
-    fn host<C: SimComponent, H: HostRule>(&mut self) {}
-
-    fn check<C: SimComponent>(&mut self, _: fn(&World) -> Result<(), Breach>) {}
-
-    fn book<B: Book>(&mut self, _: BuildFn<B>) {}
-
-    fn fact<F: Fact>(&mut self, _: BuildFn<F>) {}
-
-    fn names<I: NameId + Named + 'static>(&mut self, _: NamesFn<I>)
-    where
-        Names<I>: Send + Sync,
-        I::Scope: MatchScope,
-    {
-    }
-
-    fn extend<B: Send + Sync + 'static>(&mut self, _: ExtendFn<B>) {}
-
-    fn rule(&mut self, _: RuleFn) {}
-
     fn section<S: Section>(&mut self) {
         let module = self.modules.last().expect("a section is a module's");
         self.sections.add::<S>(module.capability);
@@ -234,16 +188,6 @@ impl Declarations for ReleaseCatalog {
         self.sets.extend(S::ALL.iter().map(SystemSet::intern));
     }
 
-    fn scratch<R: Scratch>(&mut self) {}
-
-    fn cache<R: Cache>(&mut self) {}
-
-    fn timed<P: TimedProcess>(&mut self) {}
-
-    fn report<R: Report>(&mut self) {}
-
-    fn mode_events<Q: ModeEvents>(&mut self, _: EventPhase) {}
-
     fn calls<C: Callbacks>(&mut self) {
         self.called.push(TypeId::of::<C>());
     }
@@ -252,23 +196,9 @@ impl Declarations for ReleaseCatalog {
         self.called.push(TypeId::of::<C>());
     }
 
-    fn column<C: ViewColumn + Default, D: RowReads>(&mut self, _: ColumnFill<D, C>) {}
-
-    fn call_extension<P: CallExtension + Default>(&mut self) {}
-
-    fn call_params<P: CallParams + Default>(&mut self) {}
-
-    fn part<H: HostRule + SimComponent, C: SimComponent>(
-        &mut self,
-        _: fn(&KindSpawn<'_, H>) -> Option<C>,
-    ) {
-    }
-
     fn engine_tags(&mut self, tags: &'static [EngineTag]) {
         self.engine_tags.extend_from_slice(tags);
     }
-
-    fn api(&mut self, _: fn(&mut ApiBuilder<'_>)) {}
 
     fn hook<H: HookDecl>(&mut self, _: Status) {
         self.hooks.push(Hook::of::<H>());
@@ -278,26 +208,39 @@ impl Declarations for ReleaseCatalog {
         self.hooks.push(Hook::of::<H>());
     }
 
-    fn observer<E: EventPattern, M>(&mut self, _: impl IntoObserverSystem<E, M>) {}
-
-    fn removals<C: Component>(&mut self) {}
-
-    fn one_shot<R: OneShot, M>(&mut self, _: impl IntoSystem<R::In, R::Out, M> + 'static) {}
-
-    fn loaded<R: Resource>(&mut self) {}
-
-    fn package_data<R: Resource + Default>(&mut self) {}
-    fn stages_run_if<M>(&mut self, _: impl SystemCondition<M> + Clone) {}
-
-    fn server_part<H: Component, C: Component + Default>(&mut self) {}
-
-    fn part_with<H: Component, C: Component + Default>(&mut self) {}
-
-    fn on_insert<C: Component>(&mut self, _: ComponentHook) {}
-
-    fn non_send<R: 'static>(&mut self, _: fn(&World, &Role) -> Option<R>) {}
+    ignored!(
+        module,
+        require,
+        host,
+        check,
+        book,
+        fact,
+        names,
+        extend,
+        rule,
+        scratch,
+        cache,
+        timed,
+        report,
+        mode_events,
+        column,
+        call_extension,
+        call_params,
+        part,
+        api,
+        observer,
+        removals,
+        one_shot,
+        on_insert,
+        non_send,
+        loaded,
+        package_data,
+        stages_run_if,
+        server_part,
+        part_with,
+    );
 }
 
 impl OwnResources for ReleaseCatalog {
-    fn own<R: Resource>(&mut self) {}
+    ignored!(own);
 }

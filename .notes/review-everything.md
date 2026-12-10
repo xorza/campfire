@@ -6667,16 +6667,6 @@ governs, as the batch's own item says.
   scripts, which need no vision, as tests of the API; the order the package ships is held by a package match with
   each value of `avatars_first`, as 02-engine-core.md, *A rule's case starts from its setup* places it. Refused:
   loading the package's scripts in the facade's tests, whose matches bind no vision API.
-- **A consumer names the declarations it ignores.** Each of the ten consumers writes the methods it
-  reads and one `ignored!(…)` list for the rest; the traits stay as they are, with no default, so the check of the
-  Structural rules table of `docs/design/02-engine-core.md` holds unchanged, and 326 empty bodies with their
-  imports become ten lists. It adds two exported macros to `declarations`. Alternatives: the traits split by
-  concern into books, script, world and schedule, with a consumer implementing only the concerns it reads, which
-  narrows the recorded check, as a consumer no longer sees a new method of a concern it skipped, and leaves about
-  110 empty bodies, since five of the ten consumers read across concerns (estimated from what each reads); the
-  code as it is, where a new kind of declaration is an edit of ten files, nine of them a rote `{}`. Refused
-  outright: default methods, the form of syn's `Visit` and serde's `Visitor`, *unverified*, which the recorded
-  check excludes.
 
 #### The session: protocol, host, runner, bots, console
 
@@ -7078,27 +7068,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 103: A consumer names the declarations it ignores
-
-Area: The mode and the capabilities facade. Removes: R4, R9.
-
-Files: `capabilities/core/declarations/src/declarations.rs`, the ten consumer files of LAYOUT,
-`docs/design/02-engine-core.md`
-Needs: nothing
-Makes a new kind of declaration one decision a consumer, not a signature a consumer.
-- [ ] `capabilities/capabilities/src/release/state_only.rs:53-145` and the nine other consumers. Each implements
-  all 45 methods of `Declarations` and its supertraits and leaves most empty: 326 of 450 bodies, with the imports
-  their signatures need. Target: `ignored!`. Each consumer keeps the methods it reads: `StateOnly` the five of
-  `StateTypes`; `KindsOnly` `kind`, `state`; `StateClear` `scratch`, `cache`, `report`, `removals`;
-  `PredictedParts` `server_part`; `BookCells` `book`, `fact`, `names`, `extend`, `rule`; `ApiBinder` `module`,
-  `section`, `listed`, `api`, `hook`, `plan_hook`; `ReleaseCatalog` `module`, `section`, `listed`, `sets`,
-  `calls`, `callback`, `engine_tags`, `hook`, `plan_hook`; `DeclaredResources`, `Installer` and the audit as
-  they read today. Test: in `declarations.rs`, a test type that implements the four traits with `ignored!` naming
-  all 45 methods, so a method with no arm fails the build; the declaration audit and
-  `a_unit_holds_only_parts_the_declarations_list` pass unchanged.
-- [ ] `docs/design/02-engine-core.md`, Modules. Add the decision *A consumer names the declarations it ignores*
-  with its refused options as DECISIONS gives them; the Structural rules row keeps its check.
 
 ## Batch 104: A package test reads its tree once
 
