@@ -8,7 +8,7 @@ use crate::named_crates::NamedCrates;
 use crate::parsed_code::ParsedCode;
 use crate::source_file::SourceFile;
 use crate::workspace::{
-    Crate, DevEdges, Workspace, holder, read, required_closure, sim_closure, test_build,
+    Crate, DevEdges, Workspace, holder, required_closure, sim_closure, test_build,
 };
 
 pub(crate) fn common_and_each_proxy_depend_on_their_listed_crates_alone(workspace: &Workspace) {
@@ -106,11 +106,11 @@ pub(crate) fn the_design_marks_built_exactly_the_crates_of_the_workspace_with_th
     // The module table (02-engine-core.md, Modules) names each module in its first column, its
     // status in the second and its crate's kind in the third, a dash for a planned one; a built
     // module's crate is `campfire-<module>`, in a directory of `crates/` or `checks/`.
-    let design = read(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../../docs/design/02-engine-core.md"
-    ));
+    let design = workspace
+        .text("docs/design/02-engine-core.md")
+        .expect("the engine's design document");
     let table = design
+        .text
         .lines()
         .skip_while(|line| *line != "| Module | Status | Kind | Does |")
         .skip(2)

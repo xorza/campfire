@@ -6997,35 +6997,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 121: Rules the documents keep
-
-Area: The rules tests, the checks and the workspace. Removes: R5, R8.
-
-Files: `test/rules/src/citations.rs`, `manifests.rs`, `workspace.rs`, `docs/design/02-engine-core.md`
-Needs: Batch 37 (Rules the manifests keep)
-A document's link to a heading, and the layer decision, say what the tests hold.
-- [ ] `test/rules/src/citations.rs:196-230, 254, 319`, `manifests.rs:107-110`. `repository_texts()` walks and reads
-  the repository's 321 text files, 2.6 MB, once for each citation rule, and a manifest rule reads
-  `02-engine-core.md` again. Target: `Workspace::texts`, raw; the citation rule joins a Markdown file's lines where
-  it scans, and `document` and the module-table rule take their text from `texts`.
-- [ ] `test/rules/src/citations.rs:18, 196-230`. `SKIPPED_DIRS` skips a directory by its name at any depth, so a
-  tracked `docs/target/` would go unread, and nothing ties the list to what git ignores, so a new ignored output
-  directory fails a local run alone. Target: `SKIPPED_DIRS` by path from the root; the walk compares paths. Test:
-  each line of the root `.gitignore` that starts with `/` is in `SKIPPED_DIRS`; a sample tree's `docs/target/a.md`
-  is read.
-- [ ] `test/rules/src/citations.rs:100-130, 280-296`. `AGENTS.md` asks that a note names another's part by a link to
-  its heading, and `relative_links` drops the anchor, so a renamed heading breaks 136 links unseen. Target: `Titles`
-  with `anchors`, `DocLink`, and `a_documents_link_names_a_file` fails on an anchor its target does not hold, the
-  document's own for an empty path. Test: `anchor("Testing and diagnostics") == "testing-and-diagnostics"`,
-  `anchor("A dated beta until stable 1.100, planned") == "a-dated-beta-until-stable-1100-planned"`; a link `a.md#one-title` to a document with that heading
-  passes and `a.md#none` is listed.
-- [ ] `docs/design/02-engine-core.md:101`. 02-engine-core.md, *Layers* says a layer is read from the manifests, that
-  no two crates of one layer depend on each other, and refuses a hand-kept list; `layers.rs` holds `LAYERS` by
-  directory with two exception lists and allows a dependency within a layer. Target: the decision states the code's
-  rule: a crate requires only crates of its directory's layer or a lower one, the layers are the directories that
-  `rules` lists, a crate in no layer fails, and the refused option is a layer derived from the manifests, which can
-  only agree with what Cargo already allows.
-
 ## Batch 122: units in folders
 
 Area: Units, players and visibility. Removes: R9.
@@ -8078,6 +8049,10 @@ Moves and renames alone, last so no other batch edits a file that moves.
   a row's bytes from the first path of its SHA-256 in the index's order, which may be a path no load reads, so
   bytes kept by path would miss a map's file of a model's bytes; `PackageFiles::read` takes its source boxed, and
   no trait of another crate is implemented for an `Arc` of a type.
+- **Batch 121, a document's headings** (`test/rules/src/citations.rs`, `workspace.rs`). Built: a heading is one
+  to six `#` and a space, a fenced block holds no heading and no title, and `Workspace::text` finds one text by
+  its path. Why: an anchor of a sample's `# comment` or `#[derive]` would pass a link to no heading and shift the
+  `-1` of a real one; the two rules that take one document look it up in the sorted texts.
 
 ## Declined
 

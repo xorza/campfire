@@ -14,8 +14,17 @@ use crate::source_files::SourceFiles;
 /// The most bytes a rule reads of a file of the repository's own: far past any it holds.
 pub(crate) const FILE_LEN: usize = 1 << 20;
 
+/// The kinds of text file outside the Rust sources a rule reads, by extension.
+const TEXT_KINDS: [&str; 5] = ["md", "toml", "rhai", "yml", "txt"];
+
+/// The directories of the repository no text is read from, each by its path from the
+/// repository's root, none of them tracked: the build's, which the root's `.gitignore` names,
+/// git's, and the local settings of an agent. A directory of one of their names elsewhere is
+/// read as any other.
+const SKIPPED_DIRS: [&str; 3] = ["source/target", ".git", ".claude"];
+
 /// The text of the workspace's file at `path`.
-pub(crate) fn read(path: &str) -> String {
+fn read(path: &str) -> String {
     InputFile::read_text(Path::new(path), FILE_LEN).unwrap()
 }
 
@@ -268,7 +277,8 @@ impl Crate {
 
 /// The workspace as the rules read it: its crates, each with its manifest, its own manifest and
 /// its configuration files, each read once, by one walk, so a rule opens none of them; and its
-/// Rust sources, read once on the first rule that asks.
+/// Rust sources, and the repository's other text files, each read once on the first rule that
+/// asks.
 #[derive(Debug)]
 pub(crate) struct Workspace {
     /// Its `source/` directory.
@@ -278,6 +288,7 @@ pub(crate) struct Workspace {
     cargo_config: CargoConfig,
     clippy: ClippyFiles,
     sources: OnceLock<Vec<SourceFile>>,
+    texts: OnceLock<Vec<SourceFile>>,
 }
 
 /// Clippy's configuration files of the workspace. Clippy reads the nearest of a crate's directory
@@ -372,6 +383,7 @@ impl Workspace {
             cargo_config: CargoConfig::parse(&text(".cargo/config.toml")),
             clippy,
             sources: OnceLock::new(),
+            texts: OnceLock::new(),
         }
     }
 
@@ -419,6 +431,49 @@ impl Workspace {
             });
             read
         })
+    }
+
+    /// Every text file of the repository but the Rust sources and the skipped directories, each
+    /// by its path from the repository's root, in the paths' order, with its text as its file
+    /// holds it: its documents, its notes, its manifests and its packages' data and scripts.
+    pub(crate) fn texts(&self) -> &[SourceFile] {
+        self.texts
+            .get_or_init(|| Self::texts_under(&self.source.join("..")))
+    }
+
+    /// The text file of the repository at `path`, from its root; none for a path of no text
+    /// file.
+    pub(crate) fn text(&self, path: &str) -> Option<&SourceFile> {
+        let texts = self.texts();
+        let at = texts.binary_search_by(|file| file.path.as_str().cmp(path));
+        at.ok().map(|at| &texts[at])
+    }
+
+    /// The text files under `root`, a repository's, as `texts` gives them.
+    fn texts_under(root: &Path) -> Vec<SourceFile> {
+        let mut found = Vec::new();
+        let mut dirs = vec![String::new()];
+        while let Some(dir) = dirs.pop() {
+            for entry in DirEntries::read(&root.join(&dir)).unwrap() {
+                let name = entry.name.to_str().expect("a file's name is UTF-8");
+                let path = if dir.is_empty() {
+                    name.to_owned()
+                } else {
+                    format!("{dir}/{name}")
+                };
+                let extension = Path::new(name).extension().and_then(|ext| ext.to_str());
+                match entry.kind {
+                    EntryKind::Dir if !SKIPPED_DIRS.contains(&path.as_str()) => dirs.push(path),
+                    EntryKind::File if extension.is_some_and(|ext| TEXT_KINDS.contains(&ext)) => {
+                        let text = InputFile::read_text(&root.join(&path), FILE_LEN).unwrap();
+                        found.push(SourceFile::new(path, text));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        found.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        found
     }
 
     /// The sources of `krate`, of the workspace's.
@@ -469,26 +524,28 @@ pub(crate) fn holder(crates: &[Crate], path: &str) -> Option<usize> {
 }
 
 #[test]
-fn a_workspace_reads_its_crates_and_each_of_clippys_files_its_walk_passes() {
+fn a_workspace_reads_its_crates_clippys_files_and_the_repositorys_texts() {
     // A crate in a group and a check, with one of Clippy's files beside the workspace's own, in
     // the group, in the check and in a crate's sources, which Clippy reads for no crate.
     let dir = TestDir::new();
-    dir.write(
+    let write = |path: &str, text: &str| dir.write(format!("source/{path}"), text);
+    write(
         "Cargo.toml",
         "[workspace]\ndefault-members = [\"checks/a\"]\n",
     );
-    dir.write(
+    write(
         ".cargo/config.toml",
         "[alias]\nrun-a = [\"run\", \"-p\", \"a\"]\n",
     );
-    dir.write("clippy.toml", "shared");
-    dir.write(".clippy.toml", "dotted");
-    dir.write("crates/g/.clippy.toml", "group");
-    dir.write("crates/g/x/Cargo.toml", "[package]\nname = \"x\"\n");
-    dir.write("crates/g/x/src/clippy.toml", "unread");
-    dir.write("checks/a/Cargo.toml", "[package]\nname = \"a\"\n");
-    dir.write("checks/a/clippy.toml", "check");
-    let workspace = Workspace::under(dir.root());
+    write("clippy.toml", "shared");
+    write(".clippy.toml", "dotted");
+    write("crates/g/.clippy.toml", "group");
+    write("crates/g/x/Cargo.toml", "[package]\nname = \"x\"\n");
+    write("crates/g/x/src/clippy.toml", "unread");
+    write("crates/g/x/src/lib.rs", "fn f() {}\n");
+    write("checks/a/Cargo.toml", "[package]\nname = \"a\"\n");
+    write("checks/a/clippy.toml", "check");
+    let workspace = Workspace::under(&dir.path("source"));
     let crates: Vec<(&str, &str)> = (workspace.crates().iter())
         .map(|krate| (krate.name.as_str(), krate.path.as_str()))
         .collect();
@@ -505,4 +562,48 @@ fn a_workspace_reads_its_crates_and_each_of_clippys_files_its_walk_passes() {
     assert_eq!(own, expected);
     assert_eq!(workspace.root().default_members(), ["checks/a"]);
     assert_eq!(workspace.cargo_config().packages_of("run-a"), ["a"]);
+    // The repository's texts are each file of a text's kind from the repository's root, in the
+    // paths' order, but those of the three skipped directories, each skipped by its path: a
+    // `target` of the documents is read, the build's is not, nor a Rust source or a picture.
+    dir.write("AGENTS.md", "# A\n\n- one\n  two\n");
+    dir.write("docs/target/a.md", "read");
+    dir.write("docs/a.png", "no text");
+    for skipped in SKIPPED_DIRS {
+        dir.write(format!("{skipped}/b.md"), "unread");
+    }
+    let paths: Vec<&str> = (workspace.texts().iter())
+        .map(|file| file.path.as_str())
+        .collect();
+    let expected = [
+        "AGENTS.md",
+        "docs/target/a.md",
+        "source/.cargo/config.toml",
+        "source/.clippy.toml",
+        "source/Cargo.toml",
+        "source/checks/a/Cargo.toml",
+        "source/checks/a/clippy.toml",
+        "source/clippy.toml",
+        "source/crates/g/.clippy.toml",
+        "source/crates/g/x/Cargo.toml",
+        "source/crates/g/x/src/clippy.toml",
+    ];
+    assert_eq!(paths, expected);
+    // A text is found by its path, as its file holds it, and none by a directory's or by a
+    // skipped file's.
+    let text = |path| workspace.text(path).map(|file| file.text.as_str());
+    assert_eq!(text("AGENTS.md"), Some("# A\n\n- one\n  two\n"));
+    assert_eq!(text("source/checks/a/clippy.toml"), Some("check"));
+    assert_eq!(text("docs/target"), None);
+    assert_eq!(text("source/target/b.md"), None);
+    // Each directory the repository's own `.gitignore` names from its root is skipped, so a
+    // build's output, which a fresh clone lacks, is read by no run.
+    let ignored = read(source().join("../.gitignore").to_str().unwrap());
+    let rooted: Vec<&str> = ignored
+        .lines()
+        .filter_map(|line| line.strip_prefix('/'))
+        .collect();
+    assert_eq!(rooted, ["source/target"]);
+    for dir in rooted {
+        assert!(SKIPPED_DIRS.contains(&dir), "{dir}");
+    }
 }
