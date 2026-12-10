@@ -1,31 +1,24 @@
 use bevy::ecs::hierarchy::ChildOf;
+use bevy::ecs::name::Name;
 use bevy::ecs::system::{In, RunSystemOnce};
 use bevy::ecs::world::World;
 
 use super::*;
 
-/// Shows the flash of a shot of the drawing at its root.
+/// Shows the flash of a shot of `nodes`, for 100 ms from now.
 fn shot_shows(
-    In((root, flash)): In<(Entity, BarrelFlash)>,
+    In(nodes): In<Vec<Entity>>,
     (mut flashes, time): (ResMut<'_, MuzzleFlashes>, Res<'_, Time>),
-    (children, names, mut visibilities): (
-        Query<'_, '_, &'static Children>,
-        Query<'_, '_, &'static Name>,
-        Query<'_, '_, &'static mut Visibility>,
-    ),
+    mut visibilities: Query<'_, '_, &mut Visibility>,
 ) {
-    let mut parts = FlashParts {
-        children: &children,
-        names: &names,
-        visibilities: &mut visibilities,
-        now: time.elapsed(),
-    };
-    flashes.show(&mut parts, root, &flash);
+    let until = time.elapsed() + Duration::from_millis(100);
+    flashes.show(&nodes, until, &mut visibilities);
 }
 
 #[test]
 fn a_shot_shows_its_flash_for_its_time_and_a_later_shot_from_then() {
-    // A drawing of two models, each of a hidden flash of the same name, and a hull.
+    // A drawing of two models, each of a hidden flash, which a barrel's flash names both of, and
+    // a hull it names none of.
     let mut world = World::new();
     world.insert_resource(Time::<()>::default());
     world.init_resource::<MuzzleFlashes>();
@@ -38,13 +31,10 @@ fn a_shot_shows_its_flash_for_its_time_and_a_later_shot_from_then() {
     let flashes = [flash(&mut world, one), flash(&mut world, two)];
     let hull = (Name::new("tank.hull"), Visibility::Hidden, ChildOf(one));
     let hull = world.spawn(hull).id();
-    let shown = BarrelFlash {
-        node: "tank.flash".to_owned(),
-        ms: 100,
-    };
     let show = |world: &mut World| {
-        let shot = (root, shown.clone());
-        world.run_system_once_with(shot_shows, shot).unwrap();
+        world
+            .run_system_once_with(shot_shows, flashes.to_vec())
+            .unwrap();
     };
     let at = |world: &mut World, ms| {
         let mut time = world.resource_mut::<Time>();

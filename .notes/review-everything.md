@@ -7168,27 +7168,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 62: Scene names resolved once
-
-Area: The client's view. Removes: R3, R5, R7.
-
-Files: `apps/client/src/view/unit_looks/`, `apps/client/src/view/unit_models/`, `apps/client/src/view/look_states/`,
-`apps/client/src/view/effects/mod.rs`, `apps/client/src/view/effects/muzzle_flashes/mod.rs`,
-`apps/client/src/view/shot_dress.rs`, `apps/client/src/build_preview.rs:210-211`
-Needs: nothing
-Removes the name walks, allocations and archetype moves a battle pays at every state change of every firing unit;
-second, as the effects' batches read barrels by place.
-- [ ] `apps/client/src/view/effects/mod.rs:715-732`, `apps/client/src/view/effects/muzzle_flashes/mod.rs:44-70`,
-  `apps/client/src/view/unit_models/mod.rs:373-384`, `apps/client/src/view/look_states/draw_show.rs:391-392`. Each shot
-  walks its model's tree up to twice by name, and a kept model at a bone is given a new `AtBone` at each state change,
-  which searches its host again. Target: `StateBarrels`, `BarrelAt`, `FlashAt`, `AtBone` as DATA gives them;
-  `MuzzleFlashes::show(&mut self, nodes: &[Entity], until: Duration, visibilities: &mut Query<&mut Visibility>)`;
-  `MatchEffects::bone`, both `open` scratch lists and `FlashParts` go. Test: a shot of a barrel whose bone and flash
-  are places 3 and 5 of its scene plays at `nodes_at(3)[0]` and shows every node of `nodes_at(5)`; a kept model at a
-  bone keeps `BoneNode::At` across a state change of a kept host.
-- [ ] `apps/client/src/view/unit_models/bench.rs`, new. Target: bench `client/unit_models/redress`, 300 dressed models
-  of 40 named nodes, each given a new mask of 4 changed names.
-
 ## Batch 63: Effects as owned parts
 
 Area: The client's view. Removes: R2, R4, R6, R7, R9.
@@ -9523,6 +9502,15 @@ Moves and renames alone, last so no other batch edits a file that moves.
   dressing either, and the node found once stays found. The pivots and their targets keep their own walks of
   the model's tree, once a model as it is dressed: `ModelTree` reads a pivot's children, which the one walk of the
   descendants does not hand in order.
+- **Batch 62, the shot's nodes** (`apps/client/src/view/unit_models/dressed.rs`, `apps/client/src/view/effects/mod.rs`).
+  Built: `Dressed::barrel(BarrelAt) -> BarrelNodes`, which the shots' system reads its bone and its flash's nodes
+  from, tested on a dressed model alone; `StateBarrels` in `unit_looks/state_barrels.rs`. A shot fired during a
+  transition, or before its model's scene spawned, plays at its unit and shows no flash, where a walk by name found
+  the nodes under the drawing's root. Why: a place is of one scene, and a transition's models are its own; the
+  function is what a test can run without the effects' book.
+- **Batch 62, the bench's id** (`apps/client/src/view/unit_models/bench.rs`). Built: `atomic/unit_models/redress`.
+  Why: a case's id is `<kind>/<group>/<case>`, and its kinds are `atomic` and `integration`. It was built by the
+  gate and not run.
 
 ## Declined
 

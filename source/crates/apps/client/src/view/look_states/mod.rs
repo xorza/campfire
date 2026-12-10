@@ -15,7 +15,7 @@ use bevy::ecs::system::{Commands, Local, ParamSet, Query, Res, ResMut};
 use bevy::time::{Fixed, Time};
 use bevy::transform::components::Transform;
 use campfire_actions::{ActionProgress, ActionSlots, SlotTimes};
-use campfire_client_files::{DoorStage, FireBarrel, SiteStage};
+use campfire_client_files::{DoorStage, SiteStage};
 use campfire_combat::ClipShots;
 use campfire_common::{Tick, Ticks};
 use campfire_math::Num;
@@ -36,6 +36,7 @@ use crate::view::slot_shots::{AttackParts, ClipLack, SlotShots};
 use crate::view::tag_marks::TagMarks;
 use crate::view::unit_looks::look_model::ModelSpawn;
 use crate::view::unit_looks::look_scenes::LookScenes;
+use crate::view::unit_looks::state_barrels::BarrelAt;
 use crate::view::unit_looks::{LookDraws, UnitFacts, UnitLooks};
 use crate::view::unit_models::DressSystems;
 use crate::view::unit_models::Replaces;
@@ -75,11 +76,12 @@ pub(crate) struct LookStates {
     draws: Vec<DrawShow>,
 }
 
-/// The barrels a weapon slot fires from, and the model whose nodes their bones and flashes are,
-/// none when its drawing's root holds them.
+/// The barrels a weapon slot fires from in the state shown, and the spawned model whose nodes
+/// their bones and flashes name by place, none during a transition, whose shots play at their
+/// unit.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SlotBarrels<'l> {
-    pub(crate) barrels: &'l [FireBarrel],
+    pub(crate) barrels: &'l [BarrelAt],
     pub(crate) model: Option<Entity>,
 }
 
@@ -240,7 +242,7 @@ impl LookStates {
         let draws = looks.draws(self.unit_type, self.variation)?.draws();
         self.draws.iter().zip(draws).find_map(|(show, draw)| {
             let state = &draw.states()[show.state()?];
-            let bones = state.fire_bones.iter().find(|bones| bones.slot == slot)?;
+            let bones = state.barrels.iter().find(|bones| bones.slot == slot)?;
             Some(SlotBarrels {
                 barrels: &bones.barrels,
                 model: show.state_model(bones.model),

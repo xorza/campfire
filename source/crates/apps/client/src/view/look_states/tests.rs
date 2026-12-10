@@ -195,6 +195,57 @@ fn a_units_draw_takes_the_state_of_its_life_keeping_a_model_of_the_same_scene() 
     assert!(app.world().get_entity(first).is_err() && app.world().get_entity(again).is_err());
 }
 
+/// A tank and a gun at its `turret`: at rest; damaged, the same two, the tank's flag hidden; and
+/// really damaged, a wreck in the tank's place, the gun at its `turret`.
+const MOUNTED: &str = r#"
+    [units.tank]
+    draws = [{ states = [
+        { sets = [[]], models = [{ model = "tank.glb" }, { model = "gun.glb", bone = "turret" }] },
+        { sets = [["damaged"]], models = [{ model = "tank.glb", hide = ["flag"] }, { model = "gun.glb", bone = "turret" }] },
+        { sets = [["really"]], models = [{ model = "wreck.glb" }, { model = "gun.glb", bone = "turret" }] },
+    ] }]
+
+    [conditions]
+    damaged = { test = "life", above = "0.25", at_most = "0.5" }
+    really = { test = "life", above = "0", at_most = "0.25" }
+"#;
+
+#[test]
+fn a_kept_model_at_a_bone_keeps_the_node_it_found_while_its_host_is_kept() {
+    let (mut app, tank_type) = looks_app(MOUNTED, "tank");
+    let life = Life::new(Meter::new(Num::int(8)).unwrap());
+    let [unit, root] = drawn(&mut app, (tank_type, life));
+    let children = |app: &App| app.world().get::<Children>(root).unwrap().to_vec();
+    let [tank, gun] = children(&app)[..] else {
+        panic!("a tank and its gun");
+    };
+    // The gun follows the tank, and found its node of the tank's scene, as its dressing would
+    // give it.
+    let at_bone = |app: &App, model| *app.world().get::<AtBone>(model).unwrap();
+    assert!(at_bone(&app, gun).follows(tank));
+    let found = at_bone(&app, gun).found(tank);
+    app.world_mut().entity_mut(gun).insert(found);
+    let hurt = |app: &mut App, by: i64| {
+        let mut life = app.world_mut().get_mut::<Life>(unit).unwrap();
+        life.take(Num::int(by));
+        step(app, 0);
+    };
+    // Damaged: both models are kept, and the gun keeps the node it found, searched once.
+    hurt(&mut app, 4);
+    assert_eq!(children(&app), [tank, gun]);
+    assert_eq!(at_bone(&app, gun), found);
+    // Really damaged: a wreck spawns to take the tank's place, and the model at its bone, the
+    // gun kept or a new one, follows the wreck and waits for its dressing.
+    hurt(&mut app, 3);
+    let now = children(&app);
+    let of = |holds: &dyn Fn(Entity) -> bool| now.iter().copied().find(|&model| holds(model));
+    let wreck = of(&|model| app.world().get::<Replaces>(model).is_some()).unwrap();
+    let mounted = of(&|model| app.world().get::<AtBone>(model).is_some()).unwrap();
+    assert_eq!(*app.world().get::<Replaces>(wreck).unwrap(), Replaces(tank));
+    assert!(at_bone(&app, mounted).follows(wreck));
+    assert_ne!(at_bone(&app, mounted), found);
+}
+
 /// A tank of keyed states: at rest, a loop; damaged, its clip once, which a turn between the two
 /// precedes; really damaged, a wreck that lets the damaged state finish its clip first, and a gun
 /// at its bone. Its first slot fires from the tank's muzzle, and then from the gun's.
@@ -234,7 +285,13 @@ fn a_draw_shows_the_transition_between_two_keys_and_lets_a_state_finish_its_clip
         let barrels = states
             .barrels(app.world().resource::<UnitLooks>(), 0)
             .unwrap();
-        assert_eq!(barrels.barrels[0].bone.as_deref(), Some("muzzle"));
+        // Its bone is the place of `muzzle` among the names of its model's scene.
+        let bone = barrels.barrels[0].bone.unwrap();
+        if let Some(model) = barrels.model {
+            let scene = app.world().get::<LookNodes>(model).unwrap().scene;
+            let names = app.world().resource::<LookScenes>().names(scene);
+            assert_eq!(&*names[bone.index()], "muzzle");
+        }
         barrels.model
     };
     let child = |app: &App, at: usize| app.world().get::<Children>(root).unwrap()[at];

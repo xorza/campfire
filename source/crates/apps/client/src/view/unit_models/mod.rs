@@ -633,5 +633,8 @@ struct ModelTree<'q, 'w, 's> {
     meshes: &'q Query<'w, 's, (), With<Mesh3d>>,
 }
 
+#[cfg(feature = "internals")]
+pub(crate) mod bench;
+
 #[cfg(test)]
 mod tests;

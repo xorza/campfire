@@ -3,9 +3,7 @@ use bevy::asset::{AssetPath, AssetServer, Assets, Handle, RenderAssetUsages};
 use bevy::camera::Camera3d;
 use bevy::camera::visibility::{NoFrustumCulling, Visibility};
 use bevy::ecs::entity::Entity;
-use bevy::ecs::hierarchy::Children;
 use bevy::ecs::lifecycle::RemovedComponents;
-use bevy::ecs::name::Name;
 use bevy::ecs::query::With;
 use bevy::ecs::query::{Added, Allow, Has, Without};
 use bevy::ecs::resource::Resource;
@@ -36,7 +34,7 @@ use crate::view::effects::effect_book::{EffectBook, GroupId};
 use crate::view::effects::effect_plays::{EffectPlays, PlaySources};
 use crate::view::effects::fall_run::{FallEvent, FallFrom, FallRun, FallStart, MomentPlay};
 use crate::view::effects::fire_seen::{FireSeen, SeenShots};
-use crate::view::effects::muzzle_flashes::{FlashParts, MuzzleFlashes};
+use crate::view::effects::muzzle_flashes::MuzzleFlashes;
 use crate::view::effects::particle_quads::{GroupQuads, ParticleQuads, ViewAxes};
 use crate::view::effects::particle_run::{HeardAt, ParticleRun, SoundSource, SystemKey};
 use crate::view::effects::seen_deaths::{DeathStep, DeathUnderWay, SeenDeaths, UnitNow};
@@ -53,6 +51,7 @@ use crate::view::model_scenes::ModelScenes;
 use crate::view::package_source::PackageAssets;
 use crate::view::unit_looks::UnitLooks;
 use crate::view::unit_models::DressSystems;
+use crate::view::unit_models::dressed::Dressed;
 use crate::view::{DrawSystems, ViewSystems};
 
 pub(crate) mod chassis_run;
@@ -91,8 +90,6 @@ pub(crate) struct MatchEffects {
     track_meshes: Vec<GroupMesh>,
     flights: Vec<Flight>,
     followers: Vec<Follower>,
-    /// The nodes a search for a barrel's bone has yet to visit.
-    open: Vec<Entity>,
 }
 
 /// A projectile in flight: its drawing's root, its type, the trail it carries, and where its
@@ -333,7 +330,6 @@ impl MatchEffects {
             track_meshes,
             flights: Vec::new(),
             followers: Vec::new(),
-            open: Vec::new(),
         });
     }
 
@@ -355,21 +351,15 @@ impl MatchEffects {
         (mut shots, shooters): (ResMut<'_, SeenShots>, Shooters<'_, '_>),
         drawn: Query<'_, '_, &Drawing, Allow<Unpredicted>>,
         (mut seen, states): (Query<'_, '_, &mut FireSeen>, Query<'_, '_, &LookStates>),
-        (places, children, names, mut visibilities): (
+        (places, dressed, mut visibilities): (
             Query<'_, '_, &GlobalTransform>,
-            Query<'_, '_, &'static Children>,
-            Query<'_, '_, &'static Name>,
-            Query<'_, '_, &'static mut Visibility>,
+            Query<'_, '_, &Dressed>,
+            Query<'_, '_, &mut Visibility>,
         ),
         (mut flashes, mut commands): (ResMut<'_, MuzzleFlashes>, Commands<'_, '_>),
     ) {
         let ground = Self::ground(heights.as_deref());
-        let mut parts = FlashParts {
-            children: &children,
-            names: &names,
-            visibilities: &mut visibilities,
-            now: time.elapsed(),
-        };
+        let now = time.elapsed();
         for shot in shots.0.drain(..) {
             let Ok((&unit_type, progress, drawing, owner, &team)) = shooters.get(shot.unit) else {
                 continue;
@@ -388,12 +378,16 @@ impl MatchEffects {
                 let slot = u8::try_from(group).ok()?;
                 let barrels = states.get(root).ok()?.barrels(&looks, slot)?;
                 let turn = fired.turns.turn(group, barrels.barrels.len());
-                Some((&barrels.barrels[turn], barrels.model.unwrap_or(root)))
+                Some((barrels.barrels[turn], barrels.model))
             });
-            let barrel = slot.map(|(barrel, _)| barrel);
-            let under = slot.map_or(root, |(_, under)| under);
-            if let Some(flash) = barrel.and_then(|barrel| barrel.flash.as_ref()) {
-                flashes.show(&mut parts, under, flash);
+            // The nodes of the barrel its shot leaves, as its model's dressing found them: none
+            // during a transition or before its scene spawned, when the shot plays at its unit.
+            let barrel = slot.and_then(|(barrel, model)| {
+                let model = dressed.get(model?).ok()?;
+                Some(model.barrel(barrel))
+            });
+            if let Some(flash) = barrel.and_then(|barrel| barrel.flash) {
+                flashes.show(flash.nodes, now + flash.time, &mut visibilities);
             }
             let Some(effects) = effects.as_deref_mut() else {
                 continue;
@@ -411,11 +405,7 @@ impl MatchEffects {
                 });
             }
             if let Some(&fire) = effects.plays.fires.get(&action) {
-                let bone = barrel.and_then(|barrel| barrel.bone.as_deref());
-                let open = &mut effects.open;
-                let at = bone
-                    .and_then(|bone| Self::bone(under, bone, (&children, &names), open))
-                    .unwrap_or(root);
+                let at = barrel.and_then(|barrel| barrel.bone).unwrap_or(root);
                 if let Ok(place) = places.get(at) {
                     effects
                         .run
@@ -708,27 +698,6 @@ impl MatchEffects {
     /// Keeps the systems the last play started on its object following `root`.
     fn follow_last(&mut self, root: Entity) {
         self.followers.extend(Follower::last(&self.run, root));
-    }
-
-    /// The node of the name `bone` among `root` and its descendants, the first found depth first,
-    /// `open` holding the nodes yet to visit.
-    fn bone(
-        root: Entity,
-        bone: &str,
-        (children, names): (&Query<'_, '_, &Children>, &Query<'_, '_, &Name>),
-        open: &mut Vec<Entity>,
-    ) -> Option<Entity> {
-        open.clear();
-        open.push(root);
-        while let Some(at) = open.pop() {
-            if names.get(at).is_ok_and(|name| name.as_str() == bone) {
-                return Some(at);
-            }
-            if let Ok(below) = children.get(at) {
-                open.extend(below.iter());
-            }
-        }
-        None
     }
 
     /// The ground's height under a point's `x` and `z`, of the map's heights, 0 on a map of

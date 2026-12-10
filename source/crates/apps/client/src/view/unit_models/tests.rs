@@ -1,5 +1,6 @@
 use std::f32::consts::FRAC_PI_2;
 use std::path::Path;
+use std::time::Duration;
 
 use bevy::asset::Assets;
 use bevy::asset::io::memory::{Dir, MemoryAssetReader};
@@ -23,6 +24,8 @@ use super::*;
 use crate::test_app;
 use crate::view::file_material::Factors;
 use crate::view::unit_looks::look_model::TurretAt;
+use crate::view::unit_looks::state_barrels::{BarrelAt, FlashAt};
+use crate::view::unit_models::dressed::{BarrelNodes, FlashNodes};
 
 /// Two materials as the import writes them, each rough, not metallic and of a specular factor
 /// of 0, the second unlit and of extras: an additive blend, no depth write, 2 up; and a
@@ -529,6 +532,35 @@ fn a_models_nodes_of_each_name_are_one_run_by_the_names_place() {
     };
     assert_eq!(of(&[0, 1, 2]), [second, first, third]);
     assert_eq!(of(&[1, 3, 200]), []);
+    // A barrel whose bone is `hull` and whose flash is `flash`, shown 100 ms: its shot plays at
+    // the first node of its bone's name and shows every node of its flash's; a barrel of a name
+    // the model holds no node of plays at none, and one of neither names none.
+    let time = Duration::from_millis(100);
+    let barrel = |bone: Option<&str>, flash: Option<&str>| BarrelAt {
+        bone: bone.map(at),
+        flash: flash.map(|node| FlashAt {
+            node: at(node),
+            time,
+        }),
+    };
+    let shows = |nodes: &'static [Entity]| Some(FlashNodes { nodes, time });
+    let fired = dressed.barrel(barrel(Some("flash"), Some("flash")));
+    assert_eq!(fired.bone, Some(first));
+    assert_eq!(
+        fired.flash.map(|flash| flash.nodes.to_vec()),
+        Some(vec![first, third])
+    );
+    assert_eq!(fired.flash.map(|flash| flash.time), Some(time));
+    let bare = BarrelNodes {
+        bone: None,
+        flash: shows(&[]),
+    };
+    assert_eq!(dressed.barrel(barrel(Some("mast"), Some("decal"))), bare);
+    let none = BarrelNodes {
+        bone: None,
+        flash: None,
+    };
+    assert_eq!(dressed.barrel(barrel(None, None)), none);
     // A name its looks come to name after it was dressed reads as none of its nodes.
     let late = scenes.naming("tank.glb#Scene0", &["turret"]);
     assert_eq!(late, scene);

@@ -1,5 +1,6 @@
 use campfire_client_files::{
-    ClientUnit, ClientUnits, ClipRounds, LookVariation, ModelScale, NodeUpgrade,
+    BarrelFlash, ClientUnit, ClientUnits, ClipRounds, FireBarrel, FireBone, LookVariation,
+    ModelScale, NodeUpgrade,
 };
 use campfire_codec::Toml;
 use campfire_declarations::ByIdBuilder;
@@ -8,6 +9,7 @@ use campfire_units::{BodyForm, BodyShape, Layer, TypeOrigin};
 use campfire_values::PackagePath;
 
 use super::*;
+use crate::view::unit_looks::state_barrels::{BarrelAt, FlashAt};
 
 #[test]
 fn a_type_takes_the_models_of_its_key_in_its_packages_units() {
@@ -628,4 +630,80 @@ fn a_draw_stands_still_under_a_stilling_mark_unless_its_look_plays_it_on() {
     assert!(!stilled.stands(false));
     assert!(!played.stands(true));
     assert!(!played.stands(false));
+}
+
+#[test]
+fn a_states_barrels_are_places_in_the_scene_of_their_model() {
+    // A state of a tank and a gun: slot 0 fires from the gun's `muzzle`, flashing its
+    // `muzzle.flash` 80 ms, then from a barrel of no bone; slot 1 names the model at place 2,
+    // which the state holds none of.
+    let barrel = |bone: Option<&str>, flash: Option<&str>| FireBarrel {
+        bone: bone.map(str::to_owned),
+        flash: flash.map(|node| BarrelFlash {
+            node: node.to_owned(),
+            ms: 80,
+        }),
+    };
+    let bones = [
+        FireBone {
+            slot: 0,
+            model: 1,
+            barrels: vec![
+                barrel(Some("muzzle"), Some("muzzle.flash")),
+                barrel(None, None),
+            ],
+        },
+        FireBone {
+            slot: 1,
+            model: 2,
+            barrels: vec![barrel(Some("muzzle"), Some("muzzle.flash"))],
+        },
+    ];
+    let file = |name: &str| ClientModel {
+        model: PackagePath::parse(name).unwrap(),
+        upgrades: Vec::new(),
+        ..model_file()
+    };
+    let mut scenes = LookScenes::default();
+    let still = ModelSource::still(PackageIndex::MODE);
+    let models = LookModel::all(still, &[file("tank.glb"), file("gun.glb")], &mut scenes);
+    let barrels = StateBarrels::all(&bones, &models, &mut scenes);
+    let gun = models[1].scene;
+    let place = |name: &str| scenes.place(gun, name);
+    assert_eq!(scenes.names(models[0].scene).len(), 0);
+    assert_eq!(
+        scenes
+            .names(gun)
+            .iter()
+            .map(|name| &**name)
+            .collect::<Vec<_>>(),
+        ["muzzle", "muzzle.flash"]
+    );
+    let flash = FlashAt {
+        node: place("muzzle.flash").unwrap(),
+        time: Duration::from_millis(80),
+    };
+    let fires = BarrelAt {
+        bone: place("muzzle"),
+        flash: Some(flash),
+    };
+    let bare = BarrelAt {
+        bone: None,
+        flash: None,
+    };
+    assert_eq!(
+        *barrels,
+        [
+            StateBarrels {
+                slot: 0,
+                model: 1,
+                barrels: Box::new([fires, bare]),
+            },
+            StateBarrels {
+                slot: 1,
+                model: 2,
+                barrels: Box::new([bare]),
+            },
+        ]
+    );
 }

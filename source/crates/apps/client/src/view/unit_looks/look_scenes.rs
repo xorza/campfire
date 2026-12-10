@@ -102,13 +102,13 @@ impl SceneId {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod reach_in {
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
     use super::*;
 
     impl LookScenes {
-        /// The scene of the file at `path`, each of `names` placed in it in order, as a test
-        /// that loads no look names them.
+        /// The scene of the file at `path`, each of `names` placed in it in order, as a test or
+        /// a bench that loads no look names them.
         pub(crate) fn naming(&mut self, path: &str, names: &[&str]) -> SceneId {
             let scene = self.scene(AssetPath::parse(path).into_owned());
             for name in names {

@@ -41,3 +41,18 @@ impl AtBone {
         self.host == host
     }
 }
+
+#[cfg(test)]
+pub(crate) mod reach_in {
+    use super::*;
+
+    impl AtBone {
+        /// It, having found `node` of its host.
+        pub(crate) const fn found(self, node: Entity) -> Self {
+            Self {
+                node: BoneNode::At(node),
+                ..self
+            }
+        }
+    }
+}

@@ -4,9 +4,8 @@ use std::time::Duration;
 use bevy::asset::AssetPath;
 use bevy::ecs::resource::Resource;
 use campfire_client_files::{
-    AnimationMode, AttackPhase, ClientModel, ConditionTest, DoorStage, FireBone, LifeShare,
-    LookDraw, LookShown, MarkedClips, ModelTop, SetMatch, SiteStage, StartFrame, StateAnimation,
-    StateSet,
+    AnimationMode, AttackPhase, ClientModel, ConditionTest, DoorStage, LifeShare, LookDraw,
+    LookShown, MarkedClips, ModelTop, SetMatch, SiteStage, StartFrame, StateAnimation, StateSet,
 };
 use campfire_common::DeclaredName;
 use campfire_declarations::ById;
@@ -21,9 +20,11 @@ use crate::view::float_num::FloatNum;
 use crate::view::package_source::PackageAssets;
 use crate::view::unit_looks::look_model::{LookModel, ModelSource, TurretNames};
 use crate::view::unit_looks::look_scenes::LookScenes;
+use crate::view::unit_looks::state_barrels::StateBarrels;
 
 pub(crate) mod look_model;
 pub(crate) mod look_scenes;
+pub(crate) mod state_barrels;
 
 /// Each unit type's look, as its package's client data gives it, by type: none for a type of no
 /// look, drawn as the engine's own shapes are; and what each package's conditions test of a
@@ -86,7 +87,7 @@ pub(crate) struct StateModels {
     pub(crate) shown: Shown,
     pub(crate) key: Option<StateKey>,
     pub(crate) waits_for: Option<StateKey>,
-    pub(crate) fire_bones: Box<[FireBone]>,
+    pub(crate) barrels: Box<[StateBarrels]>,
 }
 
 /// A key a draw's states and transitions name, by its place among the draw's keys, resolved as
@@ -405,12 +406,14 @@ impl DrawStates {
     ) -> Self {
         let package = source.package;
         let ignored = |name: &DeclaredName| draw.ignore().contains(name);
-        let mut shown =
-            |models: &[ClientModel], animation: Option<&StateAnimation>, rise: Option<Num>| Shown {
-                models: LookModel::all(source, models, scenes),
-                animation: animation.map(|animation| StateClips::of(package, animation)),
-                rise: rise.map(FloatNum::float),
-            };
+        let shown = |scenes: &mut LookScenes,
+                     models: &[ClientModel],
+                     animation: Option<&StateAnimation>,
+                     rise: Option<Num>| Shown {
+            models: LookModel::all(source, models, scenes),
+            animation: animation.map(|animation| StateClips::of(package, animation)),
+            rise: rise.map(FloatNum::float),
+        };
         let mut keys: Vec<DeclaredName> = Vec::new();
         let mut key = |name: &DeclaredName| {
             let at = keys
@@ -425,16 +428,19 @@ impl DrawStates {
         let states: Box<[StateModels]> = draw
             .states()
             .iter()
-            .map(|state| StateModels {
-                sets: state
-                    .sets
-                    .iter()
-                    .map(|set| SetMask::of(set, known, ignored))
-                    .collect(),
-                shown: shown(&state.models, state.animation.as_ref(), state.rise),
-                key: state.key.as_ref().map(&mut key),
-                waits_for: state.waits_for.as_ref().map(&mut key),
-                fire_bones: state.fire_bones.clone().into_boxed_slice(),
+            .map(|state| {
+                let shown = shown(scenes, &state.models, state.animation.as_ref(), state.rise);
+                StateModels {
+                    sets: state
+                        .sets
+                        .iter()
+                        .map(|set| SetMask::of(set, known, ignored))
+                        .collect(),
+                    barrels: StateBarrels::all(&state.fire_bones, &shown.models, scenes),
+                    shown,
+                    key: state.key.as_ref().map(&mut key),
+                    waits_for: state.waits_for.as_ref().map(&mut key),
+                }
             })
             .collect();
         let transitions = draw
@@ -449,7 +455,7 @@ impl DrawStates {
                         animation,
                         rise,
                     } = transition.shown();
-                    shown(models, animation.as_ref(), *rise)
+                    shown(scenes, models, animation.as_ref(), *rise)
                 },
             })
             .collect();

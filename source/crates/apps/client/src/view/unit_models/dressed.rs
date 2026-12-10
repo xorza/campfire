@@ -1,9 +1,12 @@
+use std::time::Duration;
+
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 
 use crate::view::look_clips::ClipHidden;
 use crate::view::node_mask::NodeMask;
 use crate::view::unit_looks::look_scenes::NodePlace;
+use crate::view::unit_looks::state_barrels::BarrelAt;
 use crate::view::unit_models::ModelPivots;
 
 /// On a dressed model: the nodes its look hides, its pivots, none for a model of no hierarchy,
@@ -28,10 +31,39 @@ pub(super) struct NamedNodes {
     starts: Vec<u32>,
 }
 
+/// A barrel's nodes of a dressed model: the node its shot's fire effect plays at, none for a
+/// barrel of no bone or a model of no such node, and its flash, none for a barrel of none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BarrelNodes<'a> {
+    pub(crate) bone: Option<Entity>,
+    pub(crate) flash: Option<FlashNodes<'a>>,
+}
+
+/// A flash's nodes of a dressed model, each of its name, and the time a shot shows them for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FlashNodes<'a> {
+    pub(crate) nodes: &'a [Entity],
+    pub(crate) time: Duration,
+}
+
 impl Dressed {
     /// Its spawned nodes of the name at `at` of its scene.
     pub(crate) fn nodes_at(&self, at: NodePlace) -> &[Entity] {
         self.nodes.at(at.index())
+    }
+
+    /// The nodes of `barrel`, a barrel of its scene: the first of its bone's name, and every
+    /// node of its flash's.
+    pub(crate) fn barrel(&self, barrel: BarrelAt) -> BarrelNodes<'_> {
+        BarrelNodes {
+            bone: barrel
+                .bone
+                .and_then(|bone| self.nodes_at(bone).first().copied()),
+            flash: barrel.flash.map(|flash| FlashNodes {
+                nodes: self.nodes_at(flash.node),
+                time: flash.time,
+            }),
+        }
     }
 }
 
