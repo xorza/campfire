@@ -247,3 +247,21 @@ packet stream under the transport's messages. The sealed handshake is in [UDP](u
   timeouts with its close again, the 1st, the 2nd, the 4th and each power of two after, so a peer
   that keeps sending draws ever fewer; the peer's own close ends that at once. Source: RFC 9000
   §10.2, and §10.2.1, which asks a closing end to limit the rate of its closes.
+- **A packet session drains after its peer's close.** A packet session that takes its peer's close
+  has ended for its host at once, and stays routed and silent for 3 probe timeouts, the time its
+  peer answers each packet it still hears with its close again, so no repeat is read as a new
+  peer's first packet, which a server that takes a peer by its first datagram made a link of,
+  three for one close. An endpoint that routes by address lets a draining packet session give way
+  to its peer's next, by that one's opening packet, the ping numbered 0 that acknowledges
+  nothing. Source: RFC 9000 §10.2.2, the draining state. Refused: a server that takes a new peer
+  by its opening packet alone, which absorbs the repeats on the address-routed IO only, where a
+  UDP server answered each with a stateless reset.
+- **An end is told after what was opened before it.** A packet session that ends holding payloads
+  its host has not taken hands them over at the host's next frame's start and tells its end at
+  the frame after, so a payload and its sender's close that one pass reads both reach the app, in
+  their order, on a link that still stands for the frame that reads them; an end that holds
+  none is told at the next frame, as before. It makes no payload reliable: one lost on the way is
+  never sent again by a sender that closed. Refused: the end told with its payloads in one frame,
+  which had the link's queues, the transport, the messages and the connection each read a link
+  that had just unlinked; a disconnect that waits for its last payloads' acknowledgement, a wait
+  of several frames with a timeout where a disconnect ends with its frame (decided 2026-12-10).

@@ -61,14 +61,16 @@ impl<C: Carrier> OpenedSession<'_, C> {
     /// it ended, when it ended before this, for the host to unlink `carrier` by.
     pub fn carry(self, carrier: C, queues: &mut PacketSessionQueues) -> Option<UnlinkReason> {
         let Self { core, now, key, .. } = self;
-        let Some(peer) = core.peer(key) else {
-            return core.ended_uncarried.remove(&key);
-        };
-        debug_assert_eq!(
-            peer.carry,
-            Carry::Pending,
+        // One that ended before this, which may drain on, is carried no more.
+        let carry = core.peer(key).map(|peer| peer.carry);
+        debug_assert!(
+            !matches!(carry, Some(Carry::Carried(_))),
             "a packet session is carried once"
         );
+        let pending = core.peer(key);
+        let Some(peer) = pending.filter(|peer| matches!(peer.carry, Carry::Pending)) else {
+            return core.ended_uncarried.remove(&key);
+        };
         peer.carry = Carry::Carried(carrier);
         peer.packet_session.hand_over(queues, peer.mtu.get(), now);
         None

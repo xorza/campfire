@@ -55,6 +55,7 @@ How a session outlives its server process, its players' links and its players.
 ## Reconnect and late join
 
 - **A returning client resumes its chain.** A client that holds its chain's history cuts it back to the head the log holds; one with no history takes the server's head, as the signatures already logged cover every earlier input.
+- **A closed window leaves its match.** The player's close of the window takes the window at once and has the client send its `LeaveMatch`, as a bot's script does at its end; the app ends as the server ends its link, or a second after the close, past which the player slot is held for the grace period as a dropped client's is. Refused: the app's end with the window, which sent no leave, so the server held the slot of a player who had said they left.
 - **A grace period before a leave.** A player whose link fails keeps the player slot for the host's grace period, measured by the server's monotonic clock.
 
 ## Receipts

@@ -7,7 +7,7 @@ use bevy::asset::AssetApp;
 use bevy::log::LogPlugin;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimePlugin;
-use bevy::window::{Window, WindowPlugin};
+use bevy::window::{ExitCondition, Window, WindowPlugin};
 use campfire_app_threads::OneThreadPlugins;
 use campfire_common::EnumAll;
 use campfire_declarations::CapabilitySet;
@@ -53,6 +53,7 @@ use crate::view::terrain_view::TerrainViewPlugin;
 use crate::view::unit_models::UnitModelsPlugin;
 use crate::view::view_console::ViewConsolePlugin;
 use crate::view::weapon_clips::WeaponClipsPlugin;
+use crate::window_leave::WindowLeavePlugin;
 
 /// A part of a window's end, one entry of the client's one list: the matches it joins, the
 /// capabilities a mode holds for it, and the plugin it adds, so a client of any mode adds what the
@@ -291,14 +292,18 @@ impl ClientModule {
             Self::Window => {
                 let source = PackageAssets::of(packages).into_builder();
                 app.register_asset_source(PackageAssets::NAME, source);
+                // The window's close ends no app: the client leaves its match first
+                // (08-sessions.md, A closed window leaves its match).
                 let window = WindowPlugin {
                     primary_window: Some(Window {
                         title: "Campfire".to_owned(),
                         ..Window::default()
                     }),
+                    exit_condition: ExitCondition::DontExit,
                     ..WindowPlugin::default()
                 };
                 app.add_plugins(DefaultPlugins.set(window).disable::<LogPlugin>());
+                app.add_plugins(WindowLeavePlugin);
             }
             Self::LocalKeys => {
                 let pace = (cx.keeps.pace()).expect("the local keys join a local match alone");

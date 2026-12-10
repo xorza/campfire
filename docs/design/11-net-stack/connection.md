@@ -31,8 +31,9 @@ How a link, a connection and a server come up and go down, and who ends each.
   hook removes the other; the enum component *One state per marker* refuses.
 - **A disconnect waits for the frame's send, on either side.** A `Disconnect` makes a connection
   `Disconnecting`, and `Last` disconnects and unlinks it with the first disconnect's code, so what
-  the frame queued leaves before the close. A connection that links while it disconnects stays
-  so. Refused: an unlink at the `Disconnect`, which empties the link's queues before the frame
+  the frame queued leaves before the close, and its peer reads it before it hears the end
+  (11-net-stack/packet-session.md, An end is told after what was opened before it). A connection
+  that links while it disconnects stays so. Refused: an unlink at the `Disconnect`, which empties the link's queues before the frame
   sends them, as a client's did.
 - **`Server` is a marker and `Links` the relationship target.** Bevy removes a target whose
   collection empties (`bevy_ecs` 0.20.1, `Relationship::on_discard`), so the marker cannot be the

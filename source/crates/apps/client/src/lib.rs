@@ -64,6 +64,7 @@ mod ui_style;
 mod use_click;
 mod view;
 mod window_frame;
+mod window_leave;
 
 /// What the terminal shows when `RUST_LOG` does not say: the renderer's validation layers report
 /// through `wgpu_hal`, loudly, in debug builds.

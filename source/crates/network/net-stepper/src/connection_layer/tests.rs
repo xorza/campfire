@@ -96,13 +96,34 @@ fn a_disconnect_lets_the_frames_payload_leave_first() {
             world.trigger(Disconnect::from(sender));
             let wire = stepper.client_link(0);
             let before = stepper.network().counts(wire, direction).sent;
-            stepper.frame_step(2);
+            // What the peer's link read, taken frame by frame while the link stands: the
+            // payload reaches it before its end, though one pass read both.
+            let receiver = match direction {
+                LinkDirection::ClientToServer => stepper.client_of(0).id(),
+                LinkDirection::ServerToClient => stepper.client(0).id(),
+            };
+            let mut read = Vec::new();
+            let mut frame = |stepper: &mut Stepper<ConnectionLayer>| {
+                stepper.frame_step(1);
+                let world = match direction {
+                    LinkDirection::ClientToServer => stepper.server_world_mut(),
+                    LinkDirection::ServerToClient => stepper.client_world_mut(0),
+                };
+                if let Some(mut link) = world.get_mut::<Link>(receiver) {
+                    let opened = link.packet_session.opened();
+                    read.extend(opened.map(|opened| opened.payload.to_vec()));
+                }
+            };
+            frame(&mut stepper);
+            frame(&mut stepper);
             assert_eq!(
                 stepper.network().counts(wire, direction).sent - before,
                 datagrams,
                 "{direction:?} with {payloads} payloads"
             );
-            stepper.frame_step(1);
+            frame(&mut stepper);
+            let sent: Vec<Vec<u8>> = (0..payloads).map(|_| b"last".to_vec()).collect();
+            assert_eq!(read, sent, "{direction:?}");
             assert_eq!(
                 stepper
                     .client(0)

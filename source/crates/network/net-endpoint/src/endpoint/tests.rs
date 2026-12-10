@@ -396,19 +396,17 @@ fn a_client_unlinked_before_its_frame_heard_it_linked_never_links() {
             .map(|unlinked| unlinked.reason),
         Some(UnlinkReason::Closed(code))
     );
-    // A plain server takes each datagram of an address it holds no packet session of as a new
-    // peer's, so the client's repeats of its close make links of their own.
+    // The server made one link of it, which read the close; the packet session it ended drains,
+    // so the client's repeats of its close, each an answer to a packet of the server's, make no
+    // link of their own (11-net-stack/packet-session.md, A packet session drains after its
+    // peer's close).
     let world = harness.server.world_mut();
     let mut links = world.query_filtered::<Option<&Unlinked>, With<LinkOf>>();
     let reasons: Vec<_> = links
         .iter(world)
         .map(|unlinked| unlinked.map(|unlinked| unlinked.reason))
         .collect();
-    assert!(!reasons.is_empty());
-    assert_eq!(
-        reasons,
-        vec![Some(UnlinkReason::ClosedByPeer(code)); reasons.len()]
-    );
+    assert_eq!(reasons, [Some(UnlinkReason::ClosedByPeer(code))]);
 }
 
 /// A start of a linked client keeps its packet session. A client that unlinked and starts again

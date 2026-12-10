@@ -1,7 +1,7 @@
 use core::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use campfire_net_core::Random;
-use campfire_net_packets::{DatagramIo, EndpointPieces};
+use campfire_net_packets::EndpointPieces;
 use campfire_net_udp::UdpClient;
 
 use crate::bind_error::BindError;
@@ -29,10 +29,6 @@ impl ClientSocket {
             server,
             client,
         })
-    }
-
-    pub fn local_address(&self) -> SocketAddr {
-        self.io.local_address()
     }
 
     /// The parts of the client's endpoint, which connects at its `LinkStart`.

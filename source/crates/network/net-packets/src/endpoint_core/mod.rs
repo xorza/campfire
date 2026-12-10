@@ -118,13 +118,20 @@ impl PeerRoutes {
         }
     }
 
-    fn remove(&mut self, route: Option<ConnectionId>, address: SocketAddr) {
+    /// Forgets the route to `slot`, by `route` or by `address`, unless it leads to another slot
+    /// by now, as an address does once its peer opened a new packet session from it.
+    fn remove(&mut self, route: Option<ConnectionId>, address: SocketAddr, slot: usize) {
         match self {
             Self::ById(slots) => {
-                slots.remove(&route.expect("a packet session routed by ID holds its route"));
+                let id = route.expect("a packet session routed by ID holds its route");
+                if slots.get(&id) == Some(&slot) {
+                    slots.remove(&id);
+                }
             }
             Self::ByAddress(slots) => {
-                slots.remove(&address);
+                if slots.get(&address) == Some(&slot) {
+                    slots.remove(&address);
+                }
             }
         }
     }
@@ -144,8 +151,21 @@ enum Carry<C> {
     /// reason for the carry.
     Pending,
     Carried(C),
-    /// No one any more: the host closed it, and its end has no one to tell.
+    /// No one any more: the host closed it, or heard its end, and no end is left to tell.
     Released,
+}
+
+/// How far a carried packet session that ended holding payloads its host had not taken is from
+/// telling its end (11-net-stack/packet-session.md, An end is told after what was opened before
+/// it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EndWait {
+    /// It has not ended, or ended holding none.
+    No,
+    /// The host takes what it opened at its next frame's start,
+    Opened,
+    /// and hears its end at the start of the frame after that one.
+    End,
 }
 
 #[derive(Debug)]
@@ -165,12 +185,34 @@ struct Peer<C> {
     candidate: Option<SocketAddr>,
     route: Option<ConnectionId>,
     carry: Carry<C>,
+    end_wait: EndWait,
     /// The largest datagram the IO carries to the peer, read as the packet session opened: a
     /// peer's MTU holds for its packet session's life.
     mtu: NonZeroUsize,
     /// When the packet session's entry in the timers is due, at or before its next deadline; none
     /// while the pass runs it. An entry of another time is stale.
     scheduled: Option<Instant>,
+}
+
+impl<C: Carrier> Peer<C> {
+    /// Whether its packet session ended and the pass has yet to tell it: to its host's news, or
+    /// to the reason an uncarried one keeps for its carry.
+    fn end_untold(&self) -> bool {
+        let untold = match self.carry {
+            Carry::Carried(_) => self.end_wait == EndWait::No,
+            Carry::Pending => true,
+            Carry::Released => false,
+        };
+        untold && self.packet_session.ended().is_some()
+    }
+
+    /// Whether its packet session is over and its end waits for its host's frames alone, so no
+    /// timer of the pass moves it.
+    fn waits_for_frame(&self) -> bool {
+        matches!(self.carry, Carry::Carried(_))
+            && self.end_wait != EndWait::No
+            && self.packet_session.is_over()
+    }
 }
 
 /// The most items of work a hold of the endpoint's lock takes, datagrams it routes and packet
@@ -448,11 +490,13 @@ impl<C: Carrier> EndpointCore<C> {
             self.peers
                 .iter()
                 .flatten()
-                .all(|peer| peer.scheduled.is_some_and(|at| peer
-                    .packet_session
-                    .next_deadline()
-                    .is_none_or(|due| at <= due))),
-            "each packet session's timer is due at or before its next deadline"
+                .all(|peer| peer.waits_for_frame()
+                    || peer.scheduled.is_some_and(|at| peer
+                        .packet_session
+                        .next_deadline()
+                        .is_none_or(|due| at <= due))),
+            "each packet session's timer is due at or before its next deadline, but one whose \
+             end waits for its host's frame"
         );
         out.append(&mut self.outbound);
         HoldRest {
@@ -492,18 +536,34 @@ impl<C: Carrier> EndpointCore<C> {
             Self::flush(peer, &mut self.transmits, &mut self.outbound);
             if let Some(reason) = peer.packet_session.ended() {
                 match peer.carry {
+                    // What it opened and its host has not taken goes first, at the frame's
+                    // start, and its end follows a frame later.
+                    Carry::Carried(_) if peer.packet_session.has_inbox() => {
+                        if peer.end_wait == EndWait::No {
+                            peer.end_wait = EndWait::Opened;
+                        }
+                    }
+                    Carry::Carried(_) if peer.end_wait != EndWait::No => {}
                     Carry::Carried(carrier) => {
                         self.news.push_back(News::Ended { carrier, reason });
+                        peer.carry = Carry::Released;
                     }
                     Carry::Pending => {
                         self.ended_uncarried.insert(key, reason);
+                        peer.carry = Carry::Released;
                     }
                     Carry::Released => {}
                 }
-                self.side.establish().ended(peer.route);
-                self.routes.remove(peer.route, peer.address);
-                *slot = None;
-                self.free.push(key.slot);
+                // It stays while its host has yet to hear its end, and while it drains, routed,
+                // so its peer's repeats of the close find it.
+                if peer.carry == Carry::Released && peer.packet_session.is_over() {
+                    self.side.establish().ended(peer.route);
+                    self.routes.remove(peer.route, peer.address, key.slot);
+                    *slot = None;
+                    self.free.push(key.slot);
+                } else if !peer.waits_for_frame() {
+                    Self::schedule(peer, &mut self.timers, now);
+                }
             } else {
                 debug_assert!(
                     peer.packet_session
@@ -519,7 +579,10 @@ impl<C: Carrier> EndpointCore<C> {
     /// Enters `peer`'s next deadline in `timers` when it comes before its entry: a packet session
     /// that ended is due at `now`, which removes it.
     fn schedule(peer: &mut Peer<C>, timers: &mut BinaryHeap<Reverse<PollTimer>>, now: Instant) {
-        let due = peer.packet_session.next_deadline().unwrap_or(now);
+        // An end its host has yet to hear of is due at once, though its packet session drains
+        // on for a while.
+        let deadline = peer.packet_session.next_deadline();
+        let due = deadline.filter(|_| !peer.end_untold()).unwrap_or(now);
         if peer.scheduled.is_none_or(|at| due < at) {
             peer.scheduled = Some(due);
             timers.push(Reverse(PollTimer {
@@ -559,7 +622,21 @@ impl<C: Carrier> EndpointCore<C> {
         datagram: Datagram,
         mtu: &dyn Fn(SocketAddr) -> NonZeroUsize,
     ) {
-        let slot = match self.routes.find(&datagram) {
+        let mut routed = self.routes.find(&datagram);
+        // A packet session that ended, and drains, gives way to its peer's next one from the
+        // same address: the opening packet is an unknown peer's again, which no repeat of the
+        // old one's close is.
+        if let Routed::To(slot) = routed
+            && matches!(self.routes, PeerRoutes::ByAddress(_))
+            && PacketSession::opens(&datagram.payload)
+            && self.peers[slot]
+                .as_ref()
+                .is_some_and(|peer| peer.packet_session.ended().is_some())
+        {
+            self.give_way(now, slot);
+            routed = Routed::Unknown;
+        }
+        let slot = match routed {
             Routed::To(slot) => slot,
             Routed::Unread => return,
             Routed::Unknown => {
@@ -616,6 +693,22 @@ impl<C: Carrier> EndpointCore<C> {
         Self::schedule(peer, &mut self.timers, now);
     }
 
+    /// Takes the route of the ended packet session in `slot` from it, and ends its drain: it
+    /// goes at once when its host heard its end, and else as its host does.
+    fn give_way(&mut self, now: Instant, slot: usize) {
+        let held = &mut self.peers[slot];
+        let peer = held.as_mut().expect("a slot that routes holds a peer");
+        peer.packet_session.end_drain();
+        self.routes.remove(peer.route, peer.address, slot);
+        if peer.carry == Carry::Released {
+            self.side.establish().ended(peer.route);
+            *held = None;
+            self.free.push(slot);
+        } else if !peer.waits_for_frame() {
+            Self::schedule(peer, &mut self.timers, now);
+        }
+    }
+
     /// Hands the establishment's output on: its datagrams go out, each packet session it made takes
     /// a slot, and a failed connect ends the client's carrier.
     fn apply_establishing(&mut self, now: Instant, mtu: &dyn Fn(SocketAddr) -> NonZeroUsize) {
@@ -670,6 +763,7 @@ impl<C: Carrier> EndpointCore<C> {
             candidate: None,
             route,
             carry: Carry::Pending,
+            end_wait: EndWait::No,
             mtu: mtu(address),
             scheduled: None,
         };
@@ -738,12 +832,23 @@ impl<C: Carrier> EndpointCore<C> {
             let Carry::Carried(carrier) = peer.carry else {
                 continue;
             };
+            if peer.end_wait == EndWait::End {
+                let reason = peer.packet_session.ended();
+                let reason = reason.expect("a packet session whose end waits ended");
+                self.news.push_back(News::Ended { carrier, reason });
+                peer.carry = Carry::Released;
+                Self::schedule(peer, &mut self.timers, now);
+                continue;
+            }
             if peer.told != peer.address {
                 peer.told = peer.address;
                 host.moved(carrier, peer.address);
             }
             if let Some(queues) = host.queues(carrier) {
                 peer.packet_session.hand_over(queues, peer.mtu.get(), now);
+            }
+            if peer.end_wait == EndWait::Opened {
+                peer.end_wait = EndWait::End;
             }
         }
         while let Some(news) = self.news.pop_front() {

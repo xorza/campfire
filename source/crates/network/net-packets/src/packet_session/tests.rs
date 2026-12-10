@@ -621,7 +621,11 @@ fn an_unacknowledged_payload_is_probed_at_the_probe_timeout() {
 }
 
 /// A close reaches the peer with its code; the closer answers late packets with its close again,
-/// at the 1st, 2nd, 4th and 8th of 8 of them, and ends 3 probe timeouts after it closed.
+/// at the 1st, 2nd, 4th and 8th of 8 of them, and ends 3 probe timeouts after it closed. The
+/// peer that took the close has ended for its host at once, and drains 3 probe timeouts of its
+/// own, 3,072 ms from the close's read at 1 ms: silent to each packet, a repeat of the close
+/// among them, and over at their end, with the reason it ended by, which a reset does not
+/// change.
 #[test]
 fn a_close_carries_its_code_and_answers_for_three_probe_timeouts() {
     let mut pair = Pair::plain();
@@ -631,13 +635,35 @@ fn a_close_carries_its_code_and_answers_for_three_probe_timeouts() {
         .packet_session
         .close(Instant::from_millis(0), code, &mut out);
     let close = out.pop().unwrap().datagram;
-    pair.ends[1]
-        .packet_session
-        .receive(Instant::from_millis(1), close, Path::Peer, &mut out);
+    let received = |pair: &mut Pair, at: u64, out: &mut Vec<Transmit>| {
+        let peer = &mut pair.ends[1].packet_session;
+        peer.receive(Instant::from_millis(at), close.clone(), Path::Peer, out)
+    };
     assert_eq!(
-        pair.ends[1].packet_session.ended(),
-        Some(UnlinkReason::ClosedByPeer(code))
+        received(&mut pair, 1, &mut out),
+        Received::Read { largest: true }
     );
+    let ended = Some(UnlinkReason::ClosedByPeer(code));
+    let drained = Instant::from_millis(1) + Duration::from_millis(1_024) * 3;
+    let peer = |pair: &Pair| {
+        let peer = &pair.ends[1].packet_session;
+        (peer.ended(), peer.is_over(), peer.next_deadline())
+    };
+    assert_eq!(peer(&pair), (ended, false, Some(drained)));
+    assert_eq!(received(&mut pair, 2, &mut out), Received::Dropped);
+    assert_eq!(out.len(), 0);
+    pair.ends[1].packet_session.reset();
+    pair.poll(1, drained.saturating_sub(Duration::from_nanos(1)), true);
+    assert_eq!(peer(&pair), (ended, false, Some(drained)));
+    assert_eq!(pair.poll(1, drained, true), []);
+    assert_eq!(peer(&pair), (ended, true, None));
+    // A packet session's first packet opens one, and no other does: a close, or a payload.
+    let mut opening = Pair::plain();
+    opening.ends[0]
+        .packet_session
+        .ping(Instant::from_millis(0), &mut out);
+    assert!(PacketSession::opens(&out.pop().unwrap().datagram));
+    assert!(!PacketSession::opens(&close));
     // A packet the peer sent before it read the close.
     let mut late = Pair::plain();
     late.ends[1].queues.send(
@@ -651,6 +677,7 @@ fn a_close_carries_its_code_and_answers_for_three_probe_timeouts() {
         &mut out,
     );
     let late = out.pop().unwrap().datagram;
+    assert!(!PacketSession::opens(&late));
     let answered: Vec<usize> = (1..=8)
         .filter(|_| {
             pair.ends[0].packet_session.receive(

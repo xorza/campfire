@@ -115,6 +115,14 @@ enum State {
         until: Instant,
         received: u32,
     },
+    /// The peer closed, which ended the packet session for `reason`: it stays, silent, until
+    /// `until`, as the peer answers each packet it still hears with its close again, and a
+    /// repeat that found no packet session would be read as a new peer's first packet
+    /// (11-net-stack/packet-session.md, A packet session drains after its peer's close).
+    Draining {
+        reason: UnlinkReason,
+        until: Instant,
+    },
     Ended(UnlinkReason),
 }
 
@@ -164,12 +172,33 @@ impl PacketSession {
         }
     }
 
-    /// How the packet session ended, once it did.
+    /// How the packet session ended, once it did: at once for its host, though it drains on.
     pub(crate) const fn ended(&self) -> Option<UnlinkReason> {
         match self.state {
-            State::Ended(reason) => Some(reason),
+            State::Ended(reason) | State::Draining { reason, .. } => Some(reason),
             State::Open | State::Closing { .. } => None,
         }
+    }
+
+    /// Whether the packet session ended and drains no more, so its endpoint may forget it.
+    pub(crate) const fn is_over(&self) -> bool {
+        matches!(self.state, State::Ended(_))
+    }
+
+    /// Ends its drain at once, as its peer opened a new packet session from the address its
+    /// repeats came from.
+    pub(crate) const fn end_drain(&mut self) {
+        if let State::Draining { reason, .. } = self.state {
+            self.state = State::Ended(reason);
+        }
+    }
+
+    /// Whether `datagram`, its IO's prefix off, is a packet session's first packet, the ping
+    /// its opening sends: numbered 0, with no packet of its peer's to acknowledge.
+    pub(crate) fn opens(datagram: &[u8]) -> bool {
+        Header::read(datagram).is_ok_and(|header| {
+            header.packet_type == PacketType::Ping && header.number == 0 && header.acks.is_none()
+        })
     }
 
     /// The bytes each packet adds to its payload on the wire: the IO's prefix, the longest header
@@ -261,6 +290,12 @@ impl PacketSession {
         for handed in self.handed.drain(..) {
             self.received.settle(handed.number);
         }
+        // A packet session that ended sends no more, an ACK among it: the frame of a host that
+        // has yet to hear its end gives it payloads no peer reads.
+        if self.ended().is_some() {
+            drop(queues.take_sends());
+            return;
+        }
         // A packet of the session's own may have taken a number since the frame read its room:
         // a payload that no longer fits the window is lost before its send, for its frame to
         // send again.
@@ -326,7 +361,7 @@ impl PacketSession {
             self.state = State::Ended(match self.state {
                 State::Closing { code, .. } => UnlinkReason::Closed(code),
                 State::Open => UnlinkReason::ProtocolViolation,
-                State::Ended(reason) => reason,
+                State::Ended(reason) | State::Draining { reason, .. } => reason,
             });
             return;
         }
@@ -434,7 +469,7 @@ impl PacketSession {
         out: &mut Vec<Transmit>,
     ) -> Received {
         match self.state {
-            State::Ended(_) => return Received::Dropped,
+            State::Ended(_) | State::Draining { .. } => return Received::Dropped,
             State::Closing { code, .. } => {
                 // The peer's own close ends the closing at once, as it hears no more, once it
                 // opens, as a header alone anyone on the path can forge (RFC 9000 §10.2.2); any
@@ -530,7 +565,10 @@ impl PacketSession {
             PacketType::Close => {
                 let code = <[u8; CLOSE_LEN]>::try_from(&*datagram).expect("a close is its code");
                 let code = AppCode::from_wire(u64::from_be_bytes(code));
-                self.state = State::Ended(UnlinkReason::of_peer_close(code));
+                self.state = State::Draining {
+                    reason: UnlinkReason::of_peer_close(code),
+                    until: now + self.path.rtt.probe_timeout() * CLOSING_PROBE_TIMEOUTS,
+                };
             }
         }
         Received::Read { largest }
@@ -567,6 +605,12 @@ impl PacketSession {
             State::Closing { code, until, .. } => {
                 if now >= until {
                     self.state = State::Ended(UnlinkReason::Closed(code));
+                }
+                return;
+            }
+            State::Draining { reason, until } => {
+                if now >= until {
+                    self.state = State::Ended(reason);
                 }
                 return;
             }
@@ -625,7 +669,7 @@ impl PacketSession {
     pub(crate) fn next_deadline(&self) -> Option<Instant> {
         match self.state {
             State::Ended(_) => None,
-            State::Closing { until, .. } => Some(until),
+            State::Closing { until, .. } | State::Draining { until, .. } => Some(until),
             State::Open => [
                 Some(self.last_received + self.setup.idle_timeout()),
                 self.sent.loss_time(),
@@ -663,7 +707,10 @@ impl PacketSession {
 
     /// The peer's stateless reset ended the packet session: its endpoint holds it no more.
     pub(crate) const fn reset(&mut self) {
-        self.state = State::Ended(UnlinkReason::Reset);
+        // One that ended keeps the reason its host heard, or hears yet.
+        if self.ended().is_none() {
+            self.state = State::Ended(UnlinkReason::Reset);
+        }
     }
 
     /// Sends a `Ping` at `now`, as each end's first packet tells its peer that the packet session

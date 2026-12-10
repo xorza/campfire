@@ -694,3 +694,73 @@ fn a_server_learns_its_io_failed_and_an_uncarried_end_reaches_its_carry() {
         Some(reason)
     );
 }
+
+/// What a packet session opened before its peer's close reaches its host before its end: a
+/// payload and the close that one pass reads are told a frame apart, the payload first, where a
+/// close alone is told at the next frame. The ended packet session then drains, routed by its
+/// address still: a repeat of the close makes no peer and draws no answer, the opening packet of
+/// its peer's next makes one at once, and any datagram does again once the 3 probe timeouts,
+/// 3,072 ms, passed since the close was read at 10 ms.
+#[test]
+fn an_end_follows_what_was_opened_and_a_drain_takes_the_closes_repeats() {
+    let at = Instant::from_millis;
+    let code = AppCode::new(42);
+    let ended = Some(UnlinkReason::ClosedByPeer(code));
+    // A server with one client's packet session, which its host carries as 1 and read "data" of.
+    let linked = || {
+        let mut core = EndpointCore::server(ScriptedEstablishment::default());
+        let host = HostLinks::new(false);
+        core.start(at(0), 9);
+        let mut client = client_session(None);
+        let first = client_payload(&mut client, at(0));
+        core.pass_over(at(0), vec![datagram(address(1), first)]);
+        (core, host, client)
+    };
+    // A frame of the host at `now`: how many payloads its link read by then, and its end.
+    let frame = |core: &mut EndpointCore<u32>, host: &mut HostLinks, now| {
+        core.frame_start(now, host);
+        host.read();
+        core.frame_end(now, host);
+        let link = host.get(1).unwrap();
+        (link.opened.len(), link.ended)
+    };
+    let close_of = |client: &mut PacketSession| {
+        let mut out = Vec::new();
+        client.close(at(10), code, &mut out);
+        out.pop().unwrap().datagram
+    };
+
+    let (mut core, mut host, mut client) = linked();
+    assert_eq!(frame(&mut core, &mut host, at(0)), (1, None));
+    let last = client_payload(&mut client, at(10));
+    let close = close_of(&mut client);
+    let both = [last, close.clone()].map(|payload| datagram(address(1), payload));
+    core.pass_over(at(10), both.into());
+    assert_eq!(frame(&mut core, &mut host, at(10)), (2, None));
+    assert_eq!(frame(&mut core, &mut host, at(20)), (2, ended));
+    core.take_linked();
+    // The close again, as its sender answers a packet with it: no peer, and no answer.
+    let repeat = vec![datagram(address(1), close)];
+    assert_eq!(core.pass_over(at(30), repeat).len(), 0);
+    assert_eq!(core.take_linked(), []);
+    // The client's next packet session opens from the same address: a peer at once.
+    let mut out = Vec::new();
+    client_session(None).ping(at(40), &mut out);
+    let opening = vec![datagram(address(1), out.pop().unwrap().datagram)];
+    core.pass_over(at(40), opening);
+    let next: Vec<SocketAddr> = core.take_linked().iter().map(|&(_, at)| at).collect();
+    assert_eq!(next, [address(1)]);
+
+    // A close alone is told at the next frame; the drain ends at 10 + 3,072 ms, and the close's
+    // repeat, which found the drain a millisecond before, is an unknown peer's packet after it.
+    let (mut core, mut host, mut client) = linked();
+    assert_eq!(frame(&mut core, &mut host, at(0)), (1, None));
+    let close = close_of(&mut client);
+    core.pass_over(at(10), vec![datagram(address(1), close.clone())]);
+    assert_eq!(frame(&mut core, &mut host, at(10)), (1, ended));
+    core.take_linked();
+    for (now, peers) in [(3_081, 0), (3_082, 0), (3_083, 1)] {
+        core.pass_over(at(now), vec![datagram(address(1), close.clone())]);
+        assert_eq!(core.take_linked().len(), peers, "at {now} ms");
+    }
+}
