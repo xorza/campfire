@@ -1,4 +1,4 @@
-use bevy_ecs::system::{Local, Query, Res};
+use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_console::{ConsoleAnswer, ConsoleRefusal, Reply, Request};
 use campfire_host::{ConsoleStdio, Hosting, MatchConsole};
@@ -16,7 +16,7 @@ pub(crate) struct ServerConsole;
 impl ServerConsole {
     /// Queues the requests the standard input brought.
     pub(crate) fn take_stdio(
-        (stdio, console): (Res<'_, ConsoleStdio>, Res<'_, MatchConsole>),
+        (mut stdio, console): (ResMut<'_, ConsoleStdio>, Res<'_, MatchConsole>),
         mut taken: Local<'_, Vec<Request>>,
     ) {
         stdio.take(&mut taken);

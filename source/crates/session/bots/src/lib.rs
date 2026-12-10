@@ -10,9 +10,11 @@ mod order_script;
 mod thinking_bot;
 mod tick_bots;
 
+pub use crate::bot_script::bot_buffers::{BotBuffers, OrderScratch};
 pub use crate::bot_script::bot_names::BotNames;
+pub use crate::bot_script::bot_sink::BotSink;
 pub use crate::bot_script::error::{BotScriptError, OrderUnsent, ThinkError};
-pub use crate::bot_script::{BotBuffers, BotOrder, BotScript, BotSink, BotUnits, OrderScratch};
+pub use crate::bot_script::{BotOrder, BotScript, BotUnits};
 pub use crate::bot_view::{BotView, ClientBotView, HeldBotView, ServerBotView};
 pub use crate::order_script::error::OrderScriptError;
 pub use crate::order_script::{

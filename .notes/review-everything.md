@@ -7065,28 +7065,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 106: Host single owners
-
-Area: The session: protocol, host, runner, bots, console. Removes: R4, R6, R7, R9.
-
-Files: `session/host/src/console/console_stdio.rs`, `session/host/src/server/bot_driver.rs`, `session/bots/src/`,
-`network/net/src/sim_client/client_console.rs`, `network/net/src/sim_server/server_console.rs`
-Needs: nothing
-It bounds the console's memory against its parent process and gives the driver's bots one holder; independent.
-- [ ] `session/host/src/console/console_stdio.rs:30-31,58-83,92-118`. The reader reads a line of any length into
-  a `Vec` and queues it on an unbounded channel that the frame drains once a frame, so a parent that writes no
-  newline, or writes faster than a frame, grows the game without limit; one system reads it, through a locked
-  receiver and an atomic flag. Target: `ConsoleStdio`; its two callers take `ResMut`
-  (`network/net/src/sim_client/client_console.rs:157`, `network/net/src/sim_server/server_console.rs:17`). Test:
-  `read_lines` over `b"a\n"`, 70,000 bytes of `x`, `b"\nb\n"` queues `a` and `b` alone; with a channel of bound 1
-  three lines arrive in order; the reader's end sets `is_ended()` after the last line is taken.
-- [ ] `session/host/src/server/bot_driver.rs:30-75,141,151`. `BotDriver` holds the takeover script and the books
-  twice, in `plan` and in fields of its own, and `new` and `load` clone the whole plan. Target: `BotDriver { plan,
-  bots, followed }`; `new` clones only the scripts it plays, `load` removes the driver and moves its plan. Test:
-  after `load` a leaver's slot still plays the takeover script from its leave's tick.
-- [ ] `session/bots/src/bot_script/mod.rs:47-92`. The file holds the script, the sink trait and the step's buffers.
-  Target: `bot_sink.rs` and `bot_buffers.rs`. Test: none, a move.
-
 ## Batch 107: One send route for messages
 
 Area: Networking. Removes: R4, R11.
@@ -8471,6 +8449,9 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 105, the joined asserts** (`capabilities/capabilities/tests/`). Built: each of the 40 asserts of the
   facade's tests that joined conditions is one assert a condition, where the batch named sixteen. Why: the
   others broke the same rule in the files the batch opened.
+- **Batch 106, the bots' two files** (`session/bots/src/bot_script/{bot_sink,bot_buffers}.rs`). Built: the
+  sink and the buffers lie under `bot_script/`, not beside it. Why: the sink names the script's errors, and the
+  script the sink, so beside it the two modules would import each other in a cycle.
 
 ## Declined
 

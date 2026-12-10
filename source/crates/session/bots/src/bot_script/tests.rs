@@ -19,6 +19,7 @@ use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
 use campfire_geometry::GridReach;
 
 use super::*;
+use crate::bot_script::error::ThinkError;
 use crate::bot_view::HeldBotView;
 
 /// The books of the lane mode, its map with a marker of a region, `camp`, beside its spawns.

@@ -154,7 +154,7 @@ impl ClientConsole {
     }
 
     /// Queues the requests the standard input brought.
-    pub(crate) fn take_stdio(mut console: ResMut<'_, Self>, stdio: Res<'_, ConsoleStdio>) {
+    pub(crate) fn take_stdio(mut console: ResMut<'_, Self>, mut stdio: ResMut<'_, ConsoleStdio>) {
         stdio.take(&mut console.requests);
     }
 

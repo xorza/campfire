@@ -10,9 +10,11 @@ use campfire_script::{Budget, CallError, CallStart, Ctx, ScriptId, ScriptsWorld}
 use campfire_sim::MatchRate;
 use campfire_values::PlayerView;
 
+use crate::bot_script::BotOrder;
+use crate::bot_script::bot_buffers::BotBuffers;
 use crate::bot_script::bot_names::BotNames;
+use crate::bot_script::bot_sink::BotSink;
 use crate::bot_script::error::ThinkError;
-use crate::bot_script::{BotBuffers, BotOrder, BotSink};
 use crate::bot_view::HeldBotView;
 
 /// A bot of its game's script, as a mode names it: the script it thinks by, its params, and the
