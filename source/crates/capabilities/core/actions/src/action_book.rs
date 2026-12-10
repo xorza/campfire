@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::slice;
 use std::sync::Arc;
 
@@ -15,21 +16,27 @@ use crate::action_parts::ActionParts;
 /// The actions a match loaded, times in ticks and scripts compiled. Package data, not state: a
 /// restore loads it from the packages, as a new match does. A clone shares the actions, as the
 /// script view reads them; `ActionBookBuilder` loads it.
-#[derive(Resource, Debug, Clone)]
+#[derive(Resource, Debug, Clone, Default)]
 #[component(immutable)]
-pub struct ActionBook {
-    actions: Arc<[Action]>,
-    /// Each action's name in its package.
+pub struct ActionBook(Arc<ActionTable>);
+
+/// What one load made of its actions, which a book and its clones share.
+#[derive(Debug, Clone, Default)]
+struct ActionTable {
+    actions: Box<[Action]>,
+    /// Each action's name in its package, which the match's names share.
     names: Arc<Names<ActionId>>,
+    /// Each name an action has, by name, with its run of `named_ids`.
+    named: Box<[NamedRun]>,
     /// The actions of each name, in every package that names one so, by name, then by id.
-    by_name: Arc<[NamedActions]>,
+    named_ids: Box<[ActionId]>,
 }
 
-/// The actions of one name, among every package's, by id.
-#[derive(Debug)]
-struct NamedActions {
+/// The actions of one name, among every package's: their run of the table's `named_ids`.
+#[derive(Debug, Clone)]
+struct NamedRun {
     name: Box<str>,
-    actions: Arc<[ActionId]>,
+    ids: Range<usize>,
 }
 
 /// An `ActionBook` as the load fills it, action by action.
@@ -100,24 +107,25 @@ impl ActionBookBuilder {
         let mut named: Vec<(&str, ActionId)> =
             self.names.iter().map(|(id, name)| (name, id)).collect();
         named.sort_unstable();
-        let by_name = named
+        let named_ids = named.iter().map(|&(_, id)| id).collect();
+        let mut end = 0;
+        let named = named
             .chunk_by(|a, b| a.0 == b.0)
-            .map(|run| NamedActions {
-                name: run[0].0.into(),
-                actions: run.iter().map(|&(_, id)| id).collect(),
+            .map(|run| {
+                let start = end;
+                end += run.len();
+                NamedRun {
+                    name: run[0].0.into(),
+                    ids: start..end,
+                }
             })
             .collect();
-        ActionBook {
-            actions: Arc::from(self.actions),
+        ActionBook(Arc::new(ActionTable {
+            actions: self.actions.into_boxed_slice(),
             names: Arc::new(self.names),
-            by_name,
-        }
-    }
-}
-
-impl Default for ActionBook {
-    fn default() -> Self {
-        ActionBookBuilder::default().build()
+            named,
+            named_ids,
+        }))
     }
 }
 
@@ -125,31 +133,29 @@ impl ActionBook {
     /// Whether `other` is this book as one load made it, not a book of another load: the actions
     /// a row filled from it holds.
     pub(crate) fn same(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.actions, &other.actions) && Arc::ptr_eq(&self.names, &other.names)
+        Arc::ptr_eq(&self.0, &other.0)
     }
 
     /// Each action's name in its package.
-    pub const fn names(&self) -> &Arc<Names<ActionId>> {
-        &self.names
+    pub fn names(&self) -> &Arc<Names<ActionId>> {
+        &self.0.names
     }
 
-    /// The actions named `name` in every package that names one so, by id; none for a name no
+    /// The actions named `name` in every package that names one so, by id; empty for a name no
     /// package gives an action.
-    pub fn actions_named(&self, name: &str) -> Option<&Arc<[ActionId]>> {
-        let at = self
-            .by_name
-            .binary_search_by(|named| (*named.name).cmp(name))
-            .ok()?;
-        Some(&self.by_name[at].actions)
+    pub fn actions_named(&self, name: &str) -> &[ActionId] {
+        let named = &self.0.named;
+        let found = named.binary_search_by(|named| (*named.name).cmp(name));
+        found.map_or(&[], |at| &self.0.named_ids[named[at].ids.clone()])
     }
 
     pub fn get(&self, id: ActionId) -> Option<&Action> {
-        self.actions.get(id.index())
+        self.0.actions.get(id.index())
     }
 
     /// Each action, in the order of its id.
     pub fn iter(&self) -> slice::Iter<'_, Action> {
-        self.actions.iter()
+        self.0.actions.iter()
     }
 
     /// Whether the book holds `id` with `rank` among its ranks, as a restored value that names an
@@ -180,6 +186,9 @@ impl Book for ActionBook {
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
+    use std::mem;
+    use std::sync::Arc;
+
     use campfire_common::Ticks;
     use campfire_names::Filter;
     use campfire_units::ScriptBook;
@@ -191,11 +200,13 @@ pub(crate) mod internals {
 
     impl ActionBook {
         /// The book's actions again as a load fills them, as a test adds an action after the
-        /// book is built: a clone keeps the actions it shared.
-        fn reopen(&self) -> ActionBookBuilder {
+        /// book is built, which leaves it empty until its builder builds it again: a clone keeps
+        /// the actions it shared.
+        fn reopen(&mut self) -> ActionBookBuilder {
+            let table = Arc::unwrap_or_clone(mem::take(&mut self.0));
             ActionBookBuilder {
-                actions: self.actions.to_vec(),
-                names: (*self.names).clone(),
+                actions: table.actions.into_vec(),
+                names: Arc::unwrap_or_clone(table.names),
             }
         }
 
@@ -236,5 +247,86 @@ pub(crate) mod internals {
             book.actions[id.index()].when = when;
             *self = book.build();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use campfire_common::Ticks;
+    use campfire_math::Num;
+    use campfire_script::HookSet;
+    use campfire_units::PoolCost;
+
+    use super::*;
+    use crate::action::Aim;
+    use crate::action_kind::ActionKind;
+    use crate::action_range::ActionRange;
+    use crate::cooldown_holder::CooldownHolder;
+    use crate::rank_values::{CostRun, RankValues};
+
+    /// A cast of `package`, of one rank.
+    fn action(package: PackageIndex) -> Action {
+        Action {
+            package,
+            kind: ActionKind::Cast,
+            passive: None,
+            hold: None,
+            when: None,
+            aim: Aim::None,
+            ranks: vec![RankValues {
+                range: ActionRange::meters(Num::ZERO),
+                min_range: None,
+                cooldown: Ticks::ZERO,
+                cost: PoolCost::default(),
+                windup: Ticks::ZERO,
+                charges: None,
+                toggle: None,
+                channel: None,
+                charge: None,
+                resource_cost: CostRun::EMPTY,
+            }],
+            resource_costs: Box::default(),
+            script: None,
+            hooks: HookSet::default(),
+            delivery: None,
+            pays: None,
+            cooldown_holder: CooldownHolder::Unit,
+        }
+    }
+
+    #[test]
+    fn a_book_lists_the_actions_of_a_name_in_every_package_and_is_the_same_as_its_clone_alone() {
+        // `strike` and `bolt` of package 0, then `strike` of package 1: ids 0, 1 and 2.
+        let build = || {
+            let [first, second] = [0, 1].map(PackageIndex::new);
+            let mut book = ActionBook::default();
+            let ids = [("strike", first), ("bolt", first), ("strike", second)]
+                .map(|(name, package)| book.push(name, action(package)).index());
+            assert_eq!(ids, [0, 1, 2]);
+            book
+        };
+        let book = build();
+        let named = |name| {
+            let ids = book.actions_named(name).iter();
+            ids.map(|id| id.index()).collect::<Vec<_>>()
+        };
+        assert_eq!(named("strike"), [0, 2]);
+        assert_eq!(named("bolt"), [1]);
+        assert_eq!(named("none"), [0; 0]);
+        assert_eq!(ActionBook::default().actions_named("strike"), []);
+        // Each action is its package's, by its id.
+        let packages: Vec<_> = book.iter().map(|action| action.package).collect();
+        assert_eq!(packages, [0, 0, 1].map(PackageIndex::new));
+        // A clone shares the load's table; a book loaded again from the same actions is another.
+        assert!(book.same(&book.clone()));
+        assert!(!book.same(&build()));
+        // A test's later load leaves a clone taken before it the actions it shared.
+        let before = book.clone();
+        let mut grown = book.clone();
+        let third = grown.push("bolt", action(PackageIndex::new(1)));
+        assert_eq!(third.index(), 3);
+        assert_eq!(grown.actions_named("bolt").len(), 2);
+        assert_eq!(before.actions_named("bolt").len(), 1);
+        assert!(before.same(&book) && !grown.same(&book));
     }
 }

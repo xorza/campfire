@@ -7119,25 +7119,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 86: Books of one pointer
-
-Area: Actions and value types. Removes: R7.
-
-Files: `capabilities/core/actions/src/action_book.rs`, `capabilities/core/actions/src/effect_list_book.rs`,
-`capabilities/core/actions/src/actions_column.rs`, `session/bots/src/bot_script/bot_names.rs`
-Needs: Batch 42 (Gates and bounds)
-Each book is one table behind one pointer; last, as nothing a player sees changes.
-- [ ] `capabilities/core/actions/src/action_book.rs:21-32,100-140`. Three `Arc`s and one more for each name hold what
-  one load made, and `same` compares two of them. Costs 16 bytes of counts and an allocation for each named action
-  (estimated), and three atomic increments a clone. Target: `ActionBook(Arc<ActionTable>)`, `NamedRun`;
-  `session/bots/src/bot_script/bot_names.rs:143-145` makes its own list with `Arc::from(actions)` and takes an empty
-  slice as the unknown name; `reopen` becomes `Arc::unwrap_or_clone`. Test: beside `ActionBook`, a book of `strike` and
-  `bolt` in package 0 and `strike` in package 1: `actions_named("strike")` is ids `[0, 2]`, `"bolt"` is `[1]`, `"none"`
-  is empty; a clone is `same`, a book built again from the same actions is not.
-- [ ] `capabilities/core/actions/src/effect_list_book.rs:33-35,256-267`. Three `Arc`s hold the lists of one load.
-  Target: `EffectListBook(Arc<EffectLists>)`; `pushed` clones the table once. Test: the lists of the existing
-  `test/test-packages/tests/uses.rs:407` read the same.
-
 ## Batch 87: The stats' small shapes
 
 Area: Stats, items and abilities. Removes: R3, R4, R5, R8.
