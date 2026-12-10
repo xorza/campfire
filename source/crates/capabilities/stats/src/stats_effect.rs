@@ -45,7 +45,7 @@ pub(crate) enum StatsEffect {
 }
 
 impl StatsEffect {
-    /// `ctx.remove(m)`: the effect that ends the instance of `handle`, which the call now sees
+    /// `ctx.remove_modifier(m)`: the effect that ends the instance of `handle`, which the call now sees
     /// as gone.
     pub(crate) fn removing(handle: &ModifierHandle) -> Self {
         let mut data = handle.data();

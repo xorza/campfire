@@ -12,15 +12,15 @@ use campfire_states::{Replication, SentPredicted};
 use campfire_units::{LevelRaised, UnitEntity};
 use campfire_values::UnitType;
 use campfire_visibility::DataKind;
-use serde::de::Error;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 use crate::stat_book::StatBook;
 use crate::unit_stats::UnitStats;
 
 /// A unit's level, from 1: its type's stats grow with it. Its stats, which it requires, exist
-/// exactly when it does, on every path, a spawn, a restore and a client's replication.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+/// exactly when it does, on every path, a spawn, a restore and a client's replication. A snapshot
+/// is untrusted, and level 0 fails to decode, as its number's own decode refuses it.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[component(on_add = Level::give_stats)]
 #[require(UnitStats)]
 #[serde(transparent)]
@@ -103,12 +103,4 @@ impl SimComponent for Level {
 impl Replication for Level {
     const KIND: DataKind = DataKind::Unit;
     type Sending = SentPredicted;
-}
-
-/// A snapshot is untrusted, so level 0 fails to decode.
-impl<'de> Deserialize<'de> for Level {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Self::new(u32::deserialize(deserializer)?)
-            .ok_or_else(|| D::Error::custom("a level is at least 1"))
-    }
 }

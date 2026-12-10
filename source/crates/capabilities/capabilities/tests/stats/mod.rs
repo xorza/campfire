@@ -457,17 +457,15 @@ fn a_hurt_type_holds_its_modifier_at_its_share_of_life_and_below_and_drops_it_ab
     Stats::load_modifier(&mut game, PackageIndex::MODE, "hurt", &data, None);
     let hurt = Stats::modifier(&game, PackageIndex::MODE, "hurt").unwrap();
     let upgrade = TypeUpgrade {
-        triggers: Box::new([]),
-        all: true,
+        test: UpgradeTest::LifeAtMost(Share::billionths(500_000_000).unwrap()),
         conflicts: Box::new([]),
         when: None,
-        below: Some(Share::billionths(500_000_000).unwrap()),
         modifier: hurt,
     };
     // A hurt reads its unit's life, so a change of life revisits its units; an upgrade of
     // triggers alone does not.
     let triggered = TypeUpgrade {
-        below: None,
+        test: UpgradeTest::All(Box::new([])),
         ..upgrade.clone()
     };
     assert!(TypeUpgrades(Box::new([upgrade.clone()])).reads_life());

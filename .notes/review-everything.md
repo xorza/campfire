@@ -7119,31 +7119,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 87: The stats' small shapes
-
-Area: Stats, items and abilities. Removes: R3, R4, R5, R8.
-
-Files: `capabilities/stats/src/{type_upgrades.rs,upgrade_grants.rs,player_grants.rs,refresh.rs,level.rs,stats_api.rs,stats_effect.rs}`,
-`docs/design/04-capabilities/stats.md`
-Needs: nothing
-Removes a flag, a repeated block and a walk that finds nothing; after the batches that change behaviour.
-- [ ] `capabilities/stats/src/type_upgrades.rs:20-28,96-126`. An upgrade is `triggers`, an `all` flag and an optional
-  `below`; a hurt is written as all of no trigger. Target: `UpgradeTest`. Test: the crate's
-  `an_upgrade_is_met_by_any_trigger_or_all_by_no_conflict_and_by_its_tags` over the three cases, `Any` of none never
-  met, `All` of none met.
-- [ ] `capabilities/stats/src/player_grants.rs:68-78`, `upgrade_grants.rs:60-70`. The same block opens both systems.
-  Target: `Revisits::read_into`.
-- [ ] `capabilities/stats/src/refresh.rs:122-133`. `LiveCarriers::forget` searches, reads the index and the query for
-  each live change at each of a tick's refreshes, with or without a visit; estimated 2,000 such reads a tick for 200
-  carried live changes. Target: `if visits.is_empty() { return; }` after `join_sources`; a gone source or carrier is
-  forgotten at the next refresh that visits a unit. Test: none; the refresh's tests hold its results.
-- [ ] `capabilities/stats/src/level.rs:109-114`. A decode by hand of a `NonZeroU32`. Target: `#[derive(Deserialize)]`
-  beside `Serialize`, both transparent. Test: the crate's decode of level 0 still fails.
-- [ ] `docs/design/04-capabilities/stats.md:36`, `capabilities/stats/src/stats_api.rs:15`, `stats_effect.rs:47`. The
-  decision refuses a hold for want of room in "the eight bits", and `HoldSet` is a `u16` of nine holds; two doc comments
-  name `ctx.remove`, registered as `remove_modifier`. Target: the document keeps its other reason, the repeated pass,
-  and the comments take the registered name. The code stands.
-
 ## Batch 88: A weapon by its cases
 
 Area: Combat, projectiles and interaction. Removes: R3, R4, R7.
@@ -8914,6 +8889,10 @@ Moves and renames alone, last so no other batch edits a file that moves.
   sum of the levels' lengths is the header's word, and a file is untrusted, so a reserve before the levels are
   found in the file would take 16 GiB for a header of 65,535 texels a side and no data; the terrain file's own
   `levels` stays a `u32` its `new` checks, and the client converts it where it reads a source.
+- **Batch 87, the refresh's forget** (`capabilities/stats/src/refresh.rs`). Built: the early return as the target
+  gives it, and `capabilities/capabilities/tests/abilities/params.rs` now expects a gone source's carriers held until
+  the next refresh that visits a unit, where it expected them forgotten in the step the source went. Why: the item
+  named no test, and that one pinned the eager forget the target ends.
 
 ## Declined
 

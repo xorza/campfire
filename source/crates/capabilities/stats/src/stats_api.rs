@@ -12,8 +12,8 @@ use crate::stats_call::StatsCall;
 use crate::stats_column::{Carried, CarriedPick, StatsColumn};
 use crate::stats_effect::StatsEffect;
 
-/// The script API of `stats` beside its effects' calls: `ctx.add_player_modifier`, `ctx.remove`,
-/// the `Modifier` handle, and the planned crowd control.
+/// The script API of `stats` beside its effects' calls: `ctx.add_player_modifier`,
+/// `ctx.remove_modifier`, the `Modifier` handle, and the planned crowd control.
 #[derive(Debug)]
 pub struct StatsApi;
 

@@ -182,7 +182,7 @@ pub use crate::stats_world::StatsWorld;
 pub use crate::type_passive::TypePassive;
 pub use crate::type_pools::TypePools;
 pub use crate::type_pools_data::TypePoolsData;
-pub use crate::type_upgrades::{TypeUpgrade, TypeUpgrades};
+pub use crate::type_upgrades::{TypeUpgrade, TypeUpgrades, UpgradeTest};
 pub use crate::unit_pools::{PoolMeters, PoolMetersMut, UnitPools, UnitPoolsReadOnly};
 pub use crate::unit_stats::UnitStats;
 pub use crate::upgrades_data::{UpgradeData, UpgradesData};

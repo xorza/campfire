@@ -5,7 +5,9 @@ use bevy_ecs::system::SystemState;
 use campfire_actions::{ActionData, Actions, Targeting};
 use campfire_common::DeclaredName;
 use campfire_names::Filter;
-use campfire_stats::{ModifierData, PlayerModifiers, Stats, StatsWorld, TypeUpgrade, TypeUpgrades};
+use campfire_stats::{
+    ModifierData, PlayerModifiers, Stats, StatsWorld, TypeUpgrade, TypeUpgrades, UpgradeTest,
+};
 use campfire_values::{ModifierId, PackageIndex, RelationSet};
 
 use super::*;
@@ -176,11 +178,13 @@ fn a_types_upgrades_hold_while_its_players_and_its_own_modifiers_meet_them() {
     let [armored, drill, fast, tough, walls] =
         ["armored", "drill", "fast", "tough", "walls"].map(|name| modifier(&mut game, name));
     let upgrade = |triggers: &[ModifierId], all, conflicts: &[ModifierId], modifier| TypeUpgrade {
-        triggers: triggers.into(),
-        all,
+        test: if all {
+            UpgradeTest::All(triggers.into())
+        } else {
+            UpgradeTest::Any(triggers.into())
+        },
         conflicts: conflicts.into(),
         when: None,
-        below: None,
         modifier,
     };
     let upgrades = TypeUpgrades(Box::new([
@@ -276,11 +280,9 @@ fn a_research_is_refused_while_its_player_holds_or_queues_one_its_upgrade_confli
         Stats::modifier(&game, PackageIndex::MODE, name).unwrap()
     });
     let upgrade = TypeUpgrade {
-        triggers: Box::new([gun]),
-        all: false,
+        test: UpgradeTest::Any(Box::new([gun])),
         conflicts: Box::new([tower]),
         when: None,
-        below: None,
         modifier: gunned,
     };
     let upgrades = TypeUpgrades(Box::new([upgrade]));

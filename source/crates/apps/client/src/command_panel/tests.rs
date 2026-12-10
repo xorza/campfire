@@ -15,7 +15,7 @@ use campfire_production::{
     BuildStart, NewBuild, Production, QueuePace, Queued, RallyTarget, SiteStart, Style, TrainSpec,
 };
 use campfire_sim::{Capability, IdAllocator, UnitDues};
-use campfire_stats::{TypeUpgrade, TypeUpgrades};
+use campfire_stats::{TypeUpgrade, TypeUpgrades, UpgradeTest};
 use campfire_units::{BodyForm, BodyShape, GroundPoint, Layer, TypeOrigin};
 use campfire_values::{Names, PackageIndex, Rank, Share};
 
@@ -640,11 +640,9 @@ fn a_research_is_done_as_its_player_or_its_unit_from_itself_holds_it() {
     book.set(
         tank,
         TypeUpgrades(Box::new([TypeUpgrade {
-            triggers: Box::new([drill]),
-            all: false,
+            test: UpgradeTest::Any(Box::new([drill])),
             conflicts: Box::new([walls]),
             when: None,
-            below: None,
             modifier: ModifierId::new(2),
         }])),
     );

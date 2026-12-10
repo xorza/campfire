@@ -54,7 +54,9 @@ impl LiveCarriers {
     }
 
     /// Forgets the live changes that `visits`, sorted, carry, which their refresh gives again,
-    /// and each whose source or carrier is gone, as `stands` and `carries` say.
+    /// and each whose source or carrier is gone, as `stands` and `carries` say. A refresh that
+    /// visits no unit skips it, so a gone source's or carrier's change is held until the next
+    /// that visits one, and joins no visit meanwhile.
     pub(crate) fn forget(
         &mut self,
         visits: &[Entity],
