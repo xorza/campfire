@@ -2,7 +2,7 @@ use std::net::UdpSocket;
 use std::sync::atomic::AtomicUsize;
 
 use super::*;
-use crate::gateway::fake_gateway::FakeGateway;
+use crate::gateway::fake_gateway::{FakeGateway, GUARD};
 use crate::map_times::Tries;
 use crate::nat_pmp_map::NatPmpMap;
 use crate::pcp_map::PcpMap;
@@ -23,6 +23,12 @@ pub(crate) const TIMES: MapTimes = MapTimes {
     search: Duration::from_millis(50),
     delete: Duration::from_millis(100),
     ..MapTimes::DEFAULT
+};
+/// `TIMES` with a search a fake router answers on the slowest runner: a search ends at the first
+/// router whose documents read, so a run that works never waits it out.
+const ANSWERED: MapTimes = MapTimes {
+    search: GUARD,
+    ..TIMES
 };
 
 /// An address of loopback no server listens on: a port bound and let go.
@@ -168,7 +174,7 @@ fn a_renewal_the_gateway_refuses_maps_the_port_anew_in_the_same_turn_under_the_s
 #[test]
 fn a_gateway_with_no_pcp_server_gives_way_to_a_upnp_router() {
     let fake = FakeRouter::start(|_| Answer::Done);
-    let mut mapper = seeded(routes(closed(), fake.ssdp()), TIMES);
+    let mut mapper = seeded(routes(closed(), fake.ssdp()), ANSWERED);
     assert_eq!(turn(&mut mapper), BY_WORD_3);
     assert_eq!(
         mapping(&mapper),
