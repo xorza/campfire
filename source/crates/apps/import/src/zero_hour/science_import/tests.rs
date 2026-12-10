@@ -10,6 +10,7 @@ use super::*;
 use crate::zero_hour::error::{NameClash, NameError};
 use crate::zero_hour::imported_modifier::ImportedModifier;
 use crate::zero_hour::mode_modifiers::ModifierClash;
+use crate::zero_hour::samples::declared;
 
 /// The fixture's rules of ranks and sciences.
 fn rules() -> ZeroHourRules {
@@ -21,10 +22,6 @@ fn rules() -> ZeroHourRules {
     rules.buttons.read(COMMAND_BUTTONS.as_bytes()).unwrap();
     rules.ai.read(AI_DATA.as_bytes()).unwrap();
     rules
-}
-
-fn name(text: &str) -> DeclaredName {
-    DeclaredName::new(text).unwrap()
 }
 
 /// The sciences of `rules`, of stages that need none, and the modifiers their perks gave over
@@ -44,7 +41,7 @@ fn the_ranks_are_a_player_track_and_each_science_a_perk_of_its_rank_and_its_prer
     let mut stores = Stores::default();
     let import = import_of(&rules(), &mut stores).unwrap();
     let (track, data) = import.track.clone().unwrap();
-    assert_eq!(track, name("rank"));
+    assert_eq!(track, declared("rank"));
     assert_eq!(data.holder, TrackHolder::Player);
     assert_eq!(
         data.levels.get(),
@@ -63,22 +60,22 @@ fn the_ranks_are_a_player_track_and_each_science_a_perk_of_its_rank_and_its_prer
     // science of cost 0, which no player buys, America starts with.
     let perk = |cost, requires: &[&str], level: Option<u32>, modifier: &str| PerkData {
         cost: NonZeroU32::new(cost),
-        requires: requires.iter().map(|&text| name(text)).collect(),
-        track: level.map(|_| name("rank")),
+        requires: requires.iter().map(|&text| declared(text)).collect(),
+        track: level.map(|_| declared("rank")),
         level: level.and_then(Level::new),
-        modifier: name(modifier),
+        modifier: declared(modifier),
     };
     let expected = BTreeMap::from([
         (
-            name("science_america"),
+            declared("science_america"),
             perk(0, &[], None, "science_america"),
         ),
         (
-            name("science_paradrop1"),
+            declared("science_paradrop1"),
             perk(1, &["science_america"], Some(3), "science_paradrop1"),
         ),
         (
-            name("science_paradrop2"),
+            declared("science_paradrop2"),
             perk(1, &["science_paradrop1"], Some(3), "science_paradrop2"),
         ),
     ]);
@@ -90,16 +87,16 @@ fn the_ranks_are_a_player_track_and_each_science_a_perk_of_its_rank_and_its_prer
     assert_eq!(given, perks);
     assert_eq!(
         import.intrinsic,
-        BTreeMap::from([(name("america"), vec![name("science_america")])])
+        BTreeMap::from([(declared("america"), vec![declared("science_america")])])
     );
     // America's side's two skill sets, which its bot buys.
     let sets = [
-        vec![name("science_paradrop1"), name("science_paradrop2")],
-        vec![name("science_paradrop2")],
+        vec![declared("science_paradrop1"), declared("science_paradrop2")],
+        vec![declared("science_paradrop2")],
     ];
     assert_eq!(
         import.skill_sets,
-        BTreeMap::from([(name("america"), sets.to_vec())])
+        BTreeMap::from([(declared("america"), sets.to_vec())])
     );
 }
 
@@ -148,9 +145,9 @@ fn ranks_rise_from_1_at_no_points_and_a_science_needs_a_rank_the_game_has() {
 fn a_perk_s_modifier_is_its_power_s_and_one_of_an_upgrade_s_name_is_refused() {
     // The power's perk gives what production made of it; the others, nothing.
     let rules = rules();
-    let tagged = ImportedModifier::tagged(&name("power_drop"));
+    let tagged = ImportedModifier::tagged(&declared("power_drop"));
     let mut production = ProductionImport::default();
-    (production.power_modifiers).insert(name("science_paradrop1"), tagged.clone());
+    (production.power_modifiers).insert(declared("science_paradrop1"), tagged.clone());
     let sources = ScienceSources {
         rules: &rules,
         production: &production,
@@ -170,7 +167,7 @@ fn a_perk_s_modifier_is_its_power_s_and_one_of_an_upgrade_s_name_is_refused() {
     (taken.modifiers)
         .insert(
             upgrade,
-            name("science_america"),
+            declared("science_america"),
             ImportedModifier::default(),
         )
         .unwrap();
@@ -179,7 +176,7 @@ fn a_perk_s_modifier_is_its_power_s_and_one_of_an_upgrade_s_name_is_refused() {
         matches!(
             &refused,
             Err(ZeroHourError::Modifier(clash)) if *clash == ModifierClash {
-                name: name("science_america"),
+                name: declared("science_america"),
                 first: upgrade,
                 second: ModifierSource::Science,
             }
@@ -227,5 +224,5 @@ End
         veterancy: &veterancy,
     };
     let import = ScienceImport::of(sources, &mut Stores::default()).unwrap();
-    assert!(import.perks.contains_key(&name("science_red_guard")));
+    assert!(import.perks.contains_key(&declared("science_red_guard")));
 }

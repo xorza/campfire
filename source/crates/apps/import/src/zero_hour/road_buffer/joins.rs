@@ -8,7 +8,7 @@ use bevy_math::Vec2;
 
 use crate::zero_hour::format::ini::roads_ini::RoadId;
 use crate::zero_hour::road_buffer::RoadBuffer;
-use crate::zero_hour::road_buffer::buffer_road::PieceKind;
+use crate::zero_hour::road_buffer::buffer_road::{EndState, PieceKind};
 use crate::zero_hour::road_buffer::plane;
 use crate::zero_hour::road_buffer::plane::TurnSign;
 
@@ -26,9 +26,9 @@ impl RoadBuffer {
     pub(super) fn joins(&mut self) {
         for at in 0..self.roads.len() {
             let road = self.roads[at];
-            let at_start = if road.end.count == 0 && road.end.join {
+            let at_start = if road.end.ends == EndState::Ends(0) && road.end.join {
                 false
-            } else if road.start.count == 0 && road.start.join {
+            } else if road.start.ends == EndState::Ends(0) && road.start.join {
                 true
             } else {
                 continue;
@@ -76,7 +76,7 @@ impl RoadBuffer {
             let join_piece = road.junction(
                 PieceKind::AlphaJoin,
                 [from, from + join],
-                0,
+                EndState::Ends(0),
                 road.width * across,
             );
             self.roads.push(join_piece);

@@ -61,7 +61,25 @@ use crate::zero_hour::zero_hour_rules::ZeroHourRules;
 /// scatter, pitch, turrets and slow weapons; 09-zero-hour.md, A missile converts to a steered
 /// projectile).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ImportedType {
+pub(crate) enum ImportedType {
+    Unit(Box<ImportedUnit>),
+    /// A walker that leads its spawns, which carry out its orders and fight in its place: its
+    /// tags alone, as it has no life, body, walk, turret or scan of its own, its health theirs
+    /// (09-zero-hour.md, The import converts a mob).
+    Leader(ImportedLeader),
+    /// A fired projectile's type, which holds its flight alone: no life, no body and no tag.
+    Projectile(ProjectileData),
+}
+
+/// A leader's type: the tags of its kinds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ImportedLeader {
+    tags: Option<TypeTagsData>,
+}
+
+/// A unit's type, each part of it the install gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ImportedUnit {
     /// Its most life, of a type that lives, which its `stats` hold too.
     life: Option<Num>,
     pools: Option<TypePoolsData>,
@@ -79,7 +97,6 @@ pub(crate) struct ImportedType {
     turret: Option<ImportedTurret>,
     bounty: Option<BountyData>,
     income: Option<IncomeData>,
-    projectile: Option<ProjectileData>,
     navigation: Option<UnitNavigationData>,
     /// Its mover, of a type whose locomotor drives as one (04-capabilities/navigation.md, Each
     /// appearance moves as its mover).
@@ -93,8 +110,6 @@ pub(crate) struct ImportedType {
     /// The sortie of a jet, which an airfield parks (09-zero-hour.md, The import flies a winged
     /// locomotor).
     sortie: Option<SortieData>,
-    /// Whether it leads its spawns, so it has no weapon, body, walk or life of its own.
-    leads: bool,
     /// The period of its AI module's idle scan, and every hostile unit for one that attacks
     /// buildings, as the install gives them, completed from the rules data's defaults, for a type
     /// of a weapon (09-zero-hour.md, A scan follows `AutoAcquireEnemiesWhenIdle`).
@@ -151,18 +166,23 @@ impl ImportedType {
         rules: &ZeroHourRules,
     ) -> Result<Self, TypeError> {
         let first = variations.next().expect("a parent's variations are some");
-        let mut varied = Self::plain(first, rules)?;
+        let mut varied = match Self::plain(first, rules)? {
+            Self::Unit(unit) => unit,
+            other @ (Self::Leader(_) | Self::Projectile(_)) => return Ok(other),
+        };
         let Some(collision) = varied.collision.take() else {
-            return Ok(varied);
+            return Ok(Self::Unit(varied));
         };
         let mut bodies = vec![VariationData { collision }];
         for variation in variations {
-            let collision = Self::plain(variation, rules)?.collision;
-            let collision = collision.ok_or(TypeError::Body)?;
+            let Self::Unit(unit) = Self::plain(variation, rules)? else {
+                return Err(TypeError::Body);
+            };
+            let collision = unit.collision.ok_or(TypeError::Body)?;
             bodies.push(VariationData { collision });
         }
         varied.variations = Some(VariationsData(bodies));
-        Ok(varied)
+        Ok(Self::Unit(varied))
     }
 
     /// The type of `object` alone.
@@ -188,7 +208,8 @@ impl ImportedType {
             .map(|locomotor| Self::sortie_of(object, locomotor, rules))
             .transpose()?;
         if drive.is_some() && object.supply().kept().is_some_and(IniSpawn::leads) {
-            return Ok(Self::leader(object, names));
+            let tags = Self::tags(object, names);
+            return Ok(Self::Leader(ImportedLeader { tags }));
         }
         let geometry = object.geometry();
         let walker = drive
@@ -356,7 +377,7 @@ impl ImportedType {
             pays: Pays::Cost(u32::from(cost)),
         });
         let income = Self::income(object, names)?;
-        Ok(Self {
+        Ok(Self::Unit(Box::new(ImportedUnit {
             life,
             pools: life.map(|_| TypePoolsData(vec![names.life.clone()])),
             tags: Self::tags(object, names),
@@ -367,7 +388,6 @@ impl ImportedType {
             turret,
             bounty,
             income,
-            projectile: None,
             navigation,
             mover,
             second_life,
@@ -375,9 +395,8 @@ impl ImportedType {
             sortie,
             acquire,
             retaliate: Self::retaliating(object, rules.ai.retaliation, navigation.is_some())?,
-            leads: false,
             vision: Self::vision(object)?,
-        })
+        })))
     }
 
     /// The `retaliate` of `object`, by `ai`'s factors of a human player's guard, which `drives`
@@ -473,34 +492,6 @@ impl ImportedType {
         })
     }
 
-    /// The type of `object`, a walker that leads its spawns: its tags alone, as it has no life,
-    /// body, walk, turret or scan of its own, its health theirs (09-zero-hour.md, The import
-    /// converts a mob).
-    fn leader(object: &IniObject, names: &RulesNames) -> Self {
-        Self {
-            life: None,
-            pools: None,
-            tags: Self::tags(object, names),
-            stats: StatsData::default(),
-            collision: None,
-            variations: None,
-            combat: None,
-            turret: None,
-            bounty: None,
-            income: None,
-            projectile: None,
-            navigation: None,
-            mover: None,
-            second_life: None,
-            flight: None,
-            sortie: None,
-            acquire: None,
-            retaliate: None,
-            leads: true,
-            vision: None,
-        }
-    }
-
     /// The sight of `object`, of its range that clears the shroud; none for one of no range above
     /// 0, which reveals nothing, as `Object::look` skips it.
     fn vision(object: &IniObject) -> Result<Option<VisionData>, TypeError> {
@@ -568,7 +559,6 @@ impl ImportedType {
         data.map(Some).ok_or(TypeError::Turret)
     }
 
-    /// Its idle scan, which a type of a weapon gives.
     /// The places among `weapons` of those of the weapon slots `slots` names, as Zero Hour's
     /// turret aims the slots its `ControlledWeaponSlots` names
     /// (`AIUpdateInterface::getWhichTurretForWeaponSlot`); none when they are every one, as a
@@ -589,13 +579,22 @@ impl ImportedType {
         (places.len() < weapons.all.len()).then_some(places)
     }
 
-    pub(crate) const fn acquire(&self) -> Option<&AcquirePatch> {
-        self.acquire.as_ref()
+    /// Its parts, of a unit's type; none for a leader's or a projectile's.
+    const fn unit(&self) -> Option<&ImportedUnit> {
+        match self {
+            Self::Unit(unit) => Some(unit),
+            Self::Leader(_) | Self::Projectile(_) => None,
+        }
+    }
+
+    /// Its idle scan, which a type of a weapon gives.
+    pub(crate) fn acquire(&self) -> Option<&AcquirePatch> {
+        self.unit()?.acquire.as_ref()
     }
 
     /// Its `retaliate`, of a type that answers an ally's call.
-    pub(crate) const fn retaliate(&self) -> Option<&RetaliatePatch> {
-        self.retaliate.as_ref()
+    pub(crate) fn retaliate(&self) -> Option<&RetaliatePatch> {
+        self.unit()?.retaliate.as_ref()
     }
 
     /// Writes each section it gives into `writer`, a unit type's table: whole, or the patch of
@@ -607,25 +606,38 @@ impl ImportedType {
         bones: Option<&ModelBones>,
         weapons: TypeWeapons<'_>,
     ) {
-        if let Some(pools) = &self.pools {
+        let unit = match self {
+            Self::Unit(unit) => unit,
+            Self::Leader(leader) => {
+                if let Some(tags) = &leader.tags {
+                    writer.section(tags);
+                }
+                return;
+            }
+            Self::Projectile(projectile) => {
+                writer.section(projectile);
+                return;
+            }
+        };
+        if let Some(pools) = &unit.pools {
             writer.section(pools);
         }
-        if let Some(tags) = &self.tags {
+        if let Some(tags) = &unit.tags {
             writer.section(tags);
         }
-        if !self.stats.is_empty() {
-            writer.section(&self.stats);
+        if !unit.stats.is_empty() {
+            writer.section(&unit.stats);
         }
-        if let Some(collision) = &self.collision {
+        if let Some(collision) = &unit.collision {
             writer.section(collision);
         }
-        if let Some(variations) = &self.variations {
+        if let Some(variations) = &unit.variations {
             writer.section(variations);
         }
-        if let Some(combat) = &self.combat {
+        if let Some(combat) = &unit.combat {
             writer.patch::<CombatData>(combat);
         }
-        if let Some(ImportedTurret { patch, slots }) = &self.turret {
+        if let Some(ImportedTurret { patch, slots }) = &unit.turret {
             let pivot = bones.and_then(|bones| bones.pivot);
             let pitch_pivot = bones.and_then(|bones| bones.pitch_pivot);
             let turret = TurretPatch {
@@ -638,91 +650,62 @@ impl ImportedType {
             };
             writer.patch::<TurretData>(&turret);
         }
-        if let Some(bounty) = &self.bounty {
+        if let Some(bounty) = &unit.bounty {
             writer.section(bounty);
         }
-        if let Some(income) = &self.income {
+        if let Some(income) = &unit.income {
             writer.section(income);
         }
-        if let Some(projectile) = &self.projectile {
-            writer.section(projectile);
-        }
-        if let Some(navigation) = &self.navigation {
+        if let Some(navigation) = &unit.navigation {
             writer.section(navigation);
         }
-        if let Some(mover) = &self.mover {
+        if let Some(mover) = &unit.mover {
             writer.section(&mover.data());
         }
-        if let Some(sortie) = &self.sortie {
+        if let Some(sortie) = &unit.sortie {
             writer.section(sortie);
         }
-        if let Some(flight) = &self.flight {
+        if let Some(flight) = &unit.flight {
             writer.section(flight);
         }
-        if let Some(vision) = &self.vision {
+        if let Some(vision) = &unit.vision {
             writer.section(vision);
         }
     }
 
-    /// The type of a projectile, of `projectile` alone: it has no life, no body and no tag.
-    pub(crate) fn of_projectile(projectile: ProjectileData) -> Self {
-        Self {
-            life: None,
-            pools: None,
-            tags: None,
-            stats: StatsData::default(),
-            collision: None,
-            variations: None,
-            combat: None,
-            turret: None,
-            bounty: None,
-            income: None,
-            projectile: Some(projectile),
-            navigation: None,
-            mover: None,
-            second_life: None,
-            flight: None,
-            sortie: None,
-            acquire: None,
-            retaliate: None,
-            leads: false,
-            vision: None,
-        }
-    }
-
     /// Its mover, of a type whose locomotor drives as one.
-    pub(crate) const fn mover(&self) -> Option<&ImportedMover> {
-        self.mover.as_ref()
+    pub(crate) fn mover(&self) -> Option<&ImportedMover> {
+        self.unit()?.mover.as_ref()
     }
 
     /// What its second life raises its most life by, of a type that lives twice.
-    pub(crate) const fn second_life(&self) -> Option<Num> {
-        self.second_life
+    pub(crate) fn second_life(&self) -> Option<Num> {
+        self.unit()?.second_life
     }
 
     /// Whether it leads its spawns, which carry out its orders and fight in its place.
     pub(crate) const fn leads(&self) -> bool {
-        self.leads
+        matches!(self, Self::Leader(_))
     }
 
     /// Its most life, of a type that lives.
-    pub(crate) const fn life(&self) -> Option<Num> {
-        self.life
+    pub(crate) fn life(&self) -> Option<Num> {
+        self.unit()?.life
     }
 
     /// Whether it is a fired projectile's type, which holds its flight alone.
     pub(crate) const fn is_projectile(&self) -> bool {
-        self.projectile.is_some()
+        matches!(self, Self::Projectile(_))
     }
 
     /// Its armor, of a type that lives.
     pub(crate) fn armor(&self) -> Option<&DeclaredName> {
-        self.combat.as_ref()?.armor.as_ref()
+        self.unit()?.combat.as_ref()?.armor.as_ref()
     }
 
     /// The armors it takes by its tags, of a type that lives.
     pub(crate) fn tagged_armors(&self) -> &[TaggedArmorData] {
-        let combat = self.combat.as_ref();
+        let combat = self.unit().and_then(|unit| unit.combat.as_ref());
         combat
             .and_then(|combat| combat.armors.as_deref())
             .unwrap_or_default()
@@ -742,8 +725,9 @@ impl ImportedType {
             body.expect("a box's size alone decides whether it is one")
                 .extent()
         };
-        let varied = self.variations.iter().flat_map(|variations| &variations.0);
-        let bodies = self
+        let unit = self.unit()?;
+        let varied = unit.variations.iter().flat_map(|variations| &variations.0);
+        let bodies = unit
             .collision
             .iter()
             .chain(varied.map(|variation| &variation.collision));
@@ -753,24 +737,28 @@ impl ImportedType {
     }
 
     /// Its sortie, of a jet an airfield parks.
-    pub(crate) const fn sortie(&self) -> Option<&SortieData> {
-        self.sortie.as_ref()
+    pub(crate) fn sortie(&self) -> Option<&SortieData> {
+        self.unit()?.sortie.as_ref()
     }
 
     /// Whether its units walk: it drives, so it has a `move_speed`.
     pub(crate) fn walks(&self) -> bool {
-        self.stats.walks()
+        self.unit().is_some_and(|unit| unit.stats.walks())
     }
 
     /// Whether it has a body, a box or a circle, which a build places, of its own or of each
     /// variation.
-    pub(crate) const fn has_body(&self) -> bool {
-        self.collision.is_some() || self.variations.is_some()
+    pub(crate) fn has_body(&self) -> bool {
+        let body = |unit: &ImportedUnit| unit.collision.is_some() || unit.variations.is_some();
+        self.unit().is_some_and(body)
     }
 
     /// Its speed in meters a second, when it drives.
     pub(crate) fn move_speed(&self) -> Option<Num> {
-        let speed = self.stats.value(&Stat::Engine(EngineStat::MoveSpeed));
+        let speed = self
+            .unit()?
+            .stats
+            .value(&Stat::Engine(EngineStat::MoveSpeed));
         speed.map(|speed| speed.base)
     }
 }
@@ -785,15 +773,25 @@ pub(crate) mod reach_in {
     use campfire_combat::CombatPatch;
     use campfire_stats::StatsData;
 
-    use crate::zero_hour::imported_type::ImportedType;
+    use crate::zero_hour::imported_type::{ImportedType, ImportedUnit};
 
     impl ImportedType {
-        pub(crate) const fn stats(&self) -> &StatsData {
-            &self.stats
+        /// The stats of a unit's type.
+        pub(crate) fn stats(&self) -> &StatsData {
+            &self.unit().expect("a unit's type").stats
         }
 
-        pub(crate) const fn combat(&self) -> Option<&CombatPatch> {
-            self.combat.as_ref()
+        /// Its parts, of a unit's type.
+        pub(crate) fn into_unit(self) -> ImportedUnit {
+            match self {
+                Self::Unit(unit) => *unit,
+                Self::Leader(_) | Self::Projectile(_) => panic!("a unit's type"),
+            }
+        }
+
+        /// The combat of a unit's type, of one that lives.
+        pub(crate) fn combat(&self) -> Option<&CombatPatch> {
+            self.unit()?.combat.as_ref()
         }
     }
 }

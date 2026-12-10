@@ -7,6 +7,7 @@ use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::import_loss::ImportLoss;
 use crate::zero_hour::import_names::ImportNames;
 use crate::zero_hour::mode_modifiers::ModeModifiers;
+use crate::zero_hour::samples::declared;
 
 /// A speaker tower of 2 % a second, 4 % upgraded, and a carrier whose upgrade makes a portable
 /// tower of 1 %, 2 % upgraded, inside it, each upgraded by `Upgrade_Slogans`.
@@ -122,7 +123,7 @@ fn a_tower_is_an_aura_of_its_heal_an_upgrade_of_its_own_type_while_built_or_of_i
         losses,
     } = towers(TOWERS, 1.25).unwrap();
     assert_eq!(losses, []);
-    let declared = |name: &str| DeclaredName::new(name).unwrap();
+    let declared = declared;
     // The speaker's aura is an upgrade of no trigger, its upgraded aura one of `Upgrade_Slogans`,
     // both while it is no site; the carrier's, upgrades of its module's trigger, and of that and
     // `Upgrade_Slogans`, each of the module's conflicts.

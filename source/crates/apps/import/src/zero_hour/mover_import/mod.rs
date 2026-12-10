@@ -98,8 +98,7 @@ impl ImportedMover {
         let hurt = if change == HurtChange::NONE {
             None
         } else {
-            let below = really_damaged.to_string().parse();
-            let below = below.map_err(|_| TypeError::Locomotor)?;
+            let below = game_float::to_share(really_damaged).ok_or(TypeError::Locomotor)?;
             Some(MoverHurt { below, change })
         };
         Ok(Some(Self {

@@ -192,7 +192,7 @@ fn three_ends_of_a_straight_road_and_an_arm_meet_at_a_tee_or_an_h_where_the_arm_
     assert_eq!(tee.kind, PieceKind::Tee);
     assert_eq!(tee.start.point, Vec2::ZERO);
     assert!(near(tee.end.point, [0.0, 17.5]));
-    assert_eq!(tee.start.count, -3);
+    assert_eq!(tee.start.ends, EndState::Three);
     assert!(all_near(&ends, &[17.5; 3]));
     // Its piece: 1.03 road widths across and along, the arm's side from its place.
     let piece = tee.piece();
@@ -229,7 +229,10 @@ fn three_ends_none_near_a_line_meet_at_a_y_and_four_at_a_four_way() {
     assert_eq!(junctions.len(), 1);
     let four = junctions[0];
     assert_eq!(four.kind, PieceKind::FourWay);
-    assert_eq!((four.start.count, four.width_in_texture), (-4, 1.03));
+    assert_eq!(
+        (four.start.ends, four.width_in_texture),
+        (EndState::Four, 1.03)
+    );
     assert!(four.end.point.x >= 0.0);
     assert!((four.end.point.length() - 17.5).abs() < 1e-3);
     assert!(all_near(&ends, &[17.5; 4]));

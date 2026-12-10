@@ -375,7 +375,7 @@ impl ProductionImport {
         }
         let object = made.object();
         let typed = cx.names.admit(made)?;
-        let message = format!("action-{}", id.as_str().replace('_', "-"));
+        let message = action_message(&id);
         self.texts
             .entry(message.clone())
             .or_insert_with(|| Self::text(&rules.strings, button, &object.name));
@@ -526,7 +526,7 @@ impl ProductionImport {
                 .map(|upgrade| upgrade.science.clone()),
         );
         let id = power_names.id.clone();
-        let message = format!("action-{}", id.as_str().replace('_', "-"));
+        let message = action_message(&id);
         self.texts
             .entry(message.clone())
             .or_insert_with(|| Self::text(&rules.strings, button, name));
@@ -594,7 +594,7 @@ impl ProductionImport {
             return drop(ButtonDropCause::LongName);
         };
         self.sciences.extend(button.sciences.iter().cloned());
-        let message = format!("action-{}", id.as_str().replace('_', "-"));
+        let message = action_message(&id);
         self.texts
             .entry(message.clone())
             .or_insert_with(|| Self::text(&rules.strings, button, name));
@@ -698,6 +698,12 @@ mod button_plan;
 mod exit_points;
 pub(crate) mod faction_base;
 pub(crate) mod power_cast;
+
+/// The id of the message that names the action `id`, as the engine's action names look one up:
+/// `action-` and the id, its `_` as `-`.
+fn action_message(id: &DeclaredName) -> String {
+    format!("action-{}", id.as_str().replace('_', "-"))
+}
 
 #[cfg(test)]
 mod tests;

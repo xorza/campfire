@@ -7014,32 +7014,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 119: Types that state what the code knows
-
-Area: The importer's conversion. Removes: R3, R4.
-
-Files: `apps/import/src/zero_hour/imported_type/mod.rs` and its eight readers,
-`apps/import/src/zero_hour/road_buffer/junctions.rs`, `apps/import/src/zero_hour/mover_import/mod.rs`,
-`apps/import/src/zero_hour/production_import/mod.rs`, `apps/import/src/zero_hour/tests.rs`,
-`apps/import/src/zero_hour/combat_import/tests.rs`, `apps/import/Cargo.toml`
-Needs: Batch 73 (One store for what every stage writes)
-Small changes to files the earlier batches rewrote, so they follow them.
-- [ ] `apps/import/src/zero_hour/imported_type/mod.rs:64-97`, `:475-498`, `:664-687`, `:567`. One struct of some
-  twenty options, `leads: bool` and `projectile` holds three kinds, two built by constructors that set every
-  other field to `None`; a doc line of another field is glued to `places`' at `:567`. Target: `ImportedType` as
-  an enum. Test: a leader's object converts to `Leader` and a projectile's to `Projectile`.
-- [ ] `apps/import/src/zero_hour/road_buffer/junctions.rs:36-39`. `count: i32` of a road's end is also a mark,
-  `MET = -2`, `THREE = -3`, `FOUR = -4`. Target: `EndState`. No new test.
-- [ ] `apps/import/src/zero_hour/mover_import/mod.rs:106`. The damage threshold becomes a `Share` through its
-  decimal text, where `apps/import/src/zero_hour/format/game_float/mod.rs:10` rounds the `f32` itself; 0.1 gives
-  100,000,000 and 100,000,001 billionths. Target: `game_float::to_share`, the one conversion. Test: a threshold
-  of 0.1 gives the `Share` of 100,000,001 billionths.
-- [ ] `apps/import/src/zero_hour/production_import/mod.rs:421`, `:571`, `:634`. An action's message id is built
-  by the same `format!` three times. Target: one function of the id.
-- [ ] `apps/import/src/zero_hour/tests.rs:1797` and `apps/import/src/zero_hour/combat_import/tests.rs`.
-  `every_rate()` exists twice, and `DeclaredName::new(..).unwrap()` as four functions and seventeen closures.
-  Target: one of each in a `samples` module.
-
 ## Batch 120: The written files are named, held and kept by one owner each
 
 Area: The importer's conversion. Removes: R4, R5, R6, R8.
@@ -8135,6 +8109,14 @@ Moves and renames alone, last so no other batch edits a file that moves.
   beside `real`; two enums read another name as their rest, by one match of `NotListed`; a list's head is read
   for its name alone, which `lists` checks; a free function is called by its module, which its name does not
   repeat.
+- **Batch 119, the imported type** (`apps/import/src/zero_hour/imported_type/mod.rs`). Built: `ImportedType::{Unit(
+  Box<ImportedUnit>), Leader(ImportedLeader), Projectile(ProjectileData)}`; `leads()` and `is_projectile()` stay,
+  each a `matches!`, and a unit's parts are read through the enum's own methods. Why: `UnitType` is
+  `campfire-values`' name; each reader asks one yes or no of the kind, which a `match` of three arms at each would
+  spell longer and no safer.
+- **Batch 119, the tests' samples** (`apps/import/src/zero_hour/samples.rs`). Built: `declared` and `every_rate`,
+  imported by name as the tests import the other samples; a closure that formats its name stays. Why: the
+  crate's tests call a sample by its bare name throughout.
 
 ## Declined
 

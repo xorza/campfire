@@ -3,6 +3,7 @@ use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, MORE_OBJECTS, OBJECTS};
 use crate::zero_hour::format::ini::player_template_ini::samples::PLAYER_TEMPLATES;
+use crate::zero_hour::samples::declared;
 
 #[test]
 fn a_skirmish_starts_each_playable_faction_with_its_objects_and_offset() {
@@ -16,7 +17,7 @@ fn a_skirmish_starts_each_playable_faction_with_its_objects_and_offset() {
     };
     // America's command center, of a sphere of radius 25, and its dozer, 12.5 m along +z;
     // the observer, which no player plays, is no faction.
-    let name = |name: &str| DeclaredName::new(name).unwrap();
+    let name = declared;
     let america = FactionStart {
         name: name("america"),
         building: name("americacommandcenter"),

@@ -230,4 +230,7 @@ fn fixed(text: &str) -> PackagePath {
 }
 
 #[cfg(test)]
+pub(crate) mod samples;
+
+#[cfg(test)]
 mod tests;

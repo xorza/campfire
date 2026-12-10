@@ -3,6 +3,7 @@ use campfire_client_files::DeathLook;
 use super::*;
 use crate::zero_hour::format::ini::object_ini::ObjectFiles;
 use crate::zero_hour::import_loss::ImportLoss;
+use crate::zero_hour::samples::declared;
 
 /// A tank whose death's middle throws its hulk and debris and its end its turret, a list no file
 /// holds and none; its hulk; the game's debris; a jet and a helicopter that fall.
@@ -146,7 +147,7 @@ fn a_death_throws_its_lists_hulks_and_debris_and_an_aircraft_falls() {
     let objects = files.finish();
     let mut lists = CreationListIni::default();
     lists.read(LISTS.as_bytes()).unwrap();
-    let name = |text: &str| DeclaredName::new(text).unwrap();
+    let name = declared;
     let mut looks: BTreeMap<DeclaredName, ClientUnit> = ["tank", "jet", "heli"]
         .map(|look| (name(look), ClientUnit::new(Vec::new())))
         .into();
@@ -365,7 +366,7 @@ End
     let mut lists = CreationListIni::default();
     lists.read(LISTS.as_bytes()).unwrap();
     let locomotors = LocomotorIni::default();
-    let name = |text: &str| DeclaredName::new(text).unwrap();
+    let name = declared;
     let mut looks: BTreeMap<DeclaredName, ClientUnit> = ["wild", "tank"]
         .map(|look| (name(look), ClientUnit::new(Vec::new())))
         .into();

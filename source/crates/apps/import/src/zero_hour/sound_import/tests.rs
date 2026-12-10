@@ -3,6 +3,7 @@ use std::cell::RefCell;
 use super::*;
 use crate::zero_hour::format::wav::samples::wav;
 use crate::zero_hour::import_loss::ImportLoss;
+use crate::zero_hour::samples::declared;
 
 /// The events and tracks the tests convert: a rifle of three stems, a voice, a looped engine of
 /// a global range, an event of no file, and America's two tracks and the silence.
@@ -91,7 +92,7 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
     };
     let mut sounds = SoundImport::new(&audio, Some("english"), read, write);
     let mut losses = LossLog::default();
-    let name = |text: &str| DeclaredName::new(text).unwrap();
+    let name = declared;
     let path = |text: &str| PackagePath::parse(text).unwrap();
     // The rifle: its English first stem, its decoded second, its third of no file counted; its
     // volume of 60 % losing up to 15 %, 2 % lower to higher, 3 at once, the fourth stopping the
@@ -238,7 +239,7 @@ fn voices_take_the_made_units_create_first_and_the_settings_make_the_sound_file(
         |path: &ArchivePath| Ok(held.get(path).cloned()),
         |_: &PackagePath, _: &[u8]| Ok(()),
     );
-    let name = |text: &str| DeclaredName::new(text).unwrap();
+    let name = declared;
     // The ranger's select voice and its `VoiceCreate`, which comes before its `VoiceCreated`; a
     // voice of no event is none.
     let voices = IniVoices {

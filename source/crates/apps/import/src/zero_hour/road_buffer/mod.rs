@@ -4,7 +4,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_6};
 use crate::zero_hour::dropped_roads::DroppedRoads;
 use crate::zero_hour::format::ini::roads_ini::{RoadId, RoadsIni};
 use crate::zero_hour::map_roads::{MapRoads, RoadSegment};
-use crate::zero_hour::road_buffer::buffer_road::{BufferRoad, PieceKind};
+use crate::zero_hour::road_buffer::buffer_road::{BufferRoad, EndState, PieceKind};
 use crate::zero_hour::road_decals::RoadDecals;
 use crate::zero_hour::road_drop_cause::RoadDropCause;
 use crate::zero_hour::road_mesh::{RoadGround, RoadMesh};
@@ -188,7 +188,7 @@ impl RoadBuffer {
             if (start == from && end == to) || (start == to && end == from) {
                 return;
             }
-            if road.start.count == 1 {
+            if road.start.ends == EndState::Ends(1) {
                 if start == from {
                     flip = true;
                     after = true;
@@ -198,7 +198,7 @@ impl RoadBuffer {
                     before = true;
                 }
             }
-            if road.end.count == 1 {
+            if road.end.ends == EndState::Ends(1) {
                 if start == to {
                     flip = false;
                     after = true;
@@ -230,8 +230,8 @@ impl RoadBuffer {
     /// Counts the ends of the pieces of `road`'s type that meet each of its ends, on both
     /// (`updateCounts`).
     fn count_ends(&mut self, road: &mut BufferRoad) {
-        road.start.count = 0;
-        road.end.count = 0;
+        road.start.ends = EndState::Ends(0);
+        road.end.ends = EndState::Ends(0);
         for other in self
             .roads
             .iter_mut()
@@ -240,8 +240,8 @@ impl RoadBuffer {
             for mine in [&mut road.start, &mut road.end] {
                 for theirs in [&mut other.start, &mut other.end] {
                     if theirs.point == mine.point {
-                        theirs.count += 1;
-                        mine.count += 1;
+                        theirs.ends.meet();
+                        mine.ends.meet();
                     }
                 }
             }
@@ -252,7 +252,7 @@ impl RoadBuffer {
     /// meets the road's end, or whose end does, flipped, while the end it meets meets one other
     /// (`checkLinkBefore`).
     fn link_before(&mut self, at: usize) {
-        if self.roads[at].end.count != 1 {
+        if self.roads[at].end.ends != EndState::Ends(1) {
             return;
         }
         let mut to = self.roads[at].end.point;
@@ -271,7 +271,7 @@ impl RoadBuffer {
                 }
                 self.move_road(check, at);
                 to = self.roads[at].end.point;
-                if self.roads[at].end.count != 1 {
+                if self.roads[at].end.ends != EndState::Ends(1) {
                     return;
                 }
                 chain_end += 1;
@@ -288,7 +288,7 @@ impl RoadBuffer {
     /// start does, flipped, while the start it meets meets one other, the place it looks at
     /// kept as the game keeps it (`checkLinkAfter`).
     fn link_after(&mut self, mut at: usize) {
-        if self.roads[at].start.count != 1 || at + 1 >= self.roads.len() {
+        if self.roads[at].start.ends != EndState::Ends(1) || at + 1 >= self.roads.len() {
             return;
         }
         let mut from = self.roads[at].start.point;
@@ -302,7 +302,7 @@ impl RoadBuffer {
                 at += 1;
                 self.move_road(check, at);
                 from = self.roads[at].start.point;
-                if self.roads[at].start.count != 1 {
+                if self.roads[at].start.ends != EndState::Ends(1) {
                     return;
                 }
             } else {
@@ -321,8 +321,8 @@ impl RoadBuffer {
     /// the other (`updateCountsAndFlags`).
     fn count(&mut self) {
         for road in &mut self.roads {
-            road.start.count = 0;
-            road.end.count = 0;
+            road.start.ends = EndState::Ends(0);
+            road.end.ends = EndState::Ends(0);
         }
         for later in (1..self.roads.len()).rev() {
             let (before, rest) = self.roads.split_at_mut(later);
@@ -331,8 +331,8 @@ impl RoadBuffer {
                 for theirs in [&mut other.start, &mut other.end] {
                     for mine in [&mut road.start, &mut road.end] {
                         if theirs.point == mine.point {
-                            theirs.count += 1;
-                            mine.count += 1;
+                            theirs.ends.meet();
+                            mine.ends.meet();
                         }
                     }
                 }
@@ -349,14 +349,16 @@ impl RoadBuffer {
         for at in 0..count {
             let next = at + 1;
             if next < count && self.roads[at].start.point == self.roads[next].end.point {
-                if self.roads[next].end.count == 1 && self.roads[at].start.count == 1 {
+                if self.roads[next].end.ends == EndState::Ends(1)
+                    && self.roads[at].start.ends == EndState::Ends(1)
+                {
                     self.curve(at, next);
                     chain_start.get_or_insert(at);
                 }
             } else if let Some(first) = chain_start.take()
                 && self.roads[at].start.point == self.roads[first].end.point
-                && self.roads[first].end.count == 1
-                && self.roads[at].start.count == 1
+                && self.roads[first].end.ends == EndState::Ends(1)
+                && self.roads[at].start.ends == EndState::Ends(1)
             {
                 self.curve(at, first);
             }

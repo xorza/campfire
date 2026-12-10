@@ -3,6 +3,7 @@ use crate::zero_hour::error::NameClash;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::import_names::ImportNames;
 use crate::zero_hour::mode_modifiers::ModifierClash;
+use crate::zero_hour::samples::declared;
 use crate::zero_hour::type_name::TypeName;
 
 #[test]
@@ -48,7 +49,7 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     // 50 more life by A, unless B; a conflict no file defines goes. What converted names its
     // upgrades, A and B, and its effect adds to the life stat.
     let grown = module(life(50.0, HealthChange::AddCurrentToo), &["Upgrade_A"]);
-    let declared = |name: &str| DeclaredName::new(name).unwrap();
+    let declared = declared;
     let ConvertedModule {
         entry,
         effect,
@@ -305,7 +306,7 @@ End
     UpgradeImport::convert(sources, &names, &mut stores).unwrap();
     // The two armors share one effect's modifier, and A and B are each one upgrade of nothing.
     let given: Vec<_> = stores.modifiers.iter().collect();
-    let declared = |name: &str| DeclaredName::new(name).unwrap();
+    let declared = declared;
     let nothing = ImportedModifier::default();
     let armor = ImportedModifier::tagged(&rules.names.armor_upgrade);
     assert_eq!(

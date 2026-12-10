@@ -46,6 +46,7 @@ use crate::zero_hour::imported_modifier::ImportedModifier;
 use crate::zero_hour::model_bones::ModelBones;
 use crate::zero_hour::object_flight::samples::shell_projectile;
 use crate::zero_hour::rules_names::RulesNames;
+use crate::zero_hour::samples::{declared, every_rate};
 
 /// A rocket of a `MissileAIUpdate` and no locomotor that thrusts, which the import flies not.
 const ROCKET: &str = "Object Rocket\n  Behavior = MissileAIUpdate ModuleTag_01\n  End\nEnd\n";
@@ -315,7 +316,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             ..ImportedModifier::adding([(names.rate_of_fire.clone(), rate)])
         }
     };
-    let named = |name: &str| DeclaredName::new(name).unwrap();
+    let named = declared;
     let fall = ImportedModifier::tagged(&names.continuous_fire_slow);
     assert_eq!(
         minigun.modifiers,
@@ -872,7 +873,7 @@ fn a_shell_takes_its_objects_name_when_its_weapons_fire_it_alike_and_else_one_of
     let shell = |name: &str, speed| {
         (
             name.to_owned(),
-            ImportedType::of_projectile(shell_projectile(speed)),
+            ImportedType::Projectile(shell_projectile(speed)),
         )
     };
     // Two weapons of one speed fire one type, of the object's name, which keeps its look.
@@ -1035,12 +1036,6 @@ fn a_types_weapons_that_fire_a_projectile_take_their_slots_barrels() {
     assert_eq!(barrels, [("bare", &bare), ("hunter", &hunter)]);
 }
 
-/// A weapon's rate bonus of every weapon's stats, the veterancy's and the propaganda towers'.
-fn every_rate() -> BonusData {
-    let names = RulesNames::default();
-    BonusData::of([names.veterancy_rate, names.propaganda_rate]).unwrap()
-}
-
 /// A weapon's damage bonus of the veterancy's stat and the garrison's.
 fn fixed_damage() -> BonusData {
     let names = RulesNames::default();
@@ -1092,7 +1087,7 @@ End
     let mut names = ImportNames::default();
     let carrier = rules.objects.named("Carrier").unwrap();
     names.unit_type(carrier, &rules).unwrap();
-    let declared = |name: &str| DeclaredName::new(name).unwrap();
+    let declared = declared;
     let path = |name: &str| PackagePath::parse(&format!("client/models/{name}.glb")).unwrap();
     let barrel = |bone: &str| FireBarrel {
         bone: Some(bone.to_owned()),
@@ -1232,7 +1227,7 @@ fn the_exhausts_are_of_every_action_a_weapon_converts_to_that_fires_a_projectile
     .concat();
     ini.read(text.as_bytes()).unwrap();
     let rules = ZeroHourRules::default();
-    let id = |name: &str| DeclaredName::new(name).unwrap();
+    let id = declared;
     let weapon = |name: &str| converted(&ini, &rules, name).unwrap().weapon;
     let mut hunter = weapon("TankHunter");
     hunter.delivery = Some(ProjectileDeliveryData::one(id("missile")));

@@ -6,7 +6,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use bevy_math::Vec2;
 
 use crate::zero_hour::road_buffer::RoadBuffer;
-use crate::zero_hour::road_buffer::buffer_road::{BufferPoint, PieceKind, TEE_WIDTH};
+use crate::zero_hour::road_buffer::buffer_road::{BufferPoint, EndState, PieceKind, TEE_WIDTH};
 use crate::zero_hour::road_buffer::plane;
 use crate::zero_hour::road_buffer::plane::TurnSign;
 
@@ -31,12 +31,6 @@ struct Arm {
     far: EndAt,
 }
 
-/// The junction's ends a mark sets: those met, besides the first, as the game marks them
-/// (`count = -2`).
-const MET: i32 = -2;
-/// A three-way's and a four-way's mark on their start.
-const THREE: i32 = -3;
-const FOUR: i32 = -4;
 /// The cosines past which two arms are a line for a Y, and a tee's arm slanted for an H.
 const COS_30: f32 = 0.866;
 const COS_45: f32 = 0.707;
@@ -57,7 +51,7 @@ impl RoadBuffer {
                 (3, EndKind::End),
             ] {
                 let point = self.end(EndAt { road: at, end });
-                if point.count == count {
+                if point.ends == EndState::Ends(count) {
                     let point = point.point;
                     if count == 2 {
                         self.tee(point, at);
@@ -111,7 +105,7 @@ impl RoadBuffer {
             for end in [EndKind::Start, EndKind::End] {
                 let at = EndAt { road, end };
                 if self.end(at).point == point {
-                    self.end_mut(at).count = MET;
+                    self.end_mut(at).ends = EndState::Met;
                     arms.push(Arm {
                         center: at,
                         far: EndAt {
@@ -187,10 +181,14 @@ impl RoadBuffer {
             PieceKind::Tee
         };
         for arm in arms {
-            self.end_mut(arm.center).count = 0;
+            self.end_mut(arm.center).ends = EndState::Ends(0);
         }
-        let junction =
-            self.roads[first].junction(kind, [point, point + tee], THREE, width_in_texture);
+        let junction = self.roads[first].junction(
+            kind,
+            [point, point + tee],
+            EndState::Three,
+            width_in_texture,
+        );
         self.roads.push(junction);
     }
 
@@ -255,10 +253,14 @@ impl RoadBuffer {
         let tee = plane::rotate(up, -FRAC_PI_2);
         self.offset_y([left_leg, right_leg, stem_arm], point, up, width_in_texture);
         for arm in arms {
-            self.end_mut(arm.center).count = 0;
+            self.end_mut(arm.center).ends = EndState::Ends(0);
         }
-        let junction =
-            self.roads[first].junction(PieceKind::Y, [point, point + tee], THREE, width_in_texture);
+        let junction = self.roads[first].junction(
+            PieceKind::Y,
+            [point, point + tee],
+            EndState::Three,
+            width_in_texture,
+        );
         self.roads.push(junction);
         true
     }
@@ -303,8 +305,12 @@ impl RoadBuffer {
         );
         // A four-way is symmetric, so it runs east.
         let align = if align.x < 0.0 { -align } else { align };
-        let junction =
-            self.roads[first].junction(PieceKind::FourWay, [point, point + align], FOUR, TEE_WIDTH);
+        let junction = self.roads[first].junction(
+            PieceKind::FourWay,
+            [point, point + align],
+            EndState::Four,
+            TEE_WIDTH,
+        );
         self.roads.push(junction);
     }
 
@@ -408,7 +414,7 @@ impl RoadBuffer {
             self.square(arm.center, across, align * width_in_texture, Side::Right);
         }
         for arm in [one, two, three, four] {
-            self.end_mut(arm.center).count = 0;
+            self.end_mut(arm.center).ends = EndState::Ends(0);
         }
     }
 

@@ -92,6 +92,7 @@ use crate::zero_hour::object_flight::samples::shell_projectile;
 use crate::zero_hour::production_cx::ProductionCx;
 use crate::zero_hour::production_import::ProductionImport;
 use crate::zero_hour::rules_names::RulesNames;
+use crate::zero_hour::samples::{declared, every_rate};
 use crate::zero_hour::skipped_model::SkipReason;
 use crate::zero_hour::skipped_model::SkippedModel;
 use crate::zero_hour::skirmish_start::SkirmishStart;
@@ -145,10 +146,6 @@ impl FixtureImport {
 /// The fixture's one map, in its directory `Fixture Map`.
 fn fixture_map() -> MapName {
     MapName::parse("fixture_map").unwrap()
-}
-
-fn declared(name: &str) -> DeclaredName {
-    DeclaredName::new(name).unwrap()
 }
 
 fn all_declared(names: &[&str]) -> Vec<DeclaredName> {
@@ -1543,7 +1540,7 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
         };
         StateAnimation::new(vec![clip], mode, StatePlay::default())
     };
-    let name = |name: &str| DeclaredName::new(name).unwrap();
+    let name = declared;
     let keyed = |state: LookState, key: &str| LookState {
         key: Some(name(key)),
         ..state
@@ -1632,7 +1629,7 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
     // The panels of the sets: each converted button at its place, the command center's rally at
     // its 13, its second research of one action and the barracks' wall left out (02-engine-core.md,
     // A look places its buttons).
-    let declared = |name: &str| DeclaredName::new(name).unwrap();
+    let declared = declared;
     let panel = |places: &[(u8, &str)]| {
         let places = places.iter().map(|&(place, button)| PanelPlace {
             place: NonZeroU8::new(place).unwrap(),
@@ -1914,12 +1911,6 @@ fn a_fault_of_one_objects_look_or_bones_drops_that_part_alone() {
         .collect();
     assert_eq!(variations, [near.draws.as_slice(), pair.draws.as_slice()]);
     assert_eq!((near.draws.len(), pair.draws.len()), (1, 0));
-}
-
-/// A weapon's rate bonus of every weapon's stats, the veterancy's and the propaganda towers'.
-fn every_rate() -> BonusData {
-    let names = RulesNames::default();
-    BonusData::of([names.veterancy_rate, names.propaganda_rate]).unwrap()
 }
 
 #[test]

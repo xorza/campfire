@@ -33,14 +33,25 @@ pub(super) enum PieceKind {
     AlphaJoin,
 }
 
+/// What a piece's end is among the ends of its type at its point: how many others meet it there,
+/// or the mark a junction gave it, which the game writes as a count below 0: an end a junction
+/// met besides its first, or the start of a three-way's or a four-way's piece.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EndState {
+    Ends(u32),
+    Met,
+    Three,
+    Four,
+}
+
 /// A point of a piece: where it is, its corners on the road's left and right as the game keeps
-/// them, its top and bottom, how many other ends of its type share it, and its end's flags.
+/// them, its top and bottom, what it is among the ends of its type there, and its end's flags.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct BufferPoint {
     pub(super) point: Vec2,
     pub(super) top: Vec2,
     pub(super) bottom: Vec2,
-    pub(super) count: i32,
+    pub(super) ends: EndState,
     pub(super) angled: bool,
     pub(super) join: bool,
 }
@@ -69,6 +80,17 @@ const SHORTEST: f32 = 0.25;
 const CURVE_RADIUS: f32 = 1.5;
 const TIGHT_CURVE_RADIUS: f32 = 0.5;
 
+impl EndState {
+    /// Counts one more end at its point, of an end no junction marked: the ends are counted
+    /// before the junctions take them.
+    pub(super) fn meet(&mut self) {
+        let Self::Ends(count) = self else {
+            panic!("an end is counted before a junction marks it");
+        };
+        *count += 1;
+    }
+}
+
 impl BufferRoad {
     /// The segment `segment` as the buffer takes it.
     pub(super) fn of(segment: RoadSegment) -> Self {
@@ -76,7 +98,7 @@ impl BufferRoad {
             point: end.point,
             top: end.point,
             bottom: end.point,
-            count: 0,
+            ends: EndState::Ends(0),
             angled: end.angled,
             join: end.join,
         };
@@ -97,7 +119,7 @@ impl BufferRoad {
             point: at,
             top: at,
             bottom: at,
-            count: 0,
+            ends: EndState::Ends(0),
             angled: false,
             join: false,
         };
@@ -110,13 +132,13 @@ impl BufferRoad {
     }
 
     /// A junction of `kind` of its type, from `start` to `end`, the point it is at and its
-    /// direction, its start counted `count`, as the game marks a junction's, and its width in its
+    /// direction, its start marked `mark`, as the game marks a junction's, and its width in its
     /// texture `width_in_texture`.
     pub(super) fn junction(
         &self,
         kind: PieceKind,
         [start, end]: [Vec2; 2],
-        count: i32,
+        mark: EndState,
         width_in_texture: f32,
     ) -> Self {
         let mut junction = Self {
@@ -124,7 +146,7 @@ impl BufferRoad {
             width_in_texture,
             ..self.curve(start, end)
         };
-        junction.start.count = count;
+        junction.start.ends = mark;
         junction
     }
 

@@ -11,6 +11,7 @@ use crate::zero_hour::format::ini::particle_system_ini::samples::PARTICLE_SYSTEM
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::format::wav::samples::wav;
 use crate::zero_hour::import_loss::ImportLoss;
+use crate::zero_hour::samples::declared;
 
 /// The audio of the sounds the samples name: the quiet list's hush and the cannon's fire, each a
 /// file of its own.
@@ -69,10 +70,6 @@ where
     EffectsImport::of(sources, sounds, losses).unwrap()
 }
 
-fn name(text: &str) -> DeclaredName {
-    DeclaredName::new(text).unwrap()
-}
-
 fn dropped(name: &str, cause: EffectDropCause) -> ImportLoss {
     ImportLoss::Effect(Dropped::of(name, cause))
 }
@@ -95,7 +92,7 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
     assert_eq!((file.step(), file.cap()), (1.0 / 30.0, 2500));
     assert_eq!(
         file.lists().keys().collect::<Vec<_>>(),
-        [&name("fx_tankhit")]
+        [&declared("fx_tankhit")]
     );
     // Of its event, the quiet list plays its sound alone, which the file holds.
     let mut audio = AudioIni::default();
@@ -112,23 +109,23 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
     // Its file is built once, of the sounds the import named: a list's sound the file lacks is
     // refused, as the file holds each name its lists play.
     let heard = EffectsFile::new(heard.finish(sounds.events().clone())).unwrap();
-    let quiet = &heard.lists()[&name("fx_quiet")];
+    let quiet = &heard.lists()[&declared("fx_quiet")];
     assert_eq!(
         (quiet.systems.len(), &*quiet.sounds),
-        (0, &[name("hush")][..])
+        (0, &[declared("hush")][..])
     );
-    assert_eq!(heard.sounds()[&name("hush")].volume, 0.5);
+    assert_eq!(heard.sounds()[&declared("hush")].volume, 0.5);
     let unheard = carried(samples, &[], &mut sounds, &mut losses);
     assert!(EffectsFile::new(unheard.finish(BTreeMap::new())).is_err());
-    let hit = &file.lists()[&name("fx_tankhit")].systems;
+    let hit = &file.lists()[&declared("fx_tankhit")].systems;
     assert_eq!(hit.len(), 2);
     assert_eq!(
         (&hit[0].system, hit[0].count, hit[0].delay),
-        (&name("spark"), 1, None)
+        (&declared("spark"), 1, None)
     );
     assert_eq!(hit[0].rotation, Quat::IDENTITY);
     // The smoke twice, 0 to 3 out, after 100 to 200 ms, 3 to 6 steps of 1/30 s.
-    assert_eq!((&hit[1].system, hit[1].count), (&name("smoketrail"), 2));
+    assert_eq!((&hit[1].system, hit[1].count), (&declared("smoketrail"), 2));
     assert_eq!(
         hit[1].radius,
         Spread {
@@ -152,7 +149,7 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
             ["art\\textures\\exsmoke.tga", "art\\textures\\exspark.tga"].map(ArchivePath::of)
         )
     );
-    let smoke = &file.systems()[&name("smoketrail")];
+    let smoke = &file.systems()[&declared("smoketrail")];
     // `WEAPON_TRAIL`, the tenth priority from the lowest.
     assert_eq!((smoke.rank, smoke.blend), (Some(9), Blend::Alpha));
     assert_eq!(
@@ -200,14 +197,14 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
         )
     );
     assert_eq!((&smoke.slave, &smoke.attached), (&None, &None));
-    let spark = &file.systems()[&name("spark")];
+    let spark = &file.systems()[&declared("spark")];
     assert_eq!((spark.rank, spark.blend), (None, Blend::Add));
     // The slave's particles stand off by the smoke's own offset, the game's (4, 5, 6), on the
     // engine's axes (4, 6, −5), where the spark's own (1, 2, 3) offsets no slave of its own.
     assert_eq!(
         spark.slave,
         Some(SlaveSystem {
-            system: name("smoketrail"),
+            system: declared("smoketrail"),
             offset: Vec3::new(4.0, 6.0, -5.0),
         })
     );
@@ -294,12 +291,15 @@ End
         ]
     );
     let file = &EffectsFile::new(effects.finish(BTreeMap::new())).unwrap();
-    assert_eq!(file.systems().keys().collect::<Vec<_>>(), [&name("shown")]);
+    assert_eq!(
+        file.systems().keys().collect::<Vec<_>>(),
+        [&declared("shown")]
+    );
     // The shown system's entry alone, of count 0 none; its slave of no system and its
     // particles' streaks go.
-    let mixed = &file.lists()[&name("fx_mixed")].systems;
+    let mixed = &file.lists()[&declared("fx_mixed")].systems;
     assert_eq!(mixed.len(), 1);
-    let shown = &file.systems()[&name("shown")];
+    let shown = &file.systems()[&declared("shown")];
     assert_eq!((&shown.slave, &shown.attached), (&None, &None));
     // The game turns the entry's frame 90° about its y, then 90° about its z: about the engine's
     // −z, then its y. A point on the game's x turns about its z to its y, the engine's −z, which
@@ -349,7 +349,7 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
     );
     let mut losses = LossLog::default();
     let trimmed = effects(&exhaust, FX_LISTS, &mut losses);
-    assert!(!trimmed.systems.contains_key(&name("exhaust")));
+    assert!(!trimmed.systems.contains_key(&declared("exhaust")));
     let mut audio = AudioIni::default();
     audio.read(AUDIO.as_bytes()).unwrap();
     let mut sounds = SoundImport::new(
@@ -361,7 +361,7 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
     let mut losses = LossLog::default();
     let mut effects = carried((&exhaust, FX_LISTS), &["Exhaust"], &mut sounds, &mut losses);
     let listed = losses.losses().len();
-    assert!(effects.systems.contains_key(&name("exhaust")));
+    assert!(effects.systems.contains_key(&declared("exhaust")));
 
     // The cannon fires `FX_TankFire`, which the lists do not hold, and its shell hits with
     // `FX_TankHit`, which its shell's look names, of no exhaust; the rifle, a shot, plays
@@ -369,13 +369,13 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
     // each plays its look (09-zero-hour.md, A look follows its converted action).
     let mut weapons = WeaponIni::default();
     weapons.read(WEAPONS.as_bytes()).unwrap();
-    let shell = name("tank_shell");
+    let shell = declared("tank_shell");
     let [starting, upgraded, rifle] = [
         "weapon_tankcannon_starting",
         "weapon_tankcannon_upgraded",
         "weapon_rangerrifle",
     ]
-    .map(name);
+    .map(declared);
     let fired_shells = [&starting, &upgraded].map(|action| ConvertedShot {
         action,
         shot: WeaponShot::Projectile(&shell),
@@ -385,7 +385,7 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         shot: WeaponShot::Shot,
     }];
     // The launcher's rocket, a type of its own, plays nothing, and gains no look.
-    let [launcher, rocket] = ["weapon_launcher", "rocket"].map(name);
+    let [launcher, rocket] = ["weapon_launcher", "rocket"].map(declared);
     let fired_rocket = [ConvertedShot {
         action: &launcher,
         shot: WeaponShot::Projectile(&rocket),
@@ -405,13 +405,13 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         BTreeMap::from([(starting.clone(), look.clone()), (upgraded.clone(), look)])
     };
     let fired = ActionLook {
-        fire_sound: Some(name("tankcannonfire")),
+        fire_sound: Some(declared("tankcannonfire")),
         ..ActionLook::default()
     };
     assert_eq!(looks, cannon(fired.clone()));
     assert_eq!(
         (&units[&shell].end, &units[&shell].trail),
-        (&Some(name("fx_tankhit")), &None)
+        (&Some(declared("fx_tankhit")), &None)
     );
     assert_eq!(units.keys().collect::<Vec<_>>(), [&shell]);
     // A shot of no projectile names its hit on its action; a weapon the import does not
@@ -431,7 +431,7 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
     assert_eq!(
         looks,
         cannon(ActionLook {
-            hit: Some(name("fx_tankhit")),
+            hit: Some(declared("fx_tankhit")),
             ..fired
         })
     );
@@ -467,15 +467,15 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         .unwrap();
     let objects = objects.finish();
     let units = BTreeMap::from([
-        (name("tank"), ClientUnit::new(Vec::new())),
-        (name("rock"), ClientUnit::new(Vec::new())),
-        (name("jet"), ClientUnit::new(Vec::new())),
+        (declared("tank"), ClientUnit::new(Vec::new())),
+        (declared("rock"), ClientUnit::new(Vec::new())),
+        (declared("jet"), ClientUnit::new(Vec::new())),
     ]);
     let mut looks = ImportedLooks {
         units,
         conditions: BTreeMap::new(),
         objects: BTreeMap::new(),
-        track_widths: BTreeMap::from([(name("tank"), 17.5)]),
+        track_widths: BTreeMap::from([(declared("tank"), 17.5)]),
     };
     let units = &mut looks.units;
     let fall = DeathFall {
@@ -491,7 +491,7 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
             stage: FallStage::default(),
         }),
     };
-    units.get_mut(&name("jet")).unwrap().death.fall = Some(fall.clone());
+    units.get_mut(&declared("jet")).unwrap().death.fall = Some(fall.clone());
     let before = losses.losses().len();
     let track = ArchivePath::of("art\\textures\\extnktrack.tga");
     let found = |name: &str| (name == "EXTnkTrack.tga").then(|| track.clone());
@@ -509,11 +509,11 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
             width: width.parse().unwrap(),
         }),
     };
-    assert_eq!(units[&name("tank")].tread, laid("17.5"));
-    assert_eq!(units[&name("rock")].tread, laid("14"));
-    let hit = name("fx_tankhit");
+    assert_eq!(units[&declared("tank")].tread, laid("17.5"));
+    assert_eq!(units[&declared("rock")].tread, laid("14"));
+    let hit = declared("fx_tankhit");
     assert_eq!(
-        units[&name("tank")].death,
+        units[&declared("tank")].death,
         DeathLook {
             start: vec![hit.clone(), hit.clone()],
             end: vec![hit.clone()],
@@ -525,7 +525,7 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         wrecks: Vec::new(),
     };
     assert_eq!(
-        units[&name("jet")].death,
+        units[&declared("jet")].death,
         DeathLook {
             start: vec![hit],
             fall: Some(DeathFall {
@@ -540,7 +540,7 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
             ..DeathLook::NONE
         }
     );
-    assert!(units[&name("rock")].death.is_empty());
+    assert!(units[&declared("rock")].death.is_empty());
     let tank_losses = [
         EffectDropCause::DeathChoice,
         EffectDropCause::DeathWeapon,

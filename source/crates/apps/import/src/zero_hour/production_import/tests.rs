@@ -21,6 +21,7 @@ use crate::zero_hour::import_loss::ImportLoss;
 use crate::zero_hour::import_names::ImportNames;
 use crate::zero_hour::production_import::faction_base::BaseSources;
 use crate::zero_hour::production_import::faction_base::FactionBase;
+use crate::zero_hour::samples::declared;
 use crate::zero_hour::skirmish_start::FactionStart;
 use crate::zero_hour::stores::Stores;
 use crate::zero_hour::supply_drop_cause::SupplyDropCause;
@@ -75,7 +76,7 @@ fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction
     // whose rangers fight in no place of its; its gatherers the dozer and the truck; and its
     // drop-offs the center and the factory, which take a load. The factory's sniper needs a perk
     // the faction does not start with.
-    let name = |text: &str| DeclaredName::new(text).unwrap();
+    let name = declared;
     let train = |unit: &str| ImportedAction {
         keys: ActionKeys::new(Targeting::None),
         made: MadeSection::Train(TrainData {
@@ -386,7 +387,7 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
         let object = rules.objects.named(placed).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
-    let declared = |name: &str| DeclaredName::new(name).unwrap();
+    let declared = declared;
     // The dock's model docks at (10, 20) and the center's at (−5, 0), on the game's axes.
     let mut bones = Additions::default();
     for (name, dock) in [("dock", [10.0, 20.0]), ("center", [-5.0, 0.0])] {
@@ -618,7 +619,7 @@ fn a_variation_and_a_prerequisite_convert_their_own_command_sets_and_a_sale_its_
     names.unit_type(center, &rules).unwrap();
     let produced = Produced::of(&rules, names, Additions::default());
     let import = &produced.import;
-    let declared = |name: &str| DeclaredName::new(name).unwrap();
+    let declared = declared;
     for train in ["train_jeep", "train_rover", "train_wisp", "train_ghost"] {
         assert!(
             import.actions.contains_key(&declared(train)),
@@ -655,7 +656,7 @@ fn a_dropped_button_leaves_no_type_text_or_science_and_a_button_twice_gives_its_
     const SETS: &str = "CommandSet CenterSet\n 1 = Command_Long\n 2 = Command_Jeep\n\
                          3 = Command_Jeep\n 4 = Command_Slow\nEnd\n\
                         CommandSet LabSet\n 1 = Command_Ghost\nEnd\n";
-    let name = |text: &str| DeclaredName::new(text).unwrap();
+    let name = declared;
     // A name of 60 bytes is a unit type's, and `train_` before it passes the 64 a name holds.
     let long = format!("T{}", "x".repeat(59));
     assert_eq!(long.len() + "train_".len(), DeclaredName::MAX_LEN + 2);
@@ -929,7 +930,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     names.unit_type(center, &rules).unwrap();
     let produced = Produced::of(&rules, names, Additions::default());
     let import = &produced.import;
-    let declared = |name: &str| DeclaredName::new(name).unwrap();
+    let declared = declared;
     let id = declared("power_repair");
     assert_eq!(
         produced

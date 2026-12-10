@@ -79,6 +79,7 @@ mod tests {
     use crate::zero_hour::rules_names::RulesNames;
 
     use super::*;
+    use crate::zero_hour::samples::declared;
 
     #[test]
     fn a_set_counts_its_untested_conditions_and_a_beaten_set_goes() {
@@ -98,7 +99,7 @@ mod tests {
         let flags = LookFlags::of(&game_data, &RulesNames::default(), &objects).unwrap();
         let tank = objects.named("Tank").unwrap();
         let sets = DrawSets::of(&tank.draws()[0], &flags).unwrap();
-        let name = |name: &str| DeclaredName::new(name).unwrap();
+        let name = declared;
         assert_eq!(
             sets.states,
             [

@@ -73,7 +73,20 @@ fn a_mover_takes_its_locomotors_numbers_and_its_hurt_shares_a_modifier_by_its_ch
     let of = |name: &str| ImportedType::of(rules.objects.named(name).unwrap(), &rules);
     let [crusader, humvee, ranger] = ["Crusader", "Humvee", "Ranger"].map(|name| of(name).unwrap());
     let mover = |imported: &ImportedType| *imported.mover().unwrap();
-    let below: Share = "0.35".parse().unwrap();
+    // The threshold is the game's `f32`, to the nearest billionth: 0.35 is 0.349999994…, and
+    // 0.1, of a second set of rules, 0.100000001…, not its decimal text's 0.1.
+    let below = Share::billionths(349_999_994).unwrap();
+    let mut tenth = ZeroHourRules {
+        ..ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]))
+    };
+    tenth.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    tenth.game_data.really_damaged_threshold = 0.1;
+    let crusader_at_a_tenth = ImportedType::of(tenth.objects.named("Crusader").unwrap(), &tenth);
+    let hurt_at_a_tenth = crusader_at_a_tenth.unwrap().mover().unwrap().hurt;
+    assert_eq!(
+        hurt_at_a_tenth.map(|hurt| hurt.below),
+        Share::billionths(100_000_001)
+    );
     let hurt = |speed: i64| {
         Some(MoverHurt {
             below,

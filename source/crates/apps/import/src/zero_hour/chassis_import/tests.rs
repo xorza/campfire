@@ -3,6 +3,7 @@ use campfire_math::Num;
 use super::*;
 use crate::zero_hour::format::ini::object_ini::ObjectFiles;
 use crate::zero_hour::import_loss::ImportLoss;
+use crate::zero_hour::samples::declared;
 
 /// A tank, a car and a soldier, each of its own normal locomotor, a tank of no look, and a tank
 /// whose pitch stiffness no `Num` holds.
@@ -59,7 +60,7 @@ fn a_tracked_or_wheeled_look_takes_its_locomotors_chassis() {
     let objects = files.finish();
     let mut locomotors = LocomotorIni::default();
     locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
-    let name = |text: &str| DeclaredName::new(text).unwrap();
+    let name = declared;
     let mut looks: BTreeMap<DeclaredName, ClientUnit> = ["tank", "car", "soldier", "broken"]
         .map(|look| (name(look), ClientUnit::new(Vec::new())))
         .into();

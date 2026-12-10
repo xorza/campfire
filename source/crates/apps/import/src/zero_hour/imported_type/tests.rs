@@ -3,6 +3,12 @@ use campfire_combat::UnitOffset;
 use campfire_values::FilterData;
 
 use super::*;
+use crate::zero_hour::samples::declared;
+
+/// The type of the unit `unit`.
+fn unit(unit: ImportedUnit) -> ImportedType {
+    ImportedType::Unit(Box::new(unit))
+}
 use crate::zero_hour::format::ini::ai_data_ini::samples::AI_DATA;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
@@ -178,60 +184,62 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     };
     let circle = BodyShape::circle;
     let boxed = BodyShape::box_sized;
-    let drives = |speed, turn_rate, radius: Num, height, gait| ImportedType {
-        life: None,
-        pools: None,
-        tags: None,
-        stats: StatsData::from([
-            (Stat::Engine(EngineStat::MoveSpeed), StatValue::flat(speed)),
-            (
-                Stat::Engine(EngineStat::TurnRate),
-                StatValue::flat(turn_rate),
-            ),
-        ]),
-        collision: body(circle(radius), height),
-        variations: None,
-        combat: None,
-        turret: None,
-        bounty: None,
-        income: None,
-        projectile: None,
-        navigation: UnitNavigationData::new(gait, radius * radius),
-        mover: None,
-        second_life: None,
-        flight: None,
-        sortie: None,
-        acquire: None,
-        retaliate: None,
-        leads: false,
-        vision: None,
+    let drives = |speed, turn_rate, radius: Num, height, gait| {
+        unit(ImportedUnit {
+            life: None,
+            pools: None,
+            tags: None,
+            stats: StatsData::from([
+                (Stat::Engine(EngineStat::MoveSpeed), StatValue::flat(speed)),
+                (
+                    Stat::Engine(EngineStat::TurnRate),
+                    StatValue::flat(turn_rate),
+                ),
+            ]),
+            collision: body(circle(radius), height),
+            variations: None,
+            combat: None,
+            turret: None,
+            bounty: None,
+            income: None,
+            navigation: UnitNavigationData::new(gait, radius * radius),
+            mover: None,
+            second_life: None,
+            flight: None,
+            sortie: None,
+            acquire: None,
+            retaliate: None,
+            vision: None,
+        })
     };
-    let stands = |body| ImportedType {
-        life: None,
-        pools: None,
-        tags: None,
-        stats: StatsData::default(),
-        collision: body,
-        variations: None,
-        combat: None,
-        turret: None,
-        bounty: None,
-        income: None,
-        projectile: None,
-        navigation: None,
-        mover: None,
-        second_life: None,
-        flight: None,
-        sortie: None,
-        acquire: None,
-        retaliate: None,
-        leads: false,
-        vision: None,
+    let stands = |body| {
+        unit(ImportedUnit {
+            life: None,
+            pools: None,
+            tags: None,
+            stats: StatsData::default(),
+            collision: body,
+            variations: None,
+            combat: None,
+            turret: None,
+            bounty: None,
+            income: None,
+            navigation: None,
+            mover: None,
+            second_life: None,
+            flight: None,
+            sortie: None,
+            acquire: None,
+            retaliate: None,
+            vision: None,
+        })
     };
     // A structure stands of the tag of its kind.
-    let structure = |body| ImportedType {
-        tags: Some(TypeTagsData(vec![declared("structure")])),
-        ..stands(body)
+    let structure = |body| {
+        unit(ImportedUnit {
+            tags: Some(TypeTagsData(vec![declared("structure")])),
+            ..stands(body).into_unit()
+        })
     };
     // The tank drives on its treads, 30.5 m and 90° a second; a box of half extents 15 and 10
     // bounds a circle of √(15² + 10²) = √325 = 18.02775637…, in `f32` the nearest of 19 bits past
@@ -241,10 +249,10 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     // weighs (04-capabilities/navigation.md, A unit has a weight).
     let tank = of("Tank").unwrap();
     let radius = Num::from_bits(302_455_552);
-    let vehicle = ImportedType {
+    let vehicle = unit(ImportedUnit {
         tags: Some(TypeTagsData(vec![declared("vehicle")])),
-        ..drives(half(61), int(90), radius, int(1), Gait::Drive)
-    };
+        ..drives(half(61), int(90), radius, int(1), Gait::Drive).into_unit()
+    });
     assert_eq!(tank, vehicle);
     assert_eq!(tank.move_speed(), Some(half(61)));
     // The jet only flies: no stats, and no body. The hover craft's first normal locomotor
@@ -270,7 +278,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     let climb = (100.0_f32 / (2.0 * (1.0 / 56.0 + 1.0 / 64.0))).sqrt();
     assert!((38.64..38.65).contains(&climb));
     let flight = FlightData::new(int(100), num(climb).unwrap(), int(30)).unwrap();
-    let mut hovers = drives(int(150), int(180), half(13), int(20), Gait::Step);
+    let mut hovers = drives(int(150), int(180), half(13), int(20), Gait::Step).into_unit();
     let shape = hovers.collision.unwrap().shape;
     hovers.collision = Some(CollisionData {
         shape,
@@ -281,14 +289,14 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
         declared("vehicle"),
         declared("aircraft"),
     ]));
-    assert_eq!(heli, hovers);
+    assert_eq!(heli, unit(hovers));
     // The Raptor's wings fly as the helicopter's rotors do, of the same lift and height, at 175
     // m and 120° a second, at least 60 m a second round a circle of 100 m; its sortie waits its
     // 500 ms, taxis at its taxi locomotor's 50 m a second, goes home after its 10,000 ms idle, and
     // stranded loses 10% of its life a second, the game's `f32` of 0.1, as unresistable damage.
     let raptor = ImportedType::of(shipped.objects.named("Raptor").unwrap(), &shipped).unwrap();
     let wings = WingsData::new(int(60), int(100)).unwrap();
-    let mut flies = drives(int(175), int(120), half(13), int(20), Gait::Step);
+    let mut flies = drives(int(175), int(120), half(13), int(20), Gait::Step).into_unit();
     flies.collision = Some(CollisionData {
         shape,
         layer: Some(declared("air")),
@@ -308,7 +316,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             kind: declared("unresistable"),
         }),
     });
-    assert_eq!(raptor, flies);
+    assert_eq!(raptor, unit(flies));
     // A jet of no taxi locomotor has no speed on the ground, so its sortie is none.
     let untaxied = shipped.objects.named("Untaxied").unwrap();
     assert_eq!(ImportedType::of(untaxied, &shipped), Err(TypeError::Sortie));
@@ -360,7 +368,8 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     // tank's type, of the body of each in place of its own collision, writes them as its
     // `variations`, has a body, and reaches as far as the wider
     // (04-capabilities/00-overview.md, A unit type may vary its units).
-    let wide = of("WideTank").unwrap().collision;
+    let wide = of("WideTank").unwrap().into_unit().collision;
+    let tank = tank.into_unit();
     assert_ne!(wide, tank.collision);
     let bodies = [tank.collision.clone(), wide.clone()].map(|collision| VariationData {
         collision: collision.unwrap(),
@@ -370,22 +379,20 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     // drives as the hover craft, of its turret and its scan (09-zero-hour.md, The import converts a
     // mob).
     let mob = of("Mob").unwrap();
-    let led = ImportedType {
-        leads: true,
-        ..stands(None)
-    };
+    let led = ImportedType::Leader(ImportedLeader { tags: None });
     assert_eq!(mob, led);
     assert!(mob.leads() && !mob.walks() && !mob.has_body());
     let rabble = of("Rabble").unwrap();
     assert!(!rabble.leads() && rabble.walks());
+    let rabble = rabble.into_unit();
     assert!(rabble.turret.is_some() && rabble.acquire.is_some());
     assert_eq!(rabble.collision, body(circle(half(13)), int(1)));
     let rig = of("Rig").unwrap();
-    let varied = ImportedType {
+    let varied = unit(ImportedUnit {
         collision: None,
         variations: Some(VariationsData(bodies.into())),
         ..tank
-    };
+    });
     assert_eq!(rig, varied);
     assert!(rig.has_body());
     let wide_reach = wide.unwrap().shape.circle_radius().unwrap();
@@ -535,38 +542,39 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     let ini = ObjectIni::of(&[LIVING]);
     let of =
         |name: &str| ImportedType::of(ini.named(name).unwrap(), &ZeroHourRules::default()).unwrap();
-    let lives = |life: i64, armor: Option<&str>, tags: Vec<&str>| ImportedType {
-        life: Some(Num::int(life)),
-        pools: Some(TypePoolsData(vec![declared("life")])),
-        tags: (!tags.is_empty()).then(|| TypeTagsData(tags.into_iter().map(declared).collect())),
-        stats: StatsData::from([(
-            Stat::named("life").unwrap(),
-            StatValue::flat(Num::int(life)),
-        )]),
-        collision: None,
-        variations: None,
-        combat: Some(CombatPatch {
-            armor: armor.map(|armor| DeclaredName::new(armor).unwrap()),
-            ..CombatPatch::default()
-        }),
-        turret: None,
-        bounty: None,
-        income: None,
-        projectile: None,
-        navigation: None,
-        mover: None,
-        second_life: None,
-        flight: None,
-        sortie: None,
-        acquire: None,
-        retaliate: None,
-        leads: false,
-        vision: None,
+    let lives = |life: i64, armor: Option<&str>, tags: Vec<&str>| {
+        unit(ImportedUnit {
+            life: Some(Num::int(life)),
+            pools: Some(TypePoolsData(vec![declared("life")])),
+            tags: (!tags.is_empty())
+                .then(|| TypeTagsData(tags.into_iter().map(declared).collect())),
+            stats: StatsData::from([(
+                Stat::named("life").unwrap(),
+                StatValue::flat(Num::int(life)),
+            )]),
+            collision: None,
+            variations: None,
+            combat: Some(CombatPatch {
+                armor: armor.map(|armor| DeclaredName::new(armor).unwrap()),
+                ..CombatPatch::default()
+            }),
+            turret: None,
+            bounty: None,
+            income: None,
+            navigation: None,
+            mover: None,
+            second_life: None,
+            flight: None,
+            sortie: None,
+            acquire: None,
+            retaliate: None,
+            vision: None,
+        })
     };
     // The soldier lives by its active body, 180, in the armor of its set of no condition,
     // the second it gives, by the name the mode declares, and in its set of `PLAYER_UPGRADE`'s
     // while it holds that flag's tag; a reskin keeps its base's body, as its table reads none.
-    let mut soldier = lives(180, Some("humanarmor"), vec!["infantry"]);
+    let mut soldier = lives(180, Some("humanarmor"), vec!["infantry"]).into_unit();
     soldier.combat = Some(CombatPatch {
         armor: Some(declared("humanarmor")),
         armors: Some(vec![TaggedArmorData {
@@ -575,7 +583,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         }]),
         ..CombatPatch::default()
     });
-    assert_eq!(of("Soldier"), soldier);
+    assert_eq!(of("Soldier"), unit(soldier));
     assert_eq!(of("Veteran"), of("Soldier"));
     // A structure that counts for victory and defends a base lives by its structure body, of no
     // armor, and of no geometry stands as the game's sphere of radius 1, 1 m tall, of the tags
@@ -586,7 +594,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         .raised(Num::ONE)
         .unwrap();
     // Its build cost of 2,000 is its bounty's cost, in money.
-    let center = ImportedType {
+    let center = unit(ImportedUnit {
         collision: Some(CollisionData { shape, layer: None }),
         variations: None,
         bounty: Some(BountyData {
@@ -598,13 +606,14 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             None,
             vec!["counts_for_victory", "structure", "base_defense"],
         )
-    };
+        .into_unit()
+    });
     assert_eq!(of("Center"), center);
     assert_eq!(of("Wall"), lives(10, None, vec!["wall"]));
     // The derrick's deposit pays 200 money each 1,000 ms, 30 frames, and 1,000 at a capture; a
     // deposit of no actual money pays nothing.
     assert_eq!(
-        of("Derrick").income,
+        of("Derrick").into_unit().income,
         Some(IncomeData {
             resource: declared("money"),
             pays: IncomePays::Amount(200),
@@ -612,11 +621,11 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             capture: 1000,
         })
     );
-    assert_eq!(of("Display").income, None);
+    assert_eq!(of("Display").into_unit().income, None);
     // An immortal body, and a body of no most life, give no life, no combat, and no bounty,
     // whatever their cost.
     for name in ["Ghost", "Hollow"] {
-        let typed = of(name);
+        let typed = of(name).into_unit();
         assert_eq!(
             (typed.pools, typed.combat, typed.bounty),
             (None, None, None),
@@ -629,10 +638,10 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         turn_rate: Some(Num::int(60)),
         ..TurretPatch::default()
     };
-    let turret_of = |name: &str| of(name).turret.map(|turret| turret.patch);
+    let turret_of = |name: &str| of(name).into_unit().turret.map(|turret| turret.patch);
     assert_eq!(turret_of("Gunner"), Some(turret.clone()));
     assert_eq!(
-        of("Gunner").turret.map(|turret| turret.slots),
+        of("Gunner").into_unit().turret.map(|turret| turret.slots),
         Some([false, true, false])
     );
     assert_eq!((turret_of("Idle"), turret_of("Fixed")), (None, None));
@@ -698,14 +707,10 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             targets,
         })
     };
-    assert_eq!(of("Gunner").acquire, scan(266, Some(vec![hostiles])));
-    assert_eq!(of("Idle").acquire, scan(2000, None));
-    assert_eq!(of("Fixed").acquire, None);
-}
-
-/// `name`, a name the rules package declares.
-fn declared(name: &str) -> DeclaredName {
-    DeclaredName::new(name).unwrap()
+    let scans = |name: &str| of(name).into_unit().acquire;
+    assert_eq!(scans("Gunner"), scan(266, Some(vec![hostiles])));
+    assert_eq!(scans("Idle"), scan(2000, None));
+    assert_eq!(scans("Fixed"), None);
 }
 
 #[test]
@@ -728,9 +733,8 @@ End
 "]);
     let sight = |name: &str| {
         let object = ini.named(name).unwrap();
-        let vision = ImportedType::of(object, &ZeroHourRules::default())
-            .unwrap()
-            .vision;
+        let typed = ImportedType::of(object, &ZeroHourRules::default()).unwrap();
+        let vision = typed.into_unit().vision;
         vision.map(|vision| vision.sight.range())
     };
     assert_eq!(
@@ -768,7 +772,7 @@ End
     let rules = ZeroHourRules::default();
     let of = |name: &str| {
         let object = ini.named(name).unwrap();
-        ImportedType::of(object, &rules).unwrap()
+        ImportedType::of(object, &rules).unwrap().into_unit()
     };
     let power = |value: i64| {
         let flat = StatValue::flat(Num::int(value));

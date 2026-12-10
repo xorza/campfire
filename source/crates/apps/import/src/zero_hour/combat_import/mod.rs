@@ -329,7 +329,7 @@ impl CombatImport {
                     fx: _,
                 } = fired;
                 let own = TypeName::of(object)?;
-                let imported = ImportedType::of_projectile(projectile);
+                let imported = ImportedType::Projectile(projectile);
                 let unit_type = if one {
                     names.projectile(own, object, imported)?
                 } else {
