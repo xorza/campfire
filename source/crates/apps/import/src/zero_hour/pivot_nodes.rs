@@ -21,7 +21,7 @@ impl PivotNodes {
             .iter()
             .map(|pivot| {
                 let pose = axes::y_up_pose(pivot.pose());
-                glb.document.push(Node {
+                glb.node(Node {
                     name: Some(pivot.name.clone()),
                     translation: Some(pose.translation.to_array()),
                     rotation: Some(UnitQuaternion(pose.rotation.to_array())),

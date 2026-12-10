@@ -185,3 +185,45 @@ fn a_document_against_gltf_s_schema_is_found() {
         ["accessors[0].bufferView: Index out of bounds"]
     );
 }
+
+#[test]
+fn a_pushed_node_mesh_and_skin_take_the_next_index_of_their_list() {
+    let mut glb = GlbBuilder::new();
+    let named = |name: &str| Node {
+        name: Some(name.to_owned()),
+        ..Node::default()
+    };
+    let nodes = [glb.node(named("hull")), glb.node(named("turret"))];
+    assert_eq!(nodes.map(|node| node.value()), [0, 1]);
+    let mesh = |name: &str| Mesh {
+        extensions: None,
+        extras: Extras::default(),
+        name: Some(name.to_owned()),
+        primitives: Vec::new(),
+        weights: None,
+    };
+    let meshes = [glb.mesh(mesh("hull")), glb.mesh(mesh("turret"))];
+    assert_eq!(meshes.map(|mesh| mesh.value()), [0, 1]);
+    let skin = |joint| Skin {
+        extensions: None,
+        extras: Extras::default(),
+        inverse_bind_matrices: None,
+        joints: vec![joint],
+        name: None,
+        skeleton: None,
+    };
+    let skins = [glb.skin(skin(nodes[0])), glb.skin(skin(nodes[1]))];
+    assert_eq!(skins.map(|skin| skin.value()), [0, 1]);
+    // The document holds what was pushed, in its order.
+    let document = glb.document();
+    let nodes: Vec<_> = (document.nodes.iter())
+        .map(|node| node.name.as_deref())
+        .collect();
+    assert_eq!(nodes, [Some("hull"), Some("turret")]);
+    let meshes: Vec<_> = (document.meshes.iter())
+        .map(|mesh| mesh.name.as_deref())
+        .collect();
+    assert_eq!(meshes, [Some("hull"), Some("turret")]);
+    let joints = document.skins.iter().map(|skin| skin.joints[0].value());
+    assert_eq!(joints.collect::<Vec<_>>(), [0, 1]);
+}

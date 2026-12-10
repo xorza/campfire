@@ -87,7 +87,7 @@ fn the_clients_fixture_is_the_model_the_import_writes() {
 #[test]
 fn an_hlod_becomes_nodes_on_its_pivots_with_meshes_on_glb_axes() {
     let tank = tank();
-    let document = &tank.glb.document;
+    let document = tank.glb.document();
 
     // The pivots, each `(x, y, z)` as `(x, z, −y)`: the turret at (1, 3, −2), its half turn
     // about W3D's `z` one about glTF's `y`; the flash bone at (0, 0, −1). Then a node for
@@ -257,7 +257,7 @@ fn an_hlod_becomes_nodes_on_its_pivots_with_meshes_on_glb_axes() {
 #[test]
 fn an_hlod_s_materials_are_its_shaders_and_its_parts_what_its_look_reads() {
     let tank = tank();
-    let document = &tank.glb.document;
+    let document = tank.glb.document();
     // The materials, each of the model's name and its index: the hull's diffuse (255, 128,
     // 0) as linear light; its texture `Rock.tga` is the archives' `Rock.dds`, clamped in
     // `u`; the flash adds, which glTF's material cannot say, so it has its extras, and
@@ -386,7 +386,7 @@ fn a_name_is_an_hlod_a_mesh_alone_or_a_render_object_that_draws_nothing() {
     let mut assets = ModelAssets::new(&install);
     // `File.Mesh` is a mesh alone, at the scene's root, and its materials are named by it.
     let hull = convert("TANK.HULL", &mut assets);
-    let document = &hull.glb.document;
+    let document = hull.glb.document();
     assert_eq!(document.nodes.len(), 1);
     assert_eq!(
         (
@@ -400,7 +400,7 @@ fn a_name_is_an_hlod_a_mesh_alone_or_a_render_object_that_draws_nothing() {
     // A mesh of an empty container is named alone; its file is the language directory's, as
     // the other `Rock01.w3d` is no W3D file.
     let rock = convert("rock01", &mut assets);
-    assert_eq!(rock.glb.document.nodes[0].name.as_deref(), Some("rock01"));
+    assert_eq!(rock.glb.document().nodes[0].name.as_deref(), Some("rock01"));
     // `NULL` and a box alone draw nothing; an emitter is not converted; a name of no file
     // and a name its file lacks are missing.
     let outcome = |name: &str, assets: &mut ModelAssets<'_>| match ModelImport::convert(
@@ -508,7 +508,7 @@ fn a_shader_of_no_primary_gradient_draws_its_texture_alone_unlit() {
         let mesh = mesh(primary_gradient, emissive);
         builder
             .mesh(&mesh, None, &ModelTextures::of([&mesh], &assets))
-            .map(|_| builder.glb.document)
+            .map(|_| builder.glb.document().clone())
     };
     // Each material's base color, whether it is textured, its emissive light and whether it
     // is unlit; whether each primitive has vertex colors.
@@ -644,7 +644,7 @@ fn a_triangle_of_no_texture_draws_what_its_shader_makes_of_the_null_vector() {
     builder
         .mesh(&mesh, None, &ModelTextures::of([&mesh], &assets))
         .unwrap();
-    let document = &builder.glb.document;
+    let document = builder.glb.document();
     let rows: Vec<([f32; 4], AlphaMode, [f32; 3])> = document.meshes[0]
         .primitives
         .iter()
@@ -773,7 +773,7 @@ fn each_pass_and_detail_stage_is_a_layer_over_the_one_before() {
     let textures = ModelTextures::of([&glow_mesh, &fade_mesh], &assets);
     builder.mesh(&glow_mesh, None, &textures).unwrap();
     builder.mesh(&fade_mesh, None, &textures).unwrap();
-    let document = &builder.glb.document;
+    let document = builder.glb.document();
     let [glow, fade] = [0, 1].map(|at| &document.meshes[at].primitives);
     // Each primitive holds the vertices its own triangles draw, in accessors of its own: the
     // glow's first pass and its detail stage a triangle of three for each shader, its second
@@ -832,7 +832,7 @@ fn each_pass_and_detail_stage_is_a_layer_over_the_one_before() {
     // under it: the detail stage's, white and unlit, multiplying for scale and adding for
     // add, 1 up; the second pass's, lit by its white vertex material, additive, 2 up. The
     // first pass's two say all in glTF.
-    let document = &builder.glb.document;
+    let document = builder.glb.document();
     let material = |name: &str| {
         let at = document
             .materials
@@ -910,7 +910,7 @@ fn an_opaque_mesh_past_the_vertex_cache_takes_its_order_and_a_blended_one_keeps_
     let mut indices = |mesh: &W3dMesh| {
         let textures = ModelTextures::of([mesh], &assets);
         let mesh = builder.mesh(mesh, None, &textures).unwrap();
-        let primitive = &builder.glb.document.meshes[mesh.value()].primitives[0];
+        let primitive = &builder.glb.document().meshes[mesh.value()].primitives[0];
         builder.glb.indices_of(primitive.indices.unwrap())
     };
     // Opaque, the strip runs from end to end; additive, where a later triangle adds over an

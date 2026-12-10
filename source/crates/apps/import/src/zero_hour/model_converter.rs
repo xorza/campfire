@@ -92,7 +92,7 @@ impl Converter<'_> {
     pub(super) fn convert(&mut self, name: &str) -> Result<WrittenModel, ZeroHourError> {
         let reason = match ModelImport::convert(name, &mut self.assets)? {
             Converted::Model(import) => {
-                let bounds = ModelBounds::of(&import.glb.document);
+                let bounds = ModelBounds::of(import.glb.document());
                 let converted = ConvertedModel {
                     glb: import.glb.encode(),
                     textures: import.textures,

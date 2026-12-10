@@ -104,7 +104,7 @@ impl ModelBuilder {
                 continue;
             };
             let mesh_index = self.mesh(mesh, Some(&poses), textures)?;
-            let node = self.glb.document.push(Node {
+            let node = self.glb.node(Node {
                 name: Some(sub.name.clone()),
                 mesh: Some(mesh_index),
                 skin: skin.filter(|_| mesh.bones.is_some()),
@@ -126,7 +126,7 @@ impl ModelBuilder {
         let mut names = BTreeSet::new();
         if let Some(twice) = self
             .glb
-            .document
+            .document()
             .nodes
             .iter()
             .find(|node| !names.insert(&node.name))
@@ -147,7 +147,7 @@ impl ModelBuilder {
             .map(|&pose| axes::y_up_pose(pose).inverse().matrix())
             .collect();
         let inverse_bind_matrices = Some(self.glb.matrices(&matrices));
-        self.glb.document.push(Skin {
+        self.glb.skin(Skin {
             extensions: None,
             extras: Extras::default(),
             inverse_bind_matrices,
@@ -167,7 +167,7 @@ impl ModelBuilder {
             return Err(ModelError::SkinAlone);
         }
         let mesh_index = self.mesh(mesh, None, textures)?;
-        let node = self.glb.document.push(Node {
+        let node = self.glb.node(Node {
             name: Some(mesh.name.clone()),
             mesh: Some(mesh_index),
             ..Node::default()
@@ -321,7 +321,7 @@ impl ModelBuilder {
         if primitives.is_empty() {
             return Err(ModelError::Empty(mesh.name.clone()));
         }
-        Ok(self.glb.document.push(Mesh {
+        Ok(self.glb.mesh(Mesh {
             extensions: None,
             extras: Extras::default(),
             name: Some(mesh.name.clone()),

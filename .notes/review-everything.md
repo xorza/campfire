@@ -7168,30 +7168,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 66: Checked builders
-
-Area: The importer's file formats. Removes: R2.
-
-Files: `apps/import/src/gltf/glb_builder/mod.rs`, `.../glb_builder/tests.rs`, `apps/import/src/gltf/model_bounds.rs`, `apps/import/src/zero_hour/format/map/terrain/mod.rs`, `.../map/terrain/tests.rs`, `.../map/error.rs`; consumers `apps/import/src/zero_hour/pivot_nodes.rs`, `.../model_import/model_builder.rs`, `.../model_converter.rs`, `.../model_import/tests.rs`, `.../animation_import/tests.rs`
-Needs: Batch 9 (Animation frames and keys)
-Two types hold the facts their users rely on; last, as no known input breaks them today.
-- [ ] `apps/import/src/gltf/glb_builder/mod.rs:17`, `:394-398`, `:522`. `pub(crate) document: Root` is pushed
-  into from `pivot_nodes.rs:24` and `model_import/model_builder.rs:106`, `:149`, `:169`, `:323`, while one run for
-  each buffer view is held by `debug_assert_eq!` alone. Target: the private field and `node`, `mesh`, `skin`,
-  `document`; readers `model_builder.rs:124-132`, `model_converter.rs:95` and the tests take `document()`;
-  `encode` asserts the runs with `assert_eq!`. Test: in `glb_builder/tests.rs`, `node`, `mesh` and `skin` return
-  indices 0 then 1 and `document()` holds what was pushed.
-- [ ] `apps/import/src/zero_hour/format/map/terrain/mod.rs:82-140`,
-  `apps/import/src/zero_hour/format/map/map_file/mod.rs:377-389`. **(suspected)** `Terrain::new` does not check an
-  edge class's width, that a class's `tiles` is its `width` squared, or that a cliff's corners are finite; the
-  atlas writes `width` squared corners from `first_tile`
-  (`apps/import/src/zero_hour/terrain_atlas/mod.rs:132-141`), so a class of fewer tiles would write over the next
-  class's. First step, the test: in `terrain/tests.rs`, two classes, the first of width 2 and 3 tiles, are held
-  by `Terrain::new` today. Target: `TerrainError::ClassTiles`, `EdgeClassWidth`, `CliffUvNotFinite`. Test: that
-  terrain gives `Err(TerrainError::ClassTiles(0))`; an edge class of width 29 gives `EdgeClassWidth(0)`; a cliff
-  with a corner of NaN gives `CliffUvNotFinite(0)`; `cargo zero-hour` still imports every map of the install, and
-  a rule a shipped map breaks is not added, the reader's comment naming the map.
-
 ## Batch 67: OS constants behind platform
 
 Area: The rules tests, the checks and the workspace. Removes: R4, R8.
@@ -9428,6 +9404,12 @@ Moves and renames alone, last so no other batch edits a file that moves.
   backwards channel of the animation's test is `ChannelEnds { first: 2, last: 1 }`; a stage's default texture is
   installed by `W3dMesh::read`, after the last chunk. Why: each reader beside its type; a loss's line names the part
   in words; the test's channel starts at 2 and ends at 1; a mesh's textures may follow its passes.
+- **Batch 66, the Zero Hour check** (`apps/import/src/zero_hour/format/map/terrain/mod.rs`). Built: the three rules,
+  which every map of the install holds: `cargo zero-hour` imported it whole at output version 103 and loaded its 150
+  maps. The check then failed on one pin, not blessed: the bases' bots' match ends at tick 22,675, where its pin
+  says 21,984. Why: the rules fail an import, so a shipped map that broke one would have stopped it; a bot match's
+  end moves with any change of the sim's behavior, as the fixes of batches 47 to 61 are, and its pin is the user's
+  to bless.
 
 ## Declined
 

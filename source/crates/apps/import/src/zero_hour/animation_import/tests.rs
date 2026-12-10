@@ -36,7 +36,7 @@ fn glb(bytes: &[u8]) -> GlbBuilder {
 
 /// Each channel's node and property, its sampler's input and its output's floats.
 fn tracks(glb: &GlbBuilder) -> Vec<(usize, Property, usize, Vec<f32>)> {
-    let animation = &glb.document.animations[0];
+    let animation = &glb.document().animations[0];
     animation
         .channels
         .iter()
@@ -79,7 +79,7 @@ fn a_raw_animation_keys_its_pivots_and_its_visibility_in_its_extras() {
             bit_channel(3, 1, &[false, false], true),
         ],
     ));
-    let document = &glb.document;
+    let document = glb.document();
     let names: Vec<&str> = document
         .nodes
         .iter()
@@ -256,7 +256,7 @@ fn a_time_coded_animation_keys_the_frames_of_its_channels_keys() {
         ]
     );
     // No frame hides a pivot.
-    assert!(extras(&glb.document).hidden.is_empty());
+    assert!(extras(glb.document()).hidden.is_empty());
 }
 
 #[test]
