@@ -3,7 +3,7 @@
     reason = "the `windows` crate's calls are Win32's C API, which Rust calls unsafe (02-engine-core.md, Unsafe only where an outside API asks)"
 )]
 
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
@@ -41,6 +41,7 @@ use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::{BOOL, Error, HSTRING, Owned, PWSTR};
 
 use crate::debug_split::{BuildVar, MoveBy, SplitMove};
+use crate::no_follow::NoFollowOpen;
 use crate::stop_signals::StopSignals;
 
 /// The Windows side of the platform layer: a security descriptor given as a file or directory is
@@ -277,20 +278,38 @@ impl Native {
     /// A reparse point that is no link, as a cloud file's placeholder, opens again without the
     /// flag, which would open it without its data, as cap-std opens one; a link put in its place
     /// in the moment between is followed.
-    pub(crate) fn open_no_follow(path: &Path) -> io::Result<Option<File>> {
+    pub(crate) fn open_no_follow(path: &Path) -> io::Result<NoFollowOpen> {
+        // The name's kind first, as PostgreSQL checks a key file's: Windows opens no directory
+        // as a file. The handle's own kind is checked again after the open, so a link or a
+        // directory put in its place in the moment between is still refused.
+        let named = fs::symlink_metadata(path)?;
+        if named.is_symlink() {
+            return Ok(NoFollowOpen::Link);
+        }
+        if !named.is_file() {
+            return Ok(NoFollowOpen::NotFile);
+        }
         let file = OpenOptions::new()
             .read(true)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
             .open(path)?;
         let metadata = file.metadata()?;
         if metadata.file_type().is_symlink() {
-            return Ok(None);
+            return Ok(NoFollowOpen::Link);
         }
-        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0 {
-            return Ok(Some(file));
-        }
-        drop(file);
-        File::open(path).map(Some)
+        let (file, metadata) = if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0 {
+            (file, metadata)
+        } else {
+            drop(file);
+            let file = File::open(path)?;
+            let metadata = file.metadata()?;
+            (file, metadata)
+        };
+        Ok(if metadata.is_file() {
+            NoFollowOpen::File { file, metadata }
+        } else {
+            NoFollowOpen::NotFile
+        })
     }
 
     pub(crate) fn sync_dir(directory: &Path) -> io::Result<()> {
@@ -569,6 +588,15 @@ pub(crate) mod internals {
             reason = "the one form of every OS's make, which Unix's `mkfifo` can fail"
         )]
         pub(crate) const fn make_pipe(_: &Path) -> io::Result<bool> {
+            Ok(false)
+        }
+
+        /// A test makes no socket's file on Windows, whose open of one it does not read.
+        #[expect(
+            clippy::unnecessary_wraps,
+            reason = "the one form of every OS's make, which Unix's bind can fail"
+        )]
+        pub(crate) const fn make_socket(_: &Path) -> io::Result<bool> {
             Ok(false)
         }
 

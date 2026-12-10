@@ -15,7 +15,7 @@ use libc::{SIGHUP, SIGINT, SIGTERM, c_int};
 use signal_hook::flag;
 use socket2::Socket;
 
-use crate::debug_split::{BuildVar, MoveBy, SplitMove};
+use crate::no_follow::NoFollowOpen;
 use crate::stop_signals::StopSignals;
 
 /// The Unix side of the platform layer: a mode given as a file or directory is made keeps it its
@@ -27,6 +27,11 @@ use crate::stop_signals::StopSignals;
 #[derive(Debug)]
 pub(crate) struct Native;
 
+// The one place a Unix system is chosen: each keeps a release binary's debug info its own way.
+#[cfg_attr(target_os = "macos", path = "macos/mod.rs")]
+#[cfg_attr(not(target_os = "macos"), path = "linux/mod.rs")]
+mod system;
+
 /// The bits of a mode that let a file's group or others in.
 const SHARED: u32 = 0o077;
 
@@ -37,79 +42,6 @@ const STOP: [c_int; 3] = [SIGINT, SIGTERM, SIGHUP];
 const ROOT: u32 = 0;
 
 impl Native {
-    /// Linux and the other Unix systems keep the debug info in the binary, which `objcopy` then
-    /// moves out: Cargo's packed split keeps skeleton DWARF in the binary, so a strip of it
-    /// orphans the `.dwp`.
-    #[cfg(not(target_os = "macos"))]
-    pub(crate) const DEBUG_BUILD_VARS: &[BuildVar] = &[];
-    /// Cargo packs each binary's debug info into a `.dSYM` beside it.
-    #[cfg(target_os = "macos")]
-    pub(crate) const DEBUG_BUILD_VARS: &[BuildVar] = &[BuildVar {
-        name: "CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO",
-        value: "packed",
-    }];
-
-    /// `objcopy --only-keep-debug` into `<name>.debug`, then `--strip-debug` with a GNU debug
-    /// link to that file, as GDB and the distributions' debuginfo packages read it.
-    #[cfg(not(target_os = "macos"))]
-    pub(crate) fn debug_moves(name: &str, built: &Path, out: &Path) -> Vec<SplitMove> {
-        let debug = out.join(format!("{name}.debug"));
-        let mut link = std::ffi::OsString::from("--add-gnu-debuglink=");
-        link.push(&debug);
-        vec![
-            SplitMove {
-                makes: "debug",
-                by: MoveBy::Tool {
-                    program: "objcopy",
-                    args: vec!["--only-keep-debug".into(), built.into(), debug.into()],
-                },
-            },
-            SplitMove {
-                makes: "strip",
-                by: MoveBy::Tool {
-                    program: "objcopy",
-                    args: vec![
-                        "--strip-debug".into(),
-                        link,
-                        built.into(),
-                        out.join(name).into(),
-                    ],
-                },
-            },
-        ]
-    }
-
-    /// `strip -S` of the binary into `out`, and its `.dSYM` copied beside it by `ditto`, which
-    /// copies a bundle whole.
-    #[cfg(target_os = "macos")]
-    pub(crate) fn debug_moves(name: &str, built: &Path, out: &Path) -> Vec<SplitMove> {
-        let bundle = format!("{name}.dSYM");
-        vec![
-            SplitMove {
-                makes: "strip",
-                by: MoveBy::Tool {
-                    program: "strip",
-                    args: vec![
-                        "-S".into(),
-                        "-o".into(),
-                        out.join(name).into(),
-                        built.into(),
-                    ],
-                },
-            },
-            SplitMove {
-                makes: "debug",
-                by: MoveBy::Tool {
-                    program: "ditto",
-                    args: vec![
-                        built.with_file_name(&bundle).into(),
-                        out.join(&bundle).into(),
-                    ],
-                },
-            },
-        ]
-    }
-
     pub(crate) fn share_port(socket: &Socket) -> io::Result<()> {
         socket.set_reuse_address(true)?;
         socket.set_reuse_port(true)
@@ -179,16 +111,29 @@ impl Native {
         file.read_exact_at(buf, offset)
     }
 
-    pub(crate) fn open_no_follow(path: &Path) -> io::Result<Option<File>> {
-        match OpenOptions::new()
+    /// Two calls: the open, which refuses a link with `ELOOP` and a socket or a device of no
+    /// driver with `ENXIO`, and the handle's own metadata, which tells a directory and a pipe.
+    pub(crate) fn open_no_follow(path: &Path) -> io::Result<NoFollowOpen> {
+        let opened = OpenOptions::new()
             .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)
-        {
-            Ok(file) => Ok(Some(file)),
-            Err(error) if error.raw_os_error() == Some(libc::ELOOP) => Ok(None),
-            Err(error) => Err(error),
-        }
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
+            .open(path);
+        let file = match opened {
+            Ok(file) => file,
+            Err(error) if error.raw_os_error() == Some(libc::ELOOP) => {
+                return Ok(NoFollowOpen::Link);
+            }
+            Err(error) if error.raw_os_error() == Some(libc::ENXIO) => {
+                return Ok(NoFollowOpen::NotFile);
+            }
+            Err(error) => return Err(error),
+        };
+        let metadata = file.metadata()?;
+        Ok(if metadata.is_file() {
+            NoFollowOpen::File { file, metadata }
+        } else {
+            NoFollowOpen::NotFile
+        })
     }
 
     pub(crate) fn sync_dir(directory: &Path) -> io::Result<()> {
@@ -229,6 +174,7 @@ pub(crate) mod internals {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::net::UnixListener;
     use std::os::unix::process::CommandExt;
     use std::path::Path;
     use std::process::Command;
@@ -285,6 +231,16 @@ pub(crate) mod internals {
             Ok(true)
         }
 
+        /// The socket's file stays as its listener closes. A path past the bytes a socket's
+        /// address holds, 104 on macOS, makes none.
+        pub(crate) fn make_socket(path: &Path) -> io::Result<bool> {
+            match UnixListener::bind(path) {
+                Ok(_) => Ok(true),
+                Err(error) if error.kind() == io::ErrorKind::InvalidInput => Ok(false),
+                Err(error) => Err(error),
+            }
+        }
+
         pub(crate) fn exposure_at(path: &Path) -> io::Result<Option<String>> {
             Ok(Self::exposure_of(&fs::metadata(path)?))
         }
@@ -293,59 +249,9 @@ pub(crate) mod internals {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use libc::SIGUSR2;
 
-    use crate::debug_split::{MoveBy, SplitMove};
     use crate::os::Native;
-
-    #[test]
-    fn a_release_binary_gives_its_debug_info_to_the_file_its_os_reads() {
-        let moves = Native::debug_moves("app", Path::new("t/release/app"), Path::new("p"));
-        let tool = |makes, program, args: &[&str]| SplitMove {
-            makes,
-            by: MoveBy::Tool {
-                program,
-                args: args.iter().map(Into::into).collect(),
-            },
-        };
-        #[cfg(not(target_os = "macos"))]
-        {
-            assert!(Native::DEBUG_BUILD_VARS.is_empty());
-            assert_eq!(
-                moves,
-                [
-                    tool(
-                        "debug",
-                        "objcopy",
-                        &["--only-keep-debug", "t/release/app", "p/app.debug"]
-                    ),
-                    tool(
-                        "strip",
-                        "objcopy",
-                        &[
-                            "--strip-debug",
-                            "--add-gnu-debuglink=p/app.debug",
-                            "t/release/app",
-                            "p/app"
-                        ]
-                    ),
-                ]
-            );
-        }
-        #[cfg(target_os = "macos")]
-        {
-            assert_eq!(Native::DEBUG_BUILD_VARS.len(), 1);
-            assert_eq!(
-                moves,
-                [
-                    tool("strip", "strip", &["-S", "-o", "p/app", "t/release/app"]),
-                    tool("debug", "ditto", &["t/release/app.dSYM", "p/app.dSYM"]),
-                ]
-            );
-        }
-    }
 
     #[test]
     fn an_ignored_signal_is_read_as_ignored() {

@@ -1,3 +1,4 @@
+use std::iter;
 use std::path::{Path, PathBuf};
 
 use campfire_package_format::{
@@ -61,9 +62,16 @@ impl PackageDir {
 
     /// Where the file at `path` of the package is, its names joined as the OS joins them.
     fn file_path(&self, path: &PackagePath) -> PathBuf {
-        path.as_str()
-            .split('/')
-            .fold(self.root.clone(), |at, name| at.join(name))
+        Self::path_of(&self.root, path.as_str())
+    }
+
+    /// The path of `names`, joined by `/`, under `root`, each name joined as the OS joins it:
+    /// the one join of a package's or a dependency's path onto a directory, in one buffer of
+    /// the path's length.
+    pub(crate) fn path_of(root: &Path, names: &str) -> PathBuf {
+        let mut path = PathBuf::with_capacity(root.as_os_str().len() + 1 + names.len());
+        path.extend(iter::once(root).chain(names.split('/').map(Path::new)));
+        path
     }
 
     /// Takes every file under `dir` into `walk`, in the order of their names, but the index at
@@ -136,9 +144,7 @@ impl PackageSource for PackageDir {
 impl PackagePlace for PackageDir {
     /// The directory at `relative` from this one, which the OS resolves.
     fn join(&self, relative: &DependencyPath) -> Self {
-        let root = relative
-            .names()
-            .fold(self.root.clone(), |root, name| root.join(name));
+        let root = Self::path_of(&self.root, relative.as_str());
         Self { root }
     }
 

@@ -7,6 +7,7 @@ use campfire_store::{DurableDir, DurableFile, OutputFile};
 use campfire_values::PackagePath;
 
 use crate::error::WriteError;
+use crate::package_dir::PackageDir;
 
 /// A new package as its builder writes it, an importer or a packer: each file into a new
 /// directory, written once with no sync, as the directories on its way are made with none, and
@@ -46,10 +47,7 @@ impl PackageWriter {
         }
         let hashed = HashedFile::of(bytes);
         if !self.written.contains(&hashed.sha256()) {
-            let at = path
-                .as_str()
-                .split('/')
-                .fold(self.root.clone(), |at, name| at.join(name));
+            let at = PackageDir::path_of(&self.root, path.as_str());
             if let Some(dir) = at.parent()
                 && !self.dirs.contains(dir)
             {

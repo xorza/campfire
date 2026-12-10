@@ -1,7 +1,6 @@
 use campfire_store::internals::TestDir;
 
 use super::*;
-use crate::package_dir::PackageDir;
 
 fn path(text: &str) -> PackagePath {
     PackagePath::parse(text).unwrap()

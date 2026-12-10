@@ -1,5 +1,5 @@
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -127,7 +127,7 @@ impl Routes {
 
     /// The socket that hears routers' announcements: on SSDP's port, joined to its group, beside
     /// the host's other listeners.
-    pub(crate) fn router_announcements(self) -> io::Result<SharedPort> {
+    pub(crate) fn router_announcements(self) -> io::Result<UdpSocket> {
         match self {
             Self::System => {
                 let SocketAddr::V4(ssdp) = SSDP else {
@@ -141,7 +141,7 @@ impl Routes {
     }
 
     /// The socket that hears the gateway's announcements, beside the host's other listeners.
-    pub(crate) fn gateway_announcements(self) -> io::Result<SharedPort> {
+    pub(crate) fn gateway_announcements(self) -> io::Result<UdpSocket> {
         match self {
             Self::System => Self::group(GATEWAY_ANNOUNCEMENTS),
             #[cfg(test)]
@@ -152,10 +152,9 @@ impl Routes {
     }
 
     /// A socket on `group`'s port that is joined to it.
-    fn group(group: SocketAddrV4) -> io::Result<SharedPort> {
+    fn group(group: SocketAddrV4) -> io::Result<UdpSocket> {
         let port = SharedPort::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, group.port()))?;
-        port.socket()
-            .join_multicast_v4(group.ip(), &Ipv4Addr::UNSPECIFIED)?;
+        port.join_multicast_v4(group.ip(), &Ipv4Addr::UNSPECIFIED)?;
         Ok(port)
     }
 }

@@ -18,9 +18,9 @@ impl DependencyPath {
             .then(|| Self(text.to_owned()))
     }
 
-    /// Its names, in order.
-    pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.0.split('/')
+    /// Its names, joined by `/`.
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 

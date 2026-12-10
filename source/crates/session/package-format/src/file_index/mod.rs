@@ -186,13 +186,20 @@ impl FileIndex {
     /// the second refused.
     fn check_paths<'a>(paths: impl Iterator<Item = &'a PackagePath>) -> Result<(), ContentError> {
         let mut spellings: BTreeMap<String, Spelled<'_>> = BTreeMap::new();
+        let mut before = "";
         for path in paths {
             let text = path.as_str();
             let root = text.split('/').next().expect("a path has a first name");
             if root.eq_ignore_ascii_case(Self::PATH) {
                 return Err(ContentError::IndexListsItself);
             }
+            // A directory on the way that the path before lies under too was checked with it,
+            // so each directory of the index is spelled once, not once for each file under it.
+            let shared = text.bytes().zip(before.bytes());
+            let shared = shared.take_while(|(here, there)| here == there).count();
+            before = text;
             let ends = text.match_indices('/').map(|(at, _)| (at, true));
+            let ends = ends.filter(|&(end, _)| end >= shared);
             for (end, dir) in ends.chain([(text.len(), false)]) {
                 let spelled = Spelled {
                     text: &text[..end],

@@ -4,13 +4,12 @@
 )]
 
 use std::io::{self, ErrorKind};
-use std::net::SocketAddr;
+use std::net::{SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use campfire_common::ErrorReport;
-use campfire_platform::SharedPort;
 use polling::{Event, Events, PollMode};
 use tracing::{error, info, warn};
 
@@ -32,8 +31,8 @@ const BATCH: usize = 16;
 #[derive(Debug)]
 pub(crate) struct TurnWait {
     stop: Arc<ThreadStop>,
-    routers: Option<SharedPort>,
-    gateway: Option<SharedPort>,
+    routers: Option<UdpSocket>,
+    gateway: Option<UdpSocket>,
     events: Events,
     datagram: Box<[u8; DATAGRAM]>,
 }
@@ -67,17 +66,17 @@ impl TurnWait {
 
     /// `port`, non-blocking, which wakes the stop's poller under `key` for as long as a datagram
     /// waits on it, so a wait after a batch reads the next.
-    fn watch(stop: &ThreadStop, port: SharedPort, key: usize) -> io::Result<SharedPort> {
+    fn watch(stop: &ThreadStop, port: UdpSocket, key: usize) -> io::Result<UdpSocket> {
         assert!(
             stop.poller.supports_level(),
             "each OS the engine runs on polls by level"
         );
-        port.socket().set_nonblocking(true)?;
+        port.set_nonblocking(true)?;
         // SAFETY: `TurnWait::drop` deletes the socket from this poller before it drops
         // (11-net-stack/api.md, No `unsafe` but what an outside API requires).
         unsafe {
             stop.poller
-                .add_with_mode(port.socket(), Event::readable(key), PollMode::Level)?;
+                .add_with_mode(&port, Event::readable(key), PollMode::Level)?;
         }
         Ok(port)
     }
@@ -128,14 +127,14 @@ impl TurnWait {
 
     /// Gives `hear` up to `BATCH` datagrams that wait on `port`: the soonest turn it starts.
     fn read(
-        port: Option<&SharedPort>,
+        port: Option<&UdpSocket>,
         datagram: &mut [u8],
         mut hear: impl FnMut(&[u8], SocketAddr) -> Option<Duration>,
     ) -> Option<Duration> {
         let port = port?;
         let mut soonest: Option<Duration> = None;
         for _ in 0..BATCH {
-            match port.socket().recv_from(datagram) {
+            match port.recv_from(datagram) {
                 Ok((read, from)) => {
                     if let Some(wait) = hear(&datagram[..read], from) {
                         soonest = Some(soonest.map_or(wait, |soonest| soonest.min(wait)));
@@ -155,7 +154,7 @@ impl TurnWait {
 impl Drop for TurnWait {
     fn drop(&mut self) {
         for port in self.routers.iter().chain(&self.gateway) {
-            self.stop.poller.delete(port.socket()).ok();
+            self.stop.poller.delete(port).ok();
         }
     }
 }

@@ -1,4 +1,3 @@
-use std::net::UdpSocket;
 use std::sync::atomic::AtomicUsize;
 
 use super::*;

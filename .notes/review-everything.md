@@ -6397,13 +6397,8 @@ governs, as the batch's own item says.
   `LatestWriter` already holds them. Refused: a lock a datum, whose order `check_hung` has to keep.
 - **A deadline's time is a parameter.** `check_hung(now)` and `note_sync(took)` take the time, so a test states an
   exact instant. Refused: a clock of `fn() -> Instant` in `AppendBounds`, a second source of time; tests that sleep.
-- **The no-follow open answers the kind.** `NoFollowOpen` carries file, link or not a file, so each OS makes only the
-  calls it needs with one result. Refused: the `lstat` before every open on Unix, where `O_NONBLOCK` already keeps a
-  pipe from waiting.
 - **A user's descriptor is built once a process.** A `OnceLock` static in `windows.rs`: the process token does not
   change. Refused: a descriptor passed down from each caller of `UserOnly`, which widens every signature of `store`.
-- **The specification states the path grammar.** `05-protocol-spec.md`, *A package is its index* takes the rules of
-  `PackagePath::parse`, since third parties write indexes from it.
 - **A full log buffer drops lines and counts them.** `put` never waits, a full buffer
   counts the line, and the worker logs `LinesLost` when room returns; cost: lines are lost while a disk stalls, and
   the file shows a gap line. As `tracing-appender`'s `NonBlocking`, lossy by default with a counter
@@ -7128,40 +7123,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 77: Disk paths and platform files
-
-Area: Files, packages and the base crates. Removes: R5, R4, R9, R8.
-
-Files: `session/package-disk/src/{package_dir/mod.rs,package_writer/mod.rs,tree_dir.rs}`,
-`session/package-format/src/{file_index/mod.rs,content_hash.rs}`, `base/common/src/content_hasher.rs`,
-`base/store/src/input_file/mod.rs`, `base/platform/src/{unix.rs,linux.rs,macos.rs,windows.rs,no_follow.rs,
-shared_port/mod.rs}`, `docs/design/05-protocol-spec.md`
-Needs: Batch 20 (The mode is built whole)
-Each read and each written file costs the calls it needs and no more; it follows the batch that edits `package_dir`.
-- [ ] `session/package-disk/src/package_dir/mod.rs:63-67`, `146-151`, `package_writer/mod.rs:49-52`,
-  `tree_dir.rs:83-87`, `129-133`. One fold of a path's names onto a root is written five times, a `PathBuf` a name.
-  Target: `PackageDir::path_of`, one buffer reserved for the path's length. Test: `path_of("root", "a/b/c.toml")` is
-  `root/a/b/c.toml` by `Path::join` of each name.
-- [ ] `session/package-format/src/file_index/mod.rs:198`. `check_paths` lowercases every prefix of every path, an
-  estimated N·(d + 1) `String`s for N files at depth d. Target: a prefix equal to the previous path's prefix of the
-  same length is skipped. Test: the existing case tests; an index of `a/b/x` and `a/b/y` still refuses `A/b/z`.
-- [ ] `base/store/src/input_file/mod.rs:139-162`. Each read of a file makes `lstat`, `open`, `fstat`, one call more
-  than the no-follow open needs on Unix. Target: `NoFollowOpen`. Test: per OS, a link gives `ReadError::Link`, a
-  directory and a pipe `ReadError::NotFile`, a file its metadata.
-- [ ] `base/platform/src/unix.rs:43-111`. The macOS debug split sits under `cfg(target_os)` inside the Unix file.
-  Target: `linux.rs`, `macos.rs`. Test: none new.
-- [ ] `base/platform/src/windows.rs:122-141`. Each created file opens the process token and parses an SDDL string,
-  five Win32 calls, counted in the code, for each file an import writes. Target: `UserOnlyDescriptors`. Test: two
-  files created in a row carry the same owner-only descriptor.
-- [ ] `base/platform/src/shared_port/mod.rs`. `SharedPort` wraps its socket behind `socket()` while `DualStack::bind`
-  returns the socket. Target: `SharedPort::bind` returning `UdpSocket`. Test: the existing bind tests.
-- [ ] `docs/design/05-protocol-spec.md:25`. The specification's path grammar is narrower than `PackagePath::parse`,
-  so a writer built from it makes indexes this reader refuses. Target: the bullet states the code's grammar:
-  printable ASCII, none of `\ : * ? " < > |`, no name ending in a dot or a space, no Windows device name. Test: none.
-- [ ] `session/package-format/src/content_hash.rs:24-31`. The streaming SHA-256 lives apart from `common`, which
-  states it holds the hashers. Target: `common::ContentHasher`. Test: its digest of three pieces equals
-  `ContentHash::of` of their concatenation.
 
 ## Batch 78: Checked ways in
 
@@ -9179,6 +9140,12 @@ Moves and renames alone, last so no other batch edits a file that moves.
   file of the entry's would spell in full at nine gated sites; `CopyQuery` stays there too, as the copy queries
   and the delta both name it; a pass of an apply is `ApplyPass` and a snapshot's section `SnapshotSection`, as
   the stats and the declarations declare `Pass` and `Section`. The polygon's side is `PointSide`.
+- **Batch 77, the no-follow open and the systems' files** (`base/platform/src/no_follow.rs`,
+  `base/platform/src/linux/`, `base/platform/src/macos/`). Built: `NoFollowOpen`, and a file a Unix system
+  for its debug split. Why the shape differs: a variant's fields are named, `File { file, metadata }`; Unix adds
+  `O_NOCTTY` and reads a socket's `ENXIO` as no file, which the `lstat` told before; each system's file is a
+  directory with its own test beside it, as its test passed the bound of an inline one; the platform's root
+  expects the banned file calls on every OS, as Windows now makes the name's check the store made.
 
 ## Declined
 
@@ -9196,6 +9163,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 76, `make_strict`** (`base/schedule/src/schedule_ext/mod.rs`). Declined: it is no helper of `strict`
   alone: the server's plugins and the stepper give the app's own schedules the strict settings through it, four
   calls besides the test's.
+- **Batch 77, `UserOnlyDescriptors`** (`base/platform/src/windows.rs`). Declined: the change is unsafe Win32 code
+  of a file's security descriptor, which no build or test here covers, as the Windows target is not installed and
+  installing is not granted, and its cost, five calls a created file, is counted and not measured. Proposal:
+  `rustup target add x86_64-pc-windows-gnu`, then the descriptors built once, as *A user's descriptor is built
+  once a process* gives them.
 
 ## Decisions
 

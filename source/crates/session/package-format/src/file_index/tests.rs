@@ -211,6 +211,20 @@ fn an_index_refuses_every_other_spelling_of_its_rows() {
         Err(ContentError::CaseClash { path, other })
             if path.as_str() == "data/a" && other.as_str() == "Data"
     ));
+    // Two files of one directory spell it once, and a third's other spelling of it is still
+    // refused, at the name that differs: the directory `a/B` of the first in path order is kept.
+    let nested = indexed(&[
+        &row(0, 0, "a/B/z"),
+        &row(0, 0, "a/b/x"),
+        &row(0, 0, "a/b/y"),
+    ]);
+    assert!(matches!(
+        FileIndex::decode(&nested),
+        Err(ContentError::CaseClash { path, other })
+            if path.as_str() == "a/b/x" && other.as_str() == "a/B"
+    ));
+    let alike = indexed(&[&row(0, 0, "a/b/x"), &row(0, 0, "a/b/y")]);
+    assert!(FileIndex::decode(&alike).is_ok());
     // The index's own path in another case, and a path under it, which a file system that
     // ignores case holds where the index goes.
     for path in [

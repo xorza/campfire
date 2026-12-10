@@ -65,8 +65,15 @@ fn a_read_gives_a_files_bytes_within_its_bound_and_says_why_it_refuses() {
     if test_dir.pipe("pipe") {
         let pipe = test_dir.path("pipe");
         assert!(matches!(refused(&pipe, 64), ReadError::NotFile));
-        let opened = NoFollow::open(&pipe).unwrap().unwrap();
-        assert!(!opened.metadata().unwrap().is_file());
+        assert!(matches!(
+            NoFollow::open(&pipe).unwrap(),
+            NoFollowOpen::NotFile
+        ));
+    }
+    // A socket, which the OS opens as no file, is none.
+    if test_dir.socket("socket") {
+        let socket = test_dir.path("socket");
+        assert!(matches!(refused(&socket, 64), ReadError::NotFile));
     }
     // A link to the file is refused, by each read, and leads to the file by its target's path;
     // one to no file leads nowhere.

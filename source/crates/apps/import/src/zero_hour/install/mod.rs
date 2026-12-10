@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::path::{Path, PathBuf};
 
-use campfire_package_format::{ContentHash, ContentHashMeaning, ContentHasher};
+use campfire_common::ContentHasher;
+use campfire_package_format::{ContentHash, ContentHashMeaning};
 use campfire_store::{
     DirEntries, DirEntry, EntryKind, InputFile, InputRanges, PathError, ReadError,
 };

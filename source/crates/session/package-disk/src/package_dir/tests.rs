@@ -562,3 +562,18 @@ fn every_workspace_package_holds_the_index_of_its_files() {
         );
     }
 }
+
+#[test]
+fn a_path_s_names_join_a_root_as_the_os_joins_each() {
+    let root = Path::new("root");
+    assert_eq!(
+        PackageDir::path_of(root, "a/b/c.toml"),
+        root.join("a").join("b").join("c.toml")
+    );
+    // One name, and a dependency's `..`, which stays a name of the path.
+    assert_eq!(PackageDir::path_of(root, "a"), root.join("a"));
+    assert_eq!(
+        PackageDir::path_of(root, "../rules"),
+        root.join("..").join("rules")
+    );
+}

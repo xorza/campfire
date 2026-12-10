@@ -3482,7 +3482,6 @@ dependencies = [
  "campfire-values",
  "derive_more",
  "serde",
- "sha2",
  "thiserror 2.0.21",
 ]
 

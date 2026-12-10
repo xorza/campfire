@@ -9,6 +9,7 @@ use campfire_package_format::{
 use campfire_values::PackagePath;
 
 use crate::error::IndexError;
+use crate::package_dir::PackageDir;
 use crate::read_bound::ReadBound;
 
 /// A package at `root` of a tree of files in memory, keyed by their paths from the tree's root,
@@ -81,9 +82,7 @@ impl TreeDir {
 
     /// The tree's key of the file at `path`.
     fn file(&self, path: &PackagePath) -> PathBuf {
-        path.as_str()
-            .split('/')
-            .fold(self.root.clone(), |at, name| at.join(name))
+        PackageDir::path_of(&self.root, path.as_str())
     }
 
     /// The bytes of the file at `path`, as many as `bound` takes; a file not there is missing.
@@ -126,9 +125,7 @@ impl PackagePlace for TreeDir {
     /// The directory at `relative` from this one, each `..` taking the name before it away, as
     /// the tree keys its files.
     fn join(&self, relative: &DependencyPath) -> Self {
-        let root = relative
-            .names()
-            .fold(self.root.clone(), |root, name| root.join(name));
+        let root = PackageDir::path_of(&self.root, relative.as_str());
         Self::new(Arc::clone(&self.tree), root)
     }
 
