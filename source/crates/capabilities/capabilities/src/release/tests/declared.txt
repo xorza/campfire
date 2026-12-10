@@ -62,9 +62,9 @@ part MatchEntity ModeState<AudienceAll>
 part Player PlayerState<AudienceNone>
 part Player PlayerState<AudienceOwner>
 part Player PlayerState<AudienceTeam>
+part Player PlayerState<AudienceAll>
 part UnitEntity IncomeClock
 part Player BountyShare
-part Player PlayerState<AudienceAll>
 book core UnitTypeBook
 book core UnitStateBook
 book core TypeOriginBook

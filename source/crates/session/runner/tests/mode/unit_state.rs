@@ -82,7 +82,7 @@ fn on_input(ctx, player, name, value) {
         &[(1, input("probe", "write")), (1, input("probe", "read"))],
     );
     assert_eq!(Mode::failures(&mut game), []);
-    let [_, seen, count, inputs] = Mode::tracked_state(&game);
+    let [_, seen, count, inputs] = tracked_state(&game);
     assert_eq!([seen, count, inputs], [2, 6, 6].map(StateValue::Int));
     assert_eq!(grunt(&game), at(6));
     // A call that fails writes nothing; a field the type does not declare, and a value of

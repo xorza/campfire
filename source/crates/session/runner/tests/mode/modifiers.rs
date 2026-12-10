@@ -62,7 +62,7 @@ fn take_input(ctx, player, name, value) {
 }
 "#;
     let mut game = picking_match(blesser, ScriptLimits::ROOMY);
-    let hero = Mode::pick(&mut game, 0, "hero-x");
+    let hero = Mode::pick(&mut game, 0, "hero", "hero-x");
     let held = |game: &Match| {
         let modifiers = game.get::<Modifiers>(hero).unwrap();
         let clocks = game.get::<ModifierClocks>(hero).unwrap();

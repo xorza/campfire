@@ -12,6 +12,7 @@ use campfire_combat::{
 use campfire_common::{PlayerSlot, Ticks};
 use campfire_geometry::{Grid, Metric};
 use campfire_math::{Num, Vec3};
+use campfire_mode::internals::SpawnedUnit;
 use campfire_mode::{
     InputValue, MatchResult, ModeError, ModeInput, Offer, UnansweredPlayerSlotEvents, *,
 };
@@ -360,6 +361,21 @@ const fn input<'a>(name: &'a str, value: &'a str) -> ModeInput<'a> {
     ModeInput {
         name,
         value: InputValue::String(value),
+    }
+}
+
+/// The state fields `phase`, `seen`, `count` and `inputs` of the hooks mode.
+fn tracked_state(game: &Match) -> [StateValue; 4] {
+    ["phase", "seen", "count", "inputs"].map(|name| Mode::field(game, name))
+}
+
+/// The unit `id` of `team` at `position`, which walks from `walks_from` of a path.
+const fn spawned(id: u64, position: Vec3, team: usize, walks_from: Option<PathEnd>) -> SpawnedUnit {
+    SpawnedUnit {
+        id,
+        position,
+        team,
+        walks_from,
     }
 }
 

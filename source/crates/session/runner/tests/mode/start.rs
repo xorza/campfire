@@ -13,13 +13,13 @@ fn the_start_spawns_the_map_then_runs_on_match_start_and_timers_never_fire_early
     // grunt, 1, at its marker; team a's spawn group of two, 2 and 3, at the path's start; team
     // b's spawn group of one, 4, at its end. Teams a and b are 0 and 1, neutral 2.
     assert_eq!(
-        Mode::placed_units(&game),
+        Mode::spawned_units(&game),
         [
-            (0, Vec3::from((-8, 0, 0)), 0, None),
-            (1, Vec3::from((0, 0, 0)), 2, None),
-            (2, Vec3::from((-10, 0, 0)), 0, Some(PathEnd::Start)),
-            (3, Vec3::from((-10, 0, 0)), 0, Some(PathEnd::Start)),
-            (4, Vec3::from((10, 0, 0)), 1, Some(PathEnd::End)),
+            spawned(0, Vec3::from((-8, 0, 0)), 0, None),
+            spawned(1, Vec3::from((0, 0, 0)), 2, None),
+            spawned(2, Vec3::from((-10, 0, 0)), 0, Some(PathEnd::Start)),
+            spawned(3, Vec3::from((-10, 0, 0)), 0, Some(PathEnd::Start)),
+            spawned(4, Vec3::from((10, 0, 0)), 1, Some(PathEnd::End)),
         ]
     );
     let tower = Mode::entity_by_id(&game, 0);
@@ -91,14 +91,14 @@ fn the_start_spawns_the_map_then_runs_on_match_start_and_timers_never_fire_early
     let tag = |name| game.resource::<MatchNames>().tags().named(name).unwrap();
     let layer_tags = [0, 1].map(|id| [tag("ground"), tag("air")].map(|tag| tags(id).contains(tag)));
     assert_eq!(layer_tags, [[false, true], [true, false]]);
-    assert_eq!(Mode::tracked_state(&game), state("start", 0, 0, 0));
+    assert_eq!(tracked_state(&game), state("start", 0, 0, 0));
 
     // Set at the start, time 0: "every" is due at 1, the end of tick 0, and every tick after;
     // "once", 250 ms, 2.5 ticks rounded up to 3, at the end of tick 2, with its data.
     let mut seen = Vec::new();
     for _ in 0..4 {
         Mode::tick_inputs(&mut game, &[]);
-        seen.push(Mode::tracked_state(&game));
+        seen.push(tracked_state(&game));
     }
     assert_eq!(
         seen,
@@ -171,19 +171,20 @@ fn on_input(ctx, player, name, value) {
     let mut game = started(&set, ScriptLimits::ROOMY).unwrap();
     assert_eq!(game.resource::<MapBook>().metric(), Metric::Spatial);
     let up = |x| Vec3::new(Num::int(x), Num::int(3), Num::ZERO);
-    let walkers = |game: &Match| <[_; 3]>::try_from(&Mode::placed_units(game)[1..]).unwrap();
+    let walkers = |game: &Match| <[_; 3]>::try_from(&Mode::spawned_units(game)[1..]).unwrap();
     assert_eq!(
         walkers(&game),
         [
-            (1, up(-10), 0, Some(PathEnd::Start)),
-            (2, up(10), 1, Some(PathEnd::End)),
-            (3, up(-10), 2, Some(PathEnd::Start)),
+            spawned(1, up(-10), 0, Some(PathEnd::Start)),
+            spawned(2, up(10), 1, Some(PathEnd::End)),
+            spawned(3, up(-10), 2, Some(PathEnd::Start)),
         ]
     );
     // Each walks to the last waypoint from its end: a and the neutral team to (10, 3, 0), b to
     // (−10, 3, 0).
     let paths = &game.resource::<NavigationBook>().paths;
-    let last = walkers(&game).map(|unit| paths.waypoint(PathId::new(0), 2, unit.3.unwrap()));
+    let last =
+        walkers(&game).map(|unit| paths.waypoint(PathId::new(0), 2, unit.walks_from.unwrap()));
     assert_eq!(last, [Some(up(10)), Some(up(-10)), Some(up(10))]);
     // A text that names no end fails the call of `named`, and a string in place of a member
     // fails the call of `spawn_group`, as no form of it takes one.

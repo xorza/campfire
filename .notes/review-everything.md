@@ -7079,29 +7079,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 101: The mode's test seams take their names
-
-Area: The mode and the capabilities facade. Removes: R2, R3, R4.
-
-Files: `capabilities/mode/src/lib.rs`, `player_state.rs`, `mode_state.rs`, `session/runner/tests/mode/start.rs`,
-`unit_state.rs`, `inputs.rs`, `progression.rs`, `match_end.rs`, `roles.rs`
-Needs: nothing
-Takes one test package's names out of a capability crate; small, and apart from the rules batch so each reviews alone.
-- [ ] `capabilities/mode/src/lib.rs:578-580,649-650,723-767`. `Mode::pick` holds the choice `"hero"`,
-  `tracked_state` the fields `phase`, `seen`, `count`, `inputs`, and `probe_as` the action `"strike"` and the
-  modifier `"blessing"`, all names of `source/packages/test/engine/modes/hooks`. Target: `Mode::pick` with its
-  choice, `ProbeRole`, `tracked_state` deleted with its callers on `Mode::field`. Test: none new; the callers in
-  `session/runner/tests/mode/` pass `"hero"`, `ProbeRole::Action("strike")` and `ProbeRole::Modifier("blessing")`
-  and assert what they asserted.
-- [ ] `capabilities/mode/src/lib.rs:668`. `placed_units` returns `Vec<(u64, Vec3, usize, Option<PathEnd>)>`, a
-  tuple of four that its tests write and slice by position, under a name that is the map's `PlacedUnit`. Target:
-  `SpawnedUnit`, `Mode::spawned_units`. Test: none new; `start.rs`, `inputs.rs` and `match_end.rs` compare the
-  same values as `SpawnedUnit`s.
-- [ ] `capabilities/mode/src/lib.rs:252-296`. Six closures repeat one body for the two classes of the mode's state
-  and the four of a player's, the player's `All` class forty lines below the other three. Target:
-  `ModeState::spawned`, `PlayerState::spawned`, declared in one run. Test: none, a refactor the declaration audit
-  and the mode's tests already hold.
-
 ## Batch 102: A call's working state follows the store in place
 
 Area: The mode and the capabilities facade. Removes: R5.

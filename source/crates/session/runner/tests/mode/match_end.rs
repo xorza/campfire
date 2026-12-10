@@ -206,14 +206,14 @@ fn on_input(ctx, player, name, value) {
     let grunt = Mode::entity_by_id(&game, 1);
     let mut destination = game.get_mut::<Destination>(grunt).unwrap();
     *destination = Destination::to(Some(Vec3::from((5, 0, 0))));
-    let before = Mode::placed_units(&game);
+    let before = Mode::spawned_units(&game);
     Mode::tick_inputs(&mut game, &[(0, input("hero", "b"))]);
     let end = MatchEnd::new(Tick::new(2), MatchResult::Won(Team::new(1)));
     assert_eq!(game.match_end(), Some(end));
     Mode::tick_inputs(&mut game, &[(0, input("phase", "draw"))]);
     assert!(Mode::failures(&mut game).is_empty());
     assert_eq!(game.match_end(), Some(end));
-    assert_eq!(Mode::placed_units(&game), before);
+    assert_eq!(Mode::spawned_units(&game), before);
     assert_eq!(Mode::field(&game, "count"), StateValue::Int(2));
     assert_eq!(game.resource::<SimTick>().start(), Tick::new(4));
     assert_eq!(game.resource::<GapRuns>().0, 2);
