@@ -285,7 +285,9 @@ fn an_items_action_sits_in_its_slot_and_spends_its_uses_in_the_use_group() {
         let inventory = Inventory::new(NonZeroU8::new(slots).unwrap());
         inventory.check(&game, game.unit_entity(carrier.id))
     };
-    assert!(sized(3) && !sized(2) && !sized(4));
+    assert!(sized(3));
+    assert!(!sized(2));
+    assert!(!sized(4));
     let restored = |item: u32, count: u32, uses: Option<u32>| {
         let mut inventory = Inventory::new(NonZeroU8::new(3).unwrap());
         let stack = ItemStack {
@@ -296,7 +298,8 @@ fn an_items_action_sits_in_its_slot_and_spends_its_uses_in_the_use_group() {
         inventory.restore(0, stack);
         inventory.check(&game, game.unit_entity(carrier.id))
     };
-    assert!(restored(POTION, 2, Some(1)) && restored(FLASH, 1, None));
+    assert!(restored(POTION, 2, Some(1)));
+    assert!(restored(FLASH, 1, None));
     assert!(!restored(POTION, 3, Some(1)));
     assert!(!restored(POTION, 1, Some(2)));
     assert!(!restored(POTION, 1, None));

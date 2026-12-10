@@ -69,7 +69,8 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     let shield = |game: &Match| {
         let modifiers = game.get::<Modifiers>(entity).unwrap();
         let held = modifiers.get(id, Some(caster))?;
-        assert!(held.lifetime.held_by(Hold::Passive) && held.lifetime.until().is_none());
+        assert!(held.lifetime.held_by(Hold::Passive));
+        assert!(held.lifetime.until().is_none());
         let clocks = game.get::<ModifierClocks>(entity).unwrap();
         clocks.shield_of(modifiers, id, Some(caster))
     };
@@ -192,7 +193,8 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
         let modifiers = game.get::<Modifiers>(entity).unwrap();
         modifiers.get(id, Some(caster)).is_some()
     };
-    assert!(held(&game, guard) && held(&game, ward));
+    assert!(held(&game, guard));
+    assert!(held(&game, ward));
     let now = game.now();
     {
         let mut times = game.get_mut::<SlotTimes>(entity).unwrap();
@@ -201,17 +203,20 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
         cooldowns.cool_down(1, None, now.after(Ticks::new(50)));
     }
     game.step();
-    assert!(!held(&game, guard) && !held(&game, ward));
+    assert!(!held(&game, guard));
+    assert!(!held(&game, ward));
     while game.now() < now.after(Ticks::new(10)) {
         game.step();
     }
     game.step();
-    assert!(held(&game, guard) && !held(&game, ward));
+    assert!(held(&game, guard));
+    assert!(!held(&game, ward));
     while game.now() < now.after(Ticks::new(50)) {
         game.step();
     }
     game.step();
-    assert!(held(&game, guard) && held(&game, ward));
+    assert!(held(&game, guard));
+    assert!(held(&game, ward));
 }
 
 #[test]

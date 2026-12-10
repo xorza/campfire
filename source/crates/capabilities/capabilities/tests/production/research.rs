@@ -132,7 +132,8 @@ fn a_research_pays_as_it_joins_gives_its_modifier_as_it_ends_and_never_runs_twic
     // Tick 4: the first's ends, at time 5: player 0 holds `drill`, player 1 not yet.
     game.step();
     assert_eq!(queued(&game, first), 0);
-    assert!(holds(&mut game, player) && !holds(&mut game, other));
+    assert!(holds(&mut game, player));
+    assert!(!holds(&mut game, other));
     // Tick 5: player 0 holds it, so the second's is refused again; player 1's ends.
     Production::order_train(&mut game, second);
     game.step();

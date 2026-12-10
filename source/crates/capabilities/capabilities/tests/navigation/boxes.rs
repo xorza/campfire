@@ -2,6 +2,7 @@ use campfire_units::internals::Spawn;
 use campfire_units::{DashTo, ForcedMove, ForcedStep, Spawner};
 
 use super::*;
+use crate::ONE;
 
 const HALF: Num = Num::HALF;
 const QUARTER: Num = Num::QUARTER;
@@ -62,10 +63,8 @@ fn a_walker_routes_round_a_box_and_never_stands_inside_it() {
     // the route goes through the centers of the half-meter cells, the first clear one 2.25 m off
     // the line, which the walker turns back from before it reaches it.
     let clear = Num::int(1) + Num::int(1) / Num::int(2) * Num::from_bits(14_529_495) + HALF;
-    assert!(
-        widest >= clear && widest <= Num::int(9) / Num::int(4),
-        "{widest:?}"
-    );
+    assert!(widest >= clear, "{widest:?}");
+    assert!(widest <= Num::int(9) / Num::int(4), "{widest:?}");
 }
 
 #[test]

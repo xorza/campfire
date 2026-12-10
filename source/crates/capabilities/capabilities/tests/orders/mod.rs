@@ -55,8 +55,6 @@ mod retaliation;
 mod think;
 mod walks;
 
-const ONE: i64 = 1 << 24;
-
 const fn raw(x: i64, y: i64, z: i64) -> Vec3 {
     Vec3::new(Num::from_bits(x), Num::from_bits(y), Num::from_bits(z))
 }

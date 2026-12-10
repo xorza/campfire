@@ -699,7 +699,8 @@ fn on_resolve(ctx, caster, target) {
         [true; 2]
     );
     assert!(checked(plain, None));
-    assert!(!checked(draw, None) && !checked(plain, Some(Num::ZERO)));
+    assert!(!checked(draw, None));
+    assert!(!checked(plain, Some(Num::ZERO)));
     assert_eq!(past.map(|charge| checked(draw, Some(charge))), [false; 2]);
 }
 

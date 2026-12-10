@@ -6,7 +6,7 @@ use std::num::NonZeroU64;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use campfire_actions::ActionSlots;
+use campfire_actions::{ActionProgress, ActionSlots};
 use campfire_capabilities::{
     Directive, MatchProbe, Order, ProbeColumns, ProbePage, ProbeRefusal, ProbeRows, ProbeSpec,
     ProbeState, ProbeUnits,
@@ -275,6 +275,51 @@ mod scripted_match {
                 progress([1, 0, 0, 0], 1, 120, 2),
                 progress([2, 0, 0, 0], 0, 120, 2),
             ]
+        );
+    }
+}
+
+#[test]
+fn a_shipped_creep_tries_a_structure_before_an_avatar_unless_its_type_says_avatars_first() {
+    // The lane's start also spawns a west creep at (4, 0), with no path. The east tower stands
+    // at (8, −3), 5 m off, and the east hero at its spawn, (0, 2), √20 ≈ 4.47 m off: both within
+    // the creep's sight of 8 m and its aggro range of 6 m, edge to edge, and no east creep, as
+    // the first wave spawns 12 m east. No hero was struck and the creep holds no target, so its
+    // first think, within its 250 ms, takes the tower as the creep's data ships, with
+    // `avatars_first` 0, and the hero with it 1: the order the shipped script gives, which the
+    // orders tests' frozen copies do not hold.
+    let start = "    ctx.after(\"first_wave\", 1);\n";
+    let spawn = "    ctx.spawn_unit(\"creep\", \"west\", vector(4, 0, 0));\n    \
+                 ctx.after(\"first_wave\", 1);\n";
+    let base = PackageTree::of(TestMode::Lane);
+    for avatars_first in [false, true] {
+        let mut tree = base.clone();
+        tree.edit("modes/lane/scripts/mode.rhai", Edit::Replace(start, spawn));
+        if avatars_first {
+            let shipped = Edit::Replace("avatars_first = 0", "avatars_first = 1");
+            tree.edit("modes/lane/data/units.toml", shipped);
+        }
+        let mut fixed = FixedSession::new(tree.load().unwrap(), 2).start();
+        // Before the first wave, the west's one creep is the start's.
+        let [creep] = <[Entity; 1]>::try_from(unowned(fixed.game(), 0, true)).unwrap();
+        let [tower] = <[Entity; 1]>::try_from(unowned(fixed.game(), 1, false)).unwrap();
+        let tower = *fixed.game().get::<StableId>(tower).unwrap();
+        let hero = MatchUnits::of(fixed.game()).hero(1);
+        let target = |fixed: &FixedMatch| {
+            let progress = fixed.game().get::<ActionProgress>(creep).unwrap();
+            progress.attack_target()
+        };
+        // 250 ms at 30 ticks a second is 8 ticks: its first think comes by the eighth.
+        let mut ticks = 0;
+        while target(&fixed).is_none() && ticks < 8 {
+            fixed.step();
+            ticks += 1;
+        }
+        let expected = if avatars_first { hero } else { tower };
+        assert_eq!(
+            target(&fixed),
+            Some(expected),
+            "avatars_first {avatars_first}"
         );
     }
 }

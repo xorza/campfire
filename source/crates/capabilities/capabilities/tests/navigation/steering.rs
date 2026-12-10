@@ -2,6 +2,7 @@
 //! friends it walks into, and stops (04-capabilities/navigation.md).
 
 use super::*;
+use crate::ONE;
 
 #[test]
 fn a_unit_walks_to_its_destination_exactly() {

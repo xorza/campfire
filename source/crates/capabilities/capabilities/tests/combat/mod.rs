@@ -1095,9 +1095,11 @@ fn every_combat_type_is_state_and_restores() {
         let checked = slots.check(&restored, entity) && progress.check_against(&slots, &restored);
         Binary::decodes_again(&progress) && checked && Binary::decodes_again(&times)
     };
-    assert!(slots(2, 0) && slots(Tick::LIMIT.get(), Tick::LIMIT.get()));
+    assert!(slots(2, 0));
+    assert!(slots(Tick::LIMIT.get(), Tick::LIMIT.get()));
     assert!(slots(1, 0));
-    assert!(!slots(past, 0) && !slots(2, past));
+    assert!(!slots(past, 0));
+    assert!(!slots(2, past));
     // An attack under way at a rank its weapon lacks is refused, not read past the weapon's
     // ranks: 0, before it is learned, and 30, past its one.
     let weapon = restored
@@ -1114,7 +1116,9 @@ fn every_combat_type_is_state_and_restores() {
         progress.schedule_attack(0, Tick::ZERO..=Tick::new(2), &mut loose.dues());
         slots.check(&restored, entity) && progress.check_against(&slots, &restored)
     };
-    assert!(ranked(1) && !ranked(0) && !ranked(30));
+    assert!(ranked(1));
+    assert!(!ranked(0));
+    assert!(!ranked(30));
     // A slot of a kind the mode lacks, kind 1 of its one, is refused; slots not kind after kind
     // fail to decode.
     let lacks = ActionSlots::new([(weapon, SlotKind::new(1), Rank::new(1))]);
@@ -1183,8 +1187,11 @@ fn stats_out_of_their_limits_are_refused() {
         );
         checks
     };
-    assert!(restores(1, 29) && restores(2, 0));
-    assert!(!restores(1, 30) && !restores(2, 1) && !restores(0, 1));
+    assert!(restores(1, 29));
+    assert!(restores(2, 0));
+    assert!(!restores(1, 30));
+    assert!(!restores(2, 1));
+    assert!(!restores(0, 1));
     // The life pool's place, 0, holds no meter of the pools, as the life holds it.
     let at_life = carrying(0, 1, 2, 0).unwrap();
     assert!(!at_life.check(&game, entity));
@@ -1320,7 +1327,8 @@ fn a_death_names_its_killer_and_assisters_and_the_dead_come_back_at_their_spawn(
     };
     assert_eq!(attackers(&game), Some(1));
     game.run_until(11);
-    assert!(game.try_part::<Dead>(hero).is_none() && game.try_part::<Respawn>(hero).is_none());
+    assert!(game.try_part::<Dead>(hero).is_none());
+    assert!(game.try_part::<Respawn>(hero).is_none());
     assert!(!tagged_dead(&game));
     assert_eq!(
         game.try_part::<Position>(hero)
@@ -1765,7 +1773,8 @@ fn an_attack_draws_its_roll_once_as_its_windup_ends_from_the_seed() {
     let crits: Vec<_> = first.iter().map(|&roll| roll < half).collect();
     let rolled = |id| draw(0, id).chance(half);
     assert_eq!(crits, attackers.iter().map(rolled).collect::<Vec<_>>());
-    assert!(crits.contains(&true) && crits.contains(&false));
+    assert!(crits.contains(&true));
+    assert!(crits.contains(&false));
     game.insert_resource(SimRng::new(SegmentSeed::new([1; 32])));
     let second = rolls(&mut game);
     assert_eq!(second, expected(1));

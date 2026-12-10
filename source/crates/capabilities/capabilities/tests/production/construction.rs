@@ -745,7 +745,8 @@ fn an_order_build_pays_and_places_its_site_as_it_applies_and_its_builder_walks_t
     let mut places = SystemState::<BuildPlaces<'_, '_, ByVision>>::new(&mut game);
     let places = places.get(&game).unwrap();
     assert!(places.takes_site(builder, 0, depot));
-    assert!(!places.takes_site(other, 0, depot) && !places.takes_site(builder, 0, builder));
+    assert!(!places.takes_site(other, 0, depot));
+    assert!(!places.takes_site(builder, 0, builder));
     for tick in 1..10 {
         game.step();
         let progress = (tick >= 7).then(|| Num::int(tick - 6));

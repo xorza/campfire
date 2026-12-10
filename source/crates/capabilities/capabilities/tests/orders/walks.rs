@@ -1,6 +1,7 @@
 //! The walks `orders` gives: to a player's target, along a path and back to it.
 
 use super::*;
+use crate::ONE;
 
 #[test]
 fn a_hero_walks_to_its_players_target() {

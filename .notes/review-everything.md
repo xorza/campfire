@@ -6663,10 +6663,6 @@ governs, as the batch's own item says.
   a borrowed overlay over the base, since `PackagePlace` is `Clone + 'static`
   (`session/package-format/src/package_place.rs:12`) and a package's files hold their place by `Arc`; a
   process-wide tree in a `static`, which nextest's process a test makes useless.
-- **The shipped creep AI's target order has a case of its own.** The orders tests of the facade keep their frozen
-  scripts, which need no vision, as tests of the API; the order the package ships is held by a package match with
-  each value of `avatars_first`, as 02-engine-core.md, *A rule's case starts from its setup* places it. Refused:
-  loading the package's scripts in the facade's tests, whose matches bind no vision API.
 
 #### The session: protocol, host, runner, bots, console
 
@@ -7068,30 +7064,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 105: Tests hold what the packages ship
-
-Area: The mode and the capabilities facade. Removes: R8.
-
-Files: `test/harness/tests/runner/lane_match.rs`, `capabilities/capabilities/tests/mod.rs`, `orders/mod.rs`,
-`navigation/mod.rs`, `stats/mod.rs`, `items.rs`, `units/tag_book.rs`, `abilities/modifiers.rs`,
-`stats/stats_call.rs`, `navigation/groups.rs`, `combat/mod.rs`
-Needs: nothing
-Closes the gap between the AI the tests pin and the AI the packages ship; last, as it changes tests alone.
-- [ ] `capabilities/capabilities/tests/orders/mod.rs:49-172`,
-  `source/packages/test/engine/ai/scripts/creep_ai.rhai`. The orders tests pin the target order of frozen copies
-  of the AI scripts; the shipped `creep_ai.rhai` has since gained `avatars_first` and tries a structure before an
-  avatar without it, and only the goldens hold that order. Target: a case of its own in `lane_match.rs`, outside
-  `scripted_match`: the lane's mode script edited to spawn one west creep within its 6.0 of aggro range of the
-  east tower and of an east hero, with no east creep near. Test: after the creep's first think its attack target
-  is the tower with the data as shipped, `avatars_first = 0`, and the hero with
-  `Edit::Replace("avatars_first = 0", "avatars_first = 1")` in `modes/lane/data/units.toml`.
-- [ ] `capabilities/capabilities/tests/items.rs:259`, `stats/mod.rs:570,571,587,715,724`, `units/tag_book.rs:64`,
-  `abilities/modifiers.rs:68`, `stats/stats_call.rs:50`, `navigation/groups.rs:108,242`,
-  `combat/mod.rs:1053,1072,1278,1723`, `orders/mod.rs:1238`. Sixteen asserts join conditions with `&&`, so a
-  failure does not say which half broke. Target: one assert a condition, each with the value it read.
-- [ ] `capabilities/capabilities/tests/orders/mod.rs:49`, `navigation/mod.rs:25`, `stats/mod.rs:233`. `ONE` is
-  defined twice and `name` once beside the shared helpers. Target: both in `tests/mod.rs`, once.
 
 ## Batch 106: Host single owners
 
@@ -8496,6 +8468,9 @@ Moves and renames alone, last so no other batch edits a file that moves.
   gives the tree to the directory it makes, and `dir` is that of a copy; the tests of the defaults and the rules
   read their trees once a test too. Why: an edited copy that loads once needs no second copy of its files for the
   `Arc` its directory owns.
+- **Batch 105, the joined asserts** (`capabilities/capabilities/tests/`). Built: each of the 40 asserts of the
+  facade's tests that joined conditions is one assert a condition, where the batch named sixteen. Why: the
+  others broke the same rule in the files the batch opened.
 
 ## Declined
 

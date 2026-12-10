@@ -22,8 +22,6 @@ use campfire_values::{Block, PathId, Team};
 
 use crate::halves;
 
-const ONE: i64 = 1 << 24;
-
 /// The second layer, as an RTS's air.
 const AIR: Layer = Layer::new(1);
 

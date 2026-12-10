@@ -105,7 +105,8 @@ fn a_party_searches_once_and_each_member_takes_the_route_from_the_last_waypoint_
             "{own}"
         );
         let route = game.part::<Route>(member);
-        assert!(route.is_reached() && route.asked().is_none());
+        assert!(route.is_reached());
+        assert!(route.asked().is_none());
     }
 
     // A move into the box of (1, 1), (2, 1) and (9, 5), center (5, 3): every goal is (8, 1),
@@ -239,7 +240,8 @@ fn a_member_that_sees_no_waypoint_plans_its_own_route() {
     );
     let own = Navigation::ahead(&game, hidden);
     assert_eq!(own.last(), Some(&halves(15, 6)));
-    assert!(game.part::<Route>(hidden).is_reached() && !own.contains(&first));
+    assert!(game.part::<Route>(hidden).is_reached());
+    assert!(!own.contains(&first));
 }
 
 #[test]

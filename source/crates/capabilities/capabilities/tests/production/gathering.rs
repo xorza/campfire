@@ -247,8 +247,10 @@ fn a_worker_brings_its_loads_in_trip_by_trip_and_stops_as_its_node_runs_out() {
     let empty = mine.mineral(&mut game, halves(-10, 12), 0);
     let mut view = SystemState::<GatherView<'_, '_>>::new(&mut game);
     let view = view.get(&game).unwrap();
-    assert!(view.gathers(worker, 0, full) && view.gathers(unlearned, 0, full));
-    assert!(!view.gathers(worker, 0, empty) && !view.gathers(worker, 0, worker));
+    assert!(view.gathers(worker, 0, full));
+    assert!(view.gathers(unlearned, 0, full));
+    assert!(!view.gathers(worker, 0, empty));
+    assert!(!view.gathers(worker, 0, worker));
 
     // On a predicting client, which holds the mineral as the server sent it: its worker takes the
     // mineral and carries 5 of it from tick 4 as the server's does, and the mineral keeps its 12

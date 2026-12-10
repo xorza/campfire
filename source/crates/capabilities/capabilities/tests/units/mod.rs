@@ -781,7 +781,8 @@ fn an_entity_is_of_the_one_kind_its_marker_names() {
     game.insert_resource(Restoring);
     game.entity_mut(restored).insert(DeliveryEntity);
     game.remove_resource::<Restoring>();
-    assert!(BodyUnit.check(&game, entity) && !BodyUnit.check(&game, restored));
+    assert!(BodyUnit.check(&game, entity));
+    assert!(!BodyUnit.check(&game, restored));
     // Outside a restore, a second kind is a logic error.
     let second = panic::catch_unwind(AssertUnwindSafe(|| {
         game.entity_mut(entity).insert(DeliveryEntity);

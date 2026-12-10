@@ -481,9 +481,11 @@ fn a_free_building_takes_its_first_riders_side_until_it_empties_and_none_at_its_
         let read = move |using: Using<'_, '_>| using.entry(entity, bunker).is_some();
         game.run_system_once(read).unwrap()
     };
-    assert!(entry(&mut game, first) && entry(&mut game, foe));
+    assert!(entry(&mut game, first));
+    assert!(entry(&mut game, foe));
     enter(&mut game, 0, first, bunker);
-    assert!(entry(&mut game, second) && !entry(&mut game, foe));
+    assert!(entry(&mut game, second));
+    assert!(!entry(&mut game, foe));
     let side = |game: &Match| {
         let owner = game
             .try_part::<Owner>(bunker)

@@ -194,7 +194,8 @@ fn a_unit_target_is_one_its_filter_selects_tag_and_all() {
         tags: game.part::<UnitTags>(caster).tags,
     };
     let slots = game.part::<ActionSlots>(caster);
-    assert!(slots.may_aim(&test, 0, enemy_hero) && !slots.may_aim(&test, 0, enemy_creep));
+    assert!(slots.may_aim(&test, 0, enemy_hero));
+    assert!(!slots.may_aim(&test, 0, enemy_creep));
     // The creep is an enemy, but no hero: the cast goes nowhere. The hero takes 50.
     Abilities::cast(&mut game, caster, ActionTarget::Unit(enemy_creep));
     assert_eq!(Stats::health(&game, enemy_creep), 500);

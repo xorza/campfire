@@ -563,12 +563,14 @@ fn a_train_queue_is_state_and_restores() {
         Binary::decodes_again(&queue) && queue.check(&restored, entity)
     };
     assert!(check(0, Tick::LIMIT.get()));
-    assert!(!check(1, Tick::LIMIT.get()) && !check(0, Tick::LIMIT.get() + 1));
+    assert!(!check(1, Tick::LIMIT.get()));
+    assert!(!check(0, Tick::LIMIT.get() + 1));
     // A head started before the tick the match runs next ends at most its time after it: one of
     // 3 ticks pushed in that tick holds; pushed a tick later, it would wait past what any train
     // waits, and fails.
     let now = restored.resource::<SimTick>().start().get();
-    assert!(check(now, 3) && !check(now + 1, 3));
+    assert!(check(now, 3));
+    assert!(!check(now + 1, 3));
     assert_eq!(restored.part::<TrainQueue>(id), game.part::<TrainQueue>(id));
     // An entry paid its action's cost at its rank, which a cancel refunds: of a train of 30 gold,
     // one that paid the 30 holds, and one that paid 1, 31 or nothing fails.
@@ -590,7 +592,9 @@ fn a_train_queue_is_state_and_restores() {
         queue.check(&restored, entity)
     };
     assert!(paying(&[gold(30)]));
-    assert!(!paying(&[gold(1)]) && !paying(&[gold(31)]) && !paying(&[]));
+    assert!(!paying(&[gold(1)]));
+    assert!(!paying(&[gold(31)]));
+    assert!(!paying(&[]));
 }
 
 #[test]

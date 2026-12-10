@@ -306,8 +306,10 @@ fn every_hook_and_state_has_a_status_and_names_hold_their_roles() {
         );
     }
     let method = MemberKind::Method;
-    assert!(api.builtin("len", method) && api.builtin("max", method));
-    assert!(!api.builtin("position", method) && !api.builtin("position", MemberKind::Field));
+    assert!(api.builtin("len", method));
+    assert!(api.builtin("max", method));
+    assert!(!api.builtin("position", method));
+    assert!(!api.builtin("position", MemberKind::Field));
 }
 
 /// A misuse of the registry, and the panic it ends in.

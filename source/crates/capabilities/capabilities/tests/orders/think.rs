@@ -559,7 +559,8 @@ fn a_unit_that_finds_the_think_budget_spent_goes_first_next_tick() {
     let now = game.resource::<SimTick>().start();
     let entity = game.unit_entity(first);
     let holds = |next: NextThink| next.check(&game, entity);
-    assert!(holds(NextThink::FIRST) && holds(NextThink::new(now.after(Ticks::new(1)))));
+    assert!(holds(NextThink::FIRST));
+    assert!(holds(NextThink::new(now.after(Ticks::new(1)))));
     assert!(!holds(NextThink::new(now.after(Ticks::new(2)))));
 }
 
