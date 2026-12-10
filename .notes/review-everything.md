@@ -7119,34 +7119,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 83: Value contracts
-
-Area: Units, players and visibility. Removes: R2.
-
-Files: `capabilities/core/units/src/meter.rs`, `capabilities/core/units/src/pool_cost.rs`,
-`capabilities/core/units/src/unit_types.rs`, `capabilities/core/units/src/unit_type_book.rs`,
-`capabilities/core/players/src/player_resources.rs`, `session/host/src/console/match_console/mod.rs`,
-`capabilities/capabilities/src/match_probe/mod.rs`
-Needs: nothing
-Makes a caller's sign error the same in every build, for the five crates that hold a `Meter`.
-- [ ] `capabilities/core/units/src/meter.rs:53-62,79-101`. `add` and `take` check "not negative" in debug only; in
-  the builds that ship `add` of a negative skips the lower clamp and `take` of a negative the upper, so
-  `0 <= current <= max` breaks and the next restore refuses the server's own snapshot. Target: `Meter::add` as
-  `checked_add` then `clamp(0, max)`, an overflow giving `max`; `Meter::take` as `checked_sub` then the same;
-  `set_max` asserts in every build. Test, in `a_meter_holds_0_to_its_positive_max`: from 5 of 10, `add(-3)` leaves
-  2 and `add(-9)` leaves 0; from 5 of 10, `take(-3)` returns -3 and leaves 8, `take(-9)` returns -2 and leaves 10,
-  `take(Num::MIN)` leaves 10; `set_max(Num::ZERO)` panics.
-- [ ] `capabilities/core/units/src/pool_cost.rs:12-20`, `capabilities/core/players/src/player_resources.rs:53-57,
-  74-80`. A negative cost, a pool named twice, a payment not afforded and a negative gain are checked in debug only,
-  and each leaves a silent wrong amount where it ships. Target: `assert!` in each. Test: one `should_panic` case
-  each, with "a cost is not negative", "a pool is named once", "the player affords the cost", "a gain is none or
-  more".
-- [ ] `capabilities/core/units/src/unit_types.rs:80-94`, `capabilities/core/units/src/unit_type_book.rs:51`.
-  `UnitTypes::load` is public in every build, called only by tests, and copies the shared name table through
-  `Arc::make_mut`; `UnitTypeBook::types` hands out the pointer where callers read the table. Target: `load` inside
-  the file's `internals` module; `types() -> &Names<UnitType>`, and a caller that names the pointer's type follows.
-  Test: none, as no behavior changes.
-
 ## Batch 84: Orders and lookups
 
 Area: Units, players and visibility. Removes: R2, R5.

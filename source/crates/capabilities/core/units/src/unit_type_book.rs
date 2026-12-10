@@ -48,7 +48,7 @@ impl UnitTypeBook {
     }
 
     /// The types' names, each in its scope.
-    pub const fn types(&self) -> &Arc<Names<UnitType>> {
+    pub fn types(&self) -> &Names<UnitType> {
         &self.types
     }
 

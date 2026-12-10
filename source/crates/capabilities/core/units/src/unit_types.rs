@@ -7,7 +7,7 @@ use campfire_names::TagNames;
 use campfire_script::StateSchema;
 use campfire_values::{
     EngineTag, NameId, NameTable, Names, NamesError, PackageIndex, Scalar, Tag, TagProperties,
-    TagSet, TypeScope, UnitType,
+    TagSet, UnitType,
 };
 
 use crate::avatar::Avatar;
@@ -72,25 +72,6 @@ impl UnitTypes {
             params: Arc::default(),
             states: Vec::new(),
         }
-    }
-
-    /// Loads `data` as the type of `scope` that `origin` names: its tags join the match's, and its
-    /// params are kept for `unit.params`; an error for a type its scope names already, or past the
-    /// most types or tags a match holds.
-    pub fn load(
-        &mut self,
-        scope: TypeScope,
-        origin: TypeOrigin,
-        data: &UnitTypeCore,
-    ) -> Result<UnitType, TypesError> {
-        let tags = self.tags_of(data)?;
-        let added = Arc::make_mut(&mut self.types).try_add((scope, &*origin.name));
-        let unit_type = match added {
-            Ok(unit_type) => unit_type,
-            Err(error) => return Err(TypesError::of_names(error, &origin.name)),
-        };
-        self.add(unit_type, tags, origin, data);
-        Ok(unit_type)
     }
 
     /// The tags of `data`, each new one declared.
@@ -322,12 +303,35 @@ pub(crate) mod internals {
     use std::sync::Arc;
 
     use campfire_declarations::BuiltBooks;
+    use campfire_values::{TypeScope, UnitType};
 
+    use crate::error::TypesError;
     use crate::tag_book::TagBook;
+    use crate::type_origin_book::TypeOrigin;
     use crate::unit_type_book::UnitTypeBook;
+    use crate::unit_type_core::UnitTypeCore;
     use crate::unit_types::UnitTypes;
 
     impl UnitTypes {
+        /// Loads `data` as the type of `scope` that `origin` names: its tags join the match's, and its
+        /// params are kept for `unit.params`; an error for a type its scope names already, or past the
+        /// most types or tags a match holds.
+        pub fn load(
+            &mut self,
+            scope: TypeScope,
+            origin: TypeOrigin,
+            data: &UnitTypeCore,
+        ) -> Result<UnitType, TypesError> {
+            let tags = self.tags_of(data)?;
+            let added = Arc::make_mut(&mut self.types).try_add((scope, &*origin.name));
+            let unit_type = match added {
+                Ok(unit_type) => unit_type,
+                Err(error) => return Err(TypesError::of_names(error, &origin.name)),
+            };
+            self.add(unit_type, tags, origin, data);
+            Ok(unit_type)
+        }
+
         /// The book of the names and params of the types and tags so far, which keeps them, so a
         /// test loads more of them one at a time.
         pub(crate) fn into_book(self) -> UnitTypeBook {

@@ -12,8 +12,8 @@ impl PoolCost {
     pub fn new(amounts: impl IntoIterator<Item = (PoolId, Num)>) -> Self {
         let mut cost = Self::default();
         for (pool, amount) in amounts {
-            debug_assert!(amount >= Num::ZERO, "a cost is not negative");
-            debug_assert_eq!(cost.0[pool.index()], Num::ZERO, "a pool is named once");
+            assert!(amount >= Num::ZERO, "a cost is not negative");
+            assert_eq!(cost.0[pool.index()], Num::ZERO, "a pool is named once");
             cost.0[pool.index()] = amount;
         }
         cost
@@ -42,21 +42,4 @@ impl PoolCost {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn two_costs_add_by_pool() {
-        // 2 + 3 in pool 0, 0 + 1.5 in pool 1; a sum past the largest amount is none.
-        let [first, second] = [0, 1].map(|at| PoolId::new(at).unwrap());
-        let one = PoolCost::new([(first, Num::int(2))]);
-        let other = PoolCost::new([(first, Num::int(3)), (second, Num::ONE + Num::HALF)]);
-        let both = one.checked_add(&other).unwrap();
-        assert_eq!(
-            both.iter().collect::<Vec<_>>(),
-            [(first, Num::int(5)), (second, Num::ONE + Num::HALF)]
-        );
-        let full = PoolCost::new([(first, Num::MAX)]);
-        assert_eq!(full.checked_add(&one), None);
-    }
-}
+mod tests;
