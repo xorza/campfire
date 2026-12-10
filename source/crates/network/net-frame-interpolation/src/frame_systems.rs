@@ -1,6 +1,7 @@
 //! The typed systems of the frame rules: each component's frame history, and each rule's write of
 //! its visual.
 use bevy_app::prelude::*;
+use bevy_ecs::component::ComponentId;
 use bevy_ecs::entity::EntityLocation;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{ParamBuilder, QueryParamBuilder};
@@ -20,7 +21,7 @@ use crate::frame_interpolation_history::FrameInterpolationHistory;
 use crate::frame_phase_systems::FramePhaseSystems;
 use crate::frame_registry::FrameRuleId;
 use crate::frame_rule::FrameMap;
-use crate::frame_source::{FrameSamples, FrameSamplesFn, FrameSource};
+use crate::frame_source::{FrameSamples, FrameSamplesFn};
 use crate::interpolation_sample_cx::InterpolationSampleCx;
 use crate::skip_frame_interpolation::SkipFrameInterpolation;
 
@@ -41,13 +42,6 @@ impl<C> Clone for FrameSampler<C> {
 impl<C> Copy for FrameSampler<C> {}
 
 impl<C: Component> FrameSampler<C> {
-    fn new(source: Option<&FrameSource>) -> Self {
-        Self {
-            type_id: ComponentTypeId::of::<C>(),
-            source: source.map(FrameSource::samples::<C>),
-        }
-    }
-
     /// The samples of an entity, `sourced` when its archetype holds the source: none for a sourced
     /// entity before the app has a tick to read them at, or for one with no frame history.
     fn samples<'a>(
@@ -88,9 +82,12 @@ pub(crate) fn install_visual_write<C: HistoryComponent, V: HistoryComponent>(
     app: &mut App,
     rule: FrameRuleId,
     map: FrameMap<C, V>,
-    source: Option<FrameSource>,
+    source: Option<(ComponentId, FrameSamplesFn<C>)>,
 ) {
-    let sampler = FrameSampler::<C>::new(source.as_ref());
+    let sampler = FrameSampler::<C> {
+        type_id: ComponentTypeId::of::<C>(),
+        source: source.map(|(_, samples)| samples),
+    };
     let system = move |time: Res<'_, Time<Fixed>>,
                        timeline: Option<Res<'_, LocalTimeline>>,
                        holders: Res<'_, FrameHolders>,
@@ -152,9 +149,9 @@ pub(crate) fn install_visual_write<C: HistoryComponent, V: HistoryComponent>(
         ParamBuilder,
         ParamBuilder,
         QueryParamBuilder::new(move |builder| {
-            if let Some(source) = &source {
+            if let Some((source, _)) = source {
                 builder.optional(|builder| {
-                    builder.ref_id(source.component_id);
+                    builder.ref_id(source);
                 });
             }
         }),

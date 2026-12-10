@@ -49,9 +49,13 @@ The kinds of crate, problem, IO, glue and test support, and their rules are the 
   context and lerps both interpolations share; `net-interpolation` keeps the delayed pipeline and
   its own rules, as a frame rule maps a component to its visual and a delayed rule a component to
   itself, so no rule serves both; `net-prediction` takes the frame crate alone, its correction
-  offsetting the visual. Refused: one registry for both pipelines, whose rules installed each
-  pipeline's systems by a flag of which plugins ran. Source: Lightyear's
-  `lightyear_frame_interpolation`, a crate of its own below its interpolation and prediction.
+  offsetting the visual. What the two rule registries share is mechanical, and one piece each: a
+  rule's filter, the archetypes each rule works on, the archetypes a world made since they were
+  resolved, and, with prediction's, the installs a registry defers and its seal. Refused: one
+  registry for both pipelines, whose rules installed each pipeline's systems by a flag of which
+  plugins ran; each registry's own copy of the five pieces, as three wrote them. Source:
+  Lightyear's `lightyear_frame_interpolation`, a crate of its own below its interpolation and
+  prediction.
 - **`net-bytes` is the header codec alone.** `ToBytes`, `Reader` and `Writer` encode the stack's
   own headers, and a `ToBytes` write goes into the stack's own sinks and cannot fail; the serde
   bridge is `net-messages`', its one caller. Refused: the header codec in `codec`, which gives the

@@ -15,7 +15,7 @@ pub enum InterpolationSystems {
     /// Run user interpolation systems after the stack has prepared histories.
     ///
     /// Use this set for the history-only interpolation rules registered with
-    /// `InterpolationFns::history_only`.
+    /// `InterpolationRule::history_only`.
     Interpolate,
 
     /// SystemSet encompassing all other interpolation sets

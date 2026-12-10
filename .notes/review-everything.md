@@ -6323,10 +6323,6 @@ Within networking:
 - A write function's mutable state is in Replicon's storage: `ReceiveFaults::of` takes the `WriteCtx` every write
   function is given, and no write reaches a resource mutably.
 
-#- **Batch 5, the lower bound of a silent gateway's waits** (`network/net-port-map/src/gateway/tests.rs`,
-  `a_silent_gateway_is_asked_each_try_and_given_up`). Kept: `elapsed >= 140 ms` holds on any runner, as a wait is
-  never shorter than its time, and it is what shows that each try waits twice the last; the upper bounds of the same
-  item went.
 ## Decisions
 
 Each decision is the choice, the options refused and why, and its source, by area. A source the review did not
@@ -6764,8 +6760,6 @@ governs, as the batch's own item says.
   which no bound names. Source: [Rust API Guidelines,
   C-DEREF](https://rust-lang.github.io/api-guidelines/predictability.html). layering.md's "The link estimator and the
   timeline controller stay in `net-sync`" is kept.
-- **Two rule registries, four shared pieces.** layering.md's refusal of one registry is kept; what is shared is
-  mechanical (`RuleFilter`, `RuleSets`, `NewArchetypes`, `RuleInstalls`).
 - **A rollback is made inside its window, and the check's decision is a pure function.** Refused: a clamp of a
   rollback past the window, which would restore a state the histories no longer hold. lightyear keeps a public
   `Rollback` resource and a metadata struct of the same loose fields (`crates/replication/prediction/src/rollback.rs`
@@ -7039,49 +7033,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 109: Rule registries and interpolation files
-
-Area: Networking. Removes: R4, R9, R11.
-
-Files:
-`network/net-interpolation/src/{interpolation_rule,interpolation_fns,interpolation_fn,into_interpolation_fn,member_mode,confirmed_history_fns,interpolation_mode,registered_rule,interpolation_rule_component,interpolation_rule_id,rule_resolution,rule_building,interpolation_registry,interpolation_holders,interpolation_bundle,interpolate}`,
-`network/net-frame-interpolation/src/{frame_registry,frame_holders,frame_source,frame_systems,frame_rule,archetype_set,app_frame_interpolation_ext}`,
-`network/net-prediction/src/prediction_registry/mod.rs`, `network/net-replication/src/rule_installs.rs`
-Needs: nothing
-- [ ] `network/net-interpolation/src/registered_rule.rs:9,35-38,51-57`, `rule_building.rs:152`,
-  `network/net-interpolation/src/interpolation_registry/mod.rs:28-34,50-56,130-170`, `interpolation_holders.rs:15`;
-  `network/net-frame-interpolation/src/frame_registry/mod.rs:12,25-26,185-205`, `frame_holders.rs:12,58-60,74-112`,
-  `app_frame_interpolation_ext.rs:42`; `network/net-prediction/src/prediction_registry/mod.rs`. The two rule
-  registries write five mechanical pieces twice (the filter fn, the filter-state init, the archetype walk, the
-  per-rule sets with a `static NOWHERE`, the deferred-install pair), the last a third time in prediction, and one
-  resolution has two homes. Target: `RuleFilter`, `ArchetypeSet::EMPTY`, `RuleSets`, `NewArchetypes`, `RuleInstalls`;
-  the refresh a method of each holders type.
-- [ ] `interpolation_fns.rs:27-31,54-105`, `interpolation_rule.rs:12-15`, `rule_building.rs:136-140`,
-  `network/net-interpolation/src/interpolation_bundle/mod.rs:142`. `InterpolationFns { interpolation: Option<_>,
-  pipeline }` states one choice twice and both users `expect` what the type could give; three wrappers carry one rule.
-  Target: `InterpolationRule<S>`, `RuleWork<S>`; `.interpolate(rule)`.
-- [ ] `interpolation_fn.rs:16-19,43-50`, `network/net-frame-interpolation/src/frame_source.rs:17-21`,
-  `app_frame_interpolation_ext.rs:51`, `network/net-prediction/src/prediction_registry/mod.rs:30,38,51,147,182`. Four
-  `Arc<dyn Any + Send + Sync>` with one holder each. Target: `Box<dyn Any + Send + Sync>`, no `Clone`; the frame
-  install reads `Option<(ComponentId, FrameSamplesFn<C>)>` from the registry by reference.
-- [ ] The twelve files of one delayed rule (`interpolation_rule.rs` … `rule_building.rs`). Target: five files,
-  as the module layout lists; `rule_building.rs`'s seven free functions become
-  `InterpolationRegistry::build_component_rule` / `build_bundle_rule`.
-- [ ] `network/net-interpolation/src/confirmed_history_fns.rs:93-132`,
-  `network/net-frame-interpolation/src/frame_systems.rs:116-143`. (suspected; the bench was not run) Both pipelines
-  visit entities whose inputs did not change: at 120 frames and 30 ticks a second three history passes of four are
-  no-ops (3,000 visits a frame at E = 1,000, C = 3), and the visual write maps `(live, live)` each frame for an
-  unframed entity. Target: the history system under a run condition on its two inputs; the unframed write a system
-  over `Changed<C>`.
-- [ ] `network/net-interpolation/src/interpolation_registry/mod.rs:256-261`: candidates sorted by priority for each new
-  archetype. Target: rules kept in priority order at the seal.
-- [ ] `network/net-interpolation/src/interpolate/tests.rs:63-64,187-283,801-802`,
-  `network/net-interpolation/src/interpolation_registry/tests.rs:88,500`,
-  `network/net-interpolation/src/fixtures/interpolation_stack.rs:64-87`. Five ways to build an interpolation test app;
-  two `static AtomicUsize` call counters where the lerps' values already differ; `both_timelines_sync` asserts the
-  predicate `Stepper::new` returned on. Target: one builder with its three options; the values asserted; the assertion
-  deleted.
 
 ## Batch 110: Match tests
 
@@ -8364,9 +8315,33 @@ Moves and renames alone, last so no other batch edits a file that moves.
   buffers, with a budget that names the copy of a message held past a gap and three lists a burst grows. Why: a frame
   inlined into the workspace's code has no name but its file's; under loss each list that takes a burst grows at its
   largest burst, which no fixed warmup reaches: the issue log holds them.
+- **Batch 109, the shared pieces** (`network/net-replication/src/rule_installs/mod.rs`,
+  `network/net-interpolation/src/interpolation_registry/mod.rs`). Built: `RuleInstalls { assert_open, defer, take,
+  seal }` in place of `defer` and `finish`; the interpolation registry learns at `finish` whether the app runs the
+  delayed pipeline, from its plugin, and keeps it for the builds. Why: prediction seals its registry on both sides and
+  runs the installs on a predicting app alone, in either order, so the take and the seal are two calls; a build that
+  asked the world for the holders would tie the registry and the holders, whose refresh reads the registry, in a
+  cycle of modules.
+- **Batch 109, the rule's files** (`network/net-interpolation/src/`). Built: six files in place of twelve:
+  `interpolation_rule.rs`, `interpolation_fn/`, `interpolation_mode.rs`, `interpolation_holders.rs` and
+  `interpolation_registry/` with `registered_rule.rs` and `member_mode.rs`; the builds are
+  `InterpolationRegistry::build_member` and `build_rule`, a component's rule registers by
+  `InterpolationRule::register`, a bundle's in its own module, and `.interpolate(rule)` refuses a rule that gives a
+  priority. Why: the member's mode names the history's system, which reads the holders, which read the registry, so
+  the mode's data lies with the registry and what names a system above it; a registry that named a bundle or a
+  component's system would close the same cycle; a default rule's priority is the lowest by its decision.
+- **Batch 109, the rules' order and the tests' app** (`network/net-interpolation/src/interpolation_registry/mod.rs`,
+  `network/net-interpolation/src/fixtures/delayed_app.rs`). Built: the rules are kept by priority as each is
+  inserted, not at the seal; `DelayedApp` has two options, its tick and its rate, and a test registers its rules as
+  an app does, built by the app's `finish`. Why: an order kept at each insert holds before the seal too, where the
+  tests resolve; a rule installed past the registration was the third option, and the way the five builds differed.
 
 ## Declined
 
+- **Batch 5, the lower bound of a silent gateway's waits** (`network/net-port-map/src/gateway/tests.rs`,
+  `a_silent_gateway_is_asked_each_try_and_given_up`). Kept: `elapsed >= 140 ms` holds on any runner, as a wait is
+  never shorter than its time, and it is what shows that each try waits twice the last; the upper bounds of the same
+  item went.
 - **Batch 26, `ComponentScope` in `net-replication` and one walk for the 22 scopes.** `KindScope<K>` implements
   Replicon's `FilterScope`, whose signature names its registry and its `VisibilityScope` whatever builds the mask,
   so the wrapper would move one `|=` and leave `net` its imports; and the 22 walks of the state lists run once, as a
@@ -8392,6 +8367,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   file of its own makes a cycle with each of the nine modules that name it, where the root is no sibling. The
   flat modules hold no cycle, as the rules' test of cycles finds today, so the layout would trade a long list
   for the cycles it was drawn to cut.
+- **Batch 109, the history pass under a run condition and the unframed write over `Changed<C>`.** The history
+  system has more inputs than its two ticks: under a condition on them alone, three tests show a missing history's
+  seed and a pending diff whose base came wait for the next tick. A write only where `C` changed leaves a stale
+  visual on an entity whose archetype became the rule's with `C` unchanged, as when a filter's marker or
+  `FrameInterpolate` goes; the bench that suspected both was not run.
 
 ## Decisions
 

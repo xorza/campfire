@@ -1,5 +1,4 @@
 use super::*;
-use crate::interpolation_fns::InterpolationFns;
 
 #[derive(bevy_ecs::component::Component, Clone, Debug, PartialEq)]
 struct A(f32);
@@ -31,15 +30,15 @@ fn cx_pair(_: (&A, &B), _: (&A, &B), cx: InterpolationSampleCx) -> (A, B) {
 fn each_fn_shape_infers_its_target() {
     let cx = InterpolationSampleCx::new(0.25, Some(0.5));
 
-    let component = InterpolationFns::with(lerp).interpolation.unwrap();
+    let component: InterpolationFn<A> = IntoLerpFn::into_interpolation_fn(lerp);
     assert_eq!(component.interpolate(&A(0.0), &A(4.0), cx), A(1.0));
 
-    let bundle = InterpolationFns::with(pair).interpolation.unwrap();
+    let bundle: InterpolationFn<(A, B)> = IntoLerpFn::into_interpolation_fn(pair);
     assert_eq!(
         bundle.typed::<Members>()((&A(0.0), &B(0.0)), (&A(4.0), &B(8.0)), cx),
         (A(1.0), B(2.0))
     );
-    let contextual = InterpolationFns::with_cx(cx_pair).interpolation.unwrap();
+    let contextual: InterpolationFn<(A, B)> = IntoCxLerpFn::into_interpolation_fn(cx_pair);
     assert_eq!(
         contextual.typed::<Members>()((&A(0.0), &B(0.0)), (&A(4.0), &B(8.0)), cx),
         (A(0.25), B(0.5))

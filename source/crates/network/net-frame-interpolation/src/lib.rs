@@ -25,7 +25,7 @@ mod lerps;
 mod skip_frame_interpolation;
 
 pub use crate::app_frame_interpolation_ext::AppFrameInterpolationExt;
-pub use crate::archetype_set::ArchetypeSet;
+pub use crate::archetype_set::{ArchetypeSet, NewArchetypes, RuleFilter, RuleSets};
 pub use crate::frame_holders::FrameHolders;
 pub use crate::frame_interpolate::FrameInterpolate;
 pub use crate::frame_interpolation_history::FrameInterpolationHistory;

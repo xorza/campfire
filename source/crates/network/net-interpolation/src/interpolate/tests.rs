@@ -1,34 +1,22 @@
-use core::sync::atomic::{AtomicUsize, Ordering};
-
 use bevy_curve::{Curve, Ease, FunctionCurve, Interval};
-use bevy_ecs::archetype::Archetype;
 use bevy_ecs::component::Component;
 use bevy_ecs::query::ArchetypeFilter;
 use bevy_replicon::client::confirm_history::ConfirmHistory;
 use bevy_replicon::prelude::{Diffable, RepliconTick};
 use bevy_replicon::shared::replication::diff::diff_index::DiffIndex;
-use bevy_replicon::shared::replication::storage::ReplicationStorage;
-use bevy_time::TimePlugin;
 use campfire_net_core::TickInstant;
 use campfire_net_frame_interpolation::InterpolationSampleCx;
-use campfire_net_replication::AppComponentExt;
-use campfire_net_replication::ConfirmedTickMap;
 use campfire_net_replication::HistoryDiffReceiver;
-use campfire_net_replication::internals::{replicon_app, shared_replicon_app};
+use campfire_net_replication::{AppComponentExt, DiffReplicated, FullReplicated};
 use serde::{Deserialize, Serialize};
 
 use super::*;
 use crate::app_interpolation_ext::AppInterpolationExt;
-use crate::confirmed_history_fns::ConfirmedHistoryFns;
-use crate::interpolation_fns::InterpolationFns;
-use crate::interpolation_marker_plugin::InterpolationMarkerPlugin;
-use crate::interpolation_plugin::InterpolationPlugin;
+use crate::fixtures::delayed_app::DelayedApp;
+use crate::interpolation_mode::InterpolationMode;
 use crate::interpolation_registration_ext::InterpolationRegistrationExt;
-use crate::interpolation_registry;
 use crate::interpolation_registry::InterpolationRegistry;
 use crate::interpolation_rule::InterpolationRule;
-use crate::interpolation_systems::InterpolationSystems;
-use crate::rule_building::install_component_rule;
 
 #[derive(Component, Clone, Debug, Deserialize, PartialEq, Serialize)]
 struct TestComp(f32);
@@ -58,9 +46,6 @@ struct SuppressingRule;
 
 #[derive(Debug, Component)]
 struct DisabledRule;
-
-static BUNDLE2_PRIORITY_CALLS: AtomicUsize = AtomicUsize::new(0);
-static BUNDLE3_PRIORITY_CALLS: AtomicUsize = AtomicUsize::new(0);
 
 impl Diffable for TestComp {
     type Diff = f32;
@@ -118,7 +103,6 @@ fn bundle2_priority_lerp(
     end: (&TestComp, &TestComp2),
     t: f32,
 ) -> (TestComp, TestComp2) {
-    BUNDLE2_PRIORITY_CALLS.fetch_add(1, Ordering::SeqCst);
     (
         TestComp(100.0 + start.0.0 + (end.0.0 - start.0.0) * t),
         TestComp2(200.0 + start.1.0 + (end.1.0 - start.1.0) * t),
@@ -130,7 +114,6 @@ fn bundle3_priority_lerp(
     end: (&TestComp, &TestComp2, &TestBundleComp<3>),
     t: f32,
 ) -> (TestComp, TestComp2, TestBundleComp<3>) {
-    BUNDLE3_PRIORITY_CALLS.fetch_add(1, Ordering::SeqCst);
     (
         TestComp(300.0 + start.0.0 + (end.0.0 - start.0.0) * t),
         TestComp2(400.0 + start.1.0 + (end.1.0 - start.1.0) * t),
@@ -184,72 +167,9 @@ fn bundle8_lerp(
 
 /// An app at `current_tick` whose rule of `TestComp` writes its history from whole values.
 fn setup_app(current_tick: NetTick) -> App {
-    let mut app = setup_app_without_rule(current_tick);
-    install_component_rule::<TestComp, ()>(
-        &mut app,
-        InterpolationFns::with(lerp),
-        Some(ConfirmedHistoryFns::full::<TestComp>()),
-        0,
-    );
+    let mut app = DelayedApp::at(current_tick).build();
+    insert_rule::<TestComp, ()>(&mut app, InterpolationRule::with(lerp), 0);
     app
-}
-
-/// An app at `current_tick` with no rule yet.
-fn setup_app_without_rule(current_tick: NetTick) -> App {
-    let mut app = shared_replicon_app();
-    app.add_plugins(InterpolationMarkerPlugin);
-    app.world_mut().insert_resource(ConfirmedTickMap::default());
-    app.world_mut()
-        .insert_resource(ReplicationStorage::default());
-    app.init_resource::<InterpolationRegistry>();
-    add_interpolation_test_systems(&mut app);
-
-    app.insert_resource(InterpolationTimeline::at(TickInstant::from(current_tick)));
-    app
-}
-
-#[derive(Debug)]
-struct InterpolationTestAppBuilder {
-    interpolation_tick: NetTick,
-    tick_rate: Option<TickRate>,
-}
-
-impl InterpolationTestAppBuilder {
-    fn new(interpolation_tick: NetTick) -> Self {
-        Self {
-            interpolation_tick,
-            tick_rate: None,
-        }
-    }
-
-    fn tick_rate(mut self, tick_rate: TickRate) -> Self {
-        self.tick_rate = Some(tick_rate);
-        self
-    }
-
-    fn build(self) -> App {
-        let mut app = replicon_app();
-        app.add_plugins((TimePlugin, InterpolationMarkerPlugin));
-        app.insert_resource(ConfirmedTickMap::default());
-        app.configure_sets(
-            Update,
-            (
-                InterpolationSystems::Prepare,
-                InterpolationSystems::Interpolate,
-            )
-                .chain(),
-        );
-        add_interpolation_test_systems(&mut app);
-
-        if let Some(tick_rate) = self.tick_rate {
-            app.insert_resource(TimelineRate(tick_rate));
-        }
-
-        app.insert_resource(InterpolationTimeline::at(TickInstant::from(
-            self.interpolation_tick,
-        )));
-        app
-    }
 }
 
 fn confirm_server_tick(app: &mut App, replicon_tick: u32, server_tick: NetTick) {
@@ -268,13 +188,6 @@ fn insert_confirmed_history(app: &mut App, entity: Entity, history: ConfirmedHis
     app.world_mut()
         .entity_mut(entity)
         .insert((Interpolated, history));
-}
-
-/// Adds the stages each rule installs its systems in, before the rules are built.
-fn add_interpolation_test_systems(app: &mut App) {
-    if !app.is_plugin_added::<InterpolationPlugin>() {
-        app.add_plugins(InterpolationPlugin);
-    }
 }
 
 fn two_point_history() -> ConfirmedHistory<TestComp> {
@@ -298,33 +211,32 @@ fn two_point_bundle_history<const N: usize>() -> ConfirmedHistory<TestBundleComp
     history
 }
 
+/// Registers the rule of `TestComp` that writes its history from diffs, at priority 100.
 fn use_diff_history_rule(app: &mut App) {
-    install_component_rule::<TestComp, ()>(
-        app,
-        InterpolationFns::with(lerp),
-        Some(ConfirmedHistoryFns::diff::<TestComp>()),
-        100,
-    );
+    let mut registry = app.world_mut().resource_mut::<InterpolationRegistry>();
+    <DiffReplicated as InterpolationMode<TestComp>>::record(&mut registry);
+    let rule = InterpolationRule::with(lerp).priority(100);
+    app.register_interpolation_rule::<TestComp, ()>(rule);
 }
 
-fn insert_rule<C, F>(app: &mut App, fns: InterpolationFns<C>, priority: usize)
+/// Registers `rule` of `C`, a component whose history is written from whole values, on the
+/// archetypes `F` matches, at `priority`.
+fn insert_rule<C, F>(app: &mut App, rule: InterpolationRule<C>, priority: usize)
 where
     C: HistoryComponent,
     F: ArchetypeFilter + 'static,
 {
-    let confirmed = fns
-        .holds_interpolation_history()
-        .then(ConfirmedHistoryFns::full::<C>);
-    install_component_rule::<C, F>(app, fns, confirmed, priority);
+    let mut registry = app.world_mut().resource_mut::<InterpolationRegistry>();
+    <FullReplicated as InterpolationMode<C>>::record(&mut registry);
+    app.register_interpolation_rule::<C, F>(rule.priority(priority));
 }
 
 #[test]
 fn an_unchanged_sample_is_not_a_change() {
     let mut app = setup_app(NetTick(15));
-    add_interpolation_test_systems(&mut app);
     let entity = app.world_mut().spawn(TestComp(0.0)).id();
     insert_confirmed_history(&mut app, entity, two_point_history());
-    interpolation_registry::finish(&mut app);
+    app.finish();
 
     let changed = |app: &App| {
         app.world()
@@ -346,16 +258,14 @@ fn an_unchanged_sample_is_not_a_change() {
 #[test]
 fn a_filtered_rule_overrides_the_default_on_an_archetype_it_matches() {
     let mut app = setup_app(NetTick(15));
-    add_interpolation_test_systems(&mut app);
-    QueryState::<&Archetype, With<SmoothRule>>::new(app.world_mut());
-    insert_rule::<TestComp, With<SmoothRule>>(&mut app, InterpolationFns::with(marker_lerp), 100);
+    insert_rule::<TestComp, With<SmoothRule>>(&mut app, InterpolationRule::with(marker_lerp), 100);
 
     let default_entity = app.world_mut().spawn(TestComp(0.0)).id();
     insert_confirmed_history(&mut app, default_entity, two_point_history());
     let filtered_entity = app.world_mut().spawn((TestComp(0.0), SmoothRule)).id();
     insert_confirmed_history(&mut app, filtered_entity, two_point_history());
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
 
     assert_eq!(
@@ -371,16 +281,14 @@ fn a_filtered_rule_overrides_the_default_on_an_archetype_it_matches() {
 #[test]
 fn a_disabled_filtered_rule_blocks_the_broader_default_rule() {
     let mut app = setup_app(NetTick(15));
-    add_interpolation_test_systems(&mut app);
-    QueryState::<&Archetype, With<DisabledRule>>::new(app.world_mut());
-    insert_rule::<TestComp, With<DisabledRule>>(&mut app, InterpolationFns::disabled(), 100);
+    insert_rule::<TestComp, With<DisabledRule>>(&mut app, InterpolationRule::disabled(), 100);
 
     let default_entity = app.world_mut().spawn(TestComp(0.0)).id();
     insert_confirmed_history(&mut app, default_entity, two_point_history());
     let disabled_entity = app.world_mut().spawn((TestComp(7.0), DisabledRule)).id();
     insert_confirmed_history(&mut app, disabled_entity, two_point_history());
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
 
     assert_eq!(
@@ -399,12 +307,11 @@ fn a_disabled_bundle_blocks_the_rules_of_its_members() {
     let mut app = setup_app(NetTick(15));
     app.register_component::<TestComp2>()
         .replicate()
-        .interpolate(InterpolationFns::with(lerp2));
-    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::new(
-        InterpolationFns::disabled(),
-    ));
-    interpolation_registry::finish(&mut app);
-    add_interpolation_test_systems(&mut app);
+        .interpolate(InterpolationRule::with(lerp2));
+    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(
+        InterpolationRule::disabled(),
+    );
+    app.finish();
 
     let entity = app
         .world_mut()
@@ -420,16 +327,11 @@ fn a_disabled_bundle_blocks_the_rules_of_its_members() {
 
 #[test]
 fn a_linear_interpolate_registers_an_ease_rule() {
-    let mut app = shared_replicon_app();
-    app.add_plugins(InterpolationMarkerPlugin);
-    app.world_mut().insert_resource(ConfirmedTickMap::default());
+    let mut app = DelayedApp::at(NetTick(15)).build();
     app.register_component::<TestComp>()
         .replicate()
-        .interpolate(InterpolationFns::linear());
-    add_interpolation_test_systems(&mut app);
-    interpolation_registry::finish(&mut app);
-
-    app.insert_resource(InterpolationTimeline::at(TickInstant::from(NetTick(15))));
+        .interpolate(InterpolationRule::linear());
+    app.finish();
 
     let entity = app.world_mut().spawn(TestComp(0.0)).id();
     insert_confirmed_history(&mut app, entity, two_point_history());
@@ -444,13 +346,12 @@ fn a_contextual_interpolation_gets_the_sample_interval() {
     let mut app = setup_app(NetTick(15));
     app.world_mut()
         .insert_resource(TimelineRate(TickRate::try_from(20).unwrap()));
-    insert_rule::<TestComp, ()>(&mut app, InterpolationFns::with_cx(cx_lerp), 100);
-    add_interpolation_test_systems(&mut app);
+    insert_rule::<TestComp, ()>(&mut app, InterpolationRule::with_cx(cx_lerp), 100);
 
     let entity = app.world_mut().spawn(TestComp(0.0)).id();
     insert_confirmed_history(&mut app, entity, two_point_history());
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
 
     assert_eq!(app.world().get::<TestComp>(entity), Some(&TestComp(1.0)));
@@ -459,11 +360,13 @@ fn a_contextual_interpolation_gets_the_sample_interval() {
 #[test]
 fn a_selected_history_only_rule_stops_the_default_apply() {
     let mut app = setup_app(NetTick(15));
-    add_interpolation_test_systems(&mut app);
     confirm_server_tick(&mut app, 1, NetTick(30));
-    QueryState::<&Archetype, With<HistoryOnlyRule>>::new(app.world_mut());
-    insert_rule::<TestComp, With<HistoryOnlyRule>>(&mut app, InterpolationFns::history_only(), 100);
-    interpolation_registry::finish(&mut app);
+    insert_rule::<TestComp, With<HistoryOnlyRule>>(
+        &mut app,
+        InterpolationRule::history_only(),
+        100,
+    );
+    app.finish();
 
     let entity = app.world_mut().spawn((TestComp(7.0), HistoryOnlyRule)).id();
     insert_confirmed_history(&mut app, entity, two_point_history());
@@ -482,15 +385,13 @@ fn a_selected_history_only_rule_stops_the_default_apply() {
 #[test]
 fn a_selected_disabled_rule_suppresses_default_history_and_apply() {
     let mut app = setup_app(NetTick(15));
-    add_interpolation_test_systems(&mut app);
     confirm_server_tick(&mut app, 1, NetTick(30));
-    QueryState::<&Archetype, With<SuppressingRule>>::new(app.world_mut());
-    insert_rule::<TestComp, With<SuppressingRule>>(&mut app, InterpolationFns::disabled(), 100);
+    insert_rule::<TestComp, With<SuppressingRule>>(&mut app, InterpolationRule::disabled(), 100);
 
     let entity = app.world_mut().spawn((TestComp(7.0), SuppressingRule)).id();
     insert_confirmed_history(&mut app, entity, two_point_history());
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
 
     assert_eq!(app.world().get::<TestComp>(entity), Some(&TestComp(7.0)));
@@ -505,15 +406,13 @@ fn a_selected_disabled_rule_suppresses_default_history_and_apply() {
 #[test]
 fn a_disabled_rule_can_win_when_only_confirmed_history_is_present() {
     let mut app = setup_app(NetTick(15));
-    add_interpolation_test_systems(&mut app);
     confirm_server_tick(&mut app, 1, NetTick(30));
-    QueryState::<&Archetype, With<SuppressingRule>>::new(app.world_mut());
-    insert_rule::<TestComp, With<SuppressingRule>>(&mut app, InterpolationFns::disabled(), 100);
+    insert_rule::<TestComp, With<SuppressingRule>>(&mut app, InterpolationRule::disabled(), 100);
 
     let entity = app.world_mut().spawn(SuppressingRule).id();
     insert_confirmed_history(&mut app, entity, two_point_history());
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
 
     assert!(app.world().get::<TestComp>(entity).is_none());
@@ -526,15 +425,15 @@ fn a_disabled_rule_can_win_when_only_confirmed_history_is_present() {
 
 #[test]
 fn a_bundle_interpolates_by_its_tuple_fn() {
-    let mut app = InterpolationTestAppBuilder::new(NetTick(15))
+    let mut app = DelayedApp::at(NetTick(15))
         .tick_rate(TickRate::try_from(10).unwrap())
         .build();
     app.register_component::<TestComp>().replicate();
     app.register_component::<TestComp2>().replicate();
-    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::new(
-        InterpolationFns::with(bundle_lerp),
+    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::with(
+        bundle_lerp,
     ));
-    interpolation_registry::finish(&mut app);
+    app.finish();
     assert_eq!(
         app.world().resource::<InterpolationRegistry>().rule_count(),
         1,
@@ -593,15 +492,15 @@ fn a_bundle_interpolates_by_its_tuple_fn() {
 /// A missing live bundle member lets its standalone member rule apply.
 #[test]
 fn a_missing_bundle_member_lets_the_rule_of_the_other_member_apply() {
-    let mut app = InterpolationTestAppBuilder::new(NetTick(15)).build();
+    let mut app = DelayedApp::at(NetTick(15)).build();
     app.register_component::<TestComp>().replicate();
     app.register_component::<TestComp2>()
         .replicate()
-        .interpolate(InterpolationFns::with(lerp2));
-    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::new(
-        InterpolationFns::with(bundle_lerp),
+        .interpolate(InterpolationRule::with(lerp2));
+    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::with(
+        bundle_lerp,
     ));
-    interpolation_registry::finish(&mut app);
+    app.finish();
 
     let entity = app
         .world_mut()
@@ -617,15 +516,15 @@ fn a_missing_bundle_member_lets_the_rule_of_the_other_member_apply() {
 /// A selected bundle does not fall back when one history it holds is missing.
 #[test]
 fn a_bundle_rule_does_not_fall_back_when_one_history_it_holds_is_missing() {
-    let mut app = InterpolationTestAppBuilder::new(NetTick(15)).build();
+    let mut app = DelayedApp::at(NetTick(15)).build();
     app.register_component::<TestComp>().replicate();
     app.register_component::<TestComp2>()
         .replicate()
-        .interpolate(InterpolationFns::with(lerp2));
-    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::new(
-        InterpolationFns::with(bundle_lerp),
+        .interpolate(InterpolationRule::with(lerp2));
+    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::with(
+        bundle_lerp,
     ));
-    interpolation_registry::finish(&mut app);
+    app.finish();
 
     let entity = app
         .world_mut()
@@ -651,16 +550,14 @@ fn a_bundle_rule_does_not_fall_back_when_one_history_it_holds_is_missing() {
 /// Independent history and apply holding across delayed bundle-member removal.
 #[test]
 fn a_bundle_keeps_the_histories_while_a_component_rule_applies_after_a_member_goes() {
-    let mut app = InterpolationTestAppBuilder::new(NetTick(15)).build();
+    let mut app = DelayedApp::at(NetTick(15)).build();
     app.register_component::<TestComp>().replicate();
     app.register_component::<TestComp2>().replicate();
-    app.register_interpolation_rule::<TestComp, ()>(InterpolationRule::new(
-        InterpolationFns::with(lerp),
+    app.register_interpolation_rule::<TestComp, ()>(InterpolationRule::with(lerp));
+    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::with(
+        bundle_lerp,
     ));
-    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::new(
-        InterpolationFns::with(bundle_lerp),
-    ));
-    interpolation_registry::finish(&mut app);
+    app.finish();
 
     let mut first = ConfirmedHistory::<TestComp>::default();
     first.insert_present(NetTick(10), TestComp(0.0));
@@ -694,16 +591,14 @@ fn a_bundle_keeps_the_histories_while_a_component_rule_applies_after_a_member_go
 /// Independent history and apply holding across delayed bundle-member insertion.
 #[test]
 fn a_bundle_keeps_the_histories_while_a_component_rule_applies_before_a_delayed_insert() {
-    let mut app = InterpolationTestAppBuilder::new(NetTick(15)).build();
+    let mut app = DelayedApp::at(NetTick(15)).build();
     app.register_component::<TestComp>().replicate();
     app.register_component::<TestComp2>().replicate();
-    app.register_interpolation_rule::<TestComp, ()>(InterpolationRule::new(
-        InterpolationFns::with(lerp),
+    app.register_interpolation_rule::<TestComp, ()>(InterpolationRule::with(lerp));
+    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::with(
+        bundle_lerp,
     ));
-    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::new(
-        InterpolationFns::with(bundle_lerp),
-    ));
-    interpolation_registry::finish(&mut app);
+    app.finish();
 
     let mut first = ConfirmedHistory::<TestComp>::default();
     first.insert_present(NetTick(10), TestComp(0.0));
@@ -737,15 +632,15 @@ fn a_bundle_keeps_the_histories_while_a_component_rule_applies_before_a_delayed_
 
 #[test]
 fn a_contextual_bundle_interpolation_gets_the_sample_interval() {
-    let mut app = InterpolationTestAppBuilder::new(NetTick(15))
+    let mut app = DelayedApp::at(NetTick(15))
         .tick_rate(TickRate::try_from(10).unwrap())
         .build();
     app.register_component::<TestComp>().replicate();
     app.register_component::<TestComp2>().replicate();
-    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::new(
-        InterpolationFns::with_cx(bundle_cx_lerp),
-    ));
-    interpolation_registry::finish(&mut app);
+    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(
+        InterpolationRule::with_cx(bundle_cx_lerp),
+    );
+    app.finish();
 
     let entity = app
         .world_mut()
@@ -766,13 +661,13 @@ fn a_contextual_bundle_interpolation_gets_the_sample_interval() {
 
 #[test]
 fn a_bundle_interpolation_inserts_each_member() {
-    let mut app = InterpolationTestAppBuilder::new(NetTick(15)).build();
+    let mut app = DelayedApp::at(NetTick(15)).build();
     app.register_component::<TestComp>().replicate();
     app.register_component::<TestComp2>().replicate();
-    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::new(
-        InterpolationFns::with(bundle_lerp),
+    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::with(
+        bundle_lerp,
     ));
-    interpolation_registry::finish(&mut app);
+    app.finish();
 
     let entity = app
         .world_mut()
@@ -790,20 +685,17 @@ fn a_bundle_interpolation_inserts_each_member() {
 
 #[test]
 fn a_larger_default_bundle_stops_a_smaller_bundle_it_overlaps() {
-    BUNDLE2_PRIORITY_CALLS.store(0, Ordering::SeqCst);
-    BUNDLE3_PRIORITY_CALLS.store(0, Ordering::SeqCst);
-
-    let mut app = InterpolationTestAppBuilder::new(NetTick(15)).build();
+    let mut app = DelayedApp::at(NetTick(15)).build();
     app.register_component::<TestComp>().replicate();
     app.register_component::<TestComp2>().replicate();
     app.register_component::<TestBundleComp<3>>().replicate();
-    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::new(
-        InterpolationFns::with(bundle2_priority_lerp),
+    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::with(
+        bundle2_priority_lerp,
     ));
     app.register_bundle_interpolation_rule::<(TestComp, TestComp2, TestBundleComp<3>), ()>(
-        InterpolationRule::new(InterpolationFns::with(bundle3_priority_lerp)),
+        InterpolationRule::with(bundle3_priority_lerp),
     );
-    interpolation_registry::finish(&mut app);
+    app.finish();
 
     let entity = app
         .world_mut()
@@ -820,8 +712,7 @@ fn a_larger_default_bundle_stops_a_smaller_bundle_it_overlaps() {
 
     app.update();
 
-    assert_eq!(BUNDLE2_PRIORITY_CALLS.load(Ordering::SeqCst), 0);
-    assert_eq!(BUNDLE3_PRIORITY_CALLS.load(Ordering::SeqCst), 1);
+    // The values are the larger bundle's, 300 and 400 on, and not the smaller's, 100 and 200 on.
     assert_eq!(app.world().get::<TestComp>(entity), Some(&TestComp(305.0)));
     assert_eq!(
         app.world().get::<TestComp2>(entity),
@@ -835,16 +726,14 @@ fn a_larger_default_bundle_stops_a_smaller_bundle_it_overlaps() {
 
 #[test]
 fn an_earlier_member_rule_with_no_apply_stops_the_apply_of_a_bundle_of_its_priority() {
-    let mut app = InterpolationTestAppBuilder::new(NetTick(15)).build();
+    let mut app = DelayedApp::at(NetTick(15)).build();
     app.register_component::<TestComp>().replicate();
     app.register_component::<TestComp2>().replicate();
-    app.register_interpolation_rule::<TestComp, ()>(
-        InterpolationRule::new(InterpolationFns::history_only()).priority(2),
-    );
-    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::new(
-        InterpolationFns::with(bundle_lerp),
+    app.register_interpolation_rule::<TestComp, ()>(InterpolationRule::history_only().priority(2));
+    app.register_bundle_interpolation_rule::<(TestComp, TestComp2), ()>(InterpolationRule::with(
+        bundle_lerp,
     ));
-    interpolation_registry::finish(&mut app);
+    app.finish();
     confirm_server_tick(&mut app, 1, NetTick(30));
 
     let entity = app
@@ -893,7 +782,7 @@ fn a_bundle_of_eight_components_interpolates() {
         TestBundleComp<8>,
     );
 
-    let mut app = InterpolationTestAppBuilder::new(NetTick(15)).build();
+    let mut app = DelayedApp::at(NetTick(15)).build();
     app.register_component::<TestBundleComp<1>>().replicate();
     app.register_component::<TestBundleComp<2>>().replicate();
     app.register_component::<TestBundleComp<3>>().replicate();
@@ -902,10 +791,8 @@ fn a_bundle_of_eight_components_interpolates() {
     app.register_component::<TestBundleComp<6>>().replicate();
     app.register_component::<TestBundleComp<7>>().replicate();
     app.register_component::<TestBundleComp<8>>().replicate();
-    app.register_bundle_interpolation_rule::<Bundle8, ()>(InterpolationRule::new(
-        InterpolationFns::with(bundle8_lerp),
-    ));
-    interpolation_registry::finish(&mut app);
+    app.register_bundle_interpolation_rule::<Bundle8, ()>(InterpolationRule::with(bundle8_lerp));
+    app.finish();
 
     let entity = app
         .world_mut()
@@ -971,7 +858,6 @@ fn a_bundle_of_eight_components_interpolates() {
 #[test]
 fn an_idle_confirmed_history_advances_to_the_latest_empty_mutate_tick() {
     let mut app = setup_app(NetTick(30));
-    add_interpolation_test_systems(&mut app);
     confirm_server_tick(&mut app, 1, NetTick(30));
 
     let entity = app.world_mut().spawn(TestComp(9.5)).id();
@@ -980,7 +866,7 @@ fn an_idle_confirmed_history_advances_to_the_latest_empty_mutate_tick() {
     history.insert_present(NetTick(20), TestComp(10.0));
     insert_confirmed_history(&mut app, entity, history);
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
 
     let component = app.world().get::<TestComp>(entity).unwrap();
@@ -1006,9 +892,8 @@ fn an_idle_confirmed_history_advances_to_the_latest_empty_mutate_tick() {
 
 #[test]
 fn a_diff_history_waits_while_the_diff_of_its_completed_tick_is_pending() {
-    let mut app = setup_app_without_rule(NetTick(5));
+    let mut app = DelayedApp::at(NetTick(5)).build();
     use_diff_history_rule(&mut app);
-    add_interpolation_test_systems(&mut app);
     confirm_server_tick(&mut app, 1, NetTick(5));
 
     let mut history = ConfirmedHistory::<TestComp>::default();
@@ -1024,7 +909,7 @@ fn a_diff_history_waits_while_the_diff_of_its_completed_tick_is_pending() {
         .resource_mut::<ReplicationStorage>()
         .insert(entity, receiver);
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
 
     let history = app
@@ -1055,7 +940,6 @@ fn a_diff_history_waits_while_the_diff_of_its_completed_tick_is_pending() {
 #[test]
 fn history_seeds_at_the_resolved_confirmation_tick() {
     let mut app = setup_app(NetTick(15));
-    add_interpolation_test_systems(&mut app);
     {
         let mut confirmed_ticks = app.world_mut().resource_mut::<ConfirmedTickMap>();
         confirmed_ticks.bridge_record(RepliconTick::new(10), NetTick(10));
@@ -1079,7 +963,7 @@ fn history_seeds_at_the_resolved_confirmation_tick() {
         ))
         .id();
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
     app.update();
 
@@ -1126,9 +1010,8 @@ fn history_seeds_at_the_resolved_confirmation_tick() {
 /// removes it.
 #[test]
 fn diff_history_presence_does_not_need_a_receiver() {
-    let mut app = setup_app_without_rule(NetTick(5));
+    let mut app = DelayedApp::at(NetTick(5)).build();
     use_diff_history_rule(&mut app);
-    add_interpolation_test_systems(&mut app);
 
     let mut inserted_history = ConfirmedHistory::<TestComp>::default();
     inserted_history.insert_present(NetTick(0), TestComp(4.0));
@@ -1141,7 +1024,7 @@ fn diff_history_presence_does_not_need_a_receiver() {
         .spawn((Interpolated, TestComp(4.0), removed_history))
         .id();
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
 
     assert_eq!(app.world().get::<TestComp>(inserted), Some(&TestComp(4.0)));
@@ -1153,9 +1036,8 @@ fn diff_history_presence_does_not_need_a_receiver() {
 /// drain does not mark the history changed.
 #[test]
 fn diff_history_drains_below_a_later_pending_diff() {
-    let mut app = setup_app_without_rule(NetTick(25));
+    let mut app = DelayedApp::at(NetTick(25)).build();
     use_diff_history_rule(&mut app);
-    add_interpolation_test_systems(&mut app);
 
     let keyframes = || {
         let mut history = ConfirmedHistory::<TestComp>::default();
@@ -1191,7 +1073,7 @@ fn diff_history_drains_below_a_later_pending_diff() {
         storage.insert(held, held_receiver);
     }
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     let history_changed = |app: &App| {
         app.world()
             .entity(entity)
@@ -1220,9 +1102,8 @@ fn diff_history_drains_below_a_later_pending_diff() {
 
 #[test]
 fn a_confirmed_diff_history_waits_for_an_older_pending_diff() {
-    let mut app = setup_app_without_rule(NetTick(6));
+    let mut app = DelayedApp::at(NetTick(6)).build();
     use_diff_history_rule(&mut app);
-    add_interpolation_test_systems(&mut app);
     confirm_server_tick(&mut app, 1, NetTick(6));
 
     let mut history = ConfirmedHistory::<TestComp>::default();
@@ -1238,7 +1119,7 @@ fn a_confirmed_diff_history_waits_for_an_older_pending_diff() {
         .resource_mut::<ReplicationStorage>()
         .insert(entity, receiver);
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
 
     let history = app
@@ -1303,7 +1184,6 @@ fn a_confirmed_diff_history_waits_for_an_older_pending_diff() {
 #[test]
 fn a_confirmed_history_never_moves_back() {
     let mut app = setup_app(NetTick(30));
-    add_interpolation_test_systems(&mut app);
     confirm_server_tick(&mut app, 1, NetTick(100));
 
     let entity = app.world_mut().spawn(TestComp(9.5)).id();
@@ -1311,7 +1191,7 @@ fn a_confirmed_history_never_moves_back() {
     history.insert_present(NetTick(120), TestComp(10.0));
     insert_confirmed_history(&mut app, entity, history);
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
 
     let history = app
@@ -1330,7 +1210,6 @@ fn a_confirmed_history_never_moves_back() {
 #[test]
 fn a_confirmed_history_keeps_its_bracketing_pair_through_a_gap_of_losses() {
     let mut app = setup_app(NetTick(25));
-    add_interpolation_test_systems(&mut app);
 
     let entity = app.world_mut().spawn(TestComp(999.0)).id();
     let mut history = ConfirmedHistory::<TestComp>::default();
@@ -1339,7 +1218,7 @@ fn a_confirmed_history_keeps_its_bracketing_pair_through_a_gap_of_losses() {
     history.insert_present(NetTick(30), TestComp(20.0));
     insert_confirmed_history(&mut app, entity, history);
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
 
     let component = app.world().get::<TestComp>(entity).unwrap();
@@ -1366,7 +1245,6 @@ fn a_confirmed_history_keeps_its_bracketing_pair_through_a_gap_of_losses() {
 #[test]
 fn a_confirmed_history_inserts_its_component_at_its_start_tick() {
     let mut app = setup_app(NetTick(9));
-    add_interpolation_test_systems(&mut app);
 
     let entity = app.world_mut().spawn_empty().id();
     let mut history = ConfirmedHistory::<TestComp>::default();
@@ -1374,7 +1252,7 @@ fn a_confirmed_history_inserts_its_component_at_its_start_tick() {
     history.insert_present(NetTick(20), TestComp(10.0));
     insert_confirmed_history(&mut app, entity, history);
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
 
     assert!(!app.world().entity(entity).contains::<TestComp>());
@@ -1385,7 +1263,6 @@ fn a_live_component_stays_until_its_confirmed_history_reaches_it() {
     // An entity switched from prediction keeps the history prediction cut at its rollback window,
     // which can start after the interpolation tick.
     let mut app = setup_app(NetTick(9));
-    add_interpolation_test_systems(&mut app);
 
     let entity = app.world_mut().spawn(TestComp(99.0)).id();
     let mut history = ConfirmedHistory::<TestComp>::default();
@@ -1393,7 +1270,7 @@ fn a_live_component_stays_until_its_confirmed_history_reaches_it() {
     history.insert_present(NetTick(20), TestComp(10.0));
     insert_confirmed_history(&mut app, entity, history);
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
     assert_eq!(app.world().get::<TestComp>(entity), Some(&TestComp(99.0)));
 
@@ -1406,7 +1283,6 @@ fn a_live_component_stays_until_its_confirmed_history_reaches_it() {
 #[test]
 fn a_confirmed_history_inserts_and_interpolates_at_its_start_tick() {
     let mut app = setup_app(NetTick(15));
-    add_interpolation_test_systems(&mut app);
 
     let entity = app.world_mut().spawn_empty().id();
     let mut history = ConfirmedHistory::<TestComp>::default();
@@ -1414,7 +1290,7 @@ fn a_confirmed_history_inserts_and_interpolates_at_its_start_tick() {
     history.insert_present(NetTick(20), TestComp(10.0));
     insert_confirmed_history(&mut app, entity, history);
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
 
     assert_eq!(app.world().get::<TestComp>(entity), Some(&TestComp(5.0)));
@@ -1423,7 +1299,6 @@ fn a_confirmed_history_inserts_and_interpolates_at_its_start_tick() {
 #[test]
 fn a_removal_waits_for_the_interpolation_tick_to_reach_it() {
     let mut app = setup_app(NetTick(15));
-    add_interpolation_test_systems(&mut app);
 
     let entity = app.world_mut().spawn(TestComp(99.0)).id();
     let mut history = ConfirmedHistory::<TestComp>::default();
@@ -1431,7 +1306,7 @@ fn a_removal_waits_for_the_interpolation_tick_to_reach_it() {
     history.insert_removed(NetTick(20));
     insert_confirmed_history(&mut app, entity, history);
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
     assert_eq!(app.world().get::<TestComp>(entity), Some(&TestComp(10.0)));
 
@@ -1443,7 +1318,6 @@ fn a_removal_waits_for_the_interpolation_tick_to_reach_it() {
 #[test]
 fn an_insert_after_a_removal_waits_for_its_tick() {
     let mut app = setup_app(NetTick(15));
-    add_interpolation_test_systems(&mut app);
 
     let entity = app.world_mut().spawn_empty().id();
     let mut history = ConfirmedHistory::<TestComp>::default();
@@ -1451,7 +1325,7 @@ fn an_insert_after_a_removal_waits_for_its_tick() {
     history.insert_present(NetTick(20), TestComp(20.0));
     insert_confirmed_history(&mut app, entity, history);
 
-    interpolation_registry::finish(&mut app);
+    app.finish();
     app.update();
     assert!(!app.world().entity(entity).contains::<TestComp>());
 

@@ -1,17 +1,15 @@
 use core::any::Any;
-use std::sync::Arc;
 
 use bevy_app::App;
 use bevy_ecs::component::ComponentId;
 use bevy_ecs::prelude::*;
-use campfire_net_core::RegistrySeal;
-use campfire_net_replication::{ComponentTable, ComponentTypeId, PendingInstalls};
+use campfire_net_replication::{ComponentTable, ComponentTypeId, RuleInstalls};
 
 use crate::mismatch_fn::MismatchFn;
 
 /// What the registry keeps of one component that rolls back: its history, and its prediction
 /// when a network replicates it.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) struct ComponentFns {
     /// Id of the `PredictionHistory<C>` component.
     pub(crate) prediction_history_id: ComponentId,
@@ -20,13 +18,13 @@ pub(crate) struct ComponentFns {
 }
 
 /// What the registry keeps of a networked predicted component.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) struct PredictionFns {
     /// What smooths the component's jumps.
     correction: Correction,
     /// The [`MismatchFn<C>`] that compares the confirmed value with the predicted one: whether
     /// they differ, which asks for a rollback. `PartialEq::ne` unless the app sets its own.
-    mismatch: Arc<dyn Any + Send + Sync>,
+    mismatch: Box<dyn Any + Send + Sync>,
 }
 
 impl PredictionFns {
@@ -34,20 +32,20 @@ impl PredictionFns {
         let mismatch: MismatchFn<C> = <C as PartialEq>::ne;
         Self {
             correction: Correction::None,
-            mismatch: Arc::new(mismatch),
+            mismatch: Box::new(mismatch),
         }
     }
 }
 
 /// What smooths a predicted component's jumps; a rollback saves the value it replaces from one
 /// that something smooths.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 enum Correction {
     None,
     /// A correction the app runs.
     Custom,
     /// The stack's correction, by the `CorrectionFn` of the component on its error type.
-    Stack(Arc<dyn Any + Send + Sync>),
+    Stack(Box<dyn Any + Send + Sync>),
 }
 
 #[derive(Resource, Default, Debug)]
@@ -55,10 +53,9 @@ pub struct PredictionRegistry {
     /// The components that roll back.
     components: ComponentTable<ComponentFns>,
     /// What each registration adds to a predicting app once every plugin is in, as its receive
-    /// fns need the markers' plugins: run by [`install`].
-    installs: PendingInstalls,
-    /// Set by [`seal`], after which a registration would install no system.
-    seal: RegistrySeal<()>,
+    /// fns need the markers' plugins, run by [`install`]; and the seal [`seal`] sets, after
+    /// which a registration would install no system.
+    installs: RuleInstalls,
 }
 
 const NAME: &str = "prediction registry";
@@ -67,14 +64,14 @@ const NAME: &str = "prediction registry";
 /// app finishes its plugins.
 pub(crate) fn open(app: &mut App) -> Mut<'_, PredictionRegistry> {
     let registry = app.world_mut().get_resource_or_init::<PredictionRegistry>();
-    registry.seal.assert_open(NAME);
+    registry.installs.assert_open(NAME);
     registry
 }
 
 /// Refuses each later registration, on a server as on a client:
 /// `PredictionRegistryPlugin::finish`.
 pub(crate) fn seal(app: &mut App) {
-    open(app).seal.seal(NAME, ());
+    open(app).installs.seal(NAME);
 }
 
 /// Runs each registration's install, which only a predicting app needs:
@@ -92,7 +89,7 @@ pub(crate) fn install(app: &mut App) {
 impl PredictionRegistry {
     /// Queues a registration's `install`, which [`install`] runs.
     pub(crate) fn defer(&mut self, install: fn(&mut App)) {
-        self.installs.push(install);
+        self.installs.defer(NAME, install);
     }
 
     /// Adds the prediction of `C`, whose rollback [`Self::register_rollback`] registered.
@@ -142,7 +139,7 @@ impl PredictionRegistry {
     }
 
     pub(crate) fn set_mismatch<C: 'static>(&mut self, mismatch: MismatchFn<C>) {
-        self.prediction_mut::<C>().mismatch = Arc::new(mismatch);
+        self.prediction_mut::<C>().mismatch = Box::new(mismatch);
     }
 
     /// The compare fn of `C`, a predicted component.
@@ -177,7 +174,7 @@ impl PredictionRegistry {
     ///
     /// When `C` already registered a correction: a component takes one.
     pub(crate) fn set_stack_correction<C: 'static>(&mut self, correction: impl Any + Send + Sync) {
-        self.set_correction::<C>(Correction::Stack(Arc::new(correction)));
+        self.set_correction::<C>(Correction::Stack(Box::new(correction)));
     }
 
     fn set_correction<C: 'static>(&mut self, correction: Correction) {

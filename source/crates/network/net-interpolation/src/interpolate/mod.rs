@@ -3,11 +3,14 @@ use std::borrow::Cow;
 use bevy_app::{App, Update};
 use bevy_ecs::entity::EntityLocation;
 use bevy_ecs::prelude::*;
+use bevy_replicon::shared::replication::storage::ReplicationStorage;
 use bevy_utils::prelude::DebugName;
 use campfire_math::TickRate;
 use campfire_net_core::NetTick;
 use campfire_net_core::Ticked;
+use campfire_net_replication::ComponentTypeId;
 use campfire_net_replication::ConfirmedHistory;
+use campfire_net_replication::ConfirmedTickMap;
 use campfire_net_replication::DeferredEntityCommands;
 use campfire_net_replication::HistoryComponent;
 use campfire_net_replication::HistoryState;
@@ -18,8 +21,9 @@ use tracing::trace;
 use crate::interpolation_fn::{ComponentInterpolation, InterpolationFn};
 use crate::interpolation_holders::InterpolationHolders;
 use crate::interpolation_phase_systems::InterpolationPhaseSystems;
-use crate::interpolation_rule_id::InterpolationRuleId;
+use crate::interpolation_registry::registered_rule::InterpolationRuleId;
 use crate::interpolation_timeline::InterpolationTimeline;
+use crate::pending_diffs::PendingDiffs;
 use crate::sample_ticks;
 
 /// Installs the system that applies the component rule `rule_id` of `C`, with `interpolation`,
@@ -70,6 +74,80 @@ pub(crate) fn install_component_interpolation<C: HistoryComponent>(
         }
     };
     app.add_systems(Update, system.in_set(InterpolationPhaseSystems::Apply));
+}
+
+/// Maintains the `ConfirmedHistory<C>` of each entity where a rule that holds `C`'s history
+/// keeps it, and seeds one where it is missing.
+///
+/// At the last completed server tick it carries the newest state forward as unchanged, unless
+/// a diff waits to land there; it prunes the entries the interpolation tick passed, but for one
+/// a waiting diff lands at; and it queues live `C` insertion or removal when the interpolation
+/// timeline crosses a presence boundary.
+///
+/// Neither change marks the history changed, as [`ConfirmedHistory`] defines.
+pub(crate) fn update_confirmed_history<C: HistoryComponent, P: PendingDiffs<C>>(
+    timeline: Res<'_, InterpolationTimeline>,
+    confirmed_ticks: Res<'_, ConfirmedTickMap>,
+    holders: Res<'_, InterpolationHolders>,
+    storage: Option<Res<'_, ReplicationStorage>>,
+    mut histories: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            EntityLocation,
+            Has<C>,
+            Option<&mut ConfirmedHistory<C>>,
+        ),
+        (With<Interpolated>, Or<(With<C>, With<ConfirmedHistory<C>>)>),
+    >,
+    mut commands: Commands<'_, '_>,
+    mut deferred_apply: Deferred<'_, DeferredEntityCommands>,
+) {
+    let server_complete_tick = confirmed_ticks.last_confirmed_tick();
+    let interpolation_tick = timeline.now().tick();
+    let storage = storage.as_deref();
+    let maintained = holders.history(ComponentTypeId::of::<C>());
+    for (entity, location, present, history) in &mut histories {
+        if !maintained.contains(location.archetype_id) {
+            continue;
+        }
+        let Some(mut history) = history else {
+            P::seed(entity, &mut commands);
+            continue;
+        };
+        let history = history.bypass_change_detection();
+        let pending_at_or_before = P::pending(storage, entity);
+
+        // Replicon's marker fns ran before this system, so at the completed server tick T the
+        // component has one of three outcomes:
+        // 1. It changed at T, and the history holds its update or removal there.
+        // 2. A diff at or before T waits for its base, so its state at T is not known yet and
+        //    the history takes no entry there.
+        // 3. Neither, so the message's completeness proves that the newest state held through
+        //    T, and the history carries it forward as unchanged.
+        if let Some(server_complete_tick) = server_complete_tick
+            && history.get_state_at(server_complete_tick).is_none()
+            && !pending_at_or_before(server_complete_tick)
+            && let Some(previous_newest_tick) = history.push_unchanged(server_complete_tick)
+        {
+            trace!(
+                target: "campfire_net_debug::interpolation",
+                kind = "confirmed_history_unchanged_advance",
+                entity = ?entity,
+                component = ?DebugName::type_name::<C>(),
+                previous_newest_tick = previous_newest_tick.0,
+                server_complete_tick = server_complete_tick.0,
+                history_len = history.len(),
+                "advanced unchanged interpolation history"
+            );
+        }
+
+        drain_old_history(history, interpolation_tick, pending_at_or_before);
+
+        let state = history.get_state_at_or_before(interpolation_tick);
+        queue_history_presence::<C>(&mut deferred_apply, entity, present, state);
+    }
 }
 
 /// [`DetectChangesMut::set_if_neq`] for a value that may be borrowed: it is compared in place,

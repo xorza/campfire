@@ -1,5 +1,4 @@
 use core::any::Any;
-use std::sync::Arc;
 
 use bevy_ecs::component::ComponentId;
 use bevy_ecs::world::FilteredEntityRef;
@@ -13,11 +12,11 @@ use campfire_net_core::NetTick;
 /// keeps no `FrameInterpolationHistory` of its own, so nothing copies the values each tick or repairs them after a rollback. The source
 /// holds no frame state, so `SkipFrameInterpolation` on such an entity shows the newest value only
 /// while it is present.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct FrameSource {
     pub(crate) component_id: ComponentId,
     /// The [`FrameSamplesFn`] of the component the source serves.
-    samples: Arc<dyn Any + Send + Sync>,
+    samples: Box<dyn Any + Send + Sync>,
 }
 
 /// Reads the values of `C` at `tick` and the tick before it from an entity whose read access
@@ -45,7 +44,7 @@ impl FrameSource {
     pub fn new<C: 'static>(component_id: ComponentId, samples: FrameSamplesFn<C>) -> Self {
         Self {
             component_id,
-            samples: Arc::new(samples),
+            samples: Box::new(samples),
         }
     }
 

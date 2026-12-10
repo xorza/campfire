@@ -1,6 +1,4 @@
 use bevy_app::{App, Plugin, Update};
-use bevy_ecs::archetype::Archetypes;
-use bevy_ecs::component::Components;
 use bevy_ecs::prelude::*;
 use bevy_replicon::client::confirm_history::ConfirmHistory;
 use campfire_net_despawns::DespawnReplicated;
@@ -8,7 +6,6 @@ use campfire_net_replication::{DelayedDespawn, InterpolatedDespawn};
 
 use crate::interpolation_holders::InterpolationHolders;
 use crate::interpolation_phase_systems::InterpolationPhaseSystems;
-use crate::interpolation_registry::InterpolationRegistry;
 use crate::interpolation_systems::InterpolationSystems;
 use crate::interpolation_timeline::InterpolationTimeline;
 
@@ -55,24 +52,14 @@ impl Plugin for InterpolationPlugin {
         app.add_systems(
             Update,
             (
-                Self::refresh_delayed_holders.in_set(InterpolationPhaseSystems::RefreshHistory),
-                Self::refresh_delayed_holders.in_set(InterpolationPhaseSystems::RefreshApply),
+                InterpolationHolders::refresh.in_set(InterpolationPhaseSystems::RefreshHistory),
+                InterpolationHolders::refresh.in_set(InterpolationPhaseSystems::RefreshApply),
             ),
         );
     }
 }
 
 impl InterpolationPlugin {
-    /// Resolves the delayed interpolation of the archetypes created since the last refresh.
-    fn refresh_delayed_holders(
-        mut holders: ResMut<'_, InterpolationHolders>,
-        archetypes: &Archetypes,
-        components: &Components,
-        registry: Res<'_, InterpolationRegistry>,
-    ) {
-        registry.refresh_holders(&mut holders, archetypes, components);
-    }
-
     /// Despawns each entity whose delayed despawn's tick the interpolation timeline reached, and
     /// lets live one the server showed again since its despawn.
     fn despawn_interpolated_entities(

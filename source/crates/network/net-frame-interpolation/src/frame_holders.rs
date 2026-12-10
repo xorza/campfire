@@ -1,15 +1,12 @@
-use bevy_ecs::archetype::{ArchetypeGeneration, ArchetypeId, Archetypes};
+use bevy_ecs::archetype::{ArchetypeId, Archetypes};
 use bevy_ecs::component::{ComponentId, Components};
 use bevy_ecs::prelude::*;
 use bevy_platform::collections::HashMap;
 use campfire_net_replication::ComponentTypeId;
 
-use crate::archetype_set::ArchetypeSet;
+use crate::archetype_set::{ArchetypeSet, NewArchetypes, RuleSets};
 use crate::frame_interpolate::FrameInterpolate;
 use crate::frame_registry::{FrameRegistry, FrameRuleId};
-
-/// What no rule claims anywhere.
-static NOWHERE: ArchetypeSet = ArchetypeSet::new();
 
 /// Where each frame rule writes, as the registry's rules resolve each archetype: of the rules of a
 /// component that match an archetype holding it, the one of the highest priority, the first
@@ -18,9 +15,9 @@ static NOWHERE: ArchetypeSet = ArchetypeSet::new();
 #[derive(Resource, Debug)]
 pub struct FrameHolders {
     frame_interpolate: ComponentId,
-    generation: ArchetypeGeneration,
+    new: NewArchetypes,
     /// By rule: the archetypes whose visual the rule writes.
-    writes: Vec<ArchetypeSet>,
+    writes: RuleSets,
     /// By component: the archetypes whose visual of it a rule writes.
     shown: HashMap<ComponentTypeId, ArchetypeSet>,
     /// By component: the frame-interpolated archetypes whose frame history of it is kept.
@@ -35,8 +32,8 @@ impl FromWorld for FrameHolders {
     fn from_world(world: &mut World) -> Self {
         Self {
             frame_interpolate: world.register_component::<FrameInterpolate>(),
-            generation: ArchetypeGeneration::initial(),
-            writes: Vec::new(),
+            new: NewArchetypes::default(),
+            writes: RuleSets::default(),
             shown: HashMap::default(),
             history: HashMap::default(),
             sourced: HashMap::default(),
@@ -56,17 +53,17 @@ impl FrameHolders {
 
     /// The archetypes whose visual `rule` writes.
     pub(crate) fn writes(&self, rule: FrameRuleId) -> &ArchetypeSet {
-        self.writes.get(rule.0).unwrap_or(&NOWHERE)
+        self.writes.of(rule.0)
     }
 
     /// The archetypes whose frame history of `type_id` is kept.
     pub(crate) fn history(&self, type_id: ComponentTypeId) -> &ArchetypeSet {
-        self.history.get(&type_id).unwrap_or(&NOWHERE)
+        self.history.get(&type_id).unwrap_or(ArchetypeSet::EMPTY)
     }
 
     /// The archetypes that read `type_id`'s samples from its frame source.
     pub(crate) fn sourced(&self, type_id: ComponentTypeId) -> &ArchetypeSet {
-        self.sourced.get(&type_id).unwrap_or(&NOWHERE)
+        self.sourced.get(&type_id).unwrap_or(ArchetypeSet::EMPTY)
     }
 
     /// Resolves the archetypes made since the last refresh: each frame's phases run it before
@@ -78,12 +75,11 @@ impl FrameHolders {
         registry: Res<'_, FrameRegistry>,
     ) {
         let holders = &mut *holders;
-        let old = core::mem::replace(&mut holders.generation, archetypes.generation());
-        for archetype in &archetypes[old..] {
+        for archetype in holders.new.take(archetypes) {
             holders.winners.clear();
             for (index, rule) in registry.rules().iter().enumerate() {
                 if !archetype.contains(rule.live_component_id)
-                    || !(rule.matches_archetype)(components, archetype)
+                    || !rule.filter.matches(components, archetype)
                 {
                     continue;
                 }
@@ -106,10 +102,7 @@ impl FrameHolders {
                 if !registry.rules()[rule.0].writes {
                     continue;
                 }
-                if holders.writes.len() <= rule.0 {
-                    holders.writes.resize(rule.0 + 1, ArchetypeSet::new());
-                }
-                holders.writes[rule.0].insert(id);
+                holders.writes.insert(rule.0, id);
                 holders.shown.entry(component).or_default().insert(id);
                 if !framed {
                     continue;

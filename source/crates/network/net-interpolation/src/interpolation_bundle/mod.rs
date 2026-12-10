@@ -3,12 +3,11 @@
 use std::borrow::Cow;
 
 use bevy_app::prelude::*;
-use bevy_ecs::archetype::Archetype;
 use bevy_ecs::entity::EntityLocation;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::ArchetypeFilter;
 use campfire_net_core::NetTick;
-use campfire_net_frame_interpolation::InterpolationSampleCx;
+use campfire_net_frame_interpolation::{InterpolationSampleCx, RuleFilter};
 use campfire_net_replication::ConfirmedHistory;
 use campfire_net_replication::HistoryComponent;
 use campfire_net_replication::HistoryState;
@@ -16,17 +15,14 @@ use campfire_net_replication::Interpolated;
 use campfire_net_timeline::TimelineRate;
 
 use crate::interpolate::{history_bracket, set_if_neq};
-use crate::interpolation_fn::InterpolationFn;
-use crate::interpolation_fns::{InterpolationFns, InterpolationPipeline};
+use crate::interpolation_fn::{InterpolationFn, IntoCxLerpFn, IntoLerpFn};
 use crate::interpolation_holders::InterpolationHolders;
+use crate::interpolation_mode;
 use crate::interpolation_phase_systems::InterpolationPhaseSystems;
-use crate::interpolation_registry;
-use crate::interpolation_rule::InterpolationRule;
-use crate::interpolation_rule_component::InterpolationRuleComponent;
-use crate::interpolation_rule_id::InterpolationRuleId;
+use crate::interpolation_registry::registered_rule::{InterpolationRuleId, RuleMember};
+use crate::interpolation_registry::{self, InterpolationRegistry};
+use crate::interpolation_rule::{InterpolationRule, RuleWork};
 use crate::interpolation_timeline::InterpolationTimeline;
-use crate::into_interpolation_fn::{IntoCxLerpFn, IntoLerpFn};
-use crate::rule_building::{self, insert_rule, resolve_member};
 use crate::sample_ticks;
 
 /// Tuple of components that can be interpolated by one rule.
@@ -118,43 +114,28 @@ pub(crate) trait TupleInterpolationBundle: InterpolationBundle {
     ) where
         Self: Sized;
 
-    /// Builds the self-contained component members stored by the bundle rule.
-    fn rule_members(
-        app: &mut App,
-        pipeline: InterpolationPipeline,
-    ) -> Vec<InterpolationRuleComponent>;
+    /// The members of the bundle's rule, which `holds_history` of each or not.
+    fn rule_members(app: &mut App, holds_history: bool) -> Vec<RuleMember>;
 }
 
-/// Builds the rule of bundle `B`, filtered by `F`, and installs its systems.
-fn install_bundle_rule<B, F>(
-    app: &mut App,
-    fns: InterpolationFns<B>,
-    priority: usize,
-) -> InterpolationRuleId
-where
-    B: TupleInterpolationBundle,
-    F: ArchetypeFilter + 'static,
-{
-    let members = B::rule_members(app, fns.pipeline());
-    let rule_id = insert_rule::<F>(app, members, priority);
-    if rule_building::runs_delayed(app) && fns.applies_interpolation_component() {
-        let interpolation = fns.interpolation.expect("an applying rule interpolates");
-        B::install_interpolation(app, rule_id, interpolation);
-    }
-    rule_id
-}
-
-/// Registers `rule` for bundle `B`, built when the app finishes its plugins.
+/// Registers `rule` for bundle `B` on the archetypes `F` matches, built when the app finishes
+/// its plugins: its members' histories as the registry builds a rule's, and the system that
+/// writes them where the app runs the delayed pipeline.
 fn register_bundle_rule<B, F>(app: &mut App, rule: InterpolationRule<B>)
 where
     B: TupleInterpolationBundle,
     F: ArchetypeFilter + 'static,
 {
-    QueryState::<&Archetype, F>::new(app.world_mut());
+    let filter = RuleFilter::of::<F>(app.world_mut());
     let priority = rule.priority.unwrap_or(B::COMPONENT_COUNT);
-    let fns = rule.fns;
     interpolation_registry::open(app).defer(move |app: &mut App| {
-        install_bundle_rule::<B, F>(app, fns, priority);
+        let members = B::rule_members(app, rule.work.holds_history());
+        let rule_id = InterpolationRegistry::build_rule(app, members, filter, priority);
+        if let RuleWork::Apply(interpolation) = rule.work
+            && InterpolationRegistry::runs_pipeline(app)
+        {
+            B::install_interpolation(app, rule_id, interpolation);
+        }
     });
 }
 
@@ -356,13 +337,10 @@ macro_rules! impl_interpolation_bundle {
                 app.add_systems(Update, system.in_set(InterpolationPhaseSystems::Apply));
             }
 
-            fn rule_members(
-                app: &mut App,
-                pipeline: InterpolationPipeline,
-            ) -> Vec<InterpolationRuleComponent> {
-                std::vec![
-                    resolve_member::<$C0>(app, pipeline),
-                    $(resolve_member::<$C>(app, pipeline)),+
+            fn rule_members(app: &mut App, holds_history: bool) -> Vec<RuleMember> {
+                vec![
+                    interpolation_mode::member::<$C0>(app, holds_history),
+                    $(interpolation_mode::member::<$C>(app, holds_history)),+
                 ]
             }
         }

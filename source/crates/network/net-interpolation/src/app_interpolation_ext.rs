@@ -3,8 +3,8 @@ use bevy_ecs::query::ArchetypeFilter;
 use campfire_net_replication::HistoryComponent;
 
 use crate::interpolation_bundle::InterpolationBundle;
+use crate::interpolation_registry::SINGLE_COMPONENT_RULE_PRIORITY;
 use crate::interpolation_rule::InterpolationRule;
-use crate::rule_building;
 
 /// Interpolation rules beyond a component's default one: for a filter, a priority, or a bundle.
 ///
@@ -32,7 +32,8 @@ impl AppInterpolationExt for App {
         C: HistoryComponent,
         F: ArchetypeFilter + 'static,
     {
-        rule_building::register_component_rule::<C, F>(self, rule);
+        let priority = rule.priority.unwrap_or(SINGLE_COMPONENT_RULE_PRIORITY);
+        rule.register::<F>(self, priority);
         self
     }
 

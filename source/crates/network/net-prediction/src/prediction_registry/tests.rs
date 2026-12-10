@@ -44,8 +44,8 @@ use bevy_replicon::shared::replication::registry::FnsId;
 use bevy_replicon::shared::replication::registry::ReplicationRegistry;
 use bevy_replicon::shared::replication::registry::test_fns::TestFnsEntityExt;
 use campfire_net_interpolation::{
-    InterpolationFns, InterpolationMarkerPlugin, InterpolationPlugins,
-    InterpolationRegistrationExt, InterpolationRegistry, InterpolationRegistryPlugin,
+    InterpolationMarkerPlugin, InterpolationPlugins, InterpolationRegistrationExt,
+    InterpolationRegistry, InterpolationRegistryPlugin, InterpolationRule,
 };
 use campfire_net_replication::AppComponentExt;
 use campfire_net_sync::{InputTimelineSetup, LocalTimelineSync};
@@ -104,7 +104,7 @@ fn a_server_seals_the_registry_and_installs_nothing() {
     assert!(
         app.world()
             .resource::<PredictionRegistry>()
-            .seal
+            .installs
             .is_sealed()
     );
     let entity = app.world_mut().spawn((BuilderComponent(1), Predicted)).id();
@@ -173,7 +173,7 @@ fn a_predicted_builder_can_add_its_own_interpolation() {
     app.register_component::<BuilderComponent>()
         .replicate()
         .predict()
-        .interpolate(InterpolationFns::history_only())
+        .interpolate(InterpolationRule::history_only())
         .mismatch_with(parity_mismatch);
     finish_registration(&mut app);
 
@@ -194,7 +194,7 @@ fn an_interpolated_builder_can_add_prediction() {
 
     app.register_component::<BuilderComponent>()
         .replicate()
-        .interpolate(InterpolationFns::history_only())
+        .interpolate(InterpolationRule::history_only())
         .predict()
         .mismatch_with(parity_mismatch);
     finish_registration(&mut app);
