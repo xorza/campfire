@@ -60,10 +60,7 @@ impl SciencePlay {
             .rate(rate)
             .picked(picks.places())
             .player_slot_picked(&america);
-        let mut play = MatchPlay::new(session.start(), session.packages(), tools);
-        let played = Self::steps(&mut play, session.packages());
-        let ended = play.end();
-        match played.and_then(|played| ended.map(|()| played)) {
+        match MatchPlay::play(&session, tools, Self::steps) {
             Ok(played) => Some(played),
             Err(failure) => {
                 failures.push(failure);

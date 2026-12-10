@@ -1,5 +1,4 @@
 use std::num::NonZeroU32;
-use std::sync::Arc;
 
 use campfire_actions::{ActionProgress, SlotKinds, SlotTimes, TypeSlotsData};
 use campfire_bots::{
@@ -95,7 +94,7 @@ pub(crate) struct MatchPlay<'p> {
     /// held after the last tick, those it sees and those it explored.
     sight: SightSent,
     cells: [[CellBits; 2]; 2],
-    books: Arc<Books>,
+    books: &'p Books,
     due: DuePayloads,
     /// The record of each tick, when the play keeps one: its copy checked, and its log replayed
     /// to the same hashes as it ends, so a determinism bug names its tick (09-zero-hour.md, A
@@ -214,12 +213,7 @@ impl AgainstAmerica {
             .rate(rate)
             .picked(picks.places())
             .player_slot_picked(&[player, bot]);
-        let mut play = MatchPlay::new(session.start(), session.packages(), tools);
-        let played = steps(&mut play, session.packages());
-        let ended = play.end();
-        let played = played?;
-        ended?;
-        Ok(played)
+        MatchPlay::play(&session, tools, steps)
     }
 }
 
@@ -259,8 +253,21 @@ impl BaseStarts {
             .rate(rate)
             .picked(picks.places())
             .player_slot_picked(&player_slot_picks);
+        MatchPlay::play(&session, tools, |play, _| steps(play))
+    }
+}
+
+impl MatchPlay<'_> {
+    /// Plays `steps` in a new match of `session`, watched with `tools`, and ends the match: what
+    /// the steps measured, or their failure, which comes before the end's, as a failed step is
+    /// the cause of what the end then finds.
+    pub(crate) fn play<T>(
+        session: &FixedSession,
+        tools: PlayTools,
+        steps: impl FnOnce(&mut MatchPlay<'_>, &ModePackages) -> Result<T, CheckFailure>,
+    ) -> Result<T, CheckFailure> {
         let mut play = MatchPlay::new(session.start(), session.packages(), tools);
-        let played = steps(&mut play);
+        let played = steps(&mut play, session.packages());
         let ended = play.end();
         let played = played?;
         ended?;
@@ -275,7 +282,7 @@ impl<'p> MatchPlay<'p> {
         let setup = world.resource::<MatchFacts>().role.budgets();
         let think_limit = setup.expect("a check's match runs scripts").limits.think;
         let bots = TickBots::new(world, think_limit);
-        let books = Arc::clone(packages.load_books());
+        let books = packages.load_books();
         let PlayTools { probe, record } = tools;
         if let Some(probe) = probe {
             fixed.probe(probe);
@@ -485,7 +492,7 @@ impl<'p> MatchPlay<'p> {
     /// The bots' think for the tick the match runs next, as a server's bot driver runs it, which
     /// leaves their payloads due.
     fn think(&mut self) {
-        let names = BotNames::new(&self.books);
+        let names = BotNames::new(self.books);
         let tick = self.fixed.next_tick();
         let world = self.fixed.game_mut();
         let thinks = self.bots.play(world, tick, &names, &mut self.due);

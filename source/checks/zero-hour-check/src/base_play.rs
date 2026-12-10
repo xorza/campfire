@@ -116,13 +116,9 @@ impl BasePlay {
         failures: &mut Vec<CheckFailure>,
         steps: impl FnOnce(&mut MatchPlay<'_>) -> T,
     ) -> Result<T, CheckFailure> {
-        let mut play = MatchPlay::new(session.start(), session.packages(), tools);
-        let stepped =
-            Self::start(&mut play, session.packages(), failures).map(|()| steps(&mut play));
-        let closed = play.end();
-        let stepped = stepped?;
-        closed?;
-        Ok(stepped)
+        MatchPlay::play(session, tools, |play, packages| {
+            Self::start(play, packages, failures).map(|()| steps(play))
+        })
     }
 
     /// The bases in `play`, of `packages`, after its start's tick, each checked and driven by the

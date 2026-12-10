@@ -7201,24 +7201,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 56: The Zero Hour check's bench and plays
-
-Area: The rules tests, the checks and the workspace. Removes: R4, R7.
-
-Files: `source/checks/zero-hour-check/src/bench.rs`, `match_play.rs`
-Needs: nothing
-A stale import fails the bench with its reason, and a play borrows what its session owns.
-- [ ] `source/checks/zero-hour-check/src/bench.rs:103-113, 148-154`. **Bug.** `and_then(Result::ok)` turns every
-  error of `ModePackages::at` into "no import", so an import that no longer loads ends the bench with no case and
-  no error. Target: `DirEntries::read` of the packages' directory decides: `ReadError::Missing` calls `skipped()`,
-  and any load error after it panics with `ErrorReport::of(&error)`, a bench binary's one way to fail. Test: a
-  private `fn import_held(dir: &Path) -> bool` over a `TestDir`: false for no directory, true for an empty one.
-- [ ] `source/checks/zero-hour-check/src/match_play.rs:2, 98, 278`. `books: Arc<Books>` counts a pointer the play
-  already borrows. Target: `books: &'p Books`, from `packages.load_books()`; `use std::sync::Arc` goes.
-- [ ] `source/checks/zero-hour-check/src/match_play.rs:200-223, 244-268`. `AgainstAmerica::play` and
-  `BaseStarts::play` end in the same six lines, where the order of the two errors is the rule. Target:
-  `MatchPlay::play`; `BaseStarts::play` gives it `|play, _| steps(play)`.
-
 ## Batch 57: Progress as one aim and strict transitions
 
 Area: Actions and value types. Removes: R2, R3.
@@ -9685,6 +9667,9 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 51, the held reset's test** (`capabilities/capabilities/tests/abilities/timing.rs`). Built: the test beside
   the channel that winds down, in the abilities' tests. Why: a wind-down needs a channel, which the orders' match does
   not declare, and the fixture of one is there. The snapshot's data version is 111.
+- **Batch 56, `MatchPlay::play`** (`source/checks/zero-hour-check/src/match_play.rs`). Built: the one function for the
+  six sites that ran their steps and ended their match the same way, the attack, bases, jet and science plays with
+  the two the plan names. Why: the four held the same lines and the same order of the two errors.
 
 ## Declined
 
