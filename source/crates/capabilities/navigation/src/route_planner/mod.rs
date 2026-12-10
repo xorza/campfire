@@ -1,8 +1,6 @@
 use std::ops::Range;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy_ecs::resource::Resource;
-use bevy_ecs::system::ResMut;
 use bevy_ecs::world::World;
 use campfire_declarations::Cache;
 use campfire_geometry::Grid;
@@ -51,12 +49,15 @@ pub struct RoutePlanner {
     overlay: Vec<u64>,
     /// The buffers of the search for the nearest reachable cell to a goal.
     nearest: NearestScratch,
-    /// The work a tick may do, and the work done since the tick began: a counter that a scan of
-    /// a reader of the planner adds to too, as a spawn's or a landing's scan must answer at once
-    /// but its cells count against the routes after it (04-capabilities/navigation.md, One work
-    /// limit for every route).
-    limit: u64,
-    spent: AtomicU64,
+}
+
+/// What a scan of the planner found, and the work it did, which its caller counts against the
+/// tick's `RouteBudget`: unread, it fails the build, so no scan's work is dropped.
+#[must_use]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Scan<T> {
+    pub(crate) found: T,
+    pub(crate) work: u32,
 }
 
 /// Where a route may go: the clearance of its walker with the static bodies it was marked from;
@@ -103,7 +104,8 @@ struct Search {
 }
 
 /// What planning a route cost, whether it ends on the goal, and whether it goes through a unit of
-/// the walker's team.
+/// the walker's team. Its caller counts its work against the tick's `RouteBudget`.
+#[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Planned {
     /// The cost of the route's cells, 10 a straight step, which only the tests read.
@@ -238,34 +240,12 @@ impl RoutePlanner {
             expanded: Vec::new(),
             overlay: Vec::new(),
             nearest: NearestScratch::default(),
-            limit: u64::try_from(cells).expect("a grid has at most 2²² cells"),
-            spent: AtomicU64::new(0),
         }
     }
 
-    /// Starts a tick's work.
-    pub(crate) fn begin_tick(&mut self) {
-        *self.spent.get_mut() = 0;
-    }
-
-    /// Starts the tick's work as the tick begins, so every scan of the tick, a spawn's, a
-    /// teleport's, collision's and a landing's as a route's, counts against one limit
-    /// (04-capabilities/navigation.md, One work limit for every route).
-    pub(crate) fn begin(planner: Option<ResMut<'_, Self>>) {
-        if let Some(mut planner) = planner {
-            planner.begin_tick();
-        }
-    }
-
-    /// Whether this tick did all the work it may: the plan that met the limit finished, and the
-    /// rest wait for a later tick.
-    pub(crate) fn is_spent(&self) -> bool {
-        self.spent.load(Ordering::Relaxed) >= self.limit
-    }
-
-    /// Counts `work`, a scan's, against the tick's.
-    pub(crate) fn count(&self, work: u32) {
-        self.spent.fetch_add(u64::from(work), Ordering::Relaxed);
+    /// The work a tick's routes on its grid may do: a unit a cell.
+    pub(crate) fn limit(&self) -> u64 {
+        u64::try_from(self.marks.len()).expect("a grid has at most 2²² cells")
     }
 
     /// Plans the route from `start` to `goal`, both taken to the nearest point of the bounds, on
@@ -275,20 +255,9 @@ impl RoutePlanner {
     /// the walker reaches, ties to the lower number, or on a short route to the cheaper, then to
     /// the lower number; with no open cell, it is empty. A start in a blocked cell may leave it for
     /// an open one beside it, and a long route's start with none beside it leaves from the open
-    /// cell nearest it. A short route's goal is in its window. Its work counts against the tick's.
+    /// cell nearest it. A short route's goal is in its window. Its caller counts its work against
+    /// the tick's.
     pub(crate) fn plan(
-        &mut self,
-        walkable: Walkable<'_>,
-        start: Vec3,
-        goal: Vec3,
-        waypoints: &mut Vec<Vec3>,
-    ) -> Planned {
-        let planned = self.search(walkable, start, goal, waypoints);
-        self.count(planned.work);
-        planned
-    }
-
-    fn search(
         &mut self,
         walkable: Walkable<'_>,
         start: Vec3,
@@ -332,7 +301,7 @@ impl RoutePlanner {
         // (04-capabilities/navigation.md, A route leaves a blocked start).
         if leaves.is_empty()
             && walkable.short.is_none()
-            && let Some(open) = self.nearest_open(walkable, start, &mut work)
+            && let Some(open) = self.nearest_open_where(walkable, start, &mut work, |_| true)
         {
             from = open;
             leaves = regions.reach(open);
@@ -343,7 +312,7 @@ impl RoutePlanner {
         } else if long {
             regions.nearest(grid, leaves, goal, &mut self.nearest, &mut work)
         } else {
-            self.nearest_open(walkable, goal, &mut work)
+            self.nearest_open_where(walkable, goal, &mut work, |_| true)
         };
         let Some(mut target) = target else {
             return Planned {
@@ -432,12 +401,14 @@ impl RoutePlanner {
     }
 
     /// Whether a walker on `walkable` goes along `segment` with nothing in its way, as a route's
-    /// smoothing tests a line; the test's work counts against the tick's.
-    pub(crate) fn sees(&self, walkable: Walkable<'_>, segment: Segment) -> bool {
+    /// smoothing tests a line, with the test's work.
+    pub(crate) fn sees(&self, walkable: Walkable<'_>, segment: Segment) -> Scan<bool> {
         let mut work = 1;
         let blocked = walkable.blocks_counting(segment, &mut work);
-        self.count(work);
-        !blocked
+        Scan {
+            found: !blocked,
+            work,
+        }
     }
 
     /// Writes into `waypoints` the route's cells from `start` to `last`, at its height, keeping
@@ -537,13 +508,10 @@ impl RoutePlanner {
     /// `k` rings out is at least `k − ½` cells off, or the rings leave the cells a walker may
     /// stand in: the grid, or a short route's window. So a search visits each cell of those once
     /// at most, each counted in `work`.
-    pub(crate) fn nearest_open(
-        &self,
-        walkable: Walkable<'_>,
-        goal: Vec3,
-        work: &mut u32,
-    ) -> Option<usize> {
-        self.nearest_open_where(walkable, goal, work, |_| true)
+    pub(crate) fn nearest_open(&self, walkable: Walkable<'_>, goal: Vec3) -> Scan<Option<usize>> {
+        let mut work = 0;
+        let found = self.nearest_open_where(walkable, goal, &mut work, |_| true);
+        Scan { found, work }
     }
 
     /// The first cell a walker on `walkable` may stand in that `accepts` takes, of the square
@@ -667,14 +635,20 @@ impl RoutePlanner {
     /// Where a walker of `walkable` stands for `position`: `position` itself when nothing blocks it
     /// there, else the center of the nearest cell it may stand in, at `position`'s height, as a
     /// route's goal gives way; `None` on a grid with no such cell.
-    pub(crate) fn stand_at(&self, walkable: Walkable<'_>, position: Vec3) -> Option<Vec3> {
-        if !walkable.blocks(Segment::new(position, position)) {
-            return Some(position);
+    pub(crate) fn stand_at(&self, walkable: Walkable<'_>, position: Vec3) -> Scan<Option<Vec3>> {
+        let mut work = 1;
+        if !walkable.blocks_counting(Segment::new(position, position), &mut work) {
+            return Scan {
+                found: Some(position),
+                work,
+            };
         }
-        let mut work = 0;
-        let cell = self.nearest_open(walkable, position, &mut work);
-        self.count(work);
-        Some(walkable.clearance.grid().center(cell?, position.y))
+        let cell = self.nearest_open_where(walkable, position, &mut work, |_| true);
+        let grid = walkable.clearance.grid();
+        Scan {
+            found: cell.map(|cell| grid.center(cell, position.y)),
+            work,
+        }
     }
 
     /// Where `body`, a unit of `walkable`, steps aside to so that it clears `passage`, as Zero
@@ -685,14 +659,14 @@ impl RoutePlanner {
     /// of the cell of the short route's window nearest the unit by a route's steps that it may
     /// stand in, past the short route's blockers and the walker, and clears the passage from, at
     /// its height, ties to the lower total, then estimate, then number; `None` with no such cell.
-    /// Its work counts against the tick's.
+    /// Its caller counts its work against the tick's.
     pub(crate) fn yield_place(
         &mut self,
         walkable: Walkable<'_>,
         body: IndexedBody,
         to: Vec3,
         passage: Passage<'_>,
-    ) -> Option<Vec3> {
+    ) -> Scan<Option<Vec3>> {
         let window = walkable
             .short
             .expect("a step aside stays in its window")
@@ -704,8 +678,10 @@ impl RoutePlanner {
             ..walkable
         };
         if !open.blocks_counting(Segment::new(to, to), &mut work) && passage.clears(at(to)) {
-            self.count(work);
-            return Some(to);
+            return Scan {
+                found: Some(to),
+                work,
+            };
         }
         self.mark_blockers(walkable);
         let grid = walkable.clearance.grid();
@@ -744,8 +720,7 @@ impl RoutePlanner {
             }
             self.expand(walkable, cell, search);
         }
-        self.count(work);
-        place
+        Scan { found: place, work }
     }
 
     /// Reaches the cells around `at` a walker may stand in, and the search's target whether it

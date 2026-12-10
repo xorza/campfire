@@ -26,7 +26,7 @@ pub struct NavigationBook {
 impl NavigationBook {
     /// The names of the map's paths, which the load resolves them by.
     pub(crate) fn path_names(cx: &BookCx<'_>) -> Result<Arc<Names<PathId>>, BookError> {
-        Ok(Arc::new(cx.book::<Self>()?.paths.names().clone()))
+        Ok(cx.book::<Self>()?.paths.shared_names())
     }
 }
 

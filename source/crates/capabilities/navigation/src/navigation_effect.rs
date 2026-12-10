@@ -18,6 +18,7 @@ use crate::navigation_column::NavigationColumn;
 use crate::pathing_grid::PathingGrid;
 use crate::progress::Progress;
 use crate::route::{Route, RouteMut};
+use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Walkable};
 use crate::walker::Walker;
 
@@ -199,10 +200,10 @@ fn teleport(world: &mut World, entity: Entity, id: StableId, to: Vec3, now: Tick
     });
     if let Some(clearance) = clearance {
         let walkable = Walkable::of(clearance, world.resource::<BodyIndex>());
-        let Some(open) = world
+        let scan = world
             .resource::<RoutePlanner>()
-            .stand_at(walkable, position)
-        else {
+            .stand_at(walkable, position);
+        let Some(open) = world.resource_mut::<RouteBudget>().take(scan) else {
             return;
         };
         position = open;

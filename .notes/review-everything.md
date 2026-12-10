@@ -7098,68 +7098,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 92: Static index on the body grid, line tests by row
-
-Area: Navigation, vision, areas and airfields. Removes: R4, R5, R6.
-
-Files: `sim/geometry/src/body_grid/{mod.rs,tests.rs,bench.rs}`,
-`capabilities/navigation/src/body_index/{mod.rs,tests.rs,bench.rs}`,
-`capabilities/navigation/src/{broadphase.rs,walk_check.rs,lib.rs,bench.rs,forced_moves.rs,fliers.rs,routing.rs}`,
-`capabilities/navigation/src/{steering,route_planner,pathing_grid,collider}/mod.rs`
-Needs: nothing
-A line across the map costs its length and counts as work; one leveled grid of bodies in place of two.
-- [ ] `capabilities/navigation/src/body_index/mod.rs:361-438`,
-  `capabilities/navigation/src/route_planner/mod.rs:186-197`. A line test asks for the square round its whole
-  segment, so a diagonal tests every static body of the layer, and `blocks_counting` adds nothing for it: a
-  plan's first test, each smoothing test and each party member's tests cost up to every body for no work.
-  Estimated at 3,000 bodies: 0.1 ms a map-wide line. Target:
-  `BodyGrid::visit_along`, `Visited`, `LineTest`; `blocks_counting` adds `LineTest::work`. Test: in
-  `sim/geometry/src/body_grid/tests.rs`, for seeded segments over circles and boxes of three sizes `visit_along`
-  visits every body a check of all finds within `reach`, each once; over 4,096 circles of radius 1 on a 64 × 64
-  lattice of 4 m the diagonal from `(0, 0)` to `(256, 256)` at reach 1 visits at most 192 bodies; a segment of one
-  point visits what `visit_near` visits. In `capabilities/capabilities/tests/navigation/routing.rs`, beside
-  `routes_wait_past_the_limit_of_work_in_the_order_asked`: a line past 40 bodies spends at least 40 of the limit.
-- [ ] `capabilities/navigation/src/body_index/mod.rs:27-110`, `:205-294`. `BodyIndex` is a second leveled grid: its
-  own 128-bit key, a whole body copied into up to four buckets, a row search without the guard of
-  `sim/geometry/src/body_grid/mod.rs:164-179`, and a merge of every entry at each change. Target: `BodyIndex` over
-  `BodyGrid`. Test: `capabilities/navigation/src/body_index/tests.rs` keeps its cases,
-  `a_search_meets_exactly_the_bodies_whose_buckets_it_covers` restated as: `near` meets every body whose shape
-  comes within `reach`, by a check of all; a new case fills a second index with the same bodies in two updates and
-  compares each `near` as a sorted set. The cases `atomic/body_index/*`, `atomic/steering/*` and
-  `integration/collision/*` run before and after, from two worktrees.
-
-## Batch 93: A route budget every spender holds
-
-Area: Navigation, vision, areas and airfields. Removes: R6, R7.
-
-Files: `capabilities/navigation/src/{route_budget.rs,lib.rs,walking.rs,routing.rs,route_asks.rs,fliers.rs,forced_moves.rs,room_making.rs,navigation_effect.rs,navigation_book.rs,route.rs}`,
-`capabilities/navigation/src/route_planner/{mod.rs,tests.rs,bench.rs}`, `capabilities/navigation/src/steering/mod.rs`,
-`capabilities/capabilities/tests/navigation/{routing.rs,steering.rs}`, `docs/design/04-capabilities/navigation.md`
-Needs: Batch 92 (Static index on the body grid, line tests by row)
-The tick's route work has one counter with named spenders, and the steps aside stop at it.
-- [ ] `capabilities/navigation/src/route_planner/mod.rs:59`, `:261-268`; `capabilities/navigation/src/lib.rs:421-438`;
-  `capabilities/navigation/src/fliers.rs:201`, `:212`. `spent: AtomicU64` lets any holder of `&RoutePlanner` move
-  the tick's counter, so no signature names a spender. Target: `RouteBudget`, `Scan`; `open_cell_of` takes
-  `ResMut<RouteBudget>`, and `Navigation::open_cell` takes `&mut World`. Test:
-  `routes_wait_past_the_limit_of_work_in_the_order_asked` passes unchanged; `RouteBudget::new(32)` after
-  `count(31)` is not spent, and after `count(1)` more is.
-- [ ] `capabilities/navigation/src/walking.rs:311-372`. The loop over `asides` floods up to 33 × 33 cells a friend,
-  twice when the first place does not lead on, with no check of the limit: estimated at most 2,178 cell tests a
-  friend, the friends without bound. `asides.sort_by_key(|aside| aside.id)` leaves ties in push order, which
-  nothing states. Target: `if budget.is_spent() { break; }` before each aside;
-  `sort_unstable_by_key(|aside| (aside.id, aside.by))`. Test: in
-  `capabilities/capabilities/tests/navigation/steering.rs`, on a grid of 16 × 2 cells, so a limit of 32, with two
-  idle friends on a walker's way: the first steps aside in the tick the limit is met and the second in the next.
-- [ ] `capabilities/navigation/src/navigation_book.rs:28-30`. `Arc::new(…names().clone())` makes a second copy of
-  the path names. Target: `paths.shared_names()`. Test: `Arc::ptr_eq` of the builder's result and
-  `paths.shared_names()`.
-- [ ] `capabilities/navigation/src/route.rs:518-539`. A restored route's places are checked and their count is
-  not, and each mover reads every leg each tick. Target: `Route::check` also holds `waypoints.len()` at most the
-  pathing grid's cells, where the match has one. Test: a snapshot whose route holds 17 waypoints on a 4 × 4 grid
-  fails its restore, and one of 16 passes.
-- [ ] `docs/design/04-capabilities/navigation.md`. *One work limit for every route* gains the line tests' work and
-  the steps aside. No test.
-
 ## Batch 94: Collision pairs of a walker and another
 
 Area: Navigation, vision, areas and airfields. Removes: R2, R3, R5.
@@ -8785,6 +8723,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 91, the batch of one** (`capabilities/core/units/src/spawner.rs`). Built: `Spawner::spawn` spawns its unit
   and runs the callbacks over a slice of it, and does not call `spawn_all`. Why: `spawn_all` keeps its batch's
   entities in a list, which every single spawn of a match would then allocate.
+- **Batch 93, the steps aside at the limit** (`capabilities/navigation/src/walking.rs`). Built: the loop over the
+  steps aside stops at the limit after the tick's first, not before it. Why: with the target's check before each,
+  `a_route_goes_round_a_block_of_idle_friends_and_through_it_when_walled_in` never ends: the floods of the first
+  friends spend the grid's 2,304 cells each tick, and the friends behind them would never step aside; with the tick's
+  first let through the walker arrives a tick later, in its tick 69.
 
 ## Declined
 

@@ -12,6 +12,7 @@ use crate::body_index::{BodyIndex, IndexedBody};
 use crate::gait::Gait;
 use crate::moves::Moves;
 use crate::pathing_grid::PathingGrid;
+use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Short, Walkable, Window};
 use crate::segment::Segment;
 use crate::walker::Walker;
@@ -105,12 +106,13 @@ pub(crate) struct TickBody {
     pub(crate) arrived: Option<Vec3>,
 }
 
-/// A unit that steps aside for a walker, the point it steps to off the walker's way, how deep the
-/// walker's walk is, the points of the walker's passage in the tick's buffer of them, and the
-/// walker's radius.
+/// A unit that steps aside for a walker, the walker, the point it steps to off the walker's way,
+/// how deep the walker's walk is, the points of the walker's passage in the tick's buffer of them,
+/// and the walker's radius.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Aside {
     pub(crate) id: StableId,
+    pub(crate) by: StableId,
     pub(crate) to: Vec3,
     pub(crate) depth: AsideDepth,
     pub(crate) passage: Range<u32>,
@@ -307,6 +309,7 @@ impl Steering {
             }
             asides.push(Aside {
                 id: body.id,
+                by: steered.id,
                 to: body.position + toward * (clear - off),
                 depth,
                 passage: passage.clone(),
@@ -393,7 +396,7 @@ impl Steering {
     /// passes through the unit it walks into).
     pub(crate) fn steer(
         &mut self,
-        planner: &mut RoutePlanner,
+        (planner, budget): (&mut RoutePlanner, &mut RouteBudget),
         grid: &PathingGrid,
         statics: &BodyIndex,
         steered: Steered,
@@ -429,7 +432,7 @@ impl Steering {
         let blocked = standing
             .blocks_where(Segment::new(at, look), walker, blocks)
             .blocked;
-        if (!stuck && !blocked) || planner.is_spent() {
+        if (!stuck && !blocked) || budget.is_spent() {
             return None;
         }
         let clearance = grid.clearance(walker);
@@ -491,6 +494,7 @@ impl Steering {
             crowd: None,
         };
         let outcome = planner.plan(walkable, at, goal, &mut self.short);
+        budget.count(outcome.work);
         // A plan with no cell to stand in would splice nothing in, and the walker would drop its
         // destination; it keeps its route, and steers again.
         let detour = Detour {

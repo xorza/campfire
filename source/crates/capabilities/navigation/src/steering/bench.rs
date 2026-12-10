@@ -13,6 +13,7 @@ use crate::broadphase::internals::{indexed, scene, statics};
 use crate::gait::Gait;
 use crate::moves::Moves;
 use crate::pathing_grid::PathingGrid;
+use crate::route_budget::RouteBudget;
 use crate::route_planner::RoutePlanner;
 use crate::steering::{Steered, Steering, TickBody};
 use crate::terrain::WallGrid;
@@ -60,6 +61,7 @@ pub(crate) fn steering(c: &mut Criterion) {
         .collect();
     let mut steering = Steering::default();
     let mut planner = RoutePlanner::new(&cells);
+    let mut budget = RouteBudget::new(planner.limit());
 
     let mut group = Kind::Atomic.group(c, "steering", Scale::Sample);
     group.throughput(campfire_measure::elements(bodies.len()));
@@ -84,9 +86,10 @@ pub(crate) fn steering(c: &mut Criterion) {
                     into: None,
                     depth: AsideDepth::default(),
                 };
-                planner.begin_tick();
+                budget.begin_tick();
                 let ahead = [goal];
-                black_box(steering.steer(&mut planner, &grid, &index, steered, &ahead));
+                let routes = (&mut planner, &mut budget);
+                black_box(steering.steer(routes, &grid, &index, steered, &ahead));
             }
         });
     });

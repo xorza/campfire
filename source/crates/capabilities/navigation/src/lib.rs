@@ -8,7 +8,7 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
-use bevy_ecs::system::In;
+use bevy_ecs::system::{In, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::ActionsSystems;
 use campfire_declarations::{
@@ -38,7 +38,8 @@ use crate::navigation_column::RowReads;
 use crate::path_following::PathFollowing;
 use crate::pathing_grid::PathingGrid;
 use crate::room_making::RoomMaking;
-use crate::route_planner::Walkable;
+use crate::route_budget::RouteBudget;
+use crate::route_planner::{Scan, Walkable};
 use crate::static_tracking::StaticTracking;
 use crate::terrain::WallGrid;
 use crate::wings::Wings;
@@ -91,6 +92,7 @@ mod regions;
 mod room_making;
 mod route;
 mod route_asks;
+mod route_budget;
 mod route_planner;
 mod routing;
 mod segment;
@@ -239,6 +241,7 @@ impl Module for Navigation {
         d.cache::<BodyIndex>();
         d.cache::<PathingGrid>();
         d.cache::<RoutePlanner>();
+        d.cache::<RouteBudget>();
         d.cache::<CrowdCosts>();
         d.observer(UnitTracker::<StaticBodies>::aged);
         d.observer(UnitTracker::<StaticBodies>::disabled);
@@ -316,7 +319,7 @@ impl Module for Navigation {
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.add(
             NavigationSystems::TrackStatics,
-            (RoutePlanner::begin, StaticTracking::track_static_bodies).chain(),
+            (RouteBudget::begin, StaticTracking::track_static_bodies).chain(),
         );
         cx.by_role(
             NavigationSystems::FollowPaths,
@@ -393,7 +396,9 @@ impl Navigation {
         );
         let terrain = WallGrid::new(&grid, world.resource::<WallBook>().walls());
         world.insert_resource(BodyIndex::default());
-        world.insert_resource(RoutePlanner::new(&grid));
+        let planner = RoutePlanner::new(&grid);
+        world.insert_resource(RouteBudget::new(planner.limit()));
+        world.insert_resource(planner);
         let teams = world.resource::<CrowdBook>().teams.iter().copied();
         let crowd = CrowdCosts::new(grid, &walkers, teams);
         world.insert_resource(crowd);
@@ -417,26 +422,48 @@ impl Navigation {
     }
 
     /// The center of the cell nearest `ask.near` among those its type's walker may stand in, as
-    /// `open_cell` gives it; `None` for a type that does not walk.
-    fn open_cell_of(In(ask): In<OpenCellAsk>, world: &World) -> Option<Vec3> {
-        let walker = *world
-            .resource::<ById<UnitType, Walker>>()
-            .get(ask.unit_type)?;
-        Self::open_cell(world, walker, ask.near)
+    /// `open_cell` gives it; `None` for a type that does not walk. Its scan counts against the
+    /// tick's routes.
+    fn open_cell_of(
+        In(ask): In<OpenCellAsk>,
+        (walkers, statics): (Res<'_, ById<UnitType, Walker>>, Res<'_, BodyIndex>),
+        routes: Option<(
+            Res<'_, PathingGrid>,
+            Res<'_, RoutePlanner>,
+            ResMut<'_, RouteBudget>,
+        )>,
+    ) -> Option<Vec3> {
+        let walker = *walkers.get(ask.unit_type)?;
+        let (grid, planner, mut budget) = routes?;
+        let scan = Self::scan_open_cell((&grid, &planner, &statics), walker, ask.near)?;
+        budget.take(scan)
     }
 
     /// The center of the cell nearest `point` among those `walker` may stand in, at `point`'s
     /// height, as a teleport finds its cell, with the static bodies as the tick began; `None`
-    /// with no pathing grid, or on a grid with no such cell.
-    pub fn open_cell(world: &World, walker: Walker, point: Vec3) -> Option<Vec3> {
+    /// with no pathing grid, or on a grid with no such cell. Its scan counts against the tick's
+    /// routes.
+    pub fn open_cell(world: &mut World, walker: Walker, point: Vec3) -> Option<Vec3> {
         let grid = world.get_resource::<PathingGrid>()?;
         let planner = world.get_resource::<RoutePlanner>()?;
+        let statics = world.resource::<BodyIndex>();
+        let scan = Self::scan_open_cell((grid, planner, statics), walker, point)?;
+        world.resource_mut::<RouteBudget>().take(scan)
+    }
+
+    /// The scan of `open_cell` on the grid, the planner and the static bodies of `routes`; none
+    /// on a grid that serves no such walker.
+    fn scan_open_cell(
+        (grid, planner, statics): (&PathingGrid, &RoutePlanner, &BodyIndex),
+        walker: Walker,
+        point: Vec3,
+    ) -> Option<Scan<Option<Vec3>>> {
         let clearance = grid.serving(walker)?;
-        let walkable = Walkable::of(clearance, world.resource::<BodyIndex>());
-        let mut work = 0;
-        let cell = planner.nearest_open(walkable, point, &mut work);
-        planner.count(work);
-        Some(clearance.grid().center(cell?, point.y))
+        let Scan { found, work } = planner.nearest_open(Walkable::of(clearance, statics), point);
+        Some(Scan {
+            found: found.map(|cell| clearance.grid().center(cell, point.y)),
+            work,
+        })
     }
 }
 

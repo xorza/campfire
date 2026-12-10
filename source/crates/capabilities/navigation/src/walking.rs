@@ -33,6 +33,7 @@ use crate::movement_model::MovementModel;
 use crate::pathing_grid::PathingGrid;
 use crate::progress::Progress;
 use crate::route::{Route, RouteAsk, RouteMut, RouteMutItem};
+use crate::route_budget::RouteBudget;
 use crate::route_planner::{Passage, RoutePlanner, Short, Walkable, Window};
 use crate::segment::Segment;
 use crate::stalled_walkers::StalledWalkers;
@@ -142,7 +143,11 @@ impl Walking {
     pub(super) fn steer<F: RoleForm>(
         (rate, index, tick): (Res<'_, MatchRate>, Res<'_, EntityIndex>, Res<'_, SimTick>),
         mut asks: ResMut<'_, DueIndex<Route>>,
-        If((grid, mut planner)): If<(Res<'_, PathingGrid>, ResMut<'_, RoutePlanner>)>,
+        If((grid, mut planner, mut budget)): If<(
+            Res<'_, PathingGrid>,
+            ResMut<'_, RoutePlanner>,
+            ResMut<'_, RouteBudget>,
+        )>,
         (statics, crowd, navigation, mut stalled): (
             Res<'_, BodyIndex>,
             Res<'_, CrowdBook>,
@@ -290,7 +295,13 @@ impl Walking {
             let leaves = leaving.is_some_and(|leaving| leaving.get());
             if let Some(detour) = (!leaves)
                 .then(|| {
-                    steering.steer(&mut planner, &grid, &statics, steered, route.read().ahead())
+                    steering.steer(
+                        (&mut planner, &mut budget),
+                        &grid,
+                        &statics,
+                        steered,
+                        route.read().ahead(),
+                    )
                 })
                 .flatten()
             {
@@ -308,9 +319,18 @@ impl Walking {
         stalled.set(stalls);
         // Each friend steps aside once a tick, for the first walker by stable id that moves it;
         // a predicting client moves none, as stepping aside is the server's.
-        asides.sort_by_key(|aside| aside.id);
+        asides.sort_unstable_by_key(|aside| (aside.id, aside.by));
         asides.dedup_by_key(|aside| aside.id);
+        let mut stepped = false;
         for aside in &*asides {
+            // A step aside floods its window for a place, so the steps stop at the tick's limit
+            // as the routes do, and the friends left step aside in a later tick; but the tick's
+            // first, as the routes of a walker its friends hem in spend the limit before them
+            // each tick, and they would never step aside.
+            if stepped && budget.is_spent() {
+                break;
+            }
+            stepped = true;
             let Some(entity) = index.get(aside.id) else {
                 continue;
             };
@@ -357,7 +377,7 @@ impl Walking {
                     short: Some(short),
                     ..Walkable::of(clearance, &statics)
                 };
-                planner.yield_place(walkable, friend, aside.to, passage)
+                budget.take(planner.yield_place(walkable, friend, aside.to, passage))
             };
             debug_assert!(aside.depth.clears(), "a walk too deep moves no friend");
             let from = position.get();
@@ -779,7 +799,10 @@ impl Walking {
             ResMut<'_, UnpartedPairs>,
         ),
         standing: Query<'_, '_, Has<ForcedMove>, StaticUnits>,
-        routes: (Option<Res<'_, PathingGrid>>, Option<Res<'_, RoutePlanner>>),
+        routes: (
+            Option<Res<'_, PathingGrid>>,
+            Option<(Res<'_, RoutePlanner>, ResMut<'_, RouteBudget>)>,
+        ),
         (mut colliders, mut broadphase, mut pushed, mut among): (
             Local<'_, Vec<Collider>>,
             Local<'_, Broadphase>,
@@ -840,8 +863,9 @@ impl Walking {
         );
         let contacts = broadphase.contacts(&colliders, &statics);
         unparted.set(Collider::resolve(&mut colliders, contacts));
-        if let (Some(grid), Some(planner)) = routes {
-            Self::stand_clear(&mut colliders, contacts, &statics, (&grid, &planner));
+        if let (Some(grid), Some((planner, mut budget))) = routes {
+            let routes = (&*grid, &*planner, &mut *budget);
+            Self::stand_clear(&mut colliders, contacts, &statics, routes);
         }
         pushed.clear();
         pushed.extend(contacts.iter().flat_map(Contact::walkers));
@@ -883,7 +907,7 @@ impl Walking {
         colliders: &mut [Collider],
         contacts: &[Contact],
         statics: &BodyIndex,
-        (grid, planner): (&PathingGrid, &RoutePlanner),
+        (grid, planner, budget): (&PathingGrid, &RoutePlanner, &mut RouteBudget),
     ) {
         for contact in contacts {
             let ContactBodies::Static { walker, .. } = contact.bodies else {
@@ -898,7 +922,7 @@ impl Walking {
                 radius: collider.radius(),
             };
             let walkable = Walkable::of(grid.clearance(kind), statics);
-            if let Some(place) = planner.stand_at(walkable, collider.point) {
+            if let Some(place) = budget.take(planner.stand_at(walkable, collider.point)) {
                 collider.point = place;
             }
             debug_assert!(

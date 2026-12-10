@@ -32,6 +32,7 @@ fn a_wide_walker_counts_every_unit_that_blocks_a_cell_of_its_window() {
     );
     let cells = Grid::new(quarter, bounds.unwrap()).unwrap();
     let mut planner = RoutePlanner::new(&cells);
+    let mut budget = RouteBudget::new(planner.limit());
     let grid = PathingGrid::new(cells, WalkerKinds::from([walker]), &WallGrid::default());
     let statics = BodyIndex::default();
     let mut ids = IdAllocator::default();
@@ -69,7 +70,13 @@ fn a_wide_walker_counts_every_unit_that_blocks_a_cell_of_its_window() {
         into: None,
         depth: AsideDepth::default(),
     };
-    steering.steer(&mut planner, &grid, &statics, steered, route.read().ahead());
+    steering.steer(
+        (&mut planner, &mut budget),
+        &grid,
+        &statics,
+        steered,
+        route.read().ahead(),
+    );
     assert_eq!(steering.blockers, [standing]);
 }
 
@@ -100,6 +107,7 @@ fn a_walker_that_gathers_steers_round_no_unit_that_gathers() {
     let route = PlannedRoute::new(goal, eighths(0, 0), &[goal]);
     let detours = [true, false].map(|gathering| {
         let mut planner = RoutePlanner::new(&cells);
+        let mut budget = RouteBudget::new(planner.limit());
         let mut steering = Steering::default();
         let gathering_still = TickBody {
             body: standing,
@@ -126,7 +134,13 @@ fn a_walker_that_gathers_steers_round_no_unit_that_gathers() {
             depth: AsideDepth::default(),
         };
         steering
-            .steer(&mut planner, &grid, &statics, steered, route.read().ahead())
+            .steer(
+                (&mut planner, &mut budget),
+                &grid,
+                &statics,
+                steered,
+                route.read().ahead(),
+            )
             .is_some()
     });
     assert_eq!(detours, [false, true]);
@@ -182,6 +196,7 @@ fn a_walk_that_may_move_an_idle_friend_walks_through_it_and_one_too_deep_goes_ro
     ];
     let detours = cases.map(|(depth, idle)| {
         let mut planner = RoutePlanner::new(&cells);
+        let mut budget = RouteBudget::new(planner.limit());
         let mut steering = Steering::default();
         steering.read(Moves::Team, [idle]);
         let steered = Steered {
@@ -199,7 +214,13 @@ fn a_walk_that_may_move_an_idle_friend_walks_through_it_and_one_too_deep_goes_ro
             depth,
         };
         steering
-            .steer(&mut planner, &grid, &statics, steered, route.read().ahead())
+            .steer(
+                (&mut planner, &mut budget),
+                &grid,
+                &statics,
+                steered,
+                route.read().ahead(),
+            )
             .is_some()
     });
     assert_eq!(detours, [false, false, true, true]);
@@ -271,6 +292,7 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
     };
     let aside = |at: usize, to, depth| Aside {
         id: bodies[at].body.id,
+        by: steered.id,
         to,
         depth,
         passage: 3..5,

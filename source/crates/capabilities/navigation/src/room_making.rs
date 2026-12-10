@@ -12,6 +12,7 @@ use campfire_units::{Body, Dead, MoveStep};
 use crate::body_index::BodyIndex;
 use crate::navigation_effect::NavigationEffect;
 use crate::pathing_grid::PathingGrid;
+use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Walkable};
 use crate::static_tracking::StaticTrackingRun;
 use crate::walker::Walker;
@@ -115,9 +116,9 @@ impl RoomMaking {
             let index = world.resource::<BodyIndex>();
             let place = if let (Some(grid), Some(planner)) = (grid, planner) {
                 let walkable = Walkable::of(grid.clearance(kind), index);
-                planner
-                    .stand_at(walkable, walker_pos.get())
-                    .unwrap_or_else(|| walker_pos.get())
+                let scan = planner.stand_at(walkable, walker_pos.get());
+                let open = world.resource_mut::<RouteBudget>().take(scan);
+                open.unwrap_or_else(|| walker_pos.get())
             } else {
                 let body = body.expect("a walker a body overlaps has one");
                 let over = overlapping(index, standing, walker_pos.get(), body)

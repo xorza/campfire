@@ -14,6 +14,7 @@ use crate::body_index::BodyIndex;
 use crate::pathing_grid::PathingGrid;
 use crate::progress::Progress;
 use crate::route::{Route, RouteMut};
+use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Walkable};
 use crate::segment::Segment;
 use crate::walker::Walker;
@@ -37,7 +38,10 @@ impl ForcedMoves {
             Res<'_, BodyIndex>,
             Res<'_, EntityIndex>,
         ),
-        (grid, planner): (Option<Res<'_, PathingGrid>>, Option<Res<'_, RoutePlanner>>),
+        (grid, mut planner): (
+            Option<Res<'_, PathingGrid>>,
+            Option<(Res<'_, RoutePlanner>, ResMut<'_, RouteBudget>)>,
+        ),
         mut deliveries: ResMut<'_, DeliveryQueue>,
         mut units: ParamSet<
             '_,
@@ -134,10 +138,11 @@ impl ForcedMoves {
                 || walled;
             let ends = advanced.ends || past || blocked;
             let stands = if blocked { at.get() } else { to };
-            let place = match (clearance, planner.as_deref()) {
-                (Some(clearance), Some(planner)) if ends && !knocked => {
+            let place = match (clearance, planner.as_mut()) {
+                (Some(clearance), Some((planner, budget))) if ends && !knocked => {
                     let walkable = Walkable::of(clearance, &statics);
-                    planner.stand_at(walkable, stands).unwrap_or(stands)
+                    let open = budget.take(planner.stand_at(walkable, stands));
+                    open.unwrap_or(stands)
                 }
                 _ => stands,
             };

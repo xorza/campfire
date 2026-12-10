@@ -521,7 +521,9 @@ impl SimComponent for Route {
 
     // A route is planned over the cells of its unit's kind of walker, which must be one the mode
     // has, as every pass that reads a walking unit's cells takes it to be; each of its places
-    // lies within the world's bound, as every place does.
+    // lies within the world's bound, as every place does; and it holds at most a waypoint a cell
+    // of the pathing grid, as a plan's does, so no snapshot gives a mover more legs to read each
+    // tick than its match could plan.
     fn check(&self, world: &World, entity: Entity) -> bool {
         let within = |point: Vec3| point.within_bound();
         let goal = |goal: Goal| {
@@ -529,12 +531,14 @@ impl SimComponent for Route {
             within(goal.goal.at()) && party.is_none_or(|party| within(party.goal))
         };
         let places = self.goal.is_none_or(goal) && self.waypoints.iter().copied().all(within);
-        let served = world.get_resource::<PathingGrid>().is_none_or(|grid| {
+        let grid = world.get_resource::<PathingGrid>();
+        let served = grid.is_none_or(|grid| {
             Walker::of(world.get::<Body>(entity))
                 .is_some_and(|walker| grid.serving(walker).is_some())
         });
+        let counted = grid.is_none_or(|grid| self.waypoints.len() <= grid.cells());
         let cursor = world.get::<RouteCursor>(entity);
-        served && places && cursor.is_some_and(|cursor| cursor.fits(self))
+        served && places && counted && cursor.is_some_and(|cursor| cursor.fits(self))
     }
 }
 

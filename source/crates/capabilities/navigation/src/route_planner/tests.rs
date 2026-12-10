@@ -136,7 +136,7 @@ fn a_route_goes_through_the_gap_and_never_across_a_blocked_corner() {
 
     // The same route from a planner that planned others, and from a new one.
     let mut other = Vec::new();
-    planner.plan(walkable, quarters(29, 1), quarters(1, 21), &mut other);
+    let _ = planner.plan(walkable, quarters(29, 1), quarters(1, 21), &mut other);
     let mut again = Vec::new();
     assert_eq!(planner.plan(walkable, start, goal, &mut again), first);
     assert_eq!(again, waypoints);
@@ -225,7 +225,7 @@ fn a_route_goes_through_the_gap_and_never_across_a_blocked_corner() {
 
     // A goal in the start's cell is in sight: the line to it is the route, with no search, its
     // work the test of the goal and the line's (04-capabilities/navigation.md, A route in sight is
-    // a line): a cell of the walls each, 2, and of the static index the rows of posts within
+    // a line): 1 each, 2, and of the static index the rows of posts within
     // the two radii, which hold none in the tests' columns, rows 1 and 2 for the goal at
     // z = 2.25 and rows 1 to 3 for the line up to z = 2.5, 5: 7.
     let here = planner.plan(walkable, start, quarters(3, 9), &mut waypoints);
@@ -264,7 +264,7 @@ fn a_goal_seen_past_two_posts_that_meet_at_a_corner_is_the_line_the_cells_cannot
         goal,
         &mut waypoints,
     );
-    // Each test visits a cell of the walls, 2. Of the static index, the goal's searches row 1,
+    // Each test costs 1 with no wall, 2. Of the static index, the goal's searches row 1,
     // whose post lies a column below its span, 1; and the line's lies within the two radii of
     // rows 0 to 2, more than the two posts, so it passes over both, and tests both, 4: 7.
     assert_eq!(
@@ -333,7 +333,7 @@ fn the_nearest_open_cell_is_the_nearest_of_the_grid_or_the_window_by_every_cell(
                     .min()
                     .map(|(_, at)| at);
                 assert_eq!(
-                    planner.nearest_open(walkable, goal, &mut 0),
+                    planner.nearest_open(walkable, goal).found,
                     scanned,
                     "{window:?} {x} {z}"
                 );
@@ -342,9 +342,9 @@ fn the_nearest_open_cell_is_the_nearest_of_the_grid_or_the_window_by_every_cell(
     }
 
     // A window with no cell a walker may stand in holds no nearest cell, and a short route in
-    // it plans nothing: no waypoint, not reached. Its work: the test of the goal, a cell of the
-    // walls, a row of the static index and the post it finds there, 3, and the rings out from
-    // the goal's cell (0, 0) to the window's 9 cells, 1, 3 and 5 of them.
+    // it plans nothing: no waypoint, not reached. Its work: the test of the goal, 1, with a row
+    // of the static index and the post it finds there, 3, and the rings out from the goal's cell
+    // (0, 0) to the window's 9 cells, 1, 3 and 5 of them.
     let Walled {
         grid: walls,
         statics,
@@ -373,11 +373,22 @@ fn the_nearest_open_cell_is_the_nearest_of_the_grid_or_the_window_by_every_cell(
         }
     );
     assert_eq!(waypoints, []);
-    // A stand's scan in it, which must answer at once, finds none and counts the 9 cells its
-    // rings visit against the tick's limit, as the plan's 10 did before it.
-    planner.begin_tick();
-    assert_eq!(planner.stand_at(walkable, quarters(2, 2)), None);
-    assert_eq!(*planner.spent.get_mut(), 9);
+    // A stand's scan in it, which must answer at once, finds none, at the plan's work before it:
+    // the test of the point, 3 with the static index's part, and the 9 cells its rings visit.
+    let stand = Scan {
+        found: None,
+        work: 12,
+    };
+    assert_eq!(planner.stand_at(walkable, quarters(2, 2)), stand);
+    // A point a walker may stand on is the place, at its test's work: (4.5, 4.5) on the open
+    // grid of the first test, of no post, 1.
+    let open = walled(&["....."; 5]);
+    let walkable = Walkable::of(open.grid.clearance(walker()), &open.statics);
+    let stand = Scan {
+        found: Some(quarters(18, 18)),
+        work: 1,
+    };
+    assert_eq!(planner.stand_at(walkable, quarters(18, 18)), stand);
 }
 
 #[test]

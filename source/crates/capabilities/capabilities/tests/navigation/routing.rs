@@ -1,6 +1,8 @@
 //! A walker's route: round the static bodies and the units, within the tick's work, asked again
 //! as the bodies change (04-capabilities/navigation.md).
 
+use campfire_sim::{SimComponent, SnapshotError};
+
 use super::*;
 
 #[test]
@@ -216,7 +218,10 @@ fn a_route_goes_round_a_block_of_idle_friends_and_through_it_when_walled_in() {
     // friends step aside, each to a place clear of the walker's way that it reaches without
     // passing the walker; the walker and each friend that steps aside walk through the idle
     // friends they move aside, which step aside in turn, braking behind each until it clears,
-    // and the walker arrives in its tick 68 (04-capabilities/navigation.md, A route prices the
+    // and the walker arrives in its tick 69, a tick later than with no limit on the steps aside:
+    // in a tick whose steps flood past the grid's 2,304 cells, the friends left step aside in
+    // the next (04-capabilities/navigation.md, One work limit for every route;
+    // 04-capabilities/navigation.md, A route prices the
     // units on it; 04-capabilities/navigation.md, A walker brakes behind a unit that blocks it;
     // 04-capabilities/navigation.md, A friend yields to the nearest place clear of the way;
     // 04-capabilities/navigation.md, A walker walks through the friends it moves aside).
@@ -275,7 +280,7 @@ fn a_route_goes_round_a_block_of_idle_friends_and_through_it_when_walled_in() {
         .map(|column| quarters(2 * column - 7, 1))
         .chain([goal])
         .collect();
-    assert_eq!(run(true), (through, Some(68), goal));
+    assert_eq!(run(true), (through, Some(69), goal));
 }
 
 #[test]
@@ -342,9 +347,9 @@ fn a_line_past_many_bodies_spends_the_limit_by_the_bodies_it_tests() {
     // Two rows of 44 cells of 1 m, a limit of 88, and 40 posts of 0.25 m on cells (2, 0) to
     // (41, 0). Four walkers of no body go from (0.5, 0.9375) to (43.5, 0.9375), along a line
     // 0.4375 m from each post's center, past its radius, so each sees its goal, and its route
-    // is the line. The goal's test costs a cell of the walls and the one row of the static index,
-    // whose posts lie outside its column, 2; the line's, a cell, the row, and the 40 posts of its
-    // columns, each tested, 42: 44 a route. Before walker m the work is 44m, which meets the
+    // is the line. The goal's test costs 1 and the one row of the static index, whose posts lie
+    // outside its column, 2; the line's, 1, the row, and the 40 posts of its columns, each
+    // tested, 42: 44 a route. Before walker m the work is 44m, which meets the
     // limit at m = 2: two routes a tick, where a line that counted no body would cost 4, and all
     // four would go in the first (04-capabilities/navigation.md, A line test walks its rows).
     let mut game = walk_match();
@@ -488,6 +493,34 @@ fn a_walker_asks_again_only_for_a_static_body_put_in_its_way() {
         restored.step();
         assert_eq!(restored.state_hash(), hash);
     }
+}
+
+#[test]
+fn a_restore_refuses_a_route_of_more_waypoints_than_the_grid_has_cells() {
+    // A walker on 4 by 4 cells of 1 m: a route of 16 waypoints, one a cell, restores, and one of
+    // 17, more than any plan of the grid gives, is refused by its name.
+    let start = || {
+        let mut game = walk_match();
+        Navigation::load_open_pathing(&mut game, Num::ONE, [0, 0], [4, 4], [ground(Num::ZERO)]);
+        game
+    };
+    let mut game = start();
+    let at = Vec3::new(Num::HALF, Num::ZERO, Num::HALF);
+    let walker = Navigation::unit(&mut game, at, None);
+    let goal = Vec3::new(Num::int(3) + Num::HALF, Num::ZERO, Num::HALF);
+    let mut refusal = |legs: usize| {
+        let mut waypoints = vec![at; legs - 1];
+        waypoints.push(goal);
+        let route = PlannedRoute::new(goal, at, &waypoints);
+        game.insert_parts(walker, route.parts());
+        Release::refusal_into(&game, &mut start())
+    };
+    assert_eq!(refusal(16), None);
+    let refused = SnapshotError::Invalid {
+        ty: Route::NAME,
+        id: Some(walker),
+    };
+    assert_eq!(refusal(17), Some(refused));
 }
 
 #[test]

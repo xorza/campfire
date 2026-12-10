@@ -77,11 +77,9 @@ pub(crate) fn route_planner(c: &mut Criterion) {
     });
     group.bench_function("nearest_open", |bench| {
         bench.iter(|| {
-            let mut work = 0;
             for &goal in &goals {
-                black_box(planner.nearest_open(walkable, black_box(goal), &mut work));
+                let _ = black_box(planner.nearest_open(walkable, black_box(goal)));
             }
-            black_box(work);
         });
     });
     group.bench_function("yield_place", |bench| {
@@ -101,7 +99,7 @@ pub(crate) fn route_planner(c: &mut Criterion) {
                     radius: walled.walker.radius,
                 };
                 let to = at + Vec3::from((0, 0, 1));
-                black_box(planner.yield_place(short, yielding.friend, to, passage));
+                let _ = black_box(planner.yield_place(short, yielding.friend, to, passage));
             }
         });
     });

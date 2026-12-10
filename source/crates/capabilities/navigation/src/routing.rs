@@ -19,6 +19,7 @@ use crate::pathing_grid::PathingGrid;
 use crate::progress::Progress;
 use crate::route::{Route, RouteAsk, RouteMut};
 use crate::route_asks::{Ask, AskingUnits, PlanWalker, RouteAsks, RouteSearch};
+use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Walkable};
 use crate::segment::Segment;
 use crate::walker::Walker;
@@ -173,7 +174,7 @@ impl Routing {
             Res<'_, BodyIndex>,
             Option<Res<'_, CrowdCosts>>,
         ),
-        mut planner: Option<ResMut<'_, RoutePlanner>>,
+        mut planner: Option<(ResMut<'_, RoutePlanner>, ResMut<'_, RouteBudget>)>,
         mut units: AskingUnits<'_, '_>,
         (mut asks, mut index, mut held): (
             Local<'_, RouteAsks>,
@@ -222,12 +223,13 @@ impl Routing {
         }));
         let search = grid
             .as_deref()
-            .zip(planner.as_deref_mut())
-            .map(|(grid, planner)| RouteSearch {
+            .zip(planner.as_mut())
+            .map(|(grid, (planner, budget))| RouteSearch {
                 grid,
                 statics: &statics,
                 crowd: crowd.as_deref(),
                 planner,
+                budget,
             });
         asks.plan(search, &mut |member, waypoints, found| {
             let units = units.get_mut(member.entity);

@@ -271,6 +271,69 @@ fn an_idle_friend_on_a_walkers_way_steps_aside_before_it_stalls_and_an_enemy_or_
 }
 
 #[test]
+fn the_steps_aside_of_a_tick_stop_at_its_limit_of_work_after_the_first() {
+    // 16 by 2 cells of 1 m, a limit of 32. A walker of 0.25 m of team 0 walks along z = 1 from
+    // x = 0.5 to x = 15.5, a quarter meter a tick, and two idle friends of 0.25 m stand on its
+    // way at x = 10, at z = 0.75 and z = 1.25. Its stretch reaches 8 cells, 8 m, and the two
+    // radii, 0.5 m, so both are on it once 10 − x < 8.5: as it steers in tick 5, at x = 1.75,
+    // after 5 steps. Each steps the two radii less its quarter meter off the way, to its own
+    // side, in that tick. In a match whose scans spend the limit in tick 5 before the walkers
+    // steer, the first friend, of the lower id, steps aside all the same, as the tick's first
+    // always does, and the second in tick 6 (04-capabilities/navigation.md, One work limit for
+    // every route).
+    let run = |spent_in: Option<u64>| {
+        let mut game = walk_match();
+        Navigation::load_open_pathing(
+            &mut game,
+            Num::ONE,
+            [0, 0],
+            [16, 2],
+            vec![ground(Num::QUARTER)],
+        );
+        let quarter = Num::QUARTER;
+        let at = |x: i64, z: Num| Vec3::new(Num::int(x), Num::ZERO, z);
+        let friends = [Num::ONE - quarter, Num::ONE + quarter].map(|z| {
+            Navigation::walker_at(&mut game, at(10, z))
+                .circle(quarter)
+                .walks(Num::QUARTER, None)
+                .place(&mut game)
+        });
+        let start = Vec3::new(Num::HALF, Num::ZERO, Num::ONE);
+        let goal = Vec3::new(Num::int(15) + Num::HALF, Num::ZERO, Num::ONE);
+        Navigation::walker_at(&mut game, start)
+            .circle(Num::QUARTER)
+            .walks(Num::QUARTER, Some(goal))
+            .place(&mut game);
+        let scanned = at(3, Num::HALF);
+        game.add_tick_systems(
+            (move |world: &mut World| {
+                if Some(world.resource::<SimTick>().start().get()) == spent_in {
+                    for _ in 0..32 {
+                        Navigation::open_cell(world, ground(Num::QUARTER), scanned).unwrap();
+                    }
+                }
+            })
+            .in_set(SimSystems::Act)
+            .after(NavigationSystems::FollowPaths),
+        );
+        let mut stepped = [None; 2];
+        for tick in 0..12 {
+            game.step();
+            for (friend, stepped) in friends.iter().zip(&mut stepped) {
+                if stepped.is_none() && game.part::<Destination>(*friend).get().is_some() {
+                    *stepped = Some(tick);
+                }
+            }
+        }
+        let ends = friends.map(|friend| game.part::<Position>(friend).get().z);
+        (stepped, ends)
+    };
+    let aside = [Num::HALF, Num::ONE + Num::HALF];
+    assert_eq!(run(None), ([Some(5), Some(5)], aside));
+    assert_eq!(run(Some(5)), ([Some(5), Some(6)], aside));
+}
+
+#[test]
 fn a_walker_passes_through_the_idle_friend_it_walks_into_and_a_client_walks_it_alike() {
     // A walker of 0.5 m at (−4, 0) walks into an idle friend of 0.5 m at (2, 0), a meter a tick,
     // on open ground: the friend is on its way, but its walk goes into it, so it does not step

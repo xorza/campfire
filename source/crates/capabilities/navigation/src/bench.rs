@@ -22,6 +22,7 @@ use crate::party::{Party, PartyKey};
 use crate::pathing_grid::PathingGrid;
 use crate::route::RouteFound;
 use crate::route_asks::{Ask, PlanWalker, RouteAsks, RouteSearch};
+use crate::route_budget::RouteBudget;
 use crate::route_planner::{self, RoutePlanner, Walkable};
 use crate::steering;
 use crate::terrain::WallGrid;
@@ -283,6 +284,7 @@ impl WalledScene {
         let walkable = self.walkable();
         let mut asks = RouteAsks::default();
         let mut waypoints = Vec::new();
+        let mut budget = RouteBudget::new(planner.limit());
         group.throughput(campfire_measure::elements(ROUTES));
         group.bench_function("group", |bench| {
             bench.iter(|| {
@@ -294,11 +296,13 @@ impl WalledScene {
                         answered += 1;
                     };
                     asks.read(left.iter().copied());
+                    budget.begin_tick();
                     let search = RouteSearch {
                         grid: &self.grid,
                         statics: &self.statics,
                         crowd: None,
                         planner,
+                        budget: &mut budget,
                     };
                     asks.plan(Some(search), &mut answer);
                     left = &left[answered..];
@@ -307,9 +311,8 @@ impl WalledScene {
         });
         group.bench_function("group_alone", |bench| {
             bench.iter(|| {
-                planner.begin_tick();
                 for &start in &starts {
-                    planner.plan(walkable, start, goal, &mut waypoints);
+                    let _ = black_box(planner.plan(walkable, start, goal, &mut waypoints));
                     black_box(&waypoints);
                 }
             });
@@ -352,9 +355,8 @@ fn route_planner(c: &mut Criterion) {
         group.throughput(Throughput::Elements(work));
         group.bench_function(name, |bench| {
             bench.iter(|| {
-                planner.begin_tick();
                 for &[start, goal] in &routes {
-                    planner.plan(walkable, start, goal, &mut waypoints);
+                    let _ = black_box(planner.plan(walkable, start, goal, &mut waypoints));
                     black_box(&waypoints);
                 }
             });
