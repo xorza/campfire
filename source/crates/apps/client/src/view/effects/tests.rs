@@ -8,7 +8,6 @@ use bevy::camera::Camera3d;
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::hierarchy::Children;
 use bevy::ecs::query::With;
-use bevy::image::Image;
 use bevy::math::Vec3;
 use bevy::mesh::{Mesh, Mesh3d};
 use bevy::pbr::MeshMaterial3d;

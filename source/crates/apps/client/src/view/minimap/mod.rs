@@ -36,11 +36,11 @@ use crate::own_player::OwnPlayer;
 use crate::selection::{Selection, SelectionVoice};
 use crate::view::camera_rig::CameraRig;
 use crate::view::client_data::ClientLoad;
+use crate::view::client_data::terrain_image::TerrainImage;
 use crate::view::float_num::{FloatNum, ground_point};
 use crate::view::fog::{FogSight, MatchFog};
 use crate::view::match_colors::MatchColors;
 use crate::view::match_hud::MatchHud;
-use crate::view::terrain_image::TerrainImage;
 
 /// The minimap's terrain, as the client composes it at load (02-engine-core.md, The minimap is
 /// drawn from the terrain at load): its cells across and down, the frame that places them on the

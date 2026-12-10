@@ -20,7 +20,7 @@ use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::math::Vec3;
 use bevy::transform::components::{GlobalTransform, Transform};
 use campfire_client_files::{
-    Hearers, Listener, Music, SoundFile, SoundLimit, SoundPick, SoundVolumes, ZoomBoost,
+    Hearers, Listener, Music, SoundFile, SoundLimit, SoundPick, SoundRange, SoundVolumes, ZoomBoost,
 };
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_host::JoinState;
@@ -40,7 +40,10 @@ use crate::view::effects::effect_book::{EffectBook, SoundId};
 use crate::view::effects::particle_run::{HeardAt, ParticleRun, SoundSource};
 use crate::view::ground_heights::GroundHeights;
 use crate::view::package_source::PackageAssets;
+use crate::view::sounds::playlist::Playlist;
 use crate::view::view_dice::ViewDice;
+
+mod playlist;
 
 /// The match's sounds (02-engine-core.md, The client plays by Bevy's audio; 02-engine-core.md, A
 /// sound falls off as the release game's and fades to its range's end; 02-engine-core.md, The
@@ -64,7 +67,7 @@ struct MatchSounds {
     picks: Vec<FilePick>,
     mix: SoundFile,
     voices: Vec<TypeVoices>,
-    playlist: Option<Box<[Handle<AudioSource>]>>,
+    playlist: Option<Playlist>,
     track: usize,
     started: u64,
     dice: ViewDice,
@@ -143,6 +146,14 @@ struct Ears;
 struct Hearing {
     at: Vec3,
     zoom: f32,
+}
+
+/// How the listener hears a positional play this frame: the share of its volume its distance and
+/// the zoom leave it, and where its emitter stands, in its direction from the listener.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Heard {
+    share: f32,
+    emitter: Vec3,
 }
 
 /// The gap between the listener's ears, and the distance from it each positional play sounds
@@ -430,11 +441,10 @@ impl SoundsPlugin {
             let (Some(at), Some(range)) = (play.at, book.sound(play.sound).range) else {
                 continue;
             };
-            let away = at - hearing.at;
-            let fade = fade(away.length(), range.full, range.silent);
-            let volume = play.volume * volumes.positional * hearing.zoom * fade;
+            let heard = Heard::of(at, range, *hearing);
+            let volume = play.volume * volumes.positional * heard.share;
             sink.set_volume(Volume::Linear(volume));
-            transform.translation = hearing.at + away.normalize_or_zero() * EMITTER;
+            transform.translation = heard.emitter;
         }
     }
 
@@ -463,21 +473,20 @@ impl SoundsPlugin {
                 return;
             };
             let choices = &packages.packages.data().choices;
-            let tracks = playlist(music, choices, picks, player_slot).unwrap_or_default();
-            let load = |path| mode_audio(&assets, path);
-            sounds.playlist = Some(tracks.iter().map(load).collect());
+            let tracks = picked_tracks(music, choices, picks, player_slot).unwrap_or_default();
+            sounds.playlist = Some(Playlist::of(tracks));
         }
         if !playing.is_empty() {
             return;
         }
         let sounds = &mut *sounds;
-        let Some(playlist) = sounds.playlist.as_deref() else {
+        let Some(playlist) = sounds.playlist.as_mut() else {
             return;
         };
-        if playlist.is_empty() {
+        if playlist.len() == 0 {
             return;
         }
-        let track = playlist[sounds.track % playlist.len()].clone();
+        let track = playlist.handle(sounds.track % playlist.len(), &assets);
         sounds.track = (sounds.track + 1) % playlist.len();
         commands.spawn((
             AudioPlayer(track),
@@ -487,6 +496,18 @@ impl SoundsPlugin {
             },
             MusicTrack,
         ));
+    }
+}
+
+impl Heard {
+    /// How the listener of `hearing` hears a sound at `at` of the range `range`: its fade by its
+    /// distance times the zoom's share, from the direction of its place.
+    fn of(at: Vec3, range: SoundRange, hearing: Hearing) -> Self {
+        let away = at - hearing.at;
+        Self {
+            share: hearing.zoom * fade(away.length(), range.full, range.silent),
+            emitter: hearing.at + away.normalize_or_zero() * EMITTER,
+        }
     }
 }
 
@@ -628,7 +649,7 @@ fn ground_plane(origin: Vec3, direction: Vec3) -> Option<Vec3> {
 
 /// The tracks of `music`'s playlist of the value the player of `player_slot` picked of its choice,
 /// of the mode's `choices` and the terms' `picks`; none for no pick, or a value of no playlist.
-fn playlist<'m>(
+fn picked_tracks<'m>(
     music: &'m Music,
     choices: &BTreeMap<DeclaredName, ChoiceData>,
     picks: &[u8],

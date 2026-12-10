@@ -4,7 +4,6 @@ use std::sync::Arc;
 use bevy::DefaultPlugins;
 use bevy::app::{App, PluginGroup};
 use bevy::asset::AssetApp;
-use bevy::asset::io::AssetSourceBuilder;
 use bevy::log::LogPlugin;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimePlugin;
@@ -290,13 +289,8 @@ impl ClientModule {
         let packages = cx.packages;
         match self {
             Self::Window => {
-                // Every reader the builder makes shares the one source's bound on the models
-                // that load.
-                let source = PackageAssets::of(packages);
-                app.register_asset_source(
-                    PackageAssets::NAME,
-                    AssetSourceBuilder::new(move || Box::new(source.clone())),
-                );
+                let source = PackageAssets::of(packages).into_builder();
+                app.register_asset_source(PackageAssets::NAME, source);
                 let window = WindowPlugin {
                     primary_window: Some(Window {
                         title: "Campfire".to_owned(),

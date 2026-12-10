@@ -5,11 +5,12 @@ use std::time::Duration;
 use bevy::asset::Assets;
 use bevy::asset::io::memory::{Dir, MemoryAssetReader};
 use bevy::asset::io::{AssetSourceBuilder, AssetSourceId};
-use bevy::asset::{Asset, AssetApp, LoadState};
+use bevy::asset::{Asset, AssetApp, AssetPath, LoadState, RenderAssetUsages};
 use bevy::ecs::change_detection::{DetectChanges, Ref};
 use bevy::ecs::system::In;
 use bevy::ecs::world::World;
 use bevy::gltf::{Gltf, GltfMesh, GltfPlugin};
+use bevy::image::{CompressedImageFormats, Image, ImageLoader};
 use bevy::mesh::{Indices, Mesh, MeshPlugin};
 use bevy::world_serialization::{WorldAssetRoot, WorldSerializationPlugin};
 use campfire_client_files::{
@@ -126,6 +127,35 @@ fn loaded(text: &str) -> (App, Handle<Gltf>) {
     let model: Handle<Gltf> = app.world().resource::<AssetServer>().load("model.gltf");
     wait(&mut app, &model);
     (app, model)
+}
+
+#[test]
+fn a_model_s_textures_load_for_the_gpu_alone_and_its_meshes_for_both_worlds() {
+    // The tank the import's test pins, whose hull's second primitive is of a texture, beside its
+    // models' folder.
+    let fixtures = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures"));
+    let fixture = |name: &str| InputFile::read(&fixtures.join(name), 1 << 14).unwrap();
+    let dir = Dir::default();
+    dir.insert_asset(Path::new("models/tank.glb"), fixture("tank.glb"));
+    let texture = Path::new("textures/art/textures/rock.ktx2");
+    dir.insert_asset(texture, fixture("rgba.ktx2"));
+    let mut app = app_of(dir);
+    app.init_asset::<Image>();
+    app.register_asset_loader(ImageLoader::new(CompressedImageFormats::NONE));
+    let server = app.world().resource::<AssetServer>().clone();
+    let path = AssetPath::from("models/tank.glb#Scene0");
+    let scene = ModelScenes::default().scene(&path, &server);
+    let mut frames = 0..10_000;
+    while !server.is_loaded_with_dependencies(&scene) {
+        frames.next().expect("the scene loads with its texture");
+        app.update();
+    }
+    let images = app.world().resource::<Assets<Image>>();
+    let usages: Vec<_> = images.iter().map(|(_, image)| image.asset_usage).collect();
+    assert_eq!(usages, [RenderAssetUsages::RENDER_WORLD]);
+    let meshes = app.world().resource::<Assets<Mesh>>();
+    let usages: Vec<_> = meshes.iter().map(|(_, mesh)| mesh.asset_usage).collect();
+    assert_eq!(usages, [RenderAssetUsages::all(); 5]);
 }
 
 #[test]

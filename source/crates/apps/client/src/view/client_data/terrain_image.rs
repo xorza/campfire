@@ -210,7 +210,7 @@ fn usize_of(side: u32) -> usize {
 pub(crate) mod reach_in {
     use bevy::math::UVec2;
 
-    use crate::view::terrain_image::TerrainImage;
+    use crate::view::client_data::terrain_image::TerrainImage;
 
     impl TerrainImage {
         /// A texture of one level of `size` texels, `texels` of 4 bytes each, row by row.

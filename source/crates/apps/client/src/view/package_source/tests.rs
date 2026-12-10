@@ -1,7 +1,7 @@
 use std::pin::pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use bevy::asset::io::{AssetSourceBuilder, AssetSourceId};
+use bevy::asset::io::AssetSourceId;
 use bevy::asset::{
     Asset, AssetApp, AssetLoader, AssetServer, Handle, LoadContext, LoadState, RenderAssetUsages,
 };
@@ -106,9 +106,9 @@ fn bevys_ktx2_loader_reads_the_imports_textures_with_their_levels() {
     );
 }
 
-/// Five models and a texture, of one package.
-fn models(test_dir: &TestDir) -> PackageAssets {
-    let files: Vec<(String, &[u8])> = ["a", "b", "c", "d", "e"]
+/// A model of each of `names` and a texture, of one package.
+fn models(test_dir: &TestDir, names: &[&str]) -> PackageAssets {
+    let files: Vec<(String, &[u8])> = names
         .iter()
         .map(|name| (format!("client/models/{name}.glb"), &b"glTF"[..]))
         .chain([("client/textures/sand.ktx2".to_owned(), &b"KTX"[..])])
@@ -123,8 +123,9 @@ fn models(test_dir: &TestDir) -> PackageAssets {
 #[test]
 fn at_most_four_models_read_at_once_and_a_texture_waits_for_none() {
     let test_dir = TestDir::new();
-    let source = models(&test_dir);
-    let paths: Vec<PathBuf> = ["a", "b", "c", "d", "e"]
+    let names = ["a", "b", "c", "d", "e"];
+    let source = models(&test_dir, &names);
+    let paths: Vec<PathBuf> = names
         .iter()
         .map(|name| PathBuf::from(format!("0/client/models/{name}.glb")))
         .collect();
@@ -144,16 +145,32 @@ fn at_most_four_models_read_at_once_and_a_texture_waits_for_none() {
     assert!(read.is_ok());
 }
 
-/// A model loader that reads its file, counts itself as started, and waits for a pass of `gate`
-/// before it ends.
+/// What the gated loaders count: the loads that read their file, those under way, and the most
+/// under way at once.
+#[derive(Debug, Default)]
+struct LoadCounts {
+    started: AtomicUsize,
+    running: AtomicUsize,
+    peak: AtomicUsize,
+}
+
+/// A model loader that reads its file, counts itself, and waits for a pass of `gate` before it
+/// ends.
 #[derive(Debug, TypePath)]
 struct GatedLoader {
-    started: Arc<AtomicUsize>,
+    counts: Arc<LoadCounts>,
     gate: Arc<Semaphore>,
 }
 
+/// A texture loader, which reads its file.
+#[derive(Debug, TypePath)]
+struct TextureLoader;
+
 #[derive(Debug, Asset, TypePath)]
 struct Model;
+
+#[derive(Debug, Asset, TypePath)]
+struct Texture;
 
 impl AssetLoader for GatedLoader {
     type Asset = Model;
@@ -168,8 +185,12 @@ impl AssetLoader for GatedLoader {
     ) -> Result<Model, io::Error> {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
-        self.started.fetch_add(1, Ordering::SeqCst);
+        let counts = &self.counts;
+        counts.started.fetch_add(1, Ordering::SeqCst);
+        let running = counts.running.fetch_add(1, Ordering::SeqCst) + 1;
+        counts.peak.fetch_max(running, Ordering::SeqCst);
         let _pass = self.gate.acquire().await;
+        counts.running.fetch_sub(1, Ordering::SeqCst);
         Ok(Model)
     }
 
@@ -178,45 +199,70 @@ impl AssetLoader for GatedLoader {
     }
 }
 
+impl AssetLoader for TextureLoader {
+    type Asset = Texture;
+    type Settings = ();
+    type Error = io::Error;
+
+    async fn load(
+        &self,
+        reader: &mut dyn Reader,
+        (): &(),
+        _: &mut LoadContext<'_>,
+    ) -> Result<Texture, io::Error> {
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await?;
+        Ok(Texture)
+    }
+
+    fn extensions(&self) -> &[&str] {
+        &["ktx2"]
+    }
+}
+
 #[test]
 fn bevy_keeps_a_models_reader_and_its_permit_for_the_whole_load() {
     let test_dir = TestDir::new();
-    let source = models(&test_dir);
-    let permits = Arc::clone(&source.models);
-    let started = Arc::new(AtomicUsize::new(0));
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+    let counts = Arc::new(LoadCounts::default());
     let gate = Arc::new(Semaphore::new(0));
-    let mut app = test_app::assets_with(
-        AssetSourceId::from(PackageAssets::NAME),
-        AssetSourceBuilder::new(move || Box::new(source.clone())),
-    );
+    let source = AssetSourceId::from(PackageAssets::NAME);
+    let mut app = test_app::assets_with(source, models(&test_dir, &names).into_builder());
     app.init_asset::<Model>();
+    app.init_asset::<Texture>();
     app.register_asset_loader(GatedLoader {
-        started: Arc::clone(&started),
+        counts: Arc::clone(&counts),
         gate: Arc::clone(&gate),
     });
+    app.register_asset_loader(TextureLoader);
     app.finish();
     app.cleanup();
     let server = app.world().resource::<AssetServer>().clone();
     let path = |name: &str| format!("package://0/client/models/{name}.glb");
-    let handles: Vec<Handle<Model>> = ["a", "b", "c", "d", "e"]
-        .iter()
-        .map(|name| server.load(path(name)))
-        .collect();
+    let handles: Vec<Handle<Model>> = names.iter().map(|name| server.load(path(name))).collect();
+    let started = || counts.started.load(Ordering::SeqCst);
     let mut updates = 0;
-    while started.load(Ordering::SeqCst) < 4 {
+    while started() < 4 {
         app.update();
         updates += 1;
         assert!(updates < 100_000, "four loads start");
     }
-    // Four loads wait in their loaders after reading: their readers hold every permit, so the
-    // fifth has not started, and no permit is free.
+    // Four loads wait in their loaders after reading: their readers hold every permit, so no
+    // fifth of the nine starts; a texture, which takes none, loads beside them.
+    let texture: Handle<Texture> = server.load("package://0/client/textures/sand.ktx2");
+    let mut updates = 0;
+    while !matches!(server.load_state(&texture), LoadState::Loaded) {
+        app.update();
+        updates += 1;
+        assert!(updates < 100_000, "the texture loads");
+    }
     for _ in 0..100 {
         app.update();
     }
-    assert_eq!(started.load(Ordering::SeqCst), 4);
-    assert!(permits.try_acquire_arc().is_none());
-    // Let every loader end: all five load, and every permit comes back.
-    gate.add_permits(5);
+    assert_eq!(started(), 4);
+    // Let every loader end: each load that ends gives its permit to the next, so all nine load,
+    // never more than four at once.
+    gate.add_permits(names.len());
     let mut updates = 0;
     while !handles
         .iter()
@@ -224,13 +270,8 @@ fn bevy_keeps_a_models_reader_and_its_permit_for_the_whole_load() {
     {
         app.update();
         updates += 1;
-        assert!(updates < 100_000, "five loads end");
+        assert!(updates < 100_000, "nine loads end");
     }
-    assert_eq!(started.load(Ordering::SeqCst), 5);
-    #[expect(
-        clippy::needless_collect,
-        reason = "each permit stays held as the next is taken, so four free count as four"
-    )]
-    let free: Vec<_> = (0..4).filter_map(|_| permits.try_acquire_arc()).collect();
-    assert_eq!(free.len(), 4);
+    let counted = [&counts.started, &counts.running, &counts.peak];
+    assert_eq!(counted.map(|count| count.load(Ordering::SeqCst)), [9, 0, 4]);
 }

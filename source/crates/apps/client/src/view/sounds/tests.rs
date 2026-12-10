@@ -1,9 +1,12 @@
 use std::num::{NonZeroU8, NonZeroU16};
 
+use bevy::asset::AssetApp;
 use bevy::ecs::world::World;
+use campfire_client_files::{ClientFile, EffectsFile, SoundEvent};
 use campfire_mode::Offers;
 
 use super::*;
+use crate::test_app;
 
 /// A flat play starts at its draw times its class's volume, and a positional one silent, as the
 /// mix sets it from the listener.
@@ -19,6 +22,202 @@ fn a_flat_play_starts_at_its_volume_and_a_positional_one_silent() {
     assert_eq!(start(0.25, None, 0.75), Volume::Linear(0.1875));
     assert_eq!(start(0.5, None, 1.0), Volume::Linear(0.5));
     assert_eq!(start(0.5, Some(Vec3::ZERO), 0.75), Volume::Linear(0.0));
+}
+
+#[test]
+fn a_track_is_asked_for_at_its_first_play_and_kept() {
+    let mut app = test_app::assets();
+    app.init_asset::<AudioSource>();
+    let assets = app.world().resource::<AssetServer>().clone();
+    let paths = ["a", "b", "c"].map(|name| {
+        let path = format!("client/music/{name}.mp3");
+        PackagePath::parse(&path).unwrap()
+    });
+    let mut playlist = Playlist::of(&paths);
+    assert_eq!((playlist.len(), playlist.asked()), (3, vec![]));
+    // Its second track plays first: that one alone is asked for, and again gives the same handle.
+    let second = playlist.handle(1, &assets);
+    assert_eq!(playlist.asked(), [1]);
+    assert_eq!(playlist.handle(1, &assets), second);
+    let path = second.path().unwrap().to_string();
+    assert_eq!(path, "package://0/client/music/b.mp3");
+    // A round asks for each, the second not again.
+    let round = [0, 1, 2].map(|track| playlist.handle(track, &assets));
+    assert_eq!(playlist.asked(), [0, 1, 2]);
+    assert_eq!(round[1], second);
+    assert_ne!(round[0], round[2]);
+    assert_eq!(Playlist::of(&[]).len(), 0);
+}
+
+/// A view app of the sounds of `effects`, an effects file, loud by half at a place, three
+/// quarters flat.
+fn sounds_app(effects: &str) -> App {
+    let mut app = test_app::view();
+    app.init_asset::<AudioSource>();
+    let book = EffectBook::new(&EffectsFile::decode(effects.as_bytes()).unwrap());
+    let assets = app.world().resource::<AssetServer>().clone();
+    let files = |sound: &SoundEvent| {
+        let files = sound.files.iter().map(|path| mode_audio(&assets, path));
+        files.collect::<Box<[_]>>()
+    };
+    let mix = SoundFile {
+        volumes: SoundVolumes {
+            positional: 0.5,
+            flat: 0.75,
+            music: 1.0,
+        },
+        ..SoundFile::default()
+    };
+    app.insert_resource(MatchSounds {
+        files: book.sounds().iter().map(files).collect(),
+        picks: vec![FilePick::default(); book.sounds().len()],
+        mix,
+        voices: Vec::new(),
+        playlist: None,
+        track: 0,
+        started: 0,
+        dice: ViewDice::new(1),
+    });
+    app.insert_resource(ParticleRun::new(1));
+    app.insert_resource(book);
+    app
+}
+
+/// A play alive: its sound's name, its age, whether it plays at a place, and the volume it
+/// started at.
+type Alive = (&'static str, u64, bool, Volume);
+
+/// Hears each sound of `names` at a place, runs the frame's play, and gives the plays alive, by
+/// their ages.
+fn played(app: &mut App, names: &[&'static str]) -> Vec<Alive> {
+    let id = |app: &App, name: &str| {
+        let name = DeclaredName::new(name).unwrap();
+        app.world()
+            .resource::<EffectBook>()
+            .sound_id(&name)
+            .unwrap()
+    };
+    for name in names {
+        let heard = HeardAt {
+            sound: id(app, name),
+            at: Vec3::new(3.0, 0.0, 4.0),
+            source: None,
+        };
+        app.world_mut().resource_mut::<ParticleRun>().hear(heard);
+    }
+    app.world_mut()
+        .run_system_cached(SoundsPlugin::play)
+        .unwrap();
+    let ids = ["once", "newest", "shot"].map(|name| (id(app, name), name));
+    let world = app.world_mut();
+    let mut playing = world.query::<(&PlayingSound, &PlaybackSettings)>();
+    let mut alive: Vec<Alive> = playing
+        .iter(world)
+        .map(|(play, settings)| {
+            let (_, name) = ids.iter().find(|(id, _)| *id == play.sound).unwrap();
+            assert_eq!(settings.spatial, play.at.is_some());
+            (*name, play.started, play.at.is_some(), settings.volume)
+        })
+        .collect();
+    alive.sort_by_key(|&(_, started, ..)| started);
+    alive
+}
+
+#[test]
+fn a_frames_play_starts_each_sound_its_limit_leaves_room_for_at_its_volume() {
+    // Two flat sounds of one play at once, the second stopping its oldest for a new one, and a
+    // sound at a place, of no limit.
+    let effects = r#"
+        step = 0.03125
+        cap = 100
+
+        [lists.all]
+        sounds = ["once", "newest", "shot"]
+
+        [sounds.once]
+        files = ["client/sounds/once.wav"]
+        volume = 0.5
+        limit = { count = 1 }
+        heard_by = "everyone"
+
+        [sounds.newest]
+        files = ["client/sounds/newest.wav"]
+        volume = 1.0
+        limit = { count = 1, interrupt = true }
+        heard_by = "everyone"
+
+        [sounds.shot]
+        files = ["client/sounds/shot.wav"]
+        volume = 0.5
+        range = { full = 10.0, silent = 20.0 }
+        heard_by = "everyone"
+    "#;
+    let mut app = sounds_app(effects);
+    // A frame of no sound starts none.
+    assert_eq!(played(&mut app, &[]), []);
+    // Each plays: a flat one at its volume times the flat class's three quarters, the one at a
+    // place silent, until the mix hears it.
+    let all = ["once", "newest", "shot"];
+    let (once, newest) = (Volume::Linear(0.375), Volume::Linear(0.75));
+    let silent = Volume::Linear(0.0);
+    assert_eq!(
+        played(&mut app, &all),
+        [
+            ("once", 1, false, once),
+            ("newest", 2, false, newest),
+            ("shot", 3, true, silent)
+        ]
+    );
+    // Each again the frame after: the first is full, and starts none; the second stops its
+    // play for a new one; the third, of no limit, plays beside its first.
+    assert_eq!(
+        played(&mut app, &all),
+        [
+            ("once", 1, false, once),
+            ("shot", 3, true, silent),
+            ("newest", 4, false, newest),
+            ("shot", 5, true, silent)
+        ]
+    );
+}
+
+#[test]
+fn a_positional_play_is_heard_by_its_distance_and_the_zoom_from_its_direction() {
+    // A listener at (1, 2, 3) of half the zoom, and a sound full to 10 m and silent at 20.
+    let hearing = Hearing {
+        at: Vec3::new(1.0, 2.0, 3.0),
+        zoom: 0.5,
+    };
+    let range = SoundRange {
+        full: 10.0,
+        silent: 20.0,
+    };
+    let heard = |away: Vec3| Heard::of(hearing.at + away, range, hearing);
+    let emitter = |away: Vec3| hearing.at + away;
+    // At the listener: the zoom's half, from its own place.
+    let here = Heard {
+        share: 0.5,
+        emitter: hearing.at,
+    };
+    assert_eq!(heard(Vec3::ZERO), here);
+    // 10 m ahead, at its full range's end: the half, from half a meter ahead.
+    let ahead = Heard {
+        share: 0.5,
+        emitter: emitter(Vec3::Z * 0.5),
+    };
+    assert_eq!(heard(Vec3::Z * 10.0), ahead);
+    // 15 m to the side: 10 / 15 of it, times 1 − (5 / 10)⁴, times the half.
+    let aside = Heard {
+        share: 0.5 * (10.0 / 15.0 * (1.0 - 0.5_f32.powi(4))),
+        emitter: emitter(Vec3::X * 0.5),
+    };
+    assert_eq!(heard(Vec3::X * 15.0), aside);
+    // Past its range, 30 m below: none, from below.
+    let past = Heard {
+        share: 0.0,
+        emitter: emitter(Vec3::NEG_Y * 0.5),
+    };
+    assert_eq!(heard(Vec3::NEG_Y * 30.0), past);
 }
 
 /// The listener follows a camera that moved, and a camera that stands writes nothing: with no
@@ -211,10 +410,14 @@ fn the_music_plays_the_playlist_of_the_players_pick() {
     };
     // Player slot 0 picked America, player slot 1 China, of no playlist, player slot 2 none.
     let picks = [0, 1, PlayerSlotPicks::NONE];
-    let played = |player_slot| playlist(&music, &choices, &picks, PlayerSlot::new(player_slot));
+    let played =
+        |player_slot| picked_tracks(&music, &choices, &picks, PlayerSlot::new(player_slot));
     assert_eq!(played(0), Some(&*usa));
     assert_eq!(played(1), None);
     assert_eq!(played(2), None);
     // Terms of no whole row give none.
-    assert_eq!(playlist(&music, &choices, &[], PlayerSlot::new(0)), None);
+    assert_eq!(
+        picked_tracks(&music, &choices, &[], PlayerSlot::new(0)),
+        None
+    );
 }

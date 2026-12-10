@@ -1,27 +1,21 @@
-use std::sync::Arc;
-
 use bevy::app::{App, Plugin, Startup};
 use bevy::asset::Assets;
 use bevy::ecs::world::{Mut, World};
 use bevy::image::Image;
 use bevy::mesh::{Mesh, Mesh3d};
 use bevy::pbr::{MeshMaterial3d, StandardMaterial};
-
 use campfire_client_files::Minimap;
 
-use crate::client_packages::ClientPackages;
 use crate::view::client_data::ClientLoad;
 use crate::view::file_material::{FileBlend, FileMaterial, FileMaterialPlugin};
 use crate::view::ground_heights::GroundHeights;
 use crate::view::match_hud::MatchHud;
 use crate::view::minimap::{MinimapGround, TerrainSource};
-use crate::view::terrain_image::TerrainImage;
 use crate::view::terrain_meshes::TerrainMeshes;
 
-/// Draws a map's terrain, its file as the client data keeps it (02-engine-core.md, Client):
-/// composes its texture of the mode's own package's textures as the client starts, and lays its
-/// ground, its overlays and its decals over the map's heights, lit by the map's lights as every
-/// model is. A map with no terrain draws none.
+/// Draws a map's terrain, its file and its composed texture as the client data keeps them
+/// (02-engine-core.md, Client): lays its ground, its overlays and its decals over the map's
+/// heights, lit by the map's lights as every model is. A map with no terrain draws none.
 #[derive(Debug)]
 pub(crate) struct TerrainViewPlugin;
 
@@ -36,19 +30,21 @@ impl Plugin for TerrainViewPlugin {
 }
 
 impl TerrainViewPlugin {
-    /// Composes the map's terrain's texture, builds its meshes, and spawns the ground and its
-    /// overlays, each of the file's surface.
+    /// Builds the meshes of the map's terrain, and spawns the ground and its overlays, each of
+    /// the file's surface and of its texture, which it takes of the start's files.
     fn draw(world: &mut World) {
-        let packages = Arc::clone(&world.resource::<ClientPackages>().packages);
-        let files = &packages.mode().package.files;
-        world.resource_scope(|world, load: Mut<'_, ClientLoad>| {
+        world.resource_scope(|world, mut load: Mut<'_, ClientLoad>| {
+            let load = &mut *load;
             let (Some(file), Some(heights)) =
                 (&load.terrain, world.get_resource::<GroundHeights>())
             else {
                 return;
             };
             let grid = heights.grid();
-            let image = TerrainImage::compose(file.texture(), files);
+            let image = load
+                .terrain_image
+                .take()
+                .expect("a terrain kept is read with its texture, and drawn once");
             // The minimap's terrain, of the HUD's look, as the composed texture shows it
             // (02-engine-core.md, The minimap is drawn from the terrain at load).
             let look = world
@@ -89,3 +85,6 @@ impl TerrainViewPlugin {
         });
     }
 }
+
+#[cfg(test)]
+mod tests;

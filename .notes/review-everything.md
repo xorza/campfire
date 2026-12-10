@@ -6852,14 +6852,6 @@ governs, as the batch's own item says.
   that stepped or whose view turned; extrapolated by the velocity: no latency, and a bounce and a damped stop
   overshoot. Source: `ChassisRun::turns`; 02-engine-core.md, *A system steps as its file says* fixes when a system
   steps, not when it is drawn.
-- **The effects load as the match starts, a track at its first play.** A sound effect's files are asked for as the
-  match starts, as today, so an effect plays in the frame that asks for it; a music track is asked for when it
-  first plays and stays, so a track never played is never read and none is read twice. A track's first bar starts
-  some frames late, as Bevy's output waits for the source (`bevy_audio-0.20.1/src/audio_output.rs:95,110`), which
-  music does not show. Refused: every file at its first play, under which the first shot of a weapon type sounds
-  after its muzzle flash; everything at the start, as today, about 80 MB for a playlist of 20 tracks of 4 MB
-  (estimated) held for the match; a track dropped once it played, two tracks in RAM and each read again every round
-  of the playlist. Why: data read often stays in RAM, and large data read rarely loads on demand.
 
 #### The client's UI and the small apps
 
@@ -7033,47 +7025,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 113: Loading and asset memory
-
-Area: The client's view. Removes: R4, R5, R7.
-
-Files: `apps/client/src/view/package_source/`, `apps/client/src/client_module.rs:288-294`,
-`apps/client/src/view/client_data/mod.rs`, `apps/client/src/view/terrain_view.rs`,
-`apps/client/src/view/model_scenes.rs`, `apps/client/src/view/effects/mod.rs`,
-`apps/client/src/view/sounds/`, `docs/design/02-engine-core.md`
-Needs: Batch 20 (The mode is built whole); Batch 63 (Effects as owned parts); Batch 112 (Passes that visit what moved)
-Cuts the start's read burst and the texels and sound bytes held twice or never used; late, as it is independent of
-the frame's cost and shares the sounds' file with the batch before.
-- [ ] `apps/client/src/view/model_scenes.rs:28-33`, `apps/client/src/view/effects/mod.rs:283,300`. Every model and
-  effect texture keeps its texels in the main world for the match, which nothing reads: tens to low hundreds of MB
-  for an import of a few thousand compressed textures (estimated). Target: `settings.load_materials =
-  RenderAssetUsages::RENDER_WORLD`; the effects' textures load `with_settings` of the same usage. Test: a model
-  loaded through `ModelScenes::scene` in `test_app::assets` has its texture's `asset_usage` equal to `RENDER_WORLD`
-  and its mesh's equal to `all()`.
-- [ ] `apps/client/src/view/sounds/mod.rs:66,236-245,463-464`. Every track of the playlist is asked for as the match
-  starts and held for the match, about 80 MB for 20 tracks of 4 MB (estimated), most of it tracks not yet playing.
-  Target: `Playlist`; the effects' files load as today; the decision *The effects load as the match starts, a
-  track at its first play* added beside 02-engine-core.md, *The client plays by Bevy's audio*. Test: a playlist of
-  3 tracks asks for no track at load, holds one handle after its first track starts, the same handle when that
-  track is asked for again, and three after a round; `Playlist::of(&[]).len()` is 0.
-
-- [ ] `apps/client/src/view/package_source/mod.rs:36-39,112-124`, `apps/client/src/client_module.rs:288-294`.
-  `PackageAssets` is `Clone` with an `Arc<Semaphore>` for a builder closure Bevy calls once. Target: `PackageAssets`
-  over each package's `Arc<PackageReader>`,
-  `HeldReader<'a>`; the closure in `apps/client/src/client_module.rs` and the one in the tests become
-  `move || Box::new(source.take().expect("an asset source builds its reader once"))` over `Some(source)`. Test: the
-  present test of four loads at a time asserts the peak its loader counts, 4 of 9 model files, with no reach into
-  the semaphore; a texture read takes no permit while four models hold theirs.
-- [ ] `apps/client/src/view/terrain_view.rs:41-43`, `apps/client/src/view/client_data/mod.rs:84-135`.
-  `TerrainViewPlugin::draw` clones the packages' `Arc` to hold it across `resource_scope` and reads the terrain's
-  source textures in `Startup`, the one start-up read outside `ClientLoad::read`. Target: `ClientLoad::terrain_image`
-  composed by `read`; `draw` takes it and names no package. Test: `ClientLoad::read` of the test package with a
-  terrain holds an image of the file's size, and of one without holds none; a `Startup` of the terrain view spawns
-  the ground and one entity an overlay, which no test covers today.
-- [ ] `apps/client/src/view/sounds/mod.rs:176-487`. No test runs a system of the sounds. Target: in the tests of
-  `sounds`, two plays of a sound whose limit is 1 in two frames leave one `PlayingSound`; `voice` for a unit another
-  player trained plays nothing; a positional sound past its range has volume 0.
 
 ## Batch 114: The view's root and its untested systems
 
@@ -8284,6 +8235,17 @@ Moves and renames alone, last so no other batch edits a file that moves.
   in it would have the fade write; a volume fixed at a play's start is set there, as the music's is, with no
   frame at none, and no test builds an `AudioSink` without rodio; the microphone's place is of the ground and the
   mix too.
+- **Batch 113, the terrain's texture and the package source** (`apps/client/src/view/client_data/`,
+  `apps/client/src/view/package_source/mod.rs`). Built: `terrain_image.rs` lies under `client_data/`, and
+  `ClientLoad::terrain_image` is the field the terrain's draw takes; `PackageAssets::into_builder` holds the
+  closure that gives the source once, for the client and the tests. Why: the read composes the image and the image
+  logs its reads through `ClientLoad`, which ties two siblings in a cycle and a parent to its child in none; the
+  closure stated twice is one thing done two ways.
+- **Batch 113, the sounds' tests** (`apps/client/src/view/sounds/`). Built: the play's test runs its system; the
+  mix's is of `Heard::of`, which gives a positional play's share and its emitter's place; `voice` has none. Why: no
+  test builds a `SpatialAudioSink` without rodio, which Bevy does not hand on, so what the mix computes is a value
+  of its own; a created voice plays for the client's own slot, and no fixture of the client's gives a join state
+  that plays one.
 
 ## Declined
 
