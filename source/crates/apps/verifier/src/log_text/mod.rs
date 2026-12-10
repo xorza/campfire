@@ -1,6 +1,7 @@
 //! A session log as text, to read: its terms, each segment and its checkpoint, each tick's
 //! entries, the seed reveal and the result.
 
+use std::fmt;
 use std::io::{self, Write};
 use std::path::Path;
 
@@ -15,18 +16,22 @@ use crate::log_text::error::ShowError;
 pub(crate) mod error;
 
 /// Writes the session log of the file `path` into `out` as text, as `show_log` writes it.
-pub fn show_file(path: &Path, out: &mut dyn Write) -> Result<(), ShowError> {
+pub fn show_file(path: &Path, mut out: impl Write) -> Result<(), ShowError> {
     let bytes = InputFile::read(path, SessionLog::MAX_FILE_LEN).map_err(ShowError::Read)?;
     let log = SessionLog::decode(&bytes).map_err(ShowError::Decode)?;
-    show_log(&log, out).map_err(ShowError::Write)
+    write_log(&log, &mut out).map_err(ShowError::Write)
 }
 
 /// Writes `log` into `out` as text, a line for each thing it holds: its session, its terms and
 /// each player slot's start; each segment, with its checkpoint's tick, state hash and snapshot;
 /// each tick of an entry, with each entry, a packet's inputs by stamp and length, a server input
 /// by its kind; the entries the next tick takes; the seeds revealed; and the result. A tick of no
-/// entry has no line.
-pub fn show_log(log: &SessionLog, out: &mut dyn Write) -> io::Result<()> {
+/// entry has no line. A line is a write of `out`, which a caller of a long log buffers.
+pub fn show_log(log: &SessionLog, mut out: impl Write) -> io::Result<()> {
+    write_log(log, &mut out)
+}
+
+fn write_log(log: &SessionLog, out: &mut dyn Write) -> io::Result<()> {
     let terms = &log.header().terms;
     writeln!(out, "session {}", log.session_id())?;
     writeln!(
@@ -61,9 +66,9 @@ pub fn show_log(log: &SessionLog, out: &mut dyn Write) -> io::Result<()> {
         let entries = log
             .tick_entries(tick)
             .expect("a tick the log sealed is held whole");
-        write_entries(&format!("tick {tick}"), entries, out)?;
+        write_entries(format_args!("tick {tick}"), entries, out)?;
     }
-    write_entries("next tick", log.open_entries(), out)?;
+    write_entries(format_args!("next tick"), log.open_entries(), out)?;
     match log.revealed_seeds() {
         Some(_) => writeln!(out, "seeds revealed through segment {}", log.segment())?,
         None => writeln!(out, "seeds not revealed")?,
@@ -95,9 +100,10 @@ fn write_segment(
     }
 }
 
-/// Writes the line `title` and a line for each of `entries`, when it holds one.
+/// Writes the line `title` and a line for each of `entries`, when it holds one; `title` is
+/// formatted only then.
 fn write_entries<'l>(
-    title: &str,
+    title: fmt::Arguments<'_>,
     entries: impl Iterator<Item = LogEntry<'l>>,
     out: &mut dyn Write,
 ) -> io::Result<()> {

@@ -7014,23 +7014,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 117: The verifier's output and its slow test
-
-Area: The client's UI and the small apps. Removes: R5, R8.
-
-Files: `apps/verifier/src/main.rs`, `log_text/mod.rs`, `report_replay/mod.rs`, `apps/verifier/tests/session_logs.rs`
-Needs: nothing
-`show` writes a long log in few writes, and no test of the verifier passes its second.
-- [ ] `apps/verifier/src/main.rs:47`, `log_text/mod.rs:18`, `:29`, `:64`. Each line is one write through the
-  standard output's line buffer, 54,000 ticks for a match of 30 minutes at 30 ticks a second, and a title is
-  formatted for each tick with no entry. Target: `BufWriter::new(io::stdout().lock())` in `main`, flushed there
-  into `ShowError::Write`; `write_entries(title: fmt::Arguments<'_>, ..)`; `show_file` and `show_log` take
-  `impl Write` over a non-generic inner function, as `replay_report` takes it. Test: the existing texts.
-- [ ] `apps/verifier/tests/session_logs.rs:565-622`. The test plays the scripted 3v3 to tick 1900 and replays it,
-  1.267 s measured, outside the one exempt module. Target: `Moba3v3::showcase()`, whose heroes learn from tick 21,
-  played through tick 60 with the checkpoint at 40 as now; the ranks asserted are each hero's ultimate at 1 and
-  six ranks in all. Estimated 0.1 s.
-
 ## Batch 118: INI closed sets and shared readers
 
 Area: The importer's file formats. Removes: R3, R4, R8.
@@ -8189,6 +8172,10 @@ Moves and renames alone, last so no other batch edits a file that moves.
   Why: the making reads the action's `when` and what it takes alone, which a test gives with no `Action`; the aim's
   click is the pointer's, whose ray and picked units no fixture of the panel's holds. `Takes` is `CastTakes` in
   `orders/cast_takes.rs`, as `campfire-actions` holds a `Takes` of another meaning.
+- **Batch 117, the 3v3's replay** (`apps/verifier/tests/session_logs.rs`). Built: the showcase replays on its own
+  packages, and a second test of no tick finds the plain 3v3's packages in the store by its log's terms. Why: the
+  showcase's packages are an edited tree no store holds, and the test it replaces was the one that found a mode
+  of dependencies in the store.
 
 ## Declined
 

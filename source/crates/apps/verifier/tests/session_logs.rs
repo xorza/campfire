@@ -554,11 +554,11 @@ fn a_log_with_a_bot_and_a_player_who_leaves_and_returns_replays_to_the_same_hash
 }
 
 #[test]
-fn a_3v3_log_with_learn_orders_verifies_from_the_store() {
-    // The scripted 3v3 to tick 1900, Rime's learn, the last of its learn orders, checkpointed
-    // before tick 40, and again to tick 40 without the checkpoint, with the draws each opens in
-    // ticks 39 and 40.
-    let moba = Moba3v3::load();
+fn a_3v3_log_with_learn_orders_verifies_with_its_checkpoint() {
+    // The showcase's 3v3, whose heroes spawn in tick 19 and learn in ticks 21 to 26, through
+    // tick 60, checkpointed before tick 40, and again to tick 40 without the checkpoint, with
+    // the draws each opens in ticks 39 and 40.
+    let moba = Moba3v3::showcase();
     let mut snapshot = Vec::new();
     let play = |checkpoint: bool, last: u64, snapshot: &mut Vec<u8>| {
         let mut fixed = moba.start();
@@ -577,10 +577,9 @@ fn a_3v3_log_with_learn_orders_verifies_from_the_store() {
         fixed.end();
         (fixed, trail, draws)
     };
-    let (fixed, live, draws) = play(true, 1900, &mut snapshot);
+    let (fixed, live, draws) = play(true, 60, &mut snapshot);
     let decoded = SessionLog::decode(&encoded(fixed.game().session().log())).unwrap();
-    let named = from_store(&decoded);
-    let mut replay = Replay::of(decoded, &named).unwrap();
+    let mut replay = Replay::of(decoded, moba.packages()).unwrap();
     let record = replay
         .game()
         .session()
@@ -601,16 +600,34 @@ fn a_3v3_log_with_learn_orders_verifies_from_the_store() {
     assert_eq!(live.totals()[..=40], *unbroken.totals());
     assert_eq!(draws[0], unbroken_draws[0]);
     assert_ne!(draws[1], unbroken_draws[1]);
-    // The replay learned what the match did: Cinder's and Veil's first basic ability, and Rime's
-    // second.
+    // The replay learned what the match did: each hero its ultimate, its fourth slot, and five
+    // ranks of its three basics, six ranks in all.
     let world = replay.game();
     let units = MatchUnits::of(world);
-    let ranks = [(0, 0), (5, 0), (4, 1)].map(|(slot, action)| {
-        let entity = world.entity_of(units.hero(slot)).unwrap();
+    let ranks = [0, 1, 2, 3, 4, 5].map(|player_slot| {
+        let entity = world.entity_of(units.hero(player_slot)).unwrap();
         let slots = world.get::<ActionSlots>(entity).unwrap();
-        Rank::count(slots.slot(action).unwrap().rank)
+        let rank = |slot| Rank::count(slots.slot(slot).unwrap().rank);
+        [rank(3), (0..=3).map(rank).sum()]
     });
-    assert_eq!(ranks, [1, 1, 1]);
+    assert_eq!(ranks, [[1, 6]; 6]);
+}
+
+#[test]
+fn a_3v3_logs_packages_are_found_in_the_store_by_its_terms() {
+    // The 3v3, a mode of packages it depends on: the store gives the packages its log's terms
+    // name, as the verifier's binary finds them, and a replay of them starts.
+    let moba = Moba3v3::load();
+    let mut fixed = moba.start();
+    fixed.end();
+    let decoded = SessionLog::decode(&encoded(fixed.game().session().log())).unwrap();
+    let named = from_store(&decoded);
+    assert_eq!(
+        named.manifest().header.name,
+        moba.packages().manifest().header.name
+    );
+    assert!(!decoded.header().terms.dependencies.is_empty());
+    assert!(Replay::of(decoded, &named).is_ok());
 }
 
 /// The hero walks 1 m along x from its spawn, (0, −2), into the reach of the east tower.
