@@ -38,12 +38,12 @@ use crate::hud::ring::Ring;
 use crate::own_player::OwnPlayer;
 use crate::pointer::Pointer;
 use crate::selection::{Selection, SelectionSystems};
-use crate::view::ViewSystems;
 use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::look::UnitShape;
 use crate::view::match_hud::MatchHud;
 use crate::view::package_source::PackageAssets;
 use crate::view::pixel_scale::PixelScale;
+use crate::view::view_systems::ViewSystems;
 
 mod gauge;
 mod ring;

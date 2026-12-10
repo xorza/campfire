@@ -32,8 +32,8 @@ use crate::engine_text::{EngineMessage, EngineText};
 use crate::input_map::{Act, InputMap};
 use crate::own_player::OwnPlayer;
 use crate::ui_style::{self, Corner, DIMMED, Panel, PanelFunds, PanelRow, PanelRows, TEXT};
-use crate::view::ViewSystems;
 use crate::view::client_data::MatchPerks;
+use crate::view::view_systems::ViewSystems;
 
 /// The panel of perks, as Zero Hour's general's promotions: the perks chord, G of the engine's,
 /// opens and closes it; it shows the own player's rank, its progress and its points above, then

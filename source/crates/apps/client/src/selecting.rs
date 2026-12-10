@@ -33,7 +33,7 @@ use crate::input_mode::InputMode;
 use crate::own_player::OwnPlayer;
 use crate::pointer::Pointer;
 use crate::selection::{Selection, SelectionSystems, SelectionVoice};
-use crate::view::ViewSystems;
+use crate::view::view_systems::ViewSystems;
 
 /// Keeps the selection of the player's own units (02-engine-core.md, A selection of the player's
 /// own units): each frame, a unit the client no longer holds or that its player sold leaves it, and

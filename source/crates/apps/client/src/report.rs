@@ -20,8 +20,8 @@ use tracing::{error, info};
 
 use crate::input_map::{Act, InputMap};
 use crate::selection::{Selection, SelectionSystems};
-use crate::view::ViewSystems;
 use crate::view::camera_rig::CameraRig;
+use crate::view::view_systems::ViewSystems;
 use crate::window_frame;
 
 /// The report chord, by the key map: it writes a report of the frame the client draws into the

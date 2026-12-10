@@ -21,8 +21,9 @@ use campfire_values::UnitType;
 use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::float_num::FloatNum;
 use crate::view::glide::{Follows, Glide, Spot};
+use crate::view::map_metric;
 use crate::view::map_metric::Lifts;
-use crate::view::{DrawSystems, ground};
+use crate::view::view_systems::DrawSystems;
 
 /// Draws each area the client receives, of a mode with areas: a see-through disc of its radius
 /// on the ground, which glides as a unit's drawing does.
@@ -102,7 +103,7 @@ impl AreaViewPlugin {
                         .with_scale(Vec3::new(radius, 1.0, radius)),
                 ))
                 .id();
-            let at = ground(position, heights);
+            let at = map_metric::ground(position, heights);
             commands
                 .spawn((
                     DrawingOf(area),
@@ -119,5 +120,66 @@ impl AreaViewPlugin {
                 ))
                 .add_child(disc);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::hierarchy::Children;
+    use bevy::math::Vec3;
+    use bevy::transform::components::Transform;
+    use campfire_areas::{AreaSpec, Areas};
+    use campfire_capabilities::internals::AreasFixtures;
+    use campfire_declarations::ById;
+    use campfire_math::Num;
+    use campfire_names::MatchNames;
+    use campfire_sim::{IdAllocator, Position};
+    use campfire_units::{TypeOrigin, TypeOriginBook};
+    use campfire_values::{PackageIndex, Team, UnitType};
+
+    use crate::test_app;
+    use crate::view::area_view::{AREA_LIFT, AreaViewPlugin};
+    use crate::view::drawing::Drawing;
+
+    #[test]
+    fn an_area_is_drawn_where_it_lies_as_a_disc_of_its_radius() {
+        let origins: TypeOriginBook = [TypeOrigin {
+            package: PackageIndex::MODE,
+            name: "fire_pool".into(),
+        }]
+        .into_iter()
+        .collect();
+        let (unit_type, _) = origins.iter().next().unwrap();
+        // An area 2.5 m wide at (3, −4), whose reach the view's areas read from the first frame.
+        let mut area = None;
+        let mut app = test_app::match_view(|app| {
+            let radius = Num::from_bits(5 << (Num::FRAC_BITS - 1));
+            // The client holds the areas' book as the client's areas declare it, and the names the
+            // books share.
+            app.init_resource::<ById<UnitType, AreaSpec>>();
+            app.init_resource::<MatchNames>();
+            area = Some(Areas::standing(app.world_mut(), unit_type, radius));
+            app.add_plugins(AreaViewPlugin);
+        });
+        let area = area.unwrap();
+        let lies = app
+            .world_mut()
+            .spawn((
+                IdAllocator::default().allocate(),
+                Position::from((3, 0, -4)),
+                Team::new(0),
+                unit_type,
+                area,
+            ))
+            .id();
+        app.update();
+        let world = app.world();
+        let root = world.get::<Drawing>(lies).unwrap().root();
+        let at = world.get::<Transform>(root).unwrap().translation;
+        assert_eq!(at, Vec3::new(3.0, 0.0, -4.0));
+        let disc = world.get::<Children>(root).unwrap()[0];
+        let disc = world.get::<Transform>(disc).unwrap();
+        assert_eq!(disc.scale, Vec3::new(2.5, 1.0, 2.5));
+        assert_eq!(disc.translation, Vec3::Y * AREA_LIFT);
     }
 }

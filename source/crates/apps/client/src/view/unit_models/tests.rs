@@ -145,9 +145,14 @@ fn a_model_s_textures_load_for_the_gpu_alone_and_its_meshes_for_both_worlds() {
     let server = app.world().resource::<AssetServer>().clone();
     let path = AssetPath::from("models/tank.glb#Scene0");
     let scene = ModelScenes::default().scene(&path, &server);
+    // The texture loads apart from its model, after it or before.
+    let loaded = |app: &App| {
+        let textures = app.world().resource::<Assets<Image>>().len();
+        server.is_loaded_with_dependencies(&scene) && textures > 0
+    };
     let mut frames = 0..10_000;
-    while !server.is_loaded_with_dependencies(&scene) {
-        frames.next().expect("the scene loads with its texture");
+    while !loaded(&app) {
+        frames.next().expect("the scene loads, and its texture");
         app.update();
     }
     let images = app.world().resource::<Assets<Image>>();

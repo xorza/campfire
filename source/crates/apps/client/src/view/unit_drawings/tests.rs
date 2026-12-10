@@ -3,42 +3,38 @@ use std::time::Duration;
 
 use bevy::animation::AnimationClip;
 use bevy::animation::graph::AnimationGraph;
+use bevy::app::{App, FixedPostUpdate};
 use bevy::asset::AssetApp;
-use bevy::camera::primitives::MeshAabb;
 use bevy::ecs::hierarchy::Children;
 use bevy::ecs::world::World;
-use bevy::math::Vec3A;
 use bevy::time::TimeUpdateStrategy;
 use bevy::world_serialization::{WorldAsset, WorldAssetRoot};
-use campfire_actions::{ActionSlots, ShotDamage, SlotKind};
-use campfire_areas::{AreaSpec, Areas};
-use campfire_capabilities::internals::AreasFixtures;
+use campfire_actions::{ActionSlots, SlotKind};
 use campfire_client_files::{
     ClientModel, ClientUnit, ClientUnits, ClientUnitsFields, LookDraw, LookVariation, ModelScale,
     ModelTop,
 };
-use campfire_common::{DeclaredName, Tick};
-use campfire_declarations::{ById, ByIdBuilder};
-use campfire_geometry::{Bounds, Metric};
+use campfire_common::DeclaredName;
+use campfire_declarations::ByIdBuilder;
 use campfire_math::Num;
 use campfire_names::MatchNames;
-use campfire_projectiles::{Flight, Payload};
 use campfire_sim::IdAllocator;
 use campfire_units::{
     BodyForm, BodyShape, HeightGrid, Layer, TypeOrigin, TypeOriginBook, Variations,
 };
-use campfire_values::{ActionId, DamageKind, PackageIndex, PackagePath, Rank};
+use campfire_values::{ActionId, PackageIndex, PackagePath, Rank};
 
 use super::*;
 use crate::test_app;
-use crate::view::area_view::{AREA_LIFT, AreaViewPlugin};
+use crate::view::client_data::ClientLoad;
 use crate::view::drawing::TearOff;
 use crate::view::effects::chassis_run::Tilt;
+use crate::view::ground_heights::GroundHeights;
 use crate::view::look_states::LookStatesPlugin;
-use crate::view::map_metric::MapMetric;
 use crate::view::match_colors::Paint;
 use crate::view::unit_looks::LookTypes;
 use crate::view::unit_looks::look_model::LookNodes;
+use crate::view::unit_looks::look_scenes::LookScenes;
 
 /// A unit type the client data draws with no model, as every type of a view with no looks: its
 /// units take the figure of their team.
@@ -46,16 +42,7 @@ const UNDRAWN: UnitType = UnitType::new(0);
 
 /// A view with no window and an empty selection, whose clock moves only as a test sets it.
 fn view() -> App {
-    view_of(|_| {})
-}
-
-/// The view `view` gives, which `setup` gives what it adds before the view's first frame.
-fn view_of(setup: impl FnOnce(&mut App)) -> App {
-    let mut app = test_app::view();
-    app.add_plugins(ViewPlugin);
-    setup(&mut app);
-    app.update();
-    app
+    test_app::match_view(|_| {})
 }
 
 /// A spot at `point`, turned none, as a unit of no facing stands.
@@ -333,89 +320,6 @@ fn a_unit_leans_its_top_towards_its_target() {
 }
 
 #[test]
-fn the_result_stands_by_the_clients_team() {
-    let [a, b] = [0, 1].map(Team::new);
-    let won = MatchResult::Won(a);
-    assert_eq!(Standing::of(won, Some(a)), Some(Standing::Victory));
-    assert_eq!(Standing::of(won, Some(b)), Some(Standing::Defeat));
-    assert_eq!(Standing::of(won, None), None);
-    for own in [Some(a), None] {
-        assert_eq!(Standing::of(MatchResult::Draw, own), Some(Standing::Draw));
-    }
-}
-
-#[test]
-fn a_map_of_no_terrain_is_drawn_on_a_plane_over_its_bounds() {
-    // Bounds from (−10, −4) to (30, 6): a plane 40 by 10 m, centered at (10, 1).
-    let bounds = Bounds::new([Num::int(-10), Num::int(-4)], [Num::int(30), Num::int(6)]).unwrap();
-    let mut app = view_of(|app| {
-        app.insert_resource(MapBook {
-            bounds,
-            ..MapBook::default()
-        });
-    });
-    let world = app.world_mut();
-    let mut ground = world.query_filtered::<(&Mesh3d, &Transform), With<Ground>>();
-    let (mesh, place) = ground.single(world).unwrap();
-    assert_eq!(place.translation, Vec3::new(10.0, 0.0, 1.0));
-    let aabb = world
-        .resource::<Assets<Mesh>>()
-        .get(&mesh.0)
-        .unwrap()
-        .get_aabb()
-        .unwrap();
-    assert_eq!(aabb.half_extents, Vec3A::new(20.0, 0.0, 5.0));
-}
-
-#[test]
-fn the_end_shows_on_the_ground_and_in_the_title_once_it_reaches_the_matchs_entity() {
-    // A client that plays on no team, as it waits for its offer: a draw turns the view's own
-    // ground gray, and names the end in the window's title, in the frame the end arrives,
-    // whatever frames follow.
-    let mut app = view();
-    let window = app.world_mut().spawn(Window::default()).id();
-    let ground = |app: &mut App| {
-        let world = app.world_mut();
-        let mut ground = world.query_filtered::<&MeshMaterial3d<StandardMaterial>, With<Ground>>();
-        let material = ground.single(world).unwrap().0.clone();
-        world
-            .resource::<Assets<StandardMaterial>>()
-            .get(&material)
-            .unwrap()
-            .base_color
-    };
-    let before = ground(&mut app);
-    app.update();
-    assert_eq!(ground(&mut app), before);
-    let end = MatchEnd::new(Tick::new(9), MatchResult::Draw);
-    app.world_mut().spawn(end);
-    app.update();
-    assert_eq!(ground(&mut app), Color::srgb(0.35, 0.35, 0.35));
-    let title = &app.world().get::<Window>(window).unwrap().title;
-    assert_eq!(title, "Campfire: the match ended");
-}
-
-#[test]
-fn a_position_stands_on_the_drawn_ground_of_a_planar_map_and_is_its_own_point_on_a_spatial_one() {
-    // Ground 8 samples high everywhere, a step of 0.5 m: 4 m under every point. A position 2 m
-    // up at (3, 0) draws at 4 + 2 = 6 m on a planar map, and at its own 2 m on a spatial one.
-    let grid = HeightGrid::new(
-        [Num::int(-10), Num::int(-10)],
-        Num::int(10),
-        Num::from_bits(1 << (Num::FRAC_BITS - 1)),
-        4,
-        vec![8; 16],
-    )
-    .unwrap();
-    let heights = GroundHeights::of(grid, None);
-    let position = Position::from((3, 2, 0));
-    let planar = MapMetric(Metric::Planar).lifts(Some(&heights));
-    assert_eq!(ground(position, planar), Vec3::new(3.0, 6.0, 0.0));
-    let spatial = MapMetric(Metric::Spatial).lifts(Some(&heights));
-    assert_eq!(ground(position, spatial), Vec3::new(3.0, 2.0, 0.0));
-}
-
-#[test]
 fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() {
     let mut app = view();
     app.add_plugins(LookStatesPlugin);
@@ -590,160 +494,4 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
     assert!(turn_by_hand(&mut app).abs_diff_eq(turn, 1e-6));
     app.world_mut().entity_mut(root).insert(Tilts);
     assert_eq!(turn_by_hand(&mut app), leaned);
-}
-
-#[test]
-fn a_projectile_is_drawn_at_its_height_by_its_models_turned_along_its_step_or_as_a_ball() {
-    let mut app = view();
-    app.init_asset::<WorldAsset>();
-    let shell = ClientUnit::still(vec![ClientModel {
-        rounds: Vec::new(),
-        model: PackagePath::parse("client/models/shell.glb").unwrap(),
-        scale: ModelScale::new(2.0).unwrap(),
-        hide: Vec::new(),
-        top: None,
-        upgrades: Vec::new(),
-        bone: None,
-    }]);
-    let units = BTreeMap::from([(DeclaredName::new("shell").unwrap(), shell)]);
-    let looks = ClientUnits::new(ClientUnitsFields {
-        units,
-        ..ClientUnitsFields::default()
-    });
-    let data = ClientLoad::of_looks([looks.unwrap()]);
-    let origins: TypeOriginBook = ["shell", "bolt"]
-        .map(|name| TypeOrigin {
-            package: PackageIndex::MODE,
-            name: name.into(),
-        })
-        .into_iter()
-        .collect();
-    let names = MatchNames::default();
-    let types = LookTypes {
-        origins: &origins,
-        variations: None,
-        names: &names,
-    };
-    let mut scenes = LookScenes::default();
-    let looks = UnitLooks::of(types, &data, &mut scenes);
-    app.insert_resource(looks);
-    app.insert_resource(scenes);
-    app.insert_resource(data);
-    let [(shell_type, _), (bolt_type, _)] = [0, 1].map(|at| origins.iter().nth(at).unwrap());
-    let mut ids = IdAllocator::default();
-    let source = ids.allocate();
-    let flight = Flight::Homing { target: source };
-    let payload = Payload::Attack(ShotDamage {
-        action: ActionId::new(0),
-        amount: Num::ONE,
-        outer: None,
-        kind: DamageKind::new(0),
-        rank: Rank::FIRST,
-        roll: Num::ZERO,
-    });
-    let projectile = || Projectile::new(source, flight, payload).unwrap();
-    // A shell 3 m up at (1, 0); a bolt of no look beside it.
-    let shell = app
-        .world_mut()
-        .spawn((
-            ids.allocate(),
-            Position::from((1, 3, 0)),
-            shell_type,
-            projectile(),
-        ))
-        .id();
-    let bolt = app
-        .world_mut()
-        .spawn((
-            ids.allocate(),
-            Position::from((4, 0, 0)),
-            bolt_type,
-            projectile(),
-        ))
-        .id();
-    app.update();
-    // The shell's root stands at its height, unturned, over its one model at its scale.
-    let (shell_root, _, at) = root(app.world(), shell);
-    assert_eq!(at, Vec3::new(1.0, 3.0, 0.0));
-    let world = app.world();
-    assert_eq!(
-        world.get::<Transform>(shell_root).unwrap().rotation,
-        Quat::IDENTITY
-    );
-    let children = world.get::<Children>(shell_root).unwrap();
-    assert_eq!(children.len(), 1);
-    let model = world.entity(children[0]);
-    assert!(model.get::<WorldAssetRoot>().is_some());
-    assert_eq!(model.get::<Transform>().unwrap().scale, Vec3::splat(2.0));
-    // It steps 3 m along +x and 3 m down, then 4 m along −z on the level: its `+x` turns 45°
-    // below the level, then a quarter about the vertical, from `+x` towards `−z`.
-    let turn = |app: &mut App, to: (i32, i32, i32)| {
-        app.world_mut().entity_mut(shell).insert(Position::from(to));
-        app.update();
-        app.world().get::<Transform>(shell_root).unwrap().rotation
-    };
-    let down = turn(&mut app, (4, 0, 0));
-    assert!(
-        down.abs_diff_eq(Quat::from_rotation_z(-FRAC_PI_4), 1e-6),
-        "{down}"
-    );
-    assert!((down * Vec3::X).abs_diff_eq(Vec3::new(1.0, -1.0, 0.0).normalize(), 1e-6));
-    let level = turn(&mut app, (4, 0, -4));
-    assert!(
-        level.abs_diff_eq(Quat::from_rotation_y(FRAC_PI_2), 1e-6),
-        "{level}"
-    );
-    // A step of no length keeps the turn.
-    assert_eq!(turn(&mut app, (4, 0, -4)), level);
-    // The bolt is a ball at a chest's height over its place, which turns none.
-    let world = app.world();
-    let (bolt_root, _, at) = root(world, bolt);
-    assert_eq!(at, Vec3::new(4.0, 0.0, 0.0));
-    assert!(world.get::<Heading>(bolt_root).is_none());
-    let ball = world.get::<Children>(bolt_root).unwrap()[0];
-    assert_eq!(
-        world.get::<Transform>(ball).unwrap().translation,
-        Vec3::Y * SHOT_HEIGHT
-    );
-}
-
-#[test]
-fn an_area_is_drawn_where_it_lies_as_a_disc_of_its_radius() {
-    let origins: TypeOriginBook = [TypeOrigin {
-        package: PackageIndex::MODE,
-        name: "fire_pool".into(),
-    }]
-    .into_iter()
-    .collect();
-    let (unit_type, _) = origins.iter().next().unwrap();
-    // An area 2.5 m wide at (3, −4), whose reach the view's areas read from the first frame.
-    let mut area = None;
-    let mut app = view_of(|app| {
-        let radius = Num::from_bits(5 << (Num::FRAC_BITS - 1));
-        // The client holds the areas' book as the client's areas declare it, and the names the
-        // books share.
-        app.init_resource::<ById<UnitType, AreaSpec>>();
-        app.init_resource::<MatchNames>();
-        area = Some(Areas::standing(app.world_mut(), unit_type, radius));
-        app.add_plugins(AreaViewPlugin);
-    });
-    let area = area.unwrap();
-    let lies = app
-        .world_mut()
-        .spawn((
-            IdAllocator::default().allocate(),
-            Position::from((3, 0, -4)),
-            Team::new(0),
-            unit_type,
-            area,
-        ))
-        .id();
-    app.update();
-    let world = app.world();
-    let (root, _, at) = root(world, lies);
-    assert_eq!(at, Vec3::new(3.0, 0.0, -4.0));
-    let disc = world.get::<Children>(root).unwrap()[0];
-    let disc = world.get::<Transform>(disc).unwrap();
-    assert_eq!(disc.scale, Vec3::new(2.5, 1.0, 2.5));
-    assert_eq!(disc.translation, Vec3::Y * AREA_LIFT);
 }

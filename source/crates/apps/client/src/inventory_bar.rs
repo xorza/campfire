@@ -26,7 +26,7 @@ use crate::input_map::{ChordRow, InputMap};
 use crate::name_texts::NameTexts;
 use crate::own_player::OwnPlayer;
 use crate::ui_style::{self, BACK, TEXT};
-use crate::view::ViewSystems;
+use crate::view::view_systems::ViewSystems;
 
 /// The inventory bar, always shown : each of the own avatar's inventory slots,
 /// with its key, its item's name, its stack or uses, and its cooldown. A right click on a slot

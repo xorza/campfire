@@ -21,12 +21,12 @@ use campfire_units::Owner;
 
 use crate::input_map::{Act, InputMap};
 use crate::own_player::OwnPlayer;
-use crate::view::ViewSystems;
 use crate::view::camera_rig::{CameraRig, CameraTurn, ScreenPoint, Zoom};
 use crate::view::client_data::ClientLoad;
 use crate::view::float_num::FloatNum;
 use crate::view::ground_heights::GroundHeights;
 use crate::view::scene_lights::EXPOSURE;
+use crate::view::view_systems::ViewSystems;
 
 /// The player's camera, as its package's camera file and the key map move it: the scroll chords and
 /// the window's edges scroll it, the wheel and the zoom chords zoom it, the turn chords turn it, a
@@ -276,33 +276,4 @@ impl PlayerCameraPlugin {
 }
 
 #[cfg(test)]
-mod tests {
-    use bevy::ecs::system::RunSystemOnce;
-    use bevy::ecs::world::World;
-
-    use super::*;
-
-    #[test]
-    fn the_cursor_stays_in_the_window_while_it_has_the_focus() {
-        let mut world = World::new();
-        let window = world
-            .spawn((
-                Window {
-                    focused: true,
-                    ..Window::default()
-                },
-                CursorOptions::default(),
-                PrimaryWindow,
-            ))
-            .id();
-        let grab = |world: &mut World| {
-            world.run_system_once(PlayerCameraPlugin::confine).unwrap();
-            world.get::<CursorOptions>(window).unwrap().grab_mode
-        };
-        assert_eq!(grab(&mut world), CursorGrabMode::Confined);
-        world.get_mut::<Window>(window).unwrap().focused = false;
-        assert_eq!(grab(&mut world), CursorGrabMode::None);
-        world.get_mut::<Window>(window).unwrap().focused = true;
-        assert_eq!(grab(&mut world), CursorGrabMode::Confined);
-    }
-}
+mod tests;

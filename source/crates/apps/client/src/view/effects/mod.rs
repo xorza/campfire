@@ -35,7 +35,7 @@ use crate::view::match_colors::Paint;
 use crate::view::model_scenes::ModelScenes;
 use crate::view::package_source::PackageAssets;
 use crate::view::unit_models::DressSystems;
-use crate::view::{DrawSystems, ViewSystems};
+use crate::view::view_systems::{DrawSystems, ViewSystems};
 
 pub(crate) mod chassis_run;
 pub(crate) mod death_keeps;

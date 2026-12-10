@@ -7026,26 +7026,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 114: The view's root and its untested systems
-
-Area: The client's view. Removes: R8, R9.
-
-Files: `apps/client/src/view/mod.rs`, split as LAYOUT gives it, every file of the view that imports from it,
-`apps/client/src/view/view_console.rs`, `apps/client/src/view/player_camera.rs`
-Needs: Batch 34 (Bounded map geometry); Batch 62 (Scene names resolved once); Batch 63 (Effects as owned parts); Batch 64 (Particles within the frame); Batch 112 (Passes that visit what moved); Batch 113 (Loading and asset memory)
-Ends the one cycle of the view and covers the systems only the client runs; last, as it moves files the others edit.
-- [ ] `apps/client/src/view/mod.rs:102-230`. The root is 777 lines of a plugin, eleven systems, six types, two sets
-  and three free functions, and eight of its children import from it: the view's one cycle. Target: the files of
-  LAYOUT; the root's tests move with `unit_drawings`. Test: none new, a move; the present tests pass from their new
-  modules.
-- [ ] `apps/client/src/view/view_console.rs`. The console's answers have no test. Target: in a test module of the
-  file, a `Units` region of two units answers the rectangle of their on-screen corners rounded out to whole pixels;
-  an ask whose frame is late answers `ConsoleRefusal::NoFrame`.
-- [ ] `apps/client/src/view/player_camera.rs:124-275`. `home`, `steer` and `place` have no test; only `CameraRig`'s
-  arithmetic has. Target: in a test module of the file, `home` stands the rig over the own player's start once and
-  not again after a steer; a press with the orbit's modifiers begins an orbit and one without them a pan; `place`
-  gives the camera the rig's pose in the frame the rig changed.
-
 ## Batch 115: A cast takes what its action takes
 
 Area: The client's UI and the small apps. Removes: R4.
@@ -8241,11 +8221,24 @@ Moves and renames alone, last so no other batch edits a file that moves.
   closure that gives the source once, for the client and the tests. Why: the read composes the image and the image
   logs its reads through `ClientLoad`, which ties two siblings in a cycle and a parent to its child in none; the
   closure stated twice is one thing done two ways.
-- **Batch 113, the sounds' tests** (`apps/client/src/view/sounds/`). Built: the play's test runs its system; the
-  mix's is of `Heard::of`, which gives a positional play's share and its emitter's place; `voice` has none. Why: no
+- **Batch 113, the sounds' tests** (`apps/client/src/view/sounds/`). Built: the play's and the voice's tests run
+  their systems; the mix's is of `Heard::of`, which gives a positional play's share and its emitter's place. Why: no
   test builds a `SpatialAudioSink` without rodio, which Bevy does not hand on, so what the mix computes is a value
-  of its own; a created voice plays for the client's own slot, and no fixture of the client's gives a join state
-  that plays one.
+  of its own.
+- **Batch 114, the view's files** (`apps/client/src/view/`). Built: each file's systems are functions of its unit
+  type, `UnitDrawings`, `ShotDrawings` and `MatchScene`, in `unit_drawings/`, `shot_drawings/` and `match_scene/`,
+  not `match_end.rs`; the place a position is drawn at is `map_metric::ground`; a shot's turn is `ShotHeading` in
+  `shot_heading.rs`, the ground `SceneGround`, and the ball's size is `shot_dress`'s; each test went to the module
+  whose items it reaches. Why: a module's systems are its unit type's, and a file is named after it; an area and
+  a stand-in read the ground's place, which under the unit's drawings would have had them import those; the
+  stand-ins and the shots' drawings both read the turn, which in either's file is a cycle of the two, as the ball's
+  size in the drawings' is one with the dress; `Heading` and `Ground` are names of two other crates once they
+  show past their module; a test reaches the private items of its own module alone.
+- **Batch 114, the tests' fixtures** (`session/host/src/client/join_state/mod.rs`,
+  `network/net/src/sim_client/client_console.rs`). Built: `JoinState::in_match` and `ClientConsole::ask_view`,
+  behind `internals`, and `test_app::play` over the first. Why: the camera's home and a created voice are the own
+  player's, and a view request reaches the console's queue through the frame's forward alone, so no test of the
+  client's could play a slot or ask its view.
 
 ## Declined
 

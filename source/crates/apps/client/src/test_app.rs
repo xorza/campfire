@@ -28,6 +28,7 @@ use campfire_units::MapBook;
 
 use crate::input_map::InputMap;
 use crate::selection::Selection;
+use crate::view::ViewPlugin;
 use crate::view::client_data::ClientLoad;
 use crate::view::map_metric::MapMetric;
 use crate::view::match_colors::MatchColors;
@@ -44,6 +45,24 @@ pub(crate) fn view() -> App {
     app.init_asset::<Mesh>();
     app.init_asset::<StandardMaterial>();
     add_match(&mut app);
+    app
+}
+
+/// Has the client of `app` play its match: the second player slot of the lane mode, of its
+/// second team, in place of a client that waits for its offer.
+pub(crate) fn play(app: &mut App) {
+    let hz = NonZeroU32::new(30).expect("a rate");
+    let packages = Arc::new(TestMode::Lane.packages());
+    app.insert_resource(JoinState::in_match(packages, hz));
+}
+
+/// The view of a match with no window: `view` with the view's plugin, which `setup` gives what it
+/// adds before the view's first frame, after that frame.
+pub(crate) fn match_view(setup: impl FnOnce(&mut App)) -> App {
+    let mut app = view();
+    app.add_plugins(ViewPlugin);
+    setup(&mut app);
+    app.update();
     app
 }
 

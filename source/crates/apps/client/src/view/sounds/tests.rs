@@ -4,6 +4,7 @@ use bevy::asset::AssetApp;
 use bevy::ecs::world::World;
 use campfire_client_files::{ClientFile, EffectsFile, SoundEvent};
 use campfire_mode::Offers;
+use campfire_sim::IdAllocator;
 
 use super::*;
 use crate::test_app;
@@ -87,16 +88,16 @@ fn sounds_app(effects: &str) -> App {
 /// started at.
 type Alive = (&'static str, u64, bool, Volume);
 
+/// The id of the sound of `name` in the effects of `app`.
+fn id(app: &App, name: &str) -> SoundId {
+    let name = DeclaredName::new(name).unwrap();
+    let book = app.world().resource::<EffectBook>();
+    book.sound_id(&name).unwrap()
+}
+
 /// Hears each sound of `names` at a place, runs the frame's play, and gives the plays alive, by
 /// their ages.
 fn played(app: &mut App, names: &[&'static str]) -> Vec<Alive> {
-    let id = |app: &App, name: &str| {
-        let name = DeclaredName::new(name).unwrap();
-        app.world()
-            .resource::<EffectBook>()
-            .sound_id(&name)
-            .unwrap()
-    };
     for name in names {
         let heard = HeardAt {
             sound: id(app, name),
@@ -179,6 +180,92 @@ fn a_frames_play_starts_each_sound_its_limit_leaves_room_for_at_its_volume() {
             ("shot", 5, true, silent)
         ]
     );
+}
+
+#[test]
+fn a_voice_plays_for_the_selections_first_unit_of_one_and_for_a_unit_the_player_trained() {
+    let effects = r#"
+        step = 0.03125
+        cap = 100
+
+        [lists.all]
+        sounds = ["hello", "made"]
+
+        [sounds.hello]
+        files = ["client/sounds/hello.wav"]
+        volume = 1.0
+        heard_by = "owner"
+
+        [sounds.made]
+        files = ["client/sounds/made.wav"]
+        volume = 1.0
+        heard_by = "owner"
+    "#;
+    // The client plays the second player slot, of the second team; the one type selects with
+    // `hello` and is created with `made`, and has no voice of a move.
+    let mut app = sounds_app(effects);
+    test_app::play(&mut app);
+    app.add_message::<SelectionVoice>();
+    let [hello, made] = ["hello", "made"].map(|name| id(&app, name));
+    app.world_mut().resource_mut::<MatchSounds>().voices = vec![TypeVoices {
+        select: Some(hello),
+        created: Some(made),
+        ..TypeVoices::default()
+    }];
+    let voiced = |app: &mut App| {
+        app.world_mut()
+            .run_system_cached(SoundsPlugin::voice)
+            .unwrap();
+        let mut run = app.world_mut().resource_mut::<ParticleRun>();
+        run.take_heard().collect::<Vec<_>>()
+    };
+    let mut ids = IdAllocator::default();
+    let mut unit = |app: &mut App, player_slot: u8, at: Vec3, made: bool| {
+        let id = ids.allocate();
+        let owner = Owner::new(PlayerSlot::new(u32::from(player_slot)));
+        let place = GlobalTransform::from_translation(at);
+        let parts = (id, UnitType::new(0), place, owner, Team::new(player_slot));
+        let mut unit = app.world_mut().spawn(parts);
+        if made {
+            unit.insert(MadeAt {
+                producer: id,
+                place: 0,
+            });
+        }
+        id
+    };
+    let own = Some(SoundSource {
+        owner: Some(PlayerSlot::new(1)),
+        team: Team::new(1),
+    });
+    // A unit another player trained, and one of the player's that no producer made, as a match
+    // starts with: no voice.
+    unit(&mut app, 0, Vec3::new(1.0, 0.0, 1.0), true);
+    let stood_at = Vec3::new(2.0, 0.0, 2.0);
+    let stood = unit(&mut app, 1, stood_at, false);
+    assert_eq!(voiced(&mut app), []);
+    // One the player trained: its created voice, at its place, once.
+    let made_at = Vec3::new(3.0, 0.0, 3.0);
+    unit(&mut app, 1, made_at, true);
+    let created = HeardAt {
+        sound: made,
+        at: made_at,
+        source: own,
+    };
+    assert_eq!(voiced(&mut app), [created]);
+    assert_eq!(voiced(&mut app), []);
+    // The selection's pick asks its first unit's select voice; a move, which the type has no
+    // voice of, asks none.
+    let world = app.world_mut();
+    world.resource_mut::<Selection>().pick(&[stood], |_| None);
+    world.write_message(SelectionVoice::Move);
+    world.write_message(SelectionVoice::Select);
+    let selected = HeardAt {
+        sound: hello,
+        at: stood_at,
+        source: own,
+    };
+    assert_eq!(voiced(&mut app), [selected]);
 }
 
 #[test]

@@ -276,3 +276,6 @@ impl ViewReads<'_, '_> {
         shown
     }
 }
+
+#[cfg(test)]
+mod tests;

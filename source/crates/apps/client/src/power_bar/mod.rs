@@ -18,10 +18,10 @@ use campfire_values::PackageIndex;
 
 use crate::own_player::OwnPlayer;
 use crate::ui_style::BACK;
-use crate::view::ViewSystems;
 use crate::view::float_num::FloatNum;
 use crate::view::match_hud::MatchHud;
 use crate::view::package_source::PackageAssets;
+use crate::view::view_systems::ViewSystems;
 
 /// The power bar, of a mode whose HUD file gives one: the player's power given as its fill, and its
 /// power used as its needle, as `W3DPowerDraw` draws Zero Hour's (02-engine-core.md, The panel

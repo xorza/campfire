@@ -176,6 +176,19 @@ impl ClientConsole {
     }
 }
 
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use crate::sim_client::client_console::{ClientConsole, ViewRequest};
+
+    impl ClientConsole {
+        /// Queues `view`, a request of the client's view, as the frame's forward queues one of
+        /// the requests it was given.
+        pub fn ask_view(&mut self, view: ViewRequest) {
+            self.views.push(view);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

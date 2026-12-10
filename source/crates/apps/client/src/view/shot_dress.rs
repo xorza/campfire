@@ -9,10 +9,14 @@ use campfire_values::UnitType;
 
 use crate::view::match_colors::Paint;
 use crate::view::model_scenes::ModelScenes;
+use crate::view::palette::Palette;
 use crate::view::unit_looks::UnitLooks;
 use crate::view::unit_looks::look_model::ModelSpawn;
 use crate::view::unit_looks::look_scenes::LookScenes;
-use crate::view::{Palette, SHOT_HEIGHT};
+
+/// A projectile in flight with no look: a ball at the height of a unit's chest.
+pub(crate) const SHOT_RADIUS: f32 = 0.2;
+pub(crate) const SHOT_HEIGHT: f32 = 1.2;
 
 /// What a projectile's drawing wears: its type's look, or the palette's ball for a type of none.
 #[derive(SystemParam, Debug)]

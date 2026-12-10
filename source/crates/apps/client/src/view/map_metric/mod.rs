@@ -1,7 +1,10 @@
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Res, SystemParam};
+use bevy::math::Vec3;
 use campfire_geometry::Metric;
+use campfire_sim::Position;
 
+use crate::view::float_num::FloatNum;
 use crate::view::ground_heights::GroundHeights;
 
 /// How the match's map reads a position: above its ground, or as a point in space.
@@ -34,3 +37,15 @@ impl Lifts<'_> {
         self.metric.lifts(self.heights.as_deref())
     }
 }
+
+/// A sim place in the renderer's floats: its height above the ground, which `heights` gives
+/// beneath it, or above 0 on a map with none or a spatial map's, as `Lifts` gives.
+pub(crate) fn ground(position: Position, heights: Option<&GroundHeights>) -> Vec3 {
+    let point = position.get();
+    let (x, z) = (point.x.float(), point.z.float());
+    let beneath = heights.map_or(0.0, |heights| heights.at(x, z));
+    Vec3::new(x, beneath + point.y.float(), z)
+}
+
+#[cfg(test)]
+mod tests;

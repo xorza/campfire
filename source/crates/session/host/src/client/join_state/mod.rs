@@ -745,14 +745,26 @@ pub(crate) mod internals {
     use std::num::NonZeroU32;
     use std::sync::Arc;
 
-    use campfire_net_core::TlsKey;
+    use campfire_common::{ChannelBinding, PlayerSlot, Tick};
+    use campfire_mode::HostPicks;
+    use campfire_net_core::{NetTick, TlsKey};
     use campfire_package::ModePackages;
     use campfire_protocol::internals::TestKey;
-    use campfire_protocol::{Entropy, Signer};
+    use campfire_protocol::{
+        ConnectChallenge, Entropy, InputHash, InputRules, PlayerSlotPlan, SeedChain, SegmentCount,
+        Signer,
+    };
+    use campfire_runner::{HostChoices, SessionRules};
+    use campfire_values::Team;
 
-    use crate::client::join_state::{JoinState, Joining};
+    use crate::client::join_state::{JoinState, Joining, StartEffect};
     use crate::client::server_pin::ServerPin;
+    use crate::hosting::Hosting;
+    use crate::match_clock::MatchClock;
     use crate::messages::join::JoinRole;
+    use crate::messages::match_start::{MatchStart, PlayerSlotChain};
+    use crate::messages::offer::SessionOffer;
+    use crate::session_times::SessionTimes;
 
     impl JoinState {
         /// A client of `packages`, main key 1, that means to play on the remote server of key 8
@@ -769,6 +781,47 @@ pub(crate) mod internals {
                 role: JoinRole::Play,
                 packages,
             })
+        }
+
+        /// The client `waiting` gives that answered its server's offer of a session of two
+        /// players, the mode's own picks, and plays its second player slot, of the mode's second
+        /// team, from sim tick 0, as a client stands in its match.
+        pub fn in_match(packages: Arc<ModePackages>, tick_hz: NonZeroU32) -> Self {
+            let rules = SessionRules::of(&packages);
+            let choices = HostChoices {
+                server_key: TestKey::of(8).x_only_public_key().0,
+                seed_commitment: SeedChain::new([7; 32], SegmentCount::MIN).commitment(),
+                tick_hz,
+                inputs: InputRules::LAN,
+                player_slots: vec![PlayerSlotPlan::Player; 2],
+                visibility: rules.visibility().settings(),
+                picks: &HostPicks::defaults(packages.data(), 2),
+            };
+            let offer = SessionOffer {
+                terms: rules.terms(choices).expect("terms of the mode's own").terms,
+                times: SessionTimes::DEFAULT,
+                challenge: ConnectChallenge::new([9; 32]),
+            };
+            let mut state = Self::waiting(packages, tick_hz);
+            let mut signer = Signer::new(TestKey::of(2), Entropy::Fixed(6));
+            let binding = ChannelBinding::new([3; 32]);
+            let answer = state.answer(&offer, &binding, &mut signer, TestKey::NOW);
+            answer
+                .expect("a waiting client answers")
+                .expect("the offer fits the client's packages");
+            let start = MatchStart {
+                clock: MatchClock::new(NetTick::new(40), Tick::new(0))
+                    .expect("a first tick under the latest"),
+                player_slot: PlayerSlot::new(1),
+                team: Team::new(1),
+                chain: PlayerSlotChain::New {
+                    root: InputHash::new([3; 32]),
+                },
+                loaded: false,
+            };
+            let effect = state.start(start, Hosting::Remote);
+            assert_eq!(effect, StartEffect::Playing { discarded: 0 });
+            state
         }
     }
 }

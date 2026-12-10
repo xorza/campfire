@@ -47,8 +47,8 @@ use crate::view::unit_models::Replaces;
 use crate::view::unit_models::at_bone::AtBone;
 use crate::view::unit_models::dressed::Dressed;
 use crate::view::view_dice::ViewDice;
+use crate::view::view_systems::{DrawSystems, ViewSystems};
 use crate::view::weapon_clips::WeaponClips;
-use crate::view::{DrawSystems, ViewSystems};
 
 pub(crate) mod draw_show;
 pub(crate) mod slot_attack;

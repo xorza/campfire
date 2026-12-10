@@ -21,9 +21,11 @@ use crate::view::drawing::Drawing;
 use crate::view::fire_seen::{FireSeen, ShotSeen};
 use crate::view::float_num::FloatNum;
 use crate::view::glide::{Glide, Spot};
+use crate::view::map_metric;
 use crate::view::map_metric::Lifts;
 use crate::view::shot_dress::ShotDress;
-use crate::view::{DrawSystems, Heading, ViewSystems, ground};
+use crate::view::shot_heading::ShotHeading;
+use crate::view::view_systems::{DrawSystems, ViewSystems};
 
 /// The ticks a stand-in's tick and the tick of the state its server's projectile arrives with may
 /// lie apart: a frame may bring several states, whose newest the client takes for its
@@ -145,13 +147,13 @@ impl ShotStandIns {
         else {
             return;
         };
-        let from = ground(Position::from(map.position(launch.at)), lifts.get());
+        let from = map_metric::ground(Position::from(map.position(launch.at)), lifts.get());
         let way = Vec3::new(
             launch.way.x.float(),
             launch.way.y.float(),
             launch.way.z.float(),
         );
-        let rotation = Heading::along(way).unwrap_or_default();
+        let rotation = ShotHeading::along(way).unwrap_or_default();
         let mut root = commands.spawn((
             Transform::from_translation(from).with_rotation(rotation),
             Visibility::default(),
