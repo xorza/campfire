@@ -5,6 +5,7 @@ use campfire_actions::{ActionTarget, ProgressIndexes, SlotsMut};
 use campfire_sim::{DueIndex, EntityIndex, StableId, Unpredicted};
 use campfire_units::{FlightGoal, OrderKind, UnitOrdered};
 
+use crate::boarding::Boarding;
 use crate::riders::Riders;
 use crate::using::{UnitUse, Using};
 
@@ -25,7 +26,7 @@ impl UseOrders {
         mut units: ParamSet<'_, '_, (Using<'_, '_>, UserSlots<'_, '_>)>,
         mut indexes: ProgressIndexes<'_>,
         (mut fliers, index): (
-            Query<'_, '_, &mut Riders, With<FlightGoal>>,
+            Query<'_, '_, &mut Boarding, With<FlightGoal>>,
             Res<'_, EntityIndex>,
         ),
         exits: Option<Res<'_, DueIndex<Riders>>>,
@@ -40,14 +41,14 @@ impl UseOrders {
             return;
         };
         // The server notes each unit that comes to a flier, for which it lands; a container on
-        // the ground notes none, so its hashed riders change only as one enters.
+        // the ground notes none.
         if let (OrderKind::Enter { .. }, Some(_)) = (ordered.order, exits.as_ref())
-            && let Some(mut riders) = index
+            && let Some(mut boarding) = index
                 .get(target)
                 .and_then(|container| fliers.get_mut(container).ok())
             && let Ok(&id) = units.p1().get(entity).map(|(id, _)| id)
         {
-            riders.board(id);
+            boarding.board(id);
         }
         let mut users = units.p1();
         let (&id, mut unit) = users

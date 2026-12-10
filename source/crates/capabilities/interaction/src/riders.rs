@@ -22,27 +22,15 @@ use crate::riding::Riding;
 
 /// A container's riders, in the order they entered, its owner's state
 /// (04-capabilities/interaction.md, A container keeps its riders in order): each with the room it
-/// takes and whether an exit waits for it; the first tick the next may leave; while a rider's
+/// takes and whether an exit waits for it; the first tick the next may leave; and while a rider's
 /// player holds it, the player and the team it had before (04-capabilities/interaction.md, A free
-/// building takes its riders' side); the units ordered to enter it, each whether it waits on the
-/// ground for it to land; and whether it lands for them (04-capabilities/navigation.md, A flier
-/// lands for its riders). Every unit of a container type holds one from its spawn.
+/// building takes its riders' side). Every unit of a container type holds one from its spawn.
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[component(on_insert = DueIndex::<Self>::pushed)]
 pub struct Riders {
     riders: Vec<Rider>,
     next_exit: Tick,
     held_from: Option<HeldFrom>,
-    boarders: Vec<Boarder>,
-    lands: bool,
-}
-
-/// A unit ordered to enter a container: its stable id, and whether its entry found the container
-/// in the air, and it waits for it to land.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Boarder {
-    pub id: StableId,
-    pub waits: bool,
 }
 
 /// A rider of a container: its stable id, the room it takes, whether it leaves, and the fire
@@ -147,6 +135,19 @@ impl Riders {
         held.map(|held| held.leaves = true).is_some()
     }
 
+    /// Lets out each rider `leaves` selects, in their order, after the riders that leave before
+    /// it; whether it selected any.
+    pub(crate) fn let_out_each(&mut self, mut leaves: impl FnMut(StableId) -> bool) -> bool {
+        let mut any = false;
+        for rider in &mut self.riders {
+            if leaves(rider.id) {
+                rider.leaves = true;
+                any = true;
+            }
+        }
+        any
+    }
+
     /// Lets every rider out, in their order.
     pub(crate) fn evacuate(&mut self) {
         for rider in &mut self.riders {
@@ -170,50 +171,14 @@ impl Riders {
         mem::take(&mut self.riders)
     }
 
-    /// Notes `unit`, ordered to enter it, as one that comes; one that waits stays so.
-    pub(crate) fn board(&mut self, unit: StableId) {
-        if !self.boarders.iter().any(|boarder| boarder.id == unit) {
-            self.boarders.push(Boarder {
-                id: unit,
-                waits: false,
-            });
-        }
-    }
-
-    /// Notes that `unit`'s entry found it in the air, so it waits for it to land.
-    pub(crate) fn wait(&mut self, unit: StableId) {
-        match self.boarders.iter_mut().find(|boarder| boarder.id == unit) {
-            Some(boarder) => boarder.waits = true,
-            None => self.boarders.push(Boarder {
-                id: unit,
-                waits: true,
-            }),
-        }
-    }
-
-    /// The units that come to it or wait for it, which `keep` keeps or drops.
-    pub(crate) const fn boarders_mut(&mut self) -> &mut Vec<Boarder> {
-        &mut self.boarders
-    }
-
-    /// Whether a unit comes to it, or a rider waits to leave it, for which a flier lands.
-    pub(crate) fn wants_ground(&self) -> bool {
-        !self.boarders.is_empty() || self.riders.iter().any(|rider| rider.leaves)
-    }
-
-    /// Whether it lands for its riders.
-    pub(crate) const fn lands(&self) -> bool {
-        self.lands
-    }
-
-    pub(crate) const fn set_lands(&mut self, lands: bool) {
-        self.lands = lands;
+    /// Whether a rider waits to leave it, for which a flier lands.
+    pub(crate) fn any_leaves(&self) -> bool {
+        self.riders.iter().any(|rider| rider.leaves)
     }
 
     /// The tick its next rider leaves, while one waits to.
     pub(crate) fn exit_due(&self) -> Option<Tick> {
-        let leaves = self.riders.iter().any(|rider| rider.leaves);
-        leaves.then_some(self.next_exit)
+        self.any_leaves().then_some(self.next_exit)
     }
 }
 

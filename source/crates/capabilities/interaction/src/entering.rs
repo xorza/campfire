@@ -9,6 +9,7 @@ use campfire_units::{Dead, Destination, FlightGoal, Life, Owner, UnitsWorld};
 use campfire_values::{Share, TagSet, Team, UnitTags, UnitType};
 
 use crate::Interaction;
+use crate::boarding::Boarding;
 use crate::containers::{ContainerFrame, Containers};
 use crate::enter_spec::EnterSpec;
 use crate::interaction_effect::InteractionEffect;
@@ -50,10 +51,10 @@ impl Riders {
             let id = *world
                 .get::<StableId>(rider)
                 .expect("a rider has a stable id");
-            let mut riders = world
-                .get_mut::<Self>(container)
-                .expect("a container holds its riders");
-            riders.wait(id);
+            let mut boarding = world
+                .get_mut::<Boarding>(container)
+                .expect("a container holds who comes to it");
+            boarding.wait(id);
             return false;
         }
         let rider_unit = world.entity(rider);

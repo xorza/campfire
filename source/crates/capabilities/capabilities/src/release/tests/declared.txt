@@ -52,6 +52,7 @@ part BodyUnit Sortie
 part BodyUnit Inventory
 part BodyUnit UseGroup
 part BodyUnit Riders
+part BodyUnit Boarding
 part BodyUnit NextTurn<Acquire>
 part BodyUnit AttackMove
 part BodyUnit NextTurn<Ai>

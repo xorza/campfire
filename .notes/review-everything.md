@@ -6561,10 +6561,6 @@ governs, as the batch's own item says.
   rings*.
 - **One table of armors.** `ArmorBook` owns every share and hands out borrowed rows. Refused: an `Arc<[Num]>` for
   each armor, shared ownership where the book is the one owner; a copy of the shares in each unit type.
-- **Boarders are a part of their own.** `Boarding` holds who comes to a container and whether it lands, server data
-  never sent; `Riders` changes only as a rider enters, leaves or moves. Refused: one part written through
-  `bypass_change_detection` with a change flag kept by hand; a part only on fliers, for which interaction would
-  name navigation's `flight` section.
 - **A streak has at most 256 stages.** The load refuses more with `CombatDataError::Stages`, and a
   stage's index stays one byte of state. Alternatives: a `u16` index, which moves the limit to 65,536 and widens the
   snapshot for no weapon that exists; a clamp to the last stage, which hides a package's error. Source: a checked
@@ -7118,30 +7114,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 89: Riders and boarders apart
-
-Area: Combat, projectiles and interaction. Removes: R2, R4, R5.
-
-Files: `capabilities/interaction/src/{riders.rs,boarding.rs,containers.rs,entering.rs,use_orders.rs}`,
-`capabilities/interaction/src/{enter_spec.rs,lib.rs}`,
-`capabilities/capabilities/tests/interaction/riding.rs`, `docs/design/04-capabilities/interaction.md`
-Needs: nothing
-A replicated part stops carrying the server's landing notes; after the first batch, which rewrites `Riders::check`.
-- [ ] `capabilities/interaction/src/riders.rs:31-37`, `:170-207`, `capabilities/interaction/src/containers.rs:425-481`,
-  `capabilities/interaction/src/use_orders.rs:42-51`. `boarders` and `lands` live in `Riders`, so `land` writes
-  through `bypass_change_detection` and keeps `changed` by hand over six branches, so that the part is not sent
-  each tick. Target: `Boarding`, declared as `Riders` is at `capabilities/interaction/src/lib.rs:185-187` but not
-  timed; `land` writes it plainly, and a flier wants the ground when `!boarding.is_empty() || riders.any_leaves()`.
-  Test: `a_flier_lands_for_its_riders_and_climbs_once_none_waits` also finds `Riders` unchanged, by its change
-  tick, while a boarder walks to the flier; a restore keeps `Boarding`, and refuses one boarder twice. The decision
-  joins interaction.md.
-- [ ] `capabilities/interaction/src/containers.rs:200-208`. An attack order to an assault transport collects a
-  `Vec<StableId>` to call `let_out` for each. Target: `Riders::let_out_each`. Test:
-  `an_assault_transports_attack_lets_out_each_rider_above_its_share_of_life` passes unchanged.
-- [ ] `capabilities/interaction/src/enter_spec.rs:79-97`, `:137-231`, `:289-305`. `EnterSpec::book` fills the struct
-  by a literal and only tests use the builder, whose `build` asserts what `enter_rule` returns as an error.
-  Target: `EnterSpecBuilder` in a gated `internals` of its file, its `debug_assert!` removed. Test: none new.
 
 ## Batch 90: The passes' repeated work
 

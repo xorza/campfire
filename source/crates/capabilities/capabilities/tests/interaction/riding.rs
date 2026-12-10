@@ -20,8 +20,8 @@ use campfire_declarations::ByIdBuilder;
 use campfire_declarations::internals::BookLoad;
 use campfire_geometry::{Bounds, Grid};
 use campfire_interaction::{
-    EnterActionData, EnterSpec, FirePoint, FireSpec, HeldFrom, Interaction, Rider, RiderCount,
-    RiderPayload, RiderSize, Riders, Riding, UseSlot, Using,
+    Boarding, EnterActionData, EnterSpec, FirePoint, FireSpec, HeldFrom, Interaction, Rider,
+    RiderCount, RiderPayload, RiderSize, Riders, Riding, UseSlot, Using,
 };
 use campfire_math::{Num, Vec3};
 use campfire_names::{Filter, Filters};
@@ -1297,24 +1297,28 @@ fn a_garrisons_rider_fires_from_the_free_point_nearest_its_target() {
 
 #[test]
 fn a_flier_lands_for_its_riders_and_climbs_once_none_waits() {
-    let (mut game, rides) = Rides::load();
     // A chinook of the humvee's room, which flies at 8 m, climbing a meter a tick, and lets its
     // riders out a tick apart.
-    let spec = EnterSpec {
-        exit: Ticks::new(1),
-        ..game
-            .resource::<ById<UnitType, EnterSpec>>()
-            .get(rides.humvee)
-            .unwrap()
-            .clone()
+    let start = || {
+        let (mut game, rides) = Rides::load();
+        let spec = EnterSpec {
+            exit: Ticks::new(1),
+            ..game
+                .resource::<ById<UnitType, EnterSpec>>()
+                .get(rides.humvee)
+                .unwrap()
+                .clone()
+        };
+        let core = UnitTypeCore::default();
+        let chinook = Units::load_type(&mut game, TypeScope::Mode, "chinook", &core);
+        Abilities::give_combatant(&mut game, chinook);
+        Units::give_type(&mut game, chinook, spec);
+        let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
+        let flight = FlightData::new(Num::int(8), Num::int(hz), Num::int(3)).unwrap();
+        Navigation::load_flight(&mut game, chinook, flight);
+        (game, chinook)
     };
-    let core = UnitTypeCore::default();
-    let chinook = Units::load_type(&mut game, TypeScope::Mode, "chinook", &core);
-    Abilities::give_combatant(&mut game, chinook);
-    Units::give_type(&mut game, chinook, spec);
-    let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
-    let flight = FlightData::new(Num::int(8), Num::int(hz), Num::int(3)).unwrap();
-    Navigation::load_flight(&mut game, chinook, flight);
+    let (mut game, chinook) = start();
     let flier = container(&mut game, chinook, 0, 0, Some(0));
     // Its height and how many ride in it after each of `ticks` ticks from the next.
     let trace = |game: &mut Match, ticks: usize| -> Vec<(i64, usize)> {
@@ -1333,6 +1337,18 @@ fn a_flier_lands_for_its_riders_and_climbs_once_none_waits() {
     // the air, so it waits; once the chinook stands on the ground it enters again, from the next
     // tick's Act, and in 3 ticks. Then the chinook climbs back to 8 m, as none waits.
     let rider = rider(&mut game, "walking caster", 1, 0, 0);
+    // Who comes to the chinook is no part of its riders: from before the order to the tick its
+    // rider enters, 8 ticks down and 4 on the ground, its riders' part is not marked changed,
+    // sent or hashed again, while its boarders' part holds the rider.
+    let changed = |game: &Match| {
+        let entity = game.unit_entity(flier);
+        game.entity(entity)
+            .get_change_ticks::<Riders>()
+            .unwrap()
+            .changed
+    };
+    let before = changed(&game);
+    assert_eq!(*game.part::<Boarding>(flier), Boarding::unchecked([]));
     let payload = Order::payload(&[Order::one(rider, OrdersDirective::Enter { target: flier })]);
     game.push_input(PlayerSlot::new(0), &payload);
     let down = [
@@ -1357,20 +1373,27 @@ fn a_flier_lands_for_its_riders_and_climbs_once_none_waits() {
         (8, 1),
         (8, 1),
     ];
-    // While the rider waits and the chinook comes down, no tick changes who boards it, so its
-    // riders' part is not marked changed, sent or hashed again.
-    let changed = |game: &Match| {
-        let entity = game.unit_entity(flier);
-        game.entity(entity)
-            .get_change_ticks::<Riders>()
-            .unwrap()
-            .changed
-    };
     let mut traced = trace(&mut game, 4);
-    let waiting = changed(&game);
-    traced.extend(trace(&mut game, 3));
-    assert_eq!(changed(&game), waiting);
-    traced.extend(trace(&mut game, 15));
+    // A restore keeps who comes to the chinook, and refuses a unit that comes to it twice.
+    let coming = game.part::<Boarding>(flier).clone();
+    assert_ne!(coming, Boarding::unchecked([]));
+    let (mut restored, _) = start();
+    assert_eq!(Release::refusal_into(&game, &mut restored), None);
+    assert_eq!(*restored.part::<Boarding>(flier), coming);
+    let entity = game.unit_entity(flier);
+    game.entity_mut(entity)
+        .insert(Boarding::unchecked([rider, rider]));
+    let refused = SnapshotError::Invalid {
+        ty: Boarding::NAME,
+        id: Some(flier),
+    };
+    assert_eq!(Release::refusal_into(&game, &mut start().0), Some(refused));
+    game.entity_mut(entity).insert(coming);
+    traced.extend(trace(&mut game, 8));
+    assert_eq!(changed(&game), before);
+    traced.extend(trace(&mut game, 10));
+    assert_ne!(changed(&game), before);
+    assert_eq!(*game.part::<Boarding>(flier), Boarding::unchecked([]));
     assert_eq!(traced, [&down[..], &board, &up].concat());
     // Its rider's exit, ordered in the air, lands it, and the rider leaves on the ground; then
     // it climbs again.

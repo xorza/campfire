@@ -22,6 +22,7 @@ use campfire_units::{
 use campfire_values::{Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 
 use crate::Interaction;
+use crate::boarding::Boarding;
 use crate::enter_spec::EnterSpec;
 use crate::fire_point::FirePoint;
 use crate::rider_size::RiderSize;
@@ -104,7 +105,8 @@ type Landers<'w, 's> = Query<
     's,
     (
         &'static StableId,
-        &'static mut Riders,
+        &'static Riders,
+        &'static mut Boarding,
         &'static Position,
         &'static mut FlightGoal,
         &'static UnitType,
@@ -198,18 +200,12 @@ impl Containers {
                     let life = units.get(rider).and_then(|rider| lives.get(rider).ok());
                     life.is_some_and(|life| !Riders::at_most(life, share))
                 };
-                let leaving: Vec<StableId> = riders
-                    .iter()
-                    .map(|rider| rider.id)
-                    .filter(|&rider| fit(rider))
-                    .collect();
-                let mut any = false;
-                for rider in leaving {
-                    any |= riders.let_out(rider);
-                }
-                if !any {
+                // The part is marked changed only as a rider is let out, so an order that lets
+                // none out sends nothing.
+                if !riders.bypass_change_detection().let_out_each(fit) {
                     return;
                 }
+                riders.set_changed();
             }
             _ => return,
         }
@@ -415,26 +411,20 @@ impl Containers {
         (index, specs): (Res<'_, EntityIndex>, Res<'_, ById<UnitType, EnterSpec>>),
         mut indexes: ProgressIndexes<'_>,
     ) {
-        for (&id, mut riders, position, mut goal, &unit_type) in &mut fliers {
+        for (&id, riders, mut boarding, position, mut goal, &unit_type) in &mut fliers {
             let Some(spec) = specs.get(unit_type) else {
                 continue;
             };
             let grounded = Riders::stands(position.get(), true);
-            if !riders.wants_ground() && !riders.lands() {
+            if boarding.is_empty() && !riders.any_leaves() && !boarding.lands() {
                 continue;
             }
-            // The part is marked changed only as a boarder comes, goes or stops waiting, so a
-            // container whose boarders walk to it is not sent and hashed again each tick.
-            let mut changed = false;
-            riders
-                .bypass_change_detection()
-                .boarders_mut()
-                .retain_mut(|boarder| {
+            if !boarding.is_empty() {
+                boarding.boarders_mut().retain_mut(|boarder| {
                     let Some((entity, (mut progress, slots))) = index
                         .get(boarder.id)
                         .and_then(|entity| Some((entity, boarders.get_mut(entity).ok()?)))
                     else {
-                        changed = true;
                         return false;
                     };
                     let entry = slots
@@ -446,12 +436,10 @@ impl Containers {
                         if aim.target == ActionTarget::Unit(id) && Some(aim.slot) == entry)
                     });
                     if !boarder.waits {
-                        changed |= !coming;
                         return coming;
                     }
                     // A unit that waits and took another order comes no more.
                     if progress.in_progress().is_some() && !coming {
-                        changed = true;
                         return false;
                     }
                     if grounded && let Some(slot) = entry {
@@ -461,23 +449,20 @@ impl Containers {
                             &mut indexes.of(boarder.id, entity),
                         );
                         boarder.waits = false;
-                        changed = true;
                     }
                     true
                 });
-            if changed {
-                riders.set_changed();
             }
-            let lands = riders.wants_ground();
+            let lands = !boarding.is_empty() || riders.any_leaves();
             if lands {
                 if !goal.is_landing() {
                     *goal = FlightGoal::Land;
                 }
-            } else if riders.lands() {
+            } else if boarding.lands() {
                 goal.set_if_neq(FlightGoal::Height);
             }
-            if riders.lands() != lands {
-                riders.set_lands(lands);
+            if boarding.lands() != lands {
+                boarding.set_lands(lands);
             }
         }
     }
