@@ -18,7 +18,7 @@ impl StreamSender {
         if state.closing || state.stopped {
             return;
         }
-        if state.bytes.len() >= shared.bound {
+        if state.bytes.len() >= shared.bounds.buffer {
             state.lost += 1;
             return;
         }

@@ -1,5 +1,5 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
 use bevy_app::{App, AppExit, Update};
 use bevy_ecs::bundle::Bundle;
@@ -63,7 +63,7 @@ pub enum ServerRun {
         stop: Arc<AtomicBool>,
         pace: Arc<Pace>,
         reports: ClientLayout,
-        console: Option<Arc<Mutex<LogSeen>>>,
+        console: Option<Arc<LogSeen>>,
     },
 }
 

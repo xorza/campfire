@@ -22,7 +22,6 @@ use campfire_sim::{EntityIndex, MatchRate, SimTick, SimWorld, StableId, StateReg
 use campfire_units::UnitTypeBook;
 use campfire_values::{Team, TypeScope};
 
-use crate::console::console_stdio::SEEN_POISONED;
 use crate::console::log_seen::LogSeen;
 use crate::pace::{Pace, PaceSpeed};
 
@@ -35,7 +34,7 @@ use crate::pace::{Pace, PaceSpeed};
 pub struct MatchConsole {
     /// A local match's pace; none on a dedicated server, which runs no run.
     pace: Option<Arc<Pace>>,
-    seen: Arc<Mutex<LogSeen>>,
+    seen: Arc<LogSeen>,
     queues: Mutex<ConsoleQueues>,
 }
 
@@ -82,7 +81,7 @@ enum RunStart {
 impl MatchConsole {
     /// A match's console, of the local match's `pace`, none on a dedicated server, reading what
     /// the log's tap saw from `seen`.
-    pub const fn new(pace: Option<Arc<Pace>>, seen: Arc<Mutex<LogSeen>>) -> Self {
+    pub const fn new(pace: Option<Arc<Pace>>, seen: Arc<LogSeen>) -> Self {
         Self {
             pace,
             seen,
@@ -177,7 +176,7 @@ impl MatchConsole {
         let console = world.resource::<Self>();
         let mut queues = console.queues();
         let run = queues.run.take().expect("a run under way stops");
-        console.seen().unwatch();
+        console.seen.unwatch();
         console
             .pace
             .as_ref()
@@ -196,10 +195,6 @@ impl MatchConsole {
         self.queues
             .lock()
             .expect("no code panics holding a console's queues")
-    }
-
-    fn seen(&self) -> MutexGuard<'_, LogSeen> {
-        self.seen.lock().expect(SEEN_POISONED)
     }
 
     /// The last tick `world` ran, none before its first or before a match.
@@ -253,7 +248,7 @@ impl MatchConsole {
                 .then(|| world.state_hash().to_string()),
             pace: self.pace.as_deref().map(Self::pace_status),
             players,
-            script_failures: self.seen().failures().clone(),
+            script_failures: self.seen.failures(),
         }
     }
 
@@ -347,11 +342,11 @@ impl MatchConsole {
                 RunUntil::Unit(unit, Self::probe_state(state))
             }
             RunTo::Until(RunCondition::Event { message }) => {
-                self.seen().watch(message.clone());
+                self.seen.watch(message.clone());
                 RunUntil::Event
             }
             RunTo::Until(RunCondition::ScriptFailure) => {
-                RunUntil::ScriptFailure(self.seen().failures().count)
+                RunUntil::ScriptFailure(self.seen.failure_count())
             }
             RunTo::Until(RunCondition::MatchEnd) => RunUntil::MatchEnd,
         };
@@ -362,7 +357,7 @@ impl MatchConsole {
             } else {
                 RunStop::MatchEnded
             };
-            self.seen().unwatch();
+            self.seen.unwatch();
             return RunStart::Answered(ConsoleAnswer::Ran(stop));
         }
         RunStart::Runs(ConsoleRun {
@@ -384,8 +379,8 @@ impl MatchConsole {
         let held = match run.until {
             RunUntil::Tick(tick) => Self::ran(world).is_some_and(|ran| ran >= tick),
             RunUntil::Unit(id, state) => state.holds(world, id),
-            RunUntil::Event => self.seen().is_watched_seen(),
-            RunUntil::ScriptFailure(count) => self.seen().failures().count > count,
+            RunUntil::Event => self.seen.is_watched_seen(),
+            RunUntil::ScriptFailure(count) => self.seen.failure_count() > count,
             RunUntil::MatchEnd => ended,
         };
         let now = world.resource::<Time<Real>>().elapsed();

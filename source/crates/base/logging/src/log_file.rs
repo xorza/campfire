@@ -54,7 +54,7 @@ impl Drop for LogFile {
             return;
         };
         if let Some(failure) = writer.close() {
-            error!(error = %ErrorReport::of(&failure), "the log file stopped at a write that failed");
+            error!(error = %ErrorReport::of(&failure), "the log file stopped before it wrote all its lines");
         }
     }
 }

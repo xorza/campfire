@@ -21,7 +21,7 @@ fn it_counts_the_failed_calls_and_sees_the_event_it_waits_for() {
         target: "campfire_host",
         fields: vec![("message", text("a unit died"))],
     };
-    let mut seen = LogSeen::default();
+    let seen = LogSeen::default();
     // An event before the watch is not seen; the watch sees the next.
     seen.see(&died);
     seen.watch("a unit died".to_owned());
@@ -34,7 +34,7 @@ fn it_counts_the_failed_calls_and_sees_the_event_it_waits_for() {
     assert!(!seen.is_watched_seen());
     assert_eq!(
         seen.failures(),
-        &ScriptFailureCount {
+        ScriptFailureCount {
             count: 1,
             latest: Some(FailedScriptCall {
                 tick: 7,

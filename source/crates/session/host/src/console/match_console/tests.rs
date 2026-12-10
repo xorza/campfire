@@ -25,9 +25,9 @@ fn lobby(pace: Option<Arc<Pace>>) -> World {
     let mut world = World::new();
     world.init_resource::<Time<Real>>();
     world.init_resource::<Time<Fixed>>();
-    let seen = Arc::new(Mutex::new(LogSeen::default()));
+    let seen = Arc::new(LogSeen::default());
     let failed = failed_call(3);
-    seen.lock().unwrap().see(&failed);
+    seen.see(&failed);
     world.insert_resource(MatchConsole::new(pace, seen));
     world
 }
@@ -237,7 +237,7 @@ fn a_run_plays_until_its_end_and_pauses_there() {
     );
     assert_eq!(held(&mut world), []);
     let failed = failed_call(6);
-    world.resource::<MatchConsole>().seen().see(&failed);
+    world.resource::<MatchConsole>().seen.see(&failed);
     assert_eq!(
         answered(held(&mut world)),
         [ConsoleAnswer::Ran(RunStop::Held)]

@@ -45,6 +45,21 @@ impl<S> WorkerLock<S> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Waits on `wake` until `done` holds of the state or `timeout` passes, poisoned or not, for
+    /// the holder's drop, which then closes on the state as the wait left it.
+    pub fn wait_to_close(
+        &self,
+        wake: &Condvar,
+        timeout: Duration,
+        mut done: impl FnMut(&S) -> bool,
+    ) -> MutexGuard<'_, S> {
+        let held = self.lock_to_close();
+        let (held, _) = wake
+            .wait_timeout_while(held, timeout, |state| !done(state))
+            .unwrap_or_else(PoisonError::into_inner);
+        held
+    }
+
     pub fn get_mut(&mut self) -> &mut S {
         self.0.get_mut().expect(POISONED)
     }

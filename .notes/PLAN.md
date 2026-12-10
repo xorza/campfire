@@ -18,14 +18,7 @@ The slice of [Model meshes](../docs/design/model-meshes.md): a player of a Zero 
 
 The open items of [the issue log](ISSUES.md), by the cause they share and not one by one: each batch is one commit, an item a step takes carries its tag, and an item no step takes waits in the log. A batch whose first step investigates or asks a decision writes its later steps again once that step ends.
 
-### Batch 1: a process that does not exit
-
-It touches the host's console and `store`, each alone, and stands here as each is small and neither waits for another.
-
-- [ ] **IL12. A panic under the log's tap prints and exits.** A thread that panics while it holds what the tap saw (`session/host/src/console/match_console/mod.rs`, `seen`) locks it again in the panic hook's own event. Check: a test whose thread panics with the lock held ends with the panic printed.
-- [ ] **IL13. A journal's and a log file's close have a bound.** A journal whose disk stalls as its holder drops it joins its worker with no bound, as does the log file at its close. Decide the bound and what a close past it loses, then hold it.
-
-### Batch 2: Zero Hour
+### Batch 1: Zero Hour
 
 It touches the import, the client's HUD and the Zero Hour check, and stands after the engine's batches, as each of its steps needs a run on the install and the golden's refresh moves pins the user reads first.
 
@@ -35,14 +28,14 @@ It touches the import, the client's HUD and the Zero Hour check, and stands afte
 - [ ] **IL17. A W3D material pass past the first reads as the game installs it.** A pass that holds no vertex material ids or no shader ids reads as material 0 and shader 0, and a mesh of none is refused, where the game installs the mesh's first of each on its first pass alone.
 - [ ] **IL18. A science's perk keeps each power's modifier.** Production keeps a perk's modifier by the science's name alone, so a second special power's replaces the first's.
 
-### Batch 3: the shapes
+### Batch 2: the shapes
 
 It touches every capability that reads a length and the import's three largest types, and stands last: wide and mechanical, it goes when no slice is under way, so no other batch rebases over it.
 
 - [ ] **IL19. A length is a `Distance` past its read.** A shop's reach, an area's radius, a retaliation's leash, reach, distance and radius, an experience share's radius, a splash's radii and a walker's radius stay a `Num`, so each reach test converts it again and branches on a negative one its reader refused (Direction: a fact fixed at install or load is a fact of the schedule, not a check each tick). Check: no golden moves.
 - [ ] **IL20. The import's three large types part by what each holds.** `LooksImport`, `GameWrite` and `ProductionImport` each fill a file of 875 to 1,119 lines in one `impl`, and `GameWrite` passes the map of the terrain textures it wrote through four of its methods. Check: the import's output is the same bytes.
 
-### Batch 4: what a window shows
+### Batch 3: what a window shows
 
 It touches the client's view, and stands wherever the MCP server's binary is built, as its step is a look and no fix is known.
 

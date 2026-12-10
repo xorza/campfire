@@ -1,9 +1,8 @@
 use std::panic::{self, PanicHookInfo};
 use std::thread;
-use std::time::Duration;
 
 use campfire_log::LogEvent;
-use campfire_store::StreamSender;
+use campfire_store::{EXIT_WAIT, StreamSender};
 use serde::Deserialize;
 use tracing::error;
 
@@ -57,11 +56,6 @@ impl Panicked {
 }
 
 impl PanicLog {
-    /// The longest a panic waits for the log file's worker: far past a write of the buffer to a
-    /// disk that answers, and short for a supervisor that waits for the exit code of a process
-    /// whose disk does not.
-    pub(crate) const DRAIN: Duration = Duration::from_secs(2);
-
     /// Puts the hook before the one the process holds, with the log `file`'s sender when a file
     /// is written. The hook is the process's one, as std keeps it, so a binary installs it once,
     /// as its log starts.
@@ -72,7 +66,7 @@ impl PanicLog {
             if let Some(file) = &file {
                 // Whether the worker wrote all, the panic goes on: a file that stopped is its
                 // holder's to report.
-                let _ = file.drain(Self::DRAIN);
+                let _ = file.drain(EXIT_WAIT);
             }
             before(info);
         }));

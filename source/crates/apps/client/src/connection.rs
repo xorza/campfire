@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use bevy::app::App;
 use bevy::ecs::entity::Entity;
@@ -44,7 +44,7 @@ impl Connection {
         server: PlayedServer,
         role: JoinRole,
         packages: &Arc<ModePackages>,
-        console: Option<&Arc<Mutex<LogSeen>>>,
+        console: Option<&Arc<LogSeen>>,
     ) -> Result<Self, ClientLaunchError> {
         match server {
             PlayedServer::Remote {
@@ -98,7 +98,7 @@ impl Connection {
         data: &Arc<ClientDir>,
         packages: &Arc<ModePackages>,
         session: LocalSession,
-        console: Option<&Arc<Mutex<LogSeen>>>,
+        console: Option<&Arc<LogSeen>>,
     ) -> Result<Self, LocalServerError> {
         let pace = Arc::new(Pace::default());
         let reports = data.layout().clone();

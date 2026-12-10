@@ -12,6 +12,7 @@ use crate::append_writer::append_watch::AppendWatch;
 use crate::append_writer::error::{AppendError, AppendOpenError};
 use crate::append_writer::slow_sync::SlowSync;
 use crate::durable_file::DurableFile;
+use crate::exit_wait::EXIT_WAIT;
 use crate::path_error::PathError;
 
 pub(crate) mod append_file;
@@ -30,10 +31,11 @@ pub(crate) mod slow_sync;
 /// as the watch sees it, or when the caller's records the worker has not taken pass
 /// `MAX_BEHIND`, so a disk that stops or falls behind ends the writer rather than grows its
 /// memory without a bound. Closing or dropping the writer writes and syncs what it holds, then
-/// ends the worker; a stopped writer whose worker is still inside a write leaves it there, as
-/// it keeps no record more and nothing reads what that write gives, so a disk that never
-/// answers does not hold its holder's exit (02-engine-core.md, Every thread is a job of one
-/// list).
+/// ends the worker, and waits `EXIT_WAIT` for it at most. A worker still inside a write then,
+/// or as a stopped writer closes, is left there, and a writer nothing stopped before stops at
+/// `Unsynced`: it keeps no record more and nothing reads what that write gives, so a disk that
+/// never answers does not hold its holder's exit (02-engine-core.md, Every thread is a job of
+/// one list; 02-engine-core.md, An exit waits two seconds for a disk).
 #[derive(Debug)]
 pub struct AppendWriter {
     shared: Arc<AppendShared>,
@@ -64,6 +66,8 @@ struct AppendBounds {
     hung_after: Duration,
     /// The most bytes of records the worker has not taken.
     max_behind: usize,
+    /// The longest its close waits for the worker.
+    close_wait: Duration,
 }
 
 /// All that the caller and the worker both write, under one lock, so no order of locks is to
@@ -103,6 +107,7 @@ impl AppendWriter {
         slow_after: Self::SLOW_SYNC,
         hung_after: Self::HUNG_SYNC,
         max_behind: Self::MAX_BEHIND,
+        close_wait: EXIT_WAIT,
     };
 
     /// A new file at `path`, holding `head` alone, written durably as a whole file, and open to
@@ -189,8 +194,9 @@ impl AppendWriter {
         AppendWatch(Arc::clone(&self.shared))
     }
 
-    /// Closes the writer, as a drop does, once the worker wrote and synced what it held; the
-    /// failure that stopped it, if one did and no `take_failure` took it.
+    /// Closes the writer, as a drop does, once the worker wrote and synced what it held or the
+    /// close's wait passed; the failure that stopped it, if one did and no `take_failure` took
+    /// it.
     pub fn close(self) -> Option<AppendError> {
         let shared = Arc::clone(&self.shared);
         drop(self);
@@ -282,18 +288,30 @@ impl AppendShared {
 }
 
 /// Closes the writer: the worker writes and syncs what it holds, then ends, and the writer's
-/// worker joins it as it drops after this. A writer stopped while its worker is inside a write
-/// leaves the worker instead: the write may never return, and its result goes nowhere.
+/// worker joins it as it drops after this. A writer whose worker is inside a write once the
+/// writer stopped, or once the close's wait passed, which stops it at `Unsynced`, leaves the
+/// worker instead: the write may never return, and its result goes nowhere.
 impl Drop for AppendWriter {
     fn drop(&mut self) {
-        let mut state = self.shared.state.lock_to_close();
+        let shared = &self.shared;
+        let mut state = shared.state.lock_to_close();
         state.closing = true;
-        let given_up = state.stopped && state.running.is_some();
         drop(state);
-        self.shared.wake.notify_one();
-        if given_up {
-            self.worker.leave();
+        shared.wake.notify_one();
+        if !self.worker.joins() {
+            return;
         }
+        // A stopped writer holds no bytes, so its wait ends at once.
+        let waited = shared.bounds.close_wait;
+        let synced = |state: &AppendState| state.running.is_none() && state.bytes.is_empty();
+        let ended = |state: &AppendState| state.stopped || synced(state);
+        let mut state = shared.state.wait_to_close(&shared.settled, waited, ended);
+        if synced(&state) {
+            return;
+        }
+        shared.stop(&mut state, AppendError::Unsynced { waited });
+        drop(state);
+        self.worker.leave();
     }
 }
 

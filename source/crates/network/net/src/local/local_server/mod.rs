@@ -1,7 +1,7 @@
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
 use bevy_app::AppExit;
 use campfire_common::{PlayerSlot, Tick};
@@ -63,7 +63,7 @@ pub struct LocalServerSetup {
     pub reports: ClientLayout,
     /// What the tap of its client's console saw, with a console: it then answers the requests
     /// the client forwards, and holds the match paused after its first tick.
-    pub console: Option<Arc<Mutex<LogSeen>>>,
+    pub console: Option<Arc<LogSeen>>,
 }
 
 /// The session a local server opens: a new one, or the replay of a player's report.

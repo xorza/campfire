@@ -2,10 +2,12 @@ use std::io::{self, Write};
 use std::mem;
 use std::path::Path;
 use std::sync::{Arc, Condvar};
+use std::time::Duration;
 
 use campfire_platform::UserOnly;
 use campfire_threads::{ThreadName, Worker, WorkerLock};
 
+use crate::exit_wait::EXIT_WAIT;
 use crate::path_error::PathError;
 use crate::stream_writer::error::StreamError;
 use crate::stream_writer::stream_sender::StreamSender;
@@ -23,12 +25,14 @@ pub(crate) mod stream_sender;
 /// is not retried: the worker stops, keeps the failure for the holder to take once, and the
 /// pieces after it are dropped. Dropping the writer writes what the buffer holds, then ends the
 /// worker; a piece put after the drop began is dropped, so callers that go on putting never keep
-/// it running. A crash loses what the buffer held.
+/// it running. The drop waits `EXIT_WAIT` for the worker, then stops the stream and leaves the
+/// worker inside its write, so a disk that never answers does not hold its holder's exit
+/// (02-engine-core.md, An exit waits two seconds for a disk). A crash loses what the buffer held.
 #[derive(Debug)]
 pub struct StreamWriter {
     shared: Arc<StreamShared>,
-    /// Dropped after the writer's `Drop` closes it.
-    _worker: Worker,
+    /// Dropped after the writer's `Drop` closes it, or leaves it.
+    worker: Worker,
 }
 
 /// What the callers and the worker share.
@@ -37,9 +41,18 @@ struct StreamShared {
     state: WorkerLock<StreamState>,
     /// The worker waits on it for bytes or for the close.
     filled: Condvar,
-    /// A drain waits on it for the worker's write to end.
+    /// A drain and the close wait on it for the worker's write to end.
     written: Condvar,
-    bound: usize,
+    bounds: StreamBounds,
+}
+
+/// The bounds a writer keeps.
+#[derive(Debug, Clone, Copy)]
+struct StreamBounds {
+    /// The bytes the buffer holds before a piece that comes is dropped.
+    buffer: usize,
+    /// The longest its close waits for the worker.
+    close_wait: Duration,
 }
 
 /// All that the callers and the worker both write, under one lock.
@@ -76,29 +89,30 @@ impl StreamWriter {
             Ok(file)
         };
         let file = open().map_err(PathError::at(path))?;
-        Ok(Self::start(name.into(), file, bound, Box::new(lost)))
+        let bounds = StreamBounds {
+            buffer: bound,
+            close_wait: EXIT_WAIT,
+        };
+        Ok(Self::start(name.into(), file, bounds, Box::new(lost)))
     }
 
-    /// A writer that writes to `file` on the worker `name`, with a buffer of `bound` bytes.
+    /// A writer that writes to `file` on the worker `name`, and keeps `bounds`.
     fn start<W: Write + Send + 'static>(
         name: ThreadName,
         file: W,
-        bound: usize,
+        bounds: StreamBounds,
         lost: Box<dyn Fn(u64) + Send>,
     ) -> Self {
-        assert!(bound > 0, "a stream's buffer holds a byte");
+        assert!(bounds.buffer > 0, "a stream's buffer holds a byte");
         let shared = Arc::new(StreamShared {
             state: WorkerLock::default(),
             filled: Condvar::new(),
             written: Condvar::new(),
-            bound,
+            bounds,
         });
         let writing = Arc::clone(&shared);
         let worker = Worker::start(name, move || writing.write(file, &lost));
-        Self {
-            shared,
-            _worker: worker,
-        }
+        Self { shared, worker }
     }
 
     /// A handle that puts pieces into the writer's buffer, for a caller that cannot hold the
@@ -113,8 +127,9 @@ impl StreamWriter {
         self.shared.state.lock().failure.take()
     }
 
-    /// Closes the stream, as a drop does, once the worker wrote what the buffer held; the
-    /// failure that stopped it, if one did and no `take_failure` took it.
+    /// Closes the stream, as a drop does, once the worker wrote what the buffer held or the
+    /// close's wait passed; the failure that stopped it, if one did and no `take_failure` took
+    /// it.
     pub fn close(self) -> Option<StreamError> {
         let shared = Arc::clone(&self.shared);
         drop(self);
@@ -171,13 +186,31 @@ impl StreamShared {
 }
 
 /// Closes the stream: the worker writes what the buffer holds, then ends, and the writer's
-/// worker joins it as it drops after this.
+/// worker joins it as it drops after this. A worker that has not written it all once the
+/// close's wait passed is left: the stream stops at `Unwritten`, and what the buffer held is
+/// dropped.
 impl Drop for StreamWriter {
     fn drop(&mut self) {
-        let mut state = self.shared.state.lock_to_close();
+        let shared = &self.shared;
+        let mut state = shared.state.lock_to_close();
         state.closing = true;
         drop(state);
-        self.shared.filled.notify_one();
+        shared.filled.notify_one();
+        if !self.worker.joins() {
+            return;
+        }
+        let waited = shared.bounds.close_wait;
+        let written = |state: &StreamState| !state.writing && state.bytes.is_empty();
+        let mut state = shared.state.wait_to_close(&shared.written, waited, written);
+        if written(&state) {
+            return;
+        }
+        state.stopped = true;
+        state.bytes = Vec::new();
+        state.lost = 0;
+        state.failure = Some(StreamError::Unwritten { waited });
+        drop(state);
+        self.worker.leave();
     }
 }
 

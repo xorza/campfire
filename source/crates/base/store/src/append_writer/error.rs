@@ -29,6 +29,10 @@ pub enum AppendError {
     /// A write and its sync ran for `running` and did not return.
     #[error("a write and its sync ran for {running:?} and did not return")]
     Hung { running: Duration },
+    /// The writer's close waited `waited` for the worker to write and sync what it held, and
+    /// left it.
+    #[error("the close waited {waited:?} for the disk and left records unsynced")]
+    Unsynced { waited: Duration },
     /// The records the worker did not take came to `bytes`.
     #[error("{bytes} bytes of records waited for the disk")]
     Behind { bytes: usize },

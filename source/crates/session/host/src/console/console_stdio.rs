@@ -31,7 +31,7 @@ pub struct ConsoleStdio {
     /// Behind a lock no code takes, as a receiver is no `Sync`: its one reader holds it `&mut`.
     lines: Mutex<Receiver<Vec<u8>>>,
     ended: bool,
-    seen: Arc<Mutex<LogSeen>>,
+    seen: Arc<LogSeen>,
     _reader: Worker,
 }
 
@@ -40,9 +40,6 @@ pub struct ConsoleStdio {
 struct UnreadId {
     id: RequestId,
 }
-
-/// Why a lock of what the log's tap saw fails: a panic as it was held.
-pub(crate) const SEEN_POISONED: &str = "no code panics holding what the log's tap saw";
 
 impl ConsoleStdio {
     /// The most bytes of a line, which a request, one line of a few JSON fields, comes nowhere
@@ -57,11 +54,11 @@ impl ConsoleStdio {
     /// from `tap`.
     pub fn open(role: GameRole, tap: &LogTap) -> Self {
         Self::write(&Output::opening(role));
-        let seen = Arc::new(Mutex::new(LogSeen::default()));
+        let seen = Arc::new(LogSeen::default());
         tap.start({
             let seen = Arc::clone(&seen);
             move |record| {
-                seen.lock().expect(SEEN_POISONED).see(record);
+                seen.see(record);
                 Self::write(&Output::Event(Self::event(record)));
             }
         });
@@ -131,7 +128,7 @@ impl ConsoleStdio {
     }
 
     /// What the log's tap saw, which a match's console reads.
-    pub const fn seen(&self) -> &Arc<Mutex<LogSeen>> {
+    pub const fn seen(&self) -> &Arc<LogSeen> {
         &self.seen
     }
 

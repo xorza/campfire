@@ -60,6 +60,12 @@ impl Worker {
         self.end = WorkerEnd::Left;
     }
 
+    /// Whether its drop joins its thread: a holder that waits no longer than a bound for the
+    /// join asks before it waits, and leaves a thread that did not come to its end in time.
+    pub fn joins(&self) -> bool {
+        self.end == WorkerEnd::Joined && !thread::panicking()
+    }
+
     /// Passes on the panic of the thread when it ended while its holder still needs it, as a
     /// worker ends early only by a panic; nothing while it runs. A holder whose job's channel
     /// cannot tell it the thread ended calls it where it next needs the worker.
@@ -85,7 +91,7 @@ impl Drop for Worker {
         let Some(thread) = self.thread.take() else {
             return;
         };
-        if thread::panicking() || self.end == WorkerEnd::Left {
+        if !self.joins() {
             return;
         }
         if let Err(payload) = thread.join() {

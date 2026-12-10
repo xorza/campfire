@@ -1,6 +1,5 @@
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver};
-use std::time::Duration;
 
 use campfire_threads::internals::Spin;
 
@@ -43,9 +42,22 @@ struct GatedStream {
     lost: Arc<Mutex<Vec<u64>>>,
 }
 
+/// The bounds of a stream with a buffer of `buffer` bytes, whose close waits as long as a test
+/// does, so no close of a test that lets its writes end leaves one.
+const fn bounds(buffer: usize) -> StreamBounds {
+    StreamBounds {
+        buffer,
+        close_wait: SETTLE,
+    }
+}
+
 impl GatedStream {
-    /// A stream with a buffer of `bound` bytes.
-    fn start(bound: usize) -> Self {
+    /// A stream with a buffer of `buffer` bytes.
+    fn start(buffer: usize) -> Self {
+        Self::start_bounded(bounds(buffer))
+    }
+
+    fn start_bounded(bounds: StreamBounds) -> Self {
         let (go, gate) = mpsc::channel();
         let written = Arc::new(Mutex::new(Vec::new()));
         let lost = Arc::new(Mutex::new(Vec::new()));
@@ -57,7 +69,7 @@ impl GatedStream {
         let writer = StreamWriter::start(
             ThreadName::fixture("stream"),
             file,
-            bound,
+            bounds,
             Box::new(move |pieces| counts.lock().unwrap().push(pieces)),
         );
         Self {
@@ -152,13 +164,7 @@ fn a_failed_write_stops_the_stream_keeps_its_failure_and_drops_what_follows() {
     assert!(writer.shared.state.lock().bytes.is_empty());
     assert_eq!(writer.shared.state.lock().lost, 0);
     let mut writer = writer;
-    #[expect(
-        clippy::used_underscore_binding,
-        reason = "the writer holds its worker to join, which no other code reads"
-    )]
-    {
-        writer._worker.check();
-    }
+    writer.worker.check();
     // Closed, the writer gives the failure that stopped it.
     let Some(StreamError::Write(failure)) = writer.close() else {
         panic!("the write failed");
@@ -169,6 +175,49 @@ fn a_failed_write_stops_the_stream_keeps_its_failure_and_drops_what_follows() {
     // A sender that outlives its writer puts nothing.
     sender.put(b"zzzzzz");
     assert!(!sender.drain(Duration::ZERO));
+}
+
+#[test]
+fn a_close_leaves_a_write_that_does_not_end_within_its_wait() {
+    // The close waits 10 ms. "ab" is taken, and its write waits for a word that comes only once
+    // the close returned, with "cd" in the buffer: the close, on the test's thread, returns all
+    // the same, where a join of the worker would hang the test.
+    let waited = Duration::from_millis(10);
+    let GatedStream {
+        writer,
+        go,
+        written,
+        lost,
+    } = GatedStream::start_bounded(StreamBounds {
+        buffer: 8,
+        close_wait: waited,
+    });
+    let sender = writer.sender();
+    let shared = Arc::clone(&writer.shared);
+    sender.put(b"ab");
+    Spin::until("the worker takes the first piece", || {
+        shared.state.lock().writing
+    });
+    sender.put(b"cd");
+    let failure = writer.close();
+    assert!(
+        matches!(failure, Some(StreamError::Unwritten { waited: wait }) if wait == waited),
+        "{failure:?}"
+    );
+    // The stream stopped: what its buffer held is dropped, and its failure was taken once.
+    {
+        let mut state = shared.state.lock();
+        assert!(state.stopped);
+        assert!(state.writing);
+        assert!(state.bytes.is_empty());
+        assert!(state.failure.take().is_none());
+    }
+    assert!(!sender.drain(Duration::ZERO));
+    // The write that ends late writes its piece, and the worker it was left in ends with it.
+    go.send(()).unwrap();
+    Spin::until("the late write ends", || !shared.state.lock().writing);
+    assert_eq!(*written.lock().unwrap(), b"ab");
+    assert!(lost.lock().unwrap().is_empty());
 }
 
 /// A file that takes each write and refuses each flush.
@@ -190,7 +239,7 @@ fn a_failed_flush_is_taken_once_while_the_stream_runs() {
     let writer = StreamWriter::start(
         ThreadName::fixture("stream"),
         Unflushed,
-        4,
+        bounds(4),
         Box::new(|_| unreachable!("no piece is lost")),
     );
     assert!(writer.take_failure().is_none());

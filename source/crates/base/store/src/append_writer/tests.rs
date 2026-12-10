@@ -224,13 +224,18 @@ fn a_writer_fails_once_its_sync_hangs_or_its_records_wait_past_the_bound() {
 }
 
 #[test]
-fn a_writer_that_is_not_stopped_joins_its_worker_as_it_drops() {
+fn a_writer_that_is_not_stopped_waits_for_its_sync_as_it_drops_for_its_close_wait_at_most() {
     // The sync waits for a word that an opener sends only once the drop began, so a drop that
     // returns found the record synced: it joined the worker, where one that left it returns
-    // before the word is sent.
+    // before the word is sent. Its close waits as long as the test does.
+    let bounds = AppendBounds {
+        close_wait: SETTLE,
+        ..AppendWriter::BOUNDS
+    };
     let (release, gate) = mpsc::channel();
     let (entered, in_sync) = mpsc::channel();
-    let writer = AppendWriter::start(ThreadName::fixture("held"), GatedFile { gate, entered });
+    let file = GatedFile { gate, entered };
+    let writer = AppendWriter::start_bounded(ThreadName::fixture("held"), file, bounds);
     let watch = writer.watch();
     writer.append(1, |out| out.extend_from_slice(b"held"));
     in_sync.recv().unwrap();
@@ -243,25 +248,54 @@ fn a_writer_that_is_not_stopped_joins_its_worker_as_it_drops() {
     assert_eq!(watch.durable(), 1);
     assert!(watch.take_failure().is_none());
     drop(opener);
+
+    // A close that waits 10 ms for a sync whose word comes only once it returned: it returns
+    // all the same, on the test's thread, where a join of the worker would hang the test, and
+    // gives the failure it stopped the writer at, with its record not durable.
+    let waited = Duration::from_millis(10);
+    let bounds = AppendBounds {
+        close_wait: waited,
+        ..AppendWriter::BOUNDS
+    };
+    let (release, gate) = mpsc::channel();
+    let (entered, in_sync) = mpsc::channel();
+    let file = GatedFile { gate, entered };
+    let writer = AppendWriter::start_bounded(ThreadName::fixture("held"), file, bounds);
+    let watch = writer.watch();
+    writer.append(1, |out| out.extend_from_slice(b"held"));
+    in_sync.recv().unwrap();
+    let failure = writer.close();
+    assert!(
+        matches!(failure, Some(AppendError::Unsynced { waited: wait }) if wait == waited),
+        "{failure:?}"
+    );
+    assert_eq!(watch.durable(), 0);
+    assert!(watch.is_settled());
+    assert!(watch.take_failure().is_none());
+    drop(release);
 }
 
 #[test]
 fn a_writer_dropped_in_a_panic_returns_while_its_sync_does_not() {
-    // The worker's sync waits for a word that comes only once the test saw the drop return.
+    // The worker's sync waits for a word that comes only once the test saw the drop return,
+    // and the close's wait is an hour, which a drop in a panic does not wait.
+    let bounds = AppendBounds {
+        close_wait: Duration::from_secs(3600),
+        ..AppendWriter::BOUNDS
+    };
     let (release, gate) = mpsc::channel();
     let (returned, dropped) = mpsc::channel();
     let holder = Worker::start(ThreadName::fixture("holder"), move || {
         let _returned = SendOnDrop(returned);
         let (entered, in_sync) = mpsc::channel();
-        let writer = AppendWriter::start(ThreadName::fixture("held"), GatedFile { gate, entered });
+        let file = GatedFile { gate, entered };
+        let writer = AppendWriter::start_bounded(ThreadName::fixture("held"), file, bounds);
         writer.append(1, |out| out.extend_from_slice(b"held"));
         in_sync.recv().unwrap();
         // A record that panics as it is written poisons the lock the drop takes.
         writer.append(1, |_| panic!("the holder panics"));
     });
-    dropped
-        .recv_timeout(Duration::from_secs(10))
-        .expect("the drop returns");
+    dropped.recv_timeout(SETTLE).expect("the drop returns");
     // The holder's panic is its own, and no other passed on, which would have aborted.
     let payload = panic::catch_unwind(AssertUnwindSafe(|| drop(holder))).unwrap_err();
     assert_eq!(payload.downcast_ref::<&str>(), Some(&"the holder panics"));
