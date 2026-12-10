@@ -463,7 +463,7 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
     let technical_type = origins.iter().nth(4).unwrap().0;
     let form = BodyForm::new(BodyShape::circle(Num::ONE).unwrap(), Layer::FIRST);
     let mut variations = ByIdBuilder::default();
-    variations.set(technical_type, Variations::from([form, form]));
+    variations.set(technical_type, Variations::new([form, form]).unwrap());
     let variations = variations.build();
     let names = MatchNames::default();
     let types = LookTypes {

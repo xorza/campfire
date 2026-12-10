@@ -50,6 +50,9 @@ pub enum UnitTypeError {
     /// Variations on layers apart, where one type moves on one layer.
     #[error("a type's `variations` lie on one layer")]
     VariationLayers,
+    /// Variations that no one body a unit takes holds, as a circle and a box too wide together.
+    #[error("a type's `variations` fit one body")]
+    VariationBound,
 }
 
 /// Why a map's ground does not load: its coarse cells do not fit its height grid. Packages are

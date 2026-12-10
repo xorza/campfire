@@ -168,7 +168,7 @@ fn a_unit_of_a_type_of_variations_draws_its_variations_look_when_the_look_has_as
     let form = BodyForm::new(BodyShape::circle(Num::ONE).unwrap(), Layer::FIRST);
     let mut variations = ByIdBuilder::default();
     for unit_type in [technical, jeep, tank] {
-        variations.set(unit_type, Variations::from([form, form]));
+        variations.set(unit_type, Variations::new([form, form]).unwrap());
     }
     let variations = variations.build();
     let names = MatchNames::default();

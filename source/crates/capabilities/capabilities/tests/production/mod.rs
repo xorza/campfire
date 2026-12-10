@@ -278,7 +278,11 @@ fn trains_spawn_by_their_producers_stable_id_and_a_dead_producers_queue_waits() 
     let shop = Shop::place(&mut game);
     // Two variations of the grunt's own body, so a train draws one for each unit and moves none.
     let half = BodyForm::new(BodyShape::circle(Num::HALF).unwrap(), Layer::FIRST);
-    Shop::give(&mut game, shop.grunt, Variations::from([half, half]));
+    Shop::give(
+        &mut game,
+        shop.grunt,
+        Variations::new([half, half]).unwrap(),
+    );
     let train = Production::add_train(&mut game, shop.grunt, Ticks::ZERO, None);
     let player = PlayerSlot::new(0);
     // The first id goes to the producer spawned second, so the world holds them out of id order.

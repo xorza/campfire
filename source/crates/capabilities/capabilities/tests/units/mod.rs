@@ -815,7 +815,7 @@ fn a_unit_holds_its_types_tags_on_every_path_in_a_match_without_stats() {
 
 #[test]
 fn a_unit_of_a_type_of_variations_takes_its_draws_body_and_a_restore_keeps_it() {
-    // A type of three variations, circles of 1, 2 and 3 m, its type's body the largest: each of
+    // A type of three variations, circles of 1, 2 and 3 m, its type's body their bound: each of
     // 24 spawns draws one variation on the stream of its own stable id and takes its body, and a
     // restore keeps each; a type of no variations takes its own body and no `Variation`.
     let start = || {
@@ -825,12 +825,57 @@ fn a_unit_of_a_type_of_variations_takes_its_draws_body_and_a_restore_keeps_it() 
         let plain = Units::load_type(&mut game, TypeScope::Mode, "plain", &core);
         let circle = |radius| BodyShape::circle(Num::int(radius)).unwrap();
         let forms = [1, 2, 3].map(|radius| BodyForm::new(circle(radius), Layer::FIRST));
-        Units::give_type(&mut game, varied, Variations::from(forms));
-        Units::give_type(&mut game, varied, forms[2]);
+        let variations = Variations::new(forms).unwrap();
+        Units::give_type(&mut game, varied, variations.bound());
+        Units::give_type(&mut game, varied, variations);
         Units::give_type(&mut game, plain, forms[0]);
         (game, varied, plain, forms)
     };
     let (mut game, varied, plain, forms) = start();
+
+    // The bound is the least body that holds each variation: of circles the widest, else a box of
+    // the greatest width and the greatest depth, a circle counted as the square of its diameter,
+    // at the tallest height; and no variations, more than 256, layers apart and a bound no box
+    // takes are refused (04-capabilities/00-overview.md, The type's body bounds its variations).
+    let circle = |radius| BodyShape::circle(Num::int(radius)).unwrap();
+    let boxed = |width, depth| BodyShape::box_sized([Num::int(width), Num::int(depth)]).unwrap();
+    let bound = |shapes: &[BodyShape]| {
+        Variations::new(
+            shapes
+                .iter()
+                .map(|&shape| BodyForm::new(shape, Layer::FIRST)),
+        )
+        .map(|variations| variations.bound().shape())
+    };
+    assert_eq!(bound(&[circle(1), circle(3), circle(2)]), Ok(circle(3)));
+    assert_eq!(bound(&[boxed(20, 2), boxed(12, 12)]), Ok(boxed(20, 12)));
+    assert_eq!(bound(&[boxed(6, 6), circle(4)]), Ok(boxed(8, 8)));
+    assert_eq!(bound(&[circle(4), boxed(6, 6)]), Ok(boxed(8, 8)));
+    assert_eq!(bound(&[circle(2), boxed(6, 3)]), Ok(boxed(6, 4)));
+    let raised = |shape: BodyShape, height| shape.raised(Num::int(height)).unwrap();
+    assert_eq!(
+        bound(&[raised(circle(2), 1), raised(circle(1), 3)]),
+        Ok(raised(circle(2), 3))
+    );
+    assert_eq!(bound(&[boxed(20, 2)]), Ok(boxed(20, 2)));
+    // A circle of 2,048 m is a square of 4,096 m, whose diagonal is past the 4,094 m a box takes.
+    assert_eq!(
+        bound(&[circle(2048), boxed(1, 1)]),
+        Err(UnitTypeError::VariationBound)
+    );
+    assert_eq!(bound(&[circle(2048), circle(1)]), Ok(circle(2048)));
+    assert_eq!(bound(&[]), Err(UnitTypeError::VariationCount(0)));
+    assert_eq!(bound(&[circle(1); 256]), Ok(circle(1)));
+    assert_eq!(
+        bound(&[circle(1); 257]),
+        Err(UnitTypeError::VariationCount(257))
+    );
+    let apart = [Layer::FIRST, Layer::new(1)].map(|layer| BodyForm::new(circle(1), layer));
+    assert_eq!(
+        Variations::new(apart).map(|variations| variations.len()),
+        Err(UnitTypeError::VariationLayers)
+    );
+
     let units: Vec<StableId> = (0..24)
         .map(|at| Spawn::of(varied, (at, 0, 0)).place(&mut game))
         .collect();

@@ -39,7 +39,7 @@ impl Variation {
         let variations = world.get_resource::<ById<UnitType, Variations>>()?;
         let count = variations.get(unit_type)?.len();
         let count = u64::try_from(count).expect("a type's variations fit u64");
-        let count = NonZeroU64::new(count)?;
+        let count = NonZeroU64::new(count).expect("a type's variations are some");
         let at = world
             .resource::<SimRng>()
             .open(Self::STREAM, id)
@@ -102,18 +102,15 @@ mod tests {
 
     #[test]
     fn a_type_of_no_variations_draws_none() {
-        // A type whose list is empty draws none, as a type with no list does, in every build; a
-        // type of one variation draws it.
-        let [empty, one, plain] = [0, 1, 2].map(UnitType::new);
+        // A type with no variations draws none, and a type of one variation draws it.
+        let [one, plain] = [0, 1].map(UnitType::new);
         let form = BodyForm::new(BodyShape::circle(Num::ONE).unwrap(), Layer::FIRST);
         let mut book = ByIdBuilder::default();
-        book.set(empty, Variations::from([]));
-        book.set(one, Variations::from([form]));
+        book.set(one, Variations::new([form]).unwrap());
         let mut world = World::new();
         world.insert_resource(book.build());
         world.insert_resource(SimRng::new(SegmentSeed::ZERO));
         let draw = |unit_type| Variation::draw(&world, StableId::MATCH, unit_type);
-        assert_eq!(draw(empty), None);
         assert_eq!(draw(one), Some(Variation(0)));
         assert_eq!(draw(plain), None);
     }

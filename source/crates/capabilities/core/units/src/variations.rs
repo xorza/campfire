@@ -1,7 +1,6 @@
 use std::slice;
 
 use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
-use campfire_math::Num;
 use campfire_values::UnitType;
 
 use crate::body_form::BodyForm;
@@ -9,14 +8,39 @@ use crate::collision_data::{CollisionData, VariationsData};
 use crate::error::UnitTypeError;
 
 /// A unit type's variations: the body of each, one of which every spawn of the type draws for its
-/// unit, so every rule reads the one type
+/// unit, so every rule reads the one type, and the one body that holds them all
 /// (04-capabilities/00-overview.md, A unit type may vary its units).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Variations {
     bodies: Box<[BodyForm]>,
+    bound: BodyForm,
 }
 
 impl Variations {
+    /// The variations of `bodies`, in their order; `VariationCount` for none or more than 256,
+    /// `VariationLayers` for bodies on layers apart, as one type moves on one layer, and
+    /// `VariationBound` when no body a unit takes holds them all.
+    pub fn new(bodies: impl IntoIterator<Item = BodyForm>) -> Result<Self, UnitTypeError> {
+        let bodies: Box<[BodyForm]> = bodies.into_iter().collect();
+        let Some((first, rest)) = bodies.split_first() else {
+            return Err(UnitTypeError::VariationCount(0));
+        };
+        if bodies.len() > usize::from(u8::MAX) + 1 {
+            return Err(UnitTypeError::VariationCount(bodies.len()));
+        }
+        let mut shape = first.shape();
+        for body in rest {
+            if body.layer() != first.layer() {
+                return Err(UnitTypeError::VariationLayers);
+            }
+            shape = shape
+                .covering(body.shape())
+                .ok_or(UnitTypeError::VariationBound)?;
+        }
+        let bound = BodyForm::new(shape, first.layer());
+        Ok(Self { bodies, bound })
+    }
+
     /// The body of the variation at `place`; none past the last.
     pub fn get(&self, place: u8) -> Option<&BodyForm> {
         self.bodies.get(usize::from(place))
@@ -34,20 +58,16 @@ impl Variations {
         self.bodies.iter()
     }
 
-    /// The largest body, which every variation fits, for what reads one body of the type, as a
-    /// spawn's room before its draw; of equals, the last.
-    pub fn bound(&self) -> BodyForm {
-        let bound = |form: &&BodyForm| form.at(Num::ZERO).shape().bound();
-        *self
-            .iter()
-            .max_by_key(bound)
-            .expect("a type's variations are some")
+    /// The least body that holds every variation, at one position and one angle, for what reads
+    /// one body of the type, as a spawn's room before its draw
+    /// (04-capabilities/00-overview.md, The type's body bounds its variations).
+    pub const fn bound(&self) -> BodyForm {
+        self.bound
     }
 
     /// The variations of each unit type that stands with `variations`, each body on its layer;
-    /// an error for a type of a `collision` beside them, of no variation or more than 256, of a
-    /// layer the mode does not declare, or of variations on layers apart, as one type moves on
-    /// one layer.
+    /// an error for a type of a `collision` beside them, of a layer the mode does not declare,
+    /// or of variations `new` refuses.
     pub(crate) fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
         let mut book = ByIdBuilder::default();
         for unit in cx.standing() {
@@ -61,35 +81,15 @@ impl Variations {
             if unit.data.section::<CollisionData>().is_some() {
                 return fail(UnitTypeError::VariedCollision);
             }
-            if variations.0.is_empty() || variations.0.len() > usize::from(u8::MAX) + 1 {
-                return fail(UnitTypeError::VariationCount(variations.0.len()));
-            }
-            let bodies: Self = (variations.0.iter())
+            let bodies = (variations.0.iter())
                 .map(|variation| variation.collision.form(cx, unit))
-                .collect::<Result<_, _>>()?;
-            if bodies
-                .iter()
-                .any(|form| form.layer() != bodies.bodies[0].layer())
-            {
-                return fail(UnitTypeError::VariationLayers);
+                .collect::<Result<Vec<_>, _>>()?;
+            match Self::new(bodies) {
+                Ok(variations) => book.set(unit.unit_type, variations),
+                Err(problem) => return fail(problem),
             }
-            book.set(unit.unit_type, bodies);
         }
         Ok(book.build())
-    }
-}
-
-impl FromIterator<BodyForm> for Variations {
-    fn from_iter<I: IntoIterator<Item = BodyForm>>(bodies: I) -> Self {
-        Self {
-            bodies: bodies.into_iter().collect(),
-        }
-    }
-}
-
-impl<const N: usize> From<[BodyForm; N]> for Variations {
-    fn from(bodies: [BodyForm; N]) -> Self {
-        bodies.into_iter().collect()
     }
 }
 

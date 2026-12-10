@@ -58,6 +58,21 @@ impl BodyShape {
         self.height
     }
 
+    /// The least shape that holds both at one position and one angle: of two circles the wider;
+    /// else a box of the greater width and the greater depth, a circle counted as the square of
+    /// its diameter; at the taller height. `None` when no box takes that size.
+    pub(crate) fn covering(self, other: Self) -> Option<Self> {
+        let covering = match (self.form, other.form) {
+            (Form::Circle(radius), Form::Circle(other)) => Self::circle(radius.max(other)),
+            (form, other) => {
+                let [width, depth] = form.span()?;
+                let [other_width, other_depth] = other.span()?;
+                Self::box_sized([width.max(other_width), depth.max(other_depth)])
+            }
+        };
+        covering?.raised(self.height.max(other.height))
+    }
+
     /// The radius of a circle, as a walker sees it; `None` for a box, which never walks.
     pub const fn circle_radius(self) -> Option<Num> {
         match self.form {
@@ -81,5 +96,17 @@ impl BodyShape {
         body.on(layer)
             .raised(self.height)
             .expect("a shape's height is one a body takes")
+    }
+}
+
+impl Form {
+    /// The width and the depth of the least box that holds it at every angle it takes: a box's
+    /// own size, as it turns with the box, and a circle's diameter each way. `None` for a
+    /// diameter past what a number holds.
+    fn span(self) -> Option<[Num; 2]> {
+        match self {
+            Self::Circle(radius) => radius.checked_add(radius).map(|diameter| [diameter; 2]),
+            Self::Box(size) => Some(size),
+        }
     }
 }

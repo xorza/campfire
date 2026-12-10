@@ -6511,18 +6511,6 @@ governs, as the batch's own item says.
 - **`units` groups its modules by subject.** Folders, no new crate. Source: 02-engine-core.md, *Contracts through
   `units`*, which keeps the contract parts in this crate; `bevy_ecs` groups the same way, as
   `$CARGO_HOME/registry/src/<index>/bevy_ecs-0.20.1/src/system/function_system.rs` shows for `system`.
-- **The type's body is the least body that holds its variations.** `Variations::new` computes one
-  body every variation fits: of circles the widest, else a box of the greatest width and depth, at the tallest
-  height. This changes the letter of 00-overview.md, *The type's body bounds its variations*, which reads "the
-  largest of its variations": today's pick by bounding radius takes a box 20 by 2 over a box 12 by 12, which does
-  not fit it. Cost: a room may be refused that the drawn variation alone would fit. Alternatives: refuse at the load
-  a type none of whose variations holds the others, which keeps the sentence and makes each importer repair unlike
-  footprints and record the loss, where Zero Hour's build variations are objects each with its own geometry; keep
-  the pick by radius, which keeps the bug. Source: GeneralsX, `ThingFactory::newObject`, which draws the variation
-  as the object is made; what the reference game judges a placement by is *unverified*.
-
-#### Actions and value types
-
 - **One writer of cooldowns.** `Cooldowns` holds the unit's times and its player's, and every ready tick is set through
   it. Refused: a `player` parameter on `SlotTimes::cut` and `cool_down` beside `commit`'s, three signatures each caller
   must remember to fill, which is how two went missing.
@@ -7266,30 +7254,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 47: Variations bound
-
-Area: Units, players and visibility. Removes: R2, R8.
-
-Files: `capabilities/core/units/src/variations.rs`, `capabilities/core/units/src/body_shape.rs`,
-`capabilities/core/units/src/error.rs`, `capabilities/capabilities/tests/units/mod.rs`,
-`apps/client/src/view/tests.rs`, `apps/client/src/view/unit_looks/tests.rs`,
-`docs/design/04-capabilities/00-overview.md`
-Needs: nothing
-Gives a spawn's room and a build's footprint a body every drawn variation fits.
-- [ ] `capabilities/core/units/src/variations.rs:37-45,51-79`. **Bug.** `bound` returns the variation of the greatest
-  bounding radius, which need not hold the others: a box 20 by 2 wins over a box 12 by 12, a box 6 by 6 over a
-  circle of radius 4. A script's spawn tests its room with that body (`capabilities/mode/src/mode_api.rs:680-690`),
-  so a wider draw spawns into a neighbour or a wall; that shipped data holds such a pair is assumed. Target:
-  `Variations::new`, `Variations::bound`, `BodyShape::covering`, `UnitTypeError::VariationBound`; `book` calls `new`
-  and maps its error by `BookError::rule`; the two client tests build with `new`. Test, extending the variations
-  test at `capabilities/capabilities/tests/units/mod.rs:774`: circles 1, 2, 3 give a circle of 3; boxes 20 by 2 and
-  12 by 12 give a box 20 by 12; a box 6 by 6 and a circle of 4 give a box 8 by 8; heights 1 and 3 give 3; a circle
-  of radius 2048 beside a box gives `Err(UnitTypeError::VariationBound)`, as a box 4096 by 4096 is past
-  `BodyBox::MAX_DIAGONAL`; no body gives `VariationCount(0)`.
-- [ ] `docs/design/04-capabilities/00-overview.md:104`. The decision reads "the largest of its variations, which
-  every variation fits", which no variation need satisfy. Target: "the least body that holds each of its
-  variations", with the pick by radius and the refusal at the load as its refused options.
 
 ## Batch 48: A handle reads its modifier's spec by id
 
@@ -9970,6 +9934,10 @@ Moves and renames alone, last so no other batch edits a file that moves.
   slice comparison and no `ConstantTimeEq` of its own, which nothing would call. No test of the write through no
   buffer: a stand-in file sees one write of the bytes with a `BufWriter` and without one, so none tells them apart;
   the item's other test also covers `write_with`, its fill's failure included.
+
+- **Batch 47, a type of no variations** (`capabilities/core/units/src/variation.rs`). Built: beside the target,
+  `Variation::draw` expects a count above zero, and its test's case of an empty list went. Why: `Variations::new`
+  refuses none, so the draw's branch for it could not run.
 
 
 ## Declined
