@@ -84,14 +84,14 @@ impl OrderScript {
     pub const MAX_FILE_LEN: usize = 1 << 20;
 
     /// The script `text` holds; an error when it is not TOML of this shape, when a coordinate is
-    /// past what a sim number holds, when the ticks of its orders or of its inputs do not grow,
+    /// past what a sim number holds or a tick past the latest a match makes, when the ticks of its orders or of its inputs do not grow,
     /// when a mode input's payload passes the least a session's terms let one hold, or when the
     /// script ends before an order or an input.
     pub fn parse(text: &str) -> Result<Self, OrderScriptError> {
         #[derive(Debug, Deserialize)]
         #[serde(deny_unknown_fields)]
         struct File {
-            end: Option<u64>,
+            end: Option<Tick>,
             #[serde(default)]
             order: Vec<Entry>,
             #[serde(default)]
@@ -100,14 +100,14 @@ impl OrderScript {
         #[derive(Debug, Deserialize)]
         #[serde(deny_unknown_fields)]
         struct InputEntry {
-            tick: u64,
+            tick: Tick,
             name: DeclaredName,
             value: ScriptedValue,
         }
         #[derive(Debug, Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Entry {
-            tick: u64,
+            tick: Tick,
             units: Option<DeclaredName>,
             directive: Directive<NamedRefs>,
         }
@@ -121,7 +121,7 @@ impl OrderScript {
                      units,
                      directive,
                  }| ScriptedOrder {
-                    tick: Tick::new(tick),
+                    tick,
                     units: units.map_or(ScriptedUnits::Avatar, ScriptedUnits::Typed),
                     directive,
                 },
@@ -131,15 +131,11 @@ impl OrderScript {
         let inputs: Vec<ScriptedInput> = file
             .input
             .into_iter()
-            .map(|InputEntry { tick, name, value }| ScriptedInput {
-                tick: Tick::new(tick),
-                name,
-                value,
-            })
+            .map(|InputEntry { tick, name, value }| ScriptedInput { tick, name, value })
             .collect();
         Self::growing(inputs.iter().map(|input| input.tick))?;
         Self::fitting(&inputs)?;
-        let end = file.end.map(Tick::new);
+        let end = file.end;
         let last = orders
             .last()
             .map(|order| order.tick)

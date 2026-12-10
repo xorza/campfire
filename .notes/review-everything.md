@@ -7168,23 +7168,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 68: An order script's ticks are read checked
-
-Area: The workspace. Removes: R1.
-
-Files: `session/bots/src/order_script/mod.rs`, `session/bots/src/order_script/tests.rs`
-Needs: nothing
-A bot's order script is a file, and its ticks enter through the one constructor that checks nothing.
-- [ ] `session/bots/src/order_script/mod.rs:124,135,142`. **(suspected).** The script's file reads each `tick` and
-  its `end` as a `u64` and builds them by `Tick::new`, which takes any value, while `Tick`'s own `Deserialize`
-  (`base/common/src/tick.rs:44-52`) refuses one past `Tick::LIMIT` so that "no state holds one" and no sum of two
-  overflows. A script's tick near `u64::MAX` is then held by the bots' driver; which sum it reaches was not traced.
-  First step, the test: a script whose one order has `tick = 18446744073709551615` loads today; stepped by
-  `TickBots`, it shows whether a `Tick::after` panics. Target: the private `File`, `Entry` and `InputEntry` hold
-  `tick: Tick` and `end: Option<Tick>`, so the TOML read refuses the value as `OrderScriptError::Toml`, and the
-  three `Tick::new` go; `OrderScriptError::Unordered` and `EndsEarly` keep their `u64` fields by `Tick::get`.
-  Test: `tick = 4611686018427387904` (2⁶²) loads and `tick = 4611686018427387905` gives `OrderScriptError::Toml`.
-
 ## Batch 69: Session log room and layout
 
 Area: The session: protocol, host, runner, bots, console. Removes: R2, R4, R6, R9.

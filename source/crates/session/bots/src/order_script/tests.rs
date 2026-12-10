@@ -85,6 +85,20 @@ fn a_script_reads_its_orders_in_tick_order_or_its_flaw() {
         let text = format!("[[order]]\ntick = 9\n{flawed}\n");
         assert!(matches!(flaw(&text), OrderScriptError::Toml(_)), "{flawed}");
     }
+    // A tick is at most the latest a match makes, 2⁶², in an order, an input and the script's
+    // end; one past it, which a sum of two ticks could overflow from, fails the read.
+    let limit = Tick::LIMIT.get();
+    assert_eq!(limit, 4_611_686_018_427_387_904);
+    let order = |tick: u64| format!("[[order]]\ntick = {tick}\ndirective.orders = \"stop\"\n");
+    let input = |tick: u64| format!("[[input]]\ntick = {tick}\nname = \"a\"\nvalue = \"x\"\n");
+    let ended = |end: u64| format!("end = {end}\n");
+    let latest = OrderScript::parse(&[ended(limit), order(limit), input(limit)].concat()).unwrap();
+    assert_eq!(latest.orders()[0].tick, Tick::LIMIT);
+    assert_eq!(latest.inputs()[0].tick, Tick::LIMIT);
+    assert_eq!(latest.end(), Some(Tick::LIMIT));
+    for past in [order(limit + 1), input(limit + 1), ended(limit + 1)] {
+        assert!(matches!(flaw(&past), OrderScriptError::Toml(_)), "{past}");
+    }
 }
 
 #[test]
