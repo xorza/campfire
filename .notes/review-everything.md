@@ -6568,13 +6568,6 @@ governs, as the batch's own item says.
   rank's cost and cooldown after the old rank's windup, and stops it unpaid when the new cost is beyond its pools; it
   costs nothing and needs only its sentence in actions.md. The choice adds a field to a state type,
   `StartedOrder`, so a snapshot's layout changes.
-- **One route adds a modifier, and it reaches a disabled carrier.** Every add goes through
-  `HeldModifierAdds`, whose query allows `Disabled`, so a rider takes a modifier a script or a research adds, and its
-  timers wait as interaction.md, *A rider's timers wait and catch up* has them. Alternatives: the one route skips a
-  disabled carrier, as a script's add is read to do today, which drops a buff cast on a unit the tick it boards; the two
-  routes stay, which keeps the difference. Source:
-  `$CARGO_HOME/registry/src/<index>/bevy_ecs-0.20.1/src/entity_disabling.rs:136,175`, a query skips `Disabled` unless it
-  allows it; `World::resource_scope`, `src/world/mod.rs:2876`.
 
 #### Combat, projectiles and interaction
 
@@ -7194,25 +7187,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 60: One route adds a modifier
-
-Area: Stats, items and abilities. Removes: R4, R9.
-
-Files: `capabilities/stats/src/{modifier_adds.rs,stats_effect.rs,stats_call.rs,lib.rs,carried_mut.rs}`,
-`capabilities/capabilities/tests/interaction/riding.rs`
-Needs: Batch 33 (A hold joins by its own operation)
-Gives a script's add and a research's add one rule of which units take it.
-- [ ] `capabilities/stats/src/lib.rs:472-499`, `modifier_adds.rs:57-89`. **(suspected)** `Stats::add_modifier` tests
-  `Dead` alone and allocates its shares; `HeldModifierAdds::add` queries `(Without<Dead>, Allow<Unpredicted>)`, which by
-  Bevy's default filters skips a `Disabled` carrier. First step, the test that shows it: in
-  `capabilities/capabilities/tests/interaction/riding.rs`, a rider given one modifier by `Stats::apply_unending` and
-  another by a script's `ctx.add_modifier` holds both or neither. Target: `HeldModifierAdds` a scratch resource declared
-  at `lib.rs:305-306`, its query allowing `Disabled`; `Stats::add_modifier` by `resource_scope`; `StatsEffect::apply_by`
-  loses its `adds` parameter and `StatsCall` its field. Test: the rider holds both.
-- [ ] `capabilities/stats/src/lib.rs:460-525`. `purge`, `remove_modifier` and `write_handle` each wrap `entity_of` and
-  `CarriedMut::with`, in the crate root their callers are listed by. Target: `CarriedMut::with_unit`, called from
-  `stats_effect.rs` and `stats_call.rs`; `purge` reads the book's tags through a clone of the one `Arc`.
 
 ## Batch 61: The server and a prediction share a cast
 
@@ -9593,6 +9567,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   the restore's refusal of a start past its resolve tested on the progress alone, in the actions' own tests. Why:
   three parameters beside `self` where the plan's had four, and no other crate can build the refused state. The
   snapshot's data version is 113.
+- **Batch 60, the test of the one route** (`capabilities/capabilities/tests/interaction/riding.rs`). Built: a rider
+  takes a modifier `Stats::apply_unending` adds while it rides, which fails without the query's `Allow<Disabled>`;
+  no test adds one by a script. Why: no hook of today's API hands a script a rider, as a cast at a unit that boarded
+  stops at its resolve's check, so the two routes' difference showed through no script; both callers now run the
+  one function the test runs.
 
 ## Declined
 

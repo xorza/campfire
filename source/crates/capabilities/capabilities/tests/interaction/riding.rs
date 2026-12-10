@@ -1085,6 +1085,28 @@ fn a_riders_timers_wait_inside_and_act_on_its_first_tick_out() {
 }
 
 #[test]
+fn a_rider_takes_a_modifier_added_while_it_rides() {
+    // The one route that adds a modifier reaches a unit out of the world, as an object research
+    // gives one to each unit of its player, a rider among them: the rider holds it at once,
+    // from its source, and still as it comes out.
+    let (mut game, rides) = Rides::load();
+    let (_, garrisoned) = arm(&mut game);
+    let humvee = container(&mut game, rides.humvee, 0, 0, Some(0));
+    let rider = rider(&mut game, "walking caster", 1, 0, 0);
+    enter(&mut game, 0, rider, humvee);
+    assert!(is_out(&mut game, rider));
+    assert_eq!(Stats::carried_modifiers(&game, rider), []);
+    Stats::apply_unending(&mut game, rider, garrisoned, humvee);
+    let held = [(garrisoned, Some(humvee))];
+    assert_eq!(Stats::carried_modifiers(&game, rider), held);
+    order(&mut game, 0, humvee, OrdersDirective::Exit { rider });
+    game.steps(2);
+    assert!(!is_out(&mut game, rider));
+    assert_eq!(Stats::carried_modifiers(&game, rider), held);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
 fn a_container_of_a_payload_comes_with_its_riders_inside() {
     let (mut game, rides) = Rides::load();
     let crawler = container(&mut game, rides.crawler, 0, 0, Some(0));

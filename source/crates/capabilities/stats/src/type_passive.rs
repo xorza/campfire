@@ -7,11 +7,10 @@ use campfire_names::UnknownName;
 use campfire_sim::StableId;
 use campfire_values::{ModifierId, Named, Rank, UnitType};
 
-use crate::Stats;
 use crate::applier::Applier;
 use crate::grants::{GrantFrom, Grants};
 use crate::lifetime::Hold;
-use crate::modifier_adds::ModifierAdd;
+use crate::modifier_adds::{HeldModifierAdds, ModifierAdd};
 use crate::modifier_book::ModifierBook;
 use crate::modifiers::Modifiers;
 use crate::passive_data::PassiveData;
@@ -75,7 +74,7 @@ impl TypePassive {
             applier,
             duration: None,
         };
-        Stats::add_modifier(world, add);
+        HeldModifierAdds::add(world, add);
     }
 
     /// Pushes the grants of each unit's type's passive, under the type's hold from the unit itself
