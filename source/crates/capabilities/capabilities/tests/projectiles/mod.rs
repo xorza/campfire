@@ -10,7 +10,7 @@ use campfire_declarations::ById;
 use campfire_declarations::internals::BookLoad;
 use campfire_deliveries::Delivering;
 use campfire_geometry::{Bounds, Grid};
-use campfire_math::{Num, Rng, Vec3};
+use campfire_math::{Distance, Num, Rng, Vec3};
 use campfire_navigation::NavigationEffect;
 use campfire_projectiles::*;
 use campfire_script::{Effect, Frame};
@@ -24,17 +24,22 @@ use campfire_units::{
 };
 use campfire_values::{ActionId, FilterData, Rank, Team, TypeScope, UnitType};
 use campfire_vision::{Sight, Vision};
+use serde::Serialize;
 
 /// A projectile type of 15 m/s, half a meter a tick, that hits enemies; homing, or along a line
 /// of `width` for `range` that ends at its first hit when `stop_on_hit`.
 fn projectile(homing: bool, width: Num, range: Option<Num>, stop_on_hit: bool) -> ProjectileData {
-    ProjectileData {
-        width,
+    let straight = StraightData {
         range,
-        homing,
         stop_on_hit,
-        ..ProjectileData::flying(Num::int(15))
-    }
+        ..StraightData::default()
+    };
+    let flight = if homing {
+        ProjectileFlightData::Homing(straight)
+    } else {
+        ProjectileFlightData::Line(straight)
+    };
+    ProjectileData::flying_as(Num::int(15), flight).wide(width)
 }
 
 /// 30 damage within 8 m, fired 2 ticks after the start of an attack every 10 ticks, its
@@ -61,6 +66,25 @@ pub(super) fn volley_match() -> Match {
 
 /// The unit vector along +x, the way `Projectiles::fire_line` fires most lines.
 const ALONG_X: Vec3 = Vec3::new(Num::ONE, Num::ZERO, Num::ZERO);
+
+/// A flight state's bytes of any numbers, as a snapshot may hold them: the cases of
+/// `FlightState` in its order, their meters plain numbers.
+#[derive(Debug, Serialize)]
+enum RawState {
+    #[expect(dead_code, reason = "it holds the first case's place")]
+    Homing {
+        flown: Num,
+        lost: bool,
+    },
+    Line {
+        flown: Num,
+    },
+    Curve {
+        flown: Num,
+        steps: u32,
+        end: Vec3,
+    },
+}
 
 /// A match of `declared`, with combat and projectiles among them, and the stat book a weapon
 /// reads.
@@ -105,10 +129,8 @@ impl Volley {
             ),
             (
                 "scout",
-                ProjectileData {
-                    hits: ProjectileHits::Nothing,
-                    ..projectile(false, Num::ZERO, Some(Num::int(6)), false)
-                },
+                projectile(false, Num::ZERO, Some(Num::int(6)), false)
+                    .hitting(ProjectileHits::Nothing),
             ),
         ];
         let [bolt, lance, dart, scout] = types.map(|(name, data)| {
@@ -318,9 +340,14 @@ fn a_teleport_ends_the_homing_projectiles_on_its_unit_and_a_dash_does_not() {
     let flying = game
         .query::<(&Projectile, &FlightState)>()
         .iter(&game)
-        .map(|(projectile, state)| (projectile.flight(), state.is_lost()))
+        .map(|(projectile, &state)| (projectile.flight(), state))
         .collect::<Vec<_>>();
-    assert!(matches!(flying[..], [(Flight::Homing { target }, false)] if target == dasher));
+    // Ticks 3, 4 and 5 at half a meter each.
+    let kept = FlightState::Homing(HomingState {
+        flown: Distance::new(Num::HALF * 3).unwrap(),
+        lost: false,
+    });
+    assert_eq!(flying, [(Flight::Homing { target: dasher }, kept)]);
     game.run_until(14);
     assert_eq!(
         [blinker, dasher].map(|id| Stats::health(&game, id)),
@@ -423,26 +450,39 @@ fn a_line_projectile_hits_each_enemy_its_path_comes_within_reach_of_once_and_end
         Projectiles::projectiles(&game),
         [point(Num::int(5) + Num::HALF, Num::ZERO)]
     );
-    // Its state holds the 5.5 m it flew. A line flies within its range, 6 m, and loses no unit,
-    // and a state of fewer than 0 m fails to decode.
+    // Its state holds the 5.5 m it flew. A line flies within its range, 6 m, a state of another
+    // kind than its flight is none of its, and a state of fewer than 0 m fails to decode.
     let (entity, &state) = game
         .query::<(Entity, &FlightState)>()
         .single(&game)
         .unwrap();
-    assert_eq!(state.flown(), Num::int(5) + Num::HALF);
     let flown = |meters| {
-        let mut state = FlightState::START;
-        state.fly_to(meters);
-        state
+        FlightState::Line(LineState {
+            flown: Distance::new(meters).unwrap(),
+        })
     };
-    let mut lost = flown(Num::ONE);
-    lost.disjoint();
-    let checks =
-        [flown(Num::int(6)), flown(Num::int(6) + e), lost].map(|state| state.check(&game, entity));
-    assert_eq!(checks, [true, false, false]);
+    assert_eq!(state, flown(Num::int(5) + Num::HALF));
+    let checks = [
+        flown(Num::int(6)),
+        flown(Num::int(6) + e),
+        FlightState::Homing(HomingState::default()),
+        FlightState::Curve(CurveState {
+            flown: Distance::ZERO,
+            steps: 0,
+            end: Vec3::ZERO,
+        }),
+        FlightState::Steered(SteeredState {
+            flown: Distance::ZERO,
+            steps: 0,
+            speed: Num::ZERO,
+            heading: Binary::decode(&Binary::encode(&ALONG_X)).unwrap(),
+            lost: false,
+        }),
+    ]
+    .map(|state| state.check(&game, entity));
+    assert_eq!(checks, [true, false, false, false, false]);
     let decodes = |flown: Num| {
-        let state = FlightState::Flown { flown, lost: false };
-        Binary::decode::<FlightState>(&Binary::encode(&state)).is_ok()
+        Binary::decode::<FlightState>(&Binary::encode(&RawState::Line { flown })).is_ok()
     };
     assert_eq!([Num::ZERO, -e].map(decodes), [true, false]);
     game.step();

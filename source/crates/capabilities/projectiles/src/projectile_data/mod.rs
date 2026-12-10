@@ -12,23 +12,36 @@ use crate::error::ProjectileDataError;
 use crate::projectile_flight::ProjectileFlight;
 
 /// A unit type's `projectile` section, which makes its units projectiles: they fly `speed`
-/// meters a second, `width` meters wide, for `range` meters or their action's range, homing on
-/// a unit, along a line, on a `curve` or steered as `steer` says, at most `speed`, and hit what
-/// `hits` says, the units of `enemies` by default.
+/// meters a second, `width` meters wide, as `flight` says, at most `speed`, and hit what `hits`
+/// says, the units of `enemies` by default. `new` is the one way in, which the read goes through.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectileData {
-    pub speed: Num,
-    pub width: Num,
+    speed: Num,
+    width: Num,
+    hits: ProjectileHits,
+    flight: ProjectileFlightData,
+}
+
+/// How a projectile flies, each way with what only it takes: along a line or homing on a unit,
+/// each straight, on a curve, or steered (04-capabilities/actions.md, A steer is a section like the
+/// curve). In data, the section's `homing`, `curve` and `steer` say which.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectileFlightData {
+    Line(StraightData),
+    Homing(StraightData),
+    Curve(CurveData),
+    Steered(SteerData),
+}
+
+/// What a straight flight takes, along a line or homing: `range` meters, its action's range with
+/// none; whether it ends at its first hit; whether a unit one projectile of a cast hit is no hit
+/// for another of the same cast; and its gravity, which the release does not read yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StraightData {
     pub range: Option<Num>,
-    pub homing: bool,
-    /// It ends at its first hit.
     pub stop_on_hit: bool,
-    /// A unit one projectile of a cast hit is no hit for another of the same cast.
     pub once_per_cast: bool,
-    pub hits: ProjectileHits,
     pub gravity: Option<Num>,
-    pub curve: Option<CurveData>,
-    pub steer: Option<SteerData>,
 }
 
 /// A projectile's `steer` (04-capabilities/actions.md, A projectile may be steered): it leaves at
@@ -89,130 +102,86 @@ pub enum ProjectileHits {
     Units(Vec<FilterData>),
 }
 
-/// A projectile's data as `ProjectileData::builder` gathers it, which `build` checks.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProjectileDataBuilder(ProjectileData);
-
 impl ProjectileData {
-    /// A projectile of `speed` m/s, no wider than a line, of its action's range, along a line,
-    /// through the units of `enemies`, until a setter gives it more.
-    pub fn builder(speed: Num) -> ProjectileDataBuilder {
-        ProjectileDataBuilder(Self {
-            speed,
-            width: Num::ZERO,
-            range: None,
-            homing: false,
-            stop_on_hit: false,
-            once_per_cast: false,
-            hits: ProjectileHits::enemies(),
-            gravity: None,
-            curve: None,
-            steer: None,
-        })
-    }
-}
-
-impl ProjectileDataBuilder {
-    #[must_use]
-    pub const fn width(mut self, width: Num) -> Self {
-        self.0.width = width;
-        self
-    }
-
-    #[must_use]
-    pub const fn range(mut self, range: Num) -> Self {
-        self.0.range = Some(range);
-        self
-    }
-
-    #[must_use]
-    pub const fn homing(mut self, homing: bool) -> Self {
-        self.0.homing = homing;
-        self
-    }
-
-    #[must_use]
-    pub const fn stop_on_hit(mut self, stop_on_hit: bool) -> Self {
-        self.0.stop_on_hit = stop_on_hit;
-        self
-    }
-
-    #[must_use]
-    pub const fn once_per_cast(mut self, once_per_cast: bool) -> Self {
-        self.0.once_per_cast = once_per_cast;
-        self
-    }
-
-    #[must_use]
-    pub fn hits(mut self, hits: ProjectileHits) -> Self {
-        self.0.hits = hits;
-        self
-    }
-
-    #[must_use]
-    pub const fn gravity(mut self, gravity: Num) -> Self {
-        self.0.gravity = Some(gravity);
-        self
-    }
-
-    #[must_use]
-    pub const fn curve(mut self, curve: CurveData) -> Self {
-        self.0.curve = Some(curve);
-        self
-    }
-
-    #[must_use]
-    pub const fn steer(mut self, steer: SteerData) -> Self {
-        self.0.steer = Some(steer);
-        self
-    }
-
-    /// The projectile; an error for a speed that is not positive, a width or a range that is
-    /// negative, a width whose half, the radius of the circle it flies as, is past `MAX_BOUND`,
-    /// a curve with what only a line or a homing flight takes, or a steer beside what another
-    /// flight takes or leaving faster than the projectile's speed.
-    pub fn build(self) -> Result<ProjectileData, ProjectileDataError> {
-        let data = self.0;
-        if data.speed <= Num::ZERO {
+    /// A projectile of `speed` m/s, `width` meters wide, which hits `hits` and flies as `flight`
+    /// says; an error for a speed that is not positive, a width that is negative or whose half,
+    /// the radius of the circle it flies as, is past `MAX_BOUND`, a straight flight of a negative
+    /// range, or a steer that leaves faster than `speed`.
+    pub fn new(
+        speed: Num,
+        width: Num,
+        hits: ProjectileHits,
+        flight: ProjectileFlightData,
+    ) -> Result<Self, ProjectileDataError> {
+        if speed <= Num::ZERO {
             return Err(ProjectileDataError::Speed);
         }
-        if data.width < Num::ZERO {
+        if width < Num::ZERO {
             return Err(ProjectileDataError::NegativeWidth);
         }
-        if data.width.to_bits() > 2 * MAX_BOUND.to_bits() {
+        if width.to_bits() > 2 * MAX_BOUND.to_bits() {
             return Err(ProjectileDataError::WideWidth);
         }
-        if data.range.is_some_and(|range| range < Num::ZERO) {
-            return Err(ProjectileDataError::Range);
-        }
-        let of_a_line = data.homing
-            || data.gravity.is_some()
-            || data.range.is_some()
-            || data.stop_on_hit
-            || data.once_per_cast;
-        if data.curve.is_some() && of_a_line {
-            return Err(ProjectileDataError::CurveOfLine);
-        }
-        if let Some(steer) = data.steer {
-            if of_a_line || data.curve.is_some() {
-                return Err(ProjectileDataError::SteerOfLine);
+        match flight {
+            ProjectileFlightData::Line(straight) | ProjectileFlightData::Homing(straight)
+                if straight.range.is_some_and(|range| range < Num::ZERO) =>
+            {
+                return Err(ProjectileDataError::Range);
             }
-            if steer.launch_speed.is_some_and(|launch| launch > data.speed) {
+            ProjectileFlightData::Steered(steer)
+                if steer.launch_speed.is_some_and(|launch| launch > speed) =>
+            {
                 return Err(ProjectileDataError::SteerLaunch);
             }
+            _ => {}
         }
-        Ok(data)
+        Ok(Self {
+            speed,
+            width,
+            hits,
+            flight,
+        })
+    }
+
+    /// In meters a second, above 0.
+    pub const fn speed(&self) -> Num {
+        self.speed
+    }
+
+    /// In meters, from 0 to twice `MAX_BOUND`.
+    pub const fn width(&self) -> Num {
+        self.width
+    }
+
+    pub const fn hits(&self) -> &ProjectileHits {
+        &self.hits
+    }
+
+    pub const fn flight(&self) -> ProjectileFlightData {
+        self.flight
+    }
+
+    /// How it flies.
+    pub const fn kind(&self) -> ProjectileFlight {
+        match self.flight {
+            ProjectileFlightData::Line(_) => ProjectileFlight::Line,
+            ProjectileFlightData::Homing(_) => ProjectileFlight::Homing,
+            ProjectileFlightData::Curve(_) => ProjectileFlight::Curve,
+            ProjectileFlightData::Steered(_) => ProjectileFlight::Steered,
+        }
     }
 }
 
-/// Data is untrusted, so a projectile `ProjectileData::builder` refuses fails to read.
+/// Data is untrusted, so a projectile `ProjectileData::new` refuses fails to read, and so does a
+/// curve or a steer beside what another flight takes.
 impl<'de> Deserialize<'de> for ProjectileData {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Debug, Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Fields {
             speed: Num,
-            width: Option<Num>,
+            #[serde(default)]
+            width: Num,
             range: Option<Num>,
             #[serde(default)]
             homing: bool,
@@ -226,75 +195,68 @@ impl<'de> Deserialize<'de> for ProjectileData {
             steer: Option<SteerData>,
         }
         let fields = Fields::deserialize(deserializer)?;
-        let mut builder = Self::builder(fields.speed)
-            .width(fields.width.unwrap_or(Num::ZERO))
-            .homing(fields.homing)
-            .stop_on_hit(fields.stop_on_hit)
-            .once_per_cast(fields.once_per_cast);
-        if let Some(range) = fields.range {
-            builder = builder.range(range);
-        }
-        if let Some(hits) = fields.hits {
-            builder = builder.hits(hits);
-        }
-        if let Some(gravity) = fields.gravity {
-            builder = builder.gravity(gravity);
-        }
-        if let Some(curve) = fields.curve {
-            builder = builder.curve(curve);
-        }
-        if let Some(steer) = fields.steer {
-            builder = builder.steer(steer);
-        }
-        builder.build().map_err(D::Error::custom)
+        let straight = StraightData {
+            range: fields.range,
+            stop_on_hit: fields.stop_on_hit,
+            once_per_cast: fields.once_per_cast,
+            gravity: fields.gravity,
+        };
+        let of_a_line = fields.homing || straight != StraightData::default();
+        let flight = match (fields.curve, fields.steer) {
+            (Some(_), _) if of_a_line => Err(ProjectileDataError::CurveOfLine),
+            (Some(_), Some(_)) => Err(ProjectileDataError::SteerOfLine),
+            (None, Some(_)) if of_a_line => Err(ProjectileDataError::SteerOfLine),
+            (Some(curve), None) => Ok(ProjectileFlightData::Curve(curve)),
+            (None, Some(steer)) => Ok(ProjectileFlightData::Steered(steer)),
+            (None, None) if fields.homing => Ok(ProjectileFlightData::Homing(straight)),
+            (None, None) => Ok(ProjectileFlightData::Line(straight)),
+        };
+        let hits = fields.hits.unwrap_or_else(ProjectileHits::enemies);
+        flight
+            .and_then(|flight| Self::new(fields.speed, fields.width, hits, flight))
+            .map_err(D::Error::custom)
     }
 }
 
-/// As data writes it, what `Deserialize` reads: each field that is not its default.
+/// As data writes it, what `Deserialize` reads: each key that is not its default.
 impl Serialize for ProjectileData {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let (straight, homing) = match self.flight {
+            ProjectileFlightData::Line(straight) => (straight, false),
+            ProjectileFlightData::Homing(straight) => (straight, true),
+            ProjectileFlightData::Curve(_) | ProjectileFlightData::Steered(_) => {
+                (StraightData::default(), false)
+            }
+        };
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("speed", &self.speed)?;
         if self.width != Num::ZERO {
             map.serialize_entry("width", &self.width)?;
         }
-        if let Some(range) = self.range {
+        if let Some(range) = straight.range {
             map.serialize_entry("range", &range)?;
         }
-        if self.homing {
+        if homing {
             map.serialize_entry("homing", &true)?;
         }
-        if self.stop_on_hit {
+        if straight.stop_on_hit {
             map.serialize_entry("stop_on_hit", &true)?;
         }
-        if self.once_per_cast {
+        if straight.once_per_cast {
             map.serialize_entry("once_per_cast", &true)?;
         }
         if self.hits != ProjectileHits::enemies() {
             map.serialize_entry("hits", &self.hits)?;
         }
-        if let Some(gravity) = self.gravity {
+        if let Some(gravity) = straight.gravity {
             map.serialize_entry("gravity", &gravity)?;
         }
-        if let Some(curve) = &self.curve {
-            map.serialize_entry("curve", curve)?;
-        }
-        if let Some(steer) = &self.steer {
-            map.serialize_entry("steer", steer)?;
+        match &self.flight {
+            ProjectileFlightData::Curve(curve) => map.serialize_entry("curve", curve)?,
+            ProjectileFlightData::Steered(steer) => map.serialize_entry("steer", steer)?,
+            ProjectileFlightData::Line(_) | ProjectileFlightData::Homing(_) => {}
         }
         map.end()
-    }
-}
-
-impl ProjectileData {
-    /// How it flies.
-    pub const fn flight(&self) -> ProjectileFlight {
-        match (self.homing, self.curve, self.steer) {
-            (true, ..) => ProjectileFlight::Homing,
-            (false, Some(_), _) => ProjectileFlight::Curve,
-            (false, None, Some(_)) => ProjectileFlight::Steered,
-            (false, None, None) => ProjectileFlight::Line,
-        }
     }
 }
 
@@ -591,145 +553,36 @@ impl Section for ProjectileData {
 pub(crate) mod internals {
     use campfire_math::Num;
 
-    use crate::projectile_data::ProjectileData;
+    use crate::projectile_data::{
+        ProjectileData, ProjectileFlightData, ProjectileHits, StraightData,
+    };
 
     impl ProjectileData {
         /// A projectile of `speed` m/s and nothing more, as a section that names its speed alone
-        /// reads: no width, its action's range, along a line, through what it hits.
+        /// reads: no width, its action's range, along a line, through the units of `enemies`.
         pub fn flying(speed: Num) -> Self {
-            Self::builder(speed).build().unwrap()
+            Self::flying_as(speed, ProjectileFlightData::Line(StraightData::default()))
+        }
+
+        /// A projectile of `speed` m/s that flies as `flight` says, with no width, through the
+        /// units of `enemies`.
+        pub fn flying_as(speed: Num, flight: ProjectileFlightData) -> Self {
+            Self::new(speed, Num::ZERO, ProjectileHits::enemies(), flight).unwrap()
+        }
+
+        /// It, `width` meters wide.
+        #[must_use]
+        pub fn wide(self, width: Num) -> Self {
+            Self::new(self.speed, width, self.hits, self.flight).unwrap()
+        }
+
+        /// It, hitting `hits`.
+        #[must_use]
+        pub fn hitting(self, hits: ProjectileHits) -> Self {
+            Self::new(self.speed, self.width, hits, self.flight).unwrap()
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use campfire_codec::Toml;
-
-    use super::*;
-
-    #[test]
-    fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_negative_range()
-    {
-        let read = |text: &str| Toml::parse::<ProjectileData>(text);
-        let refusal = |text: &str| read(text).unwrap_err().message().to_owned();
-        let plain = ProjectileData::flying(Num::HALF);
-        assert_eq!(read("speed = \"0.5\"").unwrap(), plain);
-        assert_eq!(
-            read("speed = 20\nwidth = 0\nrange = 0").unwrap(),
-            ProjectileData {
-                speed: Num::int(20),
-                range: Some(Num::ZERO),
-                ..plain.clone()
-            }
-        );
-        // A width of 4,096 m flies as a circle of 2,048 m, the widest body; a bit more does not read.
-        let widest = read("speed = 20\nwidth = 4096").unwrap();
-        assert_eq!(widest.width, Num::int(4096));
-        // `hits` is `none`, a filter or a list of filters, `enemies` when it is absent; a list of
-        // none, and a list of a filter that is none, do not read.
-        let hits = |text: &str| read(&format!("speed = 1\nhits = {text}")).map(|data| data.hits);
-        let filter = |text: &str| FilterData::parse(text).unwrap();
-        assert_eq!(hits("\"none\"").unwrap(), ProjectileHits::Nothing);
-        assert_eq!(
-            hits("\"allies:avatar\"").unwrap(),
-            ProjectileHits::Units(vec![filter("allies:avatar")])
-        );
-        assert_eq!(
-            hits("[\"enemies:structure\", \"all:wall\"]").unwrap(),
-            ProjectileHits::Units(vec![filter("enemies:structure"), filter("all:wall")])
-        );
-        assert_eq!(plain.hits, ProjectileHits::Units(vec![filter("enemies")]));
-        for text in ["\"nobody\"", "[\"all\", \"nobody\"]"] {
-            let message = hits(text).unwrap_err().message().to_owned();
-            assert!(message.starts_with("filter \"nobody\""), "{message}");
-        }
-        assert_eq!(
-            hits("[]").unwrap_err().message(),
-            "a list of hits holds a filter at least; `none` hits no unit"
-        );
-        for (text, message) in [
-            ("speed = 0", "a projectile's speed is positive"),
-            ("speed = \"-0.5\"", "a projectile's speed is positive"),
-            (
-                "speed = 9223372036854775807",
-                "9223372036854775807 is past what a number holds",
-            ),
-            (
-                "speed = 20\nwidth = -1",
-                "a projectile's width is not negative",
-            ),
-            (
-                "speed = 20\nwidth = \"-0.001\"",
-                "a projectile's width is not negative",
-            ),
-            (
-                "speed = 20\nwidth = \"4096.00000006\"",
-                "a projectile's width is at most 4,096 m",
-            ),
-            (
-                "speed = 20\nrange = -1",
-                "a projectile's range is not negative",
-            ),
-            // A steer takes nothing of another flight, leaves no faster than its speed, flies for
-            // some time, turns and speeds up by rates not negative, and holds its other numbers
-            // within 2,048.
-            (
-                "speed = 20\nhoming = true\nsteer = { turn_rate = 90, fuel_ms = 1000 }",
-                "a steer takes no `homing`",
-            ),
-            (
-                "speed = 20\nsteer = { launch_speed = 21, turn_rate = 90, fuel_ms = 1000 }",
-                "a steer leaves no faster than its projectile's speed",
-            ),
-            (
-                "speed = 20\nsteer = { turn_rate = 90, fuel_ms = 0 }",
-                "a steer's `fuel_ms` is positive",
-            ),
-            (
-                "speed = 20\nsteer = { turn_rate = -1, fuel_ms = 1000 }",
-                "a steer's turn rate and acceleration are not negative",
-            ),
-            (
-                "speed = 20\nsteer = { turn_rate = 90, fuel_ms = 1000, lock = 2049 }",
-                "a steer's turn rate and acceleration are not negative",
-            ),
-            (
-                "speed = 20\nsteer = { turn_rate = 90, acceleration = -1, fuel_ms = 1000 }",
-                "a steer's turn rate and acceleration are not negative",
-            ),
-            (
-                "speed = 20\nsteer = { turn_rate = 90, fuel_ms = 1000, point_lock = -1 }",
-                "a steer's turn rate and acceleration are not negative",
-            ),
-        ] {
-            assert!(refusal(text).starts_with(message), "{text}");
-        }
-        // A projectile writes each field but its defaults, and reads back what it wrote: a line of
-        // its speed alone, one of every field a line takes, a curve that hits nothing, and a steer
-        // of every field and of the fewest, which tracks its target and leaves at its speed.
-        let steered =
-            read("speed = 20\nsteer = { turn_rate = 9000, acceleration = 9160, fuel_ms = 1 }")
-                .unwrap();
-        let steer = SteerData::builder(Num::int(9000), 1)
-            .acceleration(Num::int(9160))
-            .build()
-            .unwrap();
-        assert_eq!(
-            (steered.steer, steered.flight()),
-            (Some(steer), ProjectileFlight::Steered)
-        );
-        for text in [
-            "speed = 20\n\n[steer]\nlaunch_speed = 15\nacceleration = 675\nturn_rate = 100\nstraight = 3\nlock = 75\npoint_lock = \"37.5\"\nfuel_ms = 1800\ntracks = false\n\n[steer.cruise]\nheight = 120\ndive = 100\n",
-            "speed = 20\n\n[steer]\nturn_rate = 100\nfuel_ms = 1800\n",
-            "speed = \"0.5\"\n",
-            "speed = 20\nwidth = 2\nrange = 9\nhoming = true\nstop_on_hit = true\nonce_per_cast = true\nhits = [\"enemies:structure\", \"all:wall\"]\n",
-            "speed = 20\nhits = \"none\"\n\n[curve]\nfirst = [\"0.5\", 10]\nsecond = [1, -2]\nfollow = 3\nlife_ms = 900\n",
-        ] {
-            let data = read(text).unwrap();
-            let written = Toml::write(&data);
-            assert_eq!(read(&written).unwrap(), data, "{written}");
-            assert_eq!(Toml::write(&read(&written).unwrap()), written);
-        }
-    }
-}
+mod tests;

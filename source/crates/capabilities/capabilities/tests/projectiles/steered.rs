@@ -1,3 +1,4 @@
+use bevy_ecs::entity::Entity;
 use campfire_actions::{ActionSlots, SlotKind};
 use campfire_capabilities::Match;
 use campfire_combat::internals::Armed;
@@ -8,7 +9,7 @@ use campfire_math::{Num, Vec3};
 use campfire_projectiles::*;
 use campfire_sim::MatchRate;
 use campfire_sim::internals::SimWorldInternals;
-use campfire_sim::{SimWorld, StableId};
+use campfire_sim::{SimComponent, SimWorld, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{BodyForm, BodyShape, Dead, Layer, UnitTypeCore, Units};
@@ -18,10 +19,7 @@ use crate::projectiles::{put, target, volley_match};
 
 /// A missile of 30 m/s, 1 m a tick at the tests' 30 ticks a second, steered as `steer` says.
 fn missile(steer: SteerData) -> ProjectileData {
-    ProjectileData {
-        steer: Some(steer),
-        ..ProjectileData::flying(Num::int(30))
-    }
+    ProjectileData::flying_as(Num::int(30), ProjectileFlightData::Steered(steer))
 }
 
 /// A steer of `turn_rate` degrees a second that flies for 10 s and leaves at its missile's speed,
@@ -86,17 +84,30 @@ impl Steering {
 /// The steered state of the one projectile of `game`: the meters it flew, the ticks it flew, its
 /// speed a tick, its heading, and whether it lost its target.
 fn state(game: &mut Match) -> (Num, u32, Num, Vec3, bool) {
-    let FlightState::Steered {
+    let FlightState::Steered(SteeredState {
         flown,
         steps,
         speed,
         heading,
         lost,
-    } = *game.query::<&FlightState>().single(game).unwrap()
+    }) = *game.query::<&FlightState>().single(game).unwrap()
     else {
         panic!("a steered flight's state");
     };
-    (flown, steps, speed, heading.get(), lost)
+    (flown.get(), steps, speed, heading.get(), lost)
+}
+
+/// Whether the restore check holds each state `states` makes of the steered state of the one
+/// projectile of `game`, on that projectile.
+fn checks<const N: usize>(
+    game: &mut Match,
+    states: impl FnOnce(SteeredState) -> [FlightState; N],
+) -> [bool; N] {
+    let (entity, &state) = game.query::<(Entity, &FlightState)>().single(game).unwrap();
+    let FlightState::Steered(steered) = state else {
+        panic!("a steered flight's state");
+    };
+    states(steered).map(|state| state.check(game, entity))
 }
 
 /// Where the one projectile of `game` stands, none when it ended.
@@ -141,6 +152,29 @@ fn a_steered_missile_speeds_up_from_its_launch_and_strikes_its_target() {
     let seven_quarters = three_quarters + Num::ONE;
     assert_eq!(standing(&game), Some(along(seven_quarters)));
     assert_eq!(state(&mut game), flying(seven_quarters, 2, Num::ONE));
+    // A restored state is its flight's: a steered one of a speed from 0 to its type's 1 m a
+    // tick, which may have lost the unit it tracks, and of no other kind.
+    assert_eq!(
+        checks(&mut game, |state| [
+            FlightState::Steered(state),
+            FlightState::Steered(SteeredState {
+                speed: Num::ZERO,
+                lost: true,
+                ..state
+            }),
+            FlightState::Steered(SteeredState {
+                speed: Num::ONE + Num::EPSILON,
+                ..state
+            }),
+            FlightState::Steered(SteeredState {
+                speed: -Num::EPSILON,
+                ..state
+            }),
+            FlightState::Homing(HomingState::default()),
+            FlightState::Line(LineState::default()),
+        ]),
+        [true, true, false, false, false, false]
+    );
     game.steps(7);
     assert_eq!(standing(&game), Some(along(seven_quarters + Num::int(7))));
     assert_eq!(Stats::health(&game, target), 100);
@@ -316,6 +350,17 @@ fn a_missile_that_tracks_no_target_flies_to_where_it_stood_and_ends_there() {
     let mut game = volley_match();
     let target = Steering::place(&mut game, &data).launch(&mut game, (4, 0, 0));
     put(&mut game, target, Vec3::from((0, 0, 4)));
+    // It tracks no unit, so a restored state that lost one is none of its.
+    assert_eq!(
+        checks(&mut game, |state| [
+            FlightState::Steered(state),
+            FlightState::Steered(SteeredState {
+                lost: true,
+                ..state
+            }),
+        ]),
+        [true, false]
+    );
     for x in 1..4 {
         game.step();
         assert_eq!(standing(&game), Some(Vec3::from((x, 0, 0))));

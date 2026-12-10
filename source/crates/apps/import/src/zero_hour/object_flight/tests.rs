@@ -19,8 +19,8 @@ fn a_shell_flies_its_weapons_speed_on_its_curve_and_hits_what_its_mask_names() {
         flight.projectile(weapons.get("W").unwrap(), object, &RulesNames::default())
     };
     let fired = |lines: &str| fired_by("TankShell", lines);
-    let collides =
-        |mask: &str| fired(&format!("  ProjectileCollidesWith = {mask}\n")).map(|shell| shell.hits);
+    let hits_of = |shell: ProjectileData| shell.hits().clone();
+    let collides = |mask: &str| fired(&format!("  ProjectileCollidesWith = {mask}\n")).map(hits_of);
     assert_eq!(
         fired("  ProjectileCollidesWith = STRUCTURES WALLS\n"),
         Ok(shell_projectile(400))
@@ -30,10 +30,7 @@ fn a_shell_flies_its_weapons_speed_on_its_curve_and_hits_what_its_mask_names() {
         let filters = filters.iter().map(|text| FilterData::parse(text).unwrap());
         Ok(ProjectileHits::Units(filters.collect()))
     };
-    assert_eq!(
-        fired("").map(|shell| shell.hits),
-        hits(&["enemies:structure"])
-    );
+    assert_eq!(fired("").map(hits_of), hits(&["enemies:structure"]));
     assert_eq!(
         collides("ALLIES ENEMIES CONTROLLED_STRUCTURES"),
         hits(&["allies", "hostiles", "allies:structure"])

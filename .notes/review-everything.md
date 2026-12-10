@@ -6600,13 +6600,6 @@ governs, as the batch's own item says.
   second rule. Source: Zero Hour's `WeaponTemplate::dealDamageInternal`, which takes its victim's position in place
   of the point it was given, `GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Weapon.cpp:1360-1365` of GeneralsX;
   combat.md, *An attack may splash*.
-- **A projectile's data holds one flight.** `ProjectileData` is its speed, width, hits and a `FlightData`, as
-  `FlightSpec` at `capabilities/projectiles/src/projectile_spec.rs:28-33` already is; the keys of the section do not
-  change, as actions.md, *A steer is a section like the curve* refuses one `flight` key. Refused: the builder over
-  flags, whose `build` must refuse what the enum cannot say; public fields, which pass by `build`.
-- **One state case for each flight.** `FlightState` has the four cases of `Flight`, and `fly` matches the pair once.
-  Refused: one component for both, which would send the state of each tick with the launch; the shared `Flown`
-  case, which lets a line lose a unit.
 - **A weapon's bonus lives in the case it scales.** `Rate::Period` and `WeaponDamage::Amount` hold their bonus, and
   the delivery is one enum. Refused: a builder that checks fifteen fields together, which keeps the illegal weapon
   in the type. Source: combat.md, *A weapon's own period may speed up by a stat*; combat.md, *One bonus scales both
@@ -7237,51 +7230,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 50: A flight and its state by kind
-
-Area: Combat, projectiles and interaction. Removes: R2, R3, R4, R8.
-
-Files: `capabilities/projectiles/src/{projectile_data.rs,projectile_spec.rs,projectile_books.rs,flight_state.rs}`,
-`capabilities/projectiles/src/{flights.rs,flying.rs,launching.rs,lib.rs,error.rs,projectiles_effect.rs}`,
-`apps/import/src/zero_hour/object_flight/mod.rs`, `capabilities/capabilities/tests/projectiles/*.rs`,
-`docs/design/04-capabilities/actions.md`, `docs/design/04-capabilities/combat.md`
-Needs: nothing
-One wrong damage and the two types that let a flight be said wrongly; the launch check of
-`capabilities/projectiles/src/projectile.rs:261` is not part of it.
-- [ ] `capabilities/projectiles/src/flights.rs:188-208`, `:402-407`, `:526-530`,
-  `capabilities/combat/src/attacks.rs:136-151`, `:182`. **Bug.** A homing flight keeps its launch height and ends
-  at `moved`; a curve and a steered flight end at their sphere's point, up to half their width from the volume they
-  met. The splash measures in space from that end, and the hit itself deals nothing: a flier above the radius, or a
-  unit met by a projectile wider than the radius, takes no damage from the shot that struck it. Target:
-  `TickFlights::end_on`, called by `homing`, `curve` and `steered` in place of their two `reach` calls; the end's
-  position is `targets.map().position(volume.center())` of `targets.volume_of(struck)`, the hit's stays. Test: in
-  `capabilities/capabilities/tests/projectiles/curves.rs` beside `:370`, a homing type of splash radius 5 fired from
-  the ground at a unit 20 m up deals its amount to it and to a unit 4 m beside it in the air, and nothing to a unit
-  on the ground under it; a shell of width 4 and splash radius 1 deals its amount to the unit it met.
-- [ ] `capabilities/projectiles/src/projectile_data.rs:19-32`, `:174-204`, `:291-298`,
-  `capabilities/projectiles/src/projectile_spec.rs:95-129`, `capabilities/projectiles/src/projectile_books.rs:32-38`,
-  `:91-99`. The section is `homing`, `curve`, `steer` and three fields of a straight flight alone, all public, read
-  back by tests of pairs of them; a literal passes by `build` to `expect("the decode bounds a projectile's width")`.
-  Target: `ProjectileData`, `FlightData`, `StraightData`; the importer's sites at
-  `apps/import/src/zero_hour/object_flight/mod.rs:72`, `:115`, `:178` call `new`. Test: the texts of the round trip
-  at `capabilities/projectiles/src/projectile_data.rs:722-728` write back unchanged and each reads to its
-  `FlightData` case; each mix of keys keeps its present error; `new` refuses a speed of 0.
-- [ ] `capabilities/projectiles/src/flight_state.rs:88-101`, `:112-135`,
-  `capabilities/projectiles/src/flights.rs:122-157`, `:351`, `:450`, `capabilities/projectiles/src/launching.rs:65-73`.
-  Three state cases serve four flights, so a line that lost a unit can be built, and four `panic!`s guard the
-  pairing; the arm `Homing | Line` of `take_shots` builds a homing flight for a line type. Target: `FlightState`
-  with its four structs; `fly` matches `(flight, state)` once, with one `unreachable!` arm; `is_homing` becomes
-  `homing`, `disjoint` becomes `lose_target`; the `Line` arm of `take_shots` panics as its neighbours do. Test:
-  `a_restored_curve_holds_its_points_and_its_state_within_them` and the checks at
-  `capabilities/capabilities/tests/projectiles/mod.rs:436-442` refuse each state of another kind than its flight.
-- [ ] `capabilities/projectiles/src/error.rs:90-104`, `capabilities/projectiles/src/projectiles_effect.rs:26-32`.
-  `ProjectilesRefusal::OtherFlight` tells a script's author that a curve flies at a unit and never names a steered
-  type, where `launch` takes a unit or a point for both. Target: the message "a homing projectile flies at a unit,
-  a curve or a steered one at a unit or a point, and a line projectile along a direction"; `Toward`'s doc names its
-  three cases. Test: `a_script_launches_a_projectile_only_in_the_form_its_type_flies` compares the message.
-- [ ] `docs/design/04-capabilities/combat.md`, `docs/design/04-capabilities/actions.md`. *An attack may splash* gains
-  the end at the struck unit's center; *A steer is a section like the curve* gains that the type holds one flight.
 
 ## Batch 51: An order is announced where it is given
 
@@ -9876,6 +9824,14 @@ Moves and renames alone, last so no other batch edits a file that moves.
   a match with no resources (`capabilities/core/players/src/players.rs:74`), so no swap was dropped and the test the
   plan names passes without the change. `Inventory::type_slots` is the name of the moved `inventory_slots`.
 
+- **Batch 50, the flight data's name** (`capabilities/projectiles/src/projectile_data/mod.rs`). Built:
+  `ProjectileFlightData`, whose `kind` is its `ProjectileFlight`, in place of `FlightData`. Why: navigation declares
+  a `FlightData`, and a type name keeps one meaning across the crates.
+- **Batch 50, the state's cases** (`capabilities/projectiles/src/flight_state.rs`). Built: the four structs with
+  public fields, their `flown` a `Distance`, and a steered speed bounded from 0 to its type's by the restore check.
+  Why: the tests of another crate build the states a restore checks, the `Distance` keeps the decode's refusal of a
+  flight of fewer than 0 meters with no decode written by hand, and the check already bounds the speed from above.
+  The snapshot's data version is 110.
 
 ## Declined
 

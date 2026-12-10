@@ -14,7 +14,7 @@ use campfire_capabilities::{Match, Release};
 use campfire_combat::{Damage, DamageCause, DamageEffectData, DamagePass, PassEntry};
 use campfire_common::{DeclaredName, Tick};
 use campfire_math::{Num, Vec3};
-use campfire_projectiles::{ProjectileData, Projectiles};
+use campfire_projectiles::{ProjectileData, ProjectileFlightData, Projectiles, StraightData};
 use campfire_script::internals::FailedCall;
 use campfire_script::{ApiError, FailureKind, ScriptLimits};
 use campfire_sim::internals::SimWorldInternals;
@@ -64,10 +64,8 @@ fn weapon_match() -> (Match, UnitType) {
     book.add_type(fighter, &growth).unwrap();
     Stats::load_book(&mut game, book);
     let bolt = Units::load_type(&mut game, TypeScope::Mode, "bolt", &UnitTypeCore::default());
-    let flight = ProjectileData {
-        homing: true,
-        ..ProjectileData::flying(Num::int(30))
-    };
+    let homing = ProjectileFlightData::Homing(StraightData::default());
+    let flight = ProjectileData::flying_as(Num::int(30), homing);
     Projectiles::load_type(&mut game, bolt, &flight);
     for name in ["blast", "ring"] {
         let area = Units::load_type(&mut game, TypeScope::Mode, name, &UnitTypeCore::default());

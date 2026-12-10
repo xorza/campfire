@@ -2,7 +2,9 @@
 //! shells, splash, scatter, pitch, turrets and slow weapons; 09-zero-hour.md, A missile converts to
 //! a steered projectile).
 
-use campfire_projectiles::{CruiseData, CurveData, ProjectileData, ProjectileHits, SteerData};
+use campfire_projectiles::{
+    CruiseData, CurveData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData,
+};
 use campfire_values::FilterData;
 
 use crate::zero_hour::format::game_float;
@@ -69,11 +71,8 @@ impl<'l> ObjectFlight<'l> {
                     Some(life_ms),
                 )
                 .map_err(|_| WeaponDropCause::BadNumber)?;
-                return ProjectileData::builder(number(weapon.speed)?)
-                    .width(width)
-                    .hits(hits)
-                    .curve(curve)
-                    .build()
+                let flight = ProjectileFlightData::Curve(curve);
+                return ProjectileData::new(number(weapon.speed)?, width, hits, flight)
                     .map_err(|_| WeaponDropCause::BadNumber);
             }
         };
@@ -112,12 +111,13 @@ impl<'l> ObjectFlight<'l> {
             steer = steer.cruise(cruise);
         }
         let steer = steer.build().map_err(|_| WeaponDropCause::BadNumber)?;
-        ProjectileData::builder(number(speed)?)
-            .width(width)
-            .hits(hits)
-            .steer(steer)
-            .build()
-            .map_err(|_| WeaponDropCause::BadNumber)
+        ProjectileData::new(
+            number(speed)?,
+            width,
+            hits,
+            ProjectileFlightData::Steered(steer),
+        )
+        .map_err(|_| WeaponDropCause::BadNumber)
     }
 }
 
@@ -158,7 +158,7 @@ fn hits(weapon: &IniWeapon, names: &RulesNames) -> Result<ProjectileHits, Weapon
 #[cfg(test)]
 pub(crate) mod samples {
     use campfire_math::Num;
-    use campfire_projectiles::{CurveData, ProjectileData, ProjectileHits};
+    use campfire_projectiles::{CurveData, ProjectileData, ProjectileFlightData, ProjectileHits};
     use campfire_values::FilterData;
 
     /// The projectile of the fixture's `TankShell`, fired at `speed` m/s by a weapon of
@@ -175,12 +175,14 @@ pub(crate) mod samples {
             Some(10_000),
         )
         .unwrap();
-        ProjectileData::builder(Num::int(speed))
-            .width(Num::int(2))
-            .hits(ProjectileHits::Units(filters.into()))
-            .curve(curve)
-            .build()
-            .unwrap()
+        let hits = ProjectileHits::Units(filters.into());
+        ProjectileData::new(
+            Num::int(speed),
+            Num::int(2),
+            hits,
+            ProjectileFlightData::Curve(curve),
+        )
+        .unwrap()
     }
 }
 

@@ -23,7 +23,9 @@ use campfire_combat::StreakData;
 use campfire_combat::UnitOffset;
 use campfire_combat::WeaponValue;
 use campfire_math::Num;
-use campfire_projectiles::{CruiseData, ProjectileData, ProjectileHits, SteerData};
+use campfire_projectiles::{
+    CruiseData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData,
+};
 use campfire_values::FilterData;
 use campfire_values::PackagePath;
 use campfire_values::Ranked;
@@ -363,12 +365,10 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         .build()
         .unwrap();
     let structures = vec![FilterData::parse("enemies:structure").unwrap()];
-    let missile = ProjectileData::builder(int(225))
-        .width(int(2))
-        .hits(ProjectileHits::Units(structures.clone()))
-        .steer(steer)
-        .build()
-        .unwrap();
+    let missile = {
+        let hits = ProjectileHits::Units(structures.clone());
+        ProjectileData::new(int(225), int(2), hits, ProjectileFlightData::Steered(steer)).unwrap()
+    };
     let fired = hunter.fired.unwrap();
     assert_eq!(
         (fired.object.name.as_str(), &fired.projectile),
@@ -394,12 +394,10 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         .tracks(false)
         .build()
         .unwrap();
-    let point = ProjectileData::builder(int(200))
-        .width(int(2))
-        .hits(ProjectileHits::Units(structures))
-        .steer(steer)
-        .build()
-        .unwrap();
+    let point = {
+        let hits = ProjectileHits::Units(structures);
+        ProjectileData::new(int(200), int(2), hits, ProjectileFlightData::Steered(steer)).unwrap()
+    };
     assert_eq!(scud.fired.unwrap().projectile, point);
     let ring = OuterData::new(int(100), decimal(50));
     let splash = SplashData::new(int(50), RelationSet::All, true)
@@ -422,12 +420,10 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         .build()
         .unwrap();
     let structures = vec![FilterData::parse("enemies:structure").unwrap()];
-    let ignited = ProjectileData::builder(int(225))
-        .width(int(2))
-        .hits(ProjectileHits::Units(structures))
-        .steer(steer)
-        .build()
-        .unwrap();
+    let ignited = {
+        let hits = ProjectileHits::Units(structures);
+        ProjectileData::new(int(225), int(2), hits, ProjectileFlightData::Steered(steer)).unwrap()
+    };
     assert_eq!(of("Igniter").unwrap().fired.unwrap().projectile, ignited);
     // Each other drops by its own cause.
     let dropped = |name: &str| of(name).map(|converted| converted.weapon).err();

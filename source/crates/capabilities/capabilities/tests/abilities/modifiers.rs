@@ -21,7 +21,9 @@ use campfire_math::{Num, Vec3};
 use campfire_progression::{
     Experience, Progression, ProgressionRefusal, Thresholds, TrackData, TrackSet, XpEffectData,
 };
-use campfire_projectiles::{ProjectileData, ProjectileDeliveryData, Projectiles};
+use campfire_projectiles::{
+    ProjectileData, ProjectileDeliveryData, ProjectileFlightData, Projectiles, StraightData,
+};
 use campfire_script::internals::FailedCall;
 use campfire_script::{ApiError, CapabilityRefusal, FailureKind, ScriptLimits};
 use campfire_sim::internals::SimWorldInternals;
@@ -578,11 +580,12 @@ fn an_xp_effect_to_a_source_that_despawned_fails_its_hit() {
     // the enemy 4 m out takes no damage.
     let (mut game, valor) = with_valor(&[Capability::Projectiles]);
     let bolt = Units::load_type(&mut game, TypeScope::Mode, "bolt", &UnitTypeCore::default());
-    let flight = ProjectileData {
-        width: half_meters(1),
+    let ranged = StraightData {
         range: Some(Num::int(6)),
-        ..ProjectileData::flying(Num::int(15))
+        ..StraightData::default()
     };
+    let flight = ProjectileData::flying_as(Num::int(15), ProjectileFlightData::Line(ranged))
+        .wide(half_meters(1));
     Projectiles::load_type(&mut game, bolt, &flight);
     let data = ActionData {
         keys: ActionKeys {
