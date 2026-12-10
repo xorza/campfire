@@ -6,7 +6,7 @@ use campfire_sim::{IdAllocator, StableId};
 use campfire_values::{Allegiance, Team, UnitType};
 
 use crate::spawn_at::SpawnAt;
-use crate::spawner::Spawner;
+use crate::spawner::{SpawnBatch, Spawner};
 use crate::units::Units;
 
 /// A test's unit to spawn, of a type the match loaded, at a place: on team 0, of no owner, facing 0
@@ -81,10 +81,24 @@ impl<P: Bundle<Effect: NoBundleEffect>> Spawn<P> {
     /// Spawns the unit in `world`, once the match loaded its types: the first spawn seals their
     /// tags, with no effect for a tag, as a mode's load does once its packages load.
     pub fn place(self, world: &mut World) -> StableId {
+        let at = self.at(world);
+        Spawner::place_any(world, at, self.parts);
+        at.id
+    }
+
+    /// Spawns the unit as one of `batch`, as a map places its units, once the match loaded its
+    /// types, as `place` does.
+    pub fn place_in(self, batch: &mut SpawnBatch<'_>) -> StableId {
+        let at = self.at(batch.world());
+        batch.unit(at, self.parts);
+        at.id
+    }
+
+    /// What it spawns as, of the next stable id of `world`, whose types it seals.
+    fn at(&self, world: &mut World) -> SpawnAt {
         Units::seal_once(world);
-        let id = world.resource_mut::<IdAllocator>().allocate();
-        let at = SpawnAt {
-            id,
+        SpawnAt {
+            id: world.resource_mut::<IdAllocator>().allocate(),
             unit_type: self.unit_type,
             side: Allegiance {
                 team: self.team,
@@ -93,8 +107,6 @@ impl<P: Bundle<Effect: NoBundleEffect>> Spawn<P> {
             position: self.position,
             angle: self.angle,
             variation: None,
-        };
-        Spawner::place_any(world, at, self.parts);
-        id
+        }
     }
 }

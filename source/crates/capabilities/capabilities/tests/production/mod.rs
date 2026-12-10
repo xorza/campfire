@@ -18,8 +18,8 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, SimComponent, SimTick, SimWorld, StableId, UnitDues, Unpredicted};
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    BodyForm, BodyShape, Dead, Destination, Layer, MoveStep, Owner, SpawnAt, SpawnPoint, Spawner,
-    StatusTags, UnitTypeCore, Units, Variation, Variations,
+    Body, BodyForm, BodyShape, Dead, Destination, Layer, MoveStep, Owner, SpawnAt, SpawnPoint,
+    Spawner, StatusTags, UnitTypeCore, Units, Variation, Variations,
 };
 use campfire_values::{ActionId, Allegiance, Rank, ResourceId, Team, TypeScope, UnitType};
 
@@ -204,14 +204,18 @@ impl Shop {
 
     /// Player 0's hall at `position`.
     fn hall(self, game: &mut World, position: impl Into<Vec3>) -> StableId {
-        let position = position.into();
+        self.hall_spawn(position).place(game)
+    }
+
+    /// The spawn of player 0's hall at `position`, a box of 4 by 2 m.
+    fn hall_spawn(self, position: impl Into<Vec3>) -> Spawn<(Owner, Body)> {
         let body = BodyForm::new(
             BodyShape::box_sized([Num::int(4), Num::int(2)]).unwrap(),
             Layer::FIRST,
         )
         .at(Num::ZERO);
         let parts = (Owner::new(PlayerSlot::new(0)), body);
-        Spawn::of(self.depot, position).parts(parts).place(game)
+        Spawn::of(self.depot, position).parts(parts)
     }
 }
 

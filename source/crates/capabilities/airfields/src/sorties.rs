@@ -131,57 +131,59 @@ impl Sorties {
     /// place); one made at its place's exit taxis from there to its place first, as Zero Hour's jet
     /// leaves its hangar (04-capabilities/production.md, A hangar is a jet's start). One made at a
     /// place of a producer of no runways flies from there, as nothing would take it off.
-    pub(crate) fn park(world: &mut World, entity: Entity) {
-        let Some(&MadeAt { producer, place }) = world.get::<MadeAt>(entity) else {
-            return;
-        };
-        let Some(producer) = world.resource::<EntityIndex>().get(producer) else {
-            return;
-        };
-        let field = world.entity(producer);
-        if !field.contains::<Runways>() {
-            return;
-        }
-        let field = Field {
-            at: field.get::<Position>().expect("an airfield stands").get(),
-            angle: field
-                .get::<Facing>()
-                .map_or(Num::ZERO, |facing| facing.degrees()),
-        };
-        let field_type = *world
-            .get::<UnitType>(producer)
-            .expect("an airfield has a type");
-        let unit_type = *world.get::<UnitType>(entity).expect("a unit has a type");
-        let parked = world
-            .resource::<ById<UnitType, ProducerSpec>>()
-            .get(field_type)
-            .expect("an airfield produces")
-            .places[usize::from(place)];
-        let taxi = parked.exit.zip(
-            world
-                .resource::<ById<UnitType, SortieSpec>>()
-                .get(unit_type)
-                .map(|spec| spec.taxi_step),
-        );
-        let mut unit = world.entity_mut(entity);
-        let Some(mut sortie) = unit.get_mut::<Sortie>() else {
-            return;
-        };
-        *sortie = if taxi.is_some() {
-            Sortie::BackToPlace
-        } else {
-            Sortie::Parked
-        };
-        if let Some((exit, step)) = taxi {
-            let mut facing = unit.get_mut::<Facing>().expect("a unit of a sortie faces");
-            let dash = Self::dash(&mut facing, field.point(exit), field.point(parked.at), step);
-            unit.insert(dash);
-        }
-        if let Some(mut goal) = unit.get_mut::<FlightGoal>() {
-            *goal = FlightGoal::Ground;
-        }
-        if let Some(mut status) = unit.get_mut::<StatusTags>() {
-            *status = status.turned(Airfields::HELD, true);
+    pub(crate) fn park(world: &mut World, entities: &[Entity]) {
+        for &entity in entities {
+            let Some(&MadeAt { producer, place }) = world.get::<MadeAt>(entity) else {
+                continue;
+            };
+            let Some(producer) = world.resource::<EntityIndex>().get(producer) else {
+                continue;
+            };
+            let field = world.entity(producer);
+            if !field.contains::<Runways>() {
+                continue;
+            }
+            let field = Field {
+                at: field.get::<Position>().expect("an airfield stands").get(),
+                angle: field
+                    .get::<Facing>()
+                    .map_or(Num::ZERO, |facing| facing.degrees()),
+            };
+            let field_type = *world
+                .get::<UnitType>(producer)
+                .expect("an airfield has a type");
+            let unit_type = *world.get::<UnitType>(entity).expect("a unit has a type");
+            let parked = world
+                .resource::<ById<UnitType, ProducerSpec>>()
+                .get(field_type)
+                .expect("an airfield produces")
+                .places[usize::from(place)];
+            let taxi = parked.exit.zip(
+                world
+                    .resource::<ById<UnitType, SortieSpec>>()
+                    .get(unit_type)
+                    .map(|spec| spec.taxi_step),
+            );
+            let mut unit = world.entity_mut(entity);
+            let Some(mut sortie) = unit.get_mut::<Sortie>() else {
+                continue;
+            };
+            *sortie = if taxi.is_some() {
+                Sortie::BackToPlace
+            } else {
+                Sortie::Parked
+            };
+            if let Some((exit, step)) = taxi {
+                let mut facing = unit.get_mut::<Facing>().expect("a unit of a sortie faces");
+                let dash = Self::dash(&mut facing, field.point(exit), field.point(parked.at), step);
+                unit.insert(dash);
+            }
+            if let Some(mut goal) = unit.get_mut::<FlightGoal>() {
+                *goal = FlightGoal::Ground;
+            }
+            if let Some(mut status) = unit.get_mut::<StatusTags>() {
+                *status = status.turned(Airfields::HELD, true);
+            }
         }
     }
 

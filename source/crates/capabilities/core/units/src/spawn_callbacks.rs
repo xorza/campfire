@@ -4,9 +4,10 @@ use bevy_ecs::world::World;
 use campfire_declarations::{CallbackTable, Callbacks};
 use campfire_sim::Capability;
 
-/// What a capability above the core does to a unit the mode's spawner spawned, once its parts are
-/// on it, in the capabilities' order: stats' passive of its type, navigation's room for a box.
-pub(crate) type SpawnCallback = fn(&mut World, Entity);
+/// What a capability above the core does to the units of a batch the mode's spawner spawned, in
+/// the order they spawned, once the parts of each are on it, in the capabilities' order: stats'
+/// passive of each one's type, navigation's room for the boxes.
+pub(crate) type SpawnCallback = fn(&mut World, &[Entity]);
 
 /// The spawn callbacks of the capabilities above the core, by capability: each declares its own, so
 /// the spawner names none, and a match runs only its capabilities' (02-engine-core.md, Spawn
@@ -28,12 +29,12 @@ impl Callbacks for SpawnCallbacks {
 }
 
 impl SpawnCallbacks {
-    /// Runs each capability's hook on the unit of `entity`, which the mode's spawner spawned, in
-    /// the capabilities' order.
-    pub fn run(world: &mut World, entity: Entity) {
+    /// Runs each capability's hook once over the units of `entities`, a batch the mode's spawner
+    /// spawned, in the capabilities' order.
+    pub fn run(world: &mut World, entities: &[Entity]) {
         let hooks = world.resource::<Self>().0;
         for hook in hooks.iter() {
-            hook(world, entity);
+            hook(world, entities);
         }
     }
 }

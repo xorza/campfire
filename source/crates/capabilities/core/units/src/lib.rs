@@ -174,7 +174,7 @@ pub use crate::spawn_at::SpawnAt;
 pub use crate::spawn_callbacks::SpawnCallbacks;
 pub use crate::spawn_of::SpawnOf;
 pub use crate::spawn_point::SpawnPoint;
-pub use crate::spawner::Spawner;
+pub use crate::spawner::{SpawnBatch, Spawner};
 pub use crate::stat_id::StatId;
 pub use crate::status_tags::StatusTags;
 pub use crate::tag_book::TagBook;

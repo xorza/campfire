@@ -7110,30 +7110,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 91: One spawn batch, one static take
-
-Area: Navigation, vision, areas and airfields. Removes: R5.
-
-Files: `capabilities/core/units/src/{spawner.rs,spawn_callbacks.rs}`, `capabilities/mode/src/lib.rs`,
-`capabilities/navigation/src/{lib.rs,room_making.rs,bench.rs}`,
-`capabilities/{production,progression,stats,interaction,airfields}/src/` for each one's spawn callback,
-`capabilities/capabilities/tests/navigation/boxes.rs`, `docs/design/02-engine-core.md`
-Needs: nothing
-A map of thousands of placed bodies starts with one update of the static index, not one a body.
-- [ ] `capabilities/mode/src/lib.rs:472-491`, `capabilities/navigation/src/room_making.rs:39-98`,
-  `capabilities/navigation/src/static_tracking.rs:62-91`. Each placed body that stands runs the whole tracking
-  system: every static body copied, sorted and diffed, each walker kind's grid updated, every walker read.
-  Estimated for 3,000 placed bodies: 4.5 million body copies and 3,000 sorts. Target: `SpawnBatch`; `Mode::start`
-  wraps its loop in `Spawner::spawn_all` and takes each id through `batch.world()`; the six callbacks take
-  `&[Entity]`, five as a loop over today's body; `Navigation::make_room` runs `StaticTrackingRun` once when the
-  slice holds a body that stands, and `RoomMaking::make_room` moves, in stable-id order, each walker that
-  `BodyIndex::any_near` finds a body of the slice to overlap. Test: a batch of a walker at `(0, 0, 0)` and boxes of
-  half edge 1 at `(0.5, 0, 0)` and `(-0.5, 0, 0)` leaves the walker outside both with `BodyIndex::len() == 2`; a
-  unit a placed body's callback spawns stands clear of a body placed after it. A new bench case
-  `integration/pathing_grid/start`: 3,000 scattered boxes in one batch.
-- [ ] `docs/design/02-engine-core.md`. *Spawn reactions run on the spawner's path* gains: a batch's reactions run
-  after its last unit stands, each capability's once over the batch. No test.
-
 ## Batch 92: Static index on the body grid, line tests by row
 
 Area: Navigation, vision, areas and airfields. Removes: R4, R5, R6.
@@ -8818,6 +8794,9 @@ Moves and renames alone, last so no other batch edits a file that moves.
   `armor.rs`, and more armors than their ids count are refused with `NamesListError::TooMany`. Why: a row of a mode of
   no damage kind has no length to count the armors by, a test adds a row to a built book, the id in the book's file
   made a cycle with `type_armor.rs`, and the target named no answer for the 65,537th armor of an untrusted package.
+- **Batch 91, the batch of one** (`capabilities/core/units/src/spawner.rs`). Built: `Spawner::spawn` spawns its unit
+  and runs the callbacks over a slice of it, and does not call `spawn_all`. Why: `spawn_all` keeps its batch's
+  entities in a list, which every single spawn of a match would then allocate.
 
 ## Declined
 

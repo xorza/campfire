@@ -402,17 +402,18 @@ impl Navigation {
         world.resource_mut::<UnitTracker<StaticBodies>>().mark();
     }
 
-    /// The spawn callback that makes room for the body of `entity`, which the mode's spawner just
-    /// spawned, when it stands, a box or a circle: each walker of its layer whose body it overlaps
-    /// goes at once to the nearest cell its walker may stand in, by stable id, as a teleport
-    /// places a unit but with no disjoint. The static index and the pathing grid take the body
-    /// first, whether it overlaps a walker or not, so the cell is clear of every static body, no
-    /// push of collision can hold the walker between two, and a spawn its producer sends at once
-    /// stands clear of it. With no pathing grid, the body pushes it out as collision would.
-    fn make_room(world: &mut World, entity: Entity) {
+    /// The spawn callback that makes room for the bodies of `entities`, a batch the mode's
+    /// spawner just spawned, that stand, each a box or a circle: each walker whose body one of
+    /// its layer overlaps goes at once to the nearest cell its walker may stand in, by stable id,
+    /// as a teleport places a unit but with no disjoint. The static index and the pathing grid
+    /// take the batch's bodies first, in one update, whether one overlaps a walker or not, so the
+    /// cell is clear of every static body, no push of collision can hold the walker between two,
+    /// and a spawn its producer sends at once stands clear of them. With no pathing grid, a body
+    /// pushes it out as collision would.
+    fn make_room(world: &mut World, entities: &[Entity]) {
         let run = world.resource::<RoomMakingRun>().0;
         world
-            .run_system_with(run, entity)
+            .run_system_with(run, entities)
             .expect("a static body makes room on any world");
     }
 

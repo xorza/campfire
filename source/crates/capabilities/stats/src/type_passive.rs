@@ -49,32 +49,34 @@ impl TypePassive {
     /// from itself at the first rank under the type's hold, as `GrantPass` grants in its passes:
     /// the spawn callback of stats, so it holds it from its first tick. A unit that spawns holds
     /// nothing from itself yet.
-    pub(crate) fn grant(world: &mut World, entity: Entity) {
-        let unit = world.entity(entity);
-        let unit_type = *unit.get::<UnitType>().expect("a unit has a type");
-        let id = *unit.get::<StableId>().expect("a unit has a stable id");
-        let passive = world.resource::<ById<UnitType, Self>>().get(unit_type);
-        let Some(&Self(modifier)) = passive else {
-            return;
-        };
-        debug_assert!(
-            unit.get::<Modifiers>()
-                .is_some_and(|held| held.get(modifier, Some(id)).is_none()),
-            "a unit that spawns holds its passive from no grant yet"
-        );
-        let applier = Applier {
-            source: Some(id),
-            action: None,
-            rank: Rank::FIRST,
-            hold: Some(Hold::Type),
-        };
-        let add = ModifierAdd {
-            target: id,
-            id: modifier,
-            applier,
-            duration: None,
-        };
-        HeldModifierAdds::add(world, add);
+    pub(crate) fn grant(world: &mut World, entities: &[Entity]) {
+        for &entity in entities {
+            let unit = world.entity(entity);
+            let unit_type = *unit.get::<UnitType>().expect("a unit has a type");
+            let id = *unit.get::<StableId>().expect("a unit has a stable id");
+            let passive = world.resource::<ById<UnitType, Self>>().get(unit_type);
+            let Some(&Self(modifier)) = passive else {
+                continue;
+            };
+            debug_assert!(
+                unit.get::<Modifiers>()
+                    .is_some_and(|held| held.get(modifier, Some(id)).is_none()),
+                "a unit that spawns holds its passive from no grant yet"
+            );
+            let applier = Applier {
+                source: Some(id),
+                action: None,
+                rank: Rank::FIRST,
+                hold: Some(Hold::Type),
+            };
+            let add = ModifierAdd {
+                target: id,
+                id: modifier,
+                applier,
+                duration: None,
+            };
+            HeldModifierAdds::add(world, add);
+        }
     }
 
     /// Pushes the grants of each unit's type's passive, under the type's hold from the unit itself

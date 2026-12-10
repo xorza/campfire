@@ -469,29 +469,31 @@ impl Mode {
                 holder,
             }),
         );
-        for placed in &book.placed {
-            let at = SpawnAt {
-                id: world.resource_mut::<IdAllocator>().allocate(),
-                unit_type: placed.unit_type,
-                side: Allegiance {
-                    team: placed.team,
-                    owner: None,
-                },
-                position: placed.position,
-                angle: placed.angle,
-                variation: placed.variation,
-            };
-            match placed.path {
-                None => Spawner::spawn(world, at, ()),
-                Some(PlacedPath { path, from: None }) => {
-                    Spawner::spawn(world, at, OnPath::new(path))
-                }
-                Some(PlacedPath {
-                    path,
-                    from: Some(from),
-                }) => Spawner::spawn(world, at, WalkerOnPath::new(path, from, at.id)),
-            };
-        }
+        // The map's placed units are one batch: each stands before a capability reacts to any,
+        // so the bodies that stand cost one update of what tracks them.
+        Spawner::spawn_all(world, |batch| {
+            for placed in &book.placed {
+                let at = SpawnAt {
+                    id: batch.world().resource_mut::<IdAllocator>().allocate(),
+                    unit_type: placed.unit_type,
+                    side: Allegiance {
+                        team: placed.team,
+                        owner: None,
+                    },
+                    position: placed.position,
+                    angle: placed.angle,
+                    variation: placed.variation,
+                };
+                match placed.path {
+                    None => batch.unit(at, ()),
+                    Some(PlacedPath { path, from: None }) => batch.unit(at, OnPath::new(path)),
+                    Some(PlacedPath {
+                        path,
+                        from: Some(from),
+                    }) => batch.unit(at, WalkerOnPath::new(path, from, at.id)),
+                };
+            }
+        });
         if book.schema.hooks.contains(Hook::of::<OnMatchStart>()) {
             let now = world.resource::<SimTick>().start();
             Calls::scope(world, now, |call| {

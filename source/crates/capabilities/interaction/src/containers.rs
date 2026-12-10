@@ -496,50 +496,54 @@ impl Containers {
     /// Spawns the riders of the payload of the container of `entity`, which the spawner spawned,
     /// inside it, in their order, each of its team and its player, as it comes full
     /// (04-capabilities/interaction.md, A container may come full).
-    pub(crate) fn fill(world: &mut World, entity: Entity) {
-        let Some(spec) = Self::spec(world, entity).filter(|spec| !spec.payload.is_empty()) else {
-            return;
-        };
-        let spec = spec.clone();
-        let container = world.entity(entity);
-        let container_id = *container.get::<StableId>().expect("a container has an id");
-        let position = container
-            .get::<Position>()
-            .expect("a container stands")
-            .get();
-        let team = *container.get::<Team>().expect("a container has a team");
-        let owner: Option<PlayerSlot> = container.get::<Owner>().map(|owner| owner.player_slot());
-        let held = container
-            .get::<UnitTags>()
-            .map_or(TagSet::NONE, |held| held.tags);
-        let points = spec.fire.points().len();
-        for each in &spec.payload {
-            let size = world
-                .resource::<ById<UnitType, RiderSize>>()
-                .get(each.unit_type);
-            let room = spec.counts.room_of(size.map_or(1, |size| size.get()));
-            let tags = world.resource::<TagBook>().own(each.unit_type);
-            let parts = RiderParts {
-                riding: Riding::new(container_id),
-                team,
-                fires: spec.rider_fires(tags, held),
-                sees: spec.sight,
+    pub(crate) fn fill(world: &mut World, entities: &[Entity]) {
+        for &entity in entities {
+            let Some(spec) = Self::spec(world, entity).filter(|spec| !spec.payload.is_empty())
+            else {
+                continue;
             };
-            for _ in 0..each.count {
-                let at = SpawnAt {
-                    id: world.resource_mut::<IdAllocator>().allocate(),
-                    unit_type: each.unit_type,
-                    side: Allegiance { team, owner },
-                    position,
-                    angle: Num::ZERO,
-                    variation: None,
+            let spec = spec.clone();
+            let container = world.entity(entity);
+            let container_id = *container.get::<StableId>().expect("a container has an id");
+            let position = container
+                .get::<Position>()
+                .expect("a container stands")
+                .get();
+            let team = *container.get::<Team>().expect("a container has a team");
+            let owner: Option<PlayerSlot> =
+                container.get::<Owner>().map(|owner| owner.player_slot());
+            let held = container
+                .get::<UnitTags>()
+                .map_or(TagSet::NONE, |held| held.tags);
+            let points = spec.fire.points().len();
+            for each in &spec.payload {
+                let size = world
+                    .resource::<ById<UnitType, RiderSize>>()
+                    .get(each.unit_type);
+                let room = spec.counts.room_of(size.map_or(1, |size| size.get()));
+                let tags = world.resource::<TagBook>().own(each.unit_type);
+                let parts = RiderParts {
+                    riding: Riding::new(container_id),
+                    team,
+                    fires: spec.rider_fires(tags, held),
+                    sees: spec.sight,
                 };
-                parts.give(SpawnsInside(world, at));
-                let mut riders = world.get_mut::<Riders>(entity).expect("a container");
-                riders.take(at.id, room, points);
+                for _ in 0..each.count {
+                    let at = SpawnAt {
+                        id: world.resource_mut::<IdAllocator>().allocate(),
+                        unit_type: each.unit_type,
+                        side: Allegiance { team, owner },
+                        position,
+                        angle: Num::ZERO,
+                        variation: None,
+                    };
+                    parts.give(SpawnsInside(world, at));
+                    let mut riders = world.get_mut::<Riders>(entity).expect("a container");
+                    riders.take(at.id, room, points);
+                }
             }
+            Self::holding(world, entity, true);
         }
-        Self::holding(world, entity, true);
     }
 
     /// Puts `left`, a rider that left the container of `entity`, out at the center of the free

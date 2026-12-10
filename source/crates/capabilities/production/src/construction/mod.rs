@@ -71,9 +71,11 @@ impl Construction {
     /// sends its free units and its kept spawns at once, as a site does as it completes, and a
     /// restore, which spawns nothing through the spawner, sends none again
     /// (04-capabilities/production.md, A building that spawns whole frees its units).
-    pub(crate) fn spawned(world: &mut World, entity: Entity) {
-        if !world.entity(entity).contains::<Site>() {
-            Self::send(world, entity);
+    pub(crate) fn spawned(world: &mut World, entities: &[Entity]) {
+        for &entity in entities {
+            if !world.entity(entity).contains::<Site>() {
+                Self::send(world, entity);
+            }
         }
     }
 

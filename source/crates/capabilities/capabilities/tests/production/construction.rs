@@ -289,6 +289,12 @@ fn a_completed_site_frees_its_units_out_of_its_exit_in_their_order() {
             doors: None,
         };
         Shop::give(&mut game, shop.depot, spec);
+        // A grunt walks as the grid's walker of half a meter, so its spawn finds its cell.
+        let walker = Walker {
+            layer: Layer::FIRST,
+            radius: Num::HALF,
+        };
+        Shop::give(&mut game, shop.grunt, walker);
         let builder = yard.builder(&mut game, halves(-20, 0), Team::new(0), 0);
         Production::build_at(&mut game, builder, 0, 0);
         for _ in 1..10 {
@@ -330,6 +336,27 @@ fn a_completed_site_frees_its_units_out_of_its_exit_in_their_order() {
             assert_eq!(place(&grunts[1]), whole);
             assert_eq!((grunts.len(), builders.len()), (2, 3));
             assert_eq!(place(&builders[2]), whole);
+        } else {
+            assert_eq!((grunts.len(), builders.len()), (0, 1));
+        }
+        // Two depots a map places in one batch, the second, at (−6, −10), over the exit of the
+        // first, at (−10, −10), whose exit is at (−6.5, −9.5): each stands before either frees a
+        // unit, so the first's grunt, a walker of half a meter, comes out clear of both,
+        // in the open cell nearest its exit. The boxes cover z from −11 to −9, and a walker of
+        // half a meter stands no closer than z = −8.5, a meter from the exit; the second's comes
+        // out of its own exit, at (−2.5, −9.5), which is clear.
+        Spawner::spawn_all(&mut game, |batch| {
+            for at in [halves(-20, -20), halves(-12, -20)] {
+                shop.hall_spawn(at).place_in(batch);
+            }
+        });
+        let grunts = Shop::spawned(&mut game, shop.grunt);
+        let builders = Shop::spawned(&mut game, yard.builder);
+        if frees {
+            let [clear, out] =
+                [halves(-13, -17), halves(-5, -19)].map(|position| Spawned { position, ..freed });
+            assert_eq!([place(&grunts[2]), place(&grunts[3])], [clear, out]);
+            assert_eq!((grunts.len(), builders.len()), (4, 5));
         } else {
             assert_eq!((grunts.len(), builders.len()), (0, 1));
         }
