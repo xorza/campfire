@@ -220,9 +220,7 @@ impl Inventory {
         slot: u8,
     ) {
         let CarrierSlots {
-            mut unit,
-            mut dues,
-            group,
+            mut unit, group, ..
         } = carrier;
         let first = unit.slots().first_of(group.kind());
         let Some(at) = first
@@ -247,7 +245,7 @@ impl Inventory {
             carried.uses = book.get(carried.item).expect("an item of the book").uses;
         } else {
             *held = None;
-            unit.fill(slot, None, &mut dues);
+            unit.empty_spent(slot);
         }
     }
 

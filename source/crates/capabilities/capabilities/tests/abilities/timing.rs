@@ -469,7 +469,8 @@ fn a_channel_cut_by_an_order_and_the_one_it_ordered_cut_in_the_same_tick_both_in
     assert!(channeler < jabber);
     Abilities::cast(&mut game, channeler, ActionTarget::Unit(struck));
     game.step();
-    assert_eq!(game.part::<ActionProgress>(channeler).channeling(), Some(0));
+    let underway = game.part::<ActionProgress>(channeler).in_progress();
+    assert!(matches!(underway, Some(InProgress::Channel { aim, .. }) if aim.slot == 0));
 
     // In one tick the channeler is ordered Chant, which cuts Drain, and the jabber Jab at it.
     // Chant resolves at once and channels; Drain's `on_interrupt` runs in that tick's step of

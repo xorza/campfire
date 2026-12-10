@@ -8,8 +8,8 @@ use bevy_ecs::query::Has;
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{
-    ActionBook, ActionCall, ActionProgress, ActionSlots, Caster, ChannelCall, ChannelStep,
-    ProgressDues, ProgressIndexes, UseGroup,
+    ActionBook, ActionCall, ActionProgress, ActionSlot, ActionSlots, Caster, ChannelCall,
+    ChannelStep, InProgress, ProgressDues, ProgressIndexes, UseGroup,
 };
 use campfire_common::Tick;
 use campfire_players::PlayersWorld;
@@ -37,16 +37,26 @@ struct ChannelRead {
 }
 
 impl ChannelRead {
-    /// Of the channel `progress` runs, if one runs, in a slot of `slots`, by `caster`.
+    /// Of the channel `progress` runs, if one runs, in a slot of `slots`, by `caster`: the slot
+    /// as it stood when the channel began, of the channel's action, which the slot holds no more
+    /// once its cast spent the last use of what filled it (04-capabilities/actions.md, A last use
+    /// empties its slot under its channel).
     fn of(
         book: &ActionBook,
         slots: &ActionSlots,
         progress: &ActionProgress,
         caster: Caster<'_>,
     ) -> Self {
-        let channel = progress.channeling().and_then(|slot| slots.slot(slot));
+        let channel = progress.in_progress().and_then(InProgress::channel_call);
+        let began = channel.and_then(|channel| {
+            let slot = slots.slot(channel.call.aim.slot)?;
+            Some(ActionSlot {
+                action: Some(channel.action),
+                ..slot
+            })
+        });
         Self {
-            blocked: caster.blocked(channel, book),
+            blocked: caster.blocked(began, book),
         }
     }
 

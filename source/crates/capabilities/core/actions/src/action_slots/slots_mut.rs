@@ -47,6 +47,15 @@ impl SlotsMutItem<'_, '_> {
         self.times.reset(slot);
     }
 
+    /// Empties `slot` as the cast that just resolved from it spent the last use of what filled
+    /// it: ready at once, as `fill` leaves it, but with the channel that cast began running on
+    /// (04-capabilities/actions.md, A last use empties its slot under its channel).
+    pub fn empty_spent(&mut self, slot: u8) {
+        self.progress.slot_spent(slot);
+        self.slots.set_action(slot, None);
+        self.times.reset(slot);
+    }
+
     /// Swaps slots `a` and `b`, each keeping its times; what is under way or cut from either
     /// follows it.
     pub fn swap(&mut self, a: u8, b: u8) {

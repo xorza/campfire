@@ -371,14 +371,6 @@ impl ActionProgress {
         });
     }
 
-    /// The slot whose channel runs, if one does.
-    pub const fn channeling(&self) -> Option<u8> {
-        match self.underway {
-            Some(InProgress::Channel { aim, .. }) => Some(aim.slot),
-            _ => None,
-        }
-    }
-
     /// Runs the channel at `now`: one due ticks, and the next comes its rule's time between ticks
     /// later, as `book` gives it at the action and rank the channel began with, whatever its slot
     /// learned since; one at its end ends whole, and so does a wind-down at its own. What it
@@ -663,6 +655,28 @@ impl ActionProgress {
     /// interrupt sends it back to its order; a wind-down runs on, as it is of the slot, whatever
     /// the slot holds.
     pub(crate) fn slot_emptied(&mut self, slot: u8, dues: &mut ProgressDues<'_>) {
+        let underway = self.forget_slot(slot);
+        if underway.is_some_and(|underway| !matches!(underway, InProgress::WindDown { .. })) {
+            self.end(dues);
+        }
+    }
+
+    /// Drops the pre-attack and the choice of weapon of `slot`, as the cast that just resolved
+    /// from it spent the last use of what filled it, and leaves the channel that cast began
+    /// under way: the use is a cost of the cast, as its pools are, and its channel runs at the
+    /// action and the rank it began with, whatever its slot holds (04-capabilities/actions.md, A
+    /// last use empties its slot under its channel).
+    pub(crate) fn slot_spent(&mut self, slot: u8) {
+        let underway = self.forget_slot(slot);
+        debug_assert!(
+            underway.is_none_or(|underway| matches!(underway, InProgress::Channel { .. })),
+            "a cast that resolved left its channel under way from its slot, or nothing"
+        );
+    }
+
+    /// Drops the pre-attack and the choice of weapon of `slot`, which holds them no more; what is
+    /// under way from it, for its caller to end or leave.
+    fn forget_slot(&mut self, slot: u8) -> Option<InProgress> {
         if let Some(aim) = &mut self.aim {
             if aim.weapon == Some(slot) {
                 aim.weapon = None;
@@ -671,11 +685,7 @@ impl ActionProgress {
                 aim.pre_attack = None;
             }
         }
-        if self.underway.is_some_and(|underway| {
-            underway.slot() == slot && !matches!(underway, InProgress::WindDown { .. })
-        }) {
-            self.end(dues);
-        }
+        self.underway.filter(|underway| underway.slot() == slot)
     }
 }
 
@@ -685,9 +695,10 @@ impl SimComponent for ActionProgress {
 
     // What is under way of a slot its unit does not have, an attack of no weapon or an order of
     // one, has no rules for a cast to follow; a channel's action is its slot's, at a rank its slot
-    // holds or passed. A place past the world's bound would overflow the distance to another. A
-    // death ends what is under way, the attack target and its pre-attack, and no pass of a dead
-    // unit's would end them.
+    // holds or passed, or its slot is empty, as its cast spent the last use of what filled it. A
+    // place past the world's bound would overflow the distance to another. A death ends what is
+    // under way, the attack target and its pre-attack, and no pass of a dead unit's would end
+    // them.
     fn check(&self, world: &World, entity: Entity) -> bool {
         let book = world.resource::<ActionBook>();
         let dead = world.entity(entity).contains::<Dead>();
@@ -716,9 +727,11 @@ impl ActionProgress {
                     wind_down,
                     ..
                 } => {
-                    // A learn raises its slot's rank under it, and a rank never falls.
+                    // A learn raises its slot's rank under it, and a rank never falls; a last use
+                    // spent empties its slot under it.
                     let held = slot.is_some_and(|slot| {
-                        slot.action == Some(id) && slot.rank.is_some_and(|rank| rank >= at)
+                        slot.action.is_none()
+                            || (slot.action == Some(id) && slot.rank.is_some_and(|rank| rank >= at))
                     });
                     let rule = book
                         .get(id)

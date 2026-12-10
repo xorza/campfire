@@ -7,8 +7,8 @@ use bevy_ecs::system::{Query, RunSystemOnce};
 use bevy_ecs::world::World;
 use campfire_abilities::CastData;
 use campfire_actions::{
-    ActionData, ActionKeys, ActionPassiveData, ActionSlots, ActionTarget, Actions, EffectData,
-    EffectTo, SlotKind, SlotTimes, Targeting, UseGroup,
+    ActionData, ActionKeys, ActionPassiveData, ActionProgress, ActionSlots, ActionTarget, Actions,
+    ChannelData, EffectData, EffectTo, InProgress, SlotKind, SlotTimes, Targeting, UseGroup,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Directive, Match, Order};
@@ -30,8 +30,8 @@ use campfire_units::internals::Spawn;
 use campfire_units::{Dead, Life, Owner, SeenBy, UnitTypeCore, Units};
 use campfire_values::Names;
 use campfire_values::{
-    ActionId, Block, ItemId, ModifierId, NameId, Number, PackageIndex, Ranked, ResourceId, Scalar,
-    Share, Stat, Team, TeamSet, UnitType,
+    ActionId, Block, FilterTag, ItemId, ModifierId, NameId, Number, PackageIndex, Ranked,
+    ResourceId, Scalar, Share, Stat, TagFilterData, Team, TeamSet, UnitType,
 };
 use campfire_visibility::{OutView, SettingValue};
 use campfire_vision::Vision;
@@ -338,6 +338,109 @@ fn an_items_action_sits_in_its_slot_and_spends_its_uses_in_the_use_group() {
         (carrier.life(&game), carrier.items(&game)),
         (Num::int(450), vec![None, None, None])
     );
+}
+
+#[test]
+fn an_items_last_use_channels_whole_as_its_first_does() {
+    // A scroll of one use, two to a slot, in the potion's place: its action, which a unit of the
+    // engine's tag `avatar` may not start, channels 300 ms, 9 ticks at 30 a second. Each read
+    // resolves as its order comes and spends its scroll, the second the last of its slot, which
+    // empties; each channel runs its 9 ticks whole.
+    let mut game = carrier_match();
+    let carrier = Carrier::place(&mut game);
+    let int = |value| Number::Value(Scalar::Int(value));
+    let avatar = DeclaredName::new("avatar").unwrap();
+    // The modifiers load by name, so after the carrier's Focus and Might.
+    let sealed = ModifierData {
+        tags: vec![avatar.clone()],
+        ..ModifierData::default()
+    };
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "sealed", &sealed, None);
+    let sealed = Stats::modifier(&game, PackageIndex::MODE, "sealed").unwrap();
+    let data = ActionData {
+        keys: ActionKeys {
+            when: Some(TagFilterData::new([FilterTag {
+                name: avatar,
+                negated: true,
+            }])),
+            channel: Some(ChannelData {
+                duration_ms: Some(Ranked::One(int(300))),
+                tick_ms: Ranked::One(int(100)),
+                damage_interrupts: false,
+                windup_spread: None,
+                wind_down_ms: None,
+                pays: None,
+            }),
+            ..ActionData::of(Targeting::None, CastData::default()).keys
+        },
+        ..ActionData::of(Targeting::None, CastData::default())
+    };
+    let read = Actions::load(&mut game, PackageIndex::MODE, "read", &data, None, 1).unwrap();
+    Actions::load_effect_lists(&mut game, read, PackageIndex::MODE, &data);
+    let scroll = ItemSpec {
+        cost: vec![ResourceAmount {
+            resource: ResourceId::new(0),
+            amount: 50,
+        }],
+        components: Vec::new(),
+        stack: NonZeroU32::new(2).unwrap(),
+        uses: NonZeroU32::new(1),
+        modifiers: Vec::new(),
+        action: Some(read),
+    };
+    game.insert_resource(ItemBook::new(Names::unique(["scroll"]), [scroll]).unwrap());
+    let shop = carrier.shop;
+    carrier.order(&mut game, &[buy(POTION, shop), buy(POTION, shop)]);
+    assert_eq!(carrier.items(&game), [Some((0, 2)), None, None]);
+    // What is under way from the cast's tick's end, through 12 ticks; `then` runs after the
+    // third.
+    let channels = |game: &mut Match, left, then: &dyn Fn(&mut Match)| {
+        carrier.order(game, &[cast(0)]);
+        assert_eq!(carrier.items(game), [left, None, None]);
+        let mut seen = Vec::new();
+        for tick in 0..12 {
+            let underway = game.part::<ActionProgress>(carrier.id).in_progress();
+            seen.push(matches!(underway, Some(InProgress::Channel { .. })));
+            if tick == 3 {
+                then(game);
+            }
+            game.step();
+        }
+        seen
+    };
+    // Under way as its cast's tick ends, and through the 9 ticks after it.
+    let whole = [
+        true, true, true, true, true, true, true, true, true, true, false, false,
+    ];
+    assert_eq!(channels(&mut game, Some((0, 1)), &|_| {}), whole);
+    assert_eq!(carrier.actions(&game), [Some(read), None, None]);
+    // The last use empties the slot at once, and its channel runs on from it; the match as it
+    // stands in the channel, its slot empty, restores.
+    let restored = channels(&mut game, None, &|game| {
+        assert_eq!(carrier.actions(game), [None, None, None]);
+        let mut snapshot = Vec::new();
+        game.snapshot(&mut snapshot);
+        game.restore_in_place(&snapshot).unwrap();
+    });
+    assert_eq!(restored, whole);
+    // A scroll bought into the slot the last use emptied fills it afresh, which cuts the channel
+    // under way from it, as a sale of an item cuts its own.
+    carrier.order(&mut game, &[buy(POTION, shop)]);
+    let bought = channels(&mut game, None, &|game| {
+        carrier.order(game, &[buy(POTION, shop)]);
+        assert_eq!(carrier.items(game), [Some((0, 1)), None, None]);
+    });
+    let cut = [
+        true, true, true, true, false, false, false, false, false, false, false, false,
+    ];
+    assert_eq!(bought, cut);
+    // The channel is of the action it began with, though its slot holds none: tags its action's
+    // `when` refuses, taken as it runs, cut it at its next step as they would with the slot full.
+    assert_eq!(carrier.items(&game), [Some((0, 1)), None, None]);
+    let refused = channels(&mut game, None, &|game| {
+        Stats::apply_unending(game, carrier.id, sealed, carrier.id);
+    });
+    assert_eq!(refused, cut);
 }
 
 #[test]
