@@ -198,7 +198,7 @@ impl Striking {
                 now,
                 ready_at,
                 charges: values.charges,
-                toggle: None,
+                toggle: false,
                 player: None,
             });
             progress.end(dues);

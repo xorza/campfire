@@ -23,9 +23,7 @@ use campfire_script::{
     ActionCast, Answered, CallError, CallStart, Ctx, ScriptBatch, ScriptId, ScriptValue,
     ScriptsWorld, Unit,
 };
-use campfire_sim::{
-    DueUnit, Keyed, MatchRate, Ordered, Position, SimRng, SimTick, StableId, TickClock,
-};
+use campfire_sim::{DueUnit, Keyed, Ordered, Position, SimRng, SimTick, StableId, TickClock};
 use campfire_stats::{PoolBook, StatsWorld, UnitPools, UnitPoolsReadOnly};
 use campfire_units::{Body, Dead, Due, ForcedMove, Life, Owner, PoolPayer, Walk, WalkItem};
 use campfire_values::{ActionId, Allegiance, DashDelivery, Motion, Rank, Team, UnitTags};
@@ -186,7 +184,7 @@ impl Casts {
                 continue;
             }
             let time = times.slot(aim.slot).expect("a slot the unit has");
-            if time.toggle.is_some() {
+            if time.toggle {
                 if now >= time.ready_at {
                     times.toggle_off(aim.slot);
                     let rank = slot.rank.expect("a slot whose toggle is on is learned");
@@ -367,7 +365,6 @@ impl Casts {
     ) {
         let now = clock.start();
         let life = life.life();
-        let second = Abilities::second(clock.rate());
         taken.clear();
         let progress = |entity| {
             casters
@@ -422,7 +419,7 @@ impl Casts {
             progress.complete_cast(now, resolved.as_ref(), dues);
             if let Some(resolved) = &resolved {
                 let player = cooldowns.of_mut(owner).map(Mut::into_inner);
-                Cooldowns::of(&mut times, player).commit(SlotCommit::cast(resolved, now, second));
+                Cooldowns::of(&mut times, player).commit(SlotCommit::cast(resolved, now));
             }
         }
     }
@@ -451,7 +448,6 @@ impl Casts {
             }
         });
         let world = batch.world();
-        let second = Abilities::second(*world.resource::<MatchRate>());
         ProgressDues::with(world, caster, entity, |world, dues| {
             let [mut unit] = world.entity_mut([entity]);
             let mut progress = unit
@@ -460,7 +456,7 @@ impl Casts {
             progress.complete_cast(now, resolved.as_ref(), dues);
         });
         if let Some(resolved) = &resolved {
-            let commit = SlotCommit::cast(resolved, now, second);
+            let commit = SlotCommit::cast(resolved, now);
             Cooldowns::with(world, entity, |_, mut cooldowns| cooldowns.commit(commit))
                 .expect("a caster has slot times");
             CastSpends::spend(world, entity, resolved.call.aim.slot);

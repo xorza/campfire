@@ -830,12 +830,12 @@ fn a_toggle_an_attack_cannot_pay_with_its_own_cost_turns_off_and_the_attack_stri
     let dummy = Spawn::of(dummy, (1, 0, 0))
         .team(Team::new(1))
         .place(&mut game);
-    game.part_mut::<SlotTimes>(id).toggle_on(1, Tick::ZERO);
+    game.part_mut::<SlotTimes>(id).toggle_on(1);
     Combat::attack(&mut game, id, dummy);
     let state = |game: &Match| {
         let pools = game.try_part::<Pools>(id).copied().unwrap();
         let mana = pools.current(mana).unwrap().to_int().unwrap();
-        let on = game.part::<SlotTimes>(id).slot(1).unwrap().toggle.is_some();
+        let on = game.part::<SlotTimes>(id).slot(1).unwrap().toggle;
         (mana, on, Stats::health(game, dummy))
     };
     game.run_until(3);

@@ -160,6 +160,7 @@ impl PanelButtons {
             | ButtonCommand::ObjectUpgrade
             | ButtonCommand::PurchaseScience
             | ButtonCommand::SpecialPower
+            | ButtonCommand::ToggleOvercharge
             | ButtonCommand::Other => None,
         };
         let placed = match (action, command) {

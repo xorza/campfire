@@ -6,7 +6,7 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use campfire_actions::{ActionData, ActionSlot, ActionSlots, SlotTime, SlotTimes, Toggle};
+use campfire_actions::{ActionData, ActionSlot, ActionSlots, SlotTime, SlotTimes};
 use campfire_common::{DeclaredName, Tick};
 use campfire_harness::{MatchUnits, Moba3v3, ScriptedMode};
 use campfire_items::{Inventory, ItemStack};
@@ -237,28 +237,6 @@ fn int(ranked: &Ranked<Number>, rank: Option<Rank>) -> i64 {
     value
 }
 
-/// What player `player`'s toggles that pay each second paid of the pool `name` in tick `at`:
-/// each one's cost at its rank, when it was due in that tick.
-fn toggles_paid(
-    moba: &ScriptedMode<Moba3v3>,
-    showcase: &Showcase,
-    player: u32,
-    at: u64,
-    name: &DeclaredName,
-) -> Num {
-    let hero = showcase.at(at - 1, player);
-    let due = (0..)
-        .zip(hero.slots[..4].iter().zip(&hero.times))
-        .filter(|(_, (_, time))| time.toggle == Some(Tick::new(at)));
-    due.filter_map(|(index, (slot, _))| {
-        let Some(Toggle::CostPerSecond(costs)) = &action(moba, player, index).keys.toggle else {
-            return None;
-        };
-        Some(Num::int(int(costs.get(name)?, slot.rank)))
-    })
-    .fold(Num::ZERO, |sum, cost| sum + cost)
-}
-
 /// A start the showcase saw: player `player`'s action in slot `slot` began its cooldown, spent a
 /// charge or turned its toggle on, in tick `tick`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -286,7 +264,7 @@ impl Showcase {
                         (was.charges, is.charges),
                         (Some(was), Some(is)) if is.count < was.count
                     ) || (was.charges.is_none() && is.charges.is_some());
-                    let toggled = was.toggle.is_none() && is.toggle.is_some();
+                    let toggled = !was.toggle && is.toggle;
                     if cooled || charged || toggled {
                         starts.push(Start { tick, player, slot });
                     }
@@ -391,10 +369,10 @@ pub(crate) fn assert_casts(
             assert_eq!(charges_now.next, Tick::new(tick + recharge), "{start:?}");
         }
         if data.keys.toggle.is_some() {
-            assert!(is.toggle.is_some(), "{start:?}");
+            assert!(is.toggle, "{start:?}");
         }
-        // The cost, beside the pool's regeneration, taken as the tick before's, and the toggles'
-        // payments of each second: a tick adds the bits of its second's regeneration divided by
+        // The cost, beside the pool's regeneration and its toggles' drains, taken as the tick
+        // before's: a tick adds the bits of its second's regeneration less its drains divided by
         // the ticks a second, and carries the remainder to the next, so it adds as much as the
         // tick before, or a bit more or less.
         let pools = moba.packages().data().section_or_default::<ModePoolsData>();
@@ -402,9 +380,8 @@ pub(crate) fn assert_casts(
         for (name, cost) in &data.keys.cost {
             let pool = pools.named(name.as_str()).unwrap();
             let left = |at| showcase.at(at, player).pools[pool.index()].unwrap();
-            let paid = |at| toggles_paid(moba, showcase, player, at, name);
-            let regen = left(tick - 1) - left(tick - 2) + paid(tick - 1);
-            let spent = left(tick - 1) + regen - left(tick) - paid(tick);
+            let regen = left(tick - 1) - left(tick - 2);
+            let spent = left(tick - 1) + regen - left(tick);
             let off = spent - Num::int(int(cost, rank));
             assert!(off.to_bits().abs() <= 1, "{start:?}: spent {spent}");
         }
@@ -412,8 +389,8 @@ pub(crate) fn assert_casts(
 
     // The toggles turn off as Husk and Rime cast them again, in casts 28 and 29.
     let toggle = |tick, player, slot: usize| showcase.at(tick, player).times[slot].toggle;
-    assert!(toggle(stamp(28) - 1, 2, 1).is_some() && toggle(stamp(28), 2, 1).is_none());
-    assert!(toggle(stamp(29) - 1, 4, 0).is_some() && toggle(stamp(29), 4, 0).is_none());
+    assert!(toggle(stamp(28) - 1, 2, 1) && !toggle(stamp(28), 2, 1));
+    assert!(toggle(stamp(29) - 1, 4, 0) && !toggle(stamp(29), 4, 0));
 
     assert_consumables(moba, showcase, world);
 }

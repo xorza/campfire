@@ -151,12 +151,46 @@ impl ActionKeys {
     }
 }
 
-/// A toggle's cost, in each pool of the caster it names.
+/// A toggle's cost, in each pool of the caster it names: paid as each attack goes off, or taken
+/// a tick's share at a time of what each second costs (04-capabilities/actions.md, A toggle
+/// drains each tick).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Toggle {
     CostPerAttack(BTreeMap<DeclaredName, Ranked<Number>>),
-    CostPerSecond(BTreeMap<DeclaredName, Ranked<Number>>),
+    CostPerSecond(BTreeMap<DeclaredName, SecondCost>),
+}
+
+/// What a second of a toggle costs in one pool: an amount, or a share of the pool's maximum,
+/// with the share of its maximum below which the pool turns the toggle off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SecondCost {
+    Amount(Ranked<Number>),
+    Share(ShareCost),
+}
+
+impl SecondCost {
+    /// Each of its numbers: its amount, or its share and the share below which its pool turns
+    /// its toggle off.
+    pub fn numbers(&self) -> impl Iterator<Item = &Ranked<Number>> {
+        let (first, second) = match self {
+            Self::Amount(amount) => (amount, None),
+            Self::Share(cost) => (&cost.share, cost.off_below.as_ref()),
+        };
+        [Some(first), second].into_iter().flatten()
+    }
+}
+
+/// A second's cost of a share of a pool's maximum, `share`, and the share of the maximum below
+/// which the pool turns the toggle off, `off_below`, none for a pool that turns it off only as
+/// it empties.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShareCost {
+    pub share: Ranked<Number>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub off_below: Option<Ranked<Number>>,
 }
 
 /// A channel, which starts after `on_resolve` and calls `on_channel_tick` every `tick_ms`, for

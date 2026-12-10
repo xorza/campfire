@@ -199,7 +199,7 @@ impl Trains {
                 now,
                 ready_at: now.after(values.cooldown),
                 charges: values.charges,
-                toggle: None,
+                toggle: false,
                 player: None,
             });
             let pace = paces.of(owner);

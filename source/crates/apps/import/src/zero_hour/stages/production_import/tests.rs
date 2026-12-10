@@ -879,6 +879,88 @@ fn an_airfield_of_no_exit_module_makes_its_trains_at_its_helipad_and_its_jets_at
 }
 
 #[test]
+fn an_overcharge_is_a_toggle_of_its_plant_that_drains_its_life_and_holds_its_bonus() {
+    // A plant of an `EnergyBonus` of 5 that drains 3 % of its most life a second with no floor,
+    // and a reactor of 9 that drains 6 % and turns off below 50 %; a shed of no module, and a
+    // leak that drains -3 %, drop the button.
+    const OBJECTS: &str = "\
+        Object Plant\n CommandSet = PlantSet\n EnergyProduction = 10\n EnergyBonus = 5\n\
+         Behavior = OverchargeBehavior M1\n  HealthPercentToDrainPerSecond = 3%\n\
+          NotAllowedWhenHealthBelowPercent = 0%\n End\nEnd\n\
+        Object Reactor\n CommandSet = PlantSet\n EnergyProduction = 18\n EnergyBonus = 9\n\
+         Behavior = OverchargeBehavior M1\n  HealthPercentToDrainPerSecond = 6%\n\
+          NotAllowedWhenHealthBelowPercent = 50%\n End\nEnd\n\
+        Object Shed\n CommandSet = PlantSet\n EnergyProduction = 1\nEnd\n\
+        Object Leak\n CommandSet = PlantSet\n EnergyBonus = 5\n\
+         Behavior = OverchargeBehavior M1\n  HealthPercentToDrainPerSecond = -3%\n End\nEnd\n";
+    const SETS: &str = "CommandSet PlantSet\n 1 = Command_Overcharge\nEnd\n";
+    const BUTTONS: &str = "CommandButton Command_Overcharge\n Command = TOGGLE_OVERCHARGE\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Plant", "Reactor", "Shed", "Leak"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    let import = &produced.import;
+    // The game's shares as `INI::parsePercentToReal` reads them, 3 / 100 and 6 / 100 in
+    // single precision, each to its nearest step of 2⁻²⁴.
+    let share = |percent: f32| game_float::to_num(percent / 100.0).unwrap();
+    let toggle = |drain: f32, floor: Option<f32>, bonus: &str| OverchargeToggle {
+        drain: share(drain),
+        floor: floor.map(share),
+        bonus: declared(bonus),
+    };
+    let names = &rules.names;
+    for (plant, made) in [
+        ("plant", toggle(3.0, None, "overcharge_5")),
+        ("reactor", toggle(6.0, Some(50.0), "overcharge_9")),
+    ] {
+        let id = declared(&format!("overcharge_{plant}"));
+        let commands = produced.stores.additions.commands(&TypeName::named(plant));
+        assert_eq!(commands, std::slice::from_ref(&id), "{plant}");
+        let message = format!("action-overcharge-{plant}");
+        let expected = ImportedAction {
+            keys: made.keys(&names.life, &message),
+            made: MadeSection::Toggle,
+        };
+        assert_eq!(import.actions[&id], expected, "{plant}");
+    }
+    // Its table: no target, a share of the life pool each second, the floor where it has one,
+    // and the bonus it holds while on.
+    let table = |plant: &str| Toml::write(&import.actions[&declared(plant)].table());
+    let plant = table("overcharge_plant");
+    for line in [
+        "targeting = \"none\"",
+        "hold = \"overcharge_5\"",
+        &format!("[toggle.cost_per_second.life]\nshare = \"{}\"", share(3.0)),
+    ] {
+        assert!(plant.contains(line), "{line} of {plant}");
+    }
+    assert!(!plant.contains("off_below"), "{plant}");
+    let reactor = table("overcharge_reactor");
+    assert!(reactor.contains("off_below = \"0.5\""), "{reactor}");
+    // A modifier for each bonus, which adds it to power.
+    let bonus =
+        |amount: i64| ImportedModifier::adding([(names.power.clone(), Number::from(amount))]);
+    assert_eq!(produced.stores.modifiers.of("overcharge_5"), &bonus(5));
+    assert_eq!(produced.stores.modifiers.of("overcharge_9"), &bonus(9));
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Button(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Command_Overcharge", ButtonDropCause::BadNumber),
+            ("Command_Overcharge", ButtonDropCause::NoObject),
+        ]
+    );
+}
+
+#[test]
 fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_its_heal() {
     // Emergency Repair: the center's power of `SCIENCE_Repair1`, ready again 240 s after a use,
     // makes a marker that heals vehicles by 100 within 100 m, 200 by `SCIENCE_Repair2`'s list and

@@ -52,6 +52,8 @@ pub(crate) enum ButtonCommand {
     PurchaseScience,
     /// `SPECIAL_POWER`: its building fires its power.
     SpecialPower,
+    /// `TOGGLE_OVERCHARGE`: its plant turns its overcharge on or off.
+    ToggleOvercharge,
     /// Any other, which the import leaves.
     #[default]
     Other,
@@ -59,7 +61,7 @@ pub(crate) enum ButtonCommand {
 
 impl ButtonCommand {
     /// Each command the import converts by its name, of `TheCommandNames`.
-    const NAMED: [(&'static str, Self); 12] = [
+    const NAMED: [(&'static str, Self); 13] = [
         ("UNIT_BUILD", Self::UnitBuild),
         ("DOZER_CONSTRUCT", Self::DozerConstruct),
         ("PLAYER_UPGRADE", Self::PlayerUpgrade),
@@ -72,10 +74,11 @@ impl ButtonCommand {
         ("EVACUATE", Self::Evacuate),
         ("PURCHASE_SCIENCE", Self::PurchaseScience),
         ("SPECIAL_POWER", Self::SpecialPower),
+        ("TOGGLE_OVERCHARGE", Self::ToggleOvercharge),
     ];
 
-    /// Whether its button makes an action of its producer: a train, a build, an upgrade or a
-    /// power.
+    /// Whether its button makes an action of its producer: a train, a build, an upgrade, a power
+    /// or an overcharge.
     pub(crate) const fn makes_action(self) -> bool {
         matches!(
             self,
@@ -84,6 +87,7 @@ impl ButtonCommand {
                 | Self::PlayerUpgrade
                 | Self::ObjectUpgrade
                 | Self::SpecialPower
+                | Self::ToggleOvercharge
         )
     }
 }

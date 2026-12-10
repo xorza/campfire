@@ -28,6 +28,7 @@ pub(crate) mod ini_death;
 pub(crate) mod ini_experience;
 pub(crate) mod ini_fall;
 pub(crate) mod ini_object;
+pub(crate) mod ini_overcharge;
 pub(crate) mod ini_power;
 pub(crate) mod ini_propaganda;
 pub(crate) mod ini_recoil;
@@ -152,6 +153,7 @@ impl ObjectFiles {
                 lateral_friction: None,
                 lifetime_ms: None,
                 propaganda: None,
+                overcharge: None,
                 voices: IniVoices::default(),
                 vision_range: 0.0,
                 shroud_clearing_range: -1.0,

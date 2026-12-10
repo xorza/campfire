@@ -117,7 +117,7 @@ impl ActionPassives {
                         from: GrantFrom::Itself,
                         hold: Hold::Running,
                         action: Some(action_id),
-                        rank: slot.rank.filter(|_| time.toggle.is_some()),
+                        rank: slot.rank.filter(|_| time.toggle),
                     });
                 }
             }

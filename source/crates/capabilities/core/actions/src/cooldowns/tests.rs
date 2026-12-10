@@ -1,5 +1,6 @@
 use std::num::NonZeroU8;
 
+use campfire_common::Ticks;
 use campfire_math::Num;
 use campfire_values::Rank;
 
@@ -152,18 +153,18 @@ fn a_commit_spends_its_cooldown_a_charge_and_turns_its_toggle_on() {
         max: NonZeroU8::new(3).unwrap(),
         recharge: Ticks::new(10),
     };
-    let commit = |now: u64, toggle: Option<u64>, player| SlotCommit {
+    let commit = |now: u64, toggle: bool, player| SlotCommit {
         slot: 0,
         now: Tick::new(now),
         ready_at: Tick::new(now + 4),
         charges: Some(rule),
-        toggle: toggle.map(Tick::new),
+        toggle,
         player,
     };
     let kept = ActionId::new(0);
     // At its most, the first charge spent starts the timer: the next comes 10 ticks from 5. Its
     // player keeps the cooldown, to the same tick.
-    Cooldowns::of(&mut times, Some(&mut player)).commit(commit(5, Some(35), Some(kept)));
+    Cooldowns::of(&mut times, Some(&mut player)).commit(commit(5, true, Some(kept)));
     let time = times.slot(0).unwrap();
     assert_eq!(time.ready_at, Tick::new(9));
     assert_eq!(
@@ -173,11 +174,11 @@ fn a_commit_spends_its_cooldown_a_charge_and_turns_its_toggle_on() {
             next: Tick::new(15),
         })
     );
-    assert_eq!(time.toggle, Some(Tick::new(35)));
+    assert!(time.toggle);
     assert_eq!(player.ready_at(kept), Tick::new(9));
     // Below its most, a second keeps the timer, and a commit with no toggle leaves it on; one
     // of an action the unit keeps leaves the player's time.
-    Cooldowns::of(&mut times, Some(&mut player)).commit(commit(7, None, None));
+    Cooldowns::of(&mut times, Some(&mut player)).commit(commit(7, false, None));
     let time = times.slot(0).unwrap();
     assert_eq!(time.ready_at, Tick::new(11));
     assert_eq!(
@@ -187,6 +188,6 @@ fn a_commit_spends_its_cooldown_a_charge_and_turns_its_toggle_on() {
             next: Tick::new(15),
         })
     );
-    assert_eq!(time.toggle, Some(Tick::new(35)));
+    assert!(time.toggle);
     assert_eq!(player.ready_at(kept), Tick::new(9));
 }

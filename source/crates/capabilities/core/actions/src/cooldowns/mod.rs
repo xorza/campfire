@@ -1,6 +1,6 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{EntityMut, World};
-use campfire_common::{Tick, Ticks};
+use campfire_common::Tick;
 use campfire_players::PlayersWorld;
 use campfire_units::Owner;
 use campfire_values::ActionId;
@@ -34,7 +34,7 @@ pub struct SlotCommit {
     pub now: Tick,
     pub ready_at: Tick,
     pub charges: Option<ChargeRule>,
-    pub toggle: Option<Tick>,
+    pub toggle: bool,
     pub player: Option<ActionId>,
 }
 
@@ -47,14 +47,14 @@ pub enum SlotSelect {
 
 impl SlotCommit {
     /// What the cast `resolved` commits of its slot as it resolves at `now`: its cooldown and
-    /// charge, and its toggle turned on to pay a `second` from now.
-    pub fn cast(resolved: &ResolvedCast, now: Tick, second: Ticks) -> Self {
+    /// charge, and its toggle turned on.
+    pub const fn cast(resolved: &ResolvedCast, now: Tick) -> Self {
         Self {
             slot: resolved.call.aim.slot,
             now,
             ready_at: now.after(resolved.values.cooldown),
             charges: resolved.values.charges,
-            toggle: resolved.values.toggle.map(|_| now.after(second)),
+            toggle: resolved.values.toggle.is_some(),
             player: resolved.holder.kept(resolved.action),
         }
     }
@@ -131,8 +131,8 @@ impl<'a> Cooldowns<'a> {
                 .checked_sub(1)
                 .expect("an action starts only with a charge");
         }
-        if let Some(next) = toggle {
-            held.toggle = Some(next);
+        if toggle {
+            held.toggle = true;
         }
     }
 

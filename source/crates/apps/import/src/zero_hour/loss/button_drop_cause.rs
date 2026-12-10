@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum ButtonDropCause {
     /// No file defines the button, or its object or its upgrade, or an object its prerequisites
-    /// name.
+    /// name, or its object holds no module of the overcharge it toggles.
     NoObject,
     /// It trains an object that does not walk, or variations one of which does not.
     NoWalker,
@@ -19,6 +19,8 @@ pub enum ButtonDropCause {
     NoType,
     /// Its object's or its upgrade's build time is below 0, or not finite.
     BadTime,
+    /// A share its object's overcharge drains or turns off below is below 0, or not finite.
+    BadNumber,
     /// Its action's name, of its kind and its type's or its upgrade's, or its upgrade's own,
     /// passes the bytes a declared name holds.
     LongName,

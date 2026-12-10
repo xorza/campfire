@@ -294,6 +294,26 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
         "hero-husk",
         |problem| rule(problem, &ActionProblem::Field(ActionField::Cost)),
     ),
+    // A toggle's share of its pool, and the share below which its pool turns it off, are none
+    // below 0.
+    Flaw::of(
+        HUSK,
+        Edit::Set(
+            "actions.dread.toggle.cost_per_second.mana",
+            r#"{ share = "-0.1" }"#,
+        ),
+        "hero-husk",
+        |problem| rule(problem, &ActionProblem::Field(ActionField::Toggle)),
+    ),
+    Flaw::of(
+        HUSK,
+        Edit::Set(
+            "actions.dread.toggle.cost_per_second.mana",
+            r#"{ share = "0.1", off_below = "-1" }"#,
+        ),
+        "hero-husk",
+        |problem| rule(problem, &ActionProblem::Field(ActionField::Toggle)),
+    ),
     Flaw {
         file: UNITS,
         edit: Edit::Replace("[units.melee_creep]", "[units.husk]\n\n[units.melee_creep]"),

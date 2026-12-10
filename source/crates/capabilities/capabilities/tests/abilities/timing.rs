@@ -7,8 +7,8 @@ use campfire_actions::internals::LooseDues;
 use campfire_actions::{
     ActionBook, ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, ActionTarget,
     Actions, ChannelData, ChannelPaysData, ChargeRule, ChargeUpData, ChargesData, CooldownHolder,
-    InProgress, OrderPhase, PlayerCooldowns, ProgressDues, RangeField, SlotKind, SlotTimes,
-    SlotsMut, StartedOrder, Targeting, TimedSlots, Toggle,
+    InProgress, OrderPhase, PlayerCooldowns, ProgressDues, RangeField, SecondCost, ShareCost,
+    SlotKind, SlotTimes, SlotsMut, StartedOrder, Targeting, TimedSlots, Toggle,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Order, Release};
@@ -28,7 +28,7 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, DueIndex, Position, SimComponent, SimRng, SimWorld, StableId};
 use campfire_stats::{ModifierData, Modifiers, Pools, Stats};
 use campfire_units::internals::Spawn;
-use campfire_units::{GroundPoint, Life, MoveStep, Owner, UnitTypeCore, Units};
+use campfire_units::{Dead, GroundPoint, Life, MoveStep, Owner, UnitTypeCore, Units};
 use campfire_values::{
     ActionStart, Block, FilterData, Number, PackageIndex, PackagePath, Param, Rank, Ranked,
     ResourceId, Scalar, Team, TrackId,
@@ -234,8 +234,8 @@ fn a_client_predicts_a_resolved_casts_slot_as_the_server_resolves_it() {
         assert_eq!(times, client.part::<SlotTimes>(on_client), "slot {slot}");
     }
     // Step spent a charge in tick 0, its next back in tick 30, and is ready from tick 3; Aura,
-    // cast in tick 1, pays from tick 31; Drain, cast in tick 2, channels from tick 3, ticking in
-    // tick 6, to tick 12.
+    // cast in tick 1, is on; Drain, cast in tick 2, channels from tick 3, ticking in tick 6, to
+    // tick 12.
     let times = server.part::<SlotTimes>(on_server);
     let step = times.slot(0).unwrap();
     let charges = step.charges.unwrap();
@@ -243,7 +243,7 @@ fn a_client_predicts_a_resolved_casts_slot_as_the_server_resolves_it() {
         (charges.count, charges.next, step.ready_at),
         (2, Tick::new(30), Tick::new(3))
     );
-    assert_eq!(times.slot(1).unwrap().toggle, Some(Tick::new(31)));
+    assert!(times.slot(1).unwrap().toggle);
     let progress = server.part::<ActionProgress>(on_server);
     let Some(InProgress::Channel { next, ends, .. }) = progress.in_progress() else {
         panic!("Drain channels");
@@ -1214,20 +1214,99 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_an
     assert_eq!(held(&game).ready_at(power), Tick::new(75));
     // Tick 46: the first turns Aura on, which cools down to tick 76 for its player. Turned off
     // in tick 76, it cools down again, to tick 106, for the player too: the second may not turn
-    // it on in tick 77, and does in tick 106, to pay from a second on.
+    // it on in tick 77, and does in tick 106.
     let aura_on = |game: &Match, unit| game.part::<SlotTimes>(unit).slot(2).unwrap().toggle;
     order(&mut game, first, 2);
-    assert_eq!(aura_on(&game, first), Some(Tick::new(76)));
+    assert!(aura_on(&game, first));
     assert_eq!(held(&game).ready_at(aura), Tick::new(76));
     game.run_until(76);
     order(&mut game, first, 2);
-    assert_eq!(aura_on(&game, first), None);
+    assert!(!aura_on(&game, first));
     assert_eq!(held(&game).ready_at(aura), Tick::new(106));
     order(&mut game, second, 2);
-    assert_eq!(aura_on(&game, second), None);
+    assert!(!aura_on(&game, second));
     game.run_until(106);
     order(&mut game, second, 2);
-    assert_eq!(aura_on(&game, second), Some(Tick::new(136)));
+    assert!(aura_on(&game, second));
     assert_eq!(held(&game).ready_at(aura), Tick::new(136));
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+}
+
+#[test]
+fn a_toggle_drains_a_share_of_its_pool_each_tick_turns_off_below_its_floor_and_may_kill() {
+    // Siphon drains a quarter of its caster's 100 mana a second, 25, and turns off below half of
+    // it; Burn drains half of its caster's 500 life a second, 250, with no floor. At 30 ticks a
+    // second, k ticks drain ⌈k × a second's bits / 30⌉ bits, a tick's share with its remainder
+    // carried, from tick 1, the tick after the cast's: tick k is the k-th that drains.
+    let mut game = Abilities::match_of(
+        ScriptLimits::ROOMY,
+        &[Capability::Stats, Capability::Combat, Capability::Abilities],
+    );
+    let share = |name: &str, share: &str, off_below: Option<&str>| {
+        let number =
+            |text: &str| Ranked::One(Number::Value(Scalar::Decimal(text.parse().unwrap())));
+        let cost = SecondCost::Share(ShareCost {
+            share: number(share),
+            off_below: off_below.map(number),
+        });
+        ActionData {
+            keys: ActionKeys {
+                script: Some(PackagePath::parse("cast.rhai").unwrap()),
+                toggle: Some(Toggle::CostPerSecond(BTreeMap::from([(
+                    DeclaredName::new(name).unwrap(),
+                    cost,
+                )]))),
+                ..ActionData::of(Targeting::None, CastData::default()).keys
+            },
+            ..ActionData::of(Targeting::None, CastData::default())
+        }
+    };
+    let idle = "fn on_resolve(ctx, caster, target) {}";
+    let siphon = Abilities::load(
+        &mut game,
+        "siphon",
+        &share("mana", "0.25", Some("0.5")),
+        idle,
+    );
+    let burn = Abilities::load(&mut game, "burn", &share("health", "0.5", None), idle);
+    let siphoning = Abilities::caster(&mut game, siphon, 1);
+    let burning = Abilities::caster(&mut game, burn, 1);
+    Abilities::casts(
+        &mut game,
+        &[
+            (siphoning, ActionTarget::None),
+            (burning, ActionTarget::None),
+        ],
+    );
+    let state = |game: &Match| {
+        let on = |id| Abilities::time(game, id).toggle;
+        let mana = game.part::<Pools>(siphoning).current(MANA).unwrap();
+        let life = game.part::<Life>(burning).current();
+        let dead = game.get::<Dead>(game.unit_entity(burning)).is_some();
+        (on(siphoning), mana, on(burning), life, dead)
+    };
+    let bits = |whole: i64| whole << Num::FRAC_BITS;
+    let drained = |per_second: i64, ticks: u64| {
+        (ticks * bits(per_second).cast_unsigned())
+            .div_ceil(30)
+            .cast_signed()
+    };
+    // Tick 59: Burn has drained ⌈59 × 250 × 2²⁴ / 30⌉ of the 500.
+    game.run_until(60);
+    let life = Num::from_bits(bits(500) - drained(250, 59));
+    let (_, _, on, left, dead) = state(&game);
+    assert_eq!((on, left, dead), (true, life, false));
+    // Tick 60: Siphon has drained 50, exactly half, which is not below it, and stays on; Burn
+    // empties its caster's life, which kills it, and turns off.
+    game.step();
+    assert_eq!(state(&game), (true, Num::int(50), false, Num::ZERO, true));
+    // Tick 61: Siphon drains below half, ⌈61 × 25 × 2²⁴ / 30⌉ of the 100, and turns off; off,
+    // it drains no more.
+    game.step();
+    let mana = Num::from_bits(bits(100) - drained(25, 61));
+    let (on, left, ..) = state(&game);
+    assert_eq!((on, left), (false, mana));
+    game.run_until(91);
+    assert_eq!(state(&game).1, mana);
     assert_eq!(Abilities::failed_calls(&mut game), []);
 }

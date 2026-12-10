@@ -102,6 +102,11 @@ impl<'a> PoolMeters<'a> {
         self.meter(pool).map(Meter::current)
     }
 
+    /// The maximum of `pool`; `None` when the unit has no such pool.
+    pub fn max(&self, pool: PoolId) -> Option<Num> {
+        self.meter(pool).map(Meter::max)
+    }
+
     /// The pools of the unit of `entity`, the life pool the match's.
     pub fn of(world: &World, entity: Entity) -> PoolMeters<'_> {
         let life_pool = world.get_resource::<PoolBook>().and_then(PoolBook::life);
@@ -149,6 +154,13 @@ impl PoolMetersMut<'_> {
     /// pool.
     pub(crate) fn regen(&mut self, pool: PoolId, per_second: Num, hz: u32) {
         self.change(pool, |meter| meter.regen(per_second, hz));
+    }
+
+    /// Takes a tick's share of `per_second`, which is not negative, from `pool`, down to 0, as
+    /// `Meter::regen` adds one, its remainder carried with regen's, when it has the pool.
+    pub fn drain(&mut self, pool: PoolId, per_second: Num, hz: u32) {
+        debug_assert!(per_second >= Num::ZERO, "a drain takes");
+        self.change(pool, |meter| meter.regen(-per_second, hz));
     }
 }
 

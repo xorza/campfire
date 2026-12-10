@@ -149,7 +149,7 @@ impl ZeroHour {
     /// The version of what `write` writes from an install: raised with each change of its output,
     /// as a check keeps an import of the same install and version and writes nothing
     /// (09-zero-hour.md, A check keeps an unchanged import).
-    pub const OUTPUT_VERSION: u32 = 108;
+    pub const OUTPUT_VERSION: u32 = 109;
 
     /// Writes the rules package into the new directory `dir`; the package, whose fingerprint is
     /// `rules_fingerprint`'s.

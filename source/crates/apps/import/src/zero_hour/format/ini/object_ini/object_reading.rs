@@ -13,6 +13,7 @@ use crate::zero_hour::format::ini::object_ini::ini_contain::IniContain;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
+use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_power::PowerModule;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_supply::SupplyModule;
@@ -112,6 +113,8 @@ pub(super) enum ReadBlock {
     Lifetime,
     /// A `PropagandaTowerBehavior`, whose aura heals.
     Propaganda,
+    /// An `OverchargeBehavior`, which its plant toggles.
+    Overcharge,
     /// A `GrantUpgradeCreate`, whose upgrade the object is made with.
     GrantUpgrade,
     /// A `VeterancyGainCreate`, whose level the object is made at.
@@ -172,6 +175,10 @@ impl OpenObject {
             ModuleClass::PropagandaTower => {
                 self.object.propaganda = Some(IniPropaganda::default());
                 ReadBlock::Propaganda
+            }
+            ModuleClass::Overcharge => {
+                self.object.overcharge = Some(IniOvercharge::default());
+                ReadBlock::Overcharge
             }
             ModuleClass::GrantUpgradeCreate => ReadBlock::GrantUpgrade,
             ModuleClass::VeterancyGainCreate => {
@@ -290,6 +297,7 @@ impl Reading {
             | ReadBlock::Physics
             | ReadBlock::Lifetime
             | ReadBlock::Propaganda
+            | ReadBlock::Overcharge
             | ReadBlock::GrantUpgrade
             | ReadBlock::VeterancyGain
             | ReadBlock::Power(_)
@@ -546,6 +554,14 @@ impl Reading {
                 let propaganda = open.object.propaganda.as_mut();
                 let propaganda = propaganda.expect("a propaganda block opened its module");
                 if !propaganda.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Overcharge => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let overcharge = open.object.overcharge.as_mut();
+                let overcharge = overcharge.expect("an overcharge block opened its module");
+                if !overcharge.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

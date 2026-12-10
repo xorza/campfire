@@ -97,7 +97,8 @@ pub use crate::action_book::{ActionBook, PackageAction};
 pub use crate::action_call::{ActionCall, DueCast, ResolvedCast, StartedOrder};
 pub use crate::action_data::ActionData;
 pub use crate::action_keys::{
-    ActionKeys, ActionPassiveData, ChannelData, ChannelPaysData, ChargeUpData, ChargesData, Toggle,
+    ActionKeys, ActionPassiveData, ChannelData, ChannelPaysData, ChargeUpData, ChargesData,
+    SecondCost, ShareCost, Toggle,
 };
 pub use crate::action_kind::ActionKind;
 pub use crate::action_load::ActionLoad;
@@ -160,7 +161,7 @@ pub use crate::purse::Purse;
 pub use crate::range_bonus::{RangeBonus, Stretch};
 pub use crate::range_field::RangeField;
 pub use crate::range_fit::RangeFit;
-pub use crate::rank_toggle::{RankToggle, TogglePer};
+pub use crate::rank_toggle::{DrainRate, PoolDrain, RankToggle, ToggleDrain};
 pub use crate::rank_values::{ChannelRule, ChargeRule, LoadedRanks, RankValues};
 pub use crate::reached::Reached;
 pub use crate::shot_damage::ShotDamage;
@@ -347,7 +348,7 @@ pub mod internals {
     use crate::effect_list_book::EffectListBook;
     use crate::effect_names::EffectNames;
     use crate::fan::Fan;
-    use crate::rank_toggle::{RankToggle, TogglePer};
+    use crate::rank_toggle::RankToggle;
     use crate::rank_values::{CostRun, RankValues};
 
     impl Actions {
@@ -415,10 +416,7 @@ pub mod internals {
                         cost: PoolCost::default(),
                         windup: Ticks::ZERO,
                         charges: None,
-                        toggle: Some(RankToggle {
-                            per: TogglePer::Attack,
-                            cost,
-                        }),
+                        toggle: Some(RankToggle::Attack(cost)),
                         channel: None,
                         charge: None,
                         resource_cost: CostRun::EMPTY,

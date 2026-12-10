@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "3deb6d2e9f084e53a8dc6a973f45b9dc5a890093210660f1fa55f04441105d9a"
+game = "fb8232f2602b537cf1f6ce17b1a360ce0ac85d35c0658ddcd56469766402fc65"
 rules = "2cb8e2728274f24abd60f38dea83277819dc51833af34a0a6672737e56e77e6a"
 
 [map]
@@ -60,8 +60,8 @@ dies = ["airngr_skl.airngr_dta", "airngr_skl.airngr_dtb"]
 trains = 245
 builds = 160
 sells = 173
-dropped = [0, 0, 6, 4, 0, 0, 0]
-casts = 7
+dropped = [0, 0, 6, 4, 0, 0, 0, 0]
+casts = 11
 powers_dropped = [40, 25, 9, 0, 0, 0]
 
 [upgraded]
@@ -96,12 +96,12 @@ bones = 1883
 dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 42, 1, 9, 3, 0, 14, 77, 0, 0]
 
 [panel]
-icons = 474
-keys = 474
+icons = 478
+keys = 478
 panels = 544
-places = 2339
+places = 2343
 commands = 6
-dropped = [1, 31, 2, 0, 0, 4, 62, 2, 5]
+dropped = [1, 30, 2, 0, 0, 4, 62, 2, 5]
 
 [sounds]
 sounds = 465

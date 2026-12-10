@@ -7,9 +7,7 @@
 )]
 
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
-use campfire_actions::{
-    ActionBook, ActionSlots, ActionsSystems, RangeBonus, TogglePer, TurretMount,
-};
+use campfire_actions::{Action, ActionBook, ActionSlots, ActionsSystems, RangeBonus, TurretMount};
 use campfire_common::EnumAll;
 use campfire_declarations::{
     ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, NameSets, ServerForm,
@@ -331,10 +329,7 @@ impl Module for Combat {
             .book::<ById<ActionId, Weapon>>()
             .is_some_and(|weapons| weapons.values().any(|weapon| weapon.streak.is_some()));
         let actions = cx.book::<ActionBook>();
-        let toggles = actions.is_some_and(|book| {
-            book.iter()
-                .any(|action| action.toggles_per(TogglePer::Attack))
-        });
+        let toggles = actions.is_some_and(|book| book.iter().any(Action::toggles_per_attack));
         if turrets {
             cx.add(
                 CombatSystems::Attack,

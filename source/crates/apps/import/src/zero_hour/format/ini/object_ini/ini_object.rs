@@ -9,6 +9,7 @@ use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniCo
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
+use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
@@ -51,6 +52,8 @@ pub(crate) struct IniObject {
     pub(super) lifetime_ms: Option<[f32; 2]>,
     /// Its `PropagandaTowerBehavior`, none when it has none.
     pub(super) propaganda: Option<IniPropaganda>,
+    /// Its `OverchargeBehavior`, none when it has none.
+    pub(super) overcharge: Option<IniOvercharge>,
     pub(super) voices: IniVoices,
     /// Its `VisionRange`, 0 when absent, and its `ShroudClearingRange`, -1 when absent, as
     /// `ThingTemplate` starts them.
@@ -355,6 +358,11 @@ impl IniObject {
     /// Its `PropagandaTowerBehavior`, none when it has none.
     pub(crate) const fn propaganda(&self) -> Option<&IniPropaganda> {
         self.propaganda.as_ref()
+    }
+
+    /// Its `OverchargeBehavior`, none when it has none.
+    pub(crate) const fn overcharge(&self) -> Option<&IniOvercharge> {
+        self.overcharge.as_ref()
     }
 
     /// The least and the most of its lifetime in milliseconds, its `LifetimeUpdate`'s; none for

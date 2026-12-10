@@ -22,7 +22,6 @@ The open items of [the issue log](ISSUES.md), by the cause they share and not on
 
 It touches the import, the client's HUD and the Zero Hour check, and stands after the engine's batches, as each of its steps needs a run on the install.
 
-- [ ] **IL15. China's power plants overcharge.** The import reads `OverchargeBehavior`: the toggle on the panel, the `EnergyBonus` while it is on and the drain of the plant's life (Direction: a capability serves every game).
 - [ ] **IL16. A unit disabled by power shows its animation.** The import reads `Animation2D.ini` and the HUD draws a tag's icon over the unit's bars.
 
 ### Batch 2: the shapes

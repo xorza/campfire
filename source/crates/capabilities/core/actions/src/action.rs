@@ -10,7 +10,7 @@ use crate::action_target::ActionTarget;
 use crate::channel_pay::ChannelPay;
 use crate::cooldown_holder::CooldownHolder;
 use crate::delivery::Delivery;
-use crate::rank_toggle::TogglePer;
+use crate::rank_toggle::RankToggle;
 use crate::rank_values::RankValues;
 
 /// An action as a match runs it.
@@ -75,10 +75,10 @@ impl Action {
         self.ranks.iter().any(|values| values.toggle.is_some())
     }
 
-    /// Whether a rank of it toggles, paying its cost `per`.
-    pub fn toggles_per(&self, per: TogglePer) -> bool {
+    /// Whether a rank of it toggles, paying its cost as each attack goes off.
+    pub fn toggles_per_attack(&self) -> bool {
         let mut toggles = self.ranks.iter().filter_map(|values| values.toggle);
-        toggles.any(|toggle| toggle.per == per)
+        toggles.any(|toggle| matches!(toggle, RankToggle::Attack(_)))
     }
 
     /// Whether a rank of it channels.

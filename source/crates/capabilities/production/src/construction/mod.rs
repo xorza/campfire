@@ -243,7 +243,7 @@ impl Construction {
             now,
             ready_at: now.after(start.cooldown),
             charges: start.charges,
-            toggle: None,
+            toggle: false,
             player: None,
         });
         // The site is the server's, which a client predicts no spawn of: the order ends, so the

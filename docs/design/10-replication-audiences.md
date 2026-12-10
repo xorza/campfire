@@ -13,7 +13,7 @@ Who receives each part of the state, and how a mode and its host set it. A mode 
 | `life` | The life pool |
 | `pools` | The other pools |
 | `modifiers` | A unit's modifiers |
-| `cooldowns` | Each slot's ready tick, charges, toggle payments |
+| `cooldowns` | Each slot's ready tick, charges, whether its toggle is on |
 | `progression` | Experience and points, a unit's or a player's, and a player's perks |
 | `inventory` | A unit's inventory |
 | `prediction` | What only the owner's prediction reads |

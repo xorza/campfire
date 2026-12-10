@@ -15,7 +15,7 @@ use campfire_units::PoolCost;
 use campfire_values::{FilterData, Number, Param, Rank, Ranked, Scalar, TimeTooLarge};
 use serde::de::Error;
 
-use crate::action_keys::{ActionKeys, Toggle};
+use crate::action_keys::{ActionKeys, SecondCost, Toggle};
 use crate::action_kind::ActionKind;
 use crate::action_range::ActionRange;
 use crate::cooldown_holder::CooldownHolder;
@@ -29,7 +29,7 @@ use crate::listed_effect::effect_data::EffectData;
 use crate::listed_effect::error::EffectRule;
 use crate::pipeline_field::PipelineField;
 use crate::range_field::RangeField;
-use crate::rank_toggle::{RankToggle, TogglePer};
+use crate::rank_toggle::{DrainRate, PoolDrain, RankToggle, ToggleDrain};
 use crate::rank_values::{ChannelRule, ChargeRule, CostRun, LoadedRanks, RankValues};
 use crate::targeting::Targeting;
 
@@ -122,24 +122,34 @@ impl ActionData {
 
     /// Every pool or player resource it costs something in, its toggle's among them.
     pub fn cost_names(&self) -> impl Iterator<Item = &DeclaredName> + '_ {
-        self.keys
-            .cost
-            .keys()
-            .chain(self.toggle_cost().into_iter().flat_map(BTreeMap::keys))
+        let attack = self.attack_cost().into_iter().flat_map(BTreeMap::keys);
+        let second = self.second_cost().into_iter().flat_map(BTreeMap::keys);
+        self.keys.cost.keys().chain(attack).chain(second)
     }
 
-    /// Each amount of its cost and its toggle's, in its pools.
+    /// Each number of its cost and its toggle's, in its pools: amounts, shares and the shares
+    /// below which a pool turns its toggle off.
     fn costs(&self) -> impl Iterator<Item = &Ranked<Number>> + '_ {
-        self.keys
-            .cost
-            .values()
-            .chain(self.toggle_cost().into_iter().flat_map(BTreeMap::values))
+        let attack = self.attack_cost().into_iter().flat_map(BTreeMap::values);
+        let second = self.second_cost().into_iter().flat_map(BTreeMap::values);
+        let second = second.flat_map(SecondCost::numbers);
+        self.keys.cost.values().chain(attack).chain(second)
     }
 
-    fn toggle_cost(&self) -> Option<&BTreeMap<DeclaredName, Ranked<Number>>> {
-        self.keys.toggle.as_ref().map(|toggle| match toggle {
-            Toggle::CostPerAttack(cost) | Toggle::CostPerSecond(cost) => cost,
-        })
+    /// Its toggle's cost as each attack goes off, when it pays so.
+    const fn attack_cost(&self) -> Option<&BTreeMap<DeclaredName, Ranked<Number>>> {
+        match &self.keys.toggle {
+            Some(Toggle::CostPerAttack(cost)) => Some(cost),
+            _ => None,
+        }
+    }
+
+    /// Its toggle's cost of each second, when it drains so.
+    const fn second_cost(&self) -> Option<&BTreeMap<DeclaredName, SecondCost>> {
+        match &self.keys.toggle {
+            Some(Toggle::CostPerSecond(cost)) => Some(cost),
+            _ => None,
+        }
     }
 
     /// The rule `number`, a number of one of its effects, breaks: a value at some rank, its own or
@@ -336,36 +346,58 @@ impl ActionData {
             .transpose()
     }
 
-    /// Its toggle at `rank`: its cost, in the pools `target` finds alone.
+    /// Its toggle at `rank`: its cost, in the pools `target` finds alone, an amount a whole
+    /// number and a share any number not negative.
     fn toggle_at(
         &self,
         rank: Rank,
         target: impl Fn(&DeclaredName) -> Option<CostTarget>,
     ) -> Result<Option<RankToggle>, ActionField> {
         let field = ActionField::Toggle;
-        self.keys
-            .toggle
-            .as_ref()
-            .map(|toggle| {
-                let (per, costs) = match toggle {
-                    Toggle::CostPerAttack(costs) => (TogglePer::Attack, costs),
-                    Toggle::CostPerSecond(costs) => (TogglePer::Second, costs),
-                };
+        let pool = |name: &DeclaredName| match target(name) {
+            Some(CostTarget::Pool(pool)) => Ok(pool),
+            _ => Err(field),
+        };
+        let whole = |amount: &Ranked<Number>| {
+            let amount = self.whole(rank, field, Some(amount))?;
+            i64::try_from(amount)
+                .ok()
+                .and_then(Num::from_int)
+                .ok_or(field)
+        };
+        let share = |share: &Ranked<Number>| {
+            let share = self.value_at(rank, share).and_then(Scalar::to_num);
+            share.filter(|&share| share >= Num::ZERO).ok_or(field)
+        };
+        let Some(toggle) = &self.keys.toggle else {
+            return Ok(None);
+        };
+        Ok(Some(match toggle {
+            Toggle::CostPerAttack(costs) => {
                 let mut cost = Vec::with_capacity(costs.len());
                 for (name, amount) in costs {
-                    let amount = self.whole(rank, field, Some(amount))?;
-                    let amount = i64::try_from(amount).ok().and_then(Num::from_int);
-                    let Some(CostTarget::Pool(pool)) = target(name) else {
-                        return Err(field);
-                    };
-                    cost.push((pool, amount.ok_or(field)?));
+                    cost.push((pool(name)?, whole(amount)?));
                 }
-                Ok(RankToggle {
-                    per,
-                    cost: PoolCost::new(cost),
-                })
-            })
-            .transpose()
+                RankToggle::Attack(PoolCost::new(cost))
+            }
+            Toggle::CostPerSecond(costs) => {
+                let mut drains = Vec::with_capacity(costs.len());
+                for (name, cost) in costs {
+                    let drain = match cost {
+                        SecondCost::Amount(amount) => PoolDrain {
+                            per_second: DrainRate::Amount(whole(amount)?),
+                            off_below: None,
+                        },
+                        SecondCost::Share(cost) => PoolDrain {
+                            per_second: DrainRate::Share(share(&cost.share)?),
+                            off_below: cost.off_below.as_ref().map(share).transpose()?,
+                        },
+                    };
+                    drains.push((pool(name)?, drain));
+                }
+                RankToggle::Second(ToggleDrain::new(drains))
+            }
+        }))
     }
 
     /// Its charge's most at `rank`: whole milliseconds, not 0.

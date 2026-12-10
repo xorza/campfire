@@ -420,7 +420,7 @@ fn arm_with(game: &mut Match, id: StableId, action: ActionId) {
 fn is_toggled(game: &Match, id: StableId) -> bool {
     let entity = game.entity_of(id).unwrap();
     let times = game.get::<SlotTimes>(entity).unwrap();
-    times.slot(0).unwrap().toggle.is_some()
+    times.slot(0).unwrap().toggle
 }
 
 #[test]
@@ -503,22 +503,25 @@ fn rimes_chill_arrows_pays_for_no_attack_that_does_not_strike() {
 }
 
 #[test]
-fn husks_dread_pays_mana_each_second_burns_enemies_near_and_ends_at_death() {
+fn husks_dread_drains_mana_each_tick_burns_enemies_near_and_ends_at_death() {
     let arena = arena();
     let mut game = arena.start(RATE, 1);
     let dread = arena.action(&game, "hero-husk", "dread");
     // Husk with 20 mana; an enemy of 500 health 2 m away, inside Dread's 3 m.
     let husk = caster(&arena, &mut game, dread, 1, Kit::Mana20, ());
     let enemy = spawn(&arena, &mut game, 2, Team::new(1), ());
-    let mana = |game: &Match| pool(&arena, game, husk, "mana").round();
-    // On in tick 0. It pays 8 at each whole second, in ticks 30 and 60: 4 are left. Its hold's
-    // interval of 1000 ms deals 1.5% of the enemy's 500 health in ticks 30 and 60. In tick 90 it
-    // cannot pay: it turns off before its hold's interval, which deals nothing more.
+    let mana = |game: &Match| pool(&arena, game, husk, "mana");
+    // On in tick 0. From tick 1 it drains a tick's share of 8 a second, 8 × 2²⁴ / 30 bits, the
+    // remainder carried, so k ticks drain ⌈k × 134 217 728 / 30⌉ bits: 8 by tick 30 and 16 by
+    // tick 60, and by tick 74 all of the 20 but 335 544 320 − ⌈74 × 134 217 728 / 30⌉ =
+    // 335 544 320 − 331 070 396 = 4 473 924 bits. Tick 75 empties it, which turns it off. Its
+    // hold's interval of 1000 ms deals 1.5% of the enemy's 500 health in ticks 30 and 60, and
+    // none in tick 90, the toggle off.
     arena.tick(&mut game, 0, &[cast(husk, ActionTarget::None)]);
     let mut seen = Vec::new();
     for tick in 1..=95 {
         arena.step(&mut game);
-        if [30, 60, 90].contains(&tick) {
+        if [30, 60, 74, 75, 90].contains(&tick) {
             seen.push((
                 tick,
                 is_toggled(&game, husk),
@@ -534,9 +537,11 @@ fn husks_dread_pays_mana_each_second_burns_enemies_near_and_ends_at_death() {
     assert_eq!(
         seen,
         [
-            (30, true, 12, after(1)),
-            (60, true, 4, after(2)),
-            (90, false, 4, after(2)),
+            (30, true, Num::int(12), after(1)),
+            (60, true, Num::int(4), after(2)),
+            (74, true, Num::from_bits(4_473_924), after(2)),
+            (75, false, Num::ZERO, after(2)),
+            (90, false, Num::ZERO, after(2)),
         ]
     );
     // On again, it ends as Husk dies.

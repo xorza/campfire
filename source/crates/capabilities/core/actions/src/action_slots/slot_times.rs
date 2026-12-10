@@ -24,7 +24,7 @@ use crate::cooldown_holder::CooldownHolder;
 use crate::player_cooldowns::PlayerCooldowns;
 use crate::purse::Purse;
 use crate::range_fit::RangeFit;
-use crate::rank_toggle::TogglePer;
+use crate::rank_toggle::RankToggle;
 use crate::rank_values::ChargeRule;
 use crate::slot_aim::SlotAim;
 use crate::targets::Targets;
@@ -37,12 +37,12 @@ use crate::targets::Targets;
 pub struct SlotTimes(Vec<SlotTime>);
 
 /// A slot's times: the first tick it may start again, its charges, for an action with charges
-/// once it has a rank, and while its toggle is on, the tick it pays its cost each second next.
+/// once it has a rank, and whether its toggle is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SlotTime {
     pub ready_at: Tick,
     pub charges: Option<SlotCharges>,
-    pub toggle: Option<Tick>,
+    pub toggle: bool,
 }
 
 /// A slot's charges: how many it holds, and the tick the next comes back while it holds fewer
@@ -93,7 +93,7 @@ impl SlotTime {
     const READY: Self = Self {
         ready_at: Tick::ZERO,
         charges: None,
-        toggle: None,
+        toggle: false,
     };
 
     /// Its charges at `now` under `rule`, its action's at its rank: none without a rule; full at
@@ -324,14 +324,14 @@ impl SlotTimes {
         self.0[usize::from(slot)].charges = charges;
     }
 
-    /// Turns the toggle of `slot` on, to pay its cost each second from `next`.
-    pub fn toggle_on(&mut self, slot: u8, next: Tick) {
-        self.0[usize::from(slot)].toggle = Some(next);
+    /// Turns the toggle of `slot` on.
+    pub fn toggle_on(&mut self, slot: u8) {
+        self.0[usize::from(slot)].toggle = true;
     }
 
     /// Turns the toggle of `slot` off.
     pub fn toggle_off(&mut self, slot: u8) {
-        self.0[usize::from(slot)].toggle = None;
+        self.0[usize::from(slot)].toggle = false;
     }
 
     /// Pays the cost of each toggle of `slots` that is on and pays as each attack goes off, from
@@ -345,21 +345,21 @@ impl SlotTimes {
         keep: &PoolCost,
     ) {
         for (held, time) in self.paired_mut(slots) {
-            if time.toggle.is_none() {
+            if !time.toggle {
                 continue;
             }
             let toggle = held
                 .values_in(book)
-                .and_then(|values| values.toggle)
+                .and_then(|values| values.toggle.as_ref())
                 .expect("a toggle that is on has its rule");
-            if toggle.per != TogglePer::Attack {
+            let RankToggle::Attack(cost) = toggle else {
                 continue;
-            }
-            let both = toggle.cost.checked_add(keep);
+            };
+            let both = cost.checked_add(keep);
             if both.is_some_and(|both| pools.affords(&both)) {
-                pools.pay(&toggle.cost);
+                pools.pay(cost);
             } else {
-                time.toggle = None;
+                time.toggle = false;
             }
         }
     }
@@ -402,8 +402,7 @@ impl SimComponent for SlotTimes {
         let book = world.resource::<ActionBook>();
         slots.iter().zip(&self.0).all(|(held, time)| {
             let values = held.values_in(book);
-            let toggle =
-                time.toggle.is_none() || values.is_some_and(|values| values.toggle.is_some());
+            let toggle = !time.toggle || values.is_some_and(|values| values.toggle.is_some());
             let charges = time.charges.is_none_or(|charges| {
                 let rule = values.and_then(|values| values.charges);
                 rule.is_some_and(|rule| charges.count <= rule.max.get())

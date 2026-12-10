@@ -8,11 +8,11 @@
 
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use campfire_actions::{Action, ActionBook, ActionTarget, ActionsSystems, CastSpends, OnResolve};
-use campfire_common::{EnumAll, Ticks};
+use campfire_common::EnumAll;
 use campfire_declarations::{Declarations, InstallCx, Module, ModuleSystems, SetPlace};
 use campfire_deliveries::Deliverers;
 use campfire_script::{ApiVersion, ScriptValue, Status, View};
-use campfire_sim::{Capability, MatchRate};
+use campfire_sim::Capability;
 use campfire_units::Due;
 
 use crate::casts::CastDue;
@@ -136,12 +136,6 @@ impl Abilities {
                 .map_or(ScriptValue::UNIT, ScriptValue::of),
             ActionTarget::Point(at) => ScriptValue::of(at),
         }
-    }
-
-    /// A second at `rate`, the time a toggle pays its cost each.
-    const fn second(rate: MatchRate) -> Ticks {
-        rate.ticks(1000)
-            .expect("a second counts in ticks at every rate")
     }
 }
 

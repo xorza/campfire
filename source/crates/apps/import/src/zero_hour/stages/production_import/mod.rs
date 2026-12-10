@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::mem;
 
 use campfire_actions::{ActionKeys, ActionKind, ActionRange, RangeField, Targeting};
 use campfire_codec::TomlTable;
@@ -24,6 +25,7 @@ use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
+use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
@@ -31,6 +33,7 @@ use crate::zero_hour::stages::panel_import::PanelButtons;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::button_plan::{ButtonPlan, Making};
 use crate::zero_hour::stages::production_import::exit_points::ExitPoints;
+use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
 use crate::zero_hour::stages::production_import::power_cast::{PowerCast, PowerNames};
 use crate::zero_hour::stages::supply_import::{self, DOCK_RANGE, Spawning, SupplyImport};
 use crate::zero_hour::types::additions::{Additions, TypeAdditions};
@@ -66,6 +69,9 @@ pub(crate) struct ProductionImport {
     /// name, and the stats of their heals.
     pub(crate) power_modifiers: BTreeMap<DeclaredName, ImportedModifier>,
     pub(crate) power_stats: BTreeSet<Stat>,
+    /// The modifiers its overcharges hold while on, by their names, which the mode takes as its
+    /// visit ends.
+    overcharges: BTreeMap<DeclaredName, ImportedModifier>,
 }
 
 /// A button of a command set, by its name in `CommandButton.ini`.
@@ -100,6 +106,7 @@ enum MadeSection {
     Build(BuildData),
     Research(ResearchData),
     Cast(PowerCast),
+    Toggle,
 }
 
 impl ImportedAction {
@@ -110,6 +117,7 @@ impl ImportedAction {
             MadeSection::Build(build) => self.keys.table(build),
             MadeSection::Research(research) => self.keys.table(research),
             MadeSection::Cast(cast) => cast.table(&self.keys),
+            MadeSection::Toggle => OverchargeToggle::table(&self.keys),
         }
     }
 
@@ -117,7 +125,10 @@ impl ImportedAction {
     pub(crate) const fn researched(&self) -> Option<&DeclaredName> {
         match &self.made {
             MadeSection::Research(research) => Some(&research.modifier),
-            MadeSection::Train(_) | MadeSection::Build(_) | MadeSection::Cast(_) => None,
+            MadeSection::Train(_)
+            | MadeSection::Build(_)
+            | MadeSection::Cast(_)
+            | MadeSection::Toggle => None,
         }
     }
 }
@@ -175,6 +186,9 @@ impl ProductionImport {
             }
         }
         import.airfields(&mut cx.stores.additions);
+        for (name, modifier) in mem::take(&mut import.overcharges) {
+            (cx.stores.modifiers).insert(ModifierSource::Overcharge, name, modifier)?;
+        }
         Ok(import)
     }
 
@@ -323,6 +337,7 @@ impl ProductionImport {
                 });
             }
             ButtonCommand::SpecialPower => return Ok(self.power(cx, producer, named)),
+            ButtonCommand::ToggleOvercharge => return Ok(self.overcharge(cx, producer, named)),
             // The panel's commands make nothing; the panel places them, and drops a purchase.
             ButtonCommand::Sell
             | ButtonCommand::Stop
@@ -555,6 +570,59 @@ impl ProductionImport {
         }
     }
 
+    /// Converts the overcharge button `named` of the set of `producer` to a toggle of it, made
+    /// once for each producer (09-zero-hour.md, An overcharge is a toggle of its plant): of its
+    /// `OverchargeBehavior`'s drain and floor, and the modifier of its `EnergyBonus`; its action,
+    /// unless it drops the button.
+    fn overcharge<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        producer: &NamedObject<'r>,
+        named: NamedButton<'_>,
+    ) -> ButtonMade<'r> {
+        let (rules, button) = (cx.rules, named.button);
+        let mut drop = |cause| {
+            cx.stores.losses.drop(Dropped::of(named.name, cause));
+            ButtonMade::default()
+        };
+        let Some(module) = producer.object.overcharge() else {
+            return drop(ButtonDropCause::NoObject);
+        };
+        let share = |share: f32| {
+            game_float::to_num(share)
+                .ok()
+                .filter(|&share| share >= Num::ZERO)
+        };
+        let (Some(drain), Some(floor)) = (share(module.drain), share(module.floor)) else {
+            return drop(ButtonDropCause::BadNumber);
+        };
+        let Ok(id) = producer.name.id("overcharge") else {
+            return drop(ButtonDropCause::LongName);
+        };
+        let bonus = producer.object.energy_bonus();
+        let toggle = OverchargeToggle {
+            drain,
+            floor: (floor > Num::ZERO).then_some(floor),
+            bonus: OverchargeToggle::bonus_name(bonus),
+        };
+        let modifier = OverchargeToggle::bonus_modifier(bonus, &rules.names.power);
+        self.overcharges.insert(toggle.bonus.clone(), modifier);
+        let message = action_message(&id);
+        self.texts
+            .entry(message.clone())
+            .or_insert_with(|| Self::text(&rules.strings, button, named.name));
+        self.actions
+            .entry(id.clone())
+            .or_insert_with(|| ImportedAction {
+                keys: toggle.keys(&rules.names.life, &message),
+                made: MadeSection::Toggle,
+            });
+        ButtonMade {
+            action: Self::command(cx.stores.additions.type_mut(&producer.name), id),
+            unit: None,
+        }
+    }
+
     /// Converts the research button `named` of the set of `producer`: its action,
     /// made once, of the modifier its upgrade's name gives, for its producer's player or for its
     /// producer as the upgrade's type says, at its cost and after its time, and the producer's
@@ -699,6 +767,7 @@ impl ProductionImport {
 mod button_plan;
 mod exit_points;
 pub(crate) mod faction_base;
+mod overcharge_toggle;
 pub(crate) mod power_cast;
 
 /// The id of the message that names the action `id`, as the engine's action names look one up:

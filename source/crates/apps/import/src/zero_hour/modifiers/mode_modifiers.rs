@@ -45,6 +45,8 @@ pub enum ModifierSource {
     Propaganda,
     #[display("a shortage of power")]
     Shortage,
+    #[display("an overcharge")]
+    Overcharge,
 }
 
 /// Two modifiers of one name in the mode's one table, where each would replace the other: what
