@@ -59,7 +59,7 @@ fn the_3v3s_items_read_as_their_data_holds_them() {
     let shop = fountain.section::<ShopData>().unwrap();
     assert_eq!(shop.items.len(), 11);
     assert_eq!(shop.resource.as_str(), "gold");
-    assert_eq!(shop.reach, Num::int(8));
+    assert_eq!(shop.reach.get(), Num::int(8));
     assert_eq!(shop.buyers.to_string(), "allies");
     // 70% of a warblade's 1100 is 770.
     assert_eq!(shop.sell_share.of(1100), 770);
@@ -261,7 +261,7 @@ const FLAWS: [Flaw; 23] = [
         refused: |problem| is_unread(problem, "data/avatar.toml", "nonzero"),
     },
     // A shop sells the mode's items, each only for its resource, to the units a filter of the
-    // match's tags selects, within a reach that is not negative, giving back a share of 0 to 1.
+    // match's tags selects, within a reach from 0, giving back a share of 0 to 1.
     Flaw {
         file: UNITS,
         edit: Edit::Set("units.fountain.shop.items", r#"["health_potion", "sword"]"#),
@@ -301,13 +301,7 @@ const FLAWS: [Flaw; 23] = [
         edit: Edit::Set("units.fountain.shop.reach", r#""-1.0""#),
         also: &[],
         package: MODE,
-        refused: |problem| {
-            is_unread(
-                problem,
-                "data/units.toml",
-                "a shop's reach is a number that is not negative",
-            )
-        },
+        refused: |problem| is_unread(problem, "data/units.toml", "a distance is a number from 0"),
     },
     Flaw {
         file: UNITS,

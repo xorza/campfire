@@ -6568,12 +6568,6 @@ governs, as the batch's own item says.
   the rule once; the units with a toggle on are a declared cache, `ToggledOn`, cleared with the others by a load in
   place. Refused: one system for both sides, which would give a client the script host's batch; the `Local`, right only
   because a restore marks every `SlotTimes` changed.
-- **What a sale refunds.** A shop buys back only an item whose every cost is in its
-  resource, the order dropped otherwise, and an item with uses spent gives nothing back while the unused items under it
-  give their share. Alternatives for the resource: keep today's sale, which takes the stack and pays 0. For the uses: a
-  part by the uses left, `floor(cost × left / uses)` before the share, which rounds twice against items.md, *A sale
-  returns an exact share*; the whole price, today's, which lets a player use two of three charges and sell for the share
-  of all three. Dota 2 and League of Legends sell a consumable back at a fixed share of its price (*unverified*).
 - **A cast keeps the rank it started with.** A started cast records its rank, and its resolve checks,
   pays, cools down and calls its script at that rank, as a channel runs "at the action and rank it began with".
   Alternative: the slot's rank at the resolve, today's, under which a rank learned in the windup gives the cast the new
@@ -7243,34 +7237,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 49: A sale has its rule
-
-Area: Stats, items and abilities. Removes: R4, R2, R8.
-
-Files: `capabilities/items/src/{shopping.rs,shop.rs,shop_data.rs,trade_orders.rs,inventory.rs,item_book.rs,item_books.rs,lib.rs}`,
-`capabilities/capabilities/tests/items.rs`, `test/test-packages/tests/items.rs`, `docs/design/04-capabilities/items.md`
-Needs: Batch 39 (Distance in math)
-Stops a sale from taking an item for nothing and from refunding spent uses.
-- [ ] `capabilities/items/src/trade_orders.rs:88-109`. **Bug.** `Sell` refunds `cost_in(shop.resource())`, 0 for an item
-  of another resource, and takes the stack; it reads `count` and never `uses`. Assumed: neither is meant. Target:
-  `Shopping::sale`, the order dropped on `None`. Test: in `capabilities/capabilities/tests/items.rs`,
-  `a_hero_buys_and_sells_at_its_shop_for_exactly_the_price_and_the_share`: an item of 300 gold sold at a shop that takes
-  wood stays in its slot and pays nothing; a stack of two three-use items of 150 at a share of 0.7, the top one used
-  once, refunds 105; a single used one refunds 0 and leaves.
-- [ ] `docs/design/04-capabilities/items.md`. No decision says what a shop buys back. Target: a bullet beside *A sale
-  returns an exact share*: *What a sale refunds*, with its refused options.
-
-- [ ] `capabilities/items/src/trade_orders.rs:51-69`. Each unit of each order reads its player's resources and notes its
-  inventory before the directive is known, so a swap is dropped in a match with no resources. Target: the `Swap` arm
-  first; the row and `inventory.note` after it. Test: in `capabilities/capabilities/tests/items.rs`, a swap in a match
-  whose mode declares no resources moves the stacks.
-- [ ] `capabilities/items/src/shop_data.rs:13-48`, `shop.rs:18,71-73`. A decode by hand to refuse a negative reach.
-  Target: `reach: Distance` in both, the derive on `ShopData`, `serves` passing `self.reach.get()`. Test:
-  `test/test-packages/tests/items.rs`, `every_flaw_of_the_items_fails_the_load_with_its_own_problem`: a reach of -1
-  fails with the distance's message.
-- [ ] `capabilities/items/src/item_books.rs`. `impl Items` in a file named after no type. Target: the file goes, as
-  LAYOUT places its two functions.
 
 ## Batch 50: A flight and its state by kind
 
@@ -9904,6 +9870,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   a read through the view's column has `modifier_handle` import `stats_column`, which imports it and `stats_call`, a
   cycle the rules refuse; the schema still has the one owner, its spec. `blessing`'s limit is 4, as its data had it,
   and the test of the book's `same` is the stats crate's own, where `same` is visible.
+
+- **Batch 49, the swap before the player's row** (`capabilities/items/src/trade_orders.rs`). Built: the swap's arm
+  first and the row read for a buy and a sale alone, with no test. Why: every player holds `PlayerResources`, empty in
+  a match with no resources (`capabilities/core/players/src/players.rs:74`), so no swap was dropped and the test the
+  plan names passes without the change. `Inventory::type_slots` is the name of the moved `inventory_slots`.
 
 
 ## Declined

@@ -17,7 +17,7 @@ use campfire_common::{DeclaredName, PlayerSlot, Tick};
 use campfire_declarations::MatchFacts;
 use campfire_declarations::internals::BookLoad;
 use campfire_items::*;
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_names::Filter;
 use campfire_orders::OrdersDirective;
 use campfire_players::{OutOfPlay, Players, PlayersWorld, ResourceAmount};
@@ -242,7 +242,8 @@ fn stock(game: &mut Match, [drink, flash]: [ActionId; 2], might: ModifierId) -> 
 /// and gives `share` back on a sale.
 fn shop_type(game: &mut Match, sells: Vec<ItemId>, buyers: &str, share: Share) -> UnitType {
     let buyers = Filter::of_match(game, buyers);
-    let shop = Shop::new(sells, ResourceId::new(0), Num::int(5), buyers, share);
+    let reach = Distance::new(Num::int(5)).unwrap();
+    let shop = Shop::new(sells, ResourceId::new(0), reach, buyers, share);
     let shop_type = Units::load_next_type(game, &UnitTypeCore::default());
     Units::give_type(game, shop_type, shop);
     shop_type
@@ -479,8 +480,9 @@ fn trades(id: StableId, actions: &[ItemsDirective]) -> Vec<u8> {
 }
 
 /// A match of a blade of 300 gold, an edge of 1000 built from two blades, a potion of 50, three
-/// to a slot, and a charm of 125 the shop does not sell; and team 0's shop at the origin, which
-/// serves its allies within 5 m, the dead from anywhere, and gives 70% back on a sale.
+/// to a slot, and a charm of 125 and a salve of 150, of three uses and two to a slot, which the
+/// shop does not sell; and team 0's shop at the origin, which serves its allies within 5 m, the
+/// dead from anywhere, and gives 70% back on a sale.
 #[derive(Debug)]
 struct ShopMatch {
     game: Match,
@@ -489,6 +491,8 @@ struct ShopMatch {
     shopper: UnitType,
     /// A shop type that sells the potion to its living allies alone.
     living: UnitType,
+    /// A shop type that takes the second resource, wood, of which no item costs.
+    lumber: UnitType,
 }
 
 fn item_shop() -> ShopMatch {
@@ -506,7 +510,11 @@ fn item_shop() -> ShopMatch {
         modifiers: Vec::new(),
         action: None,
     };
-    let names = Names::unique(["boots", "blade", "potion", "ward"]);
+    let names = Names::unique(["boots", "blade", "potion", "ward", "salve"]);
+    let salve = ItemSpec {
+        uses: NonZeroU32::new(3),
+        ..item(150, &[], 2)
+    };
     let book = ItemBook::new(
         names,
         [
@@ -514,12 +522,13 @@ fn item_shop() -> ShopMatch {
             item(1000, &[0, 0], 1),
             item(50, &[], 3),
             item(125, &[], 1),
+            salve,
         ],
     )
     .unwrap();
     let sells = [0, 1, 2].map(ItemId::new).to_vec();
     book.load_into(&mut game);
-    Players::spawn(&mut game, 2, 1);
+    Players::spawn(&mut game, 2, 2);
     game.player_resources_mut(PlayerSlot::new(0))
         .unwrap()
         .add(gold, 2000)
@@ -531,12 +540,22 @@ fn item_shop() -> ShopMatch {
     let shop = shop_type(&mut game, sells, "allies", share("0.7"));
     let potion = vec![ItemId::new(2)];
     let living = shop_type(&mut game, potion, "allies:!dead", share("0.7"));
+    let wood = Shop::new(
+        Vec::new(),
+        ResourceId::new(1),
+        Distance::new(Num::int(5)).unwrap(),
+        Filter::of_match(&game, "allies"),
+        share("0.7"),
+    );
+    let lumber = Units::load_next_type(&mut game, &UnitTypeCore::default());
+    Units::give_type(&mut game, lumber, wood);
     let shop = spawn_shop(&mut game, shop);
     ShopMatch {
         game,
         shop,
         shopper,
         living,
+        lumber,
     }
 }
 
@@ -580,6 +599,7 @@ fn a_hero_buys_and_sells_at_its_shop_for_exactly_the_price_and_the_share() {
         shop,
         shopper,
         living,
+        lumber,
     } = item_shop();
     let owner = Owner::new(PlayerSlot::new(0));
     let hero = Spawn::of(shopper, (0, 0, 0)).parts(owner).place(&mut game);
@@ -754,4 +774,40 @@ fn a_hero_buys_and_sells_at_its_shop_for_exactly_the_price_and_the_share() {
     assert_eq!(nearest(&mut game), Some(shop));
     game.insert_parts(hero, Dead);
     assert_eq!(nearest(&mut game), Some(shop));
+
+    // A shop that takes wood buys back no item that costs gold: the edge stays in its slot, and
+    // pays nothing in either resource.
+    let full = held(&game);
+    assert_eq!(full, (200, vec![Some((1, 1)), Some((2, 3)), None]));
+    let lumber = spawn_shop(&mut game, lumber);
+    let sell = |stack, shop| ItemsDirective::Sell { stack, shop };
+    step(&mut game, &[sell(0, lumber)]);
+    assert_eq!(held(&game), full);
+    let wood = |game: &Match| {
+        let resources = game.player_resources(PlayerSlot::new(0));
+        resources.unwrap().amount(ResourceId::new(1))
+    };
+    assert_eq!(wood(&game), 0);
+    // A sale counts the whole items of a stack, which one with a use spent is not: of two salves
+    // of 150, the top one with two of its three uses left, 70% of 150, 105; of one such salve
+    // alone, with two uses left or one, nothing, and it leaves; of two with every use left, 70%
+    // of 300, 210, and of one, 105.
+    let sales = [
+        (2, 2, 305),
+        (1, 2, 305),
+        (1, 1, 305),
+        (2, 3, 515),
+        (1, 3, 620),
+    ];
+    for (count, uses, gold) in sales {
+        let salves = ItemStack {
+            item: ItemId::new(4),
+            count: NonZeroU32::new(count).unwrap(),
+            uses: NonZeroU32::new(uses),
+        };
+        game.part_mut::<Inventory>(hero).restore(2, salves);
+        step(&mut game, &[sell(2, shop)]);
+        let sold = (gold, vec![Some((1, 1)), Some((2, 3)), None]);
+        assert_eq!(held(&game), sold, "{count} of {uses} uses");
+    }
 }
