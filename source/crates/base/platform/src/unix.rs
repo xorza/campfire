@@ -111,8 +111,11 @@ impl Native {
         file.read_exact_at(buf, offset)
     }
 
-    /// Two calls: the open, which refuses a link with `ELOOP` and a socket or a device of no
-    /// driver with `ENXIO`, and the handle's own metadata, which tells a directory and a pipe.
+    /// Two calls: the open, which refuses a link with `ELOOP`, and the handle's own metadata,
+    /// which tells a directory and a pipe. An open the system refuses otherwise, as each refuses
+    /// a socket by an error of its own, `ENXIO` on Linux and `EOPNOTSUPP` on macOS, reads the
+    /// name's kind, a third call of that path alone: what is no file is refused as none, and a
+    /// file keeps the open's error.
     pub(crate) fn open_no_follow(path: &Path) -> io::Result<NoFollowOpen> {
         let opened = OpenOptions::new()
             .read(true)
@@ -123,10 +126,14 @@ impl Native {
             Err(error) if error.raw_os_error() == Some(libc::ELOOP) => {
                 return Ok(NoFollowOpen::Link);
             }
-            Err(error) if error.raw_os_error() == Some(libc::ENXIO) => {
-                return Ok(NoFollowOpen::NotFile);
+            Err(error) => {
+                return match fs::symlink_metadata(path) {
+                    Ok(named) if !named.is_file() && !named.is_symlink() => {
+                        Ok(NoFollowOpen::NotFile)
+                    }
+                    Ok(_) | Err(_) => Err(error),
+                };
             }
-            Err(error) => return Err(error),
         };
         let metadata = file.metadata()?;
         Ok(if metadata.is_file() {
