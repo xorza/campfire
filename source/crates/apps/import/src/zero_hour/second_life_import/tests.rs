@@ -88,21 +88,16 @@ fn a_hive_lives_as_a_structure_and_an_undead_body_lives_twice_by_a_shared_modifi
     );
     // One modifier for each raise, adding it to the life stat and giving the tag; the bus's
     // second life names it, and dies through it by `UNRESISTABLE` damage alone.
-    let lives = SecondLifeImport::of([Num::int(250), Num::int(250)], &rules.names);
+    let mut modifiers = ModeModifiers::default();
+    let raises = [Num::int(250), Num::int(250)];
+    let lives = SecondLifeImport::of(raises, &rules.names, &mut modifiers).unwrap();
     let name = DeclaredName::new("second_life_1").unwrap();
-    assert_eq!(
-        lives.modifiers,
-        BTreeMap::from([(
-            name.clone(),
-            SecondLifeModifier {
-                stats: BTreeMap::from([(
-                    rules.names.life_stat.clone(),
-                    Number::from(Num::int(250))
-                )]),
-                tags: vec![rules.names.second_life.clone()],
-            }
-        )])
-    );
+    let raise = (rules.names.life_stat.clone(), Number::from(Num::int(250)));
+    let life = ImportedModifier {
+        tags: vec![rules.names.second_life.clone()],
+        ..ImportedModifier::adding([raise])
+    };
+    assert_eq!(modifiers.iter().collect::<Vec<_>>(), [(&name, &life)]);
     assert_eq!(
         lives.data(Num::int(250)),
         SecondLifeData {

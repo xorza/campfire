@@ -18,7 +18,6 @@ use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
 use crate::zero_hour::import_loss::ImportLoss;
 use crate::zero_hour::import_names::ImportNames;
-use crate::zero_hour::loss_log::LossLog;
 use crate::zero_hour::production_import::faction_base::BaseSources;
 use crate::zero_hour::production_import::faction_base::FactionBase;
 use crate::zero_hour::skirmish_start::FactionStart;
@@ -41,7 +40,7 @@ impl Produced {
         let mut names = names.into_production();
         let mut stores = Stores {
             additions,
-            losses: LossLog::default(),
+            ..Stores::default()
         };
         let cx = ProductionCx {
             rules,
@@ -957,31 +956,17 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         assert!(table.contains(line), "{line} of {table}");
     }
     // The first science's perk gives the tag and 100; each upgrade 100 more than the one below.
-    let added = |amount: i64| BTreeMap::from([(heal.clone(), Number::from(amount))]);
+    let added = |amount: i64| ImportedModifier::adding([(heal.clone(), Number::from(amount))]);
+    let tagged = ImportedModifier {
+        tags: vec![id],
+        ..added(100)
+    };
     assert_eq!(
         import.power_modifiers,
         BTreeMap::from([
-            (
-                declared("science_repair1"),
-                PowerModifier {
-                    tags: vec![id],
-                    stats: added(100),
-                }
-            ),
-            (
-                declared("science_repair2"),
-                PowerModifier {
-                    tags: Vec::new(),
-                    stats: added(100),
-                }
-            ),
-            (
-                declared("science_repair3"),
-                PowerModifier {
-                    tags: Vec::new(),
-                    stats: added(100),
-                }
-            ),
+            (declared("science_repair1"), tagged),
+            (declared("science_repair2"), added(100)),
+            (declared("science_repair3"), added(100)),
         ])
     );
     assert_eq!(import.power_stats, BTreeSet::from([heal]));

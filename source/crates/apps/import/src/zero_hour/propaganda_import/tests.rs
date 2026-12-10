@@ -1,7 +1,12 @@
+use std::collections::BTreeMap;
+
+use campfire_values::FilterData;
+
 use super::*;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::import_loss::ImportLoss;
 use crate::zero_hour::import_names::ImportNames;
+use crate::zero_hour::mode_modifiers::ModeModifiers;
 
 /// A speaker tower of 2 % a second, 4 % upgraded, and a carrier whose upgrade makes a portable
 /// tower of 1 %, 2 % upgraded, inside it, each upgraded by `Upgrade_Slogans`.
@@ -32,13 +37,13 @@ Object Tower
 End
 ";
 
-/// The rules of a fixture's towers, their import, the entries of the upgrades it gave each
-/// type, and what it dropped.
+/// The rules of a fixture's towers, the entries of the upgrades their import gave each type, the
+/// modifiers it gave the mode, and what it dropped.
 #[derive(Debug)]
 struct Towers {
     rules: ZeroHourRules,
-    import: PropagandaImport,
     upgrades: BTreeMap<TypeName, Vec<UpgradeData>>,
+    modifiers: ModeModifiers,
     losses: Vec<ImportLoss>,
 }
 
@@ -59,14 +64,14 @@ fn towers(towers: &str, enthusiastic: f32) -> Result<Towers, ZeroHourError> {
     }
     let names = names.into_production().into_projectiles();
     let mut stores = Stores::default();
-    let import = PropagandaImport::of(&rules, &names, &mut stores)?;
+    PropagandaImport::convert(&rules, &names, &mut stores)?;
     let upgrades = (stores.additions.iter())
         .filter_map(|(name, added)| Some((name.clone(), added.upgrades.clone()?.0)))
         .collect();
     Ok(Towers {
         rules,
-        import,
         upgrades,
+        modifiers: stores.modifiers,
         losses: stores.losses.finish(),
     })
 }
@@ -77,8 +82,8 @@ fn a_tower_of_a_number_of_no_num_drops_and_the_game_datas_fails() {
     // stays; a rate of the game data of no `Num` fails the import.
     let far = TOWERS.replacen("Radius = 150.0", "Radius = 1e40", 1);
     let Towers {
-        import,
         upgrades,
+        modifiers,
         losses,
         ..
     } = towers(&far, 1.25).unwrap();
@@ -86,7 +91,20 @@ fn a_tower_of_a_number_of_no_num_drops_and_the_game_datas_fails() {
         upgrades.keys().collect::<Vec<_>>(),
         [&TypeName::named("carrier")]
     );
-    assert_eq!(import.modifiers.len(), 4);
+    // The carrier's tower gives its four modifiers, and the three upgrades its entries name.
+    let given: Vec<&str> = modifiers.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        given,
+        [
+            "tower_propaganda",
+            "tower_propaganda_heal",
+            "tower_propaganda_upgraded",
+            "tower_propaganda_upgraded_heal",
+            "upgrade_gun",
+            "upgrade_slogans",
+            "upgrade_tower",
+        ]
+    );
     let speaker = Dropped::of("Speaker", UpgradeDropCause::BadNumber);
     assert_eq!(losses, [ImportLoss::Upgrade(speaker)]);
     assert!(matches!(
@@ -99,8 +117,8 @@ fn a_tower_of_a_number_of_no_num_drops_and_the_game_datas_fails() {
 fn a_tower_is_an_aura_of_its_heal_an_upgrade_of_its_own_type_while_built_or_of_its_carrier() {
     let Towers {
         rules,
-        import,
         upgrades,
+        modifiers,
         losses,
     } = towers(TOWERS, 1.25).unwrap();
     assert_eq!(losses, []);
@@ -152,51 +170,39 @@ fn a_tower_is_an_aura_of_its_heal_an_upgrade_of_its_own_type_while_built_or_of_i
     // its share of life a second and its rate of fire less 1, from one tower at a time; the
     // upgraded adds what its share passes the base's by: the speaker's 4 % − 2 %, in the
     // game's `f32`.
-    let heal = |share: f32, rate: f32| PropagandaModifier {
-        stats: BTreeMap::from([
-            (
-                rules.names.life_regen_share.clone(),
-                Number::from(game_float::to_num(share).unwrap()),
-            ),
-            (
-                rules.names.propaganda_rate.clone(),
-                Number::from(game_float::to_num(rate).unwrap()),
-            ),
-        ]),
+    let number = |value: f32| Number::from(game_float::to_num(value).unwrap());
+    let heal = |share: f32, rate: f32| ImportedModifier {
         held_sources: Some(HeldSources::One),
-        aura: None,
+        ..ImportedModifier::adding([
+            (rules.names.life_regen_share.clone(), number(share)),
+            (rules.names.propaganda_rate.clone(), number(rate)),
+        ])
     };
-    let aura = |modifier: &str| PropagandaModifier {
-        stats: BTreeMap::new(),
-        held_sources: None,
-        aura: Some(PropagandaAura {
-            radius: Number::from(game_float::to_num(150.0).unwrap()),
+    let aura = |modifier: &str| ImportedModifier {
+        aura: Some(ImportedAura {
+            radius: number(150.0),
             affects: FilterData::parse("allies:!structure").unwrap(),
             modifier: declared(modifier),
         }),
+        ..ImportedModifier::default()
     };
-    let modifiers = &import.modifiers;
     assert_eq!(
-        modifiers[&declared("speaker_propaganda")],
-        aura("speaker_propaganda_heal")
+        modifiers.of("speaker_propaganda"),
+        &aura("speaker_propaganda_heal")
     );
+    assert_eq!(modifiers.of("speaker_propaganda_heal"), &heal(0.02, 0.25));
     assert_eq!(
-        modifiers[&declared("speaker_propaganda_heal")],
-        heal(0.02, 0.25)
+        modifiers.of("speaker_propaganda_upgraded_heal"),
+        &heal(0.04 - 0.02, 0.5)
     );
+    assert_eq!(modifiers.of("tower_propaganda_heal"), &heal(0.01, 0.25));
+    // The two towers' eight modifiers, and the upgrades their entries name, each of nothing.
+    let nothing = ImportedModifier::default();
+    let upgrades = modifiers.iter().filter(|&(_, given)| *given == nothing);
+    let upgrades: Vec<&str> = upgrades.map(|(name, _)| name.as_str()).collect();
     assert_eq!(
-        modifiers[&declared("speaker_propaganda_upgraded_heal")],
-        heal(0.04 - 0.02, 0.5)
-    );
-    assert_eq!(
-        modifiers[&declared("tower_propaganda_heal")],
-        heal(0.01, 0.25)
-    );
-    assert_eq!(modifiers.len(), 8);
-    assert_eq!(
-        import.named,
+        upgrades,
         ["upgrade_gun", "upgrade_slogans", "upgrade_tower"]
-            .map(declared)
-            .into()
     );
+    assert_eq!(modifiers.iter().len(), 8 + 3);
 }

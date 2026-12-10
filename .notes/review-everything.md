@@ -7055,18 +7055,6 @@ governs, as the batch's own item says.
 - **A button is checked whole before it declares.** A plan built from reads, then one commit. Refused: undoing a
   declared type on a late drop, which needs a second path through the names. Source: the parse step of
   [Parse, don't validate](https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/), *unverified*.
-- **One log of losses, written where the loss happens.** Refused: a `Losses<C>` in each stage merged by a list of
-  fields, today's form, where a stage left out of the merge loses its losses and nothing fails. Source:
-  09-zero-hour.md, *The stages give a type's sections to one store*; rustc lends one `DiagCtxt` to every pass,
-  *unverified*.
-- **One modifier type on the write side.** `ImportedModifier` in the importer. Refused: `Serialize` on the
-  engine's `ModifierData`, the form the importer uses for `AttackData` and `TrainData`: `StatChange`, `AuraData`,
-  `Reapply` and `IntervalRevival` only read (`capabilities/stats/src/stat_change.rs:10`,
-  `capabilities/stats/src/modifier_data.rs:130`, `:152`, `capabilities/stats/src/interval_revival.rs:8`), so their
-  write side would be engine code with one caller.
-- **Stages share one entry shape and no trait.** The stages are a fixed order with different results, so a trait
-  would add dispatch for no caller. The looks' helpers, `WreckImport`, `ChassisImport`, `SoundImport` and the
-  panel, keep their closures, which are their tests' seam, and write to the same `LossLog`.
 - **A name is claimed once.** `Names::claim` converts and checks. Refused: a table built whole at the read for
   every kind, which fails an install on two unused sounds that fold to one name, where it imports today. Source:
   the Direction of AGENTS.md, "A name is resolved once".
@@ -7154,41 +7142,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 73: One store for what every stage writes
-
-Area: The importer's conversion. Removes: R4, R2.
-
-Files: `apps/import/src/zero_hour/loss_log.rs`, `apps/import/src/zero_hour/dropped.rs`,
-`apps/import/src/zero_hour/import_loss.rs`, `apps/import/src/zero_hour/modifiers.rs`,
-`apps/import/src/zero_hour/stores.rs`, `apps/import/src/zero_hour/mod.rs`,
-`apps/import/src/zero_hour/game_write/mod.rs`, `apps/import/src/zero_hour/rules_package/mod.rs`, the `mod.rs` of each
-stage beside them, `session/client-files/src/effects_file/mod.rs`,
-`source/checks/zero-hour-check/src/import_check.rs`, `docs/design/09-zero-hour.md`
-Needs: Batch 30 (Identity before content in weapons and buttons); Batch 31 (A fault of one object is a drop cause)
-A new stage then cannot forget its losses, its modifiers' clash or its entry shape; it follows the two batches
-whose stage code it rewrites.
-- [ ] `apps/import/src/zero_hour/combat_import/mod.rs:127`, `apps/import/src/zero_hour/upgrade_import/mod.rs:46`,
-  `apps/import/src/zero_hour/contain_import/mod.rs:53`,
-  `apps/import/src/zero_hour/production_import/power_cast.rs:43`,
-  `apps/import/src/zero_hour/veterancy_import/mod.rs:53`, `apps/import/src/zero_hour/mover_import/mod.rs:56`,
-  `apps/import/src/zero_hour/second_life_import/mod.rs:24`, `apps/import/src/zero_hour/energy_import/mod.rs:34`,
-  `apps/import/src/zero_hour/propaganda_import/mod.rs:46`,
-  `apps/import/src/zero_hour/rules_package/mod.rs:431-501`. Nine write-only structs repeat fields of
-  `ModifierData`, and their clash is found last, after every other file is written, by a ten-way chain with a
-  label string for each source. Target: `ImportedModifier` and `Modifiers`;
-  a science's modifier is its power's, which `ScienceImport` inserts from production's, or an empty one. Test: an
-  upgrade and a science of one name give `ModifierClash` of that name, `Upgrade` and `Science`;
-  `ImportedModifier::default()` writes an empty table, and one of a tag alone writes `tags` alone.
-- [ ] `apps/import/src/zero_hour/production_import/mod.rs:157`, `apps/import/src/zero_hour/combat_import/mod.rs:181`,
-  `apps/import/src/zero_hour/upgrade_import/mod.rs:113`, `apps/import/src/zero_hour/propaganda_import/mod.rs:81`,
-  `apps/import/src/zero_hour/energy_import/mod.rs:47`, `apps/import/src/zero_hour/veterancy_import/mod.rs:81`,
-  `apps/import/src/zero_hour/contain_import/mod.rs:71`, `apps/import/src/zero_hour/science_import/mod.rs:92`.
-  Eight stages do one job through six shapes: a context struct, loose arguments, a sources struct,
-  `impl IntoIterator` once and `impl Iterator` four times for the types. Target: the entry of
-  `Stores`; `ProductionCx` holds `rules`, `names` and `stores`. No new test.
-- [ ] `docs/design/09-zero-hour.md`. *The stages give a type's sections to one store* names the additions alone.
-  Target: it names the losses and the modifiers too.
 
 ## Batch 74: A name is claimed once
 
@@ -9279,6 +9232,15 @@ Moves and renames alone, last so no other batch edits a file that moves.
   no state are functions of its module; the variations, read with the rules before a store exists, keep a set the
   looks' stage copies. One loss is one entry, so a look's undrawn states are summed over its modules, and a
   variation's look that drops as its own and as its parent's is counted once, where it was twice.
+- **Batch 73, the modifiers and the entries** (`apps/import/src/zero_hour/mode_modifiers.rs`,
+  `apps/import/src/zero_hour/imported_modifier.rs`). Built: `ImportedModifier`, the store `ModeModifiers` in
+  `Stores`, the nine structs and the ten-way chain gone, and the output version 105, as a modifier's empty
+  `stats` and `tags` are no longer written. Why the shape differs: the stats capability declares `Modifiers`, and
+  one type name is one crate's; `insert` takes one source's same modifier again as the one, as the modules of one
+  trigger and effect share theirs and several modules name one upgrade, and refuses any other second; the
+  upgrades' and the towers' stages, left with no result, are unit types with `convert`; the upgrades and the
+  sciences take the earlier stages they read by a sources struct beside the stores, where the target gave every
+  stage `(rules, names, stores)`.
 
 ## Declined
 

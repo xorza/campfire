@@ -58,13 +58,13 @@ use crate::zero_hour::road_pieces::RoadPieces;
 use crate::zero_hour::rules_names::RulesNames;
 use crate::zero_hour::rules_package;
 use crate::zero_hour::rules_package::{FACTION, ModeImport};
-use crate::zero_hour::science_import::ScienceImport;
+use crate::zero_hour::science_import::{ScienceImport, ScienceSources};
 use crate::zero_hour::skirmish_start::SkirmishStart;
 use crate::zero_hour::sound_import::SoundImport;
 use crate::zero_hour::stores::Stores;
 use crate::zero_hour::terrain_atlas::PackageTexture;
 use crate::zero_hour::type_name::TypeName;
-use crate::zero_hour::unit_types::{ImportedTypes, TypeModifiers, WrittenUnits};
+use crate::zero_hour::unit_types::{ImportedTypes, WrittenUnits};
 use crate::zero_hour::upgrade_import::{UpgradeImport, UpgradeSources};
 use crate::zero_hour::veterancy_import::VeterancyImport;
 use crate::zero_hour::wreck_import::WreckSources;
@@ -177,13 +177,16 @@ impl<'r> GameWrite<'r> {
             production: &production,
             combat: &combat,
         };
-        let mut upgrades = UpgradeImport::of(sources, &names, &mut stores)?;
-        let propaganda = PropagandaImport::of(game, &names, &mut stores)?;
-        let energy = EnergyImport::of(game.game_data.low_energy, &game.names, names.types())?;
-        upgrades.take_propaganda(&propaganda);
+        UpgradeImport::convert(sources, &names, &mut stores)?;
+        PropagandaImport::convert(game, &names, &mut stores)?;
+        let energy = EnergyImport::of(game, &names, &mut stores)?;
         let veterancy = VeterancyImport::of(game, &names, &mut stores)?;
-        let needed = production.sciences.iter().chain(&veterancy.sciences);
-        let sciences = ScienceImport::of(game, needed.map(String::as_str))?;
+        let sources = ScienceSources {
+            rules: game,
+            production: &production,
+            veterancy: &veterancy,
+        };
+        let sciences = ScienceImport::of(sources, &mut stores)?;
         let contains = ContainImport::of(game, &names, &mut stores)?;
         // Every unit type is made: the maps', the start's, the command sets' and the projectiles
         // their weapons fire. The stages after read their closed set.
@@ -217,29 +220,21 @@ impl<'r> GameWrite<'r> {
         let files = Self::texture_files(drawn)?;
         self.write_textures(files, &maps.textures)?;
         let retaliation = rules_package::retaliation(game.ai.retaliation, &game.names)?;
-        let movers = types.movers();
-        let second_lives = types.second_lives(&game.names);
+        let type_modifiers = types.modifiers(&game.names, &mut stores.modifiers)?;
         let mode = ModeImport {
             start: &start,
             additions: &stores.additions,
             production: &production,
             combat: &combat,
-            upgrades: &upgrades,
             veterancy: &veterancy,
             sciences: &sciences,
             contains: &contains,
             start_money: &money,
             retaliation: retaliation.as_ref(),
-            movers: &movers,
-            second_lives: &second_lives,
-            propaganda: &propaganda,
+            modifiers: &stores.modifiers,
             energy: &energy,
         };
-        let modifiers = TypeModifiers {
-            movers: &movers,
-            second_lives: &second_lives,
-        };
-        let units = types.units_file(&stores.additions, modifiers, &game.names);
+        let units = types.units_file(&stores.additions, &type_modifiers, &game.names);
         self.write_mode(mode, &units, &production.texts)?;
         let fingerprint = self.writer.finish()?;
         Ok(GameWritten {
@@ -566,7 +561,9 @@ impl<'r> GameWrite<'r> {
             types,
             start,
         } = sources;
-        let Stores { additions, losses } = stores;
+        let Stores {
+            additions, losses, ..
+        } = stores;
         // The systems the projectiles of the weapons the import converts carry.
         let mut trails = combat.exhausts(&game.weapons);
         // And the systems the treads throw, which a look names as it names a trail
@@ -791,7 +788,7 @@ impl<'r> GameWrite<'r> {
         texts: &BTreeMap<String, String>,
     ) -> Result<(), ZeroHourError> {
         self.writer
-            .write(ModeFile::path(), mode.data()?.as_bytes())?;
+            .write(ModeFile::path(), mode.data().as_bytes())?;
         self.writer
             .write(UnitsFile::path(), units.text.as_bytes())?;
         // A mode whose types drive none caps no speed it moves at; 1 m a second is as good as any.

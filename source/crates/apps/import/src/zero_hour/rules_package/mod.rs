@@ -27,21 +27,18 @@ use crate::zero_hour::additions::Additions;
 use crate::zero_hour::combat_import::CombatImport;
 use crate::zero_hour::contain_import::ContainImport;
 use crate::zero_hour::energy_import::EnergyImport;
-use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
+use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::ai_data_ini::AiRetaliation;
 use crate::zero_hour::format::ini::multiplayer_ini::MoneyChoices;
 use crate::zero_hour::import_team::ImportTeam;
-use crate::zero_hour::mover_import::MoverImport;
+use crate::zero_hour::mode_modifiers::ModeModifiers;
 use crate::zero_hour::production_import::ProductionImport;
 use crate::zero_hour::production_import::faction_base::BaseSources;
 use crate::zero_hour::production_import::faction_base::FactionBase;
-use crate::zero_hour::propaganda_import::PropagandaImport;
 use crate::zero_hour::rules_names::RulesNames;
 use crate::zero_hour::science_import::ScienceImport;
-use crate::zero_hour::second_life_import::SecondLifeImport;
 use crate::zero_hour::skirmish_start::{FactionStart, SkirmishStart};
-use crate::zero_hour::upgrade_import::UpgradeImport;
 use crate::zero_hour::veterancy_import::VeterancyImport;
 
 /// The operations of a script call, and of each pool's calls of a tick: twice the most one think
@@ -179,23 +176,20 @@ pub(crate) fn mode_manifest(max_move_speed: Speed) -> ModeManifest<Vec<Capabilit
 }
 
 /// What the mode's data is made of: the skirmish's start, the trains, builds and researches, the
-/// weapons and armors, the upgrades, the starting money, the modifiers of the movers' hurts and of
-/// the second lives, and what the stages gave each type.
+/// weapons and armors, the starting money, and what the stages gave each type and the mode's
+/// modifiers.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ModeImport<'a> {
     pub(crate) start: &'a SkirmishStart,
     pub(crate) additions: &'a Additions,
     pub(crate) production: &'a ProductionImport,
     pub(crate) combat: &'a CombatImport,
-    pub(crate) upgrades: &'a UpgradeImport,
     pub(crate) veterancy: &'a VeterancyImport,
     pub(crate) sciences: &'a ScienceImport,
     pub(crate) contains: &'a ContainImport,
     pub(crate) start_money: &'a MoneyChoices,
     pub(crate) retaliation: Option<&'a ModeRetaliationPatch>,
-    pub(crate) movers: &'a MoverImport,
-    pub(crate) second_lives: &'a SecondLifeImport,
-    pub(crate) propaganda: &'a PropagandaImport,
+    pub(crate) modifiers: &'a ModeModifiers,
     pub(crate) energy: &'a EnergyImport,
 }
 
@@ -208,26 +202,21 @@ impl ModeImport<'_> {
     /// base and its choice of a start, standard or a base (09-zero-hour.md, A player slot picks its
     /// start; 09-zero-hour.md, A base start), and the option of the money it starts with, of
     /// `start_money`'s values (09-zero-hour.md, The import writes Zero Hour's money as an option);
-    /// the armors, the weapons, the modifiers of their stages and the stats of their damage bonuses
-    /// of `combat` (09-zero-hour.md), the trains, builds and researches of `production`
-    /// (04-capabilities/production.md), the modifiers of `upgrades`, each upgrade's and each
-    /// effect's (09-zero-hour.md, Zero Hour's upgrade flags are tags and stats), and those of the
-    /// hurts of `movers` (04-capabilities/stats.md, A hurt type may hold a modifier).
-    pub(crate) fn data(self) -> Result<String, NameError> {
+    /// the armors, the weapons and the stats of their damage bonuses of `combat` (09-zero-hour.md),
+    /// the trains, builds and researches of `production` (04-capabilities/production.md), and the
+    /// modifiers the stages gave, `modifiers`, each under its name.
+    pub(crate) fn data(self) -> String {
         let Self {
             start,
             additions,
             production,
             combat,
-            upgrades,
             veterancy,
             sciences,
             contains,
             start_money,
             retaliation,
-            movers,
-            second_lives,
-            propaganda,
+            modifiers,
             energy,
         } = self;
         let declared = |name: &str| DeclaredName::new(name).expect("a name the import gives");
@@ -421,78 +410,11 @@ impl ModeImport<'_> {
         if !sciences.perks.is_empty() {
             writer.section(&ModePerksData(sciences.perks.clone()));
         }
-        let stages = combat
-            .modifiers
-            .iter()
-            .map(|(id, stage)| ("a weapon's stage", id, stage.table()));
-        let nothing = TomlValue::from(TomlTable::default());
-        let researched = (upgrades.upgrades.iter()).map(|id| ("an upgrade", id, nothing.clone()));
-        let effects = upgrades
-            .effects
-            .iter()
-            .map(|(id, effect)| ("an upgrade's effect", id, effect.table()));
-        let levels = veterancy
-            .modifiers
-            .iter()
-            .map(|(id, modifier)| ("a level", id, TomlValue::of(modifier)));
-        let perks = sciences.perks.values().map(|perk| {
-            let given = production.power_modifiers.get(&perk.modifier);
-            let value = given.map_or_else(|| nothing.clone(), TomlValue::of);
-            ("a science", &perk.modifier, value)
-        });
-        let garrisons = contains
-            .modifiers
-            .iter()
-            .map(|(id, modifier)| ("a garrison", id, TomlValue::of(modifier)));
-        let hurts = movers
-            .modifiers
-            .iter()
-            .map(|(id, modifier)| ("a hurt", id, TomlValue::of(modifier)));
-        let lives = second_lives
-            .modifiers
-            .iter()
-            .map(|(id, modifier)| ("a second life", id, TomlValue::of(modifier)));
-        let towers = propaganda
-            .modifiers
-            .iter()
-            .map(|(id, modifier)| ("a propaganda tower", id, TomlValue::of(modifier)));
-        let shortage = (energy.shortage.as_ref()).map(|modifier| {
-            (
-                "a shortage of power",
-                &modifier.name,
-                TomlValue::of(modifier),
-            )
-        });
-        // An upgrade and a science of one name are legal in the game; one modifier of the
-        // package each, they would replace one another, so the import refuses them.
-        let mut modifiers: BTreeMap<&DeclaredName, (&str, TomlValue)> = BTreeMap::new();
-        let every = stages
-            .chain(researched)
-            .chain(effects)
-            .chain(levels)
-            .chain(perks)
-            .chain(garrisons)
-            .chain(hurts)
-            .chain(lives)
-            .chain(towers)
-            .chain(shortage);
-        for (from, id, value) in every {
-            if let Some(&(taken, _)) = modifiers.get(id) {
-                return Err(NameError::Clash(NameClash {
-                    first: format!("{taken} {id}"),
-                    second: format!("{from} {id}"),
-                }));
-            }
-            modifiers.insert(id, (from, value));
-        }
         if !modifiers.is_empty() {
-            let values: BTreeMap<_, _> = modifiers
-                .into_iter()
-                .map(|(id, (_, value))| (id, value))
-                .collect();
-            writer.value::<ModifiersData>(TomlValue::of(&values));
+            let modifiers: BTreeMap<_, _> = modifiers.iter().collect();
+            writer.value::<ModifiersData>(TomlValue::of(&modifiers));
         }
-        Ok(Toml::write(&writer.into_table()))
+        Toml::write(&writer.into_table())
     }
 }
 

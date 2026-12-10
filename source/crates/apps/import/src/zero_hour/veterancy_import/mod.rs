@@ -7,8 +7,7 @@ use campfire_progression::{
     TypeTrackData, TypeTracksData,
 };
 use campfire_stats::Level;
-use campfire_values::{Number, Scalar, Stat};
-use serde::{Serialize, Serializer};
+use campfire_values::{Number, Scalar};
 
 use crate::zero_hour::error::{NameError, ZeroHourError};
 use crate::zero_hour::format::error::FloatError;
@@ -18,6 +17,8 @@ use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::import_loss::ImportLoss;
 use crate::zero_hour::import_name::ImportName;
 use crate::zero_hour::import_names::{NamedType, ProjectileNames};
+use crate::zero_hour::imported_modifier::{ImportedModifier, ImportedStat};
+use crate::zero_hour::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules_names::RulesNames;
 use crate::zero_hour::stores::Stores;
 use crate::zero_hour::type_name::TypeName;
@@ -31,8 +32,8 @@ const LEVEL_MODIFIERS: [&str; 3] = ["veteran", "elite", "heroic"];
 /// track `veterancy`, of the commonest thresholds of the trainable types, each level from 2 holding
 /// its modifier and none giving a point, and its share, to a hostile killer that has the track, of
 /// every death but a site's, as `Object::scoreTheKill` gives none to an ally or the neutral player
-/// and none for a victim `UNDER_CONSTRUCTION`; and the modifiers of its levels, of
-/// `GameData.ini`'s bonuses. It gives each trainable type its entry on the track, of its own
+/// and none for a victim `UNDER_CONSTRUCTION`. It gives the mode the modifiers of its levels, of
+/// `GameData.ini`'s bonuses, each of what it adds to a stat or the share it raises one by; gives each trainable type its entry on the track, of its own
 /// thresholds where they are not the track's and the levels its `VeterancyGainCreate` modules
 /// start it at, each always or by its science's perk's modifier
 /// (04-capabilities/progression.md, A start level by a modifier), and each type its
@@ -42,37 +43,9 @@ const LEVEL_MODIFIERS: [&str; 3] = ["veteran", "elite", "heroic"];
 pub(crate) struct VeterancyImport {
     pub(crate) track: Option<(DeclaredName, TrackData)>,
     pub(crate) share: Option<ShareData>,
-    pub(crate) modifiers: BTreeMap<DeclaredName, LevelModifier>,
     /// The sciences the starts need, by their names in the game, whose perks give their
     /// modifiers.
     pub(crate) sciences: BTreeSet<String>,
-}
-
-/// A level's modifier as the mode's data writes it: what it adds to each stat, or the share it
-/// raises one by.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct LevelModifier {
-    stats: BTreeMap<Stat, Change>,
-}
-
-/// A stat's change: an amount added, or a percent, `{ pct }`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Change {
-    Add(Number),
-    Pct(Number),
-}
-
-impl Serialize for Change {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        #[derive(Debug, Serialize)]
-        struct Pct<'a> {
-            pct: &'a Number,
-        }
-        match self {
-            Self::Add(value) => value.serialize(serializer),
-            Self::Pct(pct) => Pct { pct }.serialize(serializer),
-        }
-    }
 }
 
 impl VeterancyImport {
@@ -84,7 +57,11 @@ impl VeterancyImport {
         names: &ProjectileNames<'_>,
         stores: &mut Stores,
     ) -> Result<Self, ZeroHourError> {
-        let Stores { additions, losses } = stores;
+        let Stores {
+            additions,
+            modifiers: given,
+            losses,
+        } = stores;
         let types = names.types();
         let (game_data, names) = (&rules.game_data, &rules.names);
         let mut import = Self::default();
@@ -139,9 +116,8 @@ impl VeterancyImport {
             .map(|name| DeclaredName::new(name).expect("a modifier's name"))
             .to_vec();
         for (name, bonus) in modifiers.iter().zip(&game_data.veterancy) {
-            let modifier =
-                LevelModifier::of(*bonus, names).map_err(|_| ZeroHourError::VeterancyBonus)?;
-            import.modifiers.insert(name.clone(), modifier);
+            let modifier = Self::level(*bonus, names).map_err(|_| ZeroHourError::VeterancyBonus)?;
+            given.insert(ModifierSource::Level, name.clone(), modifier)?;
         }
         let data = TrackData {
             modifiers,
@@ -200,14 +176,12 @@ impl VeterancyImport {
         let (common, _) = counts.into_iter().find(|&(_, count)| count == most)?;
         Thresholds::new(common.iter().copied())
     }
-}
 
-impl LevelModifier {
     /// The modifier of a level of `bonus`: what it adds to the damage and the rate of fire of
     /// every weapon, its bonus less 1, as `WeaponBonusSet::appendBonuses` adds it, and the share
     /// it raises the most life by, its health bonus less 1, each in the game's `f32`, and none of
     /// a bonus of 1.
-    fn of(bonus: VeterancyBonus, names: &RulesNames) -> Result<Self, FloatError> {
+    fn level(bonus: VeterancyBonus, names: &RulesNames) -> Result<ImportedModifier, FloatError> {
         let less_one = |factor: f32| -> Result<Option<Number>, FloatError> {
             let added = game_float::to_num(factor - 1.0)?;
             Ok((added != Num::ZERO).then_some(Number::Value(Scalar::Decimal(added))))
@@ -215,19 +189,23 @@ impl LevelModifier {
         let stats = [
             (
                 &names.veterancy_damage,
-                less_one(bonus.damage)?.map(Change::Add),
+                less_one(bonus.damage)?.map(ImportedStat::Add),
             ),
             (
                 &names.veterancy_rate,
-                less_one(bonus.rate_of_fire)?.map(Change::Add),
+                less_one(bonus.rate_of_fire)?.map(ImportedStat::Add),
             ),
-            (&names.life_stat, less_one(bonus.health)?.map(Change::Pct)),
+            (
+                &names.life_stat,
+                less_one(bonus.health)?.map(ImportedStat::Pct),
+            ),
         ];
         let stats = stats
             .into_iter()
             .filter_map(|(stat, change)| Some((stat.clone(), change?)));
-        Ok(Self {
+        Ok(ImportedModifier {
             stats: stats.collect(),
+            ..ImportedModifier::default()
         })
     }
 }

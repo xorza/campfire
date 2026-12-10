@@ -12,6 +12,7 @@ use campfire_package::UnitsFile;
 
 use crate::zero_hour::additions::{Additions, TypeAdditions};
 use crate::zero_hour::imported_type::{ImportedType, TypeWeapons};
+use crate::zero_hour::mode_modifiers::{ModeModifiers, ModifierClash};
 use crate::zero_hour::mover_import::MoverImport;
 use crate::zero_hour::rules_names::RulesNames;
 use crate::zero_hour::second_life_import::SecondLifeImport;
@@ -28,10 +29,10 @@ pub(crate) struct ImportedTypes {
 /// The modifiers the units' file names of the types' movers' hurts and second lives
 /// (04-capabilities/stats.md, A hurt type may hold a modifier; 04-capabilities/combat.md, A type
 /// may live twice).
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct TypeModifiers<'a> {
-    pub(crate) movers: &'a MoverImport,
-    pub(crate) second_lives: &'a SecondLifeImport,
+#[derive(Debug, Default)]
+pub(crate) struct TypeModifiers {
+    movers: MoverImport,
+    second_lives: SecondLifeImport,
 }
 
 /// The package's `data/units.toml`, and the largest speed of its types, when one drives.
@@ -51,17 +52,21 @@ impl ImportedTypes {
         self.types.contains_key(name)
     }
 
-    /// The modifiers of its types' second lives, of `names`' life stat and tag.
-    pub(crate) fn second_lives(&self, names: &RulesNames) -> SecondLifeImport {
-        SecondLifeImport::of(
-            self.types.values().filter_map(ImportedType::second_life),
-            names,
-        )
-    }
-
-    /// The modifiers of its movers' hurts.
-    pub(crate) fn movers(&self) -> MoverImport {
-        MoverImport::of(self.types.values().filter_map(ImportedType::mover))
+    /// The second lives of its types and the hurts of its movers, their modifiers, of `names`'
+    /// life stat and tag, given to `modifiers`; an error for a modifier's name another stage
+    /// gave.
+    pub(crate) fn modifiers(
+        &self,
+        names: &RulesNames,
+        modifiers: &mut ModeModifiers,
+    ) -> Result<TypeModifiers, ModifierClash> {
+        let types = self.types.values();
+        let movers = types.clone().filter_map(ImportedType::mover);
+        let raises = types.filter_map(ImportedType::second_life);
+        Ok(TypeModifiers {
+            movers: MoverImport::of(movers, modifiers)?,
+            second_lives: SecondLifeImport::of(raises, names, modifiers)?,
+        })
     }
 
     /// The package's `data/units.toml`: each unit type in the order of their names, of the
@@ -70,7 +75,7 @@ impl ImportedTypes {
     pub(crate) fn units_file(
         &self,
         additions: &Additions,
-        modifiers: TypeModifiers<'_>,
+        modifiers: &TypeModifiers,
         names: &RulesNames,
     ) -> WrittenUnits {
         let none = TypeAdditions::default();
@@ -203,19 +208,14 @@ impl ImportedTypes {
 #[cfg(test)]
 pub(crate) mod reach_in {
     use crate::zero_hour::additions::Additions;
-    use crate::zero_hour::mover_import::MoverImport;
     use crate::zero_hour::rules_names::RulesNames;
-    use crate::zero_hour::second_life_import::SecondLifeImport;
     use crate::zero_hour::unit_types::{ImportedTypes, TypeModifiers, WrittenUnits};
 
     impl ImportedTypes {
         /// Its `data/units.toml` of no stage's additions.
         pub(crate) fn bare_file(&self) -> WrittenUnits {
-            let modifiers = TypeModifiers {
-                movers: &MoverImport::default(),
-                second_lives: &SecondLifeImport::default(),
-            };
-            self.units_file(&Additions::default(), modifiers, &RulesNames::default())
+            let modifiers = TypeModifiers::default();
+            self.units_file(&Additions::default(), &modifiers, &RulesNames::default())
         }
     }
 }

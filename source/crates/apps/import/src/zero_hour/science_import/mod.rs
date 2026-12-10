@@ -9,7 +9,11 @@ use campfire_stats::Level;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::ini::command_button_ini::ButtonCommand;
 use crate::zero_hour::import_name::ImportName;
+use crate::zero_hour::mode_modifiers::ModifierSource;
+use crate::zero_hour::production_import::ProductionImport;
 use crate::zero_hour::skirmish_start::FactionStart;
+use crate::zero_hour::stores::Stores;
+use crate::zero_hour::veterancy_import::VeterancyImport;
 use crate::zero_hour::zero_hour_rules::ZeroHourRules;
 
 /// The name of the general's rank, the mode's player track.
@@ -28,7 +32,8 @@ const RANK_LEAD: &str = "SCIENCE_Rank";
 /// template holds from the start or buys in its purchase sets, each one a train, a build, a
 /// research or a start needs, and each prerequisite of one but a rank's, each of its cost, none for
 /// a cost of 0, the level of its highest rank's science, its other prerequisites, and a modifier of
-/// its name; and each faction's intrinsic sciences, which the mode's start grants, and the skill
+/// its name, which it gives the mode, of what production's powers give for the science, else of
+/// nothing; and each faction's intrinsic sciences, which the mode's start grants, and the skill
 /// sets of its side, which its bot buys (09-zero-hour.md, A bot buys its skill set). None of a game
 /// of no ranks.
 #[derive(Debug, Default)]
@@ -38,6 +43,15 @@ pub(crate) struct ScienceImport {
     pub(crate) perks: BTreeMap<DeclaredName, PerkData>,
     pub(crate) intrinsic: BTreeMap<DeclaredName, Vec<DeclaredName>>,
     pub(crate) skill_sets: BTreeMap<DeclaredName, Vec<Vec<DeclaredName>>>,
+}
+
+/// What the sciences' conversion reads: the rules, and the stages whose trains, builds, researches
+/// and starts need sciences, production's powers giving their perks' modifiers.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ScienceSources<'a> {
+    pub(crate) rules: &'a ZeroHourRules,
+    pub(crate) production: &'a ProductionImport,
+    pub(crate) veterancy: &'a VeterancyImport,
 }
 
 /// A perk's button on a page of its faction's panel of perks: its place, from 1, its perk, and its
@@ -86,13 +100,21 @@ impl ScienceImport {
         Ok(pages)
     }
 
-    /// The ranks and sciences of `rules`, `needed` among the sciences, those a train, a build, a
-    /// research or a start needs; an error for ranks that do not rise from rank 1 at no points, a
-    /// science that no file defines, and one that needs a rank past the last.
-    pub(crate) fn of<'r>(
-        rules: &'r ZeroHourRules,
-        needed: impl Iterator<Item = &'r str>,
+    /// The ranks and sciences of `sources`' rules, those a train, a build, a research or a start
+    /// of its stages needs among the sciences, each perk's modifier given to the modifiers of
+    /// `stores`; an error for ranks that do not rise from rank 1 at no points, a science that no
+    /// file defines, one that needs a rank past the last, and a perk's modifier of a name another
+    /// stage gave, as an upgrade's, which the game holds apart.
+    pub(crate) fn of(
+        sources: ScienceSources<'_>,
+        stores: &mut Stores,
     ) -> Result<Self, ZeroHourError> {
+        let ScienceSources {
+            rules,
+            production,
+            veterancy,
+        } = sources;
+        let needed = production.sciences.iter().chain(&veterancy.sciences);
         let ranks: Vec<_> = rules.ranks.ranks().collect();
         if ranks.is_empty() {
             return Ok(Self::default());
@@ -123,7 +145,7 @@ impl ScienceImport {
             share: Some(share),
             ..Self::default()
         };
-        let mut wanted: Vec<&str> = needed.collect();
+        let mut wanted: Vec<&str> = needed.map(String::as_str).collect();
         for (template_name, template) in rules.templates.playable() {
             let faction = FactionStart::name_of(template_name)?;
             let intrinsic = template
@@ -174,6 +196,9 @@ impl ScienceImport {
                 return Err(ZeroHourError::ScienceRank(name.to_owned()));
             }
             let level = Level::new(rank).filter(|level| level.get() > 1);
+            let given = production.power_modifiers.get(&perk);
+            let given = given.cloned().unwrap_or_default();
+            (stores.modifiers).insert(ModifierSource::Science, perk.clone(), given)?;
             import.perks.insert(
                 perk.clone(),
                 PerkData {

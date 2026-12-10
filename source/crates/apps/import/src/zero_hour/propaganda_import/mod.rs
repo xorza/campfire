@@ -1,9 +1,6 @@
-use std::collections::{BTreeMap, BTreeSet};
-
 use campfire_common::DeclaredName;
 use campfire_stats::{HeldSources, UpgradeData, UpgradesData};
-use campfire_values::{FilterData, Number, Stat};
-use serde::Serialize;
+use campfire_values::Number;
 
 use crate::zero_hour::additions::Additions;
 use crate::zero_hour::dropped::Dropped;
@@ -14,22 +11,24 @@ use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
 use crate::zero_hour::import_name::ImportName;
 use crate::zero_hour::import_names::{NamedType, ProjectileNames};
+use crate::zero_hour::imported_modifier::{ImportedAura, ImportedModifier};
+use crate::zero_hour::loss_log::LossLog;
+use crate::zero_hour::mode_modifiers::{ModifierClash, ModifierSource};
 use crate::zero_hour::portable_structure;
 use crate::zero_hour::stores::Stores;
 use crate::zero_hour::type_name::TypeName;
 use crate::zero_hour::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::zero_hour_rules::ZeroHourRules;
 
-/// Zero Hour's propaganda towers as auras (09-zero-hour.md, A propaganda tower is an
-/// aura): the upgrades the entries of the towers' upgrades name, and the modifiers of the auras
-/// and of their heals. It gives each type of a `PropagandaTowerBehavior` of its own or whose
-/// upgrade makes a portable tower inside it the entries of its tower's upgrades, after its own,
-/// as additions, and writes the towers it drops, by their object's name, to the losses.
-#[derive(Debug, Default)]
-pub(crate) struct PropagandaImport {
-    pub(crate) named: BTreeSet<DeclaredName>,
-    pub(crate) modifiers: BTreeMap<DeclaredName, PropagandaModifier>,
-}
+/// Zero Hour's propaganda towers as auras (09-zero-hour.md, A propaganda tower is an aura). It
+/// gives each type of a `PropagandaTowerBehavior` of its own or whose upgrade makes a portable
+/// tower inside it the entries of its tower's upgrades, after its own, as additions; gives the
+/// mode the upgrades those entries name and the modifiers of the auras and of their heals,
+/// `[modifiers.<name>]`: an aura's, which holds its heal on the allied units within its radius,
+/// or a heal's, of what it adds to the share of life regained and to the rate of fire, held from
+/// one tower at a time; and writes the towers it drops, by their object's name, to the losses.
+#[derive(Debug)]
+pub(crate) struct PropagandaImport;
 
 /// What the game data adds to the rate of fire of a unit a tower heals, and of one an upgraded
 /// tower heals: `ENTHUSIASTIC`'s and `SUBLIMINAL`'s bonus less 1.
@@ -39,26 +38,17 @@ struct TowerRates {
     upgraded: Number,
 }
 
-/// A tower's modifier as the mode's data writes it, `[modifiers.<name>]`: an aura's, which holds
-/// its heal on the allied units within its radius, or a heal's, of what it adds to the share of
-/// life regained and to the rate of fire, held from one tower at a time.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct PropagandaModifier {
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    stats: BTreeMap<Stat, Number>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    held_sources: Option<HeldSources>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    aura: Option<PropagandaAura>,
-}
+/// A tower's modifiers, by their names: its aura, its heal, its upgraded aura and its upgraded
+/// heal.
+type TowerModifiers = [(DeclaredName, ImportedModifier); 4];
 
-/// An aura as the mode's data writes it: its radius, the units it takes, and the modifier it
-/// holds on them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-struct PropagandaAura {
-    radius: Number,
-    affects: FilterData,
-    modifier: DeclaredName,
+/// A tower the import converts: its object's name in the game, its module, and its modifiers'
+/// names.
+#[derive(Debug, Clone, Copy)]
+struct Tower<'a> {
+    object: &'a str,
+    tower: &'a IniPropaganda,
+    names: &'a TowerNames,
 }
 
 /// The names of a tower's modifiers: its aura's and its heal's, and those of its upgraded heal.
@@ -71,20 +61,19 @@ struct TowerNames {
 }
 
 impl PropagandaImport {
-    /// The towers of `types`, the objects of `rules`: a type's own, as the Speaker Tower's, an
-    /// upgrade of no trigger, and its upgraded heal one of its `UpgradeRequired`, both while the
-    /// unit is no site, as `PropagandaTowerBehavior::update` skips a tower under construction;
-    /// a portable tower's, as the Overlord's, an upgrade of the triggers of the module that makes
-    /// it, and its upgraded heal one of those and its `UpgradeRequired`, both of the module's
-    /// conflicts. An error for a name past the bytes a declared name holds, or a number of no
-    /// `Num`.
-    pub(crate) fn of(
+    /// Converts the towers of the types of `names`, the objects of `rules`: a type's own, as the
+    /// Speaker Tower's, an upgrade of no trigger, and its upgraded heal one of its
+    /// `UpgradeRequired`, both while the unit is no site, as `PropagandaTowerBehavior::update`
+    /// skips a tower under construction; a portable tower's, as the Overlord's, an upgrade of the
+    /// triggers of the module that makes it, and its upgraded heal one of those and its
+    /// `UpgradeRequired`, both of the module's conflicts. An error for a name past the bytes a
+    /// declared name holds, a number of the game data of no `Num`, or a modifier's name another
+    /// stage gave.
+    pub(crate) fn convert(
         rules: &ZeroHourRules,
         names: &ProjectileNames<'_>,
         stores: &mut Stores,
-    ) -> Result<Self, ZeroHourError> {
-        let Stores { additions, losses } = stores;
-        let mut import = Self::default();
+    ) -> Result<(), ZeroHourError> {
         let game = &rules.game_data;
         let rate = |rate: f32| {
             game_float::to_num(rate - 1.0)
@@ -98,27 +87,26 @@ impl PropagandaImport {
         for NamedType { name, object, .. } in names.types() {
             if let Some(tower) = object.propaganda() {
                 let names = TowerNames::of(name.declared())?;
-                // A tower's own number the engine cannot hold drops the tower alone
-                // (09-zero-hour.md, A fault of one object drops its part).
-                let Ok(modifiers) = Self::tower(tower, &names, &rates, rules) else {
-                    losses.drop(Dropped::of(&object.name, UpgradeDropCause::BadNumber));
-                    continue;
+                let made = Tower {
+                    object: &object.name,
+                    tower,
+                    names: &names,
                 };
-                let built = |triggers, modifier: &DeclaredName| UpgradeData {
-                    triggers,
-                    all: true,
-                    conflicts: Vec::new(),
-                    when: Some(rules.names.built.clone()),
-                    modifier: modifier.clone(),
-                };
-                let entries = Self::entries(additions, name);
-                entries.push(built(Vec::new(), &names.aura));
-                if let Some(required) = &tower.upgrade {
-                    let required = ImportName::latin(required).declared()?;
-                    entries.push(built(vec![required.clone()], &names.upgraded));
-                    import.named.insert(required);
+                if let Some(modifiers) = Self::modifiers(made, &rates, rules, &mut stores.losses) {
+                    let built = |triggers, modifier: &DeclaredName| UpgradeData {
+                        triggers,
+                        all: true,
+                        conflicts: Vec::new(),
+                        when: Some(rules.names.built.clone()),
+                        modifier: modifier.clone(),
+                    };
+                    let mut entries = vec![built(Vec::new(), &names.aura)];
+                    if let Some(required) = &tower.upgrade {
+                        let required = ImportName::latin(required).declared()?;
+                        entries.push(built(vec![required], &names.upgraded));
+                    }
+                    Self::give((name, entries), modifiers, stores)?;
                 }
-                import.modifiers.extend(modifiers);
             }
             for module in object.upgrades() {
                 let Some(structure) = portable_structure::structure(rules, module) else {
@@ -127,19 +115,56 @@ impl PropagandaImport {
                 let Some(tower) = structure.propaganda() else {
                     continue;
                 };
-                let structure_name = &structure.name;
-                let structure = ImportName::latin(structure_name).declared()?;
-                let names = TowerNames::of(&structure)?;
-                let Ok(modifiers) = Self::tower(tower, &names, &rates, rules) else {
-                    losses.drop(Dropped::of(structure_name, UpgradeDropCause::BadNumber));
-                    continue;
+                let declared = ImportName::latin(&structure.name).declared()?;
+                let names = TowerNames::of(&declared)?;
+                let made = Tower {
+                    object: &structure.name,
+                    tower,
+                    names: &names,
                 };
-                let entries = import.carried(module, tower, &names)?;
-                Self::entries(additions, name).extend(entries);
-                import.modifiers.extend(modifiers);
+                if let Some(modifiers) = Self::modifiers(made, &rates, rules, &mut stores.losses) {
+                    let entries = Self::carried(module, tower, &names)?;
+                    Self::give((name, entries), modifiers, stores)?;
+                }
             }
         }
-        Ok(import)
+        Ok(())
+    }
+
+    /// The modifiers of `made`, as `tower` makes them; none for a tower whose own number the
+    /// engine cannot hold, which drops the tower alone, written to `losses` (09-zero-hour.md, A
+    /// fault of one object drops its part).
+    fn modifiers(
+        made: Tower<'_>,
+        rates: &TowerRates,
+        rules: &ZeroHourRules,
+        losses: &mut LossLog,
+    ) -> Option<TowerModifiers> {
+        let modifiers = Self::tower(made.tower, made.names, rates, rules);
+        if modifiers.is_err() {
+            losses.drop(Dropped::of(made.object, UpgradeDropCause::BadNumber));
+        }
+        modifiers.ok()
+    }
+
+    /// Gives the type of `name` the entries `entries` of a tower, after those it holds, and the
+    /// mode the upgrades they name and the tower's modifiers `modifiers`.
+    fn give(
+        (name, entries): (&TypeName, Vec<UpgradeData>),
+        modifiers: TowerModifiers,
+        stores: &mut Stores,
+    ) -> Result<(), ModifierClash> {
+        for entry in &entries {
+            for upgrade in entry.triggers.iter().chain(&entry.conflicts) {
+                let nothing = ImportedModifier::default();
+                (stores.modifiers).insert(ModifierSource::Upgrade, upgrade.clone(), nothing)?;
+            }
+        }
+        Self::entries(&mut stores.additions, name).extend(entries);
+        for (name, modifier) in modifiers {
+            (stores.modifiers).insert(ModifierSource::Propaganda, name, modifier)?;
+        }
+        Ok(())
     }
 
     /// The entries of the upgrades of the type of `name` in `additions`, after those it holds.
@@ -152,7 +177,6 @@ impl PropagandaImport {
     /// `tower`, of `names`: its aura by the module's triggers, and its upgraded heal by those and
     /// its `UpgradeRequired`, both of the module's conflicts.
     fn carried(
-        &mut self,
         module: &IniUpgradeModule,
         tower: &IniPropaganda,
         names: &TowerNames,
@@ -165,8 +189,6 @@ impl PropagandaImport {
         };
         let triggers = named(&module.triggers)?;
         let conflicts = named(&module.conflicts)?;
-        self.named
-            .extend(triggers.iter().chain(&conflicts).cloned());
         let mut entries = vec![UpgradeData {
             triggers: triggers.clone(),
             all: module.all,
@@ -176,7 +198,6 @@ impl PropagandaImport {
         }];
         if let Some(required) = &tower.upgrade {
             let required = ImportName::latin(required).declared()?;
-            self.named.insert(required.clone());
             entries.push(UpgradeData {
                 triggers: triggers.into_iter().chain([required]).collect(),
                 all: true,
@@ -197,27 +218,25 @@ impl PropagandaImport {
         names: &TowerNames,
         rates: &TowerRates,
         rules: &ZeroHourRules,
-    ) -> Result<[(DeclaredName, PropagandaModifier); 4], FloatError> {
+    ) -> Result<TowerModifiers, FloatError> {
         let rules = &rules.names;
         let num = |value: f32| game_float::to_num(value).map(Number::from);
         let radius = num(tower.radius)?;
-        let aura = |modifier: &DeclaredName| PropagandaModifier {
-            stats: BTreeMap::new(),
-            held_sources: None,
-            aura: Some(PropagandaAura {
+        let aura = |modifier: &DeclaredName| ImportedModifier {
+            aura: Some(ImportedAura {
                 radius: radius.clone(),
                 affects: rules.allied_units.clone(),
                 modifier: modifier.clone(),
             }),
+            ..ImportedModifier::default()
         };
-        let heal = |share: f32, rate: &Number| -> Result<PropagandaModifier, FloatError> {
-            Ok(PropagandaModifier {
-                stats: BTreeMap::from([
+        let heal = |share: f32, rate: &Number| -> Result<ImportedModifier, FloatError> {
+            Ok(ImportedModifier {
+                held_sources: Some(HeldSources::One),
+                ..ImportedModifier::adding([
                     (rules.life_regen_share.clone(), num(share)?),
                     (rules.propaganda_rate.clone(), rate.clone()),
-                ]),
-                held_sources: Some(HeldSources::One),
-                aura: None,
+                ])
             })
         };
         Ok([

@@ -140,21 +140,34 @@ fn a_mover_takes_its_locomotors_numbers_and_its_hurt_shares_a_modifier_by_its_ch
     // One modifier for each change, in the changes' order: the Humvee's −30 first, the Ranger's
     // −10, then the Crusader's −5; each adds its change to `move_speed` alone, and each type's
     // `hurt` names its own.
-    let movers = MoverImport::of([&crusader, &humvee, &ranger].map(mover).iter());
-    let adds = |speed: i64| HurtModifier {
-        stats: BTreeMap::from([(
-            Stat::Engine(EngineStat::MoveSpeed),
-            Number::from(Num::int(speed)),
-        )]),
+    let mut modifiers = ModeModifiers::default();
+    let hurt = [&crusader, &humvee, &ranger].map(mover);
+    let movers = MoverImport::of(hurt.iter(), &mut modifiers).unwrap();
+    let adds = |speed: i64| {
+        let speed = Number::from(Num::int(speed));
+        ImportedModifier::adding([(Stat::Engine(EngineStat::MoveSpeed), speed)])
     };
     let name = |at: u8| DeclaredName::new(&format!("really_damaged_{at}")).unwrap();
+    let given: Vec<_> = modifiers.iter().collect();
     assert_eq!(
-        movers.modifiers,
-        BTreeMap::from([
-            (name(1), adds(-30)),
-            (name(2), adds(-10)),
-            (name(3), adds(-5))
-        ])
+        given,
+        [
+            (&name(1), &adds(-30)),
+            (&name(2), &adds(-10)),
+            (&name(3), &adds(-5))
+        ]
+    );
+    // A name another stage gave is refused.
+    let mut taken = ModeModifiers::default();
+    let level = ModifierSource::Level;
+    taken.insert(level, name(2), adds(-10)).unwrap();
+    assert_eq!(
+        MoverImport::of(hurt.iter(), &mut taken),
+        Err(ModifierClash {
+            name: name(2),
+            first: level,
+            second: ModifierSource::Hurt,
+        })
     );
     let named = |imported: &ImportedType| movers.hurt(imported.mover().unwrap()).unwrap();
     assert_eq!(
@@ -200,7 +213,9 @@ End
     // Its damaged numbers its own: a mover of no hurt, and none in the modifiers.
     let even = of("Even").unwrap();
     assert_eq!(even.mover().unwrap().hurt, None);
-    assert!(MoverImport::of(even.mover()).modifiers.is_empty());
+    let mut modifiers = ModeModifiers::default();
+    MoverImport::of(even.mover(), &mut modifiers).unwrap();
+    assert_eq!(modifiers.iter().len(), 0);
     // A climber steps as the engine's walkers do.
     let climber = of("Climber").unwrap();
     assert_eq!(climber.mover(), None);

@@ -14,6 +14,7 @@ use serde::Serialize;
 use crate::zero_hour::error::NameError;
 use crate::zero_hour::format::ini::object_ini::ini_power::IniAutoHeal;
 use crate::zero_hour::import_name::ImportName;
+use crate::zero_hour::imported_modifier::ImportedModifier;
 
 /// The param of a power's cast that its heal reads, its building's stat of the power's heal.
 const HEAL: &str = "heal";
@@ -37,16 +38,6 @@ pub(crate) struct PowerNames {
     pub(crate) heal: Stat,
 }
 
-/// What a perk's modifier gives its player's units for a power: the power's tag, for its first
-/// science, and what it adds to the power's heal.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub(crate) struct PowerModifier {
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) tags: Vec<DeclaredName>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) stats: BTreeMap<Stat, Number>,
-}
-
 impl PowerNames {
     /// The names of the power `power`, as the game names it; an error for one past the most a name
     /// holds.
@@ -60,6 +51,35 @@ impl PowerNames {
             id,
             heal,
         })
+    }
+
+    /// What the perks of the power's sciences give their player's units for it, by the perks'
+    /// names: its first science's, `first`, gives its tag and its marker's heal, and each of
+    /// `upgrades`, a science and its marker's heal, adds what its heal holds past the one below
+    /// it.
+    pub(crate) fn modifiers(
+        &self,
+        first: (DeclaredName, &IniAutoHeal),
+        upgrades: &[(DeclaredName, &IniAutoHeal)],
+    ) -> BTreeMap<DeclaredName, ImportedModifier> {
+        let added = |amount: i32| {
+            let amount = Number::Value(Scalar::Int(i64::from(amount)));
+            ImportedModifier::adding([(self.heal.clone(), amount)])
+        };
+        let (science, heal) = first;
+        let tagged = ImportedModifier {
+            tags: vec![self.tag.clone()],
+            ..added(heal.amount)
+        };
+        let mut modifiers = BTreeMap::from([(science, tagged)]);
+        let mut ordered: Vec<_> = upgrades.iter().collect();
+        ordered.sort_by_key(|(_, heal)| heal.amount);
+        let mut below = heal.amount;
+        for (science, heal) in ordered {
+            modifiers.insert(science.clone(), added(heal.amount - below));
+            below = heal.amount;
+        }
+        modifiers
     }
 }
 
@@ -119,43 +139,5 @@ impl PowerCast {
         }];
         table.insert("on_hit".to_owned(), TomlValue::of(&on_hit));
         table
-    }
-}
-
-impl PowerModifier {
-    /// The modifiers of the perks of a power's sciences, by the perks' names: its first science's,
-    /// `first`, gives its tag and its marker's heal, and each of `upgrades`, a science and its
-    /// marker's heal, adds what its heal holds past the one below it.
-    pub(crate) fn of(
-        names: &PowerNames,
-        first: (DeclaredName, &IniAutoHeal),
-        upgrades: &[(DeclaredName, &IniAutoHeal)],
-    ) -> BTreeMap<DeclaredName, Self> {
-        let added = |amount: i32| {
-            let amount = Number::Value(Scalar::Int(i64::from(amount)));
-            BTreeMap::from([(names.heal.clone(), amount)])
-        };
-        let (science, heal) = first;
-        let mut modifiers = BTreeMap::from([(
-            science,
-            Self {
-                tags: vec![names.tag.clone()],
-                stats: added(heal.amount),
-            },
-        )]);
-        let mut ordered: Vec<_> = upgrades.iter().collect();
-        ordered.sort_by_key(|(_, heal)| heal.amount);
-        let mut below = heal.amount;
-        for (science, heal) in ordered {
-            modifiers.insert(
-                science.clone(),
-                Self {
-                    tags: Vec::new(),
-                    stats: added(heal.amount - below),
-                },
-            );
-            below = heal.amount;
-        }
-        modifiers
     }
 }

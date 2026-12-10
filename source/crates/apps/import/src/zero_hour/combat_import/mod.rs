@@ -20,6 +20,7 @@ use crate::zero_hour::import_loss::ImportLoss;
 use crate::zero_hour::import_name::ImportName;
 use crate::zero_hour::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::imported_type::ImportedType;
+use crate::zero_hour::mode_modifiers::ModifierSource;
 use crate::zero_hour::portable_structure;
 use crate::zero_hour::stores::Stores;
 use crate::zero_hour::type_name::TypeName;
@@ -33,7 +34,7 @@ mod weapon_gate;
 mod weapon_key;
 
 use crate::zero_hour::combat_import::converted_weapon::{
-    ConvertedWeapon, DamageBonus, FiredProjectile, StageModifier,
+    ConvertedWeapon, DamageBonus, FiredProjectile,
 };
 use crate::zero_hour::combat_import::imported_weapon::ImportedWeapon;
 use crate::zero_hour::combat_import::weapon_gate::{GatedWeapon, WeaponGate};
@@ -47,17 +48,18 @@ use crate::zero_hour::combat_import::weapon_key::{CarriedWeapons, WeaponForm, We
 /// the whole import and its gate between the sets, each in its type's slot kind `weapon`; the stats
 /// their upgrades' damage bonuses name, each with what a `WeaponBonusUpgrade` adds to it; every
 /// armor, the share of each damage kind it does not take whole; the projectile types of a
-/// weapon's own, each with the object whose look it takes; and the modifiers of the weapons'
-/// stages of continuous fire. It gives each type its actions of the slot kind `weapon`, and the
-/// same actions by the place of their slot in its sets, which its look's attack conditions test,
-/// as additions, and writes to the losses the weapons it drops, the objects whose body it gives no
+/// weapon's own, each with the object whose look it takes. It gives each type its actions of
+/// the slot kind `weapon`, and the same actions by the place of their slot in its sets, which its
+/// look's attack conditions test, as additions, gives the mode the modifiers of the weapons'
+/// stages of continuous fire, `[modifiers.<weapon>_mean]`, `_fast` and `_slow`, each of what it
+/// adds to the rate of fire and the tag of its condition (09-zero-hour.md, Continuous fire
+/// converts), and writes to the losses the weapons it drops, the objects whose body it gives no
 /// life or that start below their most life, and the weapons whose preference goes.
 #[derive(Debug, Default)]
 pub(crate) struct CombatImport {
     pub(crate) actions: BTreeMap<DeclaredName, ImportedWeapon>,
     /// The game's weapon each action converts, by the action.
     sources: BTreeMap<DeclaredName, String>,
-    pub(crate) modifiers: BTreeMap<DeclaredName, StageModifier>,
     /// The types a weapon of their starting set arms.
     armed: BTreeSet<TypeName>,
     pub(crate) bonuses: BTreeMap<Stat, Number>,
@@ -90,7 +92,11 @@ impl CombatImport {
         names: &mut ProjectileNames<'r>,
         stores: &mut Stores,
     ) -> Result<Self, ZeroHourError> {
-        let Stores { additions, losses } = stores;
+        let Stores {
+            additions,
+            modifiers,
+            losses,
+        } = stores;
         let mut import = Self::default();
         let mut armors = BTreeMap::new();
         for (name, armor) in rules.armors.iter() {
@@ -243,7 +249,9 @@ impl CombatImport {
                                 if let Some(projectile) = converted.fired {
                                     fired.insert(id.clone(), projectile);
                                 }
-                                import.modifiers.extend(converted.modifiers);
+                                for (name, stage) in converted.modifiers {
+                                    modifiers.insert(ModifierSource::WeaponStage, name, stage)?;
+                                }
                             }
                         }
                         let added = additions.type_mut(type_name);

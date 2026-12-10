@@ -49,7 +49,7 @@ fn a_level_s_modifier_adds_its_bonuses_less_1_and_raises_life_by_its_share() {
         health: 1.0,
     };
     let names = RulesNames::default();
-    let modifier = LevelModifier::of(bonus, &names).unwrap();
+    let modifier = VeterancyImport::level(bonus, &names).unwrap();
     let text = Toml::write(&modifier);
     let damage = game_float::to_num(1.1_f32 - 1.0).unwrap();
     let rate = game_float::to_num(1.2_f32 - 1.0).unwrap();
@@ -57,7 +57,7 @@ fn a_level_s_modifier_adds_its_bonuses_less_1_and_raises_life_by_its_share() {
         text,
         format!("[stats]\nveterancy_damage = \"{damage}\"\nveterancy_rate = \"{rate}\"\n")
     );
-    let raised = LevelModifier::of(
+    let raised = VeterancyImport::level(
         VeterancyBonus {
             health: 1.5,
             ..bonus
@@ -75,7 +75,7 @@ fn a_level_s_modifier_adds_its_bonuses_less_1_and_raises_life_by_its_share() {
         damage: f32::INFINITY,
         ..bonus
     };
-    assert!(LevelModifier::of(infinite, &names).is_err());
+    assert!(VeterancyImport::level(infinite, &names).is_err());
 }
 
 #[test]

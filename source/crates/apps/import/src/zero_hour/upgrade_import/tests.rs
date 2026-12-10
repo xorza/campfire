@@ -1,6 +1,8 @@
 use super::*;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::import_names::ImportNames;
+use crate::zero_hour::mode_modifiers::ModifierClash;
+use crate::zero_hour::type_name::TypeName;
 
 #[test]
 fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_first_it_fails() {
@@ -38,23 +40,34 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
         all: false,
     };
     let life = |add, change| UpgradeEffect::MaxHealth { add, change };
-    let mut import = UpgradeImport::default();
-    let mut convert = |module| import.module(sources, plain, &module, &[]);
-    // 50 more life by A, unless B; a conflict no file defines goes.
-    let entry = convert(module(
-        life(50.0, HealthChange::AddCurrentToo),
-        &["Upgrade_A"],
-    ));
+    let made = |object, module: &IniUpgradeModule, held: &[UpgradeData]| {
+        UpgradeImport::module(sources, object, module, held)
+    };
+    let convert = |module| made(plain, &module, &[]).map(|made| made.entry);
+    // 50 more life by A, unless B; a conflict no file defines goes. What converted names its
+    // upgrades, A and B, and its effect adds to the life stat.
+    let grown = module(life(50.0, HealthChange::AddCurrentToo), &["Upgrade_A"]);
     let declared = |name: &str| DeclaredName::new(name).unwrap();
+    let ConvertedModule {
+        entry,
+        effect,
+        upgrades,
+    } = made(plain, &grown, &[]).unwrap();
     assert_eq!(
         entry,
-        Ok(UpgradeData {
+        UpgradeData {
             triggers: vec![declared("upgrade_a")],
             all: false,
             conflicts: vec![declared("upgrade_b")],
             when: None,
             modifier: declared("upgrade_a_life_50"),
-        })
+        }
+    );
+    assert_eq!(upgrades, ["upgrade_a", "upgrade_b"].map(declared));
+    let life_stat = rules.names.life_stat.clone();
+    assert_eq!(
+        effect,
+        ImportedModifier::adding([(life_stat, Number::from(50))])
     );
     // No trigger, or one no file defines; a change that is not the engine's; a life of a
     // fraction, of none, or below none.
@@ -120,17 +133,16 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     }
     // A second life of A's on a type that holds the first adds on its own, of a name of its own;
     // a third takes the next.
-    let mut held = vec![entry.unwrap()];
-    let again = module(life(50.0, HealthChange::AddCurrentToo), &["Upgrade_A"]);
+    let mut held = vec![entry];
     for name in ["upgrade_a_life_50_2", "upgrade_a_life_50_3"] {
-        let next = import.module(sources, plain, &again, &held).unwrap();
+        let next = made(plain, &grown, &held).unwrap().entry;
         assert_eq!(next.modifier, declared(name));
         held.push(next);
     }
     // An armor of A's twice is one flag, of one modifier.
     let armor = module(UpgradeEffect::Armor, &["Upgrade_A"]);
-    let held = [import.module(sources, plain, &armor, &[]).unwrap()];
-    let twice = import.module(sources, plain, &armor, &held).unwrap();
+    let held = [made(plain, &armor, &[]).unwrap().entry];
+    let twice = made(plain, &armor, &held).unwrap().entry;
     assert_eq!(twice.modifier, held[0].modifier);
     // A power plant's rods, a model condition and sub-objects each give the tag its look tests:
     // the condition's, or for sub-objects, which set none, one of the first trigger's; a radar
@@ -164,12 +176,9 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
     ] {
         let looked = module(effect, &["Upgrade_A"]);
         assert_eq!(upgrade_tag::of(&looked), Ok(Some(declared(tag))));
-        let entry = import.module(sources, plain, &looked, &[]).unwrap();
-        assert_eq!(entry.modifier, declared(modifier));
-        assert_eq!(
-            import.effects[&entry.modifier],
-            EffectModifier::tagged(&declared(tag))
-        );
+        let looked = made(plain, &looked, &[]).unwrap();
+        assert_eq!(looked.entry.modifier, declared(modifier));
+        assert_eq!(looked.effect, ImportedModifier::tagged(&declared(tag)));
     }
     // A bunker made inside its object gives the tag that opens the object's entry, the first
     // trigger's suffixed `created` (04-capabilities/interaction.md, A bunker is an entry a tag
@@ -180,31 +189,30 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
         },
         &["Upgrade_A"],
     );
-    let entry = import.module(sources, plain, &bunker, &[]).unwrap();
-    assert_eq!(entry.modifier, declared("upgrade_a_created"));
-    assert_eq!(
-        import.effects[&entry.modifier],
-        EffectModifier::tagged(&declared("upgrade_a_created"))
-    );
+    let bunker = made(plain, &bunker, &[]).unwrap();
+    let created = declared("upgrade_a_created");
+    assert_eq!(bunker.effect, ImportedModifier::tagged(&created));
+    assert_eq!(bunker.entry.modifier, created);
     // Passengers that fire by an upgrade fire while their container holds the first trigger's
     // tag suffixed `fire` (04-capabilities/interaction.md, A rider's fire follows its container's
     // tags).
     let fire = module(UpgradeEffect::PassengersFire, &["Upgrade_A"]);
-    let entry = import.module(sources, plain, &fire, &[]).unwrap();
-    assert_eq!(entry.modifier, declared("upgrade_a_fire"));
-    assert_eq!(
-        import.effects[&entry.modifier],
-        EffectModifier::tagged(&declared("upgrade_a_fire"))
-    );
+    let fire = made(plain, &fire, &[]).unwrap();
+    let fires = declared("upgrade_a_fire");
+    assert_eq!(fire.effect, ImportedModifier::tagged(&fires));
+    assert_eq!(fire.entry.modifier, fires);
     // The rods of an object of an `EnergyBonus` of 8 add 8 to its power beside the tag, of a
     // modifier of that bonus (09-zero-hour.md, The Control Rods give power).
     let rods = module(UpgradeEffect::PowerPlant, &["Upgrade_A"]);
-    let entry = import.module(sources, plant, &rods, &[]).unwrap();
-    assert_eq!(entry.modifier, declared("upgrade_a_power_8"));
+    let rods = made(plant, &rods, &[]).unwrap();
+    assert_eq!(rods.entry.modifier, declared("upgrade_a_power_8"));
     let power = (rules.names.power.clone(), Number::from(8));
     assert_eq!(
-        import.effects[&entry.modifier],
-        EffectModifier::tagged_adding(&declared("power_plant_upgraded"), BTreeMap::from([power]))
+        rods.effect,
+        ImportedModifier {
+            tags: vec![declared("power_plant_upgraded")],
+            ..ImportedModifier::adding([power])
+        }
     );
     // An armor's module sets no condition its look tests, nor a radar's, whose modifier gives
     // the radar's tag. A radar conflicts with its player's shortage of power, but one
@@ -238,29 +246,103 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
         ),
         (center, true, Vec::new(), true, vec![declared("upgrade_b")]),
     ] {
-        let entry = import
-            .module(sources, object, &radar(disable_proof), &[])
-            .unwrap();
+        let ConvertedModule {
+            entry,
+            effect,
+            upgrades,
+        } = made(object, &radar(disable_proof), &[]).unwrap();
         assert_eq!(
             (entry.triggers, entry.all, entry.conflicts),
             (triggers, all, conflicts),
             "{} {disable_proof}",
             object.name
         );
-        assert_eq!(
-            import.effects[&entry.modifier],
-            EffectModifier::tagged(&declared("radar"))
-        );
+        assert_eq!(effect, ImportedModifier::tagged(&declared("radar")));
+        // Its module's trigger and conflict stay upgrades of the mode, whatever its entry holds.
+        assert_eq!(upgrades, ["upgrade_a", "upgrade_b"].map(declared));
     }
-    // What converted keeps its modifiers: A's and B's, and the effect's, of the life stat.
+}
+
+/// A tank of two modules of one trigger and effect, of an unconverted set, and of an effect the
+/// import does not convert; a research of another upgrade.
+#[test]
+fn the_upgrades_give_the_mode_each_modifier_once_and_refuse_a_name_taken() {
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&["Object Tank
+ Behavior = ArmorUpgrade M1
+  TriggeredBy = Upgrade_A
+ End
+          Behavior = ArmorUpgrade M2
+  TriggeredBy = Upgrade_A
+  ConflictsWith = Upgrade_B
+ End
+          Behavior = StealthUpgrade M3
+  TriggeredBy = Upgrade_A
+ End
+End
+"]));
+    rules
+        .upgrades
+        .read(
+            b"Upgrade Upgrade_A
+End
+Upgrade Upgrade_B
+End
+",
+        )
+        .unwrap();
+    let mut names = ImportNames::default();
+    let tank = rules.objects.object(b"Tank").unwrap();
+    names.unit_type(tank, &rules).unwrap();
+    let names = names.into_production().into_projectiles();
+    let (production, combat) = (ProductionImport::default(), CombatImport::default());
+    let sources = UpgradeSources {
+        rules: &rules,
+        production: &production,
+        combat: &combat,
+    };
+    let mut stores = Stores::default();
+    UpgradeImport::convert(sources, &names, &mut stores).unwrap();
+    // The two armors share one effect's modifier, and A and B are each one upgrade of nothing.
+    let given: Vec<_> = stores.modifiers.iter().collect();
+    let declared = |name: &str| DeclaredName::new(name).unwrap();
+    let nothing = ImportedModifier::default();
+    let armor = ImportedModifier::tagged(&rules.names.armor_upgrade);
     assert_eq!(
-        import.upgrades,
-        BTreeSet::from([declared("upgrade_a"), declared("upgrade_b")])
+        given,
+        [
+            (&declared("upgrade_a"), &nothing),
+            (&declared("upgrade_a_armor"), &armor),
+            (&declared("upgrade_b"), &nothing),
+        ]
     );
-    let effect = &import.effects[&declared("upgrade_a_life_50")];
+    let entries = &stores.additions.get(&TypeName::named("tank")).unwrap();
+    assert_eq!(entries.upgrades.as_ref().unwrap().0.len(), 2);
+    // The module dropped is a loss of its object, its class and its cause.
     assert_eq!(
-        effect.stats,
-        BTreeMap::from([(rules.names.life_stat.clone(), Number::from(50))])
+        stores.losses.finish(),
+        [ImportLoss::UpgradeModule {
+            object: "Tank".to_owned(),
+            class: "StealthUpgrade".to_owned(),
+            cause: UpgradeDropCause::Effect,
+        }]
+    );
+    // An effect's modifier of a name a weapon's stage took is refused, with both sources.
+    let mut taken = Stores::default();
+    let stage = ModifierSource::WeaponStage;
+    (taken.modifiers)
+        .insert(stage, declared("upgrade_a_armor"), nothing)
+        .unwrap();
+    let refused = UpgradeImport::convert(sources, &names, &mut taken);
+    assert!(
+        matches!(
+            &refused,
+            Err(ZeroHourError::Modifier(clash)) if *clash == ModifierClash {
+                name: declared("upgrade_a_armor"),
+                first: stage,
+                second: ModifierSource::UpgradeEffect,
+            }
+        ),
+        "{refused:?}"
     );
 }
 
@@ -279,7 +361,7 @@ fn two_upgrades_of_one_modifier_s_name_are_refused() {
         combat: &combat,
     };
     let names = ImportNames::default().into_production().into_projectiles();
-    let refused = UpgradeImport::of(sources, &names, &mut Stores::default());
+    let refused = UpgradeImport::convert(sources, &names, &mut Stores::default());
     assert!(
         matches!(&refused, Err(ZeroHourError::UpgradeName(name)) if name == "Upgrade_A"),
         "{refused:?}"

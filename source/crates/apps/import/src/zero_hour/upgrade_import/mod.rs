@@ -1,10 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use campfire_codec::TomlValue;
 use campfire_common::DeclaredName;
 use campfire_stats::{UpgradeData, UpgradesData};
 use campfire_values::{Number, Stat};
-use serde::Serialize;
 
 use crate::zero_hour::combat_import::CombatImport;
 use crate::zero_hour::dropped::Dropped;
@@ -16,9 +14,10 @@ use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
 use crate::zero_hour::import_loss::ImportLoss;
 use crate::zero_hour::import_name::ImportName;
 use crate::zero_hour::import_names::{NamedType, ProjectileNames};
+use crate::zero_hour::imported_modifier::ImportedModifier;
+use crate::zero_hour::mode_modifiers::ModifierSource;
 use crate::zero_hour::portable_structure;
 use crate::zero_hour::production_import::ProductionImport;
-use crate::zero_hour::propaganda_import::PropagandaImport;
 use crate::zero_hour::stores::Stores;
 use crate::zero_hour::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::upgrade_tag;
@@ -26,27 +25,23 @@ use crate::zero_hour::zero_hour_rules::ZeroHourRules;
 
 /// Zero Hour's upgrades (04-capabilities/production.md, An upgrade is a modifier;
 /// 04-capabilities/stats.md, A unit type takes modifiers by upgrades; 09-zero-hour.md, Zero Hour's
-/// upgrade flags are tags and stats): the modifier of each upgrade a research gives or a module
-/// names, which gives nothing of its own; the modifiers of the effects of the types' modules, each
-/// shared by the modules of one first trigger and one effect, but for a second life of one type,
-/// which adds as the original's second module does; and how many modules convert. It gives each
-/// unit type its `upgrades`, an entry of each of its object's modules that converts, as
-/// additions, and writes the modules and the objects of sets it drops to the losses.
-#[derive(Debug, Default)]
-pub(crate) struct UpgradeImport {
-    pub(crate) upgrades: BTreeSet<DeclaredName>,
-    pub(crate) effects: BTreeMap<DeclaredName, EffectModifier>,
-    pub(crate) modules: usize,
-}
+/// upgrade flags are tags and stats). It gives the mode the modifier of each upgrade a research
+/// gives or a module names, which gives nothing of its own, and the modifiers of the effects of
+/// the types' modules, `[modifiers.<name>]`, each the tag of the set's `PLAYER_UPGRADE` it gives
+/// or what it adds to stats, shared by the modules of one first trigger and one effect, but for
+/// a second life of one type, which adds as the original's second module does; it gives each unit
+/// type its `upgrades`, an entry of each of its object's modules that converts, as additions,
+/// and writes the modules and the objects of sets it drops to the losses.
+#[derive(Debug)]
+pub(crate) struct UpgradeImport;
 
-/// The modifier of a module's effect as the mode's data writes it, `[modifiers.<name>]`: the tag
-/// of the set's `PLAYER_UPGRADE` it gives, or what it adds to stats.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct EffectModifier {
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    tags: Vec<DeclaredName>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    stats: BTreeMap<Stat, Number>,
+/// A module converted: its type's entry, the modifier of its effect, which the entry names, and
+/// the upgrades its triggers and its conflicts name.
+#[derive(Debug)]
+struct ConvertedModule {
+    entry: UpgradeData,
+    effect: ImportedModifier,
+    upgrades: Vec<DeclaredName>,
 }
 
 /// What the upgrades' conversion reads: the rules, the researches production converted, and the
@@ -66,54 +61,18 @@ struct ModuleSources<'a> {
     bonuses: &'a BTreeMap<Stat, Number>,
 }
 
-impl EffectModifier {
-    /// The modifier that gives the tag `tag`.
-    fn tagged(tag: &DeclaredName) -> Self {
-        Self {
-            tags: vec![tag.clone()],
-            stats: BTreeMap::new(),
-        }
-    }
-
-    /// The modifier that gives the tag `tag` and adds `stats`, each by its number.
-    fn tagged_adding(tag: &DeclaredName, stats: BTreeMap<Stat, Number>) -> Self {
-        Self {
-            tags: vec![tag.clone()],
-            stats,
-        }
-    }
-
-    /// The modifier that adds `stats`, each by its number.
-    const fn adding(stats: BTreeMap<Stat, Number>) -> Self {
-        Self {
-            tags: Vec::new(),
-            stats,
-        }
-    }
-
-    /// Its table under `[modifiers]`.
-    pub(crate) fn table(&self) -> TomlValue {
-        TomlValue::of(self)
-    }
-}
-
 impl UpgradeImport {
-    /// Takes the upgrades the propaganda towers' entries of `propaganda` name
-    /// (09-zero-hour.md, A propaganda tower is an aura).
-    pub(crate) fn take_propaganda(&mut self, propaganda: &PropagandaImport) {
-        self.upgrades.extend(propaganda.named.iter().cloned());
-    }
-
-    /// The upgrades of `sources`' rules: the modifier of each research of its production, and
-    /// each module of the objects of the types of `names` that converts, of the damage bonuses of
-    /// its combat's weapons, each type's entries given it in the additions of `stores`. An error for two upgrades whose names
-    /// give one modifier's, and for an effect's modifier of the name of an upgrade's or of a
-    /// stage's of its combat, as one table holds them.
-    pub(crate) fn of(
+    /// Converts the upgrades of `sources`' rules: the modifier of each research of its
+    /// production, and each module of the objects of the types of `names` that converts, of the
+    /// damage bonuses of its combat's weapons, each type's entries given it in the additions of
+    /// `stores` and each modifier in its modifiers. An error for two upgrades whose names give one
+    /// modifier's, and for an effect's modifier of the name of an upgrade's or of a stage's of
+    /// its combat, as one table holds them.
+    pub(crate) fn convert(
         sources: UpgradeSources<'_>,
         names: &ProjectileNames<'_>,
         stores: &mut Stores,
-    ) -> Result<Self, ZeroHourError> {
+    ) -> Result<(), ZeroHourError> {
         let UpgradeSources {
             rules,
             production,
@@ -126,15 +85,17 @@ impl UpgradeImport {
                 return Err(ZeroHourError::UpgradeName(upgrade.to_owned()));
             }
         }
-        let mut import = Self::default();
         let sources = ModuleSources {
             rules,
             bonuses: &combat.bonuses,
         };
-        let researched = production.actions.values();
-        import
-            .upgrades
-            .extend(researched.filter_map(|action| action.researched()).cloned());
+        let upgrade = || (ModifierSource::Upgrade, ImportedModifier::default());
+        for researched in production.actions.values() {
+            if let Some(name) = researched.researched() {
+                let (from, nothing) = upgrade();
+                stores.modifiers.insert(from, name.clone(), nothing)?;
+            }
+        }
         for NamedType {
             name,
             object,
@@ -150,10 +111,22 @@ impl UpgradeImport {
                 let converted = if imported.is_projectile() {
                     Err(UpgradeDropCause::Projectile)
                 } else {
-                    import.module(sources, object, module, &entries)
+                    Self::module(sources, object, module, &entries)
                 };
                 match converted {
-                    Ok(entry) => entries.push(entry),
+                    Ok(ConvertedModule {
+                        entry,
+                        effect,
+                        upgrades,
+                    }) => {
+                        let effects = ModifierSource::UpgradeEffect;
+                        (stores.modifiers).insert(effects, entry.modifier.clone(), effect)?;
+                        for name in upgrades {
+                            let (from, nothing) = upgrade();
+                            stores.modifiers.insert(from, name, nothing)?;
+                        }
+                        entries.push(entry);
+                    }
                     Err(cause) => stores.losses.drop(ImportLoss::UpgradeModule {
                         object: object.name.clone(),
                         class: module.class().to_owned(),
@@ -161,24 +134,15 @@ impl UpgradeImport {
                     }),
                 }
             }
-            import.modules += entries.len();
             if !entries.is_empty() {
                 stores.additions.type_mut(name).upgrades = Some(UpgradesData(entries));
             }
         }
-        let mut names = import.upgrades.iter().chain(import.effects.keys());
-        let clash = names.find(|&name| {
-            combat.modifiers.contains_key(name)
-                || (import.upgrades.contains(name) && import.effects.contains_key(name))
-        });
-        if let Some(clash) = clash {
-            return Err(ZeroHourError::UpgradeName(clash.as_str().to_owned()));
-        }
-        Ok(import)
+        Ok(())
     }
 
-    /// The entry of `module`, of `object`'s type of the entries `held` before it, its trigger's and
-    /// its conflicts' modifiers kept and its effect's made; why the import drops it. A conflict no
+    /// The entry of `module`, of `object`'s type of the entries `held` before it, with its
+    /// trigger's and its conflicts' upgrades and its effect's modifier; why the import drops it. A conflict no
     /// file defines is no upgrade any player or object holds, so it keeps nothing from triggering,
     /// and goes. A radar of triggers its object grants itself as it is made holds from its spawn,
     /// of no trigger, and one not `DisableProof` conflicts with its player's shortage of power,
@@ -187,12 +151,11 @@ impl UpgradeImport {
     /// after its name, as each `MaxHealthUpgrade` adds its own, where a tag or a weapon's bonus
     /// is a flag the original sets once however many modules set it.
     fn module(
-        &mut self,
         sources: ModuleSources<'_>,
         object: &IniObject,
         module: &IniUpgradeModule,
         held: &[UpgradeData],
-    ) -> Result<UpgradeData, UpgradeDropCause> {
+    ) -> Result<ConvertedModule, UpgradeDropCause> {
         let ModuleSources { rules, bonuses } = sources;
         let modifier = |name: &str| {
             ImportName::latin(name)
@@ -227,15 +190,16 @@ impl UpgradeImport {
         let (suffix, effect) = match module.effect {
             UpgradeEffect::Armor => (
                 "armor".to_owned(),
-                EffectModifier::tagged(&names.armor_upgrade),
+                ImportedModifier::tagged(&names.armor_upgrade),
             ),
             UpgradeEffect::WeaponSet => (
                 "weapons".to_owned(),
-                EffectModifier::tagged(&names.weapon_upgrade),
+                ImportedModifier::tagged(&names.weapon_upgrade),
             ),
-            UpgradeEffect::WeaponBonus => {
-                ("bonus".to_owned(), EffectModifier::adding(bonuses.clone()))
-            }
+            UpgradeEffect::WeaponBonus => (
+                "bonus".to_owned(),
+                ImportedModifier::adding(bonuses.clone()),
+            ),
             UpgradeEffect::MaxHealth { add, change } => {
                 if change != HealthChange::AddCurrentToo {
                     return Err(UpgradeDropCause::HealthChange);
@@ -250,36 +214,35 @@ impl UpgradeImport {
                 )]
                 let add = add as u32;
                 let life = (names.life_stat.clone(), Number::from(i64::from(add)));
-                (
-                    format!("life_{add}"),
-                    EffectModifier::adding(BTreeMap::from([life])),
-                )
+                (format!("life_{add}"), ImportedModifier::adding([life]))
             }
             // The Control Rods add their object's `EnergyBonus` to its power, one modifier of each
             // bonus (09-zero-hour.md, The Control Rods give power).
             UpgradeEffect::PowerPlant => match object.energy_bonus() {
-                0 => ("power".to_owned(), EffectModifier::tagged(&tag()?)),
+                0 => ("power".to_owned(), ImportedModifier::tagged(&tag()?)),
                 bonus => {
                     let power = (names.power.clone(), Number::from(i64::from(bonus)));
-                    let adding = BTreeMap::from([power]);
-                    let effect = EffectModifier::tagged_adding(&tag()?, adding);
+                    let effect = ImportedModifier {
+                        tags: vec![tag()?],
+                        ..ImportedModifier::adding([power])
+                    };
                     (format!("power_{bonus}"), effect)
                 }
             },
             UpgradeEffect::Radar { .. } => {
-                ("radar".to_owned(), EffectModifier::tagged(&names.radar))
+                ("radar".to_owned(), ImportedModifier::tagged(&names.radar))
             }
             UpgradeEffect::ModelCondition { .. } => {
                 let tag = tag()?;
-                (tag.as_str().to_owned(), EffectModifier::tagged(&tag))
+                (tag.as_str().to_owned(), ImportedModifier::tagged(&tag))
             }
             UpgradeEffect::SubObjects { .. } => {
-                ("subobjects".to_owned(), EffectModifier::tagged(&tag()?))
+                ("subobjects".to_owned(), ImportedModifier::tagged(&tag()?))
             }
             // An upgrade that swaps its object's command set gives the tag its look's panel of
             // that set tests (02-engine-core.md, An upgrade swaps a look's panel).
             UpgradeEffect::CommandSet { set: Some(_), .. } => {
-                ("commandset".to_owned(), EffectModifier::tagged(&tag()?))
+                ("commandset".to_owned(), ImportedModifier::tagged(&tag()?))
             }
             // An upgrade that makes a portable structure inside its object gives it the
             // structure's part by its tag: a transport's entry opens, and a cannon's weapons arm
@@ -291,13 +254,13 @@ impl UpgradeImport {
                 let tag =
                     portable_structure::tag(module).map_err(|_| UpgradeDropCause::LongName)?;
                 let tag = tag.ok_or(UpgradeDropCause::NoCondition)?;
-                ("created".to_owned(), EffectModifier::tagged(&tag))
+                ("created".to_owned(), ImportedModifier::tagged(&tag))
             }
             UpgradeEffect::PassengersFire => {
                 let tag =
                     portable_structure::fire_tag(module).map_err(|_| UpgradeDropCause::LongName)?;
                 let tag = tag.ok_or(UpgradeDropCause::NoCondition)?;
-                ("fire".to_owned(), EffectModifier::tagged(&tag))
+                ("fire".to_owned(), ImportedModifier::tagged(&tag))
             }
             UpgradeEffect::ObjectCreation { .. }
             | UpgradeEffect::CommandSet { set: None, .. }
@@ -317,9 +280,7 @@ impl UpgradeImport {
                 .map_err(|_| UpgradeDropCause::LongName)?;
             next += 1;
         }
-        self.upgrades.extend(triggers.iter().cloned());
-        self.upgrades.extend(conflicts.iter().cloned());
-        self.effects.insert(name.clone(), effect);
+        let upgrades = triggers.iter().chain(&conflicts).cloned().collect();
         let (triggers, all, conflicts) = match module.effect {
             UpgradeEffect::Radar { disable_proof } => {
                 let short = (!disable_proof).then(|| names.underpowered.clone());
@@ -332,12 +293,16 @@ impl UpgradeImport {
             }
             _ => (triggers, module.all, conflicts),
         };
-        Ok(UpgradeData {
-            triggers,
-            all,
-            conflicts,
-            when: None,
-            modifier: name,
+        Ok(ConvertedModule {
+            entry: UpgradeData {
+                triggers,
+                all,
+                conflicts,
+                when: None,
+                modifier: name,
+            },
+            effect,
+            upgrades,
         })
     }
 }

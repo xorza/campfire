@@ -54,12 +54,14 @@ pub(crate) mod import_loss;
 pub(crate) mod import_name;
 pub(crate) mod import_names;
 pub(crate) mod import_team;
+pub(crate) mod imported_modifier;
 pub(crate) mod imported_type;
 pub(crate) mod install;
 pub(crate) mod look_flags;
 pub(crate) mod loss_log;
 pub(crate) mod map_import;
 pub(crate) mod map_roads;
+pub(crate) mod mode_modifiers;
 pub(crate) mod model_assets;
 pub(crate) mod model_bones;
 pub(crate) mod model_converter;
@@ -192,7 +194,7 @@ impl ZeroHour {
     /// The version of what `write` writes from an install: raised with each change of its output,
     /// as a check keeps an import of the same install and version and writes nothing
     /// (09-zero-hour.md, A check keeps an unchanged import).
-    pub const OUTPUT_VERSION: u32 = 104;
+    pub const OUTPUT_VERSION: u32 = 105;
 
     /// Writes the rules package into the new directory `dir`; its fingerprint, which is
     /// `rules_fingerprint`'s.

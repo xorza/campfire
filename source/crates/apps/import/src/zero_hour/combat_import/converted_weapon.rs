@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
 use campfire_actions::{ActionKeys, ActionRange, RangeField, Targeting};
-use campfire_codec::TomlValue;
 use campfire_combat::{
     AttackData, BonusData, ClipData, ClipRefill, FallData, OuterData, PitchData, PreAttackData,
     PreAttackEach, ScatterData, SplashData, StageData, StreakData, WeaponValue,
@@ -10,7 +9,6 @@ use campfire_common::DeclaredName;
 use campfire_math::{Num, Rounding};
 use campfire_projectiles::ProjectileData;
 use campfire_values::{Number, Ranked, RelationSet, Scalar, Speed, Stat};
-use serde::Serialize;
 
 use crate::zero_hour::combat_import::imported_weapon::ImportedWeapon;
 use crate::zero_hour::combat_import::weapon_key::WeaponKey;
@@ -20,6 +18,7 @@ use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::weapon_ini::{IniWeapon, PrefireType, RadiusAffects, ShotDelay};
 use crate::zero_hour::game_time;
 use crate::zero_hour::import_name::ImportName;
+use crate::zero_hour::imported_modifier::ImportedModifier;
 use crate::zero_hour::object_flight::ObjectFlight;
 use crate::zero_hour::rules_names::RulesNames;
 use crate::zero_hour::weapon_drop_cause::WeaponDropCause;
@@ -33,7 +32,7 @@ pub(super) struct ConvertedWeapon<'a> {
     pub(super) id: DeclaredName,
     pub(super) weapon: ImportedWeapon,
     pub(super) fired: Option<FiredProjectile<'a>>,
-    pub(super) modifiers: Vec<(DeclaredName, StageModifier)>,
+    pub(super) modifiers: Vec<(DeclaredName, ImportedModifier)>,
     pub(super) bonus: Option<DamageBonus>,
 }
 
@@ -45,17 +44,6 @@ pub(super) struct ConvertedWeapon<'a> {
 pub(super) struct DamageBonus {
     pub(super) stat: Stat,
     pub(super) added: Number,
-}
-
-/// A stage of a weapon's continuous fire, or its fall, as the mode's data writes it,
-/// `[modifiers.<weapon>_mean]`, `_fast` or `_slow`: what it adds to the rate of fire, a stage's
-/// bonus less 1, as `WeaponBonus::appendBonuses` adds it, none for the fall; and the tag of its
-/// condition (09-zero-hour.md, Continuous fire converts).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct StageModifier {
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) stats: BTreeMap<Stat, Number>,
-    pub(crate) tags: Vec<DeclaredName>,
 }
 
 /// The object a weapon fires, its projectile as that weapon fires it, and what the weapon has it
@@ -79,7 +67,7 @@ pub(super) struct ProjectileFx<'a> {
 #[derive(Debug, Clone)]
 struct Stages {
     streak: StreakData,
-    modifiers: Vec<(DeclaredName, StageModifier)>,
+    modifiers: Vec<(DeclaredName, ImportedModifier)>,
 }
 
 /// The names of a weapon's stages of continuous fire, after `CONTINUOUS_FIRE_MEAN` and
@@ -95,13 +83,6 @@ const FALL_FRAMES: u64 = 30;
 
 /// A quarter turn, the steepest pitch, in degrees.
 const QUARTER_DEG: f32 = 90.0;
-
-impl StageModifier {
-    /// Its table under `[modifiers]`.
-    pub(crate) fn table(&self) -> TomlValue {
-        TomlValue::of(self)
-    }
-}
 
 impl FiredProjectile<'_> {
     /// Whether it and `other` are one object fired as one projectile that plays the same, so one
@@ -445,9 +426,9 @@ impl<'a> ConvertedWeapon<'a> {
             let change = Number::Value(Scalar::Decimal(added));
             modifiers.push((
                 name.clone(),
-                StageModifier {
-                    stats: BTreeMap::from([(names.rate_of_fire.clone(), change)]),
+                ImportedModifier {
                     tags: vec![tag.clone()],
+                    ..ImportedModifier::adding([(names.rate_of_fire.clone(), change)])
                 },
             ));
             stages.push(StageData {
@@ -458,10 +439,7 @@ impl<'a> ConvertedWeapon<'a> {
         let fall = named(FALL)?;
         modifiers.push((
             fall.clone(),
-            StageModifier {
-                stats: BTreeMap::new(),
-                tags: vec![names.continuous_fire_slow.clone()],
-            },
+            ImportedModifier::tagged(&names.continuous_fire_slow),
         ));
         let fall = FallData {
             modifier: fall,

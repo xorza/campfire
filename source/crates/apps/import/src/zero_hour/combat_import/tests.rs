@@ -43,6 +43,7 @@ use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, OBJECT
 use crate::zero_hour::format::ini::weapon_ini::RadiusAffects;
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::import_names::ImportNames;
+use crate::zero_hour::imported_modifier::ImportedModifier;
 use crate::zero_hour::model_bones::ModelBones;
 use crate::zero_hour::object_flight::samples::shell_projectile;
 use crate::zero_hour::rules_names::RulesNames;
@@ -308,18 +309,15 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         })
     );
     let names = RulesNames::default();
-    let added = |value: i64, tag: &DeclaredName| StageModifier {
-        stats: BTreeMap::from([(
-            names.rate_of_fire.clone(),
-            Number::Value(Scalar::Decimal(Num::int(value))),
-        )]),
-        tags: vec![tag.clone()],
+    let added = |value: i64, tag: &DeclaredName| {
+        let rate = Number::Value(Scalar::Decimal(Num::int(value)));
+        ImportedModifier {
+            tags: vec![tag.clone()],
+            ..ImportedModifier::adding([(names.rate_of_fire.clone(), rate)])
+        }
     };
     let named = |name: &str| DeclaredName::new(name).unwrap();
-    let fall = StageModifier {
-        stats: BTreeMap::new(),
-        tags: vec![names.continuous_fire_slow.clone()],
-    };
+    let fall = ImportedModifier::tagged(&names.continuous_fire_slow);
     assert_eq!(
         minigun.modifiers,
         [
@@ -706,7 +704,9 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
     let mut names = names.into_production().into_projectiles();
     let mut stores = Stores::default();
     let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
-    let Stores { additions, losses } = stores;
+    let Stores {
+        additions, losses, ..
+    } = stores;
     let prefers: Vec<(&str, Option<String>)> = import
         .actions
         .iter()

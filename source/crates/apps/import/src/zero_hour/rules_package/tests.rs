@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use fluent_syntax::ast::{Entry, Expression, InlineExpression, PatternElement};
 use fluent_syntax::parser;
 
@@ -8,13 +6,13 @@ use campfire_actions::SlotKindData;
 use campfire_math::Num;
 use campfire_navigation::ModeNavigationData;
 use campfire_production::{EmptyPower, PowerSpeedData};
-use campfire_progression::PerkData;
 use campfire_stats::StatOp;
 use campfire_values::{Number, Share, Stat};
 
 use super::*;
-use crate::zero_hour::combat_import::converted_weapon::StageModifier;
 use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::imported_modifier::ImportedModifier;
+use crate::zero_hour::mode_modifiers::ModifierSource;
 
 #[test]
 fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
@@ -32,29 +30,25 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         values: vec![100],
         default: 100,
     };
-    let data = |combat: &CombatImport| {
+    let data = |modifiers: &ModeModifiers| {
         ModeImport {
             start: &start,
             additions: &Additions::default(),
             production: &ProductionImport::default(),
-            combat,
-            upgrades: &UpgradeImport::default(),
+            combat: &CombatImport::default(),
             veterancy: &VeterancyImport::default(),
             sciences: &ScienceImport::default(),
             contains: &ContainImport::default(),
             start_money: &money,
             retaliation: None,
-            movers: &MoverImport::default(),
-            second_lives: &SecondLifeImport::default(),
-            propaganda: &PropagandaImport::default(),
+            modifiers,
             energy: &EnergyImport::default(),
         }
         .data()
-        .unwrap()
     };
     // An empty table would write `actions = {}` into `[params]`, and `armors = {}` under a
     // second `[combat]`.
-    let none = data(&CombatImport::default());
+    let none = data(&ModeModifiers::default());
     assert!(Toml::parse::<TomlTable>(&none).is_ok(), "{none}");
     assert!(
         !none.contains("actions") && !none.contains("armors") && !none.contains("modifiers"),
@@ -104,19 +98,15 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         additions: &Additions::default(),
         production: &ProductionImport::default(),
         combat: &CombatImport::default(),
-        upgrades: &UpgradeImport::default(),
         veterancy: &VeterancyImport::default(),
         sciences: &ScienceImport::default(),
         contains: &ContainImport::default(),
         start_money: &money,
         retaliation: Some(&patch),
-        movers: &MoverImport::default(),
-        second_lives: &SecondLifeImport::default(),
-        propaganda: &PropagandaImport::default(),
+        modifiers: &ModeModifiers::default(),
         energy: &energy,
     }
-    .data()
-    .unwrap();
+    .data();
     assert!(
         written.contains("[retaliation]\naggressors = \"enemies:!air_target\"\nchase_ms = 10000\ndistance = \"200\"\nradius = \"120\""),
         "{written}"
@@ -128,60 +118,21 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
     );
     assert!(!none.contains("[power"), "{none}");
 
-    // An upgrade and a science of one name, legal in the game, would give two modifiers of one
-    // name: the mode's data refuses them, naming both.
-    let shared = name("upgrade_shared");
-    let upgrades = UpgradeImport {
-        upgrades: BTreeSet::from([shared.clone()]),
-        ..UpgradeImport::default()
-    };
-    let perk = PerkData {
-        cost: None,
-        requires: Vec::new(),
-        track: None,
-        level: None,
-        modifier: shared,
-    };
-    let sciences = ScienceImport {
-        perks: BTreeMap::from([(name("science"), perk)]),
-        ..ScienceImport::default()
-    };
-    let clash = ModeImport {
-        start: &start,
-        additions: &Additions::default(),
-        production: &ProductionImport::default(),
-        combat: &CombatImport::default(),
-        upgrades: &upgrades,
-        veterancy: &VeterancyImport::default(),
-        sciences: &sciences,
-        contains: &ContainImport::default(),
-        start_money: &money,
-        retaliation: None,
-        movers: &MoverImport::default(),
-        second_lives: &SecondLifeImport::default(),
-        propaganda: &PropagandaImport::default(),
-        energy: &EnergyImport::default(),
-    }
-    .data();
-    let clashed = NameClash {
-        first: "an upgrade upgrade_shared".to_owned(),
-        second: "a science upgrade_shared".to_owned(),
-    };
-    assert_eq!(clash, Err(NameError::Clash(clashed)));
+    // The modifiers the stages gave, each as the engine's modifier reads it.
     let rate = names.rate_of_fire.clone();
     let one = Number::Value(Scalar::Decimal(Num::ONE));
-    let stage = StageModifier {
-        stats: BTreeMap::from([(rate.clone(), one.clone())]),
+    let stage = ImportedModifier {
         tags: vec![names.continuous_fire[0].clone()],
+        ..ImportedModifier::adding([(rate.clone(), one.clone())])
     };
-    let fall = StageModifier {
-        stats: BTreeMap::new(),
-        tags: vec![names.continuous_fire_slow.clone()],
-    };
-    let mut combat = CombatImport::default();
-    combat.modifiers.insert(name("weapon_w_mean"), stage);
-    combat.modifiers.insert(name("weapon_w_slow"), fall);
-    let mut written: TomlTable = Toml::parse(&data(&combat)).unwrap();
+    let fall = ImportedModifier::tagged(&names.continuous_fire_slow);
+    let mut given = ModeModifiers::default();
+    let stages = ModifierSource::WeaponStage;
+    given.insert(stages, name("weapon_w_mean"), stage).unwrap();
+    given.insert(stages, name("weapon_w_slow"), fall).unwrap();
+    let upgrade = ImportedModifier::default();
+    (given.insert(ModifierSource::Upgrade, name("upgrade_w"), upgrade)).unwrap();
+    let mut written: TomlTable = Toml::parse(&data(&given)).unwrap();
     let modifiers: ModifiersData = written.take("modifiers").unwrap().unwrap();
     let mean = &modifiers.0[&name("weapon_w_mean")];
     let change = &mean.stats[&rate];
@@ -190,6 +141,10 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
     let slow = &modifiers.0[&name("weapon_w_slow")];
     assert!(slow.stats.is_empty());
     assert_eq!(slow.tags, [names.continuous_fire_slow]);
+    let upgrade = &modifiers.0[&name("upgrade_w")];
+    assert!(upgrade.stats.is_empty());
+    assert!(upgrade.tags.is_empty());
+    assert_eq!(modifiers.0.len(), 3);
 }
 
 #[test]

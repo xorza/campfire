@@ -33,6 +33,7 @@ pub use crate::zero_hour::format::w3d::w3d_mesh::shader::{
 };
 pub use crate::zero_hour::game_version::GameVersion;
 pub use crate::zero_hour::import_loss::ImportLoss;
+pub use crate::zero_hour::mode_modifiers::{ModifierClash, ModifierSource};
 pub use crate::zero_hour::panel_drop_cause::PanelDropCause;
 pub use crate::zero_hour::power_drop_cause::PowerDropCause;
 pub use crate::zero_hour::road_drop_cause::RoadDropCause;

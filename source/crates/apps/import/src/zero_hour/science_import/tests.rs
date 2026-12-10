@@ -7,6 +7,8 @@ use crate::zero_hour::format::ini::rank_ini::samples::RANKS;
 use crate::zero_hour::format::ini::science_ini::samples::SCIENCES;
 
 use super::*;
+use crate::zero_hour::imported_modifier::ImportedModifier;
+use crate::zero_hour::mode_modifiers::ModifierClash;
 
 /// The fixture's rules of ranks and sciences.
 fn rules() -> ZeroHourRules {
@@ -24,10 +26,22 @@ fn name(text: &str) -> DeclaredName {
     DeclaredName::new(text).unwrap()
 }
 
+/// The sciences of `rules`, of stages that need none, and the modifiers their perks gave over
+/// those of `stores`.
+fn import_of(rules: &ZeroHourRules, stores: &mut Stores) -> Result<ScienceImport, ZeroHourError> {
+    let sources = ScienceSources {
+        rules,
+        production: &ProductionImport::default(),
+        veterancy: &VeterancyImport::default(),
+    };
+    ScienceImport::of(sources, stores)
+}
+
 #[test]
 fn the_ranks_are_a_player_track_and_each_science_a_perk_of_its_rank_and_its_prerequisites() {
     // Ranks 2 to 5 at 800, 1,500, 2,500 and 5,000 skill points; points 1, 1, 1, 1 and 3.
-    let import = ScienceImport::of(&rules(), [].into_iter()).unwrap();
+    let mut stores = Stores::default();
+    let import = import_of(&rules(), &mut stores).unwrap();
     let (track, data) = import.track.clone().unwrap();
     assert_eq!(track, name("rank"));
     assert_eq!(data.holder, TrackHolder::Player);
@@ -68,6 +82,11 @@ fn the_ranks_are_a_player_track_and_each_science_a_perk_of_its_rank_and_its_prer
         ),
     ]);
     assert_eq!(import.perks, expected);
+    // Each perk's modifier is the mode's, of nothing where no power gives it anything.
+    let nothing = ImportedModifier::default();
+    let given: Vec<_> = stores.modifiers.iter().collect();
+    let perks: Vec<_> = expected.keys().map(|perk| (perk, &nothing)).collect();
+    assert_eq!(given, perks);
     assert_eq!(
         import.intrinsic,
         BTreeMap::from([(name("america"), vec![name("science_america")])])
@@ -90,7 +109,7 @@ fn ranks_rise_from_1_at_no_points_and_a_science_needs_a_rank_the_game_has() {
         rules.ranks = RankIni::default();
         rules.ranks.read(ranks.as_bytes()).unwrap();
         rules.sciences.read(sciences.as_bytes()).unwrap();
-        ScienceImport::of(&rules, [].into_iter()).err()
+        import_of(&rules, &mut Stores::default()).err()
     };
     let two = "Rank 1\nEnd\nRank 2\n SkillPointsNeeded = 10\nEnd\n";
     // A first rank of points, a gap in the numbers, and a rank of no more than the one before.
@@ -118,6 +137,52 @@ fn ranks_rise_from_1_at_no_points_and_a_science_needs_a_rank_the_game_has() {
     // No ranks, no track and no perk.
     let mut none = rules();
     none.ranks = RankIni::default();
-    let import = ScienceImport::of(&none, [].into_iter()).unwrap();
+    let mut stores = Stores::default();
+    let import = import_of(&none, &mut stores).unwrap();
     assert!(import.track.is_none() && import.perks.is_empty());
+    assert_eq!(stores.modifiers.iter().len(), 0);
+}
+
+#[test]
+fn a_perk_s_modifier_is_its_power_s_and_one_of_an_upgrade_s_name_is_refused() {
+    // The power's perk gives what production made of it; the others, nothing.
+    let rules = rules();
+    let tagged = ImportedModifier::tagged(&name("power_drop"));
+    let mut production = ProductionImport::default();
+    (production.power_modifiers).insert(name("science_paradrop1"), tagged.clone());
+    let sources = ScienceSources {
+        rules: &rules,
+        production: &production,
+        veterancy: &VeterancyImport::default(),
+    };
+    let mut stores = Stores::default();
+    ScienceImport::of(sources, &mut stores).unwrap();
+    assert_eq!(stores.modifiers.of("science_paradrop1"), &tagged);
+    assert_eq!(
+        stores.modifiers.of("science_paradrop2"),
+        &ImportedModifier::default()
+    );
+    // An upgrade and a science of one name are legal in the game, and one modifier of the
+    // mode each: the import refuses them, naming both.
+    let mut taken = Stores::default();
+    let upgrade = ModifierSource::Upgrade;
+    (taken.modifiers)
+        .insert(
+            upgrade,
+            name("science_america"),
+            ImportedModifier::default(),
+        )
+        .unwrap();
+    let refused = ScienceImport::of(sources, &mut taken);
+    assert!(
+        matches!(
+            &refused,
+            Err(ZeroHourError::Modifier(clash)) if *clash == ModifierClash {
+                name: name("science_america"),
+                first: upgrade,
+                second: ModifierSource::Science,
+            }
+        ),
+        "{refused:?}"
+    );
 }

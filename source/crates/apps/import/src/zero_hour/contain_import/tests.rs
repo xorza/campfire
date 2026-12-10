@@ -218,8 +218,12 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     // The chapel's model gives two fire points, the game's `(10, 5)` and `(−10, 5)`.
     let mut stores = Stores::default();
     stores.additions.type_mut(&type_name("chapel")).fire_points = vec![[10.0, 5.0], [-10.0, 5.0]];
-    let import = ContainImport::of(&rules, &names, &mut stores).unwrap();
-    let Stores { additions, losses } = stores;
+    ContainImport::of(&rules, &names, &mut stores).unwrap();
+    let Stores {
+        additions,
+        modifiers,
+        losses,
+    } = stores;
     // Each type that walks and takes room of a transport rides, of that room: not the bomb,
     // which does not walk, nor the Chinook, of none.
     let size = |size| RidesData {
@@ -439,7 +443,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     // The garrison's modifier adds the game's 1.33 less 1 to the range and 0.25 to the damage.
     let range = game_float::to_num(1.33_f32 - 1.0).unwrap();
     assert_eq!(
-        Toml::write(&import.modifiers[&rules.names.garrisoned]),
+        Toml::write(modifiers.of(rules.names.garrisoned.as_str())),
         format!("[stats]\ngarrison_damage = \"0.25\"\ngarrison_range = \"{range}\"\n")
     );
 }

@@ -5,12 +5,13 @@ use campfire_math::{Num, Vec3};
 use campfire_navigation::{LocomotorAppearance, LocomotorData, ZeroHourLocomotor};
 use campfire_stats::HurtData;
 use campfire_values::{EngineStat, Number, Share, Stat};
-use serde::Serialize;
 
 use crate::zero_hour::error::TypeError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::locomotor_ini::{Appearance, Locomotor};
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::imported_modifier::ImportedModifier;
+use crate::zero_hour::mode_modifiers::{ModeModifiers, ModifierClash, ModifierSource};
 
 /// A type's Zero Hour mover, of a locomotor of `TREADS`, `TWO_LEGS`, `FOUR_WHEELS` or `MOTORCYCLE`
 /// that drives it on the ground (04-capabilities/navigation.md, Each appearance moves as its
@@ -43,18 +44,12 @@ pub(crate) struct HurtChange {
     pub(crate) acceleration: Num,
 }
 
-/// The modifiers of the hurt movers, one for each change, shared among the types of that change,
-/// `really_damaged_<n>` from 1 in the changes' order.
+/// The names of the modifiers of the hurt movers, one for each change, shared among the types of
+/// that change, `really_damaged_<n>` from 1 in the changes' order, each of the amount it adds to
+/// each stat it changes, which the mode's modifiers hold.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct MoverImport {
     names: BTreeMap<HurtChange, DeclaredName>,
-    pub(crate) modifiers: BTreeMap<DeclaredName, HurtModifier>,
-}
-
-/// A hurt's modifier as the rules data writes it: the amount it adds to each stat it changes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct HurtModifier {
-    stats: BTreeMap<Stat, Number>,
 }
 
 impl ImportedMover {
@@ -130,8 +125,12 @@ impl HurtChange {
 }
 
 impl MoverImport {
-    /// The modifiers of the hurts of `movers`, the movers of the import's types.
-    pub(crate) fn of<'m>(movers: impl IntoIterator<Item = &'m ImportedMover>) -> Self {
+    /// The hurts of `movers`, the movers of the import's types, their modifiers given to
+    /// `modifiers`; an error for a modifier's name another stage gave.
+    pub(crate) fn of<'m>(
+        movers: impl IntoIterator<Item = &'m ImportedMover>,
+        modifiers: &mut ModeModifiers,
+    ) -> Result<Self, ModifierClash> {
         let changes: BTreeSet<HurtChange> = movers
             .into_iter()
             .filter_map(|mover| Some(mover.hurt?.change))
@@ -147,12 +146,12 @@ impl MoverImport {
             ]
             .into_iter()
             .filter(|&(_, by)| by != Num::ZERO)
-            .map(|(stat, by)| (Stat::Engine(stat), Number::from(by)))
-            .collect();
-            import.names.insert(change, name.clone());
-            import.modifiers.insert(name, HurtModifier { stats });
+            .map(|(stat, by)| (Stat::Engine(stat), Number::from(by)));
+            let hurt = ImportedModifier::adding(stats);
+            modifiers.insert(ModifierSource::Hurt, name.clone(), hurt)?;
+            import.names.insert(change, name);
         }
-        import
+        Ok(import)
     }
 
     /// The `hurt` of `mover`, of the modifier of its change; none for a mover of no hurt.

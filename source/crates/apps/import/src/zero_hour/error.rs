@@ -20,6 +20,7 @@ use crate::zero_hour::format::ini::error::{IniError, MoneyError};
 use crate::zero_hour::format::map::error::MapReadError;
 use crate::zero_hour::format::w3d::error::W3dError;
 use crate::zero_hour::format::w3d::w3d_mesh::shader::{DestBlend, DetailColor, SrcBlend};
+use crate::zero_hour::mode_modifiers::ModifierClash;
 
 /// Why a Zero Hour install does not import: a file of it does not read, it is not one the importer
 /// reads, or the package does not write.
@@ -173,10 +174,12 @@ pub enum ZeroHourError {
     /// build stops at as wrong data.
     #[error("{object} names the armor {armor}, which no file defines")]
     NoArmor { object: String, armor: String },
-    /// An upgrade's name gives the modifier's name another upgrade's gives, or an effect's
-    /// modifier takes the name of an upgrade's or of a weapon stage's.
-    #[error("the upgrade or effect {0} has a name another modifier's gives")]
+    /// An upgrade's name gives the modifier's name another upgrade's gives.
+    #[error("the upgrade {0} has a name another upgrade's gives")]
     UpgradeName(String),
+    /// Two stages give the mode one modifier's name.
+    #[error(transparent)]
+    Modifier(#[from] ModifierClash),
     /// A weapon's name makes the action's name another weapon's of other numbers makes.
     #[error("the weapon {0} has a name no action may take once")]
     WeaponName(String),

@@ -9,9 +9,8 @@ use campfire_interaction::{
 };
 use campfire_math::Num;
 use campfire_values::{
-    FilterData, FilterTag, Number, Ranked, RelationSet, Scalar, Share, Stat, TagFilterData,
+    FilterData, FilterTag, Number, Ranked, RelationSet, Scalar, Share, TagFilterData,
 };
-use serde::Serialize;
 
 use crate::zero_hour::additions::Additions;
 use crate::zero_hour::axes;
@@ -27,6 +26,8 @@ use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect
 use crate::zero_hour::format::ini::object_ini::object_kinds::{ObjectKind, ObjectKinds};
 use crate::zero_hour::game_time;
 use crate::zero_hour::import_names::{NamedType, ProjectileNames};
+use crate::zero_hour::imported_modifier::ImportedModifier;
+use crate::zero_hour::mode_modifiers::ModifierSource;
 use crate::zero_hour::portable_structure;
 use crate::zero_hour::rules_names::RulesNames;
 use crate::zero_hour::stores::Stores;
@@ -38,20 +39,13 @@ use crate::zero_hour::zero_hour_rules::ZeroHourRules;
 /// (04-capabilities/interaction.md, A container says who rides; 04-capabilities/combat.md, A
 /// container may let its riders fire; 04-capabilities/interaction.md, A garrison's riders see from
 /// it; 04-capabilities/combat.md, A container's modifier holds on its riders): the entry the
-/// containers name, and the garrison's modifier of `GameData.ini`'s `GARRISONED` bonuses. It
-/// gives each type of a `TransportContain` or a `GarrisonContain` its `enter`, and each type that
-/// walks and takes room of a transport its `rides`, as additions, and writes what it drops to
-/// the losses.
+/// containers name. It gives each type of a `TransportContain` or a `GarrisonContain` its
+/// `enter`, and each type that walks and takes room of a transport its `rides`, as additions,
+/// gives the mode the garrison's modifier of `GameData.ini`'s `GARRISONED` bonuses, and writes
+/// what it drops to the losses.
 #[derive(Debug, Default)]
 pub(crate) struct ContainImport {
     pub(crate) entries: BTreeMap<DeclaredName, ActionKeys>,
-    pub(crate) modifiers: BTreeMap<DeclaredName, GarrisonModifier>,
-}
-
-/// The garrison's modifier as the mode's data writes it: what it adds to each stat.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct GarrisonModifier {
-    stats: BTreeMap<Stat, Number>,
 }
 
 /// A container's riders, of its object's `contain`, as `of` converts them: the import's riders,
@@ -64,18 +58,22 @@ struct RiderTypes<'a> {
 }
 
 impl ContainImport {
-    /// The containers and the riders of `types`, by the names, the thresholds and the bonuses of
-    /// `rules`, a garrison's fire points those its additions hold, each type's `enter` and
-    /// `rides` given it in `additions`; an error for a garrison's bonus that is no number the
-    /// engine holds.
+    /// The containers and the riders of the types of `names`, by the names, the thresholds and the
+    /// bonuses of `rules`, a garrison's fire points those the additions of `stores` hold, each
+    /// type's `enter` and `rides` given it there and the garrison's modifier to its modifiers;
+    /// an error for a garrison's bonus that is no number the engine holds.
     pub(crate) fn of(
         rules: &ZeroHourRules,
-        types: &ProjectileNames<'_>,
+        names: &ProjectileNames<'_>,
         stores: &mut Stores,
     ) -> Result<Self, ZeroHourError> {
-        let Stores { additions, losses } = stores;
+        let Stores {
+            additions,
+            modifiers,
+            losses,
+        } = stores;
+        let types: Vec<NamedType<'_, '_>> = names.types().collect();
         let names = &rules.names;
-        let types: Vec<NamedType<'_, '_>> = types.types().collect();
         let mut import = Self::default();
         let mut kinds = Vec::new();
         for typed in &types {
@@ -174,9 +172,9 @@ impl ContainImport {
         for (name, enter) in enters {
             additions.type_mut(&name).enter = Some(enter);
         }
-        let modifier = GarrisonModifier::of(rules.game_data.garrison, names)
+        let garrison = Self::garrison(rules.game_data.garrison, names)
             .map_err(|_| ZeroHourError::GarrisonBonus)?;
-        import.modifiers.insert(names.garrisoned.clone(), modifier);
+        modifiers.insert(ModifierSource::Garrison, names.garrisoned.clone(), garrison)?;
         Ok(import)
     }
 
@@ -387,13 +385,11 @@ impl ContainImport {
             ContainClass::Parachute => ContainDropCause::Parachute,
         })
     }
-}
 
-impl GarrisonModifier {
     /// The modifier of `bonus`: what it adds to the range and the damage of every weapon of a
     /// rider, its bonus less 1, as `WeaponBonusSet::appendBonuses` adds it, each in the game's
     /// `f32`, and none of a bonus of 1, in `names`' stats.
-    fn of(bonus: GarrisonBonus, names: &RulesNames) -> Result<Self, FloatError> {
+    fn garrison(bonus: GarrisonBonus, names: &RulesNames) -> Result<ImportedModifier, FloatError> {
         let stats = [
             (&names.garrison_range, bonus.range),
             (&names.garrison_damage, bonus.damage),
@@ -405,7 +401,7 @@ impl GarrisonModifier {
                 added.insert(stat.clone(), Number::Value(Scalar::Decimal(value)));
             }
         }
-        Ok(Self { stats: added })
+        Ok(ImportedModifier::adding(added))
     }
 }
 

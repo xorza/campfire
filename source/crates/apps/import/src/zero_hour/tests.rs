@@ -99,7 +99,6 @@ use crate::zero_hour::state_drop_cause::StateDropCause;
 use crate::zero_hour::stores::Stores;
 use crate::zero_hour::terrain_atlas::PackageTexture;
 use crate::zero_hour::type_name::TypeName;
-use crate::zero_hour::unit_types::TypeModifiers;
 use crate::zero_hour::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::upgrade_import::{UpgradeImport, UpgradeSources};
 use crate::zero_hour::veterancy_import::VeterancyImport;
@@ -1171,15 +1170,14 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
         production: &production,
         combat: &combat,
     };
-    UpgradeImport::of(sources, &names, &mut stores).unwrap();
+    UpgradeImport::convert(sources, &names, &mut stores).unwrap();
     VeterancyImport::of(&rules, &names, &mut stores).unwrap();
     ContainImport::of(&rules, &names, &mut stores).unwrap();
     let types = names.close();
-    let modifiers = TypeModifiers {
-        movers: &types.movers(),
-        second_lives: &types.second_lives(&rules.names),
-    };
-    let units = types.units_file(&stores.additions, modifiers, &rules.names);
+    let modifiers = types
+        .modifiers(&rules.names, &mut stores.modifiers)
+        .unwrap();
+    let units = types.units_file(&stores.additions, &modifiers, &rules.names);
     assert_eq!(test_dir.read_text("one/game/data/units.toml"), units.text);
 }
 

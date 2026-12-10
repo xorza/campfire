@@ -26,13 +26,14 @@ use crate::zero_hour::format::ini::upgrade_ini::UpgradeKind;
 use crate::zero_hour::game_time;
 use crate::zero_hour::import_name::ImportName;
 use crate::zero_hour::import_names::NamedObject;
+use crate::zero_hour::imported_modifier::ImportedModifier;
 use crate::zero_hour::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::panel_import::PanelButtons;
 use crate::zero_hour::power_drop_cause::PowerDropCause;
 use crate::zero_hour::production_cx::ProductionCx;
 use crate::zero_hour::production_import::button_plan::{ButtonPlan, Making};
 use crate::zero_hour::production_import::exit_points::ExitPoints;
-use crate::zero_hour::production_import::power_cast::{PowerCast, PowerModifier, PowerNames};
+use crate::zero_hour::production_import::power_cast::{PowerCast, PowerNames};
 use crate::zero_hour::supply_import::{self, DOCK_RANGE, Spawning, SupplyImport};
 use crate::zero_hour::type_name::TypeName;
 use crate::zero_hour::upgrade_tag;
@@ -63,7 +64,7 @@ pub(crate) struct ProductionImport {
     pub(crate) sciences: BTreeSet<String>,
     /// The powers it converts to casts: what each perk's modifier gives for them, by the perk's
     /// name, and the stats of their heals.
-    pub(crate) power_modifiers: BTreeMap<DeclaredName, PowerModifier>,
+    pub(crate) power_modifiers: BTreeMap<DeclaredName, ImportedModifier>,
     pub(crate) power_stats: BTreeSet<Stat>,
 }
 
@@ -534,11 +535,8 @@ impl ProductionImport {
             radius,
             affects: FilterData::parse("allies:vehicle").expect("a filter the import gives"),
         });
-        self.power_modifiers.extend(PowerModifier::of(
-            &power_names,
-            (first_perk, first),
-            &upgrades,
-        ));
+        self.power_modifiers
+            .extend(power_names.modifiers((first_perk, first), &upgrades));
         self.power_stats.insert(power_names.heal.clone());
         self.actions
             .entry(id.clone())
