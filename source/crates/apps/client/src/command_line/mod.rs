@@ -78,74 +78,41 @@ pub(crate) enum PlayedServer {
     },
 }
 
-/// Joins a session on a server, or plays a mode alone on a local server.
+/// The client's command line: one of its jobs, each a subcommand (02-engine-core.md, The
+/// client's jobs are subcommands).
 #[derive(Debug, Parser)]
-#[command(
-    version,
-    args_conflicts_with_subcommands = true,
-    subcommand_negates_reqs = true,
-    override_usage = "campfire-client [OPTIONS] <MODE> <ADDRESS> <TLS_KEY> <SERVER_KEY> <TICK_HZ>\n       \
-                      campfire-client --local --data <DIRECTORY> [OPTIONS] <MODE>\n       \
-                      campfire-client report [--data <DIRECTORY>] <REPORT>"
-)]
+#[command(version)]
 pub(crate) struct CommandLine {
+    #[command(subcommand)]
+    play: Play,
+}
+
+/// What the client does.
+#[derive(Debug, clap::Subcommand)]
+enum Play {
+    /// Joins a session on a server, as its listing gives it
+    Join(Join),
+    /// Plays the mode alone on a local server, a thread of the client's process
+    Local(Local),
+    /// Opens a report the client wrote: a local server replays its log through its tick and holds
+    /// there paused, the client watching every unit with its camera where the report's stood; the
+    /// mode and the map are the report's (08-sessions.md, The client opens a report)
+    Report(Report),
+}
+
+/// What a player of a session names, of a server elsewhere or a local one.
+#[derive(Debug, clap::Args)]
+struct Player {
     /// Plays the orders file's script as a bot, with no window
-    #[arg(long, value_name = "ORDERS FILE")]
+    #[arg(long, value_name = "ORDERS FILE", conflicts_with = "spectate")]
     bot: Option<PathBuf>,
     /// The player's key file, made when missing; without it, the player is a new key each run
     #[arg(long, value_name = "KEY FILE")]
     key: Option<PathBuf>,
-    /// The data directory, which keeps the newest receipt of the session and a local server's data
-    #[arg(long, value_name = "DIRECTORY")]
-    data: Option<PathBuf>,
-    /// Plays the mode alone on a local server, a thread of the client's process
-    #[arg(long, requires = "data")]
-    local: bool,
     /// Watches the session as a spectator, with no player slot; of a local server, which then
     /// admits it as its one spectator, who sees every unit
-    #[arg(long, conflicts_with = "bot")]
+    #[arg(long)]
     spectate: bool,
-    /// A team whose view the spectator watches, in a session whose spectators watch teams' views;
-    /// every team's together without one. A local server's spectator sees every unit
-    #[arg(
-        long,
-        value_name = "TEAM",
-        requires = "spectate",
-        conflicts_with = "local",
-        value_parser = CommandLine::team
-    )]
-    watch: Vec<DeclaredName>,
-    /// A bot of the mode, by its name, on the local server, in a player slot other than the
-    /// player's 0, or in any player slot of a client that watches
-    #[arg(
-        long = "server-bot",
-        value_name = "PLAYER_SLOT=BOT",
-        requires = "local",
-        value_parser = PlayerSlotBotArg::mode
-    )]
-    server_bots: Vec<PlayerSlotBotArg>,
-    /// The order script of a bot of the local server, its orders at their ticks, in a player slot
-    /// as `--server-bot` takes one
-    #[arg(
-        long = "server-orders",
-        value_name = "PLAYER_SLOT=ORDERS FILE",
-        requires = "local",
-        value_parser = PlayerSlotBotArg::orders
-    )]
-    server_orders: Vec<PlayerSlotBotArg>,
-    /// A value of one of the mode's options for the local server's session, as name=value; an
-    /// option not named takes its default
-    #[arg(long = "option", value_name = "NAME=VALUE", requires = "local")]
-    options: Vec<OptionValue>,
-    /// A value of one of the mode's choices of values for a player slot of the local server's
-    /// session, the player's 0 among them, as player_slot:choice=value; a player slot's choice not
-    /// named starts unpicked
-    #[arg(
-        long = "pick",
-        value_name = "PLAYER_SLOT:CHOICE=VALUE",
-        requires = "local"
-    )]
-    player_slot_picks: Vec<PlayerSlotPick>,
     /// The mode's map the session plays, as the listing names it; the mode's only map when it has
     /// one
     #[arg(long, value_name = "NAME")]
@@ -155,36 +122,27 @@ pub(crate) struct CommandLine {
     /// client
     #[arg(long, value_name = "STREAMS")]
     console: Option<ConsoleArg>,
-    /// The mode's package directory
-    #[arg(required = true)]
-    mode: Option<PathBuf>,
-    #[command(flatten)]
-    remote: Option<Remote>,
-    #[command(subcommand)]
-    open: Option<Open>,
 }
 
-/// What the client opens besides a session it joins or plays.
-#[derive(Debug, clap::Subcommand)]
-enum Open {
-    /// Opens a report the client wrote: a local server replays its log through its tick and holds
-    /// there paused, the client watching every unit with its camera where the report's stood; the
-    /// mode and the map are the report's (08-sessions.md, The client opens a report)
-    Report {
-        /// The data directory, whose server's key signed the report's log; the one that holds
-        /// the report when none is given
-        #[arg(long, value_name = "DIRECTORY")]
-        data: Option<PathBuf>,
-        /// The report's folder, as the client wrote it in its data directory's `reports`
-        report: PathBuf,
-    },
-}
-
-/// A server elsewhere, as its listing gives it: required unless `--local` is given, and refused
-/// with it.
+/// A session on a server elsewhere, as its listing gives it.
 #[derive(Debug, clap::Args)]
-#[group(conflicts_with = "local")]
-struct Remote {
+struct Join {
+    #[command(flatten)]
+    player: Player,
+    /// The data directory, which keeps the newest receipt of the session
+    #[arg(long, value_name = "DIRECTORY")]
+    data: Option<PathBuf>,
+    /// A team whose view the spectator watches, in a session whose spectators watch teams' views;
+    /// every team's together without one
+    #[arg(
+        long,
+        value_name = "TEAM",
+        requires = "spectate",
+        value_parser = CommandLine::team
+    )]
+    watch: Vec<DeclaredName>,
+    /// The mode's package directory
+    mode: PathBuf,
     /// The server's address, as its listing gives it
     #[arg(value_parser = CommandLine::server_address)]
     address: SocketAddr,
@@ -196,54 +154,111 @@ struct Remote {
     tick_hz: NonZeroU32,
 }
 
+/// A match on a local server, whose spectator sees every unit, so it names no team.
+#[derive(Debug, clap::Args)]
+struct Local {
+    #[command(flatten)]
+    player: Player,
+    /// The data directory, which keeps the local server's data and the newest receipt of the
+    /// session
+    #[arg(long, value_name = "DIRECTORY")]
+    data: PathBuf,
+    /// A bot of the mode, by its name, on the local server, in a player slot other than the
+    /// player's 0, or in any player slot of a client that watches
+    #[arg(
+        long = "server-bot",
+        value_name = "PLAYER_SLOT=BOT",
+        value_parser = PlayerSlotBotArg::mode
+    )]
+    server_bots: Vec<PlayerSlotBotArg>,
+    /// The order script of a bot of the local server, its orders at their ticks, in a player slot
+    /// as `--server-bot` takes one
+    #[arg(
+        long = "server-orders",
+        value_name = "PLAYER_SLOT=ORDERS FILE",
+        value_parser = PlayerSlotBotArg::orders
+    )]
+    server_orders: Vec<PlayerSlotBotArg>,
+    /// A value of one of the mode's options for the local server's session, as name=value; an
+    /// option not named takes its default
+    #[arg(long = "option", value_name = "NAME=VALUE")]
+    options: Vec<OptionValue>,
+    /// A value of one of the mode's choices of values for a player slot of the local server's
+    /// session, the player's 0 among them, as player_slot:choice=value; a player slot's choice not
+    /// named starts unpicked
+    #[arg(long = "pick", value_name = "PLAYER_SLOT:CHOICE=VALUE")]
+    player_slot_picks: Vec<PlayerSlotPick>,
+    /// The mode's package directory
+    mode: PathBuf,
+}
+
+/// A report the client wrote.
+#[derive(Debug, clap::Args)]
+struct Report {
+    /// The data directory, whose server's key signed the report's log; the one that holds the
+    /// report when none is given
+    #[arg(long, value_name = "DIRECTORY")]
+    data: Option<PathBuf>,
+    /// The report's folder, as the client wrote it in its data directory's `reports`
+    report: PathBuf,
+}
+
 /// What the command line clap read as `line` names; an error for a server bot in player slot 0 of a
 /// client that plays it.
 impl TryFrom<CommandLine> for Args {
     type Error = ArgsError;
 
     fn try_from(line: CommandLine) -> Result<Self, ArgsError> {
-        if let Some(Open::Report { data, report }) = line.open {
-            return Self::of_report(&report, data);
+        match line.play {
+            Play::Join(join) => {
+                let server = PlayedServer::Remote {
+                    address: join.address,
+                    tls_key: join.tls_key,
+                    key: join.server_key,
+                    tick_hz: join.tick_hz,
+                    data: join.data,
+                };
+                Ok(join.player.args(join.watch, join.mode, server))
+            }
+            Play::Local(local) => {
+                let bots: Vec<_> = (local.server_bots.into_iter())
+                    .chain(local.server_orders)
+                    .collect();
+                let plays = |bot: &PlayerSlotBotArg| bot.player_slot == PlayerSlot::new(0);
+                if !local.player.spectate && bots.iter().any(plays) {
+                    return Err(ArgsError::ClientPlayerSlot);
+                }
+                let server = PlayedServer::Local {
+                    bots,
+                    options: local.options,
+                    player_slot_picks: local.player_slot_picks,
+                    data: local.data,
+                };
+                Ok(local.player.args(Vec::new(), local.mode, server))
+            }
+            Play::Report(Report { data, report }) => Self::of_report(&report, data),
         }
-        let role = if line.spectate {
-            RoleArg::Watch { teams: line.watch }
+    }
+}
+
+impl Player {
+    /// What a line of it names: a player, or a spectator of `teams`, of the mode at `mode` on
+    /// `server`.
+    fn args(self, teams: Vec<DeclaredName>, mode: PathBuf, server: PlayedServer) -> Args {
+        let role = if self.spectate {
+            RoleArg::Watch { teams }
         } else {
             RoleArg::Play
         };
-        let bots: Vec<_> = line
-            .server_bots
-            .into_iter()
-            .chain(line.server_orders)
-            .collect();
-        if role == RoleArg::Play && bots.iter().any(|bot| bot.player_slot == PlayerSlot::new(0)) {
-            return Err(ArgsError::ClientPlayerSlot);
-        }
-        let server = match line.remote {
-            Some(remote) => PlayedServer::Remote {
-                address: remote.address,
-                tls_key: remote.tls_key,
-                key: remote.server_key,
-                tick_hz: remote.tick_hz,
-                data: line.data,
-            },
-            None => PlayedServer::Local {
-                bots,
-                options: line.options,
-                player_slot_picks: line.player_slot_picks,
-                data: line.data.expect("clap takes --local only with --data"),
-            },
-        };
-        Ok(Self {
-            bot: line.bot.map(OrderFile::from),
+        Args {
+            bot: self.bot.map(OrderFile::from),
             role,
-            key: line.key,
-            mode: line
-                .mode
-                .expect("clap takes a mode unless the line opens a report"),
-            map: line.map,
+            key: self.key,
+            mode,
+            map: self.map,
             server,
-            console: line.console,
-        })
+            console: self.console,
+        }
     }
 }
 

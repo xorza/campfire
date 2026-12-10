@@ -208,7 +208,7 @@ fn announce(opening: &Opening, mode: &Path, address: SocketAddr, tls_key: TlsKey
         server_key: key,
         tick_hz,
         join: format!(
-            "campfire-client {} <this machine's LAN address>:{} {tls_key} {key} {tick_hz}",
+            "campfire-client join {} <this machine's LAN address>:{} {tls_key} {key} {tick_hz}",
             mode.display(),
             address.port()
         ),

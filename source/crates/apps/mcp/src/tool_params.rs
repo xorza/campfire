@@ -15,11 +15,11 @@ use crate::game_kind::{BuildProfile, GameKind};
 /// `game_start`'s arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(crate) struct StartParams {
-    /// The game to start: the client, whose `--local` plays a match of its own, or the dedicated
+    /// The game to start: the client, whose `local` plays a match of its own, or the dedicated
     /// server.
     pub(crate) game: GameKind,
     /// The game's command line, as its `--help` gives it, paths from the workspace's `source`
-    /// directory: for a local match, `--local --data <directory> <mode directory>`; the console's
+    /// directory: for a local match, `local --data <directory> <mode directory>`; the console's
     /// own flag is added.
     #[serde(default)]
     pub(crate) args: Vec<String>,

@@ -6875,18 +6875,6 @@ governs, as the batch's own item says.
   route that overflowed.
 - **The power bar's fill remembers its state.** Refused: the rectangle as the sign of a change, equal across
   tiles in separate textures.
-- **A cast button aims as its action takes.** A button of a cast that takes nothing orders at once,
-  one that takes a point aims at the ground, one that takes a unit aims at a unit, by the `Takes` the cast keys
-  use. This widens 02-engine-core.md, *The command panel shows casts*, whose "aimed at the ground" holds for point
-  casts only. Refused: every cast aimed at the ground, which `Action::start_target` refuses for a unit's cast
-  (`capabilities/core/actions/src/action.rs:132-141`); a unit cast hidden from the panel, which leaves the action
-  to the keys alone. Source: Zero Hour's command buttons carry `NEED_TARGET_POS`, `NEED_TARGET_ENEMY_OBJECT`,
-  `NEED_TARGET_ALLY_OBJECT` and `NEED_TARGET_NEUTRAL_OBJECT`, and a button with none fires at once.
-- **The client's jobs are subcommands.** `campfire-client join | local | report`; the join line the
-  server prints and the MCP server's instructions follow. Alternatives: keep the flags, at no cost to anyone who
-  types the line today, with the parse held by nine attributes and two `expect`s; or keep the flags and add the
-  subcommands as a second spelling, which is two routes. Source: clap's derive, a subcommand enum for a program's
-  jobs, as the verifier (`apps/verifier/src/command_line/mod.rs:16-51`), cargo and git.
 
 #### The importer's file formats
 
@@ -7025,27 +7013,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 116: The client's command line
-
-Area: The client's UI and the small apps. Removes: R2, R3.
-
-Files: `apps/client/src/command_line/mod.rs`, `command_line/tests.rs`, `apps/client/src/main.rs`, `apps/server/src/main.rs`, `apps/mcp/src/game_tools/mod.rs`, `apps/mcp/src/tool_params.rs`, `apps/mcp/src/game_kind.rs`, `source/checks/lan-check/src/lan_match.rs`, `docs/design/02-engine-core.md`
-Needs: Batch 10 (The MCP server's game task); Batch 53 (The client's start)
-What the client does is named once, by a subcommand; after the two batches that touch the same files.
-- [ ] `apps/client/src/command_line/mod.rs:85-90`, `:102-103`, `:114`, `:160-164`, `:186`, `:229-234`,
-  `:240-242`. A join is four positionals, a local match a flag, a report a subcommand; `local` is never read, and
-  two `expect`s state what the attributes imply. Target: `CommandLine`, `Play`, `Player`, `Join`, `Local`,
-  `Report`. Test: the sweep of `command_line/tests.rs` rewritten on the new lines: `join mode 10.0.0.2:4433 <tls>
-  <key> 30` reads `PlayedServer::Remote`; `local --data d mode` reads `PlayedServer::Local`; `local mode` is
-  `MissingRequiredArgument`; `join mode` is `MissingRequiredArgument`; `local --data d --watch west mode` is
-  `UnknownArgument`; `mode` alone is `InvalidSubcommand`.
-- [ ] `apps/server/src/main.rs:210-214`, `apps/mcp/src/game_tools/mod.rs:68-74`, `tool_params.rs:17-21`,
-  `game_kind.rs:11`, `apps/client/src/main.rs:1-14`, `source/checks/lan-check/src/lan_match.rs:180-182`,
-  `:342-348`. Each names or builds the old line. Target: `campfire-client join …` and `local --data <dir> <mode>`.
-  Test: the LAN check, which starts both.
-- [ ] `docs/design/02-engine-core.md`, beside *A binary's command line*. Target: the bullet *The client's jobs are
-  subcommands*. Test: none, a document.
 
 ## Batch 117: The verifier's output and its slow test
 

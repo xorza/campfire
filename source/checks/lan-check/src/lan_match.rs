@@ -174,6 +174,7 @@ impl<'a> LanMatch<'a> {
         let bot = |key: Process, script: &Path, tls_key: &str| {
             let mut command = framed(&binaries.client);
             command
+                .arg("join")
                 .arg("--bot")
                 .arg(script)
                 .arg("--key")
@@ -330,7 +331,7 @@ impl<'a> LanMatch<'a> {
         let mut children = ProcessGroup::default();
         let mut client = framed(&self.binaries.client);
         client
-            .arg("--local")
+            .arg("local")
             .arg("--data")
             .arg(self.dir.join(LOCAL_DATA))
             .arg("--server-orders")

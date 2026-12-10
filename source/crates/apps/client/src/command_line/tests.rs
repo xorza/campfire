@@ -44,20 +44,22 @@ fn tls_key() -> String {
 #[test]
 fn the_command_line_names_a_remote_or_a_local_server_or_its_flaw() {
     let (key, tls_key) = (KEY, tls_key());
-    let remote = read(&["--key", "k", "mode", "10.0.0.2:4433", &tls_key, key, "30"]);
+    let join = ["mode", "10.0.0.2:4433", &tls_key, key, "30"];
+    let joined = |before: &[&'static str]| [&["join"], before, &join[..]].concat();
+    let remote = read(&joined(&["--key", "k"]));
     assert_eq!((remote.key, remote.mode), (Some("k".into()), "mode".into()));
     assert_eq!(remote.map, None);
     assert!(matches!(
         remote.server,
-        PlayedServer::Remote { address, tick_hz, .. }
+        PlayedServer::Remote { address, tick_hz, data: None, .. }
             if address == SocketAddr::from(([10, 0, 0, 2], 4433)) && tick_hz.get() == 30
     ));
 
     // The flags in any order, before and after the mode.
     let local = read(&[
+        "local",
         "--server-orders",
         "1=a.toml",
-        "--local",
         "mode",
         "--data",
         "d",
@@ -92,67 +94,67 @@ fn the_command_line_names_a_remote_or_a_local_server_or_its_flaw() {
     let orders = BotArg::Orders(OrderFile::from(PathBuf::from("a.toml")));
     assert_eq!(bots, [(2, builder), (1, orders)]);
 
-    for (args, kind) in [
-        (&["--local", "mode"][..], ErrorKind::MissingRequiredArgument),
+    let refusals: [(Vec<&str>, ErrorKind); 19] = [
+        // A job is named: a mode alone is none, and no word at all shows the help as a refusal.
+        (vec!["mode"], ErrorKind::InvalidSubcommand),
+        (vec![], ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand),
+        (vec!["--fast", "mode"], ErrorKind::UnknownArgument),
+        // A local server needs its data directory, and takes no server's words.
+        (vec!["local", "mode"], ErrorKind::MissingRequiredArgument),
         (
-            &["--local", "--data", "d", "mode", "10.0.0.2:4433"],
-            ErrorKind::ArgumentConflict,
+            vec!["local", "--data", "d", "mode", "10.0.0.2:4433"],
+            ErrorKind::UnknownArgument,
         ),
         (
-            &[
-                "--server-orders",
-                "1=a.toml",
-                "mode",
-                "10.0.0.2:4433",
-                &tls_key,
-                key,
-                "30",
-            ],
-            ErrorKind::MissingRequiredArgument,
-        ),
-        (&["--fast", "mode"], ErrorKind::UnknownArgument),
-        // A pick is the local server's alone.
-        (
-            &[
-                "--option",
-                "a=1",
-                "mode",
-                "10.0.0.2:4433",
-                &tls_key,
-                key,
-                "30",
-            ],
-            ErrorKind::MissingRequiredArgument,
-        ),
-        (
-            &["--local", "--data", "d", "--map", "3v3", "mode"],
+            vec!["local", "--data", "d", "--map", "3v3", "mode"],
             ErrorKind::ValueValidation,
         ),
-        (&["--key"], ErrorKind::InvalidValue),
         (
-            &["--key", "a", "--key", "b", "mode"],
+            vec!["local", "--data", "d", "--data", "e", "mode"],
             ErrorKind::ArgumentConflict,
         ),
+        // A join needs each of the server's words, and takes none past them, nor a bot, an
+        // option or a pick of a local server's.
+        (vec!["join", "mode"], ErrorKind::MissingRequiredArgument),
         (
-            &["--local", "--data", "d", "--local", "mode"],
-            ErrorKind::ArgumentConflict,
-        ),
-        (&["--key", "a"], ErrorKind::MissingRequiredArgument),
-        (
-            &["mode", "10.0.0.2:4433"],
+            vec!["join", "mode", "10.0.0.2:4433"],
             ErrorKind::MissingRequiredArgument,
         ),
-        // A word past the server's is no subcommand the client opens.
         (
-            &["mode", "10.0.0.2:4433", &tls_key, key, "30", "x"],
+            joined(&[]).into_iter().chain(["x"]).collect(),
+            ErrorKind::UnknownArgument,
+        ),
+        (
+            joined(&["--server-orders", "1=a.toml"]),
+            ErrorKind::UnknownArgument,
+        ),
+        (
+            joined(&["--server-bot", "1=builder"]),
+            ErrorKind::UnknownArgument,
+        ),
+        (joined(&["--option", "a=1"]), ErrorKind::UnknownArgument),
+        (
+            joined(&["--pick", "0:faction=china"]),
+            ErrorKind::UnknownArgument,
+        ),
+        (vec!["join", "--key"], ErrorKind::InvalidValue),
+        (
+            vec!["join", "--key", "a", "--key", "b", "mode"],
             ErrorKind::ArgumentConflict,
         ),
         // A report takes its folder, and no option of a session's.
-        (&["report"], ErrorKind::MissingRequiredArgument),
-        (&["report", "r", "--local"], ErrorKind::UnknownArgument),
-        (&["report", "--map", "3v3", "r"], ErrorKind::UnknownArgument),
-    ] {
-        assert_eq!(refused(args).kind(), kind, "{args:?}");
+        (vec!["report"], ErrorKind::MissingRequiredArgument),
+        (
+            vec!["report", "r", "--spectate"],
+            ErrorKind::UnknownArgument,
+        ),
+        (
+            vec!["report", "--map", "3v3", "r"],
+            ErrorKind::UnknownArgument,
+        ),
+    ];
+    for (args, kind) in refusals {
+        assert_eq!(refused(&args).kind(), kind, "{args:?}");
     }
 }
 
@@ -227,7 +229,7 @@ fn a_report_names_its_mode_its_map_and_its_data_directory() {
 fn a_value_its_parser_refuses_gives_that_parsers_error_and_the_help_is_no_refusal() {
     let (key, tls_key) = (KEY, tls_key());
     let bot = |flag: &str, text: &str| {
-        let error = invalid(&["--local", "--data", "d", flag, text, "mode"]);
+        let error = invalid(&["local", "--data", "d", flag, text, "mode"]);
         error
             .source()
             .and_then(|error| error.downcast_ref())
@@ -241,7 +243,7 @@ fn a_value_its_parser_refuses_gives_that_parsers_error_and_the_help_is_no_refusa
         bot("--server-bot", "1=a.toml"),
         Some(PlayerSlotBotArgError::Name("a.toml".to_owned()))
     );
-    let wrong_tls_key = invalid(&["mode", "10.0.0.2:4433", "03", key, "30"]);
+    let wrong_tls_key = invalid(&["join", "mode", "10.0.0.2:4433", "03", key, "30"]);
     assert_eq!(
         wrong_tls_key
             .source()
@@ -250,7 +252,7 @@ fn a_value_its_parser_refuses_gives_that_parsers_error_and_the_help_is_no_refusa
     );
     let source = |args: &[&str]| invalid(args).source().map(ToString::to_string);
     let address = |address: &str| {
-        invalid(&["mode", address, &tls_key, key, "30"])
+        invalid(&["join", "mode", address, &tls_key, key, "30"])
             .source()
             .and_then(|error| error.downcast_ref::<ServerAddressError>())
             .cloned()
@@ -266,19 +268,20 @@ fn a_value_its_parser_refuses_gives_that_parsers_error_and_the_help_is_no_refusa
     assert_eq!(address("[::]:4433"), Some(ServerAddressError::Unspecified));
     assert_eq!(address("10.0.0.2:0"), Some(ServerAddressError::NoPort));
     assert_eq!(
-        source(&["mode", "10.0.0.2:4433", &tls_key, key, "0"]).as_deref(),
+        source(&["join", "mode", "10.0.0.2:4433", &tls_key, key, "0"]).as_deref(),
         Some("number would be zero for non-zero type")
     );
 
-    // The help and the version are no refusal: clap writes them to standard output, and the
-    // client exits with success.
-    for (flag, kind) in [
-        ("--help", ErrorKind::DisplayHelp),
-        ("--version", ErrorKind::DisplayVersion),
+    // The help, of the client or of a job of its, and the version are no refusal: clap writes
+    // them to standard output, and the client exits with success.
+    for (flags, kind) in [
+        (&["--help"][..], ErrorKind::DisplayHelp),
+        (&["local", "--help"], ErrorKind::DisplayHelp),
+        (&["--version"], ErrorKind::DisplayVersion),
     ] {
-        let shown = refused(&[flag]);
+        let shown = refused(flags);
         assert_eq!(shown.kind(), kind);
-        assert!(!shown.use_stderr() && shown.exit_code() == 0, "{flag}");
+        assert!(!shown.use_stderr() && shown.exit_code() == 0, "{flags:?}");
     }
     assert!(refused(&["--fast", "mode"]).use_stderr());
 }
@@ -287,7 +290,7 @@ fn a_value_its_parser_refuses_gives_that_parsers_error_and_the_help_is_no_refusa
 fn a_spectator_watches_a_remote_or_a_local_server_and_names_teams_only_as_one() {
     let (key, tls_key) = (KEY, tls_key());
     let remote = ["mode", "10.0.0.2:4433", &tls_key, key, "30"];
-    let watch = |flags: &[&str]| line(&[flags, &remote[..]].concat());
+    let watch = |flags: &[&str]| line(&[&["join"], flags, &remote[..]].concat());
     let spectator =
         Args::try_from(watch(&["--spectate", "--watch", "west", "--watch", "east"]).unwrap())
             .unwrap();
@@ -304,7 +307,7 @@ fn a_spectator_watches_a_remote_or_a_local_server_and_names_teams_only_as_one() 
         }
     );
     // A player, with neither.
-    let player = read(&remote);
+    let player = Args::try_from(watch(&[]).unwrap()).unwrap();
     assert_eq!(player.role, RoleArg::Play);
     // A team named with no spectator, a spectator that is a bot, and no team's name.
     for (flags, kind) in [
@@ -321,16 +324,17 @@ fn a_spectator_watches_a_remote_or_a_local_server_and_names_teams_only_as_one() 
         assert_eq!(watch(flags).unwrap_err().kind(), kind, "{flags:?}");
     }
 
-    // A local server's watcher leaves slot 0 to a bot, which a player keeps for itself.
+    // A local server's watcher leaves slot 0 to a bot, which a player keeps for itself; it sees
+    // every unit, and names no team.
     let local = [
-        "--local",
+        "local",
         "--data",
         "d",
         "--server-orders",
         "0=a.toml",
         "mode",
     ];
-    let watcher = read(&[&["--spectate"], &local[..]].concat());
+    let watcher = read(&[&local[..], &["--spectate"]].concat());
     let PlayedServer::Local { bots, .. } = watcher.server else {
         panic!("a local server");
     };
@@ -340,8 +344,8 @@ fn a_spectator_watches_a_remote_or_a_local_server_and_names_teams_only_as_one() 
         Args::try_from(line(&local).unwrap()),
         Err(ArgsError::ClientPlayerSlot)
     ));
-    let team = refused(&[&["--spectate", "--watch", "west"], &local[..]].concat());
-    assert_eq!(team.kind(), ErrorKind::ArgumentConflict);
+    let team = refused(&[&local[..], &["--spectate", "--watch", "west"]].concat());
+    assert_eq!(team.kind(), ErrorKind::UnknownArgument);
 }
 
 #[test]

@@ -8,7 +8,7 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum GameKind {
-    /// The client, with its window: with `--local`, a match of its own on a local server.
+    /// The client, with its window: with `local`, a match of its own on a local server.
     Client,
     /// The dedicated server.
     Server,

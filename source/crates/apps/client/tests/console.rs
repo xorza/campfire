@@ -21,7 +21,7 @@ fn a_client_that_does_not_start_says_why_over_its_console() {
         .env_remove("CAMPFIRE_LOG")
         .env_remove("CAMPFIRE_LOG_FILTER")
         .env_remove("CAMPFIRE_LOG_FILTER_EXTRA")
-        .arg("--local")
+        .arg("local")
         .arg("--data")
         .arg(test_dir.path("data"))
         .arg("--console")

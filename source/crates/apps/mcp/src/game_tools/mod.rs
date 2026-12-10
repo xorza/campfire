@@ -66,7 +66,7 @@ enum ToolEffect {
 /// The server's instructions, which Claude Code loads as a session starts (02-engine-core.md, The
 /// instructions say the loop).
 const INSTRUCTIONS: &str = "Campfire's games, run and read by an agent. The loop: start a game \
-with game_start, a local match of the client (`--local --data <dir> <mode dir>`), which starts \
+with game_start, a local match of the client (`local --data <dir> <mode dir>`), which starts \
 paused after its first tick; run it with sim_run to a tick, a count of ticks or until a unit's \
 state, an event, a script failure or the match's end, which pauses it there; read it with \
 sim_status and sim_units, whose replies name the tick they read, and game_events for its log; \
