@@ -14,6 +14,9 @@ pub enum CombatDataError {
     /// No life pool for its units to die at the end of.
     #[error("the mode declares combat, and no life pool")]
     NoLifePool,
+    /// A time a strike is remembered below the assist window.
+    #[error("attackers_ms is at least assist_window_ms")]
+    AttackersKept,
     /// An attack that aims at something but a unit.
     #[error("an attack aims at a unit")]
     AttackAims,
@@ -76,6 +79,8 @@ pub enum CombatRefusal {
     RespawnAlive,
     /// A unit to respawn whose type despawns when it dies.
     RespawnDespawns,
+    /// A window of recent attackers past the time the mode remembers a strike.
+    WindowPastKept,
 }
 
 impl CapabilityRefusal for CombatRefusal {
@@ -89,6 +94,7 @@ impl CapabilityRefusal for CombatRefusal {
             Self::NoAttack => "unit has no attack",
             Self::RespawnAlive => "unit to respawn is alive",
             Self::RespawnDespawns => "unit to respawn despawns when it dies",
+            Self::WindowPastKept => "window is longer than the mode remembers a strike",
         }
     }
 }

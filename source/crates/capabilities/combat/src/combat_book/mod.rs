@@ -11,8 +11,11 @@ use crate::mode_combat_data::ModeCombatData;
 
 /// What the mode's `[combat]` binds besides its life pool: the places among the stats of leech
 /// from attacks and from other damage, and of the heal scale, without which its rule does
-/// nothing; and how long after its last strike an attacker counts as assisting in a death,
-/// `assist_window_ms` in ticks, without which no one assists. Package data, not state.
+/// nothing; how long after its last strike an attacker counts as assisting in a death,
+/// `assist_window_ms` in ticks, without which no one assists; and how long a unit remembers a
+/// strike, `attackers_ms` in ticks, without which it does for as long as its attacker lives
+/// (04-capabilities/combat.md, A mode may bound how long a strike is remembered). Package data,
+/// not state.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[component(immutable)]
 pub struct CombatBook {
@@ -20,6 +23,7 @@ pub struct CombatBook {
     pub(crate) leech_other: Option<StatId>,
     pub(crate) heal_scale: Option<StatId>,
     pub(crate) assist_window: Option<Ticks>,
+    pub(crate) attackers_kept: Option<Ticks>,
 }
 
 impl CombatBook {
@@ -37,6 +41,7 @@ impl CombatBook {
             leech_other: bound(leech.and_then(|leech| leech.other.as_ref()))?,
             heal_scale: bound(rules.heal_scale.as_ref())?,
             assist_window: rules.assist_window_ms.map(|ms| rate.window(ms)),
+            attackers_kept: rules.attackers_ms.map(|ms| rate.window(ms)),
         })
     }
 }
@@ -71,6 +76,11 @@ pub(crate) mod internals {
         /// Sets the assist window, as a mode's `assist_window_ms` would.
         pub const fn set_assist_window(&mut self, window: Option<Ticks>) {
             self.assist_window = window;
+        }
+
+        /// Sets how long a strike is remembered, as a mode's `attackers_ms` would.
+        pub const fn set_attackers_kept(&mut self, kept: Option<Ticks>) {
+            self.attackers_kept = kept;
         }
     }
 }

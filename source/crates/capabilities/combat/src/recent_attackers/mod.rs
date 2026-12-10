@@ -1,7 +1,7 @@
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use campfire_common::Tick;
+use campfire_common::Ticks;
 use campfire_sim::{EntityIndex, SimComponent, StableId};
 use campfire_states::{NotSent, Replication};
 use campfire_units::UnitEntity;
@@ -11,9 +11,11 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::recent_attack::RecentAttack;
 
-/// Who struck a unit, and the last tick each did, by stable id. An attacker that no longer exists
-/// is forgotten as a new one comes, so the list never holds more than the units that lived since
-/// then; each reader skips those gone.
+/// Who struck a unit, and the last tick each did, by stable id. An attacker that no longer exists,
+/// and a strike older than the mode remembers one, is forgotten as a new attacker comes, so the
+/// list never holds more than the units that lived, or that struck within that time, since then
+/// (04-capabilities/combat.md, A mode may bound how long a strike is remembered); each reader
+/// skips those gone.
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct RecentAttackers(Vec<RecentAttack>);
@@ -23,19 +25,26 @@ impl RecentAttackers {
         self.0.iter().copied()
     }
 
-    /// Records that `source`, which `index` holds, struck in `tick`. A new attacker first makes
-    /// it forget each attacker `index` no longer holds, so only a growing list pays for the
-    /// search. A projectile can strike after its source is gone, so the caller records only a
-    /// source that exists.
-    pub fn record(&mut self, source: StableId, tick: Tick, index: &EntityIndex) {
+    /// Records `strike`, of a source `index` holds. A new attacker first makes it forget each
+    /// attacker `index` no longer holds, and each whose strike is older than `kept`, with one,
+    /// so only a growing list pays for the search. A projectile can strike after its source is
+    /// gone, so the caller records only a source that exists.
+    pub fn record(&mut self, strike: RecentAttack, index: &EntityIndex, kept: Option<Ticks>) {
+        let RecentAttack { source, tick } = strike;
         debug_assert!(index.get(source).is_some(), "a source that exists");
         if let Ok(at) = self.at(source) {
             self.0[at].tick = tick;
             return;
         }
-        self.0.retain(|attack| index.get(attack.source).is_some());
+        // A strike later than `tick`, as a rollback can leave, is no older.
+        let remembered = |attack: &RecentAttack| {
+            let age = kept.zip(tick.since(attack.tick));
+            age.is_none_or(|(kept, age)| age <= kept)
+        };
+        self.0
+            .retain(|attack| index.get(attack.source).is_some() && remembered(attack));
         let at = self.0.partition_point(|attack| attack.source < source);
-        self.0.insert(at, RecentAttack { source, tick });
+        self.0.insert(at, strike);
     }
 
     /// Where `source` is in the list, or where it would go.
@@ -78,24 +87,4 @@ impl Replication for RecentAttackers {
 }
 
 #[cfg(test)]
-mod tests {
-    use campfire_codec::Binary;
-    use campfire_sim::IdAllocator;
-
-    use super::*;
-
-    #[test]
-    fn attackers_decode_in_order_each_once() {
-        let mut ids = IdAllocator::default();
-        let [first, second] = [ids.allocate(), ids.allocate()].map(|source| RecentAttack {
-            source,
-            tick: Tick::new(4),
-        });
-        let decode = |attacks: &[RecentAttack]| {
-            let bytes = Binary::encode(attacks);
-            Binary::decode::<RecentAttackers>(&bytes).is_ok()
-        };
-        assert!(decode(&[]) && decode(&[first, second]));
-        assert!(!decode(&[second, first]) && !decode(&[first, first]));
-    }
-}
+mod tests;

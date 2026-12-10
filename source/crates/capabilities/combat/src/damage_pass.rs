@@ -1,8 +1,6 @@
-use std::fmt;
-
 use bevy_ecs::change_detection::Mut;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::system::{Local, Query, Res, SystemState};
+use bevy_ecs::system::Local;
 use bevy_ecs::world::World;
 use campfire_actions::{
     ActionBook, ActionProgress, ActionTarget, EffectListBook, ListCall, ListHook, ListsOf,
@@ -74,27 +72,11 @@ impl<'w> PassRun<'_, 'w> {
     }
 }
 
-/// What the pass keeps between its runs: the query that records a damage's source among its
-/// target's attackers, made as the first record needs it, and the assisters of a death, then of
-/// the kill whose events run.
-#[derive(Default)]
+/// What the pass keeps between its runs: the assisters of a death, then of the kill whose events
+/// run.
+#[derive(Debug, Default)]
 pub(crate) struct DamageScratch {
-    records: Option<SystemState<AttackerRecords<'static, 'static>>>,
     assisters: Vec<StableId>,
-}
-
-/// What a record of an attacker reads and writes: the stable ids, and each unit's attackers.
-type AttackerRecords<'w, 's> = (
-    Res<'w, EntityIndex>,
-    Query<'w, 's, &'static mut RecentAttackers>,
-);
-
-impl fmt::Debug for DamageScratch {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("DamageScratch")
-            .field("assisters", &self.assisters)
-            .finish_non_exhaustive()
-    }
 }
 
 /// `calc_damage(ctx, d)`: the mode's pure hook that gives a damage's amount.
@@ -441,15 +423,13 @@ impl DamagePass {
             world
                 .resource_mut::<DamageHits>()
                 .push(DamageHit { target, source });
-            let records = scratch
-                .records
-                .get_or_insert_with(|| SystemState::new(world));
-            let (index, mut attackers) = records
-                .get_mut(world)
-                .expect("the records of attackers are always valid");
-            if let Ok(mut attackers) = attackers.get_mut(entity) {
-                attackers.record(source, now, &index);
-            }
+            let kept = world.resource::<CombatBook>().attackers_kept;
+            world.resource_scope(|world, index: Mut<'_, EntityIndex>| {
+                if let Some(mut attackers) = world.get_mut::<RecentAttackers>(entity) {
+                    let strike = RecentAttack { source, tick: now };
+                    attackers.record(strike, &index, kept);
+                }
+            });
         }
         let death = killed.then(|| {
             let window = world.resource::<CombatBook>().assist_window;

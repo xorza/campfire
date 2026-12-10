@@ -756,6 +756,19 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
         MODE,
         |problem| read_fails(problem, "data/mode.toml", "a stat's min passes its max"),
     ),
+    // A mode remembers a strike for its assist window, 10 seconds, at the least.
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set("combat.attackers_ms", "9999"),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &Place::Section("combat"),
+                &CombatDataError::AttackersKept,
+            )
+        },
+    ),
     // An armor of a damage kind the mode does not declare, or a unit type of an armor the mode
     // does not declare, fails.
     Flaw::of(

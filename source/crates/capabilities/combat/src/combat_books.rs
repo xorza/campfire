@@ -40,13 +40,19 @@ impl Combat {
         Ok(())
     }
 
-    /// The rule of the mode's `[combat]`: it names damage kinds and a life pool.
+    /// The rule of the mode's `[combat]`: it names damage kinds and a life pool, and remembers a
+    /// strike for its assist window at the least.
     pub(crate) fn rule(cx: &BookCx<'_>) -> Result<(), BookError> {
         let data = cx.mode_section::<ModeCombatData>();
         let problem = if data.is_none_or(|data| data.damage_kinds.is_empty()) {
             Some(CombatDataError::NoDamageKinds)
         } else if data.is_none_or(|data| data.life.is_none()) {
             Some(CombatDataError::NoLifePool)
+        } else if data.is_some_and(|data| {
+            let times = data.attackers_ms.zip(data.assist_window_ms);
+            times.is_some_and(|(kept, window)| kept < window)
+        }) {
+            Some(CombatDataError::AttackersKept)
         } else {
             None
         };

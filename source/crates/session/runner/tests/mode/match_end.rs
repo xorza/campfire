@@ -2,7 +2,7 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::system::ResMut;
 use bevy_ecs::world::Mut;
 use campfire_codec::Binary;
-use campfire_combat::CombatRefusal;
+use campfire_combat::{CombatRefusal, RecentAttack};
 use campfire_common::Tick;
 use campfire_script::CapabilityRefusal;
 use campfire_sim::internals::SimWorldInternals;
@@ -58,7 +58,14 @@ fn on_input(ctx, player, name, value) {
     let (one, two, four) = (ids[1], ids[2], ids[4]);
     game.resource_scope(|world, index: Mut<'_, EntityIndex>| {
         let mut attackers = world.get_mut::<RecentAttackers>(victim).unwrap();
-        attackers.record(two, Tick::new(0), &index);
+        attackers.record(
+            RecentAttack {
+                source: two,
+                tick: Tick::new(0),
+            },
+            &index,
+            None,
+        );
     });
     DamagePass::queue(
         &mut game,

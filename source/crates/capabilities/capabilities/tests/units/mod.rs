@@ -9,8 +9,8 @@ use campfire_actions::{ActionSlots, AttackTarget, ProgressDues};
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
 use campfire_combat::internals::Armed;
-use campfire_combat::{Combat, CombatRefusal, RecentAttackers};
-use campfire_common::{ErrorReport, PlayerSlot, Tick};
+use campfire_combat::{Combat, CombatBook, CombatRefusal, RecentAttack, RecentAttackers};
+use campfire_common::{ErrorReport, PlayerSlot, Tick, Ticks};
 use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
 use campfire_deliveries::Deliveries;
@@ -527,7 +527,14 @@ fn a_handle_reads_its_units_fields_as_the_view_read_them() {
     let mut attackers = RecentAttackers::default();
     // A strike later than the view's tick, as a rollback can leave, is not recent either.
     for (source, tick) in [(near, 39), (recent, 40), (fallen, 100), (bare, 101)] {
-        attackers.record(source, Tick::new(tick), index);
+        attackers.record(
+            RecentAttack {
+                source,
+                tick: Tick::new(tick),
+            },
+            index,
+            None,
+        );
     }
     *game.get_mut::<RecentAttackers>(entity).unwrap() = attackers;
 
@@ -602,6 +609,19 @@ fn a_handle_reads_its_units_fields_as_the_view_read_them() {
         let error = read(&mut game, expression).unwrap_err();
         assert_eq!(error.kind(), FailureKind::Api(refusal), "{expression}");
     }
+    // A mode that remembers a strike 62 ticks answers that window, 2034 ms, and refuses one a
+    // tick longer, 2067 ms, 62.01 ticks up to 63, as it holds no strike that old.
+    CombatBook::amend(&mut game, |_, book| {
+        book.set_attackers_kept(Some(Ticks::new(62)));
+    });
+    let attackers = value(&mut game, "of.recent_attackers(2034)");
+    assert_eq!(Unit::ids(attackers), [near, recent]);
+    let error = read(&mut game, "of.recent_attackers(2067)").unwrap_err();
+    assert_eq!(
+        error.kind(),
+        FailureKind::Api(CombatRefusal::WindowPastKept.refused()),
+        "{error:?}"
+    );
     let error = Units::probe(&mut game, "fn probe(ctx, of) { of.attack_range }", bare).unwrap_err();
     assert_eq!(
         error.kind(),

@@ -145,7 +145,14 @@ fn an_attack_winds_up_and_strikes_each_period() {
     // A list keeps each attacker once, by stable id.
     let index = game.resource::<EntityIndex>();
     let record = |recent: &mut RecentAttackers, source, tick| {
-        recent.record(source, Tick::new(tick), index);
+        recent.record(
+            RecentAttack {
+                source,
+                tick: Tick::new(tick),
+            },
+            index,
+            None,
+        );
     };
     let mut recent = RecentAttackers::default();
     record(&mut recent, fighter, 4);

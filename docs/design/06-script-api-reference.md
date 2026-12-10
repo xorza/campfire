@@ -537,6 +537,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | --- | --- | --- |
 | `damage_kinds` | combat | since 1.0 |
 | `assist_window_ms` | combat | since 1.0 |
+| `attackers_ms` | combat | since 1.0 |
 | `life` | combat | since 1.0 |
 | `leech` | combat | since 1.0 |
 | `heal_scale` | combat | since 1.0 |

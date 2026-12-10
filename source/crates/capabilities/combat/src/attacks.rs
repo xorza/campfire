@@ -1,3 +1,4 @@
+use std::cell::LazyCell;
 use std::ops::ControlFlow;
 
 use bevy_ecs::change_detection::DetectChangesMut;
@@ -399,7 +400,7 @@ impl Attacks {
                     };
                     let held_slot = slots.slot(slot).expect("a weapon's slot");
                     // The held weapon's reach of the unit, its range stretched by its bonus.
-                    let held_fit = || {
+                    let held_fit = LazyCell::new(|| {
                         let values = stretch
                             .values_of(held_slot, &book)
                             .expect("a held weapon's values");
@@ -409,7 +410,7 @@ impl Attacks {
                             values.min_range,
                             Placed::new(unit.position, unit.shape),
                         )
-                    };
+                    });
                     let turret = turrets
                         .get(unit_type)
                         .filter(|turret| turret.carries(slots, slot));
@@ -442,7 +443,7 @@ impl Attacks {
                     } else if let (Some(aim), Some(facing)) = (body_aim, facing.as_mut()) {
                         // A weapon no turret carries turns its attacker toward its target in its
                         // reach (04-capabilities/combat.md, An attacker aims its body).
-                        let fit = held_fit();
+                        let fit = *held_fit;
                         let from = position.get();
                         let way =
                             Facing::along([unit.position.x - from.x, unit.position.z - from.z]);
@@ -499,7 +500,7 @@ impl Attacks {
                         // The pre-attack runs while the weapon reaches the target, ready or not, as
                         // Zero Hour's aim and fire states run through a reload, a clip's loaded as
                         // its reload starts.
-                        let fit = held_fit();
+                        let fit = *held_fit;
                         if fit != RangeFit::Within || !pitched {
                             progress.end_pre_attack();
                             continue;
@@ -534,7 +535,7 @@ impl Attacks {
                     }
                     // Its reach is the weapon's range stretched by its bonus, which the check of
                     // the action alone does not know.
-                    let reached = held_fit();
+                    let reached = *held_fit;
                     let started = times
                         .start(check, Some(from))
                         .filter(|_| reached == RangeFit::Within && pitched)

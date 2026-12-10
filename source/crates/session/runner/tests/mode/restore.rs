@@ -3,6 +3,7 @@ use bevy_ecs::world::Mut;
 use campfire_actions::internals::LooseDues;
 use campfire_actions::{ActionProgress, AttackTarget, SlotCharges, SlotTimes, TimedSlots};
 use campfire_codec::Binary;
+use campfire_combat::RecentAttack;
 use campfire_common::Tick;
 use campfire_deliveries::DashDelivering;
 use campfire_navigation::{Party, PartyKey, RouteAsk};
@@ -420,7 +421,14 @@ fn a_restore_keeps_each_time_within_the_limit() {
             "{at}"
         );
         let mut attackers = RecentAttackers::default();
-        attackers.record(unit, at, game.resource::<EntityIndex>());
+        attackers.record(
+            RecentAttack {
+                source: unit,
+                tick: at,
+            },
+            game.resource::<EntityIndex>(),
+            None,
+        );
         assert_eq!(Binary::decodes_again(&attackers), holds, "{at}");
         let mut route = game.get::<Route>(grunt).unwrap().clone();
         let goal = game.get::<Position>(grunt).unwrap().get();

@@ -13,7 +13,7 @@ use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
 use campfire_combat::{
     CombatBook, CombatRefusal, Damage, DamageCause, DamageEffectData, DamagePass, PassEntry,
-    RecentAttackers,
+    RecentAttack, RecentAttackers,
 };
 use campfire_common::{DeclaredName, PlayerSlot, StateHash, Tick, Ticks};
 use campfire_declarations::internals::BookLoad;
@@ -679,7 +679,14 @@ fn on_interval(ctx, m) { throw "interval"; }
     let target = game.unit_entity(victim);
     game.resource_scope(|world, index: Mut<'_, EntityIndex>| {
         let mut attackers = world.get_mut::<RecentAttackers>(target).unwrap();
-        attackers.record(assister, Tick::new(0), &index);
+        attackers.record(
+            RecentAttack {
+                source: assister,
+                tick: Tick::new(0),
+            },
+            &index,
+            None,
+        );
     });
     game.step();
     assert_eq!(Stats::health(&game, victim), 0);

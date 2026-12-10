@@ -6566,11 +6566,6 @@ governs, as the batch's own item says.
   snapshot for no weapon that exists; a clamp to the last stage, which hides a package's error. Source: a checked
   newtype made where the value enters, as the repository's own `Share`, `Radius` and `Heading`, and the Rust API
   Guidelines' C-NEWTYPE and C-VALIDATE, *unverified*.
-- **A mode may bound how long a strike is remembered.** `[combat] attackers_ms`, at least the
-  assist window: `RecentAttackers::record` drops older strikes, and `unit.recent_attackers(ms)` fails for a longer
-  window; absent, all stays as today. Alternatives: no bound but the attackers' lives, an estimated 16 bytes for
-  each pair of unit and attacker in every snapshot, 960 KB for 300 attackers on each of 200 buildings; a cap on the
-  count, which drops an assist by a rule no mode can state.
 
 #### Navigation, vision, areas and airfields
 
@@ -7114,35 +7109,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 90: The passes' repeated work
-
-Area: Combat, projectiles and interaction. Removes: R5, R6.
-
-Files: `capabilities/combat/src/{damage_pass.rs,attacks.rs,combat_column.rs,recent_attackers.rs,combat_api.rs}`,
-`capabilities/combat/src/{combat_book/mod.rs,mode_combat_data.rs}`, `docs/design/04-capabilities/combat.md`
-Needs: Batch 88 (A weapon by its cases)
-Work done again for each damage, attacker or read, and one list with no bound; after the batch that edits the same
-systems.
-- [ ] `capabilities/combat/src/damage_pass.rs:81-91`, `:444-452`. The attacker's record builds and keeps a
-  `SystemState` to borrow one resource and one part. Target: the record inside
-  `World::resource_scope::<EntityIndex, _>`, as `:402` scopes `ModifierBook`, with `world.get_mut::<RecentAttackers>`,
-  and `DamageScratch` without `records`. Test: `the_pass_deals_damage_in_its_order_and_credits_the_kill` passes
-  unchanged.
-- [ ] `capabilities/combat/src/attacks.rs:403-413`, `:446`, `:502`, `:537`. `held_fit()` runs at three sites: an
-  attacker that aims its body runs the exact reach test twice a tick, three times with a pre-attack. Target:
-  `let held_fit = std::cell::LazyCell::new(|| …)`, read as `*held_fit`. Test: none new; the pre-attack and aim
-  cases pass unchanged.
-- [ ] `capabilities/combat/src/combat_column.rs:33-40`, `:59-66`, `:123-128`. `begin` rebuilds a sorted `Vec` of the
-  types that stay, from a book that cannot change. Target: the column holds `deaths: Option<ById<UnitType,
-  OnDeath>>`, cloned as `lives` is, and `stays` tests `deaths.get(unit_type) == Some(&OnDeath::Stay)`. Test: the
-  script's `stays` case passes unchanged.
-- [ ] `capabilities/combat/src/recent_attackers.rs:30-39`. The list drops an attacker only once it is gone, so a
-  unit that lives long keeps every living unit that ever struck it, in state. Target, once the decision *A mode may
-  bound how long a strike is remembered* is taken: `CombatBook::attackers_kept: Option<Ticks>`,
-  `record(source, tick, index, kept)`, which drops the strikes older than `kept`, and a `CombatRefusal` for a longer
-  window. Test: with `attackers_ms = 1000` at 30 Hz, a strike of tick 0 is kept as another attacker records at tick
-  30 and gone as one records at tick 31; `recent_attackers(1001)` fails; with no bound both stay as today.
 
 ## Batch 91: One spawn batch, one static take
 
