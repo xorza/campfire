@@ -4,7 +4,7 @@ use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
 
 use super::*;
-use crate::fixtures::replication_stack::ReplicationStack;
+use crate::fixtures::replication_layer::ReplicationStack;
 use crate::fixtures::steps::ClientCopies;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
 use crate::replication_target::Replicate;
@@ -12,7 +12,10 @@ use crate::visibility_ext::VisibilityExt;
 
 #[test]
 fn a_link_without_a_replication_sender_receives_no_replication() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        ReplicationStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
 
     // Drop the marker from the second client's link: it stays connected
     // (messages still flow) but must receive no replication.
@@ -57,7 +60,7 @@ fn a_link_without_a_replication_sender_receives_no_replication() {
 /// between the detach and the new sender.
 #[test]
 fn a_detached_link_respawns_its_entities_and_keeps_its_manual_visibility() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     let link = stepper.client_of_entity(0);
     let mut spawn = |disabled: bool| {
         let mut entity = stepper

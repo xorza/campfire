@@ -1,16 +1,15 @@
 use bevy_replicon::client::server_mutate_ticks::ServerMutateTicks;
-use campfire_math::TickRate;
 use campfire_net_connection::NetworkTarget;
 use campfire_net_core::NetTick;
 use campfire_net_link::Unlinked;
 use campfire_net_stepper::Stepper;
-use campfire_net_stepper::{Stack, StepperSetup};
+use campfire_net_stepper::{ProtocolLayer, StepperSetup};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::*;
 use crate::app_component_ext::AppComponentExt;
 use crate::fixtures::protocol::CompA;
-use crate::fixtures::replication_stack::ReplicationStack;
+use crate::fixtures::replication_layer::ReplicationStack;
 use crate::fixtures::steps::ClientCopies;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
 use crate::pre_spawned::PreSpawned;
@@ -21,7 +20,10 @@ use crate::replication_target::Replicate;
 /// them, and the other client keeps its copy.
 #[test]
 fn a_disconnect_despawns_the_received_entities_of_its_client_alone() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        ReplicationStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
     let mut spawn = || {
         let world = stepper.server_world_mut();
         world.spawn(Replicate::to_clients(NetworkTarget::All)).id()
@@ -50,7 +52,7 @@ fn a_disconnect_despawns_the_received_entities_of_its_client_alone() {
 /// matched: no later state of that server reaches their tick.
 #[test]
 fn a_disconnect_despawns_the_unmatched_pre_spawns() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     let pre_spawned = stepper.client_fixed_update(0, |world| world.spawn(PreSpawned::new(1)).id());
     let tick = stepper.client_tick(0);
     let receiver = stepper.client_world(0).resource::<PreSpawnedReceiver>();
@@ -68,7 +70,10 @@ fn a_disconnect_despawns_the_unmatched_pre_spawns() {
 /// its parent and loses its parent.
 #[test]
 fn a_persistent_entity_survives_a_disconnect() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        ReplicationStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
 
     let server_entity = stepper
         .server_world_mut()
@@ -138,7 +143,10 @@ fn a_persistent_entity_survives_a_disconnect() {
 /// A `Persistent` marker on the receiver exempts all received entities from disconnect cleanup.
 #[test]
 fn a_persistent_receiver_keeps_its_entities_on_a_disconnect() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        ReplicationStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
 
     let server_entity = stepper
         .server_world_mut()
@@ -167,7 +175,7 @@ fn a_persistent_receiver_keeps_its_entities_on_a_disconnect() {
 /// Removing `ReplicationReceiver` performs the same cleanup as disconnecting its link.
 #[test]
 fn removing_the_receiver_cleans_up_as_a_disconnect_does() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
     let persistent_server_entity = stepper
         .server_world_mut()
@@ -235,7 +243,7 @@ fn removing_the_receiver_cleans_up_as_a_disconnect_does() {
 /// Receiver persistence remains observable while the receiver entity itself is being despawned.
 #[test]
 fn despawning_a_persistent_receiver_keeps_its_entities() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -277,7 +285,7 @@ fn despawning_a_persistent_receiver_keeps_its_entities() {
 /// `Persistent` only controls disconnect cleanup; sender-replicated despawns still apply.
 #[test]
 fn a_persistent_entity_honors_a_remote_despawn() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -305,7 +313,7 @@ fn a_persistent_entity_honors_a_remote_despawn() {
 /// replication.
 #[test]
 fn the_receive_set_holds_replicons_receive() {
-    let stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     let graph = stepper
         .client_app(0)
         .get_schedule(PreUpdate)
@@ -326,7 +334,7 @@ fn the_receive_set_holds_replicons_receive() {
 /// the old link that the new one did not map, and the server's mutations reach it again.
 #[test]
 fn a_link_that_comes_back_at_once_starts_its_replication_afresh() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     let server_entity = stepper
         .server_world_mut()
         .spawn((Replicate::to_clients(NetworkTarget::All), CompA(0.0)))
@@ -372,7 +380,10 @@ fn a_link_that_comes_back_at_once_starts_its_replication_afresh() {
 /// as the frame ends its receive; a connected client before it stays linked.
 #[test]
 fn a_server_whose_userdata_breaks_the_protocol_is_unlinked() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(1));
+    let mut stepper = Stepper::new(
+        ReplicationStack::default(),
+        StepperSetup::with_plain_clients(1),
+    );
     stepper.frame_step(PROPAGATION_FRAMES);
     let client = stepper.client_entity(0);
     let linked = |stepper: &Stepper<ReplicationStack>| {
@@ -408,42 +419,22 @@ impl<'de> Deserialize<'de> for CutShort {
 }
 
 /// The replication stack with `CutShort` in its protocol.
-#[derive(Debug, Clone, Copy)]
-struct CutShortStack;
-
-impl Stack for CutShortStack {
-    fn add_client(&self, app: &mut App, client: usize, tick_rate: TickRate) {
-        ReplicationStack.add_client(app, client, tick_rate);
-    }
-
-    fn add_server(&self, app: &mut App, tick_rate: TickRate) {
-        ReplicationStack.add_server(app, tick_rate);
-    }
-
-    fn add_protocol(&self, app: &mut App) {
-        ReplicationStack.add_protocol(app);
-        app.register_component::<CutShort>().replicate();
-    }
-
-    fn client_link(&self, link: &mut EntityWorldMut<'_>) {
-        ReplicationStack.client_link(link);
-    }
-
-    fn server_link(&self, link: &mut EntityWorldMut<'_>) {
-        ReplicationStack.server_link(link);
-    }
-
-    fn is_ready(&self, world: &World) -> bool {
-        ReplicationStack.is_ready(world)
-    }
-}
+type CutShortStack = (ReplicationStack, ProtocolLayer);
 
 /// A component that does not decode, whose message Replicon drops the rest of with one error,
 /// unlinks the server as the frame ends its receive: the client's world would differ from the
 /// server's for good, as the updates are reliable and never sent again.
 #[test]
 fn a_server_whose_component_does_not_decode_is_unlinked() {
-    let mut stepper = Stepper::new(CutShortStack, StepperSetup::with_plain_clients(1));
+    let mut stepper = Stepper::new(
+        (
+            ReplicationStack::default(),
+            ProtocolLayer(|app| {
+                app.register_component::<CutShort>().replicate();
+            }),
+        ),
+        StepperSetup::with_plain_clients(1),
+    );
     stepper.frame_step(PROPAGATION_FRAMES);
     let client = stepper.client_entity(0);
     let unlinked = |stepper: &Stepper<CutShortStack>| {

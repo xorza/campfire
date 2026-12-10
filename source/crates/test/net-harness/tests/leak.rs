@@ -20,9 +20,10 @@ use campfire_capabilities::Release;
 use campfire_common::PlayerSlot;
 use campfire_host::JoinState;
 use campfire_host::internals::TickHashes;
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
+use campfire_net_harness::{InProcessMatch, InProcessSetup};
 use campfire_net_prediction::RollbackMode;
 use campfire_net_replication::Replicate;
+use campfire_net_stepper::AppId;
 use campfire_package::ModePackages;
 use campfire_players::{HeldOut, Player, PlayerResources, PlayersWorld};
 use campfire_progression::PlayerExperience;
@@ -293,13 +294,7 @@ impl LeakCheck {
                 let state = local.client(spectator).world().resource::<JoinState>();
                 state.watching_clock().is_some()
             };
-            for _ in 0..JOIN_FRAMES {
-                if watching(&local) {
-                    break;
-                }
-                local.step();
-            }
-            assert!(watching(&local), "the spectator watches");
+            local.step_until(JOIN_FRAMES, watching);
             if let Some(teams) = teams {
                 let world = local.client_mut(spectator).world_mut();
                 world.resource_mut::<JoinState>().choose_teams(teams);
@@ -361,7 +356,7 @@ impl LeakCheck {
     /// Checks what each client holds against what the server's entities and the session's
     /// visibility admit it, and notes each failure.
     fn check(&mut self) {
-        let tick = self.local.next_tick(End::Server);
+        let tick = self.local.next_tick(AppId::Server);
         self.mark_out();
         let server = self.local.server_mut().world_mut();
         let mut query = server.query_filtered::<(
@@ -497,7 +492,7 @@ impl LeakCheck {
     /// Orders the north's first two heroes to strike the south's, the one fighter, in `STRIKE`
     /// ticks from now.
     fn strike(&mut self) {
-        let tick = self.local.next_tick(End::Server) + STRIKE;
+        let tick = self.local.next_tick(AppId::Server) + STRIKE;
         for client in 0..2 {
             let script = format!(
                 "[[order]]\ntick = {tick}\ndirective.orders.attack.target = \"enemies:avatar:fighter\"\n"

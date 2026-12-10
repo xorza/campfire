@@ -10,7 +10,7 @@ use campfire_net_stepper::Stepper;
 use campfire_net_sync::InputTimelineSetup;
 use campfire_net_timeline::{LocalTimeline, Rollback};
 
-use crate::fixtures::prediction_stack::PredictionStack;
+use crate::fixtures::prediction_layer::PredictionStack;
 use crate::prediction_setup::PredictionSetup;
 use crate::rollback_check_state::RollbackCheckState;
 

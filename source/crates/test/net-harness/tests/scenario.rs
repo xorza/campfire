@@ -7,7 +7,8 @@ use campfire_bots::OrderScript;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_math::{Num, Vec3};
 use campfire_net_emulator::LinkModel;
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup, LinkLayout};
+use campfire_net_harness::{InProcessMatch, InProcessSetup, LinkLayout};
+use campfire_net_stepper::AppId;
 use campfire_orders::OrdersDirective;
 use campfire_players::CommandedUnits;
 use campfire_protocol::LogReplay;
@@ -74,13 +75,13 @@ fn play(setup: InProcessSetup) -> [u32; 2] {
     // Each client's lead on the server, in ticks, when it learned its hero died; below 0 when it
     // runs behind.
     let mut lead = [0_i64; 2];
-    while local.next_tick(End::Server) < MATCH_TICKS {
+    while local.next_tick(AppId::Server) < MATCH_TICKS {
         local.step();
-        let server_tick = local.next_tick(End::Server);
+        let server_tick = local.next_tick(AppId::Server);
         for (index, &id) in heroes.iter().enumerate() {
             on_server[index].note(hero(local.server(), id).dead, server_tick - 1);
             let client = local.client(index);
-            let client_tick = local.next_tick(End::Client(index));
+            let client_tick = local.next_tick(AppId::Client(index));
             // A client that has not run a tick of the match yet has nothing to note.
             let Some(ran) = client_tick.checked_sub(1) else {
                 continue;
@@ -297,12 +298,12 @@ fn cast(link: &LinkModel) -> [u32; 2] {
     // runner's.
     let mut hits = [Vec::new(), Vec::new()];
     let mut health = [walker, runner].map(|id| caster(local.server(), id).health);
-    while local.next_tick(End::Server) < CAST_TICKS {
+    while local.next_tick(AppId::Server) < CAST_TICKS {
         local.step();
         for (index, id) in [walker, runner].into_iter().enumerate() {
             let now = caster(local.server(), id).health;
             if now != health[index] {
-                hits[index].push(local.next_tick(End::Server) - 1);
+                hits[index].push(local.next_tick(AppId::Server) - 1);
                 health[index] = now;
             }
         }
@@ -395,7 +396,7 @@ fn route(link: &LinkModel) -> [u32; 2] {
         + walker_body.get::<Body>().unwrap().radius().unwrap();
     let reach = u128::from(reach.to_bits().unsigned_abs());
     let mut closest = u128::MAX;
-    while local.next_tick(End::Server) < ROUTE_TICKS {
+    while local.next_tick(AppId::Server) < ROUTE_TICKS {
         local.step();
         let offset = hero(local.server(), walker).position - tower_at;
         closest = closest.min(offset.length_squared_bits());
@@ -446,7 +447,7 @@ fn round(link: &LinkModel) -> [u32; 2] {
     let reach = radius(walker) + radius(stander);
     let reach = u128::from(reach.to_bits().unsigned_abs());
     let mut closest = u128::MAX;
-    while local.next_tick(End::Server) < ROUND_TICKS {
+    while local.next_tick(AppId::Server) < ROUND_TICKS {
         local.step();
         let [walking, standing] = [walker, stander].map(|id| hero(local.server(), id).position);
         closest = closest.min(walking.ground_offset(standing).length_squared_bits());
@@ -509,16 +510,16 @@ fn a_server_stall_runs_at_most_its_bound_and_its_held_orders_apply() {
     local.start_match();
     let heroes = [local.avatar(0), local.avatar(1)];
     let teams = local.play_by_team(InProcessMatch::SCENARIO_SCRIPTS);
-    while local.next_tick(End::Server) < 56 {
+    while local.next_tick(AppId::Server) < 56 {
         local.step();
     }
     let ran = |local: &mut InProcessMatch, ticks: u32| {
-        let before = local.next_tick(End::Server);
+        let before = local.next_tick(AppId::Server);
         local.stall_server(ticks);
-        local.next_tick(End::Server) - before
+        local.next_tick(AppId::Server) - before
     };
     assert_eq!(ran(&mut local, 8), 8);
-    while local.next_tick(End::Server) < MATCH_TICKS {
+    while local.next_tick(AppId::Server) < MATCH_TICKS {
         local.step();
     }
     // Each hero ends where its last order sent it, on the server and on its client.
@@ -547,13 +548,13 @@ fn a_stall_past_its_bound_drops_the_rest_and_the_clients_step_back_to_the_server
     local.start_match();
     let heroes = [local.avatar(0), local.avatar(1)];
     let teams = [0, 1].map(|client| local.team(client).index());
-    while local.next_tick(End::Server) < 60 {
+    while local.next_tick(AppId::Server) < 60 {
         local.step();
     }
     let ran = |local: &mut InProcessMatch, ticks: u32| {
-        let before = local.next_tick(End::Server);
+        let before = local.next_tick(AppId::Server);
         local.stall_server(ticks);
-        local.next_tick(End::Server) - before
+        local.next_tick(AppId::Server) - before
     };
     // A stall of 2 s, 60 ticks, runs 9, and drops the rest: the clients run 51 ticks ahead of
     // the server, past the max input lead, until the network stack steps their timelines back. Each
@@ -626,7 +627,7 @@ fn a_stall_past_its_bound_drops_the_rest_and_the_clients_step_back_to_the_server
     // (11-net-stack/time.md, A client behind steps, a client ahead slews; 11-net-stack/time.md,
     // An input is stamped for the frame's last tick). A timeline that slews its deficit sends each
     // of them late, by 5 ticks to 2.
-    let stalled = local.next_tick(End::Server);
+    let stalled = local.next_tick(AppId::Server);
     local.stall_host(17);
     for frame in 0..60 {
         if frame % 5 == 0 {
@@ -656,7 +657,7 @@ fn a_client_frame_of_many_ticks_sends_its_inputs_in_time() {
     ));
     local.start_match();
     local.play_by_team(InProcessMatch::SCENARIO_SCRIPTS);
-    while local.next_tick(End::Server) < 70 {
+    while local.next_tick(AppId::Server) < 70 {
         local.step();
     }
     for at in 0..12_i16 {
@@ -697,7 +698,7 @@ fn a_client_whose_packets_stall_holds_its_inputs_so_none_is_refused() {
     ));
     local.start_match();
     local.play_by_team(InProcessMatch::SCENARIO_SCRIPTS);
-    while local.next_tick(End::Server) < 70 {
+    while local.next_tick(AppId::Server) < 70 {
         local.step();
     }
     local.hold_client_packets(0);
@@ -772,7 +773,7 @@ fn a_match_plays_the_same_however_the_server_lays_its_links_out() {
         let mut local = InProcessMatch::new(setup);
         local.start_match();
         let teams = local.play_by_team(InProcessMatch::SCENARIO_SCRIPTS);
-        while local.next_tick(End::Server) < 100 {
+        while local.next_tick(AppId::Server) < 100 {
             local.step();
         }
         let mut log = Vec::new();

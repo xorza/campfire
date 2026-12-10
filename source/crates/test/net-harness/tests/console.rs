@@ -20,8 +20,9 @@ use campfire_host::ReceivedTick;
 use campfire_host::internals::TickHashes;
 use campfire_net::ClientConsole;
 use campfire_net::internals::SimServerWorldInternals;
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
+use campfire_net_harness::{InProcessMatch, InProcessSetup};
 use campfire_net_prediction::RollbackMode;
+use campfire_net_stepper::AppId;
 use campfire_protocol::{SeedChain, SegmentCount};
 use campfire_runner::Session;
 use campfire_sim::{SimTick, SimWorld};
@@ -93,7 +94,7 @@ const fn run(to: RunTo, wall_seconds: Option<u32>) -> ConsoleAsk {
 
 /// The last tick the server ran.
 fn server_ran(local: &InProcessMatch) -> u64 {
-    local.next_tick(End::Server) - 1
+    local.next_tick(AppId::Server) - 1
 }
 
 /// Asserts that the run of `reply` ended for `stop` at the tick the server stands paused after,
@@ -205,7 +206,7 @@ fn a_console_runs_the_local_match_and_reads_it_between_two_ticks() {
 
     // Reads every frame of a run that takes a checkpoint: its copy of the state, which change
     // ticks keep, still equals the state its replay restores.
-    let next = local.next_tick(End::Server);
+    let next = local.next_tick(AppId::Server);
     local
         .server_mut()
         .world_mut()

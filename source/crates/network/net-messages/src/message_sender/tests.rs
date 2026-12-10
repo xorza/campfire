@@ -10,7 +10,7 @@ use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
 use campfire_net_transport::internals::Channel1;
 
-use crate::fixtures::messages_stack::MessagesStack;
+use crate::fixtures::messages_layer::MessagesStack;
 use crate::fixtures::protocol::{ClientMessage, StringEvent, StringMessage};
 use crate::fixtures::received_messages::ReceivedMessages;
 use crate::message_sender::MessageSender;
@@ -26,7 +26,10 @@ fn received(stepper: &Stepper<MessagesStack>, client: usize) -> &[(Entity, Strin
 /// A message to two links reaches each of their clients once.
 #[test]
 fn a_message_reaches_each_listed_link() {
-    let mut stepper = Stepper::new(MessagesStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        MessagesStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
     for client in 0..2 {
         ReceivedMessages::<StringMessage>::collect_in(stepper.client_app_mut(client));
     }
@@ -54,7 +57,10 @@ struct Triggered(Vec<(PeerId, StringEvent)>);
 /// An event arrives as a remote event, once on each listed link, from the server.
 #[test]
 fn an_event_reaches_each_listed_link() {
-    let mut stepper = Stepper::new(MessagesStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        MessagesStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
     for client in 0..2 {
         let app = stepper.client_app_mut(client);
         app.init_resource::<Triggered>();
@@ -89,7 +95,10 @@ fn an_event_reaches_each_listed_link() {
 /// client 0 receives.
 #[test]
 fn all_reaches_only_connected_links() {
-    let mut stepper = Stepper::new(MessagesStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        MessagesStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
     for client in 0..2 {
         ReceivedMessages::<StringMessage>::collect_in(stepper.client_app_mut(client));
     }
@@ -120,7 +129,7 @@ fn all_reaches_only_connected_links() {
 #[test]
 #[should_panic(expected = "is sent ServerToClient, against its registered direction")]
 fn a_message_against_its_direction_is_a_bug() {
-    let mut stepper = Stepper::new(MessagesStack, StepperSetup::single());
+    let mut stepper = Stepper::new(MessagesStack::default(), StepperSetup::single());
     let link = stepper.client_of_entity(0);
     let system =
         stepper

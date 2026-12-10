@@ -6779,19 +6779,6 @@ governs, as the batch's own item says.
   follows; `ServerSession` a plain resource. Refused: Bevy's `States` for the phase, which changes once a frame and
   which the code already reads through `NextState` to get it at once; a relationship for `PlayerSlotLinks`, which
   the design refuses.
-- **A test stack is a flat list of layers.** Source: Bevy's `Plugins`, implemented for tuples
-  (`bevy_app-0.20.1/src/plugin.rs:126-175`). testing.md's "Each layer's `internals` gives its stack on the one
-  below" is kept: the stack is still given, as a list in place of a call chain. Refused: delegation, whose diamond
-  needs the guards api.md refuses for production.
-- **A stream's seed is drawn from its parent's, and a seed is spent once.** `Seed::split` gives a child the next word
-  of a SplitMix64 at the parent, so children are points the output function scatters over the one cycle of 2^64
-  states: two streams of L draws overlap with a chance near 2L / 2^64. `Seed` has no `Clone` and no arithmetic.
-  Refused: `seed + i` and `seed ^ k` on a generator whose state is its seed; a second gamma for each child, as Java's
-  `SplittableRandom` keeps, which the project's `SplitMix64`, pinned to the reference words, has no place for. Source:
-  the Rand book, which recommends a seed made from "a smaller key plus a stream counter" only "with cryptographic
-  PRNGs" ([Parallel RNGs](https://rust-random.github.io/book/guide-parallel.html)); Java's `SplittableRandom::split`,
-  which "constructs and returns a new SplittableRandom instance that shares no mutable state with the current
-  instance" ([javadoc](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/SplittableRandom.html)).
 - **A value from the wire is checked into an error, and a setup into a panic.** `MatchClock::new` and `VarInt`'s
   `TryFrom<u64>` return their error, as a peer's data may be anything; `PacketSessionSetup::new`, `SyncSetup::new`,
   `InterpolationSetup::new` and `Probability::new` panic in every build, as code builds them and a refused value is
@@ -7052,56 +7039,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 108: The test stack and the stepper
-
-Area: Networking. Removes: R4, R8.
-
-Files: `network/net-stepper/src/{stack,stepper,connection_stack,app_schedule,stepper_setup}`, each
-`fixtures/*_stack.rs` of `net-transport`, `net-messages`, `net-replication`, `net-sync`, `net-prediction`,
-`net-interpolation`, `network/net-stack/src/fixtures/full_stack`, `network/net-stack/tests/alloc`,
-`docs/design/11-net-stack/testing.md`
-Needs: Batch 23 (Seeds and the swarm); Batch 43 (The pass owns the IO)
-After *Seeds and the swarm* (`Stepper.seed: Seed`), *The pass owns the IO* (`PlainHost` is its `Host`).
-- [ ] `network/net-stack/src/layers/mod.rs:37-74` against
-  `network/net-prediction/src/fixtures/prediction_stack.rs:20-40`,
-  `network/net-interpolation/src/fixtures/interpolation_stack.rs:22`,
-  `network/net-stepper/src/connection_stack/mod.rs:16-32`, `network/net-stepper/src/stepper/mod.rs:166-179`. **Bug in
-  the tests.** The stack is declared a second time by seven delegating fixtures, and the copies parted:
-  `PredictionStack::add_server` lacks the `PredictionRegistryPlugin` production adds on both sides, so
-  net-prediction's 146 tests run a server production never builds; the plugin order differs; link parts are inserted
-  by hand where production requires them; a diamond needs 21 `is_plugin_added` guards, the form api.md refuses for
-  production. Target: `Layer`, the `*Layer` types, stacks as tuples, link parts as required components.
-- [ ] `network/net-sync/src/fixtures/sync_stack.rs:32-41`. Every full-stack test (the swarm, the canary, the outage
-  test, all ten allocation audits) runs with the estimator's sample interval and the heartbeat at zero, ten times
-  production's cadence at the stepper's 100 Hz: the `idle` audit measures a link that is never idle, and no fault that
-  needs 100 ms between samples can occur. Target: `SyncPace`; `FullStack` takes `Production`.
-- [ ] `network/net-stepper/src/stepper/mod.rs:126-128,146-148,433-437,514,529-531`. The server is `App::new()` and
-  `Entity::PLACEHOLDER` until built and again once stopped, and every accessor answers in that state. Target:
-  `ServerSlot`.
-- [ ] `network/net-stepper/src/stepper/mod.rs:333-363`, `test/net-harness/src/in_process_match/mod.rs:215-229`,
-  `match_stack.rs:123-127`, and about ten hand-written bounded loops (`prototype.rs:302-313,394-399`,
-  `leak.rs:296-302`, the alloc audit's `replicate_to_client`). "Step until ready" has three forms with three bounds,
-  one of them dead. Target: `Stepper::step_until`, `StepperSetup.ready_frames`; `MatchStack::is_ready` the one
-  statement of a match's readiness.
-- [ ] `network/net-stepper/src/stepper/mod.rs:535-542`, `test/net-harness/src/in_process_match/mod.rs:577-589`. Every
-  step of every test reads `Instant::now()` twice an app and keeps a maximum that three benches read. Target: the
-  bench times `Stepper::frame(app)` itself.
-- [ ] `network/net-stepper/src/stepper/mod.rs:405,616-621,644-646`,
-  `test/net-harness/src/in_process_match/mod.rs:77-81`. `Stepper::flush` and `Stepper::stack` have no caller;
-  `start_server` is `pub` for two callers in its own file; `End` is `AppId` under a second name, 113 uses. Target:
-  deleted; private; `AppId`.
-- [ ] `network/net-stepper/src/connection_stack/tests.rs:20-93`. The connection layer's two tests run on a 70-line
-  harness of their own, client and server in one world. Target: `Stepper::new(ConnectionLayer, ..)` with
-  `stop_server`.
-- [ ] `docs/design/11-net-stack/testing.md`: "Each layer's `internals` gives its stack on the one below" becomes
-  the decision *A test stack is a flat list of layers* of this proposal, and gains *A stream's seed is drawn from
-  its parent's, and a seed is spent once*.
-- [ ] `network/net-stack/tests/alloc/fixtures/*`. The allocation audit has no rollback, no interpolated entity, no
-  payload, fragment or entity in a message, no lost packet, one client; its budgets name sites by
-  `bevy_replicon-0.45.11/src/…`, so a patch bump fails every audit. Target: fixtures for a forced misprediction every
-  k ticks, an interpolated entity, a seeded lossy link and two clients; a site is a crate name and a path inside the
-  crate.
 
 ## Batch 109: Rule registries and interpolation files
 
@@ -8401,6 +8338,32 @@ Moves and renames alone, last so no other batch edits a file that moves.
   `MessageRegistry::staged`, over `Channels::staged`, both behind `internals`, in an app that registers the
   protocol's own messages by `NetProtocolPlugin::register_messages`. Why: a bare world has no peer to flush to, and
   the sender asserts each message's registered direction.
+- **Batch 108, the layers** (`network/net-stepper/src/stack_layer.rs`, each crate's `fixtures/*_layer.rs`). Built:
+  the trait is `StackLayer`, its `client` takes the client's index, a stack is its crate's layer on the stack below,
+  as `(ReplicationStack, SyncLayer, InterpolationLayer)`, built by `Default`, and `ProtocolLayer(fn(&mut App))` is a
+  test's own protocol on a stack. Why: `Layer` is a type of `campfire-units`, and the rules refuse a name two crates
+  declare; the match's stack picks its client's joiner by the index; a flat tuple would have each crate name every
+  layer below it, three dependencies `net-interpolation` and `net-prediction` do not hold; four tests added a
+  protocol by six delegating methods each.
+- **Batch 108, the sync's pace** (`network/net-sync/src/fixtures/sync_layer.rs`,
+  `network/net-stack/src/fixtures/full_stack/mod.rs`). Built: no `SyncPace`: `SyncLayer` is the pace of a test, two
+  observers that set each estimator and each transport to every frame, and `FullStack` is a layer of its own over
+  `layers::shared`, `client` and `server`, at production's pace. Why: the full stack takes the plugin groups' own
+  lists and not the layers', so no stack would name `Production`, an enum of one used case; the wire cost's five
+  pinned counts moved with the pace, as its fixture had set the pace back by hand after the sync.
+- **Batch 108, a match's parts and its steps** (`network/net/src/sim_client/mod.rs`,
+  `test/net-harness/src/in_process_match/`). Built: `SimClientPlugin` makes `ReplicationReceiver` a required
+  component of `Client`, in place of `insert_parts`; `Stepper::is_ready` is the one statement of readiness, which the
+  match's own `step_until` waits for; the benches' `timed_step` runs and times each frame by `Stepper::frame`, with a
+  test that it plays the tick a step plays. Why: the stepper inserts no part more, and the server's link took its
+  sender the same way already; a match steps a tick of each end at its own frame rate, which the stepper's
+  `step_until` does not; a bench cannot time a frame inside `run_for`.
+- **Batch 108, the allocation audit** (`test/measure/src/call_site/mod.rs`,
+  `network/net-stack/tests/alloc/fixtures/`). Built: `CallSite::CrateFile { name, path }` for a dependency's file,
+  beside `File` for the workspace's; the fixtures as targeted, the lossy link's after an outage that fills its
+  buffers, with a budget that names the copy of a message held past a gap and three lists a burst grows. Why: a frame
+  inlined into the workspace's code has no name but its file's; under loss each list that takes a burst grows at its
+  largest burst, which no fixed warmup reaches: the issue log holds them.
 
 ## Declined
 

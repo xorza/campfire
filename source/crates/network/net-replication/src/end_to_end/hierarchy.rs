@@ -6,7 +6,7 @@ use campfire_net_stepper::StepperSetup;
 
 use crate::disable_replicate_hierarchy::DisableReplicateHierarchy;
 use crate::fixtures::protocol::*;
-use crate::fixtures::replication_stack::ReplicationStack;
+use crate::fixtures::replication_layer::ReplicationStack;
 use crate::fixtures::steps::ClientCopies;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
 use crate::manual_visibility::ManualVisibility;
@@ -19,7 +19,7 @@ use crate::rooms::Rooms;
 use crate::visibility_ext::VisibilityExt;
 
 fn setup_hierarchy() -> (Stepper<ReplicationStack>, Entity, Entity, Entity) {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     let grandparent = stepper.server_world_mut().spawn_empty().id();
     let parent = stepper.server_world_mut().spawn(ChildOf(grandparent)).id();
     let child = stepper.server_world_mut().spawn(ChildOf(parent)).id();
@@ -30,7 +30,7 @@ fn setup_hierarchy() -> (Stepper<ReplicationStack>, Entity, Entity, Entity) {
 /// and the ChildOf component should be present on the replicated entity
 #[test]
 fn a_replicated_child_keeps_its_child_of() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -117,7 +117,10 @@ fn an_attached_hierarchy_replicates_and_a_detached_member_does_not() {
 /// Lose_visibility on a parent reaches ReplicateLike children.
 #[test]
 fn children_follow_a_parents_lost_visibility() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        ReplicationStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
 
     let server_parent = stepper
         .server_world_mut()
@@ -164,7 +167,10 @@ fn children_follow_a_parents_lost_visibility() {
 /// the parent's hidden state instead of being visible by default.
 #[test]
 fn a_late_child_of_a_hidden_parent_stays_hidden() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        ReplicationStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
 
     let server_parent = stepper
         .server_world_mut()
@@ -223,7 +229,10 @@ fn a_late_child_of_a_hidden_parent_stays_hidden() {
 /// follows the parent again, and an overridden-visible child replicates while hidden.
 #[test]
 fn a_child_with_its_own_visibility_overrides_the_parent() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        ReplicationStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
 
     let server_parent = stepper
         .server_world_mut()
@@ -307,7 +316,10 @@ fn a_child_with_its_own_visibility_overrides_the_parent() {
 /// override: here the child's target includes a client the rooms exclude.
 #[test]
 fn a_child_with_its_own_replicate_follows_the_rooms() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        ReplicationStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
 
     let room_a = stepper
         .server_world_mut()
@@ -393,7 +405,10 @@ fn a_child_with_its_own_replicate_follows_the_rooms() {
 /// even though the child itself has no Rooms component.
 #[test]
 fn children_follow_the_parents_rooms() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        ReplicationStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
 
     let room_a = stepper
         .server_world_mut()
@@ -505,7 +520,7 @@ fn children_follow_the_parents_rooms() {
 /// mapping arrives.
 #[test]
 fn a_child_attaches_once_its_parent_arrives() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     let parent = stepper.server_world_mut().spawn_empty().id();
     let child = stepper
         .server_world_mut()
@@ -545,7 +560,7 @@ fn a_child_attaches_once_its_parent_arrives() {
 /// `ChildOf` and with its `RemoteParent`.
 #[test]
 fn a_member_outlives_a_root_that_stops_replicating() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     let client_id = stepper.client_of(0).get::<RemoteId>().unwrap().0;
     let root = stepper
         .server_world_mut()
@@ -588,7 +603,7 @@ fn a_member_outlives_a_root_that_stops_replicating() {
 /// its `ChildOf` back to the root's new copy once the root is visible again.
 #[test]
 fn a_member_outlives_its_hidden_root_and_attaches_when_it_returns() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     let root = stepper
         .server_world_mut()
         .spawn(Replicate::to_clients(NetworkTarget::All))

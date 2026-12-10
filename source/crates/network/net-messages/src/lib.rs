@@ -60,7 +60,7 @@ pub use crate::send_map_view::SendMapView;
 /// fixtures and measurements.
 #[cfg(feature = "internals")]
 pub mod internals {
-    pub use crate::fixtures::messages_stack::MessagesStack;
+    pub use crate::fixtures::messages_layer::{MessagesLayer, MessagesStack};
     pub use crate::fixtures::protocol::{
         ClientMessage, EntityMessage, MappedEntityEvent, MessagesProtocolPlugin, SeqMessage,
         StringEvent, StringMessage,

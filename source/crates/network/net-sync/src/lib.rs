@@ -52,5 +52,5 @@ pub use crate::synced_local_timeline::SyncedLocalTimeline;
 /// fixtures and measurements.
 #[cfg(feature = "internals")]
 pub mod internals {
-    pub use crate::fixtures::sync_stack::{SyncStack, input_timeline_is_synced};
+    pub use crate::fixtures::sync_layer::{SyncLayer, SyncStack, input_timeline_is_synced};
 }

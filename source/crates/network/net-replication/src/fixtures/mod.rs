@@ -4,6 +4,6 @@
 pub(crate) mod diff_messages;
 pub(crate) mod protocol;
 pub(crate) mod replication_counts;
-pub(crate) mod replication_stack;
+pub(crate) mod replication_layer;
 pub(crate) mod replicon_apps;
 pub(crate) mod steps;

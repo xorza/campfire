@@ -60,11 +60,11 @@ fn each_case_puts_exact_counts_on_the_wire() {
     let cases = [
         (
             unreliable("two-way at 60 Hz", TICK, Senders::Both),
-            [cost([60, 13653], [0, 0], 0), cost([60, 14280], [0, 0], 0)],
+            [cost([60, 13653], [0, 0], 0), cost([60, 14282], [0, 0], 0)],
         ),
         (
             unreliable("a client that sends nothing", TICK, Senders::Server),
-            [cost([60, 1440], [0, 0], 0), cost([60, 14280], [0, 0], 0)],
+            [cost([60, 1440], [0, 0], 0), cost([60, 14282], [0, 0], 0)],
         ),
         (
             unreliable(
@@ -72,15 +72,15 @@ fn each_case_puts_exact_counts_on_the_wire() {
                 Duration::from_nanos(6_944_444),
                 Senders::Both,
             ),
-            [cost([95, 14041], [0, 0], 0), cost([60, 14280], [0, 0], 0)],
+            [cost([101, 14350], [0, 0], 0), cost([60, 14282], [0, 0], 0)],
         ),
         (
             lossy,
-            [cost([60, 14332], [0, 0], 4), cost([60, 14607], [0, 0], 1)],
+            [cost([60, 14130], [0, 0], 4), cost([60, 14607], [0, 0], 1)],
         ),
         (
             sealed,
-            [cost([60, 15093], [0, 0], 0), cost([60, 15247], [0, 0], 0)],
+            [cost([60, 15093], [0, 0], 0), cost([60, 15250], [0, 0], 0)],
         ),
     ];
     // The cases share no state, so they run in parallel; one compare of them all shows every

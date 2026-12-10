@@ -35,5 +35,5 @@ pub mod internals {
     };
     pub use crate::fixtures::stepper_counts::summed_transport_counts;
     pub use crate::fixtures::test_transport_plugin::{TestChannel, TestTransportPlugin};
-    pub use crate::fixtures::transport_stack::TransportStack;
+    pub use crate::fixtures::transport_layer::{TransportLayer, TransportStack};
 }

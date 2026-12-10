@@ -1,7 +1,7 @@
 use campfire_net_channels::{Channel, ChannelSetup, ChannelTypeId};
 use campfire_net_core::LinkDirections;
-use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
+use campfire_net_stepper::{ProtocolLayer, Stepper};
 use campfire_net_transport::internals::Channel1;
 use campfire_net_transport::{AppChannelExt, ChannelRegistry, Transport};
 
@@ -16,42 +16,21 @@ struct Owned;
 impl Channel for Owned {}
 
 /// The messages stack with `Owned`, both ways.
-#[derive(Debug, Clone, Copy)]
-struct OwnedChannelStack;
+type OwnedChannelStack = (MessagesStack, ProtocolLayer);
 
-impl Stack for OwnedChannelStack {
-    fn add_client(&self, app: &mut App, client: usize, tick_rate: TickRate) {
-        MessagesStack.add_client(app, client, tick_rate);
-    }
-
-    fn add_server(&self, app: &mut App, tick_rate: TickRate) {
-        MessagesStack.add_server(app, tick_rate);
-    }
-
-    fn add_protocol(&self, app: &mut App) {
-        MessagesStack.add_protocol(app);
+fn owned_channel_stack() -> OwnedChannelStack {
+    let owned = ProtocolLayer(|app| {
         app.register_channel::<Owned>(ChannelSetup::default())
             .read_by_owner()
             .add_direction(LinkDirections::BOTH);
-    }
-
-    fn client_link(&self, link: &mut EntityWorldMut<'_>) {
-        MessagesStack.client_link(link);
-    }
-
-    fn server_link(&self, link: &mut EntityWorldMut<'_>) {
-        MessagesStack.server_link(link);
-    }
-
-    fn is_ready(&self, world: &World) -> bool {
-        MessagesStack.is_ready(world)
-    }
+    });
+    (MessagesStack::default(), owned)
 }
 
 /// A message the server sends reaches the client.
 #[test]
 fn a_message_reaches_the_client() {
-    let mut stepper = Stepper::new(MessagesStack, StepperSetup::single());
+    let mut stepper = Stepper::new(MessagesStack::default(), StepperSetup::single());
     ReceivedMessages::<StringMessage>::collect_in(stepper.client_app_mut(0));
     let link = stepper.client_of_entity(0);
     let hello = StringMessage("hello".to_string());
@@ -70,7 +49,7 @@ fn a_message_reaches_the_client() {
 /// layer alone.
 #[test]
 fn the_message_layer_leaves_a_channel_its_owner_reads() {
-    let mut stepper = Stepper::new(OwnedChannelStack, StepperSetup::single());
+    let mut stepper = Stepper::new(owned_channel_stack(), StepperSetup::single());
     ReceivedMessages::<StringMessage>::collect_in(stepper.client_app_mut(0));
     let server_link = stepper.client_of_entity(0);
     let server = stepper.server_world_mut();

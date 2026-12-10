@@ -174,7 +174,7 @@ pub mod internals {
         ReplicationProtocolPlugin,
     };
     pub use crate::fixtures::replication_counts::summed_replication_counts;
-    pub use crate::fixtures::replication_stack::ReplicationStack;
+    pub use crate::fixtures::replication_layer::{ReplicationLayer, ReplicationStack};
     pub use crate::fixtures::replicon_apps::{replicon_app, shared_replicon_app};
     pub use crate::fixtures::steps::{ClientCopies, PROPAGATION_FRAMES};
 }

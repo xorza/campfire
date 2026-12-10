@@ -10,7 +10,7 @@ use campfire_net_stepper::StepperSetup;
 use campfire_net_transport::internals::Channel1;
 use criterion::{BatchSize, Criterion};
 
-use crate::fixtures::messages_stack::MessagesStack;
+use crate::fixtures::messages_layer::MessagesStack;
 use crate::fixtures::protocol::StringMessage;
 use crate::message_sender::MessageSender;
 
@@ -33,7 +33,8 @@ fn send_receive(criterion: &mut Criterion) {
             |bencher| {
                 bencher.iter_batched_ref(
                     || {
-                        let stepper = Stepper::new(MessagesStack, StepperSetup::single());
+                        let stepper =
+                            Stepper::new(MessagesStack::default(), StepperSetup::single());
                         let batch = vec![StringMessage("a".to_owned()); messages];
                         (stepper, batch)
                     },

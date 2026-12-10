@@ -70,6 +70,9 @@ impl AllocTrace {
             CallSite::File(end) => symbols
                 .filter_map(BacktraceSymbol::filename)
                 .any(|file| file.ends_with(end)),
+            CallSite::CrateFile { name, path } => symbols
+                .filter_map(BacktraceSymbol::filename)
+                .any(|file| CallSite::lies_in(file, name, path)),
         }
     }
 

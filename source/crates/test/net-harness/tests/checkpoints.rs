@@ -19,7 +19,8 @@ use campfire_net::internals::SimServerWorldInternals;
 use campfire_net::{SimServerWorld, StopRequest};
 use campfire_net_connection::Connected;
 use campfire_net_emulator::LinkModel;
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
+use campfire_net_harness::{InProcessMatch, InProcessSetup};
+use campfire_net_stepper::AppId;
 use campfire_orders::OrdersDirective;
 use campfire_protocol::internals::{JournalRecords, TestKey};
 use campfire_protocol::{
@@ -78,13 +79,13 @@ fn a_restart_resumes_from_the_latest_checkpoint_and_its_log_verifies_with_its_sn
         game: mut local,
         hashes: before,
     } = checkpointed(&test_dir);
-    let cut = local.next_tick(End::Server);
+    let cut = local.next_tick(AppId::Server);
     local.restart_server();
     // The restore builds the match from the snapshot before tick 160, and replays from there.
     let world = local.server().world();
     let at = usize::try_from(cut).unwrap();
     assert_eq!(world.resource::<TickHashes>().get(), &before[160..at]);
-    assert_eq!(local.next_tick(End::Server), cut);
+    assert_eq!(local.next_tick(AppId::Server), cut);
     for _ in 0..30 {
         local.step();
     }
@@ -101,7 +102,7 @@ fn an_abort_resumes_from_the_latest_checkpoint_as_a_restart_does() {
         game: mut local,
         hashes: before,
     } = checkpointed(&test_dir);
-    let cut = local.next_tick(End::Server);
+    let cut = local.next_tick(AppId::Server);
     let snapshots = snapshots(&test_dir, &local);
     let latest = session_log(&local).checkpoints().last().unwrap().snapshot;
     local.stop_server();
@@ -212,7 +213,7 @@ fn a_checkpoint_past_the_seed_chain_or_a_full_log_ends_the_session() {
         (result.tick, result.outcome),
         (Tick::new(30), Outcome::Aborted)
     );
-    assert_eq!(local.next_tick(End::Server), 30);
+    assert_eq!(local.next_tick(AppId::Server), 30);
     assert_eq!(
         local.log_check().take::<SeedsRanOut>(),
         [SeedsRanOut {
@@ -236,7 +237,7 @@ fn a_checkpoint_past_the_seed_chain_or_a_full_log_ends_the_session() {
         let mut local = InProcessMatch::new(InProcessSetup::duo(LinkModel::perfect(), SEED_CHAIN));
         local.keep_data(test_dir.path("data"));
         local.start_match();
-        while local.next_tick(End::Server) < 10 {
+        while local.next_tick(AppId::Server) < 10 {
             local.step();
         }
         local.server_mut().world_mut().session_mut().fill_log(room);

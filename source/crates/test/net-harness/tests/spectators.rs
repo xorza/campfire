@@ -15,9 +15,10 @@ use campfire_net::internals::SimServerWorldInternals;
 use campfire_net::{CloseCode, LinkLossCause, LinkLost, LobbyStart, SimServerWorld, StopRequest};
 use campfire_net_core::LinkDirection;
 use campfire_net_emulator::{LinkModel, RateLimit};
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
+use campfire_net_harness::{InProcessMatch, InProcessSetup};
 use campfire_net_prediction::RollbackMode;
 use campfire_net_replication::Replicate;
+use campfire_net_stepper::AppId;
 use campfire_progression::Experience;
 use campfire_sim::{SimWorld, StableId};
 use campfire_store::internals::TestDir;
@@ -133,7 +134,7 @@ fn a_watched_session_of_bots_alone_starts_as_its_watcher_joins_and_runs_on_until
     local.step_until(JOIN_STEPS, |local| {
         state(local, spectator).watching_clock().is_some()
     });
-    assert_eq!(local.next_tick(End::Server), 1);
+    assert_eq!(local.next_tick(AppId::Server), 1);
     for _ in 0..5 {
         local.step();
     }

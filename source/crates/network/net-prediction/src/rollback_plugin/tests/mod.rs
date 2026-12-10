@@ -16,8 +16,8 @@ use campfire_net_replication::internals::ClientCopies;
 use campfire_net_replication::internals::CompRepliconDiff;
 use campfire_net_replication::internals::PROPAGATION_FRAMES;
 use campfire_net_replication::{HistoryDiffReceiver, PredictionTarget, Replicate};
-use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
+use campfire_net_stepper::{StackLayer, Stepper};
 use campfire_net_timeline::LocalTimelineShift;
 
 use bevy_app::prelude::*;
@@ -34,7 +34,7 @@ use campfire_net_timeline::LocalTimeline;
 use campfire_net_timeline::Rollback;
 
 use crate::disable_rollback::DisableRollback;
-use crate::fixtures::prediction_stack::PredictionStack;
+use crate::fixtures::prediction_layer::PredictionStack;
 use crate::fixtures::protocol::CompPredictionOnly;
 use crate::fixtures::steps::{
     RollbackObserved, record_completed_mutate_tick, record_rollback,
@@ -301,7 +301,7 @@ fn a_rollback_keeps_the_history_before_its_tick_for_a_deeper_one() {
 /// as a side effect of a rollback caused by something else.
 #[test]
 fn a_late_server_insert_of_an_unpredicted_component_reaches_the_predicted_entity() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     // Spawn a predicted entity WITHOUT CompFull.
     let server_entity = stepper
@@ -341,7 +341,7 @@ fn a_late_server_insert_of_an_unpredicted_component_reaches_the_predicted_entity
 }
 
 fn setup() -> (Stepper<PredictionStack>, Entity) {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     // add predicted/confirmed entities
     let predicted = stepper
@@ -606,7 +606,7 @@ fn a_rollback_to_before_a_protected_spawn_leaves_it_out_of_the_replay() {
 /// completed tick reaches T, and its one rollback removes the component.
 #[test]
 fn a_predicted_insert_the_server_never_makes_is_rolled_back() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     let server_entity = stepper
         .server_world_mut()
         .spawn((
@@ -1267,7 +1267,7 @@ fn increment_authoritative(mut query: Query<'_, '_, &mut CompFull, With<Replicat
 /// each new state does once for each frame that brings the tick's mutation, every frame here.
 #[test]
 fn each_new_state_rolls_back_under_the_always_policy_and_none_matches_under_the_check() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     stepper
         .server_app_mut()
         .add_systems(FixedUpdate, increment_authoritative);
@@ -1352,7 +1352,7 @@ fn the_check_takes_the_latest_confirmed_tick_at_or_before_the_local_tick() {
 /// already completed and `FixedPostUpdate` has recorded its prediction history.
 #[test]
 fn a_confirmation_of_the_current_tick_starts_a_rollback() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     let server_entity = stepper
         .server_world_mut()
         .spawn((
@@ -1447,7 +1447,7 @@ fn a_confirmation_of_the_current_tick_starts_a_rollback() {
 /// current tick, then rolls back once that authoritative tick becomes locally checkable.
 #[test]
 fn a_future_diff_insert_starts_the_history_and_rolls_back_once_checkable() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     let server_entity = stepper
         .server_world_mut()
         .spawn((
@@ -1913,23 +1913,20 @@ fn advance_test_clock(time: Res<'_, Time>, mut clock: ResMut<'_, Time<TestClock>
     clock.advance_by(time.delta());
 }
 
-/// The prediction stack with a foreign clock, registered for local rollback or not.
+/// A foreign clock on the prediction stack, registered for local rollback or not.
 #[derive(Debug, Clone, Copy)]
-struct ForeignClockStack {
+struct ForeignClock {
     registered: bool,
 }
 
-impl campfire_net_stepper::Stack for ForeignClockStack {
-    fn add_client(&self, app: &mut App, client: usize, tick_rate: TickRate) {
-        PredictionStack.add_client(app, client, tick_rate);
-    }
+impl StackLayer for ForeignClock {
+    fn shared(&self, _: &mut App, _: TickRate) {}
 
-    fn add_server(&self, app: &mut App, tick_rate: TickRate) {
-        PredictionStack.add_server(app, tick_rate);
-    }
+    fn client(&self, _: &mut App, _: usize) {}
 
-    fn add_protocol(&self, app: &mut App) {
-        PredictionStack.add_protocol(app);
+    fn server(&self, _: &mut App) {}
+
+    fn protocol(&self, app: &mut App) {
         app.insert_resource(Time::<TestClock>::default());
         if self.registered {
             app.register_component::<Time<TestClock>>().local_rollback();
@@ -1937,16 +1934,8 @@ impl campfire_net_stepper::Stack for ForeignClockStack {
         app.add_systems(FixedUpdate, advance_test_clock);
     }
 
-    fn client_link(&self, link: &mut EntityWorldMut<'_>) {
-        PredictionStack.client_link(link);
-    }
-
-    fn server_link(&self, link: &mut EntityWorldMut<'_>) {
-        PredictionStack.server_link(link);
-    }
-
-    fn is_ready(&self, world: &World) -> bool {
-        PredictionStack.is_ready(world)
+    fn is_ready(&self, _: &World) -> bool {
+        true
     }
 }
 
@@ -1956,9 +1945,10 @@ impl campfire_net_stepper::Stack for ForeignClockStack {
 #[test]
 fn a_foreign_clock_rolls_back_through_its_local_rollback() {
     for (registered, ticks) in [(true, 1), (false, 4)] {
-        let mut stepper = Stepper::new(ForeignClockStack { registered }, StepperSetup::single());
+        let stack = (PredictionStack::default(), ForeignClock { registered });
+        let mut stepper = Stepper::new(stack, StepperSetup::single());
         stepper.frame_step(10);
-        let elapsed = |stepper: &Stepper<ForeignClockStack>| {
+        let elapsed = |stepper: &Stepper<(PredictionStack, ForeignClock)>| {
             stepper
                 .client_world(0)
                 .resource::<Time<TestClock>>()

@@ -11,7 +11,8 @@ use campfire_host::internals::TickHashes;
 use campfire_host::{JournalCut, Publisher, RestoreError, ServerDir, SessionDir};
 use campfire_log::internals::LogCheck;
 use campfire_net_emulator::LinkModel;
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
+use campfire_net_harness::{InProcessMatch, InProcessSetup};
+use campfire_net_stepper::AppId;
 use campfire_protocol::internals::{JournalRecords, TestKey};
 use campfire_protocol::{
     Entropy, Outcome, SeedChain, SegmentCount, SessionLog, SessionPrivate, Signer,
@@ -54,21 +55,21 @@ fn a_restarted_server_replays_its_log_and_plays_on() {
         game: mut local,
         hashes: before,
     } = played(&test_dir);
-    let cut = local.next_tick(End::Server);
+    let cut = local.next_tick(AppId::Server);
     assert_eq!(before.len(), usize::try_from(cut).unwrap());
     local.restart_server();
     // The replay reaches the same state after every tick, and the server logs both players'
     // slots disconnected before the tick it runs on from.
     let world = local.server().world();
     assert_eq!(world.resource::<TickHashes>().get(), before);
-    assert_eq!(local.next_tick(End::Server), cut);
+    assert_eq!(local.next_tick(AppId::Server), cut);
     let place = world.resource::<Session>().log().next_place();
     assert_eq!((place.tick, place.index), (Tick::new(cut), 2));
     // A step is a tick of the server, with no client.
     for _ in 0..30 {
         local.step();
     }
-    assert_eq!(local.next_tick(End::Server), cut + 30);
+    assert_eq!(local.next_tick(AppId::Server), cut + 30);
 }
 
 #[test]
@@ -78,7 +79,7 @@ fn a_session_past_its_window_ends_aborted_its_journal_cut_at_a_tear() {
         game: mut local,
         hashes: before,
     } = played(&test_dir);
-    let cut = local.next_tick(End::Server);
+    let cut = local.next_tick(AppId::Server);
     let id = session_log(&local).session_id();
     local.stop_server();
 

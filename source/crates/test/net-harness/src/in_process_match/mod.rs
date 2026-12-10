@@ -22,7 +22,6 @@ use campfire_net::{
     ClientConsole, Lobby, LobbyOpening, LobbySetup, PendingOrders, PendingRestore, SessionOpening,
     SimServerWorld, UdpLinks, UncheckedRestore,
 };
-use campfire_net_connection::Connected;
 use campfire_net_core::Instant;
 use campfire_net_core::LinkDirection;
 use campfire_net_core::TlsKey;
@@ -31,7 +30,6 @@ use campfire_net_link::Unlink;
 use campfire_net_payload::UnlinkReason;
 use campfire_net_prediction::PredictionCounts;
 use campfire_net_stepper::{AppId, ClientKind, Init, StepOrder, Stepper, StepperSetup};
-use campfire_net_sync::LocalTimelineSync;
 use campfire_net_udp::ServerIdentity;
 use campfire_package::ModePackages;
 use campfire_protocol::internals::TestKey;
@@ -58,28 +56,6 @@ pub(crate) mod server_record;
 /// Frames a connection gets to link and sync its timeline, and a join to start the match.
 const CONNECT_FRAMES: usize = 300;
 
-/// What a step cost each end: each client's frame, by client, and the server's worst frame.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct StepCost {
-    pub(crate) clients: Vec<Duration>,
-    pub(crate) server: Duration,
-}
-
-impl StepCost {
-    /// Clears it, for a step to fill.
-    pub(crate) fn clear(&mut self) {
-        self.clients.clear();
-        self.server = Duration::ZERO;
-    }
-}
-
-/// An app of a match: the server's, or a client's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum End {
-    Server,
-    Client(usize),
-}
-
 /// A server app and one client app for each player, joined by sealed links on the stack's
 /// stepper, each link following the setup's `LinkModel`, each app at its own frame rate on the
 /// stepper's one virtual time, so every run repeats exactly (02-engine-core.md, One driver of
@@ -98,8 +74,6 @@ pub struct InProcessMatch {
     pace: Arc<Pace>,
     /// The Unix time every end's clock reads, `TestKey::NOW` until a test sets it.
     clock: UnixClock,
-    /// What the last step cost each end, kept from step to step.
-    step_cost: StepCost,
 }
 
 impl InProcessMatch {
@@ -121,6 +95,7 @@ impl InProcessMatch {
     }
 
     /// Steps until `done`, which holds within `steps` steps.
+    #[track_caller]
     pub fn step_until(&mut self, steps: usize, done: impl Fn(&Self) -> bool) {
         for _ in 0..steps {
             if done(self) {
@@ -209,24 +184,11 @@ impl InProcessMatch {
             data: None,
             pace,
             clock,
-            step_cost: StepCost::default(),
         };
         local.stepper.connect();
         local.lay_out_links();
-        for _ in 0..CONNECT_FRAMES {
-            let synced = (0..local.stepper.client_count()).all(|client| {
-                let world = local.stepper.client_world(client);
-                local.stepper.client(client).contains::<Connected>()
-                    && world
-                        .get_resource::<LocalTimelineSync>()
-                        .is_some_and(LocalTimelineSync::is_synced)
-            });
-            if synced {
-                return local;
-            }
-            local.step();
-        }
-        panic!("the clients did not connect and sync in {CONNECT_FRAMES} frames");
+        local.step_until(CONNECT_FRAMES, |local| local.stepper.is_ready());
+        local
     }
 
     /// The rate of a match of `packages`: their default.
@@ -439,19 +401,14 @@ impl InProcessMatch {
     /// match; see `Lobby`. The players take the slots in player order, as `LinkLayout` says.
     pub fn open_match(&mut self) {
         self.open_lobby();
-        for _ in 0..CONNECT_FRAMES {
+        self.step_until(CONNECT_FRAMES, |local| {
             let playing = |client: usize| {
-                let state = self.stepper.client_world(client).resource::<JoinState>();
+                let state = local.stepper.client_world(client).resource::<JoinState>();
                 state.playing_clock().is_some() || state.watching_clock().is_some()
             };
-            if self.stepper.server_world().match_clock().is_some()
-                && (0..self.stepper.client_count()).all(playing)
-            {
-                return;
-            }
-            self.step();
-        }
-        panic!("the match did not start in {CONNECT_FRAMES} frames");
+            local.stepper.server_world().match_clock().is_some()
+                && (0..local.stepper.client_count()).all(playing)
+        });
     }
 
     /// Opens the session's lobby on the server, which then takes joins, and steps none.
@@ -494,13 +451,9 @@ impl InProcessMatch {
     /// Steps until each player's client holds its player's avatar, for at most `frames` frames:
     /// a mode may spawn the avatars only after its pick.
     pub fn await_avatars(&mut self, frames: usize) {
-        for _ in 0..frames {
-            if (0..self.setup.players).all(|client| self.holds_avatar(client)) {
-                return;
-            }
-            self.step();
-        }
-        panic!("the clients did not hold their avatars in {frames} frames");
+        self.step_until(frames, |local| {
+            (0..local.setup.players).all(|client| local.holds_avatar(client))
+        });
     }
 
     /// Whether `client` holds its player's avatar, which the server spawned.
@@ -569,20 +522,9 @@ impl InProcessMatch {
     }
 
     /// One tick of every end, each at its own frame rate: a frame of each client, and the
-    /// server's frames, which fall together with the clients' at the tick's end run after them;
-    /// what each end's frames cost kept in `step_cost`.
+    /// server's frames, which fall together with the clients' at the tick's end run after them.
     pub fn step(&mut self) {
-        let apps = (0..self.stepper.client_count()).map(AppId::Client);
-        for app in apps.chain([AppId::Server]) {
-            self.stepper.take_slowest_frame(app);
-        }
         self.stepper.run_for(self.tick(), StepOrder::ClientsFirst);
-        self.step_cost.clear();
-        for client in 0..self.stepper.client_count() {
-            let spent = self.stepper.take_slowest_frame(AppId::Client(client));
-            self.step_cost.clients.push(spent);
-        }
-        self.step_cost.server = self.stepper.take_slowest_frame(AppId::Server);
     }
 
     /// `ticks` ticks of the clients alone, then a frame of the server as long as their ticks: a
@@ -710,21 +652,21 @@ impl InProcessMatch {
         self.stepper.server_app()
     }
 
-    pub fn app(&self, end: End) -> &App {
+    pub fn app(&self, end: AppId) -> &App {
         match end {
-            End::Server => self.stepper.server_app(),
-            End::Client(client) => self.stepper.client_app(client),
+            AppId::Server => self.stepper.server_app(),
+            AppId::Client(client) => self.stepper.client_app(client),
         }
     }
 
     /// The unit `id`, which `end` holds.
-    pub fn unit(&self, end: End, id: StableId) -> EntityRef<'_> {
+    pub fn unit(&self, end: AppId, id: StableId) -> EntityRef<'_> {
         let unit = self.app(end).world().entity_ref_of(id);
         unit.unwrap_or_else(|| panic!("{end:?} holds the unit {id:?}"))
     }
 
     /// The sim tick `end` runs next.
-    pub fn next_tick(&self, end: End) -> u64 {
+    pub fn next_tick(&self, end: AppId) -> u64 {
         self.app(end).world().resource::<SimTick>().start().get()
     }
 

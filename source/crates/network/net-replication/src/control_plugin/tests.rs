@@ -8,7 +8,7 @@ use campfire_net_stepper::StepperSetup;
 use super::*;
 use crate::controlled_by::ControlledByRemote;
 use crate::controlled_lifetime::ControlledLifetime;
-use crate::fixtures::replication_stack::ReplicationStack;
+use crate::fixtures::replication_layer::ReplicationStack;
 use crate::fixtures::steps::ClientCopies;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
 use crate::replication_target::Replicate;
@@ -17,7 +17,10 @@ use crate::replication_target::Replicate;
 /// should be despawned on the server.
 #[test]
 fn a_link_lifetime_entity_is_despawned_when_its_client_disconnects() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        ReplicationStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
 
     let client_of_1 = stepper.client_of(1).id();
     let server_entity = stepper
@@ -53,7 +56,10 @@ fn a_link_lifetime_entity_is_despawned_when_its_client_disconnects() {
 /// controller disconnects.
 #[test]
 fn an_independent_controlled_entity_survives_its_client_disconnect() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        ReplicationStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
 
     let client_of_1 = stepper.client_of(1).id();
     let server_entity = stepper

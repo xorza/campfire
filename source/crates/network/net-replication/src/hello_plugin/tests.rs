@@ -4,7 +4,7 @@ use campfire_net_stepper::Stepper;
 use campfire_net_stepper::{Init, StepperSetup};
 
 use super::*;
-use crate::fixtures::replication_stack::ReplicationStack;
+use crate::fixtures::replication_layer::ReplicationStack;
 
 #[derive(Debug, Resource, Default)]
 struct Received(usize);
@@ -43,7 +43,7 @@ fn a_hello_maps_on_the_link_it_arrived_on() {
 fn a_replicating_link_sends_its_hello_once() {
     let mut setup = StepperSetup::single();
     setup.init = Init::Deferred;
-    let mut stepper = Stepper::new(ReplicationStack, setup);
+    let mut stepper = Stepper::new(ReplicationStack::default(), setup);
     stepper.client_app_mut(0).init_resource::<Received>();
     stepper.client_app_mut(0).add_observer(count);
     stepper.init();

@@ -5,13 +5,13 @@ use campfire_net_stepper::StepperSetup;
 
 use super::*;
 use crate::fixtures::protocol::{Channel1, channel_id};
-use crate::fixtures::transport_stack::TransportStack;
+use crate::fixtures::transport_layer::TransportStack;
 
 /// A 5-byte message counts 5 bytes sent on the client and 5 received on the server, and
 /// nothing the other way.
 #[test]
 fn one_message_counts_on_both_sides() {
-    let mut stepper = Stepper::new(TransportStack, StepperSetup::single());
+    let mut stepper = Stepper::new(TransportStack::default(), StepperSetup::single());
     let channel = ChannelTypeId::of::<Channel1>();
     let read = |stepper: &Stepper<TransportStack>, client: bool| {
         let link = if client {
@@ -51,6 +51,26 @@ fn one_message_counts_on_both_sides() {
             }
         )
     );
+}
+
+/// A raw message the server sends on the stack's channel reaches the client's transport.
+#[test]
+fn a_raw_message_reaches_the_client() {
+    let mut stepper = Stepper::new(TransportStack::default(), StepperSetup::single());
+    let channel_id = channel_id::<Channel1>(stepper.server_app());
+    stepper
+        .client_of_mut(0)
+        .get_mut::<Transport>()
+        .unwrap()
+        .send(channel_id, Bytes::from_static(b"hello"), 1.0);
+    stepper.frame_step(2);
+    let mut client = stepper.client_mut(0);
+    let mut transport = client.get_mut::<Transport>().unwrap();
+    let received = transport
+        .receivers_mut()
+        .find_map(ChannelReceiver::read_message)
+        .map(|message| message.bytes);
+    assert_eq!(received, Some(Bytes::from_static(b"hello")));
 }
 
 impl Transport {

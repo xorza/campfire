@@ -7,7 +7,7 @@ use campfire_net_replication::{ConfirmedHistory, InterpolationTarget, Replicate,
 use campfire_net_stepper::{StepOrder, Stepper, StepperSetup};
 
 use super::*;
-use crate::fixtures::interpolation_stack::InterpolationStack;
+use crate::fixtures::interpolation_layer::InterpolationStack;
 use crate::fixtures::protocol::CompCustomInterp;
 
 fn setup_app(interpolation_tick: NetTick) -> App {
@@ -57,7 +57,7 @@ fn a_delayed_despawn_waits_for_the_interpolation_tick_unless_a_later_message_rev
 /// holds, which lives on as the server's entity and takes its later value.
 #[test]
 fn an_entity_hidden_and_shown_within_the_delay_lives_and_takes_its_later_values() {
-    let mut stepper = Stepper::new(InterpolationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(InterpolationStack::default(), StepperSetup::single());
     let server_entity = stepper
         .server_world_mut()
         .spawn((

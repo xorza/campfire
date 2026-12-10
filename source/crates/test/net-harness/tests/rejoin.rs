@@ -13,8 +13,9 @@ use campfire_mode::PlayersData;
 use campfire_net::internals::SimServerWorldInternals;
 use campfire_net::{CloseCode, LinkLossCause, LinkLost, SimServerWorld, StopRequest};
 use campfire_net_emulator::LinkModel;
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
+use campfire_net_harness::{InProcessMatch, InProcessSetup};
 use campfire_net_link::Unlinked;
+use campfire_net_stepper::AppId;
 use campfire_orders::OrdersDirective;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{Controller, LeaveReason, ServerInput};
@@ -448,7 +449,7 @@ fn every_client_rejoins_a_restored_server() {
     // ahead past the max input lead.
     let script = format!(
         "[[order]]\ntick = {}\ndirective.orders.move.to = [3, -2]\n",
-        local.next_tick(End::Server)
+        local.next_tick(AppId::Server)
     );
     for client in [0, 1] {
         local.play(client, &OrderScript::parse(&script).unwrap());
@@ -463,7 +464,7 @@ fn every_client_rejoins_a_restored_server() {
         assert!(inputs.contains(&ServerInput::Disconnected { player_slot }));
         assert!(inputs.contains(&ServerInput::Connected { player_slot }));
     }
-    assert!(local.next_tick(End::Server) > u64::try_from(before.len()).unwrap());
+    assert!(local.next_tick(AppId::Server) > u64::try_from(before.len()).unwrap());
     let walking = |local: &mut InProcessMatch| {
         slots.map(|slot| destination(local, slot) != Destination::default())
     };

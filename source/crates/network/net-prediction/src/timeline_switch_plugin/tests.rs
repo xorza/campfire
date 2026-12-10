@@ -21,7 +21,7 @@ use super::*;
 use crate::correction::CorrectionFn;
 use crate::correction_ease::CorrectionEase;
 use crate::correction_policy::CorrectionPolicy;
-use crate::fixtures::prediction_stack::PredictionStack;
+use crate::fixtures::prediction_layer::PredictionStack;
 use crate::fixtures::protocol::CompCorr;
 use crate::fixtures::protocol::linear_correction;
 use crate::fixtures::steps::record_completed_mutate_tick_for_rollback_check;
@@ -1680,7 +1680,7 @@ fn a_consumed_request_runs_once() {
 /// frame runs.
 #[test]
 fn a_request_flips_the_timeline_in_the_schedule_and_only_a_switch_to_predicted_rolls_back() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     let entity = stepper
         .client_world_mut(0)
         .spawn((Predicted, CompCorr(1.0)))

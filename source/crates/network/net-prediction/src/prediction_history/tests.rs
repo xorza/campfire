@@ -20,7 +20,7 @@ use campfire_net_sync::InputDelaySetup;
 use campfire_net_sync::LocalTimelineSync;
 
 use super::*;
-use crate::fixtures::prediction_stack::PredictionStack;
+use crate::fixtures::prediction_layer::PredictionStack;
 use crate::fixtures::protocol::CompCorr;
 use crate::fixtures::steps::trigger_state_rollback;
 use crate::fixtures::steps::{RollbackObserved, record_rollback};
@@ -451,7 +451,7 @@ fn a_snap_to_the_confirmed_value_matches_the_typed_query() {
 /// A history comes with the later of the component and the pre-spawn's mark, in either order.
 #[test]
 fn a_pre_spawned_entity_gets_a_history_in_either_order() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     let has_history = |stepper: &Stepper<PredictionStack>, entity: Entity| {
         stepper
             .client_world(0)
@@ -503,7 +503,7 @@ fn observe_initial_prediction(
 /// confirmed history before observers run.
 #[test]
 fn an_initial_marker_seeds_live_and_confirmed_history() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     stepper
         .client_app_mut(0)
         .add_observer(observe_initial_prediction);
@@ -607,7 +607,7 @@ fn an_initial_marker_seeds_live_and_confirmed_history() {
 
 #[test]
 fn a_manual_predicted_marker_backfills_an_existing_replicated_component() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     let server_entity = stepper
         .server_world_mut()
         .spawn((CompFull(42.0), Replicate::to_clients(NetworkTarget::All)))
@@ -659,7 +659,7 @@ fn a_manual_predicted_marker_backfills_an_existing_replicated_component() {
 /// entity's confirmation.
 #[test]
 fn a_manual_predicted_marker_with_its_component_seeds_absence_not_its_value() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     let server_entity = stepper
         .server_world_mut()
         .spawn((CompA(1.0), Replicate::to_clients(NetworkTarget::All)))
@@ -700,7 +700,7 @@ fn a_manual_predicted_marker_with_its_component_seeds_absence_not_its_value() {
 /// spawned should be detected as a mismatch and applied through rollback.
 #[test]
 fn a_server_insert_on_a_predicted_entity_starts_a_rollback() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     stepper
         .client_app_mut(0)
         .init_resource::<RollbackObserved>();
@@ -767,7 +767,7 @@ fn a_server_insert_on_a_predicted_entity_starts_a_rollback() {
 /// restores both components.
 #[test]
 fn two_server_inserts_are_both_applied_by_one_rollback() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     stepper
         .client_app_mut(0)
         .init_resource::<RollbackObserved>();
@@ -845,7 +845,7 @@ fn check_history_ticks_ascend(stepper: &Stepper<PredictionStack>, entity: Entity
 /// 4. Removing the predicted component during rollback
 #[test]
 fn a_history_follows_each_update_and_removal_in_and_out_of_a_rollback() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     // add predicted, component
     let _tick = stepper.client_tick(0);

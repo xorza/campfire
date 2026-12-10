@@ -2,7 +2,7 @@ use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
 
 use super::*;
-use crate::fixtures::replication_stack::ReplicationStack;
+use crate::fixtures::replication_layer::ReplicationStack;
 use crate::fixtures::steps::ClientCopies;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
 use crate::interpolated::Interpolated;
@@ -14,7 +14,7 @@ use crate::replication_target::Replicate;
 /// target it inserts, as each target's observer checks the other.
 #[test]
 fn a_client_in_both_targets_is_predicted_alone() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     let source = stepper
         .server_world_mut()
         .spawn((

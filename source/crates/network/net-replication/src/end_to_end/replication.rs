@@ -14,7 +14,7 @@ use campfire_net_transport::internals::summed_transport_counts;
 
 use crate::fixtures::protocol::*;
 use crate::fixtures::replication_counts::summed_replication_counts;
-use crate::fixtures::replication_stack::ReplicationStack;
+use crate::fixtures::replication_layer::ReplicationStack;
 use crate::fixtures::steps::ClientCopies;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
 use crate::replication_mode::ReplicationMode;
@@ -23,7 +23,7 @@ use crate::replication_target::Replicate;
 #[test]
 fn a_replicated_spawn_reaches_the_client() {
     {
-        let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+        let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
         let source_entity = stepper
             .server_world_mut()
@@ -40,7 +40,7 @@ fn a_replicated_spawn_reaches_the_client() {
 #[test]
 fn a_replicate_insert_spawns_the_entity_on_the_client() {
     {
-        let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+        let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
         let source_entity = stepper
             .server_world_mut()
@@ -70,7 +70,7 @@ fn a_replicate_insert_spawns_the_entity_on_the_client() {
 /// (https://github.com/cBournhonesque/lightyear/issues/1025).
 #[test]
 fn reinserting_replicate_creates_no_duplicate_entity() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     let source_entity = stepper
         .server_world_mut()
         .spawn((Replicate::to_clients(NetworkTarget::All), CompA(1.0)))
@@ -97,7 +97,7 @@ fn reinserting_replicate_creates_no_duplicate_entity() {
 /// - the existing entities are replicated to the new client
 #[test]
 fn a_new_client_receives_the_existing_entities() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -121,7 +121,7 @@ fn a_new_client_receives_the_existing_entities() {
 /// - existing entities outside its replication target are not replicated to it
 #[test]
 fn a_new_client_receives_only_the_entities_that_target_it() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     let client_0_id = stepper.client_of(0).get::<RemoteId>().unwrap().0;
 
     let server_entity = stepper
@@ -147,7 +147,10 @@ fn a_new_client_receives_only_the_entities_that_target_it() {
 
 #[test]
 fn a_target_replicates_to_the_links_it_names() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        ReplicationStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
     let client_0_id = stepper.client_of(0).get::<RemoteId>().unwrap().0;
 
     let server_entity = stepper
@@ -171,7 +174,7 @@ fn a_target_replicates_to_the_links_it_names() {
 #[test]
 fn a_replicated_despawn_reaches_the_client() {
     {
-        let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+        let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
         let source_entity = stepper
             .server_world_mut()
@@ -207,7 +210,7 @@ fn a_replicated_despawn_reaches_the_client() {
 #[test]
 fn a_replicate_retarget_despawns_the_entity_on_the_client() {
     {
-        let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+        let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
         let source_entity = stepper
             .server_world_mut()
@@ -240,7 +243,7 @@ fn a_replicate_retarget_despawns_the_entity_on_the_client() {
 #[test]
 fn a_component_insert_reaches_the_client() {
     {
-        let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+        let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
         let source_entity = stepper
             .server_world_mut()
@@ -272,7 +275,7 @@ fn a_component_insert_reaches_the_client() {
 #[test]
 fn a_component_update_reaches_the_client() {
     {
-        let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+        let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
         let source_entity = stepper
             .server_world_mut()
@@ -321,7 +324,7 @@ fn a_component_update_reaches_the_client() {
 #[test]
 fn a_component_update_reaches_the_client_after_a_large_tick_jump() {
     {
-        let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+        let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
         let source_entity = stepper
             .server_world_mut()
@@ -379,7 +382,7 @@ fn a_component_update_reaches_the_client_after_a_large_tick_jump() {
 #[test]
 fn a_component_remove_reaches_the_client() {
     {
-        let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+        let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
         let source_entity = stepper
             .server_world_mut()
@@ -417,7 +420,7 @@ fn a_component_remove_reaches_the_client() {
 #[test]
 fn a_component_remove_is_not_replicated_while_replication_is_paused() {
     {
-        let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+        let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
         let source_entity = stepper
             .server_world_mut()
             .spawn((Replicate::to_clients(NetworkTarget::All), CompA(1.0)))
@@ -479,7 +482,7 @@ fn a_component_remove_is_not_replicated_while_replication_is_paused() {
 #[test]
 fn the_removal_of_a_replication_target_despawns_the_remote_entity() {
     {
-        let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+        let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
         let source_entity = stepper
             .server_world_mut()
             .spawn((Replicate::to_clients(NetworkTarget::All),))
@@ -518,7 +521,7 @@ fn the_removal_of_a_replication_target_despawns_the_remote_entity() {
 #[test]
 fn removing_a_non_replicated_component_keeps_the_replicated_ones() {
     {
-        let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+        let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
         let source_entity = stepper
             .server_world_mut()
@@ -562,7 +565,7 @@ fn removing_a_non_replicated_component_keeps_the_replicated_ones() {
 /// Removing `Replicated` before despawning keeps the despawn local to the sender.
 #[test]
 fn a_sender_can_despawn_with_no_despawn_replicated() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -627,7 +630,7 @@ fn spawn(stepper: &mut Stepper<ReplicationStack>) -> StepperCounts {
 /// byte, a name of 16, 18 and 16 bytes and a hash of 32, 149 bytes, in a message of 155.
 #[test]
 fn a_frame_that_spawns_1000_entities_sends_exact_bytes() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     assert_eq!(
         spawn(&mut stepper),
         StepperCounts {
@@ -648,7 +651,7 @@ fn a_frame_that_spawns_1000_entities_sends_exact_bytes() {
 
 #[test]
 fn a_frame_that_changes_1000_entities_sends_exact_bytes() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     spawn(&mut stepper);
     stepper.frame_step(1);
     let before = StepperCounts::read(&mut stepper);

@@ -6,8 +6,9 @@
 
 use campfire_bots::OrderScript;
 use campfire_math::Num;
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
+use campfire_net_harness::{InProcessMatch, InProcessSetup};
 use campfire_net_prediction::RollbackMode;
+use campfire_net_stepper::AppId;
 use campfire_orders::OrdersDirective;
 use campfire_sim::StableId;
 use campfire_stats::Modifiers;
@@ -51,7 +52,7 @@ const AURAS: [(&str, Edit<'_>); 3] = [
 /// Whether the unit `id` carries the same modifiers, and walks the same step, on `local`'s
 /// server and its client 0.
 fn alike(local: &InProcessMatch, id: StableId) -> bool {
-    let [server, client] = [End::Server, End::Client(0)].map(|end| local.unit(end, id));
+    let [server, client] = [AppId::Server, AppId::Client(0)].map(|end| local.unit(end, id));
     server.get::<Modifiers>() == client.get::<Modifiers>()
         && server.get::<MoveStep>() == client.get::<MoveStep>()
 }
@@ -110,7 +111,7 @@ fn an_allys_aura_predicts_with_no_correction_and_a_hidden_enemy_aura_corrects_on
     assert_eq!(local.rollbacks(0), settled, "Gale's aura predicted");
     let step = |local: &InProcessMatch| {
         local
-            .unit(End::Server, cinder)
+            .unit(AppId::Server, cinder)
             .get::<MoveStep>()
             .unwrap()
             .get()

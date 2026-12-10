@@ -10,7 +10,7 @@ use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
 
 use super::*;
-use crate::fixtures::prediction_stack::PredictionStack;
+use crate::fixtures::prediction_layer::PredictionStack;
 use crate::prediction_despawn_commands_ext::PredictionDespawnCommandsExt;
 
 #[derive(Component, Debug, PartialEq)]
@@ -20,7 +20,7 @@ struct TestComponent(usize);
 /// The rollback re-adds the predicted entity.
 #[test]
 fn rollback_restores_a_prediction_despawned_entity() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()

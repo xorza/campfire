@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use super::*;
 use crate::app_interpolation_ext::AppInterpolationExt;
 use crate::confirmed_history_fns::ConfirmedHistoryFns;
-use crate::fixtures::interpolation_stack::InterpolationStack;
+use crate::fixtures::interpolation_layer::InterpolationStack;
 use crate::fixtures::protocol::*;
 use crate::interpolate::sample_history_with_interpolation;
 use crate::interpolation_fns::InterpolationFns;
@@ -640,7 +640,7 @@ fn a_rule_after_the_app_finishes_panics() {
 
 #[test]
 fn a_history_only_component_gets_a_confirmed_history() {
-    let mut stepper = Stepper::new(InterpolationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(InterpolationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()
@@ -703,7 +703,7 @@ fn a_history_only_component_gets_a_confirmed_history() {
 /// the materialized value in `ConfirmedHistory`.
 #[test]
 fn a_diff_interpolation_records_its_confirmed_history_from_replicon_diffs() {
-    let mut stepper = Stepper::new(InterpolationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(InterpolationStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()

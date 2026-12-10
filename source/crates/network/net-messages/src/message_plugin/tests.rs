@@ -15,7 +15,7 @@ use campfire_net_stepper::{ClientKind, Stepper, StepperSetup};
 use campfire_net_transport::internals::{Channel1, ChannelOrderedReliable};
 use campfire_net_transport::{ChannelRegistry, Transport};
 
-use crate::fixtures::messages_stack::MessagesStack;
+use crate::fixtures::messages_layer::MessagesStack;
 use crate::fixtures::protocol::{
     ClientMessage, EntityMessage, SeqMessage, StringEvent, StringMessage,
 };
@@ -67,7 +67,7 @@ fn a_message_that_breaks_the_protocol_unlinks_its_peer() {
         ),
     ];
     for (case, write, cut) in cases {
-        let mut stepper = Stepper::new(MessagesStack, StepperSetup::single());
+        let mut stepper = Stepper::new(MessagesStack::default(), StepperSetup::single());
         ReceivedMessages::<StringMessage>::collect_in(stepper.client_app_mut(0));
         let client = stepper.client_app_mut(0);
         client.init_resource::<Unlinks>();
@@ -104,7 +104,7 @@ fn a_message_that_breaks_the_protocol_unlinks_its_peer() {
 /// A message no system reads is dropped at its frame's end, and the drop logs its type.
 #[test]
 fn an_unread_message_is_dropped_at_the_frame_end() {
-    let mut stepper = Stepper::new(MessagesStack, StepperSetup::single());
+    let mut stepper = Stepper::new(MessagesStack::default(), StepperSetup::single());
     let link = stepper.client_of_entity(0);
     let unread = StringMessage("unread".to_string());
     MessageSender::send_in::<_, Channel1>(stepper.server_world_mut(), link, unread);
@@ -159,7 +159,7 @@ impl Arrived {
 /// the send ends.
 #[test]
 fn a_message_carries_the_tick_its_sender_sent_it_at() {
-    let mut stepper = Stepper::new(MessagesStack, StepperSetup::single());
+    let mut stepper = Stepper::new(MessagesStack::default(), StepperSetup::single());
     Arrived::collect_in(stepper.client_app_mut(0));
     let link = stepper.client_of_entity(0);
     let hello = StringMessage("hello".to_string());
@@ -181,7 +181,10 @@ fn one_ordered_channel_carries_a_frames_sends_in_call_order() {
     #[derive(Debug, Resource, Default)]
     struct Events(Vec<String>);
 
-    let mut stepper = Stepper::new(MessagesStack, StepperSetup::with_plain_clients(2));
+    let mut stepper = Stepper::new(
+        MessagesStack::default(),
+        StepperSetup::with_plain_clients(2),
+    );
     for client in 0..2 {
         let app = stepper.client_app_mut(client);
         Arrived::collect_in(app);
@@ -245,7 +248,10 @@ fn one_ordered_channel_carries_a_frames_sends_in_call_order() {
 fn a_message_sent_in_the_frame_of_its_links_disconnect_arrives() {
     let last = StringMessage("last".to_string());
     for from_server in [true, false] {
-        let mut stepper = Stepper::new(MessagesStack, StepperSetup::with_plain_clients(1));
+        let mut stepper = Stepper::new(
+            MessagesStack::default(),
+            StepperSetup::with_plain_clients(1),
+        );
         let (client, link) = (stepper.client_entity(0), stepper.client_of_entity(0));
         ReceivedMessages::<StringMessage>::collect_in(stepper.server_app_mut());
         ReceivedMessages::<StringMessage>::collect_in(stepper.client_app_mut(0));
@@ -280,7 +286,7 @@ fn a_message_sent_in_the_frame_of_its_links_disconnect_arrives() {
 /// link, and the other side none; an event has no receiver.
 #[test]
 fn a_direction_adds_the_receivers() {
-    let stepper = Stepper::new(MessagesStack, StepperSetup::single());
+    let stepper = Stepper::new(MessagesStack::default(), StepperSetup::single());
     let (client, link) = (stepper.client(0), stepper.client_of(0));
     assert!(client.contains::<MessageReceiver<StringMessage>>());
     assert!(link.contains::<MessageReceiver<StringMessage>>());
@@ -293,7 +299,10 @@ fn a_direction_adds_the_receivers() {
 /// A link whose connection ended forgets the pairs of its entities, which its next names again.
 #[test]
 fn a_disconnect_forgets_the_links_pairs() {
-    let mut stepper = Stepper::new(MessagesStack, StepperSetup::with_plain_clients(1));
+    let mut stepper = Stepper::new(
+        MessagesStack::default(),
+        StepperSetup::with_plain_clients(1),
+    );
     let (client, server) = (stepper.client_entity(0), stepper.client_of_entity(0));
     let mut link = stepper.client_mut(0);
     link.get_mut::<LinkEntities>()
@@ -316,7 +325,10 @@ const KINDS: [ClientKind; 2] = [ClientKind::Plain, ClientKind::Udp];
 #[test]
 fn messages_cross_both_ways_for_each_client_kind() {
     for kind in KINDS {
-        let mut stepper = Stepper::new(MessagesStack, StepperSetup::with_clients(kind, 1));
+        let mut stepper = Stepper::new(
+            MessagesStack::default(),
+            StepperSetup::with_clients(kind, 1),
+        );
         let (client, server) = (stepper.client_entity(0), stepper.client_of_entity(0));
         ReceivedMessages::<StringMessage>::collect_in(stepper.server_app_mut());
         ReceivedMessages::<StringMessage>::collect_in(stepper.client_app_mut(0));
@@ -383,7 +395,7 @@ fn a_message_sent_as_its_link_connects_arrives_once() {
             init: Init::Deferred,
             ..StepperSetup::with_clients(kind, 1)
         };
-        let mut stepper = Stepper::new(MessagesStack, setup);
+        let mut stepper = Stepper::new(MessagesStack::default(), setup);
         ReceivedMessages::<StringMessage>::collect_in(stepper.client_app_mut(0));
         let server = stepper.server_app_mut();
         server.init_resource::<Greeted>();
@@ -427,7 +439,10 @@ fn a_message_sent_as_its_link_connects_arrives_once() {
 #[test]
 fn only_a_client_maps_the_entities_a_message_names() {
     for kind in KINDS {
-        let mut stepper = Stepper::new(MessagesStack, StepperSetup::with_clients(kind, 1));
+        let mut stepper = Stepper::new(
+            MessagesStack::default(),
+            StepperSetup::with_clients(kind, 1),
+        );
         let (client, server) = (stepper.client_entity(0), stepper.client_of_entity(0));
         let replicated = stepper.server_world_mut().spawn(Replicated).id();
         let server_only_systems = stepper.server_world_mut().spawn_empty().id();
@@ -497,7 +512,10 @@ fn collect_events(
 #[test]
 fn events_reach_the_server_for_each_client_kind() {
     for kind in KINDS {
-        let mut stepper = Stepper::new(MessagesStack, StepperSetup::with_clients(kind, 1));
+        let mut stepper = Stepper::new(
+            MessagesStack::default(),
+            StepperSetup::with_clients(kind, 1),
+        );
         let (client, server) = (stepper.client_entity(0), stepper.client_of_entity(0));
         stepper
             .server_app_mut()

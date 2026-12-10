@@ -16,7 +16,7 @@ use campfire_net_stepper::{StepOrder, Stepper, StepperSetup};
 use campfire_net_timeline::LocalTimeline;
 
 use super::*;
-use crate::fixtures::prediction_stack::PredictionStack;
+use crate::fixtures::prediction_layer::PredictionStack;
 use crate::prediction_history::PredictionHistory;
 use crate::prediction_registration_ext::PredictionRegistrationExt;
 
@@ -408,7 +408,7 @@ fn a_diff_prediction_buffers_a_newer_diff_until_its_older_base_arrives() {
 /// the materialized value in `ConfirmedHistory`.
 #[test]
 fn a_diff_prediction_records_its_confirmed_history_from_replicon_diffs() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
 
     let server_entity = stepper
         .server_world_mut()

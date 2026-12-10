@@ -85,8 +85,8 @@ How the stack is tested over an emulated network; the clocks are in [Time](time.
   the UDP protocol, as linking a client takes a packet session's endpoint, plain or sealed, and no
   production crate below the facade has both connection and one. It holds only what is layer-free:
   apps, time, `EmulatedNetwork`, `AppSchedule`, the client kinds, the steps, and the connection
-  layer's stack and its tests. A stack value supplies each side's plugins, the per-link components
-  and the condition that ends `init`. Each layer's `internals` depends on it, so each edge that only
+  layer and its tests. A stack value supplies each side's plugins, with the parts its links
+  require, and the condition that ends `init`. Each layer's `internals` depends on it, so each edge that only
   tests need points to it, and each other edge is one the layer's code uses. A change to connection
   runs the stepper's tests too. Refused: the stepper in `net-connection::internals`, whose edges to
   the packet session and the UDP protocol no code of connection uses; a harness crate at the top
@@ -97,8 +97,15 @@ How the stack is tested over an emulated network; the clocks are in [Time](time.
 - **One replicon app for registry tests.** `net-replication::internals` gives the bare replicon app
   and the diff fixtures, generic over the component, which the layers above take. Refused: a shared
   manual clock or base app, as each hand-made app runs one system with the plugins its test needs.
-- **Each layer's `internals` gives its stack on the one below,** with its test protocol;
-  `net-stack`'s `internals` gives the full stack.
+- **A test stack is a flat list of layers.** Each layer's `internals` gives its layer, only what
+  is its own, with its test protocol, and its stack, a tuple of the layers below and it, called in
+  the tuple's order, as Bevy implements `Plugins` for tuples
+  (`bevy_app-0.20.1/src/plugin.rs:126-175`); a link's parts are required components of its side,
+  and `net-stack`'s `internals` gives the full stack from the plugin groups' own lists, at
+  production's pace. Refused: each stack delegating to the one below, whose diamond needs the
+  guards api.md refuses for production, and whose copies of the stack parted from it; the sync
+  layer's pace of a sample and a heartbeat each frame in the full stack, ten times production's,
+  under which no link is idle and no fault that needs 100 ms between samples occurs.
 - **A protocol's test runs on the plain host of `net-packets::internals`,** which drives an endpoint
   with a number for each packet session where the ECS has an entity, so a test of the packet session
   or the UDP protocol needs no engine; what the ECS adds, as a link's `LinkBinding`, is tested in

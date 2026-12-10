@@ -16,8 +16,6 @@ pub(crate) struct AppSchedule {
     pub(crate) next_frame: Duration,
     /// The stepper time before which the app runs no frame.
     pub(crate) stalled_until: Duration,
-    /// The wall time of its slowest frame since `Stepper::take_slowest_frame` last read it.
-    pub(crate) slowest: Duration,
 }
 
 impl AppSchedule {
@@ -35,7 +33,6 @@ impl AppSchedule {
             local: now,
             next_frame: now + frame_interval,
             stalled_until: now,
-            slowest: Duration::ZERO,
         }
     }
 

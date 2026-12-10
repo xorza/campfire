@@ -19,7 +19,7 @@ use campfire_net_timeline::{LocalTimeline, SetTickRate};
 
 use super::*;
 use crate::correction_ease::CorrectionEase;
-use crate::fixtures::prediction_stack::PredictionStack;
+use crate::fixtures::prediction_layer::PredictionStack;
 use crate::fixtures::protocol::{CompCorr, CompPredictionOnly, ShownCorr, show_corr};
 use crate::fixtures::steps::{rollback_at, trigger_state_rollback};
 use crate::prediction_marker_plugin::PredictionMarkerPlugin;
@@ -626,7 +626,7 @@ fn finish_frame_with_correction(stepper: &mut Stepper<PredictionStack>) {
 /// history on the entity still holds.
 #[test]
 fn frame_interpolation_reads_the_replayed_prediction_history() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     stepper
         .client_app_mut(0)
         .add_systems(FixedUpdate, replay_prediction_only);
@@ -667,7 +667,7 @@ fn frame_interpolation_reads_the_replayed_prediction_history() {
 /// 5 − 5 = 0, while the component holds 10.
 #[test]
 fn a_rollback_holds_the_visual_where_it_was_and_the_component_takes_the_replay() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     set_correction_sampling_time(&mut stepper);
     stepper
         .client_app_mut(0)
@@ -773,7 +773,7 @@ fn an_exponential_correction_ends_at_its_window() {
 /// ambiguous with another on `PostUpdate`.
 #[test]
 fn the_correction_systems_have_one_order() {
-    let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
     stepper.frame_step(1);
     let app = stepper.client_app(0);
     let schedules = app.world().resource::<Schedules>();

@@ -100,7 +100,7 @@ pub use crate::visual_diff::VisualDiff;
 /// fixtures and measurements.
 #[cfg(feature = "internals")]
 pub mod internals {
-    pub use crate::fixtures::prediction_stack::PredictionStack;
+    pub use crate::fixtures::prediction_layer::{PredictionLayer, PredictionStack};
     pub use crate::fixtures::protocol::{
         CompCorr, CompNotNetworked, CompPredictionOnly, PredictionProtocolPlugin, ShownCorr,
         show_corr,

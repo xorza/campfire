@@ -171,7 +171,7 @@ mod tests {
 
     use campfire_net_connection::NetworkTopology;
 
-    use crate::fixtures::prediction_stack::PredictionStack;
+    use crate::fixtures::prediction_layer::PredictionStack;
     use campfire_net_core::NetTick;
     use campfire_net_replication::ComponentRegistry;
     use campfire_net_stepper::{Stepper, StepperSetup};
@@ -220,7 +220,7 @@ mod tests {
     /// follows the front the cut leaves in the same frame.
     #[test]
     fn the_diff_receiver_prune_follows_the_history_cut() {
-        let mut stepper = Stepper::new(PredictionStack, StepperSetup::single());
+        let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
         stepper.frame_step(1);
         let app = stepper.client_app(0);
         let position = |system_type: &str, system_fn: &str| {

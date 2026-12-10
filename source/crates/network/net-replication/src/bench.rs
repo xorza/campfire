@@ -17,7 +17,7 @@ use campfire_net_stepper::StepperSetup;
 use criterion::Criterion;
 
 use crate::fixtures::protocol::CompSimple;
-use crate::fixtures::replication_stack::ReplicationStack;
+use crate::fixtures::replication_layer::ReplicationStack;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
 use crate::predicted::Predicted;
 use crate::replication_target::PredictionTarget;
@@ -194,7 +194,7 @@ impl Case {
         let mut elapsed = Duration::ZERO;
         for _ in 0..iters {
             let mut stepper = Stepper::new(
-                ReplicationStack,
+                ReplicationStack::default(),
                 StepperSetup::with_plain_clients(self.clients),
             );
             let spawned = match self.change {

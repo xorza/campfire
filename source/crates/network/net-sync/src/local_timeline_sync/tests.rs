@@ -8,7 +8,7 @@ use campfire_net_stepper::StepperSetup;
 use campfire_net_timeline::LocalTimeline;
 
 use super::*;
-use crate::fixtures::sync_stack::SyncStack;
+use crate::fixtures::sync_layer::SyncStack;
 use crate::input_delay_setup::InputDelaySetup;
 use crate::sync_setup::SyncMargins;
 use crate::synced_local_timeline::SyncedLocalTimeline;
@@ -235,7 +235,7 @@ fn a_resync_applies_the_link_input_delay_with_its_objective() {
 
 #[test]
 fn a_change_of_the_input_delay_setup_computes_the_delay_again() {
-    let mut stepper = Stepper::new(SyncStack, StepperSetup::single());
+    let mut stepper = Stepper::new(SyncStack::default(), StepperSetup::single());
     stepper.client_world_mut(0).insert_resource(
         InputTimelineSetup::default().with_input_delay(InputDelaySetup::fixed_input_delay(3)),
     );

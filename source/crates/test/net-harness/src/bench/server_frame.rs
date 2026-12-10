@@ -1,10 +1,11 @@
 use campfire_math::Vec3;
 use campfire_measure::{Kind, RunCost, Scale};
 use campfire_net_prediction::RollbackMode;
+use campfire_net_stepper::AppId;
 use criterion::Criterion;
 
+use crate::in_process_match::InProcessMatch;
 use crate::in_process_match::bench::{MATCH_TICKS, WALK_FRAMES};
-use crate::in_process_match::{End, InProcessMatch};
 
 /// The server's frame, one tick, and only the server's, each case its worst over a run, the
 /// first among them, or its mean, as `RunCost::cases` times it: while the solo avatar walks,
@@ -19,7 +20,7 @@ pub(crate) fn server_frame(c: &mut Criterion) {
     let mut frame: u64 = 0;
     RunCost::cases(&mut group, "walk", WALK_FRAMES, || {
         let local = local.get_or_insert_with(|| InProcessMatch::walking(RollbackMode::Check));
-        local.walk_run(&mut frame, &[Vec3::ZERO], |cost| cost.of(End::Server))
+        local.walk_run(&mut frame, &[Vec3::ZERO], |cost| cost.of(AppId::Server))
     });
     let mut local = None;
     let mut around = Vec::new();
@@ -29,10 +30,10 @@ pub(crate) fn server_frame(c: &mut Criterion) {
             local.avatar_places(&mut around);
             local
         });
-        local.walk_run(&mut frame, &around, |cost| cost.of(End::Server))
+        local.walk_run(&mut frame, &around, |cost| cost.of(AppId::Server))
     });
     RunCost::cases(&mut group, "1v1", MATCH_TICKS, || {
-        InProcessMatch::lane_1v1(|cost| cost.of(End::Server))
+        InProcessMatch::lane_1v1(|cost| cost.of(AppId::Server))
     });
     group.finish();
 }

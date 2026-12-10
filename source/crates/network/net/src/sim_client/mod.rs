@@ -4,7 +4,7 @@ use bevy_app::{App, AppExit, First, FixedUpdate, Last, Plugin, PreUpdate, Startu
 use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::schedule::common_conditions::{not, on_message, resource_changed, resource_exists};
-use bevy_ecs::world::{EntityWorldMut, World};
+use bevy_ecs::world::World;
 use campfire_bots::BotScript;
 use campfire_capabilities::{MatchKind, MatchSetup, Release};
 use campfire_common::SegmentSeed;
@@ -92,17 +92,10 @@ impl SimClientPlugin {
         SessionRules::of(&self.packages).runs_at(self.server.tick_hz)
     }
 
-    /// Spawns the client's entity, which its link and its connect name.
+    /// Spawns the client's entity, which its link and its connect name, in a world its plugin
+    /// built, where a client comes with its replication's receiver.
     pub fn spawn(world: &mut World) -> Entity {
-        let mut client = world.spawn((Client, Link::default()));
-        Self::insert_parts(&mut client);
-        client.id()
-    }
-
-    /// Inserts on `client`, a client's entity of the stack's `Client` and `Link`, the parts the
-    /// sim client reads of it: the replication's receiver.
-    pub fn insert_parts(client: &mut EntityWorldMut<'_>) {
-        client.insert(ReplicationReceiver);
+        world.spawn((Client, Link::default())).id()
     }
 }
 
@@ -120,6 +113,7 @@ impl Plugin for SimClientPlugin {
             capabilities: self.packages.manifest().capabilities,
         });
         app.insert_resource(PredictionSetup::default());
+        app.register_required_components::<Client, ReplicationReceiver>();
         let world = app.world_mut();
         let packages = &self.packages;
         // A client runs no scripts: it predicts only its own player's units.

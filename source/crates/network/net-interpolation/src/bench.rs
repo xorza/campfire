@@ -14,7 +14,7 @@ use campfire_net_replication::{Interpolated, InterpolationTarget, Replicate};
 use campfire_net_stepper::{Stepper, StepperSetup};
 use criterion::Criterion;
 
-use crate::fixtures::interpolation_stack::InterpolationStack;
+use crate::fixtures::interpolation_layer::InterpolationStack;
 use crate::fixtures::protocol::CompFull;
 
 /// The units of a run, as a large Zero Hour battle holds.
@@ -38,7 +38,7 @@ fn interpolation(criterion: &mut Criterion) {
 
 /// The cost of the client's frames of a run.
 fn moving() -> RunCost {
-    let mut stepper = Stepper::new(InterpolationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(InterpolationStack::default(), StepperSetup::single());
     let units = (
         CompFull(0.0),
         Replicate::to_clients(NetworkTarget::All),

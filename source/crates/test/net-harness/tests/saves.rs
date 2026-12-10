@@ -20,7 +20,8 @@ use campfire_net::internals::SimServerWorldInternals;
 use campfire_net::{LinkLossCause, LinkLost, PendingJournalCommands};
 use campfire_net_connection::Connected;
 use campfire_net_emulator::LinkModel;
-use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
+use campfire_net_harness::{InProcessMatch, InProcessSetup};
+use campfire_net_stepper::AppId;
 use campfire_net_timeline::TimelineRate;
 use campfire_protocol::internals::JournalRecords;
 use campfire_protocol::{SeedChain, SegmentCount, SessionLog};
@@ -256,12 +257,12 @@ fn a_quick_load_goes_back_to_the_save_and_every_client_plays_on_from_it() {
     for _ in 0..300 {
         local.step();
         assert!(linked(&local, links));
-        if playing_on(&local) && local.next_tick(End::Server) > save.tick.get() + 30 {
+        if playing_on(&local) && local.next_tick(AppId::Server) > save.tick.get() + 30 {
             break;
         }
     }
     assert!(playing_on(&local));
-    assert!(local.next_tick(End::Server) > save.tick.get() + 30);
+    assert!(local.next_tick(AppId::Server) > save.tick.get() + 30);
     // Each player's order after the save never applies.
     let mut discarded = local.log_check().take::<InputsDiscarded>();
     discarded.sort_by_key(|event| event.player_slot);
@@ -332,7 +333,7 @@ fn a_save_due_as_the_server_stopped_begins_as_its_restore_reaches_the_boundary()
     // The restore replays to tick 30 and begins the save there: the same record, its snapshot
     // written again.
     local.restart_server();
-    assert_eq!(local.next_tick(End::Server), 30);
+    assert_eq!(local.next_tick(AppId::Server), 30);
     local.server_mut().world_mut().settle_checkpoint();
     assert_eq!(session_log(&local).checkpoint_at(save.tick), Some(&save));
     assert!(test_dir.exists(&snapshot));

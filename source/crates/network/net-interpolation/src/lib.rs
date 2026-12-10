@@ -62,8 +62,8 @@ pub use crate::into_interpolation_fn::{ComponentShape, IntoCxLerpFn, IntoLerpFn}
 /// fixtures and measurements.
 #[cfg(feature = "internals")]
 pub mod internals {
-    pub use crate::fixtures::interpolation_stack::{
-        InterpolationStack, interpolation_timeline_is_synced,
+    pub use crate::fixtures::interpolation_layer::{
+        InterpolationLayer, InterpolationStack, interpolation_timeline_is_synced,
     };
     pub use crate::fixtures::protocol::{CompCustomInterp, CompFull, InterpolationProtocolPlugin};
 }

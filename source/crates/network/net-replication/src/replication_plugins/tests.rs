@@ -13,7 +13,7 @@ use campfire_net_stepper::Stepper;
 use campfire_net_stepper::StepperSetup;
 use campfire_net_transport::internals::Channel1;
 
-use crate::fixtures::replication_stack::ReplicationStack;
+use crate::fixtures::replication_layer::ReplicationStack;
 use crate::fixtures::steps::PROPAGATION_FRAMES;
 use crate::replication_target::Replicate;
 
@@ -22,7 +22,7 @@ use crate::replication_target::Replicate;
 /// the packet read of each side comes first.
 #[test]
 fn replicon_reads_its_channels_before_the_message_receive() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     stepper.frame_step(1);
     let position = |app: &App, name: &str| {
         app.world()
@@ -60,7 +60,7 @@ fn collect(trigger: On<'_, '_, RemoteEvent<MappedEntityEvent>>, mut targets: Res
 /// server keeps its entities.
 #[test]
 fn an_event_names_the_receivers_entities_each_way() {
-    let mut stepper = Stepper::new(ReplicationStack, StepperSetup::single());
+    let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     let server_entity = stepper
         .server_world_mut()
         .spawn(Replicate::to_clients(NetworkTarget::All))
