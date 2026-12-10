@@ -36,7 +36,8 @@ use crate::view::effects::chassis_run::Tilt;
 use crate::view::look_states::LookStatesPlugin;
 use crate::view::map_metric::MapMetric;
 use crate::view::match_colors::Paint;
-use crate::view::unit_looks::{LookNodes, LookTypes};
+use crate::view::unit_looks::LookTypes;
+use crate::view::unit_looks::look_model::LookNodes;
 
 /// A unit type the client data draws with no model, as every type of a view with no looks: its
 /// units take the figure of their team.
@@ -471,8 +472,10 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
         variations: Some(&variations),
         names: &names,
     };
-    let looks = UnitLooks::of(types, &data);
+    let mut scenes = LookScenes::default();
+    let looks = UnitLooks::of(types, &data, &mut scenes);
     app.insert_resource(looks);
+    app.insert_resource(scenes);
     app.insert_resource(data);
     let [unit_type, sound_type, pit_type, shed_type] =
         [0, 1, 2, 3].map(|at| origins.iter().nth(at).unwrap().0);
@@ -535,10 +538,8 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
     assert_eq!(children.len(), 1);
     let model = world.entity(children[0]);
     assert!(model.get::<WorldAssetRoot>().is_some());
-    assert_eq!(
-        model.get::<LookNodes>(),
-        Some(&LookNodes::hiding(&["tank.flash"]))
-    );
+    let nodes = *model.get::<LookNodes>().unwrap();
+    assert_eq!(nodes.hidden(world.resource::<LookScenes>()), ["tank.flash"]);
     let transform = model.get::<Transform>().unwrap();
     assert_eq!(transform.rotation, Quat::IDENTITY);
     assert_eq!(transform.scale, Vec3::splat(1.25));
@@ -604,8 +605,10 @@ fn a_projectile_is_drawn_at_its_height_by_its_models_turned_along_its_step_or_as
         variations: None,
         names: &names,
     };
-    let looks = UnitLooks::of(types, &data);
+    let mut scenes = LookScenes::default();
+    let looks = UnitLooks::of(types, &data, &mut scenes);
     app.insert_resource(looks);
+    app.insert_resource(scenes);
     app.insert_resource(data);
     let [(shell_type, _), (bolt_type, _)] = [0, 1].map(|at| origins.iter().nth(at).unwrap());
     let mut ids = IdAllocator::default();

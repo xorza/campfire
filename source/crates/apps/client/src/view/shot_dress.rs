@@ -10,6 +10,8 @@ use campfire_values::UnitType;
 use crate::view::match_colors::Paint;
 use crate::view::model_scenes::ModelScenes;
 use crate::view::unit_looks::UnitLooks;
+use crate::view::unit_looks::look_model::ModelSpawn;
+use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::{Palette, SHOT_HEIGHT};
 
 /// What a projectile's drawing wears: its type's look, or the palette's ball for a type of none.
@@ -18,7 +20,8 @@ pub(crate) struct ShotDress<'w> {
     palette: Res<'w, Palette>,
     looks: Res<'w, UnitLooks>,
     assets: Res<'w, AssetServer>,
-    scenes: ResMut<'w, ModelScenes>,
+    scenes: Res<'w, LookScenes>,
+    loaded: ResMut<'w, ModelScenes>,
 }
 
 impl ShotDress<'_> {
@@ -39,8 +42,13 @@ impl ShotDress<'_> {
             ));
             return false;
         };
+        let mut spawn = ModelSpawn {
+            scenes: &self.scenes,
+            loaded: &mut self.loaded,
+            assets: &self.assets,
+        };
         for model in models {
-            root.with_child(model.bundle(&mut self.scenes, &self.assets, Paint::default()));
+            root.with_child(model.bundle(&mut spawn, Paint::default()));
         }
         true
     }

@@ -49,6 +49,7 @@ use crate::view::scene_lights::{SceneLights, Sun};
 use crate::view::shot_dress::ShotDress;
 use crate::view::shot_stand_ins::ShotStandIns;
 use crate::view::unit_looks::UnitLooks;
+use crate::view::unit_looks::look_scenes::LookScenes;
 
 pub(crate) mod area_view;
 pub(crate) mod camera_rig;
@@ -233,6 +234,7 @@ impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(EngineText::english());
         app.init_resource::<ModelScenes>();
+        app.init_resource::<LookScenes>();
         app.init_resource::<ShotStandIns>();
         app.add_systems(Startup, Self::set_scene);
         app.add_systems(FixedPostUpdate, Self::step);

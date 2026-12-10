@@ -1,12 +1,11 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
-use std::sync::Arc;
 
 use bevy::animation::{AnimatedBy, AnimationClip, AnimationPlayer, AnimationTargetId};
 use bevy::app::{AnimationSystems, App, Plugin, PostUpdate, Startup, Update};
 use bevy::asset::{AssetServer, Handle, LoadContext};
 use bevy::camera::visibility::Visibility;
-use bevy::ecs::change_detection::{DetectChanges, DetectChangesMut};
+use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::{ChildOf, Children};
@@ -22,7 +21,7 @@ use bevy::gltf::extensions::{
 };
 use bevy::gltf::gltf::{Animation, Material, Mesh, Primitive};
 use bevy::math::{Quat, Vec3};
-use bevy::mesh::Mesh3d;
+use bevy::mesh::{Mesh3d, MeshTag};
 use bevy::pbr::{MeshMaterial3d, StandardMaterial};
 use bevy::transform::TransformSystems;
 use bevy::transform::components::Transform;
@@ -31,7 +30,6 @@ use campfire_client_files::{AnimationExtras, ClientObject, MaterialExtras};
 use campfire_combat::TurretAim;
 use campfire_common::{DeclaredName, ErrorReport};
 use campfire_declarations::ById;
-use campfire_math::Num;
 use campfire_names::MatchNames;
 use campfire_sim::Unpredicted;
 use campfire_units::{TypeOriginBook, Variations};
@@ -44,11 +42,20 @@ use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::file_material::{FileBlend, FileMaterial, FileMaterialPlugin};
 use crate::view::float_num::FloatNum;
 use crate::view::ground_heights::GroundHeights;
-use crate::view::look_clips::{ClipHidden, ClipTiming, HiddenPivot};
+use crate::view::look_clips::{ClipTiming, HiddenPivot};
 use crate::view::match_colors::{MatchColors, Paint};
 use crate::view::model_scenes::ModelScenes;
 use crate::view::node_mask::NodeMask;
-use crate::view::unit_looks::{LookModel, LookNodes, LookTypes, ModelSource, UnitLooks};
+use crate::view::unit_looks::look_model::{LookModel, LookNodes, ModelSource, ModelSpawn};
+use crate::view::unit_looks::look_scenes::{LookScenes, NodePlace};
+use crate::view::unit_looks::{LookTypes, UnitLooks};
+use crate::view::unit_models::at_bone::{AtBone, BoneNode};
+use crate::view::unit_models::dressed::{Dressed, NamedNodes};
+use crate::view::unit_models::turret_nodes::{TurretNode, TurretNodes};
+
+pub(crate) mod at_bone;
+pub(crate) mod dressed;
+pub(crate) mod turret_nodes;
 
 /// Draws units and the map's client objects with their packages' models: loads each unit type's
 /// models, each primitive in the file material of its glTF material and its extras, once for each
@@ -59,39 +66,6 @@ use crate::view::unit_looks::{LookModel, LookNodes, LookTypes, ModelSource, Unit
 /// 02-engine-core.md, Team colors in the one material).
 #[derive(Debug)]
 pub(crate) struct UnitModelsPlugin;
-
-/// A model drawn at a node of the first model of its draw's state, its host, which stands where
-/// that node does each frame: the host, the node's name, the node as its host's dressing found it,
-/// and the model's own scale (02-engine-core.md, A model may be drawn at another's bone).
-#[derive(Component, Debug)]
-pub(crate) struct AtBone {
-    host: Entity,
-    bone: Arc<str>,
-    node: BoneNode,
-    scale: f32,
-}
-
-/// The node a model at a bone stands at, as its host's dressing found it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BoneNode {
-    /// The host's scene has not spawned.
-    Waiting,
-    At(Entity),
-    /// The host's scene holds no node of the name, which the model then never follows.
-    Missing,
-}
-
-impl AtBone {
-    /// A model of `scale` drawn at the node `bone` of `host`.
-    pub(crate) const fn new(host: Entity, bone: Arc<str>, scale: f32) -> Self {
-        Self {
-            host,
-            bone,
-            node: BoneNode::Waiting,
-            scale,
-        }
-    }
-}
 
 /// The root of a client object's drawing, which stands still where the map places it, of no unit.
 #[derive(Component, Debug)]
@@ -106,6 +80,7 @@ impl Plugin for UnitModelsPlugin {
     fn build(&self, app: &mut App) {
         FileMaterialPlugin::require(app);
         app.init_resource::<ModelScenes>();
+        app.init_resource::<LookScenes>();
         // The glTF loader takes its handlers as it is finished, after every plugin's build.
         app.world_mut()
             .resource_mut::<GltfExtensionHandlers>()
@@ -143,7 +118,8 @@ impl UnitModelsPlugin {
         ),
         names: Res<'_, MatchNames>,
         load: Res<'_, ClientLoad>,
-        (assets, mut scenes): (Res<'_, AssetServer>, ResMut<'_, ModelScenes>),
+        (assets, mut loaded): (Res<'_, AssetServer>, ResMut<'_, ModelScenes>),
+        mut scenes: ResMut<'_, LookScenes>,
         mut commands: Commands<'_, '_>,
     ) {
         let types = LookTypes {
@@ -151,9 +127,9 @@ impl UnitModelsPlugin {
             variations: variations.as_deref(),
             names: &names,
         };
-        let looks = UnitLooks::of(types, &load);
+        let looks = UnitLooks::of(types, &load, &mut scenes);
         for model in looks.rest_models() {
-            scenes.scene(&model.scene, &assets);
+            loaded.scene(scenes.path(model.scene), &assets);
         }
         commands.insert_resource(looks);
     }
@@ -164,7 +140,8 @@ impl UnitModelsPlugin {
     /// mode's package lacks is logged, and its object not drawn.
     fn place_objects(
         (load, heights): (Res<'_, ClientLoad>, Option<Res<'_, GroundHeights>>),
-        (assets, mut scenes): (Res<'_, AssetServer>, ResMut<'_, ModelScenes>),
+        (assets, mut loaded): (Res<'_, AssetServer>, ResMut<'_, ModelScenes>),
+        mut scenes: ResMut<'_, LookScenes>,
         mut commands: Commands<'_, '_>,
     ) {
         let Some(looks) = load.packages.first().map(|package| &package.units) else {
@@ -182,10 +159,8 @@ impl UnitModelsPlugin {
                         error!(look, "a client object's look is none of its package's");
                         continue;
                     };
-                    new.insert(LookModel::all(
-                        ModelSource::still(PackageIndex::MODE),
-                        &look.models,
-                    ))
+                    let still = ModelSource::still(PackageIndex::MODE);
+                    new.insert(LookModel::all(still, &look.models, &mut scenes))
                 }
             };
             let root = commands
@@ -195,8 +170,13 @@ impl UnitModelsPlugin {
                     Visibility::default(),
                 ))
                 .id();
+            let mut spawn = ModelSpawn {
+                scenes: &scenes,
+                loaded: &mut loaded,
+                assets: &assets,
+            };
             for model in &*models {
-                let bundle = model.bundle(&mut scenes, &assets, Paint::default());
+                let bundle = model.bundle(&mut spawn, Paint::default());
                 commands.spawn((bundle, ChildOf(root)));
             }
         }
@@ -212,16 +192,18 @@ impl UnitModelsPlugin {
         Transform::from_xyz(x, y, z).with_rotation(turn)
     }
 
-    /// Turns the turret nodes of each drawing by its unit's turret aim, as the sim last gave it,
-    /// each frame once the clips posed the models, as a clip may pose a turret's node each frame
-    /// (`TurretNodes::turn`).
+    /// Turns the turret nodes of each model by the turret aim of its drawing's unit, as the sim
+    /// last gave it, each frame once the clips posed the models, as a clip may pose a turret's
+    /// node each frame (`TurretNodes::turn`).
     fn turn_turrets(
-        mut drawings: Query<'_, '_, (&DrawingOf, &mut TurretNodes)>,
+        mut models: Query<'_, '_, (&ChildOf, &mut TurretNodes)>,
+        roots: Query<'_, '_, &DrawingOf>,
         aims: Query<'_, '_, &TurretAim, Allow<Unpredicted>>,
         mut nodes: Query<'_, '_, &mut Transform>,
     ) {
-        for (&DrawingOf(unit), mut turret) in &mut drawings {
-            if let Ok(&aim) = aims.get(unit) {
+        for (root, mut turret) in &mut models {
+            let unit = roots.get(root.parent()).map(|&DrawingOf(unit)| unit);
+            if let Ok(&aim) = unit.and_then(|unit| aims.get(unit)) {
                 turret.bypass_change_detection().turn(aim, &mut nodes);
             }
         }
@@ -249,37 +231,39 @@ impl UnitModelsPlugin {
         }
     }
 
-    /// Tags each mesh of each model whose paint changed, once its scene spawned; a model whose
-    /// scene spawns after is tagged as it is dressed.
+    /// Tags each mesh of each model whose paint changed, once its scene spawned, each tag
+    /// written in place; a model whose scene spawns after is tagged as it is dressed.
     fn repaint(
         models: Query<'_, '_, (Entity, &Paint), Changed<Paint>>,
-        (children, meshes): (Query<'_, '_, &Children>, Query<'_, '_, (), With<Mesh3d>>),
+        (children, mut tags): (Query<'_, '_, &Children>, Query<'_, '_, &mut MeshTag>),
         colors: Res<'_, MatchColors>,
-        mut commands: Commands<'_, '_>,
     ) {
         for (model, &paint) in &models {
             let tag = colors.tag(paint);
             for node in children.iter_descendants(model) {
-                if meshes.contains(node) {
-                    commands.entity(node).insert(tag.clone());
+                if let Ok(mut held) = tags.get_mut(node) {
+                    held.set_if_neq(tag.clone());
                 }
             }
         }
     }
 
-    /// Dresses the model whose scene spawned, as its dressing says, and tags its meshes with its
-    /// paint; a model that replaces the one of its draw's state before is shown, and that one
-    /// goes.
+    /// Dresses the model whose scene spawned, in one walk of its nodes: each mesh takes its
+    /// paint's tag, in place, and each node of a name its scene's looks name is placed; then the
+    /// nodes its look hides are hidden, its pivots are given their player and their targets, and
+    /// the nodes its unit's turret turns are found. A model that replaces the one of its draw's
+    /// state before is shown, and that one goes.
     fn dress(
         ready: On<'_, '_, WorldInstanceReady>,
         models: Query<'_, '_, (&LookNodes, &Paint, Option<&Replaces>)>,
+        (scenes, colors): (Res<'_, LookScenes>, Res<'_, MatchColors>),
         (children, names, meshes): (
             Query<'_, '_, &'static Children>,
             Query<'_, '_, &'static Name>,
             Query<'_, '_, (), With<Mesh3d>>,
         ),
-        (parents, transforms): (Query<'_, '_, &ChildOf>, Query<'_, '_, &Transform>),
-        colors: Res<'_, MatchColors>,
+        (mut tags, mut visibilities): (Query<'_, '_, &mut MeshTag>, Query<'_, '_, &mut Visibility>),
+        transforms: Query<'_, '_, &Transform>,
         mut commands: Commands<'_, '_>,
     ) {
         let Ok((look_nodes, &paint, replaces)) = models.get(ready.entity) else {
@@ -293,23 +277,22 @@ impl UnitModelsPlugin {
                 .insert(Visibility::Inherited);
         }
         let tag = colors.tag(paint);
+        let mut placed: Vec<(NodePlace, Entity)> = Vec::new();
         for node in children.iter_descendants(ready.entity) {
-            if meshes.contains(node) {
-                commands.entity(node).insert(tag.clone());
+            if let Ok(mut held) = tags.get_mut(node) {
+                held.set_if_neq(tag.clone());
+            }
+            let name = names.get(node).ok().map(Name::as_str);
+            if let Some(at) = name.and_then(|name| scenes.place(look_nodes.scene, name)) {
+                placed.push((at, node));
             }
         }
-        let spawned = children.iter_descendants(ready.entity).map(|node| Node {
-            entity: node,
-            name: names.get(node).ok().map(Name::as_str),
-        });
-        let Dressing {
-            named,
-            turret,
-            turret_pitch,
-        } = Dressing::of(look_nodes, spawned);
-        let hidden: Vec<Entity> = named.of_mask(look_nodes.hide).collect();
+        let nodes = NamedNodes::of(scenes.names(look_nodes.scene).len(), &mut placed);
+        let hidden: Vec<Entity> = nodes.of_mask(look_nodes.hide).collect();
         for &node in &hidden {
-            commands.entity(node).insert(Visibility::Hidden);
+            if let Ok(mut visibility) = visibilities.get_mut(node) {
+                visibility.set_if_neq(Visibility::Hidden);
+            }
         }
         let tree = ModelTree {
             children: &children,
@@ -327,29 +310,25 @@ impl UnitModelsPlugin {
                     .insert((target, AnimatedBy(pivots.player)));
             }
         }
-        commands
-            .entity(ready.entity)
-            .remove::<Redress>()
-            .insert(Dressed {
-                hidden,
-                pivots,
-                named,
-                hides: look_nodes.hide,
-            });
-        // A model is a child of its unit's drawing, which the turret's nodes turn with.
-        let at_rest = |node: Option<Entity>| {
-            let node = node?;
+        // The first node of each name its turret turns, at rest.
+        let at_rest = |at: Option<NodePlace>| {
+            let &node = nodes.at(at?.index()).first()?;
             let base = transforms.get(node).ok()?.rotation;
             Some(TurretNode { node, base })
         };
-        let nodes = TurretNodes {
-            angle: at_rest(turret),
-            pitch: at_rest(turret_pitch),
+        let turret = TurretNodes {
+            angle: at_rest(look_nodes.turret.angle),
+            pitch: at_rest(look_nodes.turret.pitch),
         };
-        if (nodes.angle.is_some() || nodes.pitch.is_some())
-            && let Ok(root) = parents.get(ready.entity)
-        {
-            commands.entity(root.parent()).insert(nodes);
+        let mut model = commands.entity(ready.entity);
+        model.insert(Dressed {
+            hidden,
+            pivots,
+            nodes,
+            hides: look_nodes.hide,
+        });
+        if turret.angle.is_some() || turret.pitch.is_some() {
+            model.insert(turret);
         }
     }
 
@@ -357,31 +336,33 @@ impl UnitModelsPlugin {
     /// its turret's turn applied: the place and the turn of the node in its unit's drawing, through
     /// each of its parents up to its host, at the model's own scale alone, as a bone's transform in
     /// the original is rigid, its model's scale moving its pivots alone (02-engine-core.md, A
-    /// model may be drawn at another's bone). The node is looked up once, as its host is dressed:
-    /// one whose host's scene has not spawned, or holds no such node, which is logged once, stays
-    /// as it is, and one whose host went is left for its draw to remove.
+    /// model may be drawn at another's bone). The node is the first its host's dressing found of
+    /// its name's place, taken once: one whose host's scene has not spawned, or holds no such
+    /// node, which is logged once, stays as it is, and one whose host went is left for its draw
+    /// to remove.
     fn follow_bones(
         mut attached: Query<'_, '_, (&mut AtBone, &mut Transform)>,
         nodes: Query<'_, '_, (&Transform, Option<&ChildOf>), Without<AtBone>>,
-        (children, names, dressed): (
-            Query<'_, '_, &Children>,
-            Query<'_, '_, &Name>,
-            Query<'_, '_, (), With<Dressed>>,
+        (dressed, looks, scenes): (
+            Query<'_, '_, &Dressed>,
+            Query<'_, '_, &LookNodes>,
+            Res<'_, LookScenes>,
         ),
     ) {
         for (mut at_bone, mut transform) in &mut attached {
             let host = at_bone.host;
-            if at_bone.node == BoneNode::Waiting && dressed.contains(host) {
-                let bone = &*at_bone.bone;
-                let found = children
-                    .iter_descendants(host)
-                    .find(|&node| names.get(node).is_ok_and(|name| name.as_str() == bone));
+            if at_bone.node == BoneNode::Waiting
+                && let Ok(dressed) = dressed.get(host)
+            {
+                let found = dressed.nodes_at(at_bone.bone).first();
                 at_bone.node = found.map_or_else(
                     || {
-                        warn!(bone, "a model stands at a bone its host's scene lacks");
+                        let scene = looks.get(host).map(|nodes| nodes.scene);
+                        let bone = scene.map(|scene| &*scenes.names(scene)[at_bone.bone.index()]);
+                        warn!(bone = ?bone.ok(), "a model stands at a bone its host's scene lacks");
                         BoneNode::Missing
                     },
-                    BoneNode::At,
+                    |&node| BoneNode::At(node),
                 );
             }
             let BoneNode::At(mut node) = at_bone.node else {
@@ -410,44 +391,35 @@ impl UnitModelsPlugin {
 
     /// Hides again the nodes of each dressed model whose hidden nodes changed, as a shot or a new
     /// state of the same model gives them: each node of a name it hid and no longer hides shown,
-    /// and each of a name it now hides hidden, by the nodes it found of each name as it was
-    /// dressed; a model of a state whose look names other nodes finds its nodes of each again.
+    /// and each of a name it now hides hidden, by the nodes its dressing found of each name, in
+    /// place: no command, no walk of its scene and no allocation.
     fn redress(
-        mut models: Query<'_, '_, (Entity, &LookNodes, &mut Dressed), With<Redress>>,
-        (children, names): (Query<'_, '_, &Children>, Query<'_, '_, &Name>),
-        mut commands: Commands<'_, '_>,
+        mut models: Query<'_, '_, (&LookNodes, &mut Dressed), Changed<LookNodes>>,
+        mut visibilities: Query<'_, '_, &mut Visibility>,
     ) {
-        for (model, look_nodes, mut dressed) in &mut models {
+        for (look_nodes, mut dressed) in &mut models {
+            let changed = dressed.hides.changed(look_nodes.hide);
+            if changed == NodeMask::default() {
+                continue;
+            }
             let dressed = &mut *dressed;
-            let changed = if dressed.named.reads(&look_nodes.names) {
-                dressed.hides.changed(look_nodes.hide)
-            } else {
-                for &node in &dressed.hidden {
-                    commands.entity(node).insert(Visibility::Inherited);
-                }
-                let spawned = children.iter_descendants(model).map(|node| Node {
-                    entity: node,
-                    name: names.get(node).ok().map(Name::as_str),
-                });
-                dressed.named = Dressing::of(look_nodes, spawned).named;
-                look_nodes.hide
-            };
             for at in changed.iter() {
                 let visibility = if look_nodes.hide.contains(at) {
                     Visibility::Hidden
                 } else {
                     Visibility::Inherited
                 };
-                for node in dressed.named.at(at) {
-                    commands.entity(node).insert(visibility);
+                for &node in dressed.nodes.at(at) {
+                    if let Ok(mut held) = visibilities.get_mut(node) {
+                        held.set_if_neq(visibility);
+                    }
                 }
             }
             dressed.hides = look_nodes.hide;
             dressed.hidden.clear();
             dressed
                 .hidden
-                .extend(dressed.named.of_mask(look_nodes.hide));
-            commands.entity(model).remove::<Redress>();
+                .extend(dressed.nodes.of_mask(look_nodes.hide));
         }
     }
 }
@@ -604,7 +576,8 @@ impl GltfExtensionHandler for ExtrasHandler {
     }
 
     /// Draws a primitive by its file material, in place of the standard material Bevy's own part
-    /// gives it.
+    /// gives it, and gives it the tag of no paint, in its scene, which its model's dressing and
+    /// each change of its paint then write in place, with no move of its entity between tables.
     fn on_spawn_mesh_and_material(
         &mut self,
         load_context: &mut LoadContext<'_>,
@@ -618,20 +591,13 @@ impl GltfExtensionHandler for ExtrasHandler {
             load_context.get_label_handle(Self::file_label(material_label));
         entity
             .remove::<MeshMaterial3d<StandardMaterial>>()
-            .insert(MeshMaterial3d(file));
+            .insert((MeshMaterial3d(file), MeshTag::new(0)));
     }
 }
 
 /// The units whose team changed, each with its drawing.
 type Recolored<'w, 's> =
     Query<'w, 's, (&'static Team, &'static Drawing), (Changed<Team>, Allow<Unpredicted>)>;
-
-/// A node of a spawned model: its entity, and its name.
-#[derive(Debug, Clone, Copy)]
-struct Node<'a> {
-    entity: Entity,
-    name: Option<&'a str>,
-}
 
 /// On a model spawned hidden for a new state: the model of the state before, which goes as this
 /// one is dressed and shown.
@@ -642,68 +608,6 @@ pub(crate) struct Replaces(pub(crate) Entity);
 /// looks pick their states and before a shot shows its muzzle flash over them.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct DressSystems;
-
-/// On a kept model of a new state, whose hidden nodes changed, which its dressing hides again:
-/// once it is dressed, or as it is dressed.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Redress;
-
-/// On a dressed model: the nodes its dressing hid, its pivots, none for a model of no hierarchy,
-/// its nodes of each name its look shows and hides, and the names it hides, as a mask.
-#[derive(Component, Debug, Clone, PartialEq, Eq)]
-#[require(ClipHidden)]
-pub(crate) struct Dressed {
-    pub(crate) hidden: Vec<Entity>,
-    pub(crate) pivots: Option<ModelPivots>,
-    named: NamedNodes,
-    hides: NodeMask,
-}
-
-/// A spawned model's nodes of each name its look shows and hides, by the name's place among them:
-/// one run of nodes, each name's from its start, found once as the model is dressed, so a shot
-/// that hides a clip's round names no node.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct NamedNodes {
-    names: Arc<[Arc<str>]>,
-    nodes: Vec<Entity>,
-    starts: Vec<u32>,
-}
-
-impl NamedNodes {
-    /// The nodes of `names` that `placed` gives, each with its name's place, in the order met.
-    fn of(names: &Arc<[Arc<str>]>, mut placed: Vec<(usize, Entity)>) -> Self {
-        placed.sort_by_key(|&(at, _)| at);
-        let mut starts = Vec::with_capacity(names.len() + 1);
-        let mut next = 0;
-        for at in 0..=names.len() {
-            while next < placed.len() && placed[next].0 < at {
-                next += 1;
-            }
-            starts.push(u32::try_from(next).expect("a model's nodes fit u32"));
-        }
-        Self {
-            names: Arc::clone(names),
-            nodes: placed.into_iter().map(|(_, node)| node).collect(),
-            starts,
-        }
-    }
-
-    /// Whether it holds the nodes of `names`, the very list it was found of.
-    fn reads(&self, names: &Arc<[Arc<str>]>) -> bool {
-        Arc::ptr_eq(&self.names, names)
-    }
-
-    /// The nodes of the name at `at`.
-    fn at(&self, at: usize) -> impl Iterator<Item = Entity> + '_ {
-        let range = |at: usize| self.starts.get(at).map_or(0, |&start| start as usize);
-        self.nodes[range(at)..range(at + 1)].iter().copied()
-    }
-
-    /// The nodes of each name `mask` holds.
-    fn of_mask(&self, mask: NodeMask) -> impl Iterator<Item = Entity> + '_ {
-        mask.iter().flat_map(|at| self.at(at))
-    }
-}
 
 /// A model's pivots, as its scene spawned them: the root of its hierarchy, which its clips' player
 /// plays on, and each pivot's own mesh nodes, those of its sub-objects on it, by the pivot's name,
@@ -727,105 +631,6 @@ struct ModelTree<'q, 'w, 's> {
     children: &'q Query<'w, 's, &'static Children>,
     names: &'q Query<'w, 's, &'static Name>,
     meshes: &'q Query<'w, 's, (), With<Mesh3d>>,
-}
-
-/// What a spawned model's dressing finds: its nodes of each name its look shows and hides, and
-/// the nodes its unit's turret angle and pitch turn.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Dressing {
-    named: NamedNodes,
-    turret: Option<Entity>,
-    turret_pitch: Option<Entity>,
-}
-
-/// On a unit's drawing: the nodes of its model its turret angle and its turret pitch turn, each
-/// if it has one.
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
-pub(crate) struct TurretNodes {
-    angle: Option<TurretNode>,
-    pitch: Option<TurretNode>,
-}
-
-/// A node of a model a turret turns, and its rotation before the turn: its rest, as its model
-/// holds it, or the rotation its clip last gave it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct TurretNode {
-    node: Entity,
-    base: Quat,
-}
-
-impl TurretNodes {
-    /// Turns its nodes of `nodes` to `aim`: each node's base turned about its own up by the angle,
-    /// and about its own side by the pitch, raising its forward, as Zero Hour's `W3DModelDraw`
-    /// controls a turret's bones in their own frames (02-engine-core.md, The client draws a
-    /// projectile with its look). A node a clip wrote since its last turn takes the clip's
-    /// rotation as its base, as W3D applies a captured bone after its animation
-    /// (`PivotClass::Capture_Update`); a node is written only when its rotation changes.
-    fn turn(&mut self, aim: TurretAim, nodes: &mut Query<'_, '_, &mut Transform>) {
-        let radians = |degrees: Num| degrees.float().to_radians();
-        let turns = [
-            (&mut self.angle, Quat::from_rotation_y(radians(aim.angle()))),
-            (&mut self.pitch, Quat::from_rotation_z(radians(aim.pitch()))),
-        ];
-        for (turret, turn) in turns {
-            let Some(turret) = turret else {
-                continue;
-            };
-            let Ok(mut transform) = nodes.get_mut(turret.node) else {
-                continue;
-            };
-            if transform.is_changed() {
-                turret.base = transform.rotation;
-            }
-            let rotation = turret.base * turn;
-            if transform.rotation != rotation {
-                transform.rotation = rotation;
-            }
-        }
-    }
-}
-
-impl Dressing {
-    /// The dressing of a model of `look_nodes`, whose scene spawned `nodes`: its nodes of each name
-    /// its look shows and hides, and the first node of its turret's name.
-    fn of<'a>(look_nodes: &LookNodes, nodes: impl Iterator<Item = Node<'a>>) -> Self {
-        let mut dressing = Self::default();
-        let mut placed = Vec::new();
-        for node in nodes {
-            let names = &look_nodes.names;
-            if let Some(at) = names.iter().position(|name| Some(&**name) == node.name) {
-                placed.push((at, node.entity));
-            }
-            let named = |name: &Option<Arc<str>>| {
-                node.name.is_some_and(|node| Some(node) == name.as_deref())
-            };
-            if dressing.turret.is_none() && named(&look_nodes.turret) {
-                dressing.turret = Some(node.entity);
-            }
-            if dressing.turret_pitch.is_none() && named(&look_nodes.turret_pitch) {
-                dressing.turret_pitch = Some(node.entity);
-            }
-        }
-        dressing.named = NamedNodes::of(&look_nodes.names, placed);
-        dressing
-    }
-}
-
-#[cfg(test)]
-pub(crate) mod reach_in {
-    use super::*;
-
-    impl Dressed {
-        /// A dressed model that hid `hidden`, of `pivots`, its look naming no node.
-        pub(crate) fn hiding(hidden: Vec<Entity>, pivots: Option<ModelPivots>) -> Self {
-            Self {
-                hidden,
-                pivots,
-                named: NamedNodes::default(),
-                hides: NodeMask::default(),
-            }
-        }
-    }
 }
 
 #[cfg(test)]

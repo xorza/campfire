@@ -6916,16 +6916,6 @@ governs, as the batch's own item says.
 
 #### The client's view
 
-- **A scene's node names are resolved at the looks' load.** One name list a model file, in `LookScenes`; every mask,
-  bone, barrel, flash and turret of a look is a place in it. Refused: a list a state compared by content, which keeps
-  strings and `Arc`s on the path of every state change; one table of every name of every scene, whose ids pass the
-  256 bits of `NodeMask`; ranges into runs of `UnitLooks` for a model's upgrades and rounds, which a client object's
-  models, built outside `UnitLooks`, could not index. Source: the game resolves a state's bones and sub-objects to
-  indices once, `../GeneralsX/Core/GameEngineDevice/Source/W3DDevice/GameClient/Drawable/Draw/W3DModelDraw.cpp:571-592`;
-  the repository's Direction, "A name is resolved once".
-- **A turret's nodes belong to the model that holds them.** `TurretNodes` is a component of the model, written as it
-  is dressed. Refused: one pair on the drawing's root, which the model dressed last overwrites and a replaced model
-  leaves dangling.
 - **Each run of the effects is a resource, and a root in its list is a handle.** The pass that moves an entry each
   frame is the one that finds its root gone. Refused: a component on the root with an `on_remove` hook, which moves a
   root spawned whole to a second archetype a frame later, needs the book and the run together where a hook's world
@@ -7188,16 +7178,6 @@ Files: `apps/client/src/view/unit_looks/`, `apps/client/src/view/unit_models/`, 
 Needs: nothing
 Removes the name walks, allocations and archetype moves a battle pays at every state change of every firing unit;
 second, as the effects' batches read barrels by place.
-- [ ] `apps/client/src/view/unit_looks/mod.rs:890-935`, `apps/client/src/view/look_states/draw_show.rs:379-388`,
-  `apps/client/src/view/unit_models/mod.rs:415-452,690-692`. Each model of each state owns a name list, and "same list"
-  is `Arc::ptr_eq`, so every kept model of every state change takes `Redress` on and off (two archetype moves), walks
-  its whole scene comparing names, allocates three vectors and queues two commands a hidden node: hundreds of walks a
-  second for 100 firing units (estimated). Target: `LookScenes`, `LookModel`, `LookNodes`, `Dressed`, `NamedNodes`,
-  `redress` as DATA gives them; `ShowCx::swap` inserts `held_nodes` alone; the four callers of `bundle` pass a
-  `ModelSpawn`. Test: replace the two `Redress` assertions (`apps/client/src/view/unit_models/tests.rs:175`,
-  `apps/client/src/view/look_states/tests.rs:128`) by one: a kept model across two states of one scene that hide
-  `["A"]` then `["B"]` keeps `Dressed.nodes` equal, and exactly the nodes of `A` and `B` change `Visibility`; two looks
-  of one file share one `SceneId`; a 257th name of a scene is logged and masks nothing.
 - [ ] `apps/client/src/view/effects/mod.rs:715-732`, `apps/client/src/view/effects/muzzle_flashes/mod.rs:44-70`,
   `apps/client/src/view/unit_models/mod.rs:373-384`, `apps/client/src/view/look_states/draw_show.rs:391-392`. Each shot
   walks its model's tree up to twice by name, and a kept model at a bone is given a new `AtBone` at each state change,
@@ -7206,19 +7186,6 @@ second, as the effects' batches read barrels by place.
   `MatchEffects::bone`, both `open` scratch lists and `FlashParts` go. Test: a shot of a barrel whose bone and flash
   are places 3 and 5 of its scene plays at `nodes_at(3)[0]` and shows every node of `nodes_at(5)`; a kept model at a
   bone keeps `BoneNode::At` across a state change of a kept host.
-- [ ] `apps/client/src/view/unit_models/mod.rs:340-353`, `apps/client/src/view/unit_looks/mod.rs:926-927`.
-  **(suspected)** `dress` writes the root's whole `TurretNodes` from the model it dresses, so a look whose angle node
-  is in one model and pitch node in another keeps the pair of the model dressed last, and a state that replaces the
-  turret's model leaves the root naming despawned nodes. First step, the test, in the tests of `unit_models`: a look of
-  two models, `Turret` in the first and `Barrel` in the second, and an aim of 90° and 10°: both nodes turn; then a
-  state whose model holds neither: no `TurretNodes` remains. Target: `TurretNodes` on the model, `turn_turrets` as
-  DATA gives it.
-- [ ] `apps/client/src/view/unit_models/mod.rs:260-267,294-300,310-327,606`. `dress` walks the spawned scene three
-  times and queues an `insert` of `MeshTag` a mesh, an archetype move each; `repaint` queues the same insert where the
-  component already is. Target: `ExtrasHandler::on_spawn_mesh_and_material` gives each mesh node `MeshTag(0)` in the
-  scene; `dress` is one `iter_descendants` that writes each tag through `Query<&mut MeshTag>`, places each name and
-  targets each pivot; `repaint` writes through the same query. Test: a dressed model of three meshes holds its
-  paint's tag on each with no `insert` queued for a mesh; a repaint changes the three tags in the same frame.
 - [ ] `apps/client/src/view/unit_models/bench.rs`, new. Target: bench `client/unit_models/redress`, 300 dressed models
   of 40 named nodes, each given a new mask of 4 changed names.
 
@@ -9544,6 +9511,18 @@ Moves and renames alone, last so no other batch edits a file that moves.
   the cast that resolved and `complete_cast` reads no slots; `schedule(target, started, dues)` takes the started
   order, `begin` charges, and `cast_due` gives a `DueCast`. Why: a charge is a cast between its start and its end
   too. The snapshot's data version is 114.
+- **Batch 62, in two commits** (`apps/client/src/view/unit_looks/`, `apps/client/src/view/unit_models/`). Built: the
+  scenes' names, the dressing's one walk and the model's turret nodes first, the barrels and the bench after. Why:
+  the batch rewrites the looks, the models and the effects, and each half leaves the gate green.
+- **Batch 62, the place's name and the scene's id** (`apps/client/src/view/unit_looks/look_scenes.rs`). Built:
+  `NodePlace` in place of `NodeAt`, and `SceneId(u32)`. Why: production declares a `NodeAt`, and a type name keeps one
+  meaning across the crates; a package's files fit 32 bits, where 65,536 model files would have been a load's panic.
+- **Batch 62, the dressing's writes** (`apps/client/src/view/unit_models/mod.rs`). Built: `dress` hides its nodes
+  through `Query<&mut Visibility>` too, as the glTF loader spawns each node with one, and a kept model at a bone
+  keeps its `AtBone` when it follows the same host (`AtBone::follows`). Why: no command for a hidden node at a
+  dressing either, and the node found once stays found. The pivots and their targets keep their own walks of
+  the model's tree, once a model as it is dressed: `ModelTree` reads a pivot's children, which the one walk of the
+  descendants does not hand in order.
 
 ## Declined
 

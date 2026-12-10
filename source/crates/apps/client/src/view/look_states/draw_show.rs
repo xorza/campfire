@@ -1,9 +1,8 @@
 use std::fmt::{self, Debug, Formatter};
 use std::num::NonZeroUsize;
-use std::sync::Arc;
 
 use bevy::animation::graph::AnimationGraph;
-use bevy::asset::{AssetServer, Assets};
+use bevy::asset::Assets;
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
@@ -14,9 +13,10 @@ use crate::view::clip_clock::{ClipClock, ClipStart};
 use crate::view::drawing::Drawn;
 use crate::view::look_clips::{ClipTiming, LookClip, LookClips};
 use crate::view::match_colors::Paint;
-use crate::view::model_scenes::ModelScenes;
-use crate::view::unit_looks::{DrawStates, LookModel, Showing};
-use crate::view::unit_models::{AtBone, Redress, Replaces};
+use crate::view::unit_looks::look_model::{LookModel, ModelSpawn};
+use crate::view::unit_looks::{DrawStates, Showing};
+use crate::view::unit_models::Replaces;
+use crate::view::unit_models::at_bone::AtBone;
 use crate::view::view_dice::ViewDice;
 
 /// A draw as a drawing shows it, as `W3DModelDraw` holds its current state and its next: what it
@@ -72,12 +72,12 @@ pub(crate) struct ShowCx<'a, 'w, 's> {
     pub(crate) held: u64,
     pub(crate) lacks: &'a [u16],
     pub(crate) dice: &'a mut ViewDice,
-    pub(crate) scenes: &'a mut ModelScenes,
+    pub(crate) spawn: ModelSpawn<'a>,
     pub(crate) clips: &'a mut LookClips,
     pub(crate) timings: &'a Assets<ClipTiming>,
     pub(crate) graphs: &'a mut Assets<AnimationGraph>,
-    pub(crate) assets: &'a AssetServer,
     pub(crate) replacing: &'a Query<'a, 'a, &'static Replaces>,
+    pub(crate) at_bones: &'a Query<'a, 'a, &'static AtBone>,
     pub(crate) commands: &'a mut Commands<'w, 's>,
 }
 
@@ -150,7 +150,7 @@ impl DrawShow {
             if model.upgraded() & changed != 0 || rounds {
                 cx.commands
                     .entity(entity)
-                    .insert((model.held_nodes(cx.held, cx.lacks), Redress));
+                    .insert(model.held_nodes(cx.held, cx.lacks));
             }
         }
     }
@@ -337,7 +337,7 @@ impl DrawShow {
         let file = &animation.clips[at];
         let [least, most] = animation.speed;
         self.play = Some(ClipPlay {
-            clip: cx.clips.clip(&file.path, cx.assets, cx.graphs),
+            clip: cx.clips.clip(&file.path, cx.spawn.assets, cx.graphs),
             at,
             stride: file.stride,
             mode: animation.mode,
@@ -389,14 +389,17 @@ impl ShowCx<'_, '_, '_> {
             let kept = old.filter(|_| {
                 before
                     .get(at)
-                    .is_some_and(|before| before.same_scene(model))
+                    .is_some_and(|before| before.same_model(model))
             });
             if let Some(kept) = kept {
                 let mut kept_model = cx.commands.entity(kept);
-                kept_model.insert((model.held_nodes(cx.held, cx.lacks), Redress));
-                // A model at a bone follows the state's first model, which may be a new one.
-                if let (Some(bone), Some(&host)) = (&model.bone, next.first()) {
-                    kept_model.insert(AtBone::new(host, Arc::clone(bone), model.scale));
+                kept_model.insert(model.held_nodes(cx.held, cx.lacks));
+                // A model at a bone follows the state's first model: one kept keeps the node
+                // it found, and a new host is searched once it is dressed.
+                if let (Some(bone), Some(&host)) = (model.bone, next.first())
+                    && !cx.at_bones.get(kept).is_ok_and(|at| at.follows(host))
+                {
+                    kept_model.insert(AtBone::new(host, bone, model.scale));
                 }
                 next.push(kept);
                 continue;
@@ -410,10 +413,10 @@ impl ShowCx<'_, '_, '_> {
                 }
                 Err(_) => old,
             });
-            let bundle = model.bundle(cx.scenes, cx.assets, cx.paint);
+            let bundle = model.bundle(&mut cx.spawn, cx.paint);
             let mut spawned = cx.commands.spawn((bundle, Drawn, ChildOf(cx.root)));
-            if let (Some(bone), Some(&host)) = (&model.bone, next.first()) {
-                spawned.insert(AtBone::new(host, Arc::clone(bone), model.scale));
+            if let (Some(bone), Some(&host)) = (model.bone, next.first()) {
+                spawned.insert(AtBone::new(host, bone, model.scale));
             }
             if model.upgraded() & cx.held != 0 || model.shows_rounds() {
                 spawned.insert(model.held_nodes(cx.held, cx.lacks));

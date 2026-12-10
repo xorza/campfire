@@ -21,8 +21,9 @@ use crate::test_app;
 use crate::view::ViewPlugin;
 use crate::view::client_data::ClientLoad;
 use crate::view::look_clips::{HiddenPivot, LookClip};
-use crate::view::unit_looks::{LookNodes, LookTypes, Showing};
-use crate::view::unit_models::{ModelPivots, PivotMeshes, Redress};
+use crate::view::unit_looks::look_model::LookNodes;
+use crate::view::unit_looks::{LookTypes, Showing};
+use crate::view::unit_models::{ModelPivots, PivotMeshes};
 
 /// A tank whose state changes by its life: whole, of its flag hidden; damaged, of the same model
 /// and no node hidden; really damaged, a wreck; and scratched, of no model.
@@ -78,7 +79,9 @@ fn looks_app(units: &str, name: &str) -> (App, UnitType) {
         variations: None,
         names: &names,
     };
-    app.insert_resource(UnitLooks::of(types, &data));
+    let mut scenes = LookScenes::default();
+    app.insert_resource(UnitLooks::of(types, &data, &mut scenes));
+    app.insert_resource(scenes);
     app.insert_resource(data);
     step(&mut app, 0);
     (app, unit_type)
@@ -136,12 +139,9 @@ fn a_units_draw_takes_the_state_of_its_life_keeping_a_model_of_the_same_scene() 
     assert_eq!(loaded(&app), 1);
     let first = app.world().get::<Children>(root).unwrap()[0];
     let hidden = |app: &App, model| {
-        let nodes = app.world().get::<LookNodes>(model).unwrap();
-        nodes
-            .hidden()
-            .into_iter()
-            .map(str::to_owned)
-            .collect::<Vec<String>>()
+        let nodes = *app.world().get::<LookNodes>(model).unwrap();
+        let hidden = nodes.hidden(app.world().resource::<LookScenes>());
+        hidden.into_iter().map(str::to_owned).collect::<Vec<_>>()
     };
     assert_eq!(hidden(&app, first), ["flag"]);
     // At half its life, damaged: the same model, which hides its nodes again, hiding none.
@@ -154,7 +154,6 @@ fn a_units_draw_takes_the_state_of_its_life_keeping_a_model_of_the_same_scene() 
     assert_eq!(models(app.world(), root), [("tank.glb".to_owned(), false)]);
     assert_eq!(app.world().get::<Children>(root).unwrap()[0], first);
     assert!(hidden(&app, first).is_empty());
-    assert!(app.world().get::<Redress>(first).is_some());
     // At 1 of 8, really damaged: the wreck's scene loads, and the wreck spawns hidden to replace
     // the tank, which stays drawn until the wreck is dressed.
     hurt(&mut app, 3);

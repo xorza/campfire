@@ -5,14 +5,16 @@ use bevy::asset::Assets;
 use bevy::asset::io::memory::{Dir, MemoryAssetReader};
 use bevy::asset::io::{AssetSourceBuilder, AssetSourceId};
 use bevy::asset::{Asset, AssetApp, LoadState};
+use bevy::ecs::change_detection::{DetectChanges, Ref};
 use bevy::ecs::system::In;
 use bevy::ecs::world::World;
 use bevy::gltf::{Gltf, GltfMesh, GltfPlugin};
-use bevy::mesh::{Indices, Mesh, MeshPlugin, MeshTag};
+use bevy::mesh::{Indices, Mesh, MeshPlugin};
 use bevy::world_serialization::{WorldAssetRoot, WorldSerializationPlugin};
 use campfire_client_files::{
     ClientModel, ClientObjects, ClientUnits, ModelScale, ObjectLook, TeamColors,
 };
+use campfire_math::Num;
 use campfire_store::InputFile;
 use campfire_units::HeightGrid;
 use campfire_values::PackagePath;
@@ -20,6 +22,7 @@ use campfire_values::PackagePath;
 use super::*;
 use crate::test_app;
 use crate::view::file_material::Factors;
+use crate::view::unit_looks::look_model::TurretAt;
 
 /// Two materials as the import writes them, each rough, not metallic and of a specular factor
 /// of 0, the second unlit and of extras: an additive blend, no depth write, 2 up; and a
@@ -58,7 +61,9 @@ fn a_model_s_meshes_take_its_paint_s_tag_and_follow_its_unit_s_team() {
     let root = world.spawn(DrawingOf(unit)).id();
     let model = world.spawn((Paint::of(Team::new(0)), ChildOf(root))).id();
     let node = world.spawn(ChildOf(model)).id();
-    let mesh = world.spawn((Mesh3d::default(), ChildOf(node))).id();
+    let mesh = world
+        .spawn((Mesh3d::default(), MeshTag::new(0), ChildOf(node)))
+        .id();
     app.update();
     let tag = |app: &App, entity| app.world().get::<MeshTag>(entity).map(|tag| tag.value);
     assert_eq!((tag(&app, mesh), tag(&app, node)), (Some(1), None));
@@ -184,8 +189,15 @@ fn a_model_that_replaces_another_shows_as_it_is_dressed_and_a_new_state_hides_ag
     let (mut app, model) = loaded(&named);
     let teams = TeamColors::new(vec![[255, 0, 0]]).unwrap();
     app.insert_resource(MatchColors::new(teams, &[]));
+    // Its looks name its flag, its hull and a mast it holds none of, at places 0, 1 and 2.
+    let mut scenes = LookScenes::default();
+    let look = scenes.naming("model.gltf#Scene0", &["flag", "hull", "mast"]);
+    app.insert_resource(scenes);
     app.add_observer(UnitModelsPlugin::dress);
-    app.add_systems(Update, UnitModelsPlugin::redress);
+    app.add_systems(
+        Update,
+        (UnitModelsPlugin::redress, UnitModelsPlugin::repaint),
+    );
     app.register_type::<MeshMaterial3d<FileMaterial>>();
     let scene = app
         .world()
@@ -194,7 +206,7 @@ fn a_model_that_replaces_another_shows_as_it_is_dressed_and_a_new_state_hides_ag
         .unwrap()
         .scenes[0]
         .clone();
-    let nodes = LookNodes::hiding;
+    let nodes = |hide: &[usize]| LookNodes::hiding(look, hide);
     // A model of the state before, shown, and the one of the new state, hidden as it loads.
     let world = app.world_mut();
     let root = world.spawn(Visibility::default()).id();
@@ -202,7 +214,7 @@ fn a_model_that_replaces_another_shows_as_it_is_dressed_and_a_new_state_hides_ag
     let after = world
         .spawn((
             WorldAssetRoot(scene),
-            nodes(&["flag"]),
+            nodes(&[0]),
             Paint::default(),
             Visibility::Hidden,
             Replaces(before),
@@ -238,27 +250,78 @@ fn a_model_that_replaces_another_shows_as_it_is_dressed_and_a_new_state_hides_ag
     let [hull, flag] = ["hull", "flag"].map(|name| node(&app, name).unwrap());
     let visibility = |app: &App, node| app.world().get::<Visibility>(node).copied();
     assert_eq!(visibility(&app, flag), Some(Visibility::Hidden));
-    // A new state of the same model hides its hull and shows its flag.
-    app.world_mut()
-        .entity_mut(after)
-        .insert((nodes(&["hull"]), Redress));
-    app.update();
-    app.update();
+    // Its dressing found its nodes of each name once, the flag's at place 0, the hull's at 1 and
+    // none at 2; and each of its four meshes, two primitives a node, holds the tag of no paint,
+    // 0, written in the scene's own component.
+    let found = app.world().get::<Dressed>(after).unwrap().clone();
+    assert_eq!(found.hidden, [flag]);
+    let at = |name: &str| {
+        let scenes = app.world().resource::<LookScenes>();
+        scenes.place(look, name).unwrap()
+    };
+    assert_eq!(found.nodes_at(at("flag")), [flag]);
+    assert_eq!(found.nodes_at(at("hull")), [hull]);
+    assert_eq!(found.nodes_at(at("mast")), []);
+    let meshes: Vec<Entity> = [hull, flag]
+        .into_iter()
+        .flat_map(|node| app.world().get::<Children>(node).unwrap().to_vec())
+        .collect();
+    let tags = |app: &App| {
+        let tag = |&mesh: &Entity| app.world().get::<MeshTag>(mesh).map(|tag| tag.value);
+        meshes.iter().map(tag).collect::<Vec<_>>()
+    };
+    assert_eq!(tags(&app), [Some(0); 4]);
+    // A new state of the same model, kept, hides its hull and shows its flag, in the next
+    // frame: the nodes it found stay, and the hull's and the flag's are the only nodes whose
+    // visibility is written.
+    let written = |app: &mut App| {
+        let since = app.world_mut().change_tick();
+        app.update();
+        let world = app.world_mut();
+        let now = world.change_tick();
+        let mut nodes = world.query::<(Entity, Ref<'_, Visibility>)>();
+        let mut written: Vec<Entity> = nodes
+            .iter(world)
+            .filter(|(_, held)| held.last_changed().is_newer_than(since, now))
+            .map(|(node, _)| node)
+            .collect();
+        written.sort();
+        written
+    };
+    let sorted = |mut nodes: Vec<Entity>| {
+        nodes.sort();
+        nodes
+    };
+    app.world_mut().entity_mut(after).insert(nodes(&[1]));
+    assert_eq!(written(&mut app), sorted(vec![hull, flag]));
     assert_eq!(visibility(&app, flag), Some(Visibility::Inherited));
     assert_eq!(visibility(&app, hull), Some(Visibility::Hidden));
-    assert!(app.world().get::<Redress>(after).is_none());
+    let kept = app.world().get::<Dressed>(after).unwrap();
+    assert_eq!((&kept.nodes, &kept.hidden), (&found.nodes, &vec![hull]));
+    // The same hidden nodes given again write none.
+    app.world_mut().entity_mut(after).insert(nodes(&[1]));
+    assert_eq!(written(&mut app), Vec::<Entity>::new());
     // A shot of the same look, which hides none of its names now, shows the hull by the nodes
     // found as it was dressed, and its flag stays shown.
-    let shown = LookNodes {
-        hide: NodeMask::default(),
-        ..app.world().get::<LookNodes>(after).unwrap().clone()
-    };
-    app.world_mut().entity_mut(after).insert((shown, Redress));
-    app.update();
+    app.world_mut().entity_mut(after).insert(nodes(&[]));
+    assert_eq!(written(&mut app), [hull]);
     assert_eq!(visibility(&app, hull), Some(Visibility::Inherited));
     assert_eq!(visibility(&app, flag), Some(Visibility::Inherited));
     let dressed = app.world().get::<Dressed>(after).unwrap();
     assert!(dressed.hidden.is_empty());
+    // A new paint, team 0's, tags each mesh in place, in the frame it changes: 1, the first
+    // place of a team, each mesh in the table it stood in.
+    let tables = |app: &App| {
+        let table = |&mesh: &Entity| app.world().entity(mesh).archetype().id();
+        meshes.iter().map(table).collect::<Vec<_>>()
+    };
+    let before = tables(&app);
+    app.world_mut()
+        .entity_mut(after)
+        .insert(Paint::of(Team::new(0)));
+    app.update();
+    assert_eq!(tags(&app), [Some(1); 4]);
+    assert_eq!(tables(&app), before);
     // Its hierarchy: the root pivot plays its clips, the root's own mesh is its hull, the arm's
     // its flag; each pivot is a target by the names from the root to it.
     let [root, arm] = ["root", "arm"].map(|name| node(&app, name).unwrap());
@@ -392,6 +455,7 @@ fn each_client_object_stands_still_on_the_ground_turned_and_at_its_models_scales
     };
     app.insert_resource(data);
     app.init_resource::<ModelScenes>();
+    app.init_resource::<LookScenes>();
     app.add_systems(Startup, UnitModelsPlugin::place_objects);
     app.update();
     let world = app.world_mut();
@@ -406,7 +470,7 @@ fn each_client_object_stands_still_on_the_ground_turned_and_at_its_models_scales
                     assert!(model.get::<WorldAssetRoot>().is_some());
                     (
                         *model.get::<Transform>().unwrap(),
-                        model.get::<LookNodes>().unwrap().clone(),
+                        *model.get::<LookNodes>().unwrap(),
                     )
                 })
                 .collect();
@@ -416,11 +480,16 @@ fn each_client_object_stands_still_on_the_ground_turned_and_at_its_models_scales
     placed.sort_by(|a, b| a.0.translation.x.total_cmp(&b.0.translation.x));
     // The bush at the ground's 4 m, unturned; the oak at 4 + 1 = 5 m, turned a quarter about
     // y; each model at its own scale, with the nodes its look hides; the ghost is none.
-    let look_nodes = LookNodes::hiding;
+    let scenes = world.resource::<LookScenes>();
     let scaled = |scale: f32| Transform::from_scale(Vec3::splat(scale));
+    // Each model's scale and the names of the nodes its look hides.
+    let models = |models: &[(Transform, LookNodes)]| -> Vec<(Transform, Vec<&str>)> {
+        let hidden = |&(scale, nodes): &(Transform, LookNodes)| (scale, nodes.hidden(scenes));
+        models.iter().map(hidden).collect()
+    };
     assert_eq!(placed.len(), 2);
     assert_eq!(placed[0].0, Transform::from_xyz(0.0, 4.0, 0.0));
-    assert_eq!(placed[0].1, [(scaled(1.0), look_nodes(&[]))]);
+    assert_eq!(models(&placed[0].1), [(scaled(1.0), vec![])]);
     let oak = placed[1].0;
     assert_eq!(oak.translation, Vec3::new(3.0, 5.0, -2.0));
     assert!(
@@ -428,49 +497,140 @@ fn each_client_object_stands_still_on_the_ground_turned_and_at_its_models_scales
             .abs_diff_eq(Quat::from_rotation_y(90.0_f32.to_radians()), 1e-6)
     );
     assert_eq!(
-        placed[1].1,
-        [
-            (scaled(1.5), look_nodes(&[])),
-            (scaled(1.0), look_nodes(&["leaves.stump"]))
-        ]
+        models(&placed[1].1),
+        [(scaled(1.5), vec![]), (scaled(1.0), vec!["leaves.stump"])]
     );
 }
 
 #[test]
-fn a_dressing_hides_the_named_nodes_and_finds_the_turret() {
+fn a_models_nodes_of_each_name_are_one_run_by_the_names_place() {
+    // A scene of four names, whose spawned model holds two nodes of the name at place 2, one of
+    // the name at 0 and none of the others, met in no order: each name's nodes, in the order
+    // met, and no node past its names.
     let mut world = World::new();
-    let [turret, elevation, flash, hull, other] = [(); 5].map(|()| world.spawn_empty().id());
-    // It hides the flash and a decal, turns the turret and pitches its elevation.
-    let look_nodes = LookNodes {
-        turret: Some("tank.turret".into()),
-        turret_pitch: Some("tank.elevation".into()),
-        ..LookNodes::hiding(&["tank.decal", "tank.flash"])
-    };
-    let node = |entity, name| Node { entity, name };
-    let nodes = [
-        node(turret, Some("tank.turret")),
-        node(elevation, Some("tank.elevation")),
-        node(flash, Some("tank.flash")),
-        node(hull, Some("tank.hull")),
-        node(other, None),
+    let [first, second, third] = [(); 3].map(|()| world.spawn_empty().id());
+    let mut scenes = LookScenes::default();
+    let scene = scenes.naming("tank.glb#Scene0", &["hull", "decal", "flash", "mast"]);
+    let at = |name: &str| scenes.place(scene, name).unwrap();
+    let mut placed = [
+        (at("flash"), first),
+        (at("hull"), second),
+        (at("flash"), third),
     ];
-    let dressing = Dressing::of(&look_nodes, nodes.into_iter());
-    let hidden: Vec<Entity> = dressing.named.of_mask(look_nodes.hide).collect();
-    assert_eq!(hidden, [flash]);
-    assert_eq!(dressing.named.at(0).count(), 0);
-    assert_eq!(dressing.named.at(1).collect::<Vec<_>>(), [flash]);
-    assert_eq!(
-        [dressing.turret, dressing.turret_pitch],
-        [Some(turret), Some(elevation)]
-    );
-    // A look of no turret turns none.
-    let still = LookNodes {
-        turret: None,
-        turret_pitch: None,
-        ..look_nodes
+    let dressed = Dressed::naming(4, &mut placed);
+    assert_eq!(dressed.nodes_at(at("hull")), [second]);
+    assert_eq!(dressed.nodes_at(at("decal")), []);
+    assert_eq!(dressed.nodes_at(at("flash")), [first, third]);
+    assert_eq!(dressed.nodes_at(at("mast")), []);
+    assert_eq!(dressed.nodes.at(4), []);
+    let of = |hide: &[usize]| -> Vec<Entity> {
+        let mask = NodeMask::of(hide.iter().copied());
+        dressed.nodes.of_mask(mask).collect()
     };
-    let dressing = Dressing::of(&still, nodes.into_iter());
-    assert_eq!([dressing.turret, dressing.turret_pitch], [None, None]);
+    assert_eq!(of(&[0, 1, 2]), [second, first, third]);
+    assert_eq!(of(&[1, 3, 200]), []);
+    // A name its looks come to name after it was dressed reads as none of its nodes.
+    let late = scenes.naming("tank.glb#Scene0", &["turret"]);
+    assert_eq!(late, scene);
+    assert_eq!(dressed.nodes_at(scenes.place(scene, "turret").unwrap()), []);
+}
+
+#[test]
+fn each_model_turns_the_turret_nodes_its_own_scene_holds_and_they_go_with_it() {
+    // A look whose turret turns `Turret` by its angle and `Barrel` by its pitch, of two models:
+    // the first holds `Turret`, the second `Barrel`, and a third model holds neither.
+    let file = |nodes: &str| {
+        let before = r#""scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"#;
+        MATERIALS.replace(
+            before,
+            &format!(r#""scenes":[{{"nodes":[0]}}],"nodes":[{nodes}],"#),
+        )
+    };
+    let named = |name: &str| {
+        file(&format!(
+            r#"{{"name":"root","children":[1]}},{{"name":"{name}","mesh":0}}"#
+        ))
+    };
+    let dir = Dir::default();
+    dir.insert_asset_text(Path::new("turret.gltf"), &named("Turret"));
+    dir.insert_asset_text(Path::new("barrel.gltf"), &named("Barrel"));
+    dir.insert_asset_text(Path::new("plain.gltf"), &named("Hull"));
+    let mut app = app_of(dir);
+    let teams = TeamColors::new(vec![[255, 0, 0]]).unwrap();
+    app.insert_resource(MatchColors::new(teams, &[]));
+    app.register_type::<MeshMaterial3d<FileMaterial>>();
+    app.add_observer(UnitModelsPlugin::dress);
+    app.add_systems(Update, UnitModelsPlugin::turn_turrets);
+    let mut scenes = LookScenes::default();
+    let mut look = |app: &mut App, file: &str| {
+        let server = app.world().resource::<AssetServer>().clone();
+        let gltf: Handle<Gltf> = server.load(file.to_owned());
+        wait(app, &gltf);
+        let handle = app
+            .world()
+            .resource::<Assets<Gltf>>()
+            .get(&gltf)
+            .unwrap()
+            .scenes[0]
+            .clone();
+        let scene = scenes.naming(&format!("{file}#Scene0"), &["Turret", "Barrel"]);
+        let nodes = LookNodes {
+            turret: TurretAt {
+                angle: scenes.place(scene, "Turret"),
+                pitch: scenes.place(scene, "Barrel"),
+            },
+            ..LookNodes::hiding(scene, &[])
+        };
+        (WorldAssetRoot(handle), nodes, Paint::default())
+    };
+    let [turret, barrel, plain] =
+        ["turret.gltf", "barrel.gltf", "plain.gltf"].map(|file| look(&mut app, file));
+    app.insert_resource(scenes);
+    let world = app.world_mut();
+    let aim = TurretAim::of(Num::int(90), Num::int(10));
+    let unit = world.spawn(aim).id();
+    let root = world.spawn((DrawingOf(unit), Visibility::default())).id();
+    let first = world.spawn((turret, ChildOf(root))).id();
+    let second = world.spawn((barrel, ChildOf(root))).id();
+    for _ in 0..100 {
+        app.update();
+        let dressed = |model| app.world().get::<Dressed>(model).is_some();
+        if dressed(first) && dressed(second) {
+            break;
+        }
+    }
+    app.update();
+    // Each model holds the node of its own scene, and both turn: the turret a quarter about its
+    // up, the barrel 10° about its side, each from its rest, no turn.
+    let nodes = |app: &App, model| *app.world().get::<TurretNodes>(model).unwrap();
+    let [turns, pitches] = [nodes(&app, first), nodes(&app, second)];
+    assert!(turns.pitch.is_none() && pitches.angle.is_none());
+    let rotation = |app: &App, node: TurretNode| {
+        assert_eq!(node.base, Quat::IDENTITY);
+        app.world().get::<Transform>(node.node).unwrap().rotation
+    };
+    let turned = rotation(&app, turns.angle.unwrap());
+    assert!(turned.abs_diff_eq(Quat::from_rotation_y(FRAC_PI_2), 1e-6));
+    let pitched = rotation(&app, pitches.pitch.unwrap());
+    assert!(pitched.abs_diff_eq(Quat::from_rotation_z(10_f32.to_radians()), 1e-6));
+    assert!(app.world().get::<TurretNodes>(root).is_none());
+    // A state whose one model holds neither node takes their place: no turret's nodes remain,
+    // on a model or on the drawing.
+    let world = app.world_mut();
+    world.entity_mut(first).despawn();
+    world.entity_mut(second).despawn();
+    let third = world.spawn((plain, ChildOf(root))).id();
+    for _ in 0..100 {
+        app.update();
+        if app.world().get::<Dressed>(third).is_some() {
+            break;
+        }
+    }
+    app.update();
+    assert!(app.world().get::<Dressed>(third).is_some());
+    let world = app.world_mut();
+    let mut held = world.query::<&TurretNodes>();
+    assert_eq!(held.iter(world).count(), 0);
 }
 
 /// Turns each turret's nodes to `aim`, as the drawings' turn does each frame.
@@ -580,20 +740,28 @@ fn a_model_at_a_bone_stands_where_its_hosts_node_stands_at_its_own_scale() {
     let mut world = World::new();
     let quarter = Quat::from_rotation_y(FRAC_PI_2);
     let host = world.spawn(Transform::from_scale(Vec3::splat(2.0))).id();
-    let undressed = Dressed::hiding(Vec::new(), None);
+    let mut scenes = LookScenes::default();
+    let scene = scenes.naming("tank.glb#Scene0", &["hull", "firepoint01"]);
+    let bone = scenes.place(scene, "firepoint01").unwrap();
+    world.insert_resource(scenes);
     let turret = Transform::from_xyz(0.0, 1.0, 0.0).with_rotation(quarter);
     let turret = world
         .spawn((turret, Name::new("turret"), ChildOf(host)))
         .id();
     let point = Transform::from_xyz(1.0, 0.0, 0.0);
-    world.spawn((point, Name::new("firepoint01"), ChildOf(turret)));
-    let attached = AtBone::new(host, Arc::from("firepoint01"), 0.5);
+    let point = world
+        .spawn((point, Name::new("firepoint01"), ChildOf(turret)))
+        .id();
+    // The host's dressing found the node of the bone's place; one of no such node found none.
+    let dressed = Dressed::naming(2, &mut [(bone, point)]);
+    let undressed = Dressed::naming(2, &mut []);
+    let attached = AtBone::new(host, bone, 0.5);
     let model = world.spawn((attached, Transform::IDENTITY)).id();
     let follow = world.register_system(UnitModelsPlugin::follow_bones);
     // Before its host is dressed, the model waits where it stands.
     world.run_system(follow).unwrap();
     assert_eq!(*world.get::<Transform>(model).unwrap(), Transform::IDENTITY);
-    world.entity_mut(host).insert(undressed.clone());
+    world.entity_mut(host).insert(dressed);
     world.run_system(follow).unwrap();
     let stands = *world.get::<Transform>(model).unwrap();
     assert!(
@@ -605,7 +773,7 @@ fn a_model_at_a_bone_stands_where_its_hosts_node_stands_at_its_own_scale() {
     assert_eq!(stands.scale, Vec3::splat(0.5));
     // A host of no such node leaves the model as it stands, the node missing for good.
     let bare = world.spawn((Transform::IDENTITY, undressed)).id();
-    let lost = AtBone::new(bare, Arc::from("firepoint01"), 0.5);
+    let lost = AtBone::new(bare, bone, 0.5);
     let lost = world.spawn((lost, Transform::from_xyz(5.0, 0.0, 0.0))).id();
     world.run_system(follow).unwrap();
     assert_eq!(
@@ -616,4 +784,11 @@ fn a_model_at_a_bone_stands_where_its_hosts_node_stands_at_its_own_scale() {
     world.spawn((Name::new("firepoint01"), ChildOf(bare)));
     world.run_system(follow).unwrap();
     assert_eq!(world.get::<AtBone>(lost).unwrap().node, BoneNode::Missing);
+    // The model that follows keeps the node it found, looked up once.
+    assert_eq!(
+        world.get::<AtBone>(model).unwrap().node,
+        BoneNode::At(point)
+    );
+    assert!(world.get::<AtBone>(model).unwrap().follows(host));
+    assert!(!world.get::<AtBone>(model).unwrap().follows(bare));
 }

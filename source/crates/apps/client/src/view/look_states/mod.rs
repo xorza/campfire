@@ -34,9 +34,13 @@ use crate::view::model_scenes::ModelScenes;
 use crate::view::producer_doors::ProducerDoors;
 use crate::view::slot_shots::{AttackParts, ClipLack, SlotShots};
 use crate::view::tag_marks::TagMarks;
+use crate::view::unit_looks::look_model::ModelSpawn;
+use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::unit_looks::{LookDraws, UnitFacts, UnitLooks};
 use crate::view::unit_models::DressSystems;
-use crate::view::unit_models::{Dressed, Replaces};
+use crate::view::unit_models::Replaces;
+use crate::view::unit_models::at_bone::AtBone;
+use crate::view::unit_models::dressed::Dressed;
 use crate::view::view_dice::ViewDice;
 use crate::view::weapon_clips::WeaponClips;
 use crate::view::{DrawSystems, ViewSystems};
@@ -199,9 +203,11 @@ type ModelParts<'w, 's> = (
     Query<'w, 's, &'static mut Transform>,
 );
 
-/// The loaded scenes and clips, the clips' timings and graphs, and the asset server.
+/// The loaded scenes, the looks' scenes, the clips, their timings and graphs, and the asset
+/// server.
 type ShowAssets<'w> = (
     ResMut<'w, ModelScenes>,
+    Res<'w, LookScenes>,
     ResMut<'w, LookClips>,
     Res<'w, Assets<ClipTiming>>,
     ResMut<'w, Assets<AnimationGraph>>,
@@ -269,7 +275,7 @@ impl LookStatesPlugin {
     /// walk or its attack, as it may hold another now; and asks each draw to show its state anew.
     fn pick(
         (time, looks, tick, weapons): PickReads<'_>,
-        (mut scenes, mut clips, timings, mut graphs, assets): ShowAssets<'_>,
+        (mut loaded, scenes, mut clips, timings, mut graphs, assets): ShowAssets<'_>,
         (retested, moved, mut revived, drawn): (
             Retested<'_, '_>,
             Moved<'_, '_>,
@@ -281,7 +287,11 @@ impl LookStatesPlugin {
             AttackQuery<'_, '_>,
             DoorReads<'_, '_>,
         ),
-        (replacing, mut roots): (Query<'_, '_, &'static Replaces>, Roots<'_, '_>),
+        (replacing, at_bones, mut roots): (
+            Query<'_, '_, &'static Replaces>,
+            Query<'_, '_, &'static AtBone>,
+            Roots<'_, '_>,
+        ),
         (mut timed, mut visits, mut lacks): PickScratch<'_>,
         mut commands: Commands<'_, '_>,
     ) {
@@ -396,12 +406,16 @@ impl LookStatesPlugin {
                 held,
                 lacks: lacked_rounds,
                 dice,
-                scenes: &mut scenes,
+                spawn: ModelSpawn {
+                    scenes: &scenes,
+                    loaded: &mut loaded,
+                    assets: &assets,
+                },
                 clips: &mut clips,
                 timings: &timings,
                 graphs: &mut graphs,
-                assets: &assets,
                 replacing: &replacing,
+                at_bones: &at_bones,
                 commands: &mut commands,
             };
             for (draw, show) in draws.draws().iter().zip(shows) {
@@ -487,10 +501,11 @@ impl LookStatesPlugin {
     /// 04-capabilities/production.md, A building may be sold).
     fn play(
         (time, fixed, looks, tick, marks): PlayReads<'_>,
-        (mut scenes, mut clips, timings, mut graphs, assets): ShowAssets<'_>,
+        (mut loaded, scenes, mut clips, timings, mut graphs, assets): ShowAssets<'_>,
         (units, sales): (UnitParts<'_, '_>, Query<'_, '_, &Sold, Allow<Unpredicted>>),
-        (replacing, mut roots): (
+        (replacing, at_bones, mut roots): (
             Query<'_, '_, &'static Replaces>,
+            Query<'_, '_, &'static AtBone>,
             Query<'_, '_, PlayedRoot<'static>>,
         ),
         (mut dressed, mut players, mut visibilities, mut transforms): ModelParts<'_, '_>,
@@ -529,12 +544,16 @@ impl LookStatesPlugin {
                 held,
                 lacks,
                 dice,
-                scenes: &mut scenes,
+                spawn: ModelSpawn {
+                    scenes: &scenes,
+                    loaded: &mut loaded,
+                    assets: &assets,
+                },
                 clips: &mut clips,
                 timings: &timings,
                 graphs: &mut graphs,
-                assets: &assets,
                 replacing: &replacing,
+                at_bones: &at_bones,
                 commands: &mut commands,
             };
             for (draw, show) in draws.draws().iter().zip(shows.iter_mut()) {

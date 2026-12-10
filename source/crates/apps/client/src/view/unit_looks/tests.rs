@@ -5,6 +5,7 @@ use campfire_codec::Toml;
 use campfire_declarations::ByIdBuilder;
 use campfire_names::TagNames;
 use campfire_units::{BodyForm, BodyShape, Layer, TypeOrigin};
+use campfire_values::PackagePath;
 
 use super::*;
 
@@ -64,14 +65,17 @@ fn a_type_takes_the_models_of_its_key_in_its_packages_units() {
         variations: None,
         names: &names,
     };
-    let looks = UnitLooks::of(types, &data);
-    let paths = |unit_type: UnitType| -> Option<Vec<(String, LookNodes)>> {
+    let mut scenes = LookScenes::default();
+    let looks = UnitLooks::of(types, &data, &mut scenes);
+    // Each model's file and the names of the nodes it hides at rest.
+    let paths = |unit_type: UnitType| -> Option<Vec<(String, Vec<&str>)>> {
         let models = looks.look(unit_type, None)?;
-        let path = |model: &LookModel| model.scene.to_string();
+        let path = |model: &LookModel| scenes.path(model.scene).to_string();
+        let hidden = |model: &LookModel| model.rest_nodes().hidden(&scenes);
         Some(
             models
                 .iter()
-                .map(|model| (path(model), model.nodes.clone()))
+                .map(|model| (path(model), hidden(model)))
                 .collect(),
         )
     };
@@ -81,7 +85,7 @@ fn a_type_takes_the_models_of_its_key_in_its_packages_units() {
         .collect::<Vec<_>>()
         .try_into()
         .unwrap();
-    let look_nodes = LookNodes::hiding;
+    let look_nodes = |hidden: &[&'static str]| hidden.to_vec();
     assert_eq!(
         paths(types[0]).unwrap(),
         [
@@ -177,11 +181,12 @@ fn a_unit_of_a_type_of_variations_draws_its_variations_look_when_the_look_has_as
         variations: Some(&variations),
         names: &names,
     };
-    let looks = UnitLooks::of(types, &data);
+    let mut scenes = LookScenes::default();
+    let looks = UnitLooks::of(types, &data, &mut scenes);
     let drawn = |unit_type, variation: Option<u8>| {
         let variation = variation.map(Variation::new);
         let models = looks.look(unit_type, variation).unwrap();
-        let path = models[0].scene.to_string();
+        let path = scenes.path(models[0].scene).to_string();
         let name = path.trim_start_matches("package://0/client/models/");
         let name = name.trim_end_matches(".glb#Scene0");
         let top = looks.draws(unit_type, variation).and_then(LookDraws::top);
@@ -197,8 +202,8 @@ fn a_unit_of_a_type_of_variations_draws_its_variations_look_when_the_look_has_as
     // The first variation turns and pitches its own nodes, and the second none.
     let turret = |place| {
         let models = looks.look(technical, Some(Variation::new(place))).unwrap();
-        let nodes = &models[0].nodes;
-        [&nodes.turret, &nodes.turret_pitch].map(|node| node.as_deref().map(str::to_owned))
+        let turned = models[0].rest_nodes().turned(&scenes);
+        turned.map(|node| node.map(str::to_owned))
     };
     let gun = ["gun", "gun.elevation"].map(|node| Some(node.to_owned()));
     assert_eq!([turret(0), turret(1)], [gun, [None, None]]);
@@ -262,7 +267,9 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
             variations: None,
             names: &names,
         };
-        UnitLooks::of(types, &data)
+        let mut scenes = LookScenes::default();
+        let looks = UnitLooks::of(types, &data, &mut scenes);
+        (looks, scenes)
     };
     // The tested conditions' bits, by name: damaged 0, engaged 1, hatch 2, moving 3, upgraded 4,
     // waiting 5, wip 6, zap 7, zing 8, zombie 9; the map's are none.
@@ -278,10 +285,10 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
         zing,
         zombie,
     ] = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512];
-    let drawn = |looks: &UnitLooks, held: u64| {
+    let drawn = |(looks, scenes): &(UnitLooks, LookScenes), held: u64| {
         let draw = &looks.draws(barracks, None).unwrap().draws()[0];
         let model = &draw.states()[draw.best(held)].shown.models[0];
-        let path = model.scene.to_string();
+        let path = scenes.path(model.scene).to_string();
         path.trim_start_matches("package://0/")
             .trim_end_matches(".glb#Scene0")
             .to_owned()
@@ -292,7 +299,7 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
     // and its untested condition lacked, as its set of `moving` and `rubble`, a condition of no
     // test, drew. Upgraded: the night, first of a tie of 1 and none.
     let night = looks_on(&["night", "snow"]);
-    let rest = &night.draws(barracks, None).unwrap().draws()[0];
+    let rest = &night.0.draws(barracks, None).unwrap().draws()[0];
     assert_eq!(rest.rest, 1);
     assert_eq!(drawn(&night, 0), "night");
     assert_eq!(drawn(&night, damaged), "hurt");
@@ -300,7 +307,7 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
     assert_eq!(drawn(&night, upgraded), "night");
     // On a day map: the default at rest, the damaged state of 1, and the upgraded of 1.
     let day = looks_on(&[]);
-    assert_eq!(day.draws(barracks, None).unwrap().draws()[0].rest, 0);
+    assert_eq!(day.0.draws(barracks, None).unwrap().draws()[0].rest, 0);
     assert_eq!(drawn(&day, 0), "day");
     assert_eq!(drawn(&day, damaged | moving), "hurt");
     assert_eq!(drawn(&day, upgraded), "upgraded");
@@ -310,7 +317,7 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
 
     // What a unit holds: its tag; its walk while it moved within 250 ms; its life above a
     // quarter and at most half of its most, 3 of 8; its site's stage.
-    let tests = day.tests(barracks).unwrap();
+    let tests = day.0.tests(barracks).unwrap();
     let still = UnitFacts {
         tags: TagSet::default(),
         walks: false,
@@ -461,7 +468,8 @@ fn a_gattling_draws_its_state_of_each_stage_and_of_its_fall_while_it_attacks() {
         variations: None,
         names: &names,
     };
-    let looks = UnitLooks::of(types, &data);
+    let mut scenes = LookScenes::default();
+    let looks = UnitLooks::of(types, &data, &mut scenes);
     let tests = looks.tests(gattling).unwrap();
     let draw = &looks.draws(gattling, None).unwrap().draws()[0];
     let drawn = |attacking: bool, tag: Option<Tag>| {
@@ -477,7 +485,7 @@ fn a_gattling_draws_its_state_of_each_stage_and_of_its_fall_while_it_attacks() {
             doors: 0,
         };
         let model = &draw.states()[draw.best(tests.held(facts))].shown.models[0];
-        let path = model.scene.to_string();
+        let path = scenes.path(model.scene).to_string();
         path.trim_start_matches("package://0/")
             .trim_end_matches(".glb#Scene0")
             .to_owned()
@@ -534,15 +542,10 @@ fn a_models_upgrade_shows_and_hides_its_nodes_over_its_states_while_its_unit_hol
         turret: TurretNames::of(None, None),
         known: Some(&known),
     };
-    let [model] = <[LookModel; 1]>::try_from(LookModel::all(source, &[tank])).unwrap();
-    let hidden = |held, lacks: &[u16]| {
-        let nodes = model.held_nodes(held, lacks);
-        nodes
-            .hidden()
-            .into_iter()
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
+    let mut scenes = LookScenes::default();
+    let models = LookModel::all(source, &[tank], &mut scenes);
+    let [model] = <[LookModel; 1]>::try_from(models).unwrap();
+    let hidden = |held, lacks: &[u16]| model.held_nodes(held, lacks).hidden(&scenes);
     // Its names in the order it first names them: the flag, the hatch, the hull and the two
     // rockets. Unarmored: the hull; armored, bit 2: the flag shown, the hatch hidden, and the
     // hull. A clip that lacks no round shows both, the flag too, over its state; one round lacked
@@ -559,8 +562,40 @@ fn a_models_upgrade_shows_and_hides_its_nodes_over_its_states_while_its_unit_hol
     assert!(model.shows_rounds());
     // Its upgrades test bit 2 alone; a source of no conditions holds none.
     assert_eq!(model.upgraded(), 1 << 2);
-    let tank = LookModel::all(ModelSource::still(PackageIndex::MODE), &[model_file()]);
+    let still = ModelSource::still(PackageIndex::MODE);
+    let tank = LookModel::all(still, &[model_file()], &mut scenes);
     assert_eq!(tank[0].upgraded(), 0);
+    // A look of the same file is of the same scene, its names at the places the first gave
+    // them, and its new one, `hatch` already placed, adds none.
+    assert_eq!(tank[0].scene, model.scene);
+    assert_eq!(
+        scenes
+            .names(model.scene)
+            .iter()
+            .map(|name| &**name)
+            .collect::<Vec<_>>(),
+        ["flag", "hatch", "hull", "rocket01", "rocket02"]
+    );
+    assert_eq!(
+        scenes.place(model.scene, "hatch"),
+        scenes.place(tank[0].scene, "hatch")
+    );
+    assert_eq!(scenes.place(model.scene, "turret"), None);
+
+    // A scene holds 256 names: a model that hides 257 hides the first 256, and the last, logged,
+    // masks nothing, alone or after.
+    let many = ClientModel {
+        model: PackagePath::parse("many.glb").unwrap(),
+        hide: (0..257).map(|at| format!("node{at}")).collect(),
+        ..model_file()
+    };
+    let models = LookModel::all(still, &[many.clone(), many], &mut scenes);
+    for model in &models {
+        let hidden = model.rest_nodes().hidden(&scenes);
+        assert_eq!(hidden.len(), 256);
+        assert_eq!((hidden[0], hidden[255]), ("node0", "node255"));
+    }
+    assert_eq!(scenes.place(models[0].scene, "node256"), None);
 }
 
 /// A model file of an upgrade of a condition, as a look of no conditions reads it.
