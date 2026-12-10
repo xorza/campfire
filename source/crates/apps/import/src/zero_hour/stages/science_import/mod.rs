@@ -201,7 +201,7 @@ impl ScienceImport {
                 return Err(ZeroHourError::ScienceRank(name.to_owned()));
             }
             let level = Level::new(rank).filter(|level| level.get() > 1);
-            let given = production.power_modifiers.get(&perk);
+            let given = production.powers.modifiers.get(&perk);
             let given = given.cloned().unwrap_or_default();
             (stores.modifiers).insert(ModifierSource::Science, perk.clone(), given)?;
             import.perks.insert(

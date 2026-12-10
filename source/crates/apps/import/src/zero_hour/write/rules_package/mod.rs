@@ -385,9 +385,9 @@ impl ModeImport<'_> {
         if !actions.is_empty() {
             writer.value::<ActionsData>(TomlValue::of(&actions));
         }
-        if !combat.bonuses.is_empty() || !production.power_stats.is_empty() {
+        if !combat.bonuses.is_empty() || !production.powers.stats.is_empty() {
             let none = TomlTable::default();
-            let bonuses = combat.bonuses.keys().chain(&production.power_stats);
+            let bonuses = combat.bonuses.keys().chain(&production.powers.stats);
             let stats: BTreeMap<_, _> = bonuses.map(|stat| (stat, &none)).collect();
             writer.value::<ModeStatsData>(TomlValue::of(&stats));
         }

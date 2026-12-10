@@ -1,18 +1,14 @@
 use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
 
-use bevy_math::Vec3;
 use campfire_client_files::{
     AnimationMode, ClientModel, ClientUnit, ClipRounds, ConditionTest, FireBone, LookDraw,
     LookShown, LookState, LookTransition, LookVariant, LookVariation, MarkedClips, ModelScale,
     ModelTop, NodeUpgrade, ObjectLook, SpeedRange, StartFrame, StateAnimation, StateClip,
     StatePlay,
 };
-use campfire_combat::{BarrelData, UnitOffset};
+use campfire_combat::BarrelData;
 use campfire_common::DeclaredName;
-use campfire_math::Num;
 
-use crate::pose::RigidPose;
 use crate::zero_hour::error::{NameSpace, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::object_ini::draw_module::{
@@ -21,22 +17,20 @@ use crate::zero_hour::format::ini::object_ini::draw_module::{
 use crate::zero_hour::format::ini::object_ini::ini_animation::{
     AnimationFlag, IniAnimation, IniMode,
 };
-use crate::zero_hour::format::ini::object_ini::ini_build::IniParking;
 use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, PlacedAs};
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
 use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::install::game_path;
-use crate::zero_hour::looks::animation_import::AnimationEnds;
 use crate::zero_hour::looks::barrel_recoil::BarrelRecoil;
 use crate::zero_hour::looks::converted_models::ConvertedModels;
 use crate::zero_hour::looks::draw_sets::DrawSets;
 use crate::zero_hour::looks::look_flags::{FlagCondition, LookFlags};
 use crate::zero_hour::looks::model_assets::ModelAssets;
-use crate::zero_hour::looks::model_converter::Converter;
 use crate::zero_hour::looks::model_converter::NamedModel;
-use crate::zero_hour::looks::model_nodes::{HostNode, ModelBarrel, NodeChanges};
+use crate::zero_hour::looks::model_nodes::{HostNode, NodeChanges};
+use crate::zero_hour::looks::model_rests::{ModelRest, ModelRests, barrel_data};
 use crate::zero_hour::looks::portable_structure;
 use crate::zero_hour::looks::wreck_import::{WreckImport, WreckSources};
 use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
@@ -48,7 +42,6 @@ use crate::zero_hour::loss::state_drop_cause::StateDropCause;
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
-use crate::zero_hour::types::airfield_bones::{AirfieldBones, PlaceBones};
 use crate::zero_hour::types::carried_look::{CarriedLook, CarriedParts};
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::model_bones::ModelBones;
@@ -63,9 +56,7 @@ use crate::zero_hour::types::upgrade_tag;
 /// drop: the models the package lacks, the animations, the states and the bones.
 #[derive(Debug)]
 pub(crate) struct LooksImport<'i, 's> {
-    converter: Converter<'i>,
-    /// Each animation a written state names, its poses at its ends when it converted.
-    animations: BTreeMap<String, Option<AnimationEnds>>,
+    models: ModelRests<'i>,
     conditions: BTreeMap<DeclaredName, ConditionTest>,
     stores: &'s mut Stores,
 }
@@ -81,39 +72,12 @@ pub(crate) struct ImportedLooks {
     pub(crate) track_widths: BTreeMap<DeclaredName, f32>,
 }
 
-/// What a unit reads of its model at rest: its turret's and weapons' bones, the width of the
-/// track its treads lay, when its model names their bones, its helipad, its `HeliPark01` bone's
-/// point on the ground, the game's axes, when its model names it, an airfield's places and
-/// runways, and its dock, its `DockAction` bone's point, when its model names it.
-#[derive(Debug, Default)]
-struct ModelRest {
-    bones: ModelBones,
-    track_width: Option<f32>,
-    helipad: Option<[f32; 2]>,
-    airfield: Option<AirfieldBones>,
-    dock: Option<[f32; 2]>,
-}
-
-/// The bone an airfield makes a helicopter at (`ParkingPlaceBehavior::exitObjectViaDoor`).
-const HELIPAD: &str = "HeliPark01";
-
-/// The bone a gatherer docks at (`DockUpdate`'s `DockAction`).
-const DOCK_ACTION: &str = "DockAction";
-
-/// The most fire points a garrison holds, `GarrisonContain`'s `MAX_GARRISON_POINTS`.
-const MOST_FIRE_POINTS: usize = 40;
-
-/// The width of one tread, which the game adds to the span of a model's tread bones for its
-/// track's width (`W3DTerrainTracks.cpp`, `DEFAULT_TRACK_WIDTH`).
-const TREAD_WIDTH: f32 = 4.0;
-
 impl<'i, 's> LooksImport<'i, 's> {
     /// The looks' import over the models of `assets`, which gives `stores` what the looks' stage
     /// gives.
     pub(crate) const fn new(assets: ModelAssets<'i>, stores: &'s mut Stores) -> Self {
         LooksImport {
-            converter: Converter::new(assets),
-            animations: BTreeMap::new(),
+            models: ModelRests::new(assets),
             conditions: BTreeMap::new(),
             stores,
         }
@@ -122,7 +86,7 @@ impl<'i, 's> LooksImport<'i, 's> {
     /// What the model `name`, in lowercase, gives its looks, which it converts and writes the
     /// first time it is named.
     pub(crate) fn model(&mut self, name: &str) -> Result<&NamedModel, ZeroHourError> {
-        self.converter.model(name, &mut self.stores.losses)
+        self.models.model(name, &mut self.stores.losses)
     }
 
     /// Names in `looks` the wrecks of the deaths of `sources`, each wreck's model converted as a
@@ -132,7 +96,7 @@ impl<'i, 's> LooksImport<'i, 's> {
         sources: WreckSources<'_>,
         looks: &mut BTreeMap<DeclaredName, ClientUnit>,
     ) -> Result<(), ZeroHourError> {
-        let converter = &mut self.converter;
+        let converter = self.models.converter();
         let mut written = |model: &str, losses: &mut LossLog| {
             let written = converter.model(model, losses)?;
             Ok(matches!(written, NamedModel::Nodes { .. }))
@@ -142,17 +106,8 @@ impl<'i, 's> LooksImport<'i, 's> {
 
     /// The models and the animations it converted, its stage over.
     pub(crate) fn converted(self) -> ConvertedModels {
-        self.converter.into_converted()
+        self.models.converted()
     }
-}
-
-/// A model as it rests: the draw module that draws it, its name, and its pivots' poses as its
-/// default state's first animation places them.
-#[derive(Debug)]
-struct AtRest<'d> {
-    draw: &'d DrawModule,
-    model: &'d str,
-    pristine: Vec<RigidPose>,
 }
 
 /// What the models of a draw module's states take beside their states: their object's scale,
@@ -233,7 +188,8 @@ impl LooksImport<'_, '_> {
             unit_look.turret_pitch = self.node(draws, |draw| draw.turret_pitch.as_deref())?;
             // A type of build variations is its first variation's, its bones too.
             let boned = rules.variations.fielded(ini, object);
-            let rest = self.bones(boned.draws(), boned.scale(), object.build().parking);
+            let parking = object.build().parking;
+            let rest = (self.models).bones(boned, parking, &mut self.stores.losses);
             let ModelRest {
                 bones: of_model,
                 track_width,
@@ -244,7 +200,7 @@ impl LooksImport<'_, '_> {
             let garrisoned = boned
                 .contain()
                 .filter(|contain| contain.class == ContainClass::Garrison && contain.enclosing)
-                .map(|_| self.fire_points(boned.draws(), boned.scale()))
+                .map(|_| self.models.fire_points(boned, &mut self.stores.losses))
                 .transpose()?
                 .filter(|points| !points.is_empty());
             if let Some(of_parent) = rules.variations.objects_of(ini, object) {
@@ -404,7 +360,8 @@ impl LooksImport<'_, '_> {
         let Some(bone) = draw.container_bone.as_deref() else {
             return Ok(launches);
         };
-        let Some(host) = self.rest_pose(object.draws(), bone)? else {
+        let losses = &mut self.stores.losses;
+        let Some(host) = self.models.rest_pose(object.draws(), bone, losses)? else {
             return Ok(launches);
         };
         let default = draw
@@ -414,7 +371,9 @@ impl LooksImport<'_, '_> {
         let Some(model) = default.drawn.model else {
             return Ok(launches);
         };
-        let animated = self.rested(default.animation)?;
+        let animated = self
+            .models
+            .rested(default.animation, &mut self.stores.losses)?;
         let NamedModel::Nodes { nodes, .. } = self.model(model)? else {
             return Ok(launches);
         };
@@ -429,51 +388,6 @@ impl LooksImport<'_, '_> {
             }
         }
         Ok(launches)
-    }
-
-    /// The pose at rest, on W3D's axes, of the node `bone` of the model `at_rest` gives of
-    /// `draws`, where a model drawn at that bone stands; none of a model the package lacks or a
-    /// bone it lacks.
-    fn rest_pose(
-        &mut self,
-        draws: &[DrawModule],
-        bone: &str,
-    ) -> Result<Option<RigidPose>, ZeroHourError> {
-        let Some(rest) = self.at_rest(draws)? else {
-            return Ok(None);
-        };
-        let NamedModel::Nodes { nodes, .. } = self.model(rest.model)? else {
-            return Ok(None);
-        };
-        Ok(nodes.pivot_rest(bone, &rest.pristine))
-    }
-
-    /// `draws`' first module of the `W3DModelDraw` family, its default state's model, and that
-    /// model's pivots' poses as the state's first animation places them; none of a module of no
-    /// model, or of a model the package lacks.
-    fn at_rest<'d>(
-        &mut self,
-        draws: &'d [DrawModule],
-    ) -> Result<Option<AtRest<'d>>, ZeroHourError> {
-        let drawn = draws.iter().find(|draw| draw.kind == DrawKind::Family);
-        let Some((draw, model)) = drawn.and_then(|draw| Some((draw, draw.model.as_deref()?)))
-        else {
-            return Ok(None);
-        };
-        let default = draw
-            .states()
-            .next()
-            .expect("a module has its default state");
-        let animated = self.rested(default.animation)?;
-        let NamedModel::Nodes { nodes, .. } = self.model(model)? else {
-            return Ok(None);
-        };
-        let pristine = nodes.pristine(animated.as_deref());
-        Ok(Some(AtRest {
-            draw,
-            model,
-            pristine,
-        }))
     }
 
     /// The look of `variation`, a build variation of the object of `parent`: its draws and its
@@ -716,19 +630,8 @@ impl LooksImport<'_, '_> {
     /// Whether the animation `name` converts, which it converts and writes the first time a
     /// written state names it.
     pub(super) fn animation(&mut self, name: &str) -> Result<bool, ZeroHourError> {
-        Ok(self.animation_ends(name)?.is_some())
-    }
-
-    /// The poses at its ends of the animation `name`, which it converts and writes the first time
-    /// a written state names it; none when it does not convert.
-    fn animation_ends(&mut self, name: &str) -> Result<Option<&AnimationEnds>, ZeroHourError> {
-        let ends = match self.animations.entry(name.to_owned()) {
-            Entry::Occupied(known) => known.into_mut(),
-            Entry::Vacant(new) => {
-                new.insert(self.converter.animation(name, &mut self.stores.losses)?)
-            }
-        };
-        Ok(ends.as_ref())
+        let ends = self.models.animation_ends(name, &mut self.stores.losses)?;
+        Ok(ends.is_some())
     }
 
     /// Reports every state of `object`, whose look the import drops for `cause`.
@@ -798,144 +701,6 @@ impl LooksImport<'_, '_> {
             }
         }
         Ok(None)
-    }
-
-    /// What a unit of `draws`, at `scale`, reads of its model: of its first module of the
-    /// `W3DModelDraw` family, its default state's model as its first animation places it, its
-    /// turret's and its pitch's pivots, each weapon slot's barrels of its launch bones, and its
-    /// track's width, the span of its `TREADFX01` and `TREADFX02` bones and one tread's, as
-    /// `computeTrackSpacing` measures it; none of a model the package lacks. Dropped for a bone
-    /// past the engine's bound.
-    fn bones(
-        &mut self,
-        draws: &[DrawModule],
-        scale: ModelScale,
-        parking: Option<IniParking>,
-    ) -> Result<ModelRest, PartError<BoneDropCause>> {
-        let Some(AtRest {
-            draw,
-            model,
-            pristine,
-        }) = self.at_rest(draws)?
-        else {
-            return Ok(ModelRest::default());
-        };
-        let NamedModel::Nodes { nodes, .. } = self.model(model)? else {
-            return Ok(ModelRest::default());
-        };
-        let pivot = |bone: Option<&String>| {
-            let at = bone.and_then(|bone| nodes.pivot_point(bone, &pristine));
-            at.map(|at| unit_offset(at * scale.get())).transpose()
-        };
-        let mut barrels: [Vec<BarrelData>; 3] = Default::default();
-        for (of_slot, weapon) in barrels.iter_mut().zip(&draw.look.weapons) {
-            for barrel in nodes.launches(weapon, &pristine) {
-                of_slot.push(barrel_data(barrel, scale)?);
-            }
-        }
-        let track_width =
-            (nodes.tread_span(&pristine)).map(|span| span * scale.get() + TREAD_WIDTH);
-        // A pivot's point is on the engine's axes, its `z` the game's `−y`.
-        let ground = |at: Vec3| [at.x * scale.get(), -at.z * scale.get()];
-        let helipad = (nodes.pivot_point(HELIPAD, &pristine)).map(ground);
-        let dock = (nodes.pivot_point(DOCK_ACTION, &pristine)).map(ground);
-        let airfield = parking.and_then(|parking| {
-            let point = |name: String| nodes.pivot_point(&name, &pristine).map(ground);
-            let mut places = Vec::new();
-            for row in 1..=parking.rows {
-                for col in 1..=parking.cols {
-                    let hangar = format!("Runway{col}Park{row}Han");
-                    let (parked, hangar) = if parking.hangars {
-                        (hangar, None)
-                    } else {
-                        (format!("Runway{col}Parking{row}"), point(hangar))
-                    };
-                    let [at, way] = nodes.pivot_pose(&parked, &pristine)?;
-                    places.push(PlaceBones {
-                        at: ground(at),
-                        angle: libm::atan2f(-way.z, way.x).to_degrees(),
-                        hangar,
-                        prep: point(format!("Runway{col}Prep{row}"))?,
-                        runway: col - 1,
-                    });
-                }
-            }
-            let runways = (1..=parking.cols).map(|col| {
-                Some([
-                    point(format!("RunwayStart{col}"))?,
-                    point(format!("RunwayEnd{col}"))?,
-                ])
-            });
-            Some(AirfieldBones {
-                places,
-                runways: runways.collect::<Option<_>>()?,
-            })
-        });
-        Ok(ModelRest {
-            bones: ModelBones {
-                pivot: pivot(draw.turret.as_ref())?,
-                pitch_pivot: pivot(draw.turret_pitch.as_ref())?,
-                barrels,
-            },
-            track_width,
-            helipad,
-            airfield,
-            dock,
-        })
-    }
-
-    /// The poses of a state of `animation` as its bones stand at rest: its first animation's at
-    /// its first frame, or its last of `PRISTINE_BONE_POS_IN_FINAL_FRAME`, as
-    /// `validateCachedBones` sets them; none for a state of no animation the package holds.
-    fn rested(
-        &mut self,
-        animation: &IniAnimation,
-    ) -> Result<Option<Vec<RigidPose>>, ZeroHourError> {
-        let ends = match animation.clips.first() {
-            Some(clip) => self.animation_ends(&clip.name)?,
-            None => None,
-        };
-        let last = animation.flags.holds(AnimationFlag::PristineFinal);
-        Ok(ends.map(|ends| {
-            let end = if last { &ends.last } else { &ends.first };
-            end.clone()
-        }))
-    }
-
-    /// The fire points of a garrison of `draws`, at `scale`, on the ground in its object's frame,
-    /// the game's axes, as `loadGarrisonPoints` reads its points while garrisoned and undamaged:
-    /// of each module of the `W3DModelDraw` family in turn, the bones `FIREPOINT01` on of the model
-    /// of its state drawn while garrisoned, up to the first it lacks, as that state's bones stand
-    /// at rest, `MOST_FIRE_POINTS` at most (`Drawable::getPristineBonePositions`); none of a model
-    /// the package lacks.
-    fn fire_points(
-        &mut self,
-        draws: &[DrawModule],
-        scale: ModelScale,
-    ) -> Result<Vec<[f32; 2]>, ZeroHourError> {
-        let mut points = Vec::new();
-        for draw in draws.iter().filter(|draw| draw.kind == DrawKind::Family) {
-            let state = draw.best_state(|flag| flag == "garrisoned");
-            let Some(model) = state.drawn.model else {
-                continue;
-            };
-            let animated = self.rested(state.animation)?;
-            let NamedModel::Nodes { nodes, .. } = self.model(model)? else {
-                continue;
-            };
-            let pristine = nodes.pristine(animated.as_deref());
-            for number in 1.. {
-                if points.len() == MOST_FIRE_POINTS {
-                    return Ok(points);
-                }
-                let bone = format!("FIREPOINT{number:02}");
-                let Some(at) = nodes.pivot_point(&bone, &pristine) else {
-                    break;
-                };
-                points.push([at.x * scale.get(), -at.z * scale.get()]);
-            }
-        }
-        Ok(points)
     }
 
     /// The look of a client object of what `drawn` draws on a map of each conditions, at `scale`:
@@ -1097,24 +862,4 @@ impl SubObjectsUpgrade {
         }
         upgrades
     }
-}
-
-/// `values` in the engine's numbers; a bone past its bound for one no number holds.
-fn numbers(values: Vec3) -> Result<[Num; 3], BoneDropCause> {
-    let number = |value: f32| game_float::to_num(value).map_err(|_| BoneDropCause::Bound);
-    let [x, y, z] = values.to_array().map(number);
-    Ok([x?, y?, z?])
-}
-
-/// The point `at` of a unit's frame, in the game's units; a bone past the engine's bound for one
-/// its frame does not hold.
-fn unit_offset(at: Vec3) -> Result<UnitOffset, BoneDropCause> {
-    UnitOffset::new(numbers(at)?).ok_or(BoneDropCause::Bound)
-}
-
-/// `barrel` of its unit's frame at `scale`; a bone past the engine's bound for a point its frame
-/// does not hold, or a way that is no direction.
-fn barrel_data(barrel: ModelBarrel, scale: ModelScale) -> Result<BarrelData, BoneDropCause> {
-    let at = unit_offset(barrel.at * scale.get())?;
-    BarrelData::new(at, numbers(barrel.way)?).ok_or(BoneDropCause::Bound)
 }

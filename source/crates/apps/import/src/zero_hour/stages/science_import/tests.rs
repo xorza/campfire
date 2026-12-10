@@ -147,7 +147,7 @@ fn a_perk_s_modifier_is_its_power_s_and_one_of_an_upgrade_s_name_is_refused() {
     let rules = rules();
     let tagged = ImportedModifier::tagged(&declared("power_drop"));
     let mut production = ProductionImport::default();
-    (production.power_modifiers).insert(declared("science_paradrop1"), tagged.clone());
+    (production.powers.modifiers).insert(declared("science_paradrop1"), tagged.clone());
     let sources = ScienceSources {
         rules: &rules,
         production: &production,

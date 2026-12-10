@@ -18,13 +18,7 @@ The slice of [Model meshes](../docs/design/model-meshes.md): a player of a Zero 
 
 The open items of [the issue log](ISSUES.md), by the cause they share and not one by one: each batch is one commit, an item a step takes carries its tag, and an item no step takes waits in the log. A batch whose first step investigates or asks a decision writes its later steps again once that step ends.
 
-### Batch 1: the shapes
-
-It touches the import's two largest types, and stands last: wide and mechanical, it goes when no slice is under way, so no other batch rebases over it.
-
-- [ ] **IL20. The import's two large types part by what each holds.** `LooksImport` fills a file of 1,120 lines, its rest poses, bones and fire points beside its looks and variations, and `ProductionImport` one of 780, its powers, which hold their perks' modifiers and stats, beside its buttons and researches, each in one `impl`. Part each by what it holds: the rest's reading apart from the looks, and the powers' import, which gives production the action it made and its text, apart from the walk. Check: the import's output is the same bytes.
-
-### Batch 2: what a window shows
+### Batch 1: what a window shows
 
 It touches the client's view, and stands wherever the MCP server's binary is built, as its step is a look and no fix is known.
 

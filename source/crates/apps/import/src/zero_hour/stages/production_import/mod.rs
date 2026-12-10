@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::mem;
 
 use campfire_actions::{ActionKeys, ActionKind, ActionRange, RangeField, Targeting};
 use campfire_codec::TomlTable;
@@ -9,22 +8,17 @@ use campfire_production::{
     BuildData, BuildStart, ConstructData, RequiredUnit, RequiresData, ResearchData, ResearchHolder,
     SellData, TrainData,
 };
-use campfire_values::{FilterData, Number, Ranked, Share, Stat, TextId};
+use campfire_values::{Number, Ranked, Share, TextId};
 
 use crate::zero_hour::error::{NameClash, NameError, ZeroHourError};
 use crate::zero_hour::format::csf::string_table::StringTable;
-use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::command_button_ini::{ButtonCommand, CommandButton};
-use crate::zero_hour::format::ini::creation_list_ini::CreationNugget;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniParking;
-use crate::zero_hour::format::ini::object_ini::ini_power::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
 use crate::zero_hour::format::ini::upgrade_ini::UpgradeKind;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
-use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
-use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
@@ -34,10 +28,10 @@ use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::button_plan::{ButtonPlan, Making};
 use crate::zero_hour::stages::production_import::exit_points::ExitPoints;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
-use crate::zero_hour::stages::production_import::power_cast::{PowerCast, PowerNames};
+use crate::zero_hour::stages::production_import::power_cast::PowerCast;
+use crate::zero_hour::stages::production_import::power_import::{MadePower, PowerImport};
 use crate::zero_hour::stages::supply_import::{self, DOCK_RANGE, Spawning, SupplyImport};
 use crate::zero_hour::types::additions::{Additions, TypeAdditions};
-use crate::zero_hour::types::area_write::AreaWrite;
 use crate::zero_hour::types::import_names::NamedObject;
 use crate::zero_hour::types::upgrade_tag;
 
@@ -65,13 +59,8 @@ pub(crate) struct ProductionImport {
     /// give their modifiers (04-capabilities/progression.md, A perk's modifier is a player
     /// modifier).
     pub(crate) sciences: BTreeSet<String>,
-    /// The powers it converts to casts: what each perk's modifier gives for them, by the perk's
-    /// name, and the stats of their heals.
-    pub(crate) power_modifiers: BTreeMap<DeclaredName, ImportedModifier>,
-    pub(crate) power_stats: BTreeSet<Stat>,
-    /// The modifiers its overcharges hold while on, by their names, which the mode takes as its
-    /// visit ends.
-    overcharges: BTreeMap<DeclaredName, ImportedModifier>,
+    /// The powers it converts to casts and the overcharges to toggles.
+    pub(crate) powers: PowerImport,
 }
 
 /// A button of a command set, by its name in `CommandButton.ini`.
@@ -186,7 +175,7 @@ impl ProductionImport {
             }
         }
         import.airfields(&mut cx.stores.additions);
-        for (name, modifier) in mem::take(&mut import.overcharges) {
+        for (name, modifier) in import.powers.take_overcharges() {
             (cx.stores.modifiers).insert(ModifierSource::Overcharge, name, modifier)?;
         }
         Ok(import)
@@ -336,8 +325,18 @@ impl ProductionImport {
                     unit: None,
                 });
             }
-            ButtonCommand::SpecialPower => return Ok(self.power(cx, producer, named)),
-            ButtonCommand::ToggleOvercharge => return Ok(self.overcharge(cx, producer, named)),
+            ButtonCommand::SpecialPower => {
+                let made = self.powers.power(cx, producer, named);
+                return Ok(
+                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
+                );
+            }
+            ButtonCommand::ToggleOvercharge => {
+                let made = self.powers.overcharge(cx, producer, named);
+                return Ok(
+                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
+                );
+            }
             // The panel's commands make nothing; the panel places them, and drops a purchase.
             ButtonCommand::Sell
             | ButtonCommand::Stop
@@ -451,175 +450,30 @@ impl ProductionImport {
         })
     }
 
-    /// Converts the special power button `named` of the set of `producer` to a
-    /// cast of its producer, made once (09-zero-hour.md, A power is a cast of its building): of an
-    /// `OCLSpecialPower` of its power made where its player aims, each of whose lists makes one
-    /// object of a single-burst `AutoHealBehavior` of vehicles, the first list's object the area
-    /// it lands, and of the power's science, whose perk's modifier gives the producer the cast's
-    /// tag and the heal, each `UpgradeOCL` science's what its list heals past the one below; its
-    /// action and the marker's object, which the cast's area is, unless it drops the button.
-    fn power<'r>(
+    /// Takes what a power's or an overcharge's button `made` of the set of `producer`: its text,
+    /// its action, made once, the sciences it needs, and the producer's slot; what it made.
+    fn take<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
         producer: &NamedObject<'r>,
-        named: NamedButton<'_>,
+        made: MadePower<'r>,
     ) -> ButtonMade<'r> {
-        let (rules, button) = (cx.rules, named.button);
-        let mut drop = |cause| {
-            cx.stores.losses.drop(Dropped::of(named.name, cause));
-            ButtonMade::default()
-        };
-        let power = button.power.as_deref();
-        let held = power.and_then(|name| Some((name, rules.powers.named(name)?)));
-        let Some((name, power)) = held else {
-            return drop(PowerDropCause::NoPower);
-        };
-        let module = producer.object.powers().ocl.iter();
-        let Some(module) = module
-            .into_iter()
-            .find(|module| module.power.as_deref() == Some(name))
-        else {
-            return drop(PowerDropCause::NoPower);
-        };
-        if !module.at_location {
-            return drop(PowerDropCause::NotAtLocation);
-        }
-        // The one object a list makes, of a single burst that starts on.
-        let marker = |list: &str| {
-            let nuggets = rules.creation_lists.lists().get(list)?;
-            let [CreationNugget::Objects(creation)] = &**nuggets else {
-                return None;
-            };
-            let [object] = &*creation.names else {
-                return None;
-            };
-            let object = rules.objects.named(object)?;
-            let heal = object.powers().heal.as_ref()?;
-            (creation.count == 1 && heal.single_burst && heal.starts_active)
-                .then_some((object, heal))
-        };
-        let Some((object, first)) = module.list.as_deref().and_then(marker) else {
-            return drop(PowerDropCause::NoBurst);
-        };
-        let upgrades = module
-            .upgrades
-            .iter()
-            .map(|upgrade| marker(&upgrade.list).map(|(_, heal)| (upgrade.science.as_str(), heal)));
-        let Some(upgrades) = upgrades.collect::<Option<Vec<_>>>() else {
-            return drop(PowerDropCause::NoBurst);
-        };
-        let vehicles = |heal: &IniAutoHeal| matches!(&*heal.kinds, [kind] if kind.eq_ignore_ascii_case("vehicle"));
-        if !vehicles(first) || !upgrades.iter().all(|(_, heal)| vehicles(heal)) {
-            return drop(PowerDropCause::Kind);
-        }
-        let Some(science) = power.science.as_deref() else {
-            return drop(PowerDropCause::NoScience);
-        };
-        let perk = |science: &str| ImportName::latin(science).declared();
-        let named = PowerNames::of(name).and_then(|names| {
-            let first = perk(science)?;
-            let upgrades = upgrades
-                .iter()
-                .map(|&(science, heal)| Ok((perk(science)?, heal)))
-                .collect::<Result<Vec<_>, NameError>>()?;
-            Ok((names, first, upgrades))
-        });
-        let Ok((power_names, first_perk, upgrades)) = named else {
-            return drop(PowerDropCause::LongName);
-        };
-        let Ok(radius) = game_float::to_num(first.radius) else {
-            return drop(PowerDropCause::NoBurst);
-        };
-        let Ok(typed) = cx.names.unit_type(object, rules) else {
-            return drop(PowerDropCause::NoBurst);
-        };
-        self.sciences.insert(science.to_owned());
-        self.sciences.extend(
-            module
-                .upgrades
-                .iter()
-                .map(|upgrade| upgrade.science.clone()),
-        );
-        let id = power_names.id.clone();
-        let message = action_message(&id);
-        self.texts
-            .entry(message.clone())
-            .or_insert_with(|| Self::text(&rules.strings, button, name));
-        let area = typed.name.declared().clone();
-        cx.stores.additions.type_mut(typed.name).area = Some(AreaWrite {
-            radius,
-            affects: FilterData::parse("allies:vehicle").expect("a filter the import gives"),
-        });
-        // A power is made once, of the first producer that holds its button: its cast, and with
-        // it what its sciences' perks give for it.
-        if !self.actions.contains_key(&id) {
-            power_names.give(&mut self.power_modifiers, (first_perk, first), &upgrades);
-            self.power_stats.insert(power_names.heal.clone());
-            let action = ImportedAction {
-                keys: PowerCast::keys(&power_names, power.reload_ms, &message),
-                made: MadeSection::Cast(PowerCast::new(area)),
-            };
+        let MadePower {
+            id,
+            message,
+            text,
+            action,
+            sciences,
+            unit,
+        } = made;
+        self.texts.entry(message).or_insert(text);
+        if let Some(action) = action {
             self.actions.insert(id.clone(), action);
         }
+        self.sciences.extend(sciences);
         ButtonMade {
             action: Self::command(cx.stores.additions.type_mut(&producer.name), id),
-            unit: Some(NamedObject {
-                name: typed.name.clone(),
-                object: typed.object,
-            }),
-        }
-    }
-
-    /// Converts the overcharge button `named` of the set of `producer` to a toggle of it, made
-    /// once for each producer (09-zero-hour.md, An overcharge is a toggle of its plant): of its
-    /// `OverchargeBehavior`'s drain and floor, and the modifier of its `EnergyBonus`; its action,
-    /// unless it drops the button.
-    fn overcharge<'r>(
-        &mut self,
-        cx: &mut ProductionCx<'r, '_>,
-        producer: &NamedObject<'r>,
-        named: NamedButton<'_>,
-    ) -> ButtonMade<'r> {
-        let (rules, button) = (cx.rules, named.button);
-        let mut drop = |cause| {
-            cx.stores.losses.drop(Dropped::of(named.name, cause));
-            ButtonMade::default()
-        };
-        let Some(module) = producer.object.overcharge() else {
-            return drop(ButtonDropCause::NoObject);
-        };
-        let share = |share: f32| {
-            game_float::to_num(share)
-                .ok()
-                .filter(|&share| share >= Num::ZERO)
-        };
-        let (Some(drain), Some(floor)) = (share(module.drain), share(module.floor)) else {
-            return drop(ButtonDropCause::BadNumber);
-        };
-        let Ok(id) = producer.name.id("overcharge") else {
-            return drop(ButtonDropCause::LongName);
-        };
-        let bonus = producer.object.energy_bonus();
-        let toggle = OverchargeToggle {
-            drain,
-            floor: (floor > Num::ZERO).then_some(floor),
-            bonus: OverchargeToggle::bonus_name(bonus),
-        };
-        let modifier = OverchargeToggle::bonus_modifier(bonus, &rules.names.power);
-        self.overcharges.insert(toggle.bonus.clone(), modifier);
-        let message = action_message(&id);
-        self.texts
-            .entry(message.clone())
-            .or_insert_with(|| Self::text(&rules.strings, button, named.name));
-        self.actions
-            .entry(id.clone())
-            .or_insert_with(|| ImportedAction {
-                keys: toggle.keys(&rules.names.life, &message),
-                made: MadeSection::Toggle,
-            });
-        ButtonMade {
-            action: Self::command(cx.stores.additions.type_mut(&producer.name), id),
-            unit: None,
+            unit,
         }
     }
 
@@ -769,6 +623,7 @@ mod exit_points;
 pub(crate) mod faction_base;
 mod overcharge_toggle;
 pub(crate) mod power_cast;
+mod power_import;
 
 /// The id of the message that names the action `id`, as the engine's action names look one up:
 /// `action-` and the id, its `_` as `-`.

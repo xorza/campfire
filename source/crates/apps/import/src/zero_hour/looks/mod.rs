@@ -12,6 +12,7 @@ pub(crate) mod model_assets;
 pub(crate) mod model_converter;
 pub(crate) mod model_import;
 pub(crate) mod model_nodes;
+mod model_rests;
 pub(crate) mod object_flight;
 pub(crate) mod pivot_nodes;
 pub(super) mod portable_structure;

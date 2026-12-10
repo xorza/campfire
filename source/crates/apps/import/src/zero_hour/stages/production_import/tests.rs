@@ -8,24 +8,29 @@ use campfire_math::Distance;
 use campfire_production::{
     DropOffData, EmptyNode, FramePoint, GatherData, NodeData, PlaceData, SpawnsData,
 };
-use campfire_values::Scalar;
+use campfire_values::{FilterData, Scalar, Stat};
 
 use super::*;
 use crate::zero_hour::error::NameSpace;
+use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
 use crate::zero_hour::loss::import_loss::ImportLoss;
+use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
 use crate::zero_hour::loss::variation_drop_cause::VariationDropCause;
+use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
+use crate::zero_hour::stages::production_import::power_cast::PowerNames;
 use crate::zero_hour::stages::skirmish_start::FactionStart;
 use crate::zero_hour::stages::supply_import::ImportedGather;
 use crate::zero_hour::types::airfield_bones::{AirfieldBones, PlaceBones};
+use crate::zero_hour::types::area_write::AreaWrite;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::stores::Stores;
 
@@ -1070,14 +1075,14 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         ])
     };
     assert_eq!(
-        import.power_modifiers,
+        import.powers.modifiers,
         BTreeMap::from([
             (declared("science_repair1"), tagged),
             (declared("science_repair2"), added(100)),
             (declared("science_repair3"), added(100)),
         ])
     );
-    assert_eq!(import.power_stats, BTreeSet::from([heal, patch.heal]));
+    assert_eq!(import.powers.stats, BTreeSet::from([heal, patch.heal]));
     let areas: Vec<(&str, &AreaWrite)> = produced
         .stores
         .additions
