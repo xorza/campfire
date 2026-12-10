@@ -43,6 +43,17 @@ impl Bits256 {
         self
     }
 
+    /// The bits set in both.
+    #[must_use]
+    pub(crate) const fn common(mut self, other: Self) -> Self {
+        let mut word = 0;
+        while word < Self::WORDS {
+            self.0[word] &= other.0[word];
+            word += 1;
+        }
+        self
+    }
+
     /// Whether the two set a bit in common.
     pub const fn meets(self, other: Self) -> bool {
         let mut word = 0;

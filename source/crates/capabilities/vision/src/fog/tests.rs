@@ -119,12 +119,13 @@ fn a_counted_fog_sees_what_a_fog_built_afresh_each_tick_sees() {
         let seers: Vec<Seer> = slots.iter().flatten().copied().collect();
         let now = Tick::new(tick);
         if tick % 7 == 0 {
-            held_reveals.push(Reveal {
+            let reveal = Reveal {
                 team: Team::new(1),
                 position: scene.point(20),
                 radius: Num::int(3),
                 last: now.after(Ticks::new(9)),
-            });
+            };
+            held_reveals.push(reveal).unwrap();
         }
         fog.see(&vision, seers.iter().copied());
         fog.expire(&mut held_reveals, now);

@@ -24,6 +24,7 @@ mod error;
 mod explored_cells;
 mod fog;
 mod grid_data;
+mod refused_reveals;
 mod reveals;
 mod run_cache;
 mod seeing;
@@ -43,10 +44,11 @@ mod vision_groups;
 
 pub use crate::brush_map::BrushMap;
 pub use crate::cell_bits::CellBits;
-pub use crate::error::VisionDataError;
+pub use crate::error::{TooManyReveals, VisionDataError};
 pub use crate::explored_cells::ExploredCells;
 pub use crate::fog::Fog;
 pub use crate::grid_data::{BrushData, GridData};
+pub use crate::refused_reveals::RefusedReveals;
 pub use crate::reveals::{Reveal, Reveals};
 pub use crate::seeing::Seeing;
 pub use crate::seen_cells::SeenCells;
@@ -95,6 +97,7 @@ impl Module for Vision {
         d.section::<VisionData>();
         d.section::<GridData>();
         d.resource::<Reveals>();
+        d.report::<RefusedReveals>();
         d.cache::<Fog>();
         d.component::<SeenBy>();
         d.component::<Sight>();
@@ -241,6 +244,29 @@ pub mod internals {
             radius: &str,
             ms: i64,
         ) -> Result<(), FailureKind> {
+            let call = format!("ctx.reveal(at.position, {radius}, {ms})");
+            Self::run_reveals(world, actor, at, &call)
+        }
+
+        /// Runs `ctx.reveal(at.position, 1, 100)` `times` times in one call of `actor`'s, then
+        /// applies what it queued; why it failed, when it did.
+        pub fn reveal_times(
+            world: &mut World,
+            actor: StableId,
+            at: StableId,
+            times: u32,
+        ) -> Result<(), FailureKind> {
+            let call = format!("for nth in 0..{times} {{ ctx.reveal(at.position, 1, 100); }}");
+            Self::run_reveals(world, Some(actor), at, &call)
+        }
+
+        /// Runs `body`, a script's statements over `ctx` and `at`, as `reveal` runs its call.
+        fn run_reveals(
+            world: &mut World,
+            actor: Option<StableId>,
+            at: StableId,
+            body: &str,
+        ) -> Result<(), FailureKind> {
             let ctx = world.non_send::<Ctx>().clone();
             ctx.view().read(world);
             let now = world.resource::<SimTick>().start();
@@ -259,7 +285,7 @@ pub mod internals {
             };
             ctx.begin_alone(world, start).unwrap();
             let at = ctx.view().unit(at).unwrap();
-            let source = format!("fn probe(ctx, at) {{ ctx.reveal(at.position, {radius}, {ms}) }}");
+            let source = format!("fn probe(ctx, at) {{ {body} }}");
             let returned = {
                 let mut host = world.non_send_mut::<ScriptHost>();
                 let script = host.compile(&source).unwrap();

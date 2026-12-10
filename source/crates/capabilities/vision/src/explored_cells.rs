@@ -43,3 +43,16 @@ impl Replication for ExploredCells {
     const KIND: DataKind = DataKind::Sight;
     type Sending = SentOnChange;
 }
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use crate::cell_bits::CellBits;
+    use crate::explored_cells::ExploredCells;
+
+    impl ExploredCells {
+        /// The cells of a player that explored the cells `held` of a grid of `cells` cells.
+        pub fn of_cells(cells: usize, held: &[usize]) -> Self {
+            Self(CellBits::of_cells(cells, held))
+        }
+    }
+}

@@ -10,7 +10,8 @@ use campfire_units::{Body, Dead, MoveStep, SeenBy, Sighted};
 use campfire_values::{Relation, Relations, Team, TeamSet, UnitTags};
 
 use crate::explored_cells::ExploredCells;
-use crate::fog::{Fog, Seer};
+use crate::fog::{Fog, SeenAt, Seer};
+use crate::refused_reveals::RefusedReveals;
 use crate::reveals::Reveals;
 use crate::seen_cells::SeenCells;
 use crate::sight::Sight;
@@ -52,7 +53,7 @@ impl Seeing {
             OnMatch<'_, '_, Relations>,
             Res<'_, SimTick>,
         ),
-        mut reveals: ResMut<'_, Reveals>,
+        (mut reveals, mut refused): (ResMut<'_, Reveals>, ResMut<'_, RefusedReveals>),
         seers: Seers<'_, '_>,
         mut units: Query<
             '_,
@@ -73,6 +74,10 @@ impl Seeing {
     ) {
         let grid = vision.grid().expect("a map with a grid is seen");
         let relations = relations.get();
+        // The count is of the reveals refused since this stage last began.
+        if refused.get() != 0 {
+            refused.set(0);
+        }
         let changed = relations.is_changed() || vision.is_changed();
         let now = tick.start();
         Self::fill(&mut fog, grid, &relations, changed, &seers, |fog| {
@@ -97,17 +102,25 @@ impl Seeing {
                 Shape::Circle(_) => None,
             };
             let slot = entity.index_u32() as usize;
-            let mut teams = fog.seen_by(grid, slot, position.get(), boxed, team, hidden);
-            if grid.neutral_in_fog && !walks && !hidden {
-                let cell = grid.grid.cell_of(position.get());
-                let explored = |viewer: &Team| {
-                    !grid.shroud
-                        || explored.iter().any(|(&of, cells)| {
-                            of == *viewer && cell.is_some_and(|cell| cells.cells().holds(cell))
-                        })
+            let SeenAt { mut teams, cell } =
+                fog.seen_by(grid, slot, position.get(), boxed, team, hidden);
+            let viewers = neutral[usize::from(team.get())];
+            if grid.neutral_in_fog && !walks && !hidden && viewers != TeamSet::NONE {
+                // One pass of the players a unit: the teams one of whose players explored its
+                // cell, on a map that starts unknown.
+                let holding = |teams: TeamSet, (&of, cells): (&Team, &ExploredCells)| {
+                    if cells.cells().holds(cell) {
+                        teams.with(of)
+                    } else {
+                        teams
+                    }
                 };
-                let viewers = neutral[usize::from(team.get())].iter().filter(explored);
-                teams = viewers.fold(teams, TeamSet::with);
+                let known = if grid.shroud {
+                    viewers.common(explored.iter().fold(TeamSet::NONE, holding))
+                } else {
+                    viewers
+                };
+                teams = teams.union(known);
             }
             seen.set_if_neq(SeenBy::new(teams));
         }

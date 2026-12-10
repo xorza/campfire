@@ -6,10 +6,12 @@ use campfire_sim::SimResource;
 use campfire_values::{NameId, Team};
 use serde::{Deserialize, Serialize};
 
+use crate::error::TooManyReveals;
 use crate::vision_book::VisionBook;
 
-/// The reveals under way, in the order made: each shows its team's vision group the grid cells
-/// whose centers lie within its radius of its place, in each Vision stage to its last tick.
+/// The reveals under way, in the order made, `MOST` at the most: each shows its team's vision
+/// group the grid cells whose centers lie within its radius of its place, in each Vision stage to
+/// its last tick.
 #[derive(Resource, Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reveals(Vec<Reveal>);
 
@@ -23,8 +25,26 @@ pub struct Reveal {
 }
 
 impl Reveals {
-    pub fn push(&mut self, reveal: Reveal) {
+    /// The most reveals under way: each Vision stage scans them all, and a script makes one a
+    /// call (04-capabilities/vision.md, The reveals have a most).
+    pub const MOST: usize = 4096;
+
+    /// Takes `reveal` after the others; an error, and no reveal, with `MOST` under way.
+    pub fn push(&mut self, reveal: Reveal) -> Result<(), TooManyReveals> {
+        if self.0.len() >= Self::MOST {
+            return Err(TooManyReveals);
+        }
         self.0.push(reveal);
+        Ok(())
+    }
+
+    /// How many are under way.
+    pub const fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 
     /// The reveal at `at`, in the order made.
@@ -53,17 +73,35 @@ impl Reveals {
 impl SimResource for Reveals {
     const NAME: &'static str = "vision.reveals";
 
-    // A reveal of a team the grid's match lacks has no group, and one of a negative radius no
-    // cells; a match with no grid makes none; its place lies within the world's bound, as every
-    // place does.
+    // At most `MOST` reveals, as `push` holds. A reveal of a team the grid's match lacks has no
+    // group, and one of a negative radius no cells; a match with no grid makes none; its place
+    // lies within the world's bound, as every place does.
     fn check(&self, world: &World) -> bool {
         let grid = world
             .get_resource::<VisionBook>()
             .and_then(VisionBook::grid);
-        self.0.iter().all(|reveal| {
-            reveal.radius >= Num::ZERO
-                && grid.is_some_and(|grid| reveal.team.index() < grid.teams)
-                && reveal.position.within_bound()
-        })
+        self.0.len() <= Self::MOST
+            && self.0.iter().all(|reveal| {
+                reveal.radius >= Num::ZERO
+                    && grid.is_some_and(|grid| reveal.team.index() < grid.teams)
+                    && reveal.position.within_bound()
+            })
+    }
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use crate::reveals::{Reveal, Reveals};
+
+    impl Reveals {
+        /// The reveals `reveals`, with no most held: what a test of a restore's checks decodes.
+        pub fn unchecked(reveals: impl IntoIterator<Item = Reveal>) -> Self {
+            Self(reveals.into_iter().collect())
+        }
+
+        /// Its reveals, in the order made.
+        pub fn iter(&self) -> impl ExactSizeIterator<Item = &Reveal> {
+            self.0.iter()
+        }
     }
 }

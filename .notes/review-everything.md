@@ -6569,10 +6569,6 @@ governs, as the batch's own item says.
 
 #### Navigation, vision, areas and airfields
 
-- **`SeenBy` is derived for every unit.** vision.md, *A stage that costs what changed* covers the counted maps, not
-  this pass. A still unit costs about 70 ns with its sight, `integration/fog/still` at 0.070 ms for 1,000 units in
-  `docs/research/math-performance.md`; a skip under cells that did not flip adds a fact to keep true for each
-  change of a team, a tag, a body or a relation. Only the scan of the players for each viewer goes.
 - **The pricing and the steering each read a walker's stance.** `price_crowds` and `steer` both ask
   `Self::walks` and `Self::firm` and whether `Hemmed` holds (`capabilities/navigation/src/walking.rs:165-185`,
   `:419-441`); the rules are already those two functions, and each pass reads them into a row of its own shape.
@@ -7097,33 +7093,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 95: Bounded script calls and the neutral scan
-
-Area: Navigation, vision, areas and airfields. Removes: R5, R6.
-
-Files: `capabilities/vision/src/{reveals.rs,refused_reveals.rs,vision_effect.rs,seeing.rs,lib.rs}`,
-`capabilities/vision/src/fog/mod.rs`, `capabilities/navigation/src/navigation_column.rs`,
-`capabilities/capabilities/tests/vision.rs`, `docs/design/04-capabilities/vision.md`
-Needs: nothing
-What a script can grow or ask without limit gets its bound.
-- [ ] `capabilities/vision/src/reveals.rs:14`, `:26-28`; `capabilities/vision/src/vision_effect.rs:22-35`.
-  `Reveals` grows by one a `ctx.reveal` with no most, and each tick scans all of them. Target: `Reveals::MOST`,
-  `RefusedReveals`, set to 0 as `Seeing::see` starts. Test: 4,097 reveals queued in one tick leave 4,096 under way
-  and `RefusedReveals` at 1; a snapshot of 4,097 fails `Reveals::check`.
-- [ ] `capabilities/vision/src/seeing.rs:101-111`. For each unit that does not walk, each neutral viewer scans the
-  players' query, and the unit's cell is computed twice: estimated up to 192,000 query items a tick for 3,000
-  bodies, 8 teams and 8 players. Target: one pass of the players a unit folds the teams whose `ExploredCells` hold
-  its cell into a `TeamSet`, which filters `neutral[team]`; `Fog::seen_by` returns the cell with the teams. Test:
-  `a_neutral_unit_that_does_not_walk_is_seen_by_a_neutral_team_where_it_explored` gains a second player of the
-  viewing team that explored nothing: the unit is still seen.
-- [ ] `capabilities/navigation/src/navigation_column.rs:237-285`. `SearchFlood::of` tests `room` at every point of
-  the disc, about 51,000 at 128 steps, and allocates two grids and a queue a call. Target: `SearchFlood`. Test:
-  `a_flood_reaches_the_rooms_that_connect_to_the_searchs_edge` keeps its expectations through `connects`; on open
-  ground at 8 steps a counter in `room` reads at most 9 for the center; a center walled one step out does not
-  connect, and a second `connects` of it tests no room.
-- [ ] `docs/design/04-capabilities/vision.md`. Add *The reveals have a most*, and to *A stage that costs what
-  changed* that each unit's `SeenBy` is derived each stage, with its measurement. No test.
 
 ## Batch 96: Files by job, the sortie's step as a function
 
@@ -8708,6 +8677,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   to `near`; the test of a walker's parts names `ArrivedAt`, `Hemmed` and `Leaving`. Why: a unit that drives parts
   along its facing but on the last pass, which a part of no pass cannot say; `AsideDepth` and `BrakedStep` are the
   crate's own, and no test outside it names them.
+- **Batch 95, the search's flood** (`capabilities/navigation/src/search_flood/mod.rs`). Built: `SearchFlood` in a
+  file of its own, its points `Untested`, `Walled`, `Walked`, `Connected` or `Enclosed`; a walk that reaches the
+  edge marks its points `Connected`, and a later walk ends beside one; `room_near` takes the flood out of the
+  column's cell while it searches. Why: a `Room` point that outlives its walk would be walked again by the next
+  ask, where its end is already known, and `room` reads the column the flood is kept in.
 
 ## Declined
 

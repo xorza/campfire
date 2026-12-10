@@ -95,6 +95,7 @@ mod route_asks;
 mod route_budget;
 mod route_planner;
 mod routing;
+mod search_flood;
 mod segment;
 mod stalled_walkers;
 mod static_bodies;

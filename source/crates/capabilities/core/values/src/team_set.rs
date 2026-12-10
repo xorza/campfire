@@ -23,6 +23,12 @@ impl TeamSet {
         Self(self.0.union(other.0))
     }
 
+    /// The teams in both sets.
+    #[must_use]
+    pub const fn common(self, other: Self) -> Self {
+        Self(self.0.common(other.0))
+    }
+
     pub const fn contains(self, team: Team) -> bool {
         self.0.contains(team.get() as usize)
     }
@@ -77,6 +83,12 @@ mod tests {
         assert_eq!(TeamSet::NONE.union(TeamSet::NONE), TeamSet::NONE);
         assert_eq!(union.union(TeamSet::ALL), TeamSet::ALL);
         assert_eq!(union.iter().collect::<Vec<_>>(), [a, c, d]);
+        // The teams in both: `c`, of the words' last bit, and `d`, of the last word, not `a`
+        // nor `b`, each in one set alone.
+        let other = TeamSet::of(b).union(TeamSet::of(c)).union(TeamSet::of(d));
+        assert_eq!(union.common(other).iter().collect::<Vec<_>>(), [c, d]);
+        assert_eq!(union.common(TeamSet::NONE), TeamSet::NONE);
+        assert_eq!(union.common(TeamSet::ALL), union);
         assert_eq!(TeamSet::NONE.iter().count(), 0);
         assert_eq!(TeamSet::ALL.iter().count(), Team::LIMIT);
     }

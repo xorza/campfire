@@ -10,7 +10,7 @@ use campfire_players::{Players, PlayersWorld};
 use campfire_script::FailureKind;
 use campfire_script::{ApiError, Unit};
 use campfire_sim::internals::SimWorldInternals;
-use campfire_sim::{Capability, Position, SimWorld, StableId};
+use campfire_sim::{Capability, Position, SimResource, SimWorld, SnapshotError, StableId};
 use campfire_units::internals::Spawn;
 use campfire_units::{
     BodyForm, BodyShape, Dead, Layer, Life, MoveStep, SeeingRider, UnitTypeCore, Units, UnitsWorld,
@@ -262,6 +262,36 @@ fn a_reveal_shows_its_cells_to_the_caster_group_alone_for_its_time_and_no_hidden
         assert_eq!(failed, Err(FailureKind::Api(error)), "{error:?}");
     }
     assert_eq!(*game.resource::<Reveals>(), Reveals::default());
+
+    // A match holds 4,096 reveals under way: of the 4,097 that the calls of a tick queue, 16 of
+    // 250 each, within a call's operations, and one of 97, the last is refused and counted, until
+    // the next Vision stage begins; a snapshot of 4,097 is refused by name.
+    assert_eq!(game.resource::<RefusedReveals>().get(), 0);
+    for times in [[250; 16].as_slice(), &[97]].concat() {
+        assert_eq!(
+            Vision::reveal_times(&mut game, caster, target, times),
+            Ok(())
+        );
+    }
+    assert_eq!(game.resource::<Reveals>().len(), Reveals::MOST);
+    assert_eq!(game.resource::<RefusedReveals>().get(), 1);
+    let mut restored = vision_match();
+    assert_eq!(Release::refusal_into(&game, &mut restored), None);
+    let held: Vec<Reveal> = game.resource::<Reveals>().iter().copied().collect();
+    let over = Reveals::unchecked(held.iter().copied().chain([held[0]]));
+    game.insert_resource(over);
+    let refused = SnapshotError::Invalid {
+        ty: Reveals::NAME,
+        id: None,
+    };
+    assert_eq!(
+        Release::refusal_into(&game, &mut vision_match()),
+        Some(refused)
+    );
+    game.insert_resource(Reveals::unchecked(held));
+    game.step();
+    assert_eq!(game.resource::<RefusedReveals>().get(), 0);
+    assert!(!game.resource::<Reveals>().is_empty());
 }
 
 #[test]
@@ -462,7 +492,7 @@ fn a_neutral_unit_that_does_not_walk_is_seen_by_a_neutral_team_where_it_explored
         if neutral_in_fog {
             Vision::neutral_in_fog(&mut game);
         }
-        Players::spawn(&mut game, 1, 0);
+        Players::spawn(&mut game, 2, 0);
         let relations = &mut game.relations_mut();
         relations.set(
             Team::new(0),
@@ -496,4 +526,15 @@ fn a_neutral_unit_that_does_not_walk_is_seen_by_a_neutral_team_where_it_explored
     *shrouded.get_mut::<Position>(entity).unwrap() = Position::from((-7, 0, -8));
     shrouded.step();
     assert!(seen(&shrouded, building));
+    // Team 0 has two players, and the building is seen where either explored its cell: with the
+    // first player's cells forgotten, none of the grid's 400 held, the second's still hold it,
+    // and with both forgotten it is seen no more.
+    for (player_slot, still) in [(0, true), (1, false)] {
+        let player = shrouded
+            .player_entity(PlayerSlot::new(player_slot))
+            .unwrap();
+        *shrouded.get_mut::<ExploredCells>(player).unwrap() = ExploredCells::of_cells(400, &[]);
+        shrouded.step();
+        assert_eq!(seen(&shrouded, building), still, "player {player_slot}");
+    }
 }
