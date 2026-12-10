@@ -654,3 +654,51 @@ fn a_states_animation_and_a_draws_transitions_write_and_read_back_and_refuse_wha
     let pair = "a draw has no state, a state of no set or that sinks, or a pair's transition twice";
     assert!(refusal(&transitions(twice)).starts_with(pair));
 }
+
+#[test]
+fn the_looks_name_each_model_animation_and_wreck_model_and_no_texture() {
+    // A tank of one model and one state's animation, whose transition draws another model by
+    // another animation, whose variation draws a third model, and whose death throws a wreck of
+    // two; a rock, an object of one model and a snowy one; a track's texture and an icon's are
+    // files of another kind.
+    let text = r#"
+        [units.tank]
+        draws = [{ states = [
+            { sets = [[]], key = "rest", models = [{ model = "client/models/tank.glb" }], animation = { clips = [{ animation = "client/animations/idle.glb" }], mode = "loop" } },
+            { sets = [["damaged"]], key = "hurt", models = [{ model = "client/models/tank.glb" }] },
+        ], transitions = [
+            { from = "rest", to = "hurt", models = [{ model = "client/models/turn.glb" }], animation = { clips = [{ animation = "client/animations/turn.glb" }], mode = "once" } },
+        ] }]
+        variations = [{ draws = [{ states = [{ sets = [[]], models = [{ model = "client/models/tank_b.glb" }] }] }] }]
+        tread = { track = { texture = "client/tracks/tank.ktx2", width = "4" } }
+        icon = { texture = "client/icons/tank.ktx2", rect = [0, 0, 8, 8] }
+
+        [units.tank.death.wrecks]
+        end = [[{ models = ["client/models/hull.glb", "client/models/gun.glb"], count = 2, offset = ["0", "0", "0"], launch = "still", spin = "0", sink = { delay = "1", rate = "1", gone = "2" } }]]
+
+        [objects.rock]
+        models = [{ model = "client/models/rock.glb" }]
+        variants = [{ conditions = ["snow"], models = [{ model = "client/models/rock_s.glb" }] }]
+
+        [conditions]
+        damaged = { test = "life", above = "0", at_most = "0.5" }
+    "#;
+    let looks: ClientUnits = Toml::parse(text).unwrap();
+    let files: Vec<&str> = looks.model_files().map(PackagePath::as_str).collect();
+    assert_eq!(
+        files,
+        [
+            "client/models/tank.glb",
+            "client/animations/idle.glb",
+            "client/models/tank.glb",
+            "client/models/turn.glb",
+            "client/animations/turn.glb",
+            "client/models/tank_b.glb",
+            "client/models/hull.glb",
+            "client/models/gun.glb",
+            "client/models/rock.glb",
+            "client/models/rock_s.glb",
+        ]
+    );
+    assert_eq!(ClientUnits::default().model_files().count(), 0);
+}

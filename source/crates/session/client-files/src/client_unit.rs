@@ -1,5 +1,6 @@
 use campfire_common::DeclaredName;
 use campfire_math::Num;
+use campfire_values::PackagePath;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -12,7 +13,7 @@ use crate::set_match::SetMatch;
 use crate::state_animation::{AnimationMode, StateAnimation};
 use crate::state_set::StateSet;
 use crate::tread_look::TreadLook;
-use crate::wreck::WreckList;
+use crate::wreck::{Wreck, WreckList};
 
 /// A unit type's look: its draws, each of which draws its own state at its unit's place, all of
 /// them; the look of each of its type's variations; the angle in degrees a client's preview of a
@@ -349,6 +350,60 @@ impl ClientUnit {
         Self::new(draws.into_iter().collect())
     }
 
+    /// Adds to `files` each file its draws, its variations' and its death's wrecks draw a model
+    /// of.
+    pub(crate) fn model_files<'a>(&'a self, files: &mut Vec<&'a PackagePath>) {
+        let Self {
+            draws,
+            variations,
+            placement_angle: _,
+            turret: _,
+            turret_pitch: _,
+            weapons: _,
+            death,
+            end: _,
+            trail: _,
+            tread: _,
+            chassis: _,
+            panel: _,
+            panel_upgrades: _,
+            icon: _,
+            voices: _,
+            radar: _,
+        } = self;
+        let varied = variations.iter().flat_map(|variation| {
+            let LookVariation {
+                draws,
+                turret: _,
+                turret_pitch: _,
+            } = variation;
+            draws
+        });
+        for draw in draws.iter().chain(varied) {
+            draw.model_files(files);
+        }
+        let DeathLook {
+            start: _,
+            middle: _,
+            end: _,
+            wrecks: DeathWrecks { start, middle, end },
+            fall: _,
+        } = death;
+        for WreckList(wrecks) in start.iter().chain(middle).chain(end) {
+            for wreck in wrecks {
+                let Wreck {
+                    models,
+                    count: _,
+                    offset: _,
+                    launch: _,
+                    spin: _,
+                    sink: _,
+                } = wreck;
+                files.extend(models);
+            }
+        }
+    }
+
     /// Each draw of it and of each of its variations.
     pub fn every_draw(&self) -> impl Iterator<Item = &LookDraw> {
         let variations = self
@@ -382,6 +437,47 @@ impl LookDraw {
             transitions,
             marked: MarkedClips::Stilled,
         })
+    }
+
+    /// Adds to `files` each file its states and its transitions draw a model of.
+    fn model_files<'a>(&'a self, files: &mut Vec<&'a PackagePath>) {
+        let Self {
+            states,
+            ignore: _,
+            transitions,
+            marked: _,
+        } = self;
+        let states = states.iter().map(|state| {
+            let LookState {
+                sets: _,
+                models,
+                animation,
+                rise: _,
+                key: _,
+                waits_for: _,
+                fire_bones: _,
+            } = state;
+            (models, animation)
+        });
+        let transitions = transitions.iter().map(|transition| {
+            let LookTransition {
+                from: _,
+                to: _,
+                shown:
+                    LookShown {
+                        models,
+                        animation,
+                        rise: _,
+                    },
+            } = transition;
+            (models, animation)
+        });
+        for (models, animation) in states.chain(transitions) {
+            files.extend(models.iter().map(ClientModel::file));
+            if let Some(animation) = animation {
+                animation.model_files(files);
+            }
+        }
     }
 
     /// Adds `model` to the models of each of its states, as a portable structure is drawn at its

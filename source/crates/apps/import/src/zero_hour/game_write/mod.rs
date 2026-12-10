@@ -11,11 +11,11 @@ use campfire_client_files::{
     ShownBars, SoundFile, SpeedScale, TagMark, TeamColors, TerrainFile, TrackMarks, TreadDust,
     WreckGround,
 };
-use campfire_codec::{Toml, TomlValue};
-use campfire_common::{DeclaredName, MapName, PackageFingerprint};
+use campfire_codec::Toml;
+use campfire_common::{DeclaredName, MapName};
 use campfire_math::Num;
 use campfire_package::{MapFile, ModeFile, UnitsFile};
-use campfire_package_disk::PackageWriter;
+use campfire_package_disk::{PackageWriter, WrittenPackage};
 use campfire_package_format::PackageFiles;
 use campfire_units::HeightGrid;
 use campfire_values::{PackagePath, Speed};
@@ -29,6 +29,7 @@ use crate::zero_hour::camera_import;
 use crate::zero_hour::chassis_import::ChassisImport;
 use crate::zero_hour::combat_import::CombatImport;
 use crate::zero_hour::contain_import::ContainImport;
+use crate::zero_hour::converted_models::{ConvertedFile, ConvertedModels};
 use crate::zero_hour::effects_import::{EffectSources, EffectsImport};
 use crate::zero_hour::energy_import::EnergyImport;
 use crate::zero_hour::error::ZeroHourError;
@@ -49,7 +50,7 @@ use crate::zero_hour::loss_log::LossLog;
 use crate::zero_hour::map_import::{MapImport, MapSources};
 use crate::zero_hour::map_roads::MapRoads;
 use crate::zero_hour::model_assets::ModelAssets;
-use crate::zero_hour::model_writer::{ConvertedFiles, ImportedLooks, ModelWriter};
+use crate::zero_hour::model_writer::{ImportedLooks, ModelWriter};
 use crate::zero_hour::panel_import::PanelImport;
 use crate::zero_hour::press_import;
 use crate::zero_hour::production_cx::ProductionCx;
@@ -84,11 +85,11 @@ pub(crate) struct GameWrite<'r> {
     writer: PackageWriter,
 }
 
-/// What a write of the install's package gives: the package's fingerprint, each map, by name, the
+/// What a write of the install's package gives: the package as written, each map, by name, the
 /// road pieces each map draws, and what it does not hold of the install.
 #[derive(Debug)]
 pub(crate) struct GameWritten {
-    pub(crate) fingerprint: PackageFingerprint,
+    pub(crate) package: WrittenPackage,
     pub(crate) maps: Vec<MapName>,
     pub(crate) roads: BTreeMap<MapName, RoadPieces>,
     pub(crate) losses: Vec<ImportLoss>,
@@ -100,7 +101,7 @@ pub(crate) struct GameWritten {
 struct Looked<'r> {
     looks: ImportedLooks,
     names: ImportNames<'r>,
-    converted: ConvertedFiles,
+    converted: ConvertedModels,
 }
 
 /// The maps the import wrote, by name, the road pieces each draws, and the size of each terrain
@@ -121,10 +122,10 @@ struct LookSources<'a> {
     start: &'a SkirmishStart,
 }
 
-/// The effects the import wrote, the textures they draw, and the looks of the actions.
+/// What the import's effects give past their file, which it wrote: the textures they draw, and
+/// the looks of the actions.
 #[derive(Debug)]
 struct WrittenEffects {
-    file: EffectsFile,
     textures: BTreeSet<ArchivePath>,
     actions: BTreeMap<DeclaredName, ActionLook>,
 }
@@ -214,8 +215,7 @@ impl<'r> GameWrite<'r> {
             actions: effects.actions,
         })?;
         self.writer.write(ClientUnits::path(), &units.encode())?;
-        let model_textures =
-            self.write_models(&units, &effects.file, converted, &mut stores.losses)?;
+        let model_textures = self.write_models(&units, converted, &mut stores.losses)?;
         drop(units);
         let drawn = model_textures
             .into_iter()
@@ -241,9 +241,9 @@ impl<'r> GameWrite<'r> {
         };
         let units = types.units_file(&stores.additions, &type_modifiers, &game.names);
         self.write_mode(mode, &units, &production.texts)?;
-        let fingerprint = self.writer.finish()?;
+        let package = self.writer.finish()?;
         Ok(GameWritten {
-            fingerprint,
+            package,
             maps: maps.maps,
             roads: maps.roads,
             losses: stores.losses.finish(),
@@ -645,11 +645,7 @@ impl<'r> GameWrite<'r> {
         })?;
         self.writer.write(EffectsFile::path(), &file.encode())?;
         self.writer.write(SoundFile::path(), &sound_file.encode())?;
-        Ok(WrittenEffects {
-            file,
-            textures,
-            actions,
-        })
+        Ok(WrittenEffects { textures, actions })
     }
 
     /// The ground the wrecks fall to, by the game's gravity (02-engine-core.md, Wrecks move by the
@@ -709,29 +705,30 @@ impl<'r> GameWrite<'r> {
         }
     }
 
-    /// Writes the models and the animations of `converted` that `looks` and `effects` name,
-    /// each once, the rest dropped unwritten; the textures of those models, and those a model
-    /// names that the install lacks join `losses`.
+    /// Writes the models and the animations of `converted` that `looks` name, each once, the
+    /// rest dropped unwritten; the textures of those models, and those a model names that the
+    /// install lacks join `losses`.
     fn write_models(
         &mut self,
         looks: &ClientUnits,
-        effects: &EffectsFile,
-        mut converted: ConvertedFiles,
+        mut converted: ConvertedModels,
         losses: &mut LossLog,
     ) -> Result<BTreeSet<ArchivePath>, ZeroHourError> {
         let mut textures = BTreeSet::new();
-        let looks = TomlValue::of(looks);
-        let effects = TomlValue::of(effects);
-        let named = looks.strings().into_iter().chain(effects.strings());
-        for named in named.filter_map(PackagePath::parse) {
-            if let Some(model) = converted.models.remove(&named) {
-                self.writer.write(named, &model.glb)?;
-                textures.extend(model.textures);
-                for texture in model.missing_textures {
-                    losses.drop(ImportLoss::Texture(texture));
+        for named in looks.model_files() {
+            // A file named again was taken as it was first named.
+            match converted.take(named) {
+                Some(ConvertedFile::Model(model)) => {
+                    self.writer.write(named.clone(), &model.glb)?;
+                    textures.extend(model.textures);
+                    for texture in model.missing_textures {
+                        losses.drop(ImportLoss::Texture(texture));
+                    }
                 }
-            } else if let Some(animation) = converted.animations.remove(&named) {
-                self.writer.write(named, &animation)?;
+                Some(ConvertedFile::Animation(animation)) => {
+                    self.writer.write(named.clone(), &animation)?;
+                }
+                None => {}
             }
         }
         Ok(textures)

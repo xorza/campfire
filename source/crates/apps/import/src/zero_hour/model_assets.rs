@@ -6,7 +6,8 @@ use crate::zero_hour::format::w3d::w3d_animation::W3dAnimation;
 use crate::zero_hour::format::w3d::w3d_file::W3dFile;
 use crate::zero_hour::install::Install;
 
-/// The install's W3D files, each read once, found as `ArtPaths` finds a model.
+/// The install's W3D files, each read once, found as `ArtPaths` finds a model, and kept for the
+/// looks' stage: an entry for each stem asked, the install's models and animations at most.
 #[derive(Debug)]
 pub(crate) struct ModelAssets<'a> {
     install: &'a Install,

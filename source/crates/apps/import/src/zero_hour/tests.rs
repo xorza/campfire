@@ -30,6 +30,7 @@ use campfire_mode::{ChoiceData, ListEntry, ModeParam, Offers, OptionData, Relati
 use campfire_navigation::ModeNavigationData;
 use campfire_orders::AcquireData;
 use campfire_package::ModePackages;
+use campfire_package_disk::PackageDir;
 use campfire_package_format::ContentHash;
 use campfire_production::{
     BuildData, BuildStart, ConstructData, DoorsData, FramePoint, ProductionData, RequiredUnit,

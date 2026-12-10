@@ -11,7 +11,6 @@ use campfire_client_files::{
 use campfire_combat::{BarrelData, UnitOffset};
 use campfire_common::DeclaredName;
 use campfire_math::Num;
-use campfire_values::PackagePath;
 
 use crate::pose::RigidPose;
 use crate::zero_hour::airfield_bones::{AirfieldBones, PlaceBones};
@@ -20,6 +19,7 @@ use crate::zero_hour::barrel_recoil::BarrelRecoil;
 use crate::zero_hour::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::carried_look::{CarriedLook, CarriedParts};
 use crate::zero_hour::claimed_names::ClaimedNames;
+use crate::zero_hour::converted_models::ConvertedModels;
 use crate::zero_hour::draw_sets::DrawSets;
 use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::dropped_states::DroppedStates;
@@ -44,7 +44,6 @@ use crate::zero_hour::look_flags::{FlagCondition, LookFlags};
 use crate::zero_hour::loss_log::LossLog;
 use crate::zero_hour::model_assets::ModelAssets;
 use crate::zero_hour::model_bones::ModelBones;
-use crate::zero_hour::model_converter::ConvertedModel;
 use crate::zero_hour::model_converter::Converter;
 use crate::zero_hour::model_converter::WrittenModel;
 use crate::zero_hour::model_nodes::{HostNode, ModelBarrel, NodeChanges};
@@ -108,14 +107,6 @@ const MOST_FIRE_POINTS: usize = 40;
 /// track's width (`W3DTerrainTracks.cpp`, `DEFAULT_TRACK_WIDTH`).
 const TREAD_WIDTH: f32 = 4.0;
 
-/// The models and the animations the import converted, by their paths in the package, each
-/// written once a look or an effect names it.
-#[derive(Debug)]
-pub(crate) struct ConvertedFiles {
-    pub(crate) models: BTreeMap<PackagePath, ConvertedModel>,
-    pub(crate) animations: BTreeMap<PackagePath, Vec<u8>>,
-}
-
 impl<'i, 's> ModelWriter<'i, 's> {
     /// A writer of the models of `assets`, which gives `stores` what the looks' stage gives.
     pub(crate) const fn new(assets: ModelAssets<'i>, stores: &'s mut Stores) -> Self {
@@ -149,11 +140,8 @@ impl<'i, 's> ModelWriter<'i, 's> {
     }
 
     /// The models and the animations it converted, its stage over.
-    pub(crate) fn converted(self) -> ConvertedFiles {
-        ConvertedFiles {
-            models: self.converter.models,
-            animations: self.converter.animations,
-        }
+    pub(crate) fn converted(self) -> ConvertedModels {
+        self.converter.into_converted()
     }
 }
 

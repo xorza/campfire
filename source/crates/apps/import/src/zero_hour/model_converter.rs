@@ -1,10 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet};
-
-use campfire_values::PackagePath;
+use std::collections::BTreeMap;
 
 use crate::gltf::model_bounds::ModelBounds;
 use crate::zero_hour::animation_import::{AnimationEnds, ConvertedAnimation};
-use crate::zero_hour::archive_path::ArchivePath;
+use crate::zero_hour::converted_models::{ConvertedFile, ConvertedModel, ConvertedModels};
 use crate::zero_hour::dropped::Dropped;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::game_path;
@@ -34,19 +32,9 @@ pub(super) struct Converter<'i> {
     pub(super) assets: ModelAssets<'i>,
     /// What each model named gives its looks, by its name in lowercase.
     written: BTreeMap<String, WrittenModel>,
-    /// Each model converted, by its file, which the import writes once it knows a look draws it.
-    pub(super) models: BTreeMap<PackagePath, ConvertedModel>,
-    /// Each animation converted, by its file, as `models` holds the models.
-    pub(super) animations: BTreeMap<PackagePath, Vec<u8>>,
-}
-
-/// A model converted and not yet written: its file's bytes, the textures it draws with, and
-/// the names of those no archive holds.
-#[derive(Debug)]
-pub(crate) struct ConvertedModel {
-    pub(crate) glb: Vec<u8>,
-    pub(crate) textures: BTreeSet<ArchivePath>,
-    pub(crate) missing_textures: BTreeSet<String>,
+    /// Each model and animation converted, which the import writes once it knows a look draws
+    /// it.
+    converted: ConvertedModels,
 }
 
 impl<'i> Converter<'i> {
@@ -54,9 +42,13 @@ impl<'i> Converter<'i> {
         Self {
             assets,
             written: BTreeMap::new(),
-            models: BTreeMap::new(),
-            animations: BTreeMap::new(),
+            converted: ConvertedModels::new(),
         }
+    }
+
+    /// The files it converted, its stage over.
+    pub(super) fn into_converted(self) -> ConvertedModels {
+        self.converted
     }
 
     /// What the model `name`, in lowercase, gives its looks, which it converts the first time it
@@ -82,8 +74,8 @@ impl<'i> Converter<'i> {
     ) -> Result<Option<AnimationEnds>, ZeroHourError> {
         match ConvertedAnimation::of(name, &mut self.assets)? {
             ConvertedAnimation::Glb { glb, ends } => {
-                self.animations
-                    .insert(game_path::animation(name)?, glb.encode());
+                let file = ConvertedFile::Animation(glb.encode());
+                self.converted.hold(game_path::animation(name)?, file);
                 Ok(Some(ends))
             }
             ConvertedAnimation::Dropped(cause) => {
@@ -104,7 +96,8 @@ impl<'i> Converter<'i> {
                     textures: import.textures,
                     missing_textures: import.missing_textures.into_iter().collect(),
                 };
-                self.models.insert(game_path::model(name)?, converted);
+                let file = ConvertedFile::Model(converted);
+                self.converted.hold(game_path::model(name)?, file);
                 for name in import.aggregates {
                     losses.drop(SkippedModel {
                         name,

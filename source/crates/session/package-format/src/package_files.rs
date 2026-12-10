@@ -32,6 +32,9 @@ impl PackageFiles {
     pub const SCRIPTS: &str = "scripts";
     /// The directory of a package's locales, one directory for each language.
     pub const LOCALE: &str = "locale";
+    /// The directory of a package's maps, one directory for each, whose files a load on that map
+    /// reads on demand.
+    pub const MAPS: &str = "map";
 
     /// The package of `source`: its index, and the files a load reads, the manifest's and those
     /// under `data/`, `scripts/` and `locale/`, each read once into memory and checked against

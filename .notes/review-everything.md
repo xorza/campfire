@@ -6929,12 +6929,6 @@ governs, as the batch's own item says.
 - **A button is checked whole before it declares.** A plan built from reads, then one commit. Refused: undoing a
   declared type on a late drop, which needs a second path through the names. Source: the parse step of
   [Parse, don't validate](https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/), *unverified*.
-- **The written core files are the load check's source.** The writer keeps what a load reads and the check loads
-  by fingerprint through `ModeRead::found`, the route a client's store takes
-  (`session/package/src/mode_packages/mode_read.rs:56-89`), which also checks both fingerprints. Refused: a second
-  `PackagePlace` in memory, which must resolve `..` itself and name a directory nothing reads.
-- **Files to write are named by type.** The format's owner walks its own fields. Refused: the scan of every
-  string of two files serialized again, where a model named by another type writes no file.
 - **The fixture import's fingerprint is pinned.** A pinned file holds it and `CAMPFIRE_BLESS=1` writes it, so each
   OS's ordinary test run shows 09-zero-hour.md, *One reproducible package*, and a batch shows whether it changed
   the bytes. Refused: the golden file of the Zero Hour check alone, which needs the install.
@@ -6945,17 +6939,6 @@ governs, as the batch's own item says.
   (`GeneralsMD/Code/GameEngine/Source/GameLogic/Object/WeaponSet.cpp`, the `PreferredAgainst` field of the weapon
   set), which changes the engine's `AttackData` and the decision *The import converts what the choice and the
   answer read*. Alternative: the kinds' full names in the id, which drops a weapon whose name passes some 20 bytes.
-- **The converted models stay in memory until the write.** A look reads its model's top, the
-  bound of the built positions (`apps/import/src/zero_hour/model_writer.rs:1003-1023`,
-  `apps/import/src/gltf/model_bounds.rs:38`), and the looks must exist before the type set closes, so each model
-  is built before the import knows whether it is written. The target keeps the one build and the
-  hold, about 0.33 GiB for most of the run and 0.7 GiB at the end of the looks (estimated), under one owner with
-  a stated bound, and amends *The stages give a type's sections to one store*, whose text says each stage's data
-  drops as it ends. Alternative: build each written model a second time at the write and hold none, a peak near
-  0.37 GiB for about 1.9 times the model building (estimated: 89 % of the model bytes are written). Alternative:
-  split the builder into a measuring and an encoding pass, a second route to the bounds. Alternative: looks made
-  on demand after the types close, which changes the loss *A look is a unit type's* counts and six readers of the
-  looks' additions.
 
 #### The rules tests, the checks and the workspace
 
@@ -7013,40 +6996,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 120: The written files are named, held and kept by one owner each
-
-Area: The importer's conversion. Removes: R4, R5, R6, R8.
-
-Files: `apps/import/src/zero_hour/converted_models.rs`, `apps/import/src/zero_hour/model_converter.rs`,
-`apps/import/src/zero_hour/model_writer.rs`, `apps/import/src/zero_hour/model_assets.rs`,
-`apps/import/src/zero_hour/mod.rs`, `apps/import/src/zero_hour/game_write/mod.rs`,
-`session/client-files/src/client_units/mod.rs`, `session/client-files/src/effects_file/mod.rs`,
-`session/package-disk/src/package_writer/mod.rs`, `session/package-disk/src/package_writer/kept_source.rs`,
-`session/package-disk/src/package_writer/tests.rs`, `docs/design/09-zero-hour.md`
-Needs: Batch 73 (One store for what every stage writes)
-It removes the second serialization and the read-back of every import, after the batch that rewrites the write.
-- [ ] `apps/import/src/zero_hour/game_write/mod.rs:767-793`. `write_models` serializes `ClientUnits` and
-  `EffectsFile` a second time and scans every string for one that parses as a path, so a file named by another
-  type is not written and fails at the client's load. Target: `ClientUnits::files` and `EffectsFile::files`.
-  Test: a units file of one model, one state animation and one wreck model gives those three paths; the pinned
-  fingerprint does not move.
-- [ ] `apps/import/src/zero_hour/model_converter.rs:44-50`, `apps/import/src/zero_hour/model_assets.rs:10-48`,
-  `apps/import/src/zero_hour/game_write/mod.rs:333-378`. The encoded files pass through three bundles under two
-  names, `Converter`'s public fields, `ModelReport` and `ConvertedFiles`, and neither they nor the parsed files
-  state a bound; about 0.33 GiB stays for most of the run and 0.7 GiB at the end of the looks (estimated).
-  Target: `ConvertedModels`, and the decision *The converted models stay in memory until the write*, once the
-  user chose; `ModelAssets` states its bound, one entry for each stem asked. Test: `take` of a held path gives
-  the file once and `None` after.
-- [ ] `apps/import/src/zero_hour/mod.rs:157-170`. The load check reads the manifest, the data, the scripts and
-  each of 150 maps' files back from the directory just written. Target: `WrittenPackage`, `KeptSource` and
-  `ModeRead::found`; a `StoreError` other than `Load` is the importer's own fault and panics. Test, in
-  `session/package-disk`: a writer of `manifest.toml`, `data/a.toml`, `map/m/map.toml` and `client/x.glb` gives
-  a source that reads the first three as written and `Missing` for the fourth, and
-  `PackageFiles::read(source)` has the writer's fingerprint; in the importer, the case of a package that does
-  not load on a map keeps `ZeroHourError::Load` of that map.
-- [ ] `docs/design/09-zero-hour.md`. Target: *The stages give a type's sections to one store* says the converted
-  models stay until the write.
 
 ## Batch 121: Rules the documents keep
 
@@ -8117,6 +8066,18 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 119, the tests' samples** (`apps/import/src/zero_hour/samples.rs`). Built: `declared` and `every_rate`,
   imported by name as the tests import the other samples; a closure that formats its name stays. Why: the
   crate's tests call a sample by its bare name throughout.
+- **Batch 120, the files a look names** (`session/client-files/src/client_units/mod.rs`,
+  `apps/import/src/zero_hour/converted_models.rs`). Built: `ClientUnits::model_files`, and no walk of the effects
+  file; `ConvertedModels` holds one map of `ConvertedFile`; `TomlValue::strings` goes. Why: the walk gives the
+  models, the animations and the wrecks' models, not a look's textures, and the effects file names none of the
+  three; a path holds a model or an animation, so two maps by one key were one; nothing else read every string of
+  a value.
+- **Batch 120, the kept source** (`session/package-disk/src/package_writer/`). Built: `KeptSource` holds each
+  row's SHA-256 and the bytes of each SHA-256 a kept row has, behind an `Arc` of its own, so
+  `WrittenPackage::source` is cloned for a read; the maps' directory is `PackageFiles::MAPS`. Why: a reader takes
+  a row's bytes from the first path of its SHA-256 in the index's order, which may be a path no load reads, so
+  bytes kept by path would miss a map's file of a model's bytes; `PackageFiles::read` takes its source boxed, and
+  no trait of another crate is implemented for an `Arc` of a type.
 
 ## Declined
 

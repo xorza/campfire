@@ -82,6 +82,26 @@ impl ClientUnits {
         &self.actions
     }
 
+    /// Each file its looks draw a model of: each model, each state's and each transition's
+    /// animation, and each wreck's model, of its units' looks and its objects', a file named
+    /// twice given twice. Its textures, a track's and an icon's, are none of them.
+    pub fn model_files(&self) -> impl Iterator<Item = &PackagePath> {
+        let Self {
+            units,
+            conditions: _,
+            objects,
+            actions: _,
+        } = self;
+        let mut files = Vec::new();
+        for unit in units.values() {
+            unit.model_files(&mut files);
+        }
+        for object in objects.values() {
+            object.model_files(&mut files);
+        }
+        files.into_iter()
+    }
+
     /// Settles each object look on the map's `conditions`, which hold for the whole match.
     pub fn settle_objects(&mut self, conditions: &[DeclaredName]) {
         for look in self.objects.values_mut() {

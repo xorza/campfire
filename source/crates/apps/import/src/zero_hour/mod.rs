@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use campfire_common::{MapName, PackageFingerprint};
-use campfire_package::ModeRead;
-use campfire_package_disk::{PackageDir, PackageWriter, WriteError};
-use campfire_package_format::FileIndex;
+use campfire_common::{ErrorReport, MapName, PackageFingerprint};
+use campfire_package::{ModeRead, StoreError};
+use campfire_package_disk::{PackageWriter, WriteError, WrittenPackage};
+use campfire_package_format::{ContentError, FileIndex, PackageFiles, PackageFinder};
 use campfire_store::DurableDir;
 use campfire_values::PackagePath;
 use serde::{Deserialize, Serialize};
@@ -37,6 +37,7 @@ pub(crate) mod cliff_walls;
 pub(crate) mod combat_import;
 pub(crate) mod contain_drop_cause;
 pub(crate) mod contain_import;
+pub(crate) mod converted_models;
 pub(crate) mod convex_clip;
 pub(crate) mod draw_sets;
 pub(crate) mod dropped;
@@ -126,6 +127,24 @@ pub struct Imported {
     pub losses: Vec<ImportLoss>,
 }
 
+/// The two packages an import wrote, found by their fingerprints.
+#[derive(Debug, Clone, Copy)]
+struct WrittenPackages<'a> {
+    rules: &'a WrittenPackage,
+    game: &'a WrittenPackage,
+}
+
+impl PackageFinder for WrittenPackages<'_> {
+    fn find(&self, fingerprint: PackageFingerprint) -> Result<Option<PackageFiles>, ContentError> {
+        let written = [self.rules, self.game]
+            .into_iter()
+            .find(|package| package.fingerprint == fingerprint);
+        written
+            .map(|package| PackageFiles::read(Box::new(package.source.clone())))
+            .transpose()
+    }
+}
+
 /// A Zero Hour install, read as the game reads it and of a version the importer knows, which it
 /// imports into a package.
 #[derive(Debug)]
@@ -164,22 +183,38 @@ impl ZeroHour {
         let game = ZeroHourRules::read(&self.install)?;
         let written = GameWrite::new(&self.install, &game, &out.join(Self::GAME))?.write()?;
         // The engine's own load of each map is the check of what the import wrote, so it
-        // repeats none of the load's game.
-        let package = PackageDir::new(out.join(Self::GAME));
+        // repeats none of the load's game; it reads the files the writers kept, found by their
+        // fingerprints, as a client's store finds them, and none back from the directory.
         let load = |map: &MapName, error| ZeroHourError::Load {
             map: map.clone(),
             error: Box::new(error),
         };
         // A read that fails fails every map's load, so its error names the first.
         if let Some(first) = written.maps.first() {
-            let read = ModeRead::at(&package).map_err(|error| load(first, error))?;
+            let packages = WrittenPackages {
+                rules: &rules,
+                game: &written.package,
+            };
+            let game = written.package.fingerprint;
+            let read = match ModeRead::found(&packages, game, &[rules.fingerprint]) {
+                Ok(read) => read,
+                Err(StoreError::Load(error)) => return Err(load(first, error)),
+                Err(
+                    lost @ (StoreError::UnknownMode
+                    | StoreError::DependencyCount
+                    | StoreError::MissingDependency(_)),
+                ) => panic!(
+                    "the import finds the two packages it wrote: {}",
+                    ErrorReport::of(&lost)
+                ),
+            };
             for map in &written.maps {
                 read.on(Some(map)).map_err(|error| load(map, error))?;
             }
         }
         Ok(Imported {
-            fingerprint: written.fingerprint,
-            rules,
+            fingerprint: written.package.fingerprint,
+            rules: rules.fingerprint,
             maps: written.maps,
             roads: written.roads,
             losses: written.losses,
@@ -195,18 +230,18 @@ impl ZeroHour {
     /// The version of what `write` writes from an install: raised with each change of its output,
     /// as a check keeps an import of the same install and version and writes nothing
     /// (09-zero-hour.md, A check keeps an unchanged import).
-    pub const OUTPUT_VERSION: u32 = 105;
+    pub const OUTPUT_VERSION: u32 = 106;
 
-    /// Writes the rules package into the new directory `dir`; its fingerprint, which is
+    /// Writes the rules package into the new directory `dir`; the package, whose fingerprint is
     /// `rules_fingerprint`'s.
-    fn write_rules(dir: &Path) -> Result<PackageFingerprint, ZeroHourError> {
+    fn write_rules(dir: &Path) -> Result<WrittenPackage, ZeroHourError> {
         let mut writer = PackageWriter::create(dir)?;
         for (path, bytes) in RULES_FILES {
             writer.write(fixed(path), bytes)?;
         }
         let written = writer.finish()?;
         debug_assert_eq!(
-            written,
+            written.fingerprint,
             Self::rules_fingerprint(),
             "the rules' index is its files'"
         );
