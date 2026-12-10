@@ -71,8 +71,8 @@ type SteerBodies<'w, 's> = Query<
         (
             Option<&'static ActionProgress>,
             Option<&'static AtWork>,
-            Option<&'static ArrivedAt>,
-            Option<&'static Hemmed>,
+            &'static ArrivedAt,
+            &'static Hemmed,
         ),
     ),
     (
@@ -106,10 +106,10 @@ type Steerers<'w, 's> = Query<
         RouteMut,
         (
             &'static mut Progress,
-            Option<&'static mut ArrivedAt>,
-            Option<&'static Leaving>,
-            Option<&'static mut AsideDepth>,
-            Option<&'static mut Hemmed>,
+            &'static mut ArrivedAt,
+            &'static Leaving,
+            &'static mut AsideDepth,
+            &'static mut Hemmed,
         ),
         Option<&'static UnitTags>,
         Has<ForcedMove>,
@@ -164,8 +164,7 @@ impl Walking {
         ),
     ) {
         let now = tick.start();
-        let hemmed_now =
-            |hemmed: Option<&Hemmed>| hemmed.is_some_and(|hemmed| hemmed.holds(now, *rate));
+        let hemmed_now = |hemmed: &Hemmed| hemmed.holds(now, *rate);
         let bodies = units.p0();
         let read = bodies.iter().map(
             |(
@@ -182,9 +181,7 @@ impl Walking {
                     gathers: tags.is_some_and(|tags| tags.passes()),
                     idle: destination.is_some_and(|destination| destination.get().is_none())
                         && !Self::firm(progress, at_work, tags, hemmed_now(hemmed)),
-                    arrived: arrived
-                        .expect("a walker carries the goal it arrived at")
-                        .get(),
+                    arrived: arrived.get(),
                 }
             },
         );
@@ -218,8 +215,7 @@ impl Walking {
                 tags,
                 _,
             ) = walkers.get_mut(entity).expect("a walker in the order");
-            let (mut progress, arrived, leaving, walk, _) = progress;
-            let mut walk = walk.expect("a walker carries how deep its walk is");
+            let (mut progress, mut arrived, leaving, mut walk, _) = progress;
             let depth = *walk;
             let goal = route.goal().expect("a walker with a way ahead has a goal");
             // A mover comes nearer by its speed, which it gains and loses over ticks, not by its
@@ -260,7 +256,6 @@ impl Walking {
                 depth,
             };
             if steering.packed(steered) {
-                let mut arrived = arrived.expect("a walker carries the goal it arrived at");
                 Destination::route_to(&mut destination, None);
                 ArrivedAt::set(&mut arrived, Some(goal));
                 AsideDepth::set(&mut walk, AsideDepth::default());
@@ -292,7 +287,7 @@ impl Walking {
             }
             // A walker that leaves its producer passes through its team's units, so it steers
             // round none of them (04-capabilities/navigation.md, A new unit leaves its exit).
-            let leaves = leaving.is_some_and(|leaving| leaving.get());
+            let leaves = leaving.get();
             if let Some(detour) = (!leaves)
                 .then(|| {
                     steering.steer(
@@ -341,7 +336,7 @@ impl Walking {
                 _,
                 body,
                 mut route,
-                (mut progress, .., walk, hemmed),
+                (mut progress, .., mut walk, mut hemmed),
                 ..,
             ) = walkers
                 .get_mut(entity)
@@ -394,14 +389,12 @@ impl Walking {
             // go round it (04-capabilities/navigation.md, A friend that cannot yield is firm,
             // and a stuck walker's route walls it).
             let Some(to) = found else {
-                let mut hemmed = hemmed.expect("a walker carries whether it is hemmed in");
                 Hemmed::mark(&mut hemmed, now);
                 continue;
             };
             // It asks its route as it takes its destination, as the routing does, so the moves
             // of this tick do not drop the destination of a walker with no route yet.
             Destination::route_to(&mut destination, Some(to));
-            let mut walk = walk.expect("a walker carries how deep its walk is");
             let depth = if passage.leads_to(to) {
                 aside.depth.ahead(from)
             } else {
@@ -442,7 +435,7 @@ impl Walking {
                     return None;
                 }
                 let team = team.copied();
-                let hemmed = hemmed.is_some_and(|hemmed| hemmed.holds(now, *rate));
+                let hemmed = hemmed.holds(now, *rate);
                 let standing = if hemmed {
                     Standing::Hemmed
                 } else if !Self::firm(progress, at_work, tags, hemmed)
@@ -529,15 +522,10 @@ impl Walking {
                 (Option<&StatusTags>, Option<&FlightGoal>),
                 &mut Destination,
                 RouteMut,
-                (
-                    &mut Progress,
-                    Option<&mut ArrivedAt>,
-                    Option<&mut AsideDepth>,
-                    Option<&mut Hemmed>,
-                ),
+                (&mut Progress, &mut ArrivedAt, &mut AsideDepth, &mut Hemmed),
                 (&MoveStep, Option<&TurnStep>, Option<&AccelStep>),
                 (&UnitType, Option<&Body>, Option<&mut ZeroHourDrive>),
-                (Option<&UnitTags>, Option<&Team>, Option<&Leaving>),
+                (Option<&UnitTags>, Option<&Team>, &Leaving),
                 &mut BrakedStep,
                 Has<ForcedMove>,
             ),
@@ -584,7 +572,7 @@ impl Walking {
                     team: team.copied(),
                     way,
                     pace,
-                    leaving: leaving.is_some_and(|leaving| leaving.get()),
+                    leaving: leaving.get(),
                     gathering: tags.is_some_and(|tags| tags.passes()),
                     weight: data.weight,
                     into: destination.unit(),
@@ -597,7 +585,7 @@ impl Walking {
             (status, goal),
             mut destination,
             mut route,
-            (mut progress, arrived, depth, hemmed),
+            (mut progress, mut arrived, mut depth, mut hemmed),
             (step, turn, accel),
             (unit_type, body, drive),
             (tags, ..),
@@ -616,7 +604,6 @@ impl Walking {
                 BrakedStep::set(&mut last, None);
                 continue;
             }
-            let mut arrived = arrived.expect("a walker carries the goal it arrived at");
             ArrivedAt::set(&mut arrived, None);
             let model = MovementModel::of(&models, *unit_type);
             let brake = Self::going(&model, at, *facing, route.read().ahead())
@@ -689,14 +676,12 @@ impl Walking {
             BrakedStep::set(&mut last, braked);
             position.set_if_neq(Position::from(at));
             if let Some(end) = route.end_walk(&mut destination, &mut arrived, &mut progress) {
-                let mut depth = depth.expect("a walker carries how deep its walk is");
                 // A step aside that ends short of its place where it began found no place it
                 // reaches, so its unit is firm, as one whose search found none, and the walker
                 // that moved it asks it no more; one that went on its way and ends short is asked
                 // again from there (04-capabilities/navigation.md, A friend that cannot yield is
                 // firm, and a stuck walker's route walls it).
                 if !end.reached && depth.went_nowhere(at, step.get()) {
-                    let mut hemmed = hemmed.expect("a walker carries whether it is hemmed in");
                     Hemmed::mark(&mut hemmed, tick.start());
                 }
                 AsideDepth::set(&mut depth, AsideDepth::default());
@@ -779,12 +764,7 @@ impl Walking {
                 &StableId,
                 &Body,
                 &mut Position,
-                (
-                    &UnitType,
-                    Option<&Facing>,
-                    Option<&Team>,
-                    Option<&mut Leaving>,
-                ),
+                (&UnitType, Option<&Facing>, Option<&Team>, &mut Leaving),
                 Option<&Destination>,
                 Option<&UnitTags>,
                 Has<Unpredicted>,
@@ -803,59 +783,50 @@ impl Walking {
             Option<Res<'_, PathingGrid>>,
             Option<(Res<'_, RoutePlanner>, ResMut<'_, RouteBudget>)>,
         ),
-        (mut colliders, mut broadphase, mut pushed, mut among): (
+        (mut colliders, mut broadphase, mut pushed, mut among, mut order): (
             Local<'_, Vec<Collider>>,
             Local<'_, Broadphase>,
             Local<'_, Vec<usize>>,
             Local<'_, Vec<bool>>,
+            Local<'_, Ordered>,
         ),
     ) {
+        // The walkers go by stable id, their keys sorted and not the colliders, each several
+        // times a key's size.
+        let walkers = units
+            .iter()
+            .filter(|&(.., held, forced)| !(forced || held))
+            .map(|(entity, &id, ..)| Keyed { id, entity });
         colliders.clear();
-        colliders.extend(
-            units
-                .iter()
-                .filter(|&(.., held, forced)| !(forced || held))
-                .map(
-                    |(
-                        entity,
-                        &id,
-                        body,
-                        position,
-                        (&unit_type, facing, team, leaving),
-                        destination,
-                        tags,
-                        ..,
-                    )| {
-                        let UnitNavigationData { gait, weight } =
-                            UnitNavigationData::of(&navigation, unit_type);
-                        Collider {
-                            id,
-                            entity,
-                            point: position.get(),
-                            shape: body.shape(),
-                            layer: body.layer(),
-                            movable: true,
-                            walking: Self::walks(destination, tags, Motion::Own),
-                            gathering: tags.is_some_and(|tags| tags.passes()),
-                            weight,
-                            way: facing
-                                .filter(|_| gait == Gait::Drive)
-                                .and_then(|&facing| Self::way(facing)),
-                            team: team.copied(),
-                            leaving: leaving.expect("a walker carries whether it leaves").get(),
-                            into: destination.and_then(|destination| destination.unit()),
-                            going: facing
-                                .filter(|_| Self::walks(destination, tags, Motion::Own))
-                                .and_then(|&facing| Self::way(facing)),
-                            stepping: facing.map_or(Stepping::NONE, |&facing| {
-                                crowd.crossing.stepping(gait, facing)
-                            }),
-                            pinned: false,
-                        }
-                    },
-                ),
-        );
-        colliders.sort_unstable_by_key(|collider| collider.id);
+        colliders.extend(order.sort(walkers).iter().map(|&Keyed { id, entity }| {
+            let (_, _, body, position, (&unit_type, facing, team, leaving), destination, tags, ..) =
+                units.get(entity).expect("a walker read this tick");
+            let UnitNavigationData { gait, weight } =
+                UnitNavigationData::of(&navigation, unit_type);
+            Collider {
+                id,
+                entity,
+                point: position.get(),
+                radius: body.radius().expect("a walker's body is a circle"),
+                layer: body.layer(),
+                walking: Self::walks(destination, tags, Motion::Own),
+                gathering: tags.is_some_and(|tags| tags.passes()),
+                weight,
+                way: facing
+                    .filter(|_| gait == Gait::Drive)
+                    .and_then(|&facing| Self::way(facing)),
+                team: team.copied(),
+                leaving: leaving.get(),
+                into: destination.and_then(|destination| destination.unit()),
+                going: facing
+                    .filter(|_| Self::walks(destination, tags, Motion::Own))
+                    .and_then(|&facing| Self::way(facing)),
+                stepping: facing.map_or(Stepping::NONE, |&facing| {
+                    crowd.crossing.stepping(gait, facing)
+                }),
+                pinned: false,
+            }
+        }));
         debug_assert_eq!(
             standing.iter().filter(|&forced| !forced).count(),
             statics.len(),
@@ -888,13 +859,10 @@ impl Walking {
             .zip(&*among)
             .filter(|&(collider, &among)| collider.leaving && !(among && collider.walking))
         {
-            let (_, _, _, _, (.., leaving), ..) = units
+            let (_, _, _, _, (.., mut leaving), ..) = units
                 .get_mut(collider.entity)
                 .expect("a body read this tick");
-            Leaving::set(
-                &mut leaving.expect("a walker carries whether it leaves"),
-                false,
-            );
+            Leaving::set(&mut leaving, false);
         }
     }
 
@@ -919,7 +887,7 @@ impl Walking {
             }
             let kind = Walker {
                 layer: collider.layer,
-                radius: collider.radius(),
+                radius: collider.radius,
             };
             let walkable = Walkable::of(grid.clearance(kind), statics);
             if let Some(place) = budget.take(planner.stand_at(walkable, collider.point)) {

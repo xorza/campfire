@@ -15,8 +15,8 @@ use campfire_sim::{
     Capability, MatchRate, Position, SimSystems, SimTick, SimWorld, StableId, Unpredicted,
 };
 use campfire_units::{
-    ArrivedShort, AtWork, Body, BodyForm, BodyShape, Dead, Destination, Facing, Layer, MapBook,
-    TurnStep, Units, WalkGoal, Wall,
+    ArrivedShort, AtWork, Body, BodyForm, BodyShape, Dead, Destination, Facing, Layer, Leaving,
+    MapBook, TurnStep, Units, WalkGoal, Wall,
 };
 use campfire_values::{Block, PathId, Team};
 
@@ -65,6 +65,13 @@ enum Lane {
 fn every_navigation_type_is_state() {
     let mut game = walk_match();
     let id = Navigation::unit(&mut game, (0, 0, 0), Some(Vec3::from((0, 0, 5))));
+    // A unit that walks holds, from its spawn, each part its step requires, which the walkers'
+    // passes read with no test of it: the goal it arrived at, whether it is hemmed in, and
+    // whether it leaves its producer among them.
+    let walker = game.entity(game.unit_entity(id));
+    assert!(walker.contains::<ArrivedAt>());
+    assert!(walker.contains::<Hemmed>());
+    assert!(walker.contains::<Leaving>());
     game.insert_parts(
         id,
         (

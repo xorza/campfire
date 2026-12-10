@@ -7098,32 +7098,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 94: Collision pairs of a walker and another
-
-Area: Navigation, vision, areas and airfields. Removes: R2, R3, R5.
-
-Files: `capabilities/navigation/src/collider/{mod.rs,contact.rs,tests.rs}`,
-`capabilities/navigation/src/{broadphase.rs,walking.rs,routing.rs,static_tracking.rs,forced_moves.rs,fliers.rs}`,
-`capabilities/capabilities/tests/navigation/mod.rs`
-Needs: Batch 92 (Static index on the body grid, line tests by row)
-The collide stage's struct says what it holds, and its order comes from sorted keys.
-- [ ] `capabilities/navigation/src/collider/mod.rs:27-44`, `:259-278`, `:308-313`;
-  `capabilities/navigation/src/broadphase.rs:65`, `:130-131`. `movable` is true for every collider of the stage and
-  false only in `Collider::fixed`, a whole collider with `Entity::PLACEHOLDER` and a made-up weight, team and gait
-  for a static body; `radius()` panics for the box it may hold. Target: `Other`, `Collider::part`,
-  `Collider::near(Placed, space)`. Test: `capabilities/navigation/src/collider/tests.rs` keeps its expected pushes,
-  each static case through `Other::Fixed`; a walker of radius 1 at `(0, 0, 0)` against a fixed box of half edge 1
-  at `(1.5, 0, 0)` moves 0.5 along −x.
-- [ ] `capabilities/navigation/src/walking.rs:790-835`. `colliders.sort_unstable_by_key(|collider| collider.id)`
-  swaps structs of about 200 bytes each tick, estimated. Target: `Ordered::sort` of the walkers' `Keyed`, then
-  `colliders.extend` through `units.get(entity)`, as `capabilities/navigation/src/walking.rs:204` orders the steer.
-  Test: none new; the collision tests hold the order, and `integration/collision/*` runs before and after.
-- [ ] `capabilities/navigation/src/routing.rs:60`, `:99-102`, and the queries like them. Parts that `MoveStep`
-  requires (`capabilities/navigation/src/lib.rs:229-235`) are read as `Option` and unwrapped by twelve
-  `expect("a walker carries …")`. Target: `&mut AsideDepth`, `&mut Hemmed`, `&BrakedStep` and `&Leaving` in the
-  query data, the queries filtered `With<MoveStep>`. Test: in `capabilities/capabilities/tests/navigation/mod.rs`,
-  a spawned unit of a type that walks holds `ArrivedAt`, `AsideDepth`, `Hemmed`, `BrakedStep` and `Leaving`.
-
 ## Batch 95: Bounded script calls and the neutral scan
 
 Area: Navigation, vision, areas and airfields. Removes: R5, R6.
@@ -8728,6 +8702,12 @@ Moves and renames alone, last so no other batch edits a file that moves.
   `a_route_goes_round_a_block_of_idle_friends_and_through_it_when_walled_in` never ends: the floods of the first
   friends spend the grid's 2,304 cells each tick, and the friends behind them would never step aside; with the tick's
   first let through the walker arrives a tick later, in its tick 69.
+- **Batch 94, the collider's part** (`capabilities/navigation/src/collider/mod.rs`,
+  `capabilities/capabilities/tests/navigation/mod.rs`). Built: `Collider::part` takes its pass and stays private to
+  the collider with `Other`, as the stage's resolve alone calls it; `near_walker` and `near_fixed` add what may part
+  to `near`; the test of a walker's parts names `ArrivedAt`, `Hemmed` and `Leaving`. Why: a unit that drives parts
+  along its facing but on the last pass, which a part of no pass cannot say; `AsideDepth` and `BrakedStep` are the
+  crate's own, and no test outside it names them.
 
 ## Declined
 

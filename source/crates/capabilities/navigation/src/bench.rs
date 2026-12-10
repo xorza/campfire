@@ -15,7 +15,7 @@ use criterion::{BenchmarkGroup, Criterion, Throughput};
 
 use crate::body_index::{self, BodyIndex, IndexedBody};
 use crate::broadphase::Broadphase;
-use crate::broadphase::internals::{indexed, scene, static_bodies, statics};
+use crate::broadphase::internals::{scene, static_bodies, statics, walkers};
 use crate::collider::Collider;
 use crate::crowd_costs::{self, CrowdCosts, CrowdWalls, Stamp, Standing};
 use crate::party::{Party, PartyKey};
@@ -76,7 +76,7 @@ fn collision(c: &mut Criterion) {
             bodies[0].walking = false;
         }
         let index = statics(&bodies);
-        let walkers: Vec<Collider> = bodies.iter().filter(|body| body.movable).copied().collect();
+        let walkers = walkers(&bodies);
         let mut broadphase = Broadphase::default();
         let mut colliders = walkers.clone();
         group.bench_function(name, |bench| {
@@ -224,7 +224,7 @@ impl WalledScene {
                 .filter(|body| body.movable)
                 .enumerate()
                 .map(|(nth, body)| Stamp {
-                    body: indexed(body),
+                    body: body.indexed(),
                     team: Some(Team::new(u8::try_from(nth % 2).unwrap())),
                     standing: Standing::Movable,
                 }),

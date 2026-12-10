@@ -9,7 +9,7 @@ use criterion::Criterion;
 
 use crate::aside_depth::AsideDepth;
 use crate::bench::scene_cells;
-use crate::broadphase::internals::{indexed, scene, statics};
+use crate::broadphase::internals::{scene, statics};
 use crate::gait::Gait;
 use crate::moves::Moves;
 use crate::pathing_grid::PathingGrid;
@@ -34,7 +34,7 @@ pub(crate) fn steering(c: &mut Criterion) {
         .iter()
         .filter(|collider| collider.movable)
         .map(|collider| TickBody {
-            body: indexed(collider),
+            body: collider.indexed(),
             team: None,
             gait: Gait::Step,
             walks: collider.walking,

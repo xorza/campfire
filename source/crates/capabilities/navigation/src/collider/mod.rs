@@ -1,5 +1,5 @@
 use bevy_ecs::entity::Entity;
-use campfire_geometry::{BodyBox, Shape};
+use campfire_geometry::{Placed, Shape};
 use campfire_math::{Direction, Num, Vec3};
 use campfire_sim::StableId;
 use campfire_units::Layer;
@@ -12,25 +12,24 @@ use crate::gait::Stepping;
 
 pub(crate) mod contact;
 
-/// A living unit's body as collision sees it: where it stands, its shape, its layer, whether it may
-/// be pushed, whether it walks now, to a destination, and whether it gathers, as a worker in its
-/// gather loop, which passes through another; its weight against another body it parts from, and,
-/// for a unit that drives, the way it faces, the one way it may be pushed; its team; whether it
+/// A living walker's body as collision sees it, a circle: where it stands, its radius, its layer,
+/// whether it walks now, to a destination, and whether it gathers, as a worker in its gather
+/// loop, which passes through another; its weight against another walker it parts from, and, for
+/// a unit that drives, the way it faces, the one way it may be pushed; its team; whether it
 /// leaves its producer, passing through its team's units (04-capabilities/navigation.md, A new
 /// unit leaves its exit); the unit its walk goes into, if any, which it passes through, either way
 /// (04-capabilities/navigation.md, A walker passes through the unit it walks into); the way it
 /// faces as it walks this tick, none for one that stands; its facing where it steps, as two walkers
 /// that step another way pass through each other; and whether a static body parted it this tick,
 /// which pins it against the other walkers. A unit that cannot walk, such as a tower or a building,
-/// is never pushed; only such a unit has a box.
+/// is no collider: it is never pushed, and a walker meets it as `Other::Fixed`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Collider {
     pub id: StableId,
     pub(crate) entity: Entity,
     pub(crate) point: Vec3,
-    pub shape: Shape,
+    pub radius: Num,
     pub(crate) layer: Layer,
-    pub(crate) movable: bool,
     pub(crate) walking: bool,
     pub(crate) gathering: bool,
     pub(crate) weight: Num,
@@ -41,6 +40,14 @@ pub(crate) struct Collider {
     pub(crate) going: Option<Direction<2>>,
     pub(crate) stepping: Stepping,
     pub(crate) pinned: bool,
+}
+
+/// What a walker parts from: another walker, which may move too, or a body that stands, as the
+/// static index holds it, which never moves.
+#[derive(Debug)]
+enum Other<'a> {
+    Walker(&'a mut Collider),
+    Fixed(&'a IndexedBody),
 }
 
 /// A pass of collision over a tick's contacts: one of the early ones, in which a unit that drives
@@ -58,6 +65,28 @@ struct Overlap {
     dx: i128,
     dz: i128,
     reach: i128,
+}
+
+impl Overlap {
+    /// How the body at `to` lies from the one at `from`, of `reach` together, when they overlap.
+    fn of(from: Vec3, to: Vec3, reach: Num) -> Option<Self> {
+        let [dx, dz] = from.ground_offset_bits(to);
+        let reach = i128::from(reach.to_bits());
+        (dx * dx + dz * dz < reach * reach).then_some(Self { dx, dz, reach })
+    }
+
+    /// The offset that parts the two along the line between them, until their centers lie the
+    /// reach apart, each coordinate rounded away from zero; along x for two on one spot.
+    fn change(self) -> [i128; 2] {
+        let Self { dx, dz, reach } = self;
+        match Direction::of([dx, dz]) {
+            None => [reach, 0],
+            Some(direction) => {
+                let parted = direction.scaled_away(reach);
+                [0, 1].map(|axis| parted[axis] - [dx, dz][axis])
+            }
+        }
+    }
 }
 
 impl Collider {
@@ -87,38 +116,44 @@ impl Collider {
 
     /// Whether it overlaps a body of `statics`.
     pub(crate) fn in_static(&self, statics: &BodyIndex) -> bool {
-        statics.any_near(self.layer, self.point, self.radius(), |body| {
-            self.overlaps(&Self::fixed(body))
+        statics.any_near(self.layer, self.point, self.radius, |body| {
+            self.overlaps_fixed(body)
         })
     }
 
-    /// The reach within which collision looks for its contacts: its body's bound for one that
-    /// may not be pushed, so a walker comes near it only where the walker's own reach meets it.
-    pub(crate) fn space(&self) -> Num {
-        if !self.movable {
-            return self.shape.bound();
-        }
-        Self::space_of(self.radius())
-    }
-
-    /// The reach of the contacts of a body that may be pushed, of `radius`.
-    const fn space_of(radius: Num) -> Num {
+    /// The reach within which collision looks for its contacts.
+    pub(crate) const fn space(&self) -> Num {
         let [times, per] = Self::SPACE;
-        Num::from_bits(radius.to_bits() * times / per)
+        Num::from_bits(self.radius.to_bits() * times / per)
     }
 
-    /// Whether it and `other` may part and lie within each other's reach of contacts: for a box,
-    /// the other's reach overlaps it.
-    pub(crate) fn near(&self, other: &Self) -> bool {
-        if !self.may_separate(other) {
-            return false;
+    /// Whether `other`, a body whose own reach of contacts is `space`, lies within its reach of
+    /// contacts: for a box, its reach overlaps the box; for a circle, the two reaches meet. A
+    /// walker's reach is its `space`, and a body that stands has its bound for one, so a walker
+    /// comes near it only where the walker's own reach meets it.
+    pub(crate) fn near(&self, other: Placed, space: Num) -> bool {
+        match other.shape {
+            Shape::Box(body) => body
+                .push_out(other.position, self.point, self.space())
+                .is_some(),
+            Shape::Circle(_) => {
+                let [dx, dz] = self.point.ground_offset_bits(other.position);
+                let space = i128::from(self.space().to_bits() + space.to_bits());
+                dx * dx + dz * dz < space * space
+            }
         }
-        if let Some((body, at, mover)) = self.boxed(other) {
-            return body.push_out(at, mover.point, mover.space()).is_some();
-        }
-        let [dx, dz] = self.point.ground_offset_bits(other.point);
-        let space = i128::from(self.space().to_bits() + other.space().to_bits());
-        dx * dx + dz * dz < space * space
+    }
+
+    /// Whether it and the walker `other` may part and lie within each other's reach of contacts.
+    pub(crate) fn near_walker(&self, other: &Self) -> bool {
+        self.may_separate(other) && self.near(Placed::point(other.point), other.space())
+    }
+
+    /// Whether it and `body`, which stands, may part and lie within each other's reach of
+    /// contacts.
+    pub(crate) fn near_fixed(&self, body: &IndexedBody) -> bool {
+        self.may_part_from(body)
+            && self.near(Placed::new(body.position, body.shape), body.shape.bound())
     }
 
     /// Pushes the two colliders of each of `contacts` apart along the line between them, on the
@@ -149,7 +184,7 @@ impl Collider {
             };
             let mut parted = false;
             for contact in contacts {
-                parted |= Self::part(colliders, contact, pass);
+                parted |= Self::part_contact(colliders, contact, pass);
             }
             if !parted {
                 break;
@@ -157,7 +192,7 @@ impl Collider {
         }
         let statics = |contact: &&Contact| matches!(contact.bodies, ContactBodies::Static { .. });
         for contact in contacts.iter().filter(statics) {
-            Self::part(colliders, contact, Pass::Last);
+            let _ = Self::part_contact(colliders, contact, Pass::Last);
         }
         (contacts.iter())
             .filter(|contact| Self::deep(colliders, contact))
@@ -167,51 +202,76 @@ impl Collider {
     /// Whether the bodies of `contact` overlap by more than `SLACK` of their reach, and do not
     /// pass through each other.
     fn deep(colliders: &[Self], contact: &Contact) -> bool {
-        if Self::passing(colliders, contact) {
-            return false;
+        match contact.bodies {
+            ContactBodies::Walkers { first, second } => {
+                let (one, two) = (&colliders[first], &colliders[second]);
+                !one.passes(two)
+                    && one.overlap(two).is_some_and(|Overlap { dx, dz, reach }| {
+                        let close = reach - reach / Self::SLACK;
+                        dx * dx + dz * dz < close * close
+                    })
+            }
+            ContactBodies::Static { walker, body } => {
+                let walker = &colliders[walker];
+                if !walker.may_part_from(&body) {
+                    return false;
+                }
+                match body.shape {
+                    Shape::Box(boxed) => {
+                        let moved = boxed.push_out(body.position, walker.point, walker.radius);
+                        moved.is_some_and(|moved| {
+                            let slack = i128::from(walker.radius.to_bits()) / Self::SLACK;
+                            let [dx, dz] = [moved.x - walker.point.x, moved.z - walker.point.z]
+                                .map(|along| i128::from(along.to_bits()));
+                            dx * dx + dz * dz > slack * slack
+                        })
+                    }
+                    Shape::Circle(_) => {
+                        walker
+                            .overlap_fixed(&body)
+                            .is_some_and(|Overlap { dx, dz, reach }| {
+                                let close = reach - reach / Self::SLACK;
+                                dx * dx + dz * dz < close * close
+                            })
+                    }
+                }
+            }
         }
-        let (one, two) = match contact.bodies {
-            ContactBodies::Walkers { first, second } => (colliders[first], colliders[second]),
-            ContactBodies::Static { walker, body } => (colliders[walker], Self::fixed(&body)),
-        };
-        if !one.may_separate(&two) {
-            return false;
-        }
-        if let Some((body, at, mover)) = one.boxed(&two) {
-            let Some(moved) = body.push_out(at, mover.point, mover.radius()) else {
-                return false;
-            };
-            let slack = i128::from(mover.radius().to_bits()) / Self::SLACK;
-            let [dx, dz] = [moved.x - mover.point.x, moved.z - mover.point.z]
-                .map(|along| i128::from(along.to_bits()));
-            return dx * dx + dz * dz > slack * slack;
-        }
-        one.overlap(&two).is_some_and(|Overlap { dx, dz, reach }| {
-            let close = reach - reach / Self::SLACK;
-            dx * dx + dz * dz < close * close
-        })
     }
 
     /// Parts the bodies of `contact`, unless they overlap no more or pass through each other;
     /// whether they did. A unit that drives may be pushed off its facing only on the last pass.
-    fn part(colliders: &mut [Self], contact: &Contact, pass: Pass) -> bool {
-        if !Self::overlapping(colliders, contact) || Self::passing(colliders, contact) {
-            return false;
-        }
+    fn part_contact(colliders: &mut [Self], contact: &Contact, pass: Pass) -> bool {
         match contact.bodies {
             ContactBodies::Walkers { first, second } => {
                 debug_assert!(first < second);
                 let (head, tail) = colliders.split_at_mut(second);
-                head[first].separate(&mut tail[0], pass);
+                head[first].part(Other::Walker(&mut tail[0]), pass)
             }
             ContactBodies::Static { walker, body } => {
-                let (walker, mut fixed) = (&mut colliders[walker], Self::fixed(&body));
-                if walker.id < body.id {
-                    walker.separate(&mut fixed, pass);
-                } else {
-                    fixed.separate(walker, pass);
+                colliders[walker].part(Other::Fixed(&body), pass)
+            }
+        }
+    }
+
+    /// Parts it from `other`, unless they overlap no more or pass through each other; whether
+    /// they did. It is the lower by stable id of two walkers. A body that stands never moves, so
+    /// the walker takes the whole overlap, and holds against the other walkers for the rest of
+    /// the tick. A unit that drives may be pushed off its facing only on the last pass.
+    fn part(&mut self, other: Other<'_>, pass: Pass) -> bool {
+        match other {
+            Other::Walker(other) => {
+                if !self.overlaps(other) || self.passes(other) {
+                    return false;
                 }
-                walker.pinned = true;
+                self.separate(other, pass);
+            }
+            Other::Fixed(body) => {
+                if !self.overlaps_fixed(body) {
+                    return false;
+                }
+                self.separate_fixed(body, pass);
+                self.pinned = true;
             }
         }
         true
@@ -225,8 +285,8 @@ impl Collider {
         among.resize(colliders.len(), false);
         for contact in contacts {
             if let ContactBodies::Walkers { first, second } = contact.bodies
-                && Self::passing(colliders, contact)
-                && Self::overlapping(colliders, contact)
+                && colliders[first].passes(&colliders[second])
+                && colliders[first].overlaps(&colliders[second])
             {
                 among[first] = true;
                 among[second] = true;
@@ -234,134 +294,82 @@ impl Collider {
         }
     }
 
-    /// Whether the bodies of `contact` pass through each other, two walkers as `passes` says.
-    fn passing(colliders: &[Self], contact: &Contact) -> bool {
-        match contact.bodies {
-            ContactBodies::Walkers { first, second } => colliders[first].passes(&colliders[second]),
-            ContactBodies::Static { .. } => false,
-        }
-    }
-
-    /// Whether the bodies of `contact` overlap.
-    fn overlapping(colliders: &[Self], contact: &Contact) -> bool {
-        match contact.bodies {
-            ContactBodies::Walkers { first, second } => {
-                colliders[first].overlaps(&colliders[second])
-            }
-            ContactBodies::Static { walker, body } => {
-                colliders[walker].overlaps(&Self::fixed(&body))
-            }
-        }
-    }
-
-    /// The static body `body` as a collider: never pushed, never walking, and never gathering,
-    /// as only a walker gathers.
-    pub(crate) const fn fixed(body: &IndexedBody) -> Self {
-        Self {
-            id: body.id,
-            entity: Entity::PLACEHOLDER,
-            point: body.position,
-            shape: body.shape,
-            layer: body.layer,
-            movable: false,
-            walking: false,
-            gathering: false,
-            weight: Num::ONE,
-            way: None,
-            team: None,
-            leaving: false,
-            into: None,
-            going: None,
-            stepping: Stepping::NONE,
-            pinned: false,
-        }
-    }
-
-    /// Whether the bodies of `self` and `other` overlap on the ground plane, exactly: touching is
-    /// not overlap. Two that may not be pushed never part, so they have no contact, nor have two
-    /// of other layers, nor two that both gather.
+    /// Whether its body and the walker `other`'s overlap on the ground plane, exactly: touching
+    /// is not overlap. Two of other layers have no contact, nor two that both gather.
     pub(crate) fn overlaps(&self, other: &Self) -> bool {
-        if !self.may_separate(other) {
+        self.overlap(other).is_some()
+    }
+
+    /// Whether its body overlaps `body`, which stands, on the ground plane, exactly: touching is
+    /// not overlap.
+    pub(crate) fn overlaps_fixed(&self, body: &IndexedBody) -> bool {
+        if !self.may_part_from(body) {
             return false;
         }
-        match self.boxed(other) {
-            Some((body, at, mover)) => body.push_out(at, mover.point, mover.radius()).is_some(),
-            None => self.overlap(other).is_some(),
+        match body.shape {
+            Shape::Box(boxed) => boxed
+                .push_out(body.position, self.point, self.radius)
+                .is_some(),
+            Shape::Circle(_) => self.overlap_fixed(body).is_some(),
         }
     }
 
-    /// Whether the two may separate: they stand on one layer, one of them may be pushed, not both
-    /// gather, neither walks into the other, and they are no two walkers that step another way,
-    /// which pass through each other a moment (04-capabilities/navigation.md, Walkers that step
-    /// pass those that step another way).
+    /// Whether the two walkers may separate: they stand on one layer, not both gather, neither
+    /// walks into the other, and they do not step another way, which pass through each other a
+    /// moment (04-capabilities/navigation.md, Walkers that step pass those that step another
+    /// way).
     fn may_separate(&self, other: &Self) -> bool {
         let crossing = (self.walking && other.walking) && self.stepping.crosses(other.stepping);
         self.layer == other.layer
-            && (self.movable || other.movable)
             && !(self.gathering && other.gathering)
             && self.into != Some(other.id)
             && other.into != Some(self.id)
             && !crossing
     }
 
-    /// The radius of a body that may be pushed, which is a circle.
-    pub(crate) fn radius(&self) -> Num {
-        match self.shape {
-            Shape::Circle(radius) => radius.get(),
-            Shape::Box(_) => panic!("a box is never pushed, so it has no radius to reach by"),
-        }
+    /// Whether it may part from `body`, which stands: they are of one layer, and it does not
+    /// walk into the body.
+    fn may_part_from(&self, body: &IndexedBody) -> bool {
+        self.layer == body.layer && self.into != Some(body.id)
     }
 
-    /// The box of it and `other`, where it stands, and the other, which may be pushed: none
-    /// when neither is a box. Only a body that may not be pushed is one.
-    const fn boxed<'a>(&'a self, other: &'a Self) -> Option<(BodyBox, Vec3, &'a Self)> {
-        let (body, at, mover) = match (self.shape, other.shape) {
-            (Shape::Box(body), _) => (body, self.point, other),
-            (_, Shape::Box(body)) => (body, other.point, self),
-            _ => return None,
-        };
-        Some((body, at, mover))
-    }
-
-    /// How `other` lies from `self`, two circles, when the two overlap and may part, in bits of a
+    /// How `other` lies from `self`, two walkers, when the two overlap and may part, in bits of a
     /// `Num`: a position and a radius are within 2⁴⁵ bits, so squares fit i128.
     fn overlap(&self, other: &Self) -> Option<Overlap> {
         if !self.may_separate(other) {
             return None;
         }
-        let [dx, dz] = self.point.ground_offset_bits(other.point);
-        let reach = i128::from(self.shape.bound().to_bits() + other.shape.bound().to_bits());
-        let square = dx * dx + dz * dz;
-        (square < reach * reach).then_some(Overlap { dx, dz, reach })
+        Overlap::of(self.point, other.point, self.radius + other.radius)
+    }
+
+    /// How it and `body`, a circle that stands, lie, when the two overlap and may part: from the
+    /// lower by stable id to the other, as two walkers lie, so two on one spot part the same way.
+    fn overlap_fixed(&self, body: &IndexedBody) -> Option<Overlap> {
+        if !self.may_part_from(body) {
+            return None;
+        }
+        let (from, to) = if self.id < body.id {
+            (self.point, body.position)
+        } else {
+            (body.position, self.point)
+        };
+        Overlap::of(from, to, self.radius + body.shape.bound())
     }
 
     fn separate(&mut self, other: &mut Self, pass: Pass) {
-        if !self.may_separate(other) {
-            return;
-        }
-        if let Some((body, at, _)) = self.boxed(other) {
-            let mover = if other.movable { other } else { self };
-            if let Some(moved) = body.push_out(at, mover.point, mover.radius()) {
-                mover.point = moved;
-            }
-            return;
-        }
-        let Some(Overlap { dx, dz, reach }) = self.overlap(other) else {
+        let Some(overlap) = self.overlap(other) else {
             return;
         };
-        let change = match Direction::of([dx, dz]) {
-            None => [reach, 0],
-            Some(direction) => {
-                let parted = direction.scaled_away(reach);
-                [0, 1].map(|axis| parted[axis] - [dx, dz][axis])
-            }
-        };
+        let change = overlap.change();
         let went = (self.went_into(other), other.went_into(self));
-        let moves = match (self.movable, other.movable) {
-            (true, true) if went.0 != went.1 => went,
-            (true, true) if self.walking != other.walking => (self.walking, other.walking),
-            (true, true) if self.pinned != other.pinned => (!self.pinned, !other.pinned),
-            pair => pair,
+        let moves = if went.0 != went.1 {
+            went
+        } else if self.walking != other.walking {
+            (self.walking, other.walking)
+        } else if self.pinned != other.pinned {
+            (!self.pinned, !other.pinned)
+        } else {
+            (true, true)
         };
         let (own, others) = (self.weight.to_bits(), other.weight.to_bits());
         let mut back = change.map(|along| match moves {
@@ -386,6 +394,34 @@ impl Collider {
         }
         self.point = Self::moved(self.point, back.map(|along| -along));
         other.point = Self::moved(other.point, ahead);
+    }
+
+    /// Moves it out of `body`, which stands and takes none of the overlap: out of a box by the
+    /// box's nearest edge; from a circle along the line between the two, as from a walker that
+    /// does not move, a unit that drives only along its facing but on the last pass.
+    fn separate_fixed(&mut self, body: &IndexedBody, pass: Pass) {
+        if let Shape::Box(boxed) = body.shape {
+            if let Some(moved) = boxed.push_out(body.position, self.point, self.radius) {
+                self.point = moved;
+            }
+            return;
+        }
+        let Some(overlap) = self.overlap_fixed(body) else {
+            return;
+        };
+        let change = overlap.change();
+        let push = match self.way.filter(|_| pass == Pass::Early) {
+            Some(way) => Self::along(&way, change),
+            None => change,
+        };
+        // The change parts the lower from the higher by stable id, so the walker goes back
+        // along it as the lower, and ahead as the higher.
+        let by = if self.id < body.id {
+            push.map(|along| -along)
+        } else {
+            push
+        };
+        self.point = Self::moved(self.point, by);
     }
 
     /// Whether it went into `other` this tick: it walks, and `other` lies within 45° of the way it
