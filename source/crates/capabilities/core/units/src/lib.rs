@@ -130,7 +130,9 @@ pub use crate::died::Died;
 pub use crate::due::Due;
 pub use crate::entity_filters::{Acting, Sighted, UnitFilter};
 pub use crate::entity_kinds::EntityKinds;
-pub use crate::error::{GroundError, GroundLoadError, MapPointError, TypesError, UnitTypeError};
+pub use crate::error::{
+    GroundError, GroundLoadError, MapPointError, NegativeStep, TypesError, UnitTypeError,
+};
 pub use crate::facing::{Facing, Turn};
 pub use crate::firing_rider::FiringRider;
 pub use crate::flight_goal::FlightGoal;

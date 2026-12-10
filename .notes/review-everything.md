@@ -7119,24 +7119,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 85: Step types
-
-Area: Units, players and visibility. Removes: R4.
-
-Files: `capabilities/core/units/src/move_step.rs`, `capabilities/core/units/src/turn_step.rs`,
-`capabilities/core/units/src/accel_step.rs`, `capabilities/core/units/src/error.rs`,
-`capabilities/core/units/src/unit_steps.rs`
-Needs: Batch 39 (Distance in math)
-Leaves one form for a checked number that a snapshot holds; it waits for the type `MoveStep` wraps.
-- [ ] `capabilities/core/units/src/move_step.rs:17-87`, `capabilities/core/units/src/turn_step.rs`,
-  `capabilities/core/units/src/accel_step.rs`. Each writes `new`, `get`, a hand-made `Deserialize` that refuses a
-  negative, and the same test of it. Target: `MoveStep(Distance)` with a derived, transparent `Deserialize`;
-  `TurnStep` and `AccelStep` keep their `Num` and take `serde(try_from = "Num", into = "Num")` over `new`, with
-  `NegativeStep` as the error; `new` and `get` keep their signatures in all three. Test: one table in
-  `capabilities/core/units/src/unit_steps.rs` in place of the three: for each type, the bytes of `-Num::EPSILON`
-  decode to `BinaryError::REFUSED`, those of `Num::ONE` to `new(Num::ONE)`, and `new(Num::ONE)` encodes to the
-  bytes of `Num::ONE`.
-
 ## Batch 86: Books of one pointer
 
 Area: Actions and value types. Removes: R7.

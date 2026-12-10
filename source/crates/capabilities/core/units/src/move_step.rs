@@ -2,34 +2,34 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use campfire_declarations::PerId;
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use campfire_sim::SimComponent;
 use campfire_states::{Replication, SentPredicted};
 use campfire_values::UnitType;
 use campfire_visibility::DataKind;
-use serde::de::Error;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 use crate::body::Body;
 use crate::unit_entity::UnitEntity;
 
-/// How far a unit walks in one tick, never negative: the effect of its move speed, which its
-/// stats give.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// How far a unit walks in one tick, in meters, a length: the effect of its move speed, which
+/// its stats give. A snapshot is untrusted, so a negative step fails to decode, as a distance
+/// does.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct MoveStep(Num);
+pub struct MoveStep(Distance);
 
 impl MoveStep {
     /// `None` for a negative step.
     pub const fn new(step: Num) -> Option<Self> {
-        if step.to_bits() < 0 {
-            return None;
+        match Distance::new(step) {
+            Some(step) => Some(Self(step)),
+            None => None,
         }
-        Some(Self(step))
     }
 
     pub const fn get(self) -> Num {
-        self.0
+        self.0.get()
     }
 }
 
@@ -51,37 +51,6 @@ impl Replication for MoveStep {
     type Sending = SentPredicted;
 }
 
-/// A snapshot is untrusted, so a negative step fails to decode.
-impl<'de> Deserialize<'de> for MoveStep {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Self::new(Num::deserialize(deserializer)?)
-            .ok_or_else(|| D::Error::custom("negative move step"))
-    }
-}
-
 impl PerId<UnitType> for MoveStep {
     const SCRIPTS_ONLY: bool = false;
-}
-
-#[cfg(test)]
-mod tests {
-    use campfire_codec::{Binary, BinaryError};
-
-    use super::*;
-
-    #[test]
-    fn move_steps_are_never_negative() {
-        assert_eq!(MoveStep::new(-Num::EPSILON), None);
-        assert_eq!(MoveStep::new(Num::ZERO).map(MoveStep::get), Some(Num::ZERO));
-        let negative = Binary::encode(&-Num::EPSILON);
-        assert_eq!(
-            Binary::decode::<MoveStep>(&negative).err(),
-            Some(BinaryError::REFUSED)
-        );
-        let one = Binary::encode(&Num::ONE);
-        assert_eq!(
-            Binary::decode::<MoveStep>(&one).ok(),
-            MoveStep::new(Num::ONE)
-        );
-    }
 }

@@ -27,6 +27,11 @@ impl TypesError {
     }
 }
 
+/// A negative number where a turn's or an acceleration's step stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("a step is a number from 0")]
+pub struct NegativeStep;
+
 /// Why a unit type breaks a rule of the units. Packages are untrusted, so each is an expected
 /// failure.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

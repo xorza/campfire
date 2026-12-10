@@ -38,3 +38,6 @@ impl UnitSteps {
         Ok(steps.map_or_else(ById::default, |steps| steps.turns.clone()))
     }
 }
+
+#[cfg(test)]
+mod tests;

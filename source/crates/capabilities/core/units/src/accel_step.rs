@@ -7,17 +7,17 @@ use campfire_sim::SimComponent;
 use campfire_states::{Replication, SentPredicted};
 use campfire_values::UnitType;
 use campfire_visibility::DataKind;
-use serde::de::Error;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
+use crate::error::NegativeStep;
 use crate::move_step::MoveStep;
 use crate::unit_entity::UnitEntity;
 
 /// How much faster a walker may move each tick, in meters a tick, never negative: the effect of its
 /// acceleration, which its stats give, for a movement model that keeps a velocity
 /// (04-capabilities/navigation.md, A mover keeps a velocity).
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Num", into = "Num")]
 pub struct AccelStep(Num);
 
 impl AccelStep {
@@ -31,6 +31,21 @@ impl AccelStep {
 
     pub const fn get(self) -> Num {
         self.0
+    }
+}
+
+/// A snapshot is untrusted, so a negative step fails to decode.
+impl TryFrom<Num> for AccelStep {
+    type Error = NegativeStep;
+
+    fn try_from(step: Num) -> Result<Self, NegativeStep> {
+        Self::new(step).ok_or(NegativeStep)
+    }
+}
+
+impl From<AccelStep> for Num {
+    fn from(step: AccelStep) -> Self {
+        step.0
     }
 }
 
@@ -49,40 +64,6 @@ impl Replication for AccelStep {
     type Sending = SentPredicted;
 }
 
-/// A snapshot is untrusted, so a negative step fails to decode.
-impl<'de> Deserialize<'de> for AccelStep {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Self::new(Num::deserialize(deserializer)?)
-            .ok_or_else(|| D::Error::custom("negative acceleration step"))
-    }
-}
-
 impl PerId<UnitType> for AccelStep {
     const SCRIPTS_ONLY: bool = false;
-}
-
-#[cfg(test)]
-mod tests {
-    use campfire_codec::{Binary, BinaryError};
-
-    use super::*;
-
-    #[test]
-    fn acceleration_steps_are_never_negative() {
-        assert_eq!(AccelStep::new(-Num::EPSILON), None);
-        assert_eq!(
-            AccelStep::new(Num::ZERO).map(AccelStep::get),
-            Some(Num::ZERO)
-        );
-        let negative = Binary::encode(&-Num::EPSILON);
-        assert_eq!(
-            Binary::decode::<AccelStep>(&negative).err(),
-            Some(BinaryError::REFUSED)
-        );
-        let three = Binary::encode(&Num::int(3));
-        assert_eq!(
-            Binary::decode::<AccelStep>(&three).ok(),
-            AccelStep::new(Num::int(3))
-        );
-    }
 }
