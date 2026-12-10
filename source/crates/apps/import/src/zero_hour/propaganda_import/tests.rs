@@ -59,7 +59,7 @@ fn towers(towers: &str, enthusiastic: f32) -> Result<Towers, ZeroHourError> {
     rules.game_data.subliminal_rate = 1.5;
     let mut names = ImportNames::default();
     for object in ["Speaker", "Carrier"] {
-        let object = rules.objects.object(object.as_bytes()).unwrap();
+        let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
     let names = names.into_production().into_projectiles();

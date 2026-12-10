@@ -2,6 +2,7 @@ use campfire_client_files::ModelScale;
 
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
+use crate::zero_hour::format::ini::object_ini::ObjectFiles;
 use crate::zero_hour::format::ini::object_ini::draw_module::{
     ConditionSet, DrawKind, DrawModule, DrawState, DrawTransition, StateLook, state_field,
 };
@@ -17,7 +18,7 @@ use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_supply::SupplyModule;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
 use crate::zero_hour::format::ini::object_ini::module_class::{AiClass, ModuleClass};
-use crate::zero_hour::format::ini::object_ini::{ObjectFiles, SLOTS};
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// The draw modules of the `W3DModelDraw` family, whose default state names the model.
 const MODEL_DRAWS: [&str; 11] = [
@@ -395,12 +396,10 @@ impl Reading {
                         module.ignored = ConditionSet::of(at)?;
                     }
                     "projectilebonefeedbackenabledslots" if *kind == DrawKind::Family => {
-                        let mut shown = [false; 3];
+                        let mut shown = [false; WeaponSlot::ALL.len()];
                         for slot in &tokens[1..] {
-                            let at_slot = SLOTS
-                                .iter()
-                                .position(|known| slot.eq_ignore_ascii_case(known));
-                            shown[at_slot.ok_or(IniError::WeaponSlot { line })?] = true;
+                            let slot = WeaponSlot::of(slot).ok_or(IniError::WeaponSlot { line })?;
+                            shown[slot.index()] = true;
                         }
                         module.rounds_shown = shown;
                     }

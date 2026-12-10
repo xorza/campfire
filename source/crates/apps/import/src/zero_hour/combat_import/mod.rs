@@ -16,8 +16,8 @@ use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::error::{NameClash, NameError, NameSpace};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
-use crate::zero_hour::format::ini::object_ini::fight_data::WeaponSet;
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::import_loss::ImportLoss;
 use crate::zero_hour::import_name::ImportName;
 use crate::zero_hour::import_names::{NamedType, ProjectileNames};
@@ -174,9 +174,9 @@ impl CombatImport {
                 };
                 // A carrier's weapon slots are numbered by a `u8`, so a structure whose slots would
                 // pass them arms none of its weapons.
-                let first_slot = WeaponSet::SLOTS * sources.len();
+                let first_slot = WeaponSlot::ALL.len() * sources.len();
                 let gated = WeaponGate::of(set, None);
-                let fits = u8::try_from(first_slot + WeaponSet::SLOTS - 1).is_ok();
+                let fits = u8::try_from(first_slot + WeaponSlot::ALL.len() - 1).is_ok();
                 let Some(first_slot) = u8::try_from(first_slot).ok().filter(|_| fits) else {
                     for weapon in &gated {
                         losses.drop(Dropped::of(weapon.weapon, WeaponDropCause::Slots));
@@ -194,7 +194,7 @@ impl CombatImport {
                 .flat_map(|(at, (gated, carried))| {
                     gated
                         .iter()
-                        .map(move |gated| (WeaponSet::SLOTS * at, gated, carried.as_ref()))
+                        .map(move |gated| (WeaponSlot::ALL.len() * at, gated, carried.as_ref()))
                 });
             for (
                 offset,
@@ -207,7 +207,7 @@ impl CombatImport {
                 carried,
             ) in gated
             {
-                if set.locked[slot] {
+                if set.locked[slot.index()] {
                     losses.drop(Dropped::of(weapon, WeaponDropCause::Locked));
                     continue;
                 }
@@ -215,7 +215,7 @@ impl CombatImport {
                     Some(carried) => WeaponForm::Carried(carried),
                     None => WeaponForm::Gated(gate),
                 };
-                let key = WeaponKey::new(weapon, form, set.preferred[slot]);
+                let key = WeaponKey::new(weapon, form, set.preferred[slot.index()]);
                 let converted = rules
                     .weapons
                     .get(weapon)
@@ -228,7 +228,7 @@ impl CombatImport {
                 match converted {
                     Ok(converted) => {
                         let id = converted.id;
-                        if set.preferred[slot].is_some_and(|kinds| kinds.other) {
+                        if set.preferred[slot.index()].is_some_and(|kinds| kinds.other) {
                             losses.drop(ImportLoss::Unpreferred(weapon.to_owned()));
                         }
                         // One key converts to one action. Two keys give one id where their names
@@ -262,7 +262,7 @@ impl CombatImport {
                         }
                         let added = additions.type_mut(type_name);
                         let slots = &mut added.weapon_slots;
-                        let place = offset + slot;
+                        let place = offset + slot.index();
                         if slots.len() <= place {
                             slots.resize_with(place + 1, Vec::new);
                         }

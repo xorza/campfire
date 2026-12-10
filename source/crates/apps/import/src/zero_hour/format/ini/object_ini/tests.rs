@@ -350,7 +350,7 @@ fn a_geometry_bounds_its_object_as_the_game_computes() {
     ini.read(objects.as_bytes()).unwrap();
     let ini = ini.finish();
     let bounds = |name: &str| {
-        let geometry = ini.object(name.as_bytes()).unwrap().geometry();
+        let geometry = ini.named(name).unwrap().geometry();
         [geometry.bounding_circle(), geometry.bounding_sphere()]
     };
     assert_eq!(bounds("Box"), [15.0, 25.0]);
@@ -1215,7 +1215,7 @@ End
 Object Rock
 End
 "]);
-    let priority = |name: &str| ini.object(name.as_bytes()).unwrap().radar_priority();
+    let priority = |name: &str| ini.named(name).unwrap().radar_priority();
     assert_eq!(
         ["Tank", "Tree", "Spy", "House", "Derrick", "Rock"].map(priority),
         [

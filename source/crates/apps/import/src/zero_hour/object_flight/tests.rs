@@ -14,7 +14,7 @@ fn a_shell_flies_its_weapons_speed_on_its_curve_and_hits_what_its_mask_names() {
         let mut weapons = WeaponIni::default();
         let text = format!("Weapon W\n  WeaponSpeed = 400\n{lines}End\n");
         weapons.read(text.as_bytes()).unwrap();
-        let object = ini.object(object.as_bytes()).unwrap();
+        let object = ini.named(object).unwrap();
         let flight = ObjectFlight::of(object, &locomotors).unwrap();
         flight.projectile(weapons.get("W").unwrap(), object, &RulesNames::default())
     };

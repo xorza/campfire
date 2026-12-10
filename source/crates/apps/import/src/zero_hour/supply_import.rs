@@ -435,7 +435,7 @@ pub(crate) fn strand(cx: &mut ProductionCx<'_, '_>, object: &IniObject, spawning
 /// its spawn dropped.
 fn walker<'r>(cx: &mut ProductionCx<'r, '_>, template: &str) -> Option<&'r IniObject> {
     let rules = cx.rules;
-    let Some(spawned) = rules.objects.object(template.as_bytes()) else {
+    let Some(spawned) = rules.objects.named(template) else {
         cx.stores
             .losses
             .drop(Dropped::of(template, SupplyDropCause::NoObject));

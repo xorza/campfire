@@ -70,7 +70,7 @@ fn a_mover_takes_its_locomotors_numbers_and_its_hurt_shares_a_modifier_by_its_ch
     };
     rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
     rules.game_data.really_damaged_threshold = 0.35;
-    let of = |name: &str| ImportedType::of(rules.objects.object(name.as_bytes()).unwrap(), &rules);
+    let of = |name: &str| ImportedType::of(rules.objects.named(name).unwrap(), &rules);
     let [crusader, humvee, ranger] = ["Crusader", "Humvee", "Ranger"].map(|name| of(name).unwrap());
     let mover = |imported: &ImportedType| *imported.mover().unwrap();
     let below: Share = "0.35".parse().unwrap();
@@ -209,7 +209,7 @@ End
         ..ZeroHourRules::of_objects(ObjectIni::of(&[objects]))
     };
     rules.locomotors.read(locomotors.as_bytes()).unwrap();
-    let of = |name: &str| ImportedType::of(rules.objects.object(name.as_bytes()).unwrap(), &rules);
+    let of = |name: &str| ImportedType::of(rules.objects.named(name).unwrap(), &rules);
     // Its damaged numbers its own: a mover of no hurt, and none in the modifiers.
     let even = of("Even").unwrap();
     assert_eq!(even.mover().unwrap().hurt, None);

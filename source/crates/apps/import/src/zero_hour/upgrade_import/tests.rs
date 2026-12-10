@@ -27,7 +27,7 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
               ObjectCreationList OCL_Out\n CreateObject\n  ObjectNames = Bunker\n End\nEnd\n",
         )
         .unwrap();
-    let object = |name: &str| rules.objects.object(name.as_bytes()).unwrap();
+    let object = |name: &str| rules.objects.named(name).unwrap();
     let (plain, plant, center) = (object("Plain"), object("Plant"), object("Center"));
     let bonuses = BTreeMap::new();
     let sources = ModuleSources {
@@ -292,7 +292,7 @@ End
         )
         .unwrap();
     let mut names = ImportNames::default();
-    let tank = rules.objects.object(b"Tank").unwrap();
+    let tank = rules.objects.named("Tank").unwrap();
     names.unit_type(tank, &rules).unwrap();
     let names = names.into_production().into_projectiles();
     let (production, combat) = (ProductionImport::default(), CombatImport::default());

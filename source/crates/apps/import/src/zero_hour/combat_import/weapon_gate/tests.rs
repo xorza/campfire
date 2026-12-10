@@ -7,8 +7,8 @@ fn a_slot_whose_weapon_the_upgrade_set_keeps_serves_both_and_each_other_serves_i
         ..WeaponSet::default()
     };
     let starting = set([Some("Rifle"), Some("Pistol"), None]);
-    let gated = |slot, weapon, gate, set| GatedWeapon {
-        slot,
+    let gated = |slot: usize, weapon, gate, set| GatedWeapon {
+        slot: WeaponSlot::ALL[slot],
         weapon,
         gate,
         set,

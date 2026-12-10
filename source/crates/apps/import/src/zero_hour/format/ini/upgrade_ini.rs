@@ -28,6 +28,11 @@ pub(crate) enum UpgradeKind {
     Object,
 }
 
+impl UpgradeKind {
+    /// Each kind by its name.
+    const NAMED: [(&'static str, Self); 2] = [("PLAYER", Self::Player), ("OBJECT", Self::Object)];
+}
+
 impl Default for IniUpgrade {
     fn default() -> Self {
         Self {
@@ -53,11 +58,7 @@ impl UpgradeIni {
             for line in &block.fields {
                 match line.word() {
                     "type" => {
-                        upgrade.kind = match line.value()?.to_ascii_uppercase().as_str() {
-                            "PLAYER" => UpgradeKind::Player,
-                            "OBJECT" => UpgradeKind::Object,
-                            _ => return Err(IniError::NotListed { line: line.number }),
-                        };
+                        upgrade.kind = line.listed(&UpgradeKind::NAMED)?;
                     }
                     "buildtime" => upgrade.time = line.real()?,
                     "buildcost" => {

@@ -121,11 +121,7 @@ impl IniDeath {
                 }
             }
             "fx" | "ocl" | "weapon" if self.effect.is_none() => {
-                let phase = at.value()?;
-                let phase = ["initial", "midpoint", "final"]
-                    .iter()
-                    .position(|name| phase.eq_ignore_ascii_case(name))
-                    .ok_or(IniError::NotListed { line: at.number })?;
+                let phase: usize = at.listed(&[("INITIAL", 0), ("MIDPOINT", 1), ("FINAL", 2)])?;
                 let named = at.tokens.get(2).copied();
                 let named = named.ok_or(IniError::NoValue { line: at.number })?;
                 let phase = &mut self.phases[phase];

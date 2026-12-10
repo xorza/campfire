@@ -71,10 +71,7 @@ impl IniFall {
 
     /// Takes the module's line of `word`, if it is one of the fall's fields; whether it was.
     pub(crate) fn field(&mut self, word: &str, at: &IniLine<'_>) -> Result<bool, IniError> {
-        let named = || -> Result<Option<String>, IniError> {
-            let value = at.value()?;
-            Ok((!value.eq_ignore_ascii_case("none")).then(|| value.to_owned()))
-        };
+        let named = || Ok::<_, IniError>(at.named()?.map(str::to_owned));
         let jet = self.kind == FallKind::Jet;
         match word {
             "fallhowfast" => self.gravity = at.real()? / 100.0,

@@ -1,8 +1,8 @@
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{FlagSet, IniLine};
-use crate::zero_hour::format::ini::object_ini::SLOTS;
 use crate::zero_hour::format::ini::object_ini::module_class::AiClass;
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// What an object gives combat, as `ThingTemplate` and its modules read it: its body, none with
 /// none, its weapon sets and armor sets in the order it gives them, each appended as
@@ -88,7 +88,7 @@ pub(crate) struct IniMissile {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IniTurret {
     pub(crate) turn_rate: f32,
-    pub(crate) slots: [bool; 3],
+    pub(crate) slots: [bool; WeaponSlot::ALL.len()],
     pub(crate) allows_pitch: bool,
     pub(crate) pitch: IniTurretPitch,
 }
@@ -137,14 +137,9 @@ pub(crate) enum BodyKind {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct WeaponSet {
     pub(crate) conditions: SetConditions,
-    pub(crate) weapons: [Option<String>; Self::SLOTS],
-    pub(crate) preferred: [Option<PreferredKinds>; Self::SLOTS],
-    pub(crate) locked: [bool; Self::SLOTS],
-}
-
-impl WeaponSet {
-    /// The slots of a set, `PRIMARY`, `SECONDARY` and `TERTIARY`.
-    pub(crate) const SLOTS: usize = 3;
+    pub(crate) weapons: [Option<String>; WeaponSlot::ALL.len()],
+    pub(crate) preferred: [Option<PreferredKinds>; WeaponSlot::ALL.len()],
+    pub(crate) locked: [bool; WeaponSlot::ALL.len()],
 }
 
 /// The kinds of a weapon set's `PreferredAgainst`, a target of all of which the slot's weapon is
@@ -395,7 +390,7 @@ impl FightData {
                     .tokens
                     .get(2)
                     .ok_or(IniError::NoValue { line: at.number })?;
-                self.last_weapons().weapons[slot] = named(name);
+                self.last_weapons().weapons[slot.index()] = named(name);
             }
             (FightBlock::WeaponSet, "preferredagainst") => {
                 let slot = Self::slot(at)?;
@@ -406,7 +401,7 @@ impl FightData {
                     }
                 }
                 let any = kinds != PreferredKinds::default();
-                self.last_weapons().preferred[slot] = any.then_some(kinds);
+                self.last_weapons().preferred[slot.index()] = any.then_some(kinds);
             }
             (FightBlock::WeaponSet, "autochoosesources") => {
                 let slot = Self::slot(at)?;
@@ -414,7 +409,7 @@ impl FightData {
                 let none = sources
                     .iter()
                     .all(|source| source.eq_ignore_ascii_case("none"));
-                self.last_weapons().locked[slot] = none;
+                self.last_weapons().locked[slot.index()] = none;
             }
             (FightBlock::ArmorSet, "conditions") => self.last_armor().conditions = conditions(),
             (FightBlock::ArmorSet, "armor") => self.last_armor().armor = named(at.value()?),
@@ -467,7 +462,7 @@ impl FightData {
             (FightBlock::Ai, "turret") if at.tokens.len() == 1 && self.turret.is_none() => {
                 self.turret = Some(IniTurret {
                     turn_rate: IniTurret::default_turn_rate(),
-                    slots: [false; 3],
+                    slots: [false; WeaponSlot::ALL.len()],
                     allows_pitch: false,
                     pitch: IniTurretPitch {
                         rate: IniTurret::default_turn_rate(),
@@ -489,12 +484,11 @@ impl FightData {
                 self.turret_mut().pitch.rest = at.real()?;
             }
             (FightBlock::Turret, "controlledweaponslots") => {
-                let mut slots = [false; 3];
+                let mut slots = [false; WeaponSlot::ALL.len()];
                 for slot in &at.tokens[1..] {
-                    let slot = slot.to_ascii_lowercase();
-                    let at_slot = SLOTS.iter().position(|known| *known == slot);
-                    let at_slot = at_slot.ok_or(IniError::WeaponSlot { line: at.number })?;
-                    slots[at_slot] = true;
+                    let slot = WeaponSlot::of(slot);
+                    let slot = slot.ok_or(IniError::WeaponSlot { line: at.number })?;
+                    slots[slot.index()] = true;
                 }
                 self.turret_mut().slots = slots;
             }
@@ -504,12 +498,8 @@ impl FightData {
     }
 
     /// The slot a weapon set's line `at` names first, of `TheWeaponSlotTypeNames`.
-    fn slot(at: &IniLine<'_>) -> Result<usize, IniError> {
-        let slot = at.value()?.to_ascii_lowercase();
-        SLOTS
-            .iter()
-            .position(|known| *known == slot)
-            .ok_or(IniError::WeaponSlot { line: at.number })
+    fn slot(at: &IniLine<'_>) -> Result<WeaponSlot, IniError> {
+        WeaponSlot::of(at.value()?).ok_or(IniError::WeaponSlot { line: at.number })
     }
 
     /// Its `JetAIUpdate`'s sortie, which the module's line opened.

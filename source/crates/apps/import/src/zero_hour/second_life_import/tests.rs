@@ -50,7 +50,7 @@ fn a_hive_lives_as_a_structure_and_an_undead_body_lives_twice_by_a_shared_modifi
     let rules = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]))
     };
-    let of = |name: &str| ImportedType::of(rules.objects.object(name.as_bytes()).unwrap(), &rules);
+    let of = |name: &str| ImportedType::of(rules.objects.named(name).unwrap(), &rules);
     let [fire_base, bus] = ["FireBase", "BattleBus"].map(|name| of(name).unwrap());
     // The hive's 1,000 is its life, and it lives once.
     assert_eq!(
@@ -80,7 +80,7 @@ fn a_hive_lives_as_a_structure_and_an_undead_body_lives_twice_by_a_shared_modifi
     assert_eq!(
         rules
             .objects
-            .object(b"BattleBus")
+            .named("BattleBus")
             .unwrap()
             .fight()
             .unconverted_sets(),

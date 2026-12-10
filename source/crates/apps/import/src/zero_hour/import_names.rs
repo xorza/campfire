@@ -296,7 +296,7 @@ mod tests {
         let objects = "Object Rocks1\nEnd\nObject AmericaTank\nEnd\nObject ROCKS1\nEnd\nObject Oak\nEnd\nObject Elm\nEnd\n";
         ini.read(objects.as_bytes()).unwrap();
         let ini = ini.finish();
-        let object = |name: &str| ini.object(name.as_bytes()).unwrap();
+        let object = |name: &str| ini.named(name).unwrap();
         let object_of = object;
         let rules = ZeroHourRules::default();
         let mut names = ImportNames::default();

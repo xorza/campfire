@@ -32,7 +32,7 @@ fn energy(low: LowEnergy) -> Result<Powered, ZeroHourError> {
     rules.game_data.low_energy = low;
     let mut names = ImportNames::default();
     for object in ["Plant", "Cannon", "Barracks"] {
-        let object = rules.objects.object(object.as_bytes()).unwrap();
+        let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
     let names = names.into_production().into_projectiles();

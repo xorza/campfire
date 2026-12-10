@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::zero_hour::format::byte_cursor::ByteCursor;
 use crate::zero_hour::format::csf::error::CsfError;
+use crate::zero_hour::format::latin_1;
 
 /// The game's string table, `generals.csf`, as `GameTextManager::parseCSF` reads it: each label's
 /// first string, its spaces made as `stripSpaces` makes them, by its label in lowercase, as the
@@ -41,7 +42,7 @@ impl StringTable {
             }
             let strings = at.i32()?;
             let name = Self::bytes(&mut at)?;
-            let label: String = name.iter().map(|&byte| char::from(byte)).collect();
+            let label = latin_1::text(name);
             let mut first = None;
             for _ in 0..strings {
                 let tag = at.take(4)?;

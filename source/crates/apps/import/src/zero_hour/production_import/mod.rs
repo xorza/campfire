@@ -478,7 +478,7 @@ impl ProductionImport {
             let [object] = &*creation.names else {
                 return None;
             };
-            let object = rules.objects.object(object.as_bytes())?;
+            let object = rules.objects.named(object)?;
             let heal = object.powers().heal.as_ref()?;
             (creation.count == 1 && heal.single_burst && heal.starts_active)
                 .then_some((object, heal))

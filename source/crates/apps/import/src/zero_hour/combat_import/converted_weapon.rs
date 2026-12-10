@@ -110,7 +110,7 @@ impl<'a> ConvertedWeapon<'a> {
             Some(name) => Some(
                 rules
                     .objects
-                    .object(name.as_bytes())
+                    .named(name)
                     .and_then(|object| Some((object, ObjectFlight::of(object, &rules.locomotors)?)))
                     .ok_or(WeaponDropCause::NoFlight)?,
             ),

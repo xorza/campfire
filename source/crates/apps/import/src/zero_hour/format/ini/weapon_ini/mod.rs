@@ -3,9 +3,7 @@ use std::collections::BTreeMap;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, FlagSet, IniLine, IniText};
-use crate::zero_hour::format::ini::weapon_bonus::{
-    BONUS_FIELDS, CONTINUOUS_FIRE_MEAN, DAMAGE, PLAYER_UPGRADE, RATE_OF_FIRE, WeaponBonusLine,
-};
+use crate::zero_hour::format::ini::weapon_bonus::{BonusCondition, BonusField, WeaponBonusLine};
 
 /// The weapons of Zero Hour's `Weapon.ini` files, as `WeaponStore` reads them, by their names, of
 /// their case.
@@ -80,19 +78,19 @@ pub(crate) struct IniWeapon {
 /// in a row past which its object reaches `CONTINUOUS_FIRE_MEAN` and `CONTINUOUS_FIRE_FAST`,
 /// `ContinuousFireOne` and `ContinuousFireTwo`, 0 by default; the milliseconds its object keeps a
 /// stage with no shot, `ContinuousFireCoast`; and each stage's bonus to each field of
-/// `BONUS_FIELDS`, of its `WeaponBonus` lines, 1 by default, as `WeaponBonus` starts.
+/// `BonusField`, of its `WeaponBonus` lines, 1 by default, as `WeaponBonus` starts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ContinuousFire {
     pub(crate) shots: [i32; 2],
     pub(crate) coast_ms: i32,
-    bonuses: [[f32; BONUS_FIELDS.len()]; 2],
+    bonuses: [[f32; BonusField::ALL.len()]; 2],
 }
 
 /// What a weapon's object gains with `PLAYER_UPGRADE`, as a `WeaponBonusUpgrade` sets it: its
-/// bonus to each field of `BONUS_FIELDS`.
+/// bonus to each field of `BonusField`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct UpgradeBonus {
-    bonuses: [f32; BONUS_FIELDS.len()],
+    bonuses: [f32; BonusField::ALL.len()],
 }
 
 /// A weapon's `RadiusDamageAffects`, of `TheWeaponAffectsMaskNames`: whom its radius damages, by
@@ -135,16 +133,12 @@ pub(crate) enum PrefireType {
 }
 
 impl PrefireType {
-    /// The type `name` names, of `TheWeaponPrefireNames`, in any case.
-    fn of(name: &str) -> Option<Self> {
-        [
-            ("PER_SHOT", Self::Shot),
-            ("PER_ATTACK", Self::Attack),
-            ("PER_CLIP", Self::Clip),
-        ]
-        .into_iter()
-        .find_map(|(named, kind)| name.eq_ignore_ascii_case(named).then_some(kind))
-    }
+    /// Each type by its name, of `TheWeaponPrefireNames`.
+    const NAMED: [(&'static str, Self); 3] = [
+        ("PER_SHOT", Self::Shot),
+        ("PER_ATTACK", Self::Attack),
+        ("PER_CLIP", Self::Clip),
+    ];
 }
 
 /// A weapon's `DelayBetweenShots`: one time in milliseconds, or a range of `Min:` and `Max:`, of
@@ -234,7 +228,7 @@ impl IniWeapon {
 
     /// Takes the line of `word`, a field the import reads or another.
     fn field(&mut self, word: &str, at: &IniLine<'_>) -> Result<(), IniError> {
-        let none = |value: &str| (!value.eq_ignore_ascii_case("none")).then(|| value.to_owned());
+        let named = || Ok::<_, IniError>(at.named()?.map(str::to_owned));
         match word {
             "primarydamage" => self.damage = at.real()?,
             "primarydamageradius" => self.radius = at.real()?,
@@ -277,16 +271,15 @@ impl IniWeapon {
             }
             "preattackdelay" => self.pre_attack_ms = at.int()?,
             "preattacktype" => {
-                self.pre_attack_type =
-                    PrefireType::of(at.value()?).ok_or(IniError::NotListed { line: at.number })?;
+                self.pre_attack_type = at.listed(&PrefireType::NAMED)?;
             }
-            "projectileobject" => self.projectile = none(at.value()?),
-            "projectilestreamname" => self.stream = none(at.value()?).is_some(),
-            "projectiledetonationocl" => self.detonation_objects = none(at.value()?).is_some(),
-            "firefx" => self.fire_fx = none(at.value()?),
-            "projectiledetonationfx" => self.detonation_fx = none(at.value()?),
-            "projectileexhaust" => self.exhaust = none(at.value()?),
-            "firesound" => self.fire_sound = none(at.value()?),
+            "projectileobject" => self.projectile = named()?,
+            "projectilestreamname" => self.stream = named()?.is_some(),
+            "projectiledetonationocl" => self.detonation_objects = named()?.is_some(),
+            "firefx" => self.fire_fx = named()?,
+            "projectiledetonationfx" => self.detonation_fx = named()?,
+            "projectileexhaust" => self.exhaust = named()?,
+            "firesound" => self.fire_sound = named()?,
             "firesoundlooptime" => self.fire_sound_loop_ms = at.int()?,
             _ => {}
         }
@@ -299,7 +292,7 @@ impl Default for ContinuousFire {
         Self {
             shots: [0; 2],
             coast_ms: 0,
-            bonuses: [[1.0; BONUS_FIELDS.len()]; 2],
+            bonuses: [[1.0; BonusField::ALL.len()]; 2],
         }
     }
 }
@@ -307,7 +300,7 @@ impl Default for ContinuousFire {
 impl Default for UpgradeBonus {
     fn default() -> Self {
         Self {
-            bonuses: [1.0; BONUS_FIELDS.len()],
+            bonuses: [1.0; BonusField::ALL.len()],
         }
     }
 }
@@ -315,27 +308,28 @@ impl Default for UpgradeBonus {
 impl UpgradeBonus {
     /// Its bonus to the damage.
     pub(crate) const fn damage(&self) -> f32 {
-        self.bonuses[DAMAGE]
+        self.bonuses[BonusField::Damage.index()]
     }
 
     /// Whether it changes a field other than the damage, its bonus to it not 1.
     pub(crate) fn changes_other_fields(&self) -> bool {
         let mut fields = self.bonuses.iter().enumerate();
-        fields.any(|(at, &bonus)| at != DAMAGE && bonus != 1.0)
+        fields.any(|(at, &bonus)| at != BonusField::Damage.index() && bonus != 1.0)
     }
 }
 
 impl ContinuousFire {
     /// The rate of fire each stage gives, `MEAN`'s and `FAST`'s.
     pub(crate) const fn rates(&self) -> [f32; 2] {
-        [self.bonuses[0][RATE_OF_FIRE], self.bonuses[1][RATE_OF_FIRE]]
+        let rate = BonusField::RateOfFire.index();
+        [self.bonuses[0][rate], self.bonuses[1][rate]]
     }
 
     /// Whether a stage changes a field other than the rate of fire, its bonus to it not 1.
     pub(crate) fn changes_other_fields(&self) -> bool {
         self.bonuses.iter().any(|fields| {
             let mut fields = fields.iter().enumerate();
-            fields.any(|(at, &bonus)| at != RATE_OF_FIRE && bonus != 1.0)
+            fields.any(|(at, &bonus)| at != BonusField::RateOfFire.index() && bonus != 1.0)
         })
     }
 }
@@ -351,17 +345,13 @@ impl IniWeapon {
             field,
             value,
         } = WeaponBonusLine::read(at)?;
-        if condition == PLAYER_UPGRADE {
-            self.upgrade.bonuses[field] = value;
-            return Ok(());
+        let stages = &mut self.continuous_fire.bonuses;
+        match condition {
+            BonusCondition::PlayerUpgrade => self.upgrade.bonuses[field.index()] = value,
+            BonusCondition::ContinuousFireMean => stages[0][field.index()] = value,
+            BonusCondition::ContinuousFireFast => stages[1][field.index()] = value,
+            _ => {}
         }
-        let Some(stage) = condition
-            .checked_sub(CONTINUOUS_FIRE_MEAN)
-            .filter(|&stage| stage < 2)
-        else {
-            return Ok(());
-        };
-        self.continuous_fire.bonuses[stage][field] = value;
         Ok(())
     }
 }

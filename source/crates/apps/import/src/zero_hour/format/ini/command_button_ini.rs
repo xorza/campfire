@@ -58,6 +58,22 @@ pub(crate) enum ButtonCommand {
 }
 
 impl ButtonCommand {
+    /// Each command the import converts by its name, of `TheCommandNames`.
+    const NAMED: [(&'static str, Self); 12] = [
+        ("UNIT_BUILD", Self::UnitBuild),
+        ("DOZER_CONSTRUCT", Self::DozerConstruct),
+        ("PLAYER_UPGRADE", Self::PlayerUpgrade),
+        ("OBJECT_UPGRADE", Self::ObjectUpgrade),
+        ("SELL", Self::Sell),
+        ("STOP", Self::Stop),
+        ("ATTACK_MOVE", Self::AttackMove),
+        ("SET_RALLY_POINT", Self::SetRallyPoint),
+        ("EXIT_CONTAINER", Self::ExitContainer),
+        ("EVACUATE", Self::Evacuate),
+        ("PURCHASE_SCIENCE", Self::PurchaseScience),
+        ("SPECIAL_POWER", Self::SpecialPower),
+    ];
+
     /// Whether its button makes an action of its producer: a train, a build, an upgrade or a
     /// power.
     pub(crate) const fn makes_action(self) -> bool {
@@ -85,21 +101,8 @@ impl CommandButtonIni {
             for line in &block.fields {
                 match line.word() {
                     "command" => {
-                        button.command = match line.value()?.to_ascii_uppercase().as_str() {
-                            "UNIT_BUILD" => ButtonCommand::UnitBuild,
-                            "DOZER_CONSTRUCT" => ButtonCommand::DozerConstruct,
-                            "PLAYER_UPGRADE" => ButtonCommand::PlayerUpgrade,
-                            "OBJECT_UPGRADE" => ButtonCommand::ObjectUpgrade,
-                            "SELL" => ButtonCommand::Sell,
-                            "STOP" => ButtonCommand::Stop,
-                            "ATTACK_MOVE" => ButtonCommand::AttackMove,
-                            "SET_RALLY_POINT" => ButtonCommand::SetRallyPoint,
-                            "EXIT_CONTAINER" => ButtonCommand::ExitContainer,
-                            "EVACUATE" => ButtonCommand::Evacuate,
-                            "PURCHASE_SCIENCE" => ButtonCommand::PurchaseScience,
-                            "SPECIAL_POWER" => ButtonCommand::SpecialPower,
-                            _ => ButtonCommand::Other,
-                        };
+                        button.command =
+                            line.listed_or(&ButtonCommand::NAMED, ButtonCommand::Other)?;
                     }
                     "object" => button.object = Some(line.value()?.to_owned()),
                     "upgrade" => button.upgrade = Some(line.value()?.to_owned()),

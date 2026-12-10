@@ -226,7 +226,7 @@ impl MapImport {
                 }
                 waypoints.push(Waypoint { id, name, position });
             } else {
-                let Some(template) = ini.object(&object.template) else {
+                let Some(template) = ini.named(&object.template) else {
                     continue;
                 };
                 let placement = object.placement();

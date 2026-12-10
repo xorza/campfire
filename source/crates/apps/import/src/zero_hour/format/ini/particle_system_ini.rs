@@ -265,9 +265,9 @@ impl IniParticleSystem {
             return Ok(());
         }
         match word {
-            "priority" => self.priority = Self::listed(line, &PRIORITIES)?,
-            "shader" => self.shader = Self::listed(line, &SHADERS)?,
-            "type" => self.kind = Self::listed(line, &KINDS)?,
+            "priority" => self.priority = line.listed(&PRIORITIES)?,
+            "shader" => self.shader = line.listed(&SHADERS)?,
+            "type" => self.kind = line.listed(&KINDS)?,
             "particlename" => self.texture = Self::text(line),
             "anglez" => self.angle_z = line.random()?,
             "angularratez" => self.angular_rate_z = line.random()?,
@@ -296,7 +296,7 @@ impl IniParticleSystem {
             "burstcount" => self.burst_count = line.random()?,
             "initialdelay" => self.initial_delay = line.random()?,
             "driftvelocity" => self.drift = line.coord(XYZ)?,
-            "velocitytype" => self.velocity = Self::listed(line, &VELOCITIES)?,
+            "velocitytype" => self.velocity = line.listed(&VELOCITIES)?,
             "velorthox" => self.ortho[0] = line.random()?,
             "velorthoy" => self.ortho[1] = line.random()?,
             "velorthoz" => self.ortho[2] = line.random()?,
@@ -306,7 +306,7 @@ impl IniParticleSystem {
             "velcylindricalnormal" => self.cylindrical_normal = line.random()?,
             "veloutward" => self.outward = line.random()?,
             "veloutwardother" => self.outward_other = line.random()?,
-            "volumetype" => self.volume = Self::listed(line, &VOLUMES)?,
+            "volumetype" => self.volume = line.listed(&VOLUMES)?,
             "vollinestart" => self.line_start = line.coord(XYZ)?,
             "vollineend" => self.line_end = line.coord(XYZ)?,
             "volboxhalfsize" => self.box_half = line.coord(XYZ)?,
@@ -314,10 +314,10 @@ impl IniParticleSystem {
             "volcylinderradius" => self.cylinder_radius = line.real()?,
             "volcylinderlength" => self.cylinder_length = line.real()?,
             "ishollow" => self.hollow = line.yes()?,
-            "isgroundaligned" => self.ground_aligned = Self::listed(line, &ALIGNED)?,
+            "isgroundaligned" => self.ground_aligned = line.listed(&ALIGNED)?,
             "isemitabovegroundonly" => self.above_ground_only = line.yes()?,
             "isparticleuptowardsemitter" => self.up_towards_emitter = line.yes()?,
-            "windmotion" => self.wind = Self::listed(line, &WINDS)?,
+            "windmotion" => self.wind = line.listed(&WINDS)?,
             _ => {}
         }
         Ok(())
@@ -332,17 +332,6 @@ impl IniParticleSystem {
     /// The whole number of no sign of `line`'s token at `at`, as `scanUnsignedInt` reads it.
     fn frame(line: &IniLine<'_>, at: usize) -> Result<u32, IniError> {
         u32::try_from(line.int_at(at)?).map_err(|_| IniError::Range { line: line.number })
-    }
-
-    /// The value of `line`'s field of `names`, as `parseIndexList` matches it, of either case.
-    fn listed<T: Copy>(line: &IniLine<'_>, names: &[(&str, T)]) -> Result<T, IniError> {
-        let token = line.value()?;
-        let found = names
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(token));
-        found
-            .map(|&(_, value)| value)
-            .ok_or(IniError::NotListed { line: line.number })
     }
 
     /// The text of `line`'s field, empty for none, as `parseAsciiString` reads it.

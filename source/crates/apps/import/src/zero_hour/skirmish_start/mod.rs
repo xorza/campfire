@@ -69,7 +69,7 @@ impl FactionStart {
         let no_start = || ZeroHourError::NoStart(template_name.to_owned());
         let building = template.building.as_deref().ok_or_else(no_start)?;
         let object = |name: &str| {
-            ini.object(name.as_bytes())
+            ini.named(name)
                 .ok_or_else(|| ZeroHourError::NoStartObject(name.to_owned()))
         };
         let mut unit_type = |object: &'r IniObject| {

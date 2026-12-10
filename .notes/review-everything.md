@@ -7014,54 +7014,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 118: INI closed sets and shared readers
-
-Area: The importer's file formats. Removes: R3, R4, R8.
-
-Files: `apps/import/src/zero_hour/format/ini/` (`ini_text.rs`, `weapon_slot.rs`, `weapon_bonus.rs`, `weapon_ini/mod.rs`, `game_data_ini/mod.rs`, `particle_system_ini.rs`, `command_button_ini.rs`, `locomotor_ini.rs`, `upgrade_ini.rs`, `fx_list_ini.rs`, `creation_list_ini.rs`, `roads_ini.rs`, `armor_ini.rs`, `player_template_ini.rs`, `object_ini/`), `apps/import/src/zero_hour/format/latin_1.rs`, `.../format/csf/string_table.rs`, `.../format/map/map_object.rs`; consumers `apps/import/src/zero_hour/combat_import/mod.rs`, `.../combat_import/weapon_gate/mod.rs`, `.../map_import/mod.rs`, `.../map_roads/mod.rs`
-Needs: Batch 15 (Object INI module classes)
-One lookup and one enum for each set of names the INI files hold; after the module classes, which rewrite the
-same reader.
-- [ ] `apps/import/src/zero_hour/format/ini/object_ini/mod.rs:68`, `.../object_ini/fight_data.rs:139-146`,
-  `:496-518`, `.../object_ini/object_reading.rs:311`, `.../object_ini/draw_module.rs:288`. A weapon slot is its
-  place in `SLOTS: [&str; 3]`, found by name in four places beside `WeaponSet::SLOTS`. Target: `WeaponSlot`;
-  consumers `combat_import/mod.rs:260-320` and `combat_import/weapon_gate/mod.rs:56` take
-  `WeaponSlot::ALL.len()` and `slot.index()`. Test: `WeaponSlot::of("SECONDARY")` is `Some(Secondary)`, of
-  `"fourth"` is `None`, and `index` of `ALL` is 0, 1, 2.
-- [ ] `apps/import/src/zero_hour/format/ini/weapon_bonus.rs:6-73`, `.../ini/weapon_ini/mod.rs:348-366`,
-  `.../ini/game_data_ini/mod.rs:222-248`. A bonus line is two `usize` and readers do
-  `condition.checked_sub(VETERAN).filter(|&level| level < 3)` against hand-counted constants. Target:
-  `BonusCondition`, `BonusField`; arrays indexed by `field as usize` of `BonusField::ALL.len()`; a `match` on
-  `Veteran | Elite | Hero` and on `ContinuousFireMean | ContinuousFireFast`. Test: each of the 27 names and the 5
-  field names reads to its variant in lower case; the present weapon and game-data tests pass unchanged.
-- [ ] `apps/import/src/zero_hour/format/ini/particle_system_ini.rs:338-346`, `.../ini/weapon_ini/mod.rs:139-147`,
-  `.../ini/command_button_ini.rs:88-102`, `.../ini/locomotor_ini.rs:223-241`, `.../ini/upgrade_ini.rs:56-60`,
-  `.../object_ini/ini_upgrade_module.rs:154-159`, `.../object_ini/ini_death.rs:126-130`,
-  `.../object_ini/ini_experience.rs:49-54`. A name is turned to its enum eight ways, three of which allocate a
-  copy a line, and `NONE` to absent by a closure in five files. Target: `IniLine::listed` and `IniLine::named`,
-  each enum a `const NAMED` table; `Appearance` and `ButtonCommand` read `Other` for a name not listed, as now,
-  and still fail on a line of no value.
-  Test: in `ini_text.rs`, `listed` finds `b` of `[("a", 1), ("B", 2)]` for the value `b` and gives
-  `NotListed { line }` for `c`; `named` gives `None` for `none` and `Some("X")` for `X`.
-- [ ] `apps/import/src/zero_hour/format/ini/fx_list_ini.rs:56-133`, `.../ini/creation_list_ini.rs:65-149`. The
-  two readers are one state machine written twice, each with a private `Open` enum that mirrors its nuggets.
-  Target: `IniLines::lists`; `FxListIni::read` calls `lists("fxlist", |_| false)` and `CreationListIni::read`
-  calls `lists("objectcreationlist", decal)`, each turning an `IniBlock` to its nugget by its own table; both
-  `Open` enums go; an unknown field stays an error for a particle nugget and passed over for a creation, as now.
-  Test: in `ini_text.rs`, a list with two nuggets and an inner block gives one `IniList` of two blocks, the inner
-  block's field among its nugget's; a stray `End`, an unclosed list, a head with no name and a line outside a list
-  give `StrayEnd`, `Unclosed`, `NoName` and `NotBlock` with their lines; both files' present tests pass unchanged.
-- [ ] `apps/import/src/zero_hour/format/ini/ini_text.rs:85`, `.../ini/roads_ini.rs:96-99`,
-  `.../ini/object_ini/mod.rs:213-218`, `apps/import/src/zero_hour/format/csf/string_table.rs:44`,
-  `apps/import/src/zero_hour/format/map/map_object.rs`. One-byte text is turned to a `String` by the same
-  expression in five places, and a map object's `template: Vec<u8>` again at each lookup. Target: `latin_1`;
-  `MapObject::template: String`; `ObjectIni::object` goes for `named`, `RoadsIni::road(&self, name: &str)`;
-  consumers `map_import/mod.rs:229`, `map_roads/mod.rs:69-74`, `:123`. Test: `latin_1(&[0x41, 0xE9])` is `"Aé"`.
-- [ ] `apps/import/src/zero_hour/format/ini/armor_ini.rs:123`, `.../ini/player_template_ini.rs:197`, three in
-  `.../ini/game_data_ini/tests.rs`, two in `.../ini/weapon_ini/tests.rs`. Seven assertions check `is_err()` where
-  the case and its line are known. Target: each names its variant and line, as `roads_ini.rs:207` does. Test: the
-  seven assertions, each as `assert_eq!(.., Err(IniError::NotListed { line }))` with the line its text gives.
-
 ## Batch 119: Types that state what the code knows
 
 Area: The importer's conversion. Removes: R3, R4.
@@ -8176,6 +8128,13 @@ Moves and renames alone, last so no other batch edits a file that moves.
   packages, and a second test of no tick finds the plain 3v3's packages in the store by its log's terms. Why: the
   showcase's packages are an edited tree no store holds, and the test it replaces was the one that found a mode
   of dependencies in the store.
+- **Batch 118, the INI's shared reads** (`apps/import/src/zero_hour/format/ini/ini_text/mod.rs`,
+  `apps/import/src/zero_hour/format/latin_1.rs`). Built: `IniLine::listed_at(at, names)` under `listed`, and
+  `listed_or(names, other)` for `Appearance` and `ButtonCommand`; `IniList { name, nuggets }`; `latin_1::text`;
+  `ini_text` is a folder with its tests. Why: a bonus line lists its second and third tokens, as `real_at` reads
+  beside `real`; two enums read another name as their rest, by one match of `NotListed`; a list's head is read
+  for its name alone, which `lists` checks; a free function is called by its module, which its name does not
+  repeat.
 
 ## Declined
 

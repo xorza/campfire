@@ -1,6 +1,7 @@
 use campfire_values::TagFilterData;
 
 use crate::zero_hour::format::ini::object_ini::fight_data::WeaponSet;
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::rules_names::RulesNames;
 
 /// Which of its unit's weapon sets a weapon of a slot serves, as the tag of `PLAYER_UPGRADE`
@@ -20,7 +21,7 @@ pub(super) enum WeaponGate {
 /// the starting set for both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct GatedWeapon<'a> {
-    pub(super) slot: usize,
+    pub(super) slot: WeaponSlot,
     pub(super) weapon: &'a str,
     pub(super) gate: WeaponGate,
     pub(super) set: &'a WeaponSet,
@@ -36,7 +37,7 @@ impl WeaponGate {
         upgrade: Option<&'a WeaponSet>,
     ) -> Vec<GatedWeapon<'a>> {
         let mut gated = Vec::with_capacity(2 * starting.weapons.len());
-        for (slot, held) in starting.weapons.iter().enumerate() {
+        for (slot, held) in WeaponSlot::ALL.into_iter().zip(&starting.weapons) {
             let held = held.as_deref();
             let mut serve = |weapon: Option<&'a str>, gate, set| {
                 gated.extend(weapon.map(|weapon| GatedWeapon {
@@ -50,7 +51,7 @@ impl WeaponGate {
                 serve(held, Self::Both, starting);
                 continue;
             };
-            let upgraded = upgrade.weapons[slot].as_deref();
+            let upgraded = upgrade.weapons[slot.index()].as_deref();
             if held == upgraded {
                 serve(held, Self::Both, starting);
             } else {

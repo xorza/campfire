@@ -177,27 +177,27 @@ fn a_map_reads_its_heights_terrain_and_kept_objects_packed_or_not() {
         }]
     );
     // The road's end is read and kept, as is every template; the object at 2,000 is not.
-    let templates: Vec<&[u8]> = read
+    let templates: Vec<&str> = read
         .objects
         .iter()
-        .map(|object| object.template.as_slice())
+        .map(|object| object.template.as_str())
         .collect();
     assert_eq!(
         templates,
         [
-            &b"AmericaTankCrusader"[..],
-            b"Rocks1",
-            b"*Waypoints/Waypoint",
-            b"GravelRoad",
-            b"GravelRoad",
-            b"Oak",
-            b"Rock",
-            b"RockRed",
-            b"Bush",
-            b"FortressWall",
-            b"Ghost",
-            b"Nowhere",
-            b"rock",
+            "AmericaTankCrusader",
+            "Rocks1",
+            "*Waypoints/Waypoint",
+            "GravelRoad",
+            "GravelRoad",
+            "Oak",
+            "Rock",
+            "RockRed",
+            "Bush",
+            "FortressWall",
+            "Ghost",
+            "Nowhere",
+            "rock",
         ]
     );
     assert_eq!(read.objects[0].position, [30.0, 5.0, 0.0]);

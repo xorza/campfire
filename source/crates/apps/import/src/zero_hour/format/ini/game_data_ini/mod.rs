@@ -3,9 +3,7 @@ use std::num::NonZeroU32;
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, IniText};
-use crate::zero_hour::format::ini::weapon_bonus::{
-    DAMAGE, ENTHUSIASTIC, GARRISONED, RANGE, RATE_OF_FIRE, SUBLIMINAL, VETERAN, WeaponBonusLine,
-};
+use crate::zero_hour::format::ini::weapon_bonus::{BonusCondition, BonusField, WeaponBonusLine};
 
 /// What the import reads of Zero Hour's `GameData.ini` files, as `GlobalData` reads them: each
 /// field from the game's default until a file sets it, a later file's value replacing an earlier
@@ -220,30 +218,37 @@ impl GameDataIni {
                         }
                     }
                     "weaponbonus" => {
-                        let bonus = WeaponBonusLine::read(line)?;
-                        let level = bonus
-                            .condition
-                            .checked_sub(VETERAN)
-                            .filter(|&level| level < 3);
-                        if let Some(level) = level {
-                            let veterancy = &mut self.veterancy[level];
-                            match bonus.field {
-                                DAMAGE => veterancy.damage = bonus.value,
-                                RATE_OF_FIRE => veterancy.rate_of_fire = bonus.value,
-                                _ => {}
+                        let WeaponBonusLine {
+                            condition,
+                            field,
+                            value,
+                        } = WeaponBonusLine::read(line)?;
+                        let level = match condition {
+                            BonusCondition::Veteran => Some(0),
+                            BonusCondition::Elite => Some(1),
+                            BonusCondition::Hero => Some(2),
+                            _ => None,
+                        };
+                        match (level, condition, field) {
+                            (Some(level), _, BonusField::Damage) => {
+                                self.veterancy[level].damage = value;
                             }
-                        }
-                        match (bonus.condition, bonus.field) {
-                            (ENTHUSIASTIC, RATE_OF_FIRE) => self.enthusiastic_rate = bonus.value,
-                            (SUBLIMINAL, RATE_OF_FIRE) => self.subliminal_rate = bonus.value,
+                            (Some(level), _, BonusField::RateOfFire) => {
+                                self.veterancy[level].rate_of_fire = value;
+                            }
+                            (_, BonusCondition::Enthusiastic, BonusField::RateOfFire) => {
+                                self.enthusiastic_rate = value;
+                            }
+                            (_, BonusCondition::Subliminal, BonusField::RateOfFire) => {
+                                self.subliminal_rate = value;
+                            }
+                            (_, BonusCondition::Garrisoned, BonusField::Damage) => {
+                                self.garrison.damage = value;
+                            }
+                            (_, BonusCondition::Garrisoned, BonusField::Range) => {
+                                self.garrison.range = value;
+                            }
                             _ => {}
-                        }
-                        if bonus.condition == GARRISONED {
-                            match bonus.field {
-                                DAMAGE => self.garrison.damage = bonus.value,
-                                RANGE => self.garrison.range = bonus.value,
-                                _ => {}
-                            }
                         }
                     }
                     health @ ("healthbonus_veteran"

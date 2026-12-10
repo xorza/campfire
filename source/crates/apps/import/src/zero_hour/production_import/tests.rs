@@ -383,7 +383,7 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
         "Hacker",
         "Lamer",
     ] {
-        let object = rules.objects.object(placed.as_bytes()).unwrap();
+        let object = rules.objects.named(placed).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
     let declared = |name: &str| DeclaredName::new(name).unwrap();
@@ -614,7 +614,7 @@ fn a_variation_and_a_prerequisite_convert_their_own_command_sets_and_a_sale_its_
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    let center = rules.objects.object(b"Center").unwrap();
+    let center = rules.objects.named("Center").unwrap();
     names.unit_type(center, &rules).unwrap();
     let produced = Produced::of(&rules, names, Additions::default());
     let import = &produced.import;
@@ -685,7 +685,7 @@ fn a_dropped_button_leaves_no_type_text_or_science_and_a_button_twice_gives_its_
     let upgrades = "Upgrade Upgrade_Slow\n BuildTime = -1.0\nEnd\n";
     rules.upgrades.read(upgrades.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    let center = rules.objects.object(b"Center").unwrap();
+    let center = rules.objects.named("Center").unwrap();
     names.unit_type(center, &rules).unwrap();
     let mut names = names.into_production();
     let mut stores = Stores::default();
@@ -733,7 +733,7 @@ fn a_dropped_button_leaves_no_type_text_or_science_and_a_button_twice_gives_its_
     };
     let producer = NamedObject {
         name: center,
-        object: rules.objects.object(b"Center").unwrap(),
+        object: rules.objects.named("Center").unwrap(),
     };
     let mut import = ProductionImport::default();
     let mut made = || {
@@ -762,8 +762,8 @@ fn a_button_of_a_type_whose_name_another_object_took_stops_the_import() {
     let buttons = "CommandButton Command_Jeep\n Command = UNIT_BUILD\n Object = Jeep\nEnd\n";
     rules.buttons.read(buttons.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    names.take(rules.objects.object(b"JEEP").unwrap()).unwrap();
-    let center = rules.objects.object(b"Center").unwrap();
+    names.take(rules.objects.named("JEEP").unwrap()).unwrap();
+    let center = rules.objects.named("Center").unwrap();
     names.unit_type(center, &rules).unwrap();
     let mut names = names.into_production();
     let cx = ProductionCx {
@@ -925,7 +925,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    let center = rules.objects.object(b"Center").unwrap();
+    let center = rules.objects.named("Center").unwrap();
     names.unit_type(center, &rules).unwrap();
     let produced = Produced::of(&rules, names, Additions::default());
     let import = &produced.import;

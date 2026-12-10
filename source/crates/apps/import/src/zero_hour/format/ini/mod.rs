@@ -26,3 +26,4 @@ pub(crate) mod terrain_ini;
 pub(crate) mod upgrade_ini;
 pub(crate) mod weapon_bonus;
 pub(crate) mod weapon_ini;
+pub(crate) mod weapon_slot;

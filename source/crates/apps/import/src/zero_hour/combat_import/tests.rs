@@ -610,7 +610,7 @@ fn weapons_of_one_name_but_case_share_an_action_only_of_the_same_numbers() {
         rules.weapons.read(guns.as_bytes()).unwrap();
         let mut names = ImportNames::default();
         for object in ["Gunner", "Sniper", "Mob"] {
-            let object = rules.objects.object(object.as_bytes()).unwrap();
+            let object = rules.objects.named(object).unwrap();
             names.unit_type(object, &rules).unwrap();
         }
         let mut stores = Stores::default();
@@ -705,7 +705,7 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
     rules.weapons.read(guns.as_bytes()).unwrap();
     let mut names = ImportNames::default();
     for object in ["Gunship", "Battery", "Raider", "Tank"] {
-        let object = rules.objects.object(object.as_bytes()).unwrap();
+        let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
     let mut names = names.into_production().into_projectiles();
@@ -776,7 +776,7 @@ fn a_living_type_takes_its_armor_by_the_name_of_its_case() {
         };
         rules.armors.read(ARMORS.as_bytes()).unwrap();
         let mut names = ImportNames::default();
-        let object = rules.objects.object(b"Guard").unwrap();
+        let object = rules.objects.named("Guard").unwrap();
         names.unit_type(object, &rules).unwrap();
         let mut names = names.into_production().into_projectiles();
         CombatImport::of(&rules, &mut names, &mut Stores::default())
@@ -845,7 +845,7 @@ fn a_shell_takes_its_objects_name_when_its_weapons_fire_it_alike_and_else_one_of
             names.take(object).unwrap();
         }
         for object in ["Gunner", "Tower", "Raider"] {
-            let object = rules.objects.object(object.as_bytes()).unwrap();
+            let object = rules.objects.named(object).unwrap();
             names.unit_type(object, &rules).unwrap();
         }
         let mut names = names.into_production().into_projectiles();
@@ -1090,7 +1090,7 @@ End
     let guns: String = ["Cannon", "Flak", "Missiles"].map(gun).concat();
     rules.weapons.read(guns.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    let carrier = rules.objects.object(b"Carrier").unwrap();
+    let carrier = rules.objects.named("Carrier").unwrap();
     names.unit_type(carrier, &rules).unwrap();
     let declared = |name: &str| DeclaredName::new(name).unwrap();
     let path = |name: &str| PackagePath::parse(&format!("client/models/{name}.glb")).unwrap();
@@ -1290,7 +1290,7 @@ fn a_portable_structure_whose_slots_pass_its_carriers_drops_its_weapons() {
     let guns: String = ["Cannon", "Flak"].map(gun).concat();
     rules.weapons.read(guns.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    let carrier = rules.objects.object(b"Carrier").unwrap();
+    let carrier = rules.objects.named("Carrier").unwrap();
     names.unit_type(carrier, &rules).unwrap();
     let mut stores = Stores::default();
     let mut names = names.into_production().into_projectiles();

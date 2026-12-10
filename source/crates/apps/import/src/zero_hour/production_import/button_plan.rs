@@ -60,7 +60,7 @@ impl<'r> ButtonPlan<'r> {
         let made = button
             .object
             .as_deref()
-            .and_then(|object| rules.objects.object(object.as_bytes()))
+            .and_then(|object| rules.objects.named(object))
             .ok_or(ButtonDropCause::NoObject)?;
         let build = made.build();
         let Required { units, sciences } = Required::of(rules, build)?;
@@ -127,7 +127,7 @@ impl<'a> Required<'a> {
                 Prerequisite::Science(science) => required.sciences.push(science),
                 Prerequisite::Objects(objects) => {
                     let objects = objects.iter().map(|object| {
-                        let object = rules.objects.object(object.as_bytes());
+                        let object = rules.objects.named(object);
                         object.ok_or(ButtonDropCause::NoObject)
                     });
                     required.units.push(objects.collect::<Result<_, _>>()?);

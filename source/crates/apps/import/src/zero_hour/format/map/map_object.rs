@@ -4,6 +4,7 @@ use std::f32::consts::PI;
 use campfire_math::Num;
 
 use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::latin_1;
 use crate::zero_hour::format::map::chunk_reader::ChunkReader;
 use crate::zero_hour::format::map::error::MapReadError;
 use crate::zero_hour::format::map::map_dict::{self, DictValue};
@@ -17,7 +18,7 @@ pub(crate) struct MapObject {
     pub(crate) position: [f32; 3],
     pub(crate) angle: f32,
     pub(crate) flags: u32,
-    pub(crate) template: Vec<u8>,
+    pub(crate) template: String,
     pub(crate) waypoint: Option<Waypoint>,
 }
 
@@ -78,11 +79,8 @@ impl MapObject {
         let angle = body.cursor.f32()?;
         let flags = body.cursor.u32()?;
         let template = body.text()?;
-        let template = RENAMED
-            .iter()
-            .find(|(old, _)| *old == template)
-            .map_or(template, |(_, new)| new)
-            .to_vec();
+        let renamed = RENAMED.iter().find(|(old, _)| *old == template);
+        let template = latin_1::text(renamed.map_or(template, |(_, new)| new));
         // A key set twice keeps its last value and type, as the game's `Dict` does; the object is
         // a waypoint when its `waypointID` is an integer.
         let mut id = None;
@@ -339,10 +337,10 @@ mod tests {
             let object = MapObject::read(&mut ChunkReader::new(&bytes), &writer.table());
             object.unwrap().template
         };
-        assert_eq!(template("AmericaTankLeopard"), b"AmericaTankCrusader");
-        assert_eq!(template("AmericaVehicleHumVee"), b"AmericaVehicleHumvee");
-        assert_eq!(template("AmericaVehicleHumvee"), b"AmericaVehicleHumvee");
-        assert_eq!(template("americatankleopard"), b"americatankleopard");
+        assert_eq!(template("AmericaTankLeopard"), "AmericaTankCrusader");
+        assert_eq!(template("AmericaVehicleHumVee"), "AmericaVehicleHumvee");
+        assert_eq!(template("AmericaVehicleHumvee"), "AmericaVehicleHumvee");
+        assert_eq!(template("americatankleopard"), "americatankleopard");
 
         // The game drops an object past −1,000 or 1,593.75, not one at either, nor a NaN height,
         // whose placement the engine cannot hold.
@@ -361,7 +359,7 @@ mod tests {
             position: [30.0, 20.0, -4.5],
             angle: PI / 2.0,
             flags: 0,
-            template: b"Rock".to_vec(),
+            template: "Rock".to_owned(),
             waypoint: None,
         };
         let placement = object.placement().unwrap();

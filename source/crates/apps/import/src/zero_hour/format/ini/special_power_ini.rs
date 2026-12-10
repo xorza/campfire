@@ -37,9 +37,7 @@ impl SpecialPowerIni {
                             .map_err(|_| IniError::Range { line: line.number })?;
                     }
                     "requiredscience" => {
-                        let value = line.value()?;
-                        power.science =
-                            (!value.eq_ignore_ascii_case("none")).then(|| value.to_owned());
+                        power.science = line.named()?.map(str::to_owned);
                     }
                     "sharedsyncedtimer" => power.shared = line.yes()?,
                     _ => {}

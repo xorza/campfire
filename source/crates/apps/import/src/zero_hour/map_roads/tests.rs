@@ -14,7 +14,7 @@ fn object(template: &str, [x, y]: [f32; 2], flags: u32) -> MapObject {
         position: [x, y, 0.0],
         angle: 0.0,
         flags,
-        template: template.as_bytes().to_vec(),
+        template: template.to_owned(),
         waypoint: None,
     }
 }

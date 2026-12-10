@@ -65,9 +65,6 @@ pub(crate) struct IniFile(u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct ObjectId(u32);
 
-/// The weapon slots, as a field names them.
-pub(crate) const SLOTS: [&str; 3] = ["primary", "secondary", "tertiary"];
-
 impl ObjectFiles {
     /// Reads one INI file, adding its objects to those read before. An object of a name read
     /// before, and a reskin of a base not yet read, are refused: no known install holds either,
@@ -211,14 +208,8 @@ impl ObjectIni {
         self.files.objects()
     }
 
-    /// The object a map's template names, of its case, as `findTemplate` finds it; none for a
-    /// template no INI object names, which the game spawns nothing of.
-    pub(crate) fn object(&self, template: &[u8]) -> Option<&IniObject> {
-        let name: String = template.iter().map(|&byte| char::from(byte)).collect();
-        self.named(&name)
-    }
-
-    /// The object of the name `name`, of its case; none for a name no object has.
+    /// The object of the name `name`, of its case, as `findTemplate` finds a map's template; none
+    /// for a name no object has, of which the game spawns nothing.
     pub(crate) fn named(&self, name: &str) -> Option<&IniObject> {
         self.files.named(name)
     }

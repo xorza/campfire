@@ -169,7 +169,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
         ..ZeroHourRules::of_objects(ObjectIni::of(&[BODIES]))
     };
     rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
-    let of = |name: &str| ImportedType::of(rules.objects.object(name.as_bytes()).unwrap(), &rules);
+    let of = |name: &str| ImportedType::of(rules.objects.named(name).unwrap(), &rules);
     let int = Num::int;
     let half = |x: i64| Num::from_bits(x << (Num::FRAC_BITS - 1));
     let body = |shape: Option<BodyShape>, height| {
@@ -266,7 +266,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     };
     shipped.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
     shipped.game_data.gravity = -64.0;
-    let heli = ImportedType::of(shipped.objects.object(b"Heli").unwrap(), &shipped).unwrap();
+    let heli = ImportedType::of(shipped.objects.named("Heli").unwrap(), &shipped).unwrap();
     let climb = (100.0_f32 / (2.0 * (1.0 / 56.0 + 1.0 / 64.0))).sqrt();
     assert!((38.64..38.65).contains(&climb));
     let flight = FlightData::new(int(100), num(climb).unwrap(), int(30)).unwrap();
@@ -286,7 +286,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     // m and 120° a second, at least 60 m a second round a circle of 100 m; its sortie waits its
     // 500 ms, taxis at its taxi locomotor's 50 m a second, goes home after its 10,000 ms idle, and
     // stranded loses 10% of its life a second, the game's `f32` of 0.1, as unresistable damage.
-    let raptor = ImportedType::of(shipped.objects.object(b"Raptor").unwrap(), &shipped).unwrap();
+    let raptor = ImportedType::of(shipped.objects.named("Raptor").unwrap(), &shipped).unwrap();
     let wings = WingsData::new(int(60), int(100)).unwrap();
     let mut flies = drives(int(175), int(120), half(13), int(20), Gait::Step);
     flies.collision = Some(CollisionData {
@@ -310,7 +310,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     });
     assert_eq!(raptor, flies);
     // A jet of no taxi locomotor has no speed on the ground, so its sortie is none.
-    let untaxied = shipped.objects.object(b"Untaxied").unwrap();
+    let untaxied = shipped.objects.named("Untaxied").unwrap();
     assert_eq!(ImportedType::of(untaxied, &shipped), Err(TypeError::Sortie));
     // A train's box bounds a circle of √(112² + 10²) ≈ 112.4 m, past the original's widest
     // pathfinding footprint: its circle is that footprint's 25 m.
@@ -533,13 +533,8 @@ End
 #[test]
 fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_its_turret() {
     let ini = ObjectIni::of(&[LIVING]);
-    let of = |name: &str| {
-        ImportedType::of(
-            ini.object(name.as_bytes()).unwrap(),
-            &ZeroHourRules::default(),
-        )
-        .unwrap()
-    };
+    let of =
+        |name: &str| ImportedType::of(ini.named(name).unwrap(), &ZeroHourRules::default()).unwrap();
     let lives = |life: i64, armor: Option<&str>, tags: Vec<&str>| ImportedType {
         life: Some(Num::int(life)),
         pools: Some(TypePoolsData(vec![declared("life")])),
@@ -732,7 +727,7 @@ Object Rock
 End
 "]);
     let sight = |name: &str| {
-        let object = ini.object(name.as_bytes()).unwrap();
+        let object = ini.named(name).unwrap();
         let vision = ImportedType::of(object, &ZeroHourRules::default())
             .unwrap()
             .vision;
@@ -772,7 +767,7 @@ End
 "]);
     let rules = ZeroHourRules::default();
     let of = |name: &str| {
-        let object = ini.object(name.as_bytes()).unwrap();
+        let object = ini.named(name).unwrap();
         ImportedType::of(object, &rules).unwrap()
     };
     let power = |value: i64| {
@@ -822,7 +817,7 @@ fn a_type_of_an_ai_module_that_drives_retaliates_by_its_vision_range() {
     };
     rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
     let of = |rules: &ZeroHourRules, name: &str| {
-        let object = rules.objects.object(name.as_bytes()).unwrap();
+        let object = rules.objects.named(name).unwrap();
         ImportedType::of(object, rules)
             .unwrap()
             .retaliate()

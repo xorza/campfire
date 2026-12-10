@@ -4,6 +4,7 @@ use std::ops::Range;
 use campfire_client_files::Spread;
 
 use crate::zero_hour::format::ini::error::IniError;
+use crate::zero_hour::format::latin_1;
 
 /// An INI file's text, as the game reads it: bytes as Latin-1 chars, each kept as one, and the
 /// same folded to ASCII lowercase, at the same offsets, as the game matches a keyword.
@@ -62,6 +63,14 @@ pub(crate) struct IniBlock<'a> {
     pub(crate) fields: Vec<IniLine<'a>>,
 }
 
+/// A list of a file of lists, as the effect lists' and the creation lists' are: its name, its
+/// head's second token, and its nuggets, each a block of a head word and its fields.
+#[derive(Debug)]
+pub(crate) struct IniList<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) nuggets: Vec<IniBlock<'a>>,
+}
+
 /// Which blocks a file's top holds: blocks of one kind alone, so any other line there is an
 /// error, or blocks of any kind, as a file of several kinds holds them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,7 +91,7 @@ pub(crate) struct IniLine<'a> {
 
 impl IniText {
     pub(crate) fn of(bytes: &[u8]) -> Self {
-        let text: String = bytes.iter().map(|&byte| char::from(byte)).collect();
+        let text = latin_1::text(bytes);
         let lower = text.to_ascii_lowercase();
         Self { text, lower }
     }
@@ -145,6 +154,30 @@ impl IniLines<'_> {
             let block = block(lines.next()?, &mut lines, kinds);
             failed = block.is_err();
             Some(block)
+        })
+    }
+}
+
+impl<'a> IniLines<'a> {
+    /// Its lists of the head word `kind`, in order, each of nuggets, each a block up to its
+    /// `End`, until the first error: an `End` or another line outside a list, a list's head of
+    /// no name, or a list the file ends inside. A line inside a nugget for which `inner` holds
+    /// opens a block of its own, whose head and `End` are dropped and whose lines stay its
+    /// nugget's fields.
+    pub(crate) fn lists(
+        &'a self,
+        kind: &str,
+        inner: fn(&IniLine<'_>) -> bool,
+    ) -> impl Iterator<Item = Result<IniList<'a>, IniError>> {
+        let mut lines = self.iter();
+        let mut failed = false;
+        iter::from_fn(move || {
+            if failed {
+                return None;
+            }
+            let list = list(lines.next()?, &mut lines, kind, inner);
+            failed = list.is_err();
+            Some(list)
         })
     }
 }
@@ -377,12 +410,83 @@ impl<'a> IniLine<'a> {
     }
 
     /// A field's value, its second token.
-    pub(crate) fn value(&self) -> Result<&str, IniError> {
+    pub(crate) fn value(&self) -> Result<&'a str, IniError> {
         self.tokens
             .get(1)
             .copied()
             .ok_or(IniError::NoValue { line: self.number })
     }
+
+    /// Its value as one of `names`, in either case, with no copy of it: what the name stands
+    /// for; `NotListed` for a value of another name.
+    pub(crate) fn listed<T: Copy>(&self, names: &[(&str, T)]) -> Result<T, IniError> {
+        self.listed_at(1, names)
+    }
+
+    /// Its token at `at` as one of `names`, as `listed` reads its value.
+    pub(crate) fn listed_at<T: Copy>(&self, at: usize, names: &[(&str, T)]) -> Result<T, IniError> {
+        let line = self.number;
+        let token = self.tokens.get(at).ok_or(IniError::NoValue { line })?;
+        let named = names
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(token));
+        named
+            .map(|&(_, listed)| listed)
+            .ok_or(IniError::NotListed { line })
+    }
+
+    /// Its value as one of `names`, as `listed` reads it, or `other` for a value of another name,
+    /// where the game's list is longer than the names the import tells apart.
+    pub(crate) fn listed_or<T: Copy>(&self, names: &[(&str, T)], other: T) -> Result<T, IniError> {
+        match self.listed(names) {
+            Err(IniError::NotListed { .. }) => Ok(other),
+            read => read,
+        }
+    }
+
+    /// Its value, a name; none for `NONE`, in either case, which names nothing.
+    pub(crate) fn named(&self) -> Result<Option<&'a str>, IniError> {
+        let value = self.value()?;
+        Ok((!value.eq_ignore_ascii_case("none")).then_some(value))
+    }
+}
+
+/// The list of the head word `kind` whose first line is `head`, its nuggets' lines the next of
+/// `lines`.
+fn list<'a>(
+    head: IniLine<'a>,
+    lines: &mut impl Iterator<Item = IniLine<'a>>,
+    kind: &str,
+    inner: fn(&IniLine<'_>) -> bool,
+) -> Result<IniList<'a>, IniError> {
+    let line = head.number;
+    match head.word() {
+        "end" => return Err(IniError::StrayEnd { line }),
+        word if word != kind => return Err(IniError::NotBlock { line }),
+        _ => {}
+    }
+    let name = head.tokens.get(1).ok_or(IniError::NoName { line })?;
+    let mut nuggets = Vec::new();
+    let mut nugget: Option<IniBlock<'a>> = None;
+    // The blocks open within the nugget.
+    let mut depth = 0_u32;
+    for line in lines {
+        let ends = line.word() == "end";
+        match &mut nugget {
+            None if ends => return Ok(IniList { name, nuggets }),
+            None => {
+                nugget = Some(IniBlock {
+                    head: line,
+                    fields: Vec::new(),
+                });
+            }
+            Some(_) if inner(&line) => depth += 1,
+            Some(_) if ends && depth > 0 => depth -= 1,
+            Some(_) if ends => nuggets.extend(nugget.take()),
+            Some(open) => open.fields.push(line),
+        }
+    }
+    Err(IniError::Unclosed)
 }
 
 /// The block whose first line is `head`, its lines the next of `lines`.
@@ -411,87 +515,4 @@ fn block<'a>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_line_splits_at_equals_and_blanks_and_ends_at_a_comment() {
-        let text = IniText::of(
-            b"; a comment\r\nTerrain Sand\r\n  Texture=Sand.tga ; its file\r\n\tEnd\r\n\r\n=\n",
-        );
-        let lines = text.lines();
-        let lines: Vec<(usize, &[&str], &str)> = lines
-            .iter()
-            .map(|line| (line.number, line.tokens, line.word()))
-            .collect();
-        assert_eq!(
-            lines,
-            [
-                (2, &["Terrain", "Sand"][..], "terrain"),
-                (3, &["Texture", "Sand.tga"], "texture"),
-                (4, &["End"], "end"),
-            ]
-        );
-        // A number's longest prefix, the rest ignored, as the game's scanners read it: Zero
-        // Hour's own `GeometryHeight = 40v.0` is 40.
-        let number = |token: &str| IniText::of(format!("Field = {token}\n").as_bytes());
-        let real = |token: &str| number(token).lines().iter().next().unwrap().real().ok();
-        let int = |token: &str| number(token).lines().iter().next().unwrap().int().ok();
-        assert_eq!(real("40v.0"), Some(40.0));
-        assert_eq!(real("-2.5e1x"), Some(-25.0));
-        assert_eq!(real(".5."), Some(0.5));
-        assert_eq!(real("3.e"), Some(3.0));
-        assert_eq!(real("+1e+2"), Some(100.0));
-        assert_eq!(real("inf"), Some(f32::INFINITY));
-        assert_eq!(real("v40"), None);
-        assert_eq!(real("-."), None);
-        assert_eq!(int("12ab"), Some(12));
-        assert_eq!(int("-7.5"), Some(-7));
-        assert_eq!(int("x1"), None);
-        // A coordinate's labels and values, cut at `:` too, the labels of either case.
-        let coord = |text: &str| {
-            let text = IniText::of(format!("Point = {text}\n").as_bytes());
-            text.lines().iter().next().unwrap().coord(["X", "Y", "Z"])
-        };
-        assert_eq!(coord("X:-18.0  Y:  35.0   Z:0.0"), Ok([-18.0, 35.0, 0.0]));
-        assert_eq!(coord("x: 60 y:35 z : 1.5"), Ok([60.0, 35.0, 1.5]));
-        assert_eq!(coord("X:1 Z:2 Y:3"), Err(IniError::Coord { line: 1 }));
-        assert_eq!(coord("X:1 Y:2"), Err(IniError::Coord { line: 1 }));
-        // A byte past ASCII is one char of Latin-1.
-        let latin = IniText::of(b"Name = \xe9t\xe9");
-        assert_eq!(
-            latin.lines().iter().next().unwrap().tokens,
-            ["Name", "\u{e9}t\u{e9}"]
-        );
-    }
-
-    #[test]
-    fn a_files_blocks_end_at_their_end_and_hold_its_kinds_alone() {
-        let text = IniText::of(b"Weapon Gun\n  Damage = 5\nEnd\nArmor Plate\nEnd\n");
-        let lines = text.lines();
-        let kinds = |kinds| {
-            lines
-                .blocks(kinds)
-                .map(|block| block.map(|block| (block.head.word(), block.fields.len())))
-                .collect::<Vec<_>>()
-        };
-        // Of any kind, both blocks, the weapon's one field; of the weapon's kind alone, the
-        // armor's first line is an error.
-        assert_eq!(
-            kinds(BlockKinds::Any),
-            [Ok(("weapon", 1)), Ok(("armor", 0))]
-        );
-        assert_eq!(
-            kinds(BlockKinds::One("weapon")),
-            [Ok(("weapon", 1)), Err(IniError::NotBlock { line: 4 })]
-        );
-        let name = |bytes: &[u8]| {
-            let text = IniText::of(bytes);
-            let lines = text.lines();
-            let block = lines.blocks(BlockKinds::Any).next().unwrap().unwrap();
-            block.name().map(str::to_owned)
-        };
-        assert_eq!(name(b"Weapon Gun\nEnd\n"), Ok("Gun".to_owned()));
-        assert_eq!(name(b"GameData\nEnd\n"), Err(IniError::NoName { line: 1 }));
-    }
-}
+mod tests;

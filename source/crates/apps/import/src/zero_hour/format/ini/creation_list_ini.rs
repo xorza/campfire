@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::zero_hour::format::ini::error::IniError;
-use crate::zero_hour::format::ini::ini_text::{FlagSet, IniLine, IniText};
+use crate::zero_hour::format::ini::ini_text::{FlagSet, IniBlock, IniLine, IniList, IniText};
 
 /// The object creation lists of Zero Hour's `ObjectCreationList.ini`, as
 /// `ObjectCreationListStore` reads them: a name read again replaces the list read before.
@@ -61,70 +61,18 @@ pub(crate) struct Disposition {
     pub(crate) whirling: bool,
 }
 
-/// A nugget being read: a creation's, or one of another kind, which skips its fields.
-#[derive(Debug)]
-enum Open {
-    Objects(Creation),
-    Debris(Creation),
-    Other(CreationKind),
-}
-
 impl CreationListIni {
     /// Reads one INI file of `ObjectCreationList` blocks, each of nuggets, each a block of its own
-    /// up to its `End`.
+    /// up to its `End`; a payload's `DeliveryDecal` is the one kind of block within a nugget.
     pub(crate) fn read(&mut self, bytes: &[u8]) -> Result<(), IniError> {
         let text = IniText::of(bytes);
-        let mut list: Option<(String, Vec<CreationNugget>)> = None;
-        let mut nugget: Option<Open> = None;
-        // The blocks open within a nugget, a payload's `DeliveryDecal` the one kind of them.
-        let mut inner = 0_u32;
-        for line in text.lines().iter() {
-            let word = line.word();
-            let Some((_, nuggets)) = &mut list else {
-                let number = line.number;
-                match word {
-                    "objectcreationlist" => {
-                        let name = line
-                            .tokens
-                            .get(1)
-                            .ok_or(IniError::NoName { line: number })?;
-                        list = Some(((*name).to_owned(), Vec::new()));
-                    }
-                    "end" => return Err(IniError::StrayEnd { line: number }),
-                    _ => return Err(IniError::NotBlock { line: number }),
-                }
-                continue;
-            };
-            if nugget.is_some() && word == "deliverydecal" && line.tokens.len() == 1 {
-                inner += 1;
-                continue;
-            }
-            if word == "end" && inner > 0 {
-                inner -= 1;
-                continue;
-            }
-            if word == "end" {
-                match nugget.take() {
-                    Some(Open::Objects(creation)) => {
-                        nuggets.push(CreationNugget::Objects(creation));
-                    }
-                    Some(Open::Debris(creation)) => nuggets.push(CreationNugget::Debris(creation)),
-                    Some(Open::Other(kind)) => nuggets.push(CreationNugget::Other(kind)),
-                    None => {
-                        let (name, nuggets) = list.take().expect("a list is open");
-                        self.lists.insert(name, nuggets);
-                    }
-                }
-                continue;
-            }
-            match &mut nugget {
-                None => nugget = Some(Self::open(word, &line)?),
-                Some(Open::Objects(creation) | Open::Debris(creation)) => creation.set(&line)?,
-                Some(Open::Other(_)) => {}
-            }
-        }
-        if list.is_some() {
-            return Err(IniError::Unclosed);
+        let lines = text.lines();
+        let decal = |line: &IniLine<'_>| line.word() == "deliverydecal" && line.tokens.len() == 1;
+        for list in lines.lists("objectcreationlist", decal) {
+            let IniList { name, nuggets } = list?;
+            let nuggets = nuggets.iter().map(CreationNugget::of);
+            self.lists
+                .insert(name.to_owned(), nuggets.collect::<Result<_, _>>()?);
         }
         Ok(())
     }
@@ -133,17 +81,31 @@ impl CreationListIni {
     pub(crate) const fn lists(&self) -> &BTreeMap<String, Vec<CreationNugget>> {
         &self.lists
     }
+}
 
-    /// The nugget a line of `word` in a list opens.
-    fn open(word: &str, line: &IniLine<'_>) -> Result<Open, IniError> {
-        Ok(match word {
-            "createobject" => Open::Objects(Creation::new()),
-            "createdebris" => Open::Debris(Creation::new()),
-            "deliverpayload" => Open::Other(CreationKind::DeliverPayload),
-            "applyrandomforce" => Open::Other(CreationKind::ApplyRandomForce),
-            "fireweapon" => Open::Other(CreationKind::FireWeapon),
-            "attack" => Open::Other(CreationKind::Attack),
-            _ => return Err(IniError::NotBlock { line: line.number }),
+impl CreationNugget {
+    /// The nugget of `block`, by its head word: a creation's, of objects or of debris, each of
+    /// its fields set, or one of another kind, whose fields the import skips. A head of no kind
+    /// of nugget is an error.
+    fn of(block: &IniBlock<'_>) -> Result<Self, IniError> {
+        let creation = || {
+            let mut creation = Creation::new();
+            for line in &block.fields {
+                creation.set(line)?;
+            }
+            Ok::<_, IniError>(creation)
+        };
+        Ok(match block.head.word() {
+            "createobject" => Self::Objects(creation()?),
+            "createdebris" => Self::Debris(creation()?),
+            "deliverpayload" => Self::Other(CreationKind::DeliverPayload),
+            "applyrandomforce" => Self::Other(CreationKind::ApplyRandomForce),
+            "fireweapon" => Self::Other(CreationKind::FireWeapon),
+            "attack" => Self::Other(CreationKind::Attack),
+            _ => {
+                let line = block.head.number;
+                return Err(IniError::NotBlock { line });
+            }
         })
     }
 }

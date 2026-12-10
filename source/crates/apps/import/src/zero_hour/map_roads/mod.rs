@@ -16,7 +16,7 @@ use crate::zero_hour::road_drop_cause::RoadDropCause;
 pub(crate) struct MapRoads {
     segments: Vec<RoadSegment>,
     types: Vec<RoadId>,
-    untyped: BTreeMap<Vec<u8>, usize>,
+    untyped: BTreeMap<String, usize>,
 }
 
 /// A segment of road: its type, its width in world units and the share of it its texture draws
@@ -120,7 +120,7 @@ impl MapRoads {
     /// where the types hold no untyped type.
     pub(crate) fn untyped(&self) -> impl Iterator<Item = DroppedRoads> {
         self.untyped.iter().map(|(template, &count)| DroppedRoads {
-            road: template.iter().map(|&byte| char::from(byte)).collect(),
+            road: template.clone(),
             cause: RoadDropCause::NoType,
             count,
         })

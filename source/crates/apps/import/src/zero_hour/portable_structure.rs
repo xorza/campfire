@@ -28,7 +28,7 @@ pub(crate) fn structure<'r>(
             return None;
         };
         let name = creation.names.first().filter(|_| creation.inside)?;
-        let object = rules.objects.object(name.as_bytes())?;
+        let object = rules.objects.named(name)?;
         object
             .kinds()
             .holds(ObjectKind::PortableStructure)

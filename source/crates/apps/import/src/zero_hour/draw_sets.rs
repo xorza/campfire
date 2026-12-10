@@ -96,7 +96,7 @@ mod tests {
         game_data.damaged_threshold = 0.5;
         game_data.really_damaged_threshold = 0.25;
         let flags = LookFlags::of(&game_data, &RulesNames::default(), &objects).unwrap();
-        let tank = objects.object(b"Tank").unwrap();
+        let tank = objects.named("Tank").unwrap();
         let sets = DrawSets::of(&tank.draws()[0], &flags).unwrap();
         let name = |name: &str| DeclaredName::new(name).unwrap();
         assert_eq!(

@@ -60,13 +60,13 @@ impl RoadsIni {
                 _ => continue,
             }
             let name = block.name()?;
-            if self.named(name).is_some() {
+            if self.road(name).is_some() {
                 return Err(IniError::Redefined {
                     line: block.head.number,
                 });
             }
             self.read += 1;
-            let mut road = self.named(DEFAULT).map_or_else(
+            let mut road = self.road(DEFAULT).map_or_else(
                 || RoadIni {
                     id: 0,
                     name: String::new(),
@@ -91,11 +91,13 @@ impl RoadsIni {
         Ok(())
     }
 
-    /// The type a map's road of the template `template` is, its bytes Latin-1 chars matched of
-    /// their case, as `findRoad` compares them; none for a name no type has.
-    pub(crate) fn road(&self, template: &[u8]) -> Option<RoadId> {
-        let name: String = template.iter().map(|&byte| char::from(byte)).collect();
-        self.named(&name)
+    /// The type of the name `name`, matched of its case, as `findRoad` compares a map road's
+    /// template; none for a name no type has.
+    pub(crate) fn road(&self, name: &str) -> Option<RoadId> {
+        self.roads
+            .iter()
+            .position(|road| road.name == name)
+            .map(RoadId)
     }
 
     /// The type the game gives a map's road whose template no type names, the one of id 1
@@ -104,13 +106,6 @@ impl RoadsIni {
         self.roads
             .iter()
             .position(|road| road.id == UNTYPED)
-            .map(RoadId)
-    }
-
-    fn named(&self, name: &str) -> Option<RoadId> {
-        self.roads
-            .iter()
-            .position(|road| road.name == name)
             .map(RoadId)
     }
 }
@@ -142,7 +137,7 @@ mod tests {
         let mut ini = RoadsIni::default();
         ini.read(ROADS.as_bytes()).unwrap();
         assert_eq!(ini.roads.len(), 2);
-        let gravel = ini.road(b"GravelRoad").unwrap();
+        let gravel = ini.road("GravelRoad").unwrap();
         assert_eq!(gravel, RoadId(0));
         assert_eq!(
             ini[gravel],
@@ -155,29 +150,29 @@ mod tests {
             }
         );
         // The bridge read between them takes id 2, so the sidewalk 3.
-        let sidewalk = &ini[ini.road(b"Sidewalk").unwrap()];
+        let sidewalk = &ini[ini.road("Sidewalk").unwrap()];
         assert_eq!((sidewalk.id, sidewalk.width_in_texture), (3, 0.95));
         // A road of no type is the type of id 1, the gravel road.
         assert_eq!(ini.untyped(), Some(gravel));
         // Names match of their case; a bridge is no road.
-        assert_eq!(ini.road(b"gravelroad"), None);
-        assert_eq!(ini.road(b"Wooden"), None);
-        assert_eq!(ini.road(b""), None);
+        assert_eq!(ini.road("gravelroad"), None);
+        assert_eq!(ini.road("Wooden"), None);
+        assert_eq!(ini.road(""), None);
 
         // A type read after `DefaultRoad` starts with its fields, one read before with none.
         let mut ini = RoadsIni::default();
         ini.read(b"Road Before\nEnd\nRoad DefaultRoad\n  Texture = D.tga\n  RoadWidth = 48\n  RoadWidthInTexture = 0.8\nEnd\nRoad After\n  RoadWidth = 30\nEnd\n")
             .unwrap();
-        let fields = |name: &[u8]| {
+        let fields = |name: &str| {
             let road = &ini[ini.road(name).unwrap()];
             (road.texture.as_str(), road.width, road.width_in_texture)
         };
-        assert_eq!(fields(b"Before"), ("", 0.0, 0.0));
-        assert_eq!(fields(b"After"), ("D.tga", 30.0, 0.8));
+        assert_eq!(fields("Before"), ("", 0.0, 0.0));
+        assert_eq!(fields("After"), ("D.tga", 30.0, 0.8));
         // One of no width lays no texture, as one below 0 or not finite does; the default's
         // widths lay it.
-        let lays = |name: &[u8]| ini[ini.road(name).unwrap()].lays();
-        assert!(!lays(b"Before") && lays(b"After"));
+        let lays = |name: &str| ini[ini.road(name).unwrap()].lays();
+        assert!(!lays("Before") && lays("After"));
         let widths = [
             (-1.0, 0.8),
             (f32::NAN, 0.8),
@@ -188,13 +183,13 @@ mod tests {
             let road = RoadIni {
                 width,
                 width_in_texture,
-                ..ini[ini.road(b"After").unwrap()].clone()
+                ..ini[ini.road("After").unwrap()].clone()
             };
             assert!(!road.lays(), "{width} {width_in_texture}");
         }
         // Of a second file, the ids count on from the first's: 4 and 5.
         ini.read(b"Bridge B\nEnd\nRoad Later\nEnd\n").unwrap();
-        assert_eq!(ini[ini.road(b"Later").unwrap()].id, 5);
+        assert_eq!(ini[ini.road("Later").unwrap()].id, 5);
 
         // A bridge first leaves no road of id 1.
         let mut ini = RoadsIni::default();

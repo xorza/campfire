@@ -8,6 +8,7 @@ pub(crate) mod error;
 pub(crate) mod game_float;
 pub(crate) mod game_frames;
 pub(crate) mod ini;
+pub(crate) mod latin_1;
 pub(crate) mod look_conditions;
 pub(crate) mod map;
 pub(crate) mod ref_pack;

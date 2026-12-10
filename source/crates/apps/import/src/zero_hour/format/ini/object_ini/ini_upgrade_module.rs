@@ -66,6 +66,16 @@ pub(crate) enum HealthChange {
     FullyHeal,
 }
 
+impl HealthChange {
+    /// Each change by its name.
+    const NAMED: [(&'static str, Self); 4] = [
+        ("SAME_CURRENTHEALTH", Self::SameCurrent),
+        ("PRESERVE_RATIO", Self::PreserveRatio),
+        ("ADD_CURRENT_HEALTH_TOO", Self::AddCurrentToo),
+        ("FULLY_HEAL", Self::FullyHeal),
+    ];
+}
+
 impl IniUpgradeModule {
     /// The module a `Behavior` line of the class `class` opens, as the game makes it, of no
     /// trigger; one of a class whose effect the import does not read keeps `token`, its class as
@@ -151,13 +161,7 @@ impl IniUpgradeModule {
                 *alt = Some(at.value()?.to_owned());
             }
             ("changetype", UpgradeEffect::MaxHealth { change, .. }) => {
-                *change = match at.value()?.to_ascii_uppercase().as_str() {
-                    "SAME_CURRENTHEALTH" => HealthChange::SameCurrent,
-                    "PRESERVE_RATIO" => HealthChange::PreserveRatio,
-                    "ADD_CURRENT_HEALTH_TOO" => HealthChange::AddCurrentToo,
-                    "FULLY_HEAL" => HealthChange::FullyHeal,
-                    _ => return Err(IniError::NotListed { line: at.number }),
-                };
+                *change = at.listed(&HealthChange::NAMED)?;
             }
             _ => {}
         }
