@@ -1,4 +1,5 @@
 use bevy_app::{App, Plugin};
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_replicon::client::confirm_history::ConfirmHistory;
 use bevy_replicon::prelude::Signature;
@@ -24,7 +25,7 @@ impl PreSpawnedPlugin {
     /// `ConfirmHistory`, is matched already.
     fn sign(
         trigger: On<'_, '_, Add<PreSpawned>>,
-        candidates: Query<'_, '_, &PreSpawned, Without<ConfirmHistory>>,
+        candidates: Query<'_, '_, &PreSpawned, (Without<ConfirmHistory>, Allow<Disabled>)>,
         mut commands: Commands<'_, '_>,
     ) {
         let entity = trigger.entity;

@@ -1,4 +1,9 @@
+use bevy_app::{App, FixedMain, FixedUpdate};
 use bevy_ecs::system::RunSystemOnce;
+use campfire_math::TickRate;
+use campfire_net_connection::RemoteId;
+use campfire_net_core::PeerId;
+use campfire_net_timeline::internals::TestTimelinePlugins;
 
 use super::*;
 use crate::rollback_window::RollbackWindow;
@@ -28,6 +33,47 @@ fn an_entity_is_listed_once_for_the_replay_and_leaves_as_it_despawns() {
     assert_eq!(spawns.despawn, [(NetTick::new(5), b), (NetTick::new(7), a)]);
     spawns.forget(b);
     assert_eq!(spawns.despawn, [(NetTick::new(7), a)]);
+}
+
+/// A receiver's pre-spawn made in `FixedMain` at tick 3 is listed at 3, for the rollbacks that
+/// despawn it, and so is one that spawns disabled, as a rider made inside its container.
+#[test]
+fn a_receivers_pre_spawn_is_listed_at_its_tick_disabled_or_not() {
+    #[derive(Resource, Default)]
+    struct Spawned(Vec<Entity>);
+    let mut app = App::new();
+    app.add_plugins(TestTimelinePlugins {
+        tick_rate: TickRate::try_from(100).unwrap(),
+    });
+    app.init_resource::<ReplaySpawns>();
+    app.init_resource::<Spawned>();
+    app.add_observer(ReplaySpawns::list_pre_spawn);
+    let server = RemoteId(PeerId::Server);
+    app.world_mut()
+        .spawn((Client, server, Connected, ReplicationReceiver));
+    app.add_systems(
+        FixedUpdate,
+        |timeline: Res<'_, LocalTimeline>,
+         mut spawned: ResMut<'_, Spawned>,
+         mut commands: Commands<'_, '_>| {
+            if timeline.tick() == NetTick::new(3) {
+                spawned.0.push(commands.spawn(PreSpawned::new(1)).id());
+                spawned
+                    .0
+                    .push(commands.spawn((PreSpawned::new(2), Disabled)).id());
+            }
+        },
+    );
+    for _ in 0..3 {
+        app.world_mut().run_schedule(FixedMain);
+    }
+    let &[plain, disabled] = &*app.world().resource::<Spawned>().0 else {
+        panic!("two pre-spawns made");
+    };
+    assert_eq!(
+        app.world().resource::<ReplaySpawns>().despawn,
+        [(NetTick::new(3), plain), (NetTick::new(3), disabled)]
+    );
 }
 
 /// The protections stay in tick order whatever order their entities spawn in: at tick 20, a

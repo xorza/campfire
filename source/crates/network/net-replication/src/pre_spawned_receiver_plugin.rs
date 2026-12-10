@@ -1,4 +1,5 @@
 use bevy_app::{App, Plugin, PostUpdate};
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use bevy_replicon::client::ClientSystems;
@@ -44,7 +45,7 @@ impl PreSpawnedReceiverPlugin {
     fn list(
         trigger: On<'_, '_, Add<PreSpawned>>,
         timeline: Res<'_, LocalTimeline>,
-        candidates: Query<'_, '_, &PreSpawned, Without<ConfirmHistory>>,
+        candidates: Query<'_, '_, &PreSpawned, (Without<ConfirmHistory>, Allow<Disabled>)>,
         mut receiver: ResMut<'_, PreSpawnedReceiver>,
     ) {
         let entity = trigger.entity;

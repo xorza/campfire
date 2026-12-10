@@ -1025,22 +1025,41 @@ fn diff_history_presence_does_not_need_a_receiver() {
     let mut app = DelayedApp::at(NetTick::new(5)).build();
     use_diff_history_rule(&mut app);
 
-    let mut inserted_history = ConfirmedHistory::<TestComp>::default();
-    inserted_history.insert_present(NetTick::new(0), TestComp(4.0));
-    let inserted = app.world_mut().spawn((Interpolated, inserted_history)).id();
-    let mut removed_history = ConfirmedHistory::<TestComp>::default();
-    removed_history.insert_present(NetTick::new(0), TestComp(4.0));
-    removed_history.insert_removed(NetTick::new(3));
-    let removed = app
-        .world_mut()
-        .spawn((Interpolated, TestComp(4.0), removed_history))
-        .id();
+    let inserted_history = || {
+        let mut history = ConfirmedHistory::<TestComp>::default();
+        history.insert_present(NetTick::new(0), TestComp(4.0));
+        history
+    };
+    let removed_history = || {
+        let mut history = inserted_history();
+        history.insert_removed(NetTick::new(3));
+        history
+    };
+    // Each entity, then one like it that the app holds disabled, whose part comes and goes with
+    // its history as the first's does.
+    let world = app.world_mut();
+    let inserted = [
+        world.spawn((Interpolated, inserted_history())).id(),
+        world
+            .spawn((Interpolated, inserted_history(), Disabled))
+            .id(),
+    ];
+    let removed = [
+        world
+            .spawn((Interpolated, TestComp(4.0), removed_history()))
+            .id(),
+        world
+            .spawn((Interpolated, TestComp(4.0), removed_history(), Disabled))
+            .id(),
+    ];
 
     app.finish();
     app.update();
 
-    assert_eq!(app.world().get::<TestComp>(inserted), Some(&TestComp(4.0)));
-    assert_eq!(app.world().get::<TestComp>(removed), None);
+    for (inserted, removed) in inserted.into_iter().zip(removed) {
+        assert_eq!(app.world().get::<TestComp>(inserted), Some(&TestComp(4.0)));
+        assert_eq!(app.world().get::<TestComp>(removed), None);
+    }
 }
 
 /// A pending diff after the history's new floor does not hold the drain: at interpolation tick
@@ -1079,6 +1098,12 @@ fn diff_history_drains_below_a_later_pending_diff() {
         .world_mut()
         .spawn((Interpolated, TestComp(0.0), held_history))
         .id();
+    // One the app holds disabled, as a rider, with no diff waiting: its history drains as the
+    // first's does.
+    let disabled = app
+        .world_mut()
+        .spawn((Interpolated, TestComp(0.0), keyframes(), Disabled))
+        .id();
     {
         let mut storage = app.world_mut().resource_mut::<ReplicationStorage>();
         storage.insert(entity, receiver);
@@ -1108,6 +1133,7 @@ fn diff_history_drains_below_a_later_pending_diff() {
             .collect::<Vec<_>>()
     };
     assert_eq!(ticks(entity), [20, 30]);
+    assert_eq!(ticks(disabled), [20, 30]);
     // The diff at 15 lands at or before the floor 20 would take, so 10 stays the floor.
     assert_eq!(ticks(held), [10, 20, 30]);
 }

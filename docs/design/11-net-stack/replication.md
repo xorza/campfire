@@ -60,11 +60,15 @@ visibility.
   entities reads the disabled ones.** A link shows an entity exactly while it holds its
   `ReplicationSender`, by `ToSenders`, a filter `Replicated` requires; and the queries of the
   hierarchy, its inheritance, the yield to a prediction target, a controlling link's end, a
-  disconnect's cleanup and a diff receiver's prune take `Allow<Disabled>`, as the server holds a
-  rider disabled and replicates it. Refused: a filter bit swept by three observers of the stack's own, which skipped the
-  disabled entities: a disabled rider was not hidden at a detach, and one disabled between the
-  detach and the new sender stayed hidden for good. Source: `bevy_replicon` 0.45.11,
-  `server/visibility.rs`, whose observers each query with `AllowDisabling`.
+  disconnect's cleanup, a diff receiver's prune, the prediction's and the interpolation's upkeep
+  of a confirmed history and the observers of a pre-spawn take `Allow<Disabled>`, as the server
+  holds a rider disabled and replicates it, and its player's client holds it so while it receives
+  it: a client's history of a hero that rode a moving container grew a state a tick with no cut.
+  The passes that set a live part's value, a rollback's snap and the interpolation's apply, still
+  pass over a disabled entity. Refused: a filter bit swept by three observers of the stack's own,
+  which skipped the disabled entities: a disabled rider was not hidden at a detach, and one
+  disabled between the detach and the new sender stayed hidden for good. Source: `bevy_replicon`
+  0.45.11, `server/visibility.rs`, whose observers each query with `AllowDisabling`.
 - **The stack takes three of Replicon's 32 scopes and each optional plugin its own.**
   `Replicate`, `PredictionTarget` and `ToSenders` are the stack's, as `STACK_FILTER_SCOPES`
   states and a test of the built server pins; a server adds `RoomPlugin`, `ControlPlugin`,

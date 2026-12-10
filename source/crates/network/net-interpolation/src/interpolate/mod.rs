@@ -2,6 +2,7 @@ use std::borrow::Cow;
 
 use bevy_app::{App, Update};
 use bevy_ecs::entity::EntityLocation;
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_replicon::shared::replication::storage::ReplicationStorage;
 use bevy_utils::prelude::DebugName;
@@ -84,7 +85,10 @@ pub(crate) fn install_component_interpolation<C: HistoryComponent>(
 /// a waiting diff lands at; and it queues live `C` insertion or removal when the interpolation
 /// timeline crosses a presence boundary.
 ///
-/// Neither change marks the history changed, as [`ConfirmedHistory`] defines.
+/// Neither change marks the history changed, as [`ConfirmedHistory`] defines. It keeps the
+/// history of an entity the app holds disabled too, which the receive fills all the same
+/// (11-net-stack/replication.md, Each gate of a link and an entity is a Replicon filter, and each
+/// query over replicated entities reads the disabled ones).
 pub(crate) fn update_confirmed_history<C: HistoryComponent, P: PendingDiffs<C>>(
     timeline: Res<'_, InterpolationTimeline>,
     confirmed_ticks: Res<'_, ConfirmedTickMap>,
@@ -99,7 +103,11 @@ pub(crate) fn update_confirmed_history<C: HistoryComponent, P: PendingDiffs<C>>(
             Has<C>,
             Option<&mut ConfirmedHistory<C>>,
         ),
-        (With<Interpolated>, Or<(With<C>, With<ConfirmedHistory<C>>)>),
+        (
+            With<Interpolated>,
+            Or<(With<C>, With<ConfirmedHistory<C>>)>,
+            Allow<Disabled>,
+        ),
     >,
     mut commands: Commands<'_, '_>,
     mut deferred_apply: Deferred<'_, DeferredEntityCommands>,

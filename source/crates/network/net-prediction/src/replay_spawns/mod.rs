@@ -1,4 +1,5 @@
 use bevy_ecs::entity::EntityHashSet;
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use bevy_replicon::client::confirm_history::ConfirmHistory;
@@ -79,7 +80,7 @@ impl ReplaySpawns {
     pub(crate) fn list_pre_spawn(
         trigger: On<'_, '_, Add<PreSpawned>>,
         timeline: Res<'_, LocalTimeline>,
-        unmatched: Query<'_, '_, (), (With<PreSpawned>, Without<ConfirmHistory>)>,
+        unmatched: Query<'_, '_, (), (With<PreSpawned>, Without<ConfirmHistory>, Allow<Disabled>)>,
         receivers: Query<'_, '_, (), (With<Client>, With<Connected>, With<ReplicationReceiver>)>,
         mut spawns: ResMut<'_, Self>,
     ) {

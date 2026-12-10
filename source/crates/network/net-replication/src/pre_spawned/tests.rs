@@ -57,8 +57,9 @@ fn pre_spawn_at(app: &mut App, ticks: u32, bundle: impl Bundle + Clone) -> Entit
     spawned[0]
 }
 
-/// A client's pre-spawn made in `FixedMain` at tick 3 is listed at 3 for its expiry, with no
-/// link as with one: a link that comes later expires it as its state reaches the tick.
+/// A client's pre-spawn made in `FixedMain` at tick 3 is signed, and listed at 3 for its expiry,
+/// with no link as with one: a link that comes later expires it as its state reaches the tick.
+/// So is one that spawns disabled, as a rider made inside its container.
 #[test]
 fn a_client_pre_spawn_is_listed_for_its_life() {
     let mut app = app();
@@ -71,6 +72,12 @@ fn a_client_pre_spawn_is_listed_for_its_life() {
     DespawnReplicated.apply(app.world_mut().entity_mut(pre_spawned));
     let receiver = app.world().resource::<PreSpawnedReceiver>();
     assert_eq!(receiver.unmatched, []);
+
+    let mut app = self::app();
+    let disabled = pre_spawn_at(&mut app, 3, (PreSpawned::new(2), Disabled));
+    assert!(app.world().get::<Signature>(disabled).is_some());
+    let receiver = app.world().resource::<PreSpawnedReceiver>();
+    assert_eq!(receiver.unmatched, [(NetTick::new(3), disabled)]);
 }
 
 /// A client's pre-spawn outside `FixedMain` has no simulated tick, so a rollback could despawn

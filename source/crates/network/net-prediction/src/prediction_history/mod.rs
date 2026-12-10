@@ -7,6 +7,7 @@ use core::fmt::{self, Debug, Display};
 use core::iter::FilterMap;
 
 use bevy_ecs::component::{ComponentIdFor, Mutable};
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_ecs::resource::IsResource;
 use bevy_ecs::world::DeferredWorld;
@@ -213,11 +214,16 @@ impl<T: Component + Clone> PredictionHistory<T> {
     /// The cut never passes the latest completed confirmed tick: `clear_until_tick` stores
     /// the state at the cut as authoritative there, which past that confirmed tick would be a
     /// stale value at a tick the server has not reached.
+    ///
+    /// It cuts the history of an entity the app holds disabled too, as a rider's, which the
+    /// receive fills all the same while no other pass of the prediction visits it
+    /// (11-net-stack/replication.md, Each gate of a link and an entity is a Replicon filter, and
+    /// each query over replicated entities reads the disabled ones).
     pub(crate) fn prune_confirmed(
         setup: Res<'_, PredictionSetup>,
         input_setup: Res<'_, InputTimelineSetup>,
         confirmed_ticks: Res<'_, ConfirmedTickMap>,
-        mut query: Query<'_, '_, &mut ConfirmedHistory<T>, With<Self>>,
+        mut query: Query<'_, '_, &mut ConfirmedHistory<T>, (With<Self>, Allow<Disabled>)>,
         timeline: SyncedLocalTimeline<'_, '_>,
     ) {
         let Some(confirmed_tick) = confirmed_ticks.last_confirmed_tick() else {

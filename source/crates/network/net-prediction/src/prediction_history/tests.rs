@@ -3,7 +3,6 @@ use core::fmt::Debug;
 use bevy_app::App;
 use bevy_app::PreUpdate;
 use bevy_app::Update;
-use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::system::RunSystemOnce;
 use bevy_replicon::prelude::Remote;
 use bevy_replicon::prelude::RepliconTick;
@@ -193,16 +192,29 @@ fn confirmed_history_is_not_pruned_past_the_latest_confirmed_tick() {
     let mut app = prediction_history_test_app(20, InputDelaySetup::balanced(), 200);
     app.insert_resource(confirmed_through(NetTick::new(100)));
     app.add_systems(Update, PredictionHistory::<TestValue>::prune_confirmed);
-    let mut confirmed_history = ConfirmedHistory::default();
-    for tick in [80, 90, 95, 100] {
-        confirmed_history.insert_present(NetTick::new(tick), TestValue(tick as f32));
-    }
+    let confirmed_history = || {
+        let mut confirmed_history = ConfirmedHistory::default();
+        for tick in [80, 90, 95, 100] {
+            confirmed_history.insert_present(NetTick::new(tick), TestValue(tick as f32));
+        }
+        confirmed_history
+    };
+    // One the app holds disabled, as a rider, whose history the receive fills all the same.
+    let disabled = app
+        .world_mut()
+        .spawn((
+            TestValue(200.0),
+            PredictionHistory::<TestValue>::default(),
+            confirmed_history(),
+            Disabled,
+        ))
+        .id();
     let entity = app
         .world_mut()
         .spawn((
             TestValue(200.0),
             PredictionHistory::<TestValue>::default(),
-            confirmed_history,
+            confirmed_history(),
         ))
         .id();
     let changed_at = |app: &App| {
@@ -221,14 +233,16 @@ fn confirmed_history_is_not_pruned_past_the_latest_confirmed_tick() {
         spawned_at,
         "a cut is not an authoritative update, so the history is not changed"
     );
-    let ticks = |app: &App| -> Vec<NetTick> {
+    let ticks_of = |app: &App, entity| -> Vec<NetTick> {
         let history = app
             .world()
             .get::<ConfirmedHistory<TestValue>>(entity)
             .unwrap();
         history.into_iter().map(|entry| entry.tick).collect()
     };
+    let ticks = |app: &App| ticks_of(app, entity);
     assert_eq!(ticks(&app), [NetTick::new(100)]);
+    assert_eq!(ticks_of(&app, disabled), [NetTick::new(100)]);
     // A late sample for 120 is then the newest state at 193.
     app.world_mut()
         .get_mut::<ConfirmedHistory<TestValue>>(entity)
