@@ -3,12 +3,12 @@ use bevy_ecs::world::{Mut, World};
 use campfire_sim::{SimWorld, StableId};
 use campfire_values::{Allegiance, Relations, Team};
 
-use crate::dead::Dead;
-use crate::deaths::{Deaths, Fallen};
-use crate::died::Died;
-use crate::leave_callbacks::{LeaveCallbacks, LeaveCause};
-use crate::life::{self, Life};
-use crate::owner::Owner;
+use crate::contracts::leave_callbacks::{LeaveCallbacks, LeaveCause};
+use crate::contracts::life::{self, Life};
+use crate::index::deaths::{Deaths, Fallen};
+use crate::index::died::Died;
+use crate::kind::dead::Dead;
+use crate::kind::owner::Owner;
 
 /// What the units module gives a world, for every crate.
 pub trait UnitsWorld {
@@ -131,7 +131,7 @@ pub(crate) mod internals {
     use bevy_ecs::world::World;
     use campfire_common::PlayerSlot;
 
-    use crate::player_units::{AvatarData, AvatarFilter, Commanded};
+    use crate::index::player_units::{AvatarData, AvatarFilter, Commanded};
 
     /// What the units module gives a test's world.
     pub trait UnitsWorldInternals {

@@ -4,9 +4,9 @@ use bevy_ecs::system::{Local, ResMut};
 use bevy_ecs::world::World;
 use campfire_sim::{DueIndex, DueUnit, SimTick};
 
-use crate::dead::Dead;
-use crate::lifespan::Lifespan;
-use crate::new_unit_states::NewUnitStates;
+use crate::contracts::lifespan::Lifespan;
+use crate::kind::dead::Dead;
+use crate::spawning::new_unit_states::NewUnitStates;
 use crate::units_world::UnitsWorld;
 
 /// The core's systems that bound each tick: the timed lives that end with it, and the writes it

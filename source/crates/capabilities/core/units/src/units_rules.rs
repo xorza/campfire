@@ -2,10 +2,10 @@ use campfire_declarations::{BookCx, BookError, BookPlace, SectionTable, StateFie
 use campfire_geometry::Metric;
 use campfire_values::EngineTag;
 
-use crate::collision_data::CollisionData;
+use crate::bodies::collision_data::CollisionData;
 use crate::error::UnitTypeError;
-use crate::map_book::MetricData;
-use crate::unit_type_core::{TypeStateData, TypeTagsData};
+use crate::map::map_book::MetricData;
+use crate::types::unit_type_core::{TypeStateData, TypeTagsData};
 use crate::units::Units;
 
 impl Units {

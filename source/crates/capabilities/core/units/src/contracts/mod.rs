@@ -1,0 +1,30 @@
+//! The parts and messages the capabilities above ask each other's work through.
+
+pub(crate) mod arrived_short;
+pub(crate) mod at_work;
+pub(crate) mod build_target;
+pub(crate) mod damage_hits;
+pub(crate) mod destination;
+pub(crate) mod flight_goal;
+pub(crate) mod forced_move;
+pub(crate) mod forced_step;
+pub(crate) mod leave_callbacks;
+pub(crate) mod leaving;
+pub(crate) mod level_raised;
+pub(crate) mod life;
+pub(crate) mod lifespan;
+pub(crate) mod meter;
+pub(crate) mod needed_level;
+pub(crate) mod on_wings;
+pub(crate) mod order_refs;
+pub(crate) mod pool_cost;
+pub(crate) mod pool_id;
+pub(crate) mod pool_purse;
+pub(crate) mod riders_called_out;
+pub(crate) mod seen_by;
+pub(crate) mod stat_id;
+pub(crate) mod teleported;
+pub(crate) mod track_levels;
+pub(crate) mod unfinished;
+pub(crate) mod unit_ordered;
+pub(crate) mod walk;

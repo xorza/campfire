@@ -12,8 +12,8 @@ use campfire_script::{
 };
 use campfire_sim::{Capability, MatchRate, SimTick};
 
+use crate::script::view_reader::ViewReader;
 use crate::units::UnitsSystems;
-use crate::view_reader::ViewReader;
 
 /// The scripts' steps of each tick, within the core's first and last.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash, EnumAll)]

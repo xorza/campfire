@@ -6997,18 +6997,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 122: units in folders
-
-Area: Units, players and visibility. Removes: R9.
-
-Files: `capabilities/core/units/src/lib.rs`, every file of `capabilities/core/units/src/`
-Needs: Batch 21 (View reader reads the rows the view holds); Batch 28 (A unit leaves by one door); Batch 47 (Variations bound); Batch 59 (Restore and role checks); Batch 82 (One spawn value); Batch 83 (Value contracts); Batch 84 (Orders and lookups); Batch 85 (Step types)
-Shows which of 100 files are one subject; last, as it moves every file the other batches edit.
-- [ ] `capabilities/core/units/src/lib.rs`. The crate root lists every module flat: kinds, the spawn, the type books,
-  the script runtime, the map, the derived indexes and some thirty contract parts. Target: the folders of LAYOUT,
-  each a module file of `pub(crate) mod` lines; `use crate::` paths follow; the root keeps each `pub use`. A file
-  another batch adds to `units` goes into the folder of its subject. Test: none, a move alone.
-
 ## Batch 123: Combat's files
 
 Area: Combat, projectiles and interaction. Removes: R9.
@@ -8053,6 +8041,14 @@ Moves and renames alone, last so no other batch edits a file that moves.
   to six `#` and a space, a fenced block holds no heading and no title, and `Workspace::text` finds one text by
   its path. Why: an anchor of a sample's `# comment` or `#[derive]` would pass a link to no heading and shift the
   `-1` of a real one; the two rules that take one document look it up in the sorted texts.
+- **Batch 122, the folders of `units`** (`capabilities/core/units/src/`). Built: the folder of the spawn is
+  `spawning/`; `scripts.rs` stays at the root; the step types are in `bodies/`, `status_tags` in `types/`,
+  `unit_state_access` in `script/`, `forced_step/` and `leave_callbacks` in `contracts/`. Why: the cycle rule
+  reads the folders as sibling modules, and the layout as drawn tied ten of them in one cycle, as `facing` reads
+  `TurnStep` and `MoveStep` reads `Body`, a status tag reads the tag book and `unit_steps` the steps, the state's
+  access reads the script's call, and `Scripts` reads `UnitsSystems` where `Units` reads the script's books; a
+  `spawn` in a `spawn/` is Clippy's `module_inception`. `UnitsColumn::fill_state` is `pub(crate)`, and the pinned
+  paths of the lookups' rule and of the prediction reads follow.
 
 ## Declined
 

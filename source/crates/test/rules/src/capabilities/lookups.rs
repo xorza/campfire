@@ -88,10 +88,10 @@ const LOOKUPS: [(&str, &str); 109] = [
     ("stats/type_passive.rs", "named"),
     ("stats/type_pools.rs", "named"),
     ("stats/type_upgrades.rs", "named"),
-    ("units/collision_data.rs", "named"),
-    ("units/declared_tags.rs", "named"),
-    ("units/pool_id.rs", "named"),
-    ("units/unit_types.rs", "named"),
+    ("units/bodies/collision_data.rs", "named"),
+    ("units/contracts/pool_id.rs", "named"),
+    ("units/types/declared_tags.rs", "named"),
+    ("units/types/unit_types.rs", "named"),
     ("units/units_rules.rs", "named"),
     ("values/stat.rs", "named"),
     // The load of a sortie's stranded loss, its damage kind by name.
@@ -135,7 +135,7 @@ const LOOKUPS: [(&str, &str); 109] = [
     ("names/tag_names.rs", "named"),
     ("stats/param_table.rs", "named"),
     ("stats/stats_call.rs", "named"),
-    ("units/stat_id.rs", "named"),
+    ("units/contracts/stat_id.rs", "named"),
     ("values/name_table.rs", "named"),
 ];
 

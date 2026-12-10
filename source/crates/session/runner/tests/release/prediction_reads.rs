@@ -209,10 +209,10 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_projectiles::launching::Launching::take_shots",
         // The refresh of the unit grid before the area trigger, the hits, the flight and the
         // scan.
-        "campfire_units::unit_grid::UnitGrid::refresh",
-        "campfire_units::unit_grid::UnitGrid::refresh",
-        "campfire_units::unit_grid::UnitGrid::refresh",
-        "campfire_units::unit_grid::UnitGrid::refresh",
+        "campfire_units::index::unit_grid::UnitGrid::refresh",
+        "campfire_units::index::unit_grid::UnitGrid::refresh",
+        "campfire_units::index::unit_grid::UnitGrid::refresh",
+        "campfire_units::index::unit_grid::UnitGrid::refresh",
         // The end of the timed lives, which a client hears of as its units go.
         "campfire_units::unit_ticks::UnitTicks::end_lifespans",
         "campfire_vision::seeing::Seeing::refill",
@@ -221,7 +221,7 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
     ];
     assert_eq!(server, own);
     // The grid's refresh runs before each of its readers, a client's among them.
-    let refresh = "campfire_units::unit_grid::UnitGrid::refresh";
+    let refresh = "campfire_units::index::unit_grid::UnitGrid::refresh";
     for name in server.iter().filter(|name| *name != refresh) {
         let name = name.replace("campfire_capabilities::", "");
         assert!(!client.contains(&name), "{name}");
