@@ -20,13 +20,11 @@ The open items of [the issue log](ISSUES.md), by the cause they share and not on
 
 ### Batch 1: Zero Hour
 
-It touches the import, the client's HUD and the Zero Hour check, and stands after the engine's batches, as each of its steps needs a run on the install and the golden's refresh moves pins the user reads first.
+It touches the import, the client's HUD and the Zero Hour check, and stands after the engine's batches, as each of its steps needs a run on the install.
 
-- [ ] **IL14. The golden file at the import's version.** The check's golden was last written at output version 101 and the version is 106: run `cargo zero-hour` on the install, read each pin that moved, as the bases' bots' match end of tick 22,675 against 21,984 and the missing `production` and `progression` drop tables, and bless it with the user's word. It stands first in its batch: until it holds, nothing checks what the later steps change.
 - [ ] **IL15. China's power plants overcharge.** The import reads `OverchargeBehavior`: the toggle on the panel, the `EnergyBonus` while it is on and the drain of the plant's life (Direction: a capability serves every game).
 - [ ] **IL16. A unit disabled by power shows its animation.** The import reads `Animation2D.ini` and the HUD draws a tag's icon over the unit's bars.
-- [ ] **IL17. A W3D material pass past the first reads as the game installs it.** A pass that holds no vertex material ids or no shader ids reads as material 0 and shader 0, and a mesh of none is refused, where the game installs the mesh's first of each on its first pass alone.
-- [ ] **IL18. A science's perk keeps each power's modifier.** Production keeps a perk's modifier by the science's name alone, so a second special power's replaces the first's.
+- [ ] **IL17. A W3D pass that names no list reads as the game leaves it.** Count the install's meshes whose pass holds no vertex material ids or no shader ids, those whose first pass's first stage names no texture, and those of the obsolete materials chunk; then decide, by what the game draws of them, whether a pass of no vertex material takes a white one, a pass of no shader draws nothing, and the first texture stays ([A pass that names no list](../docs/research/zero-hour.md)).
 
 ### Batch 2: the shapes
 

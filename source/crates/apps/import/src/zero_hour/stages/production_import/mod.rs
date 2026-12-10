@@ -535,15 +535,17 @@ impl ProductionImport {
             radius,
             affects: FilterData::parse("allies:vehicle").expect("a filter the import gives"),
         });
-        self.power_modifiers
-            .extend(power_names.modifiers((first_perk, first), &upgrades));
-        self.power_stats.insert(power_names.heal.clone());
-        self.actions
-            .entry(id.clone())
-            .or_insert_with(|| ImportedAction {
+        // A power is made once, of the first producer that holds its button: its cast, and with
+        // it what its sciences' perks give for it.
+        if !self.actions.contains_key(&id) {
+            power_names.give(&mut self.power_modifiers, (first_perk, first), &upgrades);
+            self.power_stats.insert(power_names.heal.clone());
+            let action = ImportedAction {
                 keys: PowerCast::keys(&power_names, power.reload_ms, &message),
                 made: MadeSection::Cast(PowerCast::new(area)),
-            });
+            };
+            self.actions.insert(id.clone(), action);
+        }
         ButtonMade {
             action: Self::command(cx.stores.additions.type_mut(&producer.name), id),
             unit: Some(NamedObject {

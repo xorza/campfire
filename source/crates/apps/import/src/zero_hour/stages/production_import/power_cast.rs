@@ -53,33 +53,40 @@ impl PowerNames {
         })
     }
 
-    /// What the perks of the power's sciences give their player's units for it, by the perks'
-    /// names: its first science's, `first`, gives its tag and its marker's heal, and each of
-    /// `upgrades`, a science and its marker's heal, adds what its heal holds past the one below
-    /// it.
-    pub(crate) fn modifiers(
+    /// Adds to `perks`, the modifiers of the sciences' perks by the perks' names, what the
+    /// power's sciences give their player's units for it: its first science's, `first`, gives
+    /// its tag and its marker's heal, and each of `upgrades`, a science and its marker's heal,
+    /// what its heal holds past the one below it. A perk keeps what other powers of its science
+    /// gave it, as each power's tag and stat are its own, and a power gives once.
+    pub(crate) fn give(
         &self,
+        perks: &mut BTreeMap<DeclaredName, ImportedModifier>,
         first: (DeclaredName, &IniAutoHeal),
         upgrades: &[(DeclaredName, &IniAutoHeal)],
-    ) -> BTreeMap<DeclaredName, ImportedModifier> {
-        let added = |amount: i32| {
-            let amount = Number::Value(Scalar::Int(i64::from(amount)));
-            ImportedModifier::adding([(self.heal.clone(), amount)])
-        };
+    ) {
         let (science, heal) = first;
-        let tagged = ImportedModifier {
-            tags: vec![self.tag.clone()],
-            ..added(heal.amount)
-        };
-        let mut modifiers = BTreeMap::from([(science, tagged)]);
+        let tagged = self.add_heal(perks, science, heal.amount);
+        tagged.tags.push(self.tag.clone());
         let mut ordered: Vec<_> = upgrades.iter().collect();
         ordered.sort_by_key(|(_, heal)| heal.amount);
         let mut below = heal.amount;
         for (science, heal) in ordered {
-            modifiers.insert(science.clone(), added(heal.amount - below));
+            self.add_heal(perks, science.clone(), heal.amount - below);
             below = heal.amount;
         }
-        modifiers
+    }
+
+    /// Has the perk `science` of `perks` add `amount` to the power's heal; its modifier.
+    fn add_heal<'p>(
+        &self,
+        perks: &'p mut BTreeMap<DeclaredName, ImportedModifier>,
+        science: DeclaredName,
+        amount: i32,
+    ) -> &'p mut ImportedModifier {
+        let amount = Number::Value(Scalar::Int(i64::from(amount)));
+        let modifier = perks.entry(science).or_default();
+        modifier.stats.insert(self.heal.clone(), amount.into());
+        modifier
     }
 }
 

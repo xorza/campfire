@@ -882,7 +882,9 @@ fn an_airfield_of_no_exit_module_makes_its_trains_at_its_helipad_and_its_jets_at
 fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_its_heal() {
     // Emergency Repair: the center's power of `SCIENCE_Repair1`, ready again 240 s after a use,
     // makes a marker that heals vehicles by 100 within 100 m, 200 by `SCIENCE_Repair2`'s list and
-    // 300 by `SCIENCE_Repair3`'s. A power of a list of two objects, and one of infantry, drop.
+    // 300 by `SCIENCE_Repair3`'s. Patch, a second power of `SCIENCE_Repair1`, makes the first
+    // marker too. An outpost, which comes after the center, holds Emergency Repair of the second
+    // marker alone. A power of a list of two objects, and one of infantry, drop.
     const OBJECTS: &str = "\
         Object Center\n CommandSet = CenterSet\n\
          Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Repair\n\
@@ -891,6 +893,11 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
          Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Twice\n  OCL = Two\n\
           CreateLocation = CREATE_AT_LOCATION\n End\n\
          Behavior = OCLSpecialPower M3\n  SpecialPowerTemplate = Medic\n  OCL = Medic\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\n\
+         Behavior = OCLSpecialPower M4\n  SpecialPowerTemplate = Patch\n  OCL = Heal1\n\
+          CreateLocation = CREATE_AT_LOCATION\n End\nEnd\n\
+        Object Outpost\n CommandSet = OutpostSet\n\
+         Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Repair\n  OCL = Heal2\n\
           CreateLocation = CREATE_AT_LOCATION\n End\nEnd\n\
         Object Marker1\n Behavior = AutoHealBehavior M1\n  HealingAmount = 100\n  Radius = 100.0\n\
           KindOf = VEHICLE\n  SingleBurst = Yes\n  StartsActive = Yes\n End\nEnd\n\
@@ -911,13 +918,17 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         SpecialPower Repair\n ReloadTime = 240000\n RequiredScience = SCIENCE_Repair1\n\
          SharedSyncedTimer = Yes\nEnd\n\
         SpecialPower Twice\n ReloadTime = 1000\n RequiredScience = SCIENCE_Repair1\nEnd\n\
-        SpecialPower Medic\n ReloadTime = 1000\n RequiredScience = SCIENCE_Repair1\nEnd\n";
-    const SETS: &str =
-        "CommandSet CenterSet\n 8 = Command_Repair\n 9 = Command_Twice\n 10 = Command_Medic\nEnd\n";
+        SpecialPower Medic\n ReloadTime = 1000\n RequiredScience = SCIENCE_Repair1\nEnd\n\
+        SpecialPower Patch\n ReloadTime = 1000\n RequiredScience = SCIENCE_Repair1\nEnd\n";
+    const SETS: &str = "\
+        CommandSet CenterSet\n 8 = Command_Repair\n 9 = Command_Twice\n 10 = Command_Medic\n\
+         11 = Command_Patch\nEnd\n\
+        CommandSet OutpostSet\n 8 = Command_Repair\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Repair\n Command = SPECIAL_POWER\n SpecialPower = Repair\nEnd\n\
         CommandButton Command_Twice\n Command = SPECIAL_POWER\n SpecialPower = Twice\nEnd\n\
-        CommandButton Command_Medic\n Command = SPECIAL_POWER\n SpecialPower = Medic\nEnd\n";
+        CommandButton Command_Medic\n Command = SPECIAL_POWER\n SpecialPower = Medic\nEnd\n\
+        CommandButton Command_Patch\n Command = SPECIAL_POWER\n SpecialPower = Patch\nEnd\n";
     let mut rules = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]))
     };
@@ -926,18 +937,21 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    let center = rules.objects.named("Center").unwrap();
-    names.unit_type(center, &rules).unwrap();
+    for producer in ["Center", "Outpost"] {
+        let producer = rules.objects.named(producer).unwrap();
+        names.unit_type(producer, &rules).unwrap();
+    }
     let produced = Produced::of(&rules, names, Additions::default());
     let import = &produced.import;
     let declared = declared;
     let id = declared("power_repair");
+    let patch = PowerNames::of("Patch").unwrap();
     assert_eq!(
         produced
             .stores
             .additions
             .commands(&TypeName::named("center")),
-        std::slice::from_ref(&id)
+        [id.clone(), patch.id.clone()]
     );
     let heal = Stat::named("power_repair_heal").unwrap();
     let names = PowerNames::of("Repair").unwrap();
@@ -962,10 +976,16 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         assert!(table.contains(line), "{line} of {table}");
     }
     // The first science's perk gives the tag and 100; each upgrade 100 more than the one below.
+    // The perk of the science both powers name keeps what each gives: both tags, in the order
+    // of their buttons, and both heals. The power is made once, of the center, so the outpost's
+    // marker of 200 changes no heal.
     let added = |amount: i64| ImportedModifier::adding([(heal.clone(), Number::from(amount))]);
     let tagged = ImportedModifier {
-        tags: vec![id],
-        ..added(100)
+        tags: vec![id, patch.id.clone()],
+        ..ImportedModifier::adding([
+            (heal.clone(), Number::from(100)),
+            (patch.heal.clone(), Number::from(100)),
+        ])
     };
     assert_eq!(
         import.power_modifiers,
@@ -975,7 +995,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
             (declared("science_repair3"), added(100)),
         ])
     );
-    assert_eq!(import.power_stats, BTreeSet::from([heal]));
+    assert_eq!(import.power_stats, BTreeSet::from([heal, patch.heal]));
     let areas: Vec<(&str, &AreaWrite)> = produced
         .stores
         .additions
@@ -986,7 +1006,8 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         radius: Num::int(100),
         affects: FilterData::parse("allies:vehicle").unwrap(),
     };
-    assert_eq!(areas, [("marker1", &area)]);
+    // The outpost's marker is an area too, which no cast lands.
+    assert_eq!(areas, [("marker1", &area), ("marker2", &area)]);
     let sciences = ["SCIENCE_Repair1", "SCIENCE_Repair2", "SCIENCE_Repair3"];
     assert!(
         sciences

@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "0b121dc07ed33a29290c866a4798812c0139fc8724f8a4003c58420148884970"
+game = "3deb6d2e9f084e53a8dc6a973f45b9dc5a890093210660f1fa55f04441105d9a"
 rules = "2cb8e2728274f24abd60f38dea83277819dc51833af34a0a6672737e56e77e6a"
 
 [map]
@@ -185,7 +185,7 @@ evacuated = 9
 out = 57
 crawler = 1
 helix = 269
-bunker = 877
+bunker = 873
 
 [garrison]
 garrisoned = 946
@@ -223,19 +223,19 @@ built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517
 
 [base]
-ended = 21984
+ended = 18389
 standing = [0, 9]
 ranks = [3, 5]
 perks = [4, 8]
-think_ops = 20690
-stalls = 889
+think_ops = 19954
+stalls = 566
 
 [base.result]
 Won = 1
 
 [[base.drops]]
 unread = 0
-untaken = 0
+untaken = 15
 
 [base.drops.unsent]
 no_avatar = 0
@@ -258,15 +258,30 @@ slot_kind = 0
 no_build = 0
 unusable = 0
 
+[base.drops.production]
+no_unit = 0
+no_entry = 0
+no_site = 0
+no_room = 0
+no_rally = 0
+hidden = 0
+no_sale = 0
+
+[base.drops.progression]
+no_unit = 0
+not_learnable = 0
+no_perk = 0
+perk_refused = 15
+
 [[base.drops]]
 unread = 0
-untaken = 0
+untaken = 55
 
 [base.drops.unsent]
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 26
+no_target = 10
 no_place = 0
 no_stack = 0
 
@@ -283,25 +298,40 @@ slot_kind = 0
 no_build = 0
 unusable = 0
 
+[base.drops.production]
+no_unit = 0
+no_entry = 0
+no_site = 0
+no_room = 0
+no_rally = 0
+hidden = 0
+no_sale = 0
+
+[base.drops.progression]
+no_unit = 0
+not_learnable = 0
+no_perk = 0
+perk_refused = 55
+
 [base.sight]
-seen = [4398, 8755]
+seen = [6384, 6749]
 explored = [0, 0]
 words = 91
 
 [attack]
-ended = 14290
+ended = 14402
 standing = [4, 0]
 ranks = [1, 1]
 perks = [2, 2]
 think_ops = 9472
-stalls = 68
+stalls = 57
 
 [attack.result]
 Won = 0
 
 [[attack.drops]]
 unread = 0
-untaken = 0
+untaken = 6
 
 [attack.drops.unsent]
 no_avatar = 0
@@ -323,10 +353,25 @@ hidden = 0
 slot_kind = 0
 no_build = 0
 unusable = 0
+
+[attack.drops.production]
+no_unit = 0
+no_entry = 0
+no_site = 0
+no_room = 0
+no_rally = 0
+hidden = 0
+no_sale = 0
+
+[attack.drops.progression]
+no_unit = 0
+not_learnable = 0
+no_perk = 0
+perk_refused = 6
 
 [[attack.drops]]
 unread = 0
-untaken = 0
+untaken = 6
 
 [attack.drops.unsent]
 no_avatar = 0
@@ -349,7 +394,22 @@ slot_kind = 0
 no_build = 0
 unusable = 0
 
+[attack.drops.production]
+no_unit = 0
+no_entry = 0
+no_site = 0
+no_room = 0
+no_rally = 0
+hidden = 0
+no_sale = 0
+
+[attack.drops.progression]
+no_unit = 0
+not_learnable = 0
+no_perk = 0
+perk_refused = 6
+
 [attack.sight]
-seen = [5933, 384]
+seen = [5957, 423]
 explored = [0, 0]
 words = 91
