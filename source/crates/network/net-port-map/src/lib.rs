@@ -16,8 +16,8 @@ mod port_map;
 mod port_mapper;
 mod reply_error;
 mod router_description;
+mod router_http;
 mod router_url;
-mod router_xml;
 mod soap_call;
 mod ssdp_announcement;
 mod ssdp_headers;
@@ -25,5 +25,6 @@ mod ssdp_search;
 mod thread_stop;
 mod turn_wait;
 mod upnp_gateway;
+mod xml_element;
 
 pub use crate::port_map::PortMap;

@@ -25,7 +25,6 @@ thiserror = { workspace = true, features = ["std"] }
 [dev-dependencies]
 campfire-codec = { workspace = true, features = ["internals"] }
 campfire-math = { workspace = true, features = ["internals"] }
-proptest = { workspace = true, features = ["std"] }
 
 
 [[bench]]

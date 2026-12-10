@@ -1,7 +1,5 @@
-use xmltree::Element;
-
 use crate::router_url::RouterUrl;
-use crate::router_xml;
+use crate::xml_element::XmlElement;
 
 /// The WAN connection services a router maps ports through, as `igd-next` took them.
 const WAN_SERVICES: [&str; 3] = [
@@ -26,40 +24,37 @@ impl RouterDescription {
     /// `URLBase`, else its location. None for a document that does not read, holds no such
     /// service, or names a URL at another address.
     pub(crate) fn parse(body: &[u8], location: &RouterUrl) -> Option<Self> {
-        let root = router_xml::parse(body)?;
-        let base = match root.get_child("URLBase").and_then(Element::get_text) {
-            Some(base) => location.join(&base)?,
+        let root = XmlElement::parse(body)?;
+        let base = match root.child_text("URLBase") {
+            Some(base) => location.join(base)?,
             None => location.clone(),
         };
-        let mut pending: Vec<&Element> = router_xml::children(&root, "device").collect();
+        let mut pending: Vec<&XmlElement> = root.children("device").collect();
         pending.reverse();
         while let Some(device) = pending.pop() {
-            let services = device.get_child("serviceList").into_iter();
-            let services = services.flat_map(|list| router_xml::children(list, "service"));
+            let services = device.child("serviceList").into_iter();
+            let services = services.flat_map(|list| list.children("service"));
             for service in services {
-                let Some(service_type) =
-                    service.get_child("serviceType").and_then(Element::get_text)
-                else {
+                let Some(service_type) = service.child_text("serviceType") else {
                     continue;
                 };
-                if !WAN_SERVICES.contains(&service_type.as_ref()) {
+                if !WAN_SERVICES.contains(&service_type) {
                     continue;
                 }
                 let url = |name: &str| {
-                    let url = base.join(&service.get_child(name)?.get_text()?)?;
+                    let url = base.join(service.child_text(name)?)?;
                     (url.address().ip() == location.address().ip()).then_some(url)
                 };
                 let (control, schema) = (url("controlURL")?, url("SCPDURL")?);
                 return Some(Self {
-                    service_type: service_type.into_owned(),
+                    service_type: service_type.to_owned(),
                     control,
                     schema,
                 });
             }
-            let devices = device.get_child("deviceList").into_iter();
-            let mut children: Vec<&Element> = devices
-                .flat_map(|list| router_xml::children(list, "device"))
-                .collect();
+            let devices = device.child("deviceList").into_iter();
+            let mut children: Vec<&XmlElement> =
+                devices.flat_map(|list| list.children("device")).collect();
             children.reverse();
             pending.extend(children);
         }

@@ -1,10 +1,6 @@
-use std::env;
 use std::net::UdpSocket;
-use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-use ureq::config::Config;
 
 use super::*;
 use crate::map_times::MapTimes;
@@ -256,34 +252,4 @@ fn no_router_that_answers_the_search_is_an_error_at_its_timeout() {
     )
     .unwrap_err();
     assert!(matches!(error, PortMapError::NoUpnpRouter), "{error:?}");
-}
-
-/// The agent holds no proxy where the environment names one, which `ureq` takes by default. A
-/// test cannot set its own environment, so one that names none runs itself again, as a child
-/// whose environment does.
-#[test]
-fn the_agent_takes_no_proxy_from_the_environment() {
-    const NAMES: [&str; 6] = [
-        "ALL_PROXY",
-        "all_proxy",
-        "HTTPS_PROXY",
-        "https_proxy",
-        "HTTP_PROXY",
-        "http_proxy",
-    ];
-    if NAMES.iter().any(|name| env::var_os(name).is_some()) {
-        // What the fix is against: `ureq`'s own default takes the proxy.
-        assert!(Config::default().proxy().is_some());
-        assert!(UpnpGateway::agent().config().proxy().is_none());
-        return;
-    }
-    let status = Command::new(env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "upnp_gateway::tests::the_agent_takes_no_proxy_from_the_environment",
-        ])
-        .env("HTTP_PROXY", "http://192.0.2.1:3128")
-        .status()
-        .unwrap();
-    assert!(status.success(), "{status}");
 }

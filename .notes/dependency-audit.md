@@ -28,8 +28,8 @@ floor: a dropped crate may also turn off features it enabled in shared crates.
 | 7 | `xmltree` | 2 / 2 | yes | A bounded reader of UPnP's XML and an escaping writer |
 | 8 | `tempfile` | 1 / 1 | no | `TestDir` as a folder of a random name under the temp directory, removed on drop |
 
-Together: 492 packages on Linux, 617 over every target. Landed: `nostr`, `png` and `netdev`, which left
-504 on Linux and 629 over every target. Besides its own, `nostr` takes a second
+Together: 492 packages on Linux, 617 over every target. Landed: `nostr`, `png`, `netdev`, `ureq`,
+`xmltree` and `proptest`. Besides its own, `nostr` takes a second
 `bitcoin_hashes`, `bitcoin-internals` and `hex-conservative` and the `url` and `idna` the port map
 refused `igd-next` for; `png` a second `miniz_oxide`; `ring` a second `getrandom`.
 
@@ -51,15 +51,8 @@ refused `igd-next` for; `png` a second `miniz_oxide`; `ring` a second `getrandom
 
 Each item one commit, in this order: the most packages for the least risk first.
 
-- [ ] **`ureq` → own HTTP/1.1** (`network/net-port-map`). Check: a fake router's answers of a
-  length, of chunks and of a closed connection; a reply past 1 MiB, a redirect, a stall past
-  the deadline, each refused.
 - [ ] **`ring` → `aws-lc-rs`** (`network/net-udp`), once approved. Check: the address token's,
   the reset key's and HKDF's outputs pinned before the change, unmoved.
-- [ ] **`proptest` → a seeded case loop** (`sim/math`). Check: every property keeps its cases'
-  count and seed.
-- [ ] **`xmltree` → own XML** (`network/net-port-map`). Check: each router fixture parses alike;
-  a depth or size past its bound and a `DOCTYPE` refused.
 - [ ] **`tempfile` → own `TestDir`** (`base/store`). Check: two dirs differ, a dir goes on drop.
 
 ## Decisions

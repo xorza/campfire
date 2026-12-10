@@ -1,6 +1,4 @@
-use xmltree::Element;
-
-use crate::router_xml;
+use crate::xml_element::XmlElement;
 
 /// A WAN connection service's schema: each action it offers, by which a request names its
 /// values.
@@ -19,12 +17,12 @@ impl ControlSchema {
     /// `argumentList`, as `igd-next` read them; none for a document that does not read or holds
     /// no list.
     pub(crate) fn parse(body: &[u8]) -> Option<Self> {
-        let root = router_xml::parse(body)?;
-        let list = router_xml::children(&root, "actionList").next()?;
-        let actions = router_xml::children(list, "action").filter_map(|action| {
-            let name = action.get_child("name")?.get_text()?.into_owned();
-            let arguments = action.get_child("argumentList")?;
-            let inputs = router_xml::children(arguments, "argument").filter_map(Self::input);
+        let root = XmlElement::parse(body)?;
+        let list = root.child("actionList")?;
+        let actions = list.children("action").filter_map(|action| {
+            let name = action.child_text("name")?.to_owned();
+            let arguments = action.child("argumentList")?;
+            let inputs = arguments.children("argument").filter_map(Self::input);
             Some(Action {
                 name,
                 inputs: inputs.collect(),
@@ -34,12 +32,11 @@ impl ControlSchema {
     }
 
     /// The name of `argument` when it goes in.
-    fn input(argument: &Element) -> Option<String> {
-        let direction = argument.get_child("direction")?.get_text()?;
-        if direction != "in" {
+    fn input(argument: &XmlElement) -> Option<String> {
+        if argument.child_text("direction")? != "in" {
             return None;
         }
-        Some(argument.get_child("name")?.get_text()?.into_owned())
+        Some(argument.child_text("name")?.to_owned())
     }
 
     /// The arguments in of `action`, when the service offers it.

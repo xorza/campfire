@@ -3,10 +3,6 @@ use std::collections::BTreeMap;
 use crate::manifest::CrateKind;
 use crate::workspace::{Crate, DevEdges, Workspace, test_build};
 
-/// The tools made for tests alone that any crate's tests may take (02-engine-core.md, A
-/// dev-dependency adds only test support to its crate's build).
-const TEST_TOOLS: [&str; 1] = ["proptest"];
-
 /// The base crates whose `internals` gives any crate's tests its support: `codec` a type's
 /// formats, `log` the check of the warnings, `store` test directories and pinned files, and
 /// `threads` parallel runs (02-engine-core.md, A dev-dependency adds only test support to its
@@ -31,8 +27,8 @@ const PAST_THE_WORKSPACE: [[&str; 3]; 1] = [
 ];
 
 /// What breaks the rule of a dev-dependency, by crate: one that is neither a dependency of the
-/// crate nor the crate itself adds to the crate's test build a test crate, a tool of
-/// `TEST_TOOLS`, a crate of `TEST_SUPPORT`, or a crate the build holds already, never a facade; a
+/// crate nor the crate itself adds to the crate's test build a test crate, a crate of
+/// `TEST_SUPPORT`, or a crate the build holds already, never a facade; a
 /// crate of kind `test` ships nothing, so its dev-dependencies keep only the rule that none builds
 /// on it, as its tests' build would hold a second copy of it.
 fn dev_dependency_problems(manifests: &[Crate]) -> Vec<String> {
@@ -85,8 +81,8 @@ fn dev_dependency_problems(manifests: &[Crate]) -> Vec<String> {
 }
 
 /// Whether the tests of `taker`, a crate of `manifests`, may take `other` as test support
-/// beside what their build holds: a tool of `TEST_TOOLS`, or a test crate or a crate of
-/// `TEST_SUPPORT` that does not build on `taker`.
+/// beside what their build holds: a test crate or a crate of `TEST_SUPPORT` that does not build
+/// on `taker`.
 pub(crate) fn is_test_support(manifests: &[Crate], taker: &str, other: &str) -> bool {
     let test_crate = manifests
         .iter()
@@ -96,7 +92,7 @@ pub(crate) fn is_test_support(manifests: &[Crate], taker: &str, other: &str) -> 
         workspace && test_build(manifests, other, DevEdges::Left).contains(taker)
     };
     let support = test_crate || TEST_SUPPORT.contains(&other);
-    TEST_TOOLS.contains(&other) || (support && !builds_on())
+    support && !builds_on()
 }
 
 /// The entries of `PAST_THE_WORKSPACE` that no longer name a dev-dependency past its crate's
@@ -126,7 +122,7 @@ pub(crate) fn a_dev_dependency_adds_only_test_support(workspace: &Workspace) {
 fn each_dev_dependency_problem_is_found() {
     // `a` dev-depends on itself, on `b`, which its build holds through `c` with `c`'s `internals`,
     // on `e`, which `b`'s `internals` turns on through `c`'s weak entry, written before the entry
-    // that turns `b` on, on `t`, a test crate, on `campfire-store`, `proptest` and `bevy`, and on
+    // that turns `b` on, on `t`, a test crate, on `campfire-store` and `bevy`, and on
     // `d`, which its build lacks. `t` builds on `a`, so `a`'s tests would hold a second copy of
     // `a`; `t` is a test crate, so its own dev-dependency on `d` breaks no rule.
     let crates = [
@@ -137,7 +133,7 @@ fn each_dev_dependency_problem_is_found() {
                 "[features]\ninternals = [\"c/internals\"]\n\n[dependencies]\nc.workspace = true\n\n",
                 "[dev-dependencies]\na = { workspace = true, features = [\"internals\"] }\n",
                 "b.workspace = true\nbevy.workspace = true\ncampfire-store.workspace = true\n",
-                "d.workspace = true\ne.workspace = true\nproptest.workspace = true\n",
+                "d.workspace = true\ne.workspace = true\n",
                 "t.workspace = true\n",
             ),
         ),

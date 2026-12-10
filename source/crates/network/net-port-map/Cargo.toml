@@ -17,8 +17,6 @@ httparse.workspace = true
 polling.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
-ureq.workspace = true
-xmltree.workspace = true
 
 [dev-dependencies]
 campfire-threads = { workspace = true, features = ["internals"] }

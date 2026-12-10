@@ -12,13 +12,16 @@ in [UDP research](../../research/udp.md#port-mapping).
 - **PCP, then NAT-PMP, then UPnP-IGD.** Each in turn, with its own short tries, so the first that
   answers wins within seconds: PCP's `MAP` to the default gateway, which `platform`'s `DefaultGateway` reads from the OS; NAT-PMP
   when the gateway answers PCP with version 0; UPnP-IGD last.
-- **UPnP-IGD is the map's own SOAP, over `ureq` with plain HTTP alone.** It keeps `igd-next`'s
-  practice: an action's arguments are the ones the router's schema names, a port drawn when the
-  router lacks `AddAnyPortMapping`, and each request bounded at 1 MiB and 10 s; the draw comes from
-  the mapper's `Random`. Refused: `igd-next` and its `attohttpc`, whose `url` brings ICU4X, 77
-  crates on Linux against 44 (`cargo tree`, 2026-10-19); `minreq`, which expects a server that
-  behaves, where a router's reply is untrusted; `portmapper` and `port-control-client`, which need
-  Tokio.
+- **UPnP-IGD is the map's own SOAP over plain HTTP.** It keeps `igd-next`'s practice: an
+  action's arguments are the ones the router's schema names, a port drawn when the router lacks
+  `AddAnyPortMapping`, and each request bounded at 1 MiB and 10 s; the draw comes from the
+  mapper's `Random`. Its HTTP/1.1, on `httparse`, and its reader of the router's XML are its own,
+  each a router's reply untrusted: a head and a body bounded, a body of a length, of chunks or to
+  the connection's end, no redirect, and XML of no internal subset, its nesting and its elements
+  bounded. Refused: `igd-next` and its `attohttpc`, whose `url` brings ICU4X, 77 crates on Linux
+  against 44 (`cargo tree`, 2026-10-19); `ureq` and `xmltree`, six crates for one request and its
+  reply on the LAN; `minreq`, which expects a server that behaves; `portmapper` and
+  `port-control-client`, which need Tokio.
 - **A router is found by its search answer or by its announcement.** A host firewall that tracks
   connections drops an answer a router sends from a port other than 1900, as TP-Link's ER605
   does, and lets the multicast `NOTIFY` announcement in. So the map listens on port 1900 beside
@@ -52,10 +55,8 @@ in [UDP research](../../research/udp.md#port-mapping).
   request's nonce, protocol and port (RFC 6887 §11.1), so a reply without them, or of the header
   alone, answers no request, and a request first reads off what the socket holds: the answers
   that came past the tries of the one before it.
-- **The UPnP agent takes no proxy.** `ureq` takes the environment's `HTTP_PROXY` or `ALL_PROXY` by
-  default (`Proxy::try_from_env`, `ureq-3.6.0/src/config.rs`), which sends a router's description
-  and each SOAP action to a host outside the LAN that does not reach the router: the agent is
-  built with `proxy(None)`.
+- **The UPnP client takes no proxy.** It connects to the router's own address, never to the
+  environment's `HTTP_PROXY` or `ALL_PROXY`, as a host outside the LAN does not reach the router.
 - **A mapping asks for 7,200 s and renews at 1/2 to 5/8 of what it got,** as RFC 6887 §11.2.1 has
   it; a UPnP router that takes only a lease that never ends gets one, which the map still renews.
   A map that fails is tried again in 30 minutes, or, after a PCP refusal, once the refusal's

@@ -1,7 +1,5 @@
-use proptest::prelude::*;
-
 use super::*;
-use crate::cases;
+use crate::cases::Cases;
 
 #[test]
 fn the_root_is_exact_at_each_edge_of_its_paths() {
@@ -109,36 +107,48 @@ fn the_nearest_root_turns_between_the_squares_of_halves() {
     );
 }
 
-proptest! {
-    #![proptest_config(cases::config())]
-
-    #[test]
-    fn the_root_is_isqrts_at_every_width(bits in any::<u128>(), shift in 0_u32..128) {
+#[test]
+fn the_root_is_isqrts_at_every_width() {
+    Cases::check(|draw| {
+        let bits = draw.value::<u128>();
+        let shift = draw.range(0_u32..128);
         let value = bits >> shift;
-        prop_assert_eq!(value.floor_root(), value.isqrt());
-    }
+        assert_eq!(value.floor_root(), value.isqrt());
+    });
+}
 
-    #[test]
-    fn the_root_is_exact_around_squares_of_every_width(bits in any::<u64>(), shift in 0_u32..64) {
+#[test]
+fn the_root_is_exact_around_squares_of_every_width() {
+    Cases::check(|draw| {
+        let bits = draw.value::<u64>();
+        let shift = draw.range(0_u32..64);
         // k² − 1, k² and k² + 2k, where a float root lands on an integer or just short of one.
         let k = u128::from((bits >> shift).max(1));
         let square = k * k;
-        prop_assert_eq!((square - 1).floor_root(), k - 1);
-        prop_assert_eq!(square.floor_root(), k);
-        prop_assert_eq!((square + 2 * k).floor_root(), k);
-    }
+        assert_eq!((square - 1).floor_root(), k - 1);
+        assert_eq!(square.floor_root(), k);
+        assert_eq!((square + 2 * k).floor_root(), k);
+    });
+}
 
-    #[test]
-    fn the_nearest_root_rounds_the_root(bits in any::<u128>(), shift in 2_u32..128) {
+#[test]
+fn the_nearest_root_rounds_the_root() {
+    Cases::check(|draw| {
+        let bits = draw.value::<u128>();
+        let shift = draw.range(2_u32..128);
         let value = bits >> shift;
         let floor = value.isqrt();
-        let nearest = if value - floor * floor > floor { floor + 1 } else { floor };
-        prop_assert_eq!(value.nearest_root(), nearest);
+        let nearest = if value - floor * floor > floor {
+            floor + 1
+        } else {
+            floor
+        };
+        assert_eq!(value.nearest_root(), nearest);
         // Against a root on either side of it, or itself, the order is the nearest root's.
         for other in [nearest.saturating_sub(1), nearest, nearest + 1] {
-            prop_assert_eq!(value.nearest_root_cmp(other), nearest.cmp(&other));
+            assert_eq!(value.nearest_root_cmp(other), nearest.cmp(&other));
         }
-    }
+    });
 }
 
 #[test]

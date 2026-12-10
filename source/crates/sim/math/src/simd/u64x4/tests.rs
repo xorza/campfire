@@ -1,7 +1,7 @@
-use proptest::prelude::*;
+use std::array;
 
 use super::*;
-use crate::cases;
+use crate::cases::Cases;
 
 /// Each lane's root against `u128`'s, four values at a time; the last group padded with 0.
 fn assert_roots(values: &[u64]) {
@@ -40,17 +40,14 @@ fn the_root_is_exact_around_each_square() {
     assert_roots(&values);
 }
 
-proptest! {
-    #![proptest_config(cases::config())]
-
-    #[test]
-    fn the_root_is_floor_roots_at_every_width(
-        bits in prop::array::uniform4(any::<u64>()),
-        shift in 0_u32..64,
-    ) {
+#[test]
+fn the_root_is_floor_roots_at_every_width() {
+    Cases::check(|draw| {
+        let bits = array::from_fn::<_, 4, _>(|_| draw.value::<u64>());
+        let shift = draw.range(0_u32..64);
         let lanes = bits.map(|bits| bits >> shift);
         let roots = U64x4(lanes).floor_root().0;
         let expected = lanes.map(|value| u128::from(value).floor_root());
-        prop_assert_eq!(roots.map(u128::from), expected);
-    }
+        assert_eq!(roots.map(u128::from), expected);
+    });
 }

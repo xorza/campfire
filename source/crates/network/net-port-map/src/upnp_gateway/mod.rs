@@ -4,25 +4,23 @@ use std::time::Duration;
 use campfire_common::ErrorReport;
 use campfire_net_core::Random;
 use tracing::debug;
-use ureq::Agent;
-use xmltree::Element;
 
 use crate::control_schema::ControlSchema;
-use crate::error::{PortMapError, SoapError};
+use crate::error::{HttpError, PortMapError, SoapError};
 use crate::facing_socket::FacingSocket;
 use crate::map_turn::MapTurn;
 use crate::mapping::{MapRequest, MappedBy, Mapping};
 use crate::router_description::RouterDescription;
+use crate::router_http::{RouterHttp, SoapPost};
 use crate::router_url::RouterUrl;
 use crate::soap_call::SoapCall;
 use crate::ssdp_announcement::SsdpAnnouncement;
 use crate::ssdp_search::SsdpSearch;
+use crate::xml_element::XmlElement;
 
 /// The SSDP address a UPnP router answers a search on.
 pub(crate) const SSDP: SocketAddr =
     SocketAddr::new(IpAddr::V4(Ipv4Addr::new(239, 255, 255, 250)), 1900);
-/// The most bytes of a router's document or reply the map reads, as `igd-next` bounded them.
-const MAX_DOCUMENT: u64 = 1 << 20;
 /// How long one action waits for the router's reply, as `igd-next` waited.
 const ACTION_TIMEOUT: Duration = Duration::from_secs(10);
 /// How many ports the map draws for a router that lacks `AddAnyPortMapping`, as `igd-next` drew.
@@ -34,10 +32,9 @@ const ONLY_PERMANENT_LEASES_SUPPORTED: u16 = 725;
 
 /// A UPnP-IGD router: its WAN connection service, read from its description and its schema, and the
 /// address of this host on its side (11-net-stack/port-map.md, A server maps its own port)
-/// (11-net-stack/port-map.md, UPnP-IGD is the map's own SOAP, over `ureq` with plain HTTP alone).
+/// (11-net-stack/port-map.md, UPnP-IGD is the map's own SOAP over plain HTTP).
 #[derive(Debug)]
 pub(crate) struct UpnpGateway {
-    http: Agent,
     service_type: String,
     control: RouterUrl,
     schema: ControlSchema,
@@ -88,18 +85,17 @@ impl UpnpGateway {
         within: impl Fn() -> Duration,
         turn: &MapTurn<'_>,
     ) -> Result<Self, PortMapError> {
-        let http = Self::agent();
-        let description = Self::fetch(&http, location, within())?;
+        let description = Self::fetch(location, within()).map_err(PortMapError::UpnpFetch)?;
         let description = RouterDescription::parse(&description, location)
             .ok_or(PortMapError::UpnpDescription)?;
         turn.running()?;
-        let schema = Self::fetch(&http, description.schema(), within())?;
+        let schema =
+            Self::fetch(description.schema(), within()).map_err(PortMapError::UpnpFetch)?;
         let schema = ControlSchema::parse(&schema).ok_or(PortMapError::UpnpSchema)?;
         let local = FacingSocket::connect(location.address())
             .map_err(PortMapError::Io)?
             .host;
         Ok(Self {
-            http,
             service_type: description.service_type().to_owned(),
             control: description.control().clone(),
             schema,
@@ -107,33 +103,14 @@ impl UpnpGateway {
         })
     }
 
-    /// The client of a router's HTTP. As `igd-next`'s did, it follows no redirect, so each URL is
-    /// at the address the router was found at, and it keeps no connection, which a router may
-    /// close between two requests, and a SOAP action is not sent again. It takes no proxy, where
-    /// `ureq` takes the environment's: a router is on the host's own network, which a proxy
-    /// outside it does not reach (11-net-stack/port-map.md, The UPnP agent takes no proxy).
-    fn agent() -> Agent {
-        Agent::config_builder()
-            .proxy(None)
-            .max_redirects(0)
-            .max_idle_connections(0)
-            .build()
-            .new_agent()
-    }
-
-    /// The document at `url`, within `timeout` and `MAX_DOCUMENT` bytes.
-    fn fetch(http: &Agent, url: &RouterUrl, timeout: Duration) -> Result<Vec<u8>, ureq::Error> {
-        let mut response = http
-            .get(url.whole())
-            .config()
-            .timeout_global(Some(timeout))
-            .build()
-            .call()?;
-        response
-            .body_mut()
-            .with_config()
-            .limit(MAX_DOCUMENT)
-            .read_to_vec()
+    /// The document at `url`, within `timeout`.
+    fn fetch(url: &RouterUrl, timeout: Duration) -> Result<Vec<u8>, HttpError> {
+        RouterHttp {
+            url,
+            post: None,
+            timeout,
+        }
+        .fetch()
     }
 
     /// Maps `request`'s port for the turn's lifetime: anew at the same port outside, or at any
@@ -200,8 +177,7 @@ impl UpnpGateway {
             .call("GetExternalIPAddress", &[], |_| None)
             .map_err(PortMapError::UpnpExternal)?;
         let address = reply
-            .get_child("NewExternalIPAddress")
-            .and_then(Element::get_text)
+            .child_text("NewExternalIPAddress")
             .and_then(|address| address.trim().parse().ok())
             .ok_or(PortMapError::UpnpExternal(SoapError::Reply))?;
         match address {
@@ -240,8 +216,7 @@ impl UpnpGateway {
                 })
                 .map_err(PortMapError::UpnpAddAny)?;
             return reply
-                .get_child("NewReservedPort")
-                .and_then(Element::get_text)
+                .child_text("NewReservedPort")
                 .and_then(|port| port.trim().parse().ok())
                 .filter(|&port| port != 0)
                 .ok_or(PortMapError::UpnpAddAny(SoapError::Reply));
@@ -303,27 +278,23 @@ impl UpnpGateway {
         action: &str,
         arguments: &[String],
         value: impl Fn(&str) -> Option<String>,
-    ) -> Result<Element, SoapError> {
+    ) -> Result<XmlElement, SoapError> {
         let call = SoapCall {
             service_type: &self.service_type,
             action,
         };
-        let mut reply = self
-            .http
-            .post(self.control.whole())
-            .header("SOAPAction", call.header())
-            .header("Content-Type", "text/xml")
-            .config()
-            .timeout_global(Some(ACTION_TIMEOUT))
-            .http_status_as_error(false)
-            .build()
-            .send(call.envelope(arguments, value))?;
-        let body = reply
-            .body_mut()
-            .with_config()
-            .limit(MAX_DOCUMENT)
-            .read_to_vec()?;
-        call.reply(&body)
+        let envelope = call.envelope(arguments, value);
+        let reply = RouterHttp {
+            url: &self.control,
+            post: Some(SoapPost {
+                action: &call.header(),
+                envelope: &envelope,
+            }),
+            timeout: ACTION_TIMEOUT,
+        }
+        .send()
+        .map_err(SoapError::Http)?;
+        call.reply(&reply.body)
     }
 
     /// A port outside of the upper half, 32,768 to 65,535, drawn from `random`, as `igd-next` drew

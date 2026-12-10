@@ -1,7 +1,5 @@
-use proptest::prelude::*;
-
 use super::*;
-use crate::cases;
+use crate::cases::Cases;
 
 /// The division by Rust's `u128` operators.
 fn reference(numerator: u128, divisor: u128) -> WideDivision {
@@ -49,15 +47,17 @@ fn each_way_divides_exactly_at_the_edges() {
     }
 }
 
-proptest! {
-    #![proptest_config(cases::config())]
-
-    #[test]
-    fn each_way_is_the_division(divisor in 1_u64.., quotient in any::<u64>(), rest in any::<u64>(), shift in 0_u32..64) {
+#[test]
+fn each_way_is_the_division() {
+    Cases::check(|draw| {
+        let divisor = draw.range(1_u64..);
+        let quotient = draw.value::<u64>();
+        let rest = draw.value::<u64>();
+        let shift = draw.range(0_u32..64);
         let divisor = u128::from((divisor >> shift).max(1));
         let numerator = u128::from(quotient) * divisor + u128::from(rest) % divisor;
         let expected = reference(numerator, divisor);
-        prop_assert_eq!(WideDivision::of(numerator, divisor), expected);
-        prop_assert_eq!(portable::divide(numerator, divisor), expected);
-    }
+        assert_eq!(WideDivision::of(numerator, divisor), expected);
+        assert_eq!(portable::divide(numerator, divisor), expected);
+    });
 }

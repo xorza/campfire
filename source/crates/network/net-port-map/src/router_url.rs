@@ -56,7 +56,12 @@ impl RouterUrl {
         self.address
     }
 
-    /// The URL whole, as an HTTP request names it.
+    /// Its path, with its query, as an HTTP request's line names it.
+    pub(crate) fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// The URL whole, as a log names it.
     pub(crate) fn whole(&self) -> String {
         format!("http://{}{}", self.address, self.path)
     }

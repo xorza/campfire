@@ -230,7 +230,6 @@ naga = { version = "=30.0.2", default-features = false }
 polling = { version = "=3.12.0", default-features = false }
 postcard = { version = "=1.2.0", default-features = false }
 proc-macro2 = { version = "=1.0.107", default-features = false }
-proptest = { version = "=1.12.0", default-features = false }
 quinn-udp = { version = "=0.6.3", default-features = false }
 quote = { version = "=1.0.47", default-features = false }
 rhai = { version = "=1.27.0", default-features = false }
@@ -256,11 +255,9 @@ toml = { version = "=1.2.3", default-features = false }
 tracing = { version = "=0.1.44", default-features = false }
 tracing-subscriber = { version = "=0.3.23", default-features = false }
 unic-langid = { version = "=0.9.6", default-features = false }
-ureq = { version = "=3.6.0", default-features = false }
 variadics_please = { version = "=2.0.0", default-features = false }
 webpki-roots = { version = "=1.0.12", default-features = false }
 windows = { version = "=0.62.2", default-features = false }
-xmltree = { version = "=0.12.0", default-features = false }
 zeroize = { version = "=1.9.2", default-features = false }
 
 

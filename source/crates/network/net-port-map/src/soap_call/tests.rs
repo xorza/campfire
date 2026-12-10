@@ -49,13 +49,7 @@ fn a_reply_gives_the_response_or_the_faults_code() {
         r#"<u:AddPortMappingResponse xmlns:u="urn:x"><NewReservedPort>40000</NewReservedPort></u:AddPortMappingResponse>"#,
     );
     let reply = CALL.reply(response.as_bytes()).unwrap();
-    assert_eq!(
-        reply
-            .get_child("NewReservedPort")
-            .and_then(Element::get_text)
-            .as_deref(),
-        Some("40000")
-    );
+    assert_eq!(reply.child_text("NewReservedPort"), Some("40000"));
     let fault = |code: &str| {
         envelope(&format!(
             r#"<s:Fault><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>{code}</errorCode></UPnPError></detail></s:Fault>"#

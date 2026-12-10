@@ -2,10 +2,9 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use campfire_codec::{Binary, Toml};
-use proptest::prelude::*;
 
 use super::*;
-use crate::cases;
+use crate::cases::{Cases, Draw};
 
 pub(super) const ONE: i64 = 1 << 24;
 pub(super) const HALF: i64 = 1 << 23;
@@ -376,15 +375,17 @@ pub(super) fn exact(bits: i128) -> Option<Num> {
     i64::try_from(bits).ok().map(Num::from_bits)
 }
 
-pub(super) fn bits() -> impl Strategy<Value = i64> {
-    prop_oneof![
-        any::<i64>(),
-        -(1_i64 << 40)..(1_i64 << 40),
-        -64_i64..64,
-        (-4096_i64..4096).prop_map(|k| k * QUARTER),
-        Just(i64::MIN),
-        Just(i64::MAX),
-    ]
+/// A number's bits: of all of `i64`, of a magnitude below 2⁴⁰ or 64, a multiple of a quarter, or
+/// an end of the range, each way as likely.
+pub(super) fn bits(draw: &mut Draw) -> i64 {
+    match draw.pick(6) {
+        0 => draw.value(),
+        1 => draw.range(-(1_i64 << 40)..(1_i64 << 40)),
+        2 => draw.range(-64_i64..64),
+        3 => draw.range(-4096_i64..4096) * QUARTER,
+        4 => i64::MIN,
+        _ => i64::MAX,
+    }
 }
 
 /// `from_raw_products` by the exact shift and the range check.
@@ -422,82 +423,125 @@ fn a_raw_sum_rounds_as_the_shift_at_its_edges() {
     }
 }
 
-proptest! {
-    #![proptest_config(cases::config())]
-
-    #[test]
-    fn a_raw_sum_rounds_as_the_shift(sum in any::<i128>(), shift in 0_u32..100) {
+#[test]
+fn a_raw_sum_rounds_as_the_shift() {
+    Cases::check(|draw| {
+        let sum = draw.value::<i128>();
+        let shift = draw.range(0_u32..100);
         let sum = sum >> shift;
-        prop_assert_eq!(Num::from_raw_products(sum), by_shift(sum));
-    }
+        assert_eq!(Num::from_raw_products(sum), by_shift(sum));
+    });
+}
 
-    #[test]
-    fn add_sub_match_exact_sums(a in bits(), b in bits()) {
-        prop_assert_eq!(n(a).checked_add(n(b)), exact(i128::from(a) + i128::from(b)));
-        prop_assert_eq!(n(a).checked_sub(n(b)), exact(i128::from(a) - i128::from(b)));
-    }
+#[test]
+fn add_sub_match_exact_sums() {
+    Cases::check(|draw| {
+        let a = bits(draw);
+        let b = bits(draw);
+        assert_eq!(n(a).checked_add(n(b)), exact(i128::from(a) + i128::from(b)));
+        assert_eq!(n(a).checked_sub(n(b)), exact(i128::from(a) - i128::from(b)));
+    });
+}
 
-    #[test]
-    fn mul_matches_exact_rounding(a in bits(), b in bits()) {
+#[test]
+fn mul_matches_exact_rounding() {
+    Cases::check(|draw| {
+        let a = bits(draw);
+        let b = bits(draw);
         let expected = exact(nearest_even(i128::from(a) * i128::from(b), i128::from(ONE)));
-        prop_assert_eq!(n(a).checked_mul(n(b), Rounding::NearestEven), expected);
+        assert_eq!(n(a).checked_mul(n(b), Rounding::NearestEven), expected);
         // Saturating, it is the product where it fits, and an end of the range past it.
-        let saturated = expected.unwrap_or(if (a < 0) == (b < 0) { Num::MAX } else { Num::MIN });
-        prop_assert_eq!(n(a).saturating_mul(n(b), Rounding::NearestEven), saturated);
-    }
+        let saturated = expected.unwrap_or(if (a < 0) == (b < 0) {
+            Num::MAX
+        } else {
+            Num::MIN
+        });
+        assert_eq!(n(a).saturating_mul(n(b), Rounding::NearestEven), saturated);
+    });
+}
 
-    #[test]
-    fn div_matches_exact_rounding(a in bits(), b in bits()) {
-        prop_assume!(b != 0);
+#[test]
+fn div_matches_exact_rounding() {
+    Cases::check(|draw| {
+        let a = bits(draw);
+        let b = bits(draw);
+        if b == 0 {
+            return;
+        }
         let numerator = i128::from(a) << 24;
         let expected = if b > 0 {
             nearest_even(numerator, i128::from(b))
         } else {
             nearest_even(-numerator, -i128::from(b))
         };
-        prop_assert_eq!(n(a).checked_div(n(b), Rounding::NearestEven), exact(expected));
-    }
+        assert_eq!(
+            n(a).checked_div(n(b), Rounding::NearestEven),
+            exact(expected)
+        );
+    });
+}
 
-    #[test]
-    fn int_operands_match_exact(a in bits(), k in -1000_i64..1000) {
-        prop_assert_eq!(n(a).checked_mul_int(k), exact(i128::from(a) * i128::from(k)));
-        prop_assume!(k != 0);
+#[test]
+fn int_operands_match_exact() {
+    Cases::check(|draw| {
+        let a = bits(draw);
+        let k = draw.range(-1000_i64..1000);
+        assert_eq!(
+            n(a).checked_mul_int(k),
+            exact(i128::from(a) * i128::from(k))
+        );
+        if k == 0 {
+            return;
+        }
         let expected = if k > 0 {
             nearest_even(i128::from(a), i128::from(k))
         } else {
             nearest_even(-i128::from(a), -i128::from(k))
         };
-        prop_assert_eq!(n(a).checked_div_int(k, Rounding::NearestEven), exact(expected));
-    }
+        assert_eq!(
+            n(a).checked_div_int(k, Rounding::NearestEven),
+            exact(expected)
+        );
+    });
+}
 
-    #[test]
-    fn each_rounding_matches_exact(
-        a in bits(),
-        b in bits(),
-        c in bits(),
-        k in -1000_i64..1000,
-        m in -1000_i64..1000,
-    ) {
+#[test]
+fn each_rounding_matches_exact() {
+    Cases::check(|draw| {
+        let a = bits(draw);
+        let b = bits(draw);
+        let c = bits(draw);
+        let k = draw.range(-1000_i64..1000);
+        let m = draw.range(-1000_i64..1000);
         for rounding in [Rounding::NearestEven, Rounding::Floor, Rounding::Ceiling] {
             let rounded = |n: i128, d: i128| exact(rounded_exactly(n, d, rounding));
             let (wide_a, wide_b, wide_c) = (i128::from(a), i128::from(b), i128::from(c));
             let product = rounded(wide_a * wide_b, i128::from(ONE));
-            prop_assert_eq!(n(a).checked_mul(n(b), rounding), product);
-            let saturated = product.unwrap_or(if (a < 0) == (b < 0) { Num::MAX } else { Num::MIN });
-            prop_assert_eq!(n(a).saturating_mul(n(b), rounding), saturated);
+            assert_eq!(n(a).checked_mul(n(b), rounding), product);
+            let saturated = product.unwrap_or(if (a < 0) == (b < 0) {
+                Num::MAX
+            } else {
+                Num::MIN
+            });
+            assert_eq!(n(a).saturating_mul(n(b), rounding), saturated);
             let quotient = (b != 0).then(|| rounded(wide_a << 24, wide_b)).flatten();
-            prop_assert_eq!(n(a).checked_div(n(b), rounding), quotient);
+            assert_eq!(n(a).checked_div(n(b), rounding), quotient);
             let share = (k != 0).then(|| rounded(wide_a, i128::from(k))).flatten();
-            prop_assert_eq!(n(a).checked_div_int(k, rounding), share);
+            assert_eq!(n(a).checked_div_int(k, rounding), share);
             let scaled = (c != 0).then(|| rounded(wide_a * wide_b, wide_c)).flatten();
-            prop_assert_eq!(n(a).checked_mul_div(n(b), n(c), rounding), scaled);
-            let ratio = (m != 0).then(|| rounded(wide_a * i128::from(k), i128::from(m))).flatten();
-            prop_assert_eq!(n(a).checked_mul_div_int(k, m, rounding), ratio);
+            assert_eq!(n(a).checked_mul_div(n(b), n(c), rounding), scaled);
+            let ratio = (m != 0)
+                .then(|| rounded(wide_a * i128::from(k), i128::from(m)))
+                .flatten();
+            assert_eq!(n(a).checked_mul_div_int(k, m, rounding), ratio);
         }
-    }
+    });
+}
 
-    #[test]
-    fn floor_ceil_round_match_exact(a in bits()) {
+#[test]
+fn floor_ceil_round_match_exact() {
+    Cases::check(|draw| {
+        let a = bits(draw);
         let floor = i128::from(a).div_euclid(i128::from(ONE));
         let twice_rest = 2 * (i128::from(a) - floor * i128::from(ONE));
         let ceil = if twice_rest == 0 { floor } else { floor + 1 };
@@ -508,10 +552,10 @@ proptest! {
         };
         let round = if up { floor + 1 } else { floor };
         let x = n(a);
-        prop_assert_eq!(i128::from(x.floor()), floor);
-        prop_assert_eq!(i128::from(x.ceil()), ceil);
-        prop_assert_eq!(i128::from(x.round()), round);
-    }
+        assert_eq!(i128::from(x.floor()), floor);
+        assert_eq!(i128::from(x.ceil()), ceil);
+        assert_eq!(i128::from(x.round()), round);
+    });
 }
 
 #[test]
@@ -547,13 +591,12 @@ fn sqrt_rounds_to_nearest(a: i64) -> bool {
     (2 * root).saturating_sub(1).pow(2) <= four_scaled && four_scaled < (2 * root + 1).pow(2)
 }
 
-proptest! {
-    #![proptest_config(cases::config())]
-
-    #[test]
-    fn sqrt_is_nearest(a in 0_i64..=i64::MAX) {
-        prop_assert!(sqrt_rounds_to_nearest(a));
-    }
+#[test]
+fn sqrt_is_nearest() {
+    Cases::check(|draw| {
+        let a = draw.range(0_i64..=i64::MAX);
+        assert!(sqrt_rounds_to_nearest(a));
+    });
 }
 
 #[test]

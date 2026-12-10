@@ -1,7 +1,7 @@
-use proptest::prelude::*;
+use std::array;
 
 use super::*;
-use crate::cases;
+use crate::cases::Cases;
 
 /// The widest lanes, both signs, and the lanes around 0.
 const EDGES: [i64; 8] = [i64::MIN, i64::MIN + 1, -1, 0, 1, i64::MAX - 1, i64::MAX, 7];
@@ -82,17 +82,14 @@ fn division_rounds_down_exactly_at_the_edges_of_its_domain() {
     }
 }
 
-proptest! {
-    #![proptest_config(cases::config())]
-
-    #[test]
-    fn division_is_div_euclid_over_its_domain(
-        lanes in prop::array::uniform4(-(1_i64 << 51) + 1..1 << 51),
-        divisor in 1_i64..1 << 51,
-        shift in 0_u32..51,
-    ) {
+#[test]
+fn division_is_div_euclid_over_its_domain() {
+    Cases::check(|draw| {
+        let lanes = array::from_fn::<_, 4, _>(|_| draw.range(-(1_i64 << 51) + 1..1 << 51));
+        let divisor = draw.range(1_i64..1 << 51);
+        let shift = draw.range(0_u32..51);
         let divisor = (divisor >> shift).max(1);
         let expected = lanes.map(|lane| lane.div_euclid(divisor));
-        prop_assert_eq!(I64x4(lanes).div_euclid(divisor).0, expected);
-    }
+        assert_eq!(I64x4(lanes).div_euclid(divisor).0, expected);
+    });
 }

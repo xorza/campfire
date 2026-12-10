@@ -1,6 +1,4 @@
-use proptest::prelude::*;
-
-use crate::cases;
+use crate::cases::Cases;
 use crate::num::Num;
 use crate::num::error::ParseNumError;
 use crate::num::tests::{HALF, ONE, QUARTER, bits, exact, n, nearest_even};
@@ -120,18 +118,20 @@ fn debug_with_a_precision_panics() {
     let _ = format!("{:.2?}", n(7 * ONE + HALF));
 }
 
-proptest! {
-    #![proptest_config(cases::config())]
+#[test]
+fn display_parses_back() {
+    Cases::check(|draw| {
+        let a = bits(draw);
+        assert_eq!(n(a).to_string().parse::<Num>(), Ok(n(a)));
+    });
+}
 
-    #[test]
-    fn display_parses_back(a in bits()) {
-        prop_assert_eq!(n(a).to_string().parse::<Num>(), Ok(n(a)));
-    }
-
-    #[test]
-    fn debug_parses_back_and_no_shorter_decimal_does(a in bits()) {
+#[test]
+fn debug_parses_back_and_no_shorter_decimal_does() {
+    Cases::check(|draw| {
+        let a = bits(draw);
         let text = format!("{:?}", n(a));
-        prop_assert_eq!(text.parse::<Num>(), Ok(n(a)));
+        assert_eq!(text.parse::<Num>(), Ok(n(a)));
         if let Some((_, frac)) = text.split_once('.') {
             // The nearest decimal of one digit fewer is the only one of that length that could
             // read back: each other one lies farther from the value.
@@ -147,21 +147,34 @@ proptest! {
             } else {
                 format!("{sign}{whole}.{part:0digits$}")
             };
-            prop_assert_ne!(candidate.parse::<Num>(), Ok(n(a)), "{} reads back too", candidate);
+            assert_ne!(
+                candidate.parse::<Num>(),
+                Ok(n(a)),
+                "{candidate} reads back too"
+            );
         }
-    }
+    });
+}
 
-    #[test]
-    fn parse_matches_exact_rounding(
-        negative in any::<bool>(),
-        int in 0_u64..1_000_000_000_000,
-        frac in "[0-9]{0,18}",
-    ) {
-        let text = format!("{}{int}{}{frac}", if negative { "-" } else { "" }, if frac.is_empty() { "" } else { "." });
+#[test]
+fn parse_matches_exact_rounding() {
+    Cases::check(|draw| {
+        let negative = draw.value::<bool>();
+        let int = draw.range(0_u64..1_000_000_000_000);
+        // Up to 18 digits of a fraction, as many of each length.
+        let digits = draw.range(0_u8..=18);
+        let frac: String = (0..digits)
+            .map(|_| char::from(b'0' + draw.range(0_u8..=9)))
+            .collect();
+        let text = format!(
+            "{}{int}{}{frac}",
+            if negative { "-" } else { "" },
+            if frac.is_empty() { "" } else { "." }
+        );
         let scale = 10_i128.pow(u32::try_from(frac.len()).unwrap());
         let digits = i128::from(int) * scale + frac.parse::<i128>().unwrap_or(0);
         let magnitude = nearest_even(digits << 24, scale);
         let expected = exact(if negative { -magnitude } else { magnitude });
-        prop_assert_eq!(text.parse::<Num>().ok(), expected);
-    }
+        assert_eq!(text.parse::<Num>().ok(), expected);
+    });
 }

@@ -1,8 +1,7 @@
 use campfire_codec::Binary;
-use proptest::prelude::*;
 
 use super::*;
-use crate::cases;
+use crate::cases::{Cases, Draw};
 
 const ONE: i64 = 1 << 24;
 const HALF: i64 = 1 << 23;
@@ -269,87 +268,129 @@ fn exact_move(component: i64, step: i64, square: u128) -> i64 {
 }
 
 /// A place's component, within the bound.
-fn placed() -> impl Strategy<Value = i64> {
-    prop_oneof![-(1_i64 << 44)..=(1_i64 << 44), -64_i64..64]
-}
-
-fn component() -> impl Strategy<Value = i64> {
-    prop_oneof![any::<i64>(), -(1_i64 << 45)..(1_i64 << 45), -64_i64..64,]
-}
-
-fn vector() -> impl Strategy<Value = Vec3> {
-    (component(), component(), component()).prop_map(|(x, y, z)| raw(x, y, z))
-}
-
-proptest! {
-    #![proptest_config(cases::config())]
-
-    #[test]
-    fn length_is_the_nearest_root(a in vector()) {
-        let expected = i64::try_from(nearest_root(squared_bits(a))).ok().map(Num::from_bits);
-        prop_assert_eq!(a.checked_length(), expected);
+fn placed(draw: &mut Draw) -> i64 {
+    match draw.pick(2) {
+        0 => draw.range(-(1_i64 << 44)..=(1_i64 << 44)),
+        _ => draw.range(-64_i64..64),
     }
+}
 
-    #[test]
-    fn within_matches_exact_squares(a in vector(), b in vector(), r in 0_i64..(1_i64 << 50)) {
-        let expected = b.checked_sub(a).is_some_and(|d| squared_bits(d) <= u128::from(r.cast_unsigned()).pow(2));
-        prop_assert_eq!(a.within(b, n(r)), expected);
+fn component(draw: &mut Draw) -> i64 {
+    match draw.pick(3) {
+        0 => draw.value(),
+        1 => draw.range(-(1_i64 << 45)..(1_i64 << 45)),
+        _ => draw.range(-64_i64..64),
     }
+}
 
-    #[test]
-    fn normalized_is_each_true_component_rounded_once(a in vector()) {
+fn vector(draw: &mut Draw) -> Vec3 {
+    let (x, y, z) = (component(draw), component(draw), component(draw));
+    raw(x, y, z)
+}
+
+#[test]
+fn length_is_the_nearest_root() {
+    Cases::check(|draw| {
+        let a = vector(draw);
+        let expected = i64::try_from(nearest_root(squared_bits(a)))
+            .ok()
+            .map(Num::from_bits);
+        assert_eq!(a.checked_length(), expected);
+    });
+}
+
+#[test]
+fn within_matches_exact_squares() {
+    Cases::check(|draw| {
+        let a = vector(draw);
+        let b = vector(draw);
+        let r = draw.range(0_i64..(1_i64 << 50));
+        let expected = b
+            .checked_sub(a)
+            .is_some_and(|d| squared_bits(d) <= u128::from(r.cast_unsigned()).pow(2));
+        assert_eq!(a.within(b, n(r)), expected);
+    });
+}
+
+#[test]
+fn normalized_is_each_true_component_rounded_once() {
+    Cases::check(|draw| {
+        let a = vector(draw);
         // The true quotient `c · 2²⁴ / √square` by floats, within 2⁻²⁶ of it, rounds as the
         // component must wherever it lies past 2⁻²⁰ of a half.
         let components = [a.x, a.y, a.z].map(Num::to_bits);
-        let wide = components.iter().any(|&component| u128::from(component.unsigned_abs()) >= coordinate::WIDEST.unsigned_abs());
+        let wide = components.iter().any(|&component| {
+            u128::from(component.unsigned_abs()) >= coordinate::WIDEST.unsigned_abs()
+        });
         let Some(unit) = a.normalized() else {
-            prop_assert!(wide || a == Vec3::ZERO);
-            return Ok(());
+            assert!(wide || a == Vec3::ZERO);
+            return;
         };
-        prop_assert!(!wide);
+        assert!(!wide);
         for (component, got) in components.into_iter().zip([unit.x, unit.y, unit.z]) {
             if let Some(rounded) = true_unit(component, squared_bits(a)) {
-                prop_assert_eq!(got.to_bits(), rounded);
+                assert_eq!(got.to_bits(), rounded);
             }
         }
-    }
+    });
+}
 
-    #[test]
-    fn step_toward_moves_each_axis_by_its_exact_share_rounded_once(
-        a in (placed(), placed(), placed()),
-        b in (placed(), placed(), placed()),
-        step in prop_oneof![0_i64..(1_i64 << 46), 0_i64..64],
-    ) {
+#[test]
+fn step_toward_moves_each_axis_by_its_exact_share_rounded_once() {
+    Cases::check(|draw| {
+        let a = (placed(draw), placed(draw), placed(draw));
+        let b = (placed(draw), placed(draw), placed(draw));
+        let step = match draw.pick(2) {
+            0 => draw.range(0_i64..(1_i64 << 46)),
+            _ => draw.range(0_i64..64),
+        };
         let (a, b) = (raw(a.0, a.1, a.2), raw(b.0, b.1, b.2));
         // A step that reaches the target is `step_toward_never_passes_the_target`'s.
         if a.within(b, n(step)) {
-            return Ok(());
+            return;
         }
         let moved = a.checked_step_toward(b, n(step)).unwrap();
         let offset = b - a;
         let square = offset.length_squared_bits();
-        for (from, component, at) in [(a.x, offset.x, moved.x), (a.y, offset.y, moved.y), (a.z, offset.z, moved.z)] {
-            prop_assert_eq!(
+        for (from, component, at) in [
+            (a.x, offset.x, moved.x),
+            (a.y, offset.y, moved.y),
+            (a.z, offset.z, moved.z),
+        ] {
+            assert_eq!(
                 at.to_bits() - from.to_bits(),
                 exact_move(component.to_bits(), step, square)
             );
         }
-    }
+    });
+}
 
-    #[test]
-    fn step_toward_never_passes_the_target(a in vector(), b in vector(), step in 0_i64..(1_i64 << 50)) {
+#[test]
+fn step_toward_never_passes_the_target() {
+    Cases::check(|draw| {
+        let a = vector(draw);
+        let b = vector(draw);
+        let step = draw.range(0_i64..(1_i64 << 50));
         if let Some(moved) = a.checked_step_toward(b, n(step)) {
-            for (from, to, at) in [(a.x, b.x, moved.x), (a.y, b.y, moved.y), (a.z, b.z, moved.z)] {
-                prop_assert!(from.min(to) <= at && at <= from.max(to));
+            for (from, to, at) in [
+                (a.x, b.x, moved.x),
+                (a.y, b.y, moved.y),
+                (a.z, b.z, moved.z),
+            ] {
+                assert!(from.min(to) <= at && at <= from.max(to));
             }
-            prop_assert_eq!(moved == b, a.within(b, n(step)));
+            assert_eq!(moved == b, a.within(b, n(step)));
         }
-    }
+    });
+}
 
-    #[test]
-    fn dot_is_symmetric(a in vector(), b in vector()) {
-        prop_assert_eq!(a.checked_dot(b), b.checked_dot(a));
-    }
+#[test]
+fn dot_is_symmetric() {
+    Cases::check(|draw| {
+        let a = vector(draw);
+        let b = vector(draw);
+        assert_eq!(a.checked_dot(b), b.checked_dot(a));
+    });
 }
 
 #[test]

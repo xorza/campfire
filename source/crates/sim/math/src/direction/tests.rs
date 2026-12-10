@@ -1,7 +1,7 @@
-use proptest::prelude::*;
+use std::array;
 
 use super::*;
-use crate::cases;
+use crate::cases::{Cases, Draw};
 
 /// Whether each axis of `scaled`, `length` along `vector`, lies from its true value to less than
 /// a unit past it, away from zero; the reference lies within 2⁻¹⁰ of a unit of the true one.
@@ -85,8 +85,9 @@ fn divided<const N: usize>(vector: [i128; N]) -> Option<Direction<N>> {
 }
 
 /// An axis of 0 to 47 bits, either sign.
-fn axis() -> impl Strategy<Value = i128> {
-    (1_u32..=48, any::<i64>()).prop_map(|(width, bits)| i128::from(bits >> (64 - width)))
+fn axis(draw: &mut Draw) -> i128 {
+    let width = draw.range(1_u32..=48);
+    i128::from(draw.value::<i64>() >> (64 - width))
 }
 
 #[test]
@@ -177,35 +178,44 @@ fn a_direction_measures_by_hand() {
     assert_eq!(cube.along([-wide; 3]), -cube.along([wide; 3]));
 }
 
-proptest! {
-    #![proptest_config(cases::config())]
-
-    #[test]
-    fn each_measure_is_its_rounded_product(
-        vector in prop::array::uniform3(axis()),
-        off in prop::array::uniform3(axis()),
-        length in 0_i128..WIDEST,
-    ) {
-        let (Some(space), Some(flat)) = (Direction::of(vector), Direction::of([vector[0], vector[2]]))
+#[test]
+fn each_measure_is_its_rounded_product() {
+    Cases::check(|draw| {
+        let vector = array::from_fn::<_, 3, _>(|_| axis(draw));
+        let off = array::from_fn::<_, 3, _>(|_| axis(draw));
+        let length = draw.range(0_i128..WIDEST);
+        let (Some(space), Some(flat)) =
+            (Direction::of(vector), Direction::of([vector[0], vector[2]]))
         else {
-            return Ok(());
+            return;
         };
         let flat_off = [off[0], off[2]];
         let nearest = |value: i128| Rounding::NearestEven.shift_right(value, FRACTION);
         let dot = |unit: &[i64], off: &[i128]| -> i128 {
-            unit.iter().zip(off).map(|(&unit, &axis)| axis * i128::from(unit)).sum()
+            unit.iter()
+                .zip(off)
+                .map(|(&unit, &axis)| axis * i128::from(unit))
+                .sum()
         };
-        prop_assert_eq!(space.along(off), nearest(dot(&space.unit, &off)));
-        prop_assert_eq!(flat.along(flat_off), nearest(dot(&flat.unit, &flat_off)));
+        assert_eq!(space.along(off), nearest(dot(&space.unit, &off)));
+        assert_eq!(flat.along(flat_off), nearest(dot(&flat.unit, &flat_off)));
         let [x, y, z] = off;
         let [ux, uy, uz] = space.unit.map(i128::from);
         let cross = [y * uz - z * uy, z * ux - x * uz, x * uy - y * ux].map(nearest);
-        let square: u128 = cross.iter().map(|&axis| (axis * axis).cast_unsigned()).sum();
-        prop_assert_eq!(space.apart(off), square.nearest_root().cast_signed());
+        let square: u128 = cross
+            .iter()
+            .map(|&axis| (axis * axis).cast_unsigned())
+            .sum();
+        assert_eq!(space.apart(off), square.nearest_root().cast_signed());
         let [fx, fz] = flat.unit.map(i128::from);
-        prop_assert_eq!(flat.apart(flat_off), nearest(off[0] * fz - off[2] * fx).abs());
+        assert_eq!(
+            flat.apart(flat_off),
+            nearest(off[0] * fz - off[2] * fx).abs()
+        );
         let scaled = |unit: &[i64]| -> Vec<i128> {
-            let exact = unit.iter().all(|&unit| unit == 0 || unit.unsigned_abs() == 1 << FRACTION);
+            let exact = unit
+                .iter()
+                .all(|&unit| unit == 0 || unit.unsigned_abs() == 1 << FRACTION);
             let cover = if exact { 0 } else { length };
             unit.iter()
                 .map(|&unit| {
@@ -214,74 +224,99 @@ proptest! {
                 })
                 .collect()
         };
-        prop_assert_eq!(space.scaled_away(length).to_vec(), scaled(&space.unit));
-        prop_assert_eq!(flat.scaled_away(length).to_vec(), scaled(&flat.unit));
-    }
+        assert_eq!(space.scaled_away(length).to_vec(), scaled(&space.unit));
+        assert_eq!(flat.scaled_away(length).to_vec(), scaled(&flat.unit));
+    });
+}
 
-    #[test]
-    fn a_turned_or_negated_or_doubled_vector_has_the_turned_or_negated_or_same_unit(
-        flat in prop::array::uniform2(axis()),
-        space in prop::array::uniform3(axis()),
-    ) {
+#[test]
+fn a_turned_or_negated_or_doubled_vector_has_the_turned_or_negated_or_same_unit() {
+    Cases::check(|draw| {
+        let flat = array::from_fn::<_, 2, _>(|_| axis(draw));
+        let space = array::from_fn::<_, 3, _>(|_| axis(draw));
         let [x, z] = flat;
-        let Some(direction) = Direction::of(flat) else { return Ok(()) };
-        prop_assert_eq!(Direction::of([z, -x]), Some(direction.turned()));
-        prop_assert_eq!(Direction::of([-x, -z]), Some(-direction));
+        let Some(direction) = Direction::of(flat) else {
+            return;
+        };
+        assert_eq!(Direction::of([z, -x]), Some(direction.turned()));
+        assert_eq!(Direction::of([-x, -z]), Some(-direction));
         // Halved first, so the doubled vector stays within the widest axis.
         let half = [x >> 1, z >> 1];
         if let Some(halved) = Direction::of(half) {
             let doubled = Direction::of(half.map(|axis| 2 * axis)).unwrap();
-            prop_assert_eq!(doubled.unit, halved.unit);
+            assert_eq!(doubled.unit, halved.unit);
         }
         if let Some(space_direction) = Direction::of(space) {
-            prop_assert_eq!(Direction::of(space.map(|axis| -axis)), Some(-space_direction));
+            assert_eq!(
+                Direction::of(space.map(|axis| -axis)),
+                Some(-space_direction)
+            );
         }
-    }
+    });
+}
 
-    #[test]
-    fn each_direction_is_the_exact_division(
-        flat in prop::array::uniform2(axis()),
-        space in prop::array::uniform3(axis()),
-    ) {
-        prop_assert_eq!(Direction::of(flat), divided(flat));
-        prop_assert_eq!(Direction::of(space), divided(space));
-    }
+#[test]
+fn each_direction_is_the_exact_division() {
+    Cases::check(|draw| {
+        let flat = array::from_fn::<_, 2, _>(|_| axis(draw));
+        let space = array::from_fn::<_, 3, _>(|_| axis(draw));
+        assert_eq!(Direction::of(flat), divided(flat));
+        assert_eq!(Direction::of(space), divided(space));
+    });
+}
 
-    /// In two axes each measure lies within 0.51 of a unit of the true value; the reference adds
-    /// at most 2⁻¹⁰.
-    #[test]
-    fn a_flat_direction_measures_within_its_bound(
-        vector in prop::array::uniform2(-(1_i128 << 40)..(1 << 40)),
-        off in prop::array::uniform2(-(1_i128 << 40)..(1 << 40)),
-    ) {
-        let Some(direction) = Direction::of(vector) else { return Ok(()) };
+/// In two axes each measure lies within 0.51 of a unit of the true value; the reference adds
+/// at most 2⁻¹⁰.
+#[test]
+fn a_flat_direction_measures_within_its_bound() {
+    Cases::check(|draw| {
+        let vector = array::from_fn::<_, 2, _>(|_| draw.range(-(1_i128 << 40)..(1 << 40)));
+        let off = array::from_fn::<_, 2, _>(|_| draw.range(-(1_i128 << 40)..(1 << 40)));
+        let Some(direction) = Direction::of(vector) else {
+            return;
+        };
         let [length, along, apart] = errors(&direction, vector, off, direction.apart(off));
-        prop_assert!(length <= 0.501 && along <= 0.511 && apart <= 0.511, "{length} {along} {apart}");
+        assert!(
+            length <= 0.501 && along <= 0.511 && apart <= 0.511,
+            "{length} {along} {apart}"
+        );
         let reach = off[0].abs();
-        prop_assert!(scaled_within(vector, reach, direction.scaled_away(reach)));
-    }
+        assert!(scaled_within(vector, reach, direction.scaled_away(reach)));
+    });
+}
 
-    /// In three axes the length and along lie within 0.51 of a unit, and apart within 1.4.
-    #[test]
-    fn a_direction_in_space_measures_within_its_bound(
-        vector in prop::array::uniform3(-(1_i128 << 40)..(1 << 40)),
-        off in prop::array::uniform3(-(1_i128 << 40)..(1 << 40)),
-    ) {
-        let Some(direction) = Direction::of(vector) else { return Ok(()) };
+/// In three axes the length and along lie within 0.51 of a unit, and apart within 1.4.
+#[test]
+fn a_direction_in_space_measures_within_its_bound() {
+    Cases::check(|draw| {
+        let vector = array::from_fn::<_, 3, _>(|_| draw.range(-(1_i128 << 40)..(1 << 40)));
+        let off = array::from_fn::<_, 3, _>(|_| draw.range(-(1_i128 << 40)..(1 << 40)));
+        let Some(direction) = Direction::of(vector) else {
+            return;
+        };
         let [length, along, apart] = errors(&direction, vector, off, direction.apart(off));
-        prop_assert!(length <= 0.501 && along <= 0.511 && apart <= 1.4, "{length} {along} {apart}");
+        assert!(
+            length <= 0.501 && along <= 0.511 && apart <= 1.4,
+            "{length} {along} {apart}"
+        );
         let reach = off[0].abs();
-        prop_assert!(scaled_within(vector, reach, direction.scaled_away(reach)));
-    }
+        assert!(scaled_within(vector, reach, direction.scaled_away(reach)));
+    });
+}
 
-    /// Short vectors, whose length's root takes the most bits of fraction, keep the bound.
-    #[test]
-    fn a_short_direction_measures_within_its_bound(
-        vector in prop::array::uniform3(-8_i128..8),
-        off in prop::array::uniform3(-(1_i128 << 40)..(1 << 40)),
-    ) {
-        let Some(direction) = Direction::of(vector) else { return Ok(()) };
+/// Short vectors, whose length's root takes the most bits of fraction, keep the bound.
+#[test]
+fn a_short_direction_measures_within_its_bound() {
+    Cases::check(|draw| {
+        let vector = array::from_fn::<_, 3, _>(|_| draw.range(-8_i128..8));
+        let off = array::from_fn::<_, 3, _>(|_| draw.range(-(1_i128 << 40)..(1 << 40)));
+        let Some(direction) = Direction::of(vector) else {
+            return;
+        };
         let [length, along, apart] = errors(&direction, vector, off, direction.apart(off));
-        prop_assert!(length <= 0.501 && along <= 0.511 && apart <= 1.4, "{length} {along} {apart}");
-    }
+        assert!(
+            length <= 0.501 && along <= 0.511 && apart <= 1.4,
+            "{length} {along} {apart}"
+        );
+    });
 }

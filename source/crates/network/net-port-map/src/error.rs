@@ -30,7 +30,7 @@ pub(crate) enum PortMapError {
     #[error("no UPnP router answered the search")]
     NoUpnpRouter,
     #[error("the UPnP router's document did not come in full, within the map's bound")]
-    UpnpFetch(#[from] ureq::Error),
+    UpnpFetch(#[source] HttpError),
     #[error("the UPnP router's description names no WAN connection at its address")]
     UpnpDescription,
     #[error("the UPnP router's service schema does not read")]
@@ -57,11 +57,27 @@ pub(crate) enum PortMapError {
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum SoapError {
     #[error("the request did not reach the router, or its reply did not come in full")]
-    Http(#[from] ureq::Error),
+    Http(#[source] HttpError),
     #[error("the router's service offers no such action")]
     Unsupported,
     #[error("the router's reply is no SOAP answer to the action")]
     Reply,
     #[error("the router refused, with UPnP error {0}")]
     Refused(u16),
+}
+
+/// Why a request to a UPnP router gave no reply: its connection failed, its deadline passed, the
+/// reply broke HTTP/1.1, passed the most bytes it reads, or, of a document, was of no success.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum HttpError {
+    #[error("the connection to the router failed")]
+    Io(#[source] io::Error),
+    #[error("the router did not reply in time")]
+    Timeout,
+    #[error("the router's reply is no HTTP/1.1 reply")]
+    Malformed,
+    #[error("the router's reply passes the most the map reads")]
+    TooLarge,
+    #[error("the router answered with status {0}")]
+    Status(u16),
 }
