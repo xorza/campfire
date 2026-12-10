@@ -20,6 +20,7 @@ use crate::flaws::{Flaw, fails_each};
 use crate::moba::{edited, load};
 use crate::module_rules::{entry, rule, rule_at, rule_of, unit_type};
 
+use crate::moba;
 /// A flaw, the package it is in, and the problem it fails the load with.
 use crate::mode_package::{
     CINDER, CREEP_AI, GALE, HUSK, HUSK_MANIFEST, HUSK_TEXT, MANIFEST, MAP, MODE, MODE_DATA,
@@ -859,12 +860,15 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
 
 #[test]
 fn every_flaw_of_a_stat_a_modifier_or_a_text_fails_its_load_with_its_own_problem() {
-    fails_each(STAT_FLAWS, |edits| load(&edited(edits.iter().copied())));
+    let base = moba::tree();
+    fails_each(STAT_FLAWS, |edits| {
+        load(&edited(&base, edits.iter().copied()))
+    });
     // `has_modifier` only names a modifier: Rime's passive's script may ask for the Slow it
     // gives no param of, where an application of it is a flaw.
     let asks = Edit::Replace(
         "m.stacks += 1;",
         r#"if m.carrier.has_modifier("slow") { m.stacks += 1; }"#,
     );
-    assert!(load(&edited([(STILLNESS, asks)])).is_ok());
+    assert!(load(&edited(&base, [(STILLNESS, asks)])).is_ok());
 }

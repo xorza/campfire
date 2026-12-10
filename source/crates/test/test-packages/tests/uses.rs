@@ -9,14 +9,14 @@ use campfire_items::ItemsDataError;
 use campfire_names::Filter;
 use campfire_package::{LoadError, LoadProblem, ModePackages, Place};
 use campfire_sim::Capability;
-use campfire_test_packages::Edit;
+use campfire_test_packages::{Edit, PackageTree};
 use campfire_values::PackageName;
 use campfire_values::{ActionId, Named, PackageIndex};
 
 use crate::flaws::{Flaw, fails_each};
 use crate::moba::{edited, load};
 use crate::module_rules::{entry, rule_at};
-use crate::{fountain, name};
+use crate::{fountain, moba, name};
 
 const MANIFEST: &str = "moba/modes/3v3/manifest.toml";
 const MODE_DATA: &str = "moba/modes/3v3/data/mode.toml";
@@ -53,9 +53,19 @@ const USES: [(&str, Edit<'static>); 5] = [
     (HUSK, Edit::Set("uses", r#"{ kind = "use" }"#)),
 ];
 
-/// The 3v3 with its uses and `more` edits after them.
-fn with_uses(more: &[(&'static str, Edit<'static>)]) -> Result<ModePackages, LoadError> {
-    load(&edited(USES.iter().chain(more).copied()))
+/// The MOBA packages with the 3v3's uses.
+fn uses_tree() -> PackageTree {
+    let mut tree = moba::tree();
+    tree.edit_all(USES.iter().copied());
+    tree
+}
+
+/// The 3v3 of `base` with `more` edits.
+fn with(
+    base: &PackageTree,
+    more: &[(&'static str, Edit<'static>)],
+) -> Result<ModePackages, LoadError> {
+    load(&edited(base, more.iter().copied()))
 }
 
 fn husk() -> Place {
@@ -290,9 +300,10 @@ const FLAWS: [Flaw; 21] = [
 #[test]
 fn every_flaw_of_the_uses_fails_the_load_with_its_own_problem() {
     // The uses load, and Husk's 5 slots, 250 of its inventory and its use slot are 256.
-    with_uses(&[]).unwrap();
-    with_uses(&[(HUSK, Edit::Set("inventory.slots", "250"))]).unwrap();
-    fails_each(&FLAWS, with_uses);
+    let uses = uses_tree();
+    with(&uses, &[]).unwrap();
+    with(&uses, &[(HUSK, Edit::Set("inventory.slots", "250"))]).unwrap();
+    fails_each(&FLAWS, |edits| with(&uses, edits));
 }
 
 /// The 3v3's uses, a boarding of the mode, an entry of 1 m, the fountain a container of 2 that
@@ -315,10 +326,11 @@ const ENTRIES: [(&str, Edit<'static>); 3] = [
     (HUSK, Edit::Set("rides", "{ size = 1 }")),
 ];
 
-/// The 3v3 with its uses, its entries, and `more` edits after them.
-fn with_entries(more: &[(&'static str, Edit<'static>)]) -> Result<ModePackages, LoadError> {
-    let entries = USES.iter().chain(&ENTRIES).chain(more).copied();
-    load(&edited(entries))
+/// The MOBA packages with the 3v3's uses and its entries.
+fn entries_tree() -> PackageTree {
+    let mut tree = uses_tree();
+    tree.edit_all(ENTRIES.iter().copied());
+    tree
 }
 
 const ENTRY_FLAWS: [Flaw; 8] = [
@@ -417,7 +429,8 @@ const TWO_WOLVES: &str = r#"[{ unit = "wolf", count = 2 }]"#;
 fn every_flaw_of_the_entries_fails_the_load_with_its_own_problem() {
     // The entries load, and the board's resolve holds the `enter` kind's own effect, though its
     // data writes no list.
-    let packages = with_entries(&[]).unwrap();
+    let entries = entries_tree();
+    let packages = with(&entries, &[]).unwrap();
     let books = packages.load_books();
     let names = books.get::<ActionBook>().unwrap().names();
     let board = names.named((PackageIndex::MODE, "board")).unwrap();
@@ -429,7 +442,11 @@ fn every_flaw_of_the_entries_fails_the_load_with_its_own_problem() {
         let points = vec![r#"["0", "0"]"#; count].join(", ");
         Box::leak(format!("{{ points = [{points}] }}").into_boxed_str())
     };
-    with_entries(&[(UNITS, Edit::Set("units.fountain.enter.fire", points(256)))]).unwrap();
+    with(
+        &entries,
+        &[(UNITS, Edit::Set("units.fountain.enter.fire", points(256)))],
+    )
+    .unwrap();
     let past = Flaw {
         file: UNITS,
         edit: Edit::Set("units.fountain.enter.fire", points(257)),
@@ -441,7 +458,11 @@ fn every_flaw_of_the_entries_fails_the_load_with_its_own_problem() {
     // hold two wolves and not three; nor two entries of 2³² − 1 wolves of size 2³² − 1 each, whose
     // rooms sum past a `u64`.
     let payload = |payload| (UNITS, Edit::Set("units.fountain.enter.payload", payload));
-    with_entries(&[SMALL_WOLF[0], SMALL_WOLF[1], payload(TWO_WOLVES)]).unwrap();
+    with(
+        &entries,
+        &[SMALL_WOLF[0], SMALL_WOLF[1], payload(TWO_WOLVES)],
+    )
+    .unwrap();
     let unfit = |payload: &'static str, also| Flaw {
         file: UNITS,
         edit: Edit::Set("units.fountain.enter.payload", payload),
@@ -457,5 +478,5 @@ fn every_flaw_of_the_entries_fails_the_load_with_its_own_problem() {
         ),
     ];
     let flaws: Vec<Flaw> = ENTRY_FLAWS.into_iter().chain([past]).chain(unfit).collect();
-    fails_each(&flaws, with_entries);
+    fails_each(&flaws, |edits| with(&entries, edits));
 }

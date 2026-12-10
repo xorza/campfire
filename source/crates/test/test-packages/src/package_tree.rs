@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::str;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use campfire_codec::Toml;
 use campfire_codec::internals::TomlDocument;
@@ -9,6 +9,7 @@ use campfire_mode::{ModeData, PlayersData, SavesData};
 use campfire_package::{LoadError, ModePackages};
 use campfire_package_disk::PackageDir;
 use campfire_package_disk::internals::TreeDir;
+use campfire_package_format::{FileIndex, PackageFiles};
 use campfire_store::{DirEntries, EntryKind, InputFile};
 
 use crate::test_mode::TestMode;
@@ -18,14 +19,14 @@ use crate::test_mode::TestMode;
 const FILE_LEN: usize = 64 << 20;
 
 /// The tree of a test mode, every file in memory by its path from the tree's root, as a test
-/// edits it before it loads the mode. The first load after an edit indexes every package of the
-/// tree again, and the loads after it share that tree.
+/// edits it before it loads the mode. Each package's index in it is the index of its files: the
+/// read takes the disk's, which the tests' task writes before them, and an edit writes again the
+/// index of each package that holds a file it changed, so a clone of a read tree edits and loads
+/// with no read of the disk and no index of a package it left alone.
 #[derive(Debug, Clone)]
 pub struct PackageTree {
     mode: TestMode,
     files: BTreeMap<PathBuf, Vec<u8>>,
-    /// The files with each package's index, once a load built them since the last edit.
-    indexed: OnceLock<Arc<BTreeMap<PathBuf, Vec<u8>>>>,
 }
 
 /// An edit of one file of a `PackageTree`: text added after its end on a line of its own, text
@@ -53,11 +54,7 @@ impl PackageTree {
             Path::new(""),
             &mut files,
         );
-        Self {
-            mode,
-            files,
-            indexed: OnceLock::new(),
-        }
+        Self { mode, files }
     }
 
     /// The text of `file`, by its path from the tree's root.
@@ -71,21 +68,7 @@ impl PackageTree {
 
     /// Makes `edit` to `file`, by its path from the tree's root.
     pub fn edit(&mut self, file: &str, edit: Edit<'_>) -> &mut Self {
-        let edited = match edit {
-            Edit::Create(text) => text.to_owned(),
-            Edit::Append(more) => format!("{}\n{more}", self.text(file)),
-            Edit::Replace(from, to) => {
-                let text = self.text(file);
-                assert!(text.contains(from), "{file}: {from}");
-                text.replacen(from, to, 1)
-            }
-            Edit::Set(at, value) => self.edited(file, |document| document.set(at, value)),
-            Edit::Remove(at) => self.edited(file, |document| document.remove(at)),
-            Edit::Rename(at, name) => self.edited(file, |document| document.rename(at, name)),
-        };
-        self.files.insert(PathBuf::from(file), edited.into_bytes());
-        self.indexed = OnceLock::new();
-        self
+        self.edit_all([(file, edit)])
     }
 
     /// Makes the mode's `[players]` as `players` says, in place of its own, and its `[saves]` as
@@ -97,18 +80,36 @@ impl PackageTree {
             Toml::write(players),
             Toml::write(saves)
         );
-        self.edit(&data, Edit::Remove(ModeData::PLAYERS));
-        self.edit(&data, Edit::Append(&added))
+        self.edit_all([
+            (data.as_str(), Edit::Remove(ModeData::PLAYERS)),
+            (data.as_str(), Edit::Append(&added)),
+        ])
     }
 
-    /// Makes each of `edits`, in order, each to a file by its path from the tree's root.
+    /// Makes each of `edits`, in order, each to a file by its path from the tree's root, then
+    /// writes again the index of each package that holds one of the files, once.
     pub fn edit_all<'a>(
         &mut self,
         edits: impl IntoIterator<Item = (&'a str, Edit<'a>)>,
     ) -> &mut Self {
+        let mut changed = Vec::new();
         for (file, edit) in edits {
-            self.edit(file, edit);
+            let edited = match edit {
+                Edit::Create(text) => text.to_owned(),
+                Edit::Append(more) => format!("{}\n{more}", self.text(file)),
+                Edit::Replace(from, to) => {
+                    let text = self.text(file);
+                    assert!(text.contains(from), "{file}: {from}");
+                    text.replacen(from, to, 1)
+                }
+                Edit::Set(at, value) => self.edited(file, |document| document.set(at, value)),
+                Edit::Remove(at) => self.edited(file, |document| document.remove(at)),
+                Edit::Rename(at, name) => self.edited(file, |document| document.rename(at, name)),
+            };
+            self.files.insert(PathBuf::from(file), edited.into_bytes());
+            changed.push(file);
         }
+        self.index_above(&changed);
         self
     }
 
@@ -116,16 +117,34 @@ impl PackageTree {
     /// writes, new or in place of the one there.
     pub fn put(&mut self, file: &str, bytes: Vec<u8>) -> &mut Self {
         self.files.insert(PathBuf::from(file), bytes);
-        self.indexed = OnceLock::new();
+        self.index_above(&[file]);
         self
     }
 
-    /// The package at `root`, by its path from the tree's root, in memory.
+    /// The package at `root`, by its path from the tree's root, in memory, of a copy of the tree.
     pub fn dir(&self, root: &str) -> TreeDir {
-        let tree = self
-            .indexed
-            .get_or_init(|| Arc::new(TreeDir::reindexed(self.files.clone())));
-        TreeDir::new(Arc::clone(tree), root)
+        self.clone().into_dir(root)
+    }
+
+    /// The package at `root` of the tree, which the directory then holds.
+    pub fn into_dir(self, root: &str) -> TreeDir {
+        TreeDir::new(Arc::new(self.files), root)
+    }
+
+    /// Writes again the index of each package that holds one of `changed`, files by their paths
+    /// from the tree's root: each directory above one that holds a manifest, once.
+    fn index_above(&mut self, changed: &[&str]) {
+        let mut roots: Vec<&Path> = changed
+            .iter()
+            .flat_map(|file| Path::new(file).ancestors().skip(1))
+            .filter(|dir| self.files.contains_key(&dir.join(PackageFiles::MANIFEST)))
+            .collect();
+        roots.sort_unstable();
+        roots.dedup();
+        for root in roots {
+            let index = TreeDir::index_at(&self.files, root).expect("a test's tree indexes");
+            self.files.insert(root.join(FileIndex::PATH), index.bytes);
+        }
     }
 
     /// The tree's mode on its map, or why it does not load.
@@ -182,6 +201,7 @@ mod tests {
         // lost comments and layout mean nothing.
         let read = PackageTree::of(TestMode::Moba3v3);
         let mut written = read.clone();
+        let mut rewritten = Vec::new();
         for (path, bytes) in &mut written.files {
             if path
                 .extension()
@@ -189,10 +209,44 @@ mod tests {
             {
                 let text = str::from_utf8(bytes).unwrap();
                 *bytes = TomlDocument::parse(text).text().into_bytes();
+                rewritten.push(path.to_str().unwrap().to_owned());
             }
         }
+        let rewritten: Vec<&str> = rewritten.iter().map(String::as_str).collect();
+        written.index_above(&rewritten);
         let root = TestMode::Moba3v3.root();
         assert_eq!(seen(&read.dir(root)), seen(&written.dir(root)));
+    }
+
+    #[test]
+    fn an_edit_writes_again_the_index_of_the_packages_that_hold_its_file_alone() {
+        // The lane's tree as read holds the disk's indexes. An edit of the walker's text writes
+        // the walker's index again, which then differs, and leaves the lane mode's, which holds
+        // no file of the walker's; the edited tree loads, so each index is its files'.
+        let base = PackageTree::of(TestMode::Lane);
+        let mut edited = base.clone();
+        edited.edit("heroes/walker/locale/en.ftl", Edit::Append("more = More\n"));
+        let index = |tree: &PackageTree, package: &str| {
+            tree.files[Path::new(&format!("{package}/package.index"))].clone()
+        };
+        assert_ne!(
+            index(&edited, "heroes/walker"),
+            index(&base, "heroes/walker")
+        );
+        assert_eq!(index(&edited, "modes/lane"), index(&base, "modes/lane"));
+        let changed: Vec<&PathBuf> = (edited.files.iter())
+            .filter(|&(path, bytes)| base.files.get(path) != Some(bytes))
+            .map(|(path, _)| path)
+            .collect();
+        let expected = ["heroes/walker/locale/en.ftl", "heroes/walker/package.index"];
+        assert_eq!(changed, expected.map(Path::new));
+        edited.load().unwrap();
+        // A file put in a package writes its index too, and a tree no edit changed loads as read.
+        let mut put = base.clone();
+        put.put("modes/lane/data/extra.bin", vec![1, 2, 3]);
+        assert_ne!(index(&put, "modes/lane"), index(&base, "modes/lane"));
+        assert_eq!(index(&put, "heroes/walker"), index(&base, "heroes/walker"));
+        base.load().unwrap();
     }
 
     #[test]
@@ -201,7 +255,6 @@ mod tests {
         let tree = PackageTree {
             mode: TestMode::Lane,
             files: BTreeMap::from([("a.toml".into(), b"[t]\nx = 1\ny = [2, 3]\n".to_vec())]),
-            indexed: OnceLock::new(),
         };
         let cases = [
             (Edit::Append("z = 4\n"), "[t]\nx = 1\ny = [2, 3]\n\nz = 4\n"),

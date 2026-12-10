@@ -32,18 +32,16 @@ impl TreeDir {
 
     /// `files` with the index of each package in it, each directory that holds a
     /// `manifest.toml`, written again from its files, as its builder would after an edit.
-    pub fn reindexed(files: BTreeMap<PathBuf, Vec<u8>>) -> BTreeMap<PathBuf, Vec<u8>> {
-        let tree = Arc::new(files);
-        let indexes: Vec<(PathBuf, Vec<u8>)> = tree
+    pub fn reindexed(mut files: BTreeMap<PathBuf, Vec<u8>>) -> BTreeMap<PathBuf, Vec<u8>> {
+        let indexes: Vec<(PathBuf, Vec<u8>)> = files
             .keys()
             .filter(|path| path.file_name() == Some(PackageFiles::MANIFEST.as_ref()))
             .map(|path| {
                 let root = path.parent().expect("a manifest is in a directory");
-                let index = Self::new(Arc::clone(&tree), root).index_files().unwrap();
+                let index = Self::index_at(&files, root).unwrap();
                 (root.join(FileIndex::PATH), index.bytes)
             })
             .collect();
-        let mut files = Arc::into_inner(tree).expect("no package holds the tree");
         files.extend(indexes);
         files
     }
@@ -55,15 +53,18 @@ impl TreeDir {
 
     /// The index of the tree's files under the root but its index, in the order of their paths.
     pub fn index_files(&self) -> Result<EncodedIndex, IndexError> {
+        Self::index_at(&self.tree, &self.root)
+    }
+
+    /// The index of the package at `root` among `files`: of its files but its index, in the
+    /// order of their paths.
+    pub fn index_at(
+        files: &BTreeMap<PathBuf, Vec<u8>>,
+        root: &Path,
+    ) -> Result<EncodedIndex, IndexError> {
         let mut walk = PackageWalk::new();
-        for (path, bytes) in self
-            .tree
-            .iter()
-            .filter(|(path, _)| path.starts_with(&self.root))
-        {
-            let relative = path
-                .strip_prefix(&self.root)
-                .expect("a file under the root");
+        for (path, bytes) in files.iter().filter(|(path, _)| path.starts_with(root)) {
+            let relative = path.strip_prefix(root).expect("a file under the root");
             let names = relative
                 .components()
                 .map(|component| component.as_os_str().to_str())

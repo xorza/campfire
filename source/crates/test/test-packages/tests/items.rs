@@ -12,27 +12,30 @@ use campfire_names::Filter;
 use campfire_package::{LoadError, LoadProblem, ModePackages, Place};
 use campfire_package_format::ContentError;
 use campfire_sim::Capability;
-use campfire_test_packages::Edit;
+use campfire_test_packages::{Edit, PackageTree};
 use campfire_values::{ActionId, ItemId, ModifierId, NameKind, Named, ResourceId, TextId};
 
 use crate::flaws::{Flaw, fails_each};
 use crate::moba::{edited, load};
 use crate::module_rules::{entry, rule, rule_at, rule_of};
-use crate::{fountain, name};
+use crate::{fountain, moba, name};
 
 const MANIFEST: &str = "moba/modes/3v3/manifest.toml";
 const MODE_DATA: &str = "moba/modes/3v3/data/mode.toml";
 const HUSK: &str = "moba/heroes/husk/data/avatar.toml";
 const UNITS: &str = "moba/modes/3v3/data/units.toml";
 
-/// The 3v3 with `more` edits.
-fn with_items(more: &[(&'static str, Edit<'static>)]) -> Result<ModePackages, LoadError> {
-    load(&edited(more.iter().copied()))
+/// The 3v3 of `base` with `more` edits.
+fn with_items(
+    base: &PackageTree,
+    more: &[(&'static str, Edit<'static>)],
+) -> Result<ModePackages, LoadError> {
+    load(&edited(base, more.iter().copied()))
 }
 
 #[test]
 fn the_3v3s_items_read_as_their_data_holds_them() {
-    let packages = with_items(&[]).unwrap();
+    let packages = with_items(&moba::tree(), &[]).unwrap();
     let items = packages.content().items();
     assert_eq!(items.len(), 11);
     // A health potion of 50, five to a slot, of one use, drunk by its action.
@@ -336,7 +339,8 @@ const FLAWS: [Flaw; 23] = [
 
 #[test]
 fn every_flaw_of_the_items_fails_the_load_with_its_own_problem() {
-    fails_each(&FLAWS, with_items);
+    let base = moba::tree();
+    fails_each(&FLAWS, |edits| with_items(&base, edits));
     // An avatar holds no item types.
     let carried = [(
         HUSK,
@@ -345,7 +349,7 @@ fn every_flaw_of_the_items_fails_the_load_with_its_own_problem() {
             r#"{ name = "item-charm", cost = { gold = 10 } }"#,
         ),
     )];
-    let error = with_items(&carried).unwrap_err();
+    let error = with_items(&base, &carried).unwrap_err();
     assert!(
         rule(&error.problem, &ItemsDataError::OutsideMode),
         "{error:?}"

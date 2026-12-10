@@ -7069,29 +7069,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 104: A package test reads its tree once
-
-Area: The mode and the capabilities facade. Removes: R5, R7.
-
-Files: `test/test-packages/src/package_tree.rs`, `test/test-packages/tests/moba.rs`, `flaws.rs`, `defaults.rs`,
-`items.rs`, `uses.rs`, `rules.rs`, `mode_package/`, `session/package-disk/src/tree_dir.rs`
-Needs: nothing
-Cuts the package tests' disk reads and hashing to what a case changes; it grows in worth with each imported game.
-- [ ] `session/package-disk/src/tree_dir.rs:34-49`. `reindexed` wraps the files in an `Arc` to index every
-  package through a `TreeDir`, then unwraps it. Target: `TreeDir::index_at`, with `index_files` and `reindexed`
-  through it. Test: the tests of `package_dir/tests.rs` that call `reindexed` pass unchanged.
-- [ ] `test/test-packages/src/package_tree.rs:26-29,87,119,124-129`. `dir` clones every file and indexes every
-  package of the tree after any edit, behind a `OnceLock`, though the disk's indexes are current and an edit
-  reaches one package. Target: `PackageTree` with the invariant on its indexes. Test: in its unit tests, the lane
-  tree with `heroes/walker/locale/en.ftl` edited has a `heroes/walker/package.index` that differs from the
-  base's, a `modes/lane/package.index` equal to the base's, and loads.
-- [ ] `test/test-packages/tests/moba.rs:26-39`, `flaws.rs:38-56`, and each `fails_each` call. Each of about 388
-  flaws and 36 single cases reads the 162 files of the tree again: about 71,000 reads and 100 MB copied a run
-  (estimated). Target: `moba::tree()` read once in a test and `edited(&base, edits)`; each table's loader is
-  `|edits| base.clone().edit_all(edits.iter().copied()).load()`, with the uses' and entries' edits made to the
-  base first. Test: the flaw tables and the single cases pass unchanged; 02-engine-core.md, *Package tests share
-  one table of flaws* holds as written, the runner still taking its table's loader.
-
 ## Batch 105: Tests hold what the packages ship
 
 Area: The mode and the capabilities facade. Removes: R8.
@@ -8515,6 +8492,10 @@ Moves and renames alone, last so no other batch edits a file that moves.
   `mode_tracks_data` too, and not `track_modifier_book`. Why: `track_book` reads the mode's tracks data, which
   reads `track_data`, and `track_modifier_book` reads `experience`, which reads `track_book`: as drawn, the
   directory made a cycle with each.
+- **Batch 104, the tree's directory** (`test/test-packages/src/package_tree.rs`). Built: `PackageTree::into_dir`
+  gives the tree to the directory it makes, and `dir` is that of a copy; the tests of the defaults and the rules
+  read their trees once a test too. Why: an edited copy that loads once needs no second copy of its files for the
+  `Arc` its directory owns.
 
 ## Declined
 

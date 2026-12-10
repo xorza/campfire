@@ -16,6 +16,7 @@ use crate::flaws::{Flaw, fails_each};
 use crate::moba::{edited, load};
 use crate::module_rules::{entry, rule, rule_at, unit_type};
 
+use crate::moba;
 /// A flaw, the package it is in, and the problem it fails the load with.
 use crate::mode_package::{
     CHAIN_FIRE, CREEP_AI, HUSK, HUSK_MANIFEST, LASH_OUT, MANIFEST, MAP, MODE, MODE_DATA,
@@ -602,5 +603,8 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
 
 #[test]
 fn every_flaw_of_an_action_or_a_loop_of_stats_fails_its_load_with_its_own_problem() {
-    fails_each(ACTION_FLAWS, |edits| load(&edited(edits.iter().copied())));
+    let base = moba::tree();
+    fails_each(ACTION_FLAWS, |edits| {
+        load(&edited(&base, edits.iter().copied()))
+    });
 }

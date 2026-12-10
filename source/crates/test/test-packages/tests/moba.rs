@@ -23,17 +23,28 @@ pub(crate) fn moba() -> PathBuf {
     PackageDir::workspace("test/moba")
 }
 
-/// The MOBA packages in memory with `edits` made, each to a file by its path from their
-/// root: their 3v3.
-pub(crate) fn edited<'a>(edits: impl IntoIterator<Item = (&'a str, Edit<'a>)>) -> TreeDir {
-    edited_at(TestMode::Moba3v3.root(), edits)
+/// The MOBA packages, read from disk: a test reads them once, and edits copies of them.
+pub(crate) fn tree() -> PackageTree {
+    PackageTree::of(TestMode::Moba3v3)
 }
 
-/// The MOBA packages in memory with `edits` made, each to a file by its path from their
+/// A copy of the MOBA packages `base` with `edits` made, each to a file by its path from their
+/// root: their 3v3.
+pub(crate) fn edited<'a>(
+    base: &PackageTree,
+    edits: impl IntoIterator<Item = (&'a str, Edit<'a>)>,
+) -> TreeDir {
+    edited_at(base, TestMode::Moba3v3.root(), edits)
+}
+
+/// A copy of the MOBA packages `base` with `edits` made, each to a file by its path from their
 /// root: the package at `root`.
 pub(crate) fn edited_at<'a>(
+    base: &PackageTree,
     root: &str,
     edits: impl IntoIterator<Item = (&'a str, Edit<'a>)>,
 ) -> TreeDir {
-    PackageTree::of(TestMode::Moba3v3).edit_all(edits).dir(root)
+    let mut tree = base.clone();
+    tree.edit_all(edits);
+    tree.into_dir(root)
 }
