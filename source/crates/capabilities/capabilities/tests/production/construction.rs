@@ -1016,10 +1016,18 @@ fn a_cancel_refunds_its_share_rounded_down_a_site_sells_nothing_and_one_that_die
     assert_eq!(shop.gold(&game), 85);
     Production::tick_ordering(&mut game, 0, depot, ProductionDirective::Sell);
     assert_eq!(game.try_part::<Sold>(depot), None);
+    let no_sale = [(Some(depot), ProductionDropCause::NoSale, true)];
+    assert_eq!(production_drops(&game), no_sale);
     Production::tick_ordering(&mut game, 1, depot, ProductionDirective::CancelBuild);
     assert!(game.try_part::<Site>(depot).is_some());
-    Production::tick_ordering(&mut game, 0, depot, ProductionDirective::CancelBuild);
+    let no_unit = [(None, ProductionDropCause::NoUnit, true)];
+    assert_eq!(production_drops(&game), no_unit);
+    // Two cancels of one tick: the first takes the site, and the second finds none.
+    let cancel = ProductionDirective::CancelBuild;
+    Production::give_orders(&mut game, 0, &[(depot, cancel), (depot, cancel)]);
     assert_eq!(shop.gold(&game), 92);
+    let no_site = [(Some(depot), ProductionDropCause::NoSite, true)];
+    assert_eq!(production_drops(&game), no_site);
     let index = game.resource::<EntityIndex>();
     assert_eq!(index.get(depot), None);
 
@@ -1044,6 +1052,8 @@ fn a_cancel_refunds_its_share_rounded_down_a_site_sells_nothing_and_one_that_die
         (shop.gold(&game), Production::site(&game, depot).1),
         (85, Some(Num::ONE))
     );
+    let no_site = [(Some(depot), ProductionDropCause::NoSite, true)];
+    assert_eq!(production_drops(&game), no_site);
 }
 
 /// A placement the rules refuse: its name, the rules, a change to the match before the build, and

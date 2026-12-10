@@ -18,7 +18,10 @@ use campfire_declarations::internals::BookLoad;
 use campfire_math::{Num, Vec3};
 use campfire_navigation::Navigation;
 use campfire_orders::OrdersDirective;
-use campfire_progression::{Points, ProgressionDirective, TrackBook, TrackSet};
+use campfire_players::DroppedOrders;
+use campfire_progression::{
+    Points, ProgressionDirective, ProgressionDropCause, TrackBook, TrackSet,
+};
 use campfire_script::ScriptLimits;
 use campfire_sim::Capability;
 use campfire_sim::internals::SimWorldInternals;
@@ -267,6 +270,19 @@ fn a_learn_order_spends_a_point_on_the_next_rank_its_level_allows() {
     // next tick does not stop: rank 1 for a point, its shield in the same tick.
     send(&mut game, 1, &[learn]);
     assert_eq!(progress(&game), (0, 2, None));
+    // Each learn the last tick dropped: its place among its player's learns of the tick, its
+    // unit, its cause, and whether no one took it.
+    let drops = |game: &Match| {
+        let dropped = game.resource::<DroppedOrders<ProgressionDropCause>>();
+        let drops = dropped.iter();
+        drops
+            .map(|drop| (drop.number, drop.unit, drop.cause, drop.untaken))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        drops(&game),
+        [(0, None, ProgressionDropCause::NoUnit, true)]
+    );
     let walk = Directive::from(OrdersDirective::Move {
         to: GroundPoint {
             x: Num::int(9),
@@ -276,6 +292,7 @@ fn a_learn_order_spends_a_point_on_the_next_rank_its_level_allows() {
     send(&mut game, 0, &[walk]);
     send(&mut game, 0, &[learn]);
     assert_eq!(progress(&game), (1, 1, Some(75)));
+    assert_eq!(drops(&game), []);
     let destination = game.get::<Destination>(entity).unwrap().get();
     assert_eq!(destination, Some(Vec3::from((9, 0, 0))));
     // In tick 3, a cast ordered before two learns: the first learns rank 2 with the last point,
@@ -287,11 +304,17 @@ fn a_learn_order_spends_a_point_on_the_next_rank_its_level_allows() {
     });
     send(&mut game, 0, &[cast, learn, learn]);
     assert_eq!(progress(&game), (2, 0, Some(100)));
+    let not_learnable = |number| {
+        let cause = ProgressionDropCause::NotLearnable;
+        [(number, Some(caster), cause, true)]
+    };
+    assert_eq!(drops(&game), not_learnable(1));
     assert_eq!(Abilities::time(&game, caster).ready_at, Tick::new(3 + 270));
     // Rank 3 needs level 3: refused at level 1 with 4 points, learned at level 3 though dead.
     game.part_mut::<Points>(caster).gain(4);
     send(&mut game, 0, &[learn]);
     assert_eq!(progress(&game), (2, 4, Some(100)));
+    assert_eq!(drops(&game), not_learnable(0));
     *game.part_mut::<Level>(caster) = Level::new(3).unwrap();
     game.insert_parts(caster, Dead);
     send(&mut game, 0, &[learn]);

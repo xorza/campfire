@@ -20,10 +20,11 @@ use campfire_math::Num;
 use campfire_navigation::PathWalker;
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
-use campfire_players::{OrderUnits, PlayersWorld};
+use campfire_players::{DroppedOrders, OrderUnits, PlayersWorld};
 use campfire_production::Production;
 use campfire_progression::{
-    Experience, PerkBook, PlayerExperience, PlayerPerks, PlayerPoints, Points, ProgressionDirective,
+    Experience, PerkBook, PlayerExperience, PlayerPerks, PlayerPoints, Points,
+    ProgressionDirective, ProgressionDropCause,
 };
 use campfire_runner::{MatchBuild, ScriptCallFailed};
 use campfire_sim::EntityIndex;
@@ -35,7 +36,7 @@ use campfire_store::internals::TestDir;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::{Dead, Deaths, StatusTags, Units};
 use campfire_units::{GroundPoint, Life, MoveStep, Owner, UnitTypeBook};
-use campfire_values::{PackageIndex, PerkId, Rank, Team, TrackId, UnitType};
+use campfire_values::{NameId, PackageIndex, PerkId, Rank, Team, TrackId, UnitType};
 
 /// The walker's learning and progress as a tick left them: the ranks of its basic abilities and
 /// its ultimate, its points, its experience and its level.
@@ -526,6 +527,18 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
     fixed.step();
     let drilled = [false, true, true, false];
     assert_eq!(held(fixed.game(), player), (Num::ZERO, 1, 0, drilled));
+    // Each learn but the drill's is dropped, by no unit, as a perk is its player's: the march
+    // for its level and the drill it requires, the free one as held, and the aim for the point
+    // the drill spent.
+    let drops = |game: &World| {
+        let dropped = game.resource::<DroppedOrders<ProgressionDropCause>>();
+        let drops = dropped.iter();
+        drops
+            .map(|drop| (drop.number, drop.unit, drop.cause, drop.untaken))
+            .collect::<Vec<_>>()
+    };
+    let refused = |number| (number, None, ProgressionDropCause::PerkRefused, true);
+    assert_eq!(drops(fixed.game()), [refused(0), refused(1), refused(3)]);
     Combat::damage(
         fixed.game_mut(),
         Some(walker),
@@ -535,10 +548,15 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
     );
     fixed.step();
     assert_eq!(held(fixed.game(), player), (Num::int(60), 2, 2, drilled));
+    // A learn of a perk the mode lacks, its fifth of four, is dropped as such; the march's, at
+    // level 2 with its 2 points, is taken.
+    learn_perk(&mut fixed, 3, PerkId::at(4));
     learn_perk(&mut fixed, 3, march);
     fixed.step();
     let marched = [false, true, true, true];
     assert_eq!(held(fixed.game(), player), (Num::int(60), 2, 0, marched));
+    let no_perk = (0, None, ProgressionDropCause::NoPerk, true);
+    assert_eq!(drops(fixed.game()), [no_perk]);
     let mut snapshot = Vec::new();
     fixed.game().snapshot(&mut snapshot);
     target.restore_in_place(&snapshot).unwrap();

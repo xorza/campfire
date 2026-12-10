@@ -1,10 +1,12 @@
 use bevy_ecs::observer::On;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::ResMut;
+use campfire_capabilities::Order;
 use campfire_combat::Decay;
 use campfire_declarations::ByIdBuilder;
 use campfire_geometry::{Bounds, Grid};
 use campfire_navigation::{Gait, Navigation, UnitNavigationData, UnpartedPairs, Walker};
+use campfire_players::OrderUnits;
 use campfire_sim::{EntityIndex, Position};
 use campfire_units::{
     Deaths, ForcedMove, GroundPoint, Leaving, LivingSpawns, MapBook, RiderFate, RidersCalledOut,
@@ -47,12 +49,18 @@ fn a_cancel_refunds_what_its_entry_paid_and_a_cancelled_head_starts_the_next() {
     };
     let cancel = |place| ProductionDirective::CancelTrain { place };
     // Tick 0: the entry behind the head gives back its 20; the head keeps its time. Another
-    // player's cancel, and one past the queue's end, do nothing.
+    // player's cancel, and one past the queue's end, do nothing, and each is dropped, the first
+    // for no unit its player controls, the second by the producer for no entry there.
     Production::tick_ordering(&mut game, 0, producer, cancel(1));
     assert_eq!(held(&mut game), (20, 2, 0));
+    assert_eq!(production_drops(&game), []);
     Production::tick_ordering(&mut game, 1, producer, cancel(0));
+    let no_unit = [(None, ProductionDropCause::NoUnit, true)];
+    assert_eq!(production_drops(&game), no_unit);
     Production::tick_ordering(&mut game, 0, producer, cancel(2));
     assert_eq!(held(&mut game), (20, 2, 0));
+    let no_entry = [(Some(producer), ProductionDropCause::NoEntry, true)];
+    assert_eq!(production_drops(&game), no_entry);
     // Tick 3: the head gives back its 10, and the last starts at time 3, to be done at time 7,
     // the end of tick 6, not at time 4.
     Production::tick_ordering(&mut game, 0, producer, cancel(0));
@@ -87,6 +95,26 @@ fn a_cancel_refunds_what_its_entry_paid_and_a_cancelled_head_starts_the_next() {
     resources.add(gold, i64::MAX - 35).unwrap();
     Production::tick_ordering(&mut game, 0, producer, cancel(0));
     assert_eq!(held(&mut game), (i64::MAX - 5, 1, 1));
+    let no_room = [(Some(producer), ProductionDropCause::NoRoom, true)];
+    assert_eq!(production_drops(&game), no_room);
+    // A cancel of a build finds no site in a barracks, and a rally of a grunt no rally to set.
+    Production::tick_ordering(&mut game, 0, producer, ProductionDirective::CancelBuild);
+    let no_site = [(Some(producer), ProductionDropCause::NoSite, true)];
+    assert_eq!(production_drops(&game), no_site);
+    let grunt = Shop::spawned(&mut game, shop.grunt)[0].id;
+    let clear = ProductionDirective::Rally { target: None };
+    Production::tick_ordering(&mut game, 0, grunt, clear);
+    let no_rally = [(Some(grunt), ProductionDropCause::NoRally, true)];
+    assert_eq!(production_drops(&game), no_rally);
+    // An order to both, the producer made first: its rally clears, so the grunt's drop leaves
+    // the order taken.
+    let both = Order {
+        units: OrderUnits::new(&[producer, grunt]).unwrap(),
+        directive: clear.into(),
+    };
+    game.step_orders(player, &[both]);
+    let taken = [(Some(grunt), ProductionDropCause::NoRally, false)];
+    assert_eq!(production_drops(&game), taken);
 }
 
 #[test]
@@ -215,6 +243,9 @@ fn a_trained_unit_spawns_on_its_rally_points_side_of_its_producer_and_goes_there
     {
         game.insert_parts(watch, SeenBy::new(seers));
         Production::tick_ordering(&mut game, 0, producer, rally(RallyTarget::Unit(watch)));
+        let hidden = [(Some(producer), ProductionDropCause::Hidden, true)];
+        let drops = production_drops(&game);
+        assert_eq!(drops, if at == 0 { &hidden[..] } else { &[] }, "{seers:?}");
         Production::order_train(&mut game, producer);
         game.step();
         let spawned = Shop::spawned(&mut game, shop.grunt)[5 + at];
@@ -495,7 +526,10 @@ fn a_sale_refunds_its_queue_at_once_then_its_refund_at_its_end_and_removes_it_wi
     // on. Tick 2: a sale of a sold building does nothing.
     Production::tick_ordering(&mut game, 1, producer, ProductionDirective::Sell);
     assert_eq!(game.try_part::<Sold>(producer), None);
+    let no_unit = [(None, ProductionDropCause::NoUnit, true)];
+    assert_eq!(production_drops(&game), no_unit);
     Production::tick_ordering(&mut game, 0, producer, ProductionDirective::Sell);
+    assert_eq!(production_drops(&game), []);
     let sold = Sold::new(Tick::new(1), Ticks::new(3));
     assert_eq!((sold.since(), sold.until()), (Tick::new(1), Tick::new(4)));
     assert_eq!(held(&game), 30);
@@ -508,6 +542,8 @@ fn a_sale_refunds_its_queue_at_once_then_its_refund_at_its_end_and_removes_it_wi
     assert_eq!(called(&game), [RiderFate::Leave]);
     Production::tick_ordering(&mut game, 0, producer, ProductionDirective::Sell);
     assert_eq!(game.try_part::<Sold>(producer), Some(&sold));
+    let no_sale = |unit| [(Some(unit), ProductionDropCause::NoSale, true)];
+    assert_eq!(production_drops(&game), no_sale(producer));
     // Tick 3 runs before the sale's end: the barracks stands. Tick 4 ends it: player 0 gets its
     // 40, and the barracks goes with no death.
     game.step();
@@ -537,6 +573,7 @@ fn a_sale_refunds_its_queue_at_once_then_its_refund_at_its_end_and_removes_it_wi
     game.insert_parts(dead, Dead);
     Production::tick_ordering(&mut game, 0, dead, ProductionDirective::Sell);
     assert_eq!(game.try_part::<Sold>(dead), None);
+    assert_eq!(production_drops(&game), no_sale(dead));
     let gate = Production::allocate_id(&mut game);
     let at = SpawnAt {
         id: gate,
@@ -552,6 +589,42 @@ fn a_sale_refunds_its_queue_at_once_then_its_refund_at_its_end_and_removes_it_wi
     Spawner::place_any(&mut game, at, ());
     Production::tick_ordering(&mut game, 0, gate, ProductionDirective::Sell);
     assert_eq!(game.try_part::<Sold>(gate), None);
+    assert_eq!(production_drops(&game), no_sale(gate));
+
+    // Two orders of one tick apply as they were sent (04-capabilities/control.md, One system
+    // applies a capability's orders). Player 0 holds 70 gold. A sale, then a cancel of the head,
+    // of a producer whose one entry paid 30: the sale gives the 30 back, and the cancel finds no
+    // entry. A cancel, then a sale, of another: the cancel gives the 30 back, the sale sells an
+    // empty queue, and nothing is dropped.
+    let cancel = ProductionDirective::CancelTrain { place: 0 };
+    let sell = ProductionDirective::Sell;
+    for (x, orders, gold_after, dropped) in [
+        (40, [sell, cancel], 100, true),
+        (50, [cancel, sell], 130, false),
+    ] {
+        let twice = Production::allocate_id(&mut game);
+        let queue = paid_queue(train, 4, &[30]);
+        shop.producer(
+            &mut game,
+            twice,
+            x,
+            Team::new(1),
+            Some(player),
+            train,
+            queue,
+        );
+        Production::give_orders(&mut game, 0, &orders.map(|order| (twice, order)));
+        assert_eq!(held(&game), gold_after, "{orders:?}");
+        assert!(game.try_part::<Sold>(twice).is_some(), "{orders:?}");
+        assert!(game.part::<TrainQueue>(twice).entries().is_empty());
+        let no_entry = [(Some(twice), ProductionDropCause::NoEntry, true)];
+        let drops = production_drops(&game);
+        assert_eq!(
+            drops,
+            if dropped { &no_entry[..] } else { &[] },
+            "{orders:?}"
+        );
+    }
 
     // A queue's refund is a gain, which stops at the most an amount holds and leaves no entry
     // behind: at `i64::MAX` − 10 with an entry that paid 30, the sale's start empties the queue
@@ -569,7 +642,7 @@ fn a_sale_refunds_its_queue_at_once_then_its_refund_at_its_end_and_removes_it_wi
         queue,
     );
     let mut resources = game.player_resources_mut(player).unwrap();
-    resources.gain(gold, i64::MAX - 10 - 70);
+    resources.gain(gold, i64::MAX - 10 - 130);
     assert_eq!(held(&game), i64::MAX - 10);
     Production::tick_ordering(&mut game, 0, rich, ProductionDirective::Sell);
     assert!(game.try_part::<Sold>(rich).is_some());

@@ -11,14 +11,14 @@ use campfire_common::Ticks;
 use campfire_declarations::{Role, Scratch};
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{GroupBox, Party, PartyKey, Route};
-use campfire_players::{OrderedUnits, TickCommands};
+use campfire_players::{DroppedOrders, OrderedUnits, TickCommands};
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick, UnitDues};
 use campfire_units::{BuildTarget, Dead, Destination, GroundPoint, MapBook};
 use campfire_values::{TagSet, Team, UnitTags};
 use campfire_vision::{SeenTargets, TeamSight};
 
 use crate::attack_move::AttackMove;
-use crate::dropped_orders::{DroppedOrders, OrderDropCause};
+use crate::order_drop_cause::OrderDropCause;
 use crate::orders_directive::OrdersDirective;
 use crate::resetting::Resetting;
 use crate::unit_order::{HeldOrder, OrderDues, OrderedUnit, UnitOrder};
@@ -69,7 +69,7 @@ pub struct UnitOrders;
 impl UnitOrders {
     /// Checks each order of the tick, in input order, so a later order in the tick wins, for each
     /// of its units, by stable id. An order to a unit its player does not control, that is dead or
-    /// resets, is dropped, and so are a move of a unit with nowhere to walk, an attack on a unit
+    /// resets, is dropped, and so are a move of a unit that does not walk, an attack on a unit
     /// that is not a living enemy or that none of its weapons selects, a slot's action of a kind
     /// other than a cast, a train or a gather, a gather at no unit, a build of a slot that holds
     /// none, and an order whose unit target its player's vision group does not see: a client can
@@ -83,14 +83,17 @@ impl UnitOrders {
         book: Res<'_, ActionBook>,
         (targets, visible): (Targets<'_, '_>, SeenTargets<'_, '_, S>),
         units: OrderedUnits<'_, '_, Commanded, (Without<Dead>, Without<Resetting>)>,
-        (mut checked, mut dropped): (ResMut<'_, OrderQueue>, ResMut<'_, DroppedOrders>),
+        (mut checked, mut dropped): (
+            ResMut<'_, OrderQueue>,
+            ResMut<'_, DroppedOrders<OrderDropCause>>,
+        ),
         mut movers: Local<'_, Vec<Mover>>,
     ) {
         debug_assert!(checked.is_clear(), "the last tick applied its orders");
         let now = tick.start();
         dropped.start(now);
         orders.for_each(|order| {
-            dropped.open(order.player_slot, order.number, checked.0.len());
+            dropped.open(order.player_slot, order.number);
             let mut controlled = units.controlled(&order).peekable();
             if controlled.peek().is_none() {
                 dropped.refuse(None, OrderDropCause::NoUnit);
@@ -103,16 +106,20 @@ impl UnitOrders {
             };
             if let Some((GroundPoint { x, z }, walk)) = walk {
                 movers.clear();
-                movers.extend(controlled.filter(|(.., (_, _, walks, ..))| *walks).map(
-                    |(_, entity, (_, &at, ..))| Mover {
-                        entity,
-                        position: at.get(),
-                    },
-                ));
+                for (id, entity, (_, &at, walks, ..)) in controlled {
+                    if walks {
+                        movers.push(Mover {
+                            entity,
+                            position: at.get(),
+                        });
+                    } else {
+                        dropped.refuse(Some(id), OrderDropCause::NoWalker);
+                    }
+                }
                 let Some(group) = GroupBox::of(movers.iter().map(|mover| mover.position)) else {
-                    dropped.refuse(None, OrderDropCause::NoWalker);
                     return;
                 };
+                dropped.take();
                 if let &[Mover { entity, .. }] = movers.as_slice() {
                     checked.0.push((entity, walk.order(x, z, None)));
                     return;
@@ -211,12 +218,15 @@ impl UnitOrders {
                     }
                 };
                 match unit_order {
-                    Ok(order) => checked.0.push((entity, order)),
+                    Ok(order) => {
+                        checked.0.push((entity, order));
+                        dropped.take();
+                    }
                     Err(cause) => dropped.refuse(Some(id), cause),
                 }
             }
         });
-        dropped.close(checked.0.len());
+        dropped.close();
     }
 
     /// Gives each unit whose wind-down ended the order it holds, as its index takes it due, by

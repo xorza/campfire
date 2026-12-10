@@ -5,8 +5,10 @@
 use bevy_ecs::schedule::SystemSet;
 use campfire_actions::ActionsSystems;
 use campfire_common::EnumAll;
-use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems, SetPlace};
-use campfire_players::Player;
+use campfire_declarations::{
+    ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, ServerForm, SetPlace,
+};
+use campfire_players::{DroppedOrders, Player};
 use campfire_script::{ApiVersion, EventPhase, Status};
 use campfire_sim::{Capability, SimEdgeSystems, SimSystems};
 use campfire_stats::StatsSystems;
@@ -36,6 +38,7 @@ mod progression_books;
 mod progression_call;
 mod progression_column;
 mod progression_directive;
+mod progression_drop_cause;
 mod progression_effect;
 mod track_book;
 mod track_data;
@@ -66,6 +69,7 @@ pub use crate::progression_api::ProgressionApi;
 pub use crate::progression_call::ProgressionCall;
 pub use crate::progression_column::ProgressionColumn;
 pub use crate::progression_directive::ProgressionDirective;
+pub use crate::progression_drop_cause::ProgressionDropCause;
 pub use crate::track_book::TrackBook;
 pub use crate::track_data::{Thresholds, TrackData, TrackHolder, TrackThresholds};
 pub use crate::track_modifier_book::TrackModifierBook;
@@ -119,6 +123,7 @@ impl Module for Progression {
         d.derived::<TrackLevels>();
         d.server_part::<Experience, TrackLevels>();
         d.component::<Points>();
+        d.report::<DroppedOrders<ProgressionDropCause>>();
         d.component::<PlayerExperience>();
         d.component::<PlayerPoints>();
         d.part::<Player, PlayerExperience>(|at| {
@@ -168,10 +173,11 @@ impl Module for Progression {
     /// server their perks, in a mode of perks, and each unit shows its levels as its experience
     /// changed. Its effects queue through its callback.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
-        cx.add(ProgressionSystems::Commands, LearnOrders::learn_ranks);
-        if cx.book::<PerkBook>().is_some_and(|book| !book.is_empty()) {
-            cx.server(ProgressionSystems::Commands, LearnOrders::learn_perks);
-        }
+        cx.by_role(
+            ProgressionSystems::Commands,
+            LearnOrders::learn::<ServerForm>,
+            LearnOrders::learn::<ClientForm>,
+        );
         cx.server(ProgressionSystems::Commands, Experience::show_levels);
         if cx
             .book::<TrackModifierBook>()

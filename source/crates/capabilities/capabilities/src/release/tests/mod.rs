@@ -518,8 +518,8 @@ fn a_unit_holds_only_parts_the_declarations_list() {
 
 #[test]
 fn each_capability_schedules_its_own_orders_with_no_orders_capability() {
-    // The learns are progression's, the cancels and rallies production's, the trades items'; a
-    // trade, as a server runs it. No match here declares `orders`.
+    // The learns are progression's, the cancels, rallies and sales production's, the trades
+    // items'; a trade, as a server runs it. No match here declares `orders`.
     let scheduled = |declared: &[Capability]| {
         let budgets = BudgetSetup {
             limits: ScriptLimits::ROOMY,
@@ -534,8 +534,12 @@ fn each_capability_schedules_its_own_orders_with_no_orders_capability() {
         let names: Vec<String> = systems
             .map(|(_, system)| system.name().to_string())
             .collect();
-        ["learn_ranks", "apply_cancels", "trade_items"]
-            .map(|wanted| names.iter().any(|name| name.contains(wanted)))
+        [
+            "LearnOrders::learn",
+            "ProductionOrders::apply",
+            "trade_items",
+        ]
+        .map(|wanted| names.iter().any(|name| name.contains(wanted)))
     };
     let with = |extra: &[Capability]| [&[Stats][..], extra].concat();
     assert_eq!(scheduled(&with(&[])), [false, false, false]);

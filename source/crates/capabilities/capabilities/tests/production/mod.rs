@@ -12,7 +12,7 @@ use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
 use campfire_declarations::{ById, PerId};
 use campfire_math::{Distance, Num, Rounding, Vec3};
-use campfire_players::{Players, PlayersWorld, ResourceAmount};
+use campfire_players::{DroppedOrders, Players, PlayersWorld, ResourceAmount};
 use campfire_production::*;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, SimComponent, SimTick, SimWorld, StableId, UnitDues, Unpredicted};
@@ -247,6 +247,20 @@ fn queue(train: ActionId, times: &[u64]) -> TrainQueue {
         );
     }
     queue
+}
+
+/// The orders of production the last tick dropped: each drop's unit, its cause, and whether no
+/// one took its order.
+fn production_drops(game: &Match) -> Vec<(Option<StableId>, ProductionDropCause, bool)> {
+    let dropped = game.resource::<DroppedOrders<ProductionDropCause>>();
+    assert_eq!(
+        dropped.tick().get() + 1,
+        game.resource::<SimTick>().start().get()
+    );
+    let drops = dropped.iter();
+    drops
+        .map(|drop| (drop.unit, drop.cause, drop.untaken))
+        .collect()
 }
 
 /// A queue of `train`, an entry of `time` ticks for each of `paid`, the gold it paid, pushed at

@@ -14,11 +14,11 @@ use campfire_math::{Num, Vec3};
 use campfire_mode::internals::MarkerOf;
 use campfire_mode::{MatchEnd, Mode, OptionPicks, OptionValue, PlayerSlotPick};
 use campfire_navigation::StalledWalkers;
-use campfire_orders::{DroppedOrders, OrdersDirective};
+use campfire_orders::{OrderDropCause, OrdersDirective};
 use campfire_package::ModePackages;
-use campfire_players::PlayersWorld;
-use campfire_production::Site;
-use campfire_progression::{PlayerExperience, PlayerPerks};
+use campfire_players::{DroppedOrders, PlayersWorld};
+use campfire_production::{ProductionDropCause, Site};
+use campfire_progression::{PlayerExperience, PlayerPerks, ProgressionDropCause};
 use campfire_protocol::PlayerSlotPlan;
 use campfire_runner::SessionWorld;
 use campfire_sim::MatchRate;
@@ -31,7 +31,7 @@ use campfire_vision::{CellBits, ExploredCells, SeenCells};
 use tracing::info;
 
 use crate::failure::CheckFailure;
-use crate::pins::{BotDrops, BotMatchEnd, HZ, SightSent};
+use crate::pins::{BotDrops, BotMatchEnd, DropCause, HZ, SightSent};
 
 /// America's command center, the building a skirmish starts a player with.
 pub(crate) const CENTER: &str = "americacommandcenter";
@@ -518,24 +518,31 @@ impl<'p> MatchPlay<'p> {
         }
     }
 
+    /// Counts the orders of the cause `C`'s capability that the match's tick `tick` dropped, each
+    /// drop by its cause and each order no one took. A tick that checked no orders, as a match
+    /// that ended runs none, leaves an earlier tick's drops, which count no more.
+    fn count_drops<C: DropCause>(&mut self, tick: Tick) {
+        let dropped = self.fixed.game().get_resource::<DroppedOrders<C>>();
+        let Some(dropped) = dropped.filter(|dropped| dropped.tick() == tick) else {
+            return;
+        };
+        for drop in dropped {
+            drop.cause.count(self.due.drops_of(drop.player_slot));
+        }
+        for drop in dropped.untaken() {
+            self.due.drops_of(drop.player_slot).untaken += 1;
+        }
+    }
+
     /// Notes what the match's tick `tick` did that the play checks: its record, the orders it
     /// dropped, its stalls, and how far each bot's units stood from its home.
     fn observe(&mut self, tick: Tick) {
         if let Some(record) = &mut self.record {
             record.tick(self.fixed.game_mut());
         }
-        // A tick that checked no orders, as a match that ended runs none, leaves an earlier
-        // tick's drops.
-        let dropped = self.fixed.game().get_resource::<DroppedOrders>();
-        if let Some(dropped) = dropped.filter(|dropped| dropped.tick() == tick) {
-            for drop in dropped {
-                let drops = self.due.drops_of(drop.player_slot);
-                drops.dropped.count(drop.cause);
-            }
-            for drop in dropped.untaken() {
-                self.due.drops_of(drop.player_slot).untaken += 1;
-            }
-        }
+        self.count_drops::<OrderDropCause>(tick);
+        self.count_drops::<ProductionDropCause>(tick);
+        self.count_drops::<ProgressionDropCause>(tick);
         self.count_sight();
         let units = MatchUnits::of(self.fixed.game());
         let stalled = self.fixed.game().get_resource::<StalledWalkers>();

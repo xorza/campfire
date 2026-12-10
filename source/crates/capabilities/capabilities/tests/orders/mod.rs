@@ -23,7 +23,10 @@ use campfire_navigation::{
     RoutePlanner, Walker, WalkerOnPath,
 };
 use campfire_orders::*;
-use campfire_players::{CommandedUnits, OrderUnits, OutOfPlay, Players, PlayersWorld, Selecting};
+use campfire_players::{
+    CommandedUnits, DroppedOrder, DroppedOrders, OrderUnits, OutOfPlay, Players, PlayersWorld,
+    Selecting,
+};
 use campfire_production::Production;
 use campfire_script::{
     ApiError, CapabilityRefusal, FailureKind, ScriptFailures, ScriptLimits, ScriptLimitsData,
@@ -733,7 +736,11 @@ fn attack_orders_need_a_living_enemy() {
         game.part::<ActionProgress>(fighter).attack_target(),
         Some(enemy)
     );
-    let drops: Vec<_> = game.resource::<DroppedOrders>().iter().copied().collect();
+    let drops: Vec<_> = game
+        .resource::<DroppedOrders<OrderDropCause>>()
+        .iter()
+        .copied()
+        .collect();
     assert_eq!(
         drops,
         [DroppedOrder {
@@ -744,7 +751,37 @@ fn attack_orders_need_a_living_enemy() {
             untaken: false,
         }]
     );
-    assert_eq!(game.resource::<DroppedOrders>().untaken().count(), 0);
+    assert_eq!(
+        game.resource::<DroppedOrders<OrderDropCause>>()
+            .untaken()
+            .count(),
+        0
+    );
+
+    // A move of both: the fighter walks, and the unarmed hero, of a type with no step, drops it
+    // as no walker, which leaves the order taken; its own move no one takes.
+    let to = GroundPoint {
+        x: Num::int(-5),
+        z: Num::ZERO,
+    };
+    let walk = order_to(&[fighter, unarmed], OrdersDirective::Move { to });
+    game.step_with(&[(PlayerSlot::new(0), &walk)]);
+    let destination = game.part::<Destination>(fighter).get();
+    assert_eq!(destination, Some(Vec3::from((-5, 0, 0))));
+    let dropped_orders = game.resource::<DroppedOrders<OrderDropCause>>();
+    let drops: Vec<_> = dropped_orders.iter().copied().collect();
+    assert_eq!(
+        drops,
+        [DroppedOrder {
+            player_slot: PlayerSlot::new(0),
+            number: 0,
+            unit: Some(unarmed),
+            cause: OrderDropCause::NoWalker,
+            untaken: false,
+        }]
+    );
+    game.step_with(&[(PlayerSlot::new(0), &move_to(unarmed, 5, 5))]);
+    assert_eq!(dropped(&game), [(Some(unarmed), OrderDropCause::NoWalker)]);
 
     // A dead hero takes no order, and no one can order an attack on it. The fighter, 1 m away,
     // starts in tick 0 and kills it in tick 2.
@@ -781,7 +818,7 @@ fn attack_orders_need_a_living_enemy() {
         ]
     );
     let orders: Vec<_> = game
-        .resource::<DroppedOrders>()
+        .resource::<DroppedOrders<OrderDropCause>>()
         .untaken()
         .map(|drop| (drop.player_slot, drop.number))
         .collect();
@@ -791,7 +828,7 @@ fn attack_orders_need_a_living_enemy() {
 /// The orders the last tick dropped, each a single unit's whole order: each one's unit and its
 /// cause.
 fn dropped(game: &Match) -> Vec<(Option<StableId>, OrderDropCause)> {
-    let dropped = game.resource::<DroppedOrders>();
+    let dropped = game.resource::<DroppedOrders<OrderDropCause>>();
     assert_eq!(
         dropped.tick().get() + 1,
         game.resource::<SimTick>().start().get()

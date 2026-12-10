@@ -12,6 +12,8 @@ use campfire_import::{
 use campfire_math::Num;
 use campfire_mode::MatchResult;
 use campfire_orders::OrderDropCause;
+use campfire_production::ProductionDropCause;
+use campfire_progression::ProgressionDropCause;
 use campfire_runner::BotInputDrop;
 use derive_more::Display;
 use serde::{Deserialize, Serialize};
@@ -273,9 +275,9 @@ pub(crate) struct SightSent {
 
 /// The orders of a player slot's bot that came to nothing over a play: those its search left
 /// unsent, the inputs the session log refused, the commands nothing read (02-engine-core.md, A
-/// command nothing reads is counted), the orders no unit took, and each unit's drop of an order,
-/// by its cause, as an order that no unit takes shows only as a count (09-zero-hour.md,
-/// What a play drops is counted).
+/// command nothing reads is counted), the orders no one took, and each drop of an order to its
+/// units, of production and of progression, by its cause, as an order that no unit takes shows
+/// only as a count (09-zero-hour.md, What a play drops is counted).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BotDrops {
@@ -284,6 +286,8 @@ pub(crate) struct BotDrops {
     pub(crate) unread: u64,
     pub(crate) untaken: u64,
     pub(crate) dropped: DroppedCounts,
+    pub(crate) production: ProductionDropCounts,
+    pub(crate) progression: ProgressionDropCounts,
 }
 
 /// The orders a bot's search left unsent, by `OrderUnsent`.
@@ -304,6 +308,35 @@ pub(crate) struct UnsentCounts {
 pub(crate) struct RefusedCounts {
     pub(crate) ahead_of_time: u64,
     pub(crate) log_full: u64,
+}
+
+/// The drops of production's orders, by `ProductionDropCause`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProductionDropCounts {
+    pub(crate) no_unit: u64,
+    pub(crate) no_entry: u64,
+    pub(crate) no_site: u64,
+    pub(crate) no_room: u64,
+    pub(crate) no_rally: u64,
+    pub(crate) hidden: u64,
+    pub(crate) no_sale: u64,
+}
+
+/// The drops of progression's orders, by `ProgressionDropCause`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProgressionDropCounts {
+    pub(crate) no_unit: u64,
+    pub(crate) not_learnable: u64,
+    pub(crate) no_perk: u64,
+    pub(crate) perk_refused: u64,
+}
+
+/// A cause a capability drops an order for, which a bot's drops count.
+pub(crate) trait DropCause: Copy + Send + Sync + 'static {
+    /// Counts one drop for it in `drops`.
+    fn count(self, drops: &mut BotDrops);
 }
 
 /// The units' drops of orders, by `OrderDropCause`.
@@ -345,17 +378,46 @@ impl RefusedCounts {
     }
 }
 
-impl DroppedCounts {
-    /// Counts one unit's drop for `cause`.
-    pub(crate) const fn count(&mut self, cause: OrderDropCause) {
-        let counted = match cause {
-            OrderDropCause::NoUnit => &mut self.no_unit,
-            OrderDropCause::NoWalker => &mut self.no_walker,
-            OrderDropCause::NoWeapon => &mut self.no_weapon,
-            OrderDropCause::Hidden => &mut self.hidden,
-            OrderDropCause::SlotKind => &mut self.slot_kind,
-            OrderDropCause::NoBuild => &mut self.no_build,
-            OrderDropCause::Unusable => &mut self.unusable,
+impl DropCause for OrderDropCause {
+    fn count(self, drops: &mut BotDrops) {
+        let counts = &mut drops.dropped;
+        let counted = match self {
+            Self::NoUnit => &mut counts.no_unit,
+            Self::NoWalker => &mut counts.no_walker,
+            Self::NoWeapon => &mut counts.no_weapon,
+            Self::Hidden => &mut counts.hidden,
+            Self::SlotKind => &mut counts.slot_kind,
+            Self::NoBuild => &mut counts.no_build,
+            Self::Unusable => &mut counts.unusable,
+        };
+        *counted += 1;
+    }
+}
+
+impl DropCause for ProductionDropCause {
+    fn count(self, drops: &mut BotDrops) {
+        let counts = &mut drops.production;
+        let counted = match self {
+            Self::NoUnit => &mut counts.no_unit,
+            Self::NoEntry => &mut counts.no_entry,
+            Self::NoSite => &mut counts.no_site,
+            Self::NoRoom => &mut counts.no_room,
+            Self::NoRally => &mut counts.no_rally,
+            Self::Hidden => &mut counts.hidden,
+            Self::NoSale => &mut counts.no_sale,
+        };
+        *counted += 1;
+    }
+}
+
+impl DropCause for ProgressionDropCause {
+    fn count(self, drops: &mut BotDrops) {
+        let counts = &mut drops.progression;
+        let counted = match self {
+            Self::NoUnit => &mut counts.no_unit,
+            Self::NotLearnable => &mut counts.not_learnable,
+            Self::NoPerk => &mut counts.no_perk,
+            Self::PerkRefused => &mut counts.perk_refused,
         };
         *counted += 1;
     }

@@ -18,10 +18,8 @@ use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
 use campfire_math::{Num, Rng, RngStream, Vec3};
 use campfire_navigation::{Navigation, Paths};
-use campfire_orders::{
-    DroppedOrders, HeldOrder, OrderDropCause, Orders, OrdersDirective, Resetting, UnitOrder,
-};
-use campfire_players::PlayersWorld;
+use campfire_orders::{HeldOrder, OrderDropCause, Orders, OrdersDirective, Resetting, UnitOrder};
+use campfire_players::{DroppedOrders, PlayersWorld};
 use campfire_progression::{Experience, TrackBook, TrackSet};
 use campfire_script::FailureKind;
 use campfire_script::internals::FailedCall;
@@ -1096,7 +1094,7 @@ fn a_reset_held_through_a_wind_down_marks_its_unit_as_it_is_given() {
     let walk = Order::one(unit, OrdersDirective::Move { to: away });
     game.step_orders(PlayerSlot::new(0), &[walk]);
     assert_eq!(state(&game), (None, None, true, x(4), 440));
-    let dropped = game.resource::<DroppedOrders>();
+    let dropped = game.resource::<DroppedOrders<OrderDropCause>>();
     let drops: Vec<_> = dropped.iter().map(|drop| (drop.unit, drop.cause)).collect();
     assert_eq!(drops, [(None, OrderDropCause::NoUnit)]);
     // Home after tick 16, its reset ends as tick 17 thinks, its pools full.

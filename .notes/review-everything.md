@@ -6619,14 +6619,6 @@ governs, as the batch's own item says.
 - **A track's points are totals checked at the load.** The book holds running totals built with `checked_add`, the
   std's answer to a sum of untrusted values, so a read is an index. Refused: a `u64` total, which moves the bound to
   `Points` and its wire form; saturation, which gives a level fewer points than its data says.
-- **Dropped orders are one report for each directive, in players.** `DroppedOrders<C>` is generic over the cause its
-  capability defines. Refused: one report with an erased cause, which loses the enum; the report inside
-  `TickCommands` with the cause an associated type of `CapabilityDirective`, which no caller could forget but forces
-  causes on `items`' trades, outside this part, in the same change.
-- **One system applies a capability's orders.** Production's three systems and progression's two become one each,
-  generic over the role's form, so two orders of a tick apply in input order and the report starts once. Refused: the
-  systems kept apart with a shared report, whose `start` then hangs on the systems' order. Source:
-  `capabilities/orders/src/unit_orders.rs:79-219`, which checks every directive in one walk.
 - **A length that is never negative is a `Distance`.** Retaliation's leash, reach, distance and radius and an
   experience share's radius decode as `Distance`. Refused: `Num` with a rule in each book, five checks of one fact.
   Source: `capabilities/core/values/src/distance.rs:5-25`, which production's placement rules already use.
@@ -7093,46 +7085,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 97: Every capability reports its dropped orders
-
-Area: Production, progression and orders. Removes: R4.
-
-Files: `capabilities/core/players/src/{dropped_orders,lib}.rs`,
-`capabilities/orders/src/{dropped_orders,order_drop_cause,unit_orders,lib}.rs`,
-`capabilities/production/src/{production_orders,production_drop_cause,production_directive,sales,lib}.rs`,
-`capabilities/progression/src/{learn_orders,progression_drop_cause,lib}.rs`,
-`source/checks/zero-hour-check/src/{match_play,pins}.rs`, `docs/design/04-capabilities/control.md`,
-`capabilities/capabilities/tests/{orders/mod.rs,production/orders.rs,progression.rs}`
-Needs: Batch 28 (A unit leaves by one door)
-Gives a host and a check the drops of every capability's orders, and one order of application; after the removal
-batch, which rewrites the sale and the cancel it merges.
-- [ ] `capabilities/orders/src/dropped_orders.rs:12-146`. The report of dropped orders lives in `orders`, so the two
-  other capabilities that take a player's orders cannot write one. Target: `DroppedOrders<C>` in `players`, with
-  `take` in place of the count of queued orders; `orders` keeps `OrderDropCause` and declares
-  `d.report::<DroppedOrders<OrderDropCause>>()`. Test: in `players`, with `C = u8`: `open(p0, 0)`, `refuse(None, 7)`,
-  `open(p0, 1)`, `take()`, `refuse(Some(id), 9)`, `close()` gives the entries `(0, None, 7, untaken)` and
-  `(1, Some(id), 9, taken)`, and `untaken()` yields the first alone.
-- [ ] `capabilities/production/src/production_orders.rs:90-193`, `sales.rs:47-107`. Three systems each walk the
-  tick's commands and skip the others' variants; their refusals are silent `return`s, and two directives of one tick
-  apply in the systems' order. Target: `ProductionOrders::apply::<S: TeamSight>`, added by `cx.by_role`, which
-  matches the directive once and calls one associated function per variant, each returning
-  `Result<(), ProductionDropCause>` per unit; `ProductionDirective::is_servers` names `Rally` and `Sell`, which a
-  predicting form skips before it opens. Test: `[Sell, CancelTrain { place: 0 }]` in one tick on a producer with one
-  entry of 30: its player gains 30 once and the cancel drops as `NoEntry`; `CancelTrain { place: 5 }` on a queue of
-  one: `NoEntry`; a cancel at `i64::MAX`: `NoRoom` and the entry stays; a rally to an unseen unit: `Hidden`; a sale
-  of a site: `NoSale`; an order none of whose units its player controls: `(None, NoUnit)`, untaken.
-- [ ] `capabilities/progression/src/learn_orders.rs:33-94`. Two systems walk the commands, and a failed learn leaves
-  no trace. Target: `LearnOrders::learn::<F: RoleForm>`, added by `cx.by_role`, whose perk arm a predicting form
-  skips. Test: a `Learn` by a unit with no point: `(Some(unit), NotLearnable)`; two `LearnPerk` of a perk of cost 1
-  in one tick with 1 point: the first is learned and the second drops as `(None, PerkRefused)`; a perk the mode
-  lacks: `NoPerk`.
-- [ ] `capabilities/orders/src/unit_orders.rs:105-113`. A group's walk leaves out each unit that does not walk with
-  no drop, though the report holds a drop for each unit that drops its order. Target:
-  `refuse(Some(id), OrderDropCause::NoWalker)` for each. Test: a move to a walker and a building orders the walker
-  and gives `(Some(building), NoWalker)`, taken.
-- [ ] `docs/design/04-capabilities/control.md`. The design names no report of drops. Target: the two bullets of
-  DECISIONS on the report and the one system. Test: the citations test of `rules` passes.
 
 ## Batch 98: Supply has one count
 
@@ -8669,6 +8621,15 @@ Moves and renames alone, last so no other batch edits a file that moves.
   call. Why: an input a caller could derive wrongly is one the table would have to trust; a roll past its
   runway's end asked a release each tick, and each marked the runways changed; the three passes ask the same of a
   unit, and the helpers' one home is the walk they describe.
+- **Batch 97, the orders' forms and the walk's drops** (`capabilities/production/src/orders_form.rs`,
+  `capabilities/orders/src/unit_orders.rs`, `checks/zero-hour-check/src/pins.rs`). Built:
+  `ProductionOrders::apply::<S: OrdersForm>`, a trait of production's over `TeamSight` whose client form reads no
+  `Rally`; a walk none of whose units walks drops once for each unit, with no drop of no unit beside them;
+  `ProgressionDropCause::NoUnit` also names a player with no place in the match; the check's `BotDrops` gains
+  the counts of production's and progression's causes, so `golden.toml` waits for a bless. Why: the test of
+  prediction's reads refuses a client's system that names a part the server alone holds, which skipping the
+  rally's arm does not change; a drop for no unit says no unit could carry the order, which each unit's own
+  drop already says; a perk's learner is its player, which an order may name where the match has none.
 - **Batch 92, the index's cost** (`sim/geometry/src/body_grid/mod.rs`, `docs/research/static-index.md`). Built:
   after the A/B the batch asked for, run from two worktrees, a cell's side of the grid is a power of two, a
   segment's spans are 64-bit, and a part that ends at an end of its segment takes no division. Why: the swap

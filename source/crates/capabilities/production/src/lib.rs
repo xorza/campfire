@@ -15,7 +15,7 @@ use campfire_common::EnumAll;
 use campfire_declarations::{
     ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, ServerForm, SetPlace,
 };
-use campfire_players::{Player, PlayersWorld};
+use campfire_players::{DroppedOrders, Player, PlayersWorld};
 use campfire_script::{ApiVersion, EventPhase, Status};
 use campfire_sim::{Capability, SimEdgeSystems, SimSystems, SimTick, SimWorld, StableId};
 use campfire_stats::{ModifierAppliers, StatsSystems};
@@ -65,6 +65,7 @@ mod node;
 mod node_book;
 mod node_data;
 mod order_dues;
+mod orders_form;
 mod placement;
 mod placement_data;
 mod player_power;
@@ -78,6 +79,7 @@ mod production_books;
 mod production_column;
 mod production_data;
 mod production_directive;
+mod production_drop_cause;
 mod production_orders;
 mod queue_pace;
 mod queued_spec;
@@ -147,6 +149,7 @@ pub use crate::production_api::ProductionApi;
 pub use crate::production_column::ProductionColumn;
 pub use crate::production_data::{PlaceData, ProductionData};
 pub use crate::production_directive::ProductionDirective;
+pub use crate::production_drop_cause::ProductionDropCause;
 pub use crate::production_orders::ProductionOrders;
 pub use crate::queue_pace::QueuePace;
 pub use crate::queued_spec::QueuedSpec;
@@ -246,6 +249,7 @@ impl Module for Production {
         d.timed::<TrainQueue>();
         d.observer(TrainQueue::revived);
         d.cache::<Holdings>();
+        d.report::<DroppedOrders<ProductionDropCause>>();
         d.cache::<SearchOrder>();
         d.observer(Holdings::inserted);
         d.observer(Holdings::removed);
@@ -356,13 +360,8 @@ impl Module for Production {
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.by_role(
             ProductionSystems::Commands,
-            ProductionOrders::apply_cancels::<ByVision>,
-            ProductionOrders::apply_cancels::<ByHolding>,
-        );
-        cx.server(ProductionSystems::Commands, ProductionOrders::set_rallies);
-        cx.server(
-            ProductionSystems::Commands,
-            Sales::start_sales.after(ProductionOrders::apply_cancels::<ByVision>),
+            ProductionOrders::apply::<ByVision>,
+            ProductionOrders::apply::<ByHolding>,
         );
         cx.server(
             ProductionSystems::Finish,
