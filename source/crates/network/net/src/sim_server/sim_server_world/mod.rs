@@ -3,13 +3,11 @@ use std::sync::Arc;
 use bevy_app::AppExit;
 use bevy_ecs::world::World;
 use campfire_common::ErrorReport;
-use campfire_host::Checkpoints;
 use campfire_host::Fault;
 use campfire_host::JournalWatch;
 use campfire_host::ServerDir;
 use campfire_host::ServerSetup;
 use campfire_host::SessionDir;
-use campfire_host::SnapshotWriteError;
 use campfire_host::WorkerFaults;
 use campfire_host::{SessionEnd, SessionWritten};
 use campfire_log::LogEvent;
@@ -31,14 +29,6 @@ pub trait SimServerWorld {
     /// Opens the server's session: `opening`'s lobby, open to its players from the next frame
     /// on, or the session it restores in the next frame.
     fn open_session(&mut self, opening: SessionOpening);
-
-    /// Ends the session before the next tick, as the mode ended the match or aborted when it did
-    /// not: logs the record of the checkpoint on its thread first; then the result, which the
-    /// server key signs; reveals the seed; and from then on runs no tick and logs nothing, as each
-    /// such system checks that the session runs. The server then publishes the log. An error when
-    /// the checkpoint's snapshot was not written, as the log can then not be published: the session
-    /// ends with no result.
-    fn end_session(&mut self) -> Result<(), SnapshotWriteError>;
 
     /// How the server of the session exits in this frame, when it does: as `WorkerFaults`
     /// says, once a worker failed, which for its journal or a checkpoint's snapshot is with
@@ -118,21 +108,6 @@ impl SimServerWorld for World {
         };
     }
 
-    fn end_session(&mut self) -> Result<(), SnapshotWriteError> {
-        if self.contains_resource::<Checkpoints>() {
-            Checkpoints::settle(self)?;
-            self.remove_resource::<Checkpoints>();
-        }
-        let result = self.session_result();
-        let mut session = self.resource_mut::<Session>();
-        session
-            .serve_result(result)
-            .expect("the server's own result holds");
-        session.reveal_seed();
-        *self.resource_mut::<ServerSession>() = ServerSession::Ended;
-        Ok(())
-    }
-
     fn session_end(&self, stop: StopRequest) -> Option<SessionEnd> {
         let log = self.resource::<Session>().log();
         if log.result().is_none() {
@@ -163,7 +138,7 @@ impl SimServerWorld for World {
         }
         let end = self.session_end(stop)?;
         if self.resource::<Session>().log().result().is_none()
-            && let Err(error) = self.end_session()
+            && let Err(error) = ServerSession::end(self)
         {
             self.resource_mut::<WorkerFaults>()
                 .report(Fault::Snapshot(error));
@@ -213,6 +188,7 @@ pub(crate) mod internals {
     use campfire_host::Fault;
     use campfire_host::MatchClock;
     use campfire_host::PlayerSlotBot;
+    use campfire_host::SnapshotWriteError;
     use campfire_host::WorkerFaults;
     use campfire_runner::SessionWorld;
     use campfire_sim::MatchRate;
@@ -222,6 +198,9 @@ pub(crate) mod internals {
 
     /// What a server's world gives the tests and benches of any crate.
     pub trait SimServerWorldInternals {
+        /// Ends the session before the next tick, as `ServerSession::end` does.
+        fn end_session(&mut self) -> Result<(), SnapshotWriteError>;
+
         /// Makes the server give its receipts in its next update, as if their second passed.
         fn give_receipts(&mut self);
 
@@ -250,6 +229,10 @@ pub(crate) mod internals {
     }
 
     impl SimServerWorldInternals for World {
+        fn end_session(&mut self) -> Result<(), SnapshotWriteError> {
+            ServerSession::end(self)
+        }
+
         fn give_receipts(&mut self) {
             self.resource_mut::<ServerSession>()
                 .live_mut()

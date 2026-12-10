@@ -9,18 +9,19 @@ use bevy_ecs::world::World;
 use bevy_time::{Time, Virtual};
 use campfire_common::ErrorReport;
 use campfire_console::SessionPhase;
-use campfire_host::JoinError;
 use campfire_host::MatchClock;
 use campfire_host::PaceSpeed;
 use campfire_host::SessionRestored;
+use campfire_host::{Checkpoints, JoinError, SnapshotWriteError};
 use campfire_log::LogEvent;
 use campfire_net_timeline::TimelineRate;
 use campfire_protocol::{Delegation, SessionTerms};
-use campfire_runner::Session;
-use campfire_sim::{MatchRate, SimTick};
+use campfire_runner::{Session, SessionWorld};
+use campfire_sim::MatchRate;
 use campfire_values::TeamSet;
 use tracing::{error, info};
 
+use crate::local_pace::frame_most;
 use crate::sim_server::lobby::{Lobby, StartedLobby};
 use crate::sim_server::offering::Offering;
 use crate::sim_server::pending_replay::PendingReplay;
@@ -60,6 +61,27 @@ pub(crate) enum ServerSession {
 pub(crate) type LobbySeats = QueryState<(Entity, &'static Seat)>;
 
 impl ServerSession {
+    /// Ends the session before the next tick, as the mode ended the match or aborted when it did
+    /// not: logs the record of the checkpoint on its thread first; then the result, which the
+    /// server key signs; reveals the seed; and from then on runs no tick and logs nothing, as each
+    /// such system checks that the session runs. The server then publishes the log. An error when
+    /// the checkpoint's snapshot was not written, as the log can then not be published: the session
+    /// ends with no result.
+    pub(crate) fn end(world: &mut World) -> Result<(), SnapshotWriteError> {
+        if world.contains_resource::<Checkpoints>() {
+            Checkpoints::settle(world)?;
+            world.remove_resource::<Checkpoints>();
+        }
+        let result = world.session_result();
+        let mut session = world.resource_mut::<Session>();
+        session
+            .serve_result(result)
+            .expect("the server's own result holds");
+        session.reveal_seed();
+        *world.resource_mut::<Self>() = Self::Ended;
+        Ok(())
+    }
+
     /// The lobby is open.
     pub(crate) fn lobby(session: Res<'_, Self>) -> bool {
         matches!(*session, Self::Lobby(_))
@@ -271,8 +293,7 @@ fn take_terms(world: &mut World, terms: &SessionTerms) {
             .any(|speed| speed.rate(session) == rate),
         "the server ticks at the session's rate at a speed, not at {rate:?}"
     );
-    let tick = rate.period();
-    world.resource_mut::<Time<Virtual>>().set_max_delta(
-        tick * u32::try_from(SimTick::FRAME_MOST.get()).expect("a frame's ticks fit a u32"),
-    );
+    world
+        .resource_mut::<Time<Virtual>>()
+        .set_max_delta(frame_most(rate));
 }

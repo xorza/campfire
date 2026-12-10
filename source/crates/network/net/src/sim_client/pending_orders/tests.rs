@@ -2,6 +2,7 @@ use campfire_capabilities::Directive;
 use campfire_codec::Binary;
 use campfire_orders::OrdersDirective;
 use campfire_players::OrderUnits;
+use campfire_sim::StableId;
 
 use super::*;
 
@@ -34,6 +35,7 @@ fn pending_orders_stamp_up_to_a_ticks_inputs_and_a_split_selects_parts_wait_in_t
     let parts = payloads(&group, 10);
     assert_eq!(parts.len(), 3);
     let mut pending = PendingOrders::default();
+    pending.bound(8);
     pending.push(group);
     pending.push(one.clone());
     let mut sent = SentInputs::default();
@@ -65,11 +67,51 @@ fn pending_orders_stamp_up_to_a_ticks_inputs_and_a_split_selects_parts_wait_in_t
         tick_2,
         [parts[1].clone(), parts[2].clone(), with_select[0].clone()]
     );
-    assert!(pending.0.is_empty());
+    assert!(pending.queue.is_empty());
     // The server applied all four: it commands unit 3, so another stop to it goes with no select.
     known.acknowledge(InputSeq::ZERO, 4);
     pending.push(one.clone());
     let mut alone = Vec::new();
     one.write_commanded_payload(&mut Vec::new(), &mut alone);
     assert_eq!(stamp(&mut pending, &mut known, 3, 4), [alone]);
+}
+
+#[test]
+fn the_orders_that_wait_are_bounded_and_none_waits_while_the_client_does_not_play() {
+    let kinds = |pending: &PendingOrders| -> Vec<Vec<StableId>> {
+        let orders = pending.queue.iter().map(|held| match held {
+            Pending::Order(order) => order.units.get().to_vec(),
+            other => panic!("an order waits, not {other:?}"),
+        });
+        orders.collect()
+    };
+    let units = |order: &Order| order.units.get().to_vec();
+    let [a, b, c, d] = [1, 2, 3, 4].map(|unit| stop(&[unit]));
+    // A client that does not play holds no order: a push while it watches, or waits to join
+    // again, is dropped as it is given.
+    let mut pending = PendingOrders::default();
+    pending.push(a.clone());
+    assert!(pending.queue.is_empty());
+    assert!(!pending.dropped);
+    // One that plays holds at most its bound, 3: the fourth drops the oldest.
+    pending.bound(3);
+    for order in [&a, &b, &c] {
+        pending.push(order.clone());
+    }
+    assert_eq!(kinds(&pending), [units(&a), units(&b), units(&c)]);
+    assert!(!pending.dropped);
+    pending.push(d.clone());
+    assert_eq!(kinds(&pending), [units(&b), units(&c), units(&d)]);
+    assert!(pending.dropped);
+    // A lower bound drops the oldest past it; cleared, the queue drops none yet.
+    pending.bound(2);
+    assert_eq!(kinds(&pending), [units(&c), units(&d)]);
+    pending.clear();
+    assert!(pending.queue.is_empty() && !pending.dropped);
+    // The client plays no more: what waited goes, and nothing waits.
+    pending.push(a);
+    pending.bound(0);
+    assert!(pending.queue.is_empty());
+    pending.push(b);
+    assert!(pending.queue.is_empty());
 }

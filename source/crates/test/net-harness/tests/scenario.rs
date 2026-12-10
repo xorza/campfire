@@ -686,9 +686,10 @@ fn a_client_frame_of_many_ticks_sends_its_inputs_in_time() {
 #[test]
 fn a_client_whose_packets_stall_holds_its_inputs_so_none_is_refused() {
     // Client 0's packets stall for 60 ticks while the server's still reach it, and its player
-    // gives 240 orders, which it stamps 4 a tick. Sent as they come, they would land late
-    // together and spill 4 a tick past the max lead of 30, which the server refuses with the
-    // link. The client holds them while the server may hold (30 + 1) × 4, so all 240 apply, in
+    // gives 240 orders, 4 a tick, which it stamps as they come. Sent as they come, they would
+    // land late together and spill 4 a tick past the max lead of 30, which the server refuses
+    // with the link. The client holds them while the server may hold (30 + 1) × 4, at most 116
+    // of them waiting unsent, within the 120 its server takes in a second, so all 240 apply, in
     // the order given (05-protocol-spec.md, A late input applies at the next tick).
     let mut local = InProcessMatch::new(InProcessSetup::duo(
         LinkModel::perfect(),
@@ -700,14 +701,14 @@ fn a_client_whose_packets_stall_holds_its_inputs_so_none_is_refused() {
         local.step();
     }
     local.hold_client_packets(0);
-    for at in 0..240_i64 {
-        let to = GroundPoint {
-            x: Num::int(at % 5),
-            z: Num::int(-2),
-        };
-        local.order(0, OrdersDirective::Move { to });
-    }
-    for _ in 0..60 {
+    for tick in 0..60_i64 {
+        for at in 0..4 {
+            let to = GroundPoint {
+                x: Num::int((4 * tick + at) % 5),
+                z: Num::int(-2),
+            };
+            local.order(0, OrdersDirective::Move { to });
+        }
         local.step();
     }
     local.pass_client_packets(0);

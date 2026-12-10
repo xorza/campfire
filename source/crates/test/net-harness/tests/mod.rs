@@ -24,7 +24,7 @@ use bevy_ecs::query::Allow;
 use campfire_common::{PlayerSlot, StateHash};
 use campfire_harness::MatchUnits;
 use campfire_host::{ServerDir, SessionDir};
-use campfire_net::SimServerWorld;
+use campfire_net::internals::SimServerWorldInternals;
 use campfire_net_harness::InProcessMatch;
 use campfire_protocol::SessionLog;
 use campfire_runner::{Replay, Session, SessionWorld};

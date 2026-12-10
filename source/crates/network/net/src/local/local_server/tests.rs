@@ -42,7 +42,8 @@ use crate::local::local_server::{
     LocalLobby, LocalReplay, LocalServer, LocalServerSetup, LocalSession,
 };
 use crate::local_pace::LocalPacePlugin;
-use crate::sim_client::{PendingJournalCommands, SimClientPlugin};
+use crate::sim_client::SimClientPlugin;
+use crate::sim_client::join_link::PendingJournalCommands;
 
 /// How long the client gets to join and play.
 const DEADLINE: Duration = Duration::from_secs(10);

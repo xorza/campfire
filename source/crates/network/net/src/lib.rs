@@ -15,6 +15,7 @@ mod udp_links;
 
 pub use crate::close_code::CloseCode;
 pub use crate::events::link_lost::{LinkLossCause, LinkLost};
+pub use crate::events::orders_dropped::OrdersDropped;
 pub use crate::local::local_link::LocalLink;
 pub use crate::local::local_server::error::LocalServerError;
 pub use crate::local::local_server::{
@@ -23,8 +24,10 @@ pub use crate::local::local_server::{
 pub use crate::local_pace::LocalPacePlugin;
 pub use crate::net_protocol::{InputChannel, NetProtocolPlugin};
 pub use crate::paced_runner::PacedRunnerPlugin;
+pub use crate::sim_client::SimClientPlugin;
 pub use crate::sim_client::client_console::{ClientConsole, ViewAsk, ViewRequest};
-pub use crate::sim_client::{LeaveRequest, PendingJournalCommands, PendingOrders, SimClientPlugin};
+pub use crate::sim_client::join_link::{LeaveRequest, PendingJournalCommands};
+pub use crate::sim_client::pending_orders::PendingOrders;
 pub use crate::sim_server::lobby::error::{KeepFilesError, LobbyError, LobbyOpenError};
 pub use crate::sim_server::lobby::{Lobby, LobbyOpening, LobbySetup, LobbyStart};
 pub use crate::sim_server::pending_replay::PendingReplay;

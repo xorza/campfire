@@ -15,8 +15,8 @@ use campfire_host::{
     PaceSpeed, ServerDir, SessionDir,
 };
 use campfire_mode::{SaveBy, SavesData};
+use campfire_net::PendingJournalCommands;
 use campfire_net::internals::SimServerWorldInternals;
-use campfire_net::{PendingJournalCommands, SimServerWorld};
 use campfire_net_connection::Connected;
 use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{End, InProcessMatch, InProcessSetup};

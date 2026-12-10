@@ -6327,7 +6327,6 @@ Within networking:
   `a_silent_gateway_is_asked_each_try_and_given_up`). Kept: `elapsed >= 140 ms` holds on any runner, as a wait is
   never shorter than its time, and it is what shows that each try waits twice the last; the upper bounds of the same
   item went.
-
 ## Decisions
 
 Each decision is the choice, the options refused and why, and its source, by area. A source the review did not
@@ -7158,36 +7157,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 72: Session files and edges
-
-Area: Networking. Removes: R2, R7, R8, R9.
-
-Files: `network/net/src/sim_client/mod.rs` → `join_link.rs`, `pending_orders.rs`, `predicted_tick.rs`,
-`received_tick.rs`, `client_reports.rs`; `network/net/src/sim_server/mod.rs` → `input_record.rs`, `sim_tick_run.rs`,
-`journal_commands.rs`, `server_reports.rs`; `network/net/src/{local_pace,udp_links}.rs`,
-`network/net/src/local/local_server`
-Needs: Batch 18 (Server session state); Batch 52 (Server messages and client state); Batch 71 (Early inputs are refused)
-It splits the two files, so it follows every batch that edits them by line.
-- [ ] `network/net/src/sim_client/mod.rs` (998 lines), `network/net/src/sim_server/mod.rs` (593 lines). Each holds six
-  or seven responsibilities; a child reaches into its parent's private items (`use crate::sim_server::{FrameStart,
-  SimServerPlugin, replayed}`), the crate's one cycle; `send_orders` takes fourteen parameters under an `expect`;
-  about twenty systems are free functions where the project's rule makes them associated functions of their module's
-  type. Target: the files above, each one type with its systems; `OrderSend`; `mod.rs` keeps the plugin's wiring.
-- [ ] `network/net/src/sim_client/mod.rs:141,163,204-276,798-815`. (suspected) `PendingOrders(Vec<Pending>)` has no
-  bound and fills while the client watches or waits to rejoin, so a rejoin sends orders issued up to three minutes
-  before. Target: `PendingOrders` with its `max`; the UI's push systems in a set gated by `is_playing`. Tests: no
-  order is pushed while the client watches; a push past `max` drops the oldest.
-- [ ] `network/net/src/local_pace.rs:65-74`, `network/net/src/sim_server/server_match.rs:259-272`.
-  `Time<Virtual>::max_delta` has two writers, one scaling the other's result in integer nanoseconds: on the client the
-  bound is Bevy's 250 ms scaled (7.5 ticks at 30 Hz, and 250,000,000 → 124,999,995 → 249,999,997 over one round trip
-  of speed), so it differs from the server's nine ticks. Target: `frame_most(rate)`, called at the begin, by
-  `Paced::apply` and by the client plugin. Test: the bound after a change of speed and back, as an exact duration,
-  equal on both ends.
-- [ ] `network/net/src/local/local_server/tests.rs:46-51,131-147,185-221`, `mod.rs:104-160`,
-  `network/net/src/udp_links.rs:71`. The local server's one test (0.76 s) sleeps 2 ms a frame under a 10 s wall-clock
-  deadline, because `LocalServer::start` always spawns a thread on real time. Target: `LocalServer::app`; the play
-  test steps it on a driven source; one short test keeps the thread, the stop flag and the drop.
 
 ## Batch 73: One store for what every stage writes
 
@@ -9302,6 +9271,22 @@ Moves and renames alone, last so no other batch edits a file that moves.
   `FixedMatch::send` gives the tick its input applies in; the tests' script and the verifier's fixture hold no input
   stamped past the lead, and the fixture and the log's pinned file are written again. Why: the known selection reads
   no tick, as every acknowledged input applies; a packet past the lead is refused, so no fixture can log one.
+- **Batch 72, the two files** (`network/net/src/sim_client/`, `network/net/src/sim_server/`). Built: on the client
+  `JoinLink` in `join_link.rs` with `LeaveRequest`, `PendingJournalCommands` and `HeldInputs`, `PendingOrders` in
+  `pending_orders/` with `OrderSend`, its send and its acks, `PredictedTick`, `TickFollow` in `tick_follow.rs` and
+  `ClientReports`; on the server `InputRecord`, `SimTickRun`, `JournalIntake` in `journal_intake.rs` and
+  `ServerReports`; `ServerSession::end(world)` in place of `SimServerWorld::end_session`, which the tests keep on
+  their own trait, and `LiveMatch::at_boundary` and `LiveMatch::replayed`. Why: `ReceivedTick` and
+  `JournalCommands` are the host's types, and the rules test refuses a name two crates declare; the live match
+  runs the boundary after a restore, and the server's world trait imports the server session, so the boundary in a
+  sibling file made the cycle the item set out to cut; the session's end reads nothing of the world trait.
+- **Batch 72, the orders that wait** (`network/net/src/sim_client/pending_orders/mod.rs`). Built: the queue holds
+  none while its client does not play, its most set each frame from the client's place in its match,
+  `PendingOrders::follow`, so a push while it watches or waits to join again is dropped as it is given; the event
+  `OrdersDropped` logs the first drop past the most. The client's push systems are in no set. Why: eleven systems of
+  the client's UI push orders, and a rule each must be given can be forgotten, where the queue holds it for all;
+  the scenario of a client whose packets stall gives its 240 orders 4 a tick, as its comment said, where it gave
+  them at once, past the 120 that wait.
 
 ## Declined
 
@@ -9312,6 +9297,10 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 52, `JoinState.player_slot_picks` deleted** (`session/host/src/client/join_state/mod.rs`). The client reads
   it: its music's playlist and its perk panel take their player slot's picks from it
   (`apps/client/src/view/sounds/mod.rs:459`, `apps/client/src/perk_panel/mod.rs:127`), so it is not dead.
+- **Batch 72, `LocalServer::app`** (`network/net/src/local/local_server/`). Declined: the test's waits are for the
+  checkpoint's thread to write a snapshot, the journal to sync and a report to be written, which a driven clock does
+  not step, so its wall-clock deadline would stay; an app built on the caller's thread would be an entry only tests
+  call, beside the thread's, which they would then cover less. The test runs 0.76 s, within its bound.
 
 ## Decisions
 

@@ -18,7 +18,7 @@ use campfire_host::SaveLoaded;
 use campfire_host::ServerBots;
 use campfire_host::ServerSetup;
 use campfire_host::WatchStart;
-use campfire_host::{ChainHead, MatchStart, PlayerSlotChain};
+use campfire_host::{ChainHead, Fault, LogFilled, MatchStart, PlayerSlotChain, WorkerFaults};
 use campfire_host::{JournalFrom, JournalWatch};
 use campfire_host::{ReplayWith, Replayed, RestoredSession, SessionFiles};
 use campfire_log::LogEvent;
@@ -31,7 +31,9 @@ use campfire_protocol::{
     Controller, Delegation, LeaveReason, ServerInput, ServerInputError, ServerSeeds, SessionLog,
     SessionTerms, SignedReceipt,
 };
-use campfire_runner::{CheckedTerms, PlayerSlotFor, ServerInputRefusal, Session, SessionSource};
+use campfire_runner::{
+    CheckedTerms, PlayerSlotFor, ServerInputRefusal, Session, SessionSource, SessionWorld,
+};
 use campfire_values::TeamSet;
 use tracing::info;
 
@@ -42,7 +44,6 @@ use crate::sim_server::receipts::Receipts;
 use crate::sim_server::seat::{LobbySeat, Seat};
 use crate::sim_server::server_session::{self, ServerSession};
 use crate::sim_server::spectators::Spectators;
-use crate::sim_server::{SimServerPlugin, replayed};
 
 /// A server's match that runs live, recorded into its log, from its begin to its session's end:
 /// what it offers each new link, when each player slot's player was found gone, its clock, and
@@ -170,7 +171,8 @@ impl LiveMatch {
                     signer,
                     checked,
                 };
-                let Replayed { journal, snapshots } = restored.replay(world, with, replayed)?;
+                let Replayed { journal, snapshots } =
+                    restored.replay(world, with, Self::replayed)?;
                 (Some((journal, snapshots)), None)
             }
         };
@@ -211,7 +213,7 @@ impl LiveMatch {
             *world.resource_mut::<ServerSession>() = ServerSession::Live(Box::new(live));
             // The stop may have come after the tick before this boundary, before the save it
             // made due here began. The session may end there, and then logs nothing more.
-            SimServerPlugin::at_boundary(world);
+            Self::at_boundary(world);
             let now = world.resource::<Clock>().now().elapsed();
             world.resource_scope(|world, mut server: Mut<'_, ServerSession>| {
                 if let ServerSession::Live(live) = &mut *server {
@@ -527,6 +529,52 @@ impl LiveMatch {
             | Err(JoinError::Refused(ServerInputRefusal::Log(ServerInputError::LogFull))) => {}
             Err(error) => panic!("the server's own input holds: {}", ErrorReport::of(&error)),
         }
+    }
+
+    /// At the boundary before the next tick: ends the session when its log is full, which the
+    /// room the log keeps lets it do; else begins the checkpoint due there, as
+    /// `Checkpoints::begin` does when the session keeps them, and ends the session when that
+    /// gives that it ends there. A checkpoint still on its thread that is not written then is a
+    /// fault, as the log can not be published.
+    pub(in crate::sim_server) fn at_boundary(world: &mut World) {
+        let session = world.session();
+        let ends = if session.is_log_full() {
+            LogFilled {
+                tick: session.log().next_tick(),
+            }
+            .log();
+            true
+        } else {
+            world.contains_resource::<Checkpoints>() && Checkpoints::begin(world)
+        };
+        if ends && let Err(error) = ServerSession::end(world) {
+            world
+                .resource_mut::<WorkerFaults>()
+                .report(Fault::Snapshot(error));
+        }
+    }
+
+    /// What a replayed tick of a restore leaves: a test's hash of it, which a test's build keeps.
+    #[cfg_attr(
+        not(feature = "internals"),
+        expect(
+            clippy::missing_const_for_fn,
+            reason = "a test's build keeps the tick's hash, which no const fn computes"
+        )
+    )]
+    fn replayed(
+        #[cfg_attr(
+            not(feature = "internals"),
+            expect(unused_variables, reason = "only a test's build keeps a tick's hash")
+        )]
+        world: &mut World,
+    ) {
+        #[cfg(feature = "internals")]
+        #[expect(
+            clippy::absolute_paths,
+            reason = "a gated statement names its item in full, with no gated import"
+        )]
+        campfire_host::internals::TickHashes::record(world);
     }
 }
 
