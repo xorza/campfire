@@ -59,9 +59,9 @@ visibility.
 - **Each gate of a link and an entity is a Replicon filter, and each query over replicated
   entities reads the disabled ones.** A link shows an entity exactly while it holds its
   `ReplicationSender`, by `ToSenders`, a filter `Replicated` requires; and the queries of the
-  hierarchy, its inheritance, the yield to a prediction target, a controlling link's end and a
-  disconnect's cleanup take `Allow<Disabled>`, as the server holds a rider disabled and replicates
-  it. Refused: a filter bit swept by three observers of the stack's own, which skipped the
+  hierarchy, its inheritance, the yield to a prediction target, a controlling link's end, a
+  disconnect's cleanup and a diff receiver's prune take `Allow<Disabled>`, as the server holds a
+  rider disabled and replicates it. Refused: a filter bit swept by three observers of the stack's own, which skipped the
   disabled entities: a disabled rider was not hidden at a detach, and one disabled between the
   detach and the new sender stayed hidden for good. Source: `bevy_replicon` 0.45.11,
   `server/visibility.rs`, whose observers each query with `AllowDisabling`.

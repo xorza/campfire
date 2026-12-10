@@ -2,7 +2,6 @@
 //! frame steps and the pass's holds lock, and the handle of its IO, which the pass alone owns
 //! (11-net-stack/packet-session.md, One endpoint core and one pass for each IO).
 
-use core::net::SocketAddr;
 use std::sync::{Mutex, MutexGuard};
 
 use bevy_platform::time::Instant as OsInstant;
@@ -24,7 +23,6 @@ use crate::signal::Signal;
 pub struct EndpointRuntime<Io: DatagramIo, C> {
     core: Mutex<EndpointCore<C>>,
     io: Io::Handle,
-    local: SocketAddr,
     client: bool,
 }
 
@@ -49,7 +47,6 @@ impl<Io: DatagramIo, C: Carrier> EndpointRuntime<Io, C> {
             client: core.is_client(),
             core: Mutex::new(core),
             io: io.handle(),
-            local: io.local_address(),
         };
         let pass = IoPass {
             io,
@@ -64,11 +61,6 @@ impl<Io: DatagramIo, C: Carrier> EndpointRuntime<Io, C> {
     /// network's server takes each client's wire.
     pub const fn handle(&self) -> &Io::Handle {
         &self.io
-    }
-
-    /// The address the IO sends from.
-    pub const fn local_address(&self) -> SocketAddr {
-        self.local
     }
 
     /// Whether the endpoint opens one packet session to its server, or takes its peers'.

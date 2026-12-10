@@ -1,8 +1,9 @@
 //! Receiver-side history support for diff-replicated confirmed state.
 use core::marker::PhantomData;
 
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::error::BevyError;
-use bevy_ecs::prelude::{Entity, Query, ResMut};
+use bevy_ecs::prelude::{Allow, Entity, Query, ResMut};
 use bevy_replicon::shared::replication::deferred_entity::DeferredEntity;
 use bevy_replicon::shared::replication::diff::ComponentDelta;
 use bevy_replicon::shared::replication::diff::{DiffBuffer, Diffable, diff_index::DiffIndex};
@@ -496,10 +497,11 @@ impl<C: Diffable> HistoryDiffReceiver<C> {
     /// Prediction and interpolation hold their value-retention policies. This system, the
     /// receiver's one pruner, runs afterwards and promotes the matching cursor to the receiver's
     /// retained base. Pending diffs keep both their cursor state and historical base until they
-    /// materialize, are superseded, or fall behind the kept history.
+    /// materialize, are superseded, or fall behind the kept history. A disabled entity's receiver
+    /// is pruned as any other, as its history takes what the server sends of it all the same.
     pub(crate) fn prune(
         storage: Option<ResMut<'_, ReplicationStorage>>,
-        query: Query<'_, '_, (Entity, &ConfirmedHistory<C>)>,
+        query: Query<'_, '_, (Entity, &ConfirmedHistory<C>), Allow<Disabled>>,
     ) {
         let Some(mut storage) = storage else {
             return;

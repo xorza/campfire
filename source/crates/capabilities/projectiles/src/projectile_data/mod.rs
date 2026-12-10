@@ -85,10 +85,10 @@ pub struct SteerDataBuilder(SteerData);
 /// second; and its life, `life_ms`, none for a life that lasts its curve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CurveData {
-    pub first: [Num; 2],
-    pub second: [Num; 2],
-    pub follow: Num,
-    pub life_ms: Option<u32>,
+    pub(crate) first: [Num; 2],
+    pub(crate) second: [Num; 2],
+    pub(crate) follow: Num,
+    pub(crate) life_ms: Option<u32>,
 }
 
 /// What a projectile hits. In data: `none`, a filter of the units it hits, or a list of filters,

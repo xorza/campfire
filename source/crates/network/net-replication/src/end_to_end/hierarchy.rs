@@ -1,3 +1,4 @@
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use campfire_net_connection::NetworkTarget;
 use campfire_net_connection::RemoteId;
@@ -517,25 +518,34 @@ fn children_follow_the_parents_rooms() {
 }
 
 /// A child that arrives before its parent waits for it, and attaches in the frame the parent's
-/// mapping arrives.
+/// mapping arrives, as does one the client holds disabled meanwhile.
 #[test]
 fn a_child_attaches_once_its_parent_arrives() {
     let mut stepper = Stepper::new(ReplicationStack::default(), StepperSetup::single());
     let parent = stepper.server_world_mut().spawn_empty().id();
-    let child = stepper
-        .server_world_mut()
-        .spawn((Replicate::to_clients(NetworkTarget::All), ChildOf(parent)))
-        .id();
-    stepper.frame_step(PROPAGATION_FRAMES);
-    let client_child = stepper
-        .client_copy(0, child)
-        .expect("the child replicates alone");
-    assert!(
+    let children = [(); 2].map(|()| {
         stepper
-            .client_world(0)
-            .get::<ChildOf>(client_child)
-            .is_none()
-    );
+            .server_world_mut()
+            .spawn((Replicate::to_clients(NetworkTarget::All), ChildOf(parent)))
+            .id()
+    });
+    stepper.frame_step(PROPAGATION_FRAMES);
+    let client_children = children.map(|child| {
+        stepper
+            .client_copy(0, child)
+            .expect("the child replicates alone")
+    });
+    let parents = |stepper: &Stepper<ReplicationStack>| {
+        client_children.map(|child| {
+            let world = stepper.client_world(0);
+            world.get::<ChildOf>(child).map(ChildOf::parent)
+        })
+    };
+    assert_eq!(parents(&stepper), [None, None]);
+    stepper
+        .client_world_mut(0)
+        .entity_mut(client_children[1])
+        .insert(Disabled);
 
     stepper
         .server_world_mut()
@@ -546,13 +556,7 @@ fn a_child_attaches_once_its_parent_arrives() {
     let client_parent = stepper
         .client_copy(0, parent)
         .expect("the parent replicates");
-    assert_eq!(
-        stepper
-            .client_world(0)
-            .get::<ChildOf>(client_child)
-            .map(ChildOf::parent),
-        Some(client_parent)
-    );
+    assert_eq!(parents(&stepper), [Some(client_parent); 2]);
 }
 
 /// A member with a `Replicate` of its own outlives a root that stops replicating: the client's

@@ -1,7 +1,7 @@
 use bevy_app::{App, Last, Plugin};
 use bevy_ecs::prelude::*;
 use campfire_net_core::PeerId;
-use campfire_net_link::{LinkOf, Linked, Linking, LocalAddress, Unlink, Unlinked};
+use campfire_net_link::{LinkOf, Linked, Linking, Unlink, Unlinked};
 use campfire_net_payload::UnlinkReason;
 
 use crate::client::Client;
@@ -12,7 +12,6 @@ use crate::connection_state::Disconnected;
 use crate::connection_state::DisconnectedReason;
 use crate::connection_state::Disconnecting;
 use crate::disconnect::Disconnect;
-use crate::local_id::LocalId;
 use crate::networking_state::NetworkingState;
 use crate::remote_id::RemoteId;
 
@@ -36,19 +35,17 @@ impl ConnectionPlugin {
         }
     }
 
-    /// A linked client is connected to its server, and names itself by its link's address. One
-    /// that links while it disconnects stays so: the end of the frame closes what it opened.
+    /// A linked client is connected to its server. One that links while it disconnects stays so:
+    /// the end of the frame closes what it opened.
     fn client_connected_on_linked(
         trigger: On<'_, '_, Add<Linked>>,
-        clients: Query<'_, '_, &LocalAddress, (With<Client>, Without<Disconnecting>)>,
+        clients: Query<'_, '_, (), (With<Client>, Without<Disconnecting>)>,
         mut commands: Commands<'_, '_>,
     ) {
-        if let Ok(local_address) = clients.get(trigger.entity) {
-            commands.entity(trigger.entity).try_insert((
-                Connected,
-                LocalId(PeerId::Address(local_address.0)),
-                RemoteId(PeerId::Server),
-            ));
+        if clients.contains(trigger.entity) {
+            commands
+                .entity(trigger.entity)
+                .try_insert((Connected, RemoteId(PeerId::Server)));
         }
     }
 
@@ -63,12 +60,9 @@ impl ConnectionPlugin {
     ) {
         let entity = trigger.entity;
         if links.contains(entity) {
-            let ids = (
-                LocalId(PeerId::Server),
-                RemoteId(PeerId::Entity(entity.to_bits())),
-            );
+            let remote = RemoteId(PeerId::Entity(entity.to_bits()));
             let mut link = commands.entity(entity);
-            link.try_insert((ids, ClientOf)).try_insert(Connected);
+            link.try_insert((remote, ClientOf)).try_insert(Connected);
         }
     }
 

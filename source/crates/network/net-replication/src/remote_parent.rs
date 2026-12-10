@@ -1,5 +1,6 @@
 use core::fmt::Debug;
 
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_replicon::shared::server_entity_map::ServerEntityMap;
 
@@ -26,9 +27,12 @@ impl RemoteParent {
     /// view: a parent that arrives late, or that comes back after it was despawned here. It runs
     /// after each receive and visits the detached entities alone: Replicon inserts its map again
     /// in each frame it receives, so no change of the map tells a frame that mapped an entity.
+    /// A disabled entity attaches as any other (11-net-stack/replication.md, Each gate of a link
+    /// and an entity is a Replicon filter, and each query over replicated entities reads the
+    /// disabled ones).
     pub(crate) fn attach(
         entity_map: Res<'_, ServerEntityMap>,
-        detached: Query<'_, '_, (Entity, &Self), Without<ChildOf>>,
+        detached: Query<'_, '_, (Entity, &Self), (Without<ChildOf>, Allow<Disabled>)>,
         mut commands: Commands<'_, '_>,
     ) {
         for (entity, parent) in &detached {

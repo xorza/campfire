@@ -11,13 +11,13 @@ use campfire_app_threads::OneThreadPlugins;
 use campfire_net_connection::Connected;
 use campfire_net_connection::Disconnected;
 use campfire_net_connection::DisconnectedReason;
+use campfire_net_connection::RemoteId;
 use campfire_net_connection::Started;
 use campfire_net_connection::Stop;
-use campfire_net_connection::{LocalId, RemoteId};
 use campfire_net_endpoint::Endpoint;
 use campfire_net_interpolation::InterpolationRegistry;
 use campfire_net_interpolation::InterpolationTimeline;
-use campfire_net_link::{LocalAddress, RemoteAddress, Unlinked};
+use campfire_net_link::{RemoteAddress, Unlinked};
 use campfire_net_messages::LinkEntities;
 use campfire_net_messages::MessageReceiver;
 use campfire_net_messages::internals::StringMessage;
@@ -68,9 +68,7 @@ fn a_client_server_has_every_layers_components() {
     assert!(!stepper.client(0).contains::<ReplicationSender>());
     assert!(stepper.client(0).contains::<Endpoint<EmulatedWires>>());
     assert!(stepper.client(0).contains::<Connected>());
-    assert!(stepper.client(0).contains::<LocalAddress>());
     assert!(stepper.client(0).contains::<RemoteAddress>());
-    assert!(stepper.client(0).contains::<LocalId>());
     assert!(stepper.client(0).contains::<RemoteId>());
 
     assert!(stepper.server().contains::<Started>());
@@ -85,7 +83,6 @@ fn a_client_server_has_every_layers_components() {
     );
     assert!(stepper.client_of(0).contains::<Connected>());
     assert!(stepper.client_of(0).contains::<RemoteAddress>());
-    assert!(stepper.client_of(0).contains::<LocalId>());
     assert!(stepper.client_of(0).contains::<RemoteId>());
 }
 

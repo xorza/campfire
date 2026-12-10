@@ -124,12 +124,13 @@ fn a_script_launches_a_projectile_only_in_the_form_its_type_flies() {
     let at_unit = "ctx.launch(caster.position, target)";
     let along = "ctx.launch(caster.position, caster.position.direction_to(target.position))";
     let to_point = "ctx.launch(caster.position, target.position)";
-    let curve = CurveData {
-        first: [Num::QUARTER, Num::int(4)],
-        second: [Num::QUARTER * 3, Num::int(4)],
-        follow: Num::ZERO,
-        life_ms: None,
-    };
+    let curve = CurveData::new(
+        [Num::QUARTER, Num::int(4)],
+        [Num::QUARTER * 3, Num::int(4)],
+        Num::ZERO,
+        None,
+    )
+    .unwrap();
     let stopping = StraightData {
         stop_on_hit: true,
         ..StraightData::default()

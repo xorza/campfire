@@ -14,9 +14,7 @@ use bevy_ecs::system::{Commands, Query, Res, SystemParam};
 use bevy_ecs::world::DeferredWorld;
 use bevy_platform::cell::SyncCell;
 use campfire_net_core::Instant;
-use campfire_net_link::{
-    Link, LinkOf, LinkStart, Linked, Linking, LocalAddress, RemoteAddress, Unlink,
-};
+use campfire_net_link::{Link, LinkOf, LinkStart, Linked, Linking, RemoteAddress, Unlink};
 use campfire_net_packets::{
     ClosePacketSession, DatagramIo, EndpointPieces, EndpointRuntime, Host, IoPass, OpenedSession,
 };
@@ -273,11 +271,9 @@ impl<Io: DatagramIo> Host<Entity> for EndpointHost<'_, '_, '_, Io> {
                 commands.entity(carrier).insert(link);
                 ended
             };
-            commands.entity(carrier).insert((
-                RemoteAddress(address),
-                LocalAddress(self.runtime.local_address()),
-                session,
-            ));
+            commands
+                .entity(carrier)
+                .insert((RemoteAddress(address), session));
             (carrier, ended)
         } else {
             // The new link holds its packet session's budget and largest payload before it is

@@ -100,7 +100,6 @@ async fn the_tools_list_in_one_order_with_their_hints_under_both_revisions() {
         "game_events",
         "sim_status",
         "sim_units",
-        "sim_run",
         "sim_pace",
         "view_screenshot",
         "view_camera",

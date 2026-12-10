@@ -1,5 +1,3 @@
-use core::net::SocketAddr;
-
 use bevy_ecs::error;
 use bevy_replicon::shared::backend::connected_client::NetworkIdMap;
 use bevy_state::app::StatesPlugin;
@@ -51,32 +49,28 @@ fn a_connected_clients_max_len_is_its_links_fragment_len() {
     assert_eq!((fragment_len(256), fragment_len(200)), (238, 182));
 }
 
-/// Peer ids of each kind whose bits can be equal, `Entity(1)`, the address of port 1 and
-/// `Server`, share no `NetworkId`: a count gives them 0, 1 and 2.
+/// Peer ids of each kind, `Entity(1)` and `Server`, share no `NetworkId`: a count gives them 0
+/// and 1.
 #[test]
 fn each_link_takes_its_own_network_id() {
     let mut app = App::new();
     app.add_observer(ServerBridgePlugin::on_client_connected);
     app.init_resource::<NetworkIdMap>();
 
-    let ids: Vec<_> = [
-        PeerId::Entity(1),
-        PeerId::Address(SocketAddr::from(([0, 0, 0, 0], 1))),
-        PeerId::Server,
-    ]
-    .into_iter()
-    .map(|peer| {
-        let entity = app
-            .world_mut()
-            .spawn((RemoteId(peer), ClientOf, Transport::default(), Connected))
-            .id();
-        app.world_mut().flush();
-        app.world().get::<NetworkId>(entity).unwrap().get()
-    })
-    .collect();
+    let ids: Vec<_> = [PeerId::Entity(1), PeerId::Server]
+        .into_iter()
+        .map(|peer| {
+            let entity = app
+                .world_mut()
+                .spawn((RemoteId(peer), ClientOf, Transport::default(), Connected))
+                .id();
+            app.world_mut().flush();
+            app.world().get::<NetworkId>(entity).unwrap().get()
+        })
+        .collect();
 
-    assert_eq!(ids, [0, 1, 2]);
-    assert_eq!(app.world().resource::<NetworkIdMap>().len(), 3);
+    assert_eq!(ids, [0, 1]);
+    assert_eq!(app.world().resource::<NetworkIdMap>().len(), 2);
 }
 
 fn app_with_server_state(state: ServerState) -> App {

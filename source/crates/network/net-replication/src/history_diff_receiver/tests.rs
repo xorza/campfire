@@ -1,5 +1,7 @@
 use bevy_ecs::component::Component;
 use bevy_ecs::error::Result;
+use bevy_ecs::system::RunSystemOnce;
+use bevy_ecs::world::World;
 use serde::{Deserialize, Serialize};
 
 use super::*;
@@ -384,6 +386,41 @@ fn a_pending_range_behind_the_floor_is_dropped() {
         receiver.tick_for_cursor(Some(idx(1))),
         Some(NetTick::new(10))
     );
+}
+
+/// The prune reaches the receiver of each entity that holds a history, one the client holds
+/// disabled among them: each takes its history's front, tick 3, as its kept base.
+#[test]
+fn the_prune_reaches_a_disabled_entitys_receiver() {
+    let mut world = World::new();
+    let history = || {
+        let mut history = ConfirmedHistory::<TestDiffValue>::default();
+        history.insert_present(NetTick::new(3), TestDiffValue(3));
+        history
+    };
+    let shown = world.spawn(history()).id();
+    let riding = world.spawn((history(), Disabled)).id();
+    let mut storage = ReplicationStorage::default();
+    for entity in [shown, riding] {
+        let mut receiver = HistoryDiffReceiver::<TestDiffValue>::default();
+        receiver.record_cursor(NetTick::new(0), Some(idx(0)));
+        receiver.record_cursor(NetTick::new(3), Some(idx(3)));
+        storage.insert(entity, receiver);
+    }
+    world.insert_resource(storage);
+
+    world
+        .run_system_once(HistoryDiffReceiver::<TestDiffValue>::prune)
+        .unwrap();
+
+    let storage = world.resource::<ReplicationStorage>();
+    for entity in [shown, riding] {
+        let receiver = storage
+            .get::<HistoryDiffReceiver<TestDiffValue>>(entity)
+            .unwrap();
+        assert_eq!(receiver.base_tick, Some(NetTick::new(3)), "{entity}");
+        assert_eq!(receiver.base_cursor, Some(idx(3)), "{entity}");
+    }
 }
 
 /// A message with more diffs than a cursor range spans is refused with its count.

@@ -29,14 +29,10 @@ enum Side {
 const SIDES: [Side; 2] = [Side::Client, Side::LinkOf];
 
 impl Side {
-    /// Spawns a connection of the side with no state yet: a client with its link's address, or a
-    /// link of a new server.
+    /// Spawns a connection of the side with no state yet: a client, or a link of a new server.
     fn spawn(self, app: &mut App) -> Entity {
         match self {
-            Self::Client => app
-                .world_mut()
-                .spawn((Client, LocalAddress("127.0.0.1:10001".parse().unwrap())))
-                .id(),
+            Self::Client => app.world_mut().spawn(Client).id(),
             Self::LinkOf => {
                 let server = app.world_mut().spawn(Server).id();
                 app.world_mut().spawn(LinkOf { server }).id()
@@ -77,23 +73,19 @@ fn a_connection_takes_each_state_of_its_link() {
         app.world_mut().flush();
         assert_eq!(states(&app), [false, true, false], "{side:?}");
         let held = app.world().entity(entity);
-        let ids = (
-            held.get::<LocalId>().unwrap().0,
-            held.get::<RemoteId>().unwrap().0,
-        );
+        let remote = held.get::<RemoteId>().unwrap().0;
         match side {
             Side::Client => {
-                let local = PeerId::Address("127.0.0.1:10001".parse().unwrap());
-                assert_eq!(ids, (local, PeerId::Server));
+                assert_eq!(remote, PeerId::Server);
                 assert!(!held.contains::<ClientOf>());
             }
             Side::LinkOf => {
-                assert_eq!(ids, (PeerId::Server, PeerId::Entity(entity.to_bits())));
+                assert_eq!(remote, PeerId::Entity(entity.to_bits()));
                 assert!(held.contains::<ClientOf>());
             }
         }
         let peer_map = &app.world().resource::<NetworkingState>().peer_map;
-        assert_eq!(peer_map.get(&ids.1), Some(&entity), "{side:?}");
+        assert_eq!(peer_map.get(&remote), Some(&entity), "{side:?}");
 
         // A `Linking` on a linked link is undone, so its connection stays connected.
         app.world_mut().entity_mut(entity).insert(Linking);

@@ -128,7 +128,7 @@ fn tool_of(name: ToolName) -> Tool {
             "Run the match",
             "Run a local match at four times its rate to a tick, a count of ticks or until a \
              condition holds, then pause; gives the tick it paused at and why.",
-            ToolEffect::Sets,
+            ToolEffect::Changes,
         ),
         ToolName::SimPace => tool::<PaceParams>(
             name,

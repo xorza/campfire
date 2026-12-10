@@ -10,12 +10,13 @@ use super::*;
 /// quarter and three quarters of the way, its end following its target by `follow` m/s, its life
 /// `life_ms`.
 fn shell(speed: i64, width: Num, follow: i64, life_ms: Option<u32>) -> ProjectileData {
-    let curve = CurveData {
-        first: [Num::QUARTER, Num::int(4)],
-        second: [Num::QUARTER * 3, Num::int(4)],
-        follow: Num::int(follow),
+    let curve = CurveData::new(
+        [Num::QUARTER, Num::int(4)],
+        [Num::QUARTER * 3, Num::int(4)],
+        Num::int(follow),
         life_ms,
-    };
+    )
+    .unwrap();
     ProjectileData::flying_as(Num::int(speed), ProjectileFlightData::Curve(curve)).wide(width)
 }
 
