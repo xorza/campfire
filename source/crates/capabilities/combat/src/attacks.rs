@@ -6,9 +6,9 @@ use bevy_ecs::query::{Has, QueryEntityError, With, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{
-    ActionBook, ActionCheck, ActionProgress, ActionSlots, ActionTarget, Caster, Cooldowns,
-    InProgress, Payer, ProgressIndexes, Purse, RangeBonus, RangeFit, Reached, Shot, ShotDamage,
-    Shots, SlotAim, SlotCommit, SlotTimes, StartFrom, Stretch, Targets,
+    ActionBook, ActionCheck, ActionProgress, ActionSlots, ActionTarget, Caster, CheckRank,
+    Cooldowns, InProgress, Payer, ProgressIndexes, Purse, RangeBonus, RangeFit, Reached, Shot,
+    ShotDamage, Shots, SlotAim, SlotCommit, SlotTimes, StartFrom, Stretch, Targets,
 };
 use campfire_declarations::{ById, RoleForm};
 use campfire_deliveries::{AttackShot, Delivered, DeliveredPayload, DeliveryQueue};
@@ -481,6 +481,7 @@ impl Attacks {
                         slots,
                         purse,
                         aim,
+                        rank: CheckRank::Slots,
                         relation,
                         living: |id| targets.target(id),
                     };

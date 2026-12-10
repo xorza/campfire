@@ -2,7 +2,8 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Changed, Without};
 use bevy_ecs::system::{Query, Res, ResMut, SystemParam};
 use campfire_actions::{
-    ActionBook, ActionCheck, ActionSlots, ActionTarget, Caster, Purse, SlotAim, SlotTimes,
+    ActionBook, ActionCheck, ActionSlots, ActionTarget, Caster, CheckRank, Purse, SlotAim,
+    SlotTimes,
 };
 use campfire_geometry::{Metric, Placed};
 use campfire_math::{Distance, Vec3};
@@ -168,6 +169,7 @@ impl<S: TeamSight> BuildView<'_, '_, S> {
             slots,
             purse,
             aim,
+            rank: CheckRank::Slots,
             relation: no_target,
             living: |_| None,
         };

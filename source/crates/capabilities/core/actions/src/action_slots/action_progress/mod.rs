@@ -93,20 +93,19 @@ impl ActionProgress {
         self.underway
     }
 
-    /// Schedules the ordered cast, to resolve in `resolves_at` at the `target` its check kept, as
-    /// it `start`ed: its unit is due then in `dues`. Only an order under way is scheduled.
+    /// Schedules the ordered cast at the `target` its check kept, `started`: its unit is due in
+    /// `dues` as it resolves. Only an order under way is scheduled.
     pub fn schedule(
         &mut self,
-        resolves_at: Tick,
         target: ActionTarget,
-        start: ActionStart,
+        started: StartedOrder,
         dues: &mut ProgressDues<'_>,
     ) {
         let Some(InProgress::Order { aim, phase }) = &mut self.underway else {
             panic!("only an order under way is scheduled");
         };
         aim.target = target;
-        *phase = OrderPhase::Started(StartedOrder { resolves_at, start });
+        *phase = OrderPhase::Started(started);
         dues.push(self);
     }
 
@@ -130,9 +129,10 @@ impl ActionProgress {
         )
     }
 
-    /// Starts the ordered cast that passed its checks as `checked`, from `position` at `now`: a
-    /// charged action charges until its most; any other winds up for `windup`, to resolve as it
-    /// ends. Only an order under way begins.
+    /// Starts the ordered cast that passed its checks as `checked`, from `position` at `now`, at
+    /// the rank it was checked at, which it keeps to its end: a charged action charges until its
+    /// most; any other winds up for `windup`, to resolve as it ends. Only an order under way
+    /// begins.
     pub fn begin(
         &mut self,
         checked: &CheckedAction<'_>,
@@ -141,33 +141,34 @@ impl ActionProgress {
         windup: Ticks,
         dues: &mut ProgressDues<'_>,
     ) {
+        let Some(InProgress::Order { aim, .. }) = self.underway else {
+            panic!("only an order under way begins");
+        };
+        let rank = checked.rank;
         if let Some(most) = checked.values.charge {
-            self.charge(checked.target, position, now, now.after(most));
+            self.underway = Some(InProgress::Charge {
+                aim: SlotAim {
+                    slot: aim.slot,
+                    target: checked.target,
+                },
+                origin: position,
+                since: now,
+                full: now.after(most),
+                released: false,
+                rank,
+            });
         } else {
             let start = ActionStart {
                 origin: position,
                 charge: None,
             };
-            self.schedule(now.after(windup), checked.target, start, dues);
+            let started = StartedOrder {
+                resolves_at: now.after(windup),
+                start,
+                rank,
+            };
+            self.schedule(checked.target, started, dues);
         }
-    }
-
-    /// Starts the ordered charged cast at the `target` its check kept, from `origin`, charging
-    /// from `now` until `full`.
-    fn charge(&mut self, target: ActionTarget, origin: Vec3, now: Tick, full: Tick) {
-        let Some(InProgress::Order { aim, .. }) = self.underway else {
-            panic!("only an order under way charges");
-        };
-        self.underway = Some(InProgress::Charge {
-            aim: SlotAim {
-                slot: aim.slot,
-                target,
-            },
-            origin,
-            since: now,
-            full,
-            released: false,
-        });
     }
 
     /// Releases a charge its order released, or that is full by `now`: it resolves now, with the
@@ -180,6 +181,7 @@ impl ActionProgress {
             since,
             full,
             released,
+            rank,
         }) = self.underway
         else {
             panic!("only a charge under way is released");
@@ -202,6 +204,7 @@ impl ActionProgress {
                     origin,
                     charge: Some(charge),
                 },
+                rank,
             }),
         });
         dues.push(self);
@@ -327,30 +330,35 @@ impl ActionProgress {
     }
 
     /// Ends the cast under way, due in `now`, as the server resolves it and a client predicts
-    /// it: one that `resolved` channels from the next tick, at the action and rank its slot of
-    /// `slots` holds, its slot's times spent by `SlotTimes::spend_cast`; one that did not only
+    /// it: one that `resolved` channels from the next tick, at its action and the rank it
+    /// started with, its slot's times spent by `SlotTimes::spend_cast`; one that did not only
     /// stops.
     pub fn complete_cast(
         &mut self,
-        slots: &ActionSlots,
         now: Tick,
         resolved: Option<&ResolvedCast>,
         dues: &mut ProgressDues<'_>,
     ) {
-        self.complete(slots, now, resolved);
+        self.halt();
+        if let Some(resolved) = resolved {
+            self.channel(now, resolved);
+        }
         dues.push(self);
     }
 
-    /// Ends the cast under way, as `complete_cast` does, but makes no unit due.
-    fn complete(&mut self, slots: &ActionSlots, now: Tick, resolved: Option<&ResolvedCast>) {
-        self.halt();
-        let Some(&ResolvedCast { call, values, .. }) = resolved else {
-            return;
-        };
+    /// Channels the cast that `resolved` in `now`, from the next tick, when its action channels
+    /// at its rank.
+    fn channel(&mut self, now: Tick, resolved: &ResolvedCast) {
+        let &ResolvedCast {
+            action,
+            call,
+            rank,
+            values,
+            ..
+        } = resolved;
         let Some(rule) = values.channel else {
             return;
         };
-        let slot = slots.slot(call.aim.slot).expect("a resolved cast's slot");
         let from = now.after(Ticks::new(1));
         self.underway = Some(InProgress::Channel {
             aim: call.aim,
@@ -358,8 +366,8 @@ impl ActionProgress {
             ends: rule.duration.map(|duration| from.after(duration)),
             wind_down: rule.wind_down,
             start: call.start,
-            action: slot.action.expect("a channel's slot holds its action"),
-            rank: slot.rank.expect("a channel's slot is learned"),
+            action,
+            rank,
         });
     }
 
@@ -723,9 +731,13 @@ impl ActionProgress {
                 }
                 // A wind-down is of a slot the unit has, whatever its slot holds now.
                 InProgress::WindDown { .. } => return slot.is_some(),
-                InProgress::Charge { since, full, .. } => {
-                    let charges = action.is_some_and(|(rank, action)| {
-                        action.has_rank(rank) && action.values(rank).charge.is_some()
+                // A charge is at a rank its action charges at, which its slot holds or passed.
+                InProgress::Charge {
+                    since, full, rank, ..
+                } => {
+                    let charges = action.is_some_and(|(held, action)| {
+                        let values = action.values_at(rank);
+                        rank <= held && values.is_some_and(|values| values.charge.is_some())
                     });
                     return charges && since < full;
                 }
@@ -768,12 +780,18 @@ impl ActionProgress {
             values.is_some_and(|values| values.charge.is_some() == start.charge.is_some())
         };
         let started = match self.underway {
+            // A started cast is at a rank of its action, which its slot holds or passed.
             Some(InProgress::Order {
                 aim,
                 phase: OrderPhase::Started(started),
             }) => {
-                let values = slots.slot(aim.slot).and_then(|slot| slot.values_in(book));
-                charged(values, started.start)
+                let slot = slots.slot(aim.slot);
+                let held = slot.is_some_and(|slot| slot.rank >= Some(started.rank));
+                let action = slot.and_then(|slot| book.get(slot.action?));
+                held && charged(
+                    action.and_then(|action| action.values_at(started.rank)),
+                    started.start,
+                )
             }
             Some(InProgress::Channel {
                 action,

@@ -1,13 +1,14 @@
 use std::collections::BTreeMap;
 use std::num::{NonZeroU8, NonZeroUsize};
 
+use campfire_abilities::internals::MANA;
 use campfire_abilities::*;
 use campfire_actions::internals::LooseDues;
 use campfire_actions::{
     ActionBook, ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, ActionTarget,
     Actions, ChannelData, ChannelPaysData, ChargeRule, ChargeUpData, ChargesData, CooldownHolder,
     InProgress, OrderPhase, PlayerCooldowns, ProgressDues, RangeField, SlotKind, SlotTimes,
-    SlotsMut, Targeting, TimedSlots, Toggle,
+    SlotsMut, StartedOrder, Targeting, TimedSlots, Toggle,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Order, Release};
@@ -27,12 +28,12 @@ use campfire_script::internals::FailedCall;
 use campfire_script::{BudgetOf, CapabilityRefusal, ScriptBudgets, ScriptLimits};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, DueIndex, Position, SimComponent, SimRng, SimWorld, StableId};
-use campfire_stats::{ModifierData, Modifiers, Stats};
+use campfire_stats::{ModifierData, Modifiers, Pools, Stats};
 use campfire_units::internals::Spawn;
 use campfire_units::{GroundPoint, Life, MoveStep, Owner, UnitTypeCore, Units};
 use campfire_values::{
-    ActionStart, Block, FilterData, Number, PackageIndex, PackagePath, Rank, Ranked, ResourceId,
-    Scalar, Team, TrackId,
+    ActionStart, Block, FilterData, Number, PackageIndex, PackagePath, Param, Rank, Ranked,
+    ResourceId, Scalar, Team, TrackId,
 };
 
 use crate::abilities::{LASH_OUT, STRIKE, abilities_match, cost, int, lash_out};
@@ -492,6 +493,69 @@ fn a_channel_cut_by_an_order_and_the_one_it_ordered_cut_in_the_same_tick_both_in
 }
 
 #[test]
+fn a_cast_keeps_the_rank_it_started_with_through_a_rank_learned_in_its_windup() {
+    // Surge winds up 300 ms, 9 ticks, costs 50 mana at rank 1 and 80 at rank 2, cools down 10 s
+    // and 6 s, and deals its rank's `damage`, 10 and 40. Cast at rank 1 in tick 0 by a caster of
+    // 60 mana, its slot learns rank 2 in the windup: it resolves in tick 9 as the rank 1 it
+    // started, paying 50, dealing 10 and ready 10 s, 300 ticks, later; where the slot's rank at
+    // the resolve would cost 80, past the caster's 60, and stop the cast unpaid.
+    let targeting = || Targeting::Unit(FilterData::parse("enemies").unwrap());
+    let ranked = |values: [i64; 2]| Ranked::PerRank(values.map(int).to_vec());
+    let surge = ActionData {
+        keys: ActionKeys {
+            script: Some(PackagePath::parse("surge.rhai").unwrap()),
+            range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
+                Num::int(5),
+            )))),
+            windup_ms: Some(Ranked::One(int(300))),
+            cooldown_ms: Some(ranked([10_000, 6000])),
+            cost: BTreeMap::from([(DeclaredName::new("mana").unwrap(), ranked([50, 80]))]),
+            params: BTreeMap::from([(
+                DeclaredName::new("damage").unwrap(),
+                Param::Ranked(Ranked::PerRank(vec![Scalar::Int(10), Scalar::Int(40)])),
+            )]),
+            ..ActionData::of(targeting(), CastData::default()).keys
+        },
+        ..ActionData::of(targeting(), CastData::default())
+    };
+    let mut game = abilities_match();
+    Abilities::load_stats(&mut game);
+    let script = Units::compile_hooked(&mut game, STRIKE).unwrap();
+    let surge = Actions::load(
+        &mut game,
+        PackageIndex::MODE,
+        "surge",
+        &surge,
+        Some(script),
+        2,
+    )
+    .unwrap();
+    let caster = Abilities::caster(&mut game, surge, 1);
+    game.part_mut::<Pools>(caster).take(MANA, Num::int(40));
+    let target = Spawn::named(&game, "combatant", (1, 0, 0))
+        .team(Team::new(1))
+        .place(&mut game);
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(target));
+    game.part_mut::<ActionSlots>(caster).learn(0);
+    let read = |game: &Match| {
+        let time = game.part::<SlotTimes>(caster).slot(0).unwrap();
+        (
+            Abilities::pool(game, caster),
+            Stats::health(game, target),
+            time.ready_at,
+        )
+    };
+    game.run_until(9);
+    assert_eq!(read(&game), (60, 500, Tick::ZERO));
+    game.step();
+    assert_eq!(read(&game), (10, 490, Tick::new(309)));
+    assert_eq!(game.part::<ActionProgress>(caster).in_progress(), None);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
+    // Its next cast is of the rank its slot holds now, once it is ready and can pay.
+    assert_eq!(Abilities::slot(&game, caster).rank, Rank::new(2));
+}
+
+#[test]
 fn a_charged_cast_resolves_at_its_release_or_full_with_its_share_and_its_origin() {
     // Draw: charges up to 3000 ms, 90 ticks, for 10 mana at its release. It deals its target its
     // share times 90, and ten times how far the caster stands from where it started.
@@ -623,7 +687,12 @@ fn on_resolve(ctx, caster, target) {
             charge,
         };
         let target = ActionTarget::Unit(target);
-        progress.schedule(Tick::new(5), target, start, &mut loose.dues());
+        let started = StartedOrder {
+            resolves_at: Tick::new(5),
+            start,
+            rank: Rank::FIRST,
+        };
+        progress.schedule(target, started, &mut loose.dues());
         slots.check(&game, entity) && progress.check_against(&slots, &game)
     };
     let past = [Num::ONE + Num::EPSILON, Num::ZERO - Num::EPSILON];

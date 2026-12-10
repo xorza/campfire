@@ -5,7 +5,7 @@ use campfire_values::{ActionId, PackageIndex, Rank};
 
 use super::*;
 use crate::action::{Action, Aim};
-use crate::action_call::ActionCall;
+use crate::action_call::{ActionCall, DueCast};
 use crate::action_range::ActionRange;
 use crate::channel_call::ChannelCall;
 use crate::cooldown_holder::CooldownHolder;
@@ -172,13 +172,27 @@ fn only_an_order_under_way_approaches() {
 #[should_panic(expected = "only an order under way is scheduled")]
 fn only_an_order_under_way_is_scheduled() {
     let mut loose = LooseDues::default();
-    ActionProgress::default().schedule(Tick::new(1), ActionTarget::None, START, &mut loose.dues());
+    let started = StartedOrder {
+        resolves_at: Tick::new(1),
+        start: START,
+        rank: Rank::FIRST,
+    };
+    ActionProgress::default().schedule(ActionTarget::None, started, &mut loose.dues());
 }
 
 #[test]
-#[should_panic(expected = "only an order under way charges")]
-fn only_an_order_under_way_charges() {
-    ActionProgress::default().charge(ActionTarget::None, Vec3::ZERO, Tick::new(1), Tick::new(2));
+#[should_panic(expected = "only an order under way begins")]
+fn only_an_order_under_way_begins() {
+    let (book, action) = book_of(ActionKind::Cast, None, None);
+    let mut loose = LooseDues::default();
+    let checked = checked(&book, action);
+    ActionProgress::default().begin(
+        &checked,
+        Vec3::ZERO,
+        Tick::new(1),
+        Ticks::ZERO,
+        &mut loose.dues(),
+    );
 }
 
 #[test]
@@ -192,15 +206,25 @@ fn a_charge_resolves_as_it_is_released_or_full_with_the_share_it_charged() {
     let mut loose = LooseDues::default();
     // A charge of slot 0 from `since`, full at `full`, its order come again when `released`,
     // stepped at `now`: the share it starts with, none while it charges on.
-    let mut charged = |since, full, released, now| {
+    let mut charged = |since: u64, full: u64, released, now| {
+        let (book, action) = book_of(ActionKind::Cast, None, Some(Ticks::new(full - since)));
         let mut progress = ActionProgress::default();
         progress.order(0, ActionTarget::None, &mut loose.dues());
-        progress.charge(
-            ActionTarget::None,
-            Vec3::ZERO,
-            Tick::new(since),
-            Tick::new(full),
-        );
+        let checked = checked(&book, action);
+        let (since, windup) = (Tick::new(since), Ticks::ZERO);
+        progress.begin(&checked, Vec3::ZERO, since, windup, &mut loose.dues());
+        let charging = InProgress::Charge {
+            aim: SlotAim {
+                slot: 0,
+                target: ActionTarget::None,
+            },
+            origin: Vec3::ZERO,
+            since,
+            full: Tick::new(full),
+            released: false,
+            rank: Rank::FIRST,
+        };
+        assert_eq!(progress.in_progress(), Some(charging));
         if released {
             progress.order(0, ActionTarget::None, &mut loose.dues());
         }
@@ -212,6 +236,7 @@ fn a_charge_resolves_as_it_is_released_or_full_with_the_share_it_charged() {
                 ..
             }) => {
                 assert_eq!(started.resolves_at, Tick::new(now));
+                assert_eq!(started.rank, Rank::FIRST);
                 started.start.charge
             }
             other => panic!("{other:?}"),
@@ -225,6 +250,54 @@ fn a_charge_resolves_as_it_is_released_or_full_with_the_share_it_charged() {
     assert_eq!(charged(10, 40, true, 41), Some(Num::ONE));
     // From 10, full at 13, released at 11: a third, 2²⁴ ÷ 3 = 5,592,405.3 to the nearest.
     assert_eq!(charged(10, 13, true, 11), Some(Num::from_bits(5_592_405)));
+
+    // An action that charges none winds up from its start, to resolve as its windup ends, at the
+    // rank it was checked at.
+    let (book, action) = book_of(ActionKind::Cast, None, None);
+    let mut progress = ActionProgress::default();
+    progress.order(0, ActionTarget::None, &mut loose.dues());
+    let from = Vec3::from((3, 0, 0));
+    let checked = checked(&book, action);
+    progress.begin(
+        &checked,
+        from,
+        Tick::new(10),
+        Ticks::new(4),
+        &mut loose.dues(),
+    );
+    let started = StartedOrder {
+        resolves_at: Tick::new(14),
+        start: ActionStart {
+            origin: from,
+            charge: None,
+        },
+        rank: Rank::FIRST,
+    };
+    let call = ActionCall {
+        aim: SlotAim {
+            slot: 0,
+            target: ActionTarget::None,
+        },
+        start: started.start,
+    };
+    let due = |now| progress.in_progress()?.cast_due(Tick::new(now));
+    let cast = DueCast {
+        call,
+        rank: Rank::FIRST,
+    };
+    assert_eq!([due(13), due(14)], [None, Some(cast)]);
+}
+
+/// The action `id` of `book` checked at its first rank, at no target.
+fn checked(book: &ActionBook, id: ActionId) -> CheckedAction<'_> {
+    let action = book.get(id).unwrap();
+    CheckedAction {
+        id,
+        target: ActionTarget::None,
+        action,
+        rank: Rank::FIRST,
+        values: *action.values(Rank::FIRST),
+    }
 }
 
 /// A book of one action, a channel that ticks each `tick` ticks.
@@ -236,11 +309,16 @@ fn channel_book(tick: u64) -> (ActionBook, ActionId) {
         windup_spread: None,
         wind_down: None,
     };
-    book_of(ActionKind::Cast, Some(rule))
+    book_of(ActionKind::Cast, Some(rule), None)
 }
 
-/// A book of one action of `kind`, of one rank that channels by `channel`.
-fn book_of(kind: ActionKind, channel: Option<ChannelRule>) -> (ActionBook, ActionId) {
+/// A book of one action of `kind`, of one rank that channels by `channel` and charges up to
+/// `charge`.
+fn book_of(
+    kind: ActionKind,
+    channel: Option<ChannelRule>,
+    charge: Option<Ticks>,
+) -> (ActionBook, ActionId) {
     let action = Action {
         package: PackageIndex::MODE,
         kind,
@@ -257,7 +335,7 @@ fn book_of(kind: ActionKind, channel: Option<ChannelRule>) -> (ActionBook, Actio
             charges: None,
             toggle: None,
             channel,
-            charge: None,
+            charge,
             resource_cost: CostRun::EMPTY,
         }],
         resource_costs: Box::default(),
@@ -463,7 +541,7 @@ fn each_slot_it_names_follows_its_units_slots() {
 
 #[test]
 fn an_attack_keeps_its_start_which_a_restore_holds_no_later_than_its_resolve() {
-    let (book, weapon) = book_of(ActionKind::Attack, None);
+    let (book, weapon) = book_of(ActionKind::Attack, None, None);
     let slots = ActionSlots::new([(weapon, SlotKind::new(0), Some(Rank::FIRST))]);
     let mut ids = IdAllocator::default();
     let target = ids.allocate();

@@ -4,7 +4,7 @@ use campfire_sim::StableId;
 use campfire_values::{ActionId, ActionStart, Rank};
 use serde::{Deserialize, Serialize};
 
-use crate::action_call::{ActionCall, StartedOrder};
+use crate::action_call::{ActionCall, DueCast, StartedOrder};
 use crate::channel_call::ChannelCall;
 use crate::slot_aim::SlotAim;
 
@@ -25,14 +25,15 @@ pub enum InProgress {
     /// action's kind, and only a cast walks in range and starts.
     Order { aim: SlotAim, phase: OrderPhase },
     /// The charged action `aim` names, charging from `since` at the target its check kept, from
-    /// `origin`: full in `full`, and `released` once its order came again. It resolves when
-    /// released, or full.
+    /// `origin`, at the `rank` it began with: full in `full`, and `released` once its order came
+    /// again. It resolves when released, or full.
     Charge {
         aim: SlotAim,
         origin: Vec3,
         since: Tick,
         full: Tick,
         released: bool,
+        rank: Rank,
     },
     /// The channel of the action `aim` names, which resolved at its target, as it `start`ed: it
     /// ticks next in `next`, and ends in `ends`, or with none only as it is cut; an order that
@@ -127,13 +128,22 @@ impl InProgress {
         }
     }
 
-    /// The call of a started order that resolves by `now`: of a cast, as only a cast starts.
-    pub fn cast_due(self, now: Tick) -> Option<ActionCall> {
+    /// The call of a started order that resolves by `now`, with the rank it started with: of a
+    /// cast, as only a cast starts.
+    pub fn cast_due(self, now: Tick) -> Option<DueCast> {
         match self {
             Self::Order {
                 aim,
-                phase: OrderPhase::Started(StartedOrder { resolves_at, start }),
-            } if resolves_at <= now => Some(ActionCall { aim, start }),
+                phase:
+                    OrderPhase::Started(StartedOrder {
+                        resolves_at,
+                        start,
+                        rank,
+                    }),
+            } if resolves_at <= now => Some(DueCast {
+                call: ActionCall { aim, start },
+                rank,
+            }),
             _ => None,
         }
     }

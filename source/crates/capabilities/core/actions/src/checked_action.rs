@@ -46,6 +46,7 @@ impl CheckedAction<'_> {
                 aim,
                 start: call.start,
             },
+            rank: self.rank,
             values: self.values,
         }
     }

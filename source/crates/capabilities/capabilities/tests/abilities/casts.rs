@@ -10,13 +10,14 @@ use campfire_actions::{
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
-use campfire_combat::DamageEffectData;
+use campfire_combat::{Combat, DamageEffectData};
 use campfire_common::{DeclaredName, PlayerSlot, Tick};
+use campfire_declarations::Role;
 use campfire_deliveries::DashDelivering;
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{MoveEffectData, Navigation, NavigationRefusal};
 use campfire_orders::{AiData, Orders};
-use campfire_players::PlayersWorld;
+use campfire_players::{Players, PlayersWorld};
 use campfire_script::internals::FailedCall;
 use campfire_script::{
     ApiError, BudgetOf, CapabilityRefusal, FailureKind, NumError, ScriptBudgets, ScriptLimits,
@@ -626,6 +627,7 @@ fn a_cast_its_casters_tags_stop_is_kept_and_an_interrupted_one_spends_nothing() 
             phase: OrderPhase::Started(StartedOrder {
                 resolves_at: Tick::new(tick),
                 start,
+                rank: Rank::FIRST,
             }),
         })
     };
@@ -765,6 +767,7 @@ fn a_cast_under_way_ends_when_its_caster_dies() {
                 origin: Vec3::ZERO,
                 charge: None,
             },
+            rank: Rank::FIRST,
         }),
     };
     assert_eq!(Abilities::casting(&game, caster), Some(started));
@@ -779,4 +782,90 @@ fn a_cast_under_way_ends_when_its_caster_dies() {
     game.run_until(12);
     assert_eq!(Stats::health(&game, enemy), 500);
     assert_eq!(Abilities::pool(&game, caster), 100);
+}
+
+#[test]
+fn a_cast_ends_alike_where_its_script_runs_and_where_it_is_predicted() {
+    // Strike with a windup of 300 ms, 9 ticks, cast at an enemy in tick 0: it resolves in tick 9,
+    // for 10 mana, ready 1,001 ms, 31 ticks, later. Before its resolve, in tick 5, a row's
+    // change comes; after tick 9 each match holds the row's progress and ready tick, the match
+    // whose scripts run and the one of the rules alone, which resolves a cast as a client
+    // predicts it.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Row {
+        Whole,
+        Stunned,
+        Dead,
+        Poor,
+        Orphaned,
+    }
+    let declared = [Capability::Stats, Capability::Combat, Capability::Abilities];
+    let scripted = || Abilities::match_of(ScriptLimits::ROOMY, &declared);
+    let unscripted = || {
+        let mut game = Match::builder(&declared)
+            .players(2)
+            .role(Role::Rules)
+            .build();
+        Units::name_kinds(
+            &mut game,
+            &["physical", "magic", "true"],
+            &["health", "mana", "rage"],
+            &["gold"],
+        );
+        Players::spawn(&mut game, 2, 1);
+        Abilities::load_types(&mut game);
+        game
+    };
+    let run = |mut game: Match, row: Row| {
+        let data = ActionData {
+            keys: ActionKeys {
+                windup_ms: Some(Ranked::One(int(300))),
+                script: None,
+                ..Abilities::strike().keys
+            },
+            ..Abilities::strike()
+        };
+        let strike =
+            Actions::load(&mut game, PackageIndex::MODE, "strike", &data, None, 1).unwrap();
+        let caster = Abilities::caster(&mut game, strike, 1);
+        let enemy = Spawn::named(&game, "combatant", (1, 0, 0))
+            .team(Team::new(1))
+            .place(&mut game);
+        Abilities::cast(&mut game, caster, ActionTarget::Unit(enemy));
+        game.run_until(5);
+        match row {
+            Row::Whole => {}
+            Row::Stunned => Units::set_blocks(&mut game, caster, &[Block::Cast]),
+            Row::Dead => Combat::queue_damage(&mut game, None, caster, Num::int(1000), "true"),
+            Row::Poor => game.part_mut::<Pools>(caster).take(MANA, Num::int(95)),
+            Row::Orphaned => Combat::queue_damage(&mut game, None, enemy, Num::int(1000), "true"),
+        }
+        game.run_until(10);
+        let ready = Abilities::time(&game, caster).ready_at;
+        // The phase of the order it holds, at the enemy still, if it holds one.
+        let phase = Abilities::casting(&game, caster).map(|underway| match underway {
+            InProgress::Order { aim, phase } => {
+                let target = ActionTarget::Unit(enemy);
+                assert_eq!(aim, SlotAim { slot: 0, target });
+                phase
+            }
+            other => panic!("{other:?}"),
+        });
+        (phase, ready)
+    };
+    let ordered = Some(OrderPhase::Ordered);
+    for (row, ends) in [
+        // It resolves and cools down from tick 9.
+        (Row::Whole, (None, Tick::new(40))),
+        // A caster its tags keep from casting keeps its order, back from its windup.
+        (Row::Stunned, (ordered, Tick::ZERO)),
+        // A death ends what is under way.
+        (Row::Dead, (None, Tick::ZERO)),
+        // A cost past its pool, or a target that died, stops the cast unpaid.
+        (Row::Poor, (None, Tick::ZERO)),
+        (Row::Orphaned, (None, Tick::ZERO)),
+    ] {
+        assert_eq!(run(scripted(), row), ends, "{row:?}, scripted");
+        assert_eq!(run(unscripted(), row), ends, "{row:?}, unscripted");
+    }
 }

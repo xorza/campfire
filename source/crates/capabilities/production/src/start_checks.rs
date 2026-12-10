@@ -2,8 +2,8 @@ use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::query::{Allow, Without};
 use bevy_ecs::system::{Query, Res, SystemParam};
 use campfire_actions::{
-    ActionBook, ActionCheck, ActionKind, ActionSlots, ActionTarget, Caster, Purse, SlotAim,
-    SlotTimes, StartChecked,
+    ActionBook, ActionCheck, ActionKind, ActionSlots, ActionTarget, Caster, CheckRank, Purse,
+    SlotAim, SlotTimes, StartChecked,
 };
 use campfire_common::Tick;
 use campfire_players::{PlayerResources, PlayerRows};
@@ -94,6 +94,7 @@ impl StartChecks<'_, '_> {
             slots,
             purse: Purse::of(pools.of(life), self.resources.of(owner)),
             aim: SlotAim { slot, target },
+            rank: CheckRank::Slots,
             relation: |_| Relation::Friendly,
             living: |_| None,
         };

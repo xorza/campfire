@@ -8,8 +8,8 @@ use bevy_ecs::query::Has;
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{
-    ActionBook, ActionCall, ActionProgress, ActionSlot, ActionSlots, Caster, ChannelCall,
-    ChannelStep, ProgressDues, ProgressIndexes, UseGroup,
+    ActionBook, ActionCall, ActionProgress, ActionSlots, Caster, ChannelCall, ChannelStep,
+    ProgressDues, ProgressIndexes, UseGroup,
 };
 use campfire_common::Tick;
 use campfire_players::PlayersWorld;
@@ -27,6 +27,43 @@ use crate::Abilities;
 /// A unit whose channel is due, keyed by its stable id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ChannelDue(Keyed);
+
+/// What a channel's step reads of its unit before it writes: whether its tags or its motion
+/// keep the unit from the channel it runs. The server's step and a client's predicted one each
+/// fill it, so the rule of a step is held once.
+#[derive(Debug, Clone, Copy)]
+struct ChannelRead {
+    blocked: bool,
+}
+
+impl ChannelRead {
+    /// Of the channel `progress` runs, if one runs, in a slot of `slots`, by `caster`.
+    fn of(
+        book: &ActionBook,
+        slots: &ActionSlots,
+        progress: &ActionProgress,
+        caster: Caster<'_>,
+    ) -> Self {
+        let channel = progress.channeling().and_then(|slot| slots.slot(slot));
+        Self {
+            blocked: caster.blocked(channel, book),
+        }
+    }
+
+    /// Cuts the channel of `progress` when its unit is kept from it, then steps it at `now`.
+    fn step(
+        self,
+        now: Tick,
+        book: &ActionBook,
+        progress: &mut ActionProgress,
+        dues: &mut ProgressDues<'_>,
+    ) -> ChannelStep {
+        if self.blocked {
+            progress.cut_channel(dues);
+        }
+        progress.step_channel(now, book, dues)
+    }
+}
 
 #[derive(Debug)]
 pub struct Channeling;
@@ -172,15 +209,12 @@ impl Channeling {
             .expect("a unit whose channel runs has progress");
         let forced = unit.contains::<ForcedMove>();
         let book = world.resource::<ActionBook>();
-        let channel = Self::channel(slots, progress);
-        let blocked = Caster::of(unit.get(), Motion::of(forced), unit.get()).blocked(channel, book);
+        let caster = Caster::of(unit.get(), Motion::of(forced), unit.get());
+        let read = ChannelRead::of(book, slots, progress, caster);
         // The book's own, which a clone shares, as the world lends no resource beside a part.
         let book = book.clone();
         let step = ProgressDues::change(world, id, entity, |progress, dues| {
-            if blocked {
-                progress.cut_channel(dues);
-            }
-            progress.step_channel(now, &book, dues)
+            read.step(now, &book, progress, dues)
         });
         step.expect("a unit whose channel runs has progress")
     }
@@ -263,12 +297,9 @@ impl Channeling {
                 continue;
             }
             let dues = &mut indexes.of(id, entity);
-            let channel = Self::channel(slots, &progress);
-            let blocked = Caster::of(tags, Motion::of(forced), used).blocked(channel, &book);
-            if blocked {
-                progress.cut_channel(dues);
-            }
-            progress.step_channel(now, &book, dues);
+            let caster = Caster::of(tags, Motion::of(forced), used);
+            let read = ChannelRead::of(&book, slots, &progress, caster);
+            read.step(now, &book, &mut progress, dues);
             if !progress.is_channel_due() {
                 indexes.forget_channel(entity);
             }
@@ -276,10 +307,5 @@ impl Channeling {
                 held.hold(hold);
             }
         }
-    }
-
-    /// The slot of `slots` whose channel `progress` runs, if one runs.
-    fn channel(slots: &ActionSlots, progress: &ActionProgress) -> Option<ActionSlot> {
-        slots.slot(progress.channeling()?)
     }
 }

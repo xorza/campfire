@@ -94,7 +94,7 @@ mod type_slots_data;
 
 pub use crate::action::{Action, Aim, Passive};
 pub use crate::action_book::{ActionBook, PackageAction};
-pub use crate::action_call::{ActionCall, ResolvedCast, StartedOrder};
+pub use crate::action_call::{ActionCall, DueCast, ResolvedCast, StartedOrder};
 pub use crate::action_data::ActionData;
 pub use crate::action_keys::{
     ActionKeys, ActionPassiveData, ChannelData, ChannelPaysData, ChargeUpData, ChargesData, Toggle,
@@ -113,7 +113,7 @@ pub use crate::action_slots::action_progress::progress_dues::{
 };
 pub use crate::action_slots::caster::Caster;
 pub use crate::action_slots::slot_times::{
-    ActionCheck, SlotCharges, SlotTime, SlotTimes, StartChecked, StartFrom,
+    ActionCheck, CheckRank, SlotCharges, SlotTime, SlotTimes, StartChecked, StartFrom,
 };
 pub use crate::action_slots::slots_mut::{SlotsMut, SlotsMutItem};
 pub use crate::action_slots::timed_slots::TimedSlots;

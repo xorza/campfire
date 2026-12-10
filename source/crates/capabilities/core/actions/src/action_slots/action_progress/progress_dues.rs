@@ -344,9 +344,10 @@ mod tests {
     use bevy_ecs::system::{Query, RunSystemOnce};
     use campfire_math::Vec3;
     use campfire_sim::IdAllocator;
-    use campfire_values::ActionStart;
+    use campfire_values::{ActionStart, Rank};
 
     use super::*;
+    use crate::action_call::StartedOrder;
     use crate::action_slots::action_progress::attack_target::AttackTarget;
     use crate::action_target::ActionTarget;
     use crate::internals::LooseDues;
@@ -373,12 +374,12 @@ mod tests {
                 origin: Vec3::ZERO,
                 charge: None,
             };
-            progress.schedule(
-                Tick::new(resolves_at),
-                ActionTarget::None,
+            let started = StartedOrder {
+                resolves_at: Tick::new(resolves_at),
                 start,
-                &mut loose.dues(),
-            );
+                rank: Rank::FIRST,
+            };
+            progress.schedule(ActionTarget::None, started, &mut loose.dues());
             progress
         };
         // Each unit is held at tick 2, or 1; `moved`'s cast resolves at 5 since, `gone` is
@@ -457,7 +458,12 @@ mod tests {
                 origin: Vec3::ZERO,
                 charge: None,
             };
-            progress.schedule(Tick::new(4), ActionTarget::None, start, dues);
+            let started = StartedOrder {
+                resolves_at: Tick::new(4),
+                start,
+                rank: Rank::FIRST,
+            };
+            progress.schedule(ActionTarget::None, started, dues);
         };
         assert_eq!(change(&mut world, started), Some(Tick::ZERO));
         assert_eq!(

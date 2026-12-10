@@ -5,8 +5,8 @@ use bevy_ecs::query::{Added, Allow, QueryState, Without};
 use bevy_ecs::system::{Local, ParamSet, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{
-    ActionBook, ActionCheck, ActionKind, ActionProgress, ActionSlots, Caster, Cooldowns, Payer,
-    ProgressIndexes, Purse, SlotCommit, SlotTimes, StartChecked,
+    ActionBook, ActionCheck, ActionKind, ActionProgress, ActionSlots, Caster, CheckRank, Cooldowns,
+    Payer, ProgressIndexes, Purse, SlotCommit, SlotTimes, StartChecked,
 };
 use campfire_common::Tick;
 use campfire_declarations::{ById, RoleForm};
@@ -160,6 +160,7 @@ impl Trains {
                     slots,
                     purse,
                     aim: ordered,
+                    rank: CheckRank::Slots,
                     relation: no_target,
                     living: |_| None,
                 },

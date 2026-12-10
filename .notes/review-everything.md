@@ -6558,16 +6558,6 @@ governs, as the batch's own item says.
   negative length, and `ShopData` derives its decode. Refused: the hand-written decode over a private copy of the five
   fields. `Level` derives its decode too: serde's `NonZeroU32` refuses 0,
   `$CARGO_HOME/registry/src/<index>/serde_core-1.0.229/src/de/impls.rs:429`, the zero case at `:173`.
-- **The server and a prediction share a cast's checks.** `CastReads` and `ChannelRead` are filled by each side and hold
-  the rule once; the units with a toggle on are a declared cache, `ToggledOn`, cleared with the others by a load in
-  place. Refused: one system for both sides, which would give a client the script host's batch; the `Local`, right only
-  because a restore marks every `SlotTimes` changed.
-- **A cast keeps the rank it started with.** A started cast records its rank, and its resolve checks,
-  pays, cools down and calls its script at that rank, as a channel runs "at the action and rank it began with".
-  Alternative: the slot's rank at the resolve, today's, under which a rank learned in the windup gives the cast the new
-  rank's cost and cooldown after the old rank's windup, and stops it unpaid when the new cost is beyond its pools; it
-  costs nothing and needs only its sentence in actions.md. The choice adds a field to a state type,
-  `StartedOrder`, so a snapshot's layout changes.
 
 #### Combat, projectiles and interaction
 
@@ -7187,34 +7177,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 61: The server and a prediction share a cast
-
-Area: Stats, items and abilities. Removes: R4, R2, R8.
-
-Files: `capabilities/abilities/src/{cast_reads.rs,casts.rs,channels.rs,toggles.rs,lib.rs,abilities_api.rs,error.rs}`,
-`capabilities/core/actions/src/{action_call.rs,in_progress.rs,action_slots/action_progress/mod.rs,action_slots/slot_times.rs}`,
-`capabilities/capabilities/tests/abilities/{casts,timing}.rs`, `docs/design/04-capabilities/actions.md`
-Needs: Batch 57 (Progress as one aim and strict transitions)
-Keeps a client's predicted cast the server's; last, as it meets the combat part in `core/actions`, where a strike's
-rank is recorded: the second of the two to land rebases on the first.
-- [ ] `capabilities/abilities/src/casts.rs:188-206,386-405,556-576`, `channels.rs:165-185,255-274`. The checks of a cast
-  are assembled three times and a channel's step twice. Target: `CastReads`, `ChannelRead`. Test: in
-  `capabilities/capabilities/tests/abilities/casts.rs`, one table of casts (a stunned caster, a dead one, a cost beyond
-  the pool, a target that died) run through a scripted match and through a match without scripts, each row with one
-  expected progress and cooldown.
-- [ ] `capabilities/abilities/src/casts.rs:231-232,576,453`. **(suspected)** A started cast records no rank, and its
-  resolve reads the slot's: a rank learned in the windup gives the cast the new rank's cost, cooldown and script params.
-  First step, the test that shows it: in `capabilities/capabilities/tests/abilities/timing.rs`, an ability of cooldowns
-  10 s and 6 s and costs 50 and 80, started at rank 1, its rank learned in its windup, its caster holding 60 mana.
-  Target: `StartedOrder.rank`, `CheckRank`; the test then expects the cast to resolve, 50 paid, ready 10 s after. Also a
-  sentence in actions.md under the decision that holds a channel's rank.
-- [ ] `capabilities/abilities/src/toggles.rs:47-51`. The units with a toggle on are kept in a `Local`. Target:
-  `ToggledOn`, declared by `d.cache` in `lib.rs`. Test: the tests of the toggles in
-  `capabilities/capabilities/tests/abilities/timing.rs` hold.
-- [ ] `capabilities/abilities/src/abilities_api.rs:63-65`, `error.rs:20`. `add_charge(unit, id)` names an action `id`
-  where `cut_cooldown(unit, action, ms)` names it `action`, and a comment says `ctx.charge` for `charged`. Target:
-  `&["unit", "action"]`, which changes the generated reference and no call; the comment takes the name.
 
 ## Batch 62: Scene names resolved once
 
@@ -9572,6 +9534,16 @@ Moves and renames alone, last so no other batch edits a file that moves.
   no test adds one by a script. Why: no hook of today's API hands a script a rider, as a cast at a unit that boarded
   stops at its resolve's check, so the two routes' difference showed through no script; both callers now run the
   one function the test runs.
+- **Batch 61, the cast's reads** (`capabilities/abilities/src/cast_reads.rs`, `channels.rs`). Built:
+  `CastReads::check(cast: CastAt, relation, living)`, the cast a struct of the book, the tick, the aim and the rank;
+  `CastReads::kept_from` for the collect of the due casts, which reads no pools; `ChannelRead { blocked }`, as the
+  step reads its rule's tick itself. Why: three parameters where the plan's `check` had six, and a rule held once by
+  the site that fills no `CastReads`.
+- **Batch 61, the rank of a charge** (`capabilities/core/actions/src/in_progress.rs`). Built: `InProgress::Charge`
+  keeps its rank beside `StartedOrder`, and `ResolvedCast` carries it, so a channel takes its action and rank from
+  the cast that resolved and `complete_cast` reads no slots; `schedule(target, started, dues)` takes the started
+  order, `begin` charges, and `cast_due` gives a `DueCast`. Why: a charge is a cast between its start and its end
+  too. The snapshot's data version is 114.
 
 ## Declined
 

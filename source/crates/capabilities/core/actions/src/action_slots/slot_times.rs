@@ -12,7 +12,7 @@ use campfire_states::{Replication, SentPredicted};
 use campfire_visibility::DataKind;
 
 use campfire_units::{Body, PoolCost, PoolPayer, PoolPurse, UnitEntity};
-use campfire_values::{ActionId, Relation, Team};
+use campfire_values::{ActionId, Rank, Relation, Team};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -57,7 +57,7 @@ pub struct SlotCharges {
 /// the unit as a caster, whose tags and motion may block the action, its slots, its player's
 /// cooldowns, none for a unit of no player or a match whose actions keep none there, and what its
 /// purse affords, the slot and target `aim` names, how the unit regards a team, `relation`, and
-/// the living unit of a stable id, `living`.
+/// the living unit of a stable id, `living`; and the rank it reads its action's values at.
 #[derive(Debug)]
 pub struct ActionCheck<'b, 'a, R, L, P> {
     pub book: &'b ActionBook,
@@ -67,8 +67,17 @@ pub struct ActionCheck<'b, 'a, R, L, P> {
     pub player: Option<&'a PlayerCooldowns>,
     pub purse: Purse<'a, P>,
     pub aim: SlotAim,
+    pub rank: CheckRank,
     pub relation: R,
     pub living: L,
+}
+
+/// The rank a check reads an action's values at: its slot's, as a start checks, or the rank a
+/// started cast began with, as its resolve checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckRank {
+    Slots,
+    Started(Rank),
 }
 
 impl SlotCharges {
@@ -174,6 +183,7 @@ impl SlotTimes {
             player,
             purse,
             aim,
+            rank,
             relation,
             living,
         } = check;
@@ -181,9 +191,13 @@ impl SlotTimes {
         if caster.blocked(Some(slot), book) {
             return None;
         }
-        let (id, rank) = (slot.action?, slot.rank?);
+        let id = slot.action?;
+        let rank = match rank {
+            CheckRank::Slots => slot.rank?,
+            CheckRank::Started(rank) => rank,
+        };
         let action = book.get(id)?;
-        let values = *action.values(rank);
+        let values = *action.values_at(rank)?;
         let affords = purse.affords(&values.cost, action.resource_cost(rank));
         let charged =
             values.charges.is_none() || time.charges.is_some_and(|charges| charges.count > 0);
