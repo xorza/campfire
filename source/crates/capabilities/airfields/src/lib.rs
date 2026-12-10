@@ -9,7 +9,7 @@ use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems, SetPlace};
 use campfire_production::ProductionSystems;
 use campfire_sim::{Capability, SimSystems};
-use campfire_units::{BodyUnit, SpawnCallbacks};
+use campfire_units::{BodyUnit, LeaveCallbacks, SpawnCallbacks};
 use campfire_values::{Block, EngineTag, TagProperties, UnitType};
 
 use crate::sorties::Sorties;
@@ -73,13 +73,14 @@ impl Module for Airfields {
         });
         d.part::<BodyUnit, Sortie>(|at| at.of_type::<SortieSpec>().map(|_| Sortie::FLYING));
         d.callback::<SpawnCallbacks>(Capability::Airfields, Sorties::park);
+        d.callback::<LeaveCallbacks>(Capability::Airfields, Sorties::leave);
     }
 
     /// Adds airfields to a match: in Act, after the trains start and before the units move, the
     /// runways of the units that died go free, and each unit of a sortie steps its way from its
     /// place into the air and back, on the server and in a predicting client alike; then, on the
-    /// server, the units an airfield that died held die with it, and each airfield heals the units
-    /// that rest at it while each stranded unit loses its life.
+    /// server, the units an airfield held as it died or as its sale started die, and each airfield
+    /// heals the units that rest at it while each stranded unit loses its life.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.add(
             AirfieldsSystems::Sorties,

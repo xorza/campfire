@@ -8,6 +8,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Research
 
+- **Airfields.** An airfield whose side changes, as a captured one's does, leaves the jets parked at it on the side they had, where Zero Hour gives them its new team (`Object::defect`, `ParkingPlaceBehaviorInterface::defectAllParkedUnits`); whether the engine's capture reaches an airfield was not run.
 - **Build tasks.** `cargo benches --list`, with the bench binaries not yet built, links every bench in the bench profile at once, and the links together took all of a 64 GB machine's memory and 10 GB of its swap before they ended.
 - **Client.** **Plan: IL21.** A turret's node whose clip moves it without turning it is written by the clip each frame, so its turn takes its own turned rotation as its base, and turns further each frame a clip plays.
 - **Client effects.** **Plan: IL21.** A system an effect starts on its object, at its list's offset from its source or at a shot's barrel, stands at its drawing's root from its first frame on, as the follow of a drawing gives it the root's whole place.
@@ -30,13 +31,11 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Ready
 
-- **Airfields.** **Plan: IL5.** The jets an airfield holds die, and a jet's runway frees, only as a death is added (`source/crates/capabilities/airfields/src/sorties.rs:88`, `:546`): a sold airfield, which leaves with no death, leaves its parked jets alive, and a jet whose lifespan ends keeps its runway held.
 - **Capabilities.** **Plan: IL19.** A length that data reads as a number and checks by hand, as a shop's reach, an area's radius, a retaliation's leash, reach, distance and radius, an experience share's radius, a splash's radii and a walker's radius, stays a `Num` past its read, so each reach test converts it to a `Distance` again and holds a branch for a negative one that its reader already refused.
 - **Client.** **Plan: IL10.** A player who closes the window sends no `LeaveMatch`: the server logs `Disconnected` and holds the player slot for the grace period, where a bot's leave is logged at once.
 - **Client.** **Plan: IL16.** A unit disabled by power shows no `Disabled` animation over its bars, as Zero Hour draws: the HUD draws no tag's icon, and the import reads no `Animation2D.ini`.
 - **Console.** **Plan: IL12.** A thread that panics while it holds what the log's tap saw (`session/host/src/console/match_console/mod.rs`, `seen`) stops in the panic hook's own event, whose taker locks it again on that thread, so the process neither prints the panic nor exits.
 - **Import.** **Plan: IL15.** China's power plants have no Overcharge (`OverchargeBehavior`): no toggle on their panel, no `EnergyBonus` while it is on, and no drain of their life.
-- **Interaction.** **Plan: IL5.** A container's riders leave only as its death is added (`source/crates/capabilities/interaction/src/containers.rs:38`) or as its sale calls them out: one whose lifespan ends goes with its riders left disabled, each riding a unit that is gone.
 - **Net.** **Plan: IL11.** `ClientSocket::local_address` (`source/crates/network/net-socket/src/client_socket.rs`) has no caller.
 - **Net.** **Plan: IL8.** A pre-spawn that is spawned disabled gets no signature and is not listed as unmatched: the two observers of an added `PreSpawned` (`PreSpawnedPlugin::sign`, `PreSpawnedReceiverPlugin::list`) read it through a query that skips a disabled entity, so no entity of the server matches it.
 - **Zero Hour check.** **Plan: IL14.** The check's golden file (`source/checks/zero-hour-check/golden.toml`) was last written at the import's output version 101 and held at 102, and the version is 106 now: at 103 the bases' bots' match ended at tick 22,675 where the file pins 21,984, the file lacks the `production` and `progression` drop tables, and no version from 104 was run on the install.

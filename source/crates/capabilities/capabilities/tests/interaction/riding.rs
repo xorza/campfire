@@ -1,4 +1,4 @@
-use std::num::{NonZeroI64, NonZeroU8};
+use std::num::{NonZero, NonZeroI64, NonZeroU8};
 use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
@@ -45,8 +45,8 @@ use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
     BodyForm, BodyShape, Dead, Destination, FiringRider, GroundPoint, Layer, Leaving, Life,
-    Lifespan, MapBook, MoveStep, Owner, RiderFate, RidersCalledOut, SeeingRider, SeenBy, StatId,
-    StatusTags, UnitTypeCore, Units, UnitsWorld,
+    Lifespan, MapBook, MoveStep, Owner, RidersCalledOut, SeeingRider, SeenBy, StatId, StatusTags,
+    UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
     FilterData, ModifierId, Number, PackageIndex, Rank, Ranked, ResourceId, Scalar, Share, Team,
@@ -988,36 +988,95 @@ fn an_assault_transports_attack_lets_out_each_rider_above_its_share_of_life() {
 }
 
 #[test]
-fn riders_called_out_leave_at_their_exit_times_or_go_with_their_container() {
-    // A crawler's 2 riders, which it came with, called out to leave: they leave a tick apart, by
-    // its exit time; another's, called to go, despawn with it (04-capabilities/interaction.md, A
-    // sold container lets its riders out).
+fn riders_called_out_leave_at_their_exit_times_and_those_inside_go_with_their_container() {
+    // A crawler's 2 riders, which it came with, called out as a sale starts: they leave a tick
+    // apart, by its exit time (04-capabilities/interaction.md, A sold container lets its riders
+    // out).
     let (mut game, rides) = Rides::load();
     grid(&mut game, rides);
     let crawler = container(&mut game, rides.crawler, 0, 0, Some(0));
     let carried = riders(&game, crawler);
     let entity = game.unit_entity(crawler);
-    game.trigger(RidersCalledOut {
-        entity,
-        fate: RiderFate::Leave,
-    });
+    game.trigger(RidersCalledOut { entity });
     game.step();
     assert_eq!(riders(&game, crawler), [carried[1]]);
     game.step();
     assert_eq!(riders(&game, crawler), []);
-    let other = container(&mut game, rides.crawler, 6, 0, Some(0));
-    let gone: Vec<Entity> = riders(&game, other)
-        .into_iter()
-        .map(|rider| game.unit_entity(rider))
+    // The riders of a container that leaves the match go with it, however it leaves: taken out,
+    // as a sale's end takes it, or as its timed life ends, with the next tick.
+    let in_match = |game: &Match, units: &[StableId]| -> Vec<bool> {
+        let held = units.iter().map(|&unit| game.entity_of(unit).is_some());
+        held.collect()
+    };
+    for timed in [false, true] {
+        let other = container(&mut game, rides.crawler, 6, 0, Some(0));
+        let inside = riders(&game, other);
+        assert_eq!(in_match(&game, &inside), [true, true]);
+        if timed {
+            let ends = game.now().get() + 1;
+            game.insert_parts(other, Lifespan::until(Tick::new(ends)));
+            game.step();
+            assert_eq!(game.entity_of(other), None, "its life ended");
+        } else {
+            let entity = game.unit_entity(other);
+            game.remove_units(&[entity]);
+        }
+        assert_eq!(in_match(&game, &inside), [false, false], "timed: {timed}");
+    }
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_rider_that_leaves_the_match_leaves_its_container() {
+    // Two walking casters ride a humvee. The first leaves the match alone: the humvee holds it no
+    // more, and still holds the second, so its tag stays, and the match restores, as no container
+    // names a rider that is gone. The second leaves: the humvee is empty, its tag off.
+    let (mut game, rides) = Rides::load();
+    let humvee = container(&mut game, rides.humvee, 0, 0, Some(0));
+    let [first, second] = [1, -1].map(|x| rider(&mut game, "walking caster", x, 0, 0));
+    for rider in [first, second] {
+        enter(&mut game, 0, rider, humvee);
+    }
+    assert_eq!(riders(&game, humvee), [first, second]);
+    for (leaves, held, holds) in [(first, vec![second], true), (second, vec![], false)] {
+        let entity = game.unit_entity(leaves);
+        game.remove_units(&[entity]);
+        assert_eq!(game.entity_of(leaves), None);
+        assert_eq!(riders(&game, humvee), held);
+        assert_eq!(holding(&game, humvee), holds);
+        Release::restore_into(&game, &mut Rides::books().0);
+    }
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_container_that_leaves_takes_its_riders_riders() {
+    // A crawler, which here rides too, with its 2 riders inside, enters a humvee: the humvee
+    // holds it, and it its own. The humvee leaves the match: the crawler goes with it, and the
+    // crawler's riders with the crawler.
+    let (mut game, rides) = Rides::books();
+    Units::give_type(&mut game, rides.crawler, UseSlot::new(USES));
+    let size = RiderSize::new(NonZero::new(1).unwrap());
+    Units::give_type(&mut game, rides.crawler, size);
+    Players::spawn(&mut game, 2, 1);
+    let humvee = container(&mut game, rides.humvee, 0, 0, Some(0));
+    let slots = TimedSlots::new(ActionSlots::new([]).with_empty(USES, 1));
+    let crawler = Spawn::of(rides.crawler, (1, 0, 0))
+        .team(Team::new(0))
+        .parts((Owner::new(PlayerSlot::new(0)), slots))
+        .place(&mut game);
+    let inside = riders(&game, crawler);
+    assert_eq!(inside.len(), 2);
+    enter(&mut game, 0, crawler, humvee);
+    assert_eq!(riders(&game, humvee), [crawler]);
+    assert_eq!(riders(&game, crawler), inside);
+    let entity = game.unit_entity(humvee);
+    game.remove_units(&[entity]);
+    let left: Vec<StableId> = [vec![humvee, crawler], inside].concat();
+    let held: Vec<bool> = (left.iter())
+        .map(|&unit| game.entity_of(unit).is_some())
         .collect();
-    assert_eq!(gone.len(), 2);
-    let entity = game.unit_entity(other);
-    game.trigger(RidersCalledOut {
-        entity,
-        fate: RiderFate::Go,
-    });
-    game.entity_mut(entity).despawn();
-    assert!(gone.iter().all(|&rider| game.get_entity(rider).is_err()));
+    assert_eq!(held, [false; 4]);
     assert_eq!(failed(&mut game), []);
 }
 

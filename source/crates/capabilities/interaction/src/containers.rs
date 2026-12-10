@@ -10,13 +10,13 @@ use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
 use campfire_math::{Num, SinCos, Vec3};
 use campfire_sim::{
-    DueIndex, DueUnit, EntityIndex, IdAllocator, PassesResumed, Position, SimTick, StableId,
-    UnitDues,
+    DueIndex, DueUnit, EntityIndex, IdAllocator, PassesResumed, Position, SimTick, SimWorld,
+    StableId, UnitDues,
 };
 use campfire_stats::{Held, HeldModifiers};
 use campfire_units::{
-    Body, Dead, Facing, FiringRider, FlightGoal, Leaving, Life, MapBook, OpenCellAsk, OpenCellRun,
-    OrderKind, Owner, RiderFate, RidersCalledOut, SeeingRider, SpawnAt, StatusTags, TagBook,
+    Body, Dead, Facing, FiringRider, FlightGoal, LeaveCause, Leaving, Life, MapBook, OpenCellAsk,
+    OpenCellRun, OrderKind, Owner, RidersCalledOut, SeeingRider, SpawnAt, StatusTags, TagBook,
     UnitOrdered, UnitsWorld, Walk,
 };
 use campfire_values::{Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
@@ -613,34 +613,79 @@ impl Containers {
         world.change_side(entity, from.owner.map(Owner::new), from.team);
     }
 
-    /// The observer of a container's riders called out as it leaves the match, on the server, which
-    /// keeps the exits' index: each leaves at its exit time, as a sale starts, or those still
-    /// inside go with it, as it goes (04-capabilities/interaction.md, A sold container lets its
-    /// riders out).
+    /// The observer of a container's riders called out as its sale starts, on the server, which
+    /// keeps the exits' index: each leaves at its exit time (04-capabilities/interaction.md, A sold
+    /// container lets its riders out).
     pub(crate) fn called_out(
         called: On<'_, '_, RidersCalledOut>,
         mut containers: Query<'_, '_, (&StableId, &mut Riders)>,
-        (index, dues): (Res<'_, EntityIndex>, Option<ResMut<'_, DueIndex<Riders>>>),
-        mut commands: Commands<'_, '_>,
+        dues: Option<ResMut<'_, DueIndex<Riders>>>,
     ) {
-        let RidersCalledOut { entity, fate } = *called;
+        let entity = called.entity;
         let Ok((&id, mut riders)) = containers.get_mut(entity) else {
             return;
         };
-        match fate {
-            RiderFate::Leave => {
-                if let Some(mut dues) = dues.filter(|_| !riders.is_empty()) {
-                    riders.evacuate();
-                    UnitDues::new(&mut dues, id, entity).push(riders.exit_due());
-                }
-            }
-            RiderFate::Go => {
-                let gone: Vec<Entity> = (riders.empty().iter())
-                    .filter_map(|rider| index.get(rider.id))
-                    .collect();
-                commands.queue(move |world: &mut World| world.remove_units(&gone));
+        if let Some(mut dues) = dues.filter(|_| !riders.is_empty()) {
+            riders.evacuate();
+            UnitDues::new(&mut dues, id, entity).push(riders.exit_due());
+        }
+    }
+
+    /// Interaction's leave callback, for the units of `entities` that leave the match, by a death
+    /// or with none: a rider leaves its container's riders, and the riders still inside a container
+    /// go with it, theirs with them, as Zero Hour's `OpenContain::onDelete` destroys them
+    /// (04-capabilities/interaction.md, A sold container lets its riders out). A change of owner
+    /// moves no rider.
+    pub(crate) fn leave(world: &mut World, entities: &[Entity], cause: LeaveCause) {
+        if cause != LeaveCause::Match {
+            return;
+        }
+        for &entity in entities {
+            let Ok(unit) = world.get_entity(entity) else {
+                continue;
+            };
+            let (Some(&riding), Some(&rider)) = (unit.get::<Riding>(), unit.get::<StableId>())
+            else {
+                continue;
+            };
+            let Some(container) = world.entity_of(riding.container()) else {
+                continue;
+            };
+            let mut riders = world.get_mut::<Riders>(container).expect("a container");
+            if riders.drop_rider(rider) {
+                Self::emptied(world, container);
+                UnitDues::<Riders>::with(world, riding.container(), container, |world, dues| {
+                    let riders = world.get::<Riders>(container).expect("a container");
+                    dues.push(riders.exit_due());
+                });
             }
         }
+        // The riders of each container that leaves, then those of each rider among them that
+        // holds riders of its own: a unit rides in one container, so the list ends within the
+        // match's units, and it takes no memory where no container holds a rider.
+        let mut gone: Vec<Entity> = Vec::new();
+        for &container in entities {
+            Self::take_riders(world, container, &mut gone);
+        }
+        let mut walked = 0;
+        while let Some(&container) = gone.get(walked) {
+            Self::take_riders(world, container, &mut gone);
+            walked += 1;
+        }
+        world.remove_units(&gone);
+    }
+
+    /// Empties the riders of `container`, when it is one that holds any, into `gone`.
+    fn take_riders(world: &mut World, container: Entity, gone: &mut Vec<Entity>) {
+        let Some(mut riders) = world.get_mut::<Riders>(container) else {
+            return;
+        };
+        if riders.is_empty() {
+            return;
+        }
+        let inside = riders.empty();
+        let index = world.resource::<EntityIndex>();
+        gone.extend(inside.iter().filter_map(|rider| index.get(rider.id)));
     }
 
     /// Marks each rider of a container whose tags changed, and whose fire waits for tags, as one

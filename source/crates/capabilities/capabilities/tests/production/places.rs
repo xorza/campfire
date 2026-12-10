@@ -14,8 +14,9 @@ use campfire_names::MatchNames;
 use campfire_navigation::{FlightData, Navigation, WingsData};
 use campfire_sim::MatchRate;
 use campfire_sim::Position;
+use campfire_sim::SnapshotError;
 use campfire_stats::Stats;
-use campfire_units::{FlightGoal, ForcedMove, ForcedStep, Lifespan, Unfinished};
+use campfire_units::{FlightGoal, ForcedMove, ForcedStep, Lifespan, Unfinished, UnitsWorld};
 use campfire_values::{DamageKind, FilterData};
 
 use super::*;
@@ -585,47 +586,105 @@ fn a_jet_rolls_from_a_stop_lifts_by_the_runway_left_and_climbs_out_to_its_approa
     );
 }
 
+/// How a unit ends: by its death, or out of the match with none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    Dies,
+    Leaves,
+}
+
 #[test]
-fn a_jet_that_dies_on_its_runway_lets_it_go() {
-    // The two jets of `jets_take_off_down_their_runway_one_at_a_time`; the first dies as tick 20
-    // starts, as it rolls, holding the runway, so the second takes it in tick 20, 18 ticks after
-    // the first took it in tick 2, and goes as the first did, 18 ticks later, where it took the
-    // runway in tick 27 as the first lived (04-capabilities/airfields.md, A jet takes off and lands
-    // on its runway).
+fn a_jet_that_dies_or_leaves_on_its_runway_lets_it_go() {
+    // The two jets of `jets_take_off_down_their_runway_one_at_a_time`; the first rolls, holding
+    // the runway, through tick 19, and then dies as tick 20 starts, or leaves the match with no
+    // death, as a unit whose timed life ended does. Either way the second takes the runway in
+    // tick 20, 18 ticks after the first took it in tick 2, and goes as the first did, 18 ticks
+    // later, where it took the runway in tick 27 as the first lived (04-capabilities/airfields.md,
+    // A jet takes off and lands on its runway).
+    for end in [End::Dies, End::Leaves] {
+        let (mut game, shop) = airfield_match();
+        let train = Production::add_train_at_place(&mut game, shop.grunt, Ticks::ZERO);
+        let barracks = Production::allocate_id(&mut game);
+        shop.producer(
+            &mut game,
+            barracks,
+            10,
+            Team::new(0),
+            None,
+            train,
+            queue(train, &[0, 0]),
+        );
+        game.step();
+        let jets: Vec<StableId> = Shop::spawned(&mut game, shop.grunt)
+            .iter()
+            .map(|spawn| spawn.id)
+            .collect();
+        let [first, second] = jets[..] else {
+            panic!("two jets made: {jets:?}");
+        };
+        for jet in [first, second] {
+            *game.part_mut::<Destination>(jet) = Destination::to(Some(Vec3::from((80, 0, 0))));
+        }
+        for _ in 1..20 {
+            game.step();
+        }
+        assert!(matches!(game.part::<Sortie>(first), Sortie::Roll { .. }));
+        assert_eq!(game.part::<Runways>(barracks).holder(0), Some(first));
+        match end {
+            End::Dies => game.insert_parts(first, Dead),
+            End::Leaves => {
+                let entity = game.unit_entity(first);
+                game.remove_units(&[entity]);
+                assert_eq!(game.part::<Runways>(barracks).holder(0), None);
+            }
+        }
+        let (phases, _) = phases(&mut game, second, 40);
+        let ticks: Vec<u64> = phases.iter().map(|&(tick, _)| tick + 19).collect();
+        // To the prep point, to the start, the pause, the roll, and the air.
+        assert_eq!(ticks, [20, 24, 33, 35, 45], "{end:?}");
+        assert_eq!(phases[0].1, Sortie::ToPrep, "{end:?}");
+    }
+}
+
+#[test]
+fn a_restore_refuses_a_runway_held_by_a_unit_that_is_gone() {
+    // An airfield whose first runway its jet holds as it rolls restores; one whose runway names
+    // a unit the match does not hold, or the airfield itself, which flies no sortie, does not.
     let (mut game, shop) = airfield_match();
     let train = Production::add_train_at_place(&mut game, shop.grunt, Ticks::ZERO);
     let barracks = Production::allocate_id(&mut game);
-    shop.producer(
-        &mut game,
-        barracks,
-        10,
-        Team::new(0),
-        None,
-        train,
-        queue(train, &[0, 0]),
-    );
+    let waiting = queue(train, &[0]);
+    shop.producer(&mut game, barracks, 10, Team::new(0), None, train, waiting);
     game.step();
-    let jets: Vec<StableId> = Shop::spawned(&mut game, shop.grunt)
-        .iter()
-        .map(|spawn| spawn.id)
-        .collect();
-    let [first, second] = jets[..] else {
-        panic!("two jets made: {jets:?}");
+    let [jet] = Shop::spawned(&mut game, shop.grunt)[..] else {
+        panic!("one jet made");
     };
-    for jet in [first, second] {
-        *game.part_mut::<Destination>(jet) = Destination::to(Some(Vec3::from((80, 0, 0))));
-    }
+    *game.part_mut::<Destination>(jet.id) = Destination::to(Some(Vec3::from((80, 0, 0))));
     for _ in 1..20 {
         game.step();
     }
-    assert!(matches!(game.part::<Sortie>(first), Sortie::Roll { .. }));
-    assert_eq!(game.part::<Runways>(barracks).holder(0), Some(first));
-    game.insert_parts(first, Dead);
-    let (phases, _) = phases(&mut game, second, 40);
-    let ticks: Vec<u64> = phases.iter().map(|&(tick, _)| tick + 19).collect();
-    // To the prep point, to the start, the pause, the roll, and the air.
-    assert_eq!(ticks, [20, 24, 33, 35, 45]);
-    assert_eq!(phases[0].1, Sortie::ToPrep);
+    let held = game.part::<Runways>(barracks).clone();
+    assert_eq!(held, Runways::of([Some(jet.id)]));
+    let fresh = || {
+        let (mut fresh, shop) = airfield_match();
+        Production::add_train_at_place(&mut fresh, shop.grunt, Ticks::ZERO);
+        fresh
+    };
+    Release::restore_into(&game, &mut fresh());
+    let gone = Production::allocate_id(&mut game);
+    let entity = game.unit_entity(barracks);
+    for holder in [gone, barracks] {
+        game.entity_mut(entity).insert(Runways::of([Some(holder)]));
+        let refused = SnapshotError::Invalid {
+            ty: Runways::NAME,
+            id: Some(barracks),
+        };
+        assert_eq!(
+            Release::refusal_into(&game, &mut fresh()),
+            Some(refused),
+            "{holder:?}"
+        );
+    }
 }
 
 /// The first tick of each of the phases `jet` of `game` steps through in `ticks` ticks from the
@@ -877,55 +936,80 @@ fn kept_airfield_match(heal: Option<i64>, idle: Option<Ticks>) -> (Match, Shop, 
     (game, shop, 2 * hz)
 }
 
+/// How an airfield ends: by its death, by its sale's start, or out of the match with neither.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FieldEnd {
+    Dies,
+    Sold,
+    Leaves,
+}
+
 #[test]
-fn an_airfield_heals_the_jets_that_rest_at_it_and_kills_them_as_it_dies() {
+fn an_airfield_heals_the_jets_that_rest_at_it_and_kills_them_as_it_ends() {
     // Two jets parked at an airfield that heals 2 life a tick. The first, dealt 9 of its 60 in tick
     // 1, heals from tick 2, as the airfield sees its loss the tick after, to 53, 55, 57, 59 and its
     // whole 60 in tick 6, then no more. The second, ordered away in tick 1, is in the air by tick
-    // 27; the airfield dies after tick 30, and kills the first, parked, in tick 31, which the
-    // deaths find in tick 32, but not the second, which flies (04-capabilities/airfields.md, A jet
-    // goes home).
-    let (mut game, shop, life) = kept_airfield_match(Some(2), None);
-    let train = Production::add_train_at_place(&mut game, shop.grunt, Ticks::ZERO);
-    let barracks = Production::allocate_id(&mut game);
-    shop.producer(
-        &mut game,
-        barracks,
-        10,
-        Team::new(0),
-        None,
-        train,
-        queue(train, &[0, 0]),
-    );
-    game.step();
-    let jets: Vec<StableId> = Shop::spawned(&mut game, shop.grunt)
-        .iter()
-        .map(|spawn| spawn.id)
-        .collect();
-    let [first, second] = jets[..] else {
-        panic!("two jets made: {jets:?}");
-    };
-    assert_eq!(Stats::health(&game, first), life);
-    Combat::damage(&mut game, None, first, 9, DamageCause::Effect);
-    *game.part_mut::<Destination>(second) = Destination::to(Some(Vec3::from((80, 0, 0))));
-    let mut healths = Vec::new();
-    for _ in 1..=7 {
+    // 27. After tick 30 the airfield dies, or its sale starts, as `BuildAssistant::sellObject`
+    // kills what is parked, and it kills the first, parked, in tick 31; or it leaves the match
+    // with no death, and kills the first as it goes. The deaths find the first in the tick after
+    // its life went, but not the second, which flies (04-capabilities/airfields.md, A jet goes
+    // home).
+    for end in [FieldEnd::Dies, FieldEnd::Sold, FieldEnd::Leaves] {
+        let (mut game, shop, life) = kept_airfield_match(Some(2), None);
+        let train = Production::add_train_at_place(&mut game, shop.grunt, Ticks::ZERO);
+        let barracks = Production::allocate_id(&mut game);
+        shop.producer(
+            &mut game,
+            barracks,
+            10,
+            Team::new(0),
+            None,
+            train,
+            queue(train, &[0, 0]),
+        );
         game.step();
-        healths.push(Stats::health(&game, first));
-    }
-    assert_eq!(healths, [51, 53, 55, 57, 59, 60, 60]);
-    for _ in 8..=30 {
+        let jets: Vec<StableId> = Shop::spawned(&mut game, shop.grunt)
+            .iter()
+            .map(|spawn| spawn.id)
+            .collect();
+        let [first, second] = jets[..] else {
+            panic!("two jets made: {jets:?}");
+        };
+        assert_eq!(Stats::health(&game, first), life);
+        Combat::damage(&mut game, None, first, 9, DamageCause::Effect);
+        *game.part_mut::<Destination>(second) = Destination::to(Some(Vec3::from((80, 0, 0))));
+        let mut healths = Vec::new();
+        for _ in 1..=7 {
+            game.step();
+            healths.push(Stats::health(&game, first));
+        }
+        assert_eq!(healths, [51, 53, 55, 57, 59, 60, 60]);
+        for _ in 8..=30 {
+            game.step();
+        }
+        assert_eq!(game.part::<Sortie>(first), &Sortie::Parked);
+        assert!(game.part::<Sortie>(second).flies());
+        match end {
+            FieldEnd::Dies => {
+                game.insert_parts(barracks, Dead);
+                game.step();
+            }
+            FieldEnd::Sold => {
+                game.insert_parts(barracks, Sold::new(Tick::new(31), Ticks::new(100)));
+                game.step();
+            }
+            FieldEnd::Leaves => {
+                let entity = game.unit_entity(barracks);
+                game.remove_units(&[entity]);
+                assert_eq!(game.entity_of(barracks), None);
+            }
+        }
+        assert_eq!(Stats::health(&game, first), 0, "{end:?}");
         game.step();
+        assert!(game.try_part::<Dead>(first).is_some(), "{end:?}");
+        assert!(game.try_part::<Dead>(second).is_none(), "{end:?}");
+        assert_eq!(Stats::health(&game, second), life, "{end:?}");
     }
-    assert_eq!(game.part::<Sortie>(first), &Sortie::Parked);
-    assert!(game.part::<Sortie>(second).flies());
-    game.insert_parts(barracks, Dead);
-    game.step();
-    assert_eq!(Stats::health(&game, first), 0);
-    game.step();
-    assert!(game.try_part::<Dead>(first).is_some());
-    assert!(game.try_part::<Dead>(second).is_none());
-    assert_eq!(Stats::health(&game, second), life);
 }
 
 #[test]

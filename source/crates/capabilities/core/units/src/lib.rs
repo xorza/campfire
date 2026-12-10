@@ -53,7 +53,7 @@ pub use crate::contracts::order_refs::{Ids, OrderRefs, RefMap, SerdeRefs};
 pub use crate::contracts::pool_cost::PoolCost;
 pub use crate::contracts::pool_id::PoolId;
 pub use crate::contracts::pool_purse::{PoolPayer, PoolPurse};
-pub use crate::contracts::riders_called_out::{RiderFate, RidersCalledOut};
+pub use crate::contracts::riders_called_out::RidersCalledOut;
 pub use crate::contracts::seen_by::SeenBy;
 pub use crate::contracts::stat_id::StatId;
 pub use crate::contracts::teleported::Teleported;

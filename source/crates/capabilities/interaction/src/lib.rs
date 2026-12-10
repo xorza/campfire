@@ -9,7 +9,7 @@ use campfire_common::EnumAll;
 use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems, SetPlace};
 use campfire_sim::{Breach, Capability, EntityIndex, SimEdgeSystems, SimSystems, StableId};
 use campfire_stats::StatsSystems;
-use campfire_units::{BodyUnit, SpawnCallbacks};
+use campfire_units::{BodyUnit, LeaveCallbacks, SpawnCallbacks};
 use campfire_values::{EngineTag, TagProperties, UnitType};
 
 use crate::containers::Containers;
@@ -192,6 +192,7 @@ impl Module for Interaction {
         d.component::<Boarding>();
         d.part::<BodyUnit, Boarding>(|at| at.of_type::<EnterSpec>().map(|_| Boarding::default()));
         d.callback::<SpawnCallbacks>(Capability::Interaction, Containers::fill);
+        d.callback::<LeaveCallbacks>(Capability::Interaction, Containers::leave);
         d.observer(Containers::ordered);
         d.observer(Containers::called_out);
         d.extend::<ById<UnitType, ActionSlots>>(Self::use_slots);

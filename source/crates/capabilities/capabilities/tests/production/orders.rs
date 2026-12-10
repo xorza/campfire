@@ -9,8 +9,7 @@ use campfire_navigation::{Gait, Navigation, UnitNavigationData, UnpartedPairs, W
 use campfire_players::OrderUnits;
 use campfire_sim::{EntityIndex, Position};
 use campfire_units::{
-    Deaths, ForcedMove, GroundPoint, Leaving, LivingSpawns, MapBook, RiderFate, RidersCalledOut,
-    SeenBy,
+    Deaths, ForcedMove, GroundPoint, Leaving, LivingSpawns, MapBook, RidersCalledOut, SeenBy,
 };
 use campfire_values::TeamSet;
 use campfire_vision::Vision;
@@ -483,9 +482,9 @@ fn a_predicting_clients_train_reads_only_what_it_holds() {
 
 #[test]
 fn a_sale_refunds_its_queue_at_once_then_its_refund_at_its_end_and_removes_it_with_no_death() {
-    // Each call of a container's riders out, which interaction answers.
+    // The calls of a container's riders out, which interaction answers.
     #[derive(Resource, Default)]
-    struct Called(Vec<RiderFate>);
+    struct Called(usize);
     // Player 0 holds 0 gold; its barracks, which sells for 40 gold over 3 ticks, queues two
     // trains of 4 ticks that paid 10 and 20 gold.
     let mut game = ordering_match();
@@ -516,11 +515,11 @@ fn a_sale_refunds_its_queue_at_once_then_its_refund_at_its_end_and_removes_it_wi
     let held = |game: &Match| game.player_resources(player).unwrap().amount(gold);
     game.init_resource::<Called>();
     game.add_observer(
-        |called: On<'_, '_, RidersCalledOut>, mut seen: ResMut<'_, Called>| {
-            seen.0.push(called.fate);
+        |_: On<'_, '_, RidersCalledOut>, mut seen: ResMut<'_, Called>| {
+            seen.0 += 1;
         },
     );
-    let called = |game: &Match| game.resource::<Called>().0.clone();
+    let called = |game: &Match| game.resource::<Called>().0;
     // Tick 0: another player's sale does nothing. Tick 1: player 0's gives back the queue's 10
     // and 20 at once, and marks the barracks sold from tick 1 to tick 4, its tag `constructing`
     // on. Tick 2: a sale of a sold building does nothing.
@@ -539,7 +538,7 @@ fn a_sale_refunds_its_queue_at_once_then_its_refund_at_its_end_and_removes_it_wi
     assert_eq!(game.part::<StatusTags>(producer), &tags);
     // Its riders are called out to leave (04-capabilities/interaction.md, A sold container lets its
     // riders out).
-    assert_eq!(called(&game), [RiderFate::Leave]);
+    assert_eq!(called(&game), 1);
     Production::tick_ordering(&mut game, 0, producer, ProductionDirective::Sell);
     assert_eq!(game.try_part::<Sold>(producer), Some(&sold));
     let no_sale = |unit| [(Some(unit), ProductionDropCause::NoSale, true)];
@@ -555,8 +554,8 @@ fn a_sale_refunds_its_queue_at_once_then_its_refund_at_its_end_and_removes_it_wi
     assert_eq!(held(&game), 70);
     assert_eq!(game.resource::<EntityIndex>().get(producer), None);
     assert!(game.resource::<Deaths>().is_empty());
-    // Those still inside are called to go with it.
-    assert_eq!(called(&game), [RiderFate::Leave, RiderFate::Go]);
+    // Those still inside go by interaction's leave callback, with no second call.
+    assert_eq!(called(&game), 1);
 
     // A dead building, and one of a type of no sale, sell nothing.
     let dead = Production::allocate_id(&mut game);

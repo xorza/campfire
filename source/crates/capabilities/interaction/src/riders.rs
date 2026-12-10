@@ -166,7 +166,13 @@ impl Riders {
         Some(self.riders.remove(at).id)
     }
 
-    /// Every rider, out of it, in their order, as it falls.
+    /// Takes `rider` out of it, as the rider leaves the match; whether it rode in it.
+    pub(crate) fn drop_rider(&mut self, rider: StableId) -> bool {
+        let at = self.riders.iter().position(|held| held.id == rider);
+        at.map(|at| self.riders.remove(at)).is_some()
+    }
+
+    /// Every rider, out of it, in their order, as it falls or leaves the match.
     pub(crate) fn empty(&mut self) -> Vec<Rider> {
         mem::take(&mut self.riders)
     }

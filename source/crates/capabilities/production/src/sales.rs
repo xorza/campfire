@@ -5,7 +5,7 @@ use bevy_ecs::world::World;
 use campfire_declarations::ById;
 use campfire_players::{PlayerResources, PlayerRowsMut};
 use campfire_sim::{SimTick, StableId};
-use campfire_units::{Dead, Owner, RiderFate, RidersCalledOut, UnitsWorld};
+use campfire_units::{Dead, Owner, UnitsWorld};
 use campfire_values::UnitType;
 
 use crate::sell_data::SellSpec;
@@ -44,10 +44,6 @@ impl Sales {
             if let Some(mut player) = resources.of_player_slot_mut(owner.player_slot()) {
                 player.refund(&spec.refund);
             }
-            commands.trigger(RidersCalledOut {
-                entity,
-                fate: RiderFate::Go,
-            });
             commands.queue(move |world: &mut World| world.remove_units(&[entity]));
         }
     }

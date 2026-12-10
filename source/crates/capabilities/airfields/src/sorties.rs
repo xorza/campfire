@@ -2,7 +2,7 @@ use std::num::NonZeroI64;
 
 use bevy_ecs::change_detection::{DetectChangesMut, Mut};
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Added, Has, With, Without};
+use bevy_ecs::query::{Added, Has, Or, With, Without};
 use bevy_ecs::system::{Commands, Local, Query, Res};
 use bevy_ecs::world::World;
 use campfire_actions::{ActionProgress, ActionSlots, ProgressIndexes};
@@ -14,10 +14,10 @@ use campfire_declarations::ById;
 use campfire_math::{Num, Rounding, Vec3};
 use campfire_navigation::FlightData;
 use campfire_production::{Doors, FramePoint, HeldPlaces, MadeAt, ProducerSpec, Rehome, Sold};
-use campfire_sim::{EntityIndex, Keyed, MatchRate, Ordered, Position, SimTick, StableId};
+use campfire_sim::{EntityIndex, Keyed, MatchRate, Ordered, Position, SimTick, SimWorld, StableId};
 use campfire_units::{
-    DashTo, Dead, Destination, Facing, FlightGoal, ForcedMove, ForcedStep, Life, MoveStep,
-    StatusTags, Unfinished, UnitsWorld,
+    DashTo, Dead, Destination, Facing, FlightGoal, ForcedMove, ForcedStep, LeaveCause, Life,
+    MoveStep, StatusTags, Unfinished, UnitsWorld,
 };
 use campfire_values::{ActionId, Team, UnitType};
 
@@ -86,6 +86,10 @@ type Sortied<'w, 's> = Query<
 /// The units of a sortie that died this tick, with where they were made.
 type DeadSorties<'w, 's> =
     Query<'w, 's, (&'static StableId, &'static MadeAt), (Added<Dead>, With<Sortie>)>;
+
+/// The airfields that died this tick, or whose sale started in it.
+type EndedFields<'w, 's> =
+    Query<'w, 's, &'static StableId, (Or<(Added<Dead>, Added<Sold>)>, With<Runways>)>;
 
 /// The units of a sortie their airfields keep: each one's id, type, sortie, airfield and life.
 type KeptUnits<'w, 's> = Query<
@@ -402,33 +406,98 @@ impl Sorties {
             let field = index
                 .get(producer)
                 .and_then(|producer| fields.get_mut(producer).ok());
-            let Some((&field_type, mut runways)) = field else {
+            let Some((&field_type, runways)) = field else {
                 continue;
             };
             let airfield = airfields
                 .get(field_type)
                 .expect("an airfield's type has its airfield");
             let runway = airfield.places[usize::from(place)].runway;
-            if runways.holder(runway) == Some(unit) {
-                runways.release(runway, unit);
-            }
+            Self::let_go(runways, runway, unit);
         }
     }
 
-    /// Kills each unit an airfield that died held, as it dies, from its runway's approach as it
-    /// lands to its runway's end as it takes off, with no killer, as Zero Hour's airfield kills
-    /// the jets parked at it, landing or taking off (`ParkingPlaceBehavior::killAllParkedUnits`;
+    /// Frees `runway` of `unit`, when it holds it; a runway it does not hold, as one a unit that
+    /// died let go before it left, is not marked changed.
+    fn let_go(mut runways: Mut<'_, Runways>, runway: u8, unit: StableId) {
+        if runways.holder(runway) == Some(unit) {
+            runways.release(runway, unit);
+        }
+    }
+
+    /// Kills each unit an airfield held as it died or as its sale started, from its runway's
+    /// approach as it lands to its runway's end as it takes off, with no killer, as Zero Hour's
+    /// airfield kills the jets parked at it, landing or taking off, at its death and as it is
+    /// sold (`ParkingPlaceBehavior::onDie`, `BuildAssistant::sellObject`;
     /// 04-capabilities/airfields.md, A jet goes home).
     pub(crate) fn kill_held(
-        dead: Query<'_, '_, &StableId, (Added<Dead>, With<Runways>)>,
+        ended: EndedFields<'_, '_>,
         units: Query<'_, '_, (&StableId, &MadeAt, &Sortie), Without<Dead>>,
         mut commands: Commands<'_, '_>,
     ) {
-        for &field in &dead {
+        for &field in &ended {
             for (&unit, made, sortie) in &units {
                 if made.producer == field && sortie.held() {
                     commands.queue(move |world: &mut World| world.drain_life(unit));
                 }
+            }
+        }
+    }
+
+    /// Airfields' leave callback, for the units of `entities` that leave the match, by a death or
+    /// with none: a unit of a sortie lets go the runway it holds, as one that dies does, and the
+    /// units an airfield holds die as it goes, as they do at its death, so none stays held by an
+    /// airfield that is gone (04-capabilities/airfields.md, A jet goes home). A change of owner
+    /// frees no runway.
+    pub(crate) fn leave(world: &mut World, entities: &[Entity], cause: LeaveCause) {
+        if cause != LeaveCause::Match {
+            return;
+        }
+        for &entity in entities {
+            Self::kill_held_by(world, entity);
+            let Ok(unit) = world.get_entity(entity) else {
+                continue;
+            };
+            let (Some(&id), Some(&MadeAt { producer, place }), true) = (
+                unit.get::<StableId>(),
+                unit.get::<MadeAt>(),
+                unit.contains::<Sortie>(),
+            ) else {
+                continue;
+            };
+            let Some(producer) = world.entity_of(producer) else {
+                continue;
+            };
+            let runway = (world.get::<UnitType>(producer))
+                .and_then(|&field| world.resource::<ById<UnitType, AirfieldSpec>>().get(field))
+                .map(|airfield| airfield.places[usize::from(place)].runway);
+            let Some(runway) = runway else {
+                continue;
+            };
+            let runways = world
+                .get_mut::<Runways>(producer)
+                .expect("an airfield's runways");
+            Self::let_go(runways, runway, id);
+        }
+    }
+
+    /// Takes the life of each unit the airfield of `field` holds, of those that hold its places,
+    /// as each unit an airfield holds holds one; nothing for a unit that is no airfield.
+    fn kill_held_by(world: &mut World, field: Entity) {
+        let places = (world.get::<UnitType>(field))
+            .filter(|_| world.get::<Runways>(field).is_some())
+            .and_then(|&field| world.resource::<ById<UnitType, AirfieldSpec>>().get(field))
+            .map_or(0, |airfield| airfield.places.len());
+        for place in (0..=u8::MAX).take(places) {
+            let holder = (world.get::<HeldPlaces>(field)).and_then(|held| held.holder(place));
+            let held = holder.filter(|&holder| {
+                let sortie = world
+                    .entity_of(holder)
+                    .and_then(|unit| world.get::<Sortie>(unit));
+                sortie.is_some_and(|sortie| sortie.held())
+            });
+            if let Some(unit) = held {
+                world.drain_life(unit);
             }
         }
     }

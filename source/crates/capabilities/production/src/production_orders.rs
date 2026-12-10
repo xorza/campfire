@@ -11,8 +11,7 @@ use campfire_players::{
 };
 use campfire_sim::{DueIndex, SimTick, StableId, UnitDues, Unpredicted};
 use campfire_units::{
-    Dead, GroundPoint, MapBook, OrderKind, RiderFate, RidersCalledOut, StatusTags, UnitOrdered,
-    UnitsWorld,
+    Dead, GroundPoint, MapBook, OrderKind, RidersCalledOut, StatusTags, UnitOrdered, UnitsWorld,
 };
 use campfire_values::{Team, UnitType};
 use campfire_vision::SeenTargets;
@@ -311,10 +310,7 @@ impl Applying<'_, '_, '_> {
         }
         // A sold container's riders leave (04-capabilities/interaction.md, A sold container
         // lets its riders out).
-        commands.trigger(RidersCalledOut {
-            entity,
-            fate: RiderFate::Leave,
-        });
+        commands.trigger(RidersCalledOut { entity });
         let mark = Sold::new(self.now, spec.time);
         if let Some(mut status) = status {
             let turned = status.turned(Production::CONSTRUCTING, true);

@@ -18,13 +18,11 @@ The slice of [Model meshes](../docs/design/model-meshes.md): a player of a Zero 
 
 The open items of [the issue log](ISSUES.md), by the cause they share and not one by one: each batch is one commit, an item a step takes carries its tag, and an item no step takes waits in the log. A batch whose first step investigates or asks a decision writes its later steps again once that step ends.
 
-### Batch 1: a unit's end
+### Batch 1: a consumable's last use
 
-It touches the units' contracts, the airfields and the containers, and stands first, as its items are the ones a player sees: a runway held for good, riders left disabled. Its cause is the foundation [A unit's end](#foundations).
+It touches the items and the actions' slots, and stands first, as its step starts with a case that shows the fault, read so far and not run.
 
-- [ ] **IL4. Investigate the ends.** A sale and a lifespan's end take a unit away with no death, and a pass that reads `Added<Dead>` never hears of either (`source/crates/capabilities/airfields/src/sorties.rs:88`, `:546`; `source/crates/capabilities/interaction/src/containers.rs:38`). List each such pass of the capabilities and what an end with no death leaves it holding, read how established engines tell a death from a removal, and propose one contract of a unit's end, for review (Direction: what can be forgotten is a type or a trait method with no default).
-- [ ] **IL5. The airfields and the containers take a unit's end by it.** A sold airfield's parked jets, the runway of a jet whose lifespan ends, and the riders of a container whose lifespan ends. Check: a case of each from its setup; no golden moves.
-- [ ] **IL6. A consumable's last use keeps its channel.** The cast of an item's last use completes into its channel, the spent use empties the slot, and the emptied slot ends what is under way from it (`capabilities/abilities/src/casts.rs:458`, `capabilities/items/src/inventory.rs:250`), read and not run. Run it in a case first; it joins this batch if IL4's contract is its fix, and takes a batch of its own if not.
+- [ ] **IL6. A consumable's last use keeps its channel.** The cast of an item's last use completes into its channel, the spent use empties the slot, and the emptied slot ends what is under way from it (`capabilities/abilities/src/casts.rs:458`, `capabilities/items/src/inventory.rs:250`, `capabilities/core/actions/src/action_slots/action_progress/mod.rs:665`), so the last use's channel never ticks and its `on_interrupt` runs at once. Run it in a case first, then have the slot empty as its channel ends. Check: the case, and no golden moves.
 
 ### Batch 2: an entity a client holds disabled
 
@@ -72,5 +70,3 @@ It touches the client's view, and stands wherever the MCP server's binary is bui
 - [ ] **IL21. Look at the three.** A turret's node that a clip moves turns further each frame the clip plays; a system an effect starts on its object stands at its drawing's root; and whether a blended effect part inside smoke draws in order on each side of the map's origin was never looked at. See each in a window, by `view_screenshot`, and write each one's cause into the log.
 
 ## Foundations
-
-- **A unit's end.** A unit leaves a match by a death, by a sale or by its lifespan's end, and the last two take it away with no death, where the capabilities learn of an end by `Added<Dead>` alone: what one unit holds for another, as an airfield its jets and a container its riders, outlives the end of either that is no death. It limits each capability that keeps state for another unit. Items: Airfields, Interaction, of Batch 1.
