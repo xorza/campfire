@@ -136,6 +136,9 @@ How the stack answers "what time is it".
   1.2, the default before, at which each lost update stops an entity for 0.8 of an interval and
   then snaps it; a delay that follows the link's measured loss, as Netcode for Entities computes
   its own, which adds an estimator and a delay that moves during a match.
+- **A setup's ratio saturates.** `InterpolationSetup::new` refuses a ratio that is negative or not
+  finite, and a delay past a `Duration` stops at the largest span, as the tick family does.
+  Refused: an upper bound on the ratio, a number chosen for no game.
 - **An input leads by one margin for each reason.** On loopback the local timeline leads the server
   by 2 ticks: one so that an input reaches the server before the server simulates its tick, which
   reads inputs after its tick advances, and one so that a stall that wakes every process together,
@@ -144,6 +147,11 @@ How the stack answers "what time is it".
   `jitter_margin` defaults to 0, a tail margin above the measured jitter that interpolation
   keeps at 1. Practice: Netcode for Entities' `TargetCommandSlack` of 2 ticks. Refused: a second
   tick for the input's arrival, which paid the same reason twice.
+- **The input delay counts in tick spans.** `InputDelaySetup::input_delay_ticks` covers the round
+  trip as a `TickSpan` plus the jitter margin's span, rounded up, so the setup gives the margin
+  one way, in ticks. Cost: a latency within half a 2^-24 tick above a whole tick, under 1 ns at
+  60 Hz, is covered by that tick and not the next. Refused: the margin as a `Duration` beside
+  its span, two units of one value.
 - **The input timeline's band lies ahead of its objective.** A lead under the objective
   is corrected, and one up to a tick past it stays, so each input arrives a tick early at least
   plus the phase to the server's next tick, which a stall of every process takes away; the

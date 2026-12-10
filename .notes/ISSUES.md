@@ -4,11 +4,14 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Decide
 
+- **Platform.** A file created for its user alone on Windows builds its security descriptor again each time, five calls a file (`source/crates/base/platform/src/windows.rs`), and no build or lint here covers that unsafe code, as the Windows target is not installed. Whether to add it: `rustup target add x86_64-pc-windows-gnu`, after which the descriptors can be built once a process with the gate's Windows lint over the change; or leave the code as it is, checked by CI's Windows job alone.
+
 ## Research
 
 - **Build tasks.** `cargo benches --list`, with the bench binaries not yet built, links every bench in the bench profile at once, and the links together took all of a 64 GB machine's memory and 10 GB of its swap before they ended.
 - **Client.** A turret's node whose clip moves it without turning it is written by the clip each frame, so its turn takes its own turned rotation as its base, and turns further each frame a clip plays.
 - **Client effects.** A system an effect starts on its object, at its list's offset from its source or at a shot's barrel, stands at its drawing's root from its first frame on, as the follow of a drawing gives it the root's whole place.
+- **Client.** Whether a blended effect part inside smoke draws in order on each side of the map's origin was not looked at in a window since the group mesh's box became what the transparent phase sorts by (`source/crates/apps/client/src/view/effects/group_mesh/mod.rs`).
 - **Geometry.** A box orders the distance to its corner by the distance's nearest root, so a point closer than a reach by under half a bit is at it, not closer, where a path's end to a circle's center and two circles order by squares (07-determinism-core.md, Exact where it fits); `BodyBox::approach` takes the nearest of its edges' and corners' distances, each rounded, as one measure.
 - **Import.** `LooksImport`, `GameWrite` and `ProductionImport` are each one type whose methods fill a file of 875 to 1,119 lines: the looks' rest poses, bones and variations, the texture conversion beside the stage order, and the buttons, the powers and the researches of the production walk each stand in one `impl`, and `GameWrite` passes the map of the terrain textures it wrote through four of its methods.
 - **Import.** A W3D material pass past a mesh's first that holds no vertex material ids or no shader ids reads as material 0 and shader 0, and a mesh of no vertex material or no shader is refused for its first pass's id 0, where the game installs the mesh's first of each on its first pass alone, and only when the mesh holds one.
@@ -39,3 +42,4 @@ The issue log: every open problem of the project, under the step it waits for. T
 - **Net.** The port map's tests bound a fake gateway's answer by tries of 20 and 40 ms and a fake router's documents after its announcement by 50 ms of wall time, which a slow runner passes: on the macOS runner of CI run 48433863074 the search of `a_gateway_with_no_pcp_server_gives_way_to_a_upnp_router`, of the same 50 ms, found no router twice.
 - **Projectiles.** `CurveData`'s fields are public beside its checked `new`, so a literal passes by its check of a point's fraction and height, a negative `follow` and a life of 0.
 - **Server.** The stop tests of the server binary, `source/crates/apps/server/tests/stop.rs`, fail a step that takes over 800 ms of wall clock, which a loaded runner reaches with the server sound.
+- **Zero Hour check.** The check's golden file (`source/checks/zero-hour-check/golden.toml`) was last written at the import's output version 101 and held at 102, and the version is 106 now: at 103 the bases' bots' match ended at tick 22,675 where the file pins 21,984, the file lacks the `production` and `progression` drop tables, and no version from 104 was run on the install.

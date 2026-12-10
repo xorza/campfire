@@ -22,6 +22,11 @@ How the stack is tested over an emulated network; the clocks are in [Time](time.
   `SplittableRandom::split`, which "constructs and returns a new SplittableRandom instance that
   shares no mutable state with the current instance"
   ([javadoc](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/SplittableRandom.html)).
+- **A swarm link's MTU is its own from the run's start.** The emulated wires give the packet
+  session the link's MTU, so a small one changes how every packet is packed, the handshake's too.
+  A sealed link's is never under 1,200 bytes, to which its handshake pads its first packets
+  ([RFC 9000 §14.1](https://www.rfc-editor.org/rfc/rfc9000#section-14.1), *unverified*), and a
+  plain link's goes down to 576, IPv4's smallest reassembly size (RFC 791).
 - **The stepper runs Campfire's strict schedules.** Each stepper app makes `Update` and
   `FixedUpdate` strict through `schedule`, so an ambiguity among a layer's systems fails the
   layer's own test, as it fails a server's build (02-engine-core.md, The server's frame declares
