@@ -39,12 +39,11 @@ impl TagBook {
         let unit_type = *world
             .get::<UnitType>(entity)
             .expect("the hook's own component");
-        let tags = world
-            .get_resource::<Self>()
-            .map_or_else(UnitTags::default, |book| {
-                book.unit_tags(unit_type, iter::empty())
-            });
-        let avatar = tags.tags.contains(Avatar::TAG.tag());
+        let book = world.get_resource::<Self>();
+        let tags = book.map_or_else(UnitTags::default, |book| {
+            book.unit_tags(unit_type, iter::empty())
+        });
+        let avatar = book.is_some_and(|book| book.is_avatar(unit_type));
         *world
             .get_mut::<UnitTags>(entity)
             .expect("a unit type requires its tags") = tags;
@@ -98,6 +97,12 @@ impl TagBook {
             .get(unit_type.index())
             .copied()
             .unwrap_or_default()
+    }
+
+    /// Whether a unit of `unit_type` is an avatar: its type's own tags hold `avatar`, which no
+    /// modifier grants or suppresses.
+    pub fn is_avatar(&self, unit_type: UnitType) -> bool {
+        self.own(unit_type).contains(Avatar::TAG.tag())
     }
 
     /// The tags of a unit of `unit_type` whose modifiers grant `granted`, each set one held

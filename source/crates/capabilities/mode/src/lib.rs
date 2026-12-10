@@ -28,7 +28,7 @@ use campfire_units::{
     AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, Owner, ScriptBook, SpawnAt,
     Spawner, UnitEntity, UnitsSystems,
 };
-use campfire_values::{Relations, UnitType};
+use campfire_values::{Allegiance, Relations, UnitType};
 
 use crate::bounty_book::Bounty;
 use crate::game_map::GameMap;
@@ -473,9 +473,11 @@ impl Mode {
             let at = SpawnAt {
                 id: world.resource_mut::<IdAllocator>().allocate(),
                 unit_type: placed.unit_type,
-                team: placed.team,
+                side: Allegiance {
+                    team: placed.team,
+                    owner: None,
+                },
                 position: placed.position,
-                owner: None,
                 angle: placed.angle,
                 variation: placed.variation,
             };

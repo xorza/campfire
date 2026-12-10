@@ -5,8 +5,8 @@ use bevy_ecs::system::{Commands, Query, Res, ResMut, SystemParam};
 use bevy_ecs::world::World;
 use campfire_math::{Num, Vec3};
 use campfire_sim::{EntityIndex, IdAllocator, StableId};
-use campfire_units::{Acting, DeliveryEntity, Owner, UnitCore, UnitFilter};
-use campfire_values::{Team, UnitType};
+use campfire_units::{Acting, DeliveryEntity, Owner, SpawnAt, UnitFilter};
+use campfire_values::{Allegiance, Team, UnitType};
 
 /// Spawns the units that actions deliver, projectiles and areas, each for its source.
 #[derive(SystemParam)]
@@ -37,7 +37,7 @@ pub struct NewDelivery {
 impl DeliverySpawner<'_, '_> {
     /// Spawns `delivery` with what `make` gives for its stable id, the one its script took, or
     /// else a new one, of its source's team and player, through the one spawn of a unit,
-    /// `UnitCore::spawn`, as the commands apply; gives its id; none, and no id taken, when its
+    /// `SpawnAt::spawn`, as the commands apply; gives its id; none, and no id taken, when its
     /// source is gone.
     pub fn spawn<B: Bundle<Effect: NoBundleEffect>>(
         &mut self,
@@ -55,18 +55,20 @@ impl DeliverySpawner<'_, '_> {
             .get(source)
             .and_then(|entity| self.sources.get(entity).ok())?;
         let id = id.unwrap_or_else(|| self.ids.allocate());
-        let core = UnitCore {
+        let at = SpawnAt {
             id,
             position,
             unit_type,
-            team,
-            owner: owner.copied(),
+            side: Allegiance {
+                team,
+                owner: owner.map(|owner| owner.player_slot()),
+            },
             angle: Num::ZERO,
             variation: None,
         };
         let parts = make(id);
         self.commands.queue(move |world: &mut World| {
-            core.spawn(world, DeliveryEntity, parts);
+            at.spawn(world, DeliveryEntity, parts);
         });
         Some(id)
     }

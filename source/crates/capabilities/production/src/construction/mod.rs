@@ -20,7 +20,7 @@ use campfire_units::{
     Body, BuildTarget, Dead, GridBuild, Life, MapBook, Owner, SpawnAt, Spawner, StatusTags,
     Unfinished, Walk,
 };
-use campfire_values::{Team, UnitTags, UnitType};
+use campfire_values::{Allegiance, Team, UnitTags, UnitType};
 use campfire_vision::TeamSight;
 
 use crate::Production;
@@ -254,9 +254,11 @@ impl Construction {
         let at = SpawnAt {
             id,
             unit_type: start.unit_type,
-            team,
+            side: Allegiance {
+                team,
+                owner: owner.map(Owner::player_slot),
+            },
             position: start.position,
-            owner: owner.map(Owner::player_slot),
             angle: start.angle,
             variation: None,
         };

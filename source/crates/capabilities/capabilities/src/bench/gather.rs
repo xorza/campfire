@@ -17,10 +17,12 @@ use campfire_production::{
 };
 use campfire_sim::{Capability, IdAllocator, SimWorld, StableId};
 use campfire_units::{
-    Body, BodyForm, BodyShape, BodyUnit, Destination, Layer, Owner, TypeOrigin, UnitCore,
+    Body, BodyForm, BodyShape, BodyUnit, Destination, Layer, Owner, SpawnAt, TypeOrigin,
     UnitTypeCore, UnitTypes,
 };
-use campfire_values::{PackageIndex, Rank, RelationSet, ResourceId, Team, TypeScope, UnitType};
+use campfire_values::{
+    Allegiance, PackageIndex, Rank, RelationSet, ResourceId, Team, TypeScope, UnitType,
+};
 use criterion::{Criterion, Throughput};
 
 use crate::release::Release;
@@ -195,15 +197,17 @@ fn spawn(
         owner,
     } = core;
     let id = world.resource_mut::<IdAllocator>().allocate();
-    let core = UnitCore {
+    let at = SpawnAt {
         id,
         position,
         unit_type,
-        team,
-        owner,
+        side: Allegiance {
+            team,
+            owner: owner.map(Owner::player_slot),
+        },
         angle: Num::ZERO,
         variation: None,
     };
-    core.spawn(world, BodyUnit, parts);
+    at.spawn(world, BodyUnit, parts);
     id
 }

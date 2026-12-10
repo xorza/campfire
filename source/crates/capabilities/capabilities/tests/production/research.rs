@@ -80,9 +80,11 @@ fn a_research_pays_as_it_joins_gives_its_modifier_as_it_ends_and_never_runs_twic
     let at = SpawnAt {
         id: unlearned,
         unit_type: shop.barracks,
-        team: Team::new(0),
+        side: Allegiance {
+            team: Team::new(0),
+            owner: Some(player),
+        },
         position: Vec3::new(Num::int(50), Num::ZERO, Num::ZERO),
-        owner: Some(player),
         angle: Num::ZERO,
         variation: None,
     };

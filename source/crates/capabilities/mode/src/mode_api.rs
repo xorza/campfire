@@ -12,7 +12,9 @@ use campfire_script::{
 };
 use campfire_sim::{Capability, StableId};
 use campfire_units::{Body, SpawnAt, Units};
-use campfire_values::{ActionId, NameId, Named, PathId, Relation, ResourceId, Tag, Team, UnitType};
+use campfire_values::{
+    ActionId, Allegiance, NameId, Named, PathId, Relation, ResourceId, Tag, Team, UnitType,
+};
 use campfire_visibility::DataKind;
 
 use crate::bounty_data::{BountyData, ModeBountyData};
@@ -704,9 +706,8 @@ impl ModeApi {
         let spawn = SpawnAt {
             id,
             unit_type,
-            team,
+            side: Allegiance { team, owner },
             position,
-            owner,
             angle: Num::ZERO,
             variation: None,
         };

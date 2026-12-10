@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::panic::{self, AssertUnwindSafe};
+use std::sync::Arc;
 
 use bevy_ecs::bundle::{Bundle, NoBundleEffect};
 use bevy_ecs::change_detection::{CHECK_TICK_THRESHOLD, DetectChangesMut};
@@ -15,7 +16,7 @@ use campfire_declarations::internals::BookLoad;
 use campfire_deliveries::Deliveries;
 use campfire_geometry::{BodyBox, Bounds, Metric};
 use campfire_math::{Num, Vec3};
-use campfire_names::{Filter, MatchNames};
+use campfire_names::{Filter, MatchNames, Teams};
 use campfire_navigation::OnPath;
 use campfire_script::internals::ScriptsWorldInternals;
 use campfire_script::{
@@ -30,8 +31,8 @@ use campfire_stats::{Level, StatRule, Stats, StatsRefusal};
 use campfire_units::internals::Spawn;
 use campfire_units::*;
 use campfire_values::{
-    Block, Named, PackageIndex, Param, PathId, Scalar, Stat, Tag, Team, TeamSet, TypeScope,
-    UnitTags, UnitType,
+    Allegiance, Block, Named, Names, PackageIndex, Param, PathId, Scalar, Stat, Tag, TagSet, Team,
+    TeamSet, TypeScope, UnitTags, UnitType,
 };
 
 use crate::arm;
@@ -784,6 +785,15 @@ fn a_unit_holds_its_types_tags_on_every_path_in_a_match_without_stats() {
     let spawned = Spawn::of(creep, (0, 0, 0)).place(&mut game);
     let own = game.resource::<TagBook>().own(creep);
     assert_eq!(own.iter().count(), 1);
+    // Its type's own tags say whether a unit is an avatar, and a type the book was not given
+    // has none.
+    let unloaded = UnitType::new(2);
+    let book = game.resource::<TagBook>();
+    assert_eq!(
+        [hero, creep, unloaded].map(|unit_type| book.is_avatar(unit_type)),
+        [true, false, false]
+    );
+    assert_eq!(book.own(unloaded), TagSet::NONE);
     let tags = |game: &Match, id| {
         game.get::<UnitTags>(game.unit_entity(id))
             .map(|tags| tags.tags)
@@ -805,7 +815,12 @@ fn a_unit_holds_its_types_tags_on_every_path_in_a_match_without_stats() {
         game.get::<UnitTags>(received).map(|tags| tags.tags),
         Some(own)
     );
-    // A unit of a type tagged `avatar` is marked an avatar exactly while its type is one.
+    // A unit of a type tagged `avatar` is marked an avatar exactly while its type is one, from
+    // its spawn on.
+    let spawned_hero = Spawn::of(hero, (0, 0, 0)).place(&mut game);
+    let avatars =
+        [spawned_hero, spawned].map(|id| game.entity(game.unit_entity(id)).contains::<Avatar>());
+    assert_eq!(avatars, [true, false]);
     assert!(!game.entity(received).contains::<Avatar>());
     game.entity_mut(received).insert(hero);
     assert!(game.entity(received).contains::<Avatar>());
@@ -924,6 +939,48 @@ fn a_unit_of_a_type_of_variations_takes_its_draws_body_and_a_restore_keeps_it() 
     game.insert_parts(units[0], Variation::new(2));
     game.insert_parts(lone, Variation::new(0));
     assert_eq!(Release::refusal_into(&game, &mut start().0), invalid(lone));
+}
+
+#[test]
+fn a_spawn_refuses_a_side_the_match_has_not() {
+    // Two teams of a player slot each: player 0 plays for the first, player 1 for the second.
+    let mut game = units_match();
+    let mut names = Names::default();
+    for name in ["north", "south"] {
+        names.add(name);
+    }
+    let teams = Teams::new(names, [1, 1], 2).unwrap();
+    game.resource_mut::<MatchNames>().set_teams(Arc::new(teams));
+    let spawn = |game: &mut Match, team, owner: Option<u32>| {
+        let spawn = Spawn::named(game, "unit", (0, 0, 0)).team(Team::new(team));
+        let spawn = match owner {
+            Some(slot) => spawn.owner(PlayerSlot::new(slot)),
+            None => spawn,
+        };
+        spawn.place(game)
+    };
+    // A unit spawns for a team of the match, owned by none or by a player of that team.
+    for (team, owner) in [(0, Some(0)), (1, Some(1)), (0, None), (1, None)] {
+        let unit = spawn(&mut game, team, owner);
+        let side = Allegiance {
+            team: Team::new(team),
+            owner: owner.map(PlayerSlot::new),
+        };
+        assert_eq!(game.allegiance_of(unit), Some(side));
+    }
+    // An owner who plays for the other team, or for none, and a team past the match's two are
+    // each refused in every build, where the next restore alone would refuse the unit.
+    let refused = |game: &mut Match, team, owner| {
+        let spawned = panic::catch_unwind(AssertUnwindSafe(|| spawn(game, team, owner)));
+        *spawned.unwrap_err().downcast_ref::<&str>().unwrap()
+    };
+    let off_team = "a unit's owner plays for its team";
+    assert_eq!(refused(&mut game, 1, Some(0)), off_team);
+    assert_eq!(refused(&mut game, 0, Some(1)), off_team);
+    assert_eq!(refused(&mut game, 0, Some(2)), off_team);
+    let no_team = "a unit's team is one of the match's";
+    assert_eq!(refused(&mut game, 2, None), no_team);
+    assert_eq!(refused(&mut game, 2, Some(0)), no_team);
 }
 
 #[test]

@@ -8,7 +8,7 @@ use campfire_units::{
     Body, Dead, Facing, ForcedMove, ForcedStep, GroundPoint, Leader, Leaving, LivingSpawns,
     MapBook, MoveStep, OpenCellAsk, OpenCellRun, Owner, SpawnAt, Spawner, Walk,
 };
-use campfire_values::{ActionId, Team, UnitType};
+use campfire_values::{ActionId, Allegiance, Team, UnitType};
 
 use crate::doors::Doors;
 use crate::frame_point::FramePoint;
@@ -158,9 +158,8 @@ impl TrainExit {
         SpawnAt {
             id: world.resource_mut::<IdAllocator>().allocate(),
             unit_type,
-            team,
+            side: Allegiance { team, owner },
             position,
-            owner,
             angle: Num::ZERO,
             variation: None,
         }

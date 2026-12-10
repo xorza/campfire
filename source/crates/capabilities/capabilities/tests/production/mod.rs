@@ -21,7 +21,7 @@ use campfire_units::{
     BodyForm, BodyShape, Dead, Destination, Layer, MoveStep, Owner, SpawnAt, SpawnPoint, Spawner,
     StatusTags, UnitTypeCore, Units, Variation, Variations,
 };
-use campfire_values::{ActionId, Rank, ResourceId, Team, TypeScope, UnitType};
+use campfire_values::{ActionId, Allegiance, Rank, ResourceId, Team, TypeScope, UnitType};
 
 /// A match of production alone, for a shop.
 fn shop_match() -> Match {
@@ -171,9 +171,8 @@ impl Shop {
         let at = SpawnAt {
             id,
             unit_type: self.barracks,
-            team,
+            side: Allegiance { team, owner },
             position: Vec3::new(Num::int(x), Num::ZERO, Num::ZERO),
-            owner,
             angle: Num::ZERO,
             variation: None,
         };

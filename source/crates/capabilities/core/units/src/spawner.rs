@@ -32,7 +32,7 @@ impl Spawner {
     }
 
     fn place(world: &mut World, at: SpawnAt, parts: impl Bundle<Effect: NoBundleEffect>) -> Entity {
-        let entity = at.core().spawn(world, BodyUnit, parts);
+        let entity = at.spawn(world, BodyUnit, parts);
         SpawnCallbacks::run(world, entity);
         entity
     }

@@ -230,9 +230,11 @@ fn a_trained_unit_spawns_on_its_rally_points_side_of_its_producer_and_goes_there
     let at = SpawnAt {
         id: gate,
         unit_type: shop.gate,
-        team: Team::new(1),
+        side: Allegiance {
+            team: Team::new(1),
+            owner: Some(player),
+        },
         position: halves(0, -12),
-        owner: Some(player),
         angle: Num::int(90),
         variation: None,
     };
@@ -539,9 +541,11 @@ fn a_sale_refunds_its_queue_at_once_then_its_refund_at_its_end_and_removes_it_wi
     let at = SpawnAt {
         id: gate,
         unit_type: shop.gate,
-        team: Team::new(1),
+        side: Allegiance {
+            team: Team::new(1),
+            owner: Some(player),
+        },
         position: Vec3::new(Num::int(-10), Num::ZERO, Num::ZERO),
-        owner: Some(player),
         angle: Num::ZERO,
         variation: None,
     };
@@ -648,9 +652,11 @@ fn a_unit_made_inside_its_producer_dashes_out_to_its_default_rally_point_then_wa
     let at = SpawnAt {
         id: gate,
         unit_type: shop.gate,
-        team: Team::new(1),
+        side: Allegiance {
+            team: Team::new(1),
+            owner: Some(PlayerSlot::new(0)),
+        },
         position: Vec3::ZERO,
-        owner: Some(PlayerSlot::new(0)),
         angle: Num::ZERO,
         variation: None,
     };

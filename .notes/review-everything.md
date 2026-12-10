@@ -7119,35 +7119,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 82: One spawn value
-
-Area: Units, players and visibility. Removes: R2, R4.
-
-Files: `capabilities/core/units/src/spawn_at.rs`, `capabilities/core/units/src/unit_core.rs`,
-`capabilities/core/units/src/spawner.rs`, `capabilities/core/units/src/spawn.rs`,
-`capabilities/core/units/src/tag_book/mod.rs`, `capabilities/core/units/src/lib.rs`,
-`capabilities/core/deliveries/src/delivery_spawner.rs`, `capabilities/core/actions/src/spawn_effect_data.rs`,
-`capabilities/mode/src/lib.rs`, `capabilities/mode/src/spawn_group.rs`, `capabilities/mode/src/mode_api.rs`,
-`capabilities/production/src/trains.rs`, `capabilities/production/src/construction/mod.rs`,
-`capabilities/interaction/src/containers.rs`, `capabilities/capabilities/src/bench/gather.rs`,
-`capabilities/capabilities/tests/units/`, `docs/design/04-capabilities/00-overview.md`
-Needs: nothing
-Holds the rule that an owner plays for its team at every spawn; after the bugs, as seven crates call the signature.
-- [ ] `capabilities/core/units/src/spawn_at.rs:14-40`, `capabilities/core/units/src/unit_core.rs:26-104`. `SpawnAt`
-  and `UnitCore` are the same seven fields but the owner's type, and `Allegiance` is the pair a third time; the
-  rule that an owner plays for its team is checked at one script call and at a restore, so a capability that takes
-  the team from one unit and the owner from another spawns a pair only the next restore refuses. Target: `SpawnAt`
-  with `side` and `SpawnAt::spawn`; `Spawner::place` and `DeliverySpawner::spawn` call it; each caller passes the
-  `Allegiance` it holds or builds one from the two parts it read; `ModeRefusal::PlayerOffTeam` stays, as a script's
-  input is an error; line 103 of 00-overview.md names `SpawnAt::spawn`. Test: a spawn of an owner of slot 0 on the
-  other team panics with "a unit's owner plays for its team"; a fixture that spawned such a pair names the slot's
-  own team.
-- [ ] `capabilities/core/units/src/unit_core.rs:62-65`, `capabilities/core/units/src/tag_book/mod.rs:37-57`. The
-  spawn builds a whole `UnitTags` to learn "is an avatar", and the hook of the same write builds it again and holds
-  the rule a second time. Target: `TagBook::is_avatar`, as `self.own(unit_type).contains(Avatar::TAG.tag())`,
-  called by both. Test, extending `capabilities/capabilities/tests/units/tag_book.rs`: a type tagged `avatar` gives
-  `true`, a type of other tags `false`, a type the book was not given `false`.
-
 ## Batch 83: Value contracts
 
 Area: Units, players and visibility. Removes: R2.

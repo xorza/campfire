@@ -3,7 +3,7 @@ use bevy_ecs::world::World;
 use campfire_common::PlayerSlot;
 use campfire_math::{Num, Vec3};
 use campfire_sim::{IdAllocator, StableId};
-use campfire_values::{Team, UnitType};
+use campfire_values::{Allegiance, Team, UnitType};
 
 use crate::spawn_at::SpawnAt;
 use crate::spawner::Spawner;
@@ -86,8 +86,10 @@ impl<P: Bundle<Effect: NoBundleEffect>> Spawn<P> {
         let at = SpawnAt {
             id,
             unit_type: self.unit_type,
-            team: self.team,
-            owner: self.owner,
+            side: Allegiance {
+                team: self.team,
+                owner: self.owner,
+            },
             position: self.position,
             angle: self.angle,
             variation: None,

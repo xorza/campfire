@@ -19,7 +19,7 @@ use campfire_units::{
     OrderKind, Owner, RiderFate, RidersCalledOut, SeeingRider, SpawnAt, StatusTags, TagBook,
     UnitOrdered, UnitsWorld, Walk,
 };
-use campfire_values::{Rank, TagSet, Team, UnitTags, UnitType};
+use campfire_values::{Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 
 use crate::Interaction;
 use crate::enter_spec::EnterSpec;
@@ -544,8 +544,7 @@ impl Containers {
                 let at = SpawnAt {
                     id: world.resource_mut::<IdAllocator>().allocate(),
                     unit_type: each.unit_type,
-                    team,
-                    owner,
+                    side: Allegiance { team, owner },
                     position,
                     angle: Num::ZERO,
                     variation: None,

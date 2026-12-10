@@ -5,6 +5,7 @@ use campfire_codec::Binary;
 use campfire_combat::CombatRefusal;
 use campfire_common::Tick;
 use campfire_script::CapabilityRefusal;
+use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Position, SimEdgeSystems, SimSystems, SimUpdate};
 use campfire_values::Named;
 
@@ -281,16 +282,18 @@ fn a_bounty_share_is_0_or_more_and_of_a_mode_of_a_bounty() {
 #[test]
 fn a_player_whose_units_are_on_two_teams_holds_once() {
     // A mode whose victory counts grunts, and player slot 0 with a living grunt on each of two
-    // teams as the match starts.
+    // teams as the match starts: no spawn makes the second, whose owner does not play for its
+    // team, so it is its team's part written over one.
     let mut tree = mode_packages(SCRIPT);
     tree.edit(DATA, Edit::Append("[victory]\ncounts = \"grunt\"\n"));
     let mut game = installed(&tree, ScriptLimits::ROOMY);
-    for team in [0, 1] {
+    let [_, other] = [(); 2].map(|()| {
         Spawn::named(&game, "grunt", (20, 0, 20))
-            .team(Team::new(team))
+            .team(Team::new(0))
             .owner(PlayerSlot::new(0))
-            .place(&mut game);
-    }
+            .place(&mut game)
+    });
+    game.insert_parts(other, Team::new(1));
     Mode::start_held(&mut game).unwrap();
     // The list holds the slot once, so it decodes again, where a slot twice does not.
     let holders = game.resource::<VictoryHolders>();
