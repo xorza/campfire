@@ -740,7 +740,9 @@ impl ModeApi {
             layer: Body::layer_of(body.as_ref()),
         };
         let frame = ctx.frame();
-        let found = NavigationColumn::room_near(ctx.view(), search, &ModeCall::of(&frame).bodies);
+        let call = ModeCall::of(&frame);
+        let order = &call.search_order;
+        let found = NavigationColumn::room_near(ctx.view(), order, search, &call.bodies);
         Ok(found.map_or(ScriptValue::UNIT, ScriptValue::of))
     }
 

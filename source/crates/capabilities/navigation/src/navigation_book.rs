@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
 use campfire_declarations::{Book, BookCx, BookError, BookPlace, Sections};
-use campfire_geometry::{Grid, GridSearch};
+use campfire_geometry::Grid;
 use campfire_math::Vec3;
 use campfire_names::MatchNames;
 use campfire_units::{MapBook, MapPoint};
@@ -43,7 +43,6 @@ impl NavigationBook {
     /// for a path of no waypoint or another's name, a point that has no place on the map, or a
     /// grid that makes no grid of the bounds.
     pub fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
-        GridSearch::prepare();
         let map = cx.book::<MapBook>()?;
         let book = Self::of(map, cx.source().map);
         book.map_err(|problem| BookError::rule(PackageIndex::MODE, BookPlace::Map, problem))

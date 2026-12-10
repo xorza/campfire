@@ -1,5 +1,5 @@
 use campfire_common::DeclaredName;
-use campfire_geometry::GridSearch;
+use campfire_geometry::GridOrder;
 use campfire_math::Num;
 use campfire_mode::InputType;
 use campfire_names::UnknownName;
@@ -43,7 +43,7 @@ pub enum BotScriptError {
     #[error("a search for a place of gap {0}, not above 0")]
     NearGap(Num),
     /// It names a search for a place of more steps than a search reaches.
-    #[error("a search for a place of {0} steps, past the {max} a search reaches", max = GridSearch::MAX_STEPS)]
+    #[error("a search for a place of {0} steps, past the {max} a search reaches", max = GridOrder::MAX_STEPS)]
     NearSteps(u32),
     /// It sends a mode input of a name the mode declares no input of.
     #[error("the mode declares no input {0}")]

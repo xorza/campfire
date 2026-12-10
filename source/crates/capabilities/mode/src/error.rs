@@ -223,7 +223,7 @@ pub enum ModeRefusal {
     NegativeShare,
     /// A bounty share in a mode of no `[bounty]`.
     NoBounty,
-    /// A search for room of a gap not above 0, or of steps below 0 or past `GridSearch::MAX_STEPS`.
+    /// A search for room of a gap not above 0, or of steps below 0 or past `GridOrder::MAX_STEPS`.
     RoomSearch,
     /// A call of a rules script to what only the mode's own script does: end the match, or record
     /// a choice.

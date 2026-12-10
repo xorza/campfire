@@ -3,7 +3,7 @@ use std::ops::ControlFlow;
 
 use bevy_ecs::query::{Has, ROQueryItem};
 use bevy_ecs::world::World;
-use campfire_geometry::{BodyGrid, GridSearch, Indexed, Placed, Shape};
+use campfire_geometry::{BodyGrid, GridOrder, GridSearch, Indexed, Placed, Shape};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_script::{AnyKeptRows, Checked, KeptRows, MaybeName, RowFill, Unit, View, ViewColumn};
 use campfire_sim::StableId;
@@ -171,12 +171,17 @@ impl NavigationColumn {
         room.unwrap_or(true)
     }
 
-    /// The nearest point of `search`'s grid where its shape has room as `room_for` tests it, with
-    /// the grid's gap, against `view` and `spawning`, of those that connect, room by room a gap
+    /// The nearest point of `search`'s grid, by `order`, where its shape has room as `room_for`
+    /// tests it, with the grid's gap, against `view` and `spawning`, of those that connect, room by room a gap
     /// apart, to the edge of the search, so no body the call spawned encloses it; of any room when
     /// none connects; none when no point has room (04-capabilities/navigation.md, A script finds
     /// room near a point; 04-capabilities/navigation.md, A room near a point connects).
-    pub fn room_near(view: &View, search: RoomSearch, spawning: &[IndexedBody]) -> Option<Vec3> {
+    pub fn room_near(
+        view: &View,
+        order: &GridOrder,
+        search: RoomSearch,
+        spawning: &[IndexedBody],
+    ) -> Option<Vec3> {
         let RoomSearch { grid, shape, layer } = search;
         let room = |position| {
             let ask = RoomAsk {
@@ -188,8 +193,8 @@ impl NavigationColumn {
             Self::room_for(view, ask, spawning)
         };
         let reached = SearchFlood::of(grid, room);
-        grid.nearest(|position| reached.holds(grid, position))
-            .or_else(|| grid.nearest(room))
+        grid.nearest(order, |position| reached.holds(grid, position))
+            .or_else(|| grid.nearest(order, room))
     }
 
     /// `unit.path`: the name of the path `unit` walks or stands on, `()` with none, or in a view
@@ -330,7 +335,9 @@ mod tests {
         assert!(!flood.holds(grid, point(0, 0)) && !flood.holds(grid, point(1, -1)));
         assert!(!flood.holds(grid, point(2, 0)));
         assert!(flood.holds(grid, point(3, 0)) && flood.holds(grid, point(0, -3)));
-        assert_eq!(grid.nearest(|at| flood.holds(grid, at)), Some(point(3, 0)));
+        let order = GridOrder::build();
+        let nearest = grid.nearest(&order, |at| flood.holds(grid, at));
+        assert_eq!(nearest, Some(point(3, 0)));
         // With no ring, the origin itself is reached.
         let open = SearchFlood::of(grid, |_| true);
         assert!(open.holds(grid, point(0, 0)));

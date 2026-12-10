@@ -6356,10 +6356,6 @@ governs, as the batch's own item says.
 - **A path's ends are compared by squares.** The code changes and the document stands: 07-determinism-core.md, *Exact
   where it fits* gives a test between two points as exact, and a path's end is a point. Refused: the rounded root at
   the ends, kept for continuity with the middle, whose measure is already within a bit by its own rule.
-- **The search order is a resource of the match.** Navigation's module declares `SearchOrder`; production and the
-  mode's script call borrow it. Refused: the global with a release assert that it was prepared, which keeps state with
-  no owner; a `const` table, a sort of 51,433 steps in the compiler on every build of `geometry`; a field of
-  `NavigationBook`, whose `Default` the mode builds as a stand-in and would then sort.
 - **The proving mode's golden play is its scripted match.** It moves into a module named `scripted_match`, where the
   lane's and the 3v3's are, as 02-engine-core.md, *One scripted match for each mode* says; its twin in reverse query
   order records a `Golden` alone. Refused: one test of both plays, a longer test in one process.
@@ -7139,23 +7135,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 75: An owned search order
-
-Area: The deterministic core and the test harness. Removes: R7, R5.
-
-Files: `sim/geometry/src/{grid_search.rs, grid_order.rs, lib.rs}`, `capabilities/navigation/src/{search_order.rs,
-navigation_book.rs, navigation_column.rs, lib.rs}`, `capabilities/mode/src/mode_api.rs`,
-`capabilities/production/src/build_places.rs`
-Needs: nothing
-No tick sorts the search table and no state is global; it stands apart as it crosses three capabilities.
-- [ ] `sim/geometry/src/grid_search.rs:11`, `:58` to `:60`. A global `LazyLock` holds 51,433 steps, 206 KB estimated,
-  sorted on first use; `navigation_book.rs:46` calls `prepare`, and a match with no navigation book that runs the
-  script call of `mode_api.rs:738` sorts inside a tick. Target: `GridOrder` and `SearchOrder`; `nearest` takes the
-  order; `NavigationColumn::room_near` gains `order: &GridOrder` before `search`; the mode's call frame carries the
-  borrow beside its `bodies`; `BuildPlaces` gains `Res<SearchOrder>`; `prepare` and its call are deleted. Test: the
-  global's test moves: `GridOrder::new().steps().len() == 51_433`, the first step `[0, 0]`; the flood test of
-  `navigation_column.rs:320` passes an order it builds.
 
 ## Batch 76: Core housekeeping
 
@@ -9217,6 +9196,14 @@ Moves and renames alone, last so no other batch edits a file that moves.
   pure plans and tags; the values crate declares `Names` and `NameKind`; two weapons of one id keep the design's
   rule, refused unless they convert alike, as an id is also shared by a weapon named as another's suffix, which
   an assert would meet on an install's data.
+- **Batch 75, an owned search order** (`sim/geometry/src/grid_order.rs`,
+  `capabilities/production/src/search_order.rs`, `capabilities/mode/src/mode_call.rs`). Built: `GridOrder`, which
+  `GridSearch::nearest` takes, the global and `prepare` gone. Why the shape differs: the mode's part of the call
+  frame is `'static` and can carry no borrow, so it owns an order of its own, made as the mode installs;
+  `SearchOrder` is production's cache, not navigation's, as production reads it as a resource and needs no
+  navigation, and `BuildPlaces` takes it as it takes the build book, when the match has them; the constructor is
+  `build`, with no `Default` to hide it, and it sorts nothing, each step counted into its distance's place along
+  the turn, 0.4 ms in a test build where the sort took 5 ms for each of the two owners of every match.
 
 ## Declined
 
