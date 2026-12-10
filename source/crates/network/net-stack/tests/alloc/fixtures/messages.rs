@@ -108,10 +108,39 @@ const RECEIVED: Allowed = Allowed {
     why: "bevy_replicon's list of the packets a frame received, at a new most",
 };
 
+/// The growth of bevy_replicon's map of the mutation messages a client has not acknowledged yet,
+/// which a lossy link's lost acknowledgements fill and empty. hashbrown grows a table whose
+/// removals left it too many tombstones to rehash in place, and a removal leaves a tombstone only
+/// inside a run of full slots as wide as its probe group: 16 slots with SSE2, which a table of
+/// this size never holds, and 8 without, as with NEON, which it does. So only a target of the
+/// narrow group makes it, and a budget names no allocation its target never makes.
+#[cfg(not(target_feature = "sse2"))]
+const UNACKNOWLEDGED: Allowed = Allowed {
+    site: CallSite::CrateFile {
+        name: "bevy_replicon",
+        path: "src/shared/replication/client_ticks.rs",
+    },
+    why: "bevy_replicon's map of the mutation messages not yet acknowledged, as it grows",
+};
+
 /// What a frame of the lossy link allocates at most: the link's own, what its ends allocate for
 /// the messages that arrive past a gap, and the growth of a list that takes a burst.
-const LOSSY: [Allowed; 7] = [
+#[cfg(target_feature = "sse2")]
+const LOSSY: &[Allowed] = &[
     LINK[0], LINK[1], LINK[2], PAST_GAP, PAST_GAP, SENDING, RECEIVED,
+];
+
+/// The same, and the growth of the map only a target of hashbrown's narrow group makes.
+#[cfg(not(target_feature = "sse2"))]
+const LOSSY: &[Allowed] = &[
+    LINK[0],
+    LINK[1],
+    LINK[2],
+    PAST_GAP,
+    PAST_GAP,
+    SENDING,
+    RECEIVED,
+    UNACKNOWLEDGED,
 ];
 
 /// The frames of the outage that fills each end's buffers before the lossy audit, far past the
@@ -168,7 +197,7 @@ fn reliable_messages_over_a_lossy_link_stay_in_their_budget() {
     stepper.step_until(100, "the outage's messages arrived", |stepper| {
         arrived(stepper, sent)
     });
-    AUDIT.budget(&LOSSY).run(|| {
+    AUDIT.budget(LOSSY).run(|| {
         send_both_ways::<ChannelOrderedReliable>(&mut stepper);
         sent += 1;
     });
