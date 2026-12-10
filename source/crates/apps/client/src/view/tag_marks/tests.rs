@@ -1,3 +1,8 @@
+use std::time::Duration;
+
+use bevy::ecs::hierarchy::ChildOf;
+use bevy::ecs::world::World;
+
 use super::*;
 
 /// Two marks: of tag 3, over 1 s, stilling clips; of tag 5, over no time.
@@ -66,4 +71,70 @@ fn a_mark_stills_a_unit_of_its_tag_only_when_it_says_so() {
         lacked.step(&mut [0.0], TagSet::from([Tag::new(3)]), 1.0),
         None
     );
+}
+
+/// The frame's fade over `world` after `ms` more milliseconds: the roots listed, and their fades.
+fn faded(world: &mut World, ms: u64) -> (Vec<Entity>, Vec<f32>) {
+    let mut time = world.resource_mut::<Time>();
+    time.advance_by(Duration::from_millis(ms));
+    world.run_system_cached(TagMarksPlugin::fade).unwrap();
+    let fading = world.resource::<FadingMarks>();
+    (fading.roots.clone(), fading.fades.clone())
+}
+
+#[test]
+fn a_frames_fade_lists_the_units_that_take_a_marked_tag_until_each_mark_faded_out() {
+    let mut world = World::new();
+    world.insert_resource(marks());
+    world.init_resource::<FadingMarks>();
+    world.init_resource::<Time>();
+    // Three drawn units, each of one model.
+    let units = [(); 3].map(|()| world.spawn(UnitTags::default()).id());
+    let roots = units.map(|unit| world.spawn(DrawingOf(unit)).id());
+    let models = roots.map(|root| world.spawn((Paint::default(), ChildOf(root))).id());
+    let tag = |world: &mut World, unit: Entity, tags: &[u8]| {
+        let tags = tags.iter().map(|&tag| Tag::new(tag)).collect();
+        world.get_mut::<UnitTags>(unit).unwrap().tags = tags;
+    };
+    let tint = |world: &World, model| world.get::<Paint>(model).unwrap().tint;
+    let tints = |world: &World| models.map(|model| tint(world, model));
+    let mark = |mark, step| Some(Tint::Mark { mark, step });
+    // None holds a marked tag, nor one the marks lack: none is listed.
+    tag(&mut world, units[2], &[4]);
+    assert_eq!(faded(&mut world, 250), (vec![], vec![]));
+    // The second takes the first mark's tag: its root alone is listed, a quarter of a second
+    // into its fade of 1 s, 7.5 of 30 steps rounded up to 8, at 7; its model alone is tinted.
+    tag(&mut world, units[1], &[3]);
+    assert_eq!(faded(&mut world, 250), (vec![roots[1]], vec![0.25, 0.0]));
+    assert_eq!(tints(&world), [None, mark(0, 7), None]);
+    // Its tag gone, it fades out over the mark's time, listed while it does: an eighth of a
+    // second leaves an eighth, 3.75 steps rounded up to 4, at 3; another, none, and it goes.
+    tag(&mut world, units[1], &[]);
+    assert_eq!(faded(&mut world, 125), (vec![roots[1]], vec![0.125, 0.0]));
+    assert_eq!(tints(&world), [None, mark(0, 3), None]);
+    assert_eq!(faded(&mut world, 125), (vec![], vec![]));
+    assert_eq!(tints(&world), [None; 3]);
+    // The first takes the tag, then the third a quarter of a second after; the third's tags
+    // change again while it is listed, which lists it once, its second mark whole at once.
+    tag(&mut world, units[0], &[3]);
+    assert_eq!(faded(&mut world, 250), (vec![roots[0]], vec![0.25, 0.0]));
+    tag(&mut world, units[2], &[3]);
+    let both = (vec![roots[0], roots[2]], vec![0.5, 0.0, 0.25, 0.0]);
+    assert_eq!(faded(&mut world, 250), both);
+    tag(&mut world, units[2], &[3, 5]);
+    let both = (vec![roots[0], roots[2]], vec![0.75, 0.0, 0.5, 1.0]);
+    assert_eq!(faded(&mut world, 250), both);
+    // The first's drawing goes while it fades: the third's root and fades take its place, and
+    // fade on.
+    world.entity_mut(roots[0]).despawn();
+    assert_eq!(faded(&mut world, 250), (vec![roots[2]], vec![0.75, 1.0]));
+    assert_eq!(tint(&world, models[2]), mark(0, 22));
+    // A unit drawn holding a marked tag is listed as it is drawn, its drawing of no model yet
+    // tinting none.
+    let late = world.spawn(UnitTags::default()).id();
+    tag(&mut world, late, &[5]);
+    assert_eq!(faded(&mut world, 0).0, [roots[2]]);
+    let late_root = world.spawn(DrawingOf(late)).id();
+    let listed = (vec![roots[2], late_root], vec![0.75, 1.0, 0.0, 1.0]);
+    assert_eq!(faded(&mut world, 0), listed);
 }

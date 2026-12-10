@@ -1,11 +1,14 @@
-use bevy::animation::AnimationClip;
+use bevy::animation::animation_curves::{AnimatableCurve, AnimatableKeyframeCurve};
 use bevy::animation::graph::AnimationNodeIndex;
-use bevy::asset::{AssetPath, Handle};
+use bevy::animation::{AnimatedBy, AnimationPlugin, AnimationTargetId, animated_field};
+use bevy::asset::{AssetId, AssetPath, Handle};
 use bevy::ecs::bundle::Bundle;
 use bevy::ecs::change_detection::Mut;
 use bevy::ecs::hierarchy::Children;
+use bevy::ecs::name::Name;
 use bevy::ecs::system::SystemState;
 use bevy::ecs::world::World;
+use bevy::math::Vec3;
 use bevy::time::TimeUpdateStrategy;
 use bevy::world_serialization::{WorldAsset, WorldAssetRoot};
 use campfire_client_files::ClientUnits;
@@ -63,8 +66,7 @@ fn looks_app(units: &str, name: &str) -> (App, UnitType) {
     let mut app = test_app::view();
     app.add_plugins((ViewPlugin, LookStatesPlugin));
     app.init_asset::<WorldAsset>();
-    app.init_asset::<AnimationClip>();
-    app.init_asset::<AnimationGraph>();
+    app.add_plugins(AnimationPlugin);
     let data = ClientLoad::of_looks([Toml::parse::<ClientUnits>(units).unwrap()]);
     let origins: TypeOriginBook = [TypeOrigin {
         package: PackageIndex::MODE,
@@ -106,6 +108,31 @@ fn timings(app: &mut App, clips: &[(&str, u32)]) {
         let mut timings = app.world_mut().resource_mut::<Assets<ClipTiming>>();
         timings.insert(clip.timing.id(), timing).unwrap();
     }
+}
+
+/// Gives the clip of the file `file` its animation, as its file loaded would: `target` moved
+/// along x from 0 to `x` over `seconds`. The clip.
+fn animation(
+    app: &mut App,
+    file: &str,
+    target: AnimationTargetId,
+    [x, seconds]: [f32; 2],
+) -> LookClip {
+    let path = AssetPath::from(format!("package://0/{file}"));
+    let world = app.world_mut();
+    let clip = world.resource_scope(|world, mut clips: Mut<'_, LookClips>| {
+        world.resource_scope(|world, mut graphs: Mut<'_, Assets<AnimationGraph>>| {
+            clips.clip(&path, world.resource::<AssetServer>(), &mut graphs)
+        })
+    });
+    let keys = [(0.0, Vec3::ZERO), (seconds, Vec3::X * x)];
+    let curve = AnimatableKeyframeCurve::new(keys).unwrap();
+    let mut animation = AnimationClip::default();
+    let moved = AnimatableCurve::new(animated_field!(Transform::translation), curve);
+    animation.add_curve_to_target(target, moved);
+    let mut animations = world.resource_mut::<Assets<AnimationClip>>();
+    animations.insert(clip.animation, animation).unwrap();
+    clip
 }
 
 /// Runs a frame `ms` milliseconds long.
@@ -230,10 +257,18 @@ fn a_kept_model_at_a_bone_keeps_the_node_it_found_while_its_host_is_kept() {
         life.take(Num::int(by));
         step(app, 0);
     };
-    // Damaged: both models are kept, and the gun keeps the node it found, searched once.
+    // Damaged: both models are kept, and the gun keeps the node it found, searched once. A model
+    // that stands at its host's bone is placed by that alone: the play, which draws each other
+    // model at its place, leaves the gun where its bone stood it, 2 m up.
+    let height = |app: &App, model| app.world().get::<Transform>(model).unwrap().translation.y;
+    for model in [tank, gun] {
+        let mut transform = app.world_mut().get_mut::<Transform>(model).unwrap();
+        transform.translation.y = 2.0;
+    }
     hurt(&mut app, 4);
     assert_eq!(children(&app), [tank, gun]);
     assert_eq!(at_bone(&app, gun), found);
+    assert_eq!([tank, gun].map(|model| height(&app, model)), [0.0, 2.0]);
     // Really damaged: a wreck spawns to take the tank's place, and the model at its bone, the
     // gun kept or a new one, follows the wreck and waits for its dressing.
     hurt(&mut app, 3);
@@ -345,6 +380,162 @@ fn a_draw_shows_the_transition_between_two_keys_and_lets_a_state_finish_its_clip
     assert_eq!(show(&app).models()[1], child(&app, shown.len() - 1));
 }
 
+/// A tank of one model: at rest, a clip played once; damaged, another, once too.
+const RESTING: &str = r#"
+    [units.tank]
+    draws = [{ states = [
+        { sets = [[]], models = [{ model = "tank.glb" }], animation = { clips = [{ animation = "rest.glb" }], mode = "once" } },
+        { sets = [["damaged"]], models = [{ model = "tank.glb" }], animation = { clips = [{ animation = "hurt.glb" }], mode = "once" } },
+    ] }]
+
+    [conditions]
+    damaged = { test = "life", above = "0.25", at_most = "0.5" }
+"#;
+
+#[test]
+fn a_clip_at_rest_is_held_its_player_stopped_until_its_draw_shows_anew_or_a_model_is_dressed() {
+    let (mut app, tank_type) = looks_app(RESTING, "tank");
+    // Each clip of 31 frames at 30 a second, a second long, moves the arm 3 m along x.
+    timings(&mut app, &[("rest.glb", 31), ("hurt.glb", 31)]);
+    let arm = AnimationTargetId::from_name(&Name::new("arm"));
+    let clips = ["rest.glb", "hurt.glb"].map(|file| animation(&mut app, file, arm, [3.0, 1.0]));
+    let life = Life::new(Meter::new(Num::int(8)).unwrap());
+    let [unit, root] = drawn(&mut app, (tank_type, life));
+    // The model dressed, as its scene spawned would dress it: a player, and the arm it moves.
+    let model = app.world().get::<Children>(root).unwrap()[0];
+    let dress = |app: &mut App| {
+        let player = app.world_mut().spawn(AnimationPlayer::default()).id();
+        let pivot = (Transform::default(), arm, AnimatedBy(player));
+        let pivot = app.world_mut().spawn(pivot).id();
+        let pivots = ModelPivots {
+            player,
+            meshes: Vec::new(),
+        };
+        let dressed = Dressed::hiding(Vec::new(), Some(pivots));
+        app.world_mut().entity_mut(model).insert(dressed);
+        [player, pivot]
+    };
+    let [player, pivot] = dress(&mut app);
+    let run = |app: &App| app.world().get::<LookStates>(root).unwrap().draws[0].run();
+    let frame = |app: &App| {
+        let states = app.world().get::<LookStates>(root).unwrap();
+        states.draws[0].playing().unwrap().1
+    };
+    let played = |app: &App, player| {
+        let player = app.world().get::<AnimationPlayer>(player).unwrap();
+        let nodes = player.playing_animations().map(|(&node, _)| node);
+        nodes.collect::<Vec<_>>()
+    };
+    let playing = |app: &App| played(app, player);
+    let x_of = |app: &App, pivot| app.world().get::<Transform>(pivot).unwrap().translation.x;
+    let arm_x = |app: &App| x_of(app, pivot);
+    let changed = |app: &App| {
+        let of = |entity: Entity| app.world().entity(entity);
+        [
+            of(pivot).get_change_ticks::<Transform>().unwrap().changed,
+            of(root).get_change_ticks::<LookStates>().unwrap().changed,
+        ]
+    };
+    // 7 frames of an eighth of a second play it to 0.875 s, frame 26.25, its player playing its
+    // node still at that time, and the arm 2.625 m along.
+    for _ in 0..7 {
+        step(&mut app, 125);
+    }
+    assert_eq!((run(&app), frame(&app)), (ClipRun::Moving, Some(26.25)));
+    assert_eq!(playing(&app), [clips[0].node]);
+    assert_eq!(arm_x(&app), 2.625);
+    // The eighth ends it at its last frame, 30, which this frame poses: it settles.
+    step(&mut app, 125);
+    assert_eq!((run(&app), frame(&app)), (ClipRun::Settling, Some(30.0)));
+    assert_eq!((playing(&app), arm_x(&app)), (vec![clips[0].node], 3.0));
+    // A tenth of a second on, 1.1 s in, it is held: its player plays nothing, the arm where its
+    // last pose stood it; and three frames more write neither the arm nor the drawing's states.
+    step(&mut app, 100);
+    assert_eq!((run(&app), playing(&app)), (ClipRun::Held, Vec::new()));
+    let at_rest = changed(&app);
+    for _ in 0..3 {
+        step(&mut app, 100);
+    }
+    assert_eq!((changed(&app), arm_x(&app)), (at_rest, 3.0));
+    // Its model dressed anew, of another player and arm, as a scene that spawns late dresses it:
+    // the next frame poses that arm at the clip's last frame, and the one after holds it.
+    let [late_player, late_pivot] = dress(&mut app);
+    step(&mut app, 100);
+    assert_eq!((run(&app), frame(&app)), (ClipRun::Settling, Some(30.0)));
+    assert_eq!(played(&app, late_player), [clips[0].node]);
+    assert_eq!(x_of(&app, late_pivot), 3.0);
+    step(&mut app, 100);
+    assert_eq!(run(&app), ClipRun::Held);
+    assert_eq!(played(&app, late_player), Vec::new());
+    let [player, pivot] = [late_player, late_pivot];
+    let playing = |app: &App| played(app, player);
+    let arm_x = |app: &App| x_of(app, pivot);
+    // Damaged, its draw shows its other state: that clip plays from its first frame, in its own
+    // graph.
+    let mut life = app.world_mut().get_mut::<Life>(unit).unwrap();
+    life.take(Num::int(4));
+    step(&mut app, 0);
+    assert_eq!((run(&app), frame(&app)), (ClipRun::Moving, Some(0.0)));
+    step(&mut app, 125);
+    assert_eq!((run(&app), frame(&app)), (ClipRun::Moving, Some(3.75)));
+    assert_eq!((playing(&app), arm_x(&app)), (vec![clips[1].node], 0.375));
+    let graph = app.world().get::<AnimationGraphHandle>(player).unwrap();
+    assert_eq!(graph.0, clips[1].graph);
+}
+
+/// A clip whose animation has not loaded is not held, as its pose is not applied yet; nor is one
+/// that waits for a state to show next, a manual clip is held where it stands, and a state of no
+/// clip holds no clip.
+#[test]
+fn a_clip_rests_only_once_its_pose_is_applied_and_no_frame_moves_it() {
+    use ClipRun::{Held, Moving, Settling};
+    let looks = r#"
+        [units.tank]
+        draws = [
+            { states = [{ sets = [[]], models = [{ model = "tank.glb" }], animation = { clips = [{ animation = "once.glb" }], mode = "once" } }] },
+            { states = [{ sets = [[]], models = [{ model = "gun.glb" }], animation = { clips = [{ animation = "manual.glb" }], mode = "manual", start = "last" } }] },
+            { states = [{ sets = [[]], models = [{ model = "flag.glb" }] }] },
+            { states = [{ sets = [[]], models = [{ model = "dish.glb" }], animation = { clips = [{ animation = "loop.glb" }], mode = "loop" } }] },
+        ]
+    "#;
+    let (mut app, tank_type) = looks_app(looks, "tank");
+    timings(
+        &mut app,
+        &[("once.glb", 4), ("manual.glb", 4), ("loop.glb", 4)],
+    );
+    let arm = AnimationTargetId::from_name(&Name::new("arm"));
+    for file in ["manual.glb", "loop.glb"] {
+        animation(&mut app, file, arm, [1.0, 0.1]);
+    }
+    let [_, root] = drawn(&mut app, tank_type);
+    let runs = |app: &App| {
+        let states = app.world().get::<LookStates>(root).unwrap();
+        states.draws.iter().map(DrawShow::run).collect::<Vec<_>>()
+    };
+    let frames = |app: &App| {
+        let states = app.world().get::<LookStates>(root).unwrap();
+        let playing = states.draws.iter().map(DrawShow::playing);
+        playing.map(|playing| playing?.1).collect::<Vec<_>>()
+    };
+    // The frame that drew it started each clip's clock, the manual one at its last frame, 3; the
+    // draw of no clip settles at once.
+    assert_eq!(runs(&app), [Moving, Moving, Settling, Moving]);
+    assert_eq!(frames(&app), [Some(0.0), Some(3.0), None, Some(0.0)]);
+    // A tenth of a second, 3 frames: the once clip ends, and moves still, its animation not
+    // loaded; the manual one settles where it stands; the loop wraps at its last frame, to 0.
+    step(&mut app, 100);
+    assert_eq!(runs(&app), [Moving, Settling, Held, Moving]);
+    assert_eq!(frames(&app), [Some(3.0), Some(3.0), None, Some(0.0)]);
+    step(&mut app, 100);
+    assert_eq!(runs(&app), [Moving, Held, Held, Moving]);
+    // Its animation loaded, the once clip settles, and is held.
+    animation(&mut app, "once.glb", arm, [1.0, 0.1]);
+    step(&mut app, 0);
+    assert_eq!(runs(&app), [Settling, Held, Held, Moving]);
+    step(&mut app, 0);
+    assert_eq!(runs(&app), [Held, Held, Held, Moving]);
+}
+
 #[test]
 fn a_state_of_idle_clips_draws_another_as_each_completes() {
     let idle = r#"
@@ -405,6 +596,7 @@ fn a_clip_hides_its_pivots_own_meshes_in_its_frames_but_those_its_look_hides() {
     let clip = LookClip {
         graph: Handle::default(),
         node: AnimationNodeIndex::new(0),
+        animation: AssetId::default(),
         timing: Handle::default(),
     };
     let mut clip_hidden = ClipHidden::default();

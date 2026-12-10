@@ -7034,36 +7034,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 112: Passes that visit what moved
-
-Area: The client's view. Removes: R5.
-
-Files: `apps/client/src/view/look_states/`,
-`apps/client/src/view/tag_marks/mod.rs`, `apps/client/src/view/sounds/mod.rs`
-Needs: Batch 62 (Scene names resolved once); Batch 63 (Effects as owned parts)
-Takes the per-frame cost of drawings at rest out of a large match; after the batches that rewrite the same systems.
-- [ ] `apps/client/src/view/look_states/mod.rs:488-583`. `play` reads about six components of every drawn model
-  every frame and seeks its clip whether or not the clock moved, and Bevy then evaluates every pivot's curve and
-  propagates its tree: 6,000 evaluations a frame for 300 units of 20 pivots at rest (estimated). Target: `ClipRun`,
-  `DrawShow::moves`; `advance` sets `Settling` in the frame a `Once` clip ends, a `Manual` clip is posed or its speed
-  is 0, and `Held` with `AnimationPlayer::stop` in the next; `start_clip` plays again. Test: a `Once` clip of 1 s
-  after 1.1 s holds no active animation, and three more frames leave its pivots' `Transform` change ticks where they
-  were; a new state's clip plays from 0; a turret on a held model still turns.
-- [ ] `apps/client/src/view/look_states/bench.rs`, new. Target: bench `client/look_states/pick_play`, 300 drawings,
-  half attacking and half at rest on a held clip.
-- [ ] `apps/client/src/view/tag_marks/mod.rs:85-125`. `fade` reads the tags of every drawn unit every frame, boxes a
-  slice and moves the root's archetype as a mark starts and ends. Target: `TagMarks::{fading, fades}`; a unit joins
-  from `Or<(Changed<UnitTags>, Added<Drawing>)>` when it holds a mark's tag and is not listed, and leaves by
-  `swap_remove` of its root and its fades when every fade is 0 and it holds none, or its root is gone. Test: of 3
-  drawn units one takes the tag: `fading` holds its root alone and its paint is tinted; the tag removed, the fade
-  reaches 0 after the mark's time and `fading` is empty; a root despawned while fading leaves the list.
-- [ ] `apps/client/src/view/sounds/mod.rs:250-273,346-351,422-424`. `listen` casts the listener's ray every frame
-  though the camera stood, `play` builds its list of playing sounds before it knows a sound was heard, and `mix`
-  sets every flat sink's volume every frame to a product fixed at its start. Target: `listen` returns unless the
-  camera's `Ref<GlobalTransform>` changed; `play` returns first when nothing was heard; `mix`'s flat query is
-  `Added<AudioSink>`. Test: two frames with a still camera leave `Hearing`'s change tick alone; a flat sound's sink
-  holds `play.volume * volumes.flat` the frame after it starts.
-
 ## Batch 113: Loading and asset memory
 
 Area: The client's view. Removes: R4, R5, R7.
@@ -8298,6 +8268,22 @@ Moves and renames alone, last so no other batch edits a file that moves.
   fields `pub(crate)` with `latency()` and `jitter()`, and a loss model no chain gives panics. Why: the run that
   draws reads the fields in the model's own crate; a mean no chain gives with visits that short had its good
   state's transition above 1, stored as a `Num` and drawn as always.
+- **Batch 112, clips that hold** (`apps/client/src/view/look_states/`). Built: `ClipRun` as planned, and a clip
+  rests only once its animation loaded; the rise is `LookStates::rising`, whether its unit holds a site or a sale,
+  set by `Added<Site>` and `Added<Sold>`, and a held drawing plays again on `Changed<Dressed>` of a model of it; no
+  rest by a speed of 0; the play sinks no model that stands at its host's bone; the bench is
+  `atomic/look_states/pick_play`, its moving half walking; no test of a turret. Why: Bevy applies no pose of a clip
+  not loaded, so a hold before it would keep a model unposed; a sale's share starts at 0, which a rise by its
+  amount would read as none; a late scene's model holds no pose; `SpeedRange` is above 0; the play and the bone's
+  follow each wrote such a model's place each frame; a bench's kind is `Kind`'s, and an attack adds the combat's
+  parts to its fixture and nothing to what the pick visits; the turret's turn reads no part of a clip's run.
+- **Batch 112, marks and sounds** (`apps/client/src/view/tag_marks/mod.rs`, `apps/client/src/view/sounds/mod.rs`).
+  Built: the fading roots and their fades are `FadingMarks`, a resource of the fade's own, and a root of no model
+  yet stays listed; a flat play starts at its volume, by `start_volume`, and the mix holds no flat query; `listen`
+  also runs as the ground changes or the mix comes. Why: the look states read `TagMarks` each frame, which a list
+  in it would have the fade write; a volume fixed at a play's start is set there, as the music's is, with no
+  frame at none, and no test builds an `AudioSink` without rodio; the microphone's place is of the ground and the
+  mix too.
 
 ## Declined
 

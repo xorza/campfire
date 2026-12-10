@@ -4,10 +4,11 @@ use std::num::NonZeroUsize;
 use bevy::app::{App, Plugin, PostStartup, Update};
 use bevy::asset::{AssetPath, AssetServer, Handle};
 use bevy::audio::{
-    AudioPlayer, AudioSink, AudioSinkPlayback, AudioSource, PlaybackSettings, SpatialAudioSink,
+    AudioPlayer, AudioSinkPlayback, AudioSource, PlaybackSettings, SpatialAudioSink,
     SpatialListener, Volume,
 };
 use bevy::camera::Camera3d;
+use bevy::ecs::change_detection::{DetectChanges, Ref};
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::message::MessageReader;
@@ -19,7 +20,7 @@ use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::math::Vec3;
 use bevy::transform::components::{GlobalTransform, Transform};
 use campfire_client_files::{
-    Hearers, Listener, Music, SoundFile, SoundLimit, SoundPick, ZoomBoost,
+    Hearers, Listener, Music, SoundFile, SoundLimit, SoundPick, SoundVolumes, ZoomBoost,
 };
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_host::JoinState;
@@ -253,14 +254,21 @@ impl SoundsPlugin {
     }
 
     /// Stands the listener at the microphone of the camera, facing as it faces, and takes the
-    /// zoom's share of the positional volume.
+    /// zoom's share of the positional volume: as the camera moved, and as the ground or the
+    /// sounds' mix came, each of which the microphone's place is of; a camera that stands casts
+    /// no ray.
     fn listen(
-        camera: Single<'_, '_, &GlobalTransform, (With<Camera3d>, Without<Ears>)>,
+        camera: Single<'_, '_, Ref<'_, GlobalTransform>, (With<Camera3d>, Without<Ears>)>,
         heights: Option<Res<'_, GroundHeights>>,
         sounds: Option<Res<'_, MatchSounds>>,
         mut ears: Query<'_, '_, &mut Transform, With<Ears>>,
         mut hearing: ResMut<'_, Hearing>,
     ) {
+        let ground_came = heights.as_ref().is_some_and(DetectChanges::is_changed);
+        let mix_came = sounds.as_ref().is_some_and(DetectChanges::is_added);
+        if !(camera.is_changed() || ground_came || mix_came) {
+            return;
+        }
         let (_, turn, camera) = camera.to_scale_rotation_translation();
         let forward = turn * Vec3::NEG_Z;
         let ground = match heights.as_deref() {
@@ -343,6 +351,9 @@ impl SoundsPlugin {
         mut commands: Commands<'_, '_>,
         mut live: Local<'_, Vec<LivePlay>>,
     ) {
+        if run.is_silent() {
+            return;
+        }
         live.clear();
         live.extend(playing.iter().map(|(entity, play)| LivePlay {
             entity,
@@ -381,23 +392,23 @@ impl SoundsPlugin {
             let rate = sounds.dice.share();
             let [low, high] = event.pitch;
             let speed = low + (high - low) * rate;
-            let positional = event.range.is_some();
             sounds.started += 1;
+            let play = PlayingSound {
+                sound: heard.sound,
+                at: event.range.map(|_| heard.at),
+                volume,
+                started: sounds.started,
+            };
             let entity = commands.spawn((
                 AudioPlayer(files[at].clone()),
                 PlaybackSettings {
-                    volume: Volume::Linear(0.0),
+                    volume: start_volume(volume, play.at, sounds.mix.volumes),
                     speed,
-                    spatial: positional,
+                    spatial: play.at.is_some(),
                     ..PlaybackSettings::DESPAWN
                 },
                 Transform::default(),
-                PlayingSound {
-                    sound: heard.sound,
-                    at: positional.then_some(heard.at),
-                    volume,
-                    started: sounds.started,
-                },
+                play,
             ));
             live.push(LivePlay {
                 entity: entity.id(),
@@ -407,18 +418,14 @@ impl SoundsPlugin {
         }
     }
 
-    /// Sets each play's volume by its draw and its class, a positional one's by its fade from the
-    /// listener and the zoom too, and stands a positional one's emitter in its direction from the
-    /// listener.
+    /// Sets each positional play's volume by its draw, its class, its fade from the listener and
+    /// the zoom, and stands its emitter in its direction from the listener; a flat play keeps
+    /// the volume it started at (`start_volume`).
     fn mix(
         (book, sounds, hearing): (Res<'_, EffectBook>, Res<'_, MatchSounds>, Res<'_, Hearing>),
-        mut flat: Query<'_, '_, (&PlayingSound, &mut AudioSink)>,
         mut positional: Query<'_, '_, (&PlayingSound, &mut SpatialAudioSink, &mut Transform)>,
     ) {
         let volumes = sounds.mix.volumes;
-        for (play, mut sink) in &mut flat {
-            sink.set_volume(Volume::Linear(play.volume * volumes.flat));
-        }
         for (play, mut sink, mut transform) in &mut positional {
             let (Some(at), Some(range)) = (play.at, book.sound(play.sound).range) else {
                 continue;
@@ -555,6 +562,16 @@ fn hears(
         Hearers::Owner => mine,
         Hearers::Allies => !mine && relation(source.team) == Some(Relation::Friendly),
         Hearers::Enemies => relation(source.team) == Some(Relation::Hostile),
+    }
+}
+
+/// The volume a play of the draw `volume` starts at: a flat one's own, its draw times its class's
+/// of `volumes`, which nothing changes while it plays; one at the place `at` none, until the mix
+/// hears it from the listener.
+fn start_volume(volume: f32, at: Option<Vec3>, volumes: SoundVolumes) -> Volume {
+    match at {
+        Some(_) => Volume::Linear(0.0),
+        None => Volume::Linear(volume * volumes.flat),
     }
 }
 

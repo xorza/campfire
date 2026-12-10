@@ -7,6 +7,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 ## Research
 
 - **Build tasks.** `cargo benches --list`, with the bench binaries not yet built, links every bench in the bench profile at once, and the links together took all of a 64 GB machine's memory and 10 GB of its swap before they ended.
+- **Client.** A turret's node whose clip moves it without turning it is written by the clip each frame, so its turn takes its own turned rotation as its base, and turns further each frame a clip plays.
 - **Client effects.** A system an effect starts on its object, at its list's offset from its source or at a shot's barrel, stands at its drawing's root from its first frame on, as the follow of a drawing gives it the root's whole place.
 - **Geometry.** A box orders the distance to its corner by the distance's nearest root, so a point closer than a reach by under half a bit is at it, not closer, where a path's end to a circle's center and two circles order by squares (07-determinism-core.md, Exact where it fits); `BodyBox::approach` takes the nearest of its edges' and corners' distances, each rounded, as one measure.
 - **Import.** A W3D material pass past a mesh's first that holds no vertex material ids or no shader ids reads as material 0 and shader 0, and a mesh of no vertex material or no shader is refused for its first pass's id 0, where the game installs the mesh's first of each on its first pass alone, and only when the mesh holds one.

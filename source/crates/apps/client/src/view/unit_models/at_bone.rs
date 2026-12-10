@@ -40,6 +40,11 @@ impl AtBone {
     pub(crate) fn follows(&self, host: Entity) -> bool {
         self.host == host
     }
+
+    /// Whether it found its host's node, where each frame then stands it.
+    pub(crate) const fn stands(&self) -> bool {
+        matches!(self.node, BoneNode::At(_))
+    }
 }
 
 #[cfg(test)]

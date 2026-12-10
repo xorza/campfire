@@ -233,15 +233,15 @@ impl ClientLoad {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod reach_in {
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
     use campfire_client_files::ClientUnits;
 
     use crate::view::client_data::{ClientLoad, PackageClient};
 
     impl ClientLoad {
         /// The client data of packages of the looks `units`, in their places' order, as a test
-        /// of the looks draws.
+        /// or a bench of the looks draws.
         pub(crate) fn of_looks(units: impl IntoIterator<Item = ClientUnits>) -> Self {
             let packages = units.into_iter().map(|units| PackageClient { units });
             Self {

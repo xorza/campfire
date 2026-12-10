@@ -1,18 +1,17 @@
 use bevy::app::{App, Plugin, Startup, Update};
 use bevy::ecs::change_detection::DetectChangesMut;
-use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::Children;
-use bevy::ecs::query::Allow;
+use bevy::ecs::query::{Added, Allow, Changed, Or};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::ecs::system::{Commands, Query, Res};
+use bevy::ecs::system::{Commands, Query, Res, ResMut};
 use bevy::time::Time;
 use campfire_names::MatchNames;
 use campfire_sim::Unpredicted;
 use campfire_values::{Tag, TagSet, UnitTags};
 
-use crate::view::drawing::DrawingOf;
+use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::match_colors::{MatchColors, Paint, Tint};
 use crate::view::match_hud::MatchHud;
 use crate::view::{DrawSystems, ViewSystems};
@@ -34,14 +33,28 @@ struct ResolvedMark {
     stills: bool,
 }
 
-/// On the root of a drawing of a unit that holds, or held within its fade, a marked tag: how far
-/// each mark has faded in, from 0 to 1, by the marks' places.
-#[derive(Component, Debug)]
-struct MarkFades(Box<[f32]>);
+/// The drawings of the units that hold, or held within its fade, a marked tag, which a frame's
+/// fade visits alone: each one's root, and how far each mark has faded in for it, from 0 to 1, a
+/// value of each mark, by the marks' places, for each root, in the roots' order. A unit is
+/// listed once, so it holds a root of each drawn unit at most.
+#[derive(Resource, Debug, Default)]
+struct FadingMarks {
+    roots: Vec<Entity>,
+    fades: Vec<f32>,
+}
+
+/// The units whose tags changed, or that were drawn, since the last frame, each with its drawing.
+type Tagged<'w, 's> = Query<
+    'w,
+    's,
+    (&'static UnitTags, &'static Drawing),
+    (Or<(Changed<UnitTags>, Added<Drawing>)>, Allow<Unpredicted>),
+>;
 
 impl Plugin for TagMarksPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TagMarks>();
+        app.init_resource::<FadingMarks>();
         app.add_systems(Startup, Self::resolve);
         app.add_systems(Update, Self::fade.after(DrawSystems).in_set(ViewSystems));
     }
@@ -79,49 +92,81 @@ impl TagMarksPlugin {
         commands.insert_resource(TagMarks(marks.collect()));
     }
 
-    /// Fades each mark of each drawn unit in while it holds the mark's tag and out once it does
-    /// not, and tints its models by the first mark faded in at all, at its step of the fade; a
-    /// drawing marks nothing once each of its marks faded out.
+    /// Fades each mark of each listed drawing in while its unit holds the mark's tag and out once
+    /// it does not, and tints its models by the first mark faded in at all, at its step of the
+    /// fade. A unit is listed as it takes a marked tag, or is drawn holding one, and goes once
+    /// each of its marks faded out and it holds none, or its drawing went; no other drawing is
+    /// read.
     fn fade(
-        marks: Res<'_, TagMarks>,
-        time: Res<'_, Time>,
-        mut roots: Query<'_, '_, (Entity, &DrawingOf, Option<&mut MarkFades>, &Children)>,
+        (marks, time): (Res<'_, TagMarks>, Res<'_, Time>),
+        mut fading: ResMut<'_, FadingMarks>,
+        tagged: Tagged<'_, '_>,
+        roots: Query<'_, '_, (&DrawingOf, Option<&Children>)>,
         units: Query<'_, '_, &UnitTags, Allow<Unpredicted>>,
         mut paints: Query<'_, '_, &mut Paint>,
-        mut commands: Commands<'_, '_>,
     ) {
-        if marks.0.is_empty() {
+        let count = marks.0.len();
+        if count == 0 {
+            return;
+        }
+        for (tags, drawing) in &tagged {
+            if marks.holds(tags.tags) && !fading.roots.contains(&drawing.root()) {
+                fading.join(drawing.root(), count);
+            }
+        }
+        if fading.roots.is_empty() {
             return;
         }
         let seconds = time.delta_secs();
-        for (root, &DrawingOf(unit), fades, models) in &mut roots {
-            let Ok(tags) = units.get(unit) else {
+        let fading = &mut *fading;
+        let mut at = 0;
+        while at < fading.roots.len() {
+            let Ok((&DrawingOf(unit), models)) = roots.get(fading.roots[at]) else {
+                fading.leave(at, count);
                 continue;
             };
-            let tint = match fades {
-                Some(mut fades) => {
-                    let faded = marks.step(&mut fades.0, tags.tags, seconds);
-                    if faded.is_none() && !marks.holds(tags.tags) {
-                        commands.entity(root).remove::<MarkFades>();
-                    }
-                    faded
-                }
-                None if marks.holds(tags.tags) => {
-                    let mut fades = vec![0.0; marks.0.len()].into_boxed_slice();
-                    let faded = marks.step(&mut fades, tags.tags, seconds);
-                    commands.entity(root).insert(MarkFades(fades));
-                    faded
-                }
-                None => continue,
+            let Ok(tags) = units.get(unit) else {
+                at += 1;
+                continue;
             };
-            for &model in models {
-                if let Ok(paint) = paints.get_mut(model) {
+            let fades = &mut fading.fades[at * count..(at + 1) * count];
+            let tint = marks.step(fades, tags.tags, seconds);
+            let mut models = paints.iter_many_mut(models.into_iter().flatten());
+            while let Some(paint) = models.fetch_next() {
+                if let Ok(paint) = paint {
                     paint
                         .map_unchanged(|paint| &mut paint.tint)
                         .set_if_neq(tint);
                 }
             }
+            if tint.is_none() && !marks.holds(tags.tags) {
+                fading.leave(at, count);
+            } else {
+                at += 1;
+            }
         }
+    }
+}
+
+impl FadingMarks {
+    /// Lists `root`, each of its `count` marks faded out.
+    fn join(&mut self, root: Entity, count: usize) {
+        self.roots.push(root);
+        self.fades.resize(self.roots.len() * count, 0.0);
+    }
+
+    /// Takes the root at `at` and its `count` fades off the list, the last root in its place.
+    fn leave(&mut self, at: usize, count: usize) {
+        debug_assert_eq!(
+            self.fades.len(),
+            self.roots.len() * count,
+            "a fade of each mark"
+        );
+        self.roots.swap_remove(at);
+        let last = self.roots.len();
+        self.fades
+            .copy_within(last * count..(last + 1) * count, at * count);
+        self.fades.truncate(last * count);
     }
 }
 

@@ -102,6 +102,23 @@ impl NamedNodes {
     }
 }
 
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use super::*;
+
+    impl Dressed {
+        /// A dressed model that hid `hidden`, of `pivots`, its look naming no node.
+        pub(crate) fn hiding(hidden: Vec<Entity>, pivots: Option<ModelPivots>) -> Self {
+            Self {
+                hidden,
+                pivots,
+                nodes: NamedNodes::default(),
+                hides: NodeMask::default(),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod reach_in {
     use super::*;
@@ -114,16 +131,6 @@ pub(crate) mod reach_in {
                 hidden: Vec::new(),
                 pivots: None,
                 nodes: NamedNodes::of(names, placed),
-                hides: NodeMask::default(),
-            }
-        }
-
-        /// A dressed model that hid `hidden`, of `pivots`, its look naming no node.
-        pub(crate) fn hiding(hidden: Vec<Entity>, pivots: Option<ModelPivots>) -> Self {
-            Self {
-                hidden,
-                pivots,
-                nodes: NamedNodes::default(),
                 hides: NodeMask::default(),
             }
         }

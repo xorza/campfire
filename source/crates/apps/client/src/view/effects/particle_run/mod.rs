@@ -207,6 +207,11 @@ impl ParticleRun {
         self.heard.push(heard);
     }
 
+    /// Whether no sound played since the last take.
+    pub(crate) const fn is_silent(&self) -> bool {
+        self.heard.is_empty()
+    }
+
     /// The sounds played since the last take, in the order they played, which the take empties.
     pub(crate) fn take_heard(&mut self) -> impl Iterator<Item = HeardAt> + '_ {
         self.heard.drain(..)

@@ -173,13 +173,14 @@ pub mod bench {
 
     use crate::pointer::unit_picking;
     use crate::view::effects::{particle_quads, particle_run};
-    use crate::view::{minimap, unit_models};
+    use crate::view::{look_states, minimap, unit_models};
 
     /// Runs each bench of the crate whose id criterion's filter takes.
     pub fn run(c: &mut Criterion) {
         unit_picking::bench::picking(c);
         minimap::bench::draw(c);
         unit_models::bench::redress(c);
+        look_states::bench::pick_play(c);
         particle_run::bench::step(c);
         particle_quads::bench::build(c);
     }

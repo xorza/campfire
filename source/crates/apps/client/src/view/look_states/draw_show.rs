@@ -1,6 +1,7 @@
 use std::fmt::{self, Debug, Formatter};
 use std::num::NonZeroUsize;
 
+use bevy::animation::AnimationClip;
 use bevy::animation::graph::AnimationGraph;
 use bevy::asset::Assets;
 use bevy::camera::visibility::Visibility;
@@ -21,13 +22,27 @@ use crate::view::view_dice::ViewDice;
 
 /// A draw as a drawing shows it, as `W3DModelDraw` holds its current state and its next: what it
 /// shows, a state or a transition, none before its first; the state it shows next, once what it
-/// shows completes its clip; the models spawned of what it shows; and the clip it plays.
+/// shows completes its clip; the models spawned of what it shows; the clip it plays; and whether
+/// that clip moves.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DrawShow {
     showing: Option<Showing>,
     pending: Option<usize>,
     models: Vec<Entity>,
     play: Option<ClipPlay>,
+    run: ClipRun,
+}
+
+/// Whether a draw's clip moves: `Moving` while a frame may pose its models anew; `Settling` for
+/// the one frame its last pose is applied in, as its models' players play it still; and `Held`
+/// once they stopped, which no frame poses until the draw shows anew or a model of it is dressed
+/// (02-engine-core.md, A clip at rest is held).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ClipRun {
+    #[default]
+    Moving,
+    Settling,
+    Held,
 }
 
 /// A clip a draw plays: its clip, of its graph; its place among the clips of what the draw shows;
@@ -64,8 +79,9 @@ pub(crate) struct ClipPose<'a> {
 
 /// What a change of what a draw shows reads and spawns through: the drawing's root, its models'
 /// paint, the tested conditions its unit holds and the rounds its weapon groups' clips lack, which
-/// show and hide its models' nodes, its dice, the scenes and clips loaded, the clips' timings, the
-/// graphs, the asset server, the models waiting to replace others, and the commands.
+/// show and hide its models' nodes, its dice, the scenes and clips loaded, the clips' timings and
+/// their animations, the graphs, the asset server, the models waiting to replace others, and the
+/// commands.
 pub(crate) struct ShowCx<'a, 'w, 's> {
     pub(crate) root: Entity,
     pub(crate) paint: Paint,
@@ -75,6 +91,7 @@ pub(crate) struct ShowCx<'a, 'w, 's> {
     pub(crate) spawn: ModelSpawn<'a>,
     pub(crate) clips: &'a mut LookClips,
     pub(crate) timings: &'a Assets<ClipTiming>,
+    pub(crate) animations: &'a Assets<AnimationClip>,
     pub(crate) graphs: &'a mut Assets<AnimationGraph>,
     pub(crate) replacing: &'a Query<'a, 'a, &'static Replaces>,
     pub(crate) at_bones: &'a Query<'a, 'a, &'static AtBone>,
@@ -109,6 +126,13 @@ pub(crate) enum Relacked {
     Same,
 }
 
+/// Whether a draw's clip rests after a frame's step, so no later frame moves it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClipRest {
+    Moves,
+    Rests,
+}
+
 /// What a draw showed as it starts what it shows: that, none before its first; and the share
 /// of its frames its clip stood at, kept across states, none for a clip that keeps none.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -120,6 +144,17 @@ struct Before {
 impl DrawShow {
     pub(crate) fn models(&self) -> &[Entity] {
         &self.models
+    }
+
+    /// Whether a frame may pose its models anew: its clip is not held.
+    pub(crate) fn moves(&self) -> bool {
+        self.run != ClipRun::Held
+    }
+
+    /// Has the next frame pose its models again, as a model of it dressed since its clip was held
+    /// holds no pose of it.
+    pub(crate) const fn wake(&mut self) {
+        self.run = ClipRun::Moving;
     }
 
     /// Its model at the place `place` among the models of the state it shows; none during a
@@ -209,13 +244,27 @@ impl DrawShow {
     /// once its clip completed, it shows the state it shows next, and then draws another idle
     /// clip, or starts again a clip of a state that says so; a clip of a stride takes the rate
     /// that walks it at its unit's speed; and a clip that just started stands at its start frame,
-    /// which a frame draws before the clip moves, as `Set_Animation` starts it.
+    /// which a frame draws before the clip moves, as `Set_Animation` starts it. Gives how its clip
+    /// runs this frame: a clip that rests settles in its first frame at rest, and is held from
+    /// the next.
     pub(crate) fn advance(
         &mut self,
         draw: &DrawStates,
         step: ClipStep,
         cx: &mut ShowCx<'_, '_, '_>,
-    ) {
+    ) -> ClipRun {
+        self.restart(draw, cx);
+        self.run = match (self.step_clock(draw, step, cx), self.run) {
+            (ClipRest::Moves, _) => ClipRun::Moving,
+            (ClipRest::Rests, ClipRun::Moving) => ClipRun::Settling,
+            (ClipRest::Rests, ClipRun::Settling | ClipRun::Held) => ClipRun::Held,
+        };
+        self.run
+    }
+
+    /// Once its clip completed, shows the state it shows next, and then draws another idle clip,
+    /// or starts again a clip of a state that says so.
+    fn restart(&mut self, draw: &DrawStates, cx: &mut ShowCx<'_, '_, '_>) {
         if self.complete() {
             if let Some(next) = self.pending.take() {
                 self.request(draw, next, cx);
@@ -231,22 +280,46 @@ impl DrawShow {
                 self.start_clip(draw, before, cx);
             }
         }
+    }
+
+    /// Moves its clip's clock by `step`, and says whether the clip then rests: no clip; or one
+    /// whose animation loaded, so its pose is applied, that no later frame moves, as a manual
+    /// clip, one of no speed and no stride, or one that completed with no state to show next and
+    /// no clip to start again. A clip whose clock starts this frame moves, as a frame draws its
+    /// start.
+    fn step_clock(
+        &mut self,
+        draw: &DrawStates,
+        step: ClipStep,
+        cx: &mut ShowCx<'_, '_, '_>,
+    ) -> ClipRest {
         let Some(play) = &mut self.play else {
-            return;
+            return ClipRest::Rests;
         };
         let Some(timing) = cx.timings.get(&play.clip.timing) else {
-            return;
+            return ClipRest::Moves;
         };
         if let Some(stride) = play.stride
             && step.speed > 0.0
         {
             play.speed = timing.walked(stride, step.speed);
         }
-        if let Some(clock) = &mut play.clock {
-            clock.advance(step.seconds * timing.rate as f32 * play.speed);
-        } else {
+        let Some(clock) = &mut play.clock else {
             let start = play.start.clip_start(timing.frames, cx.dice);
             play.clock = Some(ClipClock::start(timing.frames, play.mode, start));
+            return ClipRest::Moves;
+        };
+        clock.advance(step.seconds * timing.rate as f32 * play.speed);
+        let stands = play.mode == AnimationMode::Manual;
+        let ends = clock.is_complete() && self.pending.is_none() && {
+            let shown = self.showing.expect("a clip plays of what its draw shows");
+            let animation = draw.shown(shown).animation.as_ref();
+            !animation.is_some_and(|animation| animation.idle || animation.restart)
+        };
+        if (stands || ends) && cx.animations.contains(play.clip.animation) {
+            ClipRest::Rests
+        } else {
+            ClipRest::Moves
         }
     }
 
@@ -309,6 +382,8 @@ impl DrawShow {
             kept,
         } = before;
         let shown = self.showing.expect("a clip starts as a draw shows");
+        // What it shows now is posed anew, of a clip or of none: its models may be new.
+        self.run = ClipRun::Moving;
         let Some(animation) = &draw.shown(shown).animation else {
             return;
         };
@@ -448,6 +523,10 @@ pub(crate) mod reach_in {
 
         pub(crate) const fn pending(&self) -> Option<usize> {
             self.pending
+        }
+
+        pub(crate) const fn run(&self) -> ClipRun {
+            self.run
         }
 
         /// The place of the clip it plays among what it shows, and that clip's frame, none

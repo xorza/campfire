@@ -1,8 +1,62 @@
 use std::num::{NonZeroU8, NonZeroU16};
 
+use bevy::ecs::world::World;
 use campfire_mode::Offers;
 
 use super::*;
+
+/// A flat play starts at its draw times its class's volume, and a positional one silent, as the
+/// mix sets it from the listener.
+#[test]
+fn a_flat_play_starts_at_its_volume_and_a_positional_one_silent() {
+    let volumes = |flat| SoundVolumes {
+        positional: 0.5,
+        flat,
+        music: 0.25,
+    };
+    let start = |volume, at, flat| start_volume(volume, at, volumes(flat));
+    assert_eq!(start(0.5, None, 0.75), Volume::Linear(0.375));
+    assert_eq!(start(0.25, None, 0.75), Volume::Linear(0.1875));
+    assert_eq!(start(0.5, None, 1.0), Volume::Linear(0.5));
+    assert_eq!(start(0.5, Some(Vec3::ZERO), 0.75), Volume::Linear(0.0));
+}
+
+/// The listener follows a camera that moved, and a camera that stands writes nothing: with no
+/// mix, the microphone is the camera's own place.
+#[test]
+fn the_listener_stands_again_only_as_the_camera_moves() {
+    let mut world = World::new();
+    world.insert_resource(Hearing {
+        at: Vec3::ZERO,
+        zoom: 0.5,
+    });
+    let at = Vec3::new(3.0, 10.0, 4.0);
+    let camera = world.spawn((Camera3d::default(), GlobalTransform::from_translation(at)));
+    let camera = camera.id();
+    let ears = world.spawn((Ears, Transform::default())).id();
+    let listened = |world: &mut World| {
+        world.run_system_cached(SoundsPlugin::listen).unwrap();
+        let hearing = world.resource_ref::<Hearing>();
+        let ears = world.entity(ears).get_ref::<Transform>().unwrap();
+        (
+            *hearing,
+            ears.translation,
+            [hearing.last_changed(), ears.last_changed()],
+        )
+    };
+    let (hearing, stood, first) = listened(&mut world);
+    assert_eq!((hearing, stood), (Hearing { at, zoom: 1.0 }, at));
+    let (hearing, stood, second) = listened(&mut world);
+    assert_eq!(
+        (hearing, stood, second),
+        (Hearing { at, zoom: 1.0 }, at, first)
+    );
+    let moved = Vec3::new(5.0, 10.0, 4.0);
+    *world.get_mut::<GlobalTransform>(camera).unwrap() = GlobalTransform::from_translation(moved);
+    let (hearing, stood, third) = listened(&mut world);
+    assert_eq!((hearing.at, stood), (moved, moved));
+    assert_ne!(third, second);
+}
 
 #[test]
 fn a_sound_fades_to_its_ranges_end_and_the_zoom_raises_a_near_camera() {

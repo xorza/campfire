@@ -1,3 +1,4 @@
+use bevy::animation::AnimationClip;
 use bevy::animation::graph::{AnimationGraph, AnimationNodeIndex};
 use bevy::asset::{Asset, AssetId, AssetPath, AssetServer, Assets, Handle};
 use bevy::ecs::component::Component;
@@ -14,11 +15,13 @@ pub(crate) struct LookClips {
     clips: HashMap<AssetPath<'static>, LookClip>,
 }
 
-/// A clip as a model's player plays it: its graph, of it alone, its node in it, and its timing.
+/// A clip as a model's player plays it: its graph, of it alone, its node in it, its animation,
+/// which its graph holds, and its timing.
 #[derive(Debug, Clone)]
 pub(crate) struct LookClip {
     pub(crate) graph: Handle<AnimationGraph>,
     pub(crate) node: AnimationNodeIndex,
+    pub(crate) animation: AssetId<AnimationClip>,
     pub(crate) timing: Handle<ClipTiming>,
 }
 
@@ -70,11 +73,13 @@ impl LookClips {
         if let Some(clip) = self.clips.get(path) {
             return clip.clone();
         }
-        let animation = assets.load(path.clone().with_label("Animation0"));
+        let animation: Handle<AnimationClip> = assets.load(path.clone().with_label("Animation0"));
+        let id = animation.id();
         let (graph, node) = AnimationGraph::from_clip(animation);
         let clip = LookClip {
             graph: graphs.add(graph),
             node,
+            animation: id,
             timing: assets.load(path.clone().with_label("Animation0/timing")),
         };
         self.clips.insert(path.clone(), clip.clone());

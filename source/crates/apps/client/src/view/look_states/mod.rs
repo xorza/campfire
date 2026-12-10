@@ -1,13 +1,14 @@
 use std::time::Duration;
 
-use bevy::animation::AnimationPlayer;
 use bevy::animation::graph::{AnimationGraph, AnimationGraphHandle};
+use bevy::animation::{AnimationClip, AnimationPlayer};
 use bevy::app::{App, Plugin, Update};
 use bevy::asset::{AssetApp, AssetServer, Assets};
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
+use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::lifecycle::RemovedComponents;
 use bevy::ecs::query::{Added, Allow, Changed, Has, Or};
 use bevy::ecs::schedule::IntoScheduleConfigs;
@@ -29,7 +30,9 @@ use crate::view::fire_seen::{FireSeen, SightSystems};
 use crate::view::float_num::FloatNum;
 use crate::view::glide::{FrameClock, Glide};
 use crate::view::look_clips::{ClipHidden, ClipPivot, ClipTiming, LookClips};
-use crate::view::look_states::draw_show::{ClipPose, ClipStep, DrawShow, Relacked, ShowCx};
+use crate::view::look_states::draw_show::{
+    ClipPose, ClipRun, ClipStep, DrawShow, Relacked, ShowCx,
+};
 use crate::view::look_states::slot_attack::{AttackParts, ClipLack};
 use crate::view::match_colors::Paint;
 use crate::view::model_scenes::ModelScenes;
@@ -63,7 +66,9 @@ pub(crate) struct LookStatesPlugin;
 /// On the root of a unit's drawing of a look of draws: its type and variation, whose draws it
 /// draws; the tested conditions its unit held when its states were last picked, none before the
 /// first; the rounds its weapon groups' clips lacked then, by the groups' places; when its unit
-/// last moved; the tick its states were last picked at; its dice; and how it shows each of its draws.
+/// last moved; whether its unit held a site or a sale when its clips last played, either of which
+/// sinks the models of a state that rises; the tick its states were last picked at; its dice; and
+/// how it shows each of its draws.
 #[derive(Component, Debug)]
 pub(crate) struct LookStates {
     unit_type: UnitType,
@@ -71,6 +76,7 @@ pub(crate) struct LookStates {
     held: Option<u64>,
     lacks: Vec<u16>,
     moved: Duration,
+    rising: bool,
     /// The tick its states were last picked at, since which a shot of a slot strikes.
     picked: Tick,
     /// What the drawing draws its clips, their starts and their speeds of, as Zero Hour's client
@@ -207,6 +213,13 @@ type Players<'w, 's> = Query<
 /// its states.
 type PlayedRoot<'a> = (Entity, &'a DrawingOf, &'a Glide, &'a mut LookStates);
 
+/// What gives a drawing at rest a frame's play again: the models dressed, or dressed again, since
+/// the last, each under its drawing's root, and the units that took a site or a sale.
+type Woken<'w, 's> = (
+    Query<'w, 's, &'static ChildOf, Changed<Dressed>>,
+    Query<'w, 's, &'static Drawing, (Or<(Added<Site>, Added<Sold>)>, Allow<Unpredicted>)>,
+);
+
 /// What a draw's models hold that its clip and its rise pose: their dressing and the meshes their
 /// clip hides, their clips' players, their nodes' visibilities, and their places.
 type ModelParts<'w, 's> = (
@@ -216,13 +229,13 @@ type ModelParts<'w, 's> = (
     Query<'w, 's, &'static mut Transform>,
 );
 
-/// The loaded scenes, the looks' scenes, the clips, their timings and graphs, and the asset
-/// server.
+/// The loaded scenes, the looks' scenes, the clips, their timings, animations and graphs, and the
+/// asset server.
 type ShowAssets<'w> = (
     ResMut<'w, ModelScenes>,
     Res<'w, LookScenes>,
     ResMut<'w, LookClips>,
-    Res<'w, Assets<ClipTiming>>,
+    (Res<'w, Assets<ClipTiming>>, Res<'w, Assets<AnimationClip>>),
     ResMut<'w, Assets<AnimationGraph>>,
     Res<'w, AssetServer>,
 );
@@ -276,10 +289,17 @@ impl LookStates {
             held: None,
             lacks: Vec::new(),
             moved: Duration::ZERO,
+            rising: true,
             picked: Tick::default(),
             dice: ViewDice::new(seed),
             draws: vec![DrawShow::default(); draws.draws().len()],
         }
+    }
+
+    /// Whether a frame's play has work of it: a draw whose clip is not held, or a site or a sale
+    /// of its unit, which may sink its models.
+    fn plays(&self) -> bool {
+        self.rising || self.draws.iter().any(DrawShow::moves)
     }
 }
 
@@ -289,7 +309,7 @@ impl LookStatesPlugin {
     /// walk or its attack, as it may hold another now; and asks each draw to show its state anew.
     fn pick(
         (time, looks, tick, weapons): PickReads<'_>,
-        (mut loaded, scenes, mut clips, timings, mut graphs, assets): ShowAssets<'_>,
+        (mut loaded, scenes, mut clips, (timings, animations), mut graphs, assets): ShowAssets<'_>,
         (retested, moved, mut revived, drawn): (
             Retested<'_, '_>,
             Moved<'_, '_>,
@@ -426,6 +446,7 @@ impl LookStatesPlugin {
                 },
                 clips: &mut clips,
                 timings: &timings,
+                animations: &animations,
                 graphs: &mut graphs,
                 replacing: &replacing,
                 at_bones: &at_bones,
@@ -505,31 +526,52 @@ impl LookStatesPlugin {
     /// times the share of its unit's site not yet built, or of its sale run, as Zero Hour's
     /// `ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT` does, and any other draws them at their place
     /// (04-capabilities/production.md, A building rises with its site;
-    /// 04-capabilities/production.md, A building may be sold).
+    /// 04-capabilities/production.md, A building may be sold); a model that stands at its host's
+    /// bone sinks with its host.
+    ///
+    /// A drawing at rest is passed by before any other part of it is read: one whose unit holds
+    /// no site and no sale, and each of whose clips is held, its models' players stopped the frame
+    /// after its last pose was applied. It plays again as a draw of it shows anew, as a model of
+    /// it is dressed, or as its unit takes a site or a sale.
     fn play(
         (time, fixed, looks, tick, marks): PlayReads<'_>,
-        (mut loaded, scenes, mut clips, timings, mut graphs, assets): ShowAssets<'_>,
+        (mut loaded, scenes, mut clips, (timings, animations), mut graphs, assets): ShowAssets<'_>,
         (units, sales): (UnitParts<'_, '_>, Query<'_, '_, &Sold, Allow<Unpredicted>>),
-        (replacing, at_bones, mut roots): (
+        (replacing, at_bones, mut roots, (dressed_anew, risen)): (
             Query<'_, '_, &'static Replaces>,
             Query<'_, '_, &'static AtBone>,
             Query<'_, '_, PlayedRoot<'static>>,
+            Woken<'_, '_>,
         ),
         (mut dressed, mut players, mut visibilities, mut transforms): ModelParts<'_, '_>,
         mut hidden: Local<'_, Vec<Entity>>,
         mut commands: Commands<'_, '_>,
     ) {
+        for model in &dressed_anew {
+            if let Ok((.., mut states)) = roots.get_mut(model.parent()) {
+                states.draws.iter_mut().for_each(DrawShow::wake);
+            }
+        }
+        for drawing in &risen {
+            if let Ok((.., mut states)) = roots.get_mut(drawing.root()) {
+                states.rising = true;
+            }
+        }
         let seconds = time.delta_secs();
         let clock = FrameClock {
             timestep: fixed.timestep(),
             fraction: fixed.overstep_fraction(),
         };
         for (root, &DrawingOf(unit), glide, mut states) in &mut roots {
+            if !states.plays() {
+                continue;
+            }
             let Ok((_, tags, _, site, _, &team)) = units.get(unit) else {
                 continue;
             };
             let stilled = marks.as_ref().is_some_and(|marks| marks.stills(tags.tags));
-            let unbuilt = match (site, sales.get(unit)) {
+            let sale = sales.get(unit);
+            let unbuilt = match (site, sale) {
                 (Some((site, progress)), _) => (Num::ONE - progress.share(site)).float(),
                 (None, Ok(&sold)) => sold_share(sold, tick.start(), clock.fraction),
                 (None, Err(_)) => 0.0,
@@ -543,8 +585,10 @@ impl LookStatesPlugin {
                 dice,
                 draws: shows,
                 lacks,
+                rising,
                 ..
             } = &mut *states;
+            *rising = site.is_some() || sale.is_ok();
             let mut cx = ShowCx {
                 root,
                 paint: Paint::of(team),
@@ -558,24 +602,36 @@ impl LookStatesPlugin {
                 },
                 clips: &mut clips,
                 timings: &timings,
+                animations: &animations,
                 graphs: &mut graphs,
                 replacing: &replacing,
                 at_bones: &at_bones,
                 commands: &mut commands,
             };
             for (draw, show) in draws.draws().iter().zip(shows.iter_mut()) {
-                let seconds = if draw.stands(stilled) { 0.0 } else { seconds };
-                show.advance(draw, ClipStep { seconds, speed }, &mut cx);
+                let run = show.moves().then(|| {
+                    let seconds = if draw.stands(stilled) { 0.0 } else { seconds };
+                    show.advance(draw, ClipStep { seconds, speed }, &mut cx)
+                });
                 let sunk = -show.rise(draw).map_or(0.0, |rise| rise * unbuilt);
                 for &model in show.models() {
+                    if cx.at_bones.get(model).is_ok_and(AtBone::stands) {
+                        continue;
+                    }
                     if let Ok(mut transform) = transforms.get_mut(model)
                         && transform.translation.y != sunk
                     {
                         transform.translation.y = sunk;
                     }
                 }
-                let Some(pose) = show.pose(&timings) else {
-                    continue;
+                let pose = match run {
+                    // Held since an earlier frame, its drawing played for another of its draws.
+                    None => continue,
+                    Some(ClipRun::Held) => None,
+                    Some(ClipRun::Moving | ClipRun::Settling) => match show.pose(&timings) {
+                        Some(pose) => Some(pose),
+                        None => continue,
+                    },
                 };
                 for &model in show.models() {
                     let Ok((dressed, mut clip_hidden)) = dressed.get_mut(model) else {
@@ -584,7 +640,14 @@ impl LookStatesPlugin {
                     let Some(pivots) = &dressed.pivots else {
                         continue;
                     };
-                    if let Ok((mut playing, graph)) = players.get_mut(pivots.player) {
+                    let player = players.get_mut(pivots.player);
+                    let Some(pose) = pose else {
+                        if let Ok((mut playing, _)) = player {
+                            playing.stop_all();
+                        }
+                        continue;
+                    };
+                    if let Ok((mut playing, graph)) = player {
                         if graph.is_none_or(|graph| graph.0 != pose.clip.graph) {
                             let graph = AnimationGraphHandle(pose.clip.graph.clone());
                             cx.commands.entity(pivots.player).insert(graph);
@@ -678,6 +741,9 @@ fn sold_share(sold: Sold, now: Tick, fraction: f32) -> f32 {
     let run = now.since(sold.since()).map_or(0, Ticks::get) as f32 + fraction;
     (run / total as f32).clamp(0.0, 1.0)
 }
+
+#[cfg(feature = "internals")]
+pub(crate) mod bench;
 
 #[cfg(test)]
 mod tests;
