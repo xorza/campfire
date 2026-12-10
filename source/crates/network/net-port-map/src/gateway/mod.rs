@@ -1,9 +1,9 @@
 use std::io::{self, ErrorKind};
-use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
-use std::time::{Duration, Instant};
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::time::Duration;
 
 use crate::error::PortMapError;
-use crate::facing_socket::FacingSocket;
+use crate::map_io::{FacingSocket, MapIo, MapSocket};
 use crate::map_turn::MapTurn;
 use crate::mapping::{MapRequest, MappedBy, Mapping};
 use crate::nat_pmp_map::{NatPmpAnswer, NatPmpMap, NatPmpMapping, NatPmpReply};
@@ -21,7 +21,8 @@ const STALE_MAX: usize = 64;
 /// a socket that only the gateway's replies reach.
 #[derive(Debug)]
 pub(crate) struct Gateway {
-    socket: UdpSocket,
+    io: MapIo,
+    socket: MapSocket,
     /// The address of this host on the gateway's side, which a PCP request names.
     client: Ipv4Addr,
     speaks: Speaks,
@@ -38,11 +39,12 @@ enum Speaks {
 }
 
 impl Gateway {
-    /// A client of the gateway at `gateway`, from this host's address that faces it, whose
-    /// mapping `nonce` names.
-    pub(crate) fn connect(gateway: SocketAddrV4, nonce: MapNonce) -> io::Result<Self> {
-        let FacingSocket { socket, host } = FacingSocket::connect(gateway)?;
+    /// A client of the gateway at `gateway`, through `io`, from this host's address that faces
+    /// it, whose mapping `nonce` names.
+    pub(crate) fn connect(io: &MapIo, gateway: SocketAddrV4, nonce: MapNonce) -> io::Result<Self> {
+        let FacingSocket { socket, host } = io.connect(gateway)?;
         Ok(Self {
+            io: io.clone(),
             socket,
             client: host,
             speaks: Speaks::Pcp { nonce },
@@ -218,17 +220,8 @@ impl Gateway {
     /// gateway slow to answer sends one for each try, and the OS's errors for those requests.
     fn read_stale(&self) -> Result<(), PortMapError> {
         self.socket
-            .set_nonblocking(true)
-            .map_err(PortMapError::Io)?;
-        let mut buffer = [0; MESSAGE_MAX];
-        for _ in 0..STALE_MAX {
-            if let Err(error) = self.socket.recv(&mut buffer)
-                && error.kind() == ErrorKind::WouldBlock
-            {
-                break;
-            }
-        }
-        self.socket.set_nonblocking(false).map_err(PortMapError::Io)
+            .drain(&mut [0; MESSAGE_MAX], STALE_MAX)
+            .map_err(PortMapError::Io)
     }
 
     /// One try: `request` sent, and the first reply within `awaited` that `answer` takes as its
@@ -241,27 +234,21 @@ impl Gateway {
     ) -> Result<Option<T>, PortMapError> {
         let mut buffer = [0; MESSAGE_MAX];
         self.socket.send(request).map_err(Self::fault)?;
-        let deadline = Instant::now() + awaited;
+        let deadline = self.io.now() + awaited;
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
+            let left = deadline.saturating_duration_since(self.io.now());
             if left.is_zero() {
                 return Ok(None);
             }
-            self.socket
-                .set_read_timeout(Some(left))
-                .map_err(PortMapError::Io)?;
-            match self.socket.recv(&mut buffer) {
-                Ok(len) => {
-                    if let Some(answer) = answer(&buffer[..len]) {
-                        return Ok(Some(answer));
-                    }
-                }
-                Err(error)
-                    if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
-                {
-                    return Ok(None);
-                }
-                Err(error) => return Err(Self::fault(error)),
+            let Some(received) = self
+                .socket
+                .receive(&mut buffer, left)
+                .map_err(Self::fault)?
+            else {
+                return Ok(None);
+            };
+            if let Some(answer) = answer(&buffer[..received.len]) {
+                return Ok(Some(answer));
             }
         }
     }

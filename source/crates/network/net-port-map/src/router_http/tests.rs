@@ -1,3 +1,4 @@
+use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener};
 use std::sync::mpsc::{self, Receiver};
 
@@ -56,6 +57,7 @@ impl OneReply {
 
     fn get(&self, timeout: Duration) -> Result<HttpReply, HttpError> {
         RouterHttp {
+            io: &MapIo::Os,
             url: &self.url,
             post: None,
             timeout,
@@ -91,6 +93,7 @@ fn a_get_names_its_path_and_host_and_reads_a_body_of_a_length() {
     // Port 80 leaves the host its address alone.
     let url = RouterUrl::parse("http://192.168.0.1/ctl").unwrap();
     let request = RouterHttp {
+        io: &MapIo::Os,
         url: &url,
         post: None,
         timeout: TIMEOUT,
@@ -108,6 +111,7 @@ fn a_post_sends_its_envelope_and_reads_chunks_or_a_body_to_the_end() {
         .to_vec();
     let router = OneReply::serve(vec![reply], false);
     let got = RouterHttp {
+        io: &MapIo::Os,
         url: &router.url,
         post: Some(SoapPost {
             action: "\"urn:x#Add\"",
@@ -144,6 +148,7 @@ fn a_post_sends_its_envelope_and_reads_chunks_or_a_body_to_the_end() {
     let moved = b"HTTP/1.1 302 Found\r\nLocation: http://10.0.0.1/\r\nContent-Length: 0\r\n\r\n";
     let router = OneReply::serve(vec![moved.to_vec()], false);
     let fetched = RouterHttp {
+        io: &MapIo::Os,
         url: &router.url,
         post: None,
         timeout: TIMEOUT,

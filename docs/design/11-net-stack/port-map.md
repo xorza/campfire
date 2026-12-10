@@ -72,8 +72,17 @@ in [UDP research](../../research/udp.md#port-mapping).
   wildcard `[::]` takes IPv4 too (11-net-stack/udp.md, An IPv6 socket is dual-stack), so its IPv4 port is
   mapped as `0.0.0.0`'s is.
 - **The app names the mapping,** which a UPnP router lists by that name.
-- **The draws come from the mapper's `Random`, the clock from the OS.** A nonce must be unguessable
-  (RFC 6887 §11.2), so a build draws from the OS, and a test from a seed, which fixes each nonce and
-  renewal time it checks. The thread waits on sockets, so it keeps the OS clock ([A real-socket IO
-  runs on `Os`](time.md)). `Random` is `net-core`'s, its OS source `getrandom`, the workspace's one.
-  Refused: a copy of the type in each crate that draws.
+- **The draws come from the mapper's `Random`.** A nonce must be unguessable (RFC 6887 §11.2), so
+  a build draws from the OS, and a test from a seed, which fixes each nonce and renewal time it
+  checks. `Random` is `net-core`'s, its OS source `getrandom`, the workspace's one. Refused: a copy
+  of the type in each crate that draws.
+- **The map's sockets and clock are its IO.** A build reaches its gateway and its router through
+  the OS's sockets and reads the OS's clock, as its thread waits on sockets ([A real-socket IO
+  runs on `Os`](time.md)); a test runs the same code on a net that answers a request within the
+  send that asks it and whose clock only an unanswered wait moves, so no answer races a try and
+  each wait's time is exact, as Go's `testing/synctest` moves a test's clock only when all else is
+  blocked ([Testing Time](https://go.dev/blog/testing-time), 2025). The thread's own waits and one
+  test of each kind of OS socket stay on the OS (02-engine-core.md, A test waits for what must
+  happen with no bound of its own). Refused: fakes on loopback threads alone, whose answers a
+  loaded runner brought past a try of 20 ms and a search of 50 ms; and a trait with a type
+  parameter through each of the map's types, an open set for the two the map has.

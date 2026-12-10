@@ -1,5 +1,7 @@
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
+#[cfg(test)]
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -8,10 +10,13 @@ use campfire_net_core::Random;
 use campfire_platform::{DefaultGateway, SharedPort};
 use tracing::{debug, info, warn};
 
+#[cfg(test)]
+use crate::driven_net::DrivenNet;
 use crate::epoch::Epoch;
 use crate::error::PortMapError;
 use crate::gateway::Gateway;
 use crate::gateway_announcement::GatewayAnnouncement;
+use crate::map_io::MapIo;
 use crate::map_times::MapTimes;
 use crate::map_turn::MapTurn;
 use crate::mapping::{MapRequest, MappedBy, Mapping};
@@ -30,14 +35,15 @@ const GATEWAY_ANNOUNCEMENTS: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::new(224,
 /// gateway's announcements for it, off a loop of requests.
 const RENEWAL_MIN: Duration = Duration::from_secs(4);
 
-/// Where the map finds its gateway and its router, and hears routers' announcements.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Where the map finds its gateway and its router and hears their announcements, and what it
+/// reaches them through.
+#[derive(Debug, Clone)]
 pub(crate) enum Routes {
     /// The default gateway the OS names at each turn, and SSDP's group, on port 1900, which the
     /// map shares with the host's other listeners.
     System,
-    /// A gateway, a router and the listeners of their announcements at fixed addresses, a
-    /// test's fakes.
+    /// A gateway, a router and the listeners of their announcements at fixed addresses of
+    /// loopback, through the OS's sockets: what a test of the map's thread runs on.
     #[cfg(test)]
     At {
         pcp: SocketAddrV4,
@@ -45,6 +51,10 @@ pub(crate) enum Routes {
         announce: SocketAddrV4,
         gateway_announce: SocketAddrV4,
     },
+    /// The gateway and the router of a test's net, which no thread waits on: a test gives the
+    /// mapper each announcement itself.
+    #[cfg(test)]
+    Driven(Arc<DrivenNet>),
 }
 
 /// The port map's logic, which its thread runs a turn at a time: a mapping of `internal_port`
@@ -72,8 +82,7 @@ pub(crate) struct PortMapper {
     /// Whether the host was told that no router maps the port, since the last mapping.
     told: bool,
     /// Where the mapping's PCP nonce, each renewal's time and each UPnP port are drawn from
-    /// (11-net-stack/port-map.md, The draws come from the mapper's `Random`, the clock from the
-    /// OS).
+    /// (11-net-stack/port-map.md, The draws come from the mapper's `Random`).
     random: Random,
 }
 
@@ -101,7 +110,25 @@ struct Unmapped {
 }
 
 impl Routes {
-    fn pcp(self) -> Result<SocketAddrV4, PortMapError> {
+    /// The sockets and the clock the map reaches its gateway and its router through.
+    #[cfg_attr(
+        not(test),
+        expect(
+            clippy::missing_const_for_fn,
+            reason = "a test's routes clone their net"
+        )
+    )]
+    fn io(&self) -> MapIo {
+        match self {
+            Self::System => MapIo::Os,
+            #[cfg(test)]
+            Self::At { .. } => MapIo::Os,
+            #[cfg(test)]
+            Self::Driven(net) => net.io(),
+        }
+    }
+
+    fn pcp(&self) -> Result<SocketAddrV4, PortMapError> {
         match self {
             Self::System => {
                 let gateway = DefaultGateway::ipv4().map_err(PortMapError::Routes)?;
@@ -109,21 +136,25 @@ impl Routes {
                 Ok(SocketAddrV4::new(address, PCP_PORT))
             }
             #[cfg(test)]
-            Self::At { pcp, .. } => Ok(pcp),
+            Self::At { pcp, .. } => Ok(*pcp),
+            #[cfg(test)]
+            Self::Driven(_) => Ok(DrivenNet::GATEWAY),
         }
     }
 
-    const fn ssdp(self) -> SocketAddr {
+    const fn ssdp(&self) -> SocketAddr {
         match self {
             Self::System => SSDP,
             #[cfg(test)]
-            Self::At { ssdp, .. } => ssdp,
+            Self::At { ssdp, .. } => *ssdp,
+            #[cfg(test)]
+            Self::Driven(_) => SocketAddr::V4(DrivenNet::SSDP),
         }
     }
 
     /// The socket that hears routers' announcements: on SSDP's port, joined to its group, beside
     /// the host's other listeners.
-    pub(crate) fn router_announcements(self) -> io::Result<UdpSocket> {
+    pub(crate) fn router_announcements(&self) -> io::Result<UdpSocket> {
         match self {
             Self::System => {
                 let SocketAddr::V4(ssdp) = SSDP else {
@@ -132,18 +163,22 @@ impl Routes {
                 Self::group(ssdp)
             }
             #[cfg(test)]
-            Self::At { announce, .. } => SharedPort::bind(announce),
+            Self::At { announce, .. } => SharedPort::bind(*announce),
+            #[cfg(test)]
+            Self::Driven(_) => unreachable!("no thread waits on a driven net"),
         }
     }
 
     /// The socket that hears the gateway's announcements, beside the host's other listeners.
-    pub(crate) fn gateway_announcements(self) -> io::Result<UdpSocket> {
+    pub(crate) fn gateway_announcements(&self) -> io::Result<UdpSocket> {
         match self {
             Self::System => Self::group(GATEWAY_ANNOUNCEMENTS),
             #[cfg(test)]
             Self::At {
                 gateway_announce, ..
-            } => SharedPort::bind(gateway_announce),
+            } => SharedPort::bind(*gateway_announce),
+            #[cfg(test)]
+            Self::Driven(_) => unreachable!("no thread waits on a driven net"),
         }
     }
 
@@ -177,8 +212,8 @@ impl PortMapper {
         }
     }
 
-    pub(crate) const fn routes(&self) -> Routes {
-        self.routes
+    pub(crate) const fn routes(&self) -> &Routes {
+        &self.routes
     }
 
     /// One turn: the mapping it holds renewed, or the port mapped anew when it holds none or the
@@ -197,7 +232,9 @@ impl PortMapper {
             self.gateway = gateway;
             self.epoch = None;
         }
+        let io = self.routes.io();
         let mut turn = MapTurn {
+            io: &io,
             stop,
             random: &mut self.random,
             times: self.times,
@@ -359,12 +396,12 @@ impl PortMapper {
         nonce: MapNonce,
         turn: &mut MapTurn<'_>,
     ) -> Result<Held, PortMapError> {
-        let mut gateway = Gateway::connect(pcp?, nonce).map_err(PortMapError::Io)?;
+        let mut gateway = Gateway::connect(turn.io, pcp?, nonce).map_err(PortMapError::Io)?;
         let mapping = gateway.map(request, None, turn)?;
         Ok(Held {
             by: Mapper::Gateway(gateway),
             mapping,
-            granted_at: Instant::now(),
+            granted_at: turn.io.now(),
         })
     }
 
@@ -390,7 +427,7 @@ impl PortMapper {
         Ok(Held {
             by: Mapper::Upnp(router),
             mapping,
-            granted_at: Instant::now(),
+            granted_at: turn.io.now(),
         })
     }
 
@@ -441,7 +478,7 @@ impl Held {
     /// again.
     fn renew(&mut self, request: MapRequest, turn: &mut MapTurn<'_>) -> Result<(), PortMapError> {
         self.mapping = self.by.map(request, Some(&self.mapping), turn)?;
-        self.granted_at = Instant::now();
+        self.granted_at = turn.io.now();
         Ok(())
     }
 

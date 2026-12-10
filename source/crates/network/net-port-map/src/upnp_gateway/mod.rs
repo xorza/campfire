@@ -6,8 +6,8 @@ use campfire_net_core::Random;
 use tracing::debug;
 
 use crate::control_schema::ControlSchema;
-use crate::error::{HttpError, PortMapError, SoapError};
-use crate::facing_socket::FacingSocket;
+use crate::error::{PortMapError, SoapError};
+use crate::map_io::MapIo;
 use crate::map_turn::MapTurn;
 use crate::mapping::{MapRequest, MappedBy, Mapping};
 use crate::router_description::RouterDescription;
@@ -35,6 +35,7 @@ const ONLY_PERMANENT_LEASES_SUPPORTED: u16 = 725;
 /// (11-net-stack/port-map.md, UPnP-IGD is the map's own SOAP over plain HTTP).
 #[derive(Debug)]
 pub(crate) struct UpnpGateway {
+    io: MapIo,
     service_type: String,
     control: RouterUrl,
     schema: ControlSchema,
@@ -56,7 +57,8 @@ impl UpnpGateway {
     /// documents do not read is passed over for the next that answers. The map's stop ends it
     /// between two reads.
     pub(crate) fn search(ssdp: SocketAddr, turn: &MapTurn<'_>) -> Result<Self, PortMapError> {
-        let search = SsdpSearch::send(ssdp, turn.times.search).map_err(PortMapError::Io)?;
+        let search =
+            SsdpSearch::send(turn.io, ssdp, turn.times.search).map_err(PortMapError::Io)?;
         while let Some(location) = search.next_location() {
             match Self::at(&location, || search.remaining(), turn) {
                 Ok(router) => return Ok(router),
@@ -85,32 +87,34 @@ impl UpnpGateway {
         within: impl Fn() -> Duration,
         turn: &MapTurn<'_>,
     ) -> Result<Self, PortMapError> {
-        let description = Self::fetch(location, within()).map_err(PortMapError::UpnpFetch)?;
+        let fetch = |url: &RouterUrl| {
+            RouterHttp {
+                io: turn.io,
+                url,
+                post: None,
+                timeout: within(),
+            }
+            .fetch()
+            .map_err(PortMapError::UpnpFetch)
+        };
+        let description = fetch(location)?;
         let description = RouterDescription::parse(&description, location)
             .ok_or(PortMapError::UpnpDescription)?;
         turn.running()?;
-        let schema =
-            Self::fetch(description.schema(), within()).map_err(PortMapError::UpnpFetch)?;
+        let schema = fetch(description.schema())?;
         let schema = ControlSchema::parse(&schema).ok_or(PortMapError::UpnpSchema)?;
-        let local = FacingSocket::connect(location.address())
+        let local = turn
+            .io
+            .connect(location.address())
             .map_err(PortMapError::Io)?
             .host;
         Ok(Self {
+            io: turn.io.clone(),
             service_type: description.service_type().to_owned(),
             control: description.control().clone(),
             schema,
             local,
         })
-    }
-
-    /// The document at `url`, within `timeout`.
-    fn fetch(url: &RouterUrl, timeout: Duration) -> Result<Vec<u8>, HttpError> {
-        RouterHttp {
-            url,
-            post: None,
-            timeout,
-        }
-        .fetch()
     }
 
     /// Maps `request`'s port for the turn's lifetime: anew at the same port outside, or at any
@@ -285,6 +289,7 @@ impl UpnpGateway {
         };
         let envelope = call.envelope(arguments, value);
         let reply = RouterHttp {
+            io: &self.io,
             url: &self.control,
             post: Some(SoapPost {
                 action: &call.header(),

@@ -3,8 +3,33 @@ use std::time::Duration;
 
 use super::*;
 use crate::gateway::fake_gateway::FakeGateway;
-use crate::port_mapper::tests::{REQUEST, TIMES, closed};
-use crate::upnp_gateway::fake_router::{Answer, FakeRouter};
+use crate::map_io::fixture::{GUARD, closed};
+use crate::map_times::Tries;
+use crate::port_map::loopback_gateway::LoopbackGateway;
+use crate::port_mapper::tests::REQUEST;
+use crate::upnp_gateway::fake_router::FakeRouter;
+
+/// The times of a test whose gateway and router stay silent: two tries, of 20 and 40 ms, and a
+/// search of 50 ms, each waited out. No answer is awaited by them (02-engine-core.md, A test
+/// waits for what must happen with no bound of its own).
+const SILENT: MapTimes = MapTimes {
+    tries: Tries {
+        first: Duration::from_millis(20),
+        count: 2,
+    },
+    search: Duration::from_millis(50),
+    ..MapTimes::DEFAULT
+};
+/// The times of a test whose gateway answers, from a thread of its own: one try and a deletion
+/// that each wait as long as the slowest runner takes, and end at the answer.
+const ANSWERED: MapTimes = MapTimes {
+    tries: Tries {
+        first: GUARD,
+        count: 1,
+    },
+    delete: GUARD,
+    ..MapTimes::DEFAULT
+};
 
 /// A map of `REQUEST` by `times`, its draws from the OS.
 fn map(routes: Routes, times: MapTimes) -> PortMap {
@@ -15,14 +40,14 @@ fn map(routes: Routes, times: MapTimes) -> PortMap {
 fn a_dropped_map_wakes_its_thread_which_deletes_the_mapping() {
     let external = SocketAddrV4::new(Ipv4Addr::new(203, 0, 113, 7), 50_000);
     let gateway =
-        FakeGateway::start(move |request| vec![FakeGateway::pcp_reply(request, 0, external)]);
+        LoopbackGateway::start(move |request| vec![FakeGateway::pcp_reply(request, 0, external)]);
     let routes = Routes::At {
         pcp: gateway.address,
         ssdp: closed().into(),
         announce: closed(),
         gateway_announce: closed(),
     };
-    let map = map(routes, TIMES);
+    let map = map(routes, ANSWERED);
     assert_eq!(gateway.requests_once(1).len(), 1);
     // The thread waits an hour to renew; the drop wakes it, and returns once it deleted the
     // mapping and ended.
@@ -57,33 +82,42 @@ fn a_router_forwards_to_a_socket_that_takes_ipv4_and_not_loopback() {
 #[test]
 fn an_announcement_cuts_the_wait_after_a_turn_that_mapped_nothing() {
     // No PCP server, and a search no router answers: the turn maps nothing, and waits its
-    // retry of 30 minutes, which a router's announcement cuts short.
-    let router = FakeRouter::start(|_| Answer::Done);
-    let unanswered = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    // retry of 30 minutes, which a router's announcement cuts short. What the mapper then does
+    // through the router is its own test's; here the router's documents are at an address
+    // nothing serves, and the turn the announcement started shows by its search.
+    let searched = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    searched.set_read_timeout(Some(GUARD)).unwrap();
     let announce = closed();
     let routes = Routes::At {
         pcp: closed(),
-        ssdp: unanswered.local_addr().unwrap(),
+        ssdp: searched.local_addr().unwrap(),
         announce,
         gateway_announce: closed(),
     };
-    let map = map(routes, TIMES);
+    let map = map(routes, SILENT);
     let sender = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    sender.send_to(&router.announcement(), announce).unwrap();
-    // The mapping, which the router's address may follow before this thread reads the calls.
-    let calls = router.calls_once("AddPortMapping");
-    assert!(calls.iter().any(|call| call.action == "AddPortMapping"));
+    sender
+        .send_to(&FakeRouter::announcement_at(closed()), announce)
+        .unwrap();
+    // A search is a datagram for each of its three targets: the first turn's three, then the
+    // three of the turn the announcement started, 30 minutes before the retry's.
+    let mut datagram = [0; 1500];
+    for search in 0..2 {
+        for target in 0..3 {
+            let read = searched.recv_from(&mut datagram);
+            assert!(read.is_ok(), "search {search}, target {target}: {read:?}");
+        }
+    }
     drop(map);
-    assert_eq!(router.calls().last().unwrap().action, "DeletePortMapping");
 }
 
 #[test]
 fn a_gateways_announcement_cuts_the_wait_after_a_turn_that_mapped_nothing() {
     // A gateway that answers no request, and a search no router answers: the turn asks the
-    // gateway `TIMES`' two tries, maps nothing, and waits its retry of 30 minutes. The gateway's
-    // announcement that it started, the first the map hears of its time, cuts the wait to the
-    // restart's, here none: the next turn asks it again.
-    let gateway = FakeGateway::start(|_| vec![]);
+    // gateway `SILENT`'s two tries, maps nothing, and waits its retry of 30 minutes. The
+    // gateway's announcement that it started, the first the map hears of its time, cuts the
+    // wait to the restart's, here none: the next turn asks it again.
+    let gateway = LoopbackGateway::start(|_| vec![]);
     let unanswered = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let gateway_announce = closed();
     let routes = Routes::At {
@@ -94,7 +128,7 @@ fn a_gateways_announcement_cuts_the_wait_after_a_turn_that_mapped_nothing() {
     };
     let times = MapTimes {
         restart: Duration::ZERO,
-        ..TIMES
+        ..SILENT
     };
     let map = map(routes, times);
     assert_eq!(gateway.requests_once(2).len(), 2);

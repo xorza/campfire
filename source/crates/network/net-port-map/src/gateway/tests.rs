@@ -1,10 +1,12 @@
-use std::net::SocketAddr;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use campfire_net_core::Random;
 
 use super::*;
-use crate::gateway::fake_gateway::{FakeGateway, GUARD};
+use crate::driven_net::DrivenNet;
+use crate::gateway::fake_gateway::FakeGateway;
+use crate::map_io::fixture::{GUARD, closed};
 use crate::map_times::{MapTimes, Tries};
 use crate::map_turn::fixture::OwnedMapTurn;
 use crate::nat_pmp_map::NatPmpRefusal;
@@ -16,7 +18,7 @@ const REQUEST: MapRequest = MapRequest {
     internal_port: 4433,
     name: "campfire-test",
 };
-/// A mapping of `LIFETIME`, by tries short enough for a test: 20, 40 and 80 ms.
+/// A mapping of `LIFETIME`, by three tries: 20, 40 and 80 ms.
 const TIMES: MapTimes = MapTimes {
     lifetime: LIFETIME,
     tries: Tries {
@@ -30,16 +32,30 @@ fn nonce() -> MapNonce {
     MapNonce::random(&mut Random::seeded(0))
 }
 
+/// A client of the gateway of `net`.
+fn connect(net: &Arc<DrivenNet>) -> Gateway {
+    Gateway::connect(&net.io(), DrivenNet::GATEWAY, nonce()).unwrap()
+}
+
+/// A turn of `TIMES` on `net`.
+fn turn(net: &Arc<DrivenNet>) -> OwnedMapTurn {
+    OwnedMapTurn::new(net.io(), TIMES)
+}
+
 /// Maps `REQUEST` by `TIMES`, anew or `renewed`, with a stop that never comes.
 fn map(client: &mut Gateway, renewed: Option<&Mapping>) -> Result<Mapping, PortMapError> {
-    client.map(REQUEST, renewed, &mut OwnedMapTurn::new(TIMES).turn())
+    let mut turn = OwnedMapTurn::new(client.io.clone(), TIMES);
+    client.map(REQUEST, renewed, &mut turn.turn())
 }
 
 #[test]
 fn a_pcp_mapping_is_renewed_with_its_nonce_at_its_address_and_deleted() {
-    let gateway = FakeGateway::start(|request| vec![FakeGateway::pcp_reply(request, 0, EXTERNAL)]);
-    let mut client = Gateway::connect(gateway.address, nonce()).unwrap();
-    let mut turn = OwnedMapTurn::new(TIMES);
+    let net = DrivenNet::start();
+    let gateway = FakeGateway::start(&net, |request| {
+        vec![FakeGateway::pcp_reply(request, 0, EXTERNAL)]
+    });
+    let mut client = connect(&net);
+    let mut turn = turn(&net);
     let mapping = client.map(REQUEST, None, &mut turn.turn()).unwrap();
     assert_eq!(
         mapping,
@@ -54,12 +70,13 @@ fn a_pcp_mapping_is_renewed_with_its_nonce_at_its_address_and_deleted() {
     assert_eq!(turn.epoch.map(|epoch| epoch.seconds), Some(1000));
     let renewed = map(&mut client, Some(&mapping)).unwrap();
     assert_eq!(renewed, mapping);
-    client.delete(4433, GUARD).unwrap();
+    client.delete(4433, TIMES.delete).unwrap();
+    // Each answer came within the send that asked for it: no try waited.
+    assert_eq!(net.elapsed(), Duration::ZERO);
 
-    let host = Ipv4Addr::LOCALHOST;
     let request = |external, lifetime| PcpMap {
         nonce: nonce(),
-        client: host,
+        client: DrivenNet::HOST,
         internal_port: 4433,
         external,
         lifetime,
@@ -67,7 +84,7 @@ fn a_pcp_mapping_is_renewed_with_its_nonce_at_its_address_and_deleted() {
     // The first asks for no address, the renewal for the one granted, and the deletion for none,
     // a lifetime of 0; all three name the mapping by its one nonce.
     assert_eq!(
-        gateway.distinct_requests(),
+        gateway.requests(),
         [
             request(NO_EXTERNAL, LIFETIME).encode().to_vec(),
             request(EXTERNAL, LIFETIME).encode().to_vec(),
@@ -78,7 +95,8 @@ fn a_pcp_mapping_is_renewed_with_its_nonce_at_its_address_and_deleted() {
 
 #[test]
 fn a_gateway_that_answers_pcp_with_version_0_is_asked_by_nat_pmp_from_then_on() {
-    let gateway = FakeGateway::start(|request| {
+    let net = DrivenNet::start();
+    let gateway = FakeGateway::start(&net, |request| {
         vec![match request[..2] {
             // NAT-PMP's Unsupported Version, epoch 5.
             [2, _] => vec![0, 0, 0, 1, 0, 0, 0, 5],
@@ -93,8 +111,8 @@ fn a_gateway_that_answers_pcp_with_version_0_is_asked_by_nat_pmp_from_then_on() 
             _ => unreachable!("the client sends PCP and NAT-PMP alone"),
         }]
     });
-    let mut client = Gateway::connect(gateway.address, nonce()).unwrap();
-    let mut turn = OwnedMapTurn::new(TIMES);
+    let mut client = connect(&net);
+    let mut turn = turn(&net);
     let mapping = client.map(REQUEST, None, &mut turn.turn()).unwrap();
     assert_eq!(
         mapping,
@@ -108,12 +126,12 @@ fn a_gateway_that_answers_pcp_with_version_0_is_asked_by_nat_pmp_from_then_on() 
     assert_eq!(turn.epoch.map(|epoch| epoch.seconds), Some(1000));
     // Each reply gives the turn the gateway's time: 5 s as it refuses PCP's version, then the
     // 1,000 s of its address.
-    let mut turn = OwnedMapTurn::new(TIMES);
+    let mut turn = OwnedMapTurn::new(net.io(), TIMES);
     assert_eq!(client.address(&mut turn.turn()).unwrap(), *EXTERNAL.ip());
     assert_eq!(turn.epoch.map(|epoch| epoch.seconds), Some(1000));
     assert_eq!(map(&mut client, Some(&mapping)).unwrap(), mapping);
-    client.delete(4433, GUARD).unwrap();
-    let requests = gateway.distinct_requests();
+    client.delete(4433, TIMES.delete).unwrap();
+    let requests = gateway.requests();
     let kinds: Vec<[u8; 2]> = requests
         .iter()
         .map(|request| [request[0], request[1]])
@@ -138,18 +156,19 @@ fn a_gateway_that_answers_pcp_with_version_0_is_asked_by_nat_pmp_from_then_on() 
 
 #[test]
 fn a_silent_gateway_is_asked_each_try_and_given_up() {
-    let gateway = FakeGateway::start(|_| vec![]);
-    let mut client = Gateway::connect(gateway.address, nonce()).unwrap();
-    let start = Instant::now();
+    let net = DrivenNet::start();
+    let gateway = FakeGateway::start(&net, |_| vec![]);
+    let mut client = connect(&net);
     let error = map(&mut client, None).unwrap_err();
     assert!(matches!(error, PortMapError::NoAnswer), "{error:?}");
     // 20 + 40 + 80 ms of waits, each after its own request.
-    assert!(start.elapsed() >= Duration::from_millis(140));
-    assert_eq!(gateway.requests_once(3).len(), 3);
+    assert_eq!(net.elapsed(), Duration::from_millis(140));
+    assert_eq!(gateway.requests().len(), 3);
     // A deletion is one request, given up after its wait.
-    let error = client.delete(4433, Duration::from_millis(20)).unwrap_err();
+    let error = client.delete(4433, Duration::from_millis(30)).unwrap_err();
     assert!(matches!(error, PortMapError::NoAnswer), "{error:?}");
-    let requests = gateway.requests_once(4);
+    assert_eq!(net.elapsed(), Duration::from_millis(170));
+    let requests = gateway.requests();
     assert_eq!(requests.len(), 4);
     assert_eq!(requests[3][4..8], [0; 4]);
 }
@@ -158,7 +177,8 @@ fn a_silent_gateway_is_asked_each_try_and_given_up() {
 fn a_reply_to_another_request_is_passed_over_and_a_refusal_is_the_answer() {
     // Before the answer: bytes that do not read, a grant and a refusal of another nonce, and a
     // refusal of the header alone, which names no request.
-    let gateway = FakeGateway::start(|request| {
+    let net = DrivenNet::start();
+    let gateway = FakeGateway::start(&net, |request| {
         let reply = |result, lasts: u32| {
             let mut reply = FakeGateway::pcp_reply(request, result, EXTERNAL);
             reply[4..8].copy_from_slice(&lasts.to_be_bytes());
@@ -178,7 +198,7 @@ fn a_reply_to_another_request_is_passed_over_and_a_refusal_is_the_answer() {
             reply(2, 30),
         ]
     });
-    let mut client = Gateway::connect(gateway.address, nonce()).unwrap();
+    let mut client = connect(&net);
     let error = map(&mut client, None).unwrap_err();
     assert!(
         matches!(
@@ -190,15 +210,16 @@ fn a_reply_to_another_request_is_passed_over_and_a_refusal_is_the_answer() {
         ),
         "{error:?}"
     );
-    assert_eq!(gateway.distinct_requests().len(), 1);
+    assert_eq!(gateway.requests().len(), 1);
 
-    let gateway = FakeGateway::start(|request| {
+    let net = DrivenNet::start();
+    FakeGateway::start(&net, |request| {
         vec![match request[0] {
             2 => vec![0, 0, 0, 1, 0, 0, 0, 5],
             _ => vec![0, 129, 0, 2, 0, 0, 0, 5],
         }]
     });
-    let mut client = Gateway::connect(gateway.address, nonce()).unwrap();
+    let mut client = connect(&net);
     let error = map(&mut client, None).unwrap_err();
     assert!(
         matches!(
@@ -211,35 +232,55 @@ fn a_reply_to_another_request_is_passed_over_and_a_refusal_is_the_answer() {
 
 #[test]
 fn a_gateway_port_no_server_listens_on_is_told_at_once() {
-    // A port that was bound and let go: the OS answers the request with ICMP.
-    let closed = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let SocketAddr::V4(address) = closed.local_addr().unwrap() else {
-        unreachable!()
-    };
-    drop(closed);
-    let mut client = Gateway::connect(address, nonce()).unwrap();
-    // The OS's answer, not the tries' silence, gives `NoServer`.
+    // An address of the net nothing answers at, as a port no server listens on: the request's
+    // answer is the refusal, and no try waits.
+    let net = DrivenNet::start();
+    let mut client = connect(&net);
     let error = map(&mut client, None).unwrap_err();
+    assert!(matches!(error, PortMapError::NoServer), "{error:?}");
+    assert_eq!(net.elapsed(), Duration::ZERO);
+}
+
+/// The OS's own sockets: a port of loopback that was bound and let go answers the request with
+/// ICMP, which the OS gives the connected socket as a refused or a reset connection. The one
+/// try waits far longer than any runner takes to give it, so the silence of a try that waited
+/// it out fails the test (02-engine-core.md, A test waits for what must happen with no bound of
+/// its own).
+#[test]
+fn the_os_tells_a_gateway_port_no_server_listens_on() {
+    let mut client = Gateway::connect(&MapIo::Os, closed(), nonce()).unwrap();
+    let times = MapTimes {
+        tries: Tries {
+            first: GUARD,
+            count: 1,
+        },
+        ..TIMES
+    };
+    let mut turn = OwnedMapTurn::new(MapIo::Os, times);
+    let error = client.map(REQUEST, None, &mut turn.turn()).unwrap_err();
     assert!(matches!(error, PortMapError::NoServer), "{error:?}");
 }
 
 #[test]
 fn a_stop_ends_a_request_before_its_next_try() {
-    let gateway = FakeGateway::start(|_| vec![]);
-    let client = Gateway::connect(gateway.address, nonce()).unwrap();
-    let mut turn = OwnedMapTurn::new(TIMES);
+    let net = DrivenNet::start();
+    let gateway = FakeGateway::start(&net, |_| vec![]);
+    let client = connect(&net);
+    let mut turn = turn(&net);
     turn.stop.store(true, Ordering::SeqCst);
     let error = client.address(&mut turn.turn()).unwrap_err();
     assert!(matches!(error, PortMapError::Stopped), "{error:?}");
     // No try went, so no wait came.
     assert_eq!(gateway.requests(), Vec::<Vec<u8>>::new());
+    assert_eq!(net.elapsed(), Duration::ZERO);
 }
 
 #[test]
 fn a_request_reads_off_the_answers_that_came_past_the_one_before() {
     // A gateway that answers the first mapping twice, at port 50,000, as one slow to answer does
     // for each try, and its renewal at 50,001.
-    let gateway = FakeGateway::start(|request| {
+    let net = DrivenNet::start();
+    FakeGateway::start(&net, |request| {
         let renewal = request[42..44] != [0; 2];
         let port = if renewal { 50_001 } else { 50_000 };
         let reply = FakeGateway::pcp_reply(request, 0, SocketAddrV4::new(*EXTERNAL.ip(), port));
@@ -249,12 +290,10 @@ fn a_request_reads_off_the_answers_that_came_past_the_one_before() {
             vec![reply.clone(), reply]
         }
     });
-    let mut client = Gateway::connect(gateway.address, nonce()).unwrap();
+    let mut client = connect(&net);
     let first = map(&mut client, None).unwrap();
     assert_eq!(first.external_port, 50_000);
     // The second answer waits on the socket, and names the renewal's mapping as its own would.
-    client.socket.set_read_timeout(Some(GUARD)).unwrap();
-    client.socket.peek(&mut [0; MESSAGE_MAX]).unwrap();
     let renewed = map(&mut client, Some(&first)).unwrap();
     assert_eq!(renewed.external_port, 50_001);
 }

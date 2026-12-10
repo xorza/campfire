@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::process::{Child, Command};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use campfire_common::ExitStatus;
 use campfire_host::Listening;
@@ -21,23 +21,26 @@ use campfire_store::InputFile;
 use campfire_store::internals::TestDir;
 use campfire_test_packages::TestMode;
 
-/// The longest each step after the server's start waits, inside a test's bound of 1 s.
-const PATIENCE: Duration = Duration::from_millis(800);
-
 /// The mode the server opens, whose protocol the client takes.
 const MODE: TestMode = TestMode::Lane;
 
 /// Far more than the few lines of the server's start.
 const LOG_MAX: usize = 1 << 20;
 
-/// Calls `step` until it gives a value, a millisecond apart.
+/// Calls `step` until it gives a value, a millisecond apart. The wait has no bound of its own:
+/// nextest's bound of the test ends one whose value never comes, and the test's output then
+/// ends with `what` it waited for (02-engine-core.md, A test waits for what must happen with no
+/// bound of its own).
+#[expect(
+    clippy::print_stderr,
+    reason = "the last line of a test that nextest ended says what it waited for"
+)]
 fn until<T>(what: &str, mut step: impl FnMut() -> Option<T>) -> T {
-    let start = Instant::now();
+    eprintln!("waiting for {what}");
     loop {
         if let Some(value) = step() {
             return value;
         }
-        assert!(start.elapsed() < PATIENCE, "{what} took too long");
         thread::sleep(Duration::from_millis(1));
     }
 }
@@ -82,18 +85,14 @@ fn a_stop_closes_each_link_and_exits_with_its_code() {
             .spawn()
             .unwrap(),
     );
-    // The start has no bound of its own: on macOS, the first start of a new binary waits for
-    // XProtect's scan of it, which scans one executable at a time, after the test binaries that
-    // nextest starts. Nextest's bound of the test ends a start that hangs.
-    let listening = loop {
-        if let Some(listening) = listening(&log) {
-            break listening;
-        }
+    // On macOS, the first start of a new binary waits for XProtect's scan of it, which scans one
+    // executable at a time, after the test binaries that nextest starts.
+    let listening = until("the server's start", || {
         if let Some(status) = server.0.try_wait().unwrap() {
             panic!("the server exited before it listened: {status}");
         }
-        thread::sleep(Duration::from_millis(1));
-    };
+        listening(&log)
+    });
 
     let socket =
         ClientSocket::bind(listening.address, UdpLinks::client(listening.tls_key)).unwrap();
@@ -105,7 +104,8 @@ fn a_stop_closes_each_link_and_exits_with_its_code() {
         (state.linked && state.offered).then_some(())
     });
     StopSignals::stop(&server.0);
-    // The server's close, not the idle timeout of 5 s, which `PATIENCE` does not reach.
+    // The server's close, which the reason names: a server that ended with no close would leave
+    // the link to its idle timeout, and the reason would say so.
     let end = until("the client's unlink", || client.update().end);
     assert_eq!(end, UnlinkReason::ClosedByPeer(AppCode::DROPPED));
     let status = until("the server's exit", || server.0.try_wait().unwrap());

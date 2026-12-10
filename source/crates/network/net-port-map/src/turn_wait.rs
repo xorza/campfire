@@ -40,7 +40,7 @@ pub(crate) struct TurnWait {
 impl TurnWait {
     /// The wait of `stop`, and the announcements' sockets of `routes`, non-blocking and watched;
     /// a socket that does not open is logged, and the map hears none of its announcements.
-    pub(crate) fn open(stop: Arc<ThreadStop>, routes: Routes) -> io::Result<Self> {
+    pub(crate) fn open(stop: Arc<ThreadStop>, routes: &Routes) -> io::Result<Self> {
         let routers = match routes.router_announcements() {
             Ok(port) => Some(Self::watch(&stop, port, ROUTERS)?),
             Err(error) => {

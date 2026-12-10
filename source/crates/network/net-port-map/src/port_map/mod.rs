@@ -86,4 +86,7 @@ impl Drop for PortMap {
 }
 
 #[cfg(test)]
+mod loopback_gateway;
+
+#[cfg(test)]
 mod tests;

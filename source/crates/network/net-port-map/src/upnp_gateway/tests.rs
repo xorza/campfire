@@ -1,8 +1,8 @@
-use std::net::UdpSocket;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
+use crate::driven_net::DrivenNet;
 use crate::map_times::MapTimes;
 use crate::map_turn::fixture::OwnedMapTurn;
 use crate::upnp_gateway::fake_router::{Answer, Call, FakeRouter};
@@ -13,7 +13,7 @@ const REQUEST: MapRequest = MapRequest {
     internal_port: 4433,
     name: "campfire-test",
 };
-/// A mapping of `LIFETIME`, and a search short enough for a test.
+/// A mapping of `LIFETIME`, and a search of half a second.
 const TIMES: MapTimes = MapTimes {
     lifetime: LIFETIME,
     search: Duration::from_millis(500),
@@ -24,14 +24,21 @@ const TIMES: MapTimes = MapTimes {
 const FIRST_DRAW: u16 = 52_655;
 const SECOND_DRAW: u16 = 58_868;
 
-fn search(router: &FakeRouter) -> UpnpGateway {
-    UpnpGateway::search(router.ssdp(), &OwnedMapTurn::new(TIMES).turn()).unwrap()
+/// A turn of `TIMES` on `net`.
+fn turn(net: &Arc<DrivenNet>) -> OwnedMapTurn {
+    OwnedMapTurn::new(net.io(), TIMES)
+}
+
+/// The router a search of `net` finds.
+fn search(net: &Arc<DrivenNet>) -> UpnpGateway {
+    UpnpGateway::search(DrivenNet::SSDP.into(), &turn(net).turn()).unwrap()
 }
 
 /// Maps `REQUEST` by `TIMES`, anew or `renewed`, with draws of seed 0 and a stop that never
 /// comes.
 fn map(gateway: &UpnpGateway, renewed: Option<&Mapping>) -> Result<Mapping, PortMapError> {
-    gateway.map(REQUEST, renewed, &mut OwnedMapTurn::new(TIMES).turn())
+    let mut turn = OwnedMapTurn::new(gateway.io.clone(), TIMES);
+    gateway.map(REQUEST, renewed, &mut turn.turn())
 }
 
 /// The port outside of each `AddPortMapping` the router took, in order.
@@ -46,8 +53,9 @@ fn added_ports(router: &FakeRouter) -> Vec<String> {
 
 #[test]
 fn a_router_maps_the_port_at_the_same_port_renews_it_and_deletes_it() {
-    let router = FakeRouter::start(|_| Answer::Done);
-    let gateway = search(&router);
+    let net = DrivenNet::start();
+    let router = FakeRouter::start(&net, |_| Answer::Done);
+    let gateway = search(&net);
     let mapping = map(&gateway, None).unwrap();
     assert_eq!(
         mapping,
@@ -76,7 +84,7 @@ fn a_router_maps_the_port_at_the_same_port_renews_it_and_deletes_it() {
     for (arg, value) in [
         ("NewExternalPort", "4433"),
         ("NewInternalPort", "4433"),
-        ("NewInternalClient", "127.0.0.1"),
+        ("NewInternalClient", "192.0.2.10"),
         ("NewProtocol", "UDP"),
         ("NewLeaseDuration", "7200"),
         ("NewPortMappingDescription", "campfire-test"),
@@ -85,6 +93,8 @@ fn a_router_maps_the_port_at_the_same_port_renews_it_and_deletes_it() {
     }
     assert_eq!(calls[3].arg("NewExternalPort"), "4433");
     assert_eq!(calls[3].arg("NewProtocol"), "UDP");
+    // The router answered the search and each request as it came: no wait moved the clock.
+    assert_eq!(net.elapsed(), Duration::ZERO);
 }
 
 #[test]
@@ -92,12 +102,13 @@ fn a_router_that_takes_only_permanent_leases_gets_one_at_its_own_port_or_another
     // 725, OnlyPermanentLeasesSupported, for any lease but 0; the second router also holds port
     // 4433 for another host, 718, so the map draws another port.
     for held in [false, true] {
-        let router = FakeRouter::start(move |call| match call.action.as_str() {
+        let net = DrivenNet::start();
+        let router = FakeRouter::start(&net, move |call| match call.action.as_str() {
             "AddPortMapping" if held && call.arg("NewExternalPort") == "4433" => Answer::Error(718),
             "AddPortMapping" if call.arg("NewLeaseDuration") != "0" => Answer::Error(725),
             _ => Answer::Done,
         });
-        let mapping = map(&search(&router), None).unwrap();
+        let mapping = map(&search(&net), None).unwrap();
         // The mapping still renews within the lifetime asked for.
         assert_eq!(mapping.lifetime, LIFETIME);
         let adds: Vec<(String, String)> = router
@@ -129,11 +140,12 @@ fn a_router_that_takes_only_permanent_leases_gets_one_at_its_own_port_or_another
 #[test]
 fn a_port_another_host_holds_is_mapped_at_another_and_its_renewal_fails() {
     // 718, ConflictInMappingEntry, for port 4433 outside.
-    let router = FakeRouter::start(|call| match call.action.as_str() {
+    let net = DrivenNet::start();
+    let router = FakeRouter::start(&net, |call| match call.action.as_str() {
         "AddPortMapping" if call.arg("NewExternalPort") == "4433" => Answer::Error(718),
         _ => Answer::Done,
     });
-    let gateway = search(&router);
+    let gateway = search(&net);
     let mapping = map(&gateway, None).unwrap();
     let adds: Vec<Call> = router
         .calls()
@@ -164,11 +176,12 @@ fn a_port_another_host_holds_is_mapped_at_another_and_its_renewal_fails() {
 /// the one the router names, here the drawn port with its lowest bit flipped.
 #[test]
 fn a_router_that_offers_add_any_reserves_a_port_of_its_own() {
-    let router = FakeRouter::offering_add_any(|call| match call.action.as_str() {
+    let net = DrivenNet::start();
+    let router = FakeRouter::offering_add_any(&net, |call| match call.action.as_str() {
         "AddPortMapping" => Answer::Error(CONFLICT_IN_MAPPING_ENTRY),
         _ => Answer::Done,
     });
-    let mapping = map(&search(&router), None).unwrap();
+    let mapping = map(&search(&net), None).unwrap();
     assert_eq!(mapping.external_port, FIRST_DRAW ^ 1);
     let calls = router.calls();
     let actions: Vec<&str> = calls.iter().map(|call| call.action.as_str()).collect();
@@ -183,9 +196,10 @@ fn a_router_that_offers_add_any_reserves_a_port_of_its_own() {
 #[test]
 fn a_draw_falls_back_to_the_port_inside_or_gives_up_after_its_tries() {
     let adds = Arc::new(AtomicUsize::new(0));
+    let net = DrivenNet::start();
     let router = {
         let adds = Arc::clone(&adds);
-        FakeRouter::start(move |call| {
+        FakeRouter::start(&net, move |call| {
             let first = adds.fetch_add(1, Ordering::SeqCst) == 0;
             match call.arg("NewExternalPort") {
                 "4433" if first => Answer::Error(CONFLICT_IN_MAPPING_ENTRY),
@@ -194,15 +208,16 @@ fn a_draw_falls_back_to_the_port_inside_or_gives_up_after_its_tries() {
             }
         })
     };
-    let mapping = map(&search(&router), None).unwrap();
+    let mapping = map(&search(&net), None).unwrap();
     assert_eq!(mapping.external_port, 4433);
     assert_eq!(
         added_ports(&router),
         ["4433", &FIRST_DRAW.to_string(), "4433"]
     );
 
-    let full = FakeRouter::start(|_| Answer::Error(CONFLICT_IN_MAPPING_ENTRY));
-    let error = map(&search(&full), None).unwrap_err();
+    let net = DrivenNet::start();
+    let full = FakeRouter::start(&net, |_| Answer::Error(CONFLICT_IN_MAPPING_ENTRY));
+    let error = map(&search(&net), None).unwrap_err();
     assert!(
         matches!(
             error,
@@ -217,15 +232,16 @@ fn a_draw_falls_back_to_the_port_inside_or_gives_up_after_its_tries() {
 #[test]
 fn a_stop_ends_a_map_between_two_requests() {
     // The router asks for a lease that never ends, 725, and the map stops as it answers.
-    let mut turn = OwnedMapTurn::new(TIMES);
+    let net = DrivenNet::start();
+    let mut turn = turn(&net);
     let router = {
         let stop = Arc::clone(&turn.stop);
-        FakeRouter::start(move |_| {
+        FakeRouter::start(&net, move |_| {
             stop.store(true, Ordering::SeqCst);
             Answer::Error(725)
         })
     };
-    let gateway = search(&router);
+    let gateway = search(&net);
     let error = gateway.map(REQUEST, None, &mut turn.turn()).unwrap_err();
     assert!(matches!(error, PortMapError::Stopped), "{error:?}");
     let calls = router.calls();
@@ -240,16 +256,12 @@ fn a_stop_ends_a_map_between_two_requests() {
 
 #[test]
 fn no_router_that_answers_the_search_is_an_error_at_its_timeout() {
-    // A socket that reads the search and never answers.
-    let silent = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let times = MapTimes {
-        search: Duration::from_millis(100),
-        ..TIMES
-    };
-    let error = UpnpGateway::search(
-        silent.local_addr().unwrap(),
-        &OwnedMapTurn::new(times).turn(),
-    )
-    .unwrap_err();
+    // A router whose answers a firewall drops: the search waits its whole time, to the
+    // nanosecond, and finds none.
+    let net = DrivenNet::start();
+    FakeRouter::behind_a_firewall(&net, |_| Answer::Done);
+    let error = UpnpGateway::search(DrivenNet::SSDP.into(), &turn(&net).turn()).unwrap_err();
     assert!(matches!(error, PortMapError::NoUpnpRouter), "{error:?}");
+    assert_eq!(net.elapsed(), TIMES.search);
+    assert_eq!(net.datagrams_to(DrivenNet::SSDP.into()).len(), 3);
 }

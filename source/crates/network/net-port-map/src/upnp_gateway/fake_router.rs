@@ -1,15 +1,8 @@
 use std::fmt::Write as _;
-use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
-use std::thread;
-use std::time::Duration;
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::sync::{Arc, Mutex};
 
-use campfire_common::ErrorReport;
-use campfire_threads::{ThreadName, Worker};
-
-use crate::gateway::fake_gateway::GUARD;
+use crate::driven_net::{DrivenNet, StreamReply};
 
 const SERVICE: &str = "urn:schemas-upnp-org:service:WANIPConnection:1";
 
@@ -27,24 +20,22 @@ pub(crate) enum Answer {
     Error(u16),
 }
 
-/// A UPnP router on loopback: it answers the SSDP search on its own port, serves its device and
-/// service descriptions, and answers each SOAP action with what `answer` gives, keeping each
-/// call. Its service offers `AddPortMapping`, `DeletePortMapping` and `GetExternalIPAddress`, and
-/// `AddAnyPortMapping` too when it starts so, which reserves the port asked for with its lowest
-/// bit flipped.
-pub(crate) struct FakeRouter {
-    ssdp: SocketAddr,
-    http_port: u16,
-    calls: Arc<Calls>,
-    stop: Arc<AtomicBool>,
-    _workers: [Worker; 2],
+/// Whether a search reaches the router's answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Searches {
+    Answered,
+    /// The router's answers never come, as a host firewall drops them.
+    Dropped,
 }
 
-/// The calls a fake router took, and the signal of each new one.
-#[derive(Debug, Default)]
-struct Calls {
-    taken: Mutex<Vec<Call>>,
-    added: Condvar,
+/// The UPnP router of a driven net: it answers the SSDP search, serves its device and service
+/// descriptions, and answers each SOAP action with what its `answer` gives, keeping each call.
+/// Its service offers `AddPortMapping`, `DeletePortMapping` and `GetExternalIPAddress`, and
+/// `AddAnyPortMapping` too when it starts so, which reserves the port asked for with its lowest
+/// bit flipped.
+#[derive(Debug)]
+pub(crate) struct FakeRouter {
+    calls: Arc<Mutex<Vec<Call>>>,
 }
 
 impl Call {
@@ -86,104 +77,69 @@ impl FakeRouter {
     /// The address the router says it is reached at outside.
     pub(crate) const EXTERNAL_IP: Ipv4Addr = Ipv4Addr::new(203, 0, 113, 7);
 
-    /// Where the router answers a search.
-    pub(crate) const fn ssdp(&self) -> SocketAddr {
-        self.ssdp
+    pub(crate) fn start(
+        net: &DrivenNet,
+        answer: impl FnMut(&Call) -> Answer + Send + 'static,
+    ) -> Self {
+        Self::launch(net, Searches::Answered, false, answer)
     }
 
-    pub(crate) fn start(answer: impl FnMut(&Call) -> Answer + Send + 'static) -> Self {
-        Self::launch(false, answer)
+    pub(crate) fn offering_add_any(
+        net: &DrivenNet,
+        answer: impl FnMut(&Call) -> Answer + Send + 'static,
+    ) -> Self {
+        Self::launch(net, Searches::Answered, true, answer)
     }
 
-    pub(crate) fn offering_add_any(answer: impl FnMut(&Call) -> Answer + Send + 'static) -> Self {
-        Self::launch(true, answer)
+    /// A router whose answers to a search a host firewall drops: a search finds none, and its
+    /// announcement names it.
+    pub(crate) fn behind_a_firewall(
+        net: &DrivenNet,
+        answer: impl FnMut(&Call) -> Answer + Send + 'static,
+    ) -> Self {
+        Self::launch(net, Searches::Dropped, false, answer)
     }
 
-    fn launch(add_any: bool, mut answer: impl FnMut(&Call) -> Answer + Send + 'static) -> Self {
-        let http = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        http.set_nonblocking(true).unwrap();
-        let http_port = http.local_addr().unwrap().port();
-        let ssdp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        ssdp.set_read_timeout(Some(Duration::from_millis(5)))
-            .unwrap();
-        let ssdp_address = ssdp.local_addr().unwrap();
-        let calls = Arc::new(Calls::default());
-        let stop = Arc::new(AtomicBool::new(false));
-        let searcher = {
-            let stop = Arc::clone(&stop);
-            Worker::start(ThreadName::fixture("fake-ssdp"), move || {
-                let mut buffer = [0; 1500];
-                while !stop.load(Ordering::Relaxed) {
-                    if let Ok((_, from)) = ssdp.recv_from(&mut buffer) {
-                        let reply = format!(
-                            "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=120\r\nST: \
-                             urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\nUSN: \
-                             uuid:fake\r\nLOCATION: http://127.0.0.1:{http_port}/desc.xml\r\n\r\n"
-                        );
-                        ssdp.send_to(reply.as_bytes(), from).unwrap();
-                    }
+    fn launch(
+        net: &DrivenNet,
+        searches: Searches,
+        add_any: bool,
+        mut answer: impl FnMut(&Call) -> Answer + Send + 'static,
+    ) -> Self {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        net.serve_datagrams(DrivenNet::SSDP.into(), move |_| match searches {
+            Searches::Answered => vec![
+                format!(
+                    "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=120\r\nST: \
+                     urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\nUSN: \
+                     uuid:fake\r\nLOCATION: http://{}/desc.xml\r\n\r\n",
+                    DrivenNet::ROUTER
+                )
+                .into_bytes(),
+            ],
+            Searches::Dropped => Vec::new(),
+        });
+        net.serve_streams(DrivenNet::ROUTER, {
+            let calls = Arc::clone(&calls);
+            move |request| {
+                let reply = Self::reply(request, add_any, &mut |call| {
+                    let answer = answer(&call);
+                    calls.lock().unwrap().push(call);
+                    answer
+                });
+                StreamReply {
+                    parts: vec![reply],
+                    closes: true,
                 }
-            })
-        };
-        let server = {
-            let (calls, stop) = (Arc::clone(&calls), Arc::clone(&stop));
-            Worker::start(ThreadName::fixture("fake-igd"), move || {
-                while !stop.load(Ordering::Relaxed) {
-                    match http.accept() {
-                        Ok((stream, _)) => {
-                            Self::serve(stream, add_any, &mut |call| {
-                                let answer = answer(&call);
-                                calls.taken.lock().unwrap().push(call);
-                                calls.added.notify_all();
-                                answer
-                            });
-                        }
-                        Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                            thread::sleep(Duration::from_millis(1));
-                        }
-                        Err(error) => panic!(
-                            "the fake router's listener failed: {}",
-                            ErrorReport::of(&error)
-                        ),
-                    }
-                }
-            })
-        };
-        Self {
-            ssdp: ssdp_address,
-            http_port,
-            calls,
-            stop,
-            _workers: [searcher, server],
-        }
-    }
-
-    /// Answers one HTTP request on `stream`: a description, or a SOAP action.
-    fn serve(mut stream: TcpStream, add_any: bool, answer: &mut impl FnMut(Call) -> Answer) {
-        stream.set_nonblocking(false).unwrap();
-        let mut request = Vec::new();
-        let mut buffer = [0; 4096];
-        let (head, body_len) = loop {
-            let read = stream.read(&mut buffer).unwrap();
-            request.extend_from_slice(&buffer[..read]);
-            let text = String::from_utf8_lossy(&request);
-            if let Some((head, _)) = text.split_once("\r\n\r\n") {
-                let body_len = head
-                    .lines()
-                    .find_map(|line| {
-                        let (name, value) = line.split_once(':')?;
-                        name.eq_ignore_ascii_case("content-length")
-                            .then(|| value.trim().parse::<usize>().unwrap())
-                    })
-                    .unwrap_or(0);
-                break (head.to_owned(), body_len);
             }
-        };
-        while request.len() < head.len() + 4 + body_len {
-            let read = stream.read(&mut buffer).unwrap();
-            request.extend_from_slice(&buffer[..read]);
-        }
-        let body = String::from_utf8_lossy(&request[head.len() + 4..]).into_owned();
+        });
+        Self { calls }
+    }
+
+    /// The reply to the HTTP `request`: a description, or a SOAP action's.
+    fn reply(request: &[u8], add_any: bool, answer: &mut impl FnMut(Call) -> Answer) -> Vec<u8> {
+        let text = String::from_utf8_lossy(request);
+        let (head, body) = text.split_once("\r\n\r\n").unwrap();
         let path = head.split(' ').nth(1).unwrap();
         let (status, content) = match path {
             "/desc.xml" => (200, Self::description()),
@@ -195,7 +151,7 @@ impl FakeRouter {
                     .map(|(_, action)| action.trim_end_matches('"'))
                     .unwrap()
                     .to_owned();
-                let call = Call::of(&action, &body);
+                let call = Call::of(&action, body);
                 let reserved = (action == "AddAnyPortMapping")
                     .then(|| call.arg("NewExternalPort").parse::<u16>().unwrap() ^ 1);
                 match answer(call) {
@@ -227,12 +183,12 @@ impl FakeRouter {
             }
             path => panic!("no resource at {path}"),
         };
-        let reply = format!(
+        format!(
             "HTTP/1.1 {status} OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: \
              close\r\n\r\n{content}",
             content.len()
-        );
-        stream.write_all(reply.as_bytes()).unwrap();
+        )
+        .into_bytes()
     }
 
     fn envelope(body: &str) -> String {
@@ -286,37 +242,22 @@ impl FakeRouter {
     }
 
     /// Its `NOTIFY` announcement that it is alive, at its description's location.
-    pub(crate) fn announcement(&self) -> Vec<u8> {
+    pub(crate) fn announcement() -> Vec<u8> {
+        Self::announcement_at(DrivenNet::ROUTER)
+    }
+
+    /// A router's `NOTIFY` announcement that it is alive, its description at `router`.
+    pub(crate) fn announcement_at(router: SocketAddrV4) -> Vec<u8> {
         format!(
             "NOTIFY * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nCACHE-CONTROL: max-age=1800\r\n\
-             LOCATION: http://127.0.0.1:{}/desc.xml\r\nNT: \
+             LOCATION: http://{router}/desc.xml\r\nNT: \
              urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\nNTS: ssdp:alive\r\nUSN: \
-             uuid:fake::urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n",
-            self.http_port
+             uuid:fake::urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n"
         )
         .into_bytes()
     }
 
     pub(crate) fn calls(&self) -> Vec<Call> {
-        self.calls.taken.lock().unwrap().clone()
-    }
-
-    /// The calls it took, once one of them is of `action` or `GUARD` passed.
-    pub(crate) fn calls_once(&self, action: &str) -> Vec<Call> {
-        let taken = self.calls.taken.lock().unwrap();
-        let (taken, _) = self
-            .calls
-            .added
-            .wait_timeout_while(taken, GUARD, |taken| {
-                !taken.iter().any(|call| call.action == action)
-            })
-            .unwrap();
-        taken.clone()
-    }
-}
-
-impl Drop for FakeRouter {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.calls.lock().unwrap().clone()
     }
 }

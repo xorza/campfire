@@ -1,7 +1,7 @@
 use std::sync::atomic::AtomicUsize;
 
 use super::*;
-use crate::gateway::fake_gateway::{FakeGateway, GUARD};
+use crate::gateway::fake_gateway::FakeGateway;
 use crate::map_times::Tries;
 use crate::nat_pmp_map::NatPmpMap;
 use crate::pcp_map::PcpMap;
@@ -13,8 +13,9 @@ pub(crate) const REQUEST: MapRequest = MapRequest {
     internal_port: 4433,
     name: "campfire-test",
 };
-/// The production times, with tries and waits short enough for a test.
-pub(crate) const TIMES: MapTimes = MapTimes {
+/// The production times, with two tries, of 20 and 40 ms, a search of 50 ms and a deletion of
+/// 100 ms.
+const TIMES: MapTimes = MapTimes {
     tries: Tries {
         first: Duration::from_millis(20),
         count: 2,
@@ -23,38 +24,6 @@ pub(crate) const TIMES: MapTimes = MapTimes {
     delete: Duration::from_millis(100),
     ..MapTimes::DEFAULT
 };
-/// `TIMES` with a search a fake router answers on the slowest runner: a search ends at the first
-/// router whose documents read, so a run that works never waits it out.
-const ANSWERED: MapTimes = MapTimes {
-    search: GUARD,
-    ..TIMES
-};
-
-/// An address of loopback no server listens on: a port bound and let go.
-pub(crate) fn closed() -> SocketAddrV4 {
-    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let SocketAddr::V4(address) = socket.local_addr().unwrap() else {
-        unreachable!()
-    };
-    address
-}
-
-/// A gateway at `pcp` and a router that answers a search at `ssdp`, their announcements heard
-/// where none comes.
-fn routes(pcp: SocketAddrV4, ssdp: SocketAddr) -> Routes {
-    Routes::At {
-        pcp,
-        ssdp,
-        announce: closed(),
-        gateway_announce: closed(),
-    }
-}
-
-/// The address of a socket that reads a search and never answers, which the search waits its
-/// whole time for.
-fn silent(socket: &UdpSocket) -> SocketAddr {
-    socket.local_addr().unwrap()
-}
 
 /// When a mapping of `TIMES`' 7,200 s renews by the draw of seed 0's 3rd or 4th word: its low 16
 /// bits d, 0x454F = 17,743 or 0x81EC = 33,260, give 7,200 s × (4 × 65,535 + d) / (8 × 65,535),
@@ -64,8 +33,9 @@ const BY_WORD_4: Duration = Duration::from_nanos(4_056_763_561_455);
 
 /// A mapper of `REQUEST` whose draws come from seed 0, `SplitMix64`'s reference sequence: its
 /// nonce takes the first two words, and each renewal's time one.
-fn seeded(routes: Routes, times: MapTimes) -> PortMapper {
-    PortMapper::new(REQUEST, routes, times, Random::seeded(0))
+fn seeded(net: &Arc<DrivenNet>) -> PortMapper {
+    let routes = Routes::Driven(Arc::clone(net));
+    PortMapper::new(REQUEST, routes, TIMES, Random::seeded(0))
 }
 
 /// A turn with a stop that never comes.
@@ -80,8 +50,8 @@ fn mapping(mapper: &PortMapper) -> Option<Mapping> {
 /// A gateway that speaks NAT-PMP alone, as it answers PCP's version 2 with Unsupported Version:
 /// it grants port 50,000 for 3,600 s, and gives 203.0.113.7 as its address outside when
 /// `answers_address`, each reply 1,000 s after it started.
-fn nat_pmp_gateway(answers_address: bool) -> FakeGateway {
-    FakeGateway::start(move |request| match request[..2] {
+fn nat_pmp_gateway(net: &Arc<DrivenNet>, answers_address: bool) -> FakeGateway {
+    FakeGateway::start(net, move |request| match request[..2] {
         [2, _] => vec![vec![0, 0, 0, 1, 0, 0, 0, 5]],
         [0, 1] => {
             let mut reply = vec![0, 129, 0, 0, 0, 0, 0x03, 0xe8];
@@ -96,8 +66,11 @@ fn nat_pmp_gateway(answers_address: bool) -> FakeGateway {
 
 #[test]
 fn a_pcp_mapping_is_renewed_within_its_lifetime_and_deleted_at_the_end() {
-    let gateway = FakeGateway::start(|request| vec![FakeGateway::pcp_reply(request, 0, EXTERNAL)]);
-    let mut mapper = seeded(routes(gateway.address, closed().into()), TIMES);
+    let net = DrivenNet::start();
+    let gateway = FakeGateway::start(&net, |request| {
+        vec![FakeGateway::pcp_reply(request, 0, EXTERNAL)]
+    });
+    let mut mapper = seeded(&net);
     assert_eq!(turn(&mut mapper), BY_WORD_3);
     let first = mapping(&mapper).unwrap();
     assert_eq!(first.external(), Some(EXTERNAL));
@@ -111,7 +84,7 @@ fn a_pcp_mapping_is_renewed_within_its_lifetime_and_deleted_at_the_end() {
     let request = |external, lifetime| {
         PcpMap {
             nonce,
-            client: Ipv4Addr::LOCALHOST,
+            client: DrivenNet::HOST,
             internal_port: 4433,
             external,
             lifetime,
@@ -135,10 +108,11 @@ fn a_renewal_the_gateway_refuses_maps_the_port_anew_in_the_same_turn_under_the_s
     // The gateway grants, fails the renewal, NETWORK_FAILURE, and grants again; it holds the
     // mapping to the nonce it first took, and refuses any other, NOT_AUTHORIZED (RFC 6887
     // §11.3), which a mapping anew under a nonce of its own would meet.
+    let net = DrivenNet::start();
     let gateway = {
         let answered = AtomicUsize::new(0);
         let mut owner: Option<Vec<u8>> = None;
-        FakeGateway::start(move |request| {
+        FakeGateway::start(&net, move |request| {
             let nonce = &request[24..36];
             let result = if owner.get_or_insert_with(|| nonce.to_vec()) != nonce {
                 2
@@ -150,7 +124,7 @@ fn a_renewal_the_gateway_refuses_maps_the_port_anew_in_the_same_turn_under_the_s
             vec![FakeGateway::pcp_reply(request, result, EXTERNAL)]
         })
     };
-    let mut mapper = seeded(routes(gateway.address, closed().into()), TIMES);
+    let mut mapper = seeded(&net);
     assert_eq!(turn(&mut mapper), BY_WORD_3);
     assert_eq!(turn(&mut mapper), BY_WORD_4);
     assert_eq!(
@@ -172,8 +146,10 @@ fn a_renewal_the_gateway_refuses_maps_the_port_anew_in_the_same_turn_under_the_s
 
 #[test]
 fn a_gateway_with_no_pcp_server_gives_way_to_a_upnp_router() {
-    let fake = FakeRouter::start(|_| Answer::Done);
-    let mut mapper = seeded(routes(closed(), fake.ssdp()), ANSWERED);
+    // No gateway answers at the net's address, as a port no server listens on.
+    let net = DrivenNet::start();
+    let fake = FakeRouter::start(&net, |_| Answer::Done);
+    let mut mapper = seeded(&net);
     assert_eq!(turn(&mut mapper), BY_WORD_3);
     assert_eq!(
         mapping(&mapper),
@@ -199,11 +175,14 @@ fn a_gateway_with_no_pcp_server_gives_way_to_a_upnp_router() {
 #[test]
 fn a_grant_whose_address_does_not_read_is_held_and_deleted_at_the_end() {
     // A NAT-PMP gateway that never answers the request of its address outside.
-    let gateway = nat_pmp_gateway(false);
-    let mut mapper = seeded(routes(gateway.address, closed().into()), TIMES);
+    let net = DrivenNet::start();
+    let gateway = nat_pmp_gateway(&net, false);
+    let mut mapper = seeded(&net);
     // The renewal of 3,600 s by the 3rd word's 17,743: 3,600 s × (4 × 65,535 + 17,743) /
     // (8 × 65,535) = 8,396,490 / 4,369 s.
     assert_eq!(turn(&mut mapper), Duration::from_nanos(1_921_833_371_480));
+    // The address alone went unanswered, for `TIMES`' two tries: 20 + 40 ms.
+    assert_eq!(net.elapsed(), Duration::from_millis(60));
     assert_eq!(
         mapping(&mapper),
         Some(Mapping {
@@ -232,9 +211,12 @@ fn a_grant_whose_address_does_not_read_is_held_and_deleted_at_the_end() {
 
 #[test]
 fn a_stop_ends_a_turn_before_its_next_request() {
-    let gateway = FakeGateway::start(|request| vec![FakeGateway::pcp_reply(request, 0, EXTERNAL)]);
-    let router = FakeRouter::start(|_| Answer::Done);
-    let mut mapper = seeded(routes(gateway.address, router.ssdp()), TIMES);
+    let net = DrivenNet::start();
+    let gateway = FakeGateway::start(&net, |request| {
+        vec![FakeGateway::pcp_reply(request, 0, EXTERNAL)]
+    });
+    let router = FakeRouter::start(&net, |_| Answer::Done);
+    let mut mapper = seeded(&net);
     assert_eq!(mapper.turn(&AtomicBool::new(true)), Duration::ZERO);
     assert_eq!(mapping(&mapper), None);
     assert!(!mapper.told);
@@ -252,31 +234,35 @@ fn a_stop_ends_a_turn_before_its_next_request() {
 
 #[test]
 fn a_port_no_router_maps_waits_its_retry_and_a_router_that_announces_itself_maps_it_at_once() {
-    let unanswered = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let mut mapper = seeded(routes(closed(), silent(&unanswered)), TIMES);
+    // No gateway answers, and a host firewall drops the router's answer to the search, which
+    // waits its 50 ms out.
+    let net = DrivenNet::start();
+    let router = FakeRouter::behind_a_firewall(&net, |_| Answer::Done);
+    let mut mapper = seeded(&net);
     assert_eq!(turn(&mut mapper), TIMES.retry);
+    assert_eq!(net.elapsed(), TIMES.search);
     assert!(mapper.told);
     assert_eq!(mapping(&mapper), None);
-    // A router announces itself, as a host firewall drops its answer to the search: it starts a
-    // turn at once, which maps the port through it; its next announcement starts none.
-    let router = FakeRouter::start(|_| Answer::Done);
-    let from = SocketAddr::from((Ipv4Addr::LOCALHOST, 41_952));
+    // The router announces itself: it starts a turn at once, which maps the port through it
+    // after another search of 50 ms; its next announcement starts none.
+    let from = SocketAddr::from((*DrivenNet::GATEWAY.ip(), 41_952));
     assert!(!mapper.hear_router(b"M-SEARCH * HTTP/1.1\r\n\r\n", from));
     // The same announcement from another host, of its own address, is not taken: only the
-    // gateway, at 127.0.0.1 here, announces a router.
+    // gateway announces a router.
     let other = SocketAddr::from((Ipv4Addr::new(192, 0, 2, 7), 41_952));
-    let spoofed = String::from_utf8(router.announcement())
+    let spoofed = String::from_utf8(FakeRouter::announcement())
         .unwrap()
-        .replace("127.0.0.1", "192.0.2.7");
+        .replace("192.0.2.1:", "192.0.2.7:");
     assert!(!mapper.hear_router(spoofed.as_bytes(), other));
-    assert!(mapper.hear_router(&router.announcement(), from));
+    assert!(mapper.hear_router(&FakeRouter::announcement(), from));
     assert_eq!(turn(&mut mapper), BY_WORD_3);
+    assert_eq!(net.elapsed(), TIMES.search * 2);
     let by_router = SocketAddrV4::new(FakeRouter::EXTERNAL_IP, 4433);
     assert_eq!(
         mapping(&mapper).and_then(|mapping| mapping.external()),
         Some(by_router)
     );
-    assert!(!mapper.hear_router(&router.announcement(), from));
+    assert!(!mapper.hear_router(&FakeRouter::announcement(), from));
     mapper.end();
     let calls = router.calls();
     let actions: Vec<&str> = calls.iter().map(|call| call.action.as_str()).collect();
@@ -302,13 +288,13 @@ fn a_pcp_refusal_is_asked_again_once_its_lifetime_ends() {
         (8, 30, Duration::from_secs(30)),
         (7, 1, RENEWAL_MIN),
     ] {
-        let gateway = FakeGateway::start(move |request| {
+        let net = DrivenNet::start();
+        FakeGateway::start(&net, move |request| {
             let mut reply = FakeGateway::pcp_reply(request, result, EXTERNAL);
             reply[4..8].copy_from_slice(&u32::to_be_bytes(lasts));
             vec![reply]
         });
-        let unanswered = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let mut mapper = seeded(routes(gateway.address, silent(&unanswered)), TIMES);
+        let mut mapper = seeded(&net);
         assert_eq!(turn(&mut mapper), wait, "result {result}");
         assert_eq!(mapping(&mapper), None);
     }
@@ -316,15 +302,15 @@ fn a_pcp_refusal_is_asked_again_once_its_lifetime_ends() {
 
 #[test]
 fn a_gateway_that_says_it_started_again_is_asked_again_within_its_restart_time() {
-    let gateway = FakeGateway::start(|request| vec![FakeGateway::pcp_reply(request, 0, EXTERNAL)]);
-    let from = SocketAddr::V4(gateway.address);
-    let mut mapper = seeded(routes(gateway.address, closed().into()), TIMES);
+    let net = DrivenNet::start();
+    let gateway = FakeGateway::start(&net, |request| {
+        vec![FakeGateway::pcp_reply(request, 0, EXTERNAL)]
+    });
+    let from = SocketAddr::V4(DrivenNet::GATEWAY);
+    let mut mapper = seeded(&net);
     // Before a turn read the gateway's address, no announcement is its.
     let announcement = FakeGateway::pcp_announcement;
-    assert_eq!(
-        mapper.hear_gateway(&announcement(0), from, Instant::now()),
-        None
-    );
+    assert_eq!(mapper.hear_gateway(&announcement(0), from, net.now()), None);
     // The grant came 1,000 s after the gateway started.
     assert_eq!(turn(&mut mapper), BY_WORD_3);
     let granted = mapper.held.as_ref().unwrap().granted_at;
@@ -340,7 +326,7 @@ fn a_gateway_that_says_it_started_again_is_asked_again_within_its_restart_time()
     assert_eq!(hear(1, from, 2), None);
     assert_eq!(hear(199, from, 200), None);
     // Any other host's word is not the gateway's.
-    let other = SocketAddr::from((Ipv4Addr::new(192, 0, 2, 7), gateway.address.port()));
+    let other = SocketAddr::from((Ipv4Addr::new(192, 0, 2, 7), DrivenNet::GATEWAY.port()));
     assert_eq!(hear(0, other, 200), None);
     // Its time a second back is its rounding, and two a restart. The 5th word draws 29,851:
     // 5 s × 29,851 / 65,535 = 149,255 / 65,535 s, to the nanosecond below.
@@ -362,11 +348,11 @@ fn a_gateways_first_word_maps_a_port_no_router_mapped_and_its_new_address_is_the
     // No PCP server and no router: the turn maps nothing. The gateway then says it started, the
     // first the map hears of its time, which starts a turn: the 3rd word draws 17,743, and
     // 5 s × 17,743 / 65,535 = 88,715 / 65,535 s, to the nanosecond below.
-    let unanswered = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let pcp = closed();
-    let mut mapper = seeded(routes(pcp, silent(&unanswered)), TIMES);
+    let net = DrivenNet::start();
+    let pcp = DrivenNet::GATEWAY;
+    let mut mapper = seeded(&net);
     assert_eq!(turn(&mut mapper), TIMES.retry);
-    let now = Instant::now();
+    let now = net.now();
     assert_eq!(
         mapper.hear_gateway(&FakeGateway::pcp_announcement(7), pcp.into(), now),
         Some(Duration::from_nanos(1_353_704_127))
@@ -379,9 +365,10 @@ fn a_gateways_first_word_maps_a_port_no_router_mapped_and_its_new_address_is_the
     );
 
     // A NAT-PMP gateway's mapping, its address outside read 1,000 s after the gateway started.
-    let gateway = nat_pmp_gateway(true);
-    let from = SocketAddr::V4(gateway.address);
-    let mut mapper = seeded(routes(gateway.address, closed().into()), TIMES);
+    let net = DrivenNet::start();
+    nat_pmp_gateway(&net, true);
+    let from = SocketAddr::V4(DrivenNet::GATEWAY);
+    let mut mapper = seeded(&net);
     turn(&mut mapper);
     let held = mapping(&mapper).unwrap();
     assert_eq!(held.address, Some(Ipv4Addr::new(203, 0, 113, 7)));

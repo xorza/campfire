@@ -2,11 +2,13 @@
 //! the default gateway, then UPnP-IGD. The decisions are in (11-net-stack/port-map.md).
 
 mod control_schema;
+#[cfg(test)]
+mod driven_net;
 mod epoch;
 mod error;
-mod facing_socket;
 mod gateway;
 mod gateway_announcement;
+mod map_io;
 mod map_times;
 mod map_turn;
 mod mapping;

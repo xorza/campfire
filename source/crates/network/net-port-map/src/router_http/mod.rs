@@ -1,10 +1,10 @@
-use std::io::{self, Read, Write};
-use std::net::{SocketAddr, TcpStream};
-use std::time::{Duration, Instant};
+use std::io;
+use std::time::Duration;
 
 use httparse::{EMPTY_HEADER, Response, Status};
 
 use crate::error::HttpError;
+use crate::map_io::MapIo;
 use crate::router_url::RouterUrl;
 
 /// One HTTP/1.1 request to a UPnP router and its reply, as `igd-next`'s client made it: on a
@@ -16,6 +16,7 @@ use crate::router_url::RouterUrl;
 /// `MAX_HEAD` and `MAX_BODY` bytes, of a length, of chunks, or to the connection's end.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RouterHttp<'a> {
+    pub(crate) io: &'a MapIo,
     pub(crate) url: &'a RouterUrl,
     /// A SOAP action's envelope and its `SOAPAction` header, which make it a `POST`; none for a
     /// `GET`.
@@ -72,19 +73,20 @@ enum Body {
 impl RouterHttp<'_> {
     /// The reply of any status, read whole.
     pub(crate) fn send(self) -> Result<HttpReply, HttpError> {
-        let deadline = Instant::now() + self.timeout;
+        let deadline = self.io.now() + self.timeout;
         let remaining = || {
             deadline
-                .checked_duration_since(Instant::now())
+                .checked_duration_since(self.io.now())
                 .filter(|left| !left.is_zero())
                 .ok_or(HttpError::Timeout)
         };
-        let address = SocketAddr::V4(self.url.address());
-        let mut stream = TcpStream::connect_timeout(&address, remaining()?).map_err(Self::io)?;
-        stream
-            .set_write_timeout(Some(remaining()?))
+        let mut stream = self
+            .io
+            .open(self.url.address(), remaining()?)
             .map_err(Self::io)?;
-        stream.write_all(&self.request()).map_err(Self::io)?;
+        stream
+            .write_all(&self.request(), remaining()?)
+            .map_err(Self::io)?;
         let mut raw = Vec::new();
         let mut buffer = [0; 8 << 10];
         let mut head: Option<Head> = None;
@@ -113,10 +115,7 @@ impl RouterHttp<'_> {
                     None => {}
                 }
             }
-            stream
-                .set_read_timeout(Some(remaining()?))
-                .map_err(Self::io)?;
-            let read = stream.read(&mut buffer).map_err(Self::io)?;
+            let read = stream.read(&mut buffer, remaining()?).map_err(Self::io)?;
             if read == 0 {
                 let head = head.ok_or(HttpError::Malformed)?;
                 return match Self::body(&raw[head.len..], head.framing, true)? {
