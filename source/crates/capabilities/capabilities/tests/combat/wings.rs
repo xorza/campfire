@@ -48,8 +48,8 @@ fn rockets(game: &Match) -> TestWeapon {
         .resolve_filter(&FilterData::parse("enemies").unwrap())
         .unwrap();
     TestWeapon {
-        rate: Rate::Period(Box::new([Ticks::new(10)])),
-        damage: WeaponDamage::Amount(Box::new([Num::int(5)])),
+        rate: Rate::period([Ticks::new(10)]),
+        damage: WeaponDamage::amount([Num::int(5)]),
         aim_deg: Some(Num::int(30)),
         ..TestWeapon::new(aim, ActionRange::meters(Num::int(6)), Ticks::new(1))
     }
@@ -101,8 +101,8 @@ fn a_clip_that_refills_at_home_starts_nothing_once_empty_until_its_home_refills_
         .resolve_filter(&FilterData::parse("enemies").unwrap())
         .unwrap();
     let weapon = TestWeapon {
-        rate: Rate::Period(Box::new([Ticks::new(3)])),
-        damage: WeaponDamage::Amount(Box::new([Num::int(5)])),
+        rate: Rate::period([Ticks::new(3)]),
+        damage: WeaponDamage::amount([Num::int(5)]),
         clip: Some(ClipRule {
             shots: NonZeroU16::new(2).unwrap(),
             reload: Ticks::new(21),

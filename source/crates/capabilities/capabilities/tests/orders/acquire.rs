@@ -240,8 +240,8 @@ fn a_scan_reaches_by_any_weapon_and_a_chase_walks_to_the_chosen_weapons_range() 
     let enemies = Filter::of_match_relations(&game, RelationSet::Enemies);
     let mut weapon = |meters, amount| {
         let weapon = TestWeapon {
-            rate: Rate::Period(Box::new([Ticks::new(30)])),
-            damage: WeaponDamage::Amount(Box::new([Num::int(amount)])),
+            rate: Rate::period([Ticks::new(30)]),
+            damage: WeaponDamage::amount([Num::int(amount)]),
             ..TestWeapon::new(
                 enemies,
                 ActionRange::meters(Num::int(meters)),

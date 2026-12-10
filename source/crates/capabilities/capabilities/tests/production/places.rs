@@ -711,8 +711,8 @@ fn an_empty_jet_flies_home_and_reloads_its_clip_at_its_place() {
         .resolve_filter(&FilterData::parse("enemies").unwrap())
         .unwrap();
     let weapon = TestWeapon {
-        rate: Rate::Period(Box::new([Ticks::new(3)])),
-        damage: WeaponDamage::Amount(Box::new([Num::int(5)])),
+        rate: Rate::period([Ticks::new(3)]),
+        damage: WeaponDamage::amount([Num::int(5)]),
         aim_deg: Some(Num::int(30)),
         clip: Some(ClipRule {
             shots: NonZeroU16::new(2).unwrap(),

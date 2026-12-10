@@ -35,6 +35,7 @@ use crate::volley::{GoingOff, Volley};
 
 mod armed;
 mod armor;
+mod armor_book;
 mod attack_data;
 mod attacks;
 mod barrel_turns;
@@ -66,6 +67,7 @@ mod mode_combat_data;
 mod next_damage;
 mod on_death;
 mod pass_queue;
+mod per_rank;
 mod recent_attack;
 mod recent_attackers;
 mod respawn;
@@ -84,7 +86,8 @@ mod weapon_names;
 mod weighers;
 mod wielded;
 
-pub use crate::armor::{Armor, ArmorShare};
+pub use crate::armor::{Armor, ArmorId, ArmorShare};
+pub use crate::armor_book::ArmorBook;
 pub use crate::attack_data::{
     AttackData, ClipData, ClipRefill, FallData, OuterData, PitchData, PreAttackData, PreAttackEach,
     ScatterData, SplashData, StageData, StreakData, WeaponValue,
@@ -114,6 +117,7 @@ pub use crate::kept::Kept;
 pub use crate::mode_combat_data::{LeechData, ModeCombatData, ModeCombatPatch};
 pub use crate::on_death::OnDeath;
 pub use crate::pass_queue::{PassEntry, PassQueue};
+pub use crate::per_rank::PerRank;
 pub use crate::recent_attack::RecentAttack;
 pub use crate::recent_attackers::RecentAttackers;
 pub use crate::respawn::Respawn;
@@ -129,6 +133,7 @@ pub use crate::unanswered_deaths::{DeathCall, OnUnitDeath, UnansweredDeaths};
 pub use crate::unit_offset::UnitOffset;
 pub use crate::weapon::{
     ClipRule, OuterRing, Pitch, PreAttackRule, Rate, Scatter, Splash, Streak, Weapon, WeaponDamage,
+    WeaponDelivery,
 };
 pub use crate::weighers::{Weigh, Weighers};
 
@@ -264,7 +269,7 @@ impl Module for Combat {
         d.book::<CombatBook>(CombatBook::build);
         d.listed::<AttackData>();
         d.book::<ById<ActionId, Weapon>>(Weapon::book);
-        d.book::<ById<ActionId, RangeBonus>>(Weapon::range_bonuses);
+        d.book::<ById<ActionId, RangeBonus>>(Self::range_bonuses);
         d.extend::<ModifierAppliers>(ShotStreak::applied_ways);
         d.rule(Self::rule);
         d.rule(Self::attacks_rule);
@@ -285,7 +290,7 @@ impl Module for Combat {
         d.hook::<CalcHeal>(Status::Runs(ApiVersion::FIRST));
         d.book::<ById<UnitType, Life>>(TypePools::lives);
         d.book::<ById<UnitType, OnDeath>>(OnDeath::book);
-        d.book::<ById<UnitType, TypeArmor>>(TypeArmor::book);
+        d.book::<ArmorBook>(ArmorBook::build);
         d.book::<ById<UnitType, SecondLife>>(SecondLife::book);
         d.component::<InSecondLife>();
         d.part::<BodyUnit, Life>(|at| at.of_type::<Life>().copied());
@@ -314,7 +319,7 @@ impl Module for Combat {
             .is_some_and(|turrets| !turrets.is_empty());
         let slow = cx
             .book::<ById<ActionId, Weapon>>()
-            .is_some_and(|weapons| weapons.values().any(|weapon| weapon.speed.is_some()));
+            .is_some_and(|weapons| weapons.values().any(Weapon::is_slow));
         let barrels = cx
             .book::<ById<UnitType, Barrels>>()
             .is_some_and(|barrels| !barrels.is_empty());
@@ -420,16 +425,17 @@ pub mod internals {
     use crate::Combat;
     use crate::attack_data::AttackData;
     use crate::attacks::Attacks;
-    use crate::bonus_stats::BonusStats;
     use crate::combat_book::CombatBook;
     use crate::damage::{Damage, DamageCause};
     use crate::damage_pass::DamagePass;
     use crate::held_hits::HeldHits;
     use crate::on_death::OnDeath;
     use crate::pass_queue::PassEntry;
+    use crate::per_rank::PerRank;
     use crate::volley::Volley;
     use crate::weapon::{
         ClipRule, Pitch, PreAttackRule, Rate, Scatter, Splash, Streak, Weapon, WeaponDamage,
+        WeaponDelivery,
     };
     use crate::weapon_names::WeaponNames;
 
@@ -447,10 +453,8 @@ pub mod internals {
         pub windup: Ticks,
         pub projectile: Option<UnitType>,
         pub rate: Rate,
-        pub rate_bonus: Option<BonusStats>,
         pub range_bonus: Option<RangeBonus>,
         pub damage: WeaponDamage,
-        pub damage_bonus: Option<BonusStats>,
         pub kind: DamageKind,
         pub prefers: Option<Filter>,
         pub clip: Option<ClipRule>,
@@ -476,10 +480,8 @@ pub mod internals {
                 windup,
                 projectile: None,
                 rate: Rate::Stat(StatId::new(0)),
-                rate_bonus: None,
                 range_bonus: None,
                 damage: WeaponDamage::Stat(StatId::new(1)),
-                damage_bonus: None,
                 kind: DamageKind::new(0),
                 prefers: None,
                 clip: None,
@@ -516,28 +518,36 @@ pub mod internals {
                 None => action,
             };
             let id = Actions::add(world, "weapon", action);
-            if let Some(bonus) = weapon.range_bonus.clone() {
+            if let Some(bonus) = weapon.range_bonus {
                 ById::<ActionId, RangeBonus>::amend(world, |_, book| book.set(id, bonus));
             }
+            let scatter = weapon.scatter.map(|radius| Scatter {
+                radius,
+                tags: Box::new([]),
+            });
+            let delivery = match (weapon.projectile, weapon.speed) {
+                (Some(_), None) => WeaponDelivery::Projectile {
+                    splash: weapon.splash,
+                    scatter,
+                },
+                (Some(_), Some(_)) => panic!("a test's weapon of a projectile has no speed"),
+                (None, speed) => {
+                    assert!(weapon.splash.is_none(), "a test's splash is a projectile's");
+                    assert!(scatter.is_none(), "a test's scatter is a projectile's");
+                    speed.map_or(WeaponDelivery::AtOnce, WeaponDelivery::Slow)
+                }
+            };
             ById::<ActionId, Weapon>::amend(world, |_, book| {
                 book.set(
                     id,
                     Weapon {
                         rate: weapon.rate,
-                        rate_bonus: weapon.rate_bonus,
-                        range_bonus: weapon.range_bonus.clone(),
                         damage: weapon.damage,
-                        damage_bonus: weapon.damage_bonus,
                         kind: weapon.kind,
+                        delivery,
                         prefers: weapon.prefers,
-                        clip: weapon.clip.map(|clip| Box::from([clip])),
-                        splash: weapon.splash,
-                        scatter: weapon.scatter.map(|radius| Scatter {
-                            radius,
-                            tags: Box::new([]),
-                        }),
+                        clip: weapon.clip.map(|clip| PerRank::of([clip])),
                         pitch: weapon.pitch,
-                        speed: weapon.speed,
                         streak: weapon.streak,
                         pre_attack: weapon.pre_attack,
                         aim: weapon.aim_deg,
@@ -575,7 +585,8 @@ pub mod internals {
                 modifiers: world.get_resource::<ModifierBook>(),
             };
             let weapon = names.weapon(attack).expect("a test's weapon resolves");
-            if let Some(bonus) = weapon.range_bonus.clone() {
+            let bonus = names.range_bonus(attack);
+            if let Some(bonus) = bonus.expect("a test's range bonus resolves") {
                 ById::<ActionId, RangeBonus>::amend(world, |_, book| book.set(action, bonus));
             }
             ById::<ActionId, Weapon>::amend(world, |_, book| book.set(action, weapon));

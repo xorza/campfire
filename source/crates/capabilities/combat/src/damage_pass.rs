@@ -21,6 +21,7 @@ use campfire_stats::{
 use campfire_units::{DamageHit, DamageHits, Deaths, Fallen, Life, StatId, TagEffect};
 use campfire_values::{Block, DamageKind, NameId, UnitTags, UnitType};
 
+use crate::armor_book::ArmorBook;
 use crate::combat_book::CombatBook;
 use crate::combat_event::CombatEvent;
 use crate::damage::{Damage, WeaponHit};
@@ -33,7 +34,6 @@ use crate::pass_queue::{PassEntry, PassQueue};
 use crate::recent_attack::RecentAttack;
 use crate::recent_attackers::RecentAttackers;
 use crate::second_life::SecondLife;
-use crate::type_armor::TypeArmor;
 use crate::weighers::{Weigh, Weighers};
 
 /// The tick's damage pass: the queue of damage and heals, dealt in order, with the combat events
@@ -251,7 +251,7 @@ impl DamagePass {
     /// What `damage` deals to `target` through the armor its type gives its tags, before the mode
     /// weighs it: the whole for none.
     fn armored(world: &World, target: Entity, damage: Damage) -> Num {
-        TypeArmor::of_unit(world, target).map_or(damage.amount, |armor| {
+        ArmorBook::of_unit(world, target).map_or(damage.amount, |armor| {
             armor.take(damage.kind, damage.amount)
         })
     }

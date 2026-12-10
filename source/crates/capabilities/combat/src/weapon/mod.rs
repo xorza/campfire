@@ -1,6 +1,5 @@
 use std::num::NonZeroU16;
 
-use campfire_actions::RangeBonus;
 use campfire_common::Ticks;
 use campfire_declarations::PerId;
 use campfire_geometry::Volume;
@@ -17,26 +16,22 @@ use crate::armor::Armor;
 use crate::attack_data::{ClipRefill, PreAttackEach};
 use crate::bonus_stats::BonusStats;
 use crate::error::CombatDataError;
+use crate::per_rank::PerRank;
 
 /// What makes an action of kind `attack` a weapon, as the match runs it: where its rate and its
-/// damage come from, the stat that speeds its own period, the kind of damage it deals, the filter
-/// of the targets it prefers, its clip at each rank, its projectile's splash and scatter, its
-/// bound of pitch, the speed that delays
-/// the hit of a weapon of no projectile, and its shot streak, if it has them.
+/// damage come from, the kind of damage it deals, how its hit reaches its target, the filter of
+/// the targets it prefers, its clip at each rank, its bound of pitch, and its shot streak, if it
+/// has them. Its cases hold what the load's rules list: a bonus only beside a period or an amount
+/// of its own, a speed only with no projectile, a splash or a scatter only with one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Weapon {
     pub(crate) rate: Rate,
-    pub(crate) rate_bonus: Option<BonusStats>,
-    pub(crate) range_bonus: Option<RangeBonus>,
     pub(crate) damage: WeaponDamage,
-    pub(crate) damage_bonus: Option<BonusStats>,
     pub kind: DamageKind,
+    pub(crate) delivery: WeaponDelivery,
     pub(crate) prefers: Option<Filter>,
-    pub(crate) clip: Option<Box<[ClipRule]>>,
-    pub splash: Option<Splash>,
-    pub scatter: Option<Scatter>,
+    pub(crate) clip: Option<PerRank<ClipRule>>,
     pub pitch: Option<Pitch>,
-    pub speed: Option<Speed>,
     pub streak: Option<Streak>,
     pub(crate) pre_attack: Option<PreAttackRule>,
     pub(crate) aim: Option<Num>,
@@ -46,7 +41,7 @@ pub struct Weapon {
 /// ticks at each rank, and what starts it again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreAttackRule {
-    pub(crate) ticks: Box<[Ticks]>,
+    pub(crate) ticks: PerRank<Ticks>,
     pub(crate) each: PreAttackEach,
 }
 
@@ -67,7 +62,7 @@ pub struct Splash {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OuterRing {
     pub(crate) radius: Num,
-    pub(crate) amounts: Box<[Num]>,
+    pub(crate) amounts: PerRank<Num>,
 }
 
 /// A weapon's shot streak (04-capabilities/combat.md, A shot streak gives a stage's modifier): the
@@ -155,19 +150,42 @@ pub(crate) struct StreakStage {
 }
 
 /// Where a weapon's rate comes from: a place among its unit's stats, its attacks a second, or its
-/// own time from one attack's start to the next at each rank, a tick at least.
+/// own time from one attack's start to the next at each rank, a tick at least, with the stats
+/// that speed it, if any does (04-capabilities/combat.md, A weapon's own period may speed up by a
+/// stat).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rate {
     Stat(StatId),
-    Period(Box<[Ticks]>),
+    Period {
+        ticks: PerRank<Ticks>,
+        bonus: Option<BonusStats>,
+    },
 }
 
 /// Where a weapon's damage comes from: a place among its unit's stats, or its own amount at each
-/// rank, at least 0.
+/// rank, at least 0, with the stats that scale it, if any does (04-capabilities/combat.md, One
+/// bonus scales both rings).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WeaponDamage {
     Stat(StatId),
-    Amount(Box<[Num]>),
+    Amount {
+        amounts: PerRank<Num>,
+        bonus: Option<BonusStats>,
+    },
+}
+
+/// How a weapon's hit reaches its target: at once; after the time its speed takes over the
+/// distance, with no projectile (04-capabilities/combat.md, A slow weapon delays its damage); or
+/// by the projectile its action launches, which may splash where it ends and scatter where it
+/// aims.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WeaponDelivery {
+    AtOnce,
+    Slow(Speed),
+    Projectile {
+        splash: Option<Splash>,
+        scatter: Option<Scatter>,
+    },
 }
 
 /// A weapon's clip at one rank: the shots it fires before it reloads, the ticks of its reload,
@@ -273,13 +291,34 @@ impl Pitch {
 }
 
 impl Weapon {
+    /// Its projectile's splash, if it has one.
+    pub const fn splash(&self) -> Option<&Splash> {
+        match &self.delivery {
+            WeaponDelivery::Projectile { splash, .. } => splash.as_ref(),
+            WeaponDelivery::AtOnce | WeaponDelivery::Slow(_) => None,
+        }
+    }
+
+    /// Its projectile's scatter, if it has one.
+    pub const fn scatter(&self) -> Option<&Scatter> {
+        match &self.delivery {
+            WeaponDelivery::Projectile { scatter, .. } => scatter.as_ref(),
+            WeaponDelivery::AtOnce | WeaponDelivery::Slow(_) => None,
+        }
+    }
+
+    /// Whether its speed delays its hit.
+    pub const fn is_slow(&self) -> bool {
+        matches!(self.delivery, WeaponDelivery::Slow(_))
+    }
+
     /// The ticks from the start of one attack to the next at the earliest, at `hz` ticks a second,
     /// for a unit of stats `stats` and the weapon at `rank`, of a windup of `windup`: its own
     /// period, sped by its rate bonus, or the tick rate over its rate exactly, rounded up, at
     /// least one bit of a second; either longer than its windup.
     pub fn period(&self, stats: &[Num], rank: Rank, windup: Ticks, hz: u32) -> Ticks {
         let period = match &self.rate {
-            Rate::Period(periods) => self.sped(stats, periods[rank.index()]),
+            Rate::Period { ticks, .. } => self.sped(stats, *ticks.at(rank)),
             Rate::Stat(rate) => {
                 let rate = stats.get(rate.index()).copied().unwrap_or(Num::ZERO);
                 // A count of ticks, not a number: up to 2³² · 2²⁴ at the least rate, past a `Num`.
@@ -297,7 +336,10 @@ impl Weapon {
     /// deals such a hit at once; none for a weapon of no speed. Exact: `d` ÷ `s` is `d · hz` over
     /// its speed a second, in bits.
     pub fn delay(&self, distance: Num, hz: u32) -> Option<Ticks> {
-        let speed = i128::from(self.speed?.get().to_bits());
+        let WeaponDelivery::Slow(speed) = self.delivery else {
+            return None;
+        };
+        let speed = i128::from(speed.get().to_bits());
         let scaled = i128::from(distance.to_bits()) * i128::from(hz);
         (scaled >= speed).then(|| {
             let ticks = Rounding::Ceiling.divide(scaled, speed);
@@ -309,7 +351,7 @@ impl Weapon {
     /// bonus, or its stat, not negative.
     pub fn damage(&self, stats: &[Num], rank: Rank) -> Num {
         match &self.damage {
-            WeaponDamage::Amount(amounts) => self.bonused(stats, amounts[rank.index()]),
+            WeaponDamage::Amount { amounts, .. } => self.bonused(stats, *amounts.at(rank)),
             WeaponDamage::Stat(damage) => {
                 let damage = stats.get(damage.index()).copied();
                 damage.unwrap_or(Num::ZERO).max(Num::ZERO)
@@ -320,14 +362,14 @@ impl Weapon {
     /// The amount its splash's outer ring deals at `rank` for a unit of stats `stats`, under its
     /// damage bonus, if it has one.
     pub(crate) fn outer_amount(&self, stats: &[Num], rank: Rank) -> Option<Num> {
-        let outer = self.splash.as_ref()?.outer.as_ref()?;
-        Some(self.bonused(stats, outer.amounts[rank.index()]))
+        let outer = self.splash()?.outer.as_ref()?;
+        Some(self.bonused(stats, *outer.amounts.at(rank)))
     }
 
     /// What it would deal at `rank` for a unit of stats `stats` to a target of `armor`, its damage
     /// as the armor takes its kind, the whole for none (04-capabilities/combat.md, An estimate is
     /// the weapon's damage as the armor takes it).
-    pub(crate) fn estimate(&self, stats: &[Num], rank: Rank, armor: Option<&Armor>) -> Num {
+    pub(crate) fn estimate(&self, stats: &[Num], rank: Rank, armor: Option<Armor<'_>>) -> Num {
         let damage = self.damage(stats, rank);
         armor.map_or(damage, |armor| armor.take(self.kind, damage))
     }
@@ -343,7 +385,10 @@ impl Weapon {
     /// secondary damage alike (04-capabilities/combat.md, One bonus scales both rings); a factor
     /// below 0 counts as 0, and one past the range of numbers saturates.
     fn bonused(&self, stats: &[Num], amount: Num) -> Num {
-        let Some(bonus) = &self.damage_bonus else {
+        let WeaponDamage::Amount {
+            bonus: Some(bonus), ..
+        } = &self.damage
+        else {
             return amount;
         };
         let bonus = bonus.value(stats);
@@ -361,18 +406,18 @@ impl Weapon {
 
     /// Its clip at each rank, by the rank's place, if it has one.
     pub fn clip_rules(&self) -> Option<&[ClipRule]> {
-        self.clip.as_deref()
+        self.clip.as_ref().map(PerRank::as_slice)
     }
 
     /// The shots of its clip at `rank`, if it has one.
     pub fn clip_shots(&self, rank: Rank) -> Option<NonZeroU16> {
-        Some(self.clip.as_ref()?[rank.index()].shots)
+        Some(self.clip.as_ref()?.at(rank).shots)
     }
 
     /// Its clip at `rank`, if it has one, its reload sped by its rate bonus for a unit of stats
     /// `stats`.
     pub fn clip(&self, stats: &[Num], rank: Rank) -> Option<ClipRule> {
-        let clip = self.clip.as_ref()?[rank.index()];
+        let clip = *self.clip.as_ref()?.at(rank);
         Some(ClipRule {
             reload: self.sped(stats, clip.reload),
             ..clip
@@ -385,7 +430,10 @@ impl Weapon {
     /// stat); a divisor below one bit counts as one bit, and the ticks stop at 2⁵⁶, as long as
     /// the stat rate's longest period.
     fn sped(&self, stats: &[Num], ticks: Ticks) -> Ticks {
-        let Some(bonus) = &self.rate_bonus else {
+        let Rate::Period {
+            bonus: Some(bonus), ..
+        } = &self.rate
+        else {
             return ticks;
         };
         let bonus = bonus.value(stats);
@@ -416,14 +464,39 @@ pub(crate) mod internals {
     use campfire_values::{ModifierId, RelationSet};
 
     use crate::attack_data::PreAttackEach;
+    use crate::per_rank::PerRank;
     use crate::weapon::{
-        OuterRing, PreAttackRule, Splash, Stages, Streak, StreakFall, StreakStage,
+        OuterRing, PreAttackRule, Rate, Splash, Stages, Streak, StreakFall, StreakStage,
+        WeaponDamage,
     };
+
+    impl Rate {
+        /// A period of its own of `ticks` at each rank, which no stat speeds.
+        pub fn period(ticks: impl IntoIterator<Item = Ticks>) -> Self {
+            Self::Period {
+                ticks: PerRank::of(ticks),
+                bonus: None,
+            }
+        }
+    }
+
+    impl WeaponDamage {
+        /// An amount of its own of `amounts` at each rank, which no stat scales.
+        pub fn amount(amounts: impl IntoIterator<Item = Num>) -> Self {
+            Self::Amount {
+                amounts: PerRank::of(amounts),
+                bonus: None,
+            }
+        }
+    }
 
     impl PreAttackRule {
         /// A pre-attack of `ticks` at each rank, started again `each`.
-        pub const fn new(ticks: Box<[Ticks]>, each: PreAttackEach) -> Self {
-            Self { ticks, each }
+        pub fn new(ticks: impl IntoIterator<Item = Ticks>, each: PreAttackEach) -> Self {
+            Self {
+                ticks: PerRank::of(ticks),
+                each,
+            }
         }
     }
 
@@ -442,9 +515,16 @@ pub(crate) mod internals {
         /// The same splash with an outer ring of `radius` dealing `amounts` at each rank; `None`
         /// for a ring not past its radius or past `MAX_BOUND`.
         #[must_use]
-        pub fn with_outer(self, radius: Num, amounts: Box<[Num]>) -> Option<Self> {
-            (self.radius < radius && radius <= MAX_BOUND).then_some(Self {
-                outer: Some(OuterRing { radius, amounts }),
+        pub fn with_outer(
+            self,
+            radius: Num,
+            amounts: impl IntoIterator<Item = Num>,
+        ) -> Option<Self> {
+            (self.radius < radius && radius <= MAX_BOUND).then(|| Self {
+                outer: Some(OuterRing {
+                    radius,
+                    amounts: PerRank::of(amounts),
+                }),
                 ..self
             })
         }

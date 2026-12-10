@@ -7119,29 +7119,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 88: A weapon by its cases
-
-Area: Combat, projectiles and interaction. Removes: R3, R4, R7.
-
-Files: `capabilities/combat/src/{weapon/mod.rs,weapon/tests.rs,per_rank.rs,weapon_names.rs,combat_books.rs,lib.rs}`,
-`capabilities/combat/src/{armor_book.rs,armor.rs,type_armor.rs,attacks.rs,damage_pass.rs,combat_effect.rs,armed.rs}`
-Needs: nothing
-A weapon the load's rule refuses can no longer be built; after the first batch, which changes the same file.
-- [ ] `capabilities/combat/src/weapon/mod.rs:25-41`, `capabilities/combat/src/weapon_names.rs:204-236`. Nine options
-  whose legal pairs a rule lists, and five loose `Box<[T]>` by rank. Target: `Weapon`, `Rate`, `WeaponDamage`,
-  `WeaponDelivery`, `PerRank`; `rule` keeps `Delivery`, `Scatter` and `OuterBesideStat`, and `Splash`, `Speed`,
-  `RateBonus` and `DamageBonus` are returned where `WeaponNames::weapon` builds the case each belongs to. Test:
-  `weapon/tests.rs` builds each case and keeps its exact periods and amounts; each of those four data is still
-  refused with its `CombatDataError`.
-- [ ] `capabilities/combat/src/combat_books.rs:139-149`, `capabilities/combat/src/lib.rs:267`. The range bonus has
-  two homes, the weapon's field and the book cloned from it. Target: `RangeBonus::book` from `AttackData`;
-  `Weapon::range_bonuses` and the field go. Test: the range-bonus cases of the scan and the chase pass unchanged.
-- [ ] `capabilities/combat/src/armor.rs:16`, `capabilities/combat/src/type_armor.rs:19-53`,
-  `capabilities/combat/src/lib.rs:288`. Each armor is an `Arc<[Num]>` cloned into every unit type that names it,
-  where the book is its one owner. Target: `ArmorBook`; `armored`, `choose_weapons`, `CombatEffect` and
-  `Weapon::estimate` take `Armor<'_>`. Test: the armor cases of `armor.rs` and of
-  `capabilities/capabilities/tests/combat/mod.rs` pass unchanged; two types of one armor hold one `ArmorId`.
-
 ## Batch 89: Riders and boarders apart
 
 Area: Combat, projectiles and interaction. Removes: R2, R4, R5.
@@ -8893,6 +8870,16 @@ Moves and renames alone, last so no other batch edits a file that moves.
   gives it, and `capabilities/capabilities/tests/abilities/params.rs` now expects a gone source's carriers held until
   the next refresh that visits a unit, where it expected them forgotten in the step the source went. Why: the item
   named no test, and that one pinned the eager forget the target ends.
+- **Batch 88, the weapon's delivery and its range bonus** (`capabilities/combat/src/weapon/mod.rs`,
+  `capabilities/combat/src/combat_books.rs`). Built: the delivery at once is `WeaponDelivery::AtOnce`, and the book of
+  range bonuses is `Combat::range_bonuses`, which reads each attack's data through `WeaponNames::each_attack`, as the
+  weapons' book does. Why: a rule of `rules` bans the word `Instant` in the sim's crates, and `RangeBonus` is a type
+  of the actions' crate, which takes no associated function here.
+- **Batch 88, the armor book's rows** (`capabilities/combat/src/armor_book.rs`, `capabilities/combat/src/armor.rs`).
+  Built: `ArmorBook` holds `shares: Vec<Num>` and the count of its armors, `ArmorId` stands beside `Armor` in
+  `armor.rs`, and more armors than their ids count are refused with `NamesListError::TooMany`. Why: a row of a mode of
+  no damage kind has no length to count the armors by, a test adds a row to a built book, the id in the book's file
+  made a cycle with `type_armor.rs`, and the target named no answer for the 65,537th armor of an untrusted package.
 
 ## Declined
 

@@ -13,7 +13,7 @@ use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Order, Release};
 use campfire_codec::Toml;
 use campfire_combat::internals::TestWeapon;
-use campfire_combat::{BonusStats, Combat, Rate, WeaponDamage};
+use campfire_combat::{BonusStats, Combat, PerRank, Rate, WeaponDamage};
 use campfire_common::{PlayerSlot, Tick, Ticks};
 use campfire_declarations::ById;
 use campfire_declarations::ByIdBuilder;
@@ -1132,9 +1132,11 @@ fn a_container_of_a_payload_comes_with_its_riders_inside() {
 fn arm(game: &mut Match) -> (ActionSlots, ModifierId) {
     let bonus = StatId::new(2);
     let weapon = TestWeapon {
-        rate: Rate::Period(Box::new([Ticks::new(3)])),
-        damage: WeaponDamage::Amount(Box::new([Num::int(10)])),
-        damage_bonus: Some(BonusStats::from([bonus])),
+        rate: Rate::period([Ticks::new(3)]),
+        damage: WeaponDamage::Amount {
+            amounts: PerRank::of([Num::int(10)]),
+            bonus: Some(BonusStats::from([bonus])),
+        },
         range_bonus: Some(RangeBonus::from([bonus])),
         ..TestWeapon::new(
             Filter::of_match(game, "enemies"),

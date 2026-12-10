@@ -35,7 +35,7 @@ impl Armed<'_> {
     pub(crate) fn choose(
         self,
         (relation, tags): (Relation, TagSet),
-        armor: Option<&Armor>,
+        armor: Option<Armor<'_>>,
         reaches: impl Fn(u8) -> bool,
     ) -> Option<u8> {
         let mut weapons = self

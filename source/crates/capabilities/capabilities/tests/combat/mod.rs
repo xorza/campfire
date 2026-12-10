@@ -177,8 +177,8 @@ fn rifle_fight(
 ) -> [StableId; 2] {
     let [dummy] = load_types(game, [dummy()]);
     let weapon = TestWeapon {
-        rate: Rate::Period(Box::new([Ticks::new(3)])),
-        damage: WeaponDamage::Amount(Box::new([Num::int(5)])),
+        rate: Rate::period([Ticks::new(3)]),
+        damage: WeaponDamage::amount([Num::int(5)]),
         clip: Some(ClipRule {
             shots: NonZeroU16::new(3).unwrap(),
             reload: Ticks::new(21),
@@ -514,8 +514,8 @@ fn a_preferred_weapon_comes_first_cooling_or_not_then_the_most_damage_its_armor_
     let enemies = filter("enemies");
     let mut weapon = |amount, kind, prefers| {
         let weapon = TestWeapon {
-            rate: Rate::Period(Box::new([Ticks::new(5)])),
-            damage: WeaponDamage::Amount(Box::new([Num::int(amount)])),
+            rate: Rate::period([Ticks::new(5)]),
+            damage: WeaponDamage::amount([Num::int(amount)]),
             kind: DamageKind::new(kind),
             prefers,
             ..TestWeapon::new(enemies, ActionRange::meters(Num::int(5)), Ticks::ZERO)
@@ -542,17 +542,8 @@ fn a_preferred_weapon_comes_first_cooling_or_not_then_the_most_damage_its_armor_
                 ArmorShare::new(share).unwrap(),
             )
         });
-        let armor = Armor::of(&shares.collect(), &kinds).unwrap();
-        ById::<UnitType, TypeArmor>::amend(game, |_, book| {
-            let armors = Box::new([]);
-            book.set(
-                unit_type,
-                TypeArmor {
-                    armor: Some(armor),
-                    armors,
-                },
-            );
-        });
+        let shares = shares.collect();
+        ArmorBook::amend(game, |_, book| book.give(unit_type, &shares, &kinds));
         unit_type
     };
     let plain = Units::load_next_type(&mut game, &UnitTypeCore::default());
@@ -855,8 +846,8 @@ fn an_attack_keeps_its_start_through_a_rank_its_weapon_learns_in_its_windup() {
         let mut game = fight_match();
         let [dummy] = load_types(&mut game, [dummy()]);
         let weapon = TestWeapon {
-            rate: Rate::Period(Box::new([Ticks::new(30); 2])),
-            damage: WeaponDamage::Amount(Box::new([Num::int(5); 2])),
+            rate: Rate::period([Ticks::new(30); 2]),
+            damage: WeaponDamage::amount([Num::int(5); 2]),
             ..TestWeapon::new(
                 Filter::of_match_relations(&game, RelationSet::Enemies),
                 ActionRange::meters(Num::int(2)),

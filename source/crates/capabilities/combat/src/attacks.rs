@@ -25,6 +25,7 @@ use campfire_units::{
 use campfire_values::{ActionId, Allegiance, Block, Motion, TagSet, Team, UnitTags, UnitType};
 
 use crate::armed::Armed;
+use crate::armor_book::ArmorBook;
 use crate::attack_data::PreAttackEach;
 use crate::clip_shots::ClipShots;
 use crate::combat_event::CombatEvent;
@@ -35,7 +36,6 @@ use crate::streak_shots::{FiredShot, StreakShot, StreakShots};
 use crate::turret::Turret;
 use crate::turret::aiming::Aiming;
 use crate::turret::turret_aim::TurretAim;
-use crate::type_armor::TypeArmor;
 use crate::volley::{GoingOff, Volley};
 use crate::weapon::Weapon;
 use crate::wielded::Wielded;
@@ -131,7 +131,7 @@ impl Attacks {
                 hit: Some(hit),
             };
             let weapon = weapons.get(shot.action);
-            match (reach, weapon.and_then(|weapon| weapon.splash.as_ref())) {
+            match (reach, weapon.and_then(Weapon::splash)) {
                 (Reached::Hit(target), None) => queue.push_damage(damage(target), now),
                 (Reached::End, Some(splash)) => {
                     let point = targets.map().point(hit.position);
@@ -198,7 +198,7 @@ impl Attacks {
             Res<'_, SimTick>,
             Res<'_, ActionBook>,
             Res<'_, ById<ActionId, Weapon>>,
-            Res<'_, ById<UnitType, TypeArmor>>,
+            Res<'_, ArmorBook>,
         ),
         (targets, types, turrets, bonuses): (
             Targets<'_, '_>,
@@ -257,8 +257,7 @@ impl Attacks {
                     let armor = index
                         .get(target.id)
                         .and_then(|at| types.get(at).ok())
-                        .and_then(|&unit_type| armors.get(unit_type))
-                        .and_then(|armor| armor.of(target.tags));
+                        .and_then(|&unit_type| armors.of(unit_type, target.tags));
                     let armed = Armed {
                         slots,
                         times,
@@ -524,7 +523,7 @@ impl Attacks {
                                 }
                                 Some(_) => {}
                                 None => {
-                                    let done_at = now.after(rule.ticks[rank.index()]);
+                                    let done_at = now.after(*rule.ticks.at(rank));
                                     progress.begin_pre_attack(slot, done_at);
                                     if now < done_at {
                                         continue;
@@ -792,18 +791,14 @@ impl Attacks {
             let roll = rng.open(ROLL_STREAM, source).fraction();
             if let Some(unit_type) = wielded.projectile {
                 let aimed = index.get(target).and_then(|target| aims.get(target).ok());
-                let scattered = weapon
-                    .scatter
-                    .as_ref()
-                    .zip(aimed)
-                    .and_then(|(scatter, aimed)| {
-                        let (position, tags, _) = aimed;
-                        let tags = tags.map_or_else(TagSet::default, |tags| tags.tags);
-                        scatter.point(position.get(), tags, || {
-                            let mut draws = rng.open(SCATTER_STREAM, source);
-                            [draws.fraction(), draws.fraction()]
-                        })
-                    });
+                let scattered = weapon.scatter().zip(aimed).and_then(|(scatter, aimed)| {
+                    let (position, tags, _) = aimed;
+                    let tags = tags.map_or_else(TagSet::default, |tags| tags.tags);
+                    scatter.point(position.get(), tags, || {
+                        let mut draws = rng.open(SCATTER_STREAM, source);
+                        [draws.fraction(), draws.fraction()]
+                    })
+                });
                 fired.fire(Shot {
                     source,
                     from: from.get(),

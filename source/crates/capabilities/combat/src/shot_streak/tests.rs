@@ -4,7 +4,7 @@ use campfire_sim::IdAllocator;
 use campfire_values::DamageKind;
 
 use super::*;
-use crate::weapon::{Rate, WeaponDamage};
+use crate::weapon::{Rate, WeaponDamage, WeaponDelivery};
 
 /// The unit of stable id `index`, as an allocator gives them from 0.
 fn unit(index: u64) -> StableId {
@@ -207,18 +207,13 @@ fn the_modifier_is_the_stages_or_the_falls() {
     // stopped.
     let gattling = gattling();
     let weapon = Weapon {
-        rate: Rate::Period(Box::new([Ticks::new(4)])),
-        rate_bonus: None,
-        range_bonus: None,
-        damage: WeaponDamage::Amount(Box::new([Num::ONE])),
-        damage_bonus: None,
+        rate: Rate::period([Ticks::new(4)]),
+        damage: WeaponDamage::amount([Num::ONE]),
         kind: DamageKind::new(0),
+        delivery: WeaponDelivery::AtOnce,
         prefers: None,
         clip: None,
-        splash: None,
-        scatter: None,
         pitch: None,
-        speed: None,
         streak: Some(gattling.clone()),
         pre_attack: None,
         aim: None,

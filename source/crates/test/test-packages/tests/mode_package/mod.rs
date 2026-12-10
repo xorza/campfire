@@ -11,7 +11,7 @@ use campfire_areas::LandEffectData;
 use campfire_capabilities::Release;
 use campfire_codec::Binary;
 use campfire_codec::internals::{TomlDocument, TomlNode};
-use campfire_combat::{CombatDataError, HealEffectData};
+use campfire_combat::{Armor, ArmorBook, CombatDataError, HealEffectData};
 use campfire_common::{DeclaredName, MapName};
 use campfire_declarations::{BookPlace, NamesListError};
 use campfire_geometry::Metric;
@@ -27,8 +27,8 @@ use campfire_script::{Audience, ParamProblem, Status};
 use campfire_sim::{Capability, MatchRate};
 use campfire_stats::{AppliedError, PurgeEffectData, StatGraphError, Way};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
-use campfire_units::{HeightGrid, TypesError, UnitTypeError};
-use campfire_values::{Number, PackageName, Scalar, Stat};
+use campfire_units::{HeightGrid, TypesError, UnitTypeBook, UnitTypeError};
+use campfire_values::{DamageKind, Number, PackageName, Scalar, Stat, TagSet, TypeScope};
 
 use crate::moba::{edited, load, moba, two_lanes};
 use crate::module_rules::{entry, rule, rule_at, unit_type};
@@ -566,6 +566,54 @@ fn a_mode_type_may_share_its_name_with_a_dependencys_delivery_type() {
     )];
     let packages = load(&edited(edits)).unwrap();
     assert!(packages.content().units.contains_key("grasping_wraps"));
+}
+
+#[test]
+fn a_unit_type_takes_damage_through_the_modes_armor_it_names_or_its_tags_choose() {
+    // The mode's `plate` halves physical damage and its `ward` takes no magic. The inhibitor and
+    // the core name `plate`, and the inhibitor `ward` while a unit holds the tag `core`, which
+    // only the core does, so its own tags never choose it.
+    let edits = [
+        (
+            MODE_DATA,
+            Edit::Set("combat.armors.plate", r#"{ physical = "0.5" }"#),
+        ),
+        (MODE_DATA, Edit::Set("combat.armors.ward", "{ magic = 0 }")),
+        (UNITS, Edit::Set("units.core.combat.armor", r#""plate""#)),
+        (
+            UNITS,
+            Edit::Set("units.inhibitor.combat.armor", r#""plate""#),
+        ),
+        (
+            UNITS,
+            Edit::Set(
+                "units.inhibitor.combat.armors",
+                r#"[{ when = "all:core", armor = "ward" }]"#,
+            ),
+        ),
+    ];
+    let packages = load(&edited(edits)).unwrap();
+    let books = packages.load_books();
+    let types = books.get::<UnitTypeBook>().unwrap();
+    let named = |name| types.types().named((TypeScope::Mode, name)).unwrap();
+    let [core, inhibitor, tower] = ["core", "inhibitor", "tower"].map(named);
+    let armors = books.get::<ArmorBook>().unwrap();
+    // The two types of the one armor hold one id, and a type that names none has none.
+    let own = [core, inhibitor].map(|unit_type| armors.of_type(unit_type).unwrap().armor);
+    assert!(own[0].is_some() && own[0] == own[1]);
+    assert!(armors.of_type(tower).is_none() && armors.of(tower, TagSet::NONE).is_none());
+    // Of 8 physical, magic and true damage, the mode's kinds in their order, `plate` takes 4, 8
+    // and 8, and `ward` 8, 0 and 8.
+    let eight = Num::int(8);
+    let taken = |armor: Armor<'_>| [0, 1, 2].map(|kind| armor.take(DamageKind::new(kind), eight));
+    let plate = [4, 8, 8].map(Num::int);
+    let none = TagSet::NONE;
+    assert_eq!(taken(armors.of(core, none).unwrap()), plate);
+    assert_eq!(taken(armors.of(inhibitor, none).unwrap()), plate);
+    let tagged = none.with(types.tags().named("core").unwrap());
+    let ward = [8, 0, 8].map(Num::int);
+    assert_eq!(taken(armors.of(inhibitor, tagged).unwrap()), ward);
+    assert_eq!(taken(armors.of(core, tagged).unwrap()), plate);
 }
 
 #[test]

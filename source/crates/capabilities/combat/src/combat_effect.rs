@@ -10,12 +10,12 @@ use campfire_units::{Owner, UnitsWorld};
 use campfire_values::{ActionId, Allegiance, DamageKind, TagSet, Team, UnitTags};
 
 use crate::armed::Armed;
+use crate::armor_book::ArmorBook;
 use crate::damage::{Damage, DamageCause};
 use crate::damage_pass::DamagePass;
 use crate::heal::{Heal, HealCause};
 use crate::pass_queue::PassEntry;
 use crate::respawn::Respawn;
-use crate::type_armor::TypeArmor;
 use crate::weapon::Weapon;
 
 /// A change to units' pools that a call queued, from its acting unit.
@@ -108,7 +108,7 @@ impl Effect for CombatEffect {
                     .get::<UnitTags>(aimed)
                     .map_or(TagSet::NONE, |tags| tags.tags);
                 let selected = (world.relations().between(team, aimed_team), tags);
-                let armor = TypeArmor::of_unit(world, aimed);
+                let armor = ArmorBook::of_unit(world, aimed);
                 let now = world.resource::<SimTick>().start();
                 let unit = world.entity(unit);
                 let book = world.resource::<ActionBook>();

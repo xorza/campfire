@@ -105,7 +105,7 @@ book combat ById<ActionId, Weapon>
 book combat ById<ActionId, RangeBonus>
 book combat ById<UnitType, Life>
 book combat ById<UnitType, OnDeath>
-book combat ById<UnitType, TypeArmor>
+book combat ArmorBook
 book combat ById<UnitType, SecondLife>
 book navigation ById<UnitType, Walker>
 book navigation WalkerBook
