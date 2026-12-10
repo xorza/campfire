@@ -363,7 +363,7 @@ mod tests {
         let loose = &mut LooseDues::default();
         let mut attacking = ActionProgress::default();
         attacking.set_attack_target(Some(AttackTarget::ordered(cast)), &mut loose.dues());
-        attacking.schedule_attack(0, Tick::new(2), &mut loose.dues());
+        attacking.schedule_attack(0, Tick::new(0)..=Tick::new(2), &mut loose.dues());
         let mut waiting = ActionProgress::default();
         waiting.order(0, ActionTarget::None, &mut loose.dues());
         let mut started = |resolves_at| {

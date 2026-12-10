@@ -11,6 +11,7 @@ use crate::channel_call::ChannelCall;
 use crate::cooldown_holder::CooldownHolder;
 use crate::internals::LooseDues;
 use crate::rank_values::{ChannelRule, CostRun};
+use crate::slot_kind::SlotKind;
 
 /// A start from the origin, of no charge.
 const START: ActionStart = ActionStart {
@@ -37,6 +38,7 @@ fn attacking(aim: Option<AttackAim>) -> ActionProgress {
     let underway = aim.map(|aim| InProgress::Attack {
         slot: 0,
         target: aim.unit(),
+        started: Tick::new(7),
         resolves_at: Tick::new(9),
     });
     ActionProgress {
@@ -234,9 +236,14 @@ fn channel_book(tick: u64) -> (ActionBook, ActionId) {
         windup_spread: None,
         wind_down: None,
     };
+    book_of(ActionKind::Cast, Some(rule))
+}
+
+/// A book of one action of `kind`, of one rank that channels by `channel`.
+fn book_of(kind: ActionKind, channel: Option<ChannelRule>) -> (ActionBook, ActionId) {
     let action = Action {
         package: PackageIndex::MODE,
-        kind: ActionKind::Cast,
+        kind,
         passive: None,
         hold: None,
         when: None,
@@ -249,7 +256,7 @@ fn channel_book(tick: u64) -> (ActionBook, ActionId) {
             windup: Ticks::ZERO,
             charges: None,
             toggle: None,
-            channel: Some(rule),
+            channel,
             charge: None,
             resource_cost: CostRun::EMPTY,
         }],
@@ -261,7 +268,7 @@ fn channel_book(tick: u64) -> (ActionBook, ActionId) {
         cooldown_holder: CooldownHolder::Unit,
     };
     let mut book = ActionBook::default();
-    let id = book.push("chant", action);
+    let id = book.push("action", action);
     (book, id)
 }
 
@@ -452,4 +459,45 @@ fn each_slot_it_names_follows_its_units_slots() {
         target,
     ))));
     assert_eq!(progress, bare);
+}
+
+#[test]
+fn an_attack_keeps_its_start_which_a_restore_holds_no_later_than_its_resolve() {
+    let (book, weapon) = book_of(ActionKind::Attack, None);
+    let slots = ActionSlots::new([(weapon, SlotKind::new(0), Some(Rank::FIRST))]);
+    let mut ids = IdAllocator::default();
+    let target = ids.allocate();
+    let mut loose = LooseDues::default();
+    let mut progress = ActionProgress::default();
+    progress.set_attack_target(Some(AttackTarget::ordered(target)), &mut loose.dues());
+    progress.schedule_attack(0, Tick::new(4)..=Tick::new(9), &mut loose.dues());
+    let attack = |started, resolves_at| InProgress::Attack {
+        slot: 0,
+        target,
+        started: Tick::new(started),
+        resolves_at: Tick::new(resolves_at),
+    };
+    assert_eq!(progress.in_progress(), Some(attack(4, 9)));
+    assert_eq!(attack(4, 9).started(), Some(Tick::new(4)));
+    assert_eq!(attack(4, 9).resolves_at(), Some(Tick::new(9)));
+    // Whatever its weapon's windup, none here: a start up to its resolve restores, one past it
+    // does not.
+    let fits = |started, resolves_at| {
+        let held = ActionProgress {
+            underway: Some(attack(started, resolves_at)),
+            ..progress
+        };
+        held.fits(&slots, &book)
+    };
+    assert_eq!([fits(4, 9), fits(9, 9), fits(10, 9)], [true, true, false]);
+}
+
+#[test]
+#[should_panic(expected = "an attack resolves after it starts")]
+fn an_attack_is_scheduled_only_from_its_start_on() {
+    let mut loose = LooseDues::default();
+    let mut progress = ActionProgress::default();
+    let target = IdAllocator::default().allocate();
+    progress.set_attack_target(Some(AttackTarget::ordered(target)), &mut loose.dues());
+    progress.schedule_attack(0, Tick::new(3)..=Tick::new(2), &mut loose.dues());
 }

@@ -1,4 +1,5 @@
 use std::mem;
+use std::ops::RangeInclusive;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
@@ -213,13 +214,21 @@ impl ActionProgress {
         }
     }
 
-    /// Starts an attack with the weapon in `slot` at the attack target, to resolve in
-    /// `resolves_at`: its unit is due then in `dues`.
-    pub fn schedule_attack(&mut self, slot: u8, resolves_at: Tick, dues: &mut ProgressDues<'_>) {
+    /// Starts an attack with the weapon in `slot` at the attack target, over the ticks of
+    /// `windup`, from its start to the tick it resolves in: its unit is due then in `dues`.
+    pub fn schedule_attack(
+        &mut self,
+        slot: u8,
+        windup: RangeInclusive<Tick>,
+        dues: &mut ProgressDues<'_>,
+    ) {
         let target = self.aimed_at().expect("an attack starts at its target");
+        let (started, resolves_at) = windup.into_inner();
+        assert!(started <= resolves_at, "an attack resolves after it starts");
         self.underway = Some(InProgress::Attack {
             slot,
             target,
+            started,
             resolves_at,
         });
         dues.push(self);
@@ -685,8 +694,8 @@ impl SimComponent for ActionProgress {
 impl ActionProgress {
     /// Whether it holds of a unit with `slots`, its actions in `book`, as a restore checks it.
     fn fits(&self, slots: &ActionSlots, book: &ActionBook) -> bool {
-        // An attack under way is at one of its action's ranks, and started its windup before it
-        // resolves, no sooner than tick 0.
+        // An attack under way is at one of its action's ranks, and started its windup no later
+        // than it resolves, whatever its weapon's windup is now.
         let underway = self.underway.is_none_or(|underway| {
             let slot = slots.slot(underway.slot());
             let action = slot.and_then(|slot| Some((slot.rank?, book.get(slot.action?)?)));
@@ -723,13 +732,15 @@ impl ActionProgress {
                 _ => {}
             }
             action.is_some_and(|(rank, action)| {
-                let started = || {
-                    let windup = action.values(rank).windup;
-                    underway
-                        .resolves_at()
-                        .is_some_and(|at| at.get() >= windup.get())
+                let started = match underway {
+                    InProgress::Attack {
+                        started,
+                        resolves_at,
+                        ..
+                    } => started <= resolves_at,
+                    _ => true,
                 };
-                let attack = !attacks || (action.has_rank(rank) && started());
+                let attack = !attacks || (action.has_rank(rank) && started);
                 (action.kind == ActionKind::Attack) == attacks && attack
             })
         });

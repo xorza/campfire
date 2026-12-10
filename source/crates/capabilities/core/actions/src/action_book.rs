@@ -180,12 +180,14 @@ impl Book for ActionBook {
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
+    use campfire_common::Ticks;
     use campfire_names::Filter;
     use campfire_units::ScriptBook;
     use campfire_values::{ActionId, NameId};
 
     use crate::action::Action;
     use crate::action_book::{ActionBook, ActionBookBuilder, PackageAction};
+    use crate::rank_values::RankValues;
 
     impl ActionBook {
         /// The book's actions again as a load fills them, as a test adds an action after the
@@ -217,6 +219,15 @@ pub(crate) mod internals {
             book.actions.push(action);
             *self = book.build();
             id
+        }
+
+        /// Adds a rank to the action `id`: its last one's values, winding up `windup`.
+        pub fn add_rank(&mut self, id: ActionId, windup: Ticks) {
+            let mut book = self.reopen();
+            let ranks = &mut book.actions[id.index()].ranks;
+            let last = *ranks.last().expect("an action has a rank");
+            ranks.push(RankValues { windup, ..last });
+            *self = book.build();
         }
 
         /// Gives the action `id` the tag test `when`, as its data's `when` would.

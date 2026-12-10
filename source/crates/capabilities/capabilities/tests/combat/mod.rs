@@ -847,6 +847,52 @@ fn a_toggle_an_attack_cannot_pay_with_its_own_cost_turns_off_and_the_attack_stri
 }
 
 #[test]
+fn an_attack_keeps_its_start_through_a_rank_its_weapon_learns_in_its_windup() {
+    // A weapon of 5 damage every 30 ticks, winding up `windups` ticks at its two ranks, begun at
+    // rank 1 in tick 0 and learned to rank 2 before tick 1: the tick it strikes in, and the tick
+    // it is ready again from.
+    let run = |windups: [u64; 2]| {
+        let mut game = fight_match();
+        let [dummy] = load_types(&mut game, [dummy()]);
+        let weapon = TestWeapon {
+            rate: Rate::Period(Box::new([Ticks::new(30); 2])),
+            damage: WeaponDamage::Amount(Box::new([Num::int(5); 2])),
+            ..TestWeapon::new(
+                Filter::of_match_relations(&game, RelationSet::Enemies),
+                ActionRange::meters(Num::int(2)),
+                Ticks::new(windups[0]),
+            )
+        };
+        let weapon = Combat::add_weapon(&mut game, weapon);
+        Actions::add_rank(&mut game, weapon, Ticks::new(windups[1]));
+        let slots = ActionSlots::new([(weapon, SlotKind::new(0), Rank::new(1))]);
+        let fighter = wielder(&mut game, slots, &[]);
+        let fighter = Spawn::of(fighter, (4, 0, 0)).place(&mut game);
+        let dummy = Spawn::of(dummy, (6, 0, 0))
+            .team(Team::new(1))
+            .place(&mut game);
+        Combat::attack(&mut game, fighter, dummy);
+        game.step();
+        assert_eq!(Attack::of(&game, fighter).started(), Some(Tick::new(0)));
+        game.part_mut::<ActionSlots>(fighter).learn(0);
+        let health = Stats::health(&game, dummy);
+        let mut struck = None;
+        for tick in 1..=12 {
+            game.step();
+            if struck.is_none() && Stats::health(&game, dummy) < health {
+                struck = Some(tick);
+            }
+        }
+        (struck, Attack::of(&game, fighter).ready_at().get())
+    };
+    // It strikes as its windup of rank 1 ends, and is ready a period after its start, whatever
+    // the windup of rank 2: longer, where the start was read as 2 − 10, before the match; or
+    // shorter, where it was read as 10 − 2, 8 ticks late.
+    assert_eq!(run([2, 10]), (Some(2), 30));
+    assert_eq!(run([10, 2]), (Some(10), 30));
+}
+
+#[test]
 fn a_windup_on_a_target_that_dies_spends_nothing() {
     let mut game = fight_match();
     let armed = [
@@ -1034,9 +1080,9 @@ fn every_combat_type_is_state_and_restores() {
         game.try_part::<SlotTimes>(fighter)
     );
 
-    // The fighter's attack winds up 2 ticks: under way, it resolves in tick 2 at the soonest,
-    // where it started in tick 0, and at the limit at the latest, as its weapon is ready at the
-    // latest.
+    // The fighter's attack, under way from tick 0, resolves at the limit at the latest, as its
+    // weapon is ready at the latest; and in tick 1 as well as in tick 2, where its windup is 2
+    // ticks now, as it keeps the start of a windup an earlier rank may have made shorter.
     let entity = restored.unit_entity(fighter);
     let past = Tick::LIMIT.get() + 1;
     let slots = |resolves_at: u64, ready_at: u64| {
@@ -1044,14 +1090,15 @@ fn every_combat_type_is_state_and_restores() {
         let mut progress = *restored.part::<ActionProgress>(fighter);
         let loose = &mut LooseDues::default();
         progress.set_attack_target(Some(AttackTarget::ordered(doomed)), &mut loose.dues());
-        progress.schedule_attack(0, Tick::new(resolves_at), &mut loose.dues());
+        let windup = Tick::ZERO..=Tick::new(resolves_at);
+        progress.schedule_attack(0, windup, &mut loose.dues());
         let mut times = restored.part::<SlotTimes>(fighter).clone();
         Cooldowns::of(&mut times, None).cool_down(0, None, Tick::new(ready_at));
         let checked = slots.check(&restored, entity) && progress.check_against(&slots, &restored);
         Binary::decodes_again(&progress) && checked && Binary::decodes_again(&times)
     };
     assert!(slots(2, 0) && slots(Tick::LIMIT.get(), Tick::LIMIT.get()));
-    assert!(!slots(1, 0));
+    assert!(slots(1, 0));
     assert!(!slots(past, 0) && !slots(2, past));
     // An attack under way at a rank its weapon lacks is refused, not read past the weapon's
     // ranks: 0, before it is learned, and 30, past its one.
@@ -1066,7 +1113,7 @@ fn every_combat_type_is_state_and_restores() {
         let mut progress = ActionProgress::default();
         let loose = &mut LooseDues::default();
         progress.set_attack_target(Some(AttackTarget::ordered(doomed)), &mut loose.dues());
-        progress.schedule_attack(0, Tick::new(2), &mut loose.dues());
+        progress.schedule_attack(0, Tick::ZERO..=Tick::new(2), &mut loose.dues());
         slots.check(&restored, entity) && progress.check_against(&slots, &restored)
     };
     assert!(ranked(1) && !ranked(0) && !ranked(30));
@@ -1677,7 +1724,7 @@ fn an_attack_draws_its_roll_once_as_its_windup_ends_from_the_seed() {
         for &attacker in &attackers {
             ProgressDues::change_unit(game, attacker, |progress, dues| {
                 progress.set_attack_target(Some(AttackTarget::ordered(dummy)), dues);
-                progress.schedule_attack(0, Tick::new(0), dues);
+                progress.schedule_attack(0, Tick::ZERO..=Tick::ZERO, dues);
             });
         }
         game.resource_mut::<PassQueue>().clear();

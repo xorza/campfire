@@ -929,17 +929,11 @@ pub mod internals {
     impl Attack {
         /// The attack of unit `id` of `world`, whose one weapon sits in its first slot.
         pub fn of(world: &World, id: StableId) -> Self {
-            let slots = world.part::<ActionSlots>(id);
-            let slot = slots.slot(0).unwrap();
             let time = world.part::<SlotTimes>(id).slot(0).unwrap();
-            let book = world.resource::<ActionBook>();
-            let windup = book.get(slot.action.unwrap()).unwrap().ranks[0].windup;
             let progress = world.part::<ActionProgress>(id);
-            let started = progress.attacking().and_then(|_| progress.in_progress());
-            let started = started.and_then(InProgress::resolves_at);
             Self {
                 target: progress.attack_target(),
-                started: started.map(|at| Tick::new(at.get() - windup.get())),
+                started: progress.in_progress().and_then(InProgress::started),
                 ready_at: time.ready_at,
             }
         }

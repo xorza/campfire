@@ -10,7 +10,6 @@ use campfire_actions::{
     InProgress, Payer, ProgressIndexes, Purse, RangeBonus, RangeFit, Reached, Shot, ShotDamage,
     Shots, SlotAim, SlotCommit, SlotTimes, StartFrom, Stretch, Targets,
 };
-use campfire_common::Tick;
 use campfire_declarations::{ById, RoleForm};
 use campfire_deliveries::{AttackShot, Delivered, DeliveredPayload, DeliveryQueue};
 use campfire_geometry::Placed;
@@ -539,12 +538,12 @@ impl Attacks {
                     let started = times
                         .start(check, Some(from))
                         .filter(|_| reached == RangeFit::Within && pitched)
-                        .map(|started| now.after(started.checked.values.windup));
-                    if let Some(resolves_at) = started {
+                        .map(|started| now..=now.after(started.checked.values.windup));
+                    if let Some(windup) = started {
                         if pre_attack.is_some() {
                             progress.spend_pre_attack();
                         }
-                        progress.schedule_attack(slot, resolves_at, &mut indexes.of(id, entity));
+                        progress.schedule_attack(slot, windup, &mut indexes.of(id, entity));
                     }
                 }
             }
@@ -750,11 +749,12 @@ impl Attacks {
                 ..
             } = wielded;
             let stats = stats.map_or(&[][..], UnitStats::values);
-            let resolves_at = progress
+            // The tick it started in, which it keeps: its weapon's windup may be another by now,
+            // as its slot learned a rank.
+            let started = progress
                 .in_progress()
-                .and_then(InProgress::resolves_at)
+                .and_then(InProgress::started)
                 .expect("an attack going off started");
-            let started = Tick::new(resolves_at.get() - values.windup.get());
             let period = weapon.period(stats, rank, values.windup, clock.rate().hz().get());
             let clip = weapon.clip(stats, rank);
             let reloads = clip.is_some_and(|clip| clips.shoot(action, clip));

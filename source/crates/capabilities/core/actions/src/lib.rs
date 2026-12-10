@@ -433,6 +433,12 @@ pub mod internals {
             )
         }
 
+        /// Adds a rank to the action `id` of the match's book: its last one's values, winding up
+        /// `windup`.
+        pub fn add_rank(world: &mut World, id: ActionId, windup: Ticks) {
+            ActionBook::amend(world, |_, book| book.add_rank(id, windup));
+        }
+
         /// Adds `action`, named `name` in its package, to the match's action book, and shares
         /// the book with the script view.
         pub fn push(world: &mut World, name: &str, action: Action) -> ActionId {

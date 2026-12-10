@@ -11,11 +11,14 @@ use crate::slot_aim::SlotAim;
 /// What a unit has under way: an attack in its windup, or an action it was ordered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InProgress {
-    /// The weapon in `slot`, started at `target` from the attack target, to resolve in
-    /// `resolves_at`: an attack is under way only once started.
+    /// The weapon in `slot`, started in `started` at `target` from the attack target, to resolve
+    /// in `resolves_at`: an attack is under way only once started, and keeps its start, as its
+    /// weapon's windup may change under it with a rank its slot learns (04-capabilities/combat.md,
+    /// The chosen weapon is the attack's).
     Attack {
         slot: u8,
         target: StableId,
+        started: Tick,
         resolves_at: Tick,
     },
     /// The action `aim` names, as ordered, in its `phase`. Whether it casts or trains is its
@@ -132,6 +135,17 @@ impl InProgress {
                 phase: OrderPhase::Started(StartedOrder { resolves_at, start }),
             } if resolves_at <= now => Some(ActionCall { aim, start }),
             _ => None,
+        }
+    }
+
+    /// The tick an attack started its windup in.
+    pub const fn started(self) -> Option<Tick> {
+        match self {
+            Self::Attack { started, .. } => Some(started),
+            Self::Order { .. }
+            | Self::Charge { .. }
+            | Self::Channel { .. }
+            | Self::WindDown { .. } => None,
         }
     }
 

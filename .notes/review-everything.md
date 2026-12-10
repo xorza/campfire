@@ -7195,31 +7195,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 58: An attack keeps its start
-
-Area: Combat, projectiles and interaction. Removes: R1, R2.
-
-Files: `capabilities/core/actions/src/in_progress.rs`,
-`capabilities/core/actions/src/action_slots/action_progress/{mod.rs,progress_dues.rs}`,
-`capabilities/combat/src/attacks.rs`, `capabilities/capabilities/src/match_probe/mod.rs`,
-`capabilities/production/src/activity.rs`, `apps/client/src/view/slot_shots/mod.rs`,
-`capabilities/capabilities/tests/combat/mod.rs`, `docs/design/04-capabilities/combat.md`
-Needs: Batch 57 (Progress as one aim and strict transitions)
-A wrong cooldown or an abort for a weapon learned during its windup; apart, as it changes a type of `core/actions`.
-- [ ] `capabilities/combat/src/attacks.rs:541`, `:756`,
-  `capabilities/core/actions/src/action_slots/action_progress/mod.rs:212-220`, `:678-686`. **Bug.** The start
-  schedules by the windup of the rank then; the strike computes `resolves_at.get() - values.windup.get()` with the
-  rank now, which `LearnOrders::learn_ranks` may have raised: the weapon is ready early or late by the difference,
-  and the subtraction underflows in the first ticks of a match. The restore's test of `resolves_at` against the
-  present windup refuses the same legal state. Target: `InProgress::Attack` with `started`; `strike` reads
-  `InProgress::started`; `fits` tests `started <= resolves_at`; the other sites that match the variant add `..`.
-  Test: a weapon of a 30-tick period and windups of 2 and 10 ticks by rank, begun at tick 0 and learned at tick 1,
-  strikes at tick 2 and is ready at tick 30, where today it aborts; with windups of 10 and 2 it strikes at tick 10
-  and is ready at tick 30, where today it is ready at tick 38; `every_combat_type_is_state_and_restores` refuses
-  `started` past `resolves_at`.
-- [ ] `docs/design/04-capabilities/combat.md`. *The chosen weapon is the attack's* gains that the attack keeps its
-  start, with the options refused above.
-
 ## Batch 59: Restore and role checks
 
 Area: Units, players and visibility. Removes: R4, R8.
@@ -9635,6 +9610,11 @@ Moves and renames alone, last so no other batch edits a file that moves.
   order cut.
 - **Batch 57, the world's channel step** (`capabilities/abilities/src/channels.rs`). Built: `step_channel(world, ..)`
   clones the book, three shared pointers, for its step. Why: the world lends no resource beside a unit's part.
+- **Batch 58, the attack's windup** (`capabilities/core/actions/src/action_slots/action_progress/mod.rs`). Built:
+  `schedule_attack(slot, windup: RangeInclusive<Tick>, dues)`, which asserts its start no later than its end, and
+  the restore's refusal of a start past its resolve tested on the progress alone, in the actions' own tests. Why:
+  three parameters beside `self` where the plan's had four, and no other crate can build the refused state. The
+  snapshot's data version is 113.
 
 ## Declined
 
