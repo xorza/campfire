@@ -34,13 +34,14 @@ pub struct TickCommands<'w, 's, A: CapabilityDirective> {
 
 /// An order of the tick: the player that sent it, its place among that player's orders of its
 /// capability in the tick, which a client that predicts its own orders numbers alike, its directive
-/// and the units its player commands at it.
+/// and the units its player commands at it, rising, which a system reaches through `OrderedUnits`
+/// alone, so none forgets whose they are.
 #[derive(Debug, Clone, Copy)]
 pub struct TickCommand<'a, A> {
     pub player_slot: PlayerSlot,
     pub number: u32,
     pub directive: A,
-    pub units: &'a [StableId],
+    pub(crate) units: &'a [StableId],
 }
 
 #[derive(Debug, Clone, Copy)]

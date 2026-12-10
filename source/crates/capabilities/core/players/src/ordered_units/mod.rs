@@ -65,8 +65,8 @@ impl<D: QueryData, F: QueryFilter> OrderedUnits<'_, '_, D, F> {
     }
 }
 
-/// The units that carry out `unit`'s share of an order of `named` units: its living spawns, but
-/// those the order names itself, for a leader, else the unit itself.
+/// The units that carry out `unit`'s share of an order of `named` units, which rise: its living
+/// spawns, but those the order names itself, for a leader, else the unit itself.
 fn carriers<'a>(
     index: &'a EntityIndex,
     leaders: &'a Query<'_, '_, &'static LivingSpawns, With<Leader>>,
@@ -75,6 +75,9 @@ fn carriers<'a>(
 ) -> impl Iterator<Item = StableId> + 'a {
     let led = index.get(unit).and_then(|entity| leaders.get(entity).ok());
     let spawns = led.into_iter().flat_map(LivingSpawns::iter).copied();
-    let spawns = spawns.filter(move |spawn| !named.contains(spawn));
+    let spawns = spawns.filter(move |spawn| named.binary_search(spawn).is_err());
     spawns.chain(led.is_none().then_some(unit))
 }
+
+#[cfg(test)]
+mod tests;

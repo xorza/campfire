@@ -2,10 +2,10 @@ use std::fmt;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Allow, With, Without};
-use bevy_ecs::system::{Query, SystemParam, SystemState};
+use bevy_ecs::system::{Query, Res, SystemParam, SystemState};
 use bevy_ecs::world::World;
 use campfire_common::PlayerSlot;
-use campfire_sim::{StableId, Unpredicted};
+use campfire_sim::{EntityIndex, StableId, Unpredicted};
 use campfire_values::UnitType;
 
 use crate::avatar::Avatar;
@@ -19,6 +19,7 @@ use crate::owner::Owner;
 /// may name. A world with no match, and so no tag book, has no avatar.
 #[derive(SystemParam)]
 pub struct PlayerUnits<'w, 's> {
+    index: Res<'w, EntityIndex>,
     avatars: Query<'w, 's, AvatarData, AvatarFilter>,
     living: Query<'w, 's, LivingData, LivingFilter>,
 }
@@ -81,19 +82,19 @@ impl PlayerUnits<'_, '_> {
     }
 
     /// Puts into `out`, cleared first, the living units of `ids`, rising, that `player_slot` owns,
-    /// by stable id, rising: of a bot's think, the units it names that are its own.
+    /// each once, by stable id, rising: of a bot's think, the units it names that are its own. It
+    /// looks each id up, so it costs by the ids it is given, not by the units of the match.
     pub fn listed(&self, player_slot: PlayerSlot, ids: &[StableId], out: &mut Vec<StableId>) {
         debug_assert!(ids.is_sorted(), "the listed ids rise");
         out.clear();
-        out.extend(
-            self.living
-                .iter()
-                .filter(|&(id, owner, _)| {
-                    owner.player_slot() == player_slot && ids.binary_search(id).is_ok()
-                })
-                .map(|(&id, ..)| id),
-        );
-        out.sort_unstable();
+        out.extend(ids.iter().copied().filter(|&id| {
+            let unit = self
+                .index
+                .get(id)
+                .and_then(|entity| self.living.get(entity).ok());
+            unit.is_some_and(|(_, owner, _)| owner.player_slot() == player_slot)
+        }));
+        out.dedup();
     }
 }
 
@@ -132,5 +133,42 @@ impl fmt::Debug for HeldPlayerUnits {
 impl fmt::Debug for PlayerUnits<'_, '_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("PlayerUnits")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy_ecs::system::RunSystemOnce;
+    use campfire_sim::IdAllocator;
+
+    use super::*;
+
+    #[test]
+    fn the_listed_units_are_the_living_ones_of_the_ids_their_player_owns_each_once() {
+        // Four units by rising id: the first and the last of player 0, the second of player 1,
+        // the third of player 0 and dead; and an id of no unit, past them.
+        let mut world = World::new();
+        world.init_resource::<EntityIndex>();
+        let mut ids = IdAllocator::default();
+        let [a, b, c, d, none] = [(); 5].map(|()| ids.allocate());
+        let unit_type = UnitType::new(0);
+        let [own, other] = [0, 1].map(|slot| Owner::new(PlayerSlot::new(slot)));
+        world.spawn((a, own, unit_type));
+        world.spawn((b, other, unit_type));
+        world.spawn((c, own, unit_type, Dead));
+        world.spawn((d, own, unit_type));
+        let listed = |world: &mut World, slot, ids: Vec<StableId>| {
+            let read = move |units: PlayerUnits<'_, '_>| {
+                // What the buffer held is cleared.
+                let mut out = vec![none];
+                units.listed(PlayerSlot::new(slot), &ids, &mut out);
+                out
+            };
+            world.run_system_once(read).unwrap()
+        };
+        assert_eq!(listed(&mut world, 0, vec![a, b, c, d, d, none]), [a, d]);
+        assert_eq!(listed(&mut world, 1, vec![a, b, c, d, d, none]), [b]);
+        assert_eq!(listed(&mut world, 0, vec![b, c, none]), []);
+        assert_eq!(listed(&mut world, 0, vec![]), []);
     }
 }

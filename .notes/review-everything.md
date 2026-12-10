@@ -7119,25 +7119,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 84: Orders and lookups
-
-Area: Units, players and visibility. Removes: R2, R5.
-
-Files: `capabilities/core/players/src/tick_commands.rs`, `capabilities/core/players/src/ordered_units.rs`,
-`capabilities/core/units/src/player_units.rs`, `capabilities/capabilities/tests/players.rs`
-Needs: nothing
-Holds an order's owner check by visibility, and ends two searches that grow with the match.
-- [ ] `capabilities/core/players/src/tick_commands.rs:43`, `capabilities/core/players/src/ordered_units.rs:70-80`.
-  `TickCommand::units` is public beside `OrderedUnits`, whose doc says no system forgets whose the units are;
-  `carriers` searches the rising `named` slice linearly for each spawn of each leader. Target: `pub(crate) units`;
-  `named.binary_search(spawn).is_err()`. Test: a leader `l` with living spawns `s1 < s2` and an order that names
-  `[l, s1]` gives `controlled` the ids `[s2, s1]`.
-- [ ] `capabilities/core/units/src/player_units.rs:83-97`. `listed` is given the ids it wants and scans every living
-  owned unit, testing each by `binary_search`: with U units and n ids, U log n where n lookups answer. Target:
-  `PlayerUnits::index` and `listed` as a lookup of each id, then `out.dedup()`. Test: units `a < b < c < d`, `a` and
-  `d` of slot 0, `b` of slot 1, `c` of slot 0 and `Dead`; `listed` of slot 0 with `[a, b, c, d, d]` and the id of no
-  unit gives `[a, d]`.
-
 ## Batch 85: Step types
 
 Area: Units, players and visibility. Removes: R4.
