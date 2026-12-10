@@ -273,3 +273,58 @@ impl WeaponNames<'_> {
         self.loaded.unknown(UnknownName::new(of, name))
     }
 }
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use bevy_ecs::world::World;
+    use campfire_actions::{ActionBook, ActionData, LoadedAction, RangeBonus};
+    use campfire_common::DeclaredName;
+    use campfire_declarations::ById;
+    use campfire_declarations::internals::BookLoad;
+    use campfire_names::MatchNames;
+    use campfire_sim::MatchRate;
+    use campfire_stats::{ModifierBook, StatBook};
+    use campfire_values::{ActionId, DamageKind, PackageIndex};
+
+    use crate::Combat;
+    use crate::attack_data::AttackData;
+    use crate::weapon::Weapon;
+    use crate::weapon_names::WeaponNames;
+
+    impl Combat {
+        /// Resolves the weapon of `action`, which the action book of `world` loaded from `data` of
+        /// the mode's package, into the match's weapon book and its range bonus into theirs, as the
+        /// load resolves them.
+        pub fn load_weapon(
+            world: &mut World,
+            action: ActionId,
+            data: &ActionData,
+            name: &DeclaredName,
+        ) {
+            let Some(attack) = data.section::<AttackData>() else {
+                return;
+            };
+            let book = world.resource::<ActionBook>();
+            let names = WeaponNames {
+                loaded: LoadedAction {
+                    package: PackageIndex::MODE,
+                    name,
+                    action,
+                    data,
+                },
+                action: book.get(action).expect("the book loaded the action"),
+                tick_rate: *world.resource::<MatchRate>(),
+                stats: world.get_resource::<StatBook>(),
+                kinds: world.resource::<MatchNames>().table::<DamageKind>(),
+                tags: world.resource::<MatchNames>().tags(),
+                modifiers: world.get_resource::<ModifierBook>(),
+            };
+            let weapon = names.weapon(attack).expect("a test's weapon resolves");
+            let bonus = names.range_bonus(attack);
+            if let Some(bonus) = bonus.expect("a test's range bonus resolves") {
+                ById::<ActionId, RangeBonus>::amend(world, |_, book| book.set(action, bonus));
+            }
+            ById::<ActionId, Weapon>::amend(world, |_, book| book.set(action, weapon));
+        }
+    }
+}

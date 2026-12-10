@@ -68,3 +68,260 @@ impl Armed<'_> {
             .or(first)
     }
 }
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use bevy_ecs::world::World;
+    use campfire_actions::{ActionRange, ActionSlots, SlotKind};
+    use campfire_common::Ticks;
+    use campfire_math::{Distance, Num, Rounding};
+    use campfire_names::Filter;
+    use campfire_sim::MatchRate;
+    use campfire_stats::{StatBook, Stats};
+    use campfire_units::{Life, UnitTypeCore, Units};
+    use campfire_values::{Rank, RelationSet, Speed, UnitType};
+
+    use crate::Combat;
+    use crate::on_death::OnDeath;
+    use crate::weapon::internals::TestWeapon;
+    use crate::weapon::{Pitch, Splash};
+
+    /// A test unit's weapon: it aims at enemies within `range`, winds up `windup`, may attack
+    /// again `period` after an attack's start, deals `damage`, fires a projectile of the type
+    /// `projectile` when given, and splashes, scatters, bounds its pitch and flies its hit at a
+    /// speed as given.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Arms {
+        range: Num,
+        min_range: Option<Num>,
+        windup: Ticks,
+        period: Ticks,
+        damage: Num,
+        projectile: Option<UnitType>,
+        splash: Option<Splash>,
+        scatter: Option<Num>,
+        pitch: Option<[Num; 2]>,
+        speed: Option<Speed>,
+        aim: Option<Num>,
+    }
+
+    /// A test unit's combat values: the life pool it starts with, whether it stays when it dies,
+    /// and its one weapon, if it has one.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Armed {
+        pub life: Num,
+        pub on_death: OnDeath,
+        pub arms: Option<Arms>,
+    }
+
+    impl Arms {
+        /// A melee weapon of `range`, `windup` ticks, `period` ticks and `damage`.
+        pub const fn melee(range: Num, windup: u64, period: u64, damage: Num) -> Self {
+            Self {
+                range,
+                min_range: None,
+                windup: Ticks::new(windup),
+                period: Ticks::new(period),
+                damage,
+                projectile: None,
+                splash: None,
+                scatter: None,
+                pitch: None,
+                speed: None,
+                aim: None,
+            }
+        }
+
+        /// The same weapon, firing projectiles of the homing type `projectile`.
+        #[must_use]
+        pub fn ranged(self, projectile: UnitType) -> Self {
+            Self {
+                projectile: Some(projectile),
+                ..self
+            }
+        }
+
+        /// Adds the weapon to the book of `world`, and gives `unit_type` it in its one slot and
+        /// the stats it reads: the rate that makes its period at the match's rate, then its
+        /// damage, at the first two places of the match's stat book.
+        pub fn give(self, world: &mut World, unit_type: UnitType) {
+            let hz = world.resource::<MatchRate>().hz().get();
+            let weapon = TestWeapon {
+                projectile: self.projectile,
+                splash: self.splash,
+                scatter: self.scatter,
+                pitch: self.pitch.map(|[low, high]| Pitch::of(low, high)),
+                speed: self.speed,
+                aim_deg: self.aim,
+                min_range: self.min_range.map(|meters| Distance::new(meters).unwrap()),
+                ..TestWeapon::new(
+                    Filter::of_match_relations(world, RelationSet::Enemies),
+                    ActionRange::meters(self.range),
+                    self.windup,
+                )
+            };
+            let id = Combat::add_weapon(world, weapon);
+            Units::give_type(
+                world,
+                unit_type,
+                ActionSlots::new([(id, SlotKind::new(0), Some(Rank::FIRST))]),
+            );
+            // The rate whose attacks are `period` ticks apart, rounded up so the period
+            // rounds back to `period`.
+            let period = Num::from_int(i64::try_from(self.period.get()).unwrap()).unwrap();
+            let rate = Num::int(i64::from(hz))
+                .checked_div(period, Rounding::Ceiling)
+                .unwrap();
+            debug_assert!(
+                world.resource::<StatBook>().len() >= 2,
+                "a stat book of a rate and a damage"
+            );
+            Stats::give_type_stats(world, unit_type, &[rate, self.damage]);
+        }
+    }
+
+    impl Armed {
+        /// A unit of `life` that despawns when it dies, with a melee weapon of `range`, `windup`
+        /// ticks, `period` ticks and `damage`.
+        pub const fn melee(life: Num, range: Num, windup: u64, period: u64, damage: Num) -> Self {
+            Self {
+                life,
+                on_death: OnDeath::Despawn,
+                arms: Some(Arms::melee(range, windup, period, damage)),
+            }
+        }
+
+        /// A unit of 10 life that stays when it dies, with a melee weapon of 2 m that winds up no
+        /// tick and deals nothing, each tick.
+        pub fn sparring() -> Self {
+            Self::melee(Num::int(10), Num::int(2), 0, 1, Num::ZERO).on_death(OnDeath::Stay)
+        }
+
+        /// A unit of `life` with no weapon, that despawns when it dies.
+        pub const fn unarmed(life: Num) -> Self {
+            Self {
+                life,
+                on_death: OnDeath::Despawn,
+                arms: None,
+            }
+        }
+
+        /// The same unit, which `on_death` says whether it stays when it dies.
+        #[must_use]
+        pub fn on_death(self, on_death: OnDeath) -> Self {
+            Self { on_death, ..self }
+        }
+
+        /// The same unit, its weapon firing projectiles of the homing type `projectile`.
+        #[must_use]
+        pub fn ranged(self, projectile: UnitType) -> Self {
+            let arms = self
+                .arms
+                .expect("a ranged unit is armed")
+                .ranged(projectile);
+            Self {
+                arms: Some(arms),
+                ..self
+            }
+        }
+
+        /// The same unit, its weapon taking no target nearer than `meters`.
+        #[must_use]
+        pub fn keeping_off(self, meters: Num) -> Self {
+            let arms = self.arms.expect("a unit that keeps off is armed");
+            Self {
+                arms: Some(Arms {
+                    min_range: Some(meters),
+                    ..arms
+                }),
+                ..self
+            }
+        }
+
+        /// The same unit, its weapon's projectile splashing as `splash` says.
+        #[must_use]
+        pub fn splashing(self, splash: Splash) -> Self {
+            let arms = self.arms.expect("a splashing unit is armed");
+            Self {
+                arms: Some(Arms {
+                    splash: Some(splash),
+                    ..arms
+                }),
+                ..self
+            }
+        }
+
+        /// The same unit, its weapon's projectile scattering within `radius` of its target.
+        #[must_use]
+        pub fn scattering(self, radius: Num) -> Self {
+            let arms = self.arms.expect("a scattering unit is armed");
+            Self {
+                arms: Some(Arms {
+                    scatter: Some(radius),
+                    ..arms
+                }),
+                ..self
+            }
+        }
+
+        /// The same unit, its weapon's targets lying from `low` to `high` degrees of pitch.
+        #[must_use]
+        pub fn pitched(self, low: Num, high: Num) -> Self {
+            let arms = self.arms.expect("a pitched unit is armed");
+            Self {
+                arms: Some(Arms {
+                    pitch: Some([low, high]),
+                    ..arms
+                }),
+                ..self
+            }
+        }
+
+        /// The same unit, which turns toward its weapon's target until it faces it within `aim`
+        /// degrees.
+        #[must_use]
+        pub fn aiming(self, aim: Num) -> Self {
+            let arms = self.arms.expect("an aiming unit is armed");
+            Self {
+                arms: Some(Arms {
+                    aim: Some(aim),
+                    ..arms
+                }),
+                ..self
+            }
+        }
+
+        /// The same unit, its weapon of no projectile slow: its hit flies at `speed` meters a
+        /// second.
+        #[must_use]
+        pub fn slow(self, speed: Num) -> Self {
+            let arms = self.arms.expect("a slow unit is armed");
+            Self {
+                arms: Some(Arms {
+                    speed: Speed::new(speed),
+                    ..arms
+                }),
+                ..self
+            }
+        }
+
+        /// Loads the next unit type of the mode, of these values, as `give` gives them.
+        pub fn load(self, world: &mut World) -> UnitType {
+            let unit_type = Units::load_next_type(world, &UnitTypeCore::default());
+            self.give(world, unit_type);
+            unit_type
+        }
+
+        /// Gives `unit_type` these values in its books, as its `combat` and `slots` sections
+        /// would: its life, its death, and its weapon, whose book takes it, with the stats it
+        /// reads; no slot when it has no weapon.
+        pub fn give(self, world: &mut World, unit_type: UnitType) {
+            Units::give_type(world, unit_type, Life::full(self.life));
+            Units::give_type(world, unit_type, self.on_death);
+            match self.arms {
+                Some(arms) => arms.give(world, unit_type),
+                None => Units::give_type(world, unit_type, ActionSlots::new([])),
+            }
+        }
+    }
+}

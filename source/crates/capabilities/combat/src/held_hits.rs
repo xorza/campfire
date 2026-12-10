@@ -64,12 +64,22 @@ impl SimResource for HeldHits {
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
+    use bevy_ecs::world::World;
+
+    use crate::Combat;
     use crate::held_hits::HeldHits;
 
     impl HeldHits {
         /// How many hits are on their way.
         pub(crate) const fn len(&self) -> usize {
             self.0.len()
+        }
+    }
+
+    impl Combat {
+        /// How many slow weapons' hits are on their way.
+        pub fn held_hits(world: &World) -> usize {
+            world.resource::<HeldHits>().len()
         }
     }
 }

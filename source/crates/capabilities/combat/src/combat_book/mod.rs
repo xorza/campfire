@@ -68,8 +68,13 @@ impl CombatBook {
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
+    use bevy_ecs::world::World;
     use campfire_common::Ticks;
+    use campfire_declarations::internals::BookLoad;
+    use campfire_stats::PoolBook;
+    use campfire_units::PoolId;
 
+    use crate::Combat;
     use crate::combat_book::CombatBook;
 
     impl CombatBook {
@@ -81,6 +86,15 @@ pub(crate) mod internals {
         /// Sets how long a strike is remembered, as a mode's `attackers_ms` would.
         pub const fn set_attackers_kept(&mut self, kept: Option<Ticks>) {
             self.attackers_kept = kept;
+        }
+    }
+
+    impl Combat {
+        /// Binds `life` as the life pool, with no stat bound and no assist window, as a test world
+        /// with no mode needs.
+        pub fn bind_life(world: &mut World, life: PoolId) {
+            PoolBook::amend(world, |_, book| book.set_life(Some(life)));
+            CombatBook::default().load_into(world);
         }
     }
 }

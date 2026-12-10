@@ -6997,21 +6997,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 123: Combat's files
-
-Area: Combat, projectiles and interaction. Removes: R9.
-
-Files: `capabilities/combat/src/{lib.rs,attacks.rs,attacks/*.rs,armed.rs,pass_queue.rs,respawn.rs,weapon/mod.rs}`
-Needs: Batch 58 (An attack keeps its start); Batch 88 (A weapon by its cases); Batch 90 (The passes' repeated work)
-Moves only; last, so the batches before it edit the files as they stand.
-- [ ] `capabilities/combat/src/lib.rs:394-959`. One `pub mod internals` of 565 lines holds every test helper of the
-  crate. Target: each helper in a gated `internals` at the end of the file of the type it builds, and `lib.rs`
-  re-exports them from one gated module. Test: none new.
-- [ ] `capabilities/combat/src/attacks.rs:302-551` and the file's 884 lines. Eight systems in one file, one of 250
-  lines. Target: `attacks/{mod,choosing,starting,striking,hits}.rs` as LAYOUT lists; `start_attacks` keeps its loop
-  and calls `pre_attack`, `turned` and `started`, one for each of its three branches. Test: none new.
-- [ ] `capabilities/combat/src/respawn.rs:20`. `impl Respawn {}` is empty. Target: deleted.
-
 ## Batch 124: Split the HUD and the command panel
 
 Area: The client's UI and the small apps. Removes: R9.
@@ -8049,6 +8034,12 @@ Moves and renames alone, last so no other batch edits a file that moves.
   access reads the script's call, and `Scripts` reads `UnitsSystems` where `Units` reads the script's books; a
   `spawn` in a `spawn/` is Clippy's `module_inception`. `UnitsColumn::fill_state` is `pub(crate)`, and the pinned
   paths of the lookups' rule and of the prediction reads follow.
+- **Batch 123, the attacks' files** (`capabilities/combat/src/attacks/`). Built: each file has a unit type of its
+  own, `Choosing`, `Starts` in `starts.rs`, `Striking` and `Hits`, beside `Attacks`, which keeps `wielded`; and
+  `start_attacks` moves whole, with no `pre_attack`, `turned` or `started`. Why: an `impl Attacks` in a child
+  module names its systems `attacks::hits::<impl attacks::Attacks>::land_held`, where every other system is
+  `module::Type::system`, and a file holds all its type's impls; `Starting` is a type of `net-connection`; each of
+  the three helpers would take ten to twelve of the loop's values for its one caller.
 
 ## Declined
 

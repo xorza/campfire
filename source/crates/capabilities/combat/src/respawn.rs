@@ -17,8 +17,6 @@ pub struct Respawn {
     pub at: Tick,
 }
 
-impl Respawn {}
-
 /// A respawn comes due in its tick, on a predicting client too, which brings its own units back.
 impl TimedProcess for Respawn {
     const RUNS: TimedRuns = TimedRuns::EveryRole;

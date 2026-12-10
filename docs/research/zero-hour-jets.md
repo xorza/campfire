@@ -49,7 +49,7 @@ Read on 28 October 2026 from GeneralsX (`ProductionUpdate.cpp`, `ParkingPlaceBeh
 ## What the engine holds
 
 - **Fliers.** A unit type's `flight` gives a height, a climb and an airborne height, and its walk is planar on the air layer; a walker that faces away from its leg turns before it steps (`walking.rs:477`).
-- **Aim.** A weapon no turret carries turns its attacker in place toward a target in its reach and starts within its `aim_deg` (`attacks.rs:308`).
-- **Clips.** A clip reloads by time after its last shot (`attacks.rs:626`).
+- **Aim.** A weapon no turret carries turns its attacker in place toward a target in its reach and starts within its `aim_deg` (`Starts::start_attacks`).
+- **Clips.** A clip reloads by time after its last shot (`Striking::strike`).
 - **Exits.** A producer's `production` gives one exit, a helipad's for an airfield (`production_data.rs:22`).
 - **The import.** It drops a train of a unit that does not walk, the jets' among them (`production_import/mod.rs:376`), and moves a type by its first normal locomotor that drives or hovers (`imported_type/mod.rs:153`).

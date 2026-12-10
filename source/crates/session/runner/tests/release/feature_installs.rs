@@ -38,8 +38,8 @@ fn a_feature_installs_its_passes_only_in_a_match_whose_books_have_it() {
     let passes = [
         "campfire_abilities::channels::Channeling::predict_channels",
         "campfire_abilities::toggles::Toggles::run_toggles",
-        "campfire_combat::attacks::Attacks::land_held",
-        "campfire_combat::attacks::Attacks::pay_attack_toggles",
+        "campfire_combat::attacks::hits::Hits::land_held",
+        "campfire_combat::attacks::striking::Striking::pay_attack_toggles",
         "campfire_combat::turret::aiming::Aiming::aim",
         "campfire_production::player_supply::PlayerSupply::refresh",
         "campfire_stats::modifier_intervals::ModifierIntervals::count_intervals",

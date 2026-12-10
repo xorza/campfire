@@ -458,16 +458,28 @@ impl PerId<ActionId> for Weapon {
 
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
-    use campfire_common::Ticks;
-    use campfire_geometry::MAX_BOUND;
-    use campfire_math::Num;
-    use campfire_values::{ModifierId, RelationSet};
+    use std::collections::BTreeMap;
 
+    use bevy_ecs::world::World;
+    use campfire_actions::internals::TestAction;
+    use campfire_actions::{ActionKind, ActionRange, Actions, Aim, RangeBonus};
+    use campfire_common::Ticks;
+    use campfire_declarations::ById;
+    use campfire_declarations::internals::BookLoad;
+    use campfire_geometry::MAX_BOUND;
+    use campfire_math::{Distance, Num};
+    use campfire_names::Filter;
+    use campfire_players::ResourceAmount;
+    use campfire_stats::{StatRule, Stats};
+    use campfire_units::{PoolCost, StatId};
+    use campfire_values::{ActionId, DamageKind, ModifierId, RelationSet, Speed, Stat, UnitType};
+
+    use crate::Combat;
     use crate::attack_data::PreAttackEach;
     use crate::per_rank::PerRank;
     use crate::weapon::{
-        OuterRing, PreAttackRule, Rate, Splash, Stages, Streak, StreakFall, StreakStage,
-        WeaponDamage,
+        ClipRule, OuterRing, Pitch, PreAttackRule, Rate, Scatter, Splash, Stages, Streak,
+        StreakFall, StreakStage, Weapon, WeaponDamage, WeaponDelivery,
     };
 
     impl Rate {
@@ -551,6 +563,132 @@ pub(crate) mod internals {
                 fall: Some(StreakFall { modifier, hold }),
                 ..self
             }
+        }
+    }
+
+    /// A weapon tests arm units with: what it aims at, its range, its windup, the type of the
+    /// homing projectile it fires, if it fires one, where its rate and its damage come from, the
+    /// stat that speeds its own period, the kind of its damage, the filter of the targets it
+    /// prefers, its clip, its cost in pools and in a player resource, and its splash, its
+    /// scatter's radius, its bound of pitch, its speed, its streak, its pre-attack and the bearing
+    /// its attacker aims within, at its one rank.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct TestWeapon {
+        pub aim: Filter,
+        pub range: ActionRange,
+        pub min_range: Option<Distance>,
+        pub windup: Ticks,
+        pub projectile: Option<UnitType>,
+        pub rate: Rate,
+        pub range_bonus: Option<RangeBonus>,
+        pub damage: WeaponDamage,
+        pub kind: DamageKind,
+        pub prefers: Option<Filter>,
+        pub clip: Option<ClipRule>,
+        pub cost: PoolCost,
+        pub resource_cost: Option<ResourceAmount>,
+        pub splash: Option<Splash>,
+        pub scatter: Option<Num>,
+        pub pitch: Option<Pitch>,
+        pub speed: Option<Speed>,
+        pub streak: Option<Streak>,
+        pub pre_attack: Option<PreAttackRule>,
+        pub aim_deg: Option<Num>,
+    }
+
+    impl TestWeapon {
+        /// A melee weapon at `aim` within `range` that winds up `windup`, of the first two stats'
+        /// rate and damage, of the first damage kind, costing nothing.
+        pub fn new(aim: Filter, range: ActionRange, windup: Ticks) -> Self {
+            Self {
+                aim,
+                range,
+                min_range: None,
+                windup,
+                projectile: None,
+                rate: Rate::Stat(StatId::new(0)),
+                range_bonus: None,
+                damage: WeaponDamage::Stat(StatId::new(1)),
+                kind: DamageKind::new(0),
+                prefers: None,
+                clip: None,
+                cost: PoolCost::default(),
+                resource_cost: None,
+                splash: None,
+                scatter: None,
+                pitch: None,
+                speed: None,
+                streak: None,
+                pre_attack: None,
+                aim_deg: None,
+            }
+        }
+    }
+
+    impl Combat {
+        /// Adds `weapon` to the match's action book and its weapon book, and its streak's
+        /// modifiers to the book of the streaks' modifiers.
+        pub fn add_weapon(world: &mut World, weapon: TestWeapon) -> ActionId {
+            let action = TestAction {
+                min_range: weapon.min_range,
+                cost: weapon.cost,
+                resource_cost: weapon.resource_cost,
+                ..TestAction::new(
+                    ActionKind::Attack,
+                    Aim::Unit(weapon.aim),
+                    weapon.range,
+                    weapon.windup,
+                )
+            };
+            let action = match weapon.projectile {
+                Some(projectile) => action.homing(projectile),
+                None => action,
+            };
+            let id = Actions::add(world, "weapon", action);
+            if let Some(bonus) = weapon.range_bonus {
+                ById::<ActionId, RangeBonus>::amend(world, |_, book| book.set(id, bonus));
+            }
+            let scatter = weapon.scatter.map(|radius| Scatter {
+                radius,
+                tags: Box::new([]),
+            });
+            let delivery = match (weapon.projectile, weapon.speed) {
+                (Some(_), None) => WeaponDelivery::Projectile {
+                    splash: weapon.splash,
+                    scatter,
+                },
+                (Some(_), Some(_)) => panic!("a test's weapon of a projectile has no speed"),
+                (None, speed) => {
+                    assert!(weapon.splash.is_none(), "a test's splash is a projectile's");
+                    assert!(scatter.is_none(), "a test's scatter is a projectile's");
+                    speed.map_or(WeaponDelivery::AtOnce, WeaponDelivery::Slow)
+                }
+            };
+            ById::<ActionId, Weapon>::amend(world, |_, book| {
+                book.set(
+                    id,
+                    Weapon {
+                        rate: weapon.rate,
+                        damage: weapon.damage,
+                        kind: weapon.kind,
+                        delivery,
+                        prefers: weapon.prefers,
+                        clip: weapon.clip.map(|clip| PerRank::of([clip])),
+                        pitch: weapon.pitch,
+                        streak: weapon.streak,
+                        pre_attack: weapon.pre_attack,
+                        aim: weapon.aim_deg,
+                    },
+                );
+            });
+            id
+        }
+
+        /// Gives a match with no mode the stat book a weapon reads, its rate, then its damage.
+        pub fn load_weapon_stats(world: &mut World) {
+            let rules = ["attack_rate", "damage"]
+                .map(|name| (Stat::named(name).unwrap(), StatRule::default()));
+            Stats::load_rules(world, &BTreeMap::from(rules));
         }
     }
 }

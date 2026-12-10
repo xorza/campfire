@@ -500,3 +500,23 @@ impl DamagePass {
             .map_or(Num::ZERO, |(at, values)| values.values()[at.index()])
     }
 }
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use bevy_ecs::world::World;
+    use campfire_math::Num;
+    use campfire_sim::StableId;
+
+    use crate::Combat;
+    use crate::damage_pass::DamagePass;
+
+    impl Combat {
+        /// Heals `id` at once, as the pass heals it, when it exists and its life is above zero.
+        pub fn heal_unit(world: &mut World, id: StableId, amount: impl Into<Num>) {
+            let amount = amount.into();
+            if let Some(entity) = DamagePass::living(world, id) {
+                DamagePass::heal(world, entity, amount);
+            }
+        }
+    }
+}
