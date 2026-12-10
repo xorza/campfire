@@ -96,21 +96,40 @@ fn each_shipped_blend_is_a_mode_and_another_is_none() {
     };
     let blend = |src, dest, alpha_test| pass_blend(shader(src, dest, alpha_test));
     let cutoff = 96.0 / 255.0;
-    assert_eq!(blend(ONE, ZERO, false), Some(Blend::Opaque));
-    assert_eq!(blend(ONE, ZERO, true), Some(Blend::Mask { cutoff }));
     assert_eq!(
-        blend(SRC_ALPHA, ONE_MINUS_SRC_ALPHA, false),
+        blend(SrcBlend::One, DestBlend::Zero, false),
+        Some(Blend::Opaque)
+    );
+    assert_eq!(
+        blend(SrcBlend::One, DestBlend::Zero, true),
+        Some(Blend::Mask { cutoff })
+    );
+    assert_eq!(
+        blend(SrcBlend::SrcAlpha, DestBlend::OneMinusSrcAlpha, false),
         Some(Blend::Alpha)
     );
     assert_eq!(
-        blend(SRC_ALPHA, ONE_MINUS_SRC_ALPHA, true),
+        blend(SrcBlend::SrcAlpha, DestBlend::OneMinusSrcAlpha, true),
         Some(Blend::AlphaMask { cutoff })
     );
-    assert_eq!(blend(ONE, ONE, false), Some(Blend::Add));
-    assert_eq!(blend(ZERO, SRC_COLOR, false), Some(Blend::Multiply));
-    assert_eq!(blend(ONE, ONE_MINUS_SRC_COLOR, false), Some(Blend::Screen));
-    assert_eq!(blend(ONE, ONE, true), None);
-    assert_eq!(blend(SRC_ALPHA, ONE, false), None);
+    assert_eq!(
+        blend(SrcBlend::One, DestBlend::One, false),
+        Some(Blend::Add)
+    );
+    assert_eq!(
+        blend(SrcBlend::Zero, DestBlend::SrcColor, false),
+        Some(Blend::Multiply)
+    );
+    assert_eq!(
+        blend(SrcBlend::One, DestBlend::OneMinusSrcColor, false),
+        Some(Blend::Screen)
+    );
+    assert_eq!(blend(SrcBlend::One, DestBlend::One, true), None);
+    assert_eq!(blend(SrcBlend::SrcAlpha, DestBlend::One, false), None);
+    // The source's alpha is code 2 among the sources and 4 among the destinations, where 2 is
+    // the source's color: a destination of the source's alpha is no shipped blend.
+    assert_eq!(blend(SrcBlend::Zero, DestBlend::SrcAlpha, false), None);
+    assert_eq!(blend(SrcBlend::Other(4), DestBlend::Other(6), false), None);
     // The order of its triangles shows but for an opaque or alpha-tested shader that writes
     // its depth.
     let order = |src, dest, alpha_test, depth_write| {
@@ -120,13 +139,22 @@ fn each_shipped_blend_is_a_mode_and_another_is_none() {
         })
     };
     let (free, given) = (TriangleOrder::Free, TriangleOrder::Given);
-    assert_eq!(order(ONE, ZERO, false, true), free);
-    assert_eq!(order(ONE, ZERO, true, true), free);
-    assert_eq!(order(ONE, ZERO, false, false), given);
-    assert_eq!(order(SRC_ALPHA, ONE_MINUS_SRC_ALPHA, false, true), given);
-    assert_eq!(order(SRC_ALPHA, ONE_MINUS_SRC_ALPHA, true, true), given);
-    assert_eq!(order(ONE, ONE, false, true), given);
-    assert_eq!(order(SRC_ALPHA, ONE, false, true), given);
+    assert_eq!(order(SrcBlend::One, DestBlend::Zero, false, true), free);
+    assert_eq!(order(SrcBlend::One, DestBlend::Zero, true, true), free);
+    assert_eq!(order(SrcBlend::One, DestBlend::Zero, false, false), given);
+    assert_eq!(
+        order(SrcBlend::SrcAlpha, DestBlend::OneMinusSrcAlpha, false, true),
+        given
+    );
+    assert_eq!(
+        order(SrcBlend::SrcAlpha, DestBlend::OneMinusSrcAlpha, true, true),
+        given
+    );
+    assert_eq!(order(SrcBlend::One, DestBlend::One, false, true), given);
+    assert_eq!(
+        order(SrcBlend::SrcAlpha, DestBlend::One, false, true),
+        given
+    );
     // A hue mask's texture tests and blends by no alpha of its own: the two blends that test
     // lose their test, and the others stay.
     let masked = [

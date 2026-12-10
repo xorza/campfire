@@ -26,7 +26,10 @@ pub use crate::zero_hour::format::csf::error::CsfError;
 pub use crate::zero_hour::format::ini::error::{IniError, MoneyError};
 pub use crate::zero_hour::format::map::error::{Chunk, MapReadError, Packing, TerrainError};
 pub use crate::zero_hour::format::ref_pack::error::RefPackError;
-pub use crate::zero_hour::format::w3d::error::W3dError;
+pub use crate::zero_hour::format::w3d::error::{W3dError, W3dList, W3dPart};
+pub use crate::zero_hour::format::w3d::w3d_mesh::shader::{
+    DestBlend, DetailColor, PrimaryGradient, SrcBlend,
+};
 pub use crate::zero_hour::game_version::GameVersion;
 pub use crate::zero_hour::import_loss::ImportLoss;
 pub use crate::zero_hour::model_converter::SkipReason;

@@ -1,7 +1,7 @@
 use core::num::NonZeroU32;
 use std::collections::BTreeMap;
 
-use crate::zero_hour::format::w3d::error::W3dError;
+use crate::zero_hour::format::w3d::error::{W3dError, W3dList, W3dPart};
 use crate::zero_hour::format::w3d::w3d_chunks::{W3dChunk, W3dChunks};
 use crate::zero_hour::format::w3d::w3d_fields::W3dFields;
 
@@ -131,7 +131,11 @@ impl W3dAnimation {
     }
 
     fn read_raw(body: &[u8]) -> Result<Self, W3dError> {
-        let mut header = W3dFields::of(W3dChunks::of(body).first_of(HEADER)?.body);
+        let mut header = W3dFields::of(
+            W3dChunks::of(body)
+                .first_of(HEADER, W3dPart::AnimationHeader)?
+                .body,
+        );
         let header = AnimationHeader::read(&mut header, HeaderFlavor::Raw)?;
         let shift = usize::from(header.version < VERSION_3);
         let mut animation = Self::from(header);
@@ -183,7 +187,11 @@ impl W3dAnimation {
     }
 
     fn read_compressed(body: &[u8]) -> Result<Self, W3dError> {
-        let mut header = W3dFields::of(W3dChunks::of(body).first_of(COMPRESSED_HEADER)?.body);
+        let mut header = W3dFields::of(
+            W3dChunks::of(body)
+                .first_of(COMPRESSED_HEADER, W3dPart::AnimationHeader)?
+                .body,
+        );
         let mut animation = Self::from(AnimationHeader::read(
             &mut header,
             HeaderFlavor::Compressed,
@@ -443,7 +451,7 @@ impl VisibilityChannel {
 /// The frames of a channel from `first` to `last`; an error for a last before the first.
 fn channel_frames(first: u16, last: u16) -> Result<u32, W3dError> {
     let frames = u32::from(last).checked_sub(u32::from(first));
-    Ok(frames.ok_or(W3dError::Counts)? + 1)
+    Ok(frames.ok_or(W3dError::ChannelEnds { first, last })? + 1)
 }
 
 /// `count` floats, each finite.
@@ -452,7 +460,7 @@ fn finite_floats(fields: &mut W3dFields<'_>, count: usize) -> Result<Vec<f32>, W
         .map(|_| fields.cursor.f32())
         .collect::<Result<Vec<f32>, _>>()?;
     if !floats.iter().all(|float| float.is_finite()) {
-        return Err(W3dError::NotFinite);
+        return Err(W3dError::NotFinite(W3dList::ChannelKeys));
     }
     Ok(floats)
 }

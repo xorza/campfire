@@ -16,9 +16,9 @@ use crate::gltf::mesh_geometry::TriangleOrder;
 use crate::texture::srgb;
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::ModelError;
-use crate::zero_hour::format::w3d::w3d_mesh::{
-    CUTOFF, DETAIL_ADD, DETAIL_DISABLE, DETAIL_SCALE, NullTexture, ONE, ONE_MINUS_SRC_ALPHA,
-    ONE_MINUS_SRC_COLOR, SRC_ALPHA, SRC_COLOR, Shader, VertexMaterial, ZERO,
+use crate::zero_hour::format::w3d::w3d_mesh::VertexMaterial;
+use crate::zero_hour::format::w3d::w3d_mesh::shader::{
+    CUTOFF, DestBlend, DetailColor, NullTexture, Shader, SrcBlend,
 };
 use crate::zero_hour::game_path;
 
@@ -240,13 +240,15 @@ pub(super) fn team_paint(mesh: &str, pass: bool, texture: Option<&str>) -> TeamP
 pub(super) const fn pass_blend(shader: Shader) -> Option<Blend> {
     Some(
         match (shader.src_blend, shader.dest_blend, shader.alpha_test) {
-            (ONE, ZERO, false) => Blend::Opaque,
-            (ONE, ZERO, true) => Blend::Mask { cutoff: CUTOFF },
-            (SRC_ALPHA, ONE_MINUS_SRC_ALPHA, false) => Blend::Alpha,
-            (SRC_ALPHA, ONE_MINUS_SRC_ALPHA, true) => Blend::AlphaMask { cutoff: CUTOFF },
-            (ONE, ONE, false) => Blend::Add,
-            (ZERO, SRC_COLOR, false) => Blend::Multiply,
-            (ONE, ONE_MINUS_SRC_COLOR, false) => Blend::Screen,
+            (SrcBlend::One, DestBlend::Zero, false) => Blend::Opaque,
+            (SrcBlend::One, DestBlend::Zero, true) => Blend::Mask { cutoff: CUTOFF },
+            (SrcBlend::SrcAlpha, DestBlend::OneMinusSrcAlpha, false) => Blend::Alpha,
+            (SrcBlend::SrcAlpha, DestBlend::OneMinusSrcAlpha, true) => {
+                Blend::AlphaMask { cutoff: CUTOFF }
+            }
+            (SrcBlend::One, DestBlend::One, false) => Blend::Add,
+            (SrcBlend::Zero, DestBlend::SrcColor, false) => Blend::Multiply,
+            (SrcBlend::One, DestBlend::OneMinusSrcColor, false) => Blend::Screen,
             _ => return None,
         },
     )
@@ -280,12 +282,12 @@ const fn hue_mask_blend(blend: Blend) -> Blend {
 /// additive one for add, the detail's color drawn alone over the first stage's lit one, as the
 /// game mixes them after the lighting (`ShaderClass::Apply`); `Err` with a function no shipped
 /// shader uses.
-pub(super) const fn detail_blend(shader: Shader) -> Result<Option<Blend>, u8> {
+pub(super) const fn detail_blend(shader: Shader) -> Result<Option<Blend>, DetailColor> {
     match shader.detail_color {
         _ if !shader.texturing => Ok(None),
-        DETAIL_DISABLE => Ok(None),
-        DETAIL_SCALE => Ok(Some(Blend::Multiply)),
-        DETAIL_ADD => Ok(Some(Blend::Add)),
+        DetailColor::Disable => Ok(None),
+        DetailColor::Scale => Ok(Some(Blend::Multiply)),
+        DetailColor::Add => Ok(Some(Blend::Add)),
         other => Err(other),
     }
 }

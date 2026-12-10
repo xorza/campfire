@@ -2,7 +2,9 @@
 //! (09-zero-hour.md, A sound is PCM, the music the game's MP3).
 
 use crate::zero_hour::format::byte_cursor::ByteCursor;
-use crate::zero_hour::format::error::WavError;
+use crate::zero_hour::format::wav::error::WavError;
+
+pub(crate) mod error;
 
 /// A WAV file of the original: its encoding, its channels, its samples a second, the bytes of one
 /// block of its data, its data, the frames its `fact` chunk counts, none for a file of none, and

@@ -176,7 +176,10 @@ fn a_raw_animation_reads_a_key_each_frame_wraps_its_last_and_refuses_what_it_can
     );
     let mut backwards = channel(1, 0, 1, 2, &[0.0]);
     backwards[10..12].copy_from_slice(&1_u16.to_le_bytes());
-    assert_eq!(refused(&[backwards], 4), Err(W3dError::Counts));
+    assert_eq!(
+        refused(&[backwards], 4),
+        Err(W3dError::ChannelEnds { first: 2, last: 1 })
+    );
     assert_eq!(refused(&[], 0), Err(W3dError::Timing));
 }
 

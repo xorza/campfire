@@ -1,6 +1,11 @@
-use crate::zero_hour::format::w3d::error::W3dError;
+use crate::zero_hour::format::w3d::error::{W3dError, W3dList, W3dPart};
 use crate::zero_hour::format::w3d::w3d_chunks::W3dChunks;
 use crate::zero_hour::format::w3d::w3d_fields::W3dFields;
+use crate::zero_hour::format::w3d::w3d_mesh::material_pass::{Indexing, MaterialPass, Stage};
+use crate::zero_hour::format::w3d::w3d_mesh::shader::Shader;
+
+pub(crate) mod material_pass;
+pub(crate) mod shader;
 
 /// A W3D mesh, what a model draws of it: its full name, its flags, its vertices, its triangles,
 /// and its material passes, one at least, as `MeshModelClass` reads them. Every float but a texture
@@ -22,29 +27,6 @@ pub(crate) struct W3dMesh {
     pub(crate) passes: Vec<MaterialPass>,
 }
 
-/// How a mesh's pixels are colored, and how they meet what is drawn behind them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Shader {
-    pub(crate) depth_write: bool,
-    pub(crate) dest_blend: u8,
-    /// How the light of the vertices meets the texture, `PriGradientType`.
-    pub(crate) primary_gradient: u8,
-    /// How the detail stage's color meets the first stage's, `DetailColorFuncType`.
-    pub(crate) detail_color: u8,
-    pub(crate) src_blend: u8,
-    pub(crate) alpha_test: bool,
-    pub(crate) texturing: bool,
-}
-
-/// What a shader's first stage draws of a stage of no texture: the vertices' light; nothing, of
-/// color and alpha 0; or the vertices' light of alpha 0.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NullTexture {
-    Light,
-    Clear,
-    ClearLight,
-}
-
 /// A vertex material's colors: ambient, diffuse and emissive, each red, green and blue, and its
 /// opacity.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -60,36 +42,6 @@ pub(crate) struct VertexMaterial {
 pub(crate) struct Texture {
     pub(crate) name: String,
     pub(crate) flags: u16,
-}
-
-/// A material pass: its vertex material, shader and color of each vertex or triangle, its first
-/// texture stage, and its second, the detail stage, which its shaders' detail functions mix in.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct MaterialPass {
-    /// By vertex.
-    pub(crate) materials: Indexing,
-    /// By triangle.
-    pub(crate) shaders: Indexing,
-    /// Each vertex's red, green, blue and alpha.
-    pub(crate) colors: Option<Vec<[u8; 4]>>,
-    pub(crate) stage: Option<Stage>,
-    pub(crate) detail: Option<Stage>,
-}
-
-/// A texture stage: its texture of each triangle, [`Stage::NONE`] for a triangle with none, and
-/// each vertex's `u, v`, `v` as the file holds it; none if the file holds none, where the game
-/// samples every vertex at `0, 0`.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Stage {
-    pub(crate) textures: Indexing,
-    pub(crate) coordinates: Vec<[f32; 2]>,
-}
-
-/// An index into a list: one for all, or one for each vertex or triangle.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Indexing {
-    One(u32),
-    Each(Vec<u32>),
 }
 
 /// The flags a mesh's header holds.
@@ -112,41 +64,9 @@ const TEXTURE: u32 = 0x31;
 const TEXTURE_NAME: u32 = 0x32;
 const TEXTURE_INFO: u32 = 0x33;
 const MATERIAL_PASS: u32 = 0x38;
-const VERTEX_MATERIAL_IDS: u32 = 0x39;
-const SHADER_IDS: u32 = 0x3A;
-const COLORS: u32 = 0x3B;
-const TEXTURE_STAGE: u32 = 0x48;
-const TEXTURE_IDS: u32 = 0x49;
-const STAGE_COORDINATES: u32 = 0x4A;
 
 /// A name's bytes, `W3D_NAME_LEN`.
 const NAME: usize = 16;
-
-/// An alpha test's cutoff, 96 of 255, `D3DRS_ALPHAREF = 0x60` as the game sets it.
-pub(crate) const CUTOFF: f32 = 96.0 / 255.0;
-
-/// `GRADIENT_DISABLE`: the texture alone, its color and its alpha, as OpenGL's decal.
-const GRADIENT_DISABLE: u8 = 0;
-
-/// `GRADIENT_ADD`: the texture's color plus the vertices' light, its alpha times their opacity.
-const GRADIENT_ADD: u8 = 2;
-
-/// The detail color functions the install's shaders use: none, the first stage alone; scale, it
-/// times the detail; add, it plus the detail.
-pub(crate) const DETAIL_DISABLE: u8 = 0;
-pub(crate) const DETAIL_SCALE: u8 = 2;
-pub(crate) const DETAIL_ADD: u8 = 4;
-
-/// The texture stages a pass holds, `MeshMatDescClass::MAX_TEX_STAGES`.
-const STAGES: usize = 2;
-
-/// W3D's blend factors, `W3DSHADER_SRCBLENDFUNC_*` and `W3DSHADER_DESTBLENDFUNC_*`.
-pub(crate) const ZERO: u8 = 0;
-pub(crate) const ONE: u8 = 1;
-pub(crate) const SRC_ALPHA: u8 = 2;
-pub(crate) const SRC_COLOR: u8 = 2;
-pub(crate) const ONE_MINUS_SRC_COLOR: u8 = 3;
-pub(crate) const ONE_MINUS_SRC_ALPHA: u8 = 5;
 
 impl W3dMesh {
     pub(crate) fn read(body: &[u8]) -> Result<Self, W3dError> {
@@ -175,23 +95,22 @@ impl W3dMesh {
                 VERTICES => positions = Self::vectors(&mut fields)?,
                 NORMALS => normals = Self::vectors(&mut fields)?,
                 INFLUENCES => {
-                    let records = fields.records::<8>()?;
-                    bones = Some(
-                        records
-                            .iter()
-                            .map(|record| u16::from_le_bytes([record[0], record[1]]))
-                            .collect(),
-                    );
+                    let records = fields.records::<8>()?.iter();
+                    let bone = |record: &[u8; 8]| u16::from_le_bytes([record[0], record[1]]);
+                    bones = Some(records.map(bone).collect());
                 }
                 TRIANGLES => triangles = Self::triangles(&mut fields)?,
-                SHADERS => shaders = Self::shaders(&mut fields)?,
+                SHADERS => {
+                    shaders = (fields.records::<16>()?.iter()).map(Shader::read).collect();
+                }
                 VERTEX_MATERIALS => {
                     for material in W3dChunks::of(chunk.body) {
                         let material = material?;
                         if material.id != VERTEX_MATERIAL {
                             continue;
                         }
-                        let info = W3dChunks::of(material.body).first_of(VERTEX_MATERIAL_INFO)?;
+                        let info = W3dChunks::of(material.body)
+                            .first_of(VERTEX_MATERIAL_INFO, W3dPart::VertexMaterialInfo)?;
                         materials.push(Self::vertex_material(info.body)?);
                     }
                 }
@@ -203,12 +122,21 @@ impl W3dMesh {
                         }
                     }
                 }
-                MATERIAL_PASS => passes.push(Self::pass(chunk.body)?),
+                MATERIAL_PASS => passes.push(MaterialPass::read(chunk.body)?),
                 _ => {}
             }
         }
         let (flags, name, container, triangle_count, vertex_count) =
-            header.ok_or(W3dError::Missing)?;
+            header.ok_or(W3dError::Missing(W3dPart::MeshHeader))?;
+        // A mesh of a texture draws its first in the first stage of its first pass that names
+        // none, the game's default in the absence of an array, and no other stage takes one
+        // (`MeshModelClass::read_material_info`).
+        let first = passes.first_mut().and_then(|pass| pass.stage.as_mut());
+        if let Some(stage) = first
+            && !textures.is_empty()
+        {
+            stage.textures.get_or_insert(Indexing::One(0));
+        }
         let mesh = Self {
             name: if container.is_empty() {
                 name
@@ -227,7 +155,7 @@ impl W3dMesh {
         };
         // A mesh of no pass is drawn by no material; none ships.
         if mesh.passes.is_empty() {
-            return Err(W3dError::Missing);
+            return Err(W3dError::Missing(W3dPart::MaterialPass));
         }
         mesh.check(triangle_count, vertex_count)?;
         Ok(mesh)
@@ -253,7 +181,9 @@ impl W3dMesh {
     }
 
     /// Refuses a mesh whose lists are not its header's counts, whose indices pass their lists, or
-    /// whose positions, normals or opacities are not all finite, which glTF requires.
+    /// whose positions, normals or opacities are not all finite, which glTF requires, at the
+    /// first list that fails: its lists' counts, its triangles' vertices, its floats, then each
+    /// pass's ids, colors and stages.
     fn check(&self, triangles: u32, vertices: u32) -> Result<(), W3dError> {
         let vertices = usize::try_from(vertices).expect("a u32 fits usize");
         let triangles = usize::try_from(triangles).expect("a u32 fits usize");
@@ -261,69 +191,77 @@ impl W3dMesh {
         if geometry != 0 && geometry != SKIN {
             return Err(W3dError::Geometry(geometry));
         }
+        let counted = |list: W3dList, len: usize, count: usize| {
+            (len == count).then_some(()).ok_or(W3dError::Counts(list))
+        };
+        counted(W3dList::Positions, self.positions.len(), vertices)?;
+        counted(W3dList::Normals, self.normals.len(), vertices)?;
+        counted(W3dList::Triangles, self.triangles.len(), triangles)?;
+        // A skin holds a bone a vertex, and no other mesh holds any.
         let skinned = geometry == SKIN;
-        let per_vertex = |len: usize| len == vertices;
-        if !per_vertex(self.positions.len())
-            || !per_vertex(self.normals.len())
-            || self.triangles.len() != triangles
-            || self
-                .bones
-                .as_ref()
-                .is_some_and(|bones| !per_vertex(bones.len()))
-            || self.bones.is_some() != skinned
-        {
-            return Err(W3dError::Counts);
+        if self.bones.as_ref().map(Vec::len) != skinned.then_some(vertices) {
+            return Err(W3dError::Counts(W3dList::Influences));
         }
-        let below = |index: u32, len: usize| usize::try_from(index).is_ok_and(|index| index < len);
-        if self
-            .triangles
-            .iter()
-            .flatten()
-            .any(|&vertex| !below(vertex, vertices))
-        {
-            return Err(W3dError::Index);
+        let below = |list: W3dList, index: u32, len: usize| {
+            let holds = usize::try_from(index).is_ok_and(|index| index < len);
+            holds.then_some(()).ok_or(W3dError::Index { list, index })
+        };
+        for &vertex in self.triangles.as_flattened() {
+            below(W3dList::Triangles, vertex, vertices)?;
         }
-        let finite = |floats: &[f32]| floats.iter().all(|float| float.is_finite());
-        if !finite(self.positions.as_flattened())
-            || !finite(self.normals.as_flattened())
-            || !self
-                .materials
-                .iter()
-                .all(|material| material.opacity.is_finite())
-        {
-            return Err(W3dError::NotFinite);
+        let finite = |list: W3dList, vectors: &[[f32; 3]]| {
+            let holds = vectors.as_flattened().iter().all(|float| float.is_finite());
+            holds.then_some(()).ok_or(W3dError::NotFinite(list))
+        };
+        finite(W3dList::Positions, &self.positions)?;
+        finite(W3dList::Normals, &self.normals)?;
+        let mut opacities = self.materials.iter().map(|material| material.opacity);
+        if !opacities.all(f32::is_finite) {
+            return Err(W3dError::NotFinite(W3dList::Opacities));
         }
-        let ids = |ids: &Indexing, each: usize, len: usize| match ids {
-            Indexing::One(id) => below(*id, len),
-            Indexing::Each(ids) => ids.len() == each && ids.iter().all(|&id| below(id, len)),
+        let ids = |list: W3dList, ids: &Indexing, each: usize, len: usize| match ids {
+            Indexing::One(id) => below(list, *id, len),
+            Indexing::Each(ids) => {
+                counted(list, ids.len(), each)?;
+                ids.iter().try_for_each(|&id| below(list, id, len))
+            }
         };
-        let stage = |stage: &Option<Stage>| {
-            stage.as_ref().is_none_or(|stage| {
-                let textures = match &stage.textures {
-                    Indexing::One(id) => below(*id, self.textures.len()),
-                    Indexing::Each(ids) => {
-                        ids.len() == triangles
-                            && ids
-                                .iter()
-                                .all(|&id| id == Stage::NONE || below(id, self.textures.len()))
-                    }
-                };
-                textures && (stage.coordinates.is_empty() || per_vertex(stage.coordinates.len()))
-            })
+        // A triangle's texture `NONE` is untextured; `NONE` for all is refused, as
+        // `Peek_Texture` would read past its array.
+        let stage = |stage: &Stage| {
+            let list = W3dList::TextureIds;
+            match &stage.textures {
+                None => {}
+                Some(Indexing::One(id)) => below(list, *id, self.textures.len())?,
+                Some(Indexing::Each(ids)) => {
+                    counted(list, ids.len(), triangles)?;
+                    let mut named = ids.iter().filter(|&&id| id != Stage::NONE);
+                    named.try_for_each(|&id| below(list, id, self.textures.len()))?;
+                }
+            }
+            let coordinates = stage.coordinates.len();
+            if coordinates == 0 {
+                return Ok(());
+            }
+            counted(W3dList::Coordinates, coordinates, vertices)
         };
-        let pass_holds = |pass: &MaterialPass| {
-            let colors = pass
-                .colors
-                .as_ref()
-                .is_none_or(|colors| per_vertex(colors.len()));
-            ids(&pass.materials, vertices, self.materials.len())
-                && ids(&pass.shaders, triangles, self.shaders.len())
-                && colors
-                && stage(&pass.stage)
-                && stage(&pass.detail)
-        };
-        if !self.passes.iter().all(pass_holds) {
-            return Err(W3dError::Index);
+        for pass in &self.passes {
+            ids(
+                W3dList::MaterialIds,
+                &pass.materials,
+                vertices,
+                self.materials.len(),
+            )?;
+            ids(
+                W3dList::ShaderIds,
+                &pass.shaders,
+                triangles,
+                self.shaders.len(),
+            )?;
+            if let Some(colors) = &pass.colors {
+                counted(W3dList::Colors, colors.len(), vertices)?;
+            }
+            pass.stage.iter().chain(&pass.detail).try_for_each(stage)?;
         }
         Ok(())
     }
@@ -337,23 +275,6 @@ impl W3dMesh {
                 let index =
                     |at: usize| u32::from_le_bytes(record[at..at + 4].try_into().expect("4 bytes"));
                 [index(0), index(4), index(8)]
-            })
-            .collect())
-    }
-
-    /// `W3dShaderStruct`s, each of 16 bytes.
-    fn shaders(fields: &mut W3dFields<'_>) -> Result<Vec<Shader>, W3dError> {
-        Ok(fields
-            .records::<16>()?
-            .iter()
-            .map(|shader| Shader {
-                depth_write: shader[1] != 0,
-                dest_blend: shader[3],
-                primary_gradient: shader[5],
-                src_blend: shader[7],
-                detail_color: shader[9],
-                alpha_test: shader[12] != 0,
-                texturing: shader[8] != 0,
             })
             .collect())
     }
@@ -406,125 +327,9 @@ impl W3dMesh {
             }
         }
         Ok(Texture {
-            name: name.ok_or(W3dError::Missing)?,
+            name: name.ok_or(W3dError::Missing(W3dPart::TextureName))?,
             flags,
         })
-    }
-
-    /// A pass, each of its lists from the first chunk that holds it: `MeshModelClass` reads a later
-    /// one into the alternate material, which a draw's default look does not show.
-    fn pass(body: &[u8]) -> Result<MaterialPass, W3dError> {
-        let mut materials = None;
-        let mut shaders = None;
-        let mut colors = None;
-        let mut stages = Vec::with_capacity(STAGES);
-        for chunk in W3dChunks::of(body) {
-            let chunk = chunk?;
-            let mut fields = W3dFields::of(chunk.body);
-            match chunk.id {
-                VERTEX_MATERIAL_IDS if materials.is_none() => {
-                    materials = Some(Indexing::of(fields.u32s()?)?);
-                }
-                SHADER_IDS if shaders.is_none() => shaders = Some(Indexing::of(fields.u32s()?)?),
-                COLORS if colors.is_none() => colors = Some(fields.records::<4>()?),
-                // Each stage is the next, as `read_texture_stage` counts them; the game holds two.
-                TEXTURE_STAGE if stages.len() == STAGES => return Err(W3dError::Stages),
-                TEXTURE_STAGE => {
-                    let mut textures = None;
-                    let mut coordinates = None;
-                    for inner in W3dChunks::of(chunk.body) {
-                        let inner = inner?;
-                        let mut fields = W3dFields::of(inner.body);
-                        match inner.id {
-                            TEXTURE_IDS if textures.is_none() => {
-                                textures = Some(Indexing::of(fields.u32s()?)?);
-                            }
-                            STAGE_COORDINATES if coordinates.is_none() => {
-                                coordinates = Some(
-                                    fields
-                                        .records::<8>()?
-                                        .iter()
-                                        .map(|record| {
-                                            let at = |at: usize| {
-                                                f32::from_le_bytes(
-                                                    record[at..at + 4].try_into().expect("4 bytes"),
-                                                )
-                                            };
-                                            [at(0), at(4)]
-                                        })
-                                        .collect(),
-                                );
-                            }
-                            _ => {}
-                        }
-                    }
-                    stages.push(Stage {
-                        textures: textures.unwrap_or(Indexing::One(0)),
-                        coordinates: coordinates.unwrap_or_default(),
-                    });
-                }
-                _ => {}
-            }
-        }
-        let mut stages = stages.into_iter();
-        Ok(MaterialPass {
-            materials: materials.unwrap_or(Indexing::One(0)),
-            shaders: shaders.unwrap_or(Indexing::One(0)),
-            colors,
-            stage: stages.next(),
-            detail: stages.next(),
-        })
-    }
-}
-
-impl Indexing {
-    /// One id for all if the chunk holds one, else one each.
-    fn of(ids: impl IntoIterator<Item = u32>) -> Result<Self, W3dError> {
-        let ids: Vec<u32> = ids.into_iter().collect();
-        match ids[..] {
-            [] => Err(W3dError::Missing),
-            [one] => Ok(Self::One(one)),
-            _ => Ok(Self::Each(ids)),
-        }
-    }
-
-    /// The id of vertex or triangle `at`.
-    pub(crate) fn get(&self, at: usize) -> u32 {
-        match self {
-            Self::One(id) => *id,
-            Self::Each(ids) => ids[at],
-        }
-    }
-}
-
-impl Stage {
-    /// A triangle's texture id when it has none, as `read_texture_ids` skips it.
-    pub(crate) const NONE: u32 = u32::MAX;
-
-    /// The texture of triangle `at`, if it has one.
-    pub(crate) fn texture(&self, at: usize) -> Option<u32> {
-        Some(self.textures.get(at)).filter(|&id| id != Self::NONE)
-    }
-}
-
-impl Shader {
-    /// Whether it draws its texture alone, of no light, color or opacity of the vertices
-    /// (`ShaderClass::Apply`); with no texture, the game draws the vertices' light.
-    pub(crate) const fn is_unlit(self) -> bool {
-        self.texturing && self.primary_gradient == GRADIENT_DISABLE
-    }
-
-    /// What its first stage draws of a stage that holds no texture
-    /// (`TextureBaseClass::Apply_Null`), which native Direct3D samples as the null vector, `(0, 0,
-    /// 0, 0)`: with texturing off, the vertices' light, as of any triangle; with it on, an alpha of
-    /// 0, and a color of 0, but the vertices' light under `GRADIENT_ADD`, which adds it to the
-    /// texture's.
-    pub(crate) const fn null_texture(self) -> NullTexture {
-        match (self.texturing, self.primary_gradient) {
-            (false, _) => NullTexture::Light,
-            (true, GRADIENT_ADD) => NullTexture::ClearLight,
-            (true, _) => NullTexture::Clear,
-        }
     }
 }
 

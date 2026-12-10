@@ -1,18 +1,46 @@
 use super::*;
 use crate::zero_hour::format::w3d::w3d_chunks::samples::chunk;
 use crate::zero_hour::format::w3d::w3d_fields::samples::name;
+use crate::zero_hour::format::w3d::w3d_mesh::material_pass::{
+    COLORS, SHADER_IDS, STAGE_COORDINATES, TEXTURE_IDS, TEXTURE_STAGE, VERTEX_MATERIAL_IDS,
+};
+use crate::zero_hour::format::w3d::w3d_mesh::shader::{
+    DestBlend, DetailColor, PrimaryGradient, SrcBlend,
+};
 
 impl Shader {
     /// An opaque, textured shader that writes depth.
     pub(crate) const DEFAULT: Self = Self {
         depth_write: true,
-        dest_blend: ZERO,
-        primary_gradient: GRADIENT_MODULATE,
-        detail_color: DETAIL_DISABLE,
-        src_blend: ONE,
+        dest_blend: DestBlend::Zero,
+        primary_gradient: PrimaryGradient::Modulate,
+        detail_color: DetailColor::Disable,
+        src_blend: SrcBlend::One,
         alpha_test: false,
         texturing: true,
     };
+}
+
+/// The byte a shader's record holds for a code.
+macro_rules! codes {
+    ($($name:ident: $($variant:ident = $code:literal),+;)+) => {$(
+        impl $name {
+            fn code(self) -> u8 {
+                match self {
+                    $(Self::$variant => $code,)+
+                    Self::Other(code) => code,
+                }
+            }
+        }
+    )+};
+}
+
+codes! {
+    SrcBlend: Zero = 0, One = 1, SrcAlpha = 2, OneMinusSrcAlpha = 3;
+    DestBlend: Zero = 0, One = 1, SrcColor = 2, OneMinusSrcColor = 3, SrcAlpha = 4,
+        OneMinusSrcAlpha = 5;
+    PrimaryGradient: Disable = 0, Modulate = 1, Add = 2;
+    DetailColor: Disable = 0, Detail = 1, Scale = 2, InvScale = 3, Add = 4;
 }
 
 impl VertexMaterial {
@@ -24,9 +52,6 @@ impl VertexMaterial {
         opacity: 1.0,
     };
 }
-
-/// `GRADIENT_MODULATE`: the texture times the vertices' light.
-pub(crate) const GRADIENT_MODULATE: u8 = 1;
 
 /// A mesh header's flag of a skin, its vertices placed each by its bone.
 pub(crate) const SKIN_GEOMETRY: u32 = SKIN;
@@ -118,10 +143,10 @@ impl W3dMesh {
             .flat_map(|shader| {
                 let mut record = [0; 16];
                 record[1] = u8::from(shader.depth_write);
-                record[3] = shader.dest_blend;
-                record[5] = shader.primary_gradient;
-                record[7] = shader.src_blend;
-                record[9] = shader.detail_color;
+                record[3] = shader.dest_blend.code();
+                record[5] = shader.primary_gradient.code();
+                record[7] = shader.src_blend.code();
+                record[9] = shader.detail_color.code();
                 record[8] = u8::from(shader.texturing);
                 record[12] = u8::from(shader.alpha_test);
                 record
@@ -197,7 +222,10 @@ impl MaterialPass {
 impl Stage {
     /// Its chunk, a texture stage's.
     pub(crate) fn chunk(&self) -> Vec<u8> {
-        let mut inner = chunk(TEXTURE_IDS, false, &self.textures.bytes());
+        let mut inner = match &self.textures {
+            Some(textures) => chunk(TEXTURE_IDS, false, &textures.bytes()),
+            None => Vec::new(),
+        };
         if !self.coordinates.is_empty() {
             let coordinates: Vec<u8> = self
                 .coordinates

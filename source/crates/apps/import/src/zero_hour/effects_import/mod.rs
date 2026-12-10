@@ -27,7 +27,7 @@ use crate::zero_hour::format::ini::particle_system_ini::{
     ParticleSystemIni, VelocityKind, VolumeKind, WindMotion,
 };
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
-use crate::zero_hour::format::w3d::w3d_mesh::CUTOFF;
+use crate::zero_hour::format::w3d::w3d_mesh::shader::CUTOFF;
 use crate::zero_hour::game_path;
 use crate::zero_hour::import_name::ImportName;
 use crate::zero_hour::model_writer::ImportedLooks;

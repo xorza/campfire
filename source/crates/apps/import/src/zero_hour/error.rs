@@ -19,6 +19,7 @@ use crate::zero_hour::format::csf::error::CsfError;
 use crate::zero_hour::format::ini::error::{IniError, MoneyError};
 use crate::zero_hour::format::map::error::MapReadError;
 use crate::zero_hour::format::w3d::error::W3dError;
+use crate::zero_hour::format::w3d::w3d_mesh::shader::{DestBlend, DetailColor, SrcBlend};
 
 /// Why a Zero Hour install does not import: a file of it does not read, it is not one the importer
 /// reads, or the package does not write.
@@ -380,11 +381,11 @@ pub enum ModelError {
     #[error("two nodes are named {0}")]
     NodeName(String),
     /// A shader blends by factors no shipped shader uses.
-    #[error("a shader blends by source {src} and destination {dest}")]
-    Shader { src: u8, dest: u8 },
+    #[error("a shader blends by source {src:?} and destination {dest:?}")]
+    Shader { src: SrcBlend, dest: DestBlend },
     /// A shader mixes its detail stage by a color function no shipped shader uses.
-    #[error("a shader mixes its detail stage by function {0}")]
-    DetailFunction(u8),
+    #[error("a shader mixes its detail stage by function {0:?}")]
+    DetailFunction(DetailColor),
     #[error(transparent)]
     NoPackagePath(#[from] NoPackagePath),
 }

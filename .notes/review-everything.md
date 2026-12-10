@@ -7168,47 +7168,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 65: W3D mesh types
-
-Area: The importer's file formats. Removes: R2, R3.
-
-Files: `apps/import/src/zero_hour/format/w3d/` (`error.rs`, `w3d_chunks.rs`, `w3d_fields/mod.rs`, `w3d_file.rs`, `hierarchy.rs`, `hlod.rs`, `w3d_mesh/mod.rs`, `w3d_mesh/shader.rs`, `w3d_mesh/material_pass.rs`, `w3d_mesh/samples.rs`, `w3d_mesh/tests.rs`, `w3d_animation/mod.rs`); consumers `apps/import/src/zero_hour/model_import/w3d_material/mod.rs`, `.../model_import/samples.rs`, `.../model_import/tests.rs`, `apps/import/src/zero_hour/error.rs`, `apps/import/src/lib.rs`
-Needs: Batch 9 (Animation frames and keys)
-A dropped model's loss says which chunk or list failed, and a blend cannot be matched against the wrong enum;
-after the animation batch, which adds `W3dError::Frames` to the same enum.
-- [ ] `apps/import/src/zero_hour/format/w3d/w3d_mesh/mod.rs:27-40`, `:124-149`, `:345-360`. A shader's four codes
-  are `u8`, and `SRC_ALPHA: u8 = 2` of the source enum stands beside `SRC_COLOR: u8 = 2` of the destination enum.
-  Target: `SrcBlend`, `DestBlend`, `PrimaryGradient`, `DetailColor` in `shader.rs`; consumer
-  `model_import/w3d_material/mod.rs:20-21`, `:105-106`, `:242-249`, `:284-288` matches on variants and its
-  unknown-blend error carries the two enums; `model_import/samples.rs:117`. Test: `SrcBlend::of` of 0 to 3 gives
-  the four variants and of 4 `Other(4)`; `DestBlend::of(4)` is `SrcAlpha` and of 6 `Other(6)`; a shader record
-  with byte 7 of 2 and byte 3 of 5 reads `SrcAlpha` and `OneMinusSrcAlpha`.
-- [ ] `apps/import/src/zero_hour/format/w3d/error.rs:9-22` and the fifteen places that return `Missing`, `Index`,
-  `Counts` or `NotFinite` (`w3d_chunks.rs:32`, `w3d_mesh/mod.rs:211`, `:230`, `:275`, `:284`, `:294`, `:326`,
-  `:409`, `:485`, `hierarchy.rs:71`, `:88`, `:102`, `hlod.rs:55`, `w3d_animation/mod.rs:367`, `:376`). Four
-  variants stand for fifteen cases, and `W3dMesh::check` answers one `Index` for a vertex, a material, a shader
-  and a texture id. Target: `W3dPart`, `W3dList`, the variants of DATA; `check` returns at the first list that
-  fails with its list and index; `channel_frames` gives `ChannelEnds`. Consumers that only wrap or print the
-  error, `apps/import/src/zero_hour/error.rs` and `apps/import/src/lib.rs`, re-export the two enums. Test: the
-  present refusals of `w3d_mesh/tests.rs`, `hierarchy.rs`, `hlod.rs` and `w3d_file.rs` name their case, as
-  `Err(W3dError::Index { list: W3dList::Triangles, index: 3 })` for a triangle of vertex 3 in a mesh of 3,
-  `Err(W3dError::Missing(W3dPart::HlodHeader))` for `Hlod::read(&[])`, and
-  `Err(W3dError::ChannelEnds { first: 2, last: 0 })` for the animation test's backwards channel.
-- [ ] `apps/import/src/zero_hour/format/w3d/w3d_mesh/mod.rs:462`, checked at `:297-326`. **(suspected)** A stage
-  with no `TEXTURE_IDS` reads as `Indexing::One(0)` in every pass and stage, where the game installs texture 0 for
-  the first stage of the first pass alone and only when the mesh holds a texture; no shipped mesh that shows the
-  difference is known. First step, the test: in `w3d_mesh/tests.rs`, a mesh of one texture whose first pass has a
-  second stage with no id chunk reads today with the detail stage's `textures` of `One(0)`. Target:
-  `Stage::textures: Option<Indexing>`, `None` there and for any stage of a mesh of no texture; `check` passes
-  `None`; consumer `model_import/w3d_material/mod.rs` reads `None` as it reads a face of `Stage::NONE`. Test: the
-  same mesh reads `detail.textures == None` and `stage.textures == Some(One(0))`; a mesh of no texture and one
-  stage with no id chunk reads, where today it is `Err(Index)`.
-- [ ] `apps/import/src/zero_hour/format/w3d/w3d_fields/mod.rs:40-42`. `records` is
-  `self.cursor.rest_records::<N>()?.to_vec()`, a copy of each list that its caller maps and collects again.
-  Target: `records` returns `&'a [[u8; N]]`. Test: none new; the mesh, hierarchy and hlod tests pass unchanged.
-- [ ] `apps/import/src/zero_hour/format/error.rs`. `WavError` stands with the cursor's errors where each other
-  format has an `error.rs`. Target: `apps/import/src/zero_hour/format/wav/error.rs`. Test: none new.
-
 ## Batch 66: Checked builders
 
 Area: The importer's file formats. Removes: R2.
@@ -9463,6 +9422,12 @@ Moves and renames alone, last so no other batch edits a file that moves.
 - **Batch 64, the benches' ids** (`apps/client/src/view/effects/particle_run/bench.rs`,
   `apps/client/src/view/effects/particle_quads/bench.rs`). Built: `atomic/particle_run/step` and
   `atomic/particle_quads/build`, built by the gate and not run. Why: a case's id is `<kind>/<group>/<case>`.
+- **Batch 65, the mesh's files and errors** (`apps/import/src/zero_hour/format/w3d/`). Built: `Shader::read`,
+  `MaterialPass::read` and `Stage::read` in `w3d_mesh/shader.rs` and `w3d_mesh/material_pass.rs`, in place of
+  `W3dMesh::shaders` and `W3dMesh::pass`; `W3dPart` and `W3dList` display as text, as `Chunk` of a map does; the
+  backwards channel of the animation's test is `ChannelEnds { first: 2, last: 1 }`; a stage's default texture is
+  installed by `W3dMesh::read`, after the last chunk. Why: each reader beside its type; a loss's line names the part
+  in words; the test's channel starts at 2 and ends at 1; a mesh's textures may follow its passes.
 
 ## Declined
 

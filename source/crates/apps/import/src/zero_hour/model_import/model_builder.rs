@@ -18,7 +18,8 @@ use crate::zero_hour::axes;
 use crate::zero_hour::error::ModelError;
 use crate::zero_hour::format::w3d::hierarchy::Hierarchy;
 use crate::zero_hour::format::w3d::hlod::SubObject;
-use crate::zero_hour::format::w3d::w3d_mesh::{MaterialPass, Stage, VertexMaterial, W3dMesh};
+use crate::zero_hour::format::w3d::w3d_mesh::material_pass::{MaterialPass, Stage};
+use crate::zero_hour::format::w3d::w3d_mesh::{VertexMaterial, W3dMesh};
 use crate::zero_hour::game_path;
 use crate::zero_hour::model_import::model_textures::ModelTextures;
 use crate::zero_hour::model_import::w3d_material::{

@@ -1,4 +1,4 @@
-use crate::zero_hour::format::w3d::error::W3dError;
+use crate::zero_hour::format::w3d::error::{W3dError, W3dPart};
 use crate::zero_hour::format::w3d::hierarchy::Hierarchy;
 use crate::zero_hour::format::w3d::hlod::Hlod;
 use crate::zero_hour::format::w3d::w3d_animation::W3dAnimation;
@@ -69,7 +69,8 @@ impl W3dFile {
                     file.boxes.push(fields.name(BOX_NAME)?);
                 }
                 EMITTER => {
-                    let header = W3dChunks::of(chunk.body).first_of(EMITTER_HEADER)?;
+                    let header = W3dChunks::of(chunk.body)
+                        .first_of(EMITTER_HEADER, W3dPart::EmitterHeader)?;
                     let mut fields = W3dFields::of(header.body);
                     fields.cursor.take(EMITTER_HEAD)?;
                     file.emitters.push(fields.name(EMITTER_NAME)?);
@@ -143,7 +144,7 @@ mod tests {
         // An emitter with no header.
         assert!(matches!(
             W3dFile::read(&chunk(EMITTER, true, &[])),
-            Err(W3dError::Missing)
+            Err(W3dError::Missing(W3dPart::EmitterHeader))
         ));
     }
 }

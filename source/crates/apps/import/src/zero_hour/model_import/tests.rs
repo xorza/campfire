@@ -13,10 +13,11 @@ use gltf_json::{Accessor, Index, Material, Root};
 use super::*;
 use crate::texture::srgb;
 use crate::zero_hour::format::w3d::hierarchy::Pivot;
-use crate::zero_hour::format::w3d::w3d_mesh::samples::GRADIENT_MODULATE;
-use crate::zero_hour::format::w3d::w3d_mesh::{
-    Indexing, MaterialPass, Shader, Stage, Texture, VertexMaterial,
+use crate::zero_hour::format::w3d::w3d_mesh::material_pass::{Indexing, MaterialPass, Stage};
+use crate::zero_hour::format::w3d::w3d_mesh::shader::{
+    DestBlend, DetailColor, PrimaryGradient, Shader, SrcBlend,
 };
+use crate::zero_hour::format::w3d::w3d_mesh::{Texture, VertexMaterial};
 use crate::zero_hour::install::samples::FixtureInstall;
 use crate::zero_hour::model_nodes::LookSubObject;
 
@@ -495,7 +496,7 @@ fn a_shader_of_no_primary_gradient_draws_its_texture_alone_unlit() {
             shaders: Indexing::One(0),
             colors: Some(vec![[10, 20, 30, 40]; 4]),
             stage: Some(Stage {
-                textures: Indexing::Each(vec![0, 1]),
+                textures: Some(Indexing::Each(vec![0, 1])),
                 coordinates: vec![[0.0; 2]; 4],
             }),
             detail: None,
@@ -536,7 +537,7 @@ fn a_shader_of_no_primary_gradient_draws_its_texture_alone_unlit() {
     // Lit, the texture times the diffuse color, half opaque; the missing texture's
     // `0x7FFF00FF` times them: (1, 0.216, 0, 0.5) × (1, 0, 1, 127 / 255).
     let half = f32::from(u16::try_from(srgb::light(128)).unwrap()) / 65_536.0;
-    let lit = build(GRADIENT_MODULATE, [0; 3]).unwrap();
+    let lit = build(PrimaryGradient::Modulate, [0; 3]).unwrap();
     assert_eq!(
         rows(&lit),
         [
@@ -546,13 +547,13 @@ fn a_shader_of_no_primary_gradient_draws_its_texture_alone_unlit() {
     );
     assert_eq!(colored(&lit), [true, true]);
     assert_eq!(
-        build(GRADIENT_MODULATE, [255, 0, 0]).unwrap_err(),
+        build(PrimaryGradient::Modulate, [255, 0, 0]).unwrap_err(),
         ModelError::VertexColors
     );
     assert_eq!(lit.extensions_used, ["KHR_materials_specular"]);
     // Unlit, the texture alone: white, opaque, of no emissive light, red as it is here, or
     // vertex colors; the missing texture's color alone.
-    let unlit = build(0, [255, 0, 0]).unwrap();
+    let unlit = build(PrimaryGradient::Disable, [255, 0, 0]).unwrap();
     assert_eq!(
         rows(&unlit),
         [
@@ -599,23 +600,21 @@ fn a_triangle_of_no_texture_draws_what_its_shader_makes_of_the_null_vector() {
             ..Shader::DEFAULT
         },
         Shader {
-            src_blend: 2,
-            dest_blend: 5,
+            src_blend: SrcBlend::SrcAlpha,
+            dest_blend: DestBlend::OneMinusSrcAlpha,
             depth_write: false,
             ..Shader::DEFAULT
         },
-        // `GRADIENT_ADD`.
         Shader {
-            primary_gradient: 2,
-            ..Shader::DEFAULT
-        },
-        // `DETAILCOLOR_SCALE` and `DETAILCOLOR_ADD`.
-        Shader {
-            detail_color: 2,
+            primary_gradient: PrimaryGradient::Add,
             ..Shader::DEFAULT
         },
         Shader {
-            detail_color: 4,
+            detail_color: DetailColor::Scale,
+            ..Shader::DEFAULT
+        },
+        Shader {
+            detail_color: DetailColor::Add,
             ..Shader::DEFAULT
         },
     ];
@@ -635,7 +634,7 @@ fn a_triangle_of_no_texture_draws_what_its_shader_makes_of_the_null_vector() {
             colors: None,
             stage: None,
             detail: Some(Stage {
-                textures: Indexing::One(Stage::NONE),
+                textures: Some(Indexing::One(Stage::NONE)),
                 coordinates: vec![[0.0; 2]; 3],
             }),
         }],
@@ -690,7 +689,7 @@ fn each_pass_and_detail_stage_is_a_layer_over_the_one_before() {
     let assets = ModelAssets::new(&install);
     let mut builder = ModelBuilder::new("layers");
     let stage = |coordinates: Vec<[f32; 2]>| Stage {
-        textures: Indexing::One(0),
+        textures: Some(Indexing::One(0)),
         coordinates,
     };
     let pass = |shaders, colors, stage, detail| MaterialPass {
@@ -708,7 +707,7 @@ fn each_pass_and_detail_stage_is_a_layer_over_the_one_before() {
         ..Shader::DEFAULT
     };
     let additive = Shader {
-        dest_blend: 1,
+        dest_blend: DestBlend::One,
         depth_write: false,
         ..Shader::DEFAULT
     };
@@ -717,7 +716,11 @@ fn each_pass_and_detail_stage_is_a_layer_over_the_one_before() {
         normals: vec![[0.0, 0.0, 1.0]; 4],
         triangles: vec![[0, 1, 2], [2, 1, 3]],
         // `DETAILCOLOR_SCALE` and `DETAILCOLOR_ADD`.
-        shaders: vec![opaque(2), opaque(4), additive],
+        shaders: vec![
+            opaque(DetailColor::Scale),
+            opaque(DetailColor::Add),
+            additive,
+        ],
         textures: vec![Texture {
             name: "Rock.tga".to_owned(),
             flags: 0,
@@ -746,8 +749,8 @@ fn each_pass_and_detail_stage_is_a_layer_over_the_one_before() {
         ..Shader::DEFAULT
     };
     let blended = Shader {
-        src_blend: 2,
-        dest_blend: 5,
+        src_blend: SrcBlend::SrcAlpha,
+        dest_blend: DestBlend::OneMinusSrcAlpha,
         depth_write: false,
         ..untextured
     };
@@ -869,12 +872,12 @@ fn each_pass_and_detail_stage_is_a_layer_over_the_one_before() {
     );
     // A detail function no shipped shader uses is refused.
     let mut odd = glow_mesh;
-    odd.shaders[0].detail_color = 3;
+    odd.shaders[0].detail_color = DetailColor::InvScale;
     assert_eq!(
         builder
             .mesh(&odd, None, &ModelTextures::of([&odd], &assets))
             .unwrap_err(),
-        ModelError::DetailFunction(3)
+        ModelError::DetailFunction(DetailColor::InvScale)
     );
 }
 
@@ -899,7 +902,7 @@ fn an_opaque_mesh_past_the_vertex_cache_takes_its_order_and_a_blended_one_keeps_
         ..W3dMesh::named(name)
     };
     let additive = Shader {
-        dest_blend: 1,
+        dest_blend: DestBlend::One,
         depth_write: false,
         ..Shader::DEFAULT
     };

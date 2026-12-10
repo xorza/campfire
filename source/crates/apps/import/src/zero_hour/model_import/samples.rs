@@ -1,10 +1,10 @@
 use crate::zero_hour::format::w3d::hierarchy::{Hierarchy, Pivot};
 use crate::zero_hour::format::w3d::hlod::{Hlod, SubObject};
 use crate::zero_hour::format::w3d::w3d_file::samples::{box_chunk, emitter_chunk};
+use crate::zero_hour::format::w3d::w3d_mesh::material_pass::{Indexing, MaterialPass, Stage};
 use crate::zero_hour::format::w3d::w3d_mesh::samples::SKIN_GEOMETRY;
-use crate::zero_hour::format::w3d::w3d_mesh::{
-    Indexing, MaterialPass, Shader, Stage, TWO_SIDED, Texture, VertexMaterial, W3dMesh,
-};
+use crate::zero_hour::format::w3d::w3d_mesh::shader::{DestBlend, Shader};
+use crate::zero_hour::format::w3d::w3d_mesh::{TWO_SIDED, Texture, VertexMaterial, W3dMesh};
 
 /// `Tank.w3d`: the HLOD `TANK` on its hierarchy of a root, a turret a half turn about `z` at
 /// `(1, 2, 3)`, and a flash bone at `(0, 1, 0)` on the turret. Its sub-objects: a hull of
@@ -84,7 +84,7 @@ fn tank_meshes() -> [W3dMesh; 4] {
             shaders: Indexing::One(0),
             colors: Some(vec![[10, 20, 30, 40]; 4]),
             stage: Some(Stage {
-                textures: Indexing::Each(vec![0, Stage::NONE]),
+                textures: Some(Indexing::Each(vec![0, Stage::NONE])),
                 coordinates: vec![
                     [0.0, 0.0],
                     [1.0, 0.0],
@@ -114,7 +114,7 @@ fn tank_meshes() -> [W3dMesh; 4] {
         triangles: vec![[0, 1, 2]],
         shaders: vec![Shader {
             depth_write: false,
-            dest_blend: 1,
+            dest_blend: DestBlend::One,
             ..Shader::DEFAULT
         }],
         materials: vec![VertexMaterial {
@@ -130,7 +130,7 @@ fn tank_meshes() -> [W3dMesh; 4] {
             shaders: Indexing::One(0),
             colors: None,
             stage: Some(Stage {
-                textures: Indexing::One(0),
+                textures: Some(Indexing::One(0)),
                 coordinates: Vec::new(),
             }),
             detail: None,
