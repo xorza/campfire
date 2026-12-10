@@ -344,3 +344,19 @@ fn a_name_is_a_fluent_value_that_gives_it_back() {
         )
     );
 }
+
+#[test]
+fn the_actions_of_every_stage_merge_each_id_once() {
+    let [fire, train] = ["weapon_gun", "train_tank"].map(|id| DeclaredName::new(id).unwrap());
+    let table = TomlTable::default;
+    let merged = merged_actions([(&fire, table()), (&train, table())]);
+    assert_eq!(merged.keys().collect::<Vec<_>>(), [&&train, &&fire]);
+}
+
+#[test]
+#[should_panic(expected = "an action id is one kind's: weapon_gun")]
+fn two_stages_actions_of_one_id_are_a_logic_error() {
+    let fire = DeclaredName::new("weapon_gun").unwrap();
+    let table = TomlTable::default;
+    drop(merged_actions([(&fire, table()), (&fire, table())]));
+}

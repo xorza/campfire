@@ -107,19 +107,6 @@ impl EffectsFile {
         Ok(())
     }
 
-    /// Holds `sounds` beside its own, one of a name it holds in that one's place; refused for one
-    /// that does not hold, which leaves it as it was.
-    pub fn add_sounds(
-        &mut self,
-        sounds: BTreeMap<DeclaredName, SoundEvent>,
-    ) -> Result<(), EffectsError> {
-        if let Some((name, _)) = sounds.iter().find(|(_, sound)| !sound.holds()) {
-            return Err(EffectsError::Sound(name.clone()));
-        }
-        self.sounds.extend(sounds);
-        Ok(())
-    }
-
     /// How a wreck meets the ground.
     pub const fn wrecks(&self) -> WreckGround {
         self.wrecks

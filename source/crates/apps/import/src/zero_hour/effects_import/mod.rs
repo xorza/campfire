@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_math::{Quat, Vec3};
 use campfire_client_files::{
-    ActionLook, AlphaKey, Blend, ClientUnit, ColorKey, EffectList, EffectSets, EffectsFile,
-    EmissionVelocity, EmissionVolume, ListedSystem, ParticleSystem, SlaveSystem, Spread, TrackLook,
-    TreadLook,
+    ActionLook, AlphaKey, Blend, ClientUnit, ColorKey, EffectList, EffectSets, EffectsError,
+    EffectsFile, EmissionVelocity, EmissionVolume, ListedSystem, ParticleSystem, SlaveSystem,
+    SoundEvent, Spread, TrackLook, TreadLook,
 };
 use campfire_common::DeclaredName;
 use campfire_values::PackagePath;
@@ -39,10 +39,14 @@ use crate::zero_hour::type_name::TypeName;
 /// Effects are a format of the engine; 09-zero-hour.md, The import hands the client consistent
 /// effects): each list of the systems its nuggets start, and each system a list or another system
 /// starts, those of its losses dropped and counted, each name resolved to a system it
-/// holds; and the textures its systems draw, each once, for the import to convert.
+/// holds; and the textures its systems draw, each once, for the import to convert. Its file is
+/// built once, by `finish`, of the sounds every stage named.
 #[derive(Debug)]
 pub(crate) struct EffectsImport {
-    pub(crate) file: EffectsFile,
+    systems: BTreeMap<DeclaredName, ParticleSystem>,
+    lists: BTreeMap<DeclaredName, EffectList>,
+    /// The most particles alive at once.
+    cap: u32,
     pub(crate) textures: BTreeSet<ArchivePath>,
     pub(crate) dropped: Vec<Dropped<EffectDropCause>>,
 }
@@ -180,19 +184,28 @@ impl EffectsImport {
             textures.insert(texture);
             systems.insert(names[name].clone(), converted);
         }
-        // The import resolves every name and orders every key, so the file refuses a number of
-        // the install's alone, one not finite.
-        let sets = EffectSets {
-            systems,
-            sounds: sounds.events().clone(),
-            lists,
-        };
-        let file = EffectsFile::new(game_frames::SECONDS, sources.cap, sets)?;
         Ok(Self {
-            file,
+            systems,
+            lists,
+            cap: sources.cap,
             textures,
             dropped: losses.into_iter().collect(),
         })
+    }
+
+    /// The effects file of its systems and lists and of `sounds`, every sound the import's stages
+    /// named, those of its lists among them. The import resolves every name and orders every
+    /// key, so the file refuses a number of the install's alone, one not finite.
+    pub(crate) fn finish(
+        self,
+        sounds: BTreeMap<DeclaredName, SoundEvent>,
+    ) -> Result<EffectsFile, EffectsError> {
+        let sets = EffectSets {
+            systems: self.systems,
+            sounds,
+            lists: self.lists,
+        };
+        EffectsFile::new(game_frames::SECONDS, self.cap, sets)
     }
 
     /// Names, in `looks`, the effects each unit type of an object of `objects` plays as it dies, of
@@ -262,7 +275,7 @@ impl EffectsImport {
             for draw in object.draws() {
                 for system in draw.tread_dust.iter().flatten() {
                     let named = ImportName::latin(system).declared()?;
-                    if self.file.systems().contains_key(&named) {
+                    if self.systems.contains_key(&named) {
                         if !tread.systems.contains(&named) {
                             tread.systems.push(named);
                         }
@@ -348,9 +361,7 @@ impl EffectsImport {
                     WeaponShot::Projectile(projectile) => {
                         let trail = weapon.exhaust.as_deref().map(|name| {
                             let name = ImportName::latin(name).declared()?;
-                            Ok::<_, NameError>(
-                                self.file.systems().contains_key(&name).then_some(name),
-                            )
+                            Ok::<_, NameError>(self.systems.contains_key(&name).then_some(name))
                         });
                         let flight = (hit.clone(), trail.transpose()?.flatten());
                         match flights.entry(projectile) {
@@ -400,7 +411,7 @@ impl EffectsImport {
     /// The package's name of the list of the game's name `name`, when the file holds it.
     fn list(&self, name: &str) -> Result<Option<DeclaredName>, NameError> {
         let name = ImportName::latin(name).declared()?;
-        Ok(self.file.lists().contains_key(&name).then_some(name))
+        Ok(self.lists.contains_key(&name).then_some(name))
     }
 
     /// The package's name of each of `names`, the game's; an error for two that give one.

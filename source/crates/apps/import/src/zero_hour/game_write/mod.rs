@@ -652,10 +652,6 @@ impl<'r> GameWrite<'r> {
             texture: |name: &str| art.texture(name),
         };
         let mut effects = EffectsImport::of(effect_sources, &mut sounds)?;
-        effects.file.set_wrecks(Self::wreck_ground(game))?;
-        effects
-            .file
-            .set_treads(Self::tread_dust(), Self::track_marks(game))?;
         effects.name_deaths(&game.objects, |name: &str| art.texture(name), looks)?;
         self.losses
             .extend(effects.dropped.iter().cloned().map(ImportLoss::Effect));
@@ -697,15 +693,17 @@ impl<'r> GameWrite<'r> {
         let music = sounds.music(choice, factions)?;
         let sound_file = sounds.sound_file(Some(music));
         let sounded = sounds.finish();
-        effects.file.add_sounds(sounded.events)?;
-        self.writer
-            .write(EffectsFile::path(), &effects.file.encode())?;
+        let textures = std::mem::take(&mut effects.textures);
+        let mut file = effects.finish(sounded.events)?;
+        file.set_wrecks(Self::wreck_ground(game))?;
+        file.set_treads(Self::tread_dust(), Self::track_marks(game))?;
+        self.writer.write(EffectsFile::path(), &file.encode())?;
         self.writer.write(SoundFile::path(), &sound_file.encode())?;
         self.losses
             .extend(sounded.dropped.into_iter().map(ImportLoss::Sound));
         Ok(WrittenEffects {
-            file: effects.file,
-            textures: effects.textures,
+            file,
+            textures,
             actions,
         })
     }

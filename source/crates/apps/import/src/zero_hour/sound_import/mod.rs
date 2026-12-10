@@ -134,11 +134,6 @@ where
         Ok(Music { choice, playlists })
     }
 
-    /// The sounds converted so far, by their package's names.
-    pub(crate) const fn events(&self) -> &BTreeMap<DeclaredName, SoundEvent> {
-        &self.events
-    }
-
     /// Counts the event the game names `name` dropped for `cause`, as its use drops a part of
     /// how the game plays it.
     pub(crate) fn drop(&mut self, name: &str, cause: SoundDropCause) {
@@ -358,6 +353,18 @@ where
         (self.write)(&path, &bytes)?;
         self.files.insert(path.clone(), true);
         Ok(Some(path))
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod reach_in {
+    use super::*;
+
+    impl<R, W> SoundImport<'_, R, W> {
+        /// The sounds converted so far, by their package's names.
+        pub(crate) const fn events(&self) -> &BTreeMap<DeclaredName, SoundEvent> {
+            &self.events
+        }
     }
 }
 

@@ -280,13 +280,6 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
         ..WreckGround::NONE
     };
     assert!(matches!(changed.set_wrecks(up), Err(EffectsError::Wrecks)));
-    let mut silent = file.sounds()[&name("click")].clone();
-    silent.files.clear();
-    let sounds = BTreeMap::from([(name("silent"), silent)]);
-    assert!(matches!(
-        changed.add_sounds(sounds),
-        Err(EffectsError::Sound(_))
-    ));
     assert_eq!(changed, file);
 
     // A list's sound the file lacks, a sound of no file, a volume past 1, a pitch out of order

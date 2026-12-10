@@ -230,14 +230,6 @@ impl ModeImport<'_> {
             propaganda,
             energy,
         } = self;
-        debug_assert!(
-            combat.actions.keys().all(|name| {
-                !production.actions.contains_key(name)
-                    && !production.supply.gathers.contains_key(name)
-                    && !production.supply.hacks.contains_key(name)
-            }),
-            "a weapon, a train or build, a gather and a hack share no name, as one table holds them"
-        );
         let declared = |name: &str| DeclaredName::new(name).expect("a name the import gives");
         let text = |id: &str| TextId::new(id).expect("a message id the import gives");
         let teams = ImportTeam::all()
@@ -392,12 +384,13 @@ impl ModeImport<'_> {
             )
         });
         let entries = contains.entry_tables();
-        let actions: BTreeMap<&DeclaredName, TomlTable> = weapons
-            .chain(trains)
-            .chain(gathers)
-            .chain(hacks)
-            .chain(entries)
-            .collect();
+        let actions = merged_actions(
+            weapons
+                .chain(trains)
+                .chain(gathers)
+                .chain(hacks)
+                .chain(entries),
+        );
         if !actions.is_empty() {
             writer.value::<ActionsData>(TomlValue::of(&actions));
         }
@@ -501,6 +494,21 @@ impl ModeImport<'_> {
         }
         Ok(Toml::write(&writer.into_table()))
     }
+}
+
+/// The mode's actions of every stage that makes any, by their ids, each id once: a weapon, a
+/// train or a build, a gather, a hack and an entry are named by their own kinds' prefixes, so
+/// two of one id are a stage's fault, which no build lets one replace the other by
+/// (09-zero-hour.md, Actions merge by one checked insert).
+fn merged_actions<'a>(
+    sources: impl IntoIterator<Item = (&'a DeclaredName, TomlTable)>,
+) -> BTreeMap<&'a DeclaredName, TomlTable> {
+    let mut actions = BTreeMap::new();
+    for (id, table) in sources {
+        let taken = actions.insert(id, table);
+        assert!(taken.is_none(), "an action id is one kind's: {id}");
+    }
+    actions
 }
 
 /// The mode's `[retaliation]` of `ai`'s values, its aggressors `names`' enemies on the ground, as

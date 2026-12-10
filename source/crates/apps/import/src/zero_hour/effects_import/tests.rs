@@ -82,13 +82,14 @@ fn dropped(name: &str, cause: EffectDropCause) -> Dropped<EffectDropCause> {
 #[test]
 fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_counted() {
     let effects = effects(PARTICLE_SYSTEMS, FX_LISTS);
-    let file = &effects.file;
-    assert_eq!((file.step(), file.cap()), (1.0 / 30.0, 2500));
     // The quiet list holds a sound of no event alone, so it goes; the hit's shake is counted.
     assert_eq!(
         effects.dropped,
         [dropped("FX_TankHit", EffectDropCause::ViewShake)]
     );
+    let textures = effects.textures.clone();
+    let file = &effects.finish(BTreeMap::new()).unwrap();
+    assert_eq!((file.step(), file.cap()), (1.0 / 30.0, 2500));
     assert_eq!(
         file.lists().keys().collect::<Vec<_>>(),
         [&name("fx_tankhit")]
@@ -103,12 +104,17 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
         |_: &PackagePath, _: &[u8]| Ok(()),
     );
     let heard = carried(PARTICLE_SYSTEMS, FX_LISTS, &[], &mut sounds);
-    let quiet = &heard.file.lists()[&name("fx_quiet")];
+    // Its file is built once, of the sounds the import named: a list's sound the file lacks is
+    // refused, as the file holds each name its lists play.
+    let heard = heard.finish(sounds.events().clone()).unwrap();
+    let quiet = &heard.lists()[&name("fx_quiet")];
     assert_eq!(
         (quiet.systems.len(), &*quiet.sounds),
         (0, &[name("hush")][..])
     );
-    assert_eq!(heard.file.sounds()[&name("hush")].volume, 0.5);
+    assert_eq!(heard.sounds()[&name("hush")].volume, 0.5);
+    let unheard = carried(PARTICLE_SYSTEMS, FX_LISTS, &[], &mut sounds);
+    assert!(unheard.finish(BTreeMap::new()).is_err());
     let hit = &file.lists()[&name("fx_tankhit")].systems;
     assert_eq!(hit.len(), 2);
     assert_eq!(
@@ -136,7 +142,7 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
     // Both systems play, the smoke as the hit's and as the spark's slave; each texture once.
     assert_eq!(file.systems().len(), 2);
     assert_eq!(
-        effects.textures,
+        textures,
         BTreeSet::from(
             ["art\\textures\\exsmoke.tga", "art\\textures\\exspark.tga"].map(ArchivePath::of)
         )
@@ -281,7 +287,7 @@ End
             dropped("Shown", EffectDropCause::Wind),
         ]
     );
-    let file = &effects.file;
+    let file = &effects.finish(BTreeMap::new()).unwrap();
     assert_eq!(file.systems().keys().collect::<Vec<_>>(), [&name("shown")]);
     // The shown system's entry alone, of count 0 none; its slave of no system and its
     // particles' streaks go.
@@ -336,7 +342,7 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         "{PARTICLE_SYSTEMS}ParticleSystem Exhaust\n  Shader = ALPHA\n  Type = PARTICLE\n  ParticleName = Puff.tga\nEnd\n"
     );
     let trimmed = effects(&exhaust, FX_LISTS);
-    assert!(!trimmed.file.systems().contains_key(&name("exhaust")));
+    assert!(!trimmed.systems.contains_key(&name("exhaust")));
     let mut audio = AudioIni::default();
     audio.read(AUDIO.as_bytes()).unwrap();
     let mut sounds = SoundImport::new(
@@ -346,7 +352,7 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         |_: &PackagePath, _: &[u8]| Ok(()),
     );
     let mut effects = carried(&exhaust, FX_LISTS, &["Exhaust"], &mut sounds);
-    assert!(effects.file.systems().contains_key(&name("exhaust")));
+    assert!(effects.systems.contains_key(&name("exhaust")));
 
     // The cannon fires `FX_TankFire`, which the lists do not hold, and its shell hits with
     // `FX_TankHit`, which its shell's look names, of no exhaust; the rifle, a shot, plays

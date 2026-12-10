@@ -7070,9 +7070,6 @@ governs, as the batch's own item says.
 - **A name is claimed once.** `Names::claim` converts and checks. Refused: a table built whole at the read for
   every kind, which fails an install on two unused sounds that fold to one name, where it imports today. Source:
   the Direction of AGENTS.md, "A name is resolved once".
-- **Actions merge by one checked insert.** The five sources of the mode's actions go through one function that
-  asserts a new id in every build. Refused: an `Actions` store beside `Modifiers`, as stages read each other's
-  actions by their types, and each kind's prefix already makes a clash a logic error.
 - **The written core files are the load check's source.** The writer keeps what a load reads and the check loads
   by fingerprint through `ModeRead::found`, the route a client's store takes
   (`session/package/src/mode_packages/mode_read.rs:56-89`), which also checks both fingerprints. Refused: a second
@@ -7192,10 +7189,6 @@ whose stage code it rewrites.
   a science's modifier is its power's, which `ScienceImport` inserts from production's, or an empty one. Test: an
   upgrade and a science of one name give `ModifierClash` of that name, `Upgrade` and `Science`;
   `ImportedModifier::default()` writes an empty table, and one of a tag alone writes `tags` alone.
-- [ ] `apps/import/src/zero_hour/rules_package/mod.rs:233-240`, `:394-400`, `:475-494`. The actions of five
-  sources merge by `collect`, where a second id replaces the first, under a `debug_assert!` that covers four of
-  them. Target: the decision *Actions merge by one checked insert*. Test: two sources of one id panic with "an
-  action id is one kind's".
 - [ ] `apps/import/src/zero_hour/production_import/mod.rs:157`, `apps/import/src/zero_hour/combat_import/mod.rs:181`,
   `apps/import/src/zero_hour/upgrade_import/mod.rs:113`, `apps/import/src/zero_hour/propaganda_import/mod.rs:81`,
   `apps/import/src/zero_hour/energy_import/mod.rs:47`, `apps/import/src/zero_hour/veterancy_import/mod.rs:81`,
@@ -7203,10 +7196,6 @@ whose stage code it rewrites.
   Eight stages do one job through six shapes: a context struct, loose arguments, a sources struct,
   `impl IntoIterator` once and `impl Iterator` four times for the types. Target: the entry of
   `Stores`; `ProductionCx` holds `rules`, `names` and `stores`. No new test.
-- [ ] `apps/import/src/zero_hour/effects_import/mod.rs:186`, `apps/import/src/zero_hour/game_write/mod.rs:697`.
-  The effects file takes a copy of the sounds known when it is built, and `add_sounds` adds all of them again
-  later. Target: `EffectsImport::finish(self, sounds) -> Result<EffectsFile, EffectsError>` builds the file once;
-  `EffectsFile::add_sounds` (`session/client-files/src/effects_file/mod.rs:112`), then with no caller, is deleted.
 - [ ] `docs/design/09-zero-hour.md`. *The stages give a type's sections to one store* names the additions alone.
   Target: it names the losses and the modifiers too.
 
@@ -9287,6 +9276,10 @@ Moves and renames alone, last so no other batch edits a file that moves.
   the client's UI push orders, and a rule each must be given can be forgotten, where the queue holds it for all;
   the scenario of a client whose packets stall gives its 240 orders 4 a tick, as its comment said, where it gave
   them at once, past the 120 that wait.
+- **Batch 73, in parts** (`apps/import/src/zero_hour/effects_import/mod.rs`,
+  `apps/import/src/zero_hour/rules_package/mod.rs`). Built: the effects file built once by
+  `EffectsImport::finish`, and the actions' checked merge, in a commit of their own before the stores. Why: neither
+  reads the stores, and each stands with its own tests.
 
 ## Declined
 
