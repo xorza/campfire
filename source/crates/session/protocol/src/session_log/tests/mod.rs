@@ -1,6 +1,8 @@
+use std::iter;
 use std::num::NonZeroU32;
 
 use blake3::Hasher;
+use campfire_codec::{Binary, BinaryError};
 use campfire_common::{
     AfterLeave, MapName, PackageFingerprint, SegmentSeed, StateHash, Ticks, Version,
 };
@@ -8,7 +10,10 @@ use campfire_threads::Parallel;
 use secp256k1::{Keypair, XOnlyPublicKey};
 
 use super::*;
+
 use crate::checkpoint::error::CheckpointDecodeError;
+use crate::checkpoint::log_carry::{CarriedInput, CarriedPlayerSlot, LogCarry};
+use crate::delegation::Delegation;
 use crate::delegation::DelegationTerms;
 use crate::delegation::error::{DelegationError, ScopeError};
 use crate::delegation::seed_contribution::SeedContribution;
@@ -16,19 +21,30 @@ use crate::harness::test_key::TestKey;
 use crate::input_hash::InputHash;
 use crate::input_rules::InputRules;
 use crate::input_seq::InputSeq;
+use crate::player_input::PlayerInput;
+use crate::player_slot_change::PlayerSlotChangeKind;
+use crate::player_slot_change::Taken;
 use crate::player_slot_plan::PlayerSlotPlan;
 use crate::seed_chain::SeedChain;
 use crate::seed_chain::segment_count::SegmentCount;
-use crate::server_input::LeaveReason;
 use crate::server_input::error::ServerInputDecodeError;
-use crate::session_log::error::{JournalReplayError, PublishError, PublishWriteError, WalkStopped};
+use crate::server_input::{LeaveReason, PlacedInput, ServerInput};
+use crate::session_log::applied::Applied;
+use crate::session_log::durable_head::DurableHead;
+use crate::session_log::error::{
+    CarryFlaw, CheckpointError, InputError, JournalReplayError, LogError, LogLoadError,
+    PublishError, PublishWriteError, ResultError, ServerInputError, WalkStopped,
+};
 use crate::session_log::file::{LOG_TAG, PACKET_ENTRY};
-use crate::session_log::journal::journal_frames::JournalFrames;
+use crate::session_log::journal::journal_frames::internals::JournalRecords;
 use crate::session_log::journal::tests::MemorySink;
 use crate::session_log::journal_replay::ReplayedJournal;
 use crate::session_log::journal_shape::JournalShape;
+use crate::session_log::player_packet::PlayerPacket;
 use crate::session_result::{Outcome, SessionResult};
 use crate::session_terms::SessionTerms;
+use crate::signature::Signature;
+use crate::signed::InSession;
 use crate::snapshot_fingerprint::SnapshotFingerprint;
 use crate::spill::Spill;
 use crate::stamp_count::StampCount;
@@ -167,7 +183,7 @@ impl Sent<'_> {
 fn published_from(file: &[u8]) -> Result<Vec<u8>, PublishError> {
     let mut out = Vec::new();
     let mut walk = |visit: &mut dyn FnMut(&[u8])| {
-        for record in JournalFrames::new(file).unwrap() {
+        for record in JournalRecords::read(file).unwrap().records() {
             visit(record);
         }
         Ok(())
@@ -1179,7 +1195,7 @@ fn play_minimal(log: &mut SessionLog, journal: Option<&mut Journal>) {
         session_id: session_id(),
         record: &record,
     });
-    log.record_checkpoint(record, &signature, journal.as_deref_mut())
+    log.record_save(record, &signature, journal.as_deref_mut())
         .unwrap();
     sent[1]
         .submit_to(log, &mut applied, journal.as_deref_mut())
@@ -1754,7 +1770,7 @@ impl SessionLog {
     /// it must start that segment, at its tick, and carry the log's own state there, which a
     /// log file that starts at the checkpoint starts from. A refused record leaves the log
     /// unchanged.
-    pub(crate) fn record_checkpoint(
+    pub(crate) fn record_save(
         &mut self,
         record: Checkpoint,
         signature: &Signature,
@@ -1765,6 +1781,6 @@ impl SessionLog {
         } else {
             Past::InLog
         };
-        self.record_checkpoint_in(record, signature, journal, past)
+        self.record_checkpoint(record, signature, journal, past)
     }
 }

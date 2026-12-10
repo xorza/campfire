@@ -73,6 +73,26 @@ impl<T> PagedVec<T> {
         self.pages.iter().all(|page| page.forgotten == 0)
     }
 
+    /// The index of the first item `holds` is false of, in a list whose items it is true of all
+    /// come first, as `<[T]>::partition_point` gives it; the items the list forgot are among
+    /// those first, and none of them is read.
+    pub(crate) fn partition_point(&self, mut holds: impl FnMut(&T) -> bool) -> usize {
+        let held = self.pages.iter().position(|page| page.forgotten < PAGE);
+        let mut low = held.map_or(self.len, |page| {
+            (page * PAGE + self.pages[page].forgotten).min(self.len)
+        });
+        let mut high = self.len;
+        while low < high {
+            let middle = low + (high - low) / 2;
+            if holds(&self[middle]) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        low
+    }
+
     /// Forgets the pages that hold only items before `at`, whose memory goes; every item from
     /// `at` on keeps its index.
     pub(crate) fn forget_before(&mut self, at: usize) {
@@ -144,6 +164,12 @@ mod tests {
         assert!(list.iter().copied().eq(0..=8192));
         assert!(list.range(4094..4098).copied().eq(4094..4098));
         assert_eq!(PagedVec::<u32>::default().last(), None);
+        // The first item a test is false of: the 5 below 5 come first, all 8,193 below 9,000,
+        // and none of an empty list.
+        assert_eq!(list.partition_point(|&value| value < 5), 5);
+        assert_eq!(list.partition_point(|&value| value < 9000), 8193);
+        assert_eq!(list.partition_point(|_| false), 0);
+        assert_eq!(PagedVec::<u32>::default().partition_point(|_| true), 0);
 
         // Forgotten before item 5000, the first page goes, and the items from the second keep
         // their places.
@@ -152,6 +178,11 @@ mod tests {
         assert!(!list.holds_all());
         assert_eq!((list[4096], list[5000], list[8192]), (4096, 5000, 8192));
         assert_eq!(list.get(10), None);
+        // The items it forgot are among those a test is true of, and none is read: the first
+        // item below no 100 is the first it holds.
+        assert_eq!(list.partition_point(|&value| value < 6000), 6000);
+        assert_eq!(list.partition_point(|&value| value < 100), 4096);
+        assert_eq!(list.partition_point(|_| true), 8193);
         // Cut back to 4100 items, the third page goes and the second keeps 4 items; a push goes
         // on at 4100.
         list.truncate(4100);
@@ -175,5 +206,7 @@ mod tests {
             (whole.len(), whole.get(10), whole.get(9)),
             (11, Some(&3), None)
         );
+        assert_eq!(whole.partition_point(|_| false), 10);
+        assert_eq!(whole.partition_point(|_| true), 11);
     }
 }

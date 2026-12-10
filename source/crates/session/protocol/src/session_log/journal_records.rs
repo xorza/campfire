@@ -7,7 +7,7 @@ use crate::control::Control;
 use crate::session_log::applied::Applied;
 use crate::session_log::durable_head::DurableHead;
 use crate::session_log::error::{CheckpointError, LogError};
-use crate::session_log::file;
+use crate::session_log::file::{self, LoggedResult};
 use crate::session_log::journal::Journal;
 use crate::session_log::journal_kinds::{
     JOURNAL_CHECKPOINT_BEGUN, JOURNAL_CHECKPOINT_DONE, JOURNAL_HEADER, JOURNAL_LOADED,
@@ -15,7 +15,8 @@ use crate::session_log::journal_kinds::{
 };
 use crate::session_log::log_entries::Entry;
 use crate::session_log::segments::{LoggedCheckpoint, SegmentStart};
-use crate::session_log::{LoggedResult, Past, SessionLog, put, take};
+use crate::session_log::wire::{put, take};
+use crate::session_log::{Past, SessionLog};
 
 impl SegmentStart {
     /// Writes the begin of the checkpoint that starts segment `segment`, and its record once it

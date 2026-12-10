@@ -5,7 +5,7 @@ use crate::session_log::journal_kinds::{
     JOURNAL_CHECKPOINT_BEGUN, JOURNAL_CHECKPOINT_DONE, JOURNAL_HEADER, JOURNAL_LOADED,
     JOURNAL_PACKET, JOURNAL_RESULT, JOURNAL_SEALED, JOURNAL_SERVER,
 };
-use crate::session_log::take;
+use crate::session_log::wire::take;
 
 /// What gives a journal's records in order, each to the function it is given, at each call; an
 /// error once it stopped short of the journal's end.

@@ -5,6 +5,8 @@ use std::ops::Range;
 use campfire_codec::BinaryError;
 use campfire_common::{PlayerSlot, Tick};
 
+use serde::{Deserialize, Serialize};
+
 use crate::bytes::Bytes;
 use crate::checkpoint::Checkpoint;
 use crate::checkpoint::error::CheckpointDecodeError;
@@ -17,14 +19,16 @@ use crate::server_input::error::ServerInputDecodeError;
 use crate::server_seed::ServerSeed;
 use crate::session_log::applied::Applied;
 use crate::session_log::error::{CheckpointError, HeaderError, LogError};
+use crate::session_log::journal::{Journal, journal_frames};
 use crate::session_log::log_entries::Entry;
 use crate::session_log::player_packet::PlayerPacket;
 use crate::session_log::segments::LoggedCheckpoint;
 use crate::session_log::session_header::SessionHeader;
-use crate::session_log::{
-    Bounds, LoggedResult, Past, SessionLog, len, offset, put, take, varint_len,
-};
+use crate::session_log::wire::{len, offset, put, take, varint_len};
+use crate::session_log::{Bounds, END_RECORDS, Past, SessionLog};
+use crate::session_result::SessionResult;
 use crate::session_terms::SessionTerms;
+use crate::signature::Signature;
 
 /// The bytes the log's file holds as `encode` writes them now, and the most it may hold: one
 /// step for each element of the file's layout, beside the function that writes it, so the count
@@ -145,6 +149,20 @@ impl LogRoom {
     }
 }
 
+/// The bytes a record adds to the log's file and to its journal.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Growth {
+    pub(super) file: u64,
+    pub(super) journal: u64,
+}
+
+/// The result and the server's signature over it, as the file holds them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct LoggedResult {
+    pub(super) result: SessionResult,
+    pub(super) signature: Signature,
+}
+
 /// An error unless `rest`, what a decode has left to read, holds `bytes` bytes at least, which
 /// the file holds after the element read last: a file cut short there is refused before the log
 /// counts the bytes it lacks.
@@ -153,6 +171,55 @@ const fn holds(rest: &[u8], bytes: usize) -> Result<(), LogError> {
         return Err(LogError::Truncated);
     }
     Ok(())
+}
+
+impl SessionLog {
+    /// Whether the file and `journal` take `growth` and keep the room the session's end takes
+    /// after it, as `kept` counts it. A decode of the file, which records a checkpoint's record as
+    /// its segment starts, then takes every entry the log took.
+    pub(super) fn has_room(&self, growth: Growth, journal: Option<&Journal>) -> bool {
+        let kept = self.kept();
+        let fits = |len: u64, more: u64, bound: u64| {
+            len.checked_add(more)
+                .and_then(|len| len.checked_add(kept))
+                .is_some_and(|len| len <= bound)
+        };
+        fits(self.room.file_len(), growth.file, self.room.most())
+            && journal
+                .is_none_or(|journal| fits(journal.file_len(), growth.journal, self.journal_most))
+    }
+
+    /// The bytes the session's end may still take: `END_RECORDS` records, and the record of each
+    /// checkpoint begun that has none yet.
+    pub(super) fn kept(&self) -> u64 {
+        self.unit * (END_RECORDS + len(self.segments.begun_count()))
+    }
+
+    /// What the entry `record` holds adds: to the file, its kind's byte, its body, and the
+    /// growth of the count of the entries since the last tick; to the journal, its frame and its
+    /// record.
+    pub(super) fn entry_growth(&self) -> Growth {
+        let record = len(self.record.len());
+        Growth {
+            file: LogRoom::entry_len(record, self.entries.since_sealed()),
+            journal: len(journal_frames::FRAME_OVERHEAD) + record,
+        }
+    }
+
+    /// Notes the entry the log took last, of `growth`, in the file's length, and frames its
+    /// record into `journal`, when its server keeps one.
+    pub(super) fn took_entry(&mut self, growth: Growth, journal: Option<&mut Journal>) {
+        self.room.took_entry(growth.file);
+        if let Some(journal) = journal {
+            let before = journal.file_len();
+            journal.append(&self.record);
+            debug_assert_eq!(
+                journal.file_len(),
+                before + growth.journal,
+                "an entry's record adds what the log counted"
+            );
+        }
+    }
 }
 
 impl SessionLog {
@@ -419,7 +486,7 @@ impl SessionLog {
         holds(rest, 1 + OPEN_END)?;
         self.begin_checkpoint(None)
             .map_err(|error| LogError::Checkpoint { segment, error })?;
-        self.record_checkpoint_in(record, &signature, None, Past::InLog)
+        self.record_checkpoint(record, &signature, None, Past::InLog)
             .map_err(|error| LogError::Checkpoint { segment, error })
     }
 
@@ -433,7 +500,7 @@ impl SessionLog {
         past: Past,
     ) -> Result<(), LogError> {
         let LoggedCheckpoint { record, signature } = Self::take_logged(rest, segment)?;
-        self.record_checkpoint_in(record, &signature, None, past)
+        self.record_checkpoint(record, &signature, None, past)
             .map_err(|error| LogError::Checkpoint { segment, error })
     }
 

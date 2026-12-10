@@ -3,7 +3,8 @@ use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex};
 
 use crate::session_log::journal::Journal;
-use crate::session_log::journal::error::{JournalStreamError, NotJournal};
+use crate::session_log::journal::error::NotJournal;
+use crate::session_log::journal::journal_frames::internals::JournalRecords;
 use crate::session_log::journal::journal_frames::{self, JournalFrames, MAX_RECORD};
 use crate::session_log::journal::record_sink::RecordSink;
 use crate::session_log::journal_shape::JournalShape;
@@ -81,24 +82,18 @@ fn framed(records: &[&[u8]]) -> Vec<u8> {
     bytes
 }
 
-/// The records a read of `bytes` gives, and where it stops; a stream of the bytes gives the same
-/// records.
-fn read(bytes: &[u8]) -> Option<(Vec<&[u8]>, usize)> {
-    let Ok(mut frames) = JournalFrames::new(bytes) else {
-        let streamed = JournalFrames::stream(bytes, &mut |_| ControlFlow::Continue(()));
-        assert!(matches!(streamed, Err(JournalStreamError::NotJournal(_))));
-        return None;
-    };
-    let records: Vec<&[u8]> = frames.by_ref().collect();
-    let mut streamed = Vec::new();
-    let whole = JournalFrames::stream(bytes, &mut |record| {
-        streamed.push(record.to_vec());
-        ControlFlow::Continue(())
-    })
-    .unwrap();
-    assert_eq!(streamed, records);
-    assert_eq!(whole, u64::try_from(frames.whole()).unwrap());
-    Some((records, frames.whole()))
+/// The records a stream of `bytes` gives, and where it stops; none for bytes of no journal.
+fn read(bytes: &[u8]) -> Option<(Vec<Vec<u8>>, usize)> {
+    let read = JournalRecords::read(bytes).ok()?;
+    Some((read.records().map(<[u8]>::to_vec).collect(), read.whole()))
+}
+
+/// The first `count` of `RECORDS`.
+fn records(count: usize) -> Vec<Vec<u8>> {
+    RECORDS[..count]
+        .iter()
+        .map(|record| record.to_vec())
+        .collect()
 }
 
 #[test]
@@ -124,7 +119,12 @@ fn frames_round_trip_and_a_cut_reads_to_its_last_whole_frame() {
     .unwrap();
     assert_eq!((visited, stopped), (2, u64::try_from(ends[1]).unwrap()));
     assert_eq!(ends.last(), Some(&bytes.len()));
-    assert_eq!(read(&bytes), Some((RECORDS.to_vec(), bytes.len())));
+    assert_eq!(read(&bytes), Some((records(3), bytes.len())));
+    // Each record's frame is the bytes between the ends before it and its own.
+    let read_frames = JournalRecords::read(&bytes).unwrap();
+    let frames: Vec<_> = read_frames.frames().map(|framed| framed.frame).collect();
+    let tag = JournalFrames::TAG.len();
+    assert_eq!(frames, [tag..ends[0], ends[0]..ends[1], ends[1]..ends[2]]);
     assert_eq!(
         &bytes[JournalFrames::TAG.len()..JournalFrames::TAG.len() + 4],
         &5_u32.to_le_bytes()
@@ -139,7 +139,7 @@ fn frames_round_trip_and_a_cut_reads_to_its_last_whole_frame() {
 
     // Another version's tag is no journal.
     assert_eq!(
-        JournalFrames::new(b"campfire/journal/v0").err(),
+        JournalRecords::read(b"campfire/journal/v0").err(),
         Some(NotJournal)
     );
 
@@ -157,7 +157,7 @@ fn frames_round_trip_and_a_cut_reads_to_its_last_whole_frame() {
         } else {
             ends[whole - 1]
         };
-        assert_eq!(cut, Some((RECORDS[..whole].to_vec(), stop)), "cut at {at}");
+        assert_eq!(cut, Some((records(whole), stop)), "cut at {at}");
     }
 }
 
@@ -174,11 +174,7 @@ fn a_flipped_byte_or_a_length_past_the_bound_stops_the_read_at_its_frame() {
         flipped[at] ^= 0x01;
         let frame = starts.iter().rposition(|&start| start <= at).unwrap();
         let read = read(&flipped).unwrap();
-        assert_eq!(
-            read,
-            (RECORDS[..frame].to_vec(), starts[frame]),
-            "byte {at}"
-        );
+        assert_eq!(read, (records(frame), starts[frame]), "byte {at}");
     }
     // A length one past the bound, with that many bytes after it, is a bad frame.
     let mut long = JournalFrames::TAG.to_vec();

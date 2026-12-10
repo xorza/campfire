@@ -4,7 +4,6 @@
 //! it, and the published log's segments verify. A save due as the server stopped begins as its
 //! restore reaches the boundary.
 
-use std::iter;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
@@ -22,7 +21,8 @@ use campfire_net_connection::Connected;
 use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
 use campfire_net_timeline::TimelineRate;
-use campfire_protocol::{JournalFrames, SeedChain, SegmentCount, SessionLog};
+use campfire_protocol::internals::JournalRecords;
+use campfire_protocol::{SeedChain, SegmentCount, SessionLog};
 use campfire_runner::{Replay, SessionWorld};
 use campfire_sim::{MatchRate, SimWorld};
 use campfire_store::InputFile;
@@ -81,11 +81,9 @@ fn loads(test_dir: &TestDir, local: &InProcessMatch) -> usize {
         .join(id)
         .join("journal");
     let bytes = test_dir.read(&journal);
-    let mut frames = JournalFrames::new(&bytes).unwrap();
     // A load's record is the journal's kind 7.
-    iter::from_fn(|| frames.next())
-        .filter(|record| record[0] == 7)
-        .count()
+    let journal = JournalRecords::read(&bytes).unwrap();
+    journal.records().filter(|record| record[0] == 7).count()
 }
 
 /// Whether the server's link to each client is still the one of `links`, and connected.
@@ -238,14 +236,13 @@ fn a_save_due_as_the_server_stopped_begins_as_its_restore_reaches_the_boundary()
     let session = test_dir.path("data").join("sessions").join(id.to_string());
     let journal = session.join("journal");
     let bytes = test_dir.read(&journal);
-    let mut frames = JournalFrames::new(&bytes).unwrap();
-    let begun = loop {
-        let start = frames.whole();
-        let record = frames.next().expect("the journal holds the save's begin");
-        if record[0] == 6 {
-            break start;
-        }
-    };
+    let framed = JournalRecords::read(&bytes).unwrap();
+    let mut begins = framed.frames().filter(|framed| framed.record[0] == 6);
+    let begun = begins
+        .next()
+        .expect("the journal holds the save's begin")
+        .frame
+        .start;
     test_dir.write(&journal, &bytes[..begun]);
     let snapshot = session.join("snapshots").join(save.snapshot.to_string());
     test_dir.remove(&snapshot);

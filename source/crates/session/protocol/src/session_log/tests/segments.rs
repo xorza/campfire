@@ -119,7 +119,7 @@ fn a_checkpoint_carries_the_logs_own_state_and_starts_the_next_segment() {
     assert_eq!(log.segment_starting(Tick::new(1)), None);
     assert_eq!(log.checkpoint_at(Tick::new(2)), None);
     assert_eq!(seal(&mut log), [(1, b"y".to_vec())]);
-    log.record_checkpoint(
+    log.record_save(
         record.clone(),
         &signed_by(&record, &TestKey::server()),
         None,
@@ -205,14 +205,14 @@ fn a_checkpoint_or_a_result_the_log_does_not_hold_is_refused() {
     // end a segment of no tick.
     let sign = |record: &Checkpoint| signed_by(record, &TestKey::server());
     assert_eq!(
-        log.record_checkpoint(record.clone(), &sign(&record), None),
+        log.record_save(record.clone(), &sign(&record), None),
         Err(CheckpointError::NotBegun)
     );
     log.begin_checkpoint(None).unwrap();
     assert_eq!(log.begin_checkpoint(None), Err(CheckpointError::Empty));
     for (record, key, error) in flawed {
         let signature = signed_by(&record, &key);
-        assert_eq!(log.record_checkpoint(record, &signature, None), Err(error));
+        assert_eq!(log.record_save(record, &signature, None), Err(error));
         assert_eq!(log.checkpoint_at(Tick::new(2)), None);
     }
     // A second checkpoint begins a tick later, before the first's record: the records come in
@@ -226,20 +226,21 @@ fn a_checkpoint_or_a_result_the_log_does_not_hold_is_refused() {
     let file = MemorySink::new();
     let mut journal = Journal::start(&log, file.boxed());
     assert_eq!(
-        log.record_checkpoint(second.clone(), &sign(&second), Some(&mut journal)),
+        log.record_save(second.clone(), &sign(&second), Some(&mut journal)),
         Err(CheckpointError::Segment)
     );
-    log.record_checkpoint(record.clone(), &sign(&record), Some(&mut journal))
+    log.record_save(record.clone(), &sign(&record), Some(&mut journal))
         .unwrap();
     assert_eq!(log.begun_checkpoint(), Some(&begun));
-    log.record_checkpoint(second.clone(), &sign(&second), Some(&mut journal))
+    log.record_save(second.clone(), &sign(&second), Some(&mut journal))
         .unwrap();
     assert_eq!(log.begun_checkpoint(), None);
     // The log forgets the first as its journal holds it.
     assert_eq!(log.checkpoints().collect::<Vec<_>>(), [&second]);
     drop(journal);
     let journal = file.bytes();
-    let rebuilt = SessionLog::from_journal(JournalFrames::new(&journal).unwrap(), RELEASE).unwrap();
+    let records = JournalRecords::read(&journal).unwrap();
+    let rebuilt = SessionLog::from_journal(records.records(), RELEASE).unwrap();
     assert_eq!(rebuilt.checkpoints().collect::<Vec<_>>(), [&second]);
     // Once taken, a third checkpoint at the same tick would end a segment of no tick.
     assert_eq!(log.begin_checkpoint(None), Err(CheckpointError::Empty));
@@ -276,7 +277,7 @@ fn flawed_segments_in_a_log_file_are_refused() {
     let mut log = two_ticks();
     let record = checkpoint(&log, 3);
     log.begin_checkpoint(None).unwrap();
-    log.record_checkpoint(
+    log.record_save(
         record.clone(),
         &signed_by(&record, &TestKey::server()),
         None,
@@ -545,7 +546,7 @@ fn revealing_an_earlier_segments_seed_is_a_bug() {
     let mut log = two_ticks();
     let record = checkpoint(&log, 3);
     log.begin_checkpoint(None).unwrap();
-    log.record_checkpoint(
+    log.record_save(
         record.clone(),
         &signed_by(&record, &TestKey::server()),
         None,
@@ -565,11 +566,10 @@ fn a_load_goes_back_to_its_checkpoint_and_the_journal_follows_it() {
     let record = checkpoint(&log, 3);
     let signature = signed_by(&record, &TestKey::server());
     log.begin_checkpoint(Some(&mut journal)).unwrap();
-    log.record_checkpoint(record.clone(), &signature, Some(&mut journal))
+    log.record_save(record.clone(), &signature, Some(&mut journal))
         .unwrap();
     twin.begin_checkpoint(None).unwrap();
-    twin.record_checkpoint(record.clone(), &signature, None)
-        .unwrap();
+    twin.record_save(record.clone(), &signature, None).unwrap();
     assert_eq!((log.base(), twin.base()), (Some(1), None));
     let saved = encoded(&twin);
     let sealed: Vec<_> = log
@@ -641,7 +641,7 @@ fn a_load_goes_back_to_its_checkpoint_and_the_journal_follows_it() {
 
     // The journal's records to the load rebuild the log loaded, which forgets what came before
     // its save.
-    let records: Vec<&[u8]> = JournalFrames::new(&loaded).unwrap().collect();
+    let records: Vec<&[u8]> = JournalRecords::read(&loaded).unwrap().records().collect();
     assert_eq!(records.last().map(|record| record[0]), Some(7));
     let rebuilt = SessionLog::from_journal(records.iter().copied(), RELEASE).unwrap();
     assert_eq!(
@@ -680,7 +680,7 @@ fn a_log_of_a_journal_forgets_each_checkpoint_before_its_base() {
     for byte in [3, 4] {
         let record = checkpoint(&log, byte);
         log.begin_checkpoint(Some(&mut journal)).unwrap();
-        log.record_checkpoint(
+        log.record_save(
             record.clone(),
             &signed_by(&record, &TestKey::server()),
             Some(&mut journal),
@@ -715,7 +715,7 @@ fn save(log: &mut SessionLog, byte: u8) {
     let record = checkpoint(log, byte);
     log.begin_checkpoint(None).unwrap();
     let signature = signed_by(&record, &TestKey::server());
-    log.record_checkpoint(record, &signature, None).unwrap();
+    log.record_save(record, &signature, None).unwrap();
 }
 
 #[test]
@@ -773,7 +773,7 @@ fn a_checkpoints_record_counts_at_each_boundary_taken_before_it_came() {
     log.begin_checkpoint(None).unwrap();
     for record in [first, second] {
         let signature = signed_by(&record, &TestKey::server());
-        log.record_checkpoint(record, &signature, None).unwrap();
+        log.record_save(record, &signature, None).unwrap();
     }
     let saved = counted(&log);
     drop(log.seal_tick(None));

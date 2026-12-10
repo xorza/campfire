@@ -20,7 +20,7 @@ use campfire_orders::OrdersDirective;
 use campfire_package::{ModePackages, StoreError};
 use campfire_package_disk::{PackageDir, PackageStore};
 use campfire_projectiles::Projectile;
-use campfire_protocol::internals::TestKey;
+use campfire_protocol::internals::{JournalRecords, TestKey};
 use campfire_protocol::{
     Applied, InputRules, JournalFrames, JournalShape, LeaveReason, Outcome, PlayerSlotChange,
     PlayerSlotChangeKind, PlayerSlotPlan, RecordSink, SeedError, ServerInput, ServerSeed,
@@ -244,7 +244,7 @@ fn a_matchs_journal_publishes_the_log_its_twin_of_no_journal_holds() {
     let file = test_dir.read(&path);
     let mut published = Vec::new();
     let mut walk = |visit: &mut dyn FnMut(&[u8])| {
-        for record in JournalFrames::new(&file).unwrap() {
+        for record in JournalRecords::read(&file).unwrap().records() {
             visit(record);
         }
         Ok(())
@@ -253,8 +253,8 @@ fn a_matchs_journal_publishes_the_log_its_twin_of_no_journal_holds() {
     SessionLog::publish(&shape, &mut walk, &session().seed(1), &mut published).unwrap();
     assert_eq!(published, encoded(twin.game().session().log()));
     // The log its journal rebuilds forgets the same past, and stands where its twin does.
-    let rebuilt =
-        SessionLog::from_journal(JournalFrames::new(&file).unwrap(), Version::ENGINE).unwrap();
+    let records = JournalRecords::read(&file).unwrap();
+    let rebuilt = SessionLog::from_journal(records.records(), Version::ENGINE).unwrap();
     let whole = twin.game().session().log();
     assert_eq!(rebuilt.next_tick(), whole.next_tick());
     assert_eq!(rebuilt.result(), whole.result());

@@ -21,9 +21,9 @@ use campfire_net_connection::Connected;
 use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
 use campfire_orders::OrdersDirective;
-use campfire_protocol::internals::TestKey;
+use campfire_protocol::internals::{JournalRecords, TestKey};
 use campfire_protocol::{
-    Entropy, InputError, JournalFrames, Outcome, SeedChain, SegmentCount, SessionLog, Signer,
+    Entropy, InputError, Outcome, SeedChain, SegmentCount, SessionLog, Signer,
 };
 use campfire_runner::SessionWorld;
 use campfire_store::internals::TestDir;
@@ -158,17 +158,12 @@ fn a_checkpoint_cut_between_its_begin_and_its_record_is_taken_again() {
         .join(id.to_string())
         .join("journal");
     let bytes = test_dir.read(&journal);
-    let mut frames = JournalFrames::new(&bytes).unwrap();
-    let mut done = Vec::new();
-    loop {
-        let start = frames.whole();
-        let Some(record) = frames.next() else {
-            break;
-        };
-        if record[0] == 4 {
-            done.push(start..frames.whole());
-        }
-    }
+    let framed = JournalRecords::read(&bytes).unwrap();
+    let done: Vec<_> = framed
+        .frames()
+        .filter(|framed| framed.record[0] == 4)
+        .map(|framed| framed.frame)
+        .collect();
     assert_eq!(done.len(), 2);
     let without = [&bytes[..done[1].start], &bytes[done[1].end..]].concat();
     test_dir.write(&journal, without);

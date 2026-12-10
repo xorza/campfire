@@ -93,8 +93,9 @@ pub use crate::session_log::journal_shape::JournalShape;
 pub use crate::session_log::log_entry::{HeldStart, LogEntry, LoggedPacket, LoggedServerInput};
 pub use crate::session_log::log_replay::LogReplay;
 pub use crate::session_log::player_packet::PlayerPacket;
+pub use crate::session_log::server_entries::ServerServe;
 pub use crate::session_log::session_header::SessionHeader;
-pub use crate::session_log::{AppliedInput, ServerServe, SessionLog};
+pub use crate::session_log::{AppliedInput, SessionLog};
 pub use crate::session_private::SessionPrivate;
 pub use crate::session_result::{Outcome, SessionResult};
 pub use crate::session_terms::SessionTerms;
@@ -107,6 +108,9 @@ pub use crate::verifier::Verifier;
 #[cfg(feature = "internals")]
 pub mod internals {
     pub use crate::harness::test_key::{PlayerKeys, TestKey};
+    pub use crate::session_log::journal::journal_frames::internals::{
+        FramedRecord, JournalRecords,
+    };
 }
 
 #[cfg(feature = "internals")]

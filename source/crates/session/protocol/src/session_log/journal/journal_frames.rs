@@ -26,45 +26,24 @@ impl Meaning for FrameHashMeaning {
     const NAME: &'static str = "FrameHash";
 }
 
-/// The whole frames of a journal's bytes, read in order: each a `u32` length, the record's bytes,
-/// and the 32-byte BLAKE3 of `domain ‖ record`, as `LevelDB` frames its log with a hash in place of
-/// its CRC32C. The read stops at the first frame that is short, longer than `MAX_RECORD`, or whose
-/// hash fails: a crash tears at most the frames being written, and the journal is cut there.
+/// A journal's framing: after its tag, each frame is a `u32` length, the record's bytes, and the
+/// 32-byte BLAKE3 of `domain ‖ record`, as `LevelDB` frames its log with a hash in place of its
+/// CRC32C. `stream` is the one reader of it: its read stops at the first frame that is short,
+/// longer than `MAX_RECORD`, or whose hash fails, as a crash tears at most the frames being
+/// written, and the journal is cut there.
 #[derive(Debug)]
-pub struct JournalFrames<'a> {
-    bytes: &'a [u8],
-    /// Where the next frame starts.
-    at: usize,
-}
+pub struct JournalFrames;
 
-impl<'a> JournalFrames<'a> {
+impl JournalFrames {
     /// Starts every journal and states its version, so other bytes are refused at once.
     pub const TAG: &'static [u8] = b"campfire/journal/v3";
 
-    /// The frames of `bytes`; an error when they do not start with the journal's tag.
-    pub fn new(bytes: &'a [u8]) -> Result<Self, NotJournal> {
-        if !bytes.starts_with(JournalFrames::TAG) {
-            return Err(NotJournal);
-        }
-        Ok(JournalFrames {
-            bytes,
-            at: JournalFrames::TAG.len(),
-        })
-    }
-
-    /// How many bytes the tag and the frames read so far take: once the read ends, the length
-    /// to cut the journal to.
-    pub const fn whole(&self) -> usize {
-        self.at
-    }
-
     /// Reads the whole frames of the journal `reader` gives, in order, one at a time, and gives
-    /// each record to `visit`, as the iterator reads them from bytes in memory: the read stops at
-    /// the first frame that is short, too long, or whose hash fails, and at the record `visit`
-    /// breaks on, past which it reads nothing. The memory it takes is one
-    /// record's and a buffer of `READ_BUFFER` bytes, so a frame's length and its record cost no
-    /// read of their own. What it gives back is `whole`'s length: the bytes the tag and the
-    /// whole frames take, the length to cut the journal to. An error for a reader that fails, and
+    /// each record to `visit`: the read stops at the first frame that is short, too long, or
+    /// whose hash fails, and at the record `visit` breaks on, past which it reads nothing. The
+    /// memory it takes is one record's and a buffer of `READ_BUFFER` bytes, so a frame's length
+    /// and its record cost no read of their own. What it gives back is the bytes the tag and
+    /// the whole frames take, the length to cut the journal to. An error for a reader that fails, and
     /// `NotJournal` for bytes that do not start with the journal's tag.
     pub fn stream(
         reader: impl Read,
@@ -143,21 +122,75 @@ pub(crate) fn hash(record: &[u8]) -> FrameHash {
     hasher.finish()
 }
 
-impl<'a> Iterator for JournalFrames<'a> {
-    type Item = &'a [u8];
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use std::ops::{ControlFlow, Range};
 
-    fn next(&mut self) -> Option<&'a [u8]> {
-        let rest = &self.bytes[self.at..];
-        let (len, rest) = rest.split_first_chunk::<LEN_BYTES>()?;
-        let len = usize::try_from(u32::from_le_bytes(*len)).expect("u32 fits usize");
-        if len > MAX_RECORD || rest.len() < len + HASH_BYTES {
-            return None;
+    use crate::session_log::journal::error::{JournalStreamError, NotJournal};
+    use crate::session_log::journal::journal_frames::{HASH_BYTES, JournalFrames, LEN_BYTES};
+
+    /// The records of the whole frames of a journal a test holds in memory, found at once
+    /// through `JournalFrames::stream`: where each frame ends in the journal's bytes, of which
+    /// each record is a part.
+    #[derive(Debug)]
+    pub struct JournalRecords<'a> {
+        bytes: &'a [u8],
+        /// Where each whole frame ends in `bytes`.
+        ends: Vec<usize>,
+    }
+
+    /// A record of a journal, and the bytes of the file its frame takes.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct FramedRecord<'a> {
+        pub record: &'a [u8],
+        pub frame: Range<usize>,
+    }
+
+    impl<'a> JournalRecords<'a> {
+        /// The records of the whole frames of `bytes`; an error when they do not start with the
+        /// journal's tag.
+        pub fn read(bytes: &'a [u8]) -> Result<Self, NotJournal> {
+            let mut ends = Vec::new();
+            let mut end = JournalFrames::TAG.len();
+            let streamed = JournalFrames::stream(bytes, &mut |record| {
+                end += LEN_BYTES + record.len() + HASH_BYTES;
+                ends.push(end);
+                ControlFlow::Continue(())
+            });
+            match streamed {
+                Ok(_) => Ok(Self { bytes, ends }),
+                Err(JournalStreamError::NotJournal(error)) => Err(error),
+                Err(JournalStreamError::Read(error)) => {
+                    unreachable!("a read of bytes in memory fails: {error}")
+                }
+            }
         }
-        let (record, rest) = rest.split_at(len);
-        if rest[..HASH_BYTES] != *hash(record).as_bytes() {
-            return None;
+
+        /// Each record with the bytes of the file its frame takes, in order.
+        pub fn frames(&self) -> impl ExactSizeIterator<Item = FramedRecord<'a>> + '_ {
+            let bytes = self.bytes;
+            (0..self.ends.len()).map(move |at| {
+                let start = (at.checked_sub(1))
+                    .map_or(JournalFrames::TAG.len(), |before| self.ends[before]);
+                let frame = start..self.ends[at];
+                FramedRecord {
+                    record: &bytes[frame.start + LEN_BYTES..frame.end - HASH_BYTES],
+                    frame,
+                }
+            })
         }
-        self.at += LEN_BYTES + len + HASH_BYTES;
-        Some(record)
+
+        /// Each record, in order.
+        pub fn records(&self) -> impl ExactSizeIterator<Item = &'a [u8]> + '_ {
+            self.frames().map(|framed| framed.record)
+        }
+
+        /// How many bytes the tag and the whole frames take: the length to cut the journal to.
+        pub fn whole(&self) -> usize {
+            self.ends
+                .last()
+                .copied()
+                .unwrap_or(JournalFrames::TAG.len())
+        }
     }
 }

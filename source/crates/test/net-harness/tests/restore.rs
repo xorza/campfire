@@ -12,9 +12,9 @@ use campfire_host::{JournalCut, Publisher, RestoreError, ServerDir, SessionDir};
 use campfire_log::internals::LogCheck;
 use campfire_net_emulator::LinkModel;
 use campfire_net_harness::{End, InProcessMatch, InProcessSetup};
-use campfire_protocol::internals::TestKey;
+use campfire_protocol::internals::{JournalRecords, TestKey};
 use campfire_protocol::{
-    Entropy, JournalFrames, Outcome, SeedChain, SegmentCount, SessionLog, SessionPrivate, Signer,
+    Entropy, Outcome, SeedChain, SegmentCount, SessionLog, SessionPrivate, Signer,
 };
 use campfire_runner::{Replay, Session};
 use campfire_store::DurableDir;
@@ -123,7 +123,7 @@ fn a_session_past_its_window_ends_aborted_its_journal_cut_at_a_tear() {
     // record, the seal of the last tick the server ran.
     let journal = session_dir.join("journal");
     let whole = test_dir.read(&journal);
-    let frames: Vec<&[u8]> = JournalFrames::new(&whole).unwrap().collect();
+    let frames: Vec<&[u8]> = JournalRecords::read(&whole).unwrap().records().collect();
     let sealed = frames.last().unwrap();
     assert_eq!(sealed[0], 3);
     let last = sealed.len() + 36;

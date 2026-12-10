@@ -1,4 +1,4 @@
-use crate::session_log::at;
+use crate::session_log::wire::at;
 
 /// Byte strings, each in one piece, in pages that never move: a page holds `PAGE` bytes, or one
 /// string longer than that alone, so a push never copies the bytes before it, and each string

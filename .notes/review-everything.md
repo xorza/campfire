@@ -6746,15 +6746,6 @@ governs, as the batch's own item says.
   file is written from. Refused: a segment stored in `PendingReport` beside the shape, a second copy of one fact.
 - **A load keeps the check of the record it goes back to.** A load goes back to the latest checkpoint recorded,
   the restore's base, whose own signature 08-sessions.md, *A restore trusts its journal before its base* checks.
-- **The file's length is counted beside its layout.** `LogRoom` lives in `file.rs` with one step for each element
-  `encode` writes, and each step asserts the bound in every build. Refused: the length taken from an encode, a pass
-  over the log for each entry.
-- **The log indexes only the ticks that hold entries.** An empty tick costs no memory, so a decoded log's index is
-  under an eighth of its entries' bytes; a tick with entries costs 8 bytes where it cost 4, and a lookup is a binary
-  search. Refused: a lower file bound, which refuses an honest session of weeks; the dense index, 16 GiB for a
-  hostile 4 GiB file (estimated). Source: the sparse offset index of a Kafka log segment, *unverified*.
-- **One reader of a journal's frames.** `JournalFrames::stream` is the only parser; tests read through it by
-  `JournalRecords`, behind `internals`. Refused: the slice iterator kept behind `internals`, a second parser.
 - **The console's input is bounded by its pipe.** A bounded channel blocks the reader, and so the pipe's writer,
   at 64 lines of at most 64 KiB. Refused: dropping lines at the bound, which loses a request without a reply.
   Source: `std::sync::mpsc::sync_channel`, `BufRead::skip_until`, *unverified*.
@@ -7167,32 +7158,6 @@ split a file, the item's function names find the place.
 A batch that changes a format, a snapshot, the wire or a log's tag writes its pinned files again in the same
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
-
-## Batch 69: Session log room and layout
-
-Area: The session: protocol, host, runner, bots, console. Removes: R2, R4, R6, R9.
-
-Files: `session/protocol/src/session_log/` (every file), the tests of `protocol`,
-`apps/verifier/tests/session_logs.rs`, `test/net-harness/tests/{checkpoints.rs,saves.rs}`
-Needs: Batch 14 (Report seed and restore checks)
-It bounds what a decoded log costs a verifier and gives each job of the log one file; after the batches that fix
-bugs in the same files.
-- [ ] `session/protocol/src/session_log/log_entries.rs:25-29,104-176,196-215`. A decoded log holds 4 bytes for
-  each sealed tick, and an empty tick is one byte of the file with no signature: a hostile 4 GiB file costs a
-  verifier 16 GiB of index (estimated). Target: the `TickEnd` index. Test: ticks sealed at ends 0, 0, 2, 2 hold one
-  `TickEnd { tick: 2, end: 2 }`; `tick_end` gives 0, 0, 2, 2; `tick_range(Tick::new(2)) == 0..2`; 1,000,000 empty
-  ticks hold no `TickEnd`; a truncate to the `EntriesAt` taken after tick 1 gives `next_tick() == Tick::new(2)`.
-- [ ] `session/protocol/src/session_log/mod.rs:879,1009,1446-1480`, `paged_bytes.rs:1`, `log_entries.rs:10`,
-  `segments.rs:9`, `journal_shape.rs:8`. The wire helpers live in the root, so four leaf containers import their
-  parent; the root holds six jobs in 1,513 lines; the three signed records name their entry points by three
-  schemes. Target: `wire.rs` and the files of LAYOUT; `record_*` for a signature checked, `serve_*` for one made
-  here, a private `take_*` under both, so `log_server` becomes `take_server` and `record_checkpoint_in`
-  `record_checkpoint`. Test: none, moves and renames.
-- [ ] `session/protocol/src/session_log/journal/journal_frames.rs:29-58,146-163`. `JournalFrames::new`, `whole`
-  and the `Iterator` are a second parser of the framing that only tests call. Target: `JournalFrames` as a unit
-  type and `JournalRecords` behind `internals`, which the 14 test callers read through. Test:
-  `journal/tests.rs:87-142` keeps its cases on `stream` alone: a short frame, a frame past `MAX_RECORD` and a
-  failed hash each end the read at the same `whole`.
 
 ## Batch 70: Protocol specification
 
@@ -9372,6 +9337,16 @@ Moves and renames alone, last so no other batch edits a file that moves.
   record and the seed by what is left to read. A checkpoint's record is read before its segment begins. Why: a log
   counts the bytes its file ends in from its start, so bytes within three of the bound, cut short, passed it
   before the read found them cut, which an assert in every build would turn into a crash on a hostile file.
+- **Batch 69, the log's files** (`session/protocol/src/session_log/`). Built: `change_of` in `server_entries.rs`,
+  beside the server inputs it judges; `LoggedResult` in `file.rs`; the entry's growth, `Growth`, `entry_growth` and
+  `took_entry`, in `file.rs` with `has_room` and `kept`; the tests' three-argument helper is `record_save`. Why:
+  `change_of` reads no packet; `result`, `file` and `journal_records` would import each other in a cycle, which the
+  rules test refuses, with the logged result in `result.rs`; the growth is the room's; the helper's name was
+  `record_checkpoint`, which the renamed function takes.
+- **Batch 69, a test's reading of a journal** (`session/protocol/src/session_log/journal/journal_frames.rs`).
+  Built: `JournalRecords<'a>` borrows the journal's bytes and holds each frame's end, found through `stream`, with
+  `records()`, `frames()` of `FramedRecord { record, frame }` and `whole()`. Why: the tests keep records past the
+  read and cut a journal at a frame's start, which owned records of no place could not give.
 
 ## Declined
 

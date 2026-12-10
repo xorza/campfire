@@ -1,13 +1,23 @@
-use campfire_common::PlayerSlot;
+use std::iter;
+
+use campfire_common::{PlayerSlot, Tick};
 
 use crate::checkpoint::Checkpoint;
 use crate::checkpoint::log_carry::{CarriedInput, CarriedPlayerSlot, LogCarry};
 use crate::control::Control;
 use crate::input_seq::InputSeq;
 use crate::main_key::MainKey;
+use crate::player_input::PlayerInput;
 use crate::session_id::SessionId;
-use crate::session_log::error::CarryFlaw;
+use crate::session_log::SessionLog;
+use crate::session_log::error::{CarryFlaw, CheckpointError};
+use crate::session_log::input_schedule::{InputOrder, InputSchedule};
+use crate::session_log::player_slot_control::PlayerSlotState;
+use crate::session_log::segments::{Boundary, LoggedCheckpoint, SegmentStart, Segments};
+use crate::session_log::wire::len;
 use crate::session_terms::SessionTerms;
+use crate::signature::Signature;
+use crate::signed::InSession;
 use crate::stamp_count::StampCount;
 
 /// A checkpoint's carry that holds a state a log holds at the checkpoint's boundary, the one shape
@@ -138,5 +148,159 @@ fn main_key(player_slot: &CarriedPlayerSlot) -> Option<&MainKey> {
     match &player_slot.control {
         Control::Player { delegation, .. } => Some(delegation.main_key()),
         Control::Bot | Control::Open | Control::Reserved => None,
+    }
+}
+
+impl SessionLog {
+    /// The log's own state at the boundary before the next tick, as a checkpoint there carries
+    /// it.
+    pub(super) fn carry(&self) -> LogCarry {
+        let player_slots = (0..)
+            .map(PlayerSlot::new)
+            .zip(self.control.iter())
+            .map(|(at, player_slot)| CarriedPlayerSlot {
+                control: player_slot
+                    .control
+                    .map(|delegation| Box::new(self.entries.delegation(delegation).clone())),
+                leaver: player_slot.leaver,
+                stamps: player_slot.stamps,
+                spill: self.schedule.spill(at),
+            })
+            .collect();
+        let pending = self
+            .schedule
+            .pending()
+            .into_iter()
+            .map(|due| {
+                let input = self.entries.input(due.index);
+                CarriedInput {
+                    tick: due.tick,
+                    player_slot: due.player_slot,
+                    stamp: input.stamp,
+                    payload: input.payload.to_vec(),
+                }
+            })
+            .collect();
+        LogCarry {
+            player_slots,
+            pending,
+        }
+    }
+
+    /// Starts the log, a new one that took nothing, at the checkpoint `record`, which the server
+    /// key's `signature` signs, as a log file that starts there gives it: the segment it starts
+    /// is the log's first, the log holds no entry before its boundary, and its own state there is
+    /// the record's carry, which the server signed. An error for a record the server key did not
+    /// sign, one of segment 0 or at tick 0, and a carry no log holds, as `CheckedCarry` checks it.
+    pub(super) fn start_at_checkpoint(
+        &mut self,
+        record: Checkpoint,
+        signature: &Signature,
+    ) -> Result<(), CheckpointError> {
+        debug_assert!(
+            self.entries.len() == 0 && self.next_tick() == Tick::ZERO,
+            "a log starts at a checkpoint before it takes anything"
+        );
+        let signed = InSession {
+            session_id: self.session_id,
+            record: &record,
+        };
+        let server_key = self.header.terms.server_key;
+        if !self.checks.verifies(signature, &server_key, &signed) {
+            return Err(CheckpointError::BadSignature);
+        }
+        if record.segment == 0 {
+            return Err(CheckpointError::Segment);
+        }
+        if record.tick == Tick::ZERO {
+            return Err(CheckpointError::Empty);
+        }
+        let carry = self
+            .check_carry(&record)
+            .map_err(CheckpointError::BadCarry)?;
+        self.entries.start_at(record.tick);
+        let entries = self.entries.at();
+        self.take_carry(carry, iter::repeat(None));
+        let logged = LoggedCheckpoint {
+            record,
+            signature: *signature,
+        };
+        self.record.clear();
+        logged.write(&mut self.record);
+        let segment = logged.record.segment;
+        self.room.started_at(segment, len(self.record.len()));
+        let boundary = Boundary {
+            entries,
+            head_signers: vec![None; self.control.len()],
+            pending: self.schedule.pending().into_iter().copied().collect(),
+            file_len: self.room.file_len(),
+        };
+        let start = SegmentStart {
+            tick: logged.record.tick,
+            checkpoint: Some(logged),
+            boundary: Some(boundary),
+        };
+        self.segments = Segments::from_checkpoint(segment, start);
+        self.base = Some(segment);
+        Ok(())
+    }
+
+    /// The carry of `record`, once it holds a state this log holds at the record's boundary.
+    pub(super) fn check_carry(&self, record: &Checkpoint) -> Result<CheckedCarry, CarryFlaw> {
+        CheckedCarry::new(
+            record,
+            CarryCx {
+                terms: &self.header.terms,
+                session_id: &self.session_id,
+                player_slots: self.control.len(),
+            },
+        )
+    }
+
+    /// Takes `carry`, the log's own state at a checkpoint's boundary, as who controls each
+    /// player_slot and when each input still to apply applies, each player slot's chain head signed
+    /// by the delegation `head_signers` gives: what a load goes back to, and what a log file that
+    /// starts at the checkpoint starts from. The carried inputs are logged again, after the entries
+    /// the log holds.
+    pub(super) fn take_carry(
+        &mut self,
+        carry: CheckedCarry,
+        head_signers: impl IntoIterator<Item = Option<u32>>,
+    ) {
+        let LogCarry {
+            player_slots,
+            pending,
+        } = carry.into_inner();
+        let mut control = Vec::with_capacity(player_slots.len());
+        let mut spills = Vec::with_capacity(player_slots.len());
+        for (carried, head_signer) in player_slots.into_iter().zip(head_signers) {
+            let held = carried.control.map(|delegation| {
+                self.entries
+                    .delegation_index(&delegation)
+                    .unwrap_or_else(|| self.entries.push_delegation(*delegation))
+            });
+            control.push(PlayerSlotState {
+                control: held,
+                leaver: carried.leaver,
+                stamps: carried.stamps,
+                head_signer,
+            });
+            spills.push(carried.spill);
+        }
+        let mut due = Vec::with_capacity(pending.len());
+        for input in &pending {
+            let index = self.entries.push_input(PlayerInput {
+                player_slot: input.player_slot,
+                stamp: input.stamp,
+                payload: &input.payload,
+            });
+            due.push(InputOrder {
+                tick: input.tick,
+                player_slot: input.player_slot,
+                index,
+            });
+        }
+        self.control = control.into_iter().collect();
+        self.schedule = InputSchedule::restored(self.header.terms.inputs, spills, due);
     }
 }

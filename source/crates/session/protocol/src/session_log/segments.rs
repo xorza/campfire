@@ -6,7 +6,7 @@ use crate::checkpoint::Checkpoint;
 use crate::checkpoint::checkpoint_begun::CheckpointBegun;
 use crate::session_log::input_schedule::InputOrder;
 use crate::session_log::log_entries::EntriesAt;
-use crate::session_log::{at, offset};
+use crate::session_log::wire::{at, offset};
 use crate::signature::Signature;
 
 /// A session's segments, in order: the first from tick 0, every other from its checkpoint, and
