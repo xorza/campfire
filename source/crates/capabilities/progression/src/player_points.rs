@@ -8,7 +8,7 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::player_experience::PlayerExperience;
-use crate::track_book::TrackBook;
+use crate::tracks::track_book::TrackBook;
 
 /// The points a player has to spend on perks: those the levels of its tracks gave, less the costs
 /// of the perks it learned (04-capabilities/progression.md, A track of players). State, sent to its

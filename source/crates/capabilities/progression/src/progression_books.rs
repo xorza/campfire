@@ -6,9 +6,9 @@ use campfire_values::{Names, PackageIndex, PerkId, TrackId};
 
 use crate::Progression;
 use crate::error::TrackError;
-use crate::mode_tracks_data::ModeTracksData;
 use crate::perk_book::PerkBook;
-use crate::track_book::TrackBook;
+use crate::tracks::mode_tracks_data::ModeTracksData;
+use crate::tracks::track_book::TrackBook;
 
 impl Progression {
     /// The rule of the mode's slot kinds: none gives its ranks levels in a mode with no `level`

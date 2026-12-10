@@ -13,8 +13,8 @@ use crate::error::PerkError;
 use crate::experience::Experience;
 use crate::mode_perks_data::ModePerksData;
 use crate::perk_data::PerkData;
-use crate::track_book::TrackBook;
-use crate::track_data::TrackHolder;
+use crate::tracks::track_book::TrackBook;
+use crate::tracks::track_data::TrackHolder;
 
 /// The perks a match loaded, by id (04-capabilities/progression.md, A science is a perk of a
 /// player). Package data, not state: a restore loads it from the packages, as a new match does.
@@ -191,7 +191,7 @@ pub(crate) mod internals {
 
     use crate::perk_book::PerkBook;
     use crate::perk_data::PerkData;
-    use crate::track_book::TrackBook;
+    use crate::tracks::track_book::TrackBook;
 
     impl PerkBook {
         /// The book of a test's `perks`, of `tracks` and the mode's `modifiers`, which hold

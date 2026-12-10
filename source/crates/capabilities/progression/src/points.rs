@@ -9,8 +9,8 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::experience::Experience;
-use crate::track_book::TrackBook;
-use crate::track_set::TrackSet;
+use crate::tracks::track_book::TrackBook;
+use crate::tracks::track_set::TrackSet;
 
 /// The points a unit with the `level` track has to spend on ranks: those its levels there gave,
 /// less those it spent. State, not derived from the level, as `ctx.learn` spends none.

@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use campfire_stats::Level;
 
-use crate::track_data::Thresholds;
+use crate::tracks::track_data::Thresholds;
 
 /// A unit type's `tracks`: the mode's tracks it gains experience on.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

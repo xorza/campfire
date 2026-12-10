@@ -9,8 +9,8 @@ use campfire_stats::{GrantFrom, Grants, Hold, Level, ModifierBook, Modifiers};
 use campfire_values::{ModifierId, NameId, Named, PackageIndex, TrackId};
 
 use crate::experience::Experience;
-use crate::mode_tracks_data::ModeTracksData;
-use crate::track_book::TrackBook;
+use crate::tracks::mode_tracks_data::ModeTracksData;
+use crate::tracks::track_book::TrackBook;
 
 /// The modifier each track's units hold at each of its levels from 2, by track, none for a track of
 /// no `modifiers` (04-capabilities/progression.md, A level holds a modifier). Package data, not

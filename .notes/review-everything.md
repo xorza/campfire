@@ -7079,23 +7079,6 @@ A batch that changes a format, a snapshot, the wire or a log's tag writes its pi
 commit. The Zero Hour check's golden file changes with the importer's batches that change bytes or losses, and
 writing it again needs the game's install.
 
-## Batch 100: Production and progression laid out by concept
-
-Area: Production, progression and orders. Removes: R8, R9.
-
-Files: every file of `capabilities/production/src/` and `capabilities/progression/src/` that moves,
-`capabilities/capabilities/tests/orders/*.rs`
-Needs: Batch 13 (Progression's totals and restored state); Batch 28 (A unit leaves by one door); Batch 51 (An order is announced where it is given); Batch 97 (Every capability reports its dropped orders); Batch 98 (Supply has one count); Batch 99 (Lengths are distances)
-Moves files only, so it stands last and conflicts with nothing.
-- [ ] `capabilities/production/src/lib.rs` (698 lines, 240 of them test helpers) and its 77 flat modules. The root
-  holds the module's type, which nine modules name back, and no directory shows the four concepts the design names.
-  Target: LAYOUT's `production.rs`, the four directories and the helpers beside their types. Test: the cycles test
-  of `rules` passes with no entry for the crate.
-- [ ] `capabilities/progression/src/{track_book,track_modifier_book,track_set,type_tracks,type_tracks_data}.rs`,
-  `track_data/`. Two books and four files of one table lie among thirty others. Target: `tracks/`. Test: none.
-- [ ] `capabilities/capabilities/tests/orders/mod.rs` (1,905 lines, 24 tests). Target: the four files of LAYOUT.
-  Test: the same 24 tests run under their new paths.
-
 ## Batch 101: The mode's test seams take their names
 
 Area: The mode and the capabilities facade. Removes: R2, R3, R4.
@@ -8605,6 +8588,10 @@ Moves and renames alone, last so no other batch edits a file that moves.
   segment's spans are 64-bit, and a part that ends at an end of its segment takes no division. Why: the swap
   made a query near a walker 36 % slower and a step's line test 133 %; the three bring them to 10 % and 73 %,
   with the Collide stage a tenth faster than before the swap, and navigation.md's decision holds the trade.
+- **Batch 100, progression's tracks** (`capabilities/progression/src/tracks/`). Built: `tracks/` holds
+  `mode_tracks_data` too, and not `track_modifier_book`. Why: `track_book` reads the mode's tracks data, which
+  reads `track_data`, and `track_modifier_book` reads `experience`, which reads `track_book`: as drawn, the
+  directory made a cycle with each.
 
 ## Declined
 
@@ -8627,6 +8614,12 @@ Moves and renames alone, last so no other batch edits a file that moves.
   installing is not granted, and its cost, five calls a created file, is counted and not measured. Proposal:
   `rustup target add x86_64-pc-windows-gnu`, then the descriptors built once, as *A user's descriptor is built
   once a process* gives them.
+- **Batch 100, production laid out by concept** (`capabilities/production/src/`). Declined: the four directories
+  as drawn import each other in cycles, `counts` and `queue` through `TrainQueue` and the queues' pace by power,
+  and `construction`, `queue` and `gathering` in a ring through `train_exit` and `site`; and `Production` in a
+  file of its own makes a cycle with each of the nine modules that name it, where the root is no sibling. The
+  flat modules hold no cycle, as the rules' test of cycles finds today, so the layout would trade a long list
+  for the cycles it was drawn to cut.
 
 ## Decisions
 

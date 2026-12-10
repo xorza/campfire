@@ -10,7 +10,7 @@ use crate::perk_data::PerkData;
 use crate::progression_call::ProgressionCall;
 use crate::progression_column::ProgressionColumn;
 use crate::progression_effect::ProgressionEffect;
-use crate::track_data::TrackData;
+use crate::tracks::track_data::TrackData;
 
 /// The script API of `progression` beside its effect's call: `on_level_up`; reads of a unit's
 /// progress and points; a perk the mode grants; and reads of a player's perks and points.

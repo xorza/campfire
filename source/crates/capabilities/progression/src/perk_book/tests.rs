@@ -1,7 +1,7 @@
 use campfire_math::Num;
 
-use crate::track_data::{Thresholds, TrackData};
-use crate::track_set::TrackSet;
+use crate::tracks::track_data::{Thresholds, TrackData};
+use crate::tracks::track_set::TrackSet;
 
 use super::*;
 

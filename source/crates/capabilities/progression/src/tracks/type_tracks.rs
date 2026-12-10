@@ -4,10 +4,10 @@ use campfire_stats::{Level, ModifierBook};
 use campfire_values::{ModifierId, Named, PackageIndex, TrackId, UnitType};
 
 use crate::error::TrackError;
-use crate::track_book::TrackBook;
-use crate::track_data::{Thresholds, TrackHolder, TrackThresholds};
-use crate::track_set::TrackSet;
-use crate::type_tracks_data::TypeTracksData;
+use crate::tracks::track_book::TrackBook;
+use crate::tracks::track_data::{Thresholds, TrackHolder, TrackThresholds};
+use crate::tracks::track_set::TrackSet;
+use crate::tracks::type_tracks_data::TypeTracksData;
 
 /// A unit type's tracks, and its own thresholds on those it gives them for
 /// (04-capabilities/progression.md, A type's own thresholds).
@@ -183,7 +183,7 @@ mod tests {
     use campfire_math::Num;
 
     use super::*;
-    use crate::type_tracks_data::TypeTrackData;
+    use crate::tracks::type_tracks_data::TypeTrackData;
 
     #[test]
     fn a_type_counts_its_levels_by_its_own_thresholds_and_else_by_the_track_s() {

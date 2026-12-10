@@ -10,9 +10,9 @@ use campfire_stats::Level;
 use campfire_values::{NameId, Names, PackageIndex, TrackId};
 
 use crate::error::TrackError;
-use crate::mode_tracks_data::ModeTracksData;
-use crate::track_data::{TrackData, TrackHolder, TrackThresholds};
-use crate::track_set::TrackSet;
+use crate::tracks::mode_tracks_data::ModeTracksData;
+use crate::tracks::track_data::{TrackData, TrackHolder, TrackThresholds};
+use crate::tracks::track_set::TrackSet;
 
 /// The tracks a match loaded, by id, each with the experience of its levels. Package data, not
 /// state: a restore loads it from the packages, as a new match does. A clone shares the tracks,
@@ -218,8 +218,8 @@ pub(crate) mod internals {
     use campfire_common::DeclaredName;
     use campfire_math::Num;
 
-    use crate::track_book::TrackBook;
-    use crate::track_data::{Thresholds, TrackData};
+    use crate::tracks::track_book::TrackBook;
+    use crate::tracks::track_data::{Thresholds, TrackData};
 
     impl TrackBook {
         /// The tests' tracks: `level`, its units' level, of levels 2 at 100 and 3 at 300, and
@@ -242,7 +242,7 @@ pub(crate) mod internals {
 #[cfg(test)]
 mod tests {
     use crate::points::Points;
-    use crate::track_data::Thresholds;
+    use crate::tracks::track_data::Thresholds;
 
     use super::*;
 

@@ -15,9 +15,9 @@ use campfire_visibility::DataKind;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::track_book::TrackBook;
-use crate::track_data::TrackThresholds;
-use crate::track_set::TrackSet;
+use crate::tracks::track_book::TrackBook;
+use crate::tracks::track_data::TrackThresholds;
+use crate::tracks::track_set::TrackSet;
 
 /// A unit's experience and level on each of its tracks, in the order of their ids. A level is
 /// state, not derived from experience: experience raises it, and never lowers it. The unit's

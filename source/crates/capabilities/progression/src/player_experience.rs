@@ -8,7 +8,7 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::experience::Experience;
-use crate::track_book::TrackBook;
+use crate::tracks::track_book::TrackBook;
 
 /// A player's experience and level on each of the mode's player tracks, as a unit's `Experience`
 /// holds a unit's (04-capabilities/progression.md, A track of players). State, sent to its owner.

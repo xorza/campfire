@@ -17,8 +17,8 @@ use crate::experience::Experience;
 use crate::player_experience::PlayerExperience;
 use crate::player_points::PlayerPoints;
 use crate::points::Points;
-use crate::track_book::TrackBook;
-use crate::type_tracks::{TrackStart, TypeTracks};
+use crate::tracks::track_book::TrackBook;
+use crate::tracks::type_tracks::{TrackStart, TypeTracks};
 
 /// The levels units reached, in the order reached, whose `on_level_up` has yet to run. The Mode
 /// stage runs the calls from the front; the level-ups whose call found the mode budget spent stay,
