@@ -17,12 +17,11 @@ use crate::segment::Segment;
 use crate::walker::Walker;
 
 /// Steers walkers round the units in their way, by short routes in a window of cells around each.
-/// It keeps between ticks the index of the units that stand, made on the first tick with the
-/// static index's buckets, the grid of those that walk, and the buffers each tick refills, so a
-/// tick allocates nothing once they have grown.
+/// It keeps between ticks the index of the units that stand, the grid of those that walk, and
+/// the buffers each tick refills, so a tick allocates nothing once they have grown.
 #[derive(Debug, Default)]
 pub(crate) struct Steering {
-    standing: Option<BodyIndex>,
+    standing: BodyIndex,
     /// The bodies of the units that stand, by stable id.
     still: Vec<IndexedBody>,
     /// The units in a gather loop, by stable id, which a walker in one passes through.
@@ -31,9 +30,9 @@ pub(crate) struct Steering {
     /// those a walker that may move them moves aside, and those a walker bound for the same goal
     /// stops against.
     idle: Vec<Idle>,
-    /// The index of the units that stand and do not gather, for a walker that gathers; none
-    /// until a unit gathers.
-    apart: Option<BodyIndex>,
+    /// The index of the units that stand and do not gather, for a walker that gathers, as the
+    /// last tick with a unit that gathers left it.
+    apart: BodyIndex,
     still_apart: Vec<IndexedBody>,
     /// The bodies of the units that walk, by layer, which a stuck walker searches for those it
     /// touches, and the buffer they are read into.
@@ -158,15 +157,10 @@ impl Steering {
         grid.cell() * i64::try_from(count).expect("a small window")
     }
 
-    /// Reads this tick's `bodies`, in one pass: those of the units that stand into an index with
-    /// the buckets of `statics`, and those of the units that walk into a grid; the units in a
-    /// gather loop, whose standing bodies a second index leaves out.
-    pub(crate) fn read(
-        &mut self,
-        statics: &BodyIndex,
-        moves: Moves,
-        bodies: impl IntoIterator<Item = TickBody>,
-    ) {
+    /// Reads this tick's `bodies`, in one pass: those of the units that stand into an index, and
+    /// those of the units that walk into a grid; the units in a gather loop, whose standing
+    /// bodies a second index leaves out.
+    pub(crate) fn read(&mut self, moves: Moves, bodies: impl IntoIterator<Item = TickBody>) {
         self.moves = moves;
         self.still.clear();
         self.moving.clear();
@@ -207,8 +201,7 @@ impl Steering {
         }
         self.idle.sort_unstable_by_key(|idle| idle.id);
         self.still.sort_unstable_by_key(|body| body.id);
-        let standing = self.standing.get_or_insert_with(|| statics.sibling());
-        standing.update(&self.still);
+        self.standing.update(&self.still);
         self.walking.rebuild(self.moving.iter().copied());
         self.gatherers.sort_unstable();
         if self.gatherers.is_empty() {
@@ -221,8 +214,7 @@ impl Steering {
                 .iter()
                 .filter(|body| gatherers.binary_search(&body.id).is_err()),
         );
-        let apart = self.apart.get_or_insert_with(|| statics.sibling());
-        apart.update(&self.still_apart);
+        self.apart.update(&self.still_apart);
     }
 
     /// Puts in `passages` the points of the way `steered` passes, which a friend that steps aside
@@ -284,7 +276,7 @@ impl Steering {
         };
         let stretch = way.length().min(reach);
         let left = Vec3::new(-forward.z, Num::ZERO, forward.x);
-        let standing = self.standing.as_ref().expect("steering read the bodies");
+        let standing = &self.standing;
         let idle = &self.idle;
         standing.near(walker.layer, at, stretch + walker.radius, |body| {
             if steered.into == Some(body.id) {
@@ -339,7 +331,7 @@ impl Steering {
         else {
             return false;
         };
-        let standing = self.standing.as_ref().expect("steering read the bodies");
+        let standing = &self.standing;
         let idle = &self.idle;
         let off = at.ground_offset(goal).length_squared_bits();
         let mut packed = false;
@@ -374,7 +366,7 @@ impl Steering {
             into,
             ..
         } = steered;
-        let standing = self.standing.as_ref().expect("steering read the bodies");
+        let standing = &self.standing;
         let own = walker.radius + step;
         let mut crowded = false;
         standing.near(walker.layer, at, own + self.widest, |body| {
@@ -417,9 +409,10 @@ impl Steering {
             into,
             ..
         } = steered;
-        let standing = match (gathering && !self.gatherers.is_empty(), &self.apart) {
-            (true, Some(apart)) => apart,
-            _ => self.standing.as_ref().expect("steering read the bodies"),
+        let standing = if gathering && !self.gatherers.is_empty() {
+            &self.apart
+        } else {
+            &self.standing
         };
         // A walk that may move the idle friends on its way walks through them, as each steps
         // aside for it, as Zero Hour's pathfinder moves the allies off a path that goes through
@@ -433,7 +426,9 @@ impl Steering {
         };
         let reach = Self::reach(grid);
         let look = at.step_toward(ahead[0], reach);
-        let blocked = standing.blocks_where(Segment::new(at, look), walker, blocks);
+        let blocked = standing
+            .blocks_where(Segment::new(at, look), walker, blocks)
+            .blocked;
         if (!stuck && !blocked) || planner.is_spent() {
             return None;
         }
@@ -515,7 +510,7 @@ impl Steering {
         friends: Friends,
         blockers: &mut Vec<IndexedBody>,
     ) {
-        let standing = self.standing.as_ref().expect("steering read the bodies");
+        let standing = &self.standing;
         let window = Self::cells(grid, Self::YIELD_WINDOW);
         let near = window + grid.cell() / 2 + body.shape.bound();
         let passes = |other: &IndexedBody| match friends {

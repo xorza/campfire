@@ -181,12 +181,15 @@ impl<'a> Walkable<'a> {
         self.blocks_counting(segment, &mut 0)
     }
 
-    /// Whether something blocks a walker along `segment`, as `blocks` says; each cell the walls'
-    /// test visits adds to `work`.
+    /// Whether something blocks a walker along `segment`, as `blocks` says; each row of the
+    /// static index its test searches, each body it tests, and each cell the walls' test visits
+    /// adds to `work`.
     fn blocks_counting(&self, segment: Segment, work: &mut u32) -> bool {
         let walker = self.clearance.walker();
         let radius = Distance::new(walker.radius);
-        self.statics.blocks(segment, walker)
+        let statics = self.statics.blocks_where(segment, walker, |_| true);
+        *work = work.saturating_add(statics.work);
+        statics.blocked
             || self.clearance.is_walled(segment, self.crowd, work)
             || self.short.zip(radius).is_some_and(|(short, radius)| {
                 (short.blockers.iter()).any(|body| body.comes_closer(segment, radius))

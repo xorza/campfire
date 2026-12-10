@@ -28,7 +28,7 @@ mod volume;
 
 pub use crate::body_bound::MAX_BOUND;
 pub use crate::body_box::BodyBox;
-pub use crate::body_grid::{BodyGrid, Indexed};
+pub use crate::body_grid::{BodyGrid, Indexed, Visited};
 pub use crate::bounds::Bounds;
 pub use crate::cell_key::CellKey;
 pub use crate::cell_levels::CellLevels;

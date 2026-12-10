@@ -58,7 +58,7 @@ fn grid() -> PathingGrid {
 fn follow(grid: &mut PathingGrid, statics: &mut BodyIndex, bodies: &[IndexedBody]) {
     statics.update(bodies);
     grid.update(statics);
-    let (mut alone, mut fresh) = (BodyIndex::new(Num::ONE), self::grid());
+    let (mut alone, mut fresh) = (BodyIndex::default(), self::grid());
     alone.update(bodies);
     fresh.update(&alone);
     assert_eq!(grid.blocked, fresh.blocked, "{bodies:?}");
@@ -67,7 +67,7 @@ fn follow(grid: &mut PathingGrid, statics: &mut BodyIndex, bodies: &[IndexedBody
 #[test]
 fn a_static_body_blocks_the_cells_closer_than_the_two_radii() {
     let mut grid = grid();
-    let mut index = BodyIndex::new(Num::ONE);
+    let mut index = BodyIndex::default();
     let mut ids = IdAllocator::default();
     let at = |x: Num, z: Num| Vec3::new(x, Num::ZERO, z);
     // A tower of 1 m at the origin. Centers sit at ±0.5, ±1.5 and ±2.5. For a walker of 0.5
@@ -202,7 +202,7 @@ fn a_wall_blocks_its_cells_and_those_a_walker_comes_closer_to_and_no_body_opens_
     );
     // A tower of 1 m at the origin blocks for the walker of 1 m the cells within 2 m of it, which
     // the ring holds; once it is gone, the wall's cells stay blocked.
-    let mut index = BodyIndex::new(Num::ONE);
+    let mut index = BodyIndex::default();
     let tower = IndexedBody {
         id: IdAllocator::default().allocate(),
         position: Vec3::ZERO,

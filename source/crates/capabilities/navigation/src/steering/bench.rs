@@ -64,7 +64,7 @@ pub(crate) fn steering(c: &mut Criterion) {
     let mut group = Kind::Atomic.group(c, "steering", Scale::Sample);
     group.throughput(campfire_measure::elements(bodies.len()));
     group.bench_function("read", |bench| {
-        bench.iter(|| steering.read(&index, Moves::Team, black_box(bodies.iter().copied())));
+        bench.iter(|| steering.read(Moves::Team, black_box(bodies.iter().copied())));
     });
     group.throughput(campfire_measure::elements(INPUTS));
     group.bench_function("steer", |bench| {

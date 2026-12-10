@@ -508,11 +508,13 @@ fn walkers_sent_to_one_point_pack_round_it_and_stop() {
 fn a_walker_steers_with_the_work_the_routes_left() {
     // A walker of 0.25 m from (0.5, 1.5) to (11.5, 1.5) on 12 by 3 cells of 1 m, a limit of 36,
     // and a post on cell (6, 0), 0.5 m off the walker's line: its route in tick 0 is the line it
-    // sees, 2 (04-capabilities/navigation.md, A route in sight is a line). After it, a unit of
-    // 0.25 m stands on the line at (3.5, 1.5), and walkers with no body ask for routes along
+    // sees, 2, and 3 of the static index, whose one body the goal's test passes over and the
+    // line's tests (04-capabilities/navigation.md, A route in sight is a line). After it, a unit
+    // of 0.25 m stands on the line at (3.5, 1.5), and walkers with no body ask for routes along
     // z = 0.5, which the post blocks: each searches round it, expanding 13 cells, and with a unit
     // that stands each line test visits the cells it touches, as it tests the crowd's with the
-    // walls', so each asker's route costs 70, past the limit, and spends its tick. With none, the
+    // walls', so each asker's route costs 70, and 20 of the static index for its twelve tests,
+    // four of them short of the post's columns, past the limit, and spends its tick. With none, the
     // walker steers round the unit in tick 1; with one, in tick 2; with two, in tick 3. The mode
     // moves no unit, so the unit stays.
     let quarter = Num::QUARTER;

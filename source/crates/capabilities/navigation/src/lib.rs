@@ -15,7 +15,7 @@ use campfire_declarations::{
     ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, ServerForm, SetPlace,
 };
 use campfire_geometry::Grid;
-use campfire_math::{Num, Vec3};
+use campfire_math::Vec3;
 use campfire_script::{ApiVersion, EventPhase, Status};
 use campfire_sim::{Capability, SimEdgeSystems, SimSystems};
 use campfire_units::{
@@ -392,8 +392,7 @@ impl Navigation {
             "a map's pathing grid is navigation's, which the load checked the mode declares"
         );
         let terrain = WallGrid::new(&grid, world.resource::<WallBook>().walls());
-        let widest = walkers.iter().map(|walker| walker.radius).max();
-        world.insert_resource(BodyIndex::new(widest.unwrap_or(Num::ZERO)));
+        world.insert_resource(BodyIndex::default());
         world.insert_resource(RoutePlanner::new(&grid));
         let teams = world.resource::<CrowdBook>().teams.iter().copied();
         let crowd = CrowdCosts::new(grid, &walkers, teams);

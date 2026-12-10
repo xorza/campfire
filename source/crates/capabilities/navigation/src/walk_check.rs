@@ -1,6 +1,6 @@
 use campfire_common::DeclaredName;
 use campfire_geometry::Shape;
-use campfire_math::{Num, Vec3};
+use campfire_math::Vec3;
 use campfire_sim::IdAllocator;
 use campfire_units::{Body, MapBook, WallBook};
 use campfire_values::UnitType;
@@ -77,8 +77,7 @@ impl WalkCheck<'_> {
         };
         let walkers = self.walkers;
         let terrain = WallGrid::new(&cells, self.walls.walls());
-        let widest_radius = walkers.iter().map(|walker| walker.radius).max();
-        let mut statics = BodyIndex::new(widest_radius.unwrap_or(Num::ZERO));
+        let mut statics = BodyIndex::default();
         statics.update(&structures);
         let widest: WalkerKinds = walkers.widest().collect();
         let mut grid = PathingGrid::new(cells, widest.clone(), &terrain);

@@ -1,6 +1,6 @@
-use std::ops::ControlFlow;
+use std::ops::{ControlFlow, RangeInclusive};
 
-use campfire_math::{Num, Vec3};
+use campfire_math::{Num, Rounding, Vec3};
 
 use crate::cell_key::CellKey;
 use crate::cell_levels::CellLevels;
@@ -142,6 +142,15 @@ impl<K: Copy, I: Copy + Into<u64>> BodyGrid<K, I> {
         self.rows.rebuild(rows);
     }
 
+    /// How many bodies it holds.
+    pub const fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     /// Calls `visit` with each body whose bound's disc may reach into the box of the ground plane
     /// from `low` to `high`, `[x, z]` each, each body once, in no order a caller may rely on, until
     /// it breaks.
@@ -149,54 +158,13 @@ impl<K: Copy, I: Copy + Into<u64>> BodyGrid<K, I> {
         &self,
         low: [Num; 2],
         high: [Num; 2],
-        mut visit: impl FnMut(&Indexed<K, I>) -> ControlFlow<()>,
+        visit: impl FnMut(&Indexed<K, I>) -> ControlFlow<()>,
     ) {
-        for (rows, &LevelWidest { level, widest }) in self.rows.layers().zip(&self.widest) {
-            debug_assert_eq!(rows.layer(), level);
-            let grow = widest.to_bits();
-            let cell = |bits: i64| self.levels.index(level, bits);
-            let span = |axis: usize| {
-                let from = cell(low[axis].to_bits().saturating_sub(grow));
-                from..=cell(high[axis].to_bits().saturating_add(grow))
-            };
-            let (columns, covered) = (span(0), span(1));
-            let run = rows.entries();
-            // A box over more rows than the level has bodies costs less as one pass over them.
-            let row_count = covered.end().abs_diff(*covered.start()).saturating_add(1);
-            if row_count > run.len() as u64 {
-                let inside = |cell: CellKey| {
-                    covered.contains(&cell.row()) && columns.contains(&cell.column())
-                };
-                let stopped = self.entries[run.clone()]
-                    .iter()
-                    .zip(&self.cells[run])
-                    .filter(|&(_, &cell)| inside(cell))
-                    .try_for_each(|(body, _)| visit(body));
-                if stopped.is_break() {
-                    return;
-                }
-                continue;
-            }
-            for row in *covered.start().max(&rows.first())..=*covered.end().min(&rows.last()) {
-                let Some(found) = rows.row(row) else {
-                    continue;
-                };
-                let (RowEntries::Row(run) | RowEntries::Layer(run)) = found;
-                let cells = &self.cells[run.clone()];
-                let (first, last) = (
-                    CellKey::clamped(0, level, row, *columns.start()),
-                    CellKey::clamped(0, level, row, *columns.end()),
-                );
-                let start = cells.partition_point(|&cell| cell < first);
-                let end = start + cells[start..].partition_point(|&cell| cell <= last);
-                let stopped = self.entries[run.start + start..run.start + end]
-                    .iter()
-                    .try_for_each(&mut visit);
-                if stopped.is_break() {
-                    return;
-                }
-            }
-        }
+        let spans = BoxSpans {
+            low: low.map(Num::to_bits),
+            high: high.map(Num::to_bits),
+        };
+        let _ = self.visit_spans(&spans, visit);
     }
 
     /// Calls `visit` with each body whose bound's disc may come within `reach` of `position` on the
@@ -210,6 +178,217 @@ impl<K: Copy, I: Copy + Into<u64>> BodyGrid<K, I> {
         let low = [position.x, position.z].map(|axis| axis.checked_sub(reach).unwrap_or(Num::MIN));
         let high = [position.x, position.z].map(|axis| axis.checked_add(reach).unwrap_or(Num::MAX));
         self.visit(low, high, visit);
+    }
+
+    /// Calls `visit` with each body whose bound's disc may come within `reach` of the segment
+    /// from `from` to `to` on the ground plane, each body once, in no order a caller may rely on,
+    /// until it breaks; what it cost. It searches, in each row of cells the segment grown by
+    /// `reach` crosses, only the columns the part of the segment near that row spans, so a line
+    /// across the stage costs by its length, where the box round it holds every body.
+    pub fn visit_along(
+        &self,
+        from: Vec3,
+        to: Vec3,
+        reach: Num,
+        visit: impl FnMut(&Indexed<K, I>) -> ControlFlow<()>,
+    ) -> Visited {
+        let ends = [from, to].map(|end| [end.x.to_bits(), end.z.to_bits()]);
+        // From the end of the lower `z`, so a row's part of the segment is found by one sign.
+        let [low, high] = if ends[0][1] <= ends[1][1] {
+            ends
+        } else {
+            [ends[1], ends[0]]
+        };
+        let spans = LineSpans {
+            low,
+            high,
+            reach: reach.to_bits().max(0),
+        };
+        self.visit_spans(&spans, visit)
+    }
+
+    /// Calls `visit` with each body of the cells `spans` covers at its level, each once, until
+    /// it breaks; what it cost.
+    fn visit_spans<S: Spans>(
+        &self,
+        spans: &S,
+        mut visit: impl FnMut(&Indexed<K, I>) -> ControlFlow<()>,
+    ) -> Visited {
+        let mut cost = Visited::default();
+        for (rows, &LevelWidest { level, widest }) in self.rows.layers().zip(&self.widest) {
+            debug_assert_eq!(rows.layer(), level);
+            let at = LevelCells {
+                cell: self.levels.cell(level),
+                grow: widest.to_bits(),
+            };
+            let covered = spans.rows(at);
+            let run = rows.entries();
+            // A span over more rows than the level has bodies costs less as one pass over them.
+            let row_count = covered.end().abs_diff(*covered.start()).saturating_add(1);
+            if row_count > run.len() as u64 {
+                cost.rows = cost.rows.saturating_add(Visited::count(run.len()));
+                let bodies = self.entries[run.clone()].iter().zip(&self.cells[run]);
+                for (body, &cell) in bodies {
+                    let inside = covered.contains(&cell.row())
+                        && spans.columns(at, cell.row()).contains(&cell.column());
+                    if !inside {
+                        continue;
+                    }
+                    cost.bodies = cost.bodies.saturating_add(1);
+                    if visit(body).is_break() {
+                        cost.broke = true;
+                        return cost;
+                    }
+                }
+                continue;
+            }
+            for row in *covered.start().max(&rows.first())..=*covered.end().min(&rows.last()) {
+                let Some(found) = rows.row(row) else {
+                    continue;
+                };
+                cost.rows = cost.rows.saturating_add(1);
+                let (RowEntries::Row(run) | RowEntries::Layer(run)) = found;
+                let cells = &self.cells[run.clone()];
+                let columns = spans.columns(at, row);
+                let (first, last) = (
+                    CellKey::clamped(0, level, row, *columns.start()),
+                    CellKey::clamped(0, level, row, *columns.end()),
+                );
+                let start = cells.partition_point(|&cell| cell < first);
+                let end = start + cells[start..].partition_point(|&cell| cell <= last);
+                for body in &self.entries[run.start + start..run.start + end] {
+                    cost.bodies = cost.bodies.saturating_add(1);
+                    if visit(body).is_break() {
+                        cost.broke = true;
+                        return cost;
+                    }
+                }
+            }
+        }
+        cost
+    }
+}
+
+/// What a visit cost: the rows of cells it searched, or the bodies of a level it passed over in
+/// place of its rows, fewer than them, and the bodies it called `visit` with; and whether the
+/// visit broke.
+#[must_use]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Visited {
+    pub broke: bool,
+    pub rows: u32,
+    pub bodies: u32,
+}
+
+impl Visited {
+    /// `count` as a cost, the most a cost holds for more.
+    fn count(count: usize) -> u32 {
+        u32::try_from(count).unwrap_or(u32::MAX)
+    }
+}
+
+/// A level's cells as a search sees them: their side, and the widest bound of its bodies, by
+/// which a search grows, each in raw units.
+#[derive(Debug, Clone, Copy)]
+struct LevelCells {
+    cell: i64,
+    grow: i64,
+}
+
+impl LevelCells {
+    /// The row or column that holds `bits` along its axis.
+    const fn index(self, bits: i64) -> i64 {
+        bits.div_euclid(self.cell)
+    }
+
+    /// The row or column that holds `bits` along its axis, those of the ends of what a number
+    /// holds for bits past them, where no body lies.
+    fn index_wide(self, bits: i128) -> i64 {
+        let ends = i128::from(i64::MIN)..=i128::from(i64::MAX);
+        let bits = bits.clamp(*ends.start(), *ends.end());
+        self.index(i64::try_from(bits).expect("clamped to what a number holds"))
+    }
+}
+
+/// What a search covers of a level: its rows, and the columns of each.
+trait Spans {
+    fn rows(&self, at: LevelCells) -> RangeInclusive<i64>;
+
+    fn columns(&self, at: LevelCells, row: i64) -> RangeInclusive<i64>;
+}
+
+/// A box of the ground plane, from `low` to `high`, `[x, z]` each, in raw units: the same columns
+/// in each of its rows.
+#[derive(Debug, Clone, Copy)]
+struct BoxSpans {
+    low: [i64; 2],
+    high: [i64; 2],
+}
+
+impl BoxSpans {
+    const fn span(&self, at: LevelCells, axis: usize) -> RangeInclusive<i64> {
+        let from = at.index(self.low[axis].saturating_sub(at.grow));
+        from..=at.index(self.high[axis].saturating_add(at.grow))
+    }
+}
+
+impl Spans for BoxSpans {
+    fn rows(&self, at: LevelCells) -> RangeInclusive<i64> {
+        self.span(at, 1)
+    }
+
+    fn columns(&self, at: LevelCells, _: i64) -> RangeInclusive<i64> {
+        self.span(at, 0)
+    }
+}
+
+/// A segment of the ground plane from `low` to `high`, `[x, z]` each, in raw units, `low` of the
+/// lower `z`, and how near it a body's disc counts.
+#[derive(Debug, Clone, Copy)]
+struct LineSpans {
+    low: [i64; 2],
+    high: [i64; 2],
+    reach: i64,
+}
+
+impl LineSpans {
+    /// How far from the segment a center of the level's bodies may lie: the reach and the widest
+    /// bound.
+    fn gap(&self, at: LevelCells) -> i128 {
+        i128::from(self.reach) + i128::from(at.grow)
+    }
+}
+
+impl Spans for LineSpans {
+    fn rows(&self, at: LevelCells) -> RangeInclusive<i64> {
+        let gap = self.gap(at);
+        let from = at.index_wide(i128::from(self.low[1]) - gap);
+        from..=at.index_wide(i128::from(self.high[1]) + gap)
+    }
+
+    /// The columns of the centers within the gap of the part of the segment whose `z` lies
+    /// within the gap of `row`: a center of the row nearer the segment than the gap is that near
+    /// a point of this part, whose `x` lies between its ends', each rounded outward.
+    fn columns(&self, at: LevelCells, row: i64) -> RangeInclusive<i64> {
+        let gap = self.gap(at);
+        let [x, z] = self.low.map(i128::from);
+        let [to_x, to_z] = self.high.map(i128::from);
+        let (run, rise) = (to_x - x, to_z - z);
+        let cell = i128::from(at.cell);
+        let row = i128::from(row);
+        // The part's ends along `z`, from the segment's lower end.
+        let from = (row * cell - gap).max(z) - z;
+        let to = ((row + 1) * cell + gap).min(to_z) - z;
+        let (low, high) = if rise == 0 {
+            (x.min(to_x), x.max(to_x))
+        } else {
+            let (near, far) = if run >= 0 { (from, to) } else { (to, from) };
+            (
+                x + Rounding::Floor.divide(near * run, rise),
+                x + Rounding::Ceiling.divide(far * run, rise),
+            )
+        };
+        at.index_wide(low - gap)..=at.index_wide(high + gap)
     }
 }
 

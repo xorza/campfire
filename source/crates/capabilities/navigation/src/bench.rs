@@ -109,9 +109,8 @@ fn pathing_grid(c: &mut Criterion) {
             radius: KernelScene::centimeters(cm),
         })
         .collect();
-    let widest = walkers.iter().map(|walker| walker.radius).max().unwrap();
     let mut grid = PathingGrid::new(scene_cells(span), walkers, &WallGrid::default());
-    let mut index = BodyIndex::new(widest);
+    let mut index = BodyIndex::default();
     index.update(&statics);
     grid.update(&index);
 
@@ -182,7 +181,7 @@ impl WalledScene {
         };
         let walkers = WalkerKinds::from([walker]);
         let mut grid = PathingGrid::new(cells, walkers, &WallGrid::new(&cells, &walls));
-        let mut statics = BodyIndex::new(walker.radius);
+        let mut statics = BodyIndex::default();
         statics.update(&scene_statics(span));
         grid.update(&statics);
         Self {

@@ -280,11 +280,16 @@ fn a_route_goes_round_a_block_of_idle_friends_and_through_it_when_walled_in() {
 
 #[test]
 fn routes_wait_past_the_limit_of_work_in_the_order_asked() {
-    // Two rows of 16 cells of 1 m, a post on cell (8, 0). A route along row 0 to x = 3.5 sees
-    // its goal, and is the line: the test of the goal and of the line, 2
-    // (04-capabilities/navigation.md, A route in sight is a line). One past the post searches round
-    // it, by (9.5, 1.5): to the far end, the goal's test, the line's, 17 cells expanded and the
-    // smoothing's 14 lines, 33; to x = 14.5, 1 + 1 + 16 + 13 = 31. A tick does up to the grid's 32.
+    // Two rows of 16 cells of 1 m, a post on cell (8, 0). A test of a line with no wall costs 1,
+    // and what it searches of the static index: the post, its one body, passed over, 1, and
+    // tested where it lies within the test's columns, 1 more. A route along row 0 to x = 3.5 sees
+    // its goal, and is the line: the test of the goal and of the line, at 1 and the index's 1
+    // each, 4 (04-capabilities/navigation.md, A route in sight is a line). One past the post
+    // searches round it, by (9.5, 1.5): to the far end, the goal's test, the line's, 17 cells
+    // expanded and the smoothing's 14 lines, 33, and of the index 1 for the goal, 2 for the line,
+    // and for the smoothing six lines short of the post's columns at 1 and eight at 2, 25: 58;
+    // to x = 14.5, 1 + 1 + 16 + 13 = 31 and 1 + 2 + 6 + 14 = 23: 54. A tick does up to the
+    // grid's 32.
     let mut game = walk_match();
     Navigation::load_open_pathing(
         &mut game,
@@ -311,15 +316,15 @@ fn routes_wait_past_the_limit_of_work_in_the_order_asked() {
             game.get::<Route>(entity).unwrap().asked().is_some()
         })
     };
-    // The last three ask in tick 0; the second does 33 and meets the limit.
+    // The last three ask in tick 0; the second does 58 and meets the limit.
     game.step();
     assert_eq!(waiting(&game), [false, false, true, true]);
     let round = Vec3::new(Num::int(9) + half, Num::ZERO, Num::ONE + half);
     assert_eq!(Navigation::ahead(&game, units[1]), [round, far]);
     // The first, of the lowest id, asks in tick 1, after the rest. The last asks again in tick
-    // 1, for x = 14.5, and keeps its place of tick 0. So the third and the last go first, 2 and
-    // 31, which meets the limit, and the first waits; had the last's ask moved to tick 1, the
-    // first and the third would go before it, 2 each, and none would wait.
+    // 1, for x = 14.5, and keeps its place of tick 0. So the third and the last go first, 4 and
+    // 54, which meets the limit, and the first waits; had the last's ask moved to tick 1, the
+    // first and the third would go before it, 4 each, and none would wait.
     let first = game.unit_entity(units[0]);
     let mut destination = game.get_mut::<Destination>(first).unwrap();
     *destination = Destination::to(Some(near));
@@ -328,6 +333,49 @@ fn routes_wait_past_the_limit_of_work_in_the_order_asked() {
     *destination = Destination::to(Some(place(14)));
     game.step();
     assert_eq!(waiting(&game), [true, false, false, false]);
+    game.step();
+    assert_eq!(waiting(&game), [false; 4]);
+}
+
+#[test]
+fn a_line_past_many_bodies_spends_the_limit_by_the_bodies_it_tests() {
+    // Two rows of 44 cells of 1 m, a limit of 88, and 40 posts of 0.25 m on cells (2, 0) to
+    // (41, 0). Four walkers of no body go from (0.5, 0.9375) to (43.5, 0.9375), along a line
+    // 0.4375 m from each post's center, past its radius, so each sees its goal, and its route
+    // is the line. The goal's test costs a cell of the walls and the one row of the static index,
+    // whose posts lie outside its column, 2; the line's, a cell, the row, and the 40 posts of its
+    // columns, each tested, 42: 44 a route. Before walker m the work is 44m, which meets the
+    // limit at m = 2: two routes a tick, where a line that counted no body would cost 4, and all
+    // four would go in the first (04-capabilities/navigation.md, A line test walks its rows).
+    let mut game = walk_match();
+    Navigation::load_open_pathing(
+        &mut game,
+        Num::ONE,
+        [0, 0],
+        [44, 2],
+        vec![ground(Num::ZERO)],
+    );
+    let post = BodyForm::new(BodyShape::circle(Num::QUARTER).unwrap(), Layer::FIRST);
+    for x in 2..42 {
+        Navigation::walker_at(
+            &mut game,
+            Vec3::new(Num::int(x) + Num::HALF, Num::ZERO, Num::HALF),
+        )
+        .body(post)
+        .place(&mut game);
+    }
+    let lane = Num::ONE - Num::ONE / 16;
+    let place = |x: i64| Vec3::new(Num::int(x) + Num::HALF, Num::ZERO, lane);
+    let units = [(); 4].map(|()| Navigation::unit(&mut game, place(0), Some(place(43))));
+    let waiting = |game: &Match| {
+        units.map(|id| {
+            let entity = game.unit_entity(id);
+            game.get::<Route>(entity).unwrap().asked().is_some()
+        })
+    };
+    game.step();
+    assert_eq!(waiting(&game), [false, false, true, true]);
+    assert_eq!(Navigation::ahead(&game, units[0]), [place(43)]);
     game.step();
     assert_eq!(waiting(&game), [false; 4]);
 }

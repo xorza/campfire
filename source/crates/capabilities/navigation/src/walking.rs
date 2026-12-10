@@ -183,7 +183,7 @@ impl Walking {
                 }
             },
         );
-        steering.read(&statics, crowd.moves, read);
+        steering.read(crowd.moves, read);
         let mut walkers = units.p1();
         let stuck_ticks = Progress::stuck_after(*rate);
         let ask_ticks = Progress::ask_after(*rate);

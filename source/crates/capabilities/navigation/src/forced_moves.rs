@@ -128,8 +128,10 @@ impl ForcedMoves {
                 ForcedMove::Exit { through, .. } => Some(through),
                 ForcedMove::Dash { .. } | ForcedMove::KnockBack { .. } => None,
             };
-            let blocked =
-                statics.blocks_where(step, walker, |body| Some(body.id) != through) || walled;
+            let blocked = statics
+                .blocks_where(step, walker, |body| Some(body.id) != through)
+                .blocked
+                || walled;
             let ends = advanced.ends || past || blocked;
             let stands = if blocked { at.get() } else { to };
             let place = match (clearance, planner.as_deref()) {

@@ -6569,18 +6569,6 @@ governs, as the batch's own item says.
 
 #### Navigation, vision, areas and airfields
 
-- **The static index is geometry's body grid.** `BodyIndex` keeps its diff and rebuilds a
-  `BodyGrid<Layer, StableId>` when its bodies change: `atomic/body_grid/rebuild` is 16.1 µs for 1,000 bodies in
-  `docs/research/cell-levels.md`. Every caller tests each visited body exactly or folds a set, so the grid's wider
-  candidates and its order change no result. Refused: a delta applied inside the grid, a second way to build it
-  for a gain no measurement shows; `Broadphase` as a pair visit of the grid, which would copy whole bodies where
-  it sorts 16-byte entries, and it shares `CellKey` and `CellLevels` already. Source: 00-overview.md, *Spatial
-  indexes in levels by size*.
-- **A line test walks its rows.** `BodyGrid::visit_along` searches, row by row, the columns the swept segment
-  covers, so its cost follows the segment's length, and returns what it visited. Refused: the bounding square,
-  whose cost is an area; a walk cell by cell, as a row's span is one search of a sorted run. Source:
-  `Grid::touches_columns`, the same walk by column for the walls, `sim/geometry/src/grid/mod.rs:479-533`; Amanatides
-  and Woo, A Fast Voxel Traversal Algorithm for Ray Tracing, Eurographics 1987, *unverified*.
 - **`SeenBy` is derived for every unit.** vision.md, *A stage that costs what changed* covers the counted maps, not
   this pass. A still unit costs about 70 ns with its sight, `integration/fog/still` at 0.070 ms for 1,000 units in
   `docs/research/math-performance.md`; a skip under cells that did not flip adds a fact to keep true for each

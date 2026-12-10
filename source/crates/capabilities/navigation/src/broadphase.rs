@@ -262,12 +262,7 @@ pub(crate) mod internals {
 
     /// The static index of the colliders that may not be pushed, for the widest of the others.
     pub(crate) fn statics(colliders: &[Collider]) -> BodyIndex {
-        let widest = colliders
-            .iter()
-            .filter(|collider| collider.movable)
-            .map(Collider::radius)
-            .max();
-        let mut index = BodyIndex::new(widest.unwrap_or(Num::ONE));
+        let mut index = BodyIndex::default();
         index.update(&static_bodies(colliders));
         index
     }

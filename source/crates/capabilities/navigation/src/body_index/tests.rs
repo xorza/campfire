@@ -2,6 +2,7 @@ use campfire_geometry::{BodyBox, Radius};
 use campfire_sim::IdAllocator;
 
 use super::*;
+
 fn body(id: StableId, x: i64, z: i64, radius: Num) -> IndexedBody {
     IndexedBody {
         id,
@@ -11,6 +12,7 @@ fn body(id: StableId, x: i64, z: i64, radius: Num) -> IndexedBody {
     }
 }
 
+/// The bodies of `layer` a search of `reach` round `(x, z)` meets, by stable id, each once.
 fn near_on(statics: &BodyIndex, layer: Layer, x: i64, z: i64, reach: Num) -> Vec<StableId> {
     let mut found = Vec::new();
     statics.near(
@@ -18,9 +20,14 @@ fn near_on(statics: &BodyIndex, layer: Layer, x: i64, z: i64, reach: Num) -> Vec
         Vec3::new(Num::int(x), Num::ZERO, Num::int(z)),
         reach,
         |body| {
+            assert_eq!(body.layer, layer);
             found.push(body.id);
         },
     );
+    let count = found.len();
+    found.sort_unstable();
+    found.dedup();
+    assert_eq!(found.len(), count, "each body once");
     found
 }
 
@@ -30,34 +37,31 @@ fn near(statics: &BodyIndex, x: i64, z: i64, reach: Num) -> Vec<StableId> {
 
 #[test]
 fn the_index_finds_each_body_near_once_and_follows_its_changes() {
-    // Buckets of 2 m at the base, for walkers of 1 m.
-    let mut index = BodyIndex::new(Num::ONE);
+    let mut index = BodyIndex::default();
     let mut ids = IdAllocator::default();
     let (wide, small, far) = (ids.allocate(), ids.allocate(), ids.allocate());
-    // A body of 5 m at the origin is 10 m across, which takes buckets of 16 m, level 3: it
-    // covers buckets −1 to 0 on both axes, 4 of them, where the base's would be 36. One of 1 m
-    // at (3, 3) fits the base, and covers buckets 1 to 2, 4 of them; one at (40, 0), buckets 19
-    // to 20 along x and −1 to 0 along z.
+    // A body of 5 m at the origin, one of 1 m at (3, 3), and one of 1 m at (40, 0).
     let bodies = [
         body(wide, 0, 0, Num::int(5)),
         body(small, 3, 3, Num::ONE),
         body(far, 40, 0, Num::ONE),
     ];
     assert!(index.update(&bodies));
-    assert_eq!(index.entries.len(), 4 + 4 + 4);
+    assert_eq!(index.len(), 3);
     assert_eq!(index.added(), bodies);
     assert!(!index.update(&bodies));
     assert_eq!(index.added(), []);
 
-    // Around (3, 3) by 1 m, base buckets 1 to 2 and level 3's bucket 0: the small body and the
-    // wide one, each found once, the base's first. Around (0, 0) by 1 m: only the wide body.
-    // The box of (20, 0) reaches no bucket of either. Around (20, 0) by 20 m, base rows −10 to
-    // 10, each is found in its first row there, level by level: the far one in −1, the small
-    // one in 1, then the wide one.
-    assert_eq!(near(&index, 3, 3, Num::ONE), [small, wide]);
-    assert_eq!(near(&index, 0, 0, Num::ONE), [wide]);
-    assert_eq!(near(&index, 20, 0, Num::ONE), []);
-    assert_eq!(near(&index, 20, 0, Num::int(20)), [far, small, wide]);
+    // A search meets every body that comes within its reach, and may meet others: round (3, 3)
+    // by 1 m, the small body and the wide one, 4.25 m off and 5 m wide; round (39, 2) by 2 m,
+    // the far one; and the three within 41 m of (20, 0).
+    let holds = |index: &BodyIndex, (x, z, reach): (i64, i64, i64), ids: &[StableId]| {
+        let met = near(index, x, z, Num::int(reach));
+        ids.iter().all(|id| met.binary_search(id).is_ok())
+    };
+    assert!(holds(&index, (3, 3, 1), &[wide, small]));
+    assert!(holds(&index, (39, 2, 2), &[far]));
+    assert!(holds(&index, (20, 0, 41), &[wide, small, far]));
 
     // The wide body moves to (40, 20): it is taken away and put in again; the small body
     // goes, and a new one comes.
@@ -70,14 +74,9 @@ fn the_index_finds_each_body_near_once_and_follows_its_changes() {
     assert!(index.update(&moved));
     assert_eq!(index.removed(), [bodies[0], bodies[1]]);
     assert_eq!(index.added(), [moved[0], moved[2]]);
-    assert_eq!(near(&index, 3, 3, Num::ONE), []);
-    assert_eq!(near(&index, 40, 16, Num::ONE), [wide]);
-    assert_eq!(near(&index, -10, -10, Num::ONE), [new]);
-
-    // The same bodies put in at once give the same entries.
-    let mut again = BodyIndex::new(Num::ONE);
-    again.update(&moved);
-    assert_eq!(again.entries, index.entries);
+    assert!(!near(&index, 3, 3, Num::ONE).contains(&small));
+    assert!(holds(&index, (40, 16, 1), &[wide]));
+    assert!(holds(&index, (-10, -10, 1), &[new]));
 
     // A body of another layer at (−10, −10), and one beside it at (−9, −10): each layer's
     // query finds only its own, and a walker of 1 m along x through both meets only its own.
@@ -92,7 +91,7 @@ fn the_index_finds_each_body_near_once_and_follows_its_changes() {
         },
     ];
     assert!(index.update(&layered));
-    assert_eq!(near(&index, -10, -10, Num::ONE), [new]);
+    assert!(holds(&index, (-10, -10, 1), &[new]));
     assert_eq!(near_on(&index, air, -10, -10, Num::ONE), [above]);
     assert_eq!(near_on(&index, Layer::new(2), -10, -10, Num::ONE), []);
     let at = |x| Vec3::new(Num::int(x), Num::ZERO, Num::int(-13));
@@ -109,110 +108,80 @@ fn the_index_finds_each_body_near_once_and_follows_its_changes() {
     assert!(index.update(&moved));
 
     assert!(index.update(&[]));
-    assert_eq!(index.entries, []);
+    assert_eq!((index.len(), index.is_filled()), (0, true));
     assert_eq!(index.removed(), moved);
+    assert_eq!(near(&index, 40, 16, Num::int(100)), []);
 
-    // A 1,117 × 100 m box, a Zero Hour bridge, among walkers of 0.35 m: its half length of
-    // 558.5 m takes buckets of 0.7 · 2¹¹ = 1,433.6 m, level 11, and it covers 4 of them, −1 to 0
-    // on both axes, where buckets of 0.7 m would be 1,596 × 144, −798 to 797 by −72 to 71. A
-    // walker at its corner finds it.
-    let mut index = BodyIndex::new(Num::int(35) / 100);
+    // A 1,117 × 100 m box, a Zero Hour bridge: a walker at its corner finds it, and one along
+    // its side is blocked by it.
+    let mut index = BodyIndex::default();
     let sides = [Num::int(1117), Num::int(100)];
     let bridge = IndexedBody {
         shape: Shape::Box(BodyBox::new(sides, Num::ZERO).unwrap()),
         ..body(ids.allocate(), 0, 0, Num::ZERO)
     };
     assert!(index.update(&[bridge]));
-    assert_eq!(index.entries.len(), 4);
-    assert!(
-        index
-            .entries
-            .iter()
-            .all(|entry| entry.bucket.layer_row().0.level == 11)
-    );
     assert_eq!(near(&index, 559, 50, Num::ONE), [bridge.id]);
-    assert_eq!(near(&index, 2000, 0, Num::ONE), []);
+    let walker = Walker {
+        layer: Layer::FIRST,
+        radius: Num::ONE,
+    };
+    let side = |z| Segment::new(Vec3::from((-500, 0, z)), Vec3::from((500, 0, z)));
+    assert!(index.blocks(side(50), walker) && !index.blocks(side(52), walker));
+    // The index cleared is as one no update filled, and holds no body.
+    index.clear();
+    assert_eq!((index.len(), index.is_filled()), (0, false));
+    assert_eq!(near(&index, 559, 50, Num::ONE), []);
+    assert_eq!((index.removed(), index.added()), (&[][..], &[][..]));
 }
 
 #[test]
-fn a_search_meets_exactly_the_bodies_whose_buckets_it_covers() {
-    // Bucket keys order as their layer, row and column do, both signs; a row past the keys'
-    // range clamps to its end.
-    let rows = BucketKey::ROWS;
-    let key = |layer: u8, level: u8, row: i64, column: i64| {
-        let at = LayerLevel {
-            layer: Layer::new(layer),
-            level,
-        };
-        BucketKey::new(at, row, column)
-    };
-    let top = BucketKey::LEVELS - 1;
-    let ordered = [
-        key(0, 0, -rows, 0),
-        key(0, 0, -rows, 5),
-        key(0, 0, -1, i64::MAX),
-        key(0, 0, 0, i64::MIN),
-        key(0, 0, 0, -1),
-        key(0, 0, 0, 0),
-        key(0, 0, 1, -5),
-        key(0, 0, rows - 1, i64::MAX),
-        key(0, 1, -rows, i64::MIN),
-        key(0, top, rows - 1, i64::MAX),
-        key(1, 0, -rows, i64::MIN),
-        key(1, 0, 0, 0),
-        key(255, top, rows - 1, i64::MAX),
-    ];
-    assert!(ordered.is_sorted_by(|a, b| a < b));
-    assert_eq!(key(0, 0, i64::MIN, 5), key(0, 0, -rows, 5));
-    assert_eq!(key(0, 0, i64::MAX, 0), key(0, 0, rows - 1, 0));
-    for key in ordered {
-        assert_eq!(
-            BucketKey::new(key.layer_row().0, key.layer_row().1, 0).layer_row(),
-            key.layer_row()
-        );
-    }
-
-    // A lattice searched around many points: each body whose buckets meet the search's on both
-    // axes is met once, and no other; and a body blocks a segment exactly when one of them comes
-    // within reach of it.
+fn a_search_meets_every_body_that_comes_within_its_reach() {
+    // A lattice searched around many points: each body whose shape comes within the reach is
+    // met, once, by a check of all; and a body blocks a segment exactly when one comes within
+    // reach of it.
     let mut ids = IdAllocator::default();
     let (index, bodies) = lattice(&mut ids);
-    let levels: Vec<u8> = index.rows.layers().map(|rows| rows.layer().level).collect();
-    assert_eq!(levels, [0, 1, 2, 3]);
+    // The same bodies put in by two updates, the second of every other one, meet the same.
+    let mut twice = BodyIndex::default();
+    let half: Vec<IndexedBody> = bodies.iter().copied().step_by(2).collect();
+    assert!(twice.update(&half));
+    assert!(twice.update(&bodies));
+    assert_eq!(
+        (twice.added().len(), twice.len()),
+        (bodies.len() / 2, bodies.len())
+    );
     for (x, z, reach) in [(0, 0, 1), (5, -7, 3), (-17, 11, 0), (13, 13, 6), (2, 19, 2)] {
         let reach = Num::int(reach);
-        let mut met = near(&index, x, z, reach);
-        let count = met.len();
-        met.sort_unstable();
-        met.dedup();
-        assert_eq!(met.len(), count, "each body once");
-        let meets =
-            |own: Buckets, search: Buckets| own.low <= search.high && search.low <= own.high;
-        let expected: Vec<StableId> = bodies
+        let met = near(&index, x, z, reach);
+        assert_eq!(near(&twice, x, z, reach), met, "({x}, {z})");
+        let around = Vec3::new(Num::int(x), Num::ZERO, Num::int(z));
+        let within: Vec<StableId> = bodies
             .iter()
             .filter(|body| {
-                let (at, bound) = (body.position, body.shape.bound());
-                let cell = index.levels.cell(index.levels.level(bound));
-                let rows = Buckets::covering(cell, Num::int(z), reach);
-                let columns = Buckets::covering(cell, Num::int(x), reach);
-                meets(Buckets::covering(cell, at.z, bound), rows)
-                    && meets(Buckets::covering(cell, at.x, bound), columns)
+                body.position
+                    .within_ground(around, reach + body.shape.bound())
             })
             .map(|body| body.id)
             .collect();
-        assert_eq!(met, expected, "({x}, {z})");
+        assert!(!within.is_empty(), "({x}, {z})");
+        for id in &within {
+            assert!(met.binary_search(id).is_ok(), "({x}, {z}) {id:?}");
+        }
+        // And few others: no search meets half the lattice's 169.
+        assert!(met.len() < 85, "({x}, {z}) {}", met.len());
         // `any_near` meets the same bodies, and stops at the first that holds.
-        let around = Vec3::new(Num::int(x), Num::ZERO, Num::int(z));
         for body in &bodies {
             let found = index.any_near(Layer::FIRST, around, reach, |near| near.id == body.id);
-            assert_eq!(found, expected.contains(&body.id), "({x}, {z})");
+            assert_eq!(found, met.binary_search(&body.id).is_ok(), "({x}, {z})");
         }
         let mut visits = 0;
         let any = index.any_near(Layer::FIRST, around, reach, |_| {
             visits += 1;
             true
         });
-        assert_eq!((any, visits), (!expected.is_empty(), usize::from(any)));
+        assert_eq!((any, visits), (true, 1));
+        assert!(!index.any_near(Layer::new(1), around, reach, |_| true));
         let point = |x: i64, z: i64| Vec3::new(Num::int(x), Num::ZERO, Num::int(z));
         let segment = Segment::new(point(x, z), point(x + 4, z - 2));
         let walker = Walker {
@@ -224,12 +193,37 @@ fn a_search_meets_exactly_the_bodies_whose_buckets_it_covers() {
             .any(|body| segment.comes_closer(body.position, walker.radius + body.shape.bound()));
         assert_eq!(index.blocks(segment, walker), reached, "({x}, {z})");
     }
+    // A line's test says what it cost, the rows it searched and the bodies it tested: one that
+    // counts no body tests every body along it and is not blocked, and one that counts each
+    // stops at its first, at a lower cost; a walker of a negative radius tests none.
+    let point = |x: i64, z: i64| Vec3::new(Num::int(x), Num::ZERO, Num::int(z));
+    let across = Segment::new(point(-18, -18), point(18, 18));
+    let walker = Walker {
+        layer: Layer::FIRST,
+        radius: Num::ONE,
+    };
+    let none = index.blocks_where(across, walker, |_| false);
+    let first = index.blocks_where(across, walker, |_| true);
+    assert!(!none.blocked && first.blocked);
+    assert!(
+        first.work >= 2 && first.work < none.work,
+        "{first:?} {none:?}"
+    );
+    assert!(none.work > 13 && none.work < 169 + 4 * 37, "{none:?}");
+    let negative = Walker {
+        radius: -Num::ONE,
+        ..walker
+    };
+    let untested = LineTest {
+        blocked: false,
+        work: 0,
+    };
+    assert_eq!(index.blocks_where(across, negative, |_| true), untested);
 }
 
-/// Buckets of 2 m at the base, for walkers of 1 m, over a lattice of bodies of 0 to 5 m, 3 m
-/// apart, so of levels 0 to 3.
+/// A lattice of bodies of 0 to 5 m, 3 m apart, 13 by 13.
 fn lattice(ids: &mut IdAllocator) -> (BodyIndex, Vec<IndexedBody>) {
-    let mut index = BodyIndex::new(Num::ONE);
+    let mut index = BodyIndex::default();
     let mut bodies = Vec::new();
     for row in -6_i64..=6 {
         for column in -6_i64..=6 {
@@ -258,7 +252,7 @@ fn a_segment_is_blocked_exactly_when_a_body_comes_closer_reach() {
     let quarter = Num::ONE.to_bits() / 4;
     // And small bodies, of 0 to a half meter, scattered on the quarter meters, so a near miss
     // falls on either side of a bucket's edge.
-    let mut fine = BodyIndex::new(Num::ONE);
+    let mut fine = BodyIndex::default();
     let mut scattered = Vec::new();
     for _ in 0..400 {
         let mut along = || Num::from_bits((next(161).cast_signed() - 80) * quarter);
@@ -301,9 +295,9 @@ fn a_segment_is_blocked_exactly_when_a_body_comes_closer_reach() {
 
 #[test]
 fn a_layer_whose_rows_spread_wide_still_meets_exactly_its_bodies() {
-    // On the first layer two bodies 2¹⁸ m apart along z, rows far wider than its entries, so
-    // the layer keeps no row starts; on the second, a body near each. Each search meets the
-    // bodies of its layer near it, and a segment along z meets those of its layer within reach.
+    // On the first layer two bodies 2¹⁸ m apart along z, rows far wider than the bodies; on the
+    // second, a body near each. Each search meets the bodies of its layer near it, and a segment
+    // along z meets those of its layer within reach.
     let mut ids = IdAllocator::default();
     let far = 1 << 18;
     let mut on = |layer: u8, z: i64| IndexedBody {
@@ -311,18 +305,8 @@ fn a_layer_whose_rows_spread_wide_still_meets_exactly_its_bodies() {
         ..body(ids.allocate(), 0, z, Num::ONE)
     };
     let bodies = [on(0, 0), on(1, 2), on(0, far), on(1, far - 2)];
-    let mut index = BodyIndex::new(Num::ONE);
+    let mut index = BodyIndex::default();
     assert!(index.update(&bodies));
-    let base = LayerLevel {
-        layer: Layer::FIRST,
-        level: 0,
-    };
-    let rows = index
-        .rows
-        .layers()
-        .find(|rows| rows.layer() == base)
-        .unwrap();
-    assert_eq!([rows.first(), rows.last()], [-1, far / 2]);
     for (layer, z, expected) in [
         (0, 0, vec![bodies[0].id]),
         (1, 0, vec![bodies[1].id]),
@@ -372,7 +356,7 @@ fn a_route_is_blocked_only_by_a_body_of_its_layer_the_last_update_put_in() {
         Segment::new(Vec3::from((10, 0, 0)), Vec3::from((10, 0, 10))),
     ];
     let blocked = |index: &BodyIndex| legs.iter().any(|&leg| index.added_blocks(leg, walker));
-    let mut index = BodyIndex::new(Num::ONE);
+    let mut index = BodyIndex::default();
     assert!(!index.is_filled());
     index.update(&[far, touching, above]);
     assert!(index.is_filled());
