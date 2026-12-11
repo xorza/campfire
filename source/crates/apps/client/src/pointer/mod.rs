@@ -54,12 +54,21 @@ type LivingUnits<'w, 's> = Query<
     (Without<Dead>, Allow<Unpredicted>),
 >;
 
-/// A unit a drag or a double click may select: the unit, its type, and whether it walks.
+/// Where a double click or a key of a set takes the player's units: those the window shows, or
+/// every one on the map.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Shown {
-    unit: Pointed,
-    unit_type: UnitType,
-    walks: bool,
+pub(crate) enum ShownArea {
+    Screen,
+    Map,
+}
+
+/// A unit a drag, a double click or a key of a set may select: the unit, its type, and whether
+/// it walks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Shown {
+    pub(crate) unit: Pointed,
+    pub(crate) unit_type: UnitType,
+    pub(crate) walks: bool,
 }
 
 /// A unit the player may point at: its stable id, its team, and the player who controls it.
@@ -129,10 +138,10 @@ impl Pointer<'_, '_> {
     }
 
     /// Adds to `out` each living unit of the player's own of the type of `unit` that walks, as a
-    /// double click on `unit` takes them: those whose ground point the window shows, or every one
-    /// with `across_map` (02-engine-core.md, Shift adds, a double click takes a kind).
+    /// double click on `unit` takes them, in `area` (02-engine-core.md, Shift adds, a double click
+    /// takes a kind).
     /// None for a unit that does not walk, as no mass selection takes a building.
-    pub(crate) fn own_kind_of(&self, unit: StableId, across_map: bool, out: &mut Vec<StableId>) {
+    pub(crate) fn own_kind_of(&self, unit: StableId, area: ShownArea, out: &mut Vec<StableId>) {
         let Some(kind) = self
             .units
             .iter()
@@ -141,12 +150,23 @@ impl Pointer<'_, '_> {
         else {
             return;
         };
+        let takes = |shown: Shown| shown.walks && shown.unit_type == kind;
+        self.own_shown(area, takes, out);
+    }
+
+    /// Adds to `out` each living unit of the player's own in `area` that `takes` takes.
+    pub(crate) fn own_shown(
+        &self,
+        area: ShownArea,
+        takes: impl Fn(Shown) -> bool,
+        out: &mut Vec<StableId>,
+    ) {
         let window = Rect::new(0.0, 0.0, self.window.width(), self.window.height());
         out.extend(shown_within(
-            (!across_map).then_some(window),
+            (area == ShownArea::Screen).then_some(window),
             self.own.player_slot(),
             self.shown(),
-            |shown| shown.walks && shown.unit_type == kind,
+            takes,
         ));
     }
 

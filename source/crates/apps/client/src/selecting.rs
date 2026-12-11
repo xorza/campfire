@@ -26,12 +26,12 @@ use campfire_client_files::Press;
 use campfire_mode::PlayerControl;
 use campfire_production::Sold;
 use campfire_sim::{EntityIndex, StableId, Unpredicted};
-use campfire_units::{Leader, SpawnOf};
 
 use crate::input_map::InputMap;
 use crate::input_mode::InputMode;
 use crate::own_player::OwnPlayer;
-use crate::pointer::Pointer;
+use crate::pointer::{Pointer, ShownArea};
+use crate::selection::mob_leaders::MobLeaders;
 use crate::selection::{Selection, SelectionSystems, SelectionVoice};
 use crate::view::view_systems::ViewSystems;
 
@@ -190,11 +190,7 @@ impl SelectingPlugin {
             Res<'_, ButtonInput<KeyCode>>,
             Res<'_, Time<Real>>,
         ),
-        (index, spawns, leaders): (
-            Res<'_, EntityIndex>,
-            Query<'_, '_, &SpawnOf>,
-            Query<'_, '_, (), With<Leader>>,
-        ),
+        (index, leaders): (Res<'_, EntityIndex>, MobLeaders<'_, '_>),
         sold: Unselectable<'_, '_>,
         (mut held, mut last): (ResMut<'_, Held>, ResMut<'_, LastClick>),
         (mut selection, mut voices): (ResMut<'_, Selection>, MessageWriter<'_, SelectionVoice>),
@@ -214,7 +210,12 @@ impl SelectingPlugin {
                 at: time.elapsed(),
             };
             if last.double(click, input.press()) {
-                pointer.own_kind_of(unit, input.across_map(&keys), &mut picked);
+                let area = if input.across_map(&keys) {
+                    ShownArea::Map
+                } else {
+                    ShownArea::Screen
+                };
+                pointer.own_kind_of(unit, area, &mut picked);
             }
             if picked.is_empty() {
                 picked.push(unit);
@@ -226,10 +227,7 @@ impl SelectingPlugin {
             last.0 = None;
         }
         picked.retain(|&unit| index.get(unit).is_none_or(|unit| !sold.contains(unit)));
-        let led_by = |unit: StableId| {
-            let spawner = spawns.get(index.get(unit)?).ok()?.spawner();
-            leaders.contains(index.get(spawner)?).then_some(spawner)
-        };
+        let led_by = |unit| leaders.led_by(unit);
         let chosen = selection.bypass_change_detection();
         let changed = if !input.adds(&keys) {
             chosen.pick(&picked, led_by)

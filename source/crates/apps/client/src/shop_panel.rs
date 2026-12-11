@@ -59,7 +59,7 @@ impl Plugin for ShopPanelPlugin {
         app.add_systems(Startup, Self::spawn);
         app.add_systems(
             Update,
-            (Self::toggle.run_if(InputMap::on(Act::Shop)), Self::show)
+            (Self::toggle.run_if(InputMap::on(&[Act::Shop])), Self::show)
                 .chain()
                 .after(ViewSystems),
         );

@@ -5,6 +5,8 @@ use campfire_capabilities::{Directive, Order};
 use campfire_players::OrderUnits;
 use campfire_sim::StableId;
 
+pub(crate) mod mob_leaders;
+
 /// The player's own units that a right click and the stop key order, in stable id order, each once
 /// (02-engine-core.md, A selection of the player's own units). A click or a drag that meets none of
 /// the player's units leaves it as it is; a unit the client no longer holds leaves it, and an empty
@@ -50,6 +52,13 @@ impl Selection {
         self.0.sort_unstable();
         self.0.dedup();
         true
+    }
+
+    /// Selects nothing; whether it held a unit.
+    pub(crate) fn clear(&mut self) -> bool {
+        let held = !self.0.is_empty();
+        self.0.clear();
+        held
     }
 
     /// Adds `units`, as `pick` takes them, to the units it holds, as Zero Hour's prefer-selection

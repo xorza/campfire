@@ -19,7 +19,7 @@ use bevy::winit::WinitPlugin;
 use bevy::world_serialization::WorldAsset;
 use campfire_actions::{ActionBook, SlotKindBook};
 use campfire_app_threads::OneThreadPlugins;
-use campfire_client_files::{HudFile, PickingFile, TeamColors};
+use campfire_client_files::{HudFile, PickingFile, SelectingFile, TeamColors};
 use campfire_geometry::Metric;
 use campfire_host::{JoinState, ReceivedTick, TickRun};
 use campfire_sim::{EntityIndex, SimTick, Unpredicted};
@@ -34,6 +34,7 @@ use crate::view::map_metric::MapMetric;
 use crate::view::match_colors::MatchColors;
 use crate::view::match_hud::MatchHud;
 use crate::view::match_picking::MatchPicking;
+use crate::view::match_selecting::MatchSelecting;
 use crate::view::unit_looks::UnitLooks;
 
 /// An app with no window of what a client's match holds before any plugin of the client's end, as
@@ -117,6 +118,7 @@ pub(crate) fn add_match(app: &mut App) {
     app.insert_resource(MatchColors::new(TeamColors::default(), &[]));
     app.insert_resource(MatchHud(HudFile::default()));
     app.insert_resource(MatchPicking(PickingFile::default()));
+    app.insert_resource(MatchSelecting(SelectingFile::default()));
 }
 
 /// An app with no window that loads assets on the test's thread from `source` as well, under

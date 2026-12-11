@@ -28,29 +28,6 @@ The slice of [Selection and camera](../docs/design/selection-and-camera.md), R1a
 
 Its facts are [Zero Hour's selection keys](../docs/research/zero-hour-selection-keys.md); its checks are the design's.
 
-### Batch 3: the sets
-
-It touches `client-files`, a new file of the mode, the client's pointer, its selection and its HUD, and stands after the groups, as its acts share their camera's centering.
-
-- [ ] **SC5. The mode's selecting file.** No file names the army, the aircraft, the workers, the heroes or the bases.
-  - `client-files` gains `SelectingFile`, `client/selecting.toml`, of the design's filters.
-  - The client loads it as it loads the picking (`client/src/view/client_data/mod.rs:143`) and resolves it against the match's tags as the picking's tiers are. It logs an act of a chord whose filter the file leaves out.
-
-  Direction: a name is resolved once, at the load. Check: a file reads and writes back, and one of a tag the match lacks logs.
-- [ ] **SC6. Select army, aircraft and matching.**
-  - `Pointer::own_kind_of` (`client/src/pointer/mod.rs:135`) takes one type on the screen or the map.
-  - A walk of the player's own units shown or not, by a filter or by the selection's types, adds those on the screen that are not selected, and else the map's, through `shown_within` (`:194`).
-  - The acts' answers and their clearing of an incompatible selection are the design's.
-
-  Check: the design's set tests.
-- [ ] **SC7. Stepping, the hero and the base.** Next and previous unit and worker, select hero and view base run as the design says, by stable id; a riding hero's container is its `Riding`'s. Check: the design's stepping, hero and base tests.
-- [ ] **SC8. The idle worker.**
-  - The client tells an idle worker by production's `Activity` (`capabilities/production/src/activity.rs:15`), from the parts its owner's client holds.
-  - The idle worker act steps as the design says.
-  - `HudFile` (`client-files/src/hud_file/mod.rs:21`) gains the idle worker's button, which the HUD draws with its count, dimmed at 0, and a click presses.
-
-  Check: the design's idle worker tests and a client test of the button's count.
-
 ### Batch 4: the import
 
 It touches the import's INI readers, its object kinds, the rules package and the written client files. It stands last but the player's check, as it gives Zero Hour what the engine now holds.

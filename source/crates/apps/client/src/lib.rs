@@ -58,6 +58,7 @@ mod report;
 mod right_click;
 mod selecting;
 mod selection;
+mod selection_keys;
 mod shop_panel;
 #[cfg(test)]
 mod test_app;

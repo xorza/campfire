@@ -33,6 +33,7 @@ pub(crate) mod match_colors;
 pub(crate) mod match_hud;
 pub(crate) mod match_picking;
 pub(crate) mod match_scene;
+pub(crate) mod match_selecting;
 pub(crate) mod minimap;
 pub(crate) mod model_scenes;
 pub(crate) mod node_mask;

@@ -85,7 +85,7 @@ impl Plugin for PerkPanelPlugin {
         app.add_systems(
             Update,
             (
-                Self::toggle.run_if(InputMap::on(Act::Perks)),
+                Self::toggle.run_if(InputMap::on(&[Act::Perks])),
                 Self::lay.run_if(not(resource_exists::<Laid>)),
                 Self::show.run_if(resource_exists::<Laid>),
             )

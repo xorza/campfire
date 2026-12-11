@@ -215,5 +215,6 @@ fn the_start_s_files_go_once_it_ran_and_the_frames_facts_stay() {
     assert_eq!(*world.resource::<MapMetric>(), MapMetric(Metric::Planar));
     assert!(!world.contains_resource::<GroundHeights>());
     assert!(world.contains_resource::<MatchHud>() && world.contains_resource::<MatchPicking>());
+    assert!(world.contains_resource::<MatchSelecting>());
     assert!(world.contains_resource::<MatchColors>());
 }

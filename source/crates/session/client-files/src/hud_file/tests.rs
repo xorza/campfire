@@ -21,11 +21,20 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         level_icons: Vec::new(),
         power_bar: None,
         tag_marks: Vec::new(),
+        idle_workers: IdleWorkers::Hidden,
     };
     assert_eq!(
         Toml::parse::<HudFile>("bars = \"selected\"").unwrap(),
         selected
     );
+    // The idle workers' button shows when the file counts them, and a hidden one writes nothing.
+    let counted = Toml::parse::<HudFile>("idle_workers = \"counted\"").unwrap();
+    assert_eq!(counted.idle_workers, IdleWorkers::Counted);
+    assert_eq!(
+        Toml::parse::<HudFile>(&Toml::write(&counted)).unwrap(),
+        counted
+    );
+    assert!(!Toml::write(&selected).contains("idle_workers"));
     assert_eq!(Toml::parse::<HudFile>("").unwrap(), HudFile::default());
     assert_eq!(
         (HudFile::default().bars, HudFile::default().hit_mark),
@@ -92,7 +101,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     );
     assert_eq!(
         refusal("rings = \"all\""),
-        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `minimap`, `level_icons`, `power_bar`, `tag_marks`"
+        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`"
     );
 }
 

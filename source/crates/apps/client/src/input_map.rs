@@ -14,13 +14,6 @@ pub(crate) struct InputMap {
 
 /// An action of the client that its chords do, any of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the plan's later steps of the selection read its sets"
-    )
-)]
 pub(crate) enum Act {
     Stop,
     DropBuild,
@@ -85,6 +78,11 @@ impl InputMap {
             .any(|chord| chord.modifiers == modifiers && keys.pressed(code(chord.key)))
     }
 
+    /// Whether the keys give `act` a chord.
+    pub(crate) fn is_bound(&self, act: Act) -> bool {
+        !self.chords(act).is_empty()
+    }
+
     /// Whether a chord of `act` went down this frame.
     pub(crate) fn pressed(&self, act: Act, keys: &ButtonInput<KeyCode>) -> bool {
         self.chords(act)
@@ -92,11 +90,13 @@ impl InputMap {
             .any(|&chord| Self::chord_pressed(chord, keys))
     }
 
-    /// A run condition: whether a chord of `act` went down this frame.
+    /// A run condition: whether a chord of any of `acts` went down this frame.
     pub(crate) fn on(
-        act: Act,
+        acts: &'static [Act],
     ) -> impl FnMut(Res<'_, Self>, Res<'_, ButtonInput<KeyCode>>) -> bool + Clone {
-        move |input: Res<'_, Self>, keys: Res<'_, ButtonInput<KeyCode>>| input.pressed(act, &keys)
+        move |input: Res<'_, Self>, keys: Res<'_, ButtonInput<KeyCode>>| {
+            acts.iter().any(|&act| input.pressed(act, &keys))
+        }
     }
 
     /// The chords of `row`, by slot.

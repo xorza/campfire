@@ -11,8 +11,9 @@ use crate::panel_icon::PanelIcon;
 
 /// A mode's `client/hud.toml`: which units show their bars, how a hit shows, the command panel's
 /// grid, the minimap, the icon each level from 2 shows beside its unit's bars, the power bar, and
-/// the marks of tags; a mode of no file, or a field the file does not give, shows every unit's
-/// bars, a ring for each hit, the default grid, the default minimap, no level and no power bar
+/// the marks of tags and the idle workers' button; a mode of no file, or a field the file does not
+/// give, shows every unit's bars, a ring for each hit, the default grid, the default minimap, no
+/// level, no power bar and no button
 /// (02-engine-core.md, Bars in screen space; 02-engine-core.md, The mode chooses its hit mark;
 /// 02-engine-core.md, A look places its buttons; 02-engine-core.md, A level shows its icon;
 /// 02-engine-core.md, The panel shows the power bar).
@@ -29,6 +30,8 @@ pub struct HudFile {
     pub power_bar: Option<PowerBar>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tag_marks: Vec<TagMark>,
+    #[serde(skip_serializing_if = "IdleWorkers::is_hidden")]
+    pub idle_workers: IdleWorkers,
 }
 
 impl HudFile {
@@ -47,6 +50,27 @@ pub enum ShownBars {
     #[default]
     All,
     Selected,
+}
+
+/// Whether the HUD shows the button of the player's idle workers, which shows their count, dimmed
+/// at none, and selects the next as the idle worker key does, as StarCraft II's counts them
+/// (selection-and-camera.md, The idle worker key and button take the next idle worker).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdleWorkers {
+    #[default]
+    Hidden,
+    Counted,
+}
+
+impl IdleWorkers {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `skip_serializing_if` passes the field by reference"
+    )]
+    const fn is_hidden(&self) -> bool {
+        matches!(self, Self::Hidden)
+    }
 }
 
 /// What a unit shows as its life drops: a ring on the ground round it, as a MOBA's HUD marks a

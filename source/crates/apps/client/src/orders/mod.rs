@@ -71,7 +71,7 @@ impl Plugin for OrdersPlugin {
                 Self::walk.in_set(ClickSystems::Walk),
                 Self::cast.run_if(Self::cast_pressed).in_set(OrderSystems),
                 Self::stop
-                    .run_if(InputMap::on(Act::Stop))
+                    .run_if(InputMap::on(&[Act::Stop]))
                     .in_set(OrderSystems),
             ),
         );

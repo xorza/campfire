@@ -17,3 +17,6 @@ button-done = done
 perk-rank = rank { $level } · { $xp } xp
 perk-points = { $points } points
 perk-held = held
+# The HUD's button of the player's idle workers, with their count
+# (selection-and-camera.md, The idle worker key and button take the next idle worker).
+idle-workers = idle workers: { $count }

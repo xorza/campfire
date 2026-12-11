@@ -37,6 +37,7 @@ mod panel_place;
 mod particle_system;
 mod perks_file;
 mod picking_file;
+mod selecting_file;
 mod set_match;
 mod sound_event;
 mod sound_file;
@@ -79,7 +80,7 @@ pub use crate::hud_file::panel_grid::{ButtonLook, GridCell, PanelGrid, PlaceOrde
 pub use crate::hud_file::power_bar::{PowerBar, PowerFills};
 pub use crate::hud_file::tag_icon::TagIcon;
 pub use crate::hud_file::tag_mark::TagMark;
-pub use crate::hud_file::{HitMark, HudFile, ShownBars};
+pub use crate::hud_file::{HitMark, HudFile, IdleWorkers, ShownBars};
 pub use crate::keys_file::{Chord, ChordLabel, Key, KeyModifiers, KeysFile, Press};
 pub use crate::ktx2_image::Ktx2Image;
 pub use crate::map_conditions::MapConditions;
@@ -93,6 +94,7 @@ pub use crate::particle_system::{
 };
 pub use crate::perks_file::{PerkPage, PerkPlace, PerksFile};
 pub use crate::picking_file::{PickingFile, PixelRadius};
+pub use crate::selecting_file::SelectingFile;
 pub use crate::set_match::SetMatch;
 pub use crate::sound_event::{Hearers, SoundEvent, SoundLimit, SoundPick, SoundRange};
 pub use crate::sound_file::{Listener, Music, SoundFile, SoundVolumes, ZoomBoost};

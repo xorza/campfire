@@ -6,6 +6,7 @@ use crate::hud_file::HudFile;
 use crate::keys_file::KeysFile;
 use crate::map_conditions::MapConditions;
 use crate::map_lights::MapLights;
+use crate::selecting_file::SelectingFile;
 use crate::team_colors::TeamColors;
 use crate::terrain_file::TerrainFile;
 
@@ -23,6 +24,7 @@ fn each_client_file_is_at_its_path() {
         KeysFile::path(),
         HudFile::path(),
         TeamColors::path(),
+        SelectingFile::path(),
     ];
     assert_eq!(
         paths.each_ref().map(PackagePath::as_str),
@@ -36,6 +38,7 @@ fn each_client_file_is_at_its_path() {
             "client/keys.toml",
             "client/hud.toml",
             "client/team_colors.toml",
+            "client/selecting.toml",
         ]
     );
 }

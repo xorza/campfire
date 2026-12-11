@@ -6,7 +6,8 @@ use bevy::ecs::resource::Resource;
 use bevy::ecs::system::Commands;
 use campfire_client_files::{
     CameraFile, ClientFile, ClientObjects, ClientUnits, EffectsFile, FogFile, HudFile, KeysFile,
-    MapConditions, MapLights, PerksFile, PickingFile, SoundFile, TeamColors, TerrainFile,
+    MapConditions, MapLights, PerksFile, PickingFile, SelectingFile, SoundFile, TeamColors,
+    TerrainFile,
 };
 use campfire_common::{DeclaredName, ErrorReport, MapName};
 use campfire_package::ModePackages;
@@ -23,6 +24,7 @@ use crate::view::map_metric::MapMetric;
 use crate::view::match_colors::MatchColors;
 use crate::view::match_hud::MatchHud;
 use crate::view::match_picking::MatchPicking;
+use crate::view::match_selecting::MatchSelecting;
 
 pub(crate) mod terrain_image;
 
@@ -62,8 +64,8 @@ pub(crate) struct ClientLoad {
 /// facts its frames read, each its own resource for the match: the ground's heights from the
 /// map's heightmap, which the packages hold, none for a map of none; how the map reads a
 /// position; and the mode's own package's HUD, `client/hud.toml`, picking,
-/// `client/picking.toml`, and team colors, `client/team_colors.toml`, each its default for a
-/// package of none.
+/// `client/picking.toml`, selecting, `client/selecting.toml`, and team colors,
+/// `client/team_colors.toml`, each its default for a package of none.
 #[derive(Debug)]
 pub(crate) struct ClientFiles {
     pub(crate) load: ClientLoad,
@@ -71,6 +73,7 @@ pub(crate) struct ClientFiles {
     pub(crate) metric: MapMetric,
     pub(crate) hud: MatchHud,
     pub(crate) picking: MatchPicking,
+    pub(crate) selecting: MatchSelecting,
     pub(crate) colors: MatchColors,
     pub(crate) perks: MatchPerks,
 }
@@ -102,6 +105,7 @@ impl Plugin for ClientFilesPlugin {
             metric,
             hud,
             picking,
+            selecting,
             colors,
             perks,
         } = ClientLoad::read(&self.packages);
@@ -112,6 +116,7 @@ impl Plugin for ClientFilesPlugin {
         app.insert_resource(metric);
         app.insert_resource(hud);
         app.insert_resource(picking);
+        app.insert_resource(selecting);
         app.insert_resource(colors);
         app.insert_resource(perks);
         app.add_systems(PostStartup, ClientLoad::drop);
@@ -141,6 +146,7 @@ impl ClientLoad {
             colors: MatchColors::new(teams, &hud.tag_marks),
             hud: MatchHud(hud),
             picking: MatchPicking(Self::file(mode, &PickingFile::path()).unwrap_or_default()),
+            selecting: MatchSelecting(Self::file(mode, &SelectingFile::path()).unwrap_or_default()),
             perks: MatchPerks(Self::file(mode, &PerksFile::path())),
         }
     }

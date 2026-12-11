@@ -34,6 +34,7 @@ use crate::power_bar::PowerBarPlugin;
 use crate::rally_click::RallyClickPlugin;
 use crate::report::ReportPlugin;
 use crate::selecting::SelectingPlugin;
+use crate::selection_keys::SelectionKeysPlugin;
 use crate::shop_panel::ShopPanelPlugin;
 use crate::use_click::UseClickPlugin;
 use crate::view::ViewPlugin;
@@ -88,6 +89,7 @@ pub(crate) enum ClientModule {
     Hud,
     Selecting,
     ControlGroups,
+    SelectionKeys,
     Orders,
     GatherClick,
     UseClick,
@@ -193,6 +195,7 @@ impl ClientModule {
             | Self::Hud
             | Self::Selecting
             | Self::ControlGroups
+            | Self::SelectionKeys
             | Self::Orders => &[],
         }
     }
@@ -224,6 +227,7 @@ impl ClientModule {
             | Self::Hud
             | Self::Selecting
             | Self::ControlGroups
+            | Self::SelectionKeys
             | Self::Orders
             | Self::GatherClick
             | Self::UseClick
@@ -395,6 +399,9 @@ impl ClientModule {
             Self::ControlGroups => {
                 app.add_plugins(ControlGroupsPlugin);
             }
+            Self::SelectionKeys => {
+                app.add_plugins(SelectionKeysPlugin);
+            }
             Self::Orders => {
                 app.add_plugins(OrdersPlugin);
             }
@@ -521,6 +528,7 @@ mod tests {
             ClientModule::Hud,
             ClientModule::Selecting,
             ClientModule::ControlGroups,
+            ClientModule::SelectionKeys,
             ClientModule::Orders,
         ];
         assert_eq!(of(remote, &[]), core);

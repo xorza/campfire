@@ -49,7 +49,7 @@ impl Plugin for ReportPlugin {
         app.add_systems(
             Update,
             Self::press
-                .run_if(InputMap::on(Act::Report))
+                .run_if(InputMap::on(&[Act::Report]))
                 .after(ViewSystems)
                 .after(SelectionSystems),
         );

@@ -4,11 +4,11 @@ use std::path::Path;
 
 use campfire_client_files::{
     ActionLook, ButtonLook, CameraFile, ClientFile, ClientObjects, ClientUnit, ClientUnits,
-    ClientUnitsFields, EffectsFields, EffectsFile, FogFile, FogLevel, HitMark, HudFile, KeysFile,
-    MapConditions, MapLights, Minimap, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage,
-    PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills, RadarShown,
-    ShownBars, SoundFile, SpeedScale, TagIcon, TagMark, TeamColors, TerrainFile, TrackMarks,
-    TreadDust, WreckGround,
+    ClientUnitsFields, EffectsFields, EffectsFile, FogFile, FogLevel, HitMark, HudFile,
+    IdleWorkers, KeysFile, MapConditions, MapLights, Minimap, ObjectLook, PanelGrid, PanelIcon,
+    PanelPlaces, PerkPage, PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar,
+    PowerFills, RadarShown, ShownBars, SoundFile, SpeedScale, TagIcon, TagMark, TeamColors,
+    TerrainFile, TrackMarks, TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
@@ -512,6 +512,7 @@ impl<'r> GameWrite<'r> {
             level_icons: panel.level_icons.clone(),
             power_bar: Self::power_bar(game, &panel.power_icons),
             tag_marks: vec![Self::disabled_mark(&game.names, disabled)],
+            idle_workers: IdleWorkers::Hidden,
         };
         self.writer.write(HudFile::path(), &hud.encode())?;
         Ok(panel)
