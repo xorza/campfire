@@ -33,15 +33,24 @@ Both are in [the plan](PLAN.md).
 
 The commands and mechanics a player meets within the first minutes of any skirmish.
 
-- **R1. Commands.**
-  - *End:* a player gives groups and queued orders as in the original:
-    - control groups, with a double tap that centers on the group;
-    - a waypoint queue with Shift;
-    - guard of an area and of a unit;
-    - force-fire at the ground or an ally;
-    - scatter;
-    - Select all army;
-    - camera bookmarks.
+- **R1a. Selection and camera.**
+  - *End:* a player selects and finds units with the original's keys:
+    - control groups: Ctrl+n makes one, n selects it, a double tap centers on it, Shift+n adds it, Alt+n views it;
+    - select all (Q), all aircraft (W) and matching units (E), on the screen and then the map;
+    - the next and previous unit and worker;
+    - the idle worker's button;
+    - the hero (Ctrl+H);
+    - the command center's view (H);
+    - eight saved views (Ctrl+F1 to F8, then F1 to F8).
+  - *Takes:* the original's `CommandMap.ini`, which the import writes as the mode's keys.
+- **R1b. Orders.**
+  - *End:* a player gives queued and special orders as in the original:
+    - a waypoint queue held with Alt;
+    - guard of an area and of a unit, with and without pursuit, and of flying units only;
+    - force-fire at the ground or an ally, held with Ctrl;
+    - force-move;
+    - scatter (X);
+    - formation move (Ctrl+F).
   - *Takes:* order queues, stances and `hold` planned in [Control](../docs/design/04-capabilities/control.md); the panel's guard buttons, 30 dropped as commands with no order.
 - **R2. Repair and heal.**
   - *End:*
