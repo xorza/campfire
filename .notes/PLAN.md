@@ -28,17 +28,6 @@ The slice of [Selection and camera](../docs/design/selection-and-camera.md), R1a
 
 Its facts are [Zero Hour's selection keys](../docs/research/zero-hour-selection-keys.md); its checks are the design's.
 
-### Batch 2: groups and views
-
-It touches the client's selection, its camera and a new plugin of the groups. It stands after the keys, which give their chords, and before the sets, as it needs no new file of the mode.
-
-- [ ] **SC3. Control groups.** The client keeps no group.
-  - A resource of the groups, flat, each unit in one group, follows the selection's own keep (`client/src/selecting.rs`, `keep`): a unit the client no longer holds, or that its player sold or lost, leaves. A rider stays.
-  - Make, select, add and view run as the design says, in `SelectionSystems`. They use `Selection::pick` and `add` (`client/src/selection/mod.rs:39`, `:58`), the press's double click time (`Press::doubles`) and `CameraRig::look_at` (`client/src/view/camera_rig/mod.rs:190`).
-
-  Direction: a pass visits what changed. Check: the design's group tests.
-- [ ] **SC4. Saved views.** No view is kept. A resource of the views, one pose for each slot of the save row, saves `CameraRig::pose` and recalls it by `set_pose` (`camera_rig/mod.rs:169`, `:181`). Check: the design's view test.
-
 ### Batch 3: the sets
 
 It touches `client-files`, a new file of the mode, the client's pointer, its selection and its HUD, and stands after the groups, as its acts share their camera's centering.

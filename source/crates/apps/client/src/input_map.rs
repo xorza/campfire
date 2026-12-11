@@ -55,13 +55,6 @@ pub(crate) enum Act {
 
 /// A row of chords, one for each slot in their order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the plan's later steps of the selection read its groups and views"
-    )
-)]
 pub(crate) enum ChordRow {
     Cast,
     Learn,

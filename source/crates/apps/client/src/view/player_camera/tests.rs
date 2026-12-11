@@ -4,6 +4,7 @@ use bevy::ecs::system::RunSystemOnce;
 use bevy::ecs::world::World;
 use bevy::input::touch::TouchPhase;
 use bevy::window::WindowResolution;
+use campfire_client_files::{Chord, Key, KeyModifiers, KeysFile};
 use campfire_common::PlayerSlot;
 use campfire_console::CameraPose;
 use campfire_sim::IdAllocator;
@@ -167,4 +168,58 @@ fn a_middle_press_begins_a_pan_and_with_the_orbits_modifiers_an_orbit() {
     assert_eq!(pose, orbited.pose());
     assert_eq!(pose.pivot, rest.pivot);
     assert_ne!((pose.yaw, pose.pitch), (rest.yaw, rest.pitch));
+}
+
+#[test]
+fn a_saved_view_is_the_rig_s_pose_which_its_recall_returns_to() {
+    let (mut app, _) = camera_app();
+    let control = KeyModifiers {
+        control: true,
+        ..KeyModifiers::NONE
+    };
+    app.insert_resource(InputMap::new(KeysFile {
+        view_save: [Key::F1, Key::F2]
+            .map(|key| Chord {
+                key,
+                modifiers: control,
+            })
+            .to_vec(),
+        view_recall: [Key::F1, Key::F2].map(Chord::plain).to_vec(),
+        ..KeysFile::default()
+    }));
+    let press = |app: &mut App, keys: &[KeyCode]| {
+        let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        input.reset_all();
+        for &key in keys {
+            input.press(key);
+        }
+        app.update();
+    };
+    let pose = |app: &App| rig(app).pose();
+    let set = |app: &mut App, pivot: [f32; 2], yaw: f32| {
+        let mut rig = app.world_mut().resource_mut::<CameraRig>();
+        let height = rig.pose().height;
+        let pitch = rig.pose().pitch;
+        rig.set_pose(CameraPose {
+            pivot,
+            yaw,
+            pitch,
+            height,
+        });
+    };
+    // Saved on Control with F1 at (10, 20), turned 0.5: the camera, moved and turned since,
+    // returns there on F1.
+    set(&mut app, [10.0, 20.0], 0.5);
+    let saved = pose(&app);
+    press(&mut app, &[KeyCode::ControlLeft, KeyCode::F1]);
+    set(&mut app, [-30.0, 5.0], -1.0);
+    let moved = pose(&app);
+    assert_ne!(moved, saved);
+    // F2, never saved, leaves it.
+    press(&mut app, &[KeyCode::F2]);
+    assert_eq!(pose(&app), moved);
+    press(&mut app, &[KeyCode::F1]);
+    assert_eq!(pose(&app), saved);
+    assert_eq!(saved.pivot, [10.0, 20.0]);
+    assert_eq!(saved.yaw, 0.5);
 }

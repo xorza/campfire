@@ -20,6 +20,7 @@ use crate::action_names::ActionNamesPlugin;
 use crate::build_preview::BuildPreviewPlugin;
 use crate::command_panel::CommandPanelPlugin;
 use crate::command_panel::upgrade_conflicts::UpgradeConflictsPlugin;
+use crate::control_groups::ControlGroupsPlugin;
 use crate::gather_click::GatherClickPlugin;
 use crate::hud::HudPlugin;
 use crate::inventory_bar::InventoryBarPlugin;
@@ -86,6 +87,7 @@ pub(crate) enum ClientModule {
     Sounds,
     Hud,
     Selecting,
+    ControlGroups,
     Orders,
     GatherClick,
     UseClick,
@@ -190,6 +192,7 @@ impl ClientModule {
             | Self::Sounds
             | Self::Hud
             | Self::Selecting
+            | Self::ControlGroups
             | Self::Orders => &[],
         }
     }
@@ -220,6 +223,7 @@ impl ClientModule {
             | Self::Sounds
             | Self::Hud
             | Self::Selecting
+            | Self::ControlGroups
             | Self::Orders
             | Self::GatherClick
             | Self::UseClick
@@ -388,6 +392,9 @@ impl ClientModule {
                     control: packages.data().players.control,
                 });
             }
+            Self::ControlGroups => {
+                app.add_plugins(ControlGroupsPlugin);
+            }
             Self::Orders => {
                 app.add_plugins(OrdersPlugin);
             }
@@ -513,6 +520,7 @@ mod tests {
             ClientModule::Sounds,
             ClientModule::Hud,
             ClientModule::Selecting,
+            ClientModule::ControlGroups,
             ClientModule::Orders,
         ];
         assert_eq!(of(remote, &[]), core);

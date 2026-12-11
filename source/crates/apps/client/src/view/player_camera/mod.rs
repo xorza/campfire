@@ -19,12 +19,13 @@ use campfire_host::ReportCamera;
 use campfire_sim::{Position, StableId, Unpredicted};
 use campfire_units::Owner;
 
-use crate::input_map::{Act, InputMap};
+use crate::input_map::{Act, ChordRow, InputMap};
 use crate::own_player::OwnPlayer;
 use crate::view::camera_rig::{CameraRig, CameraTurn, ScreenPoint, Zoom};
 use crate::view::client_data::ClientLoad;
 use crate::view::float_num::FloatNum;
 use crate::view::ground_heights::GroundHeights;
+use crate::view::saved_views::SavedViews;
 use crate::view::scene_lights::EXPOSURE;
 use crate::view::view_systems::ViewSystems;
 
@@ -32,7 +33,8 @@ use crate::view::view_systems::ViewSystems;
 /// the window's edges scroll it, the wheel and the zoom chords zoom it, the turn chords turn it, a
 /// drag of the middle button pans it, keeping the ground it grabbed under the cursor, as an
 /// editor's and an RTS's do, and with the orbit's modifiers orbits it, turning and tilting; a click
-/// of the middle button or the reset chord sets it back. It starts over the middle of the map's
+/// of the middle button or the reset chord sets it back, and a view's save chord keeps its pose,
+/// which its recall chord returns to. It starts over the middle of the map's
 /// heightmap, or the origin, then over the player's first unit as the client first holds one, as
 /// Zero Hour starts its camera over the player's start, which a shrouded map's middle hides; or
 /// where a replayed report's camera stood, `start` (02-engine-core.md, The camera starts over the
@@ -71,11 +73,13 @@ impl Plugin for PlayerCameraPlugin {
             app.insert_resource(CameraStart(start));
             app.insert_resource(Homed);
         }
+        app.init_resource::<SavedViews>();
         app.add_systems(Startup, Self::spawn);
         app.add_systems(
             Update,
             (
                 Self::home.run_if(not(resource_exists::<Homed>)),
+                Self::views,
                 Self::steer,
                 Self::place.run_if(Self::is_moved),
             )
@@ -139,6 +143,29 @@ impl PlayerCameraPlugin {
         let at = position.get();
         rig.look_at(Vec2::new(at.x.float(), at.z.float()));
         commands.insert_resource(Homed);
+    }
+
+    /// Saves the rig's pose as the view of each save chord that went down this frame, then sets
+    /// the rig to the view of each recall chord that did, within its limits; a view never saved
+    /// recalls nothing (selection-and-camera.md, A view is the camera's pose).
+    fn views(
+        (keys, input): (Res<'_, ButtonInput<KeyCode>>, Res<'_, InputMap>),
+        mut saved: ResMut<'_, SavedViews>,
+        mut rig: ResMut<'_, CameraRig>,
+    ) {
+        let pressed = |row| {
+            let chords = input.row(row).iter().enumerate();
+            chords
+                .filter_map(|(slot, &chord)| InputMap::chord_pressed(chord, &keys).then_some(slot))
+        };
+        for slot in pressed(ChordRow::ViewSave) {
+            saved.save(slot, rig.pose());
+        }
+        for slot in pressed(ChordRow::ViewRecall) {
+            if let Some(pose) = saved.recall(slot) {
+                rig.set_pose(pose);
+            }
+        }
     }
 
     /// Moves the camera by this frame's keys, wheel and cursor.

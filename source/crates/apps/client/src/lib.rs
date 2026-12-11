@@ -33,6 +33,7 @@ mod client_packages;
 mod command_line;
 mod command_panel;
 mod connection;
+mod control_groups;
 mod dock_click;
 mod engine_text;
 mod error;

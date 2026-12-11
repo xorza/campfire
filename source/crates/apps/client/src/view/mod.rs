@@ -41,6 +41,7 @@ pub(crate) mod palette;
 pub(crate) mod pixel_scale;
 pub(crate) mod player_camera;
 pub(crate) mod producer_doors;
+pub(crate) mod saved_views;
 pub(crate) mod scene_lights;
 pub(crate) mod shot_drawings;
 pub(crate) mod shot_dress;
