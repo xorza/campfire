@@ -17,6 +17,7 @@ use campfire_vision::{ByVision, SeenTargets};
 
 use crate::acquire::{Acquire, NextScan};
 use crate::attack_move::AttackMove;
+use crate::guard::Guard;
 
 /// The idle scans of the units of types that declare one (04-capabilities/control.md, An idle
 /// unit scans for a target, as its type declares).
@@ -58,7 +59,7 @@ impl Acquiring {
             (
                 (&Position, &Team, &UnitType, &NextScan),
                 (&ActionSlots, &mut ActionProgress),
-                (Option<Walk>, Option<&mut AttackMove>),
+                (Option<Walk>, Option<&mut AttackMove>, Option<&Guard>),
                 (Option<&Body>, Option<&UnitTags>, Option<&UnitStats>),
             ),
             (Without<Dead>, Acting),
@@ -77,7 +78,7 @@ impl Acquiring {
             let Ok((
                 (&position, &team, &unit_type, &next),
                 (slots, mut progress),
-                (walk, attack_move),
+                (walk, attack_move, guard),
                 (body, tags, stats),
             )) = units.get_mut(entity)
             else {
@@ -98,9 +99,12 @@ impl Acquiring {
                 .as_ref()
                 .is_some_and(|attack_move| attack_move.goal().is_some());
             let walks = walk.as_ref().is_some_and(|walk| walk.goal().is_some());
+            // A guard's scan takes the place of the idle scan.
+            let guards = guard.is_some_and(|guard| guard.post().is_some());
             let idle = progress.in_progress().is_none()
                 && progress.attack_target().is_none()
-                && (moves || !walks);
+                && (moves || !walks)
+                && !guards;
             let mounted = mounts
                 .as_ref()
                 .is_some_and(|mounts| mounts.get(unit_type).is_some());

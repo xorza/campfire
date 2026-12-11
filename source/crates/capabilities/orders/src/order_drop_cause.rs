@@ -21,6 +21,10 @@ pub enum OrderDropCause {
     Unusable,
     /// A waypoint past the most points a path holds (orders.md, A path holds 64 points).
     PathFull,
-    /// An order the mode gives no rule for, as a scatter in a mode of no `[scatter]`.
+    /// An order the mode gives no rule for, as a scatter in a mode of no `[scatter]` or a guard in
+    /// one of no `[guard]`.
     NoRule,
+    /// A guard of a unit with no idle scan or no sight (orders.md, The mode's `[guard]` gives its
+    /// numbers).
+    NoScan,
 }

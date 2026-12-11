@@ -358,6 +358,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `supply` | production | since 1.0 |
 | `power` | production | since 1.0 |
 | `items` | items | since 1.0 |
+| `guard` | orders | since 1.0 |
 | `retaliation` | orders | since 1.0 |
 | `scatter` | orders | since 1.0 |
 | `name` | core | since 1.0 |

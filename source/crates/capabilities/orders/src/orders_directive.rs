@@ -4,6 +4,8 @@ use campfire_sim::Capability;
 use campfire_units::{BuildTarget, Ids, OrderRefs, RefMap, SerdeRefs};
 use serde::{Deserialize, Serialize};
 
+use crate::guard::GuardTargets;
+
 /// What an order of `orders` tells each of its units to do, as the unit's own order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", bound = "R: SerdeRefs")]
@@ -52,6 +54,12 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
     /// Break the formation the order's units hold, or else make them one (orders.md, A formation
     /// is a part of its units).
     Formation,
+    /// Keep the point `at` on the ground plane until another order, taking `targets` round it
+    /// (orders.md, A guard is a standing order at a point).
+    Guard {
+        at: R::Ground,
+        targets: GuardTargets,
+    },
 }
 
 impl Copy for OrdersDirective {}
@@ -106,6 +114,10 @@ impl<R: OrderRefs> OrdersDirective<R> {
             },
             Self::Scatter => OrdersDirective::Scatter,
             Self::Formation => OrdersDirective::Formation,
+            Self::Guard { at, targets } => OrdersDirective::Guard {
+                at: refs.ground(at)?,
+                targets,
+            },
         })
     }
 }

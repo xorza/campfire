@@ -195,6 +195,7 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_items::trade_orders::TradeOrders::trade_items",
         "campfire_orders::acquiring::Acquiring::scan",
         "campfire_orders::attack_move::AttackMove::walk_on",
+        "campfire_orders::guarding::Guarding::watch",
         "campfire_production::builder::Builder::show_work",
         "campfire_production::gather_loop::GatherLoop::despawn_empty_nodes",
         "campfire_production::kept_spawns::KeptSpawns::bring_back",
@@ -209,6 +210,7 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_projectiles::launching::Launching::take_shots",
         // The refresh of the unit grid before the area trigger, the hits, the flight and the
         // scan.
+        "campfire_units::index::unit_grid::UnitGrid::refresh",
         "campfire_units::index::unit_grid::UnitGrid::refresh",
         "campfire_units::index::unit_grid::UnitGrid::refresh",
         "campfire_units::index::unit_grid::UnitGrid::refresh",

@@ -4,7 +4,7 @@ use campfire_actions::ActionTarget;
 use campfire_codec::Binary;
 use campfire_items::ItemsDirective;
 use campfire_math::{Num, Vec3};
-use campfire_orders::OrdersDirective;
+use campfire_orders::{GuardTargets, OrdersDirective};
 use campfire_players::CapabilityDirective;
 use campfire_production::{ProductionDirective, RallyTarget};
 use campfire_progression::ProgressionDirective;
@@ -263,6 +263,7 @@ const fn variant(directive: &Directive) -> usize {
             OrdersDirective::Waypoint { .. } => 21,
             OrdersDirective::Scatter => 22,
             OrdersDirective::Formation => 23,
+            OrdersDirective::Guard { .. } => 24,
         },
         Directive::Progression(directive) => match directive {
             ProgressionDirective::Learn { .. } => 7,
@@ -371,8 +372,13 @@ fn every_directive() -> Vec<Directive> {
         OrdersDirective::Waypoint { to: ground }.into(),
         OrdersDirective::Scatter.into(),
         OrdersDirective::Formation.into(),
+        OrdersDirective::Guard {
+            at: ground,
+            targets: GuardTargets::Air,
+        }
+        .into(),
     ];
     let listed: Vec<usize> = directives.iter().map(variant).collect();
-    assert_eq!(listed, (0..24).collect::<Vec<_>>());
+    assert_eq!(listed, (0..25).collect::<Vec<_>>());
     directives
 }

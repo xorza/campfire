@@ -8,17 +8,19 @@ use campfire_actions::{
     TargetTest, Targets,
 };
 use campfire_common::Ticks;
-use campfire_declarations::{Role, Scratch};
+use campfire_declarations::{ById, Role, Scratch};
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{Altitude, PartyKey, Route};
 use campfire_players::{DroppedOrders, OrderedUnits, TickCommands};
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick, UnitDues};
 use campfire_units::{Body, BuildTarget, Dead, Destination, GroundPoint, MapBook, MoveStep};
-use campfire_values::{TagSet, Team, UnitTags};
-use campfire_vision::{SeenTargets, TeamSight};
+use campfire_values::{TagSet, Team, UnitTags, UnitType};
+use campfire_vision::{SeenTargets, Sight, TeamSight};
 
+use crate::acquire::Acquire;
 use crate::attack_move::AttackMove;
 use crate::formation::{Formation, FormationKey};
+use crate::guard_book::GuardBook;
 use crate::order_drop_cause::OrderDropCause;
 use crate::order_group::{GroupOrder, GroupWalk, Mover, OrderGroup};
 use crate::orders_directive::OrdersDirective;
@@ -40,6 +42,7 @@ type Commanded = (
     Option<&'static ActionSlots>,
     Option<&'static UnitTags>,
     Walking,
+    &'static UnitType,
 );
 
 /// The parts of a walking unit a group's order reads.
@@ -69,9 +72,18 @@ impl UnitOrders {
     /// formation goes to the units that walk as a group, as `OrderGroup` orders it, a scatter of a
     /// mode of no `[scatter]` to none. Each drop goes in `dropped`, with its cause.
     pub(super) fn check_player_orders<S: TeamSight>(
-        (tick, map, scatter): (Res<'_, SimTick>, Res<'_, MapBook>, Res<'_, ScatterBook>),
+        (tick, map, scatter, guard): (
+            Res<'_, SimTick>,
+            Res<'_, MapBook>,
+            Res<'_, ScatterBook>,
+            Res<'_, GuardBook>,
+        ),
         mut orders: TickCommands<'_, '_, OrdersDirective>,
-        book: Res<'_, ActionBook>,
+        (book, scans, sights): (
+            Res<'_, ActionBook>,
+            Res<'_, ById<UnitType, Acquire>>,
+            Option<Res<'_, ById<UnitType, Sight>>>,
+        ),
         (targets, visible): (Targets<'_, '_>, SeenTargets<'_, '_, S>),
         units: OrderedUnits<'_, '_, Commanded, (Without<Dead>, Without<Resetting>)>,
         (mut checked, mut dropped): (
@@ -123,7 +135,7 @@ impl UnitOrders {
             };
             if let Some(grouped) = grouped {
                 group.clear();
-                for (id, entity, (_, &at, walks, .., walking)) in controlled {
+                for (id, entity, (_, &at, walks, _, _, walking, _)) in controlled {
                     let (step, flies, body, formation, path) = walking;
                     if !walks {
                         dropped.refuse(Some(id), OrderDropCause::NoWalker);
@@ -145,7 +157,17 @@ impl UnitOrders {
                 }
                 return;
             }
-            for (id, entity, (team, _, _, slots, tags, _)) in controlled {
+            if matches!(order.directive, OrdersDirective::Guard { .. }) && guard.0.is_none() {
+                dropped.refuse(None, OrderDropCause::NoRule);
+                return;
+            }
+            // A guard's ranges scale its type's sight, which every role's books hold.
+            let sighted = |unit_type| {
+                sights
+                    .as_ref()
+                    .is_some_and(|sights| sights.get(unit_type).is_some())
+            };
+            for (id, entity, (team, _, walks, slots, tags, _, &unit_type)) in controlled {
                 let sees = |target| team.is_some_and(|&team| visible.sees(team, target));
                 let holder = tags.map_or(TagSet::NONE, |tags| tags.tags);
                 let usable = |slot| slots.is_some_and(|slots| slots.usable(&book, slot, holder));
@@ -217,6 +239,14 @@ impl UnitOrders {
                             (true, false) => Ok(UnitOrder::Build { slot, target }),
                         }
                     }
+                    OrdersDirective::Guard {
+                        at: GroundPoint { x, z },
+                        targets,
+                    } => match (walks, scans.get(unit_type).is_some() && sighted(unit_type)) {
+                        (false, _) => Err(OrderDropCause::NoWalker),
+                        (true, false) => Err(OrderDropCause::NoScan),
+                        (true, true) => Ok(UnitOrder::Guard { x, z, targets }),
+                    },
                     OrdersDirective::Use { target } => sees(target)
                         .then_some(UnitOrder::Use { target })
                         .ok_or(OrderDropCause::Hidden),

@@ -56,6 +56,7 @@ part BodyUnit Riders
 part BodyUnit Boarding
 part BodyUnit NextTurn<Acquire>
 part BodyUnit AttackMove
+part BodyUnit Guard
 part BodyUnit NextTurn<Ai>
 part BodyUnit Waypoints
 part BodyUnit Formation
@@ -148,6 +149,7 @@ book interaction ById<UnitType, UseSpec>
 book interaction ById<UnitType, UseSlot>
 book interaction ById<UnitType, EnterSpec>
 book interaction ById<UnitType, RiderSize>
+book orders GuardBook
 book orders ById<UnitType, Acquire>
 book orders RetaliationBook
 book orders ById<UnitType, Retaliate>

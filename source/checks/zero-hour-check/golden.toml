@@ -260,6 +260,7 @@ no_build = 0
 unusable = 0
 path_full = 0
 no_rule = 0
+no_scan = 0
 
 [base.drops.production]
 no_unit = 0
@@ -303,6 +304,7 @@ no_build = 0
 unusable = 0
 path_full = 0
 no_rule = 0
+no_scan = 0
 
 [base.drops.production]
 no_unit = 0
@@ -362,6 +364,7 @@ no_build = 0
 unusable = 0
 path_full = 0
 no_rule = 0
+no_scan = 0
 
 [attack.drops.production]
 no_unit = 0
@@ -405,6 +408,7 @@ no_build = 0
 unusable = 0
 path_full = 0
 no_rule = 0
+no_scan = 0
 
 [attack.drops.production]
 no_unit = 0

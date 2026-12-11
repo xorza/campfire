@@ -1,0 +1,267 @@
+//! The guard of `orders` (orders.md, A guard is a standing order at a point).
+
+use campfire_units::StatusTags;
+use campfire_vision::Sight;
+
+use super::*;
+
+/// The capabilities of a guard's match: an orders match's, and vision, whose sight a guard's
+/// ranges scale.
+const GUARDED: [Capability; 5] = [
+    Capability::Stats,
+    Capability::Combat,
+    Capability::Navigation,
+    Capability::Vision,
+    Capability::Orders,
+];
+
+/// A guard's match: a guard of team 0 at the origin, walking a meter a tick, of sight 2 m and a
+/// weapon of 1 m that deals nothing, so its target lives, scanning each 100 ms for enemies, and
+/// enemy dummies of team 1. With `[guard]`, its inner range is 2 sights, 4 m, its outer 3, 6 m,
+/// it chases 300 ms, 9 ticks at the tests' 30 a second, and scans each 100 ms, 3 ticks, at its
+/// point and each 200 ms, 6 ticks, on its way back.
+#[derive(Debug)]
+struct Post {
+    game: Match,
+    guard: StableId,
+    dummy: UnitType,
+    enemies: Vec<StableId>,
+}
+
+/// A guard's match's books and types, before a unit stands.
+#[derive(Debug)]
+struct Books {
+    game: Match,
+    guard: UnitType,
+    dummy: UnitType,
+}
+
+impl Books {
+    fn load(guarded: bool, sight: bool) -> Self {
+        let mut game = Match::builder(&GUARDED).players(2).build();
+        Combat::load_weapon_stats(&mut game);
+        if guarded {
+            Orders::load_guard(&mut game, [Num::int(2), Num::int(3)], [300, 100, 200]);
+        }
+        let guard = armed(&mut game, combatant(100, 1, 1, 5, 0), Some(meter()));
+        if sight {
+            Units::give_type(&mut game, guard, Sight::new(Num::int(2)).unwrap());
+        }
+        Orders::load_acquire(&mut game, guard, 100, &["enemies"]);
+        let dummy = armed(&mut game, still_target(100), None);
+        Self { game, guard, dummy }
+    }
+}
+
+impl Post {
+    fn place(guarded: bool, sight: bool, enemies: &[(i32, i32, i32)]) -> Self {
+        let Books {
+            mut game,
+            guard,
+            dummy,
+        } = Books::load(guarded, sight);
+        let guard = Spawn::of(guard, (0, 0, 0))
+            .team(Team::new(0))
+            .owner(PlayerSlot::new(0))
+            .place(&mut game);
+        let enemies = enemies
+            .iter()
+            .map(|&at| Spawn::of(dummy, at).team(Team::new(1)).place(&mut game))
+            .collect();
+        Self {
+            game,
+            guard,
+            dummy,
+            enemies,
+        }
+    }
+
+    /// Orders `units` to guard the origin, taking `targets`, in the next tick.
+    fn order(&mut self, units: &[StableId], targets: GuardTargets) {
+        let directive = OrdersDirective::Guard {
+            at: GroundPoint {
+                x: Num::ZERO,
+                z: Num::ZERO,
+            },
+            targets,
+        };
+        self.game
+            .step_with(&[(PlayerSlot::new(0), &order_to(units, directive))]);
+    }
+
+    fn target(&self) -> Option<StableId> {
+        self.game
+            .part::<ActionProgress>(self.guard)
+            .attack_target()
+            .and_then(AttackAim::unit)
+    }
+
+    fn phase(&self) -> Option<GuardPhase> {
+        self.game
+            .part::<Guard>(self.guard)
+            .post()
+            .map(|post| post.phase)
+    }
+
+    fn x(&self) -> Num {
+        self.game.part::<Position>(self.guard).get().x
+    }
+}
+
+const fn watching(next_scan: u64) -> GuardPhase {
+    GuardPhase::Watching {
+        next_scan: Tick::new(next_scan),
+    }
+}
+
+const fn chasing(until: u64) -> GuardPhase {
+    GuardPhase::Chasing {
+        until: Tick::new(until),
+    }
+}
+
+#[test]
+fn a_guard_chases_an_enemy_of_its_inner_range_to_its_outer_range_or_its_time() {
+    // Ordered in tick 0, the guard walks to its point, where it stands, scanning at once and then
+    // each return's 6 ticks: the enemy at 6 m lies past the inner 4 m, so it next scans in tick 6.
+    // The enemy steps to 3 m before tick 3, and the scan of tick 6 takes it, the chase ending 9
+    // ticks on, in tick 15; each tick it lies within 4 m puts the end off, to 10 + 9 = 19. At 5 m
+    // from tick 11 it lies between the ranges, so the guard follows it to 4 m and gives up in tick
+    // 19, walks back, at the origin from tick 22, and scans 6 ticks on, in tick 25, then each 3
+    // ticks as it stands. The enemy back at 3 m before tick 31 is taken in that tick's scan, until
+    // 40, put off each tick to 35 + 9 = 44; past the outer 6 m, at 7 m from tick 36, it is
+    // dropped in that tick, and the guard scans next in 36 + 6 = 42, then 42 + 3 = 45, where it
+    // takes the enemy back at 3 m, until 54.
+    let mut post = Post::place(true, true, &[(6, 0, 0)]);
+    let enemy = post.enemies[0];
+    post.order(&[post.guard], GuardTargets::All);
+    let mut trace = vec![(0, post.target(), post.phase())];
+    let mut x = Vec::new();
+    while post.game.now().get() <= 45 {
+        let tick = post.game.now().get();
+        let to = match tick {
+            3 | 31 => Some((3, 0, 0)),
+            11 => Some((5, 0, 0)),
+            36 => Some((7, 0, 0)),
+            43 => Some((3, 0, 0)),
+            _ => None,
+        };
+        if let Some(to) = to {
+            *post.game.part_mut::<Position>(enemy) = Position::from(to);
+        }
+        post.game.steps(1);
+        let line = (tick, post.target(), post.phase());
+        if trace
+            .last()
+            .is_none_or(|last| (last.1, last.2) != (line.1, line.2))
+        {
+            trace.push(line);
+        }
+        x.push(post.x());
+    }
+    let taken = Some(enemy);
+    assert_eq!(
+        trace,
+        [
+            (0, None, Some(watching(6))),
+            (6, taken, Some(chasing(15))),
+            (7, taken, Some(chasing(16))),
+            (8, taken, Some(chasing(17))),
+            (9, taken, Some(chasing(18))),
+            (10, taken, Some(chasing(19))),
+            (19, None, Some(watching(25))),
+            (25, None, Some(watching(28))),
+            (28, None, Some(watching(31))),
+            (31, taken, Some(chasing(40))),
+            (32, taken, Some(chasing(41))),
+            (33, taken, Some(chasing(42))),
+            (34, taken, Some(chasing(43))),
+            (35, taken, Some(chasing(44))),
+            (36, None, Some(watching(42))),
+            (42, None, Some(watching(45))),
+            (45, taken, Some(chasing(54))),
+        ]
+    );
+    // A restore in the chase holds the guard, which is due in each tick of it as before: the
+    // enemy past the outer range in tick 46 is dropped there by both.
+    let mut restored = Books::load(true, true).game;
+    Release::restore_into(&post.game, &mut restored);
+    assert_eq!(
+        restored.part::<Guard>(post.guard),
+        post.game.part::<Guard>(post.guard)
+    );
+    for game in [&mut post.game, &mut restored] {
+        *game.part_mut::<Position>(enemy) = Position::from((7, 0, 0));
+        game.steps(1);
+    }
+    assert_eq!(post.phase(), Some(watching(52)));
+    assert_eq!(
+        restored.part::<Guard>(post.guard),
+        post.game.part::<Guard>(post.guard)
+    );
+    // `x[i]` is after tick `i + 1`: a meter a tick out to 1 m of the enemy at 3 m by tick 7, and
+    // of the one at 5 m by tick 12, held at 4 m to tick 18, then back to the origin by tick 22.
+    let at = |tick: usize| x[tick - 1];
+    assert_eq!(
+        [at(6), at(7), at(11), at(12), at(18), at(19), at(22)],
+        [1, 2, 3, 4, 4, 3, 0].map(Num::int)
+    );
+}
+
+#[test]
+fn a_guard_of_air_targets_passes_over_a_ground_unit_for_a_flier() {
+    // A tank at 2 m and a helicopter, of the `air_target` tag, at 3 m, both within the inner 4 m
+    // and out of the weapon's reach, so the idle scan takes neither: a guard of every target takes
+    // the nearer tank, one of air targets the helicopter.
+    let taken = [GuardTargets::All, GuardTargets::Air].map(|targets| {
+        let mut post = Post::place(true, true, &[(2, 0, 0), (3, 0, 0)]);
+        *post.game.part_mut::<StatusTags>(post.enemies[1]) =
+            StatusTags::from([Navigation::AIR_TARGET]);
+        post.game.steps(1);
+        assert_eq!(post.target(), None);
+        post.order(&[post.guard], targets);
+        post.enemies
+            .iter()
+            .position(|&enemy| Some(enemy) == post.target())
+    });
+    assert_eq!(taken, [Some(0), Some(1)]);
+}
+
+#[test]
+fn a_guard_drops_for_a_mode_of_none_a_blind_unit_or_a_still_one_and_any_other_order() {
+    let mut post = Post::place(false, true, &[]);
+    post.order(&[post.guard], GuardTargets::All);
+    assert_eq!(dropped(&post.game), [(None, OrderDropCause::NoRule)]);
+    let mut blind = Post::place(true, false, &[]);
+    blind.order(&[blind.guard], GuardTargets::All);
+    assert_eq!(
+        dropped(&blind.game),
+        [(Some(blind.guard), OrderDropCause::NoScan)]
+    );
+    let mut still = Post::place(true, true, &[]);
+    let dummy = Spawn::of(still.dummy, (2, 0, 0))
+        .team(Team::new(0))
+        .owner(PlayerSlot::new(0))
+        .place(&mut still.game);
+    still.order(&[dummy], GuardTargets::All);
+    assert_eq!(
+        dropped(&still.game),
+        [(Some(dummy), OrderDropCause::NoWalker)]
+    );
+    // A move drops the guard; the guard's index forgets its unit at its next scan.
+    let mut moved = Post::place(true, true, &[]);
+    moved.order(&[moved.guard], GuardTargets::All);
+    assert_eq!(moved.phase(), Some(watching(6)));
+    let directive = OrdersDirective::Move {
+        to: GroundPoint {
+            x: Num::int(3),
+            z: Num::ZERO,
+        },
+    };
+    moved
+        .game
+        .step_with(&[(PlayerSlot::new(0), &order_to(&[moved.guard], directive))]);
+    assert_eq!(moved.phase(), None);
+    moved.game.steps(6);
+    assert_eq!(moved.x(), Num::int(3));
+}

@@ -50,6 +50,7 @@ use crate::{arm, combatant};
 
 mod acquire;
 mod groups;
+mod guard;
 mod player_orders;
 mod retaliation;
 mod think;

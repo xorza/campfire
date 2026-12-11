@@ -34,6 +34,10 @@ mod attack_move;
 mod destinations;
 mod error;
 mod formation;
+mod guard;
+mod guard_book;
+mod guarding;
+mod mode_guard_data;
 mod mode_retaliation_data;
 mod mode_scatter_data;
 mod next_turn;
@@ -60,8 +64,12 @@ pub use crate::ai::{Ai, NextThink};
 pub use crate::ai_data::AiData;
 pub use crate::attack_move::AttackMove;
 pub use crate::destinations::Destinations;
-pub use crate::error::{AcquireError, AiError, OrdersRefusal, RetaliationError};
+pub use crate::error::{AcquireError, AiError, GuardError, OrdersRefusal, RetaliationError};
 pub use crate::formation::{Formation, FormationKey, FormationPlace};
+pub use crate::guard::{Guard, GuardPhase, GuardPost, GuardTargets};
+pub use crate::guard_book::GuardBook;
+pub use crate::guarding::Guarding;
+pub use crate::mode_guard_data::{ModeGuardData, ModeGuardPatch};
 pub use crate::mode_retaliation_data::{ModeRetaliationData, ModeRetaliationPatch};
 pub use crate::mode_scatter_data::{ModeScatterData, ModeScatterPatch};
 pub use crate::next_turn::{NextTurn, TurnSpec};
@@ -132,6 +140,11 @@ impl Module for Orders {
         d.component::<AttackMove>();
         d.timed::<AttackMove>();
         d.part::<BodyUnit, AttackMove>(|at| at.of_type::<Acquire>().map(|_| AttackMove::None));
+        d.section::<ModeGuardData>();
+        d.book::<GuardBook>(GuardBook::build);
+        d.component::<Guard>();
+        d.timed::<Guard>();
+        d.part::<BodyUnit, Guard>(|at| at.of_type::<Acquire>().map(|_| Guard::NONE));
         d.book::<ById<UnitType, Acquire>>(Acquire::book);
         d.section::<ModeRetaliationData>();
         d.section::<RetaliateData>();
@@ -170,7 +183,8 @@ impl Module for Orders {
     /// Adds orders to a match: in Inputs, after the orders of the capabilities before it, the
     /// units on a move that stand walk on along their paths, and the tick's orders are checked and
     /// become current; in Think, on a match that computes the state,
-    /// the units that attack-move and stand walk on and the idle units due scan for a target, then
+    /// the units that attack-move and stand walk on, the guards due watch, and the idle units due
+    /// scan for a target, then
     /// the resets whose units arrived end, and the
     /// units due this tick think; in Resolve, once its dead died, on a server of a mode of
     /// `[retaliation]`, the units the tick's damage struck call their allies; in Act, before combat starts attacks, after path walkers
@@ -188,6 +202,7 @@ impl Module for Orders {
             OrdersSystems::Scan,
             (
                 AttackMove::walk_on,
+                UnitGrid::before_reading(Guarding::watch),
                 UnitGrid::before_reading(Acquiring::scan),
             )
                 .chain(),
@@ -248,6 +263,7 @@ pub mod internals {
     use crate::ai::Ai;
     use crate::ai_data::AiData;
     use crate::error::AiError;
+    use crate::guard_book::{GuardBook, GuardRule};
     use crate::retaliate::Retaliate;
     use crate::retaliation_book::{RetaliationBook, RetaliationRule};
     use crate::scatter_book::ScatterBook;
@@ -310,6 +326,26 @@ pub mod internals {
                 chase: rate.duration(chase_ms).expect("a test's chase"),
             };
             RetaliationBook::amend(world, |_, book| book.0 = Some(rule));
+        }
+
+        /// Gives the match the mode's `[guard]`: ranges of `inner` and `outer` times its units'
+        /// sight, a chase of `chase_ms`, and scans every `scan_ms` at the point and every
+        /// `return_scan_ms` on the way back.
+        pub fn load_guard(
+            world: &mut World,
+            [inner, outer]: [Num; 2],
+            [chase_ms, scan_ms, return_scan_ms]: [u64; 3],
+        ) {
+            let rate = *world.resource::<MatchRate>();
+            let time = |ms| rate.duration(ms).expect("a test's time");
+            let rule = GuardRule {
+                inner,
+                outer,
+                chase: time(chase_ms),
+                scan: time(scan_ms),
+                return_scan: time(return_scan_ms),
+            };
+            GuardBook::amend(world, |_, book| book.0 = Some(rule));
         }
 
         /// Gives the match the mode's `[scatter]`, of `radii`.
