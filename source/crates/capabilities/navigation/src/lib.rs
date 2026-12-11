@@ -484,7 +484,7 @@ pub mod internals {
     use campfire_geometry::{Bounds, Grid};
     use campfire_math::{Num, Vec3};
     use campfire_sim::{MatchRate, SimWorld, StableId, UnitDues};
-    use campfire_units::{Destination, Leaving, MoveStep, Wall, WallBook};
+    use campfire_units::{Destination, Leaving, MoveStep, WalkPace, Wall, WallBook};
     use campfire_values::UnitType;
 
     use crate::Navigation;
@@ -513,6 +513,7 @@ pub mod internals {
             (
                 step,
                 Destination::default(),
+                WalkPace::NONE,
                 Leaving::default(),
                 Route::default(),
                 Progress::default(),

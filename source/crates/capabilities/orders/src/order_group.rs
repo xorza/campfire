@@ -1,0 +1,289 @@
+use bevy_ecs::entity::Entity;
+use campfire_geometry::Bounds;
+use campfire_math::{Direction, Distance, Num, Vec3};
+use campfire_navigation::{GroupBox, Party, PartyKey};
+use campfire_players::DroppedOrders;
+use campfire_sim::StableId;
+use campfire_units::GroundPoint;
+
+use crate::formation::{FormationKey, FormationPlace};
+use crate::order_drop_cause::OrderDropCause;
+use crate::unit_order::UnitOrder;
+use crate::waypoints::Waypoints;
+
+/// The walking units of one order of a group, each with what its order reads of it, by stable
+/// id: a scratch the check keeps, filled for each such order.
+#[derive(Debug, Default)]
+pub(crate) struct OrderGroup(Vec<Mover>);
+
+/// A walking unit of a group's order: its entity, where it stands, its step, whether it flies,
+/// its body's radius, its place in a formation, and the points of its path, none off a move.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Mover {
+    pub(crate) id: StableId,
+    pub(crate) entity: Entity,
+    pub(crate) position: Vec3,
+    pub(crate) step: Num,
+    pub(crate) flies: bool,
+    pub(crate) radius: Num,
+    pub(crate) formation: Option<FormationPlace>,
+    pub(crate) path: Option<usize>,
+}
+
+/// What a group's order does: walks, appends a waypoint, scatters or makes or breaks a
+/// formation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GroupOrder {
+    Walk { to: GroundPoint, walk: GroupWalk },
+    Waypoint { to: GroundPoint },
+    Scatter { radii: u8 },
+    Formation { key: FormationKey },
+}
+
+/// How a group's walk walks: as a move, or as an attack-move, whose units' scans look on the way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GroupWalk {
+    Move,
+    AttackMove,
+}
+
+impl GroupWalk {
+    /// The order of one unit to walk to `x`, `z` so, as one of `party` when a group walks, at
+    /// most at `pace` on a formation's move.
+    fn order(self, x: Num, z: Num, party: Option<Party>, pace: Option<Distance>) -> UnitOrder {
+        match self {
+            Self::Move => UnitOrder::Move { x, z, party, pace },
+            Self::AttackMove => {
+                debug_assert_eq!(pace, None, "only a move walks at a formation's pace");
+                UnitOrder::AttackMove { x, z, party }
+            }
+        }
+    }
+}
+
+impl OrderGroup {
+    /// Starts the group of the next order.
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    pub(crate) fn push(&mut self, mover: Mover) {
+        self.0.push(mover);
+    }
+
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The orders of `order` to the group, which holds a unit, into `checked`, after the tick's
+    /// orders checked before it, within `bounds`, a group's walk as one party of `key`; each unit
+    /// it refuses goes in `dropped`, and each it orders takes the order.
+    pub(crate) fn order(
+        &mut self,
+        order: GroupOrder,
+        key: PartyKey,
+        bounds: Bounds,
+        checked: &mut Vec<(Entity, UnitOrder)>,
+        dropped: &mut DroppedOrders<OrderDropCause>,
+    ) {
+        debug_assert!(!self.is_empty(), "a group's order has a unit");
+        match order {
+            GroupOrder::Walk { to, walk } => {
+                dropped.take();
+                self.walk(to, walk, key, bounds, checked);
+            }
+            GroupOrder::Waypoint { to } => self.waypoint(to, bounds, checked, dropped),
+            GroupOrder::Scatter { radii } => {
+                dropped.take();
+                self.scatter(radii, checked);
+            }
+            GroupOrder::Formation { key } => {
+                dropped.take();
+                self.formation(key, checked);
+            }
+        }
+    }
+
+    /// A move or an attack-move to `to`: a lone unit walks to it; a group walks as one party, each
+    /// unit to its goal by the group's box; a move of units that all hold one formation, each that
+    /// does not fly, two or more, sends each of those to the goal by its offset at the least of
+    /// their steps (orders.md, A formation keeps its offsets at its slowest pace).
+    fn walk(
+        &self,
+        GroundPoint { x, z }: GroundPoint,
+        walk: GroupWalk,
+        key: PartyKey,
+        bounds: Bounds,
+        checked: &mut Vec<(Entity, UnitOrder)>,
+    ) {
+        if let &[Mover { entity, .. }] = self.0.as_slice() {
+            checked.push((entity, walk.order(x, z, None, None)));
+            return;
+        }
+        let goal = bounds.clamp_ground([x, z]);
+        let group = GroupBox::of(self.0.iter().map(|mover| mover.position)).expect("a group");
+        let pace = match walk {
+            GroupWalk::Move => self.formation_pace(),
+            GroupWalk::AttackMove => None,
+        };
+        for mover in &self.0 {
+            let place = mover.formation.filter(|_| pace.is_some() && !mover.flies);
+            let [x, z] = match place {
+                Some(place) => {
+                    bounds.clamp_ground([goal[0] + place.offset[0], goal[1] + place.offset[1]])
+                }
+                None => group.goal_of(mover.position, goal, bounds),
+            };
+            let party = Party {
+                key,
+                goal: bounds.ground_point(goal, mover.position),
+            };
+            checked.push((mover.entity, walk.order(x, z, Some(party), place.and(pace))));
+        }
+    }
+
+    /// The least step of the units that do not fly, when they are two or more and all hold one
+    /// formation, as `AIGroup::recompute` takes its slowest member's speed; else none.
+    fn formation_pace(&self) -> Option<Distance> {
+        let mut walkers = self.0.iter().filter(|mover| !mover.flies);
+        let first = walkers.next()?;
+        let key = first.formation?.key;
+        let mut least = first.step;
+        let mut count = 1_usize;
+        for mover in walkers {
+            if mover.formation.map(|place| place.key) != Some(key) {
+                return None;
+            }
+            least = least.min(mover.step);
+            count += 1;
+        }
+        (count >= 2).then(|| Distance::new(least).expect("a step is at least 0"))
+    }
+
+    /// A waypoint to `to`: each unit's point keeps its offset from the group's box's center, a
+    /// lone unit's is `to` (orders.md, A group's waypoint keeps each unit's offset); a unit whose
+    /// path, after the tick's orders before it, holds the most points drops it.
+    fn waypoint(
+        &self,
+        GroundPoint { x, z }: GroundPoint,
+        bounds: Bounds,
+        checked: &mut Vec<(Entity, UnitOrder)>,
+        dropped: &mut DroppedOrders<OrderDropCause>,
+    ) {
+        let group = GroupBox::of(self.0.iter().map(|mover| mover.position)).expect("a group");
+        let goal = bounds.clamp_ground([x, z]);
+        let lone = self.0.len() == 1;
+        for mover in &self.0 {
+            if Self::path_after(checked, mover.entity, mover.path) == Some(Waypoints::MAX) {
+                dropped.refuse(Some(mover.id), OrderDropCause::PathFull);
+                continue;
+            }
+            let [x, z] = if lone {
+                [x, z]
+            } else {
+                group.kept_goal(mover.position, goal, bounds)
+            };
+            checked.push((mover.entity, UnitOrder::Waypoint { x, z }));
+            dropped.take();
+        }
+    }
+
+    /// The points the path of the unit of `entity`, of `path` points as the tick began, holds
+    /// after the tick's orders in `checked`, none off a move: a move starts a path of none, a
+    /// waypoint adds one to a path or starts a move of none, an exit, an evacuation or a formation
+    /// keep it, and any other order drops it.
+    fn path_after(
+        checked: &[(Entity, UnitOrder)],
+        entity: Entity,
+        path: Option<usize>,
+    ) -> Option<usize> {
+        checked.iter().filter(|(unit, _)| *unit == entity).fold(
+            path,
+            |path, (_, order)| match order {
+                UnitOrder::Waypoint { .. } => Some(path.map_or(0, |points| points + 1)),
+                UnitOrder::Move { .. } => Some(0),
+                UnitOrder::Exit { .. } | UnitOrder::Evacuate | UnitOrder::Formation { .. } => path,
+                _ => None,
+            },
+        )
+    }
+
+    /// A scatter: each unit, far ones from the center of their places first, moves `radii` of its
+    /// body's radius away from it, a unit at the center along the first axis.
+    fn scatter(&mut self, radii: u8, checked: &mut Vec<(Entity, UnitOrder)>) {
+        let center = self.center();
+        let offset = |at: Vec3| {
+            [
+                i128::from(at.x.to_bits()) - i128::from(center[0].to_bits()),
+                i128::from(at.z.to_bits()) - i128::from(center[1].to_bits()),
+            ]
+        };
+        let square = |[x, z]: [i128; 2]| x * x + z * z;
+        self.0
+            .sort_by_key(|mover| std::cmp::Reverse(square(offset(mover.position))));
+        // A step past twice the world's bound leaves the bounds wherever it starts, which take it.
+        let most = i128::from(Vec3::BOUND.to_bits()) * 2;
+        for mover in &self.0 {
+            let length = (i128::from(mover.radius.to_bits()) * i128::from(radii)).min(most);
+            let step = Direction::<2>::of(offset(mover.position))
+                .map_or([length, 0], |away| away.scaled_away(length));
+            let moved =
+                |from: Num, by: i128| Num::saturating_from_bits(i128::from(from.to_bits()) + by);
+            let order = UnitOrder::Move {
+                x: moved(mover.position.x, step[0]),
+                z: moved(mover.position.z, step[1]),
+                party: None,
+                pace: None,
+            };
+            checked.push((mover.entity, order));
+        }
+    }
+
+    /// A formation: units that all hold one break it; else two or more make one of `key`, each
+    /// at its offset from the center of their places, and one alone makes none.
+    fn formation(&self, key: FormationKey, checked: &mut Vec<(Entity, UnitOrder)>) {
+        let first = self.0[0].formation.map(|place| place.key);
+        let held = first.is_some()
+            && self
+                .0
+                .iter()
+                .all(|mover| mover.formation.map(|place| place.key) == first);
+        if held {
+            for mover in &self.0 {
+                checked.push((mover.entity, UnitOrder::Formation { place: None }));
+            }
+            return;
+        }
+        if self.0.len() < 2 {
+            return;
+        }
+        let [cx, cz] = self.center();
+        for mover in &self.0 {
+            let place = FormationPlace {
+                key,
+                offset: [mover.position.x - cx, mover.position.z - cz],
+            };
+            let order = UnitOrder::Formation { place: Some(place) };
+            checked.push((mover.entity, order));
+        }
+    }
+
+    /// The center of the units' places on the ground plane: each coordinate the mean of theirs,
+    /// rounded toward negative infinity, as `getMinMaxAndCenter` takes it.
+    fn center(&self) -> [Num; 2] {
+        let count = i128::try_from(self.0.len()).expect("a group's count fits");
+        let mean = |axis: fn(&Mover) -> Num| {
+            let sum: i128 = self
+                .0
+                .iter()
+                .map(|mover| i128::from(axis(mover).to_bits()))
+                .sum();
+            let mean = sum.div_euclid(count);
+            Num::from_bits(i64::try_from(mean).expect("a mean of places is a place"))
+        };
+        [
+            mean(|mover| mover.position.x),
+            mean(|mover| mover.position.z),
+        ]
+    }
+}

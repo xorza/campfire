@@ -1,4 +1,4 @@
-data_version 117
+data_version 118
 actions.player_cooldowns e392c93f37f118db
 actions.progress ca5ef9e50c8a5ccd
 actions.slot_times 64ae3f2de79539cf
@@ -52,10 +52,12 @@ navigation.route 5e4df0e9ba5db9c4
 navigation.route_cursor 790c89e6fd464e20
 navigation.zero_hour_drive 88e14c04fa04f7cd
 orders.attack_move 5027e088e5113fa8
-orders.held_order 973004ad19ee0568
+orders.formation 3332d4f053c2195e
+orders.held_order a4744577027e582c
 orders.next_scan a53661197d67a547
 orders.next_think fd16837f474306ba
 orders.resetting 38f27f78ec03c9db
+orders.waypoints aaeb5e3cec901301
 players.commanded_units 78cbe067c7f2f6bb
 players.held_at_start 38f27f78ec03c9db
 players.held_out 38f27f78ec03c9db
@@ -111,6 +113,7 @@ units.lifespan 0db406d8bacb40e8
 units.living_spawns 6f3024d2b20a5ad7
 units.move_step 3d0d7b40666bb0c3
 units.owner 9d77d0186c3d6499
+units.pace 4aba2b53627fb03f
 units.relations b9d987aebd309938
 units.seeing_rider 38f27f78ec03c9db
 units.seen_by 3fea01bd71fc6811

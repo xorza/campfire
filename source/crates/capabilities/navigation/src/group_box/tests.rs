@@ -32,6 +32,16 @@ fn a_group_keeps_its_shape_only_on_a_move_away_from_its_box() {
     // Just past the edge, the shape holds again.
     let past = [int(4) + Num::from_bits(1), int(4)];
     assert_ne!(group.goal_of(units[0], past, bounds), past);
+    // A kept goal holds the shape wherever the goal lies: inside the box at (3, 5), each goes to
+    // (1.5, 3), (4.5, 7) and (2.5, 4); outside, as a move's goal does.
+    assert_eq!(
+        units.map(|unit| group.kept_goal(unit, [int(3), int(5)], bounds)),
+        [[half(3), int(3)], [half(9), int(7)], [half(5), int(4)]]
+    );
+    assert_eq!(
+        units.map(|unit| group.kept_goal(unit, [int(20), int(10)], bounds)),
+        goals
+    );
     assert_eq!(GroupBox::of([]), None);
 }
 

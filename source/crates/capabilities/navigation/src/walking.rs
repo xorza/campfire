@@ -9,7 +9,7 @@ use campfire_math::{Direction, Num, Vec3};
 use campfire_sim::{Position, SimTick, StableId};
 use campfire_units::{
     AccelStep, AtWork, Body, Dead, Destination, Facing, FlightGoal, ForcedMove, Leaving, MapBook,
-    MoveStep, OnWings, StatusTags, TurnStep,
+    MoveStep, OnWings, StatusTags, TurnStep, WalkPace,
 };
 use campfire_values::{Block, Motion, Team, UnitTags, UnitType};
 
@@ -107,7 +107,7 @@ impl Walking {
                 &mut Destination,
                 RouteMut,
                 (&mut Progress, &mut ArrivedAt, &mut AsideDepth, &mut Hemmed),
-                (&MoveStep, Option<&TurnStep>, Option<&AccelStep>),
+                (&MoveStep, Option<&TurnStep>, Option<&AccelStep>, &WalkPace),
                 (&UnitType, Option<&Body>, Option<&mut ZeroHourDrive>),
                 (Option<&UnitTags>, Option<&Team>, &Leaving),
                 &mut BrakedStep,
@@ -125,7 +125,7 @@ impl Walking {
                 destination,
                 route,
                 _,
-                (step, _, _),
+                (step, _, _, pace),
                 (&unit_type, body, drive),
                 (tags, team, leaving),
                 last,
@@ -142,7 +142,7 @@ impl Walking {
                     .then(|| Self::going(&model, position.get(), *facing, route.read().ahead()))
                     .flatten()
                     .map(|going| going.way);
-                let full = step.get();
+                let full = pace.step(destination.goal(), step.get());
                 let pace = match drive {
                     Some(drive) => drive.speed(),
                     None => last.get().map_or(full, |braked| braked.min(full)),
@@ -170,7 +170,7 @@ impl Walking {
             mut destination,
             mut route,
             (mut progress, mut arrived, mut depth, mut hemmed),
-            (step, turn, accel),
+            (step, turn, accel, pace),
             (unit_type, body, drive),
             (tags, ..),
             mut last,
@@ -190,8 +190,11 @@ impl Walking {
             }
             ArrivedAt::set(&mut arrived, None);
             let model = MovementModel::of(&models, *unit_type);
+            // A walk at a pace takes it for its step (orders.md, A formation keeps its offsets at
+            // its slowest pace).
+            let full = pace.step(destination.goal(), step.get());
             let brake = Self::going(&model, at, *facing, route.read().ahead())
-                .map(|way| (blocking.brake(id, &way, step.get()), way));
+                .map(|way| (blocking.brake(id, &way, full), way));
             if let Some((
                 Brake {
                     aside: Some(aside), ..
@@ -216,7 +219,6 @@ impl Walking {
                 }
             }
             let braked = brake.and_then(|(brake, _)| brake.step);
-            let full = step.get();
             let allowed = braked.map_or(full, |braked| braked.min(full));
             let at = match model {
                 MovementModel::Step => {
@@ -265,7 +267,7 @@ impl Walking {
                 // that moved it asks it no more; one that went on its way and ends short is asked
                 // again from there (04-capabilities/navigation.md, A friend that cannot yield is
                 // firm, and a stuck walker's route walls it).
-                if !end.reached && depth.went_nowhere(at, step.get()) {
+                if !end.reached && depth.went_nowhere(at, full) {
                     Hemmed::mark(&mut hemmed, tick.start());
                 }
                 AsideDepth::set(&mut depth, AsideDepth::default());

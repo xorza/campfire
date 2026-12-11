@@ -24,6 +24,7 @@ use crate::contracts::forced_move::ForcedMove;
 use crate::contracts::leave_callbacks::LeaveCallbacks;
 use crate::contracts::leaving::Leaving;
 use crate::contracts::lifespan::Lifespan;
+use crate::contracts::walk_pace::WalkPace;
 use crate::index::unit_grid::{GridUnits, UnitGrid};
 use crate::index::unit_tracker::UnitTracker;
 use crate::kind::avatar::Avatar;
@@ -170,6 +171,8 @@ impl Module for Units {
         // A forced move moves a unit that walks, in place of its step.
         d.require::<ForcedMove, MoveStep>();
         d.require::<MoveStep, Leaving>();
+        d.component::<WalkPace>();
+        d.require::<MoveStep, WalkPace>();
         d.fact::<DeclaredTags>(DeclaredTags::build);
         d.fact::<UnitTypes>(UnitTypes::build);
         d.names::<UnitType>(UnitTypes::type_names);
@@ -214,6 +217,7 @@ impl Module for Units {
             at.of_type::<MoveStep>().map(|_| Destination::default())
         });
         d.part::<BodyUnit, Leaving>(|at| at.of_type::<MoveStep>().map(|_| Leaving::default()));
+        d.part::<BodyUnit, WalkPace>(|at| at.of_type::<MoveStep>().map(|_| WalkPace::NONE));
     }
 
     /// Adds the core to a match: after the tick's end, the units whose lifespan ended leave, and

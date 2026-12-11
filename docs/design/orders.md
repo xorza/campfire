@@ -21,10 +21,10 @@ Its plan is `.notes/PLAN.md`'s R1b; its facts are [Zero Hour's orders](../resear
 
 ### The order queue
 
-- **A waypoint appends a move.** The orders gain `waypoint`: a unit on a move or a waypoint path appends the point to its path, and any other starts a move to the point and ends what it did, as Zero Hour's `privateFollowPathAppend`; it walks to each point in turn. Only a move is queued, as in the original, whose waypoint mode changes only a click on the ground. Refused: OpenRA's queue of any order, which Zero Hour does not give a player.
+- **A waypoint appends a move.** The orders gain `waypoint`: a unit on a move or a waypoint path appends the point to its path, and any other starts a move to the point and ends what it did, as Zero Hour's `privateFollowPathAppend`; it walks to each point in turn, and its move ends once it stands at the last. The walk on to the next point runs with the orders, on every role, so a predicting client ends a path in the tick the server does. Only a move is queued, as in the original, whose waypoint mode changes only a click on the ground. Refused: OpenRA's queue of any order, which Zero Hour does not give a player.
 - **A path holds 64 points.** A unit's waypoints are part of it, with a bound, as every queue has one; a waypoint past it is dropped with its cause. Zero Hour's goal path has no bound, and no player of it clicks 64 points into one path.
 - **A group's waypoint keeps each unit's offset** from the group's center as it stands when the order comes, as `groupMoveToPosition` with its waypoint flag gives each member its own place by the group's offset, and no party shares its route.
-- **Any order other than a waypoint drops the path**, as each other order of the original leaves its path state.
+- **Any order other than a waypoint drops the path**, as each other order of the original leaves its path state, but an exit, an evacuation and a formation, which keep what their unit does.
 
 ### Guard
 
@@ -35,9 +35,9 @@ Its plan is `.notes/PLAN.md`'s R1b; its facts are [Zero Hour's orders](../resear
 
 ### Scatter and formation
 
-- **Scatter steps each unit away from the group's center.** The orders gain `scatter`: each walking unit of the order, far ones first, moves away from the center of their places by the mode's `[scatter]` number of its body's bounds, as `groupScatter` moves each by 4 times its bounding radius; a unit at the center steps along the first axis, as the engine's step away from a body does. Refused: the original's shift of the center by 0.01 before each unit, which only gives a unit at the center a way.
-- **A formation is a part of its units.** The orders gain `formation`: when the order's walking units hold one formation, it breaks; else each takes a new one, named by the least stable id among them, and its offset from their center, as `groupCreateFormation`. Fewer than two walking units make none.
-- **A formation keeps its offsets at its slowest pace.** A move of units that all hold one formation sends each to the goal by its own offset, inside the group's box too, as one party, each at most at the least of their current steps, as `AIGroup::recompute` sets the group's speed; a flier moves as a member of no formation, as a helicopter breaks it for that move. Any other move sets no pace.
+- **Scatter steps each unit away from the group's center.** The orders gain `scatter`: each walking unit of the order, far ones first, moves away from the center of their places, their mean as `getMinMaxAndCenter` takes it, by the mode's `[scatter]` whole number of its body's radii, as `groupScatter` moves each by 4 times its bounding radius; a mode of no `[scatter]` refuses it; a unit at the center steps along the first axis, as the engine's step away from a body does. Refused: the original's shift of the center by 0.01 before each unit, which only gives a unit at the center a way.
+- **A formation is a part of its units.** The orders gain `formation`: when the order's walking units hold one formation, it breaks; else each takes a new one, named by the order that made it, and its offset from the mean of their places, as `groupCreateFormation`. Fewer than two walking units make none. Refused: a name of the least stable id among them, which a member left in an older formation of that id would share.
+- **A formation keeps its offsets at its slowest pace.** A move of units that all hold one formation sends each to the goal by its own offset, inside the group's box too, as one party, each at most at the least of their current steps, as `AIGroup::recompute` sets the group's speed; a flier moves as a member of no formation, as a helicopter breaks it for that move. The pace is a part of the walker that `navigation` reads while the walker walks to the pace's point, as the destination is `units`' contract; a walk any capability sets drops it, and any other move sets none, but a break leaves the walk it shaped at its pace.
 
 ### The client
 

@@ -258,6 +258,8 @@ hidden = 0
 slot_kind = 0
 no_build = 0
 unusable = 0
+path_full = 0
+no_rule = 0
 
 [base.drops.production]
 no_unit = 0
@@ -299,6 +301,8 @@ hidden = 0
 slot_kind = 0
 no_build = 0
 unusable = 0
+path_full = 0
+no_rule = 0
 
 [base.drops.production]
 no_unit = 0
@@ -356,6 +360,8 @@ hidden = 0
 slot_kind = 0
 no_build = 0
 unusable = 0
+path_full = 0
+no_rule = 0
 
 [attack.drops.production]
 no_unit = 0
@@ -397,6 +403,8 @@ hidden = 0
 slot_kind = 0
 no_build = 0
 unusable = 0
+path_full = 0
+no_rule = 0
 
 [attack.drops.production]
 no_unit = 0

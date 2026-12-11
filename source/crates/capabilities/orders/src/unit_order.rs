@@ -8,31 +8,35 @@ use campfire_actions::{
 };
 use campfire_common::Tick;
 use campfire_geometry::Bounds;
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_navigation::{Party, PathWalker, Progress, Route, RouteAsk, RouteMut};
 use campfire_sim::{
     Position, SimComponent, StableId, TimedKept, TimedProcess, TimedRuns, UnitDues,
 };
 use campfire_states::{Replication, SentPredicted};
 use campfire_units::{
-    BuildTarget, Destination, GroundPoint, OrderKind, SpawnPoint, UnitEntity, UnitOrdered, WalkGoal,
+    BuildTarget, Destination, GroundPoint, OrderKind, SpawnPoint, UnitEntity, UnitOrdered,
+    WalkGoal, WalkPace,
 };
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::attack_move::AttackMove;
+use crate::formation::{Formation, FormationPlace};
 use crate::resetting::Resetting;
+use crate::waypoints::Waypoints;
 
 /// An order to one unit, as every source gives it once it checked it: a player's command, a
 /// bot's input, or an order an AI call queued for the unit that thinks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UnitOrder {
     /// Drop the target, and walk to the ground point `x`, `z` off any path, as one of `party`
-    /// when a group moves.
+    /// when a group moves, at most at `pace` a tick when a formation moves.
     Move {
         x: Num,
         z: Num,
         party: Option<Party>,
+        pace: Option<Distance>,
     },
     /// Attack what `aim` names: a living enemy, a forced unit or a point of the ground within the
     /// world's bounds, that a weapon of the unit selects.
@@ -66,6 +70,12 @@ pub enum UnitOrder {
     Exit { rider: StableId },
     /// Let every rider out of the unit, which `interaction` does; the unit keeps what it does.
     Evacuate,
+    /// Append the ground point `x`, `z` to the path of a unit on a move, or else move there as
+    /// `Move` does, alone.
+    Waypoint { x: Num, z: Num },
+    /// Take `place` in a formation, or leave the one it holds for none; the unit keeps what it
+    /// does.
+    Formation { place: Option<FormationPlace> },
 }
 
 /// The parts of a unit that an order reads and changes: where it stands and where it spawned, its
@@ -84,16 +94,20 @@ pub(crate) struct OrderedUnit {
     pub(crate) progress: Option<&'static mut Progress>,
     pub(crate) attack_move: Option<&'static mut AttackMove>,
     pub(crate) held: Option<&'static mut HeldOrder>,
+    pub(crate) waypoints: Option<&'static mut Waypoints>,
+    pub(crate) formation: Option<&'static mut Formation>,
+    pub(crate) pace: Option<&'static mut WalkPace>,
 }
 
 /// The indexes an order pushes its unit into: of its actions' progress, of its route's ask, of
-/// the units that attack-move, and of the units that hold an order.
+/// the units that attack-move, of the units that hold an order, and of the units on a move.
 #[derive(Debug)]
 pub(crate) struct OrderDues<'a> {
     pub(crate) progress: ProgressDues<'a>,
     pub(crate) routes: UnitDues<'a, Route>,
     pub(crate) goals: UnitDues<'a, AttackMove>,
     pub(crate) held: UnitDues<'a, HeldOrder>,
+    pub(crate) paths: UnitDues<'a, Waypoints>,
 }
 
 /// An order a unit took now, which whoever gave it announces: the one place that marks a reset
@@ -141,8 +155,15 @@ impl UnitOrder {
     /// range, with its walk, and an attack cancels a charge; but any order other than a stop that
     /// a channel which winds down takes, or a wind-down, waits in the unit's held order, in place
     /// of any held before, until the wind-down ends, and a stop ends both at once
-    /// (04-capabilities/actions.md, A channel with no end). What it does to the unit's progress
-    /// and its route makes the unit due in `dues`. None for an order it holds.
+    /// (04-capabilities/actions.md, A channel with no end). A move, or a waypoint to a unit on no
+    /// move, starts a move of no path beyond its point; a waypoint to one on a move appends its
+    /// point, clamped to the bounds at the unit's height, to the path, and the unit keeps its
+    /// walk; any other order but an exit or an evacuation drops the path (orders.md, Any order
+    /// other than a waypoint drops the path). A formation's move walks at its pace, and any other
+    /// walk an order sets at the unit's own step; a formation takes the unit's place in it at
+    /// once, held or not, and is not announced, as it changes no loop of the unit. What it does to
+    /// the unit's progress, its route and its path makes the unit due in `dues`. None for an order
+    /// it holds, and for a formation.
     pub(crate) fn give(
         self,
         unit: OrderedUnitItem<'_, '_>,
@@ -155,6 +176,7 @@ impl UnitOrder {
             routes,
             goals,
             held: holds,
+            paths,
         } = dues;
         let OrderedUnitItem {
             entity,
@@ -168,7 +190,16 @@ impl UnitOrder {
             progress,
             attack_move,
             held,
+            mut waypoints,
+            formation,
+            pace,
         } = unit;
+        if let Self::Formation { place } = self {
+            if let Some(mut formation) = formation {
+                formation.set_if_neq(Formation::of(place));
+            }
+            return None;
+        }
         if let Some(mut held) = held {
             if self == Self::Stop {
                 held.drop_order();
@@ -195,6 +226,27 @@ impl UnitOrder {
             kind: self.kind(bounds, at.get()),
         };
         let ground = |x, z| bounds.ground_point([x, z], at.get());
+        if let Some(waypoints) = &mut waypoints {
+            match self {
+                Self::Waypoint { x, z } if waypoints.takes_more() => {
+                    waypoints.append(ground(x, z));
+                    return Some(given);
+                }
+                Self::Move { .. } | Self::Waypoint { .. } => {
+                    debug_assert!(
+                        !matches!(self, Self::Waypoint { .. }) || waypoints.path().is_none(),
+                        "a waypoint past a path's most points drops at its check"
+                    );
+                    waypoints.set_if_neq(Waypoints::moving());
+                    // Due at once while it is on a move; `walk_on` forgets one that stands.
+                    paths.push(Some(Tick::ZERO));
+                }
+                Self::Exit { .. } | Self::Evacuate => {}
+                _ => {
+                    waypoints.set_if_neq(Waypoints::NONE);
+                }
+            }
+        }
         if let Some(mut attack_move) = attack_move {
             let goal = match self {
                 Self::AttackMove { x, z, .. } => Some(ground(x, z)),
@@ -234,7 +286,9 @@ impl UnitOrder {
                 }
                 return Some(given);
             }
-            Self::Move { x, z, .. } | Self::AttackMove { x, z, .. } => Some(ground(x, z)),
+            Self::Move { x, z, .. } | Self::AttackMove { x, z, .. } | Self::Waypoint { x, z } => {
+                Some(ground(x, z))
+            }
             Self::Reset => Some(spawn.expect("a unit holds its spawn point").get()),
             Self::Stop => {
                 if let Some(underway) = &mut underway {
@@ -243,6 +297,7 @@ impl UnitOrder {
                 None
             }
             Self::Build { .. } | Self::Gather { .. } => None,
+            Self::Formation { .. } => unreachable!("a formation was given before any loop"),
         };
         if let Some(underway) = &mut underway {
             underway.set_attack_target(None, dues);
@@ -252,6 +307,18 @@ impl UnitOrder {
         }
         if let Some(mut destination) = destination {
             Destination::route_to(&mut destination, to);
+        }
+        if let Some(mut pace) = pace {
+            let paced = match (self, to) {
+                (
+                    Self::Move {
+                        pace: Some(step), ..
+                    },
+                    Some(goal),
+                ) => WalkPace::to(goal, step),
+                _ => WalkPace::NONE,
+            };
+            pace.set_if_neq(paced);
         }
         let party = match self {
             Self::Move { party, .. } | Self::AttackMove { party, .. } => party,
@@ -300,9 +367,13 @@ impl UnitOrder {
             Self::Exit { rider } => OrderKind::Exit { rider },
             Self::Evacuate => OrderKind::Evacuate,
             Self::AttackMove { .. } | Self::Attack { .. } => OrderKind::Attack,
-            Self::Move { .. } | Self::Slot { .. } | Self::FollowPath | Self::Reset | Self::Stop => {
-                OrderKind::Other
-            }
+            Self::Move { .. }
+            | Self::Waypoint { .. }
+            | Self::Formation { .. }
+            | Self::Slot { .. }
+            | Self::FollowPath
+            | Self::Reset
+            | Self::Stop => OrderKind::Other,
         }
     }
 }

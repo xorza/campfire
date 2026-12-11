@@ -3,7 +3,7 @@
 pub enum OrderDropCause {
     /// None of its units is a living one its player controls that does not reset.
     NoUnit,
-    /// A move or an attack-move to a unit that does not walk.
+    /// A move, an attack-move, a waypoint, a scatter or a formation to a unit that does not walk.
     NoWalker,
     /// An attack whose target is no living enemy, or of a forced attack no living unit or point of
     /// the ground, that one of the unit's weapons selects.
@@ -19,4 +19,8 @@ pub enum OrderDropCause {
     /// A slot's action whose `when` its unit's tags do not pass (04-capabilities/actions.md, An
     /// action may need tags).
     Unusable,
+    /// A waypoint past the most points a path holds (orders.md, A path holds 64 points).
+    PathFull,
+    /// An order the mode gives no rule for, as a scatter in a mode of no `[scatter]`.
+    NoRule,
 }

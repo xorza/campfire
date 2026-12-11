@@ -43,6 +43,15 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
     /// Attack a point on the ground plane until another order comes (orders.md, An aim at the
     /// ground holds until another order).
     AttackGround { at: R::Ground },
+    /// Append a point on the ground plane to the path of a unit on a move, or else move to it
+    /// (orders.md, A waypoint appends a move).
+    Waypoint { to: R::Ground },
+    /// Step each unit away from the center of the order's units (orders.md, Scatter steps each
+    /// unit away from the group's center).
+    Scatter,
+    /// Break the formation the order's units hold, or else make them one (orders.md, A formation
+    /// is a part of its units).
+    Formation,
 }
 
 impl Copy for OrdersDirective {}
@@ -92,6 +101,11 @@ impl<R: OrderRefs> OrdersDirective<R> {
                 rider: refs.unit(rider)?,
             },
             Self::Evacuate => OrdersDirective::Evacuate,
+            Self::Waypoint { to } => OrdersDirective::Waypoint {
+                to: refs.ground(to)?,
+            },
+            Self::Scatter => OrdersDirective::Scatter,
+            Self::Formation => OrdersDirective::Formation,
         })
     }
 }

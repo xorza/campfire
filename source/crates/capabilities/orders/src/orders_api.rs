@@ -46,6 +46,7 @@ impl OrdersApi {
                     x: to.x,
                     z: to.z,
                     party: None,
+                    pace: None,
                 }))
             },
         )

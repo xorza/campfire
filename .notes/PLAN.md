@@ -13,7 +13,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R1b. Orders**, as [its proposal](../docs/design/orders.md) ends it, in five batches:
-  - [ ] **Batch 2: waypoints, scatter and formation.** `orders` gains the waypoint path, scatter and the formation, `navigation` a walker's pace.
   - [ ] **Batch 3: guard.** `orders` gains the guard post, its scan and its chase.
   - [ ] **Batch 4: the client.** `client-files`' keys file gains the modifiers and the acts, its panel the guard; the client sends the new orders and draws the path.
   - [ ] **Batch 5: the import and the end.** The import writes the keys, `[guard]`, `[scatter]` and the guard buttons; the Zero Hour check plays the orders; the slice's decisions fold.

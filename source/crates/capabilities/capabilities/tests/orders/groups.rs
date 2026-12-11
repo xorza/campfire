@@ -1,6 +1,12 @@
 //! The orders of `orders` to a group, and the selects that command it.
 
+use std::num::NonZeroI64;
+
 use campfire_math::Distance;
+use campfire_navigation::FlightData;
+use campfire_sim::MatchRate;
+use campfire_units::WalkPace;
+use campfire_values::TypeScope;
 
 use super::*;
 
@@ -240,4 +246,326 @@ fn a_group_moves_by_one_select_and_one_order_or_by_a_select_split_past_one_paylo
     let (_, lengths, walking) = group(700);
     assert_eq!(lengths, [1023, 277]);
     assert_eq!(walking, 700);
+}
+
+/// The point `(x, z)` on the ground plane, in whole meters.
+const fn ground(x: i64, z: i64) -> GroundPoint {
+    GroundPoint {
+        x: Num::int(x),
+        z: Num::int(z),
+    }
+}
+
+/// The payload of each of `directives` in turn, each an order of `units`.
+fn orders_of(units: &[StableId], directives: &[OrdersDirective]) -> Vec<u8> {
+    let units = OrderUnits::new(units).unwrap();
+    let orders: Vec<Order> = directives
+        .iter()
+        .map(|&directive| Order {
+            units: units.clone(),
+            directive: Directive::Orders(directive),
+        })
+        .collect();
+    Order::payload(&orders)
+}
+
+#[test]
+fn a_waypoint_appends_to_a_move_and_any_other_order_drops_the_path() {
+    // A hero at the origin, a meter a tick, moves to (3, 0), then in the same tick takes
+    // waypoints (3, 3) and (0, 3): it walks the three in turn, 3 m each, losing no tick at a
+    // point, as it walks on in the next tick's Think before it walks, and its move ends the tick
+    // after it stands at the last (orders.md, A waypoint appends a move).
+    let mut game = orders_match();
+    let hero = armed(&mut game, fighter_stats(), Some(meter()));
+    let target = armed(&mut game, still_target(100), None);
+    let unit = Spawn::of(hero, (0, 0, 0))
+        .team(Team::new(0))
+        .owner(PlayerSlot::new(0))
+        .place(&mut game);
+    let path = |game: &Match| game.part::<Waypoints>(unit).path().map(<[Vec3]>::to_vec);
+    let walk = [
+        OrdersDirective::Move { to: ground(3, 0) },
+        OrdersDirective::Waypoint { to: ground(3, 3) },
+        OrdersDirective::Waypoint { to: ground(0, 3) },
+    ];
+    game.step_with(&[(PlayerSlot::new(0), &orders_of(&[unit], &walk))]);
+    assert_eq!(
+        game.part::<Destination>(unit).get(),
+        Some(Vec3::from((3, 0, 0)))
+    );
+    assert_eq!(
+        path(&game),
+        Some(vec![Vec3::from((3, 0, 3)), Vec3::from((0, 0, 3))])
+    );
+    assert_eq!(game.part::<Position>(unit).get(), Vec3::from((1, 0, 0)));
+    let mut stood = Vec::new();
+    for _ in 0..8 {
+        game.steps(1);
+        stood.push((
+            game.part::<Position>(unit).get(),
+            game.part::<Destination>(unit).get(),
+        ));
+    }
+    let at = |x: i32, z: i32| Vec3::from((x, 0, z));
+    assert_eq!(
+        stood,
+        [
+            (at(2, 0), Some(at(3, 0))),
+            (at(3, 0), None),
+            (at(3, 1), Some(at(3, 3))),
+            (at(3, 2), Some(at(3, 3))),
+            (at(3, 3), None),
+            (at(2, 3), Some(at(0, 3))),
+            (at(1, 3), Some(at(0, 3))),
+            (at(0, 3), None),
+        ]
+    );
+    assert_eq!(path(&game), Some(vec![]));
+    game.steps(1);
+    assert_eq!(path(&game), None);
+
+    // A waypoint to a unit on no move starts one; an attack drops the path; a waypoint then
+    // walks again, the attack dropped; a move starts a path of none, and a stop drops it.
+    let enemy = Spawn::of(target, (0, 0, 9))
+        .team(Team::new(1))
+        .place(&mut game);
+    let step = |game: &mut Match, directives: &[OrdersDirective]| {
+        game.step_with(&[(PlayerSlot::new(0), &orders_of(&[unit], directives))]);
+    };
+    step(&mut game, &[OrdersDirective::Waypoint { to: ground(0, 6) }]);
+    assert_eq!(path(&game), Some(vec![]));
+    assert_eq!(
+        game.part::<Destination>(unit).get(),
+        Some(Vec3::from((0, 0, 6)))
+    );
+    step(&mut game, &[OrdersDirective::Waypoint { to: ground(6, 6) }]);
+    assert_eq!(path(&game), Some(vec![Vec3::from((6, 0, 6))]));
+    step(&mut game, &[OrdersDirective::Attack { target: enemy }]);
+    assert_eq!(path(&game), None);
+    assert_eq!(
+        game.part::<ActionProgress>(unit)
+            .attack_target()
+            .and_then(AttackAim::unit),
+        Some(enemy)
+    );
+    step(&mut game, &[OrdersDirective::Waypoint { to: ground(5, 5) }]);
+    assert_eq!(path(&game), Some(vec![]));
+    assert_eq!(game.part::<ActionProgress>(unit).attack_target(), None);
+    assert_eq!(
+        game.part::<Destination>(unit).get(),
+        Some(Vec3::from((5, 0, 5)))
+    );
+    step(&mut game, &[OrdersDirective::Waypoint { to: ground(1, 1) }]);
+    step(&mut game, &[OrdersDirective::Move { to: ground(2, 2) }]);
+    assert_eq!(path(&game), Some(vec![]));
+    step(&mut game, &[OrdersDirective::Stop]);
+    assert_eq!(path(&game), None);
+}
+
+#[test]
+fn a_path_holds_64_points_past_its_move() {
+    // A move and 65 waypoints in one tick: the move's path takes 64, the 65th drops with its
+    // cause, and so does one in a later tick (orders.md, A path holds 64 points).
+    let mut game = orders_match();
+    let hero = armed(&mut game, fighter_stats(), Some(meter()));
+    let unit = Spawn::of(hero, (0, 0, 0))
+        .team(Team::new(0))
+        .owner(PlayerSlot::new(0))
+        .place(&mut game);
+    let mut walk = vec![OrdersDirective::Move { to: ground(0, 9) }];
+    walk.extend((0..65).map(|x| OrdersDirective::Waypoint { to: ground(x, 2) }));
+    game.step_with(&[(PlayerSlot::new(0), &orders_of(&[unit], &walk))]);
+    let path = game.part::<Waypoints>(unit).path().unwrap().to_vec();
+    assert_eq!(path.len(), 64);
+    assert_eq!(path[63], Vec3::from((63, 0, 2)));
+    assert_eq!(dropped(&game), [(Some(unit), OrderDropCause::PathFull)]);
+    let late = [OrdersDirective::Waypoint { to: ground(9, 9) }];
+    game.step_with(&[(PlayerSlot::new(0), &orders_of(&[unit], &late))]);
+    assert_eq!(dropped(&game), [(Some(unit), OrderDropCause::PathFull)]);
+}
+
+#[test]
+fn a_groups_waypoint_keeps_each_units_offset_inside_its_box_too() {
+    // Heroes at (0, 0) and (2, 0), the box's center (1, 0): a waypoint to (10, 0) starts each one's
+    // move to (9, 0) and (11, 0), and one to (1, 0), inside the box, appends (0, 0) and (2, 0),
+    // where a move would send both to (1, 0) (orders.md, A group's waypoint keeps each unit's
+    // offset).
+    let mut game = orders_match();
+    let hero = armed(&mut game, fighter_stats(), Some(meter()));
+    let units = [(0, 0, 0), (2, 0, 0)].map(|at| {
+        Spawn::of(hero, at)
+            .team(Team::new(0))
+            .owner(PlayerSlot::new(0))
+            .place(&mut game)
+    });
+    let waypoints = [
+        OrdersDirective::Waypoint { to: ground(10, 0) },
+        OrdersDirective::Waypoint { to: ground(1, 0) },
+    ];
+    game.step_with(&[(PlayerSlot::new(0), &orders_of(&units, &waypoints))]);
+    assert_eq!(
+        units.map(|unit| game.part::<Destination>(unit).get()),
+        [Some(Vec3::from((9, 0, 0))), Some(Vec3::from((11, 0, 0)))]
+    );
+    assert_eq!(
+        units.map(|unit| game.part::<Waypoints>(unit).path().map(<[Vec3]>::to_vec)),
+        [
+            Some(vec![Vec3::from((0, 0, 0))]),
+            Some(vec![Vec3::from((2, 0, 0))])
+        ]
+    );
+}
+
+#[test]
+fn a_scatter_steps_each_unit_its_radii_from_the_groups_center() {
+    // Three heroes of bodies 1 m round at (0, 0), (2, 0) and (4, 0), and one of no body at (2, 0);
+    // the center of the four, (2, 0). With no `[scatter]` the order drops; with 4 radii, the ends
+    // step 4 m outward, the middle hero, at the center, 4 m along x, and the bodiless one by
+    // nothing, so it stands where it arrived at once (orders.md, Scatter steps each unit away
+    // from the group's center).
+    let scatter = |radii: Option<u8>| {
+        let mut game = orders_match();
+        if let Some(radii) = radii {
+            Orders::load_scatter(&mut game, radii);
+        }
+        let hero = armed(&mut game, fighter_stats(), Some(meter()));
+        let body = BodyForm::new(BodyShape::circle(Num::ONE).unwrap(), Layer::FIRST);
+        Units::give_type(&mut game, hero, body);
+        let bare = armed(&mut game, fighter_stats(), Some(meter()));
+        let placed = [
+            (hero, (0, 0, 0)),
+            (hero, (2, 0, 0)),
+            (hero, (4, 0, 0)),
+            (bare, (2, 0, 0)),
+        ];
+        let units = placed.map(|(kind, at)| {
+            Spawn::of(kind, at)
+                .team(Team::new(0))
+                .owner(PlayerSlot::new(0))
+                .place(&mut game)
+        });
+        let payload = orders_of(&units, &[OrdersDirective::Scatter]);
+        game.step_with(&[(PlayerSlot::new(0), &payload)]);
+        let goals = units.map(|unit| game.part::<Destination>(unit).get());
+        (game, goals)
+    };
+    let (game, goals) = scatter(None);
+    assert_eq!(dropped(&game), [(None, OrderDropCause::NoRule)]);
+    assert_eq!(goals, [None; 4]);
+    let (game, goals) = scatter(Some(4));
+    assert_eq!(dropped(&game), []);
+    assert_eq!(
+        goals,
+        [
+            Some(Vec3::from((-4, 0, 0))),
+            Some(Vec3::from((6, 0, 0))),
+            Some(Vec3::from((8, 0, 0))),
+            None
+        ]
+    );
+}
+
+#[test]
+fn a_formation_moves_by_its_offsets_at_its_slowest_step_until_it_breaks() {
+    // Heroes of steps 0.5 and 0.25 m at (0, 0) and (4, 0) make a formation, each 2 m from its
+    // center (2, 0); a move to (1, 0), inside their box, sends them to (−1, 0) and (3, 0), both at
+    // 0.25 m a tick. A second formation order breaks it, leaving the walk it shaped, and a move
+    // then sends both to (1, 0), inside their box, at their own steps (orders.md, A formation
+    // keeps its offsets at its slowest pace).
+    let mut game = orders_match();
+    let quarter = Num::HALF * Num::HALF;
+    let fast = armed(&mut game, fighter_stats(), MoveStep::new(Num::HALF));
+    let slow = armed(&mut game, fighter_stats(), MoveStep::new(quarter));
+    let flier = Units::load_type(
+        &mut game,
+        TypeScope::Mode,
+        "flier",
+        &UnitTypeCore::default(),
+    );
+    let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
+    let flight = FlightData::new(Num::int(8), Num::int(hz), Num::int(3)).unwrap();
+    Navigation::load_flight(&mut game, flier, flight);
+    Units::give_type(&mut game, flier, meter());
+    let units = [(fast, (0, 0, 0)), (slow, (4, 0, 0))].map(|(hero, at)| {
+        Spawn::of(hero, at)
+            .team(Team::new(0))
+            .owner(PlayerSlot::new(0))
+            .place(&mut game)
+    });
+    let order = |game: &mut Match, directive| {
+        let payload = orders_of(&units, &[directive]);
+        game.step_with(&[(PlayerSlot::new(0), &payload)]);
+    };
+    order(&mut game, OrdersDirective::Formation);
+    let places = units.map(|unit| game.part::<Formation>(unit).get().unwrap());
+    assert_eq!(places[0].key, places[1].key);
+    assert_eq!(
+        places.map(|place| place.offset),
+        [[Num::int(-2), Num::ZERO], [Num::int(2), Num::ZERO]]
+    );
+    order(&mut game, OrdersDirective::Move { to: ground(1, 0) });
+    assert_eq!(
+        units.map(|unit| game.part::<Destination>(unit).get()),
+        [Some(Vec3::from((-1, 0, 0))), Some(Vec3::from((3, 0, 0)))]
+    );
+    let quarters = |game: &Match| {
+        units.map(|unit| {
+            let at = game.part::<Position>(unit).get();
+            assert_eq!(at.z, Num::ZERO);
+            at.x.to_bits() / quarter.to_bits()
+        })
+    };
+    assert_eq!(quarters(&game), [-1, 15]);
+    game.steps(1);
+    assert_eq!(quarters(&game), [-2, 14]);
+    order(&mut game, OrdersDirective::Formation);
+    assert_eq!(
+        units.map(|unit| game.part::<Formation>(unit).get()),
+        [None, None]
+    );
+    assert_eq!(quarters(&game), [-3, 13]);
+    order(&mut game, OrdersDirective::Move { to: ground(1, 0) });
+    assert_eq!(
+        units.map(|unit| game.part::<Destination>(unit).get()),
+        [Some(Vec3::from((1, 0, 0))); 2]
+    );
+    assert_eq!(quarters(&game), [-1, 12]);
+    assert_eq!(
+        units.map(|unit| *game.part::<WalkPace>(unit)),
+        [WalkPace::NONE; 2]
+    );
+
+    // With a flier at (2, 6) in it, the formation's center is (2, 2), the flier's offset (0, 4):
+    // a move to (1, 0), inside the three's box, sends the heroes by their offsets at the slower's
+    // step, and the flier to (1, 0) itself at its own, as a member of none.
+    let flier = Spawn::of(flier, (2, 0, 6))
+        .team(Team::new(0))
+        .owner(PlayerSlot::new(0))
+        .place(&mut game);
+    let three = [units[0], units[1], flier];
+    let order = |game: &mut Match, directive| {
+        let payload = orders_of(&three, &[directive]);
+        game.step_with(&[(PlayerSlot::new(0), &payload)]);
+    };
+    // The center's x is the mean of −0.25, 3 and 2, the heroes' as the order comes, 1.58⅓ rounded
+    // down to a bit, so the flier's offset is 2 less it.
+    let sum: i64 = three
+        .iter()
+        .map(|&unit| game.part::<Position>(unit).get().x.to_bits())
+        .sum();
+    assert_eq!(sum, (Num::int(19) / 4).to_bits());
+    order(&mut game, OrdersDirective::Formation);
+    let offset = |game: &Match, unit| game.part::<Formation>(unit).get().unwrap().offset;
+    let center = Num::from_bits(sum.div_euclid(3));
+    assert_eq!(offset(&game, flier), [Num::int(2) - center, Num::int(4)]);
+    order(&mut game, OrdersDirective::Move { to: ground(1, 0) });
+    let goal = |unit| game.part::<Destination>(unit).get().unwrap();
+    assert_eq!([goal(flier).x, goal(flier).z], [Num::ONE, Num::ZERO]);
+    assert_eq!(*game.part::<WalkPace>(flier), WalkPace::NONE);
+    for unit in units {
+        let [x, z] = offset(&game, unit);
+        assert_eq!([goal(unit).x, goal(unit).z], [Num::ONE + x, z]);
+        let pace = game.part::<WalkPace>(unit).get().unwrap();
+        assert_eq!(pace.step.get(), quarter);
+    }
 }

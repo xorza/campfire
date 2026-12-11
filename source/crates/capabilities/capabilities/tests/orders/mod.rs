@@ -170,6 +170,18 @@ fn order_to(units: &[StableId], directive: OrdersDirective) -> Vec<u8> {
     ])
 }
 
+/// The orders the last tick dropped, each untaken, with its unit and its cause.
+fn dropped(game: &Match) -> Vec<(Option<StableId>, OrderDropCause)> {
+    let dropped = game.resource::<DroppedOrders<OrderDropCause>>();
+    assert_eq!(
+        dropped.tick().get() + 1,
+        game.resource::<SimTick>().start().get()
+    );
+    assert!(dropped.iter().all(|drop| drop.untaken));
+    assert_eq!(dropped.untaken().count(), dropped.iter().count());
+    dropped.iter().map(|drop| (drop.unit, drop.cause)).collect()
+}
+
 /// 1000 health; reaches nothing and never moves, so only its target changes.
 fn standing() -> Armed {
     combatant(1000, 0, 0, 1, 0).on_death(OnDeath::Stay)

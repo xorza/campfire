@@ -351,6 +351,8 @@ pub(crate) struct DroppedCounts {
     pub(crate) slot_kind: u64,
     pub(crate) no_build: u64,
     pub(crate) unusable: u64,
+    pub(crate) path_full: u64,
+    pub(crate) no_rule: u64,
 }
 
 impl UnsentCounts {
@@ -391,6 +393,8 @@ impl DropCause for OrderDropCause {
             Self::SlotKind => &mut counts.slot_kind,
             Self::NoBuild => &mut counts.no_build,
             Self::Unusable => &mut counts.unusable,
+            Self::PathFull => &mut counts.path_full,
+            Self::NoRule => &mut counts.no_rule,
         };
         *counted += 1;
     }

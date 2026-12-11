@@ -10,18 +10,22 @@ use campfire_actions::{
 use campfire_common::Ticks;
 use campfire_declarations::{Role, Scratch};
 use campfire_math::{Num, Vec3};
-use campfire_navigation::{GroupBox, Party, PartyKey, Route};
+use campfire_navigation::{Altitude, PartyKey, Route};
 use campfire_players::{DroppedOrders, OrderedUnits, TickCommands};
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick, UnitDues};
-use campfire_units::{BuildTarget, Dead, Destination, GroundPoint, MapBook};
+use campfire_units::{Body, BuildTarget, Dead, Destination, GroundPoint, MapBook, MoveStep};
 use campfire_values::{TagSet, Team, UnitTags};
 use campfire_vision::{SeenTargets, TeamSight};
 
 use crate::attack_move::AttackMove;
+use crate::formation::{Formation, FormationKey};
 use crate::order_drop_cause::OrderDropCause;
+use crate::order_group::{GroupOrder, GroupWalk, Mover, OrderGroup};
 use crate::orders_directive::OrdersDirective;
 use crate::resetting::Resetting;
+use crate::scatter_book::ScatterBook;
 use crate::unit_order::{HeldOrder, OrderDues, OrderedUnit, UnitOrder};
+use crate::waypoints::Waypoints;
 
 /// The orders the tick's inputs give, in input order, each checked as a player's order needs, for
 /// `apply_player_orders` to apply. Not state: it empties within the tick.
@@ -35,32 +39,17 @@ type Commanded = (
     Has<Destination>,
     Option<&'static ActionSlots>,
     Option<&'static UnitTags>,
+    Walking,
 );
 
-/// A unit of a group's move: its entity and where it stands.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Mover {
-    entity: Entity,
-    position: Vec3,
-}
-
-/// How a walk of a group's order walks: as a move, or as an attack-move, whose units' scans look
-/// on the way.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Walk {
-    Move,
-    AttackMove,
-}
-
-impl Walk {
-    /// The order of one unit to walk to `x`, `z` so, as one of `party` when a group walks.
-    const fn order(self, x: Num, z: Num, party: Option<Party>) -> UnitOrder {
-        match self {
-            Self::Move => UnitOrder::Move { x, z, party },
-            Self::AttackMove => UnitOrder::AttackMove { x, z, party },
-        }
-    }
-}
+/// The parts of a walking unit a group's order reads.
+type Walking = (
+    Option<&'static MoveStep>,
+    Has<Altitude>,
+    Option<&'static Body>,
+    Option<&'static Formation>,
+    Option<&'static Waypoints>,
+);
 
 /// The orders of `orders` among the tick's inputs: each unit's checked, then applied.
 #[derive(Debug)]
@@ -76,11 +65,11 @@ impl UnitOrders {
     /// other than a cast, a train or a gather, a gather at no unit, a build of a slot that holds
     /// none, and an order whose unit target its player's vision group does not see: a client can
     /// send anything. A use goes on to `interaction`, which drops one by a unit with no use slot or
-    /// that the object's users do not select. A move or an attack-move to two units or more that
-    /// walk moves them as a group: each walks to its own goal by the group's box, as one party,
-    /// the order's. Each drop goes in `dropped`, with its cause.
+    /// that the object's users do not select. A move, an attack-move, a waypoint, a scatter or a
+    /// formation goes to the units that walk as a group, as `OrderGroup` orders it, a scatter of a
+    /// mode of no `[scatter]` to none. Each drop goes in `dropped`, with its cause.
     pub(super) fn check_player_orders<S: TeamSight>(
-        (tick, map): (Res<'_, SimTick>, Res<'_, MapBook>),
+        (tick, map, scatter): (Res<'_, SimTick>, Res<'_, MapBook>, Res<'_, ScatterBook>),
         mut orders: TickCommands<'_, '_, OrdersDirective>,
         book: Res<'_, ActionBook>,
         (targets, visible): (Targets<'_, '_>, SeenTargets<'_, '_, S>),
@@ -89,7 +78,7 @@ impl UnitOrders {
             ResMut<'_, OrderQueue>,
             ResMut<'_, DroppedOrders<OrderDropCause>>,
         ),
-        mut movers: Local<'_, Vec<Mover>>,
+        mut group: Local<'_, OrderGroup>,
     ) {
         debug_assert!(checked.is_clear(), "the last tick applied its orders");
         let now = tick.start();
@@ -101,52 +90,62 @@ impl UnitOrders {
                 dropped.refuse(None, OrderDropCause::NoUnit);
                 return;
             }
-            let walk = match order.directive {
-                OrdersDirective::Move { to } => Some((to, Walk::Move)),
-                OrdersDirective::AttackMove { to } => Some((to, Walk::AttackMove)),
+            let key = PartyKey::Order {
+                tick: now,
+                player_slot: order.player_slot,
+                number: order.number,
+            };
+            let grouped = match order.directive {
+                OrdersDirective::Move { to } => Some(GroupOrder::Walk {
+                    to,
+                    walk: GroupWalk::Move,
+                }),
+                OrdersDirective::AttackMove { to } => Some(GroupOrder::Walk {
+                    to,
+                    walk: GroupWalk::AttackMove,
+                }),
+                OrdersDirective::Waypoint { to } => Some(GroupOrder::Waypoint { to }),
+                OrdersDirective::Scatter => {
+                    let Some(radii) = scatter.0 else {
+                        dropped.refuse(None, OrderDropCause::NoRule);
+                        return;
+                    };
+                    Some(GroupOrder::Scatter { radii })
+                }
+                OrdersDirective::Formation => Some(GroupOrder::Formation {
+                    key: FormationKey {
+                        tick: now,
+                        player_slot: order.player_slot,
+                        number: order.number,
+                    },
+                }),
                 _ => None,
             };
-            if let Some((GroundPoint { x, z }, walk)) = walk {
-                movers.clear();
-                for (id, entity, (_, &at, walks, ..)) in controlled {
-                    if walks {
-                        movers.push(Mover {
-                            entity,
-                            position: at.get(),
-                        });
-                    } else {
+            if let Some(grouped) = grouped {
+                group.clear();
+                for (id, entity, (_, &at, walks, .., walking)) in controlled {
+                    let (step, flies, body, formation, path) = walking;
+                    if !walks {
                         dropped.refuse(Some(id), OrderDropCause::NoWalker);
+                        continue;
                     }
+                    group.push(Mover {
+                        id,
+                        entity,
+                        position: at.get(),
+                        step: step.map_or(Num::ZERO, |step| step.get()),
+                        flies,
+                        radius: body.and_then(|body| body.radius()).unwrap_or(Num::ZERO),
+                        formation: formation.and_then(|formation| formation.get()),
+                        path: path.and_then(Waypoints::path).map(<[Vec3]>::len),
+                    });
                 }
-                let Some(group) = GroupBox::of(movers.iter().map(|mover| mover.position)) else {
-                    return;
-                };
-                dropped.take();
-                if let &[Mover { entity, .. }] = movers.as_slice() {
-                    checked.0.push((entity, walk.order(x, z, None)));
-                    return;
-                }
-                let goal = map.bounds.clamp_ground([x, z]);
-                let key = PartyKey::Order {
-                    tick: now,
-                    player_slot: order.player_slot,
-                    number: order.number,
-                };
-                for &Mover {
-                    entity,
-                    position: at,
-                } in &*movers
-                {
-                    let [x, z] = group.goal_of(at, goal, map.bounds);
-                    let party = Party {
-                        key,
-                        goal: map.bounds.ground_point(goal, at),
-                    };
-                    checked.0.push((entity, walk.order(x, z, Some(party))));
+                if !group.is_empty() {
+                    group.order(grouped, key, map.bounds, &mut checked.0, &mut dropped);
                 }
                 return;
             }
-            for (id, entity, (team, _, _, slots, tags)) in controlled {
+            for (id, entity, (team, _, _, slots, tags, _)) in controlled {
                 let sees = |target| team.is_some_and(|&team| visible.sees(team, target));
                 let holder = tags.map_or(TagSet::NONE, |tags| tags.tags);
                 let usable = |slot| slots.is_some_and(|slots| slots.usable(&book, slot, holder));
@@ -228,8 +227,12 @@ impl UnitOrders {
                     OrdersDirective::Exit { rider } => Ok(UnitOrder::Exit { rider }),
                     OrdersDirective::Evacuate => Ok(UnitOrder::Evacuate),
                     OrdersDirective::Stop => Ok(UnitOrder::Stop),
-                    OrdersDirective::Move { .. } | OrdersDirective::AttackMove { .. } => {
-                        unreachable!("a walk was checked as a group")
+                    OrdersDirective::Move { .. }
+                    | OrdersDirective::AttackMove { .. }
+                    | OrdersDirective::Waypoint { .. }
+                    | OrdersDirective::Scatter
+                    | OrdersDirective::Formation => {
+                        unreachable!("a group's order was checked as a group")
                     }
                 };
                 match unit_order {
@@ -253,11 +256,12 @@ impl UnitOrders {
         tick: Res<'_, SimTick>,
         map: Res<'_, MapBook>,
         mut units: Query<'_, '_, (OrderedUnit, Has<Dead>)>,
-        (mut indexes, mut asks, mut goals, mut holds): (
+        (mut indexes, mut asks, mut goals, mut holds, mut paths): (
             ProgressIndexes<'_>,
             ResMut<'_, DueIndex<Route>>,
             ResMut<'_, DueIndex<AttackMove>>,
             ResMut<'_, DueIndex<HeldOrder>>,
+            ResMut<'_, DueIndex<Waypoints>>,
         ),
         mut due: Local<'_, Vec<DueUnit>>,
         mut commands: Commands<'_, '_>,
@@ -294,6 +298,7 @@ impl UnitOrders {
                 routes: UnitDues::new(&mut asks, id, entity),
                 goals: UnitDues::new(&mut goals, id, entity),
                 held: UnitDues::new(&mut holds, id, entity),
+                paths: UnitDues::new(&mut paths, id, entity),
             };
             if let Some(given) = order.give(parts, &map.bounds, now, &mut dues) {
                 commands.queue(move |world: &mut World| given.announce(world));
@@ -308,11 +313,12 @@ impl UnitOrders {
         map: Res<'_, MapBook>,
         mut checked: ResMut<'_, OrderQueue>,
         mut units: Query<'_, '_, OrderedUnit>,
-        (mut indexes, mut asks, mut goals, mut holds): (
+        (mut indexes, mut asks, mut goals, mut holds, mut paths): (
             ProgressIndexes<'_>,
             ResMut<'_, DueIndex<Route>>,
             ResMut<'_, DueIndex<AttackMove>>,
             ResMut<'_, DueIndex<HeldOrder>>,
+            ResMut<'_, DueIndex<Waypoints>>,
         ),
         mut commands: Commands<'_, '_>,
     ) {
@@ -326,6 +332,7 @@ impl UnitOrders {
                 routes: UnitDues::new(&mut asks, id, entity),
                 goals: UnitDues::new(&mut goals, id, entity),
                 held: UnitDues::new(&mut holds, id, entity),
+                paths: UnitDues::new(&mut paths, id, entity),
             };
             if let Some(given) = order.give(parts, &map.bounds, now, &mut dues) {
                 commands.queue(move |world: &mut World| given.announce(world));

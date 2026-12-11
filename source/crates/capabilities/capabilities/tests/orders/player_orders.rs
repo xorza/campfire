@@ -616,17 +616,6 @@ fn a_forced_attack_takes_any_unit_but_its_own_and_the_ground() {
 
 /// The orders the last tick dropped, each a single unit's whole order: each one's unit and its
 /// cause.
-fn dropped(game: &Match) -> Vec<(Option<StableId>, OrderDropCause)> {
-    let dropped = game.resource::<DroppedOrders<OrderDropCause>>();
-    assert_eq!(
-        dropped.tick().get() + 1,
-        game.resource::<SimTick>().start().get()
-    );
-    assert!(dropped.iter().all(|drop| drop.untaken));
-    assert_eq!(dropped.untaken().count(), dropped.iter().count());
-    dropped.iter().map(|drop| (drop.unit, drop.cause)).collect()
-}
-
 #[test]
 fn every_orders_type_is_state_and_restores() {
     let load = |game: &mut Match| {
@@ -644,6 +633,16 @@ fn every_orders_type_is_state_and_restores() {
         .team(Team::new(1))
         .place(&mut game);
     game.step_with(&[(PlayerSlot::new(0), &move_to(fighter, 0, 3))]);
+    let waypoint = OrdersDirective::Waypoint {
+        to: GroundPoint {
+            x: Num::int(2),
+            z: Num::int(3),
+        },
+    };
+    game.step_with(&[(
+        PlayerSlot::new(0),
+        &Order::payload(&[Order::one(fighter, waypoint)]),
+    )]);
     game.insert_parts(still, Resetting);
 
     // A restore loads the match's books first: the same types and weapons, in the same order.
@@ -653,6 +652,10 @@ fn every_orders_type_is_state_and_restores() {
     assert_eq!(
         restored.part::<Destination>(fighter).get(),
         Some(Vec3::from((0, 0, 3)))
+    );
+    assert_eq!(
+        restored.part::<Waypoints>(fighter).path(),
+        Some([Vec3::from((2, 0, 3))].as_slice())
     );
     assert!(restored.try_part::<Resetting>(still).is_some());
 }

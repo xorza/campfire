@@ -61,6 +61,7 @@ pub use crate::contracts::track_levels::{TrackLevel, TrackLevels};
 pub use crate::contracts::unfinished::Unfinished;
 pub use crate::contracts::unit_ordered::{OrderKind, UnitOrdered};
 pub use crate::contracts::walk::{Walk, WalkItem, WalkReadOnly, WalkReadOnlyItem};
+pub use crate::contracts::walk_pace::{PacedWalk, WalkPace};
 pub use crate::error::{
     GroundError, GroundLoadError, MapPointError, NegativeStep, TypesError, UnitTypeError,
 };

@@ -8,6 +8,7 @@ part BodyUnit TurnStep
 part BodyUnit AccelStep
 part BodyUnit Destination
 part BodyUnit Leaving
+part BodyUnit WalkPace
 part Player PlayerResources
 part Player CommandedUnits
 part Player PlayerCooldowns
@@ -56,6 +57,8 @@ part BodyUnit Boarding
 part BodyUnit NextTurn<Acquire>
 part BodyUnit AttackMove
 part BodyUnit NextTurn<Ai>
+part BodyUnit Waypoints
+part BodyUnit Formation
 part MatchEntity Relations
 part MatchEntity ModeState<AudienceNone>
 part MatchEntity ModeState<AudienceAll>
@@ -148,6 +151,7 @@ book interaction ById<UnitType, RiderSize>
 book orders ById<UnitType, Acquire>
 book orders RetaliationBook
 book orders ById<UnitType, Retaliate>
+book orders ScatterBook
 book orders ById<UnitType, Ai>
 observer Scripts::refill_view
 observer ViewReader::disabled
