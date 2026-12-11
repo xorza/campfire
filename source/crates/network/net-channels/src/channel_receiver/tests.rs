@@ -154,13 +154,14 @@ fn an_ordered_reliable_channel_buffers_across_the_wrap_of_the_message_id() {
     );
 }
 
-/// A message 32,767 ids past the one an ordered channel waits for holds its own entry and a copy
-/// of its bytes, not a slot for each id between, nor the packet its bytes came in; taken out, it
-/// leaves the channel holding nothing.
+/// A message far past the one an ordered channel waits for holds its own entry and a copy of its
+/// bytes, not a slot for each id between, nor the packet its bytes came in; taken out, it leaves
+/// the channel holding nothing.
 #[test]
 fn a_message_far_past_the_gap_holds_its_entry_and_a_copy_of_its_bytes() {
-    // The farthest id an honest sender sends, 16,383 past the one this end waits for, holds one
-    // entry; one id farther, in either reliable mode, breaks the protocol.
+    // The farthest id an honest sender sends, 1,023 past the one this end waits for, as the
+    // channel's count is 1,024, holds one entry; one id farther, in either reliable mode, breaks
+    // the protocol.
     let mut unordered = channel(ChannelMode::UnorderedReliable);
     let mut channel = channel(ChannelMode::OrderedReliable);
     let packet = Bytes::from(vec![7; 64]);
@@ -170,21 +171,21 @@ fn a_message_far_past_the_gap_holds_its_entry_and_a_copy_of_its_bytes() {
             NetTick::new(0),
         )
     };
-    receive(&mut channel, far(16_383)).unwrap();
+    receive(&mut channel, far(1023)).unwrap();
     assert_eq!(channel.held(), GapStore::<ChannelMessage>::SLOT + 4);
     assert_eq!(
-        receive(&mut channel, far(16_384)),
+        receive(&mut channel, far(1024)),
         Err(ReceiveError::PastWindow)
     );
     assert_eq!(
-        receive(&mut unordered, far(16_384)),
+        receive(&mut unordered, far(1024)),
         Err(ReceiveError::PastWindow)
     );
     let Receiving { channel, budget } = &mut channel;
     let ReceiveState::ReliableOrdered { waiting, .. } = &mut channel.state else {
         unreachable!("the channel was built in `ReliableOrdered` mode")
     };
-    let held = waiting.pop(MessageId(16_383), budget).unwrap();
+    let held = waiting.pop(MessageId(1023), budget).unwrap();
     assert!(!packet.as_ptr_range().contains(&held.bytes.as_ptr()));
     assert_eq!(held.bytes, packet.slice(10..14));
     assert_eq!(budget.held(), 0);

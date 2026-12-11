@@ -1,3 +1,5 @@
+use core::num::NonZeroU16;
+
 use campfire_net_bytes::SerializationError;
 use campfire_net_core::NetId;
 
@@ -55,4 +57,8 @@ pub enum SendRefusal {
     /// sent.
     #[error("a message of {len} bytes passes the link's send budget, with {queued} queued")]
     Backlogged { len: usize, queued: usize },
+    /// The channel holds its count of messages: its peer acknowledges less than it is sent, or
+    /// its sender sends more at once than its setup holds.
+    #[error("a message passes its channel's {max_messages} messages")]
+    ChannelFull { max_messages: NonZeroU16 },
 }

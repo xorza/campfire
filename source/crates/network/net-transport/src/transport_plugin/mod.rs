@@ -89,6 +89,7 @@ impl TransportPlugin {
                 );
                 let reason = match refusal {
                     SendRefusal::Backlogged { .. } => UnlinkReason::Backlogged,
+                    SendRefusal::ChannelFull { .. } => UnlinkReason::ChannelFull,
                     SendRefusal::MessageTooLarge { .. } => UnlinkReason::MessageTooLarge,
                 };
                 commands.trigger(Unlink { entity, reason });

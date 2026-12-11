@@ -10,15 +10,6 @@ use crate::queued_message::QueuedMessage;
 use crate::send_candidate::{CandidateRank, CandidateSink};
 use crate::send_message_key::SendMessageKey;
 use crate::single_body::SingleBody;
-use crate::wire::SEND_WINDOW;
-
-/// A message waiting for room in the send window, already split: only its id is
-/// missing.
-#[derive(Debug)]
-struct WaitingMessage {
-    message: QueuedMessage,
-    priority: f32,
-}
 
 /// Which messages of a reliable channel the receiver needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,24 +43,32 @@ pub(super) struct ReliableSendState {
     /// The ids of the pending messages that have a part to send, which a collection reads instead
     /// of every pending message; one that sent all since leaves at the next collection.
     due: Vec<MessageId>,
-    /// Messages buffered while the window is full, in buffering order.
-    waiting: VecDeque<WaitingMessage>,
     /// The id of `pending`'s first slot.
     oldest_unacked: MessageId,
-    /// The cost of the messages of `pending` and `waiting`.
+    /// The slots of the window: the channel's count of messages.
+    slots: usize,
+    /// The cost of the messages of `pending`.
     queued: usize,
 }
 
 impl ReliableSendState {
-    pub(super) const fn new(delivery: ReliableDelivery) -> Self {
+    /// A channel's state whose window holds `slots` messages, each list reserved at it, so no
+    /// send grows one (11-net-stack/transport.md, A channel holds a count of messages).
+    pub(super) fn new(delivery: ReliableDelivery, slots: usize) -> Self {
         Self {
             delivery,
-            pending: VecDeque::new(),
-            due: Vec::new(),
-            waiting: VecDeque::new(),
+            pending: VecDeque::with_capacity(slots),
+            due: Vec::with_capacity(slots),
             oldest_unacked: MessageId(0),
+            slots,
             queued: 0,
         }
+    }
+
+    /// The slots of the window, those of acknowledged messages behind the oldest unacknowledged
+    /// one included, which the channel's count bounds.
+    pub(super) fn held(&self) -> usize {
+        self.pending.len()
     }
 
     /// What the messages the channel holds until they are acknowledged cost the send budget.
@@ -102,58 +101,36 @@ impl ReliableSendState {
         self.pending[slot].as_mut()
     }
 
-    /// Buffers a message, and returns its id when the send window has room for it now; it
-    /// waits for room otherwise, in buffering order.
+    /// Puts a message into the window, which has room for it, as the link admits no send past
+    /// the channel's count, and gives its id.
     pub(super) fn buffer_send(
         &mut self,
         message: Bytes,
         priority: f32,
         fragment_len: usize,
-    ) -> Option<MessageId> {
-        // The id is set when the message enters the window.
-        let message = if message.len() > fragment_len {
-            QueuedMessage::Fragmented(FragmentedMessage::split(
-                MessageId(0),
-                message,
-                fragment_len,
-            ))
-        } else {
-            QueuedMessage::whole(SingleBody::new(None, message))
-        };
+    ) -> MessageId {
         if self.delivery == ReliableDelivery::Newest {
-            for waiting in self.waiting.drain(..) {
-                self.queued -= waiting.message.cost();
-            }
+            self.supersede();
         }
+        debug_assert!(
+            self.pending.len() < self.slots,
+            "the link admits no send past the channel's count"
+        );
+        let message_id = self.next_message_id();
+        let message = if message.len() > fragment_len {
+            QueuedMessage::Fragmented(FragmentedMessage::split(message_id, message, fragment_len))
+        } else {
+            QueuedMessage::whole(SingleBody::new(Some(message_id), message))
+        };
         self.queued += message.cost();
-        self.waiting.push_back(WaitingMessage { message, priority });
-        let admitted_before = self.next_message_id();
-        self.admit_waiting();
-        (self.waiting.is_empty() && self.next_message_id() != admitted_before)
-            .then(|| self.next_message_id() - 1)
-    }
-
-    /// Moves waiting messages into the window while it has room.
-    fn admit_waiting(&mut self) {
-        while self.pending.len() < usize::from(SEND_WINDOW)
-            && let Some(WaitingMessage {
-                mut message,
-                priority,
-            }) = self.waiting.pop_front()
-        {
-            if self.delivery == ReliableDelivery::Newest {
-                self.supersede();
-            }
-            let message_id = self.next_message_id();
-            message.set_id(message_id);
-            self.pending.push_back(Some(PendingQueuedMessage {
-                message,
-                base_priority: priority,
-                accumulated_priority: 0.0,
-                listed: true,
-            }));
-            self.due.push(message_id);
-        }
+        self.pending.push_back(Some(PendingQueuedMessage {
+            message,
+            base_priority: priority,
+            accumulated_priority: 0.0,
+            listed: true,
+        }));
+        self.due.push(message_id);
+        message_id
     }
 
     /// Drops each message a newer one supersedes: every one but a fragmented message that
@@ -182,7 +159,6 @@ impl ReliableSendState {
     /// Appends the messages due for sending, after growing their priority by `elapsed` since the
     /// last collection.
     pub(super) fn collect_candidates(&mut self, elapsed: Duration, sink: &mut CandidateSink<'_>) {
-        self.admit_waiting();
         let elapsed_secs = elapsed.as_secs_f32();
         let mut due = core::mem::take(&mut self.due);
         due.retain(|&message_id| {
@@ -295,8 +271,12 @@ mod tests {
     use crate::send_candidate::SendCandidate;
     use campfire_net_core::NetId;
 
-    fn send(state: &mut ReliableSendState, bytes: Bytes) -> Option<MessageId> {
+    fn send(state: &mut ReliableSendState, bytes: Bytes) -> MessageId {
         state.buffer_send(bytes, 1.0, FRAGMENT_LEN)
+    }
+
+    fn every(slots: usize) -> ReliableSendState {
+        ReliableSendState::new(ReliableDelivery::Every, slots)
     }
 
     fn collect(state: &mut ReliableSendState) -> Vec<SendCandidate> {
@@ -317,16 +297,13 @@ mod tests {
     /// second at the window's start.
     #[test]
     fn the_pending_order_and_its_lookup_hold_across_the_wrap_of_the_message_id() {
-        let mut state = ReliableSendState::new(ReliableDelivery::Every);
+        let mut state = every(4);
         state.oldest_unacked = MessageId(u16::MAX);
         assert_eq!(
             send(&mut state, Bytes::from_static(b"max")),
-            Some(MessageId(u16::MAX))
+            MessageId(u16::MAX)
         );
-        assert_eq!(
-            send(&mut state, Bytes::from_static(b"zero")),
-            Some(MessageId(0))
-        );
+        assert_eq!(send(&mut state, Bytes::from_static(b"zero")), MessageId(0));
 
         let order = collect(&mut state)
             .iter()
@@ -349,32 +326,31 @@ mod tests {
         assert_eq!(order, [(SendMessageKey::of_id(MessageId(0), 0), 0)]);
     }
 
-    /// The window holds 16,384 ids from the oldest unacked message: the 16,385th and 16,386th
-    /// messages wait. An ack of message 5 frees no room, as message 0 still holds the window's
-    /// start; the ack of message 0 admits the 16,385th as id 16,384, and moves the start to 1.
+    /// The window holds its count of slots from the oldest unacked message, reserved as it
+    /// starts: four sends fill a window of 4. An ack of message 2 leaves its slot held, as
+    /// message 0 still holds the window's start; the ack of message 0 frees its slot alone, and
+    /// that of message 1 the slots of 1 and 2, so a fifth send takes id 4 at the second slot. No
+    /// send grows the window past its reserve.
     #[test]
-    fn the_send_window_holds_messages_until_the_oldest_is_acked() {
-        let mut state = ReliableSendState::new(ReliableDelivery::Every);
-        for id in 0..SEND_WINDOW {
-            assert_eq!(
-                send(&mut state, Bytes::from_static(b"m")),
-                Some(MessageId(id))
-            );
+    fn the_send_window_holds_its_slots_until_the_oldest_is_acked() {
+        let mut state = every(4);
+        let reserved = state.pending.capacity();
+        assert!(reserved >= 4, "{reserved}");
+        for id in 0..4 {
+            assert_eq!(send(&mut state, Bytes::from_static(b"m")), MessageId(id));
         }
-        assert_eq!(send(&mut state, Bytes::from_static(b"m")), None);
-        assert_eq!(send(&mut state, Bytes::from_static(b"m")), None);
-        assert_eq!(state.pending.len(), usize::from(SEND_WINDOW));
+        assert_eq!(state.held(), 4);
 
         let ack = |id| SendMessageKey::of_id(MessageId(id), 0);
-        assert!(state.receive_ack(ack(5)));
-        collect(&mut state);
-        assert_eq!(state.slot(MessageId(SEND_WINDOW)), None);
-
+        assert!(state.receive_ack(ack(2)));
+        assert_eq!(state.held(), 4);
         assert!(state.receive_ack(ack(0)));
-        assert_eq!(state.oldest_unacked, MessageId(1));
-        collect(&mut state);
-        assert!(state.pending_mut(MessageId(SEND_WINDOW)).is_some());
-        assert_eq!(state.waiting.len(), 1);
+        assert_eq!((state.held(), state.oldest_unacked), (3, MessageId(1)));
+        assert!(state.receive_ack(ack(1)));
+        assert_eq!((state.held(), state.oldest_unacked), (1, MessageId(3)));
+        assert_eq!(send(&mut state, Bytes::from_static(b"m")), MessageId(4));
+        assert_eq!(state.slot(MessageId(4)), Some(1));
+        assert_eq!(state.pending.capacity(), reserved);
     }
 
     /// A sent message waits while its packet is in flight, off the due list; the packet's loss
@@ -382,11 +358,8 @@ mod tests {
     /// changes nothing.
     #[test]
     fn a_message_goes_again_when_its_packet_is_lost() {
-        let mut state = ReliableSendState::new(ReliableDelivery::Every);
-        assert_eq!(
-            send(&mut state, Bytes::from_static(b"m")),
-            Some(MessageId(0))
-        );
+        let mut state = every(4);
+        assert_eq!(send(&mut state, Bytes::from_static(b"m")), MessageId(0));
         let candidates = collect(&mut state);
         assert_eq!(candidates.len(), 1);
         let key = candidates[0].key;
@@ -410,7 +383,7 @@ mod tests {
     /// names 1, and 2 follows it.
     #[test]
     fn a_fragmented_message_is_one_candidate_with_its_first_due_fragment() {
-        let mut state = ReliableSendState::new(ReliableDelivery::Every);
+        let mut state = every(4);
         send(&mut state, Bytes::from(vec![0; FRAGMENT_LEN * 5 / 2]));
         let fragment = |index| SendMessageKey::of_id(MessageId(0), index);
         let candidates = collect(&mut state);

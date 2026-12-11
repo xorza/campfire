@@ -131,10 +131,11 @@ send costs.
   `ReliableChannelMaxMemoryReached`; GameNetworkingSockets' `SendBufferSize` returns
   `LimitExceeded`. Refused: a refusal for each caller to answer, which every caller logged and
   dropped.
-- **A reliable channel holds a count of messages, planned** (decided 2026-12-11). Each reliable
-  channel takes from its setup the count of messages its send lists and its ordered receiver's
-  ready list hold, each reserved at that count as the link opens, and a message past it is refused
-  as `Backlogged` is, which ends the link, so a burst after a gap grows no list in its frame, as
+- **A channel holds a count of messages** (decided 2026-12-11). Each channel takes from
+  its setup the count of messages its sender holds, staged and queued, and its receiver's ready
+  lists and a reliable one's window of ids, each reserved at that count as the link opens, and a
+  send past it is refused, `ChannelFull`, which ends a reliable link as `Backlogged` does and
+  drops an unreliable message, so a burst after a gap grows no list in its frame, as
   yojimbo's `messageSendQueueSize` and `messageReceiveQueueSize`, 1024 by default, bound its
   channels ([Net bounds](../../research/net-bounds.md#the-lists-a-burst-grows)). Refused: each list
   reserved at the count the byte budget allows, about 13,000 entries, a megabyte a list of each

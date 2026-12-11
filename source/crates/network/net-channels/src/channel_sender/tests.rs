@@ -5,8 +5,9 @@ use crate::fixtures::LoneChannel;
 use crate::packet::FRAGMENT_LEN;
 
 impl ChannelSender {
-    /// Buffers `message` for a link of the default fragment size.
+    /// Stages `message`, and buffers it for a link of the default fragment size.
     fn buffer(&mut self, message: Bytes, priority: f32) -> Option<MessageId> {
+        self.stage().unwrap();
         self.buffer_send(message, priority, FRAGMENT_LEN)
     }
 }

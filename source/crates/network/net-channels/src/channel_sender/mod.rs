@@ -10,6 +10,7 @@ use crate::channel_mode::ChannelMode;
 use crate::channel_setup::ChannelSetup;
 use crate::channel_slots::ChannelSlots;
 use crate::channel_type_id::ChannelTypeId;
+use crate::error::SendRefusal;
 use crate::fragmented_message::FragmentedMessage;
 use crate::message_id::MessageId;
 use crate::message_ref::MessageRef;
@@ -41,6 +42,9 @@ pub(crate) struct ChannelSender {
     /// The time since candidates were last collected, which grows the waiting messages' priority.
     since_collect: Duration,
     state: SendState,
+    /// The link's staged messages of this channel, which count against its count of messages
+    /// until they enter it at the flush.
+    staged: usize,
     /// Bytes of this channel's messages in packets given to the packet session.
     pub(crate) sent_bytes: BenchCounter,
     /// This channel's messages and fragments in packets given to the packet session.
@@ -104,20 +108,22 @@ impl ChannelSender {
         name: &'static str,
         setup: &ChannelSetup,
     ) -> Self {
-        let state = match setup.mode {
-            ChannelMode::UnorderedUnreliable => {
-                SendState::Unreliable(UnreliableSendState::new(UnreliableDelivery::Unordered))
-            }
-            ChannelMode::SequencedUnreliable => {
-                SendState::Unreliable(UnreliableSendState::new(UnreliableDelivery::Sequenced))
-            }
-            ChannelMode::UnorderedReliable | ChannelMode::OrderedReliable => {
-                SendState::Reliable(ReliableSendState::new(ReliableDelivery::Every))
-            }
-            ChannelMode::SequencedReliable => {
-                SendState::Reliable(ReliableSendState::new(ReliableDelivery::Newest))
-            }
-        };
+        let slots = setup.max_messages_len();
+        let state =
+            match setup.mode {
+                ChannelMode::UnorderedUnreliable => SendState::Unreliable(
+                    UnreliableSendState::new(UnreliableDelivery::Unordered, slots),
+                ),
+                ChannelMode::SequencedUnreliable => SendState::Unreliable(
+                    UnreliableSendState::new(UnreliableDelivery::Sequenced, slots),
+                ),
+                ChannelMode::UnorderedReliable | ChannelMode::OrderedReliable => {
+                    SendState::Reliable(ReliableSendState::new(ReliableDelivery::Every, slots))
+                }
+                ChannelMode::SequencedReliable => {
+                    SendState::Reliable(ReliableSendState::new(ReliableDelivery::Newest, slots))
+                }
+            };
         let timer = (setup.send_frequency != Duration::default())
             .then(|| SendTimer::new(setup.send_frequency));
         Self {
@@ -128,6 +134,7 @@ impl ChannelSender {
             timer,
             since_collect: Duration::ZERO,
             state,
+            staged: 0,
             sent_bytes: BenchCounter::default(),
             sent_messages: BenchCounter::default(),
         }
@@ -152,6 +159,24 @@ impl ChannelSender {
     /// maximum message size).
     pub(crate) const fn max_message_len(&self) -> usize {
         self.setup.max_message_len
+    }
+
+    /// Counts a message the link staged for this channel, or refuses it when the channel holds
+    /// its count of messages, those staged with them (11-net-stack/transport.md, A channel holds a count
+    /// of messages).
+    pub(crate) fn stage(&mut self) -> Result<(), SendRefusal> {
+        let held = self.staged
+            + match &self.state {
+                SendState::Unreliable(state) => state.queue.len(),
+                SendState::Reliable(state) => state.held(),
+            };
+        if held >= self.setup.max_messages_len() {
+            return Err(SendRefusal::ChannelFull {
+                max_messages: self.setup.max_messages,
+            });
+        }
+        self.staged += 1;
+        Ok(())
     }
 
     /// Whether the channel sends each message until a packet that carries it is delivered.
@@ -182,16 +207,19 @@ impl ChannelSender {
         self.since_collect += delta;
     }
 
-    /// Buffers `message`, which a link of `fragment_len` splits when it is longer.
+    /// Buffers `message`, which the link staged, and which a link of `fragment_len` splits when
+    /// it is longer; its id, when it has one.
     pub(crate) fn buffer_send(
         &mut self,
         message: Bytes,
         priority: f32,
         fragment_len: usize,
     ) -> Option<MessageId> {
+        debug_assert!(self.staged > 0, "a buffered message was staged");
+        self.staged -= 1;
         match &mut self.state {
             SendState::Unreliable(state) => state.buffer_send(message, priority, fragment_len),
-            SendState::Reliable(state) => state.buffer_send(message, priority, fragment_len),
+            SendState::Reliable(state) => Some(state.buffer_send(message, priority, fragment_len)),
         }
     }
 
@@ -281,10 +309,11 @@ impl ChannelSender {
 }
 
 impl UnreliableSendState {
-    const fn new(delivery: UnreliableDelivery) -> Self {
+    /// A channel's state whose queue holds `slots` messages, reserved at it.
+    fn new(delivery: UnreliableDelivery, slots: usize) -> Self {
         Self {
             delivery,
-            queue: VecDeque::new(),
+            queue: VecDeque::with_capacity(slots),
             queued: 0,
             next_message_id: MessageId(0),
         }

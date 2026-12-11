@@ -63,10 +63,6 @@ impl FragmentedMessage {
         }
     }
 
-    pub(crate) const fn set_message_id(&mut self, message_id: MessageId) {
-        self.message_id = message_id;
-    }
-
     /// The bytes of the message.
     pub(crate) const fn len(&self) -> usize {
         self.bytes.len()

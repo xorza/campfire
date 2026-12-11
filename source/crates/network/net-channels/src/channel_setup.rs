@@ -1,3 +1,4 @@
+use core::num::{NonZeroU16, NonZeroUsize};
 use core::time::Duration;
 
 use campfire_net_core::RegistryHasher;
@@ -6,6 +7,7 @@ use crate::channel_mode::ChannelMode;
 use crate::fragment_receiver;
 use crate::packet::{FRAGMENT_LEN, MAX_FRAGMENTS};
 use crate::receive_budget::DEFAULT_RECEIVE_BUDGET;
+use crate::wire::SEND_WINDOW;
 
 /// How a channel delivers: its mode, direction and send interval.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -35,11 +37,24 @@ pub struct ChannelSetup {
     ///
     /// [`SendRefusal::MessageTooLarge`]: crate::error::SendRefusal::MessageTooLarge
     pub max_message_len: usize,
+    /// The most messages the channel holds at each end: a sender's staged and queued ones, on a
+    /// reliable channel until each is acknowledged, and a receiver's ready to be read and the
+    /// ids a reliable one takes ahead of the one it waits for. Each list is reserved at it as the
+    /// link opens, so no frame grows one, and a send past it is refused with
+    /// [`SendRefusal::ChannelFull`] (11-net-stack/transport.md, A channel holds a count
+    /// of messages). At most [`SEND_WINDOW`], the ids a reliable channel's wire keeps apart.
+    ///
+    /// [`SendRefusal::ChannelFull`]: crate::error::SendRefusal::ChannelFull
+    pub max_messages: NonZeroU16,
 }
 
 /// The default [`ChannelSetup::max_message_len`], 512 KiB, which GameNetworkingSockets'
 /// `RecvMaxMessageSize` also uses.
 pub(crate) const DEFAULT_MAX_MESSAGE_LEN: usize = 512 * 1024;
+
+/// The default [`ChannelSetup::max_messages`], 1024, which yojimbo's channels' send and receive
+/// queues also hold.
+pub(crate) const DEFAULT_MAX_MESSAGES: NonZeroU16 = NonZeroU16::new(1024).unwrap();
 
 // A message the receive budget holds goes in `MAX_FRAGMENTS` fragments of a link of the default
 // payload, so the budget bounds a channel's message alone.
@@ -50,6 +65,11 @@ impl ChannelSetup {
     /// no link could receive otherwise, as a registry's seal checks each channel
     /// (11-net-stack/transport.md, Each link's `Channels` has one receive budget).
     pub fn assert_bounds(&self) {
+        assert!(
+            self.max_messages.get() <= SEND_WINDOW,
+            "a channel's {} messages pass the {SEND_WINDOW} ids its wire keeps apart",
+            self.max_messages
+        );
         let partial = fragment_receiver::partial_max(self.max_message_len);
         assert!(
             partial <= DEFAULT_RECEIVE_BUDGET,
@@ -73,8 +93,8 @@ impl ChannelSetup {
         }
     }
 
-    /// Adds what the wire depends on of this setup to a registry's hash, its mode and its
-    /// largest message, so peers that differ in them fail the protocol check instead of every
+    /// Adds what the wire depends on of this setup to a registry's hash, its mode, its largest
+    /// message and its count of messages, so peers that differ in them fail the protocol check instead of every
     /// packet after it. Its send interval, its priority and its retry are the sender's alone
     /// (11-net-stack/api.md, A registry's hash holds its final entries, in the order of their
     /// ids).
@@ -88,6 +108,12 @@ impl ChannelSetup {
         };
         hasher.write(&[mode]);
         hasher.write(&u64::try_from(self.max_message_len).unwrap().to_le_bytes());
+        hasher.write(&self.max_messages.get().to_le_bytes());
+    }
+
+    /// [`Self::max_messages`] as a length.
+    pub(crate) fn max_messages_len(&self) -> usize {
+        NonZeroUsize::from(self.max_messages).get()
     }
 }
 
@@ -99,6 +125,7 @@ impl Default for ChannelSetup {
             priority: 1.0,
             retry_unsent_messages: true,
             max_message_len: DEFAULT_MAX_MESSAGE_LEN,
+            max_messages: DEFAULT_MAX_MESSAGES,
         }
     }
 }

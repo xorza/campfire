@@ -1,8 +1,8 @@
 //! What both ends of a link read off the wire format, below the modules that send and the ones
 //! that receive.
 
-/// The most message ids a reliable channel has in flight, from its oldest unacked message to its
-/// next id.
+/// The most message ids a reliable channel may have in flight, from its oldest unacked message to
+/// its next id: the largest count of messages a channel's setup takes.
 ///
 /// A receiver takes an id up to 32,767 past its own oldest undelivered one as new, and lags the
 /// sender by the messages it received but has not delivered yet; half that range leaves the other

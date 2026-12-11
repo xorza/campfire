@@ -134,7 +134,7 @@ impl SendSide {
     /// Stages `bytes` on the sending channel `channel_id` for the next flush, or refuses them:
     /// an unreliable channel drops the message, and a reliable one ends the link.
     pub(crate) fn stage(&mut self, channel_id: NetId, bytes: Bytes, priority: f32) {
-        let sender = self.senders.get(channel_id).unwrap_or_else(|| {
+        let sender = self.senders.get_mut(channel_id).unwrap_or_else(|| {
             panic!("a message goes on a channel its transport sends on, not {channel_id:?}")
         });
         let len = bytes.len();
@@ -147,6 +147,8 @@ impl SendSide {
                 len,
                 queued: self.queued,
             }
+        } else if let Err(full) = sender.stage() {
+            full
         } else {
             self.queued += cost;
             self.staged.push(StagedMessage {

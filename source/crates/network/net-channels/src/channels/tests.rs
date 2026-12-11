@@ -1,3 +1,5 @@
+use core::num::NonZeroU16;
+
 use bytes::BytesMut;
 use campfire_net_bytes::{SerializationError, ToBytes, VarInt};
 use campfire_net_payload::{OpenedPayload, PacketNumber, PayloadFate, PayloadKind, PayloadToken};
@@ -22,6 +24,7 @@ use crate::receive_budget::ReceiveBudget;
 use crate::send_budget::SEND_BUDGET;
 use crate::single_body::SingleBody;
 use crate::wire::LONG_TICK_MARK;
+use crate::wire::SEND_WINDOW;
 
 /// What an ordered channel holds for a message past a gap, past its bytes.
 const SLOT: usize = GapStore::<ChannelMessage>::SLOT;
@@ -323,12 +326,18 @@ fn a_link_queues_its_send_budget_at_most() {
 }
 
 /// The entries count: of 1-byte messages a link queues the budget over a byte and an entry, and
-/// the next ends the link, where a budget of bytes alone took a million of them.
+/// the next ends the link, where a budget of bytes alone took a million of them. The channel
+/// holds the most count its wire allows, which the budget fills first.
 #[test]
 fn a_link_queues_small_messages_to_the_budget_of_their_entries() {
     let cost = QueuedMessage::cost_of(1);
     let most = SEND_BUDGET / cost;
-    let mut linked = LinkedChannels::default();
+    let widest = ChannelSetup {
+        max_messages: NonZeroU16::new(SEND_WINDOW).unwrap(),
+        ..ChannelSetup::default()
+    };
+    assert!(most < usize::from(SEND_WINDOW), "{most}");
+    let mut linked = LinkedChannels::new(widest, ChannelSetup::default());
     for _ in 0..most {
         linked.send(linked.ordered, "m");
     }

@@ -1,3 +1,4 @@
+use core::num::NonZeroU16;
 use core::time::Duration;
 
 use campfire_net_channels::ChannelMode;
@@ -15,9 +16,10 @@ fn hash_with(setup: ChannelSetup) -> RegistryHash {
     registry.hash().unwrap()
 }
 
-/// What the wire depends on of a channel's setup enters the hash, its mode and its largest
-/// message, so peers that differ in them fail the protocol check; what its sender alone reads,
-/// its send interval, its priority and its retry, does not, and peers that differ in them link.
+/// What the wire depends on of a channel's setup enters the hash, its mode, its largest message
+/// and its count of messages, so peers that differ in them fail the protocol check; what its
+/// sender alone reads, its send interval, its priority and its retry, does not, and peers that
+/// differ in them link.
 #[test]
 fn what_the_wire_depends_on_enters_the_hash() {
     let base = ChannelSetup::default();
@@ -40,6 +42,10 @@ fn what_the_wire_depends_on_enters_the_hash() {
         },
         ChannelSetup {
             max_message_len: base.max_message_len - 1,
+            ..base
+        },
+        ChannelSetup {
+            max_messages: NonZeroU16::new(base.max_messages.get() - 1).unwrap(),
             ..base
         },
     ];
@@ -107,6 +113,7 @@ const ORDERED: ChannelSetup = ChannelSetup {
     priority: 1.0,
     retry_unsent_messages: true,
     max_message_len: 512 * 1024,
+    max_messages: NonZeroU16::new(1024).unwrap(),
 };
 
 /// What a peer can make a link hold is the budget and a partial for each ordered channel the

@@ -42,6 +42,9 @@ pub enum UnlinkReason {
     /// A reliable message passed the link's send budget, as its peer acknowledges less than it is
     /// sent: one dropped would leave the peer a stream with a hole.
     Backlogged,
+    /// A reliable message passed its channel's count of messages, as its peer acknowledges less
+    /// than it is sent, or its sender sent more at once than the channel holds.
+    ChannelFull,
     /// A reliable message was larger than its channel's largest, which none dropped may be.
     MessageTooLarge,
 }
@@ -86,6 +89,7 @@ impl fmt::Display for UnlinkReason {
             Self::Backlogged => {
                 f.write_str("the peer acknowledged too little of a reliable stream")
             }
+            Self::ChannelFull => f.write_str("a reliable message passed its channel's count"),
             Self::MessageTooLarge => f.write_str("a reliable message passed its channel's largest"),
             Self::ProtocolMismatch => f.write_str("the peer's protocol differs from this end's"),
         }

@@ -24,25 +24,19 @@ It touches the client's view, and stands once the MCP server connects, as its st
 
 - [ ] **IL21. Look at the three.** A turret's node that a clip moves turns further each frame the clip plays; a system an effect starts on its object stands at its drawing's root; and whether a blended effect part inside smoke draws in order on each side of the map's origin was never looked at. See each in a window, by `view_screenshot`, and write each one's cause into the log.
 
-### Batch 2: a reliable channel's count
+### Batch 2: the client's prediction bound
 
-It touches `net-channels` alone, and stands first of the network's batches: its bound is the transport's, below the timelines and the replication that send through it.
-
-- [ ] **IL30. A reliable channel holds a count of messages.** A reliable channel's window, due list and waiting list, and an ordered receiver's ready list, start empty and grow in the frame a burst reaches a new most, where the design reserves each at its channel's count as the link opens and refuses a message past it as `Backlogged` (11-net-stack/transport.md, A reliable channel holds a count of messages, planned). Builds: what can be forgotten is a type, the count a field of the channel's setup with no default but the stack's. Check: the lossy audit's budget names no list of `net-channels` (`SENDING`, `PAST_GAP`'s ready list), and a case sends one message past the count and sees the link end `Backlogged`.
-
-### Batch 3: the client's prediction bound
-
-It touches `net-sync` and `net-prediction`, and stands after the transport's batch: it bounds what the client predicts, over the links the transport bounds.
+It touches `net-sync` and `net-prediction`, and stands first of the network's batches: it bounds what the client predicts, and the replication's waits for Replicon.
 
 - [ ] **IL31. A client predicts no further than its rollback window.** The input timeline's lead objective grows with the round trip past the rollback window, and a client the server leaves behind keeps predicting past it, refusing a rollback each frame, where the design caps the objective at the window and holds the prediction at its edge until the server's ticks come back (11-net-stack/time.md, A client predicts no further than its rollback window, planned). Builds: a pass visits what changed, the hold a run condition of the prediction's schedule. Check: a case of a one-way latency of 144 ms keeps the lead at the window and refuses no rollback; a case of a server stall of 600 ms holds the client at the window's edge, refuses no rollback, and corrects its prediction once the server's ticks come back.
 
-### Batch 4: Replicon's refusal
+### Batch 3: Replicon's refusal
 
 It touches `net-replication`, and waits for a release of Replicon that gives a signal of the messages it refuses, which the engine asks of it upstream.
 
 - [ ] **IL32. Replicon's own refusal counts a fault.** A message Replicon's own decode refuses is logged and dropped, and counts no fault, where the design counts it once Replicon signals it (11-net-stack/replication.md, Replicon's own refusal counts a fault, planned). Builds: a name is resolved once, the signal read where `ReceiveFaults` is. Check: a case of an update cut short in an entity's mapping ends the client's link as a fault.
 
-### Batch 5: the benches' build
+### Batch 4: the benches' build
 
 It touches the build tasks, and stands last: its step measures the bench builds' memory, which waits for a machine free of other work.
 

@@ -1,5 +1,4 @@
 use crate::fragmented_message::{FragmentedMessage, PartState};
-use crate::message_id::MessageId;
 use crate::message_ref::MessageRef;
 use crate::single_body::SingleBody;
 
@@ -39,13 +38,6 @@ impl QueuedMessage {
         Self::Whole {
             data,
             state: PartState::Unsent,
-        }
-    }
-
-    pub(crate) const fn set_id(&mut self, id: MessageId) {
-        match self {
-            Self::Whole { data, .. } => data.id = Some(id),
-            Self::Fragmented(message) => message.set_message_id(id),
         }
     }
 

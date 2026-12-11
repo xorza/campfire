@@ -1,4 +1,5 @@
 //! Channel receive state and delivery policies.
+use core::num::NonZeroU16;
 use std::collections::VecDeque;
 
 use bytes::Bytes;
@@ -21,7 +22,6 @@ use crate::message_id::MessageId;
 use crate::message_id_tag::MessageIdTag;
 use crate::receive_budget::{Charge, ReceiveBudget, Reservation};
 use crate::single_body::SingleBody;
-use crate::wire::SEND_WINDOW;
 
 // A reassembled message that waits past a gap keeps a part of its partial's charge, which
 // covers its bytes by its buffer and its slot by the partial's.
@@ -134,9 +134,14 @@ impl ChannelReceiver {
         setup: &ChannelSetup,
         reader: ChannelReader,
     ) -> Self {
+        // Each list of messages ready to be read is reserved at the channel's count: its reader
+        // takes them each frame, and a reliable channel's ids in a frame lie within the count
+        // past the one it waited for (11-net-stack/transport.md, A channel holds a count of
+        // messages).
+        let slots = setup.max_messages_len();
         let state = match setup.mode {
             ChannelMode::UnorderedUnreliable => ReceiveState::UnreliableUnordered {
-                ready: VecDeque::new(),
+                ready: VecDeque::with_capacity(slots),
             },
             ChannelMode::SequencedUnreliable | ChannelMode::SequencedReliable => {
                 ReceiveState::Sequenced {
@@ -147,12 +152,12 @@ impl ChannelReceiver {
             }
             ChannelMode::UnorderedReliable => ReceiveState::ReliableUnordered {
                 pending: MessageId::default(),
-                ready: VecDeque::new(),
+                ready: VecDeque::with_capacity(slots),
                 received: GapStore::default(),
             },
             ChannelMode::OrderedReliable => ReceiveState::ReliableOrdered {
                 pending: MessageId::default(),
-                ready: VecDeque::new(),
+                ready: VecDeque::with_capacity(slots),
                 waiting: GapStore::default(),
             },
         };
@@ -225,7 +230,7 @@ impl ChannelReceiver {
         budget: &mut ReceiveBudget,
     ) -> Result<BufferOutcome, ReceiveError> {
         let message_id = single.id;
-        match self.state.admit(message_id) {
+        match self.state.admit(message_id, self.setup.max_messages) {
             MessageAdmission::Refuse => return Ok(BufferOutcome::Stored),
             MessageAdmission::Violation => return Err(ReceiveError::PastWindow),
             MessageAdmission::Admit => {}
@@ -257,7 +262,7 @@ impl ChannelReceiver {
         budget: &mut ReceiveBudget,
     ) -> Result<BufferOutcome, ReceiveError> {
         let message_id = Some(fragment.message_id);
-        match self.state.admit(message_id) {
+        match self.state.admit(message_id, self.setup.max_messages) {
             MessageAdmission::Refuse => return Ok(BufferOutcome::Stored),
             MessageAdmission::Violation => return Err(ReceiveError::PastWindow),
             MessageAdmission::Admit => {}
@@ -321,10 +326,12 @@ impl ReceiveState {
         matches!(self, Self::ReliableOrdered { pending, .. } if Some(*pending) == message_id)
     }
 
-    /// Whether a reliable message of `message_id` enters a channel that waits for `pending`: one
-    /// before it, or `held`, came already; one at a distance of `SEND_WINDOW` or more is a claim
-    /// no honest sender makes, as its window of unacked ids starts at or before `pending`.
+    /// Whether a reliable message of `message_id` enters a channel of `window` messages that
+    /// waits for `pending`: one before it, or `held`, came already; one at a distance of the
+    /// window or more is a claim no honest sender makes, as its window of unacked ids starts at
+    /// or before `pending`.
     fn reliable(
+        window: NonZeroU16,
         pending: MessageId,
         message_id: MessageId,
         held: impl FnOnce(MessageId) -> bool,
@@ -332,28 +339,29 @@ impl ReceiveState {
         let distance = message_id - pending;
         if distance < 0 || held(message_id) {
             MessageAdmission::Refuse
-        } else if distance.unsigned_abs() >= SEND_WINDOW {
+        } else if distance.unsigned_abs() >= window.get() {
             MessageAdmission::Violation
         } else {
             MessageAdmission::Admit
         }
     }
 
-    /// Whether a message of `message_id` enters, which a channel of ids always has.
-    fn admit(&mut self, message_id: Option<MessageId>) -> MessageAdmission {
+    /// Whether a message of `message_id` enters a channel of `window` messages, which a channel
+    /// of ids always has.
+    fn admit(&mut self, message_id: Option<MessageId>, window: NonZeroU16) -> MessageAdmission {
         match self {
             Self::UnreliableUnordered { .. } => MessageAdmission::Admit,
             Self::ReliableUnordered {
                 pending, received, ..
             } => {
                 let message_id = message_id.expect("a reliable message has an id");
-                Self::reliable(*pending, message_id, |id| received.contains(id))
+                Self::reliable(window, *pending, message_id, |id| received.contains(id))
             }
             Self::ReliableOrdered {
                 pending, waiting, ..
             } => {
                 let message_id = message_id.expect("a reliable message has an id");
-                Self::reliable(*pending, message_id, |id| waiting.contains(id))
+                Self::reliable(window, *pending, message_id, |id| waiting.contains(id))
             }
             Self::Sequenced {
                 newest_seen,

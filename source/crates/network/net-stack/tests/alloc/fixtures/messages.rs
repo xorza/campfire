@@ -87,18 +87,11 @@ fn sealed_reliable_messages_both_ways() {
 }
 
 /// What an ordered channel allocates for a message that arrives past a gap: its copy out of its
-/// packet, so that the packet's buffer goes back to its pool, and the growth of the list of the
-/// messages ready to be read as the gap's fill frees more of them at once than any before.
+/// packet, so that the packet's buffer goes back to its pool; its ready list is reserved at the
+/// channel's count (11-net-stack/transport.md, A channel holds a count of messages).
 const PAST_GAP: Allowed = Allowed {
     site: CallSite::Function("push_completed"),
-    why: "an ordered channel's copy of a message it holds past a gap, or its ready list's growth",
-};
-
-/// The growth of a reliable channel's window or of its list of the messages due to be sent,
-/// which the outage before the audit does not bring to its largest.
-const SENDING: Allowed = Allowed {
-    site: CallSite::File("net-channels/src/reliable_send_state.rs"),
-    why: "a reliable channel's window or its list of due messages, at a new most",
+    why: "an ordered channel's copy of a message it holds past a gap",
 };
 
 /// The growth of bevy_replicon's list of the packets a frame received, in a frame that takes
@@ -123,12 +116,10 @@ const UNACKNOWLEDGED: Allowed = Allowed {
     why: "bevy_replicon's map of the mutation messages not yet acknowledged, as it grows",
 };
 
-/// What a frame of the lossy link allocates at most: the link's own, what its ends allocate for
-/// the messages that arrive past a gap, and the growth of a list that takes a burst.
+/// What a frame of the lossy link allocates at most: the link's own, the copy each end makes of a
+/// message that arrives past a gap, and the growth of Replicon's lists that take a burst.
 #[cfg(target_feature = "sse2")]
-const LOSSY: &[Allowed] = &[
-    LINK[0], LINK[1], LINK[2], PAST_GAP, PAST_GAP, SENDING, RECEIVED,
-];
+const LOSSY: &[Allowed] = &[LINK[0], LINK[1], LINK[2], PAST_GAP, PAST_GAP, RECEIVED];
 
 /// The same, and the growth of the map only a target of hashbrown's narrow group makes.
 #[cfg(not(target_feature = "sse2"))]
@@ -138,7 +129,6 @@ const LOSSY: &[Allowed] = &[
     LINK[2],
     PAST_GAP,
     PAST_GAP,
-    SENDING,
     RECEIVED,
     UNACKNOWLEDGED,
 ];

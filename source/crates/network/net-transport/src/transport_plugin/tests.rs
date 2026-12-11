@@ -197,7 +197,8 @@ fn a_channel_of_two_gates_panics() {
 
 /// A message a reliable channel cannot take unlinks its link with why, rather than leave its peer
 /// a stream with a hole: past the channel's largest, `MessageTooLarge`; past the link's send
-/// budget, `Backlogged`. An unreliable channel drops one and keeps its link.
+/// budget, `Backlogged`; past its count of messages, `ChannelFull`. An unreliable channel drops
+/// one and keeps its link.
 #[test]
 fn a_reliable_channel_that_refuses_a_message_unlinks_its_link() {
     use crate::fixtures::protocol::ChannelOrderedReliable;
@@ -243,6 +244,13 @@ fn a_reliable_channel_that_refuses_a_message_unlinks_its_link() {
     assert_eq!(sends(true, largest, 3), [UnlinkReason::Backlogged]);
     assert_eq!(sends(false, largest + 1, 1), []);
     assert_eq!(sends(true, largest, 2), []);
+    // 1024 messages of a byte fill a channel's count, which the frame's flush holds; one more
+    // passes it.
+    let count = core::num::NonZeroUsize::from(ChannelSetup::default().max_messages).get();
+    assert_eq!(count, 1024);
+    assert_eq!(sends(true, 1, count), []);
+    assert_eq!(sends(true, 1, count + 1), [UnlinkReason::ChannelFull]);
+    assert_eq!(sends(false, 1, count + 1), []);
 }
 
 /// Only the sender's check holds a channel: a receiver reads a message whatever its own check,
