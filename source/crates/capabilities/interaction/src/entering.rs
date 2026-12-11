@@ -35,7 +35,8 @@ impl Riders {
     /// Puts the rider of `rider` in the container of `container`, when the container takes it;
     /// whether it did. A container takes a living rider of a size, not inside already, that its
     /// filter selects and its room fits, while it lives above its `full` share of life
-    /// (04-capabilities/interaction.md, A container says who rides), of the rider's player, or of a
+    /// (04-capabilities/interaction.md, A container says who rides), a hurt one alone of a
+    /// container that heals (repair.md, A container may heal its riders whole), of the rider's player, or of a
     /// free building no other player's rider holds (04-capabilities/interaction.md, A rider may
     /// enter its own player's container, or a free one). The rider leaves the world with its stable
     /// id and parts, its team alone sees it, and it walks nowhere; the container holds the
@@ -169,7 +170,8 @@ impl Riders {
         let side = spec.sides(held_by, owner);
         let room = spec.counts.room_of(size.get());
         let fits = riders.room() + u64::from(room) <= u64::from(spec.capacity);
-        (!full && spec.admits(relation, tags) && side && fits).then_some(room)
+        let hurt = spec.takes_life(rider_unit.get::<Life>());
+        (!full && spec.admits(relation, tags) && side && fits && hurt).then_some(room)
     }
 
     /// Whether the unit of `entity` stands on the ground, as a flier that landed does.

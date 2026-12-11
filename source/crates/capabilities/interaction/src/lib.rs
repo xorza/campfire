@@ -84,7 +84,10 @@ pub enum InteractionSystems {
     /// After the units died: the riders of each container that fell leave, hurt, and those of
     /// each container whose life fell to its `full` share start to leave.
     Fall,
-    /// After the containers fell: the riders whose exits came leave their containers.
+    /// After the containers fell: each rider of a container that heals whose life is whole
+    /// starts to leave.
+    Heal,
+    /// After the containers fell and healed: the riders whose exits came leave their containers.
     Exit,
 }
 
@@ -111,6 +114,9 @@ impl ModuleSystems for InteractionSystems {
             Self::Fall => {
                 SetPlace::gap(Self::RESOLVED).before(StatsSystems::Refresh(Self::RESOLVED))
             }
+            Self::Heal => SetPlace::gap(Self::RESOLVED)
+                .after(Self::Fall)
+                .before(Self::Exit),
             Self::Exit => SetPlace::gap(Self::RESOLVED)
                 .after(Self::Fall)
                 .before(StatsSystems::Refresh(Self::RESOLVED)),
@@ -209,8 +215,8 @@ impl Module for Interaction {
     /// after Collide, each container's riders stand where it does, or at their points; in the gap
     /// after Hit, each container holds its modifier on its riders, which stats hold in Resolve; in
     /// the gap after Resolve, the riders of the containers that fell leave, hurt, those of the
-    /// containers whose life fell to their `full` share start to leave, and then the riders whose
-    /// exits came leave. A `use` or an `enter` order fills a use slot as it is given, and the
+    /// containers whose life fell to their `full` share start to leave, the whole riders of the
+    /// containers that heal start to leave, and then the riders whose exits came leave. A `use` or an `enter` order fills a use slot as it is given, and the
     /// abilities' casts run it.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.server(InteractionSystems::Aim, Containers::aim);
@@ -219,6 +225,7 @@ impl Module for Interaction {
         cx.server(InteractionSystems::Arm, Containers::arm);
         cx.server(InteractionSystems::Hold, Containers::hold);
         cx.server(InteractionSystems::Fall, Containers::fall);
+        cx.server(InteractionSystems::Heal, Containers::heal_out);
         cx.server(InteractionSystems::Exit, Containers::let_out);
     }
 }

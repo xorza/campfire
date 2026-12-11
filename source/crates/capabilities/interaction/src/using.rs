@@ -5,7 +5,7 @@ use campfire_actions::{ActionProgress, ActionSlots, SlotTimes};
 use campfire_declarations::ById;
 use campfire_players::OnMatch;
 use campfire_sim::{EntityIndex, StableId, Unpredicted};
-use campfire_units::{Dead, Owner};
+use campfire_units::{Dead, Life, Owner};
 use campfire_values::{ActionId, Relations, TagSet, Team, UnitTags, UnitType};
 
 use crate::enter_spec::EnterSpec;
@@ -41,7 +41,7 @@ type Objects<'w, 's> = Query<
     (Without<Dead>, Allow<Unpredicted>),
 >;
 
-/// A living unit's type, team, tags, slots and player, of those that hold their slots' times and
+/// A living unit's type, team, tags, slots, player and life, of those that hold their slots' times and
 /// progress beside their id, as the use order writes them: a client may hold a unit's slots before
 /// their times, which only its owner receives.
 type Users<'w, 's> = Query<
@@ -53,6 +53,7 @@ type Users<'w, 's> = Query<
         Option<&'static UnitTags>,
         &'static ActionSlots,
         Option<&'static Owner>,
+        Option<&'static Life>,
     ),
     (
         Without<Dead>,
@@ -77,7 +78,7 @@ impl Using<'_, '_> {
         let (specs, slots) = (&self.specs, &self.slots);
         let (&object_type, &object_team, ..) = self.objects.get(self.index.get(object)?).ok()?;
         let spec = *specs.get(object_type)?;
-        let (&user_type, &team, tags, held, _) = self.users.get(user).ok()?;
+        let (&user_type, &team, tags, held, ..) = self.users.get(user).ok()?;
         let kind = slots.get(user_type)?.kind();
         let relation = self.relations.get().between(object_team, team);
         let tags = tags.map_or_else(TagSet::default, |tags| tags.tags);
@@ -92,8 +93,9 @@ impl Using<'_, '_> {
 
     /// The entry of the living unit `container` by the living unit of `rider`: none when the
     /// container's type has no `enter`, the container's tags do not open it, the rider's no `uses`
-    /// or no size, the container's riders' filters do not select the rider, or the container is
-    /// another player's. Whether the container takes it, its room among it, its resolve tests
+    /// or no size, the container's riders' filters do not select the rider, the container is
+    /// another player's, or it heals and the rider is whole (repair.md, A container may heal its
+    /// riders whole). Whether the container takes it, its room among it, its resolve tests
     /// (04-capabilities/interaction.md, An entry is an action of the container's;
     /// 04-capabilities/interaction.md, A bunker is an entry a tag opens).
     pub fn entry(&self, rider: Entity, container: StableId) -> Option<UnitUse> {
@@ -102,9 +104,9 @@ impl Using<'_, '_> {
         let spec = self.entries.get(container_type).filter(|spec| {
             spec.opens(container_tags.map_or_else(TagSet::default, |tags| tags.tags))
         })?;
-        let (&rider_type, &team, tags, held, owner) = self.users.get(rider).ok()?;
+        let (&rider_type, &team, tags, held, owner, life) = self.users.get(rider).ok()?;
         let player = |owner: Option<&Owner>| owner.map(|owner| owner.player_slot());
-        if !spec.sides(player(held_by), player(owner)) {
+        if !spec.sides(player(held_by), player(owner)) || !spec.takes_life(life) {
             return None;
         }
         self.sizes.get(rider_type)?;

@@ -37,6 +37,11 @@ impl Meter {
         self.current.to_bits() == 0
     }
 
+    /// Whether it holds its maximum.
+    pub const fn is_full(self) -> bool {
+        self.current.to_bits() >= self.max.to_bits()
+    }
+
     pub const fn fill(&mut self) {
         self.current = self.max;
         self.settle();

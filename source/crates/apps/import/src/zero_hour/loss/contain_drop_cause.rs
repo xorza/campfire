@@ -9,8 +9,6 @@ pub enum ContainDropCause {
     Open,
     /// A `CaveContain`, a map's cave that links to others.
     Cave,
-    /// A `HealContain`, a hospital or a repair bay.
-    Heal,
     /// An `InternetHackContain`, the Internet Center's hackers.
     InternetHack,
     /// A `RailedTransportContain`, a train.
@@ -36,7 +34,8 @@ pub enum ContainDropCause {
     /// A container whose `AllowInsideKindOf` or `ForbidInsideKindOf` takes a rider otherwise than
     /// the tags of the mode can, or names a kind the import does not read.
     Kinds,
-    /// A share past what a share holds, or an exit past the game's time.
+    /// A share past what a share holds, an exit past the game's time, or a heal container's time
+    /// to heal of no frame or past the game's time.
     BadNumber,
     /// A payload of an object of no type that rides, or past the container's room: the container
     /// is made empty.

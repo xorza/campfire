@@ -20,7 +20,9 @@ use serde::{Deserialize, Serialize};
 /// container's modifier holds on its riders); the tags it holds while it takes riders, every time
 /// when absent (04-capabilities/interaction.md, A bunker is an entry a tag opens); and the share of
 /// its life above which a rider leaves to fight as it is ordered to attack, none for riders that
-/// stay (04-capabilities/interaction.md, A transport may assault).
+/// stay (04-capabilities/interaction.md, A transport may assault); and whether it heals its riders
+/// whole, taking only a hurt one and letting each out once its life is whole (repair.md, A
+/// container may heal its riders whole).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnterData {
@@ -51,6 +53,8 @@ pub struct EnterData {
     pub open: Option<TagFilterData>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assault: Option<Share>,
+    #[serde(default)]
+    pub heals: bool,
 }
 
 /// Where a container's riders fire from: nowhere; its own place, those of the tags of a filter;

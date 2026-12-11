@@ -4,7 +4,7 @@ use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, Per
 use campfire_math::Num;
 use campfire_names::{Filter, Filters, UnknownName};
 use campfire_stats::ModifierBook;
-use campfire_units::UnitTypes;
+use campfire_units::{Life, UnitTypes};
 use campfire_values::{
     ActionId, ModifierId, Named, Relation, Share, TagSet, TimeTooLarge, TypeScope, UnitType,
 };
@@ -16,7 +16,8 @@ use crate::enter_data::{EnterData, FireData, RiderCount};
 /// how it counts them, the riders it takes, the ticks between two exits, the share of each rider's
 /// life most its death deals it, the share of its own life at or below which it holds none, whether
 /// it takes its first rider's player, the riders it spawns with, where its riders fire from,
-/// whether they see from inside, and the modifier each rider holds inside.
+/// whether they see from inside, the modifier each rider holds inside, the share of its life above
+/// which its riders assault, and whether it heals its riders whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnterSpec {
     pub action: ActionId,
@@ -34,6 +35,7 @@ pub struct EnterSpec {
     pub modifier: Option<ModifierId>,
     pub open: Option<Filter>,
     pub assault: Option<Share>,
+    pub heals: bool,
 }
 
 /// Where a container's riders fire from, its names resolved (04-capabilities/combat.md, A container
@@ -98,6 +100,13 @@ impl EnterSpec {
         self.open
             .as_ref()
             .is_none_or(|open| open.selects_tags(tags))
+    }
+
+    /// Whether it takes a rider of `life`: any, or into a container that heals, one below its most
+    /// life, as Zero Hour's `canEnterObject` refuses a whole rider a `HealContain` (repair.md, A
+    /// container may heal its riders whole).
+    pub fn takes_life(&self, life: Option<&Life>) -> bool {
+        !self.heals || life.is_some_and(|life| !life.is_whole())
     }
 
     /// Whether a rider of `rider`'s player may enter a container of it that `held_by`'s player
@@ -181,6 +190,7 @@ impl EnterSpec {
                 modifier: modifier.transpose()?,
                 open: open.transpose().map_err(unknown)?,
                 assault: data.assault,
+                heals: data.heals,
             };
             book.set(unit.unit_type, spec);
         }
@@ -216,13 +226,14 @@ pub(crate) mod internals {
                 modifier: None,
                 open: None,
                 assault: None,
+                heals: false,
             })
         }
     }
 
     /// An `EnterSpec` of its entry and capacity, each other field as a container of no `enter` field
     /// set has it: riders counted by size, none selected, no exit time, no damage or full share, no
-    /// capture, payload, fire, sight, modifier, open tags or assault.
+    /// capture, payload, fire, sight, modifier, open tags or assault, and no heal.
     #[derive(Debug, Clone)]
     pub struct EnterSpecBuilder(EnterSpec);
 
@@ -302,6 +313,12 @@ pub(crate) mod internals {
         #[must_use]
         pub const fn assault(mut self, assault: Option<Share>) -> Self {
             self.0.assault = assault;
+            self
+        }
+
+        #[must_use]
+        pub const fn heals(mut self, heals: bool) -> Self {
+            self.0.heals = heals;
             self
         }
 

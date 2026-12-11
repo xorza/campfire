@@ -7,7 +7,7 @@ use campfire_common::DeclaredName;
 use campfire_interaction::{
     EnterActionData, EnterData, FireData, PayloadData, RiderCount, RidesData,
 };
-use campfire_math::Num;
+use campfire_math::{Num, Rounding};
 use campfire_values::{
     FilterData, FilterTag, Number, Ranked, RelationSet, Scalar, Share, TagFilterData,
 };
@@ -36,14 +36,14 @@ use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::stores::Stores;
 
-/// Zero Hour's transports and garrisons, of the unit types the import makes
+/// Zero Hour's transports, garrisons and heal containers, of the unit types the import makes
 /// (04-capabilities/interaction.md, A container says who rides; 04-capabilities/combat.md, A
 /// container may let its riders fire; 04-capabilities/interaction.md, A garrison's riders see from
-/// it; 04-capabilities/combat.md, A container's modifier holds on its riders): the entry the
-/// containers name. It gives each type of a `TransportContain` or a `GarrisonContain` its
-/// `enter`, and each type that walks and takes room of a transport its `rides`, as additions,
-/// gives the mode the garrison's modifier of `GameData.ini`'s `GARRISONED` bonuses, and writes
-/// what it drops to the losses.
+/// it; 04-capabilities/combat.md, A container's modifier holds on its riders; repair.md, A
+/// container may heal its riders whole): the entry the containers name. It gives each type of a
+/// `TransportContain`, a `GarrisonContain` or a `HealContain` its `enter`, and each type that walks
+/// and takes room of a transport its `rides`, as additions, gives the mode the garrison's modifier
+/// of `GameData.ini`'s `GARRISONED` bonuses, and writes what it drops to the losses.
 #[derive(Debug, Default)]
 pub(crate) struct ContainImport {
     pub(crate) entries: BTreeMap<DeclaredName, ActionKeys>,
@@ -137,13 +137,24 @@ impl ContainImport {
                     continue;
                 }
             };
-            // A transport that heals its riders holds its heal on them, a modifier of its own
-            // (repair.md, A rider regenerates).
-            if contain.heal > 0.0 {
-                match Self::rider_heal(typed.name, contain.heal, names) {
+            // A container that heals its riders holds its heal on them, a modifier of its own
+            // (repair.md, A rider regenerates): a heal container's whole life over its time, which
+            // it lives by, and a transport's share a second, which it may lose.
+            let share = match (enter.heals, contain.heal > 0.0) {
+                (true, _) => Some(Self::full_heal(contain.full_heal_ms)),
+                (false, true) => Some(game_float::to_num(contain.heal / 100.0).ok()),
+                (false, false) => None,
+            };
+            if let Some(share) = share {
+                let heal = share.and_then(|share| Self::rider_heal(typed.name, share, names));
+                match heal {
                     Some((name, heal)) if enter.modifier.is_none() => {
                         modifiers.insert(ModifierSource::Heal, name.clone(), heal)?;
                         enter.modifier = Some(name);
+                    }
+                    _ if enter.heals => {
+                        drop(ContainDropCause::BadNumber);
+                        continue;
                     }
                     _ => drop(ContainDropCause::RiderHeal),
                 }
@@ -301,10 +312,13 @@ impl ContainImport {
                 FireData::Center(every())
             }
         };
+        let heals = contain.class == ContainClass::Heal;
         Ok(EnterData {
             action: names.enter.clone(),
             capacity,
-            counts: if garrison {
+            // A transport counts its riders' slots, and every other container each rider, as
+            // `OpenContain`'s `ContainMax` does.
+            counts: if garrison || heals {
                 RiderCount::One
             } else {
                 RiderCount::Size
@@ -325,6 +339,7 @@ impl ContainImport {
                 .assault
                 .map(|ratio| game_float::to_share(ratio).ok_or(ContainDropCause::BadNumber))
                 .transpose()?,
+            heals,
         })
     }
 
@@ -381,10 +396,12 @@ impl ContainImport {
     /// Why a contain module of `class` is dropped; none for a transport's or a garrison's.
     const fn lost(class: ContainClass) -> Option<ContainDropCause> {
         Some(match class {
-            ContainClass::Transport | ContainClass::Garrison | ContainClass::Helix => return None,
+            ContainClass::Transport
+            | ContainClass::Garrison
+            | ContainClass::Helix
+            | ContainClass::Heal => return None,
             ContainClass::Open => ContainDropCause::Open,
             ContainClass::Cave => ContainDropCause::Cave,
-            ContainClass::Heal => ContainDropCause::Heal,
             ContainClass::InternetHack => ContainDropCause::InternetHack,
             ContainClass::RailedTransport => ContainDropCause::RailedTransport,
             ContainClass::RiderChange => ContainDropCause::RiderChange,
@@ -395,20 +412,27 @@ impl ContainImport {
         })
     }
 
-    /// The heal of the riders of the type of `name`, `percent` of their most life a second, as
-    /// `TransportContain::update` heals each its most life × `percent` ÷ 100 a frame's share, in
-    /// the game's `f32`, by its name, its type's; none for a share or a name the engine does not
-    /// hold.
+    /// The heal of the riders of the type of `name`, `share` of their most life a second, as
+    /// `TransportContain::update` heals each its most life × its percent ÷ 100 a frame's share and
+    /// `HealContain::doHeal` its most life over its time's frames, by its name, its type's, in
+    /// `names`' stats; none for a name the engine does not hold.
     fn rider_heal(
         name: &TypeName,
-        percent: f32,
+        share: Num,
         names: &RulesNames,
     ) -> Option<(DeclaredName, ImportedModifier)> {
-        let share = game_float::to_num(percent / 100.0).ok()?;
         let named = ImportName::of(name.declared().as_str().as_bytes()).suffixed("riders_heal");
         let heal =
             ImportedModifier::adding([(names.life_regen_share.clone(), Number::from(share))]);
         Some((named.ok()?, heal))
+    }
+
+    /// The share of a rider's most life a heal container of `full_heal_ms` heals a second, a whole
+    /// life over the milliseconds of its frames; none for a time of no frame or past the game's.
+    fn full_heal(full_heal_ms: f32) -> Option<Num> {
+        let ms = game_time::of_duration(full_heal_ms).ok()?;
+        let ms = i64::try_from(ms).ok().filter(|&ms| ms > 0)?;
+        Num::ONE.checked_mul_div_int(1000, ms, Rounding::NearestEven)
     }
 
     /// The modifier of `bonus`: what it adds to the range and the damage of every weapon of a

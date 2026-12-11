@@ -60,8 +60,9 @@ use crate::interaction::{USES, order, users_match_with};
 /// drives a meter a tick, takes 3 of its allies' riders by their sizes, lets them out 2 ticks
 /// apart, and deals each half its life as it falls; a `bunker`, which stands, takes 2 riders of
 /// anyone, one each, lets them out at once, takes its first rider's side, deals each all its life
-/// as it falls, lets them out at 35 % of its own, and lets them see from it; and a `crawler`, which
-/// comes with 2 walking casters. Each is entered by `board`, which reaches 1 m and winds up 100 ms,
+/// as it falls, lets them out at 35 % of its own, and lets them see from it; a `crawler`, which
+/// comes with 2 walking casters; and a `hospital`, which stands, takes 2 of its allies' hurt
+/// riders, one each, and lets each out at once once its life is whole. Each is entered by `board`, which reaches 1 m and winds up 100 ms,
 /// 3 ticks at 30 a second. The riders are the types `walking caster`, of size 1, which walks a
 /// meter a tick, and `caster`, of size 2, which stands; `combatant`, with a use slot and no size,
 /// rides nothing.
@@ -70,6 +71,7 @@ struct Rides {
     humvee: UnitType,
     bunker: UnitType,
     crawler: UnitType,
+    hospital: UnitType,
 }
 
 impl Rides {
@@ -144,7 +146,7 @@ impl Rides {
             &mut game,
             "crawler",
             EnterSpec::builder(board, 4)
-                .riders(allies)
+                .riders(allies.clone())
                 .exit(Ticks::new(1))
                 .damage(share(100_000_000))
                 .payload(Box::new([RiderPayload {
@@ -153,10 +155,20 @@ impl Rides {
                 }]))
                 .build(),
         );
+        let hospital = container(
+            &mut game,
+            "hospital",
+            EnterSpec::builder(board, 2)
+                .counts(RiderCount::One)
+                .riders(allies)
+                .heals(true)
+                .build(),
+        );
         let rides = Self {
             humvee,
             bunker,
             crawler,
+            hospital,
         };
         (game, rides)
     }
@@ -984,6 +996,54 @@ fn an_assault_transports_attack_lets_out_each_rider_above_its_share_of_life() {
     game.step();
     assert_eq!(riders(&game, humvee), [hurt]);
     assert!(!is_out(&mut game, whole));
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_container_that_heals_takes_a_hurt_rider_alone_and_lets_it_out_once_whole() {
+    // A hospital refuses a whole walking caster, at its order and at its entry, and takes one hurt
+    // to 499 of 500, which stays while hurt and leaves in the tick its life comes whole (repair.md,
+    // A container may heal its riders whole).
+    let (mut game, rides) = Rides::load();
+    let hospital = container(&mut game, rides.hospital, 0, 0, Some(0));
+    let [hurt, whole, late] = [1, -1, 2].map(|x| rider(&mut game, "walking caster", x, 0, 0));
+    let life = |game: &mut Match, unit: StableId, change: fn(&mut Life)| {
+        let entity = game.unit_entity(unit);
+        change(&mut game.get_mut::<Life>(entity).unwrap());
+    };
+    let entry = |game: &mut Match, rider: StableId| {
+        let entity = game.unit_entity(rider);
+        let read = move |using: Using<'_, '_>| using.entry(entity, hospital).is_some();
+        game.run_system_once(read).unwrap()
+    };
+    assert!(!entry(&mut game, whole));
+    enter(&mut game, 0, whole, hospital);
+    assert_eq!(riders(&game, hospital), []);
+    for unit in [hurt, late] {
+        life(&mut game, unit, |life| {
+            assert_eq!(life.take(Num::ONE), Num::ONE);
+        });
+    }
+    assert!(entry(&mut game, hurt));
+    // A rider ordered in hurt and whole by its entry's resolve is refused there.
+    let now = game.now().get();
+    order(
+        &mut game,
+        0,
+        late,
+        OrdersDirective::Enter { target: hospital },
+    );
+    life(&mut game, late, Life::fill);
+    game.run_until(now + 4);
+    assert_eq!(riders(&game, hospital), []);
+    enter(&mut game, 0, hurt, hospital);
+    assert_eq!(riders(&game, hospital), [hurt]);
+    game.steps(3);
+    assert_eq!(riders(&game, hospital), [hurt]);
+    life(&mut game, hurt, Life::fill);
+    game.step();
+    assert_eq!(riders(&game, hospital), []);
+    assert!(!is_out(&mut game, hurt));
     assert_eq!(failed(&mut game), []);
 }
 

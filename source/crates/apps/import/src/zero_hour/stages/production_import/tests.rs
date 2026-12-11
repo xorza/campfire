@@ -208,6 +208,7 @@ fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction
         modifier: None,
         open: None,
         assault: Some(Share::billionths(500_000_000).unwrap()),
+        heals: false,
     };
     additions.type_mut(&TypeName::named("scout")).enter = Some(assault);
     let sources = BaseSources {

@@ -454,9 +454,11 @@ impl ImportCheck<'_> {
             let Some(enter) = unit.section::<EnterData>() else {
                 continue;
             };
-            match enter.counts {
-                RiderCount::Size => contained.transports += 1,
-                RiderCount::One => contained.garrisons += 1,
+            // A heal container is neither, and the heals count it.
+            match (enter.counts, enter.heals) {
+                (_, true) => {}
+                (RiderCount::Size, false) => contained.transports += 1,
+                (RiderCount::One, false) => contained.garrisons += 1,
             }
             contained.fire_points += usize::from(matches!(enter.fire, FireData::Points(_)));
         }
@@ -467,8 +469,8 @@ impl ImportCheck<'_> {
         info!(%contained, "the transports, garrisons and riders");
     }
 
-    /// The types that regenerate, that heal by regen and that heal their riders, and the heal
-    /// modules dropped, by cause.
+    /// The types that regenerate, that heal by regen, that heal their riders and that heal them
+    /// whole, and the heal modules dropped, by cause.
     pub(crate) fn heals(&mut self) {
         let data = self.packages.data();
         let combat = data.section_or_default::<ModeCombatData>();
@@ -494,6 +496,7 @@ impl ImportCheck<'_> {
             regenerating: 0,
             healing: 0,
             rider_healing: 0,
+            whole_healing: 0,
             dropped: self.dropped(HealDropCause::ALL, |loss| match loss {
                 ImportLoss::Heal(heal) => Some(heal.cause),
                 _ => None,
@@ -510,10 +513,10 @@ impl ImportCheck<'_> {
             };
             healed.regenerating += usize::from(entries.iter().any(struck));
             healed.healing += usize::from(entries.iter().any(|entry| heals(&entry.modifier)));
-            let riders = unit
-                .section::<EnterData>()
-                .and_then(|enter| enter.modifier.as_ref());
+            let enter = unit.section::<EnterData>();
+            let riders = enter.and_then(|enter| enter.modifier.as_ref());
             healed.rider_healing += usize::from(riders.is_some_and(|name| changes(name, share)));
+            healed.whole_healing += usize::from(enter.is_some_and(|enter| enter.heals));
         }
         let expected = self.pinned(|golden| golden.heals, healed);
         self.failures

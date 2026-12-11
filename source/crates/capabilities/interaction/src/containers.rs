@@ -59,6 +59,14 @@ type Moved<'w, 's> = Query<
     Or<(Changed<Position>, Changed<Facing>, Changed<Riders>)>,
 >;
 
+/// The riders whose lives changed this tick, with their stable ids and their containers.
+type Healed<'w, 's> = Query<
+    'w,
+    's,
+    (&'static StableId, &'static Life, &'static Riding),
+    (Changed<Life>, Allow<Disabled>),
+>;
+
 /// The firing riders whose targets changed this tick.
 type Retargeted<'w, 's> = Query<
     'w,
@@ -317,6 +325,34 @@ impl Containers {
                     dues.push(riders.exit_due());
                 }
             });
+        }
+    }
+
+    /// Lets out each rider of a container that heals whose life came whole this tick, after the
+    /// riders that leave before it, as Zero Hour's `HealContain::update` lets a healed rider out
+    /// (repair.md, A container may heal its riders whole).
+    pub(crate) fn heal_out(
+        healed: Healed<'_, '_>,
+        mut containers: Query<'_, '_, (Entity, &StableId, &UnitType, &mut Riders), Without<Dead>>,
+        (units, specs): (Res<'_, EntityIndex>, Res<'_, ById<UnitType, EnterSpec>>),
+        mut index: ResMut<'_, DueIndex<Riders>>,
+    ) {
+        for (&rider, life, riding) in &healed {
+            if !life.is_whole() {
+                continue;
+            }
+            let container = units.get(riding.container());
+            let Some(Ok((entity, &id, &unit_type, mut riders))) =
+                container.map(|container| containers.get_mut(container))
+            else {
+                continue;
+            };
+            let heals = specs.get(unit_type).is_some_and(|spec| spec.heals);
+            let stays = riders.iter().any(|held| held.id == rider && !held.leaves);
+            if heals && stays {
+                riders.let_out(rider);
+                UnitDues::new(&mut index, id, entity).push(riders.exit_due());
+            }
         }
     }
 

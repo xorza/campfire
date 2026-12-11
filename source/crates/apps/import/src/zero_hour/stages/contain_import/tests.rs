@@ -112,6 +112,16 @@ End
 Object Hospital
   KindOf = STRUCTURE
   Behavior = HealContain ModuleTag_05
+    ContainMax = 10
+    AllowInsideKindOf = INFANTRY
+    TimeForFullHeal = 2000
+  End
+End
+Object Clinic
+  KindOf = STRUCTURE
+  Behavior = HealContain ModuleTag_05
+    ContainMax = 10
+    AllowInsideKindOf = INFANTRY
   End
 End
 Object Bomber
@@ -277,6 +287,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         modifier: None,
         open: None,
         assault: None,
+        heals: false,
     };
     assert_eq!(enter("humvee"), humvee);
     // The loader takes 2 of infantry or of dozers, each a tag of the mode, lets them out at once,
@@ -364,6 +375,27 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             ..humvee.clone()
         }
     );
+    // The hospital takes 10 infantry, one each, of its own player, lets them out at once, and heals
+    // each whole in 2,000 ms, 60 frames, a whole life ÷ 2 s = 0.5 of it a second, by its riders'
+    // heal (repair.md, A container may heal its riders whole).
+    assert_eq!(
+        enter("hospital"),
+        EnterData {
+            capacity: 10,
+            counts: RiderCount::One,
+            riders: filters(&["all:infantry"]),
+            exit_ms: 0,
+            damage: Share::NONE,
+            fire: FireData::None,
+            modifier: Some(DeclaredName::new("hospital_riders_heal").unwrap()),
+            heals: true,
+            ..humvee.clone()
+        }
+    );
+    assert_eq!(
+        Toml::write(modifiers.of("hospital_riders_heal")),
+        "[stats]\nlife_regen_share = \"0.5\"\n"
+    );
     // The chapel takes 10 infantry of anyone but those of `NO_GARRISON`, one each, all at once,
     // and none at the game's 0.35 of its life, 0.349999994… to the nearest billionth, or below;
     // it takes its first rider's side, holds the garrison's modifier on its riders, lets them see
@@ -385,6 +417,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         modifier: Some(DeclaredName::new("garrisoned").unwrap()),
         open: None,
         assault: None,
+        heals: false,
     };
     assert_eq!(enter("chapel"), chapel);
     // The bunker, a faction's, takes its allies alone, lasts until it dies, and lets its riders
@@ -409,7 +442,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         }
     );
     // Each other module, and each container no tag of the mode can say who rides, goes: the
-    // hospital's; the bomber, which takes no unit that rides; the locked, which takes no ally;
+    // clinic, which heals in no time; the bomber, which takes no unit that rides; the locked, which takes no ally;
     // the empty, of no room; the odd, of a kind the import does not read. The fire base's station
     // points and the overfull's payload are lost.
     let dropped = losses.dropped(|loss| match loss {
@@ -421,9 +454,9 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         dropped,
         [
             ("Bomber", ContainDropCause::NoRider),
+            ("Clinic", ContainDropCause::BadNumber),
             ("Empty", ContainDropCause::NoRoom),
             ("Firebase", ContainDropCause::StationPoints),
-            ("Hospital", ContainDropCause::Heal),
             ("Locked", ContainDropCause::Relations),
             ("Odd", ContainDropCause::Kinds),
             ("Overfull", ContainDropCause::Payload),
@@ -446,6 +479,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             "fortress",
             "fortressbunker",
             "helix",
+            "hospital",
             "humvee",
             "loader",
             "overfull"
