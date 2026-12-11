@@ -2,7 +2,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::Without;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Local, Query, Res, ResMut};
-use campfire_actions::{ActionProgress, ProgressIndexes, ResolveKind};
+use campfire_actions::{ActionProgress, AttackAim, ProgressIndexes, ResolveKind};
 use campfire_declarations::{Role, Scratch};
 use campfire_sim::{DueUnit, SimTick, StableId};
 use campfire_units::{Acting, Dead};
@@ -13,12 +13,12 @@ use campfire_units::{Acting, Dead};
 #[derive(Resource, Debug, Default)]
 pub(crate) struct Volley(Vec<GoingOff>);
 
-/// An attack that goes off this tick: its attacker, by stable id and entity, and its target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// An attack that goes off this tick: its attacker, by stable id and entity, and what it aims at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct GoingOff {
     pub(crate) attacker: StableId,
     pub(crate) entity: Entity,
-    pub(crate) target: StableId,
+    pub(crate) target: AttackAim,
 }
 
 impl Volley {
@@ -46,7 +46,7 @@ impl Volley {
                 target: progress.attacking().expect("a due attack is under way"),
             }
         }));
-        volley.0.sort_unstable();
+        volley.0.sort_unstable_by_key(|off| off.attacker);
     }
 
     /// Whether an attack goes off this tick.

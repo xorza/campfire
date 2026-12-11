@@ -2,7 +2,7 @@
 //! its type declares).
 
 use campfire_actions::ActionProgress;
-use campfire_actions::{ActionRange, ActionSlots, SlotKind, TurretMount};
+use campfire_actions::{ActionRange, ActionSlots, AttackAim, SlotKind, TurretMount};
 use campfire_capabilities::Match;
 use campfire_capabilities::Order;
 use campfire_codec::Binary;
@@ -75,7 +75,10 @@ impl Scene {
     }
 
     fn target(&self, id: StableId) -> Option<StableId> {
-        self.game.part::<ActionProgress>(id).attack_target()
+        self.game
+            .part::<ActionProgress>(id)
+            .attack_target()
+            .and_then(AttackAim::unit)
     }
 
     fn tick(&mut self) {
@@ -273,7 +276,12 @@ fn a_scan_reaches_by_any_weapon_and_a_chase_walks_to_the_chosen_weapons_range() 
         let x = game.part::<Position>(second).get().x.to_int().unwrap();
         walked.push((x, progress(&game, second).weapon()));
     }
-    assert_eq!(progress(&game, first).attack_target(), Some(near));
+    assert_eq!(
+        progress(&game, first)
+            .attack_target()
+            .and_then(AttackAim::unit),
+        Some(near)
+    );
     let mut expected: Vec<_> = (86..=99).rev().map(|x| (x, Some(0))).collect();
     expected.extend([(86, Some(1)); 7]);
     assert_eq!(walked, expected);
@@ -348,7 +356,10 @@ fn a_walking_turret_fires_on_what_its_scan_finds_and_its_unit_walks_on() {
     Combat::attack(&mut scene.game, scanner, other);
     let progress = scene.game.part::<ActionProgress>(scanner);
     assert_eq!(
-        (progress.turret_target(), progress.attack_target()),
+        (
+            progress.turret_target(),
+            progress.attack_target().and_then(AttackAim::unit)
+        ),
         (None, Some(other))
     );
 }

@@ -371,6 +371,10 @@ impl<S: TeamSight> RefMap<Loaded, Ids> for DueRefs<'_, '_, '_, S> {
         self.nearest(UnitRole::Attacked, unit)
     }
 
+    fn forced(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
+        self.nearest(UnitRole::Forced, unit)
+    }
+
     fn aimed(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
         self.nearest(UnitRole::Aimed(self.order_slot()), unit)
     }

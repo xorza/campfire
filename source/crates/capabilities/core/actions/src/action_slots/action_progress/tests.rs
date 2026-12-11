@@ -21,8 +21,8 @@ const START: ActionStart = ActionStart {
 
 /// An aim at `unit`, as an order names it, with the weapon of slot 0 chosen and a pre-attack of
 /// slot 1 done at tick 5.
-fn armed(at: AimedAt) -> AttackAim {
-    AttackAim {
+fn armed(at: AimedAt) -> HeldAim {
+    HeldAim {
         at,
         weapon: Some(0),
         pre_attack: Some(PreAttack {
@@ -34,10 +34,10 @@ fn armed(at: AimedAt) -> AttackAim {
 }
 
 /// A progress of `aim`, with an attack of slot 0 in its windup at the unit it aims at, if one.
-fn attacking(aim: Option<AttackAim>) -> ActionProgress {
+fn attacking(aim: Option<HeldAim>) -> ActionProgress {
     let underway = aim.map(|aim| InProgress::Attack {
         slot: 0,
-        target: aim.unit(),
+        target: aim.aim(),
         started: Tick::new(7),
         resolves_at: Tick::new(9),
     });
@@ -53,9 +53,9 @@ fn an_aim_at_another_unit_starts_afresh_and_one_at_the_same_keeps_what_it_chose(
     let mut ids = IdAllocator::default();
     let [a, b] = [ids.allocate(), ids.allocate()];
     let mut loose = LooseDues::default();
-    let attack = |unit| AimedAt::Attack(AttackTarget::ordered(unit));
+    let attack = |unit| AimedAt::Attack(AttackTarget::ordered(AttackAim::Enemy(unit)));
     let scanned = |unit| AimedAt::Attack(AttackTarget::scanned(unit));
-    let fresh = |at| attacking(Some(AttackAim::at(at)));
+    let fresh = |at| attacking(Some(HeldAim::at(at)));
 
     // An attack target of another unit, from no aim, an attack target and a turret's: the
     // weapon chosen and the pre-attack go, and an attack in its windup is cancelled.
@@ -65,7 +65,10 @@ fn an_aim_at_another_unit_starts_afresh_and_one_at_the_same_keeps_what_it_chose(
         Some(armed(AimedAt::Turret(a))),
     ] {
         let mut progress = attacking(from);
-        progress.set_attack_target(Some(AttackTarget::ordered(b)), &mut loose.dues());
+        progress.set_attack_target(
+            Some(AttackTarget::ordered(AttackAim::Enemy(b))),
+            &mut loose.dues(),
+        );
         let after = ActionProgress {
             underway: None,
             ..fresh(attack(b))
@@ -76,9 +79,12 @@ fn an_aim_at_another_unit_starts_afresh_and_one_at_the_same_keeps_what_it_chose(
     // target another source gave.
     for from in [Some(armed(AimedAt::Turret(a))), Some(armed(scanned(a)))] {
         let mut progress = attacking(from);
-        progress.set_attack_target(Some(AttackTarget::ordered(a)), &mut loose.dues());
+        progress.set_attack_target(
+            Some(AttackTarget::ordered(AttackAim::Enemy(a))),
+            &mut loose.dues(),
+        );
         assert_eq!(progress, attacking(Some(armed(attack(a)))), "{from:?}");
-        assert_eq!(progress.attack_target(), Some(a));
+        assert_eq!(progress.attack_target(), Some(AttackAim::Enemy(a)));
         assert_eq!(progress.turret_target(), None);
         assert_eq!(progress.target_source(), Some(TargetSource::Order));
     }
@@ -100,7 +106,7 @@ fn an_aim_at_another_unit_starts_afresh_and_one_at_the_same_keeps_what_it_chose(
     assert_eq!(progress, attacking(Some(armed(AimedAt::Turret(a)))));
     assert_eq!(
         (progress.turret_target(), progress.aimed_at()),
-        (Some(a), Some(a))
+        (Some(a), Some(AttackAim::Enemy(a)))
     );
     assert_eq!(
         (progress.attack_target(), progress.target_source()),
@@ -117,7 +123,7 @@ fn an_aim_at_another_unit_starts_afresh_and_one_at_the_same_keeps_what_it_chose(
 
     // A weapon and a pre-attack are of the aim: each reads back, a spent pre-attack stays one,
     // and dropping the unit aimed at ends all three.
-    let mut progress = attacking(Some(AttackAim::at(attack(a))));
+    let mut progress = attacking(Some(HeldAim::at(attack(a))));
     progress.choose_weapon(Some(2));
     progress.begin_pre_attack(3, Tick::new(7));
     progress.spend_pre_attack();
@@ -146,7 +152,9 @@ fn an_aim_at_another_unit_starts_afresh_and_one_at_the_same_keeps_what_it_chose(
 fn a_turret_takes_no_target_beside_an_attack_target() {
     let mut ids = IdAllocator::default();
     let [a, b] = [ids.allocate(), ids.allocate()];
-    let mut progress = attacking(Some(armed(AimedAt::Attack(AttackTarget::ordered(a)))));
+    let mut progress = attacking(Some(armed(AimedAt::Attack(AttackTarget::ordered(
+        AttackAim::Enemy(a),
+    )))));
     progress.set_turret_target(Some(b), &mut LooseDues::default().dues());
 }
 
@@ -492,8 +500,8 @@ fn each_slot_it_names_follows_its_units_slots() {
             aim: aim(slot),
             phase: OrderPhase::Ordered,
         }),
-        aim: Some(AttackAim {
-            at: AimedAt::Attack(AttackTarget::ordered(target)),
+        aim: Some(HeldAim {
+            at: AimedAt::Attack(AttackTarget::ordered(AttackAim::Enemy(target))),
             weapon,
             pre_attack: Some(PreAttack {
                 slot: pre_attack,
@@ -533,8 +541,8 @@ fn each_slot_it_names_follows_its_units_slots() {
     assert_eq!(progress, held(None, None, 2, 1));
     progress.slot_emptied(2, &mut loose.dues());
     let mut bare = held(None, None, 2, 1);
-    bare.aim = Some(AttackAim::at(AimedAt::Attack(AttackTarget::ordered(
-        target,
+    bare.aim = Some(HeldAim::at(AimedAt::Attack(AttackTarget::ordered(
+        AttackAim::Enemy(target),
     ))));
     assert_eq!(progress, bare);
 }
@@ -547,11 +555,14 @@ fn an_attack_keeps_its_start_which_a_restore_holds_no_later_than_its_resolve() {
     let target = ids.allocate();
     let mut loose = LooseDues::default();
     let mut progress = ActionProgress::default();
-    progress.set_attack_target(Some(AttackTarget::ordered(target)), &mut loose.dues());
+    progress.set_attack_target(
+        Some(AttackTarget::ordered(AttackAim::Enemy(target))),
+        &mut loose.dues(),
+    );
     progress.schedule_attack(0, Tick::new(4)..=Tick::new(9), &mut loose.dues());
     let attack = |started, resolves_at| InProgress::Attack {
         slot: 0,
-        target,
+        target: AttackAim::Enemy(target),
         started: Tick::new(started),
         resolves_at: Tick::new(resolves_at),
     };
@@ -568,6 +579,22 @@ fn an_attack_keeps_its_start_which_a_restore_holds_no_later_than_its_resolve() {
         held.fits(&slots, &book)
     };
     assert_eq!([fits(4, 9), fits(9, 9), fits(10, 9)], [true, true, false]);
+
+    // An aim at the ground restores at a point within the world's bound, and its attack in its
+    // windup with it; one past the bound does not, in the aim or in the attack.
+    let mut ground = |x: Num| {
+        let aim = AttackAim::Ground(Vec3::new(x, Num::ZERO, Num::ZERO));
+        let mut progress = ActionProgress::default();
+        progress.set_attack_target(Some(AttackTarget::ordered(aim)), &mut loose.dues());
+        let aimed = progress.fits(&slots, &book);
+        progress.schedule_attack(0, Tick::new(4)..=Tick::new(9), &mut loose.dues());
+        [aimed, progress.fits(&slots, &book)]
+    };
+    let past = Vec3::BOUND + Num::EPSILON;
+    assert_eq!(
+        [ground(Vec3::BOUND), ground(past)],
+        [[true, true], [false, false]]
+    );
 }
 
 #[test]
@@ -576,6 +603,9 @@ fn an_attack_is_scheduled_only_from_its_start_on() {
     let mut loose = LooseDues::default();
     let mut progress = ActionProgress::default();
     let target = IdAllocator::default().allocate();
-    progress.set_attack_target(Some(AttackTarget::ordered(target)), &mut loose.dues());
+    progress.set_attack_target(
+        Some(AttackTarget::ordered(AttackAim::Enemy(target))),
+        &mut loose.dues(),
+    );
     progress.schedule_attack(0, Tick::new(3)..=Tick::new(2), &mut loose.dues());
 }

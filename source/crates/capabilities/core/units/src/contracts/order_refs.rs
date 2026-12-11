@@ -88,6 +88,9 @@ pub trait RefMap<From: OrderRefs, To: OrderRefs> {
     /// (04-capabilities/control.md, A bot's search runs its order's own test).
     fn attack(&mut self, unit: From::Unit) -> Result<To::Unit, Self::Error>;
 
+    /// The unit a forced attack aims at, whatever its team.
+    fn forced(&mut self, unit: From::Unit) -> Result<To::Unit, Self::Error>;
+
     /// The unit the action in the order's slot aims at: a cast's target, or a gather's node.
     fn aimed(&mut self, unit: From::Unit) -> Result<To::Unit, Self::Error>;
 

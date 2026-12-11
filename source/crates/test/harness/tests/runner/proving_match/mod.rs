@@ -5,7 +5,7 @@ use std::any::TypeId;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::world::{EntityRef, World};
-use campfire_actions::ActionProgress;
+use campfire_actions::{ActionProgress, AttackAim};
 use campfire_areas::Area;
 use campfire_capabilities::{MatchKind, MatchSetup, Release};
 use campfire_common::SegmentSeed;
@@ -113,7 +113,11 @@ fn look(fixed: &FixedMatch, tick: u64, seen: &mut Seen) {
     look_at_boulder(fixed, tick, seen);
     if matches!(tick, 4 | 5 | 28 | 29) {
         let ((_, lancer), (sage, sage_unit)) = (hero(world, 0), hero(world, 1));
-        let target = lancer.get::<ActionProgress>().unwrap().attack_target();
+        let target = lancer
+            .get::<ActionProgress>()
+            .unwrap()
+            .attack_target()
+            .and_then(AttackAim::unit);
         let north_sees = sage_unit.get::<SeenBy>().unwrap().get().unwrap();
         seen.sage_attacked.push((
             tick,
@@ -209,7 +213,7 @@ fn look_at_boulder(fixed: &FixedMatch, tick: u64, seen: &mut Seen) {
     let strikes = lancer
         .get::<ActionProgress>()
         .and_then(ActionProgress::attacking)
-        == Some(boulder);
+        == Some(AttackAim::Enemy(boulder));
     if strikes && seen.first_strike.is_none() {
         seen.first_strike = Some(tick);
     }

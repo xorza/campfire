@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use campfire_actions::TargetSource;
+use campfire_actions::{AttackAim, TargetSource};
 use campfire_capabilities::Order;
 use campfire_common::Tick;
 use campfire_harness::MatchUnits;
@@ -141,7 +141,7 @@ impl CombatPlay {
             let progress = play.progress(crusader);
             match progress.target_source() {
                 Some(TargetSource::Retaliation { from, .. })
-                    if progress.attack_target() == Some(units.buggy) =>
+                    if progress.attack_target() == Some(AttackAim::Enemy(units.buggy)) =>
                 {
                     Some(from)
                 }

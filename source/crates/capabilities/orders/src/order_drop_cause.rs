@@ -5,8 +5,11 @@ pub enum OrderDropCause {
     NoUnit,
     /// A move or an attack-move to a unit that does not walk.
     NoWalker,
-    /// An attack whose target is no living enemy that one of the unit's weapons selects.
+    /// An attack whose target is no living enemy, or of a forced attack no living unit or point of
+    /// the ground, that one of the unit's weapons selects.
     NoWeapon,
+    /// A forced attack on its own unit.
+    Itself,
     /// Its unit target is one its player's vision group does not see.
     Hidden,
     /// A slot's action that is not a cast, a train, or a gather at a unit.

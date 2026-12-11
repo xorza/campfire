@@ -6,7 +6,7 @@ use std::num::NonZeroU64;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use campfire_actions::{ActionProgress, ActionSlots};
+use campfire_actions::{ActionProgress, ActionSlots, AttackAim};
 use campfire_capabilities::{
     Directive, MatchProbe, Order, ProbeColumns, ProbePage, ProbeRefusal, ProbeRows, ProbeSpec,
     ProbeState, ProbeUnits,
@@ -307,7 +307,7 @@ fn a_shipped_creep_tries_a_structure_before_an_avatar_unless_its_type_says_avata
         let hero = MatchUnits::of(fixed.game()).hero(1);
         let target = |fixed: &FixedMatch| {
             let progress = fixed.game().get::<ActionProgress>(creep).unwrap();
-            progress.attack_target()
+            progress.attack_target().and_then(AttackAim::unit)
         };
         // 250 ms at 30 ticks a second is 8 ticks: its first think comes by the eighth.
         let mut ticks = 0;

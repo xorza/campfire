@@ -179,7 +179,11 @@ fn a_tower_prefers_creeps_and_defends_its_heroes() {
             1 => game.step_with(&[(PlayerSlot::new(0), &attack(foe, ally))]),
             _ => game.step_with(&[]),
         }
-        targets.push(game.part::<ActionProgress>(tower).attack_target());
+        targets.push(
+            game.part::<ActionProgress>(tower)
+                .attack_target()
+                .and_then(AttackAim::unit),
+        );
     }
     let expected = [vec![Some(enemy_creep); 8], vec![Some(foe); 2]].concat();
     assert_eq!(targets, expected);
@@ -220,22 +224,33 @@ fn a_creep_takes_an_enemy_structure_last_and_keeps_it() {
     // thinks in tick 1: the rival creep 6 m away goes before the wall 4 m away.
     game.step_with(&[]);
     assert_eq!(
-        game.part::<ActionProgress>(first).attack_target(),
+        game.part::<ActionProgress>(first)
+            .attack_target()
+            .and_then(AttackAim::unit),
         Some(tower)
     );
     game.step_with(&[]);
     assert_eq!(
-        game.part::<ActionProgress>(second).attack_target(),
+        game.part::<ActionProgress>(second)
+            .attack_target()
+            .and_then(AttackAim::unit),
         Some(rival)
     );
-    assert_eq!(game.part::<ActionProgress>(wall).attack_target(), None);
+    assert_eq!(
+        game.part::<ActionProgress>(wall)
+            .attack_target()
+            .and_then(AttackAim::unit),
+        None
+    );
 
     // A rival creep 3 m from the first creep comes; at its think in tick 8, it keeps the tower.
     unit(&mut game, still_creep, 1, Vec3::from((3, 0, 0)));
     game.run_until(8);
     game.step_with(&[]);
     assert_eq!(
-        game.part::<ActionProgress>(first).attack_target(),
+        game.part::<ActionProgress>(first)
+            .attack_target()
+            .and_then(AttackAim::unit),
         Some(tower)
     );
 }
@@ -276,7 +291,7 @@ fn creeps_think_in_turn_and_take_the_targets_their_script_picks() {
     // Far from everything, with a target it cannot reach.
     let lone = unit(&mut game, creep, 0, Vec3::from((0, 0, 50)));
     ProgressDues::change_unit(&mut game, lone, |progress, dues| {
-        progress.set_attack_target(Some(AttackTarget::ordered(rival)), dues);
+        progress.set_attack_target(Some(AttackTarget::ordered(AttackAim::Enemy(rival))), dues);
     });
     assert_eq!([first, second, lone].map(StableId::get), [1, 2, 5]);
 
@@ -291,9 +306,11 @@ fn creeps_think_in_turn_and_take_the_targets_their_script_picks() {
             3 => game.step_with(&[(PlayerSlot::new(0), &attack(foe, ally))]),
             _ => game.step_with(&[]),
         }
-        targets.push(
-            [first, second, lone].map(|unit| game.part::<ActionProgress>(unit).attack_target()),
-        );
+        targets.push([first, second, lone].map(|unit| {
+            game.part::<ActionProgress>(unit)
+                .attack_target()
+                .and_then(AttackAim::unit)
+        }));
     }
     let expected: Vec<_> = (0..=10)
         .map(|tick| {
@@ -336,7 +353,9 @@ fn a_units_ai_waits_while_it_is_dead_and_thinks_again_once_it_respawns() {
     // It thinks in tick 0 and takes the enemy as its target.
     game.step_with(&[]);
     assert_eq!(
-        game.part::<ActionProgress>(thinker).attack_target(),
+        game.part::<ActionProgress>(thinker)
+            .attack_target()
+            .and_then(AttackAim::unit),
         Some(enemy)
     );
     // It dies in tick 1, which ends its target, and waits dead past its next think, in tick 8.
@@ -345,7 +364,12 @@ fn a_units_ai_waits_while_it_is_dead_and_thinks_again_once_it_respawns() {
         game.step_with(&[]);
     }
     assert!(game.try_part::<Dead>(thinker).is_some());
-    assert_eq!(game.part::<ActionProgress>(thinker).attack_target(), None);
+    assert_eq!(
+        game.part::<ActionProgress>(thinker)
+            .attack_target()
+            .and_then(AttackAim::unit),
+        None
+    );
     // Back at the start of tick 13, it thinks then, as it is past due, and takes its target again.
     let entity = Mode::entity_by_id(&game, thinker.get());
     game.entity_mut(entity)
@@ -355,7 +379,9 @@ fn a_units_ai_waits_while_it_is_dead_and_thinks_again_once_it_respawns() {
     }
     assert!(game.try_part::<Dead>(thinker).is_none());
     assert_eq!(
-        game.part::<ActionProgress>(thinker).attack_target(),
+        game.part::<ActionProgress>(thinker)
+            .attack_target()
+            .and_then(AttackAim::unit),
         Some(enemy)
     );
 }
@@ -443,7 +469,7 @@ fn an_ai_needs_think_and_orders_its_unit_but_changes_nothing() {
         .team(Team::new(1))
         .place(&mut game);
     ProgressDues::change_unit(&mut game, ally, |progress, dues| {
-        progress.set_attack_target(Some(AttackTarget::ordered(enemy)), dues);
+        progress.set_attack_target(Some(AttackTarget::ordered(AttackAim::Enemy(enemy))), dues);
     });
     assert_eq!(thinker.get(), 0);
 
@@ -458,7 +484,9 @@ fn an_ai_needs_think_and_orders_its_unit_but_changes_nothing() {
     );
     assert_eq!(failures[0].kind, FailureKind::Api(ApiError::NotForRole));
     assert_eq!(
-        game.part::<ActionProgress>(ally).attack_target(),
+        game.part::<ActionProgress>(ally)
+            .attack_target()
+            .and_then(AttackAim::unit),
         Some(enemy)
     );
 
@@ -484,7 +512,9 @@ fn an_ai_needs_think_and_orders_its_unit_but_changes_nothing() {
     game.run_until(4);
     game.step_with(&[]);
     assert_eq!(
-        game.part::<ActionProgress>(hostile).attack_target(),
+        game.part::<ActionProgress>(hostile)
+            .attack_target()
+            .and_then(AttackAim::unit),
         Some(enemy)
     );
     assert!(game.resource::<ScriptFailures>().get().is_empty());
@@ -498,7 +528,12 @@ fn an_ai_needs_think_and_orders_its_unit_but_changes_nothing() {
             FailureKind::Api(OrdersRefusal::NoAttack.refused())
         )
     );
-    assert_eq!(game.part::<ActionProgress>(friendly).attack_target(), None);
+    assert_eq!(
+        game.part::<ActionProgress>(friendly)
+            .attack_target()
+            .and_then(AttackAim::unit),
+        None
+    );
 }
 
 #[test]
@@ -600,7 +635,9 @@ fn a_monster_pulled_past_its_leash_walks_home_ignoring_its_attacker_and_heals() 
         game.step_with(&[]);
     }
     assert_eq!(
-        game.part::<ActionProgress>(monster).attack_target(),
+        game.part::<ActionProgress>(monster)
+            .attack_target()
+            .and_then(AttackAim::unit),
         Some(hero)
     );
     assert!(!resets(&game));
@@ -614,7 +651,12 @@ fn a_monster_pulled_past_its_leash_walks_home_ignoring_its_attacker_and_heals() 
     for _ in 33..=55 {
         game.step_with(&[]);
         assert!(resets(&game));
-        assert_eq!(game.part::<ActionProgress>(monster).attack_target(), None);
+        assert_eq!(
+            game.part::<ActionProgress>(monster)
+                .attack_target()
+                .and_then(AttackAim::unit),
+            None
+        );
     }
     assert_eq!(game.part::<Position>(monster).get(), home);
     assert_eq!(Stats::health(&game, monster), 40);
@@ -623,7 +665,9 @@ fn a_monster_pulled_past_its_leash_walks_home_ignoring_its_attacker_and_heals() 
     assert!(!resets(&game));
     assert_eq!(Stats::health(&game, monster), 100);
     assert_eq!(
-        game.part::<ActionProgress>(monster).attack_target(),
+        game.part::<ActionProgress>(monster)
+            .attack_target()
+            .and_then(AttackAim::unit),
         Some(hero)
     );
 

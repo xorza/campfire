@@ -17,19 +17,20 @@ use crate::action_book::ActionBook;
 use crate::action_call::{ResolvedCast, StartedOrder};
 use crate::action_kind::ActionKind;
 use crate::action_slots::ActionSlots;
-use crate::action_slots::action_progress::attack_aim::{AimedAt, AttackAim};
 use crate::action_slots::action_progress::attack_target::{AttackTarget, TargetSource};
+use crate::action_slots::action_progress::held_aim::{AimedAt, HeldAim};
 use crate::action_slots::action_progress::pre_attack::PreAttack;
 use crate::action_slots::action_progress::progress_dues::ProgressDues;
 use crate::action_target::ActionTarget;
+use crate::attack_aim::AttackAim;
 use crate::channel_call::{ChannelStep, CutChannels};
 use crate::checked_action::CheckedAction;
 use crate::in_progress::{InProgress, OrderPhase};
 use crate::rank_values::RankValues;
 use crate::slot_aim::SlotAim;
 
-pub(crate) mod attack_aim;
 pub(crate) mod attack_target;
+pub(crate) mod held_aim;
 pub(crate) mod pre_attack;
 pub(crate) mod progress_dues;
 
@@ -45,7 +46,7 @@ pub(crate) mod progress_dues;
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionProgress {
     underway: Option<InProgress>,
-    aim: Option<AttackAim>,
+    aim: Option<HeldAim>,
     interrupted: CutChannels,
 }
 
@@ -436,14 +437,14 @@ impl ActionProgress {
             )
     }
 
-    /// The unit its attacks aim at.
-    pub const fn attack_target(&self) -> Option<StableId> {
+    /// What its attacks aim at by its attack target.
+    pub const fn attack_target(&self) -> Option<AttackAim> {
         match self.aim {
-            Some(AttackAim {
+            Some(HeldAim {
                 at: AimedAt::Attack(target),
                 ..
-            }) => Some(target.unit),
-            Some(AttackAim {
+            }) => Some(target.aim()),
+            Some(HeldAim {
                 at: AimedAt::Turret(_),
                 ..
             })
@@ -454,11 +455,11 @@ impl ActionProgress {
     /// The unit its turret aims at while it walks with no attack target.
     pub const fn turret_target(&self) -> Option<StableId> {
         match self.aim {
-            Some(AttackAim {
+            Some(HeldAim {
                 at: AimedAt::Turret(unit),
                 ..
             }) => Some(unit),
-            Some(AttackAim {
+            Some(HeldAim {
                 at: AimedAt::Attack(_),
                 ..
             })
@@ -466,10 +467,10 @@ impl ActionProgress {
         }
     }
 
-    /// The unit its attacks aim at: its attack target, else its turret target.
-    pub const fn aimed_at(&self) -> Option<StableId> {
+    /// What its attacks aim at: its attack target, else its turret target.
+    pub const fn aimed_at(&self) -> Option<AttackAim> {
         match &self.aim {
-            Some(aim) => Some(aim.unit()),
+            Some(aim) => Some(aim.aim()),
             None => None,
         }
     }
@@ -477,11 +478,11 @@ impl ActionProgress {
     /// What gave it its attack target.
     pub const fn target_source(&self) -> Option<TargetSource> {
         match self.aim {
-            Some(AttackAim {
+            Some(HeldAim {
                 at: AimedAt::Attack(target),
                 ..
-            }) => Some(target.source),
-            Some(AttackAim {
+            }) => Some(target.source()),
+            Some(HeldAim {
                 at: AimedAt::Turret(_),
                 ..
             })
@@ -515,7 +516,7 @@ impl ActionProgress {
     pub fn set_turret_target(&mut self, target: Option<StableId>, dues: &mut ProgressDues<'_>) {
         let attacks = matches!(
             self.aim,
-            Some(AttackAim {
+            Some(HeldAim {
                 at: AimedAt::Attack(_),
                 ..
             })
@@ -541,14 +542,14 @@ impl ActionProgress {
     /// weapon and the pre-attack go with the aim they were of, and an attack on it in its windup
     /// is cancelled.
     fn aim_at(&mut self, at: Option<AimedAt>) {
-        self.aim = at.map(AttackAim::at);
+        self.aim = at.map(HeldAim::at);
         if matches!(self.underway, Some(InProgress::Attack { .. })) {
             self.underway = None;
         }
     }
 
-    /// The target of the attack in its windup, if one is.
-    pub const fn attacking(&self) -> Option<StableId> {
+    /// What the attack in its windup aims at, if one is.
+    pub const fn attacking(&self) -> Option<AttackAim> {
         match self.underway {
             Some(InProgress::Attack { target, .. }) => Some(target),
             _ => None,
@@ -561,8 +562,8 @@ impl ActionProgress {
     /// target).
     pub fn set_attack_target(&mut self, target: Option<AttackTarget>, dues: &mut ProgressDues<'_>) {
         match (&mut self.aim, target) {
-            // The same unit keeps the weapon chosen and the pre-attack at it.
-            (Some(aim), Some(target)) if aim.unit() == target.unit => {
+            // The same aim keeps the weapon chosen and the pre-attack at it.
+            (Some(aim), Some(target)) if aim.aim() == target.aim() => {
                 aim.at = AimedAt::Attack(target);
             }
             (_, Some(target)) => self.aim_at(Some(AimedAt::Attack(target))),
@@ -593,7 +594,7 @@ impl ActionProgress {
 
     /// Marks its pre-attack spent by a start of its weapon.
     pub const fn spend_pre_attack(&mut self) {
-        if let Some(AttackAim {
+        if let Some(HeldAim {
             pre_attack: Some(pre_attack),
             ..
         }) = &mut self.aim
@@ -784,9 +785,11 @@ impl ActionProgress {
             TargetSource::Retaliation { from, .. } => from.within_bound(),
             TargetSource::Order | TargetSource::Scan => true,
         });
+        let aimed = self.aim.is_none_or(|aim| aim.aim().within_bound());
         let places = self.underway.is_none_or(InProgress::check)
             && cuts().all(|cut| cut.call.check())
-            && returns;
+            && returns
+            && aimed;
         // A start holds a charge exactly when its action charges at its rank, as `ctx.charge`
         // reads one.
         let charged = |values: Option<&RankValues>, start: ActionStart| {

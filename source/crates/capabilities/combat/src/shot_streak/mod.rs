@@ -4,7 +4,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::Has;
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
-use campfire_actions::ActionsData;
+use campfire_actions::{ActionsData, AttackAim};
 use campfire_common::{Tick, Ticks};
 use campfire_declarations::{BookCx, BookError, ById};
 use campfire_sim::{
@@ -37,7 +37,7 @@ pub struct ShotStreak(Option<Shots>);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct Shots {
     weapon: ActionId,
-    target: Option<StableId>,
+    target: Option<AttackAim>,
     count: u32,
     stage: Heat,
     coast_end: Tick,

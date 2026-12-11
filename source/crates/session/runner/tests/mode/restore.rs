@@ -1,7 +1,9 @@
 use bevy_ecs::component::Component;
 use bevy_ecs::world::Mut;
 use campfire_actions::internals::LooseDues;
-use campfire_actions::{ActionProgress, AttackTarget, SlotCharges, SlotTimes, TimedSlots};
+use campfire_actions::{
+    ActionProgress, AttackAim, AttackTarget, SlotCharges, SlotTimes, TimedSlots,
+};
 use campfire_codec::Binary;
 use campfire_combat::RecentAttack;
 use campfire_common::Tick;
@@ -127,7 +129,7 @@ fn a_restore_check_refuses_what_the_match_lacks() {
     // A death ends what is under way and the attack target, so a dead grunt holds neither.
     let mut aiming = ActionProgress::default();
     aiming.set_attack_target(
-        Some(AttackTarget::ordered(id)),
+        Some(AttackTarget::ordered(AttackAim::Enemy(id))),
         &mut LooseDues::default().dues(),
     );
     assert_eq!(checked_with(&mut game, grunt, aiming), Ok(()));

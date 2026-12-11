@@ -2,8 +2,8 @@ use std::num::NonZeroU64;
 
 use bevy_ecs::change_detection::DetectChanges;
 use campfire_actions::{
-    ActionBook, ActionProgress, ActionRange, ActionSlots, ActionTarget, AttackTarget, InProgress,
-    OrderPhase, ProgressDues, SlotAim, SlotKind, SlotsMut, TimedSlots,
+    ActionBook, ActionProgress, ActionRange, ActionSlots, ActionTarget, AttackAim, AttackTarget,
+    InProgress, OrderPhase, ProgressDues, SlotAim, SlotKind, SlotsMut, TimedSlots,
 };
 use campfire_capabilities::{Directive, Match, Order, OrderPayloads, Release};
 use campfire_codec::Binary;

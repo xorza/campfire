@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 pub enum OrdersDirective<R: OrderRefs = Ids> {
     /// Walk to a point on the ground plane; a group keeps its shape on a move away from it.
     Move { to: R::Ground },
-    /// Attack a unit until it dies or another order comes.
+    /// Attack an enemy until it dies or another order comes.
     Attack { target: R::Unit },
     /// Start the action in `slot` at `target`: a cast, a train, or a gather.
     Slot {
@@ -37,6 +37,12 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
     /// Walk to a point on the ground plane as a move does, attacking each enemy the scan finds on
     /// the way, then walking on (04-capabilities/control.md, An army attack-moves).
     AttackMove { to: R::Ground },
+    /// Attack a unit of any team but its own until it dies or another order comes, as an enemy
+    /// (orders.md, A forced attack regards its target as an enemy).
+    ForceAttack { target: R::Unit },
+    /// Attack a point on the ground plane until another order comes (orders.md, An aim at the
+    /// ground holds until another order).
+    AttackGround { at: R::Ground },
 }
 
 impl Copy for OrdersDirective {}
@@ -57,6 +63,12 @@ impl<R: OrderRefs> OrdersDirective<R> {
             },
             Self::Attack { target } => OrdersDirective::Attack {
                 target: refs.attack(target)?,
+            },
+            Self::ForceAttack { target } => OrdersDirective::ForceAttack {
+                target: refs.forced(target)?,
+            },
+            Self::AttackGround { at } => OrdersDirective::AttackGround {
+                at: refs.ground(at)?,
             },
             Self::AttackMove { to } => OrdersDirective::AttackMove {
                 to: refs.ground(to)?,

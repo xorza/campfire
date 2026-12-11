@@ -1,6 +1,6 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
-use campfire_actions::LaunchId;
+use campfire_actions::{ActionProgress, AttackAim, LaunchId};
 use campfire_capabilities::{Match, Release};
 use campfire_codec::{Binary, BinaryError};
 use campfire_combat::internals::Armed;

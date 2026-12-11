@@ -258,6 +258,8 @@ const fn variant(directive: &Directive) -> usize {
             OrdersDirective::Enter { .. } => 16,
             OrdersDirective::Exit { .. } => 17,
             OrdersDirective::Evacuate => 18,
+            OrdersDirective::ForceAttack { .. } => 19,
+            OrdersDirective::AttackGround { .. } => 20,
         },
         Directive::Progression(directive) => match directive {
             ProgressionDirective::Learn { .. } => 7,
@@ -361,8 +363,10 @@ fn every_directive() -> Vec<Directive> {
         OrdersDirective::Enter { target: unit }.into(),
         OrdersDirective::Exit { rider: unit }.into(),
         OrdersDirective::Evacuate.into(),
+        OrdersDirective::ForceAttack { target: unit }.into(),
+        OrdersDirective::AttackGround { at: ground }.into(),
     ];
     let listed: Vec<usize> = directives.iter().map(variant).collect();
-    assert_eq!(listed, (0..19).collect::<Vec<_>>());
+    assert_eq!(listed, (0..21).collect::<Vec<_>>());
     directives
 }

@@ -4,8 +4,8 @@ use bevy_ecs::world::World;
 use campfire_abilities::internals::{MANA, RAGE};
 use campfire_abilities::{Abilities, CastData};
 use campfire_actions::{
-    ActionData, ActionKeys, ActionRange, ActionSlots, Actions, AttackTarget, ProgressDues,
-    RangeField, SlotKind, Targeting, TimedSlots,
+    ActionData, ActionKeys, ActionRange, ActionSlots, Actions, AttackAim, AttackTarget,
+    ProgressDues, RangeField, SlotKind, Targeting, TimedSlots,
 };
 use campfire_combat::OnDeath;
 use campfire_common::{DeclaredName, PlayerSlot};
@@ -103,7 +103,8 @@ impl AbilitiesFixtures for Abilities {
     fn attacker(world: &mut World, spawn: Spawn, target: StableId) -> StableId {
         let id = spawn.place(world);
         ProgressDues::change_unit(world, id, |progress, dues| {
-            progress.set_attack_target(Some(AttackTarget::ordered(target)), dues);
+            let target = AttackTarget::ordered(AttackAim::Enemy(target));
+            progress.set_attack_target(Some(target), dues);
         });
         id
     }

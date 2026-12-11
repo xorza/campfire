@@ -3,7 +3,7 @@ use bevy::ecs::query::Allow;
 use bevy::ecs::system::{Commands, Query, Res, ResMut};
 use bevy::time::Time;
 use bevy::transform::components::GlobalTransform;
-use campfire_actions::ActionProgress;
+use campfire_actions::{ActionProgress, AttackAim};
 use campfire_sim::{EntityIndex, Unpredicted};
 use campfire_units::Owner;
 use campfire_values::{Team, UnitType};
@@ -131,7 +131,10 @@ impl EffectsPlugin {
                 }
             }
             if let Some(hit) = plays.hit {
-                let target = progress.attacking().and_then(|target| index.get(target));
+                let target = progress
+                    .attacking()
+                    .and_then(AttackAim::unit)
+                    .and_then(|target| index.get(target));
                 let target = target.and_then(|target| drawn.get(target).ok());
                 if let Some(place) = target.and_then(|drawing| places.get(drawing.root()).ok()) {
                     run.play(&book, hit, place.affine(), &ground);

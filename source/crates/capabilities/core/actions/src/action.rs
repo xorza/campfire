@@ -7,6 +7,7 @@ use campfire_values::{ModifierId, PackageIndex, Rank, Relation, TagSet};
 
 use crate::action_kind::ActionKind;
 use crate::action_target::ActionTarget;
+use crate::attack_aim::AttackAim;
 use crate::channel_pay::ChannelPay;
 use crate::cooldown_holder::CooldownHolder;
 use crate::delivery::Delivery;
@@ -120,8 +121,9 @@ impl Action {
 
     /// The target a start of it takes of `target`, as `unit` reads a unit target: none for an
     /// action that aims at nothing, whatever it is given; a point for one that aims at a point or
-    /// along a direction; a unit for one that aims at a unit, when `unit` gives it as living, with
-    /// how the caster regards it and its tags, and the action's filter selects it. `None` when
+    /// along a direction, and for an attack whose filter selects the ground; a unit for one that
+    /// aims at a unit, when `unit` gives it as living, with how the caster regards it and its
+    /// tags, and the action's filter selects it. `None` when
     /// it takes no such target. The one rule of a start's target, which a search for one runs too
     /// (04-capabilities/control.md, A bot's search runs its order's own test).
     pub fn start_target(
@@ -137,6 +139,13 @@ impl Action {
             (Aim::Unit(filter), ActionTarget::Unit(id)) => unit(id)
                 .is_some_and(|(relation, tags)| filter.selects(relation, tags))
                 .then_some(ActionTarget::Unit(id)),
+            // An attack at the ground (orders.md, A forced attack regards its target as an enemy).
+            (Aim::Unit(filter), ActionTarget::Point(at)) if self.kind == ActionKind::Attack => {
+                let (relation, tags) = AttackAim::GROUND;
+                filter
+                    .selects(relation, tags)
+                    .then_some(ActionTarget::Point(at))
+            }
             _ => None,
         }
     }

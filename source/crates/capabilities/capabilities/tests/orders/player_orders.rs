@@ -301,7 +301,12 @@ fn an_attack_chases_winds_up_and_strikes_each_period() {
     assert!(game.try_part::<Dead>(dummy).is_some());
     // The next tick finds the target dead, drops it, and stays.
     game.run_until(23);
-    assert_eq!(game.part::<ActionProgress>(fighter).attack_target(), None);
+    assert_eq!(
+        game.part::<ActionProgress>(fighter)
+            .attack_target()
+            .and_then(AttackAim::unit),
+        None
+    );
     assert_eq!(game.part::<Position>(fighter).get(), Vec3::from((4, 0, 0)));
 }
 
@@ -323,7 +328,12 @@ fn a_move_cancels_a_windup_but_not_a_back_swing() {
     game.step_with(&[(PlayerSlot::new(0), &attack(fighter, dummy))]);
     assert_eq!(Orders::strikes_at(&game, fighter), Some(Tick::new(2)));
     game.step_with(&[(PlayerSlot::new(0), &move_to(fighter, 0, 0))]);
-    assert_eq!(game.part::<ActionProgress>(fighter).attack_target(), None);
+    assert_eq!(
+        game.part::<ActionProgress>(fighter)
+            .attack_target()
+            .and_then(AttackAim::unit),
+        None
+    );
     assert_eq!(Orders::strikes_at(&game, fighter), None);
     assert_eq!(Orders::ready_at(&game, fighter), Tick::new(0));
     game.step_with(&[(PlayerSlot::new(0), &attack(fighter, dummy))]);
@@ -374,22 +384,20 @@ fn attack_orders_need_a_living_enemy() {
     game.run_until(10);
     assert!(game.try_part::<Dead>(gone).is_some());
 
-    for order in [
-        attack(fighter, ally),
-        attack(fighter, fighter),
-        attack(fighter, gone),
+    for (order, cause) in [
+        (attack(fighter, ally), OrderDropCause::NoWeapon),
+        (attack(fighter, fighter), OrderDropCause::Itself),
+        (attack(fighter, gone), OrderDropCause::NoWeapon),
     ] {
         game.step_with(&[(PlayerSlot::new(0), &order)]);
         assert_eq!(
-            game.part::<ActionProgress>(fighter).attack_target(),
+            game.part::<ActionProgress>(fighter)
+                .attack_target()
+                .and_then(AttackAim::unit),
             None,
             "{order:?}"
         );
-        assert_eq!(
-            dropped(&game),
-            [(Some(fighter), OrderDropCause::NoWeapon)],
-            "{order:?}"
-        );
+        assert_eq!(dropped(&game), [(Some(fighter), cause)], "{order:?}");
     }
 
     // With a vision grid, an attack aims only at a unit the fighter's team sees as the order
@@ -404,7 +412,9 @@ fn attack_orders_need_a_living_enemy() {
         game.step_with(&[(PlayerSlot::new(0), &attack(fighter, enemy))]);
         let expected = seers.is_some_and(|seers| seers.contains(Team::new(0)));
         assert_eq!(
-            game.part::<ActionProgress>(fighter).attack_target(),
+            game.part::<ActionProgress>(fighter)
+                .attack_target()
+                .and_then(AttackAim::unit),
             expected.then_some(enemy),
             "{seers:?}"
         );
@@ -430,7 +440,9 @@ fn attack_orders_need_a_living_enemy() {
         ),
     )]);
     assert_eq!(
-        game.part::<ActionProgress>(fighter).attack_target(),
+        game.part::<ActionProgress>(fighter)
+            .attack_target()
+            .and_then(AttackAim::unit),
         Some(enemy)
     );
     let drops: Vec<_> = game
@@ -505,7 +517,12 @@ fn attack_orders_need_a_living_enemy() {
         (PlayerSlot::new(0), &attack(fighter, doomed)),
     ]);
     assert_eq!(game.part::<Position>(doomed).get(), Vec3::from((1, 0, 0)));
-    assert_eq!(game.part::<ActionProgress>(fighter).attack_target(), None);
+    assert_eq!(
+        game.part::<ActionProgress>(fighter)
+            .attack_target()
+            .and_then(AttackAim::unit),
+        None
+    );
     // The dead hero's move has no unit to carry it; the attack on it, no weapon to.
     assert_eq!(
         dropped(&game),
@@ -520,6 +537,81 @@ fn attack_orders_need_a_living_enemy() {
         .map(|drop| (drop.player_slot, drop.number))
         .collect();
     assert_eq!(orders, [(PlayerSlot::new(1), 0), (PlayerSlot::new(0), 0)]);
+}
+
+#[test]
+fn a_forced_attack_takes_any_unit_but_its_own_and_the_ground() {
+    let mut game = orders_match();
+    let hero = armed(&mut game, fighter_stats(), Some(meter()));
+    let dummy = armed(&mut game, still_target(100), None);
+    let air_gunner = armed(
+        &mut game,
+        fighter_stats().targeting("enemies:air_target"),
+        Some(meter()),
+    );
+    let fighter = Spawn::of(hero, (0, 0, 0))
+        .team(Team::new(0))
+        .owner(PlayerSlot::new(0))
+        .place(&mut game);
+    let ally = Spawn::of(hero, (1, 0, 0))
+        .team(Team::new(0))
+        .owner(PlayerSlot::new(1))
+        .place(&mut game);
+    let force = |target| order_to(&[fighter, ally], OrdersDirective::ForceAttack { target });
+    let aim = |game: &Match, id| game.part::<ActionProgress>(id).attack_target();
+
+    // Ticks 0 and 1: an attack on the ally is refused, as it is no enemy, and a forced one on
+    // itself; the ally, ordered to force the attack on itself too, is refused alike.
+    game.step_with(&[(PlayerSlot::new(0), &attack(fighter, ally))]);
+    assert_eq!(dropped(&game), [(Some(fighter), OrderDropCause::NoWeapon)]);
+    game.step_with(&[(
+        PlayerSlot::new(0),
+        &order_to(&[fighter], OrdersDirective::ForceAttack { target: fighter }),
+    )]);
+    assert_eq!(dropped(&game), [(Some(fighter), OrderDropCause::Itself)]);
+    assert_eq!(aim(&game, fighter), None);
+
+    // Tick 2: the forced attack takes the ally, 1 m away within the weapon's 2 m, its own player's
+    // ally refusing it as itself; it strikes in ticks 4, 9, 14 and 19, 30 each, and the fourth
+    // kills it.
+    game.step_with(&[(PlayerSlot::new(0), &force(ally))]);
+    assert_eq!(aim(&game, fighter), Some(AttackAim::Forced(ally)));
+    game.run_until(5);
+    assert_eq!(Stats::health(&game, ally), 70);
+    game.run_until(19);
+    assert_eq!(Stats::health(&game, ally), 10);
+    game.run_until(20);
+    assert!(game.try_part::<Dead>(ally).is_some());
+
+    // An attack at the ground 6 m east, where an enemy stands: the fighter walks 4 m in ticks 20
+    // to 23, to 2 m from the point, starts in tick 24 and goes off in tick 26, its weapon of no
+    // projectile striking no unit; it is ready 5 ticks from its start, and the aim holds.
+    let enemy = Spawn::of(dummy, (6, 0, 0))
+        .team(Team::new(1))
+        .place(&mut game);
+    let ground = OrdersDirective::AttackGround {
+        at: GroundPoint {
+            x: Num::int(6),
+            z: Num::ZERO,
+        },
+    };
+    game.step_with(&[(PlayerSlot::new(0), &order_to(&[fighter], ground))]);
+    let point = AttackAim::Ground(Vec3::from((6, 0, 0)));
+    assert_eq!(aim(&game, fighter), Some(point));
+    game.run_until(24);
+    assert_eq!(game.part::<Position>(fighter).get(), Vec3::from((4, 0, 0)));
+    game.run_until(27);
+    assert_eq!(Orders::ready_at(&game, fighter), Tick::new(29));
+    assert_eq!(Stats::health(&game, enemy), 100);
+    assert_eq!(aim(&game, fighter), Some(point));
+
+    // A weapon of air targets alone takes no ground.
+    let gunner = Spawn::of(air_gunner, (0, 0, 4))
+        .team(Team::new(0))
+        .owner(PlayerSlot::new(0))
+        .place(&mut game);
+    game.step_with(&[(PlayerSlot::new(0), &order_to(&[gunner], ground))]);
+    assert_eq!(dropped(&game), [(Some(gunner), OrderDropCause::NoWeapon)]);
 }
 
 /// The orders the last tick dropped, each a single unit's whole order: each one's unit and its
@@ -586,7 +678,7 @@ fn a_stop_ends_what_is_under_way_and_stands_the_unit_off_its_path() {
         .team(Team::new(1))
         .place(&mut game);
     ProgressDues::change_unit(&mut game, walker, |progress, dues| {
-        progress.set_attack_target(Some(AttackTarget::ordered(target)), dues);
+        progress.set_attack_target(Some(AttackTarget::ordered(AttackAim::Enemy(target))), dues);
     });
     game.step_with(&[]);
     assert!(Orders::strikes_at(&game, walker).is_some());
@@ -594,14 +686,24 @@ fn a_stop_ends_what_is_under_way_and_stands_the_unit_off_its_path() {
     game.step_with(&[(PlayerSlot::new(1), &stop)]);
     assert!(Orders::strikes_at(&game, walker).is_some());
     game.step_with(&[(PlayerSlot::new(0), &stop)]);
-    assert_eq!(game.part::<ActionProgress>(walker).attack_target(), None);
+    assert_eq!(
+        game.part::<ActionProgress>(walker)
+            .attack_target()
+            .and_then(AttackAim::unit),
+        None
+    );
     assert_eq!(game.part::<ActionProgress>(walker).in_progress(), None);
     assert_eq!(game.part::<Destination>(walker).get(), None);
     assert!(game.try_part::<PathWalker>(walker).unwrap().is_left());
     let place = game.part::<Position>(walker).get();
     game.step_with(&[]);
     assert_eq!(game.part::<Position>(walker).get(), place);
-    assert_eq!(game.part::<ActionProgress>(walker).attack_target(), None);
+    assert_eq!(
+        game.part::<ActionProgress>(walker)
+            .attack_target()
+            .and_then(AttackAim::unit),
+        None
+    );
     // A second stop finds no destination to drop, and leaves it untouched, as a write would
     // replicate an avatar's.
     let entity = game.unit_entity(walker);

@@ -1,10 +1,10 @@
 use campfire_common::{Tick, Ticks};
 use campfire_math::Vec3;
-use campfire_sim::StableId;
 use campfire_values::{ActionId, ActionStart, Rank};
 use serde::{Deserialize, Serialize};
 
 use crate::action_call::{ActionCall, DueCast, StartedOrder};
+use crate::attack_aim::AttackAim;
 use crate::channel_call::ChannelCall;
 use crate::slot_aim::SlotAim;
 
@@ -17,7 +17,7 @@ pub enum InProgress {
     /// The chosen weapon is the attack's).
     Attack {
         slot: u8,
-        target: StableId,
+        target: AttackAim,
         started: Tick,
         resolves_at: Tick,
     },
@@ -67,7 +67,7 @@ impl InProgress {
     /// can, as a restore checks them.
     pub(crate) fn check(self) -> bool {
         match self {
-            Self::Attack { .. } => true,
+            Self::Attack { target, .. } => target.within_bound(),
             Self::Order { aim, phase } => {
                 let started = match phase {
                     OrderPhase::Started(started) => started.start.check(),

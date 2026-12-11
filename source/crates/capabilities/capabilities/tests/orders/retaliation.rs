@@ -2,7 +2,8 @@
 //! 04-capabilities/control.md, A retaliation's target is chased to its leash).
 
 use campfire_actions::{
-    ActionProgress, ActionRange, ActionSlots, AttackTarget, ProgressDues, SlotKind, TargetSource,
+    ActionProgress, ActionRange, ActionSlots, AttackAim, AttackTarget, ProgressDues, SlotKind,
+    TargetSource,
 };
 use campfire_capabilities::Match;
 use campfire_codec::{Binary, Toml};
@@ -74,7 +75,10 @@ impl Scene {
     }
 
     fn target(&self, id: StableId) -> Option<StableId> {
-        self.game.part::<ActionProgress>(id).attack_target()
+        self.game
+            .part::<ActionProgress>(id)
+            .attack_target()
+            .and_then(AttackAim::unit)
     }
 }
 

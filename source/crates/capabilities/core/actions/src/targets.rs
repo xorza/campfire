@@ -4,7 +4,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Allow, Has, Or, With, Without};
 use bevy_ecs::system::{Query, Res, SystemParam};
 use campfire_declarations::ById;
-use campfire_geometry::{Metric, Placed, Volume};
+use campfire_geometry::{Metric, Placed, Shape, Volume};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_players::OnMatch;
 use campfire_script::LivingUnit;
@@ -13,6 +13,7 @@ use campfire_units::{Body, BodyUnit, Dead, Life, MapBook, UnitLife};
 use campfire_values::{Block, Relation, Relations, TagSet, Team, UnitTags, UnitType};
 
 use crate::action_range::ActionRange;
+use crate::attack_aim::AttackAim;
 use crate::range_fit::RangeFit;
 use crate::rank_values::RankValues;
 
@@ -61,7 +62,59 @@ type TargetRow<'a> = (
     Option<&'a UnitTags>,
 );
 
+/// What an attack's aim names, as its attacker regards it: the unit, none for the ground, where
+/// it lies, its body, its tags and the relation a weapon's filter selects it by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AimedTarget {
+    pub unit: Option<StableId>,
+    pub position: Vec3,
+    pub shape: Shape,
+    pub tags: TagSet,
+    pub relation: Relation,
+}
+
+impl AimedTarget {
+    pub const fn placed(self) -> Placed {
+        Placed::new(self.position, self.shape)
+    }
+
+    /// What a weapon's filter selects it by.
+    pub const fn selected(self) -> (Relation, TagSet) {
+        (self.relation, self.tags)
+    }
+}
+
 impl Targets<'_, '_> {
+    /// What `aim` names when a unit of `team` may attack it: a living enemy; a living unit that may
+    /// be a target, which a forced aim regards as hostile whatever its team; or the ground's point,
+    /// a target of no body and no tags regarded as hostile (orders.md, A forced attack regards its
+    /// target as an enemy).
+    pub fn aimed(&self, team: Team, aim: AttackAim) -> Option<AimedTarget> {
+        let of = |unit: LivingUnit, relation| AimedTarget {
+            unit: Some(unit.id),
+            position: unit.position,
+            shape: unit.shape,
+            tags: unit.tags,
+            relation,
+        };
+        match aim {
+            AttackAim::Enemy(unit) => self
+                .enemy(team, unit)
+                .map(|unit| of(unit, self.relation(team, unit.team))),
+            AttackAim::Forced(unit) => self.target(unit).map(|unit| of(unit, Relation::Hostile)),
+            AttackAim::Ground(at) => {
+                let (relation, tags) = AttackAim::GROUND;
+                Some(AimedTarget {
+                    unit: None,
+                    position: at,
+                    shape: Shape::POINT,
+                    tags,
+                    relation,
+                })
+            }
+        }
+    }
+
     /// `target`, when it is a living unit `team` may attack.
     pub fn enemy(&self, team: Team, target: StableId) -> Option<LivingUnit> {
         self.target(target)
@@ -202,6 +255,15 @@ impl Targets<'_, '_> {
         let entity = self.index.get(target)?;
         self.target_at(entity)?;
         self.volume_at(entity)
+    }
+
+    /// The volume of what `aimed` names: its unit's, while it may be a target, or a point of the
+    /// ground's.
+    pub fn aimed_volume(&self, aimed: AimedTarget) -> Option<Volume> {
+        match aimed.unit {
+            Some(unit) => self.volume_of(unit),
+            None => Some(Body::volume(None, aimed.position, &self.map)),
+        }
     }
 
     /// The volume of the unit of `entity`, of any unit it holds, whatever its life: what a caller

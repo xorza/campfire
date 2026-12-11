@@ -3,7 +3,9 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::world::World;
-use campfire_actions::{ActionProgress, ActionSlots, ActionTarget, AttackTarget, ProgressDues};
+use campfire_actions::{
+    ActionProgress, ActionSlots, ActionTarget, AttackAim, AttackTarget, ProgressDues,
+};
 use campfire_common::Tick;
 use campfire_geometry::Bounds;
 use campfire_math::{Num, Vec3};
@@ -32,8 +34,9 @@ pub enum UnitOrder {
         z: Num,
         party: Option<Party>,
     },
-    /// Attack `target`, a living enemy a weapon of the unit selects.
-    Attack { target: StableId },
+    /// Attack what `aim` names: a living enemy, a forced unit or a point of the ground within the
+    /// world's bounds, that a weapon of the unit selects.
+    Attack { aim: AttackAim },
     /// Walk as a move does, the scan of a unit that scans looking on the way.
     AttackMove {
         x: Num,
@@ -202,10 +205,10 @@ impl UnitOrder {
             goals.push(attack_move.goal().map(|_| Tick::ZERO));
         }
         let to = match self {
-            Self::Attack { target } => {
+            Self::Attack { aim } => {
                 if let Some(underway) = &mut underway {
                     underway.cancel_charge();
-                    underway.set_attack_target(Some(AttackTarget::ordered(target)), dues);
+                    underway.set_attack_target(Some(AttackTarget::ordered(aim)), dues);
                 }
                 return Some(given);
             }

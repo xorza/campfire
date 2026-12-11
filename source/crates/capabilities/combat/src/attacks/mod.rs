@@ -76,6 +76,7 @@ impl Attacks {
                     attacker, target, ..
                 } in &going
                 {
+                    let target = target.unit();
                     CombatEvent::Attack { attacker, target }.reach(&events, batch);
                 }
             });
@@ -110,7 +111,9 @@ impl Attacks {
 #[cfg(feature = "internals")]
 pub(crate) mod internals {
     use bevy_ecs::world::World;
-    use campfire_actions::{ActionProgress, AttackTarget, InProgress, ProgressDues, SlotTimes};
+    use campfire_actions::{
+        ActionProgress, AttackAim, AttackTarget, InProgress, ProgressDues, SlotTimes,
+    };
     use campfire_common::Tick;
     use campfire_sim::StableId;
     use campfire_sim::internals::SimWorldInternals;
@@ -132,7 +135,7 @@ pub(crate) mod internals {
             let time = world.part::<SlotTimes>(id).slot(0).unwrap();
             let progress = world.part::<ActionProgress>(id);
             Self {
-                target: progress.attack_target(),
+                target: progress.attack_target().and_then(AttackAim::unit),
                 started: progress.in_progress().and_then(InProgress::started),
                 ready_at: time.ready_at,
             }
@@ -152,9 +155,15 @@ pub(crate) mod internals {
     }
 
     impl Combat {
+        /// Orders `attacker` to attack the enemy `target`.
         pub fn attack(world: &mut World, attacker: StableId, target: StableId) {
+            Self::aim(world, attacker, AttackAim::Enemy(target));
+        }
+
+        /// Orders `attacker` to attack what `aim` names.
+        pub fn aim(world: &mut World, attacker: StableId, aim: AttackAim) {
             ProgressDues::change_unit(world, attacker, |progress, dues| {
-                progress.set_attack_target(Some(AttackTarget::ordered(target)), dues);
+                progress.set_attack_target(Some(AttackTarget::ordered(aim)), dues);
             });
         }
     }

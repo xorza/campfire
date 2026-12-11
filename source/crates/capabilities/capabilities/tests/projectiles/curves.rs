@@ -376,6 +376,33 @@ impl Shot {
 }
 
 #[test]
+fn a_shell_at_the_ground_lands_at_its_point_and_splashes_there() {
+    // The shooter attacks the ground at the target's place, (8, 0, 0), in place of the target:
+    // its shell ends there in tick 5, as at the target, and its splash of 2 m at the enemies
+    // deals the target and an enemy 1.5 m from it 30 each, as no hit of its own lands; the aim
+    // holds after the shot (orders.md, A shot at the ground lands at its point).
+    let splash = Splash::new(Num::int(2), RelationSet::Enemies, true).unwrap();
+    let mut near = None;
+    let mut shot = Shot::new(
+        |armed| armed.splashing(splash),
+        |game, volley| {
+            let at = Vec3::new(Num::int(10) + Num::HALF, Num::ZERO, Num::ZERO);
+            near = Some(Spawn::of(volley.flat, at).team(Team::new(1)).place(game));
+        },
+    );
+    let ground = AttackAim::Ground(Vec3::from((8, 0, 0)));
+    Combat::aim(&mut shot.game, shot.shooter, ground);
+    shot.through(4);
+    let near = near.unwrap();
+    let healths = |shot: &Shot| [shot.target, near].map(|id| Stats::health(&shot.game, id));
+    assert_eq!(healths(&shot), [100, 100]);
+    shot.through(5);
+    assert_eq!(healths(&shot), [70, 70]);
+    let progress = shot.game.part::<ActionProgress>(shot.shooter);
+    assert_eq!(progress.attack_target(), Some(ground));
+}
+
+#[test]
 fn a_shells_splash_damages_the_units_of_its_relations_within_its_radius_once_each() {
     // A splash of 2 m at the enemies: the shell ends on the target's center, (8, 0, 0), in tick
     // 5. An enemy whose body's edge lies 1.5 m from it takes the damage, and so does one exactly

@@ -8,7 +8,7 @@ use bevy::math::{Quat, Vec3};
 use bevy::mesh::Mesh3d;
 use bevy::pbr::MeshMaterial3d;
 use bevy::transform::components::Transform;
-use campfire_actions::ActionProgress;
+use campfire_actions::{ActionProgress, AttackAim};
 use campfire_sim::{EntityIndex, StableId, Unpredicted};
 
 use crate::hud::HudPalette;
@@ -71,7 +71,8 @@ impl UnitRing {
         let target = own
             .avatar()
             .and_then(|avatar| slots.get(avatar.entity).ok())
-            .and_then(ActionProgress::attack_target);
+            .and_then(ActionProgress::attack_target)
+            .and_then(AttackAim::unit);
         wanted.extend(target.map(|target| (target, Marks::Target)));
         wanted.sort_unstable();
         wanted.dedup();

@@ -103,6 +103,7 @@ pub(crate) mod internals {
         pitch: Option<[Num; 2]>,
         speed: Option<Speed>,
         aim: Option<Num>,
+        targets: Option<&'static str>,
     }
 
     /// A test unit's combat values: the life pool it starts with, whether it stays when it dies,
@@ -129,6 +130,7 @@ pub(crate) mod internals {
                 pitch: None,
                 speed: None,
                 aim: None,
+                targets: None,
             }
         }
 
@@ -155,7 +157,10 @@ pub(crate) mod internals {
                 aim_deg: self.aim,
                 min_range: self.min_range.map(|meters| Distance::new(meters).unwrap()),
                 ..TestWeapon::new(
-                    Filter::of_match_relations(world, RelationSet::Enemies),
+                    self.targets.map_or_else(
+                        || Filter::of_match_relations(world, RelationSet::Enemies),
+                        |text| Filter::of_match(world, text),
+                    ),
                     ActionRange::meters(self.range),
                     self.windup,
                 )
@@ -299,6 +304,20 @@ pub(crate) mod internals {
             Self {
                 arms: Some(Arms {
                     speed: Speed::new(speed),
+                    ..arms
+                }),
+                ..self
+            }
+        }
+
+        /// The same unit, its weapon selecting the units of the filter `text` in place of every
+        /// enemy.
+        #[must_use]
+        pub fn targeting(self, text: &'static str) -> Self {
+            let arms = self.arms.expect("a targeting unit is armed");
+            Self {
+                arms: Some(Arms {
+                    targets: Some(text),
                     ..arms
                 }),
                 ..self

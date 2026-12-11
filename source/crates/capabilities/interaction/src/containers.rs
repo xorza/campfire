@@ -5,7 +5,9 @@ use bevy_ecs::observer::On;
 use bevy_ecs::query::{Added, Allow, Changed, Has, Or, QueryState, With, Without};
 use bevy_ecs::system::{Commands, Local, ParamSet, Query, Res, ResMut};
 use bevy_ecs::world::World;
-use campfire_actions::{ActionProgress, ActionSlots, ActionTarget, InProgress, ProgressIndexes};
+use campfire_actions::{
+    ActionProgress, ActionSlots, ActionTarget, AttackAim, InProgress, ProgressIndexes,
+};
 use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
 use campfire_math::{Num, SinCos, Vec3};
@@ -363,7 +365,7 @@ impl Containers {
         mut placed: Local<'_, Vec<Vec3>>,
     ) {
         for (&id, riding, progress, mut position) in &mut firing {
-            let Some(target) = progress.aimed_at().and_then(|target| index.get(target)) else {
+            let Some(aim) = progress.aimed_at() else {
                 continue;
             };
             let Some(container) = index.get(riding.container()) else {
@@ -375,18 +377,25 @@ impl Containers {
             let points = specs
                 .get(unit_type)
                 .map_or(&[][..], |spec| spec.fire.points());
-            let (Ok(target), false) = (targets.get(target), points.is_empty()) else {
-                continue;
+            let target = match aim {
+                AttackAim::Ground(at) => at,
+                AttackAim::Enemy(unit) | AttackAim::Forced(unit) => {
+                    let at = index.get(unit).and_then(|unit| targets.get(unit).ok());
+                    let Some(at) = at else {
+                        continue;
+                    };
+                    at.get()
+                }
             };
+            if points.is_empty() {
+                continue;
+            }
             let frame = ContainerFrame::of(at.get(), facing);
             placed.clear();
             placed.extend(points.iter().map(|&point| frame.place(point)));
             // The part is marked changed only as a point moves, so a retarget that keeps it is
             // not sent and hashed again, nor its riders placed again.
-            if riders
-                .bypass_change_detection()
-                .aim(id, &placed, target.get())
-            {
+            if riders.bypass_change_detection().aim(id, &placed, target) {
                 riders.set_changed();
                 let point = riders
                     .iter()

@@ -123,16 +123,16 @@ impl Starts {
                         progress.interrupt(&mut indexes.of(id, entity));
                     } else if progress
                         .aimed_at()
-                        .is_none_or(|target| targets.enemy(team, target).is_none())
+                        .is_none_or(|aim| targets.aimed(team, aim).is_none())
                     {
                         progress.drop_aimed(&mut indexes.of(id, entity));
                     }
                 }
                 None => {
-                    let Some(target) = progress.aimed_at() else {
+                    let Some(aim) = progress.aimed_at() else {
                         continue;
                     };
-                    let Some(unit) = targets.enemy(team, target) else {
+                    let Some(unit) = targets.aimed(team, aim) else {
                         progress.drop_aimed(&mut indexes.of(id, entity));
                         continue;
                     };
@@ -150,7 +150,7 @@ impl Starts {
                             Placed::new(position.get(), Body::shape_of(body)),
                             values.range,
                             values.min_range,
-                            Placed::new(unit.position, unit.shape),
+                            unit.placed(),
                         )
                     });
                     let turret = turrets
@@ -204,12 +204,16 @@ impl Starts {
                             }
                         }
                     }
+                    let regard = unit.relation;
                     let aim = SlotAim {
                         slot,
-                        target: ActionTarget::Unit(target),
+                        target: unit
+                            .unit
+                            .map_or(ActionTarget::Point(unit.position), ActionTarget::Unit),
                     };
                     let purse = Purse::of(pools.of(life), resources.of(owner));
-                    let relation = |other| targets.relation(team, other);
+                    // Its target is the one unit it regards so, a forced one as hostile.
+                    let relation = |_| regard;
                     let from = StartFrom {
                         position: position.get(),
                         body,
@@ -232,7 +236,7 @@ impl Starts {
                     // past the range (04-capabilities/combat.md, An attack may bound its pitch).
                     let pitched = pitch.is_none_or(|pitch| {
                         let center = Body::center(body, position.get(), targets.map());
-                        let aimed = targets.volume_of(target);
+                        let aimed = targets.aimed_volume(unit);
                         aimed.is_some_and(|aimed| pitch.reaches(center, &aimed))
                     });
                     let pre_attack = weapon.and_then(|weapon| weapon.pre_attack.as_ref());

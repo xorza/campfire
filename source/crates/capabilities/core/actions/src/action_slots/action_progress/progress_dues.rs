@@ -350,6 +350,7 @@ mod tests {
     use crate::action_call::StartedOrder;
     use crate::action_slots::action_progress::attack_target::AttackTarget;
     use crate::action_target::ActionTarget;
+    use crate::attack_aim::AttackAim;
     use crate::internals::LooseDues;
 
     #[test]
@@ -363,7 +364,10 @@ mod tests {
         let [attack, cast, moved, gone, ordered] = [(); 5].map(|()| ids.allocate());
         let loose = &mut LooseDues::default();
         let mut attacking = ActionProgress::default();
-        attacking.set_attack_target(Some(AttackTarget::ordered(cast)), &mut loose.dues());
+        attacking.set_attack_target(
+            Some(AttackTarget::ordered(AttackAim::Enemy(cast))),
+            &mut loose.dues(),
+        );
         attacking.schedule_attack(0, Tick::new(0)..=Tick::new(2), &mut loose.dues());
         let mut waiting = ActionProgress::default();
         waiting.order(0, ActionTarget::None, &mut loose.dues());
@@ -445,7 +449,10 @@ mod tests {
         // back to its order by an interrupt, until it ends.
         assert_eq!(
             change(&mut world, |progress, dues| {
-                progress.set_attack_target(Some(AttackTarget::ordered(StableId::MATCH)), dues);
+                progress.set_attack_target(
+                    Some(AttackTarget::ordered(AttackAim::Enemy(StableId::MATCH))),
+                    dues,
+                );
             }),
             None
         );

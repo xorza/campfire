@@ -19,6 +19,7 @@ use crate::action_book::ActionBook;
 use crate::action_kind::ActionKind;
 use crate::action_range::ActionRange;
 use crate::action_target::ActionTarget;
+use crate::attack_aim::AttackAim;
 use crate::rank_values::{ChargeRule, RankValues};
 use crate::slot_kind::SlotKind;
 use crate::slot_kind_book::SlotKindBook;
@@ -153,21 +154,20 @@ impl ActionSlots {
         })
     }
 
-    /// Whether a unit of these slots, of `test`'s team, may attack `target`: a living enemy that
-    /// one of its weapons selects, ready or not. The one test of an attack order, which a search
-    /// for an attack's target runs too (04-capabilities/control.md, A bot's search runs its
-    /// order's own test).
-    pub fn may_attack(&self, test: &TargetTest<'_, '_, '_>, target: StableId) -> bool {
+    /// Whether a unit of these slots, of `test`'s team, may attack what `aim` names: a living
+    /// enemy, a forced unit or the ground, as `Targets::aimed` gives it, that one of its weapons
+    /// selects, ready or not. The one test of an attack order, which a search for an attack's
+    /// target runs too (04-capabilities/control.md, A bot's search runs its order's own test).
+    pub fn may_attack(&self, test: &TargetTest<'_, '_, '_>, aim: AttackAim) -> bool {
         let TargetTest {
             book,
             targets,
             team,
             tags,
         } = *test;
-        targets.enemy(team, target).is_some_and(|unit| {
-            let selected = (targets.relation(team, unit.team), unit.tags);
-            self.weapon_in(book, tags, Some(selected)).is_some()
-        })
+        targets
+            .aimed(team, aim)
+            .is_some_and(|aimed| self.weapon_in(book, tags, Some(aimed.selected())).is_some())
     }
 
     /// Whether the action in `slot`, of `book`, learned or not, is one whose `when` their unit's

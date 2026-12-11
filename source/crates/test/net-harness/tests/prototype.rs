@@ -7,7 +7,7 @@ use std::sync::Arc;
 use bevy_app::{App, AppExit};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
-use campfire_actions::ActionProgress;
+use campfire_actions::{ActionProgress, AttackAim};
 use campfire_capabilities::Order;
 use campfire_combat::Respawn;
 use campfire_common::{DeclaredName, PlayerSlot, Tick, Ticks};
@@ -228,7 +228,7 @@ fn a_dead_hero_stays_where_it_died_then_respawns_at_its_spawn_on_the_server_and_
             let unit = world.entity(entity);
             unit.get::<ActionProgress>()
                 .and_then(ActionProgress::attack_target)
-                == Some(hero_id)
+                == Some(AttackAim::Enemy(hero_id))
                 && !unit.contains::<MoveStep>()
         });
         let shot = units().any(|(_, entity)| world.entity(entity).contains::<Projectile>());
@@ -354,7 +354,8 @@ fn a_fallen_tower_ends_the_match_on_the_server_its_client_and_a_spectator() {
         frames += 1;
         for (windup, end) in windups.iter_mut().zip([AppId::Server, AppId::Client(0)]) {
             if windup.is_none() {
-                *windup = slots(&local, end).filter(|slots| slots.attacking() == Some(tower));
+                *windup = slots(&local, end)
+                    .filter(|slots| slots.attacking() == Some(AttackAim::Enemy(tower)));
             }
         }
     }

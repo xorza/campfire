@@ -3,7 +3,9 @@ use std::fmt;
 use bevy_ecs::query::{Allow, Has};
 use bevy_ecs::system::{Query, Res, SystemParam, SystemState};
 use bevy_ecs::world::World;
-use campfire_actions::{ActionBook, ActionKind, ActionProgress, ActionSlots, TargetTest, Targets};
+use campfire_actions::{
+    ActionBook, ActionKind, ActionProgress, ActionSlots, AttackAim, TargetTest, Targets,
+};
 use campfire_capabilities::BotFacts;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_interaction::Using;
@@ -53,6 +55,8 @@ pub(crate) enum UnitRole {
     /// Any unit the order's team sees, as a rally takes one.
     Seen,
     Attacked,
+    /// A unit a forced attack takes: any but its own that a weapon selects as an enemy.
+    Forced,
     /// The target of the action in the order's slot: a cast's, or a gather's node.
     Aimed(u8),
     Used,
@@ -252,7 +256,13 @@ impl<S: TeamSight> BotView<'_, '_, S> {
         };
         match role {
             UnitRole::Seen => true,
-            UnitRole::Attacked => slots.is_some_and(|slots| slots.may_attack(&test, target)),
+            UnitRole::Attacked => {
+                slots.is_some_and(|slots| slots.may_attack(&test, AttackAim::Enemy(target)))
+            }
+            UnitRole::Forced => {
+                unit != target
+                    && slots.is_some_and(|slots| slots.may_attack(&test, AttackAim::Forced(target)))
+            }
             UnitRole::Aimed(slot) => {
                 slots.is_some_and(|slots| match slots.kind_in(&self.book, slot) {
                     Some(ActionKind::Gather) => {

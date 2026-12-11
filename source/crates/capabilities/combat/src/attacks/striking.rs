@@ -1,7 +1,7 @@
 use bevy_ecs::query::{Has, With, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_actions::{
-    ActionBook, ActionProgress, ActionSlots, ActionTarget, Cooldowns, InProgress, Payer,
+    ActionBook, ActionProgress, ActionSlots, ActionTarget, AttackAim, Cooldowns, InProgress, Payer,
     ProgressIndexes, Purse, Shot, ShotDamage, Shots, SlotCommit, SlotTimes,
 };
 use campfire_declarations::{ById, RoleForm};
@@ -76,7 +76,8 @@ impl Striking {
     /// it queues the damage of its weapon, its damage stat or its own amount, of its kind, or a
     /// shot when the weapon fires a projectile, which `projectiles` launches, as the load gives
     /// such a weapon only to a match with projectiles: at its target, or at the point of the
-    /// ground its scatter draws, for a living target. Each draws its roll now, at least 0 and
+    /// ground its scatter draws, for a living target or the ground's point, which a weapon of no
+    /// projectile does not strike. Each draws its roll now, at least 0 and
     /// less than 1, which `calc_damage` reads. The weapon's cost is paid, in pools and its
     /// player's resources, and it is ready again a period from the attack's start, its own or the
     /// tick rate over its rate stat; a shot that empties its clip makes it ready its reload from
@@ -220,20 +221,36 @@ impl Striking {
             let amount = weapon.damage(stats, rank);
             let roll = rng.open(ROLL_STREAM, source).fraction();
             if let Some(unit_type) = wielded.projectile {
-                let aimed = index.get(target).and_then(|target| aims.get(target).ok());
+                // Where the shot aims and the tags its scatter reads: its unit's, while it lives,
+                // or the ground's point, of no tags.
+                let aimed = match target {
+                    AttackAim::Ground(at) => Some((at, TagSet::NONE)),
+                    AttackAim::Enemy(unit) | AttackAim::Forced(unit) => index
+                        .get(unit)
+                        .and_then(|unit| aims.get(unit).ok())
+                        .map(|(position, tags, _)| {
+                            let tags = tags.map_or_else(TagSet::default, |tags| tags.tags);
+                            (position.get(), tags)
+                        }),
+                };
                 let scattered = weapon.scatter().zip(aimed).and_then(|(scatter, aimed)| {
-                    let (position, tags, _) = aimed;
-                    let tags = tags.map_or_else(TagSet::default, |tags| tags.tags);
-                    scatter.point(position.get(), tags, || {
+                    let (position, tags) = aimed;
+                    scatter.point(position, tags, || {
                         let mut draws = rng.open(SCATTER_STREAM, source);
                         [draws.fraction(), draws.fraction()]
                     })
                 });
+                let target = match (scattered, target) {
+                    (Some(at), _) | (None, AttackAim::Ground(at)) => ActionTarget::Point(at),
+                    (None, AttackAim::Enemy(unit) | AttackAim::Forced(unit)) => {
+                        ActionTarget::Unit(unit)
+                    }
+                };
                 fired.fire(Shot {
                     source,
                     from: from.get(),
                     launch: None,
-                    target: scattered.map_or(ActionTarget::Unit(target), ActionTarget::Point),
+                    target,
                     unit_type,
                     damage: ShotDamage {
                         action,
@@ -244,7 +261,9 @@ impl Striking {
                         roll,
                     },
                 });
-            } else {
+            } else if let Some(target) = target.unit() {
+                // A weapon of no projectile at the ground strikes no unit (orders.md, A shot at
+                // the ground lands at its point).
                 let damage = Damage {
                     source: Some(source),
                     target,

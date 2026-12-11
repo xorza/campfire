@@ -3,12 +3,15 @@ use campfire_math::Vec3;
 use campfire_sim::StableId;
 use serde::{Deserialize, Serialize};
 
-/// The unit a unit's attacks aim at, and what gave it (04-capabilities/control.md, A scanned
-/// target holds only in reach).
+use crate::attack_aim::AttackAim;
+
+/// What a unit's attacks aim at, and what gave it (04-capabilities/control.md, A scanned target
+/// holds only in reach). Only an order forces an aim or aims at the ground (orders.md, A forced
+/// attack regards its target as an enemy), which its constructors keep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttackTarget {
-    pub unit: StableId,
-    pub source: TargetSource,
+    aim: AttackAim,
+    source: TargetSource,
 }
 
 /// What gave a unit its attack target: an order, which it chases; its idle scan, which it
@@ -23,28 +26,36 @@ pub enum TargetSource {
 }
 
 impl AttackTarget {
-    /// `unit`, as an order names it.
-    pub const fn ordered(unit: StableId) -> Self {
+    /// `aim`, as an order names it: an enemy, a forced unit or the ground.
+    pub const fn ordered(aim: AttackAim) -> Self {
         Self {
-            unit,
+            aim,
             source: TargetSource::Order,
         }
     }
 
-    /// `unit`, as an ally's call to retaliate names it, to a unit that stands at `from`, chased
-    /// until the tick `until`.
+    /// The enemy `unit`, as an ally's call to retaliate names it, to a unit that stands at `from`,
+    /// chased until the tick `until`.
     pub const fn retaliated(unit: StableId, from: Vec3, until: Tick) -> Self {
         Self {
-            unit,
+            aim: AttackAim::Enemy(unit),
             source: TargetSource::Retaliation { from, until },
         }
     }
 
-    /// `unit`, as a unit's idle scan finds it.
+    /// The enemy `unit`, as a unit's idle scan finds it.
     pub const fn scanned(unit: StableId) -> Self {
         Self {
-            unit,
+            aim: AttackAim::Enemy(unit),
             source: TargetSource::Scan,
         }
+    }
+
+    pub const fn aim(self) -> AttackAim {
+        self.aim
+    }
+
+    pub const fn source(self) -> TargetSource {
+        self.source
     }
 }

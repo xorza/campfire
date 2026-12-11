@@ -17,7 +17,7 @@ use bevy::pbr::{MeshMaterial3d, StandardMaterial};
 use bevy::shape::{Capsule3d, Cuboid};
 use bevy::time::{Fixed, Time};
 use bevy::transform::components::Transform;
-use campfire_actions::{ActionProgress, SlotTimes};
+use campfire_actions::{ActionProgress, AttackAim, SlotTimes};
 use campfire_sim::{EntityIndex, Position, Unpredicted};
 use campfire_units::{Avatar, Body, BodyUnit, Dead, Facing, MoveStep, Variation};
 use campfire_values::{Team, UnitType};
@@ -275,6 +275,7 @@ impl UnitDrawings {
                 return attacking.is_some();
             };
             let aim = attacking
+                .and_then(AttackAim::unit)
                 .and_then(|target| index.get(target))
                 .and_then(|target| drawn.get(target).ok())
                 .and_then(|target| roots.get(target.root()).ok())

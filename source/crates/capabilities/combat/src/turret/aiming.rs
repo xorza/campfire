@@ -88,7 +88,7 @@ impl Aiming {
                 .expect("a turret's unit is of a type with one");
             let toward = progress
                 .aimed_at()
-                .and_then(|target| targets.enemy(team, target))
+                .and_then(|aim| targets.aimed(team, aim))
                 .filter(|_| {
                     let slot = progress.weapon();
                     slot.is_some_and(|slot| turret.carries(slots, slot))

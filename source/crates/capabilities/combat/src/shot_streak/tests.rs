@@ -28,7 +28,7 @@ fn gattling() -> Streak {
 fn shot(target: u64, now: u64, period: u64) -> StreakShot {
     StreakShot {
         weapon: ActionId::new(0),
-        target: unit(target),
+        target: AttackAim::Enemy(unit(target)),
         now: Tick::new(now),
         ready: Tick::new(now + period),
     }

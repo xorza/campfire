@@ -4,8 +4,8 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{
-    ActionBook, ActionKind, ActionProgress, ActionSlots, ActionTarget, ProgressIndexes, TargetTest,
-    Targets,
+    ActionBook, ActionKind, ActionProgress, ActionSlots, ActionTarget, AttackAim, ProgressIndexes,
+    TargetTest, Targets,
 };
 use campfire_common::Ticks;
 use campfire_declarations::{Role, Scratch};
@@ -70,7 +70,9 @@ impl UnitOrders {
     /// Checks each order of the tick, in input order, so a later order in the tick wins, for each
     /// of its units, by stable id. An order to a unit its player does not control, that is dead or
     /// resets, is dropped, and so are a move of a unit that does not walk, an attack on a unit
-    /// that is not a living enemy or that none of its weapons selects, a slot's action of a kind
+    /// that is not a living enemy or that none of its weapons selects, a forced attack on any
+    /// unit but a living one other than itself, or at a point, that none of its weapons selects
+    /// (orders.md, A forced attack regards its target as an enemy), a slot's action of a kind
     /// other than a cast, a train or a gather, a gather at no unit, a build of a slot that holds
     /// none, and an order whose unit target its player's vision group does not see: a client can
     /// send anything. A use goes on to `interaction`, which drops one by a unit with no use slot or
@@ -148,22 +150,35 @@ impl UnitOrders {
                 let sees = |target| team.is_some_and(|&team| visible.sees(team, target));
                 let holder = tags.map_or(TagSet::NONE, |tags| tags.tags);
                 let usable = |slot| slots.is_some_and(|slots| slots.usable(&book, slot, holder));
+                let armed = |aim| {
+                    team.zip(slots).is_some_and(|(&team, slots)| {
+                        let test = TargetTest {
+                            book: &book,
+                            targets: &targets,
+                            team,
+                            tags: holder,
+                        };
+                        slots.may_attack(&test, aim)
+                    })
+                };
+                // Its own unit is no target, and an aim at a unit needs its team to see it.
+                let attack = |aim: AttackAim| {
+                    let seen = aim.unit().is_none_or(&sees);
+                    match (aim.unit() == Some(id), armed(aim), seen) {
+                        (true, ..) => Err(OrderDropCause::Itself),
+                        (false, false, _) => Err(OrderDropCause::NoWeapon),
+                        (false, true, false) => Err(OrderDropCause::Hidden),
+                        (false, true, true) => Ok(UnitOrder::Attack { aim }),
+                    }
+                };
                 let unit_order = match order.directive {
-                    OrdersDirective::Attack { target } => {
-                        let armed = team.zip(slots).is_some_and(|(&team, slots)| {
-                            let test = TargetTest {
-                                book: &book,
-                                targets: &targets,
-                                team,
-                                tags: holder,
-                            };
-                            slots.may_attack(&test, target)
-                        });
-                        match (armed, sees(target)) {
-                            (false, _) => Err(OrderDropCause::NoWeapon),
-                            (true, false) => Err(OrderDropCause::Hidden),
-                            (true, true) => Ok(UnitOrder::Attack { target }),
-                        }
+                    OrdersDirective::Attack { target } => attack(AttackAim::Enemy(target)),
+                    OrdersDirective::ForceAttack { target } => attack(AttackAim::Forced(target)),
+                    OrdersDirective::AttackGround {
+                        at: GroundPoint { x, z },
+                    } => {
+                        let [x, z] = map.bounds.clamp_ground([x, z]);
+                        attack(AttackAim::Ground(Vec3::new(x, Num::ZERO, z)))
                     }
                     OrdersDirective::Slot { slot, target } => {
                         let kind = slots
