@@ -25,6 +25,39 @@ const FLAGS: usize = 8;
 const ADDRS: usize = 12;
 
 impl Native {
+    /// The physical memory, `hw.memsize`, times the share of it the kernel's memory pressure
+    /// counts available, `kern.memorystatus_level`, a percent.
+    pub(crate) fn available_memory() -> io::Result<u64> {
+        let total: u64 = Self::sysctl_value(c"hw.memsize")?;
+        let level: u32 = Self::sysctl_value(c"kern.memorystatus_level")?;
+        Ok(total / 100 * u64::from(level.min(100)))
+    }
+
+    /// The value of the `sysctl` of `name`, of the type `T` it holds.
+    fn sysctl_value<T: Default>(name: &core::ffi::CStr) -> io::Result<T> {
+        let mut value = T::default();
+        let mut len = size_of::<T>();
+        let read = unsafe {
+            libc::sysctlbyname(
+                name.as_ptr(),
+                (&raw mut value).cast(),
+                &raw mut len,
+                ptr::null_mut(),
+                0,
+            )
+        };
+        if read != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if len != size_of::<T>() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "a sysctl of another size",
+            ));
+        }
+        Ok(value)
+    }
+
     pub(crate) fn default_gateway() -> io::Result<Option<Ipv4Addr>> {
         Ok(Self::gateway_in(&Self::route_dump()?))
     }

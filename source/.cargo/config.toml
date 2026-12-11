@@ -27,29 +27,6 @@ games-dev = ["build", "-p", "campfire-client", "-p", "campfire-server"]
 # The LAN check and the processes it starts, in one build of the four in the dev profile
 # (02-engine-core.md, The LAN check builds in the dev profile).
 lan-build = ["build", "--bins", "-p", "campfire-lan-check", "-p", "campfire-server", "-p", "campfire-client", "-p", "campfire-verifier"]
-# The benches of exactly the crates with a `[[bench]]`, which a rule of `rules` holds
-# (02-engine-core.md, One selection for every run); criterion's arguments follow.
-benches = [
-    "bench",
-    "-p", "campfire-capabilities",
-    "-p", "campfire-client",
-    "-p", "campfire-geometry",
-    "-p", "campfire-harness",
-    "-p", "campfire-math",
-    "-p", "campfire-navigation",
-    "-p", "campfire-net-bytes",
-    "-p", "campfire-net-channels",
-    "-p", "campfire-net-emulator",
-    "-p", "campfire-net-harness",
-    "-p", "campfire-net-interpolation",
-    "-p", "campfire-net-messages",
-    "-p", "campfire-net-replication",
-    "-p", "campfire-net-udp",
-    "-p", "campfire-protocol",
-    "-p", "campfire-script",
-    "-p", "campfire-sim",
-    "-p", "campfire-vision",
-    "-p", "campfire-zero-hour-check",
-    "--bench", "*",
-    "--",
-]
+# The benches of the crates with a `[[bench]]`, built in as many jobs as the memory holds, a task
+# of the xtask (02-engine-core.md, One selection for every run); criterion's arguments follow.
+benches = ["xtask", "benches"]

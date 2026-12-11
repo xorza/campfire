@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use campfire_platform::{DebugSplit, ExecutableName, MoveBy};
 
+use crate::bench_jobs::BenchJobs;
 use crate::build_dirs::BuildDirs;
 use crate::build_step::{BuildStep, StepVar, StepWork};
 use crate::installed_targets::InstalledTargets;
@@ -230,4 +231,24 @@ fn a_package_builds_the_release_then_makes_its_directory_and_splits_each_binary(
         .collect();
     assert_eq!(moves, expected);
     assert_eq!(moves.len(), 8);
+}
+
+/// A run of the benches builds each crate of a bench in the jobs the memory holds, then hands
+/// criterion its arguments whole; in CI the lockfile is held.
+#[test]
+fn the_benches_build_their_crates_in_the_jobs_the_memory_holds() {
+    let dirs = dirs();
+    let crates = ["a".to_owned(), "b".to_owned()];
+    let criterion = ["--exact".into(), "atomic/root/floor_wide".into()];
+    for (ci, lock) in [(false, ""), (true, " --locked")] {
+        let lanes = Lanes { ci, dirs: &dirs };
+        let step = lanes.bench_run(&crates, BenchJobs::of(50 << 30), &criterion);
+        assert_eq!(step.name, "benches");
+        assert_eq!(
+            line(&step),
+            format!(
+                "cargo bench -p a -p b --bench * --jobs 2{lock} -- --exact atomic/root/floor_wide"
+            )
+        );
+    }
 }

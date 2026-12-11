@@ -21,6 +21,17 @@ fn each_command_reads_and_the_tests_take_nextests_arguments_whole() {
             nextest: vec!["-E".into(), "test(swarm)".into(), "--no-capture".into()]
         }
     );
+    // criterion's arguments are the benches', whole.
+    assert_eq!(
+        args(&["xtask", "benches", "--exact", "atomic/root/floor_wide"]),
+        Args::Benches {
+            criterion: vec!["--exact".into(), "atomic/root/floor_wide".into()]
+        }
+    );
+    assert_eq!(
+        args(&["xtask", "benches"]),
+        Args::Benches { criterion: vec![] }
+    );
     assert!(CommandLine::try_parse_from(["xtask"]).is_err());
     assert!(CommandLine::try_parse_from(["xtask", "check", "extra"]).is_err());
     assert!(CommandLine::try_parse_from(["xtask", "bench"]).is_err());

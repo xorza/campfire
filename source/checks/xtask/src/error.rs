@@ -17,6 +17,8 @@ pub(crate) enum CheckError {
     MetadataText(#[source] Utf8Error),
     #[error("cargo's metadata does not read")]
     MetadataJson(#[source] JsonError),
+    #[error("the memory available does not read")]
+    Memory(#[source] io::Error),
     #[error("rustup did not start to list the toolchain's targets")]
     Rustup(#[source] io::Error),
     #[error("rustup did not list the toolchain's targets: {status}")]

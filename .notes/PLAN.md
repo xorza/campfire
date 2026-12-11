@@ -32,10 +32,4 @@ It touches `platform`'s macOS and Windows code and `rules`' citations test, and 
 - [ ] **IL34. The Windows platform code passes its lint.** `windows.rs` passes `&mut route` where `GetBestRoute` takes a raw pointer (line 92). Builds: as IL33. Check: CI's Windows `check` job passes its lint.
 - [ ] **IL35. A link's target is found by its path on every OS.** `citations::a_heading_is_named_by_its_anchor_and_a_link_to_none_is_found`'s sample compares a resolved link's target to its known files as text, `docs/a.md`, and `lexical` joins a Windows path by `\`, so on Windows every link of the sample reads broken; the workspace's own check of its documents lists folders by the path and passes. Compare the sample's targets as paths, so the test holds on every OS. Builds: one behavior on every OS. Check: CI's Windows `check` job passes its tests.
 
-### Batch 3: the benches' build
-
-It touches the build tasks, and stands last: its step measures the bench builds' memory, which waits for a machine free of other work.
-
-- [ ] **IL25. `cargo benches --list` links what fits.** With the bench binaries not yet built, it links every bench at once, past the machine's memory; its links run as many at once as fit, or it lists the binaries built (Benching: A bench build fits in RAM). Measure first the peak of each heavy bench's link alone, as the bench profile links each by `release`'s fat LTO at one codegen unit.
-
 ## Foundations

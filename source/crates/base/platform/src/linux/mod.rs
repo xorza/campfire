@@ -14,11 +14,36 @@ const ROUTES: &str = "/proc/net/route";
 /// The most bytes of the routes it reads: some 128 a route, far past any host's table.
 const ROUTES_LEN: u64 = 1 << 20;
 
+/// Linux's count of the system's memory, a line of each, as `MemAvailable:   12345 kB`.
+const MEMINFO: &str = "/proc/meminfo";
+
+/// The most bytes of the count it reads: some 50 lines of 30 bytes.
+const MEMINFO_LEN: u64 = 1 << 16;
+
 /// A route's flags of `<linux/route.h>`: the route is up, and its next hop a gateway.
 const RTF_UP: u32 = 0x1;
 const RTF_GATEWAY: u32 = 0x2;
 
 impl Native {
+    pub(crate) fn available_memory() -> io::Result<u64> {
+        let mut count = String::new();
+        File::open(MEMINFO)?
+            .take(MEMINFO_LEN)
+            .read_to_string(&mut count)?;
+        Self::available_of(&count)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "no MemAvailable line"))
+    }
+
+    /// The bytes of `count`'s `MemAvailable` line, which the kernel writes in KiB; none when it
+    /// holds no such line, as a kernel before 3.14 writes.
+    fn available_of(count: &str) -> Option<u64> {
+        let line = count
+            .lines()
+            .find_map(|line| line.strip_prefix("MemAvailable:"))?;
+        let kib: u64 = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
+        kib.checked_mul(1024)
+    }
+
     pub(crate) fn default_gateway() -> io::Result<Option<Ipv4Addr>> {
         let mut table = String::new();
         File::open(ROUTES)?

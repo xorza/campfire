@@ -1,5 +1,5 @@
 //! The workspace's commands of several steps, which `cargo xtask` runs: `check`, `test`,
-//! `generate`, `gate`, `lan` and `package`, each a list of cargo commands over the whole workspace
+//! `generate`, `gate`, `lan`, `package` and `benches`, each a list of cargo commands over the whole workspace
 //! and the programs they build (02-engine-core.md, An alias for one cargo command, a task for a
 //! sequence). A command that cargo runs alone is an alias of `.cargo/config.toml`.
 
@@ -8,8 +8,10 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use campfire_common::{ErrorReport, ExitStatus};
+use campfire_platform::AvailableMemory;
 use clap::Parser;
 
+use crate::bench_jobs::BenchJobs;
 use crate::build_dirs::BuildDirs;
 use crate::command_line::{Args, CommandLine};
 use crate::error::CheckError;
@@ -17,6 +19,7 @@ use crate::installed_targets::InstalledTargets;
 use crate::lanes::Lanes;
 use crate::step_runner::StepRunner;
 
+mod bench_jobs;
 mod build_dirs;
 mod build_step;
 mod cargo_vars;
@@ -69,6 +72,10 @@ fn run(args: Args, ci: bool) -> Result<ExitStatus, CheckError> {
         }
         Args::Lan => lanes.lan(),
         Args::Package => lanes.package(),
+        Args::Benches { criterion } => {
+            let available = AvailableMemory::bytes().map_err(CheckError::Memory)?;
+            vec![lanes.bench_run(&dirs.benched()?, BenchJobs::of(available), &criterion)]
+        }
     };
     let runner = StepRunner { ci, dirs: &dirs };
     Ok(runner.run(&steps, &mut io::stdout().lock()))

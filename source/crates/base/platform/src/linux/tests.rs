@@ -71,3 +71,15 @@ fn the_default_gateway_is_the_lowest_metrics_default_route() {
     assert_eq!(Native::gateway_of(&lines[..2].join("\n")), None);
     assert_eq!(Native::gateway_of(""), None);
 }
+
+/// The available memory is `MemAvailable`'s KiB as bytes, whatever line stands before it; a
+/// count of no such line, as an old kernel's, or of a line that does not read, gives none.
+#[test]
+fn the_available_memory_is_meminfos_line_in_bytes() {
+    let count =
+        "MemTotal:       65536000 kB\nMemFree:         1024 kB\nMemAvailable:   52428800 kB\n";
+    assert_eq!(Native::available_of(count), Some(52_428_800 * 1024));
+    assert_eq!(Native::available_of("MemTotal:       65536000 kB\n"), None);
+    assert_eq!(Native::available_of("MemAvailable:   lots kB\n"), None);
+    assert_eq!(Native::available_of("MemAvailable:   12\n"), None);
+}

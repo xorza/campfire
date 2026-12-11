@@ -30,6 +30,13 @@ pub(crate) enum Args {
     /// Builds the shipped binaries in the release profile, each stripped in `target/package`
     /// with its debug info beside it
     Package,
+    /// Builds and runs the benches of the crates with one, in as many jobs as the memory holds,
+    /// with criterion's arguments
+    Benches {
+        /// criterion's arguments, as a filter, `--list` or `--exact <id>`
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        criterion: Vec<OsString>,
+    },
 }
 
 #[cfg(test)]

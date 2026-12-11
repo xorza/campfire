@@ -2,6 +2,7 @@ use std::ffi::OsString;
 
 use campfire_platform::{DebugSplit, ExecutableName, MoveBy};
 
+use crate::bench_jobs::BenchJobs;
 use crate::build_dirs::BuildDirs;
 use crate::build_step::{BuildStep, StepVar, StepWork};
 use crate::installed_targets::InstalledTargets;
@@ -203,6 +204,27 @@ impl Lanes<'_> {
         let mut args = words(["build", "--workspace", "--bench", "*", "--all-features"]);
         args.extend(words(QUIET));
         args.extend(self.lock());
+        BuildStep::process("benches", "cargo", args)
+    }
+
+    /// The bench profile's build and run of the benches of `crates`, each a crate with a
+    /// `[[bench]]` and its own features, in `jobs` at once, with `criterion`'s arguments
+    /// (02-engine-core.md, One selection for every run).
+    pub(crate) fn bench_run(
+        &self,
+        crates: &[String],
+        jobs: BenchJobs,
+        criterion: &[OsString],
+    ) -> BuildStep {
+        let mut args = words(["bench"]);
+        for name in crates {
+            args.extend(words(["-p", name.as_str()]));
+        }
+        args.extend(words(["--bench", "*", "--jobs"]));
+        args.push(jobs.get().to_string().into());
+        args.extend(self.lock());
+        args.push("--".into());
+        args.extend(criterion.iter().cloned());
         BuildStep::process("benches", "cargo", args)
     }
 

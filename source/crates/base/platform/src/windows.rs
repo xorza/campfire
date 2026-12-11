@@ -38,6 +38,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::Console::{
     CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT, SetConsoleCtrlHandler,
 };
+use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::SystemServices::{
     ACCESS_ALLOWED_ACE_TYPE, ACCESS_ALLOWED_CALLBACK_ACE_TYPE,
     ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE, ACCESS_ALLOWED_COMPOUND_ACE_TYPE,
@@ -86,6 +87,15 @@ const SHARE: FILE_SHARE_MODE =
 const LONG: usize = 248;
 
 impl Native {
+    pub(crate) fn available_memory() -> io::Result<u64> {
+        let mut status = MEMORYSTATUSEX {
+            dwLength: u32::try_from(size_of::<MEMORYSTATUSEX>()).expect("a small struct"),
+            ..MEMORYSTATUSEX::default()
+        };
+        unsafe { GlobalMemoryStatusEx(&raw mut status) }.map_err(io_error)?;
+        Ok(status.ullAvailPhys)
+    }
+
     pub(crate) fn default_gateway() -> io::Result<Option<Ipv4Addr>> {
         let mut route = MIB_IPFORWARDROW::default();
         // The route to `0.0.0.0`, which the stack takes for a packet to the internet.
