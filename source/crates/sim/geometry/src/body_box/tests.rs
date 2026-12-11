@@ -263,6 +263,17 @@ fn a_distance_runs_to_the_nearest_edge_or_corner() {
         Ordering::Greater
     );
     assert_eq!(body.nearest(center, at("5", "4"), num("5")), Ordering::Less);
+    // Off the corner (2, 1), against 3 m, `r` = 3 · 2²⁴ bits, by squares, as a circle orders a
+    // point; the nearest root, `r` from `r² − r + 1` to `r² + r`, would put both at it. A bit
+    // under `r` along x and 2¹³ bits along z, `(r − 1)² + 2²⁶ = r² − 2r + 1 + 2²⁶`, which lies
+    // between `r² − r` and `r²`, closer by under half a bit: closer. `r` along x and 4 bits
+    // along z, `r² + 16`: past by under half a bit, not closer.
+    let corner_side = Vec3::new(num("5") - bit, Num::ZERO, num("1") + bit * 8192);
+    let past = Vec3::new(num("5"), Num::ZERO, num("1") + bit * 4);
+    assert_eq!(body.nearest(center, past, num("3")), Ordering::Greater);
+    assert!(!body.closer(center, past, num("3")));
+    assert!(body.closer(center, corner_side, num("3")));
+    assert_eq!(body.nearest(center, corner_side, num("3")), Ordering::Less);
     // Inside, below 0, as a signed distance measures it: closer than a reach of 0. On the
     // edge at x = 2, 0: a reach of 0 meets it.
     assert_eq!(
@@ -477,9 +488,14 @@ fn a_body_is_pushed_out_of_a_box() {
         square.push_out(center, point("0", "0"), Num::ONE),
         Some(past("0", "-2", [Num::ZERO, -bit]))
     );
-    // Clear of it, and touching it, no push.
+    // Clear of it, and touching it, no push. Off the corner (2, 1) a bit under 1 m, `r` = 2²⁴
+    // bits, along x and 2¹² bits along z, `(r − 1)² + 2²⁴ = r² − 2r + 1 + 2²⁴`, which lies
+    // between `r² − r` and `r²`: closer by under half a bit, so pushed, and then apart.
     assert_eq!(body.push_out(center, point("3.5", "0"), Num::ONE), None);
     assert_eq!(body.push_out(center, point("3", "0"), Num::ONE), None);
+    let corner_side = Vec3::new(num("3") - bit, Num::ZERO, num("1") + bit * 4096);
+    assert!(body.push_out(center, corner_side, Num::ONE).is_some());
+    check_push(&body, center, corner_side, Num::ONE);
     // Turned a quarter, its edge at z = 2.
     let upright = made("4", "2", "90");
     assert_eq!(
@@ -637,9 +653,8 @@ impl Draws {
 }
 
 /// How the nearest of `paths`' approaches, each a path and an offset from its start, lies
-/// against `reach`, each to the nearest bit, as a box measures: between a path's ends by
-/// `Approach`, which knows nothing of boxes, and at an end by the nearest root of the end's
-/// square distance, as a box measures a corner, where `Approach` orders an end exactly.
+/// against `reach`, as a box measures: between a path's ends by `Approach`, which knows nothing
+/// of boxes, to the nearest bit, and at an end exactly, by squares, as `Approach` orders an end.
 fn by_approaches(paths: impl Iterator<Item = (Flat, Flat)>, reach: Num) -> Ordering {
     paths
         .map(|(path, off)| {
@@ -655,7 +670,8 @@ fn by_approaches(paths: impl Iterator<Item = (Flat, Flat)>, reach: Num) -> Order
                 return nearest;
             };
             u64::try_from(reach.to_bits()).map_or(Ordering::Greater, |reach| {
-                end.length_squared().nearest_root_cmp(u128::from(reach))
+                end.length_squared()
+                    .cmp(&(u128::from(reach) * u128::from(reach)))
             })
         })
         .min()
@@ -794,7 +810,7 @@ fn a_path_past_a_corner_near_the_reach_decides_as_the_direction_measures_it() {
 
 /// How the distance from `off` to `frame` lies against `reach`, each edge's measure from its own
 /// corners and direction: inside the open box, closer than every reach; on its edge, 0; else the
-/// nearest of the edges' orders.
+/// nearest of the edges' orders, a corner's exactly, by squares.
 fn by_edges(frame: Frame, off: Flat, reach: i128) -> Ordering {
     if frame.holds_open(off) {
         return Ordering::Less;
@@ -810,9 +826,9 @@ fn by_edges(frame: Frame, off: Flat, reach: i128) -> Ordering {
             let along_edge = end - start;
             let along = (off - start).dot(along_edge);
             if along <= 0 {
-                (off - start).length_squared().nearest_root_cmp(reach)
+                (off - start).length_squared().cmp(&(reach * reach))
             } else if along >= along_edge.dot(along_edge) {
-                (off - end).length_squared().nearest_root_cmp(reach)
+                (off - end).length_squared().cmp(&(reach * reach))
             } else {
                 let apart = directions[edge % 2].apart((off - start).to_array());
                 apart.cast_unsigned().cmp(&reach)

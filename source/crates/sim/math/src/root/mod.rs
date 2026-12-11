@@ -1,5 +1,3 @@
-use std::cmp::Ordering;
-
 #[cfg(feature = "internals")]
 pub(crate) mod bench;
 
@@ -22,12 +20,6 @@ pub trait RoundedRoot {
     /// The least integer whose square is at least `self`.
     #[must_use]
     fn ceil_root(self) -> Self;
-
-    /// How the nearest root orders against `other`, at most 2⁶³, with no root: it lies below
-    /// `r ≥ 1` exactly when the value is at most `r² − r`, as the root lies below `r − ½` exactly
-    /// when the value lies below `(r − ½)² = r² − r + ¼`, and above `r` exactly when the value
-    /// passes `r² + r`.
-    fn nearest_root_cmp(self, other: Self) -> Ordering;
 }
 
 impl FloorRoot for u128 {
@@ -57,20 +49,6 @@ impl RoundedRoot for u128 {
         // The floor root is below 2⁶⁴, so its square fits. The step sits in an `if`: a select in
         // its place made `integration/collision/crowded` 4 % slower.
         if root * root < self { root + 1 } else { root }
-    }
-
-    fn nearest_root_cmp(self, other: Self) -> Ordering {
-        debug_assert!(other <= 1 << 63);
-        // `other²` is at most 2¹²⁶, and at least `other`: neither its sum with `other` nor its
-        // difference wraps, and the wrapping steps skip the checks a release build makes.
-        let square = other.wrapping_mul(other);
-        if self > square.wrapping_add(other) {
-            Ordering::Greater
-        } else if other > 0 && self <= square.wrapping_sub(other) {
-            Ordering::Less
-        } else {
-            Ordering::Equal
-        }
     }
 
     /// Each path's estimate, rounded, `n`, which is the nearest root unless the root lies within

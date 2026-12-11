@@ -28,8 +28,8 @@ pub(super) struct LineBounds {
 }
 
 /// A reach in units, and the largest squared distance of a point closer than it, −1 when none
-/// is: the nearest root of a square is below `r ≥ 1` exactly when the square is at most `r² − r`,
-/// as `nearest_root_cmp` orders it.
+/// is: a corner's distance orders against the reach exactly, by squares, as a circle's does
+/// (07-determinism-core.md, Exact where it fits).
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Reach {
     pub(super) units: i128,
@@ -168,10 +168,10 @@ impl Edges {
         }
     }
 
-    /// Whether the point at `x` of `row` lies closer than the reach to the box, each distance to
-    /// the nearest unit: on its edge, at 0; inside the open box, below 0, as a signed distance
-    /// measures it, so closer than a reach of 0 too, as a circle's center is; or nearer than the
-    /// reach to an edge or a corner, the first found ending the search. Each edge is one compare
+    /// Whether the point at `x` of `row` lies closer than the reach to the box, a line's distance
+    /// to the nearest unit and a corner's exactly: on its edge, at 0; inside the open box, below
+    /// 0, as a signed distance measures it, so closer than a reach of 0 too, as a circle's center
+    /// is; or nearer than the reach to an edge or a corner, the first found ending the search. Each edge is one compare
     /// against the reach, not an order compared after: that made `grid/box_spans_closer` 26 %
     /// slower on a Ryzen.
     fn closer(&self, row: &Row, x: i64, lines: &mut impl Lines) -> bool {
@@ -199,8 +199,8 @@ impl Edges {
 
     /// How the distance from `off` to the box lies against the reach: on its edge, 0; inside
     /// the open box, closer than every reach, as `closer` measures it; else the nearest of its
-    /// edges' distances, each to the nearest unit and measured against the reach alone, a
-    /// corner's with no root, the first closer one ending the search.
+    /// edges' distances measured against the reach alone, a line's to the nearest unit and a
+    /// corner's exactly, by squares, the first closer one ending the search.
     pub(super) fn against(&self, off: Flat, lines: &mut impl Lines) -> Ordering {
         let row = self.row(off[1]);
         let slabs = self.slabs(&row, off[0]);
@@ -225,7 +225,7 @@ impl Edges {
                 EdgeNear::Corner(corner) => self
                     .corner_square(probe, corner)
                     .cast_unsigned()
-                    .nearest_root_cmp(units),
+                    .cmp(&units.wrapping_mul(units)),
                 EdgeNear::Line => self.line_order(probe, edge, lines),
             };
             if order == Ordering::Less {
@@ -390,7 +390,7 @@ impl Reach {
         debug_assert!(units >= 0);
         Self {
             units,
-            square_limit: if units > 0 { units * units - units } else { -1 },
+            square_limit: if units > 0 { units * units - 1 } else { -1 },
         }
     }
 }

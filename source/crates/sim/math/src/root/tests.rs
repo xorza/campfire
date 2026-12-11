@@ -84,27 +84,7 @@ fn the_nearest_root_turns_between_the_squares_of_halves() {
         assert_eq!((square - n + 1).nearest_root(), n, "{n}² − {n} + 1");
         assert_eq!((square + n).nearest_root(), n, "{n}² + {n}");
         assert_eq!((square + n + 1).nearest_root(), n + 1, "{n}² + {n} + 1");
-        // The order against `n`, with no root, turns at the same values, up to 2⁶³.
-        for value in [square - n, square - n + 1, square + n, square + n + 1] {
-            assert_eq!(
-                value.nearest_root_cmp(n),
-                value.nearest_root().cmp(&n),
-                "{value} {n}"
-            );
-        }
     }
-    // Against 0, only 0 is equal; at 2⁶³, the largest `other`, the order still turns there.
-    assert_eq!(
-        [0_u128, 1].map(|value| value.nearest_root_cmp(0)),
-        [Ordering::Equal, Ordering::Greater]
-    );
-    let top = 1_u128 << 63;
-    assert_eq!((top * top - top).nearest_root_cmp(top), Ordering::Less);
-    assert_eq!((top * top + top).nearest_root_cmp(top), Ordering::Equal);
-    assert_eq!(
-        (top * top + top + 1).nearest_root_cmp(top),
-        Ordering::Greater
-    );
 }
 
 #[test]
@@ -144,10 +124,6 @@ fn the_nearest_root_rounds_the_root() {
             floor
         };
         assert_eq!(value.nearest_root(), nearest);
-        // Against a root on either side of it, or itself, the order is the nearest root's.
-        for other in [nearest.saturating_sub(1), nearest, nearest + 1] {
-            assert_eq!(value.nearest_root_cmp(other), nearest.cmp(&other));
-        }
     });
 }
 

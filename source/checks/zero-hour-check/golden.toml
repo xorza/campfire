@@ -223,12 +223,12 @@ built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517
 
 [base]
-ended = 18389
+ended = 18238
 standing = [0, 9]
 ranks = [3, 5]
 perks = [4, 8]
-think_ops = 19954
-stalls = 566
+think_ops = 19928
+stalls = 673
 
 [base.result]
 Won = 1
@@ -281,7 +281,7 @@ untaken = 55
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 10
+no_target = 6
 no_place = 0
 no_stack = 0
 
@@ -314,17 +314,17 @@ no_perk = 0
 perk_refused = 55
 
 [base.sight]
-seen = [6384, 6749]
+seen = [5916, 6848]
 explored = [0, 0]
 words = 91
 
 [attack]
-ended = 14402
+ended = 14228
 standing = [4, 0]
 ranks = [1, 1]
 perks = [2, 2]
 think_ops = 9472
-stalls = 57
+stalls = 54
 
 [attack.result]
 Won = 0
@@ -410,6 +410,6 @@ no_perk = 0
 perk_refused = 6
 
 [attack.sight]
-seen = [5957, 423]
+seen = [5928, 317]
 explored = [0, 0]
 words = 91

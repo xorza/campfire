@@ -237,7 +237,9 @@ impl BodyBox {
     /// path that meets the box comes nearest where it enters it, or at its start inside it, at 0,
     /// and closer than a reach of 0 too when it enters the open box, as `Edges::against` measures a
     /// point inside it; one that does not, at its nearest point, the first of them along the path
-    /// where a stretch is nearest. Each distance and place is to the nearest bit.
+    /// where a stretch is nearest. An end's distance orders against the reach as `nearest` orders
+    /// a point's, a corner's exactly, and a corner beside the path by its distance from the path's
+    /// line to the nearest bit; each place is to the nearest bit.
     pub(crate) fn approach(&self, center: Vec3, from: Vec3, to: Vec3, reach: Num) -> Approach {
         let frame = self.frame();
         let start = Flat::ground(from) - Flat::ground(center);
@@ -256,6 +258,11 @@ impl BodyBox {
                 place: bits(place),
             };
         }
+        let edges = Edges::of(frame);
+        let mut lines = LinesOnDemand::new(&edges, Reach::of(reach));
+        let mut nearest = edges
+            .against(start, &mut lines)
+            .min(edges.against(start + path, &mut lines));
         let mut directions = HalfDirections::new(frame);
         let mut best = (frame.nearest_to(start, &mut directions).distance, 0);
         let mut take = |candidate: (i128, i128)| best = best.min(candidate);
@@ -274,11 +281,13 @@ impl BodyBox {
                     Direction::of(path.to_array()).expect("a path past a corner has a length")
                 });
                 let off = off.to_array();
-                take((direction.apart(off), direction.along(off)));
+                let apart = direction.apart(off);
+                nearest = nearest.min(apart.cmp(&reach));
+                take((apart, direction.along(off)));
             }
         }
         Approach {
-            nearest: best.0.cmp(&reach),
+            nearest,
             place: bits(best.1),
         }
     }
@@ -340,13 +349,14 @@ impl BodyBox {
     /// the body's edge touches the box, or, from inside, out through the nearest edge, the first
     /// edge on a tie; the move goes `PUSH_SLACK` past touching, each coordinate rounded away from
     /// the box, so the body ends apart, and the next measure sees it so. `None` when it does not
-    /// overlap, each distance to the nearest bit: touching is not overlap.
+    /// overlap, as `nearest` measures it, a line's distance to the nearest bit and a corner's
+    /// exactly: touching is not overlap.
     pub fn push_out(&self, center: Vec3, point: Vec3, radius: Num) -> Option<Vec3> {
         let frame = self.frame();
         let off = Flat::ground(point) - Flat::ground(center);
-        // A point outside the box at least `radius` away is not overlapped: most points a search
-        // finds lie so, and the lines' bounds decide it, as `nearest_to`'s distance would, with
-        // no direction.
+        // A point outside the box at least `radius` away is not overlapped, and one that passes
+        // is: most points a search finds lie so, and the lines' bounds decide most, with no
+        // direction.
         let edges = Edges::of(frame);
         let mut lines = LinesOnDemand::new(&edges, Reach::of(i128::from(radius.to_bits())));
         let probe = edges.probe(&edges.row(off[1]), off[0]);
@@ -354,14 +364,13 @@ impl BodyBox {
             return None;
         }
         let directions = &mut lines.directions;
-        let Nearest { distance, feature } =
+        let Nearest { feature, .. } =
             edges.nearest(probe.as_ref(), |half| directions.of_half(half));
         let moved = match feature {
             Feature::Inside => {
                 let edge = frame.nearest_edge_inside(off, directions);
                 frame.out_through(edge, off, radius, directions)
             }
-            _ if distance >= i128::from(radius.to_bits()) => return None,
             Feature::Edge(edge) => frame.out_through(edge, off, radius, directions),
             Feature::Corner(corner) => {
                 // Off a corner the push runs along the way from it, across the line through
