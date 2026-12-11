@@ -6,7 +6,8 @@ An open-source (MIT/Apache-2.0) Rust engine for multiplayer games, plus importer
 
 - `docs/design/` — the design: the decisions every change follows ([Documents](#documents)). Read the documents of the systems a change touches before you change them. `06-script-api-reference.md` is generated from the registry by a test, never edited by hand.
 - `docs/research/` — what the design is taken from: measurements and sources read, facts only.
-- `.notes/PLAN.md` — the one plan: every open step, in the order it is done, in batches of one commit each, and the foundations ([Workflow](#workflow)). It lists open items only.
+- `.notes/ROADMAP.md` — the slices between the import and Zero Hour parity, in the order they are taken, each with its end ([Workflow](#workflow)).
+- `.notes/PLAN.md` — the one plan: every open step, in the order it is done, in batches of one commit each, the mechanisms several slices share, and what the user plays to review ([Workflow](#workflow)). It lists open items only.
 - `.notes/ISSUES.md` — the issue log: every open problem ([Issue log](#issue-log)).
 - `source/` — engine and game code ([Checks](#checks)); `source/packages/test/` holds the packages the tests play, by game: `engine/` the generic heroes, modes and rules, `moba/` the MOBA test content; `source/packages/<game>/` an imported game's rules package, its bot scripts among its scripts.
 - `../GeneralsX/` — beside this repository, not in it: [GeneralsX](https://github.com/fbraz3/GeneralsX), the released Generals and Zero Hour source with TheSuperHackers' fixes, built for Linux and macOS: the reference for Zero Hour's formats and rules. It is GPL: read it as a specification, and copy no line of it ([Zero Hour](docs/design/09-zero-hour.md#decisions)).
@@ -43,16 +44,16 @@ Every change moves the engine toward one shape. The rules and the tests that hol
 
 ## Workflow
 
-Work goes in vertical slices. A slice ends with something new that the user plays or sees in the client, crosses every system it needs, takes each only as deep as it needs, and takes its items from the issue log and the plan. A slice goes in four steps, each agreed before the next starts:
+Work goes in vertical slices, taken in the roadmap's order, and runs without stops: each decision is researched and taken, and the user reviews the result afterwards, by the commits, the documents and what `.notes/PLAN.md` lists to play. A slice ends with something new that a player plays or sees in the client, crosses every system it needs, takes each only as deep as it needs, and takes its items from the issue log and the plan. A slice goes in four steps:
 
-1. **Decide** the slice: what the player does or sees at its end, in one or two sentences.
-2. **Investigate** the code it touches, and how established engines and games solve the problem and why.
-3. **Propose** its design in a document of its own under `docs/design/` ([Documents](#documents)), and its plan in `.notes/PLAN.md`, naming every system it changes, for review.
-4. **Implement** the plan as reviewed, step by step, each step ending with `cargo xtask check` and `cargo xtask test` passing. The slice ends when the user plays it in the client and a scripted match keeps it working; its decisions then fold into the system documents.
+1. **Decide** the slice: what the player does or sees at its end, in one or two sentences, from its roadmap entry. Parity is what a player of the original reaches by its default keys, its mouse and its panel: what only a map's or the AI's scripts reach comes with the slice that runs those scripts.
+2. **Investigate** the code it touches, and how established engines and games solve the problem and why, its facts written to `docs/research/`.
+3. **Propose** its design in a document of its own under `docs/design/` ([Documents](#documents)), each decision researched and taken, and its batches in `.notes/PLAN.md`, naming every system it changes. A mechanism a later slice shares, as `.notes/PLAN.md` lists them, is built for every slice that needs it, not for this one alone.
+4. **Implement** the plan step by step, each step ending with `cargo xtask check` and `cargo xtask test` passing. The slice ends when a scripted match plays its end, the Zero Hour check's plays hold where the import or the rules package changed, and a run of the client through the game tools shows it; its decisions then fold into the system documents, and what a player should try goes to the plan's list to play.
 
 No changes to systems outside the plan along the way: a problem outside the slice, or depth it does not need, goes to the issue log.
 
-- **Batches.** A batch is one commit: the steps that change the same systems. It says what it touches and why it stands where it does, and ends with `cargo xtask gate` passing and a stop for review.
+- **Batches.** A batch is one commit: the steps that change the same systems. It says what it touches and why it stands where it does, and ends with `cargo xtask gate` passing.
 - **Steps.** A step names what the code lacks against its design, and the part of the [Direction](#direction) it builds; an issue it takes carries the step's tag. A step's line numbers point to the code as it was written, and the step refreshes them as it starts. A step that states no check holds this one: no golden moves, and `cargo xtask check` and `cargo xtask test` pass.
 - **A step goes when it is done.**
 
@@ -61,7 +62,7 @@ No changes to systems outside the plan along the way: a problem outside the slic
 The issue log is `.notes/ISSUES.md`, every open problem of the project.
 
 - **System.** Each item names, in bold, the system whose code or data its fix changes, or, when that is not known, the system where the problem shows, under Research.
-- **Sections,** in this order, each item in the one of its next step: **Decide**, the options are known and the user chooses, the item naming the question and its options; **Research**, the cause or the right fix is not known; **Ready**, the fix is known and waits for its turn.
+- **Sections,** in this order, each item in the one of its next step: **Decide**, the options are known and one is to be taken, after its research, by the step that takes the item, the item naming the question and its options; **Research**, the cause or the right fix is not known; **Ready**, the fix is known and waits for its turn.
 - **Items.** One bullet each: its system, then what is wrong, not how to fix it. An item a plan step takes carries its tag after its system, `**Net.** **Plan: F3.**`. Within a section, items go by their systems' names.
 - **Life.** A fixed item is deleted, with no history; a section with no items stays.
 - **Foundations.** A problem whose cause is in the architecture or a format, as several items show one cause, also has an entry in `.notes/PLAN.md`'s Foundations: its cause, what it limits and the items it holds. The entry goes when its cause is fixed.
@@ -75,9 +76,9 @@ Every check, test and bench runs through `cargo xtask` or an alias of `source/.c
 | `cargo xtask check` | `cargo fmt`, then the lint of every target with every feature, to the first failure: after each change |
 | `cargo xtask test [nextest arguments]` | each workspace package's `package.index` and the script API's reference written again, then the tests; with arguments, those nextest selects |
 | `cargo benches [criterion arguments]` | the benches, only when the task asks for them; a full run takes several minutes, past a tool's wait, so it runs in the background |
-| `cargo xtask lan`, `cargo zero-hour [out] [--play <play>] [--probe <play>:<ms>:<units>] [--record]` | the LAN check and the Zero Hour check, on request; with `--play`, the check runs only the plays it names, a `--probe` writes a table of a play's units every `ms` to `target/zero-hour/<play>.probe`, and `--record` checks each tick's copy and replays each play's log, at four times the time |
+| `cargo xtask lan`, `cargo zero-hour [out] [--play <play>] [--probe <play>:<ms>:<units>] [--record]` | the LAN check and the Zero Hour check, on request or at a slice's end; with `--play`, the check runs only the plays it names, a `--probe` writes a table of a play's units every `ms` to `target/zero-hour/<play>.probe`, and `--record` checks each tick's copy and replays each play's log, at four times the time |
 | `cargo replay <report> [--probe <period_ms>:<units>]` | a bug report's replay by the verifier, on request: its log replayed through the last tick its client ran, whose end it drew, with the mode its facts name, and the table of its units there printed; a `--probe` takes the table's units, and writes a table of each period before it to `target/report/<session>-<tick>.probe` |
-| `cargo client [args]`, `cargo server [args]` | the client or the dedicated server, built in `release-dev`, to play, on request |
+| `cargo client [args]`, `cargo server [args]` | the client or the dedicated server, built in `release-dev`, to play, on request or at a slice's end |
 | `cargo drive vocabulary [out]` | the repository's layout, the names its Rust files declare and the count of each word, on request: a review tool outside the workspace, the driver's, installed apart, which runs here once it takes a root with no drive table |
 | `cargo xtask generate` | each workspace package's `package.index` and the script API's reference, after a change to a package or the API, before a run of the client |
 | `cargo xtask gate` | `fmt`, the lints, the build that ships, the Windows lint where rustup holds its target, the tests, the LAN check and the build of every bench, to the first failure; where `CI` is set, as in CI, it checks the lockfile and the format and runs every step |

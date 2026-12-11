@@ -1,6 +1,6 @@
 # Roadmap: Zero Hour parity
 
-The slices that remain between Campfire's import and the original game, in the order they are proposed. The goal is the one in [Zero Hour](../docs/design/09-zero-hour.md): a match of Zero Hour played on Campfire is so close to the original that no player notices a difference. Each slice follows the four steps of [the workflow](../AGENTS.md#workflow); its first step, Decide, may reshape it. [The plan](PLAN.md) holds only the slice under way.
+The slices that remain between Campfire's import and the original game, in the order they are proposed. The goal is the one in [Zero Hour](../docs/design/09-zero-hour.md): a match of Zero Hour played on Campfire is so close to the original that no player notices a difference. Each slice follows the four steps of [the workflow](../AGENTS.md#workflow); its first step, Decide, may reshape it. Parity is what a player of the original reaches by its default keys, its mouse and its panel, the workflow's rule. [The plan](PLAN.md) takes the slices in this order.
 
 ## Where the import stands
 
@@ -24,10 +24,7 @@ They follow [Zero Hour's decisions](../docs/design/09-zero-hour.md#decisions).
 
 ## Open slices
 
-- **Power: the player's check.** It waits for you to play it.
-- **Model meshes: the end of the slice.** It waits for you to play it.
-
-Both are in [the plan](PLAN.md).
+- **Power, Model meshes and R1a** wait for the user's play, which [the plan](PLAN.md) lists to play.
 
 ## Phase 1: what every match uses
 
@@ -45,13 +42,13 @@ The commands and mechanics a player meets within the first minutes of any skirmi
   - *Takes:* the original's `CommandMap.ini`, which the import writes as the mode's keys.
 - **R1b. Orders.**
   - *End:* a player gives queued and special orders as in the original:
-    - a waypoint queue held with Alt;
-    - guard of an area and of a unit, with and without pursuit, and of flying units only;
-    - force-fire at the ground or an ally, held with Ctrl;
-    - force-move;
+    - a waypoint path: each click with Alt held adds a move, and the path shows while Alt is held;
+    - guard of a point by the panel's Guard button, and of flying units only by the Raptor's and the MiG's;
+    - force-fire with Ctrl held, at the ground or at an ally or a neutral unit;
     - scatter (X);
-    - formation move (Ctrl+F).
-  - *Takes:* order queues, stances and `hold` planned in [Control](../docs/design/04-capabilities/control.md); the panel's guard buttons, 30 dropped as commands with no order.
+    - a formation (Ctrl+F), which keeps its shape on every move at its slowest member's pace.
+  - *Not in it:* force-move, to which the original binds no key, and guard of a unit or without pursuit, which no button of the original gives ([Zero Hour's orders](../docs/research/zero-hour-orders.md)).
+  - *Takes:* order queues and standing orders planned in [Control](../docs/design/04-capabilities/control.md), an attack at a point and at a unit of no enemy; the panel's guard buttons, dropped as commands with no order.
 - **R2. Repair and heal.**
   - *End:*
     - a dozer or a worker repairs a building;
