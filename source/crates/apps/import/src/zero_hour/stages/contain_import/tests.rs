@@ -279,6 +279,17 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         assault: None,
     };
     assert_eq!(enter("humvee"), humvee);
+    // The loader takes 2 of infantry or of dozers, each a tag of the mode, lets them out at once,
+    // keeps them as it dies, as its module gives no exit delay and no damage, and lets none fire.
+    let loader = EnterData {
+        capacity: 2,
+        riders: filters(&["all:infantry", "all:dozer"]),
+        exit_ms: 0,
+        damage: Share::NONE,
+        fire: FireData::None,
+        ..humvee.clone()
+    };
+    assert_eq!(enter("loader"), loader);
     // The crawler comes with its 8 Guards, deals each 10 % of its life, the game's `f32` of
     // 0.100000001490116… to the nearest billionth, lets none fire, and lets out to fight those
     // above half their life as it is ordered to attack; its heal is lost. The one of 9 Guards,
@@ -396,8 +407,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         }
     );
     // Each other module, and each container no tag of the mode can say who rides, goes: the
-    // hospital's; the bomber, which takes no unit that rides; the loader, which takes a dozer of
-    // no tag; the locked, which takes no ally; the empty, of no room; the odd, of a kind the
+    // hospital's; the bomber, which takes no unit that rides; the locked, which takes no ally; the empty, of no room; the odd, of a kind the
     // import does not read. The crawler's heal, the fire base's station points and the
     // overfull's payload are lost.
     let dropped = losses.dropped(|loss| match loss {
@@ -413,7 +423,6 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             ("Empty", ContainDropCause::NoRoom),
             ("Firebase", ContainDropCause::StationPoints),
             ("Hospital", ContainDropCause::Heal),
-            ("Loader", ContainDropCause::Kinds),
             ("Locked", ContainDropCause::Relations),
             ("Odd", ContainDropCause::Kinds),
             ("Overfull", ContainDropCause::Payload),
@@ -437,6 +446,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             "fortressbunker",
             "helix",
             "humvee",
+            "loader",
             "overfull"
         ]
     );

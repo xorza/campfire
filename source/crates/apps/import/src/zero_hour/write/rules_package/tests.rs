@@ -219,6 +219,11 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
         &names.continuous_fire_slow,
         &names.powered,
         &names.disabled,
+        &names.dozer,
+        &names.harvester,
+        &names.hero,
+        &names.ignores_select_all,
+        &names.command_center,
     ] {
         assert!(tags.holds(tag.as_str()), "{tag}");
     }

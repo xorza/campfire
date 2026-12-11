@@ -458,7 +458,7 @@ impl KeysFile {
     /// The first chord that does two actions, or one action's two slots, or is twice in one list.
     /// Of the 90 keys' 8 sets of modifiers, a file holds at most 720 chords before one repeats, so
     /// the search over an untrusted file's chords stops within 721 of them.
-    fn repeated(&self) -> Option<Chord> {
+    pub fn repeated(&self) -> Option<Chord> {
         let chords: Vec<Chord> = self.chords().collect();
         chords
             .iter()

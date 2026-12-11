@@ -5,10 +5,10 @@ use std::path::Path;
 use campfire_client_files::{
     ActionLook, ButtonLook, CameraFile, ClientFile, ClientObjects, ClientUnit, ClientUnits,
     ClientUnitsFields, EffectsFields, EffectsFile, FogFile, FogLevel, HitMark, HudFile,
-    IdleWorkers, KeysFile, MapConditions, MapLights, Minimap, ObjectLook, PanelGrid, PanelIcon,
-    PanelPlaces, PerkPage, PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar,
-    PowerFills, RadarShown, ShownBars, SoundFile, SpeedScale, TagIcon, TagMark, TeamColors,
-    TerrainFile, TrackMarks, TreadDust, WreckGround,
+    IdleWorkers, Key, KeysFile, MapConditions, MapLights, Minimap, ObjectLook, PanelGrid,
+    PanelIcon, PanelPlaces, PerkPage, PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder,
+    PowerBar, PowerFills, RadarShown, SelectingFile, ShownBars, SoundFile, SpeedScale, TagIcon,
+    TagMark, TeamColors, TerrainFile, TrackMarks, TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
@@ -17,7 +17,7 @@ use campfire_package::{MapFile, ModeFile, UnitsFile};
 use campfire_package_disk::{PackageWriter, WrittenPackage};
 use campfire_package_format::PackageFiles;
 use campfire_units::HeightGrid;
-use campfire_values::{PackagePath, Speed};
+use campfire_values::{FilterTag, PackagePath, Speed, TagFilterData};
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::client::camera_import;
@@ -165,6 +165,7 @@ impl<'r> GameWrite<'r> {
         };
         let production = ProductionImport::of(cx)?;
         let panel = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
+        self.write_keys(&panel)?;
         let mut names = names.into_projectiles();
         let combat = CombatImport::of(game, &mut names, &mut stores)?;
         let sources = UpgradeSources {
@@ -243,14 +244,12 @@ impl<'r> GameWrite<'r> {
         })
     }
 
-    /// Writes the camera, the keys, the picking, the players' colors and the fog, which the
-    /// game's data gives whatever the units.
+    /// Writes the camera, the picking and the selection's sets, the players' colors and the fog,
+    /// which the game's data gives whatever the units.
     fn write_settings(&mut self) -> Result<(), ZeroHourError> {
         let game = self.game;
         let camera = camera_import::camera_file(&game.game_data).ok_or(ZeroHourError::Camera)?;
         self.writer.write(CameraFile::path(), &camera.encode())?;
-        let keys = press_import::keys_file(&game.mouse);
-        self.writer.write(KeysFile::path(), &keys.encode())?;
         // Units before structures, each widened to a radius of at least 10 pixels, where the game
         // picks the nearest triangle alone (09-zero-hour.md, Zero Hour's units come before its
         // structures).
@@ -259,6 +258,9 @@ impl<'r> GameWrite<'r> {
             least_radius_px: PixelRadius::new(10.0).expect("a radius at least 0"),
         };
         self.writer.write(PickingFile::path(), &picking.encode())?;
+        let selecting = Self::selecting(&game.names);
+        self.writer
+            .write(SelectingFile::path(), &selecting.encode())?;
         // The players' colors, each team's by its index, the slots' of the multiplayer colors in
         // turn, then the neutral team's of the civilians' template, as the game colors the neutral
         // player by `FactionCivilian`'s `PreferredColor`, white when it gives none
@@ -512,10 +514,52 @@ impl<'r> GameWrite<'r> {
             level_icons: panel.level_icons.clone(),
             power_bar: Self::power_bar(game, &panel.power_icons),
             tag_marks: vec![Self::disabled_mark(&game.names, disabled)],
-            idle_workers: IdleWorkers::Hidden,
+            idle_workers: IdleWorkers::Counted,
         };
         self.writer.write(HudFile::path(), &hud.encode())?;
         Ok(panel)
+    }
+
+    /// Writes the keys of the game's key map and its mouse, the engine's taking Shift where the
+    /// map's chords or `panel`'s keys take theirs.
+    fn write_keys(&mut self, panel: &PanelImport) -> Result<(), ZeroHourError> {
+        let game = self.game;
+        let actions = panel.actions.values();
+        let buttons = actions.chain(panel.grid.commands.values());
+        let keys: Vec<Key> = buttons.filter_map(|button| button.key).collect();
+        let file = press_import::keys_file(&game.mouse, &game.command_map, &keys)?;
+        self.writer.write(KeysFile::path(), &file.encode())?;
+        Ok(())
+    }
+
+    /// The selection's sets of the game's kinds: the army, which select all takes, of no
+    /// structure, dozer, harvester or unit select all passes over; the aircraft of those; the
+    /// dozers; the heroes; and the bases, a command center, then any structure
+    /// (selection-and-camera.md, The import tags what the keys select).
+    fn selecting(names: &RulesNames) -> SelectingFile {
+        let tags = |tags: &[(&DeclaredName, bool)]| {
+            TagFilterData::new(tags.iter().map(|&(name, negated)| FilterTag {
+                name: name.clone(),
+                negated,
+            }))
+        };
+        let passed_over = [
+            (&names.structure, true),
+            (&names.dozer, true),
+            (&names.harvester, true),
+            (&names.ignores_select_all, true),
+        ];
+        let aircraft = [&[(&names.aircraft, false)][..], &passed_over].concat();
+        SelectingFile {
+            army: Some(tags(&passed_over)),
+            aircraft: Some(tags(&aircraft)),
+            workers: Some(tags(&[(&names.dozer, false)])),
+            heroes: Some(tags(&[(&names.hero, false)])),
+            bases: vec![
+                tags(&[(&names.command_center, false)]),
+                tags(&[(&names.structure, false)]),
+            ],
+        }
     }
 
     /// The mark of a disabled unit, as `Drawable` tints one by `DARK_GRAY_DISABLED_COLOR`, −0.5 on

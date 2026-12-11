@@ -43,7 +43,7 @@ fn an_install_reads_each_file_from_the_first_archive_that_holds_it() {
     // below.
     assert_eq!(install.language(), Some("english"));
     assert_eq!(
-        install.inis("Object"),
+        install.inis(&Install::ini_bases("Object")),
         [
             "data\\ini\\default\\object.ini",
             "data\\ini\\object.ini",

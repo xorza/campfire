@@ -54,6 +54,14 @@ pub(crate) struct RulesNames {
     /// (04-capabilities/interaction.md, A container says who rides).
     pub(crate) huge_vehicle: DeclaredName,
     pub(crate) no_garrison: DeclaredName,
+    /// The tags of a dozer, a harvester, a hero, a unit select all passes over and a command
+    /// center, of the objects' `KindOf`, which the selection's keys take by
+    /// (selection-and-camera.md, The import tags what the keys select).
+    pub(crate) dozer: DeclaredName,
+    pub(crate) harvester: DeclaredName,
+    pub(crate) hero: DeclaredName,
+    pub(crate) ignores_select_all: DeclaredName,
+    pub(crate) command_center: DeclaredName,
     /// The tag of a unit that gives its player a radar, which the minimap shows by
     /// (02-engine-core.md, A minimap by a radar tag).
     pub(crate) radar: DeclaredName,
@@ -120,7 +128,7 @@ pub(crate) struct RulesNames {
 impl RulesNames {
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 8] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 13] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -130,6 +138,11 @@ impl RulesNames {
             (ObjectKind::HugeVehicle, &self.huge_vehicle),
             (ObjectKind::NoGarrison, &self.no_garrison),
             (ObjectKind::Powered, &self.powered),
+            (ObjectKind::Dozer, &self.dozer),
+            (ObjectKind::Harvester, &self.harvester),
+            (ObjectKind::Hero, &self.hero),
+            (ObjectKind::IgnoresSelectAll, &self.ignores_select_all),
+            (ObjectKind::CommandCenter, &self.command_center),
         ]
     }
 }
@@ -183,6 +196,11 @@ impl Default for RulesNames {
             counts_for_victory: name("counts_for_victory"),
             base_defense: name("base_defense"),
             radar: name("radar"),
+            dozer: name("dozer"),
+            harvester: name("harvester"),
+            hero: name("hero"),
+            ignores_select_all: name("ignores_select_all"),
+            command_center: name("command_center"),
             infantry: name("infantry"),
             vehicle: name("vehicle"),
             aircraft: name("aircraft"),

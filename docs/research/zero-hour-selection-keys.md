@@ -18,6 +18,7 @@ How Zero Hour maps its keys and what each selection and camera key does, how oth
   - `Category`, `Description` and `DisplayName`, for the options screen.
 
   Its end is `End` or `END`; `SELECT_ALL`'s and `SELECT_ALL_AIRCRAFT`'s blocks end with `END`.
+- **Names are a closed list.** `Key`, `Modifiers` and `Transition` take one name of `KeyNames`, `ModifierNames` and `TransitionNames`, of either case, as `Down`, which the install's `TAKE_SCREENSHOT` writes; `UseableIn` takes names of `SHELL`, `GAME` and `OBSERVER`. Another name throws (`INI::parseLookupList`, `INI::scanIndexList`), and so does an event `GameMessageMetaTypeNames` lacks (`MetaMap::parseMetaMap`). `ModifierNames` lists `SHIFT_CTRL`, never `CTRL_SHIFT`.
 - **A key's modifiers match exactly.** `MetaEventTranslator` turns a key whose transition and modifiers match a block into that block's event and destroys the key's message (`MetaEvent.cpp:592`, `:643`).
 - **A map key beats a panel button's key.** `MetaEventTranslator` runs before `HotKeyTranslator` and destroys the key it maps, so `HotKeyManager::executeHotKey` never sees it. A control bar button whose label's mnemonic is a mapped key, as E (`SELECT_MATCHING_UNITS`), cannot be pressed by its key. The imported panel holds 11 buttons on E, 6 on X and 19 on S (read from the imported package's looks).
 - **Defaults TheSuperHackers add.** `MetaMap::generateMetaMap` maps an event that no file maps, among them:
@@ -56,7 +57,7 @@ Every block of `Data\English\CommandMap.ini`, all `UseableIn = GAME` and `Transi
 | `PLACE_BEACON`, `DELETE_BEACON` | Ctrl+B, Delete |
 | `OPTIONS` | Escape |
 | `TOGGLE_CONTROL_BAR` | F9 |
-| `TAKE_SCREENSHOT` | F12 (`UseableIn = GAME SHELL INTERFACE`) |
+| `TAKE_SCREENSHOT` | F12 (`UseableIn = GAME SHELL`, `Category = INTERFACE`) |
 | `ALL_CHEER` | Ctrl+C |
 | `BEGIN_`/`END_FORCEATTACK` | Ctrl held, no key |
 | `BEGIN_`/`END_WAYPOINTS` | Alt held, no key |

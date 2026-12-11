@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use campfire_client_files::{
-    EffectsError, FogFileError, TeamColorsError, TerrainFileError, UntestedCondition,
+    Chord, EffectsError, FogFileError, TeamColorsError, TerrainFileError, UntestedCondition,
 };
 use campfire_common::{EnumAll, MapName};
 use campfire_package::LoadError;
@@ -16,6 +16,7 @@ use crate::texture::error::TextureError;
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::format::big::error::ArchiveError;
 use crate::zero_hour::format::csf::error::CsfError;
+use crate::zero_hour::format::ini::command_map_ini::MetaEvent;
 use crate::zero_hour::format::ini::error::{IniError, MoneyError};
 use crate::zero_hour::format::map::error::MapReadError;
 use crate::zero_hour::format::w3d::error::W3dError;
@@ -157,10 +158,17 @@ pub enum ZeroHourError {
     /// No player template is one a player plays.
     #[error("no player template is one a player plays")]
     NoFaction,
-    /// No language directory holds art, so the import cannot tell which string table the game
-    /// reads.
-    #[error("no language directory holds art, so no string table is the game's")]
+    /// No language directory holds art, so the import cannot tell which string table and key map
+    /// the game reads.
+    #[error("no language directory holds art, so no string table or key map is the game's")]
     NoLanguage,
+    /// The key map maps no key a match takes to an event of a group or a view, by its name, but
+    /// one to a later group's or view's, so its row has a slot of no chord.
+    #[error("the key map maps nothing to {0} but maps a later one")]
+    KeyRow(MetaEvent),
+    /// The keys the import writes give one chord to two acts or slots, by the chord.
+    #[error("the keys give {0} to more than one act")]
+    RepeatedChord(Chord),
     /// The multiplayer settings' choices of starting money make no option of the mode.
     #[error("the multiplayer settings' starting money")]
     Money(#[from] MoneyError),

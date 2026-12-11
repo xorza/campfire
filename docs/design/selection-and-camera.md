@@ -74,6 +74,7 @@ Its plan is `.notes/PLAN.md`'s Selection and camera; its facts are [Zero Hour's 
   - The idle worker, which no block maps, takes TheSuperHackers' Ctrl+I (`MetaMap::generateMetaMap`).
 
   Refused: the engine's keys, today's, under which Q cast and 1 used an item in Zero Hour.
+- **A map the keys file cannot hold fails the import.** A row whose group or view the map leaves unmapped before one it maps, or keys that give one chord twice, fail it, naming the event or the chord, as a row has no empty slot and a chord does one act. Refused: ending the row at its gap, or dropping a repeated chord, which would lose keys the player set without a word.
 - **The engine's acts the game lacks.** The game has no avatar, no inventory and no shop, so cast, learn, items and shop get none. An engine act the original has no event for keeps the engine's key, unless a chord the import writes or a panel button's key takes it, and then takes that key with Shift:
   - save goes to Shift+F5, as F5 recalls a view;
   - perks go to Shift+G, as 34 buttons take G.
@@ -85,6 +86,8 @@ Its plan is `.notes/PLAN.md`'s Selection and camera; its facts are [Zero Hour's 
   - the workers: `dozer`;
   - the heroes: `hero`;
   - the bases: `command_center`, then `structure`.
+
+  A container whose `AllowInsideKindOf` or `ForbidInsideKindOf` names one of these kinds converts by the same tags, where it was dropped as of a kind of no tag.
 
 ## Losses
 

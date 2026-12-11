@@ -104,6 +104,19 @@ life = "life"
 
 [tags.no_garrison]
 
+# A dozer, a harvester, a hero, a unit select all passes over and a command center, of `KindOf =
+# DOZER`, `HARVESTER`, `HERO`, `IGNORES_SELECT_ALL` and `COMMANDCENTER`, which the selection's keys
+# take by.
+[tags.dozer]
+
+[tags.harvester]
+
+[tags.hero]
+
+[tags.ignores_select_all]
+
+[tags.command_center]
+
 # The tag of a unit that gives its player a radar, which a `RadarUpgrade` gives and the minimap
 # shows by.
 [tags.radar]

@@ -21,9 +21,10 @@ pub(crate) struct ObjectKinds(u64);
 /// an object a capture puts on the radar; the kinds a container's masks name, and a garrison that
 /// holds riders until it dies (04-capabilities/interaction.md, A container says who rides); an
 /// object its player's shortage of power disables (09-zero-hour.md, A disabled unit is the rules
-/// package's); and the
-/// faction structures, `KINDOFMASK_FS`, the base defense among them, which a human player's idle
-/// unit takes as a target among structures.
+/// package's); the faction structures, `KINDOFMASK_FS`, the base defense among them, which a human
+/// player's idle unit takes as a target among structures; and a hero, a harvester, a unit select
+/// all passes over and a command center, which the selection's keys take by, with the dozer
+/// (selection-and-camera.md, The import tags what the keys select).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -64,6 +65,11 @@ pub(crate) enum ObjectKind {
     FsBarracks,
     FsWarfactory,
     FsAirfield,
+    Hero,
+    Harvester,
+    IgnoresSelectAll,
+    #[name = "commandcenter"]
+    CommandCenter,
 }
 
 /// A mask of `KindOf` as a container's `AllowInsideKindOf` and `ForbidInsideKindOf` read it, and

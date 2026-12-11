@@ -16,6 +16,9 @@ pub use crate::zero_hour::error::{
 };
 pub use crate::zero_hour::format::big::error::ArchiveError;
 pub use crate::zero_hour::format::csf::error::CsfError;
+pub use crate::zero_hour::format::ini::command_map_ini::{
+    GroupEvent, MetaEvent, OwnEvent, ViewEvent,
+};
 pub use crate::zero_hour::format::ini::error::{IniError, MoneyError};
 pub use crate::zero_hour::format::map::error::{Chunk, MapReadError, Packing, TerrainError};
 pub use crate::zero_hour::format::ref_pack::error::RefPackError;

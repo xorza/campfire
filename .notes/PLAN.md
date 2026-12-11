@@ -28,24 +28,6 @@ The slice of [Selection and camera](../docs/design/selection-and-camera.md), R1a
 
 Its facts are [Zero Hour's selection keys](../docs/research/zero-hour-selection-keys.md); its checks are the design's.
 
-### Batch 4: the import
-
-It touches the import's INI readers, its object kinds, the rules package and the written client files. It stands last but the player's check, as it gives Zero Hour what the engine now holds.
-
-- [ ] **SC9. The original's key map.** The import writes the engine's keys with `Mouse.ini`'s press alone (`import/src/zero_hour/client/press_import/mod.rs:16`, called at `write/game_write/mod.rs:252`).
-  - A reader of `CommandMap.ini` takes `Data\<language>\` (`install/mod.rs:212`), then `Data\INI\` over it.
-  - The import writes each selection and view event and `STOP` as its act's chord.
-  - The idle worker takes Ctrl+I.
-  - Each engine act whose key a written chord or a panel button's key takes, takes it with Shift.
-
-  Direction: the importer takes a game's data as it is. Check: the design's import tests of the map and the keys.
-- [ ] **SC10. The tags and the sets.** `ObjectKind` (`format/ini/object_ini/object_kinds.rs:28`) reads no `HERO`, `HARVESTER`, `IGNORES_SELECT_ALL` or `COMMANDCENTER`.
-  - It reads them, and each type takes its tag beside `dozer`.
-  - The rules package declares the five tags (`packages/zero-hour/data/rules.toml:85`).
-  - The import writes `selecting.toml` beside the picking (`game_write/mod.rs:261`) and the HUD's idle worker button (`:504`).
-
-  Check: the design's import tests of the tags; the Zero Hour check passes, its golden moved by the package's fingerprint alone.
-
 ### End of the slice
 
 - [ ] A player of Tournament Desert as America against a bot does what the design's last check says, in the client. Then the slice's decisions fold into `02-engine-core.md` and `09-zero-hour.md`, its losses into `09-zero-hour.md`'s, and `selection-and-camera.md` goes.

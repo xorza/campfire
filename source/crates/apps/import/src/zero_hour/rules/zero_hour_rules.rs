@@ -6,6 +6,7 @@ use crate::zero_hour::format::ini::animation_2d_ini::Animation2DIni;
 use crate::zero_hour::format::ini::armor_ini::ArmorIni;
 use crate::zero_hour::format::ini::audio_ini::AudioIni;
 use crate::zero_hour::format::ini::command_button_ini::CommandButtonIni;
+use crate::zero_hour::format::ini::command_map_ini::CommandMapIni;
 use crate::zero_hour::format::ini::command_set_ini::CommandSetIni;
 use crate::zero_hour::format::ini::creation_list_ini::CreationListIni;
 use crate::zero_hour::format::ini::fx_list_ini::FxListIni;
@@ -36,6 +37,7 @@ pub(crate) struct ZeroHourRules {
     pub(crate) roads: RoadsIni,
     pub(crate) game_data: GameDataIni,
     pub(crate) mouse: MouseIni,
+    pub(crate) command_map: CommandMapIni,
     pub(crate) objects: ObjectIni,
     pub(crate) variations: VariationImport,
     pub(crate) locomotors: LocomotorIni,
@@ -73,6 +75,7 @@ impl ZeroHourRules {
             roads: install.read_inis("Roads", RoadsIni::default(), RoadsIni::read)?,
             game_data: install.read_inis("GameData", GameDataIni::default(), GameDataIni::read)?,
             mouse: install.read_inis("Mouse", MouseIni::default(), MouseIni::read)?,
+            command_map: Self::command_map(install)?,
             locomotors: install.read_inis(
                 "Locomotor",
                 LocomotorIni::default(),
@@ -152,6 +155,21 @@ impl ZeroHourRules {
         let audio = install.read_inis("Voice", audio, AudioIni::read)?;
         let audio = install.read_inis("Music", audio, AudioIni::read)?;
         install.read_inis("AudioSettings", audio, AudioIni::read_settings)
+    }
+
+    /// The install's key map, of `Data\<language>\CommandMap`'s files, then `Data\INI\CommandMap`'s
+    /// over them, and the keys the game gives the events they leave unmapped, as
+    /// `GameEngine::init` reads them.
+    fn command_map(install: &Install) -> Result<CommandMapIni, ZeroHourError> {
+        let language = install.language().ok_or(ZeroHourError::NoLanguage)?;
+        let bases = [
+            ArchivePath::of(&format!("data\\{language}\\commandmap")),
+            ArchivePath::of("data\\ini\\commandmap"),
+        ];
+        let mut map =
+            install.read_ini_files(&bases, CommandMapIni::default(), CommandMapIni::read)?;
+        map.generate();
+        Ok(map)
     }
 
     /// The install's string table, `Data\<language>\generals.csf`, as the game reads its

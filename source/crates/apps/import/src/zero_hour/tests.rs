@@ -15,8 +15,8 @@ use campfire_client_files::{
     PanelPlace, Press, StateAnimation, StateClip, StatePlay,
 };
 use campfire_client_files::{
-    CameraFile, ClientUnits, HitMark, HudFile, KeysFile, PanelPlaces, PerkPage, PerkPlace,
-    PerksFile, PlaceOrder, RadarShown, ShownBars, TeamColors,
+    CameraFile, Chord, ClientUnits, HitMark, HudFile, IdleWorkers, KeyModifiers, KeysFile,
+    PanelPlaces, PerkPage, PerkPlace, PerksFile, PlaceOrder, RadarShown, ShownBars, TeamColors,
 };
 use campfire_codec::Toml;
 use campfire_combat::{
@@ -1192,10 +1192,34 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
         double: 0.5,
     };
     assert_eq!(keys.press, press);
+    // Select all on F5, so save on Shift with it; the hero on the INI map's J, with the language
+    // map's Shift and Control; the idle worker on the game's Control with I.
+    let with = |key, shift, control| Chord {
+        key,
+        modifiers: KeyModifiers {
+            shift,
+            control,
+            alt: false,
+        },
+    };
+    assert_eq!(keys.select_army, [Chord::plain(Key::F5)]);
+    assert_eq!(keys.save, [with(Key::F5, true, false)]);
+    assert_eq!(keys.select_hero, [with(Key::KeyJ, true, true)]);
+    assert_eq!(keys.idle_worker, [with(Key::KeyI, false, true)]);
     let hud = Toml::parse::<HudFile>(&test_dir.read_text("one/game/client/hud.toml")).unwrap();
     assert_eq!(
-        (hud.bars, hud.hit_mark),
-        (ShownBars::Selected, HitMark::Hidden)
+        (hud.bars, hud.hit_mark, hud.idle_workers),
+        (ShownBars::Selected, HitMark::Hidden, IdleWorkers::Counted)
+    );
+    // The selection's sets by the game's kinds.
+    let selecting = test_dir.read_text("one/game/client/selecting.toml");
+    assert_eq!(
+        selecting,
+        "army = \"all:!structure:!dozer:!harvester:!ignores_select_all\"\n\
+         aircraft = \"all:aircraft:!structure:!dozer:!harvester:!ignores_select_all\"\n\
+         workers = \"all:dozer\"\n\
+         heroes = \"all:hero\"\n\
+         bases = [\"all:command_center\", \"all:structure\"]\n"
     );
     // America's panel of perks: its rank 3 set, the paradrop's first level at 1 and its second at
     // 4, of no icon, as the fixture maps no image; by the choice of a faction.

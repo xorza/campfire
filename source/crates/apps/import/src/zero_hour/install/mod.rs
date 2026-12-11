@@ -145,14 +145,25 @@ impl Install {
         })
     }
 
-    /// `into` after `read` read each INI file of `name`, in the game's order.
+    /// `into` after `read` read each INI file of `name`, in the game's order: those of
+    /// `Data\INI\Default\<name>`, then those of `Data\INI\<name>`.
     pub(crate) fn read_inis<T>(
         &self,
         name: &str,
+        into: T,
+        read: fn(&mut T, &[u8]) -> Result<(), IniError>,
+    ) -> Result<T, ZeroHourError> {
+        self.read_ini_files(&Self::ini_bases(name), into, read)
+    }
+
+    /// `into` after `read` read each INI file of each of `bases` in turn, as `inis` lists them.
+    pub(crate) fn read_ini_files<T>(
+        &self,
+        bases: &[ArchivePath],
         mut into: T,
         read: fn(&mut T, &[u8]) -> Result<(), IniError>,
     ) -> Result<T, ZeroHourError> {
-        for path in self.inis(name) {
+        for path in self.inis(bases) {
             let bytes = self.read(&path)?;
             read(&mut into, &bytes).map_err(|error| ZeroHourError::Ini {
                 path: path.clone(),
@@ -238,16 +249,21 @@ impl Install {
         }
     }
 
-    /// The INI files of `name`, in the order the game loads them, as `Object` or `Terrain`: for
-    /// each of `Data\INI\Default\<name>` and `Data\INI\<name>`, the file of that name, then the
-    /// files in that directory, then those in its directories below.
-    pub(crate) fn inis(&self, name: &str) -> Vec<ArchivePath> {
+    /// The bases of the INI files of `name`, as `Object` or `Terrain`: `Data\INI\Default\<name>`
+    /// and `Data\INI\<name>`.
+    fn ini_bases(name: &str) -> [ArchivePath; 2] {
+        [
+            ArchivePath::of(&format!("data\\ini\\default\\{name}")),
+            ArchivePath::of(&format!("data\\ini\\{name}")),
+        ]
+    }
+
+    /// The INI files of `bases`, each a path less its `.ini`, in the order the game loads them, as
+    /// `INI::loadFileDirectory` does: for each base, the file of that name, then the files in its
+    /// directory, then those in its directories below.
+    pub(crate) fn inis(&self, bases: &[ArchivePath]) -> Vec<ArchivePath> {
         let mut inis = Vec::new();
-        for base in [
-            format!("data\\ini\\default\\{name}"),
-            format!("data\\ini\\{name}"),
-        ] {
-            let base = ArchivePath::of(&base);
+        for base in bases {
             let file = ArchivePath::of(&format!("{base}.ini"));
             if self.contains(&file) {
                 inis.push(file);
@@ -387,6 +403,13 @@ pub(crate) mod samples {
     const MOUSE: &[u8] =
         b"Mouse\n  DragTolerance = 4\n  DragToleranceMS = 167\nEnd\nMouseCursor Normal\nEnd\n";
 
+    /// The fixture's key map in its language's directory: select all on F5, and the hero on
+    /// Shift with Control and H, whose key the map of `Data\INI\` changes to J.
+    const COMMAND_MAP_ENGLISH: &[u8] = b"CommandMap SELECT_ALL\r\n  Key = KEY_F5\r\n  \
+        Modifiers = NONE\r\n  UseableIn = GAME\r\nEND\r\nCommandMap SELECT_HERO\n  Key = KEY_H\n  \
+        Modifiers = SHIFT_CTRL\n  UseableIn = GAME\nEnd\n";
+    const COMMAND_MAP: &[u8] = b"CommandMap SELECT_HERO\n  Key = KEY_J\nEnd\n";
+
     /// The fixture map's file, packed by `RefPack` as the game ships most maps.
     pub(crate) fn packed_map() -> Vec<u8> {
         let plain = map(8);
@@ -396,8 +419,8 @@ pub(crate) mod samples {
 
     /// An install whose archives each hold `shared.ini`: `A.big`, which also holds the fixture map
     /// in its directory, a map outside one, the two textures, a terrain texture, the terrain types,
-    /// the game data, the mouse's, the object INI files, the models, `Rock01.w3d` in the language
-    /// directory `English` and, unread, outside it, and the animations; `b.big`, `c.BIG`, base
+    /// the game data, the mouse's, the key maps, the object INI files, the models, `Rock01.w3d` in
+    /// the language directory `English` and, unread, outside it, and the animations; `b.big`, `c.BIG`, base
     /// Generals' `ZH_Generals/base.big`, and the duplicate `Data/INI/INIZH.big`, beside a file that
     /// is no archive.
     pub(crate) fn fixture(test_dir: &TestDir) {
@@ -418,6 +441,8 @@ pub(crate) mod samples {
                 ("Data\\INI\\Terrain.ini", TERRAIN_TYPES),
                 ("Data\\INI\\GameData.ini", GAME_DATA),
                 ("Data\\INI\\Mouse.ini", MOUSE),
+                ("Data\\English\\CommandMap.ini", COMMAND_MAP_ENGLISH),
+                ("Data\\INI\\CommandMap.ini", COMMAND_MAP),
                 ("Data\\INI\\Locomotor.ini", LOCOMOTORS.as_bytes()),
                 ("Data\\INI\\Weapon.ini", WEAPONS.as_bytes()),
                 ("Data\\INI\\Armor.ini", ARMORS.as_bytes()),

@@ -423,10 +423,28 @@ const LIVING: &str = "Object Soldier
   End
 End
 Object Center
-  KindOf = STRUCTURE MP_COUNT_FOR_VICTORY FS_BASE_DEFENSE
+  KindOf = STRUCTURE MP_COUNT_FOR_VICTORY FS_BASE_DEFENSE COMMANDCENTER
   BuildCost = 2000
   Body = StructureBody ModuleTag_02
     MaxHealth = 5000.0
+  End
+End
+Object Worker
+  KindOf = INFANTRY DOZER HARVESTER
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+End
+Object Colonel
+  KindOf = INFANTRY HERO
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
+  End
+End
+Object Pilot
+  KindOf = INFANTRY IGNORES_SELECT_ALL
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 100
   End
 End
 Object Wall
@@ -585,9 +603,18 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     });
     assert_eq!(of("Soldier"), unit(soldier));
     assert_eq!(of("Veteran"), of("Soldier"));
-    // A structure that counts for victory and defends a base lives by its structure body, of no
-    // armor, and of no geometry stands as the game's sphere of radius 1, 1 m tall, of the tags
-    // of the three; an object of the kind that is no structure, of an armor of `None`, counts
+    // A worker, a hero and a pilot select all passes over take the tags the selection's keys
+    // take by, beside their infantry's.
+    for (name, tags) in [
+        ("Worker", vec!["infantry", "dozer", "harvester"]),
+        ("Colonel", vec!["infantry", "hero"]),
+        ("Pilot", vec!["infantry", "ignores_select_all"]),
+    ] {
+        assert_eq!(of(name), lives(100, None, tags), "{name}");
+    }
+    // A command center that counts for victory and defends a base lives by its structure body, of
+    // no armor, and of no geometry stands as the game's sphere of radius 1, 1 m tall, of the tags
+    // of the four; an object of the kind that is no structure, of an armor of `None`, counts
     // for none, and of a fence's width is a wall.
     let shape = BodyShape::circle(Num::ONE)
         .unwrap()
@@ -604,7 +631,12 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         ..lives(
             5000,
             None,
-            vec!["counts_for_victory", "structure", "base_defense"],
+            vec![
+                "counts_for_victory",
+                "structure",
+                "base_defense",
+                "command_center",
+            ],
         )
         .into_unit()
     });
