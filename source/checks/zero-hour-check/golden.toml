@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "ed6bdff026a1302f9e64ece1e5943571100b60af657dfb29b6a98572176efc15"
+game = "29eeb7a4b9ef009b5751d65669108fc01880a16322eea63fa0bbe1b6da686f64"
 rules = "886801999c99d2990f5863dc929c1d1359e1c6e2d4def0c1beda0533bb2bc0bf"
 
 [map]
@@ -90,6 +90,8 @@ rider_healing = 29
 whole_healing = 15
 repairing = 16
 searching = 16
+docking = 16
+pointed = 9
 dropped = [2, 0, 0, 0, 0, 0, 0]
 
 [effects]

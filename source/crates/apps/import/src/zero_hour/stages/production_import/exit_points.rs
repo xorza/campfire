@@ -87,7 +87,7 @@ impl ExitPoints {
 
 /// The point `point` of an object's frame, the game's axes, in the engine's, none past what the
 /// engine holds.
-pub(super) fn frame(point: [f32; 2]) -> Option<FramePoint> {
+pub(crate) fn frame(point: [f32; 2]) -> Option<FramePoint> {
     let [x, y] = point.map(|axis| game_float::to_num(axis).ok());
     FramePoint::new(axes::ground([x?, y?])?)
 }

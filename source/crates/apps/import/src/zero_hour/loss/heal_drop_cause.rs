@@ -20,7 +20,7 @@ pub enum HealDropCause {
     Kinds,
     /// Its amount, its delay or its radius is no number above 0 the engine holds; or a repair's
     /// share is no share from 0 to 1, or its idle time or range no number from 0 the engine
-    /// holds.
+    /// holds; or a repair dock's time is no number from 0 the engine holds.
     BadNumber,
     /// The name of a trigger's or a conflict's modifier, or of the heal's, passes the bytes a
     /// declared name holds.

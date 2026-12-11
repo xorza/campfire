@@ -1,10 +1,11 @@
 use campfire_common::PlayerSlot;
-use campfire_math::Vec3;
+use campfire_math::{Num, Vec3};
 use campfire_sim::StableId;
 use campfire_units::BuildTarget;
 
 use super::*;
 use crate::builder::BuildOrder;
+use crate::docker::DockOrder;
 use crate::repairer::RepairOrder;
 
 #[test]
@@ -58,4 +59,22 @@ fn a_unit_works_while_its_build_waits_and_stands_idle_with_none() {
         ..ActivityParts::default()
     };
     assert_eq!(activity(rests), Activity::Idle);
+    // A docker docked, or whose dock waits, works; one of no order stands idle.
+    for docked in [Some(Num::ONE), None] {
+        let docking = Docker::of(Some(DockOrder {
+            dock: target,
+            docked,
+        }));
+        let docks = ActivityParts {
+            docker: Some(&docking),
+            ..ActivityParts::default()
+        };
+        assert_eq!(activity(docks), Activity::Working);
+    }
+    let undocked = Docker::default();
+    let leaves = ActivityParts {
+        docker: Some(&undocked),
+        ..ActivityParts::default()
+    };
+    assert_eq!(activity(leaves), Activity::Idle);
 }

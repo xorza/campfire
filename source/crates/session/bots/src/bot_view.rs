@@ -13,8 +13,8 @@ use campfire_items::{Inventory, Shopping};
 use campfire_names::Filter;
 use campfire_players::OnMatch;
 use campfire_production::{
-    Activity, ActivityParts, BuildPlaces, Builder, GatherView, Gatherer, PlaceSearch, Repairer,
-    Repairing, StartChecks,
+    Activity, ActivityParts, BuildPlaces, Builder, Docker, Docking, GatherView, Gatherer,
+    PlaceSearch, Repairer, Repairing, StartChecks,
 };
 use campfire_sim::{EntityIndex, Position, StableId, Unpredicted};
 use campfire_units::{AtWork, Commanded, Dead, Destination, GroundPoint, MapBook, PlayerUnits};
@@ -48,6 +48,7 @@ pub struct BotView<'w, 's, S: TeamSight> {
     using: Option<Using<'w, 's>>,
     shopping: Option<Shopping<'w, 's>>,
     repairing: Option<Repairing<'w, 's>>,
+    docking: Option<Docking<'w, 's>>,
 }
 
 /// What a unit an order names is to the order, by which a search for it tests it as the order's
@@ -66,6 +67,8 @@ pub(crate) enum UnitRole {
     Entered,
     /// The unit a repair repairs.
     Repaired,
+    /// The dock a unit docks at.
+    Docked,
     Shop,
     /// The site the build in the order's slot goes on with.
     Site(u8),
@@ -78,7 +81,7 @@ pub type ClientBotView<'w, 's> = BotView<'w, 's, ByHolding>;
 pub type ServerBotView<'w, 's> = BotView<'w, 's, ByVision>;
 
 /// What a `BotView` reads of a unit's orders: the action under way and its target, where it walks
-/// to, its gather loop, its build order and its repair.
+/// to, its gather loop, its build order, its repair and its dock order.
 type UnitOrders = (
     Option<&'static ActionProgress>,
     Option<&'static Destination>,
@@ -86,6 +89,7 @@ type UnitOrders = (
     Option<&'static Gatherer>,
     Option<&'static Builder>,
     Option<&'static Repairer>,
+    Option<&'static Docker>,
 );
 
 /// What a `BotView` reads of each unit.
@@ -132,7 +136,8 @@ impl<S: TeamSight> BotView<'_, '_, S> {
     /// Puts in `facts` what the units of the player of `player_slot` are in tick `now`: each train
     /// and build each may start, as the order's own checks find them, by unit, rising, then by
     /// slot; and each that stands idle, with no action under way, no target, no destination, no
-    /// gather loop, no build order and no repair (04-capabilities/control.md, A bot gathers).
+    /// gather loop, no build order, no repair and no dock order (04-capabilities/control.md, A
+    /// bot gathers).
     pub(crate) fn facts(
         &self,
         player_slot: PlayerSlot,
@@ -177,7 +182,7 @@ impl<S: TeamSight> BotView<'_, '_, S> {
         let Some(entity) = self.index.get(id) else {
             return false;
         };
-        let Ok((progress, destination, at_work, gatherer, builder, repairer)) =
+        let Ok((progress, destination, at_work, gatherer, builder, repairer, docker)) =
             self.orders.get(entity)
         else {
             return false;
@@ -189,6 +194,7 @@ impl<S: TeamSight> BotView<'_, '_, S> {
             gatherer,
             builder,
             repairer,
+            docker,
         };
         parts.activity() == Activity::Idle
     }
@@ -288,6 +294,9 @@ impl<S: TeamSight> BotView<'_, '_, S> {
             }
             UnitRole::Repaired => (self.repairing.as_ref())
                 .is_some_and(|repairing| repairing.aim(entity, target).is_some()),
+            UnitRole::Docked => {
+                (self.docking.as_ref()).is_some_and(|docking| docking.aim(entity, target).is_some())
+            }
             UnitRole::Shop => (self.shopping.as_ref())
                 .is_some_and(|shopping| shopping.serving(target, unit).is_some()),
             UnitRole::Site(slot) => self.places.takes_site(unit, slot, target),

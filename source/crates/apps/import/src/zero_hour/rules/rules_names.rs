@@ -130,6 +130,8 @@ pub(crate) struct RulesNames {
     pub(crate) enemy_structures: FilterData,
     pub(crate) allied_structures: FilterData,
     pub(crate) neutral_structures: FilterData,
+    /// Every vehicle of a friendly team but an aircraft.
+    pub(crate) allied_ground_vehicles: FilterData,
     /// Every wall.
     pub(crate) walls: FilterData,
 }
@@ -235,6 +237,19 @@ impl Default for RulesNames {
             enemy_structures: filter(RelationSet::Enemies, Some((&structure, false))),
             allied_structures: filter(RelationSet::Allies, Some((&structure, false))),
             neutral_structures: filter(RelationSet::Neutrals, Some((&structure, false))),
+            allied_ground_vehicles: FilterData {
+                relations: RelationSet::Allies,
+                tags: vec![
+                    FilterTag {
+                        name: name("vehicle"),
+                        negated: false,
+                    },
+                    FilterTag {
+                        name: name("aircraft"),
+                        negated: true,
+                    },
+                ],
+            },
             walls: filter(RelationSet::All, Some((&wall, false))),
             armor_upgraded: tagged(&armor_upgrade, false),
             weapon_upgraded: tagged(&weapon_upgrade, false),
@@ -272,6 +287,7 @@ mod tests {
             (&names.enemy_structures, "enemies:structure"),
             (&names.allied_structures, "allies:structure"),
             (&names.neutral_structures, "neutrals:structure"),
+            (&names.allied_ground_vehicles, "allies:vehicle:!aircraft"),
             (&names.walls, "all:wall"),
         ] {
             assert_eq!(*filter, FilterData::parse(text).unwrap(), "{text}");

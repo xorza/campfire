@@ -4,14 +4,15 @@ use campfire_common::NamedEnum;
 use campfire_units::{AtWork, Destination};
 
 use crate::builder::Builder;
+use crate::docker::Docker;
 use crate::gatherer::Gatherer;
 use crate::repairer::Repairer;
 
 /// What a unit does, as a match's probe, its console and a bot read it, one classifier for all:
 /// it fights while it holds an attack target or attacks, acts while another action is under way,
 /// works while its building goes on, walks while it has a destination, works too while a gather,
-/// a build or a repair order waits, as at a blocked site, and else stands idle: a walker idle here is one
-/// steering takes as an idle friend.
+/// a build, a repair or a dock order waits, as at a blocked site or at a dock, and else stands
+/// idle: a walker idle here is one steering takes as an idle friend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub enum Activity {
     Idle,
@@ -30,6 +31,7 @@ pub struct ActivityParts<'a> {
     pub gatherer: Option<&'a Gatherer>,
     pub builder: Option<&'a Builder>,
     pub repairer: Option<&'a Repairer>,
+    pub docker: Option<&'a Docker>,
 }
 
 impl<'a> ActivityParts<'a> {
@@ -42,6 +44,7 @@ impl<'a> ActivityParts<'a> {
             gatherer: unit.get(),
             builder: unit.get(),
             repairer: unit.get(),
+            docker: unit.get(),
         }
     }
 
@@ -59,7 +62,8 @@ impl<'a> ActivityParts<'a> {
             || self
                 .builder
                 .is_some_and(|builder| builder.order().is_some())
-            || (self.repairer).is_some_and(|repairer| repairer.order().is_some());
+            || (self.repairer).is_some_and(|repairer| repairer.order().is_some())
+            || (self.docker).is_some_and(|docker| docker.order().is_some());
         if attacks {
             Activity::Fighting
         } else if underway.is_some() {

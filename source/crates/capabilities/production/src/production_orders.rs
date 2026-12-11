@@ -19,6 +19,7 @@ use campfire_vision::SeenTargets;
 use crate::Production;
 use crate::build_book::BuildBook;
 use crate::builder::{BuildOrder, Builder};
+use crate::docker::{DockOrder, Docker};
 use crate::gatherer::{GatherOrder, GatherStep, Gatherer, NodeAt};
 use crate::orders_form::OrdersForm;
 use crate::production_directive::ProductionDirective;
@@ -38,9 +39,9 @@ use crate::train_queue::{QueueIndex, TrainQueue};
 pub struct ProductionOrders;
 
 impl ProductionOrders {
-    /// The observer that sets a unit's build order, gather loop and repair as an order is given:
-    /// a build's, a gather's or a repair's sets its own and ends the others, and any other order
-    /// ends them all. A unit with none keeps its parts untouched.
+    /// The observer that sets a unit's build order, gather loop, repair and dock order as an
+    /// order is given: a build's, a gather's, a repair's or a dock's sets its own and ends the
+    /// others, and any other order ends them all. A unit with none keeps its parts untouched.
     pub(super) fn ordered(
         ordered: On<'_, '_, UnitOrdered>,
         mut units: Query<
@@ -51,45 +52,52 @@ impl ProductionOrders {
                 Option<&mut Builder>,
                 Option<&mut Gatherer>,
                 Option<&mut Repairer>,
+                Option<&mut Docker>,
             ),
             Allow<Unpredicted>,
         >,
-        (mut builders, mut gatherers, mut repairers): (
+        (mut builders, mut gatherers, mut repairers, mut dockers): (
             ResMut<'_, DueIndex<Builder>>,
             ResMut<'_, DueIndex<Gatherer>>,
             ResMut<'_, DueIndex<Repairer>>,
+            ResMut<'_, DueIndex<Docker>>,
         ),
     ) {
         let entity = ordered.entity;
-        let Ok((&id, builder, gatherer, repairer)) = units.get_mut(entity) else {
+        let Ok((&id, builder, gatherer, repairer, docker)) = units.get_mut(entity) else {
             return;
         };
-        let (build, gather, repair) = match ordered.order {
-            OrderKind::Build { slot, target } => (Some(BuildOrder { slot, target }), None, None),
+        let (mut build, mut gather, mut repair, mut dock) = (None, None, None, None);
+        match ordered.order {
+            OrderKind::Build { slot, target } => build = Some(BuildOrder { slot, target }),
             OrderKind::Gather { slot, node, from } => {
-                let gather = GatherOrder {
+                gather = Some(GatherOrder {
                     slot,
                     node: NodeAt {
                         node,
                         position: from,
                     },
                     step: GatherStep::Ordered,
-                };
-                (None, Some(gather), None)
+                });
             }
             OrderKind::Repair { target } => {
-                let repair = RepairOrder {
+                repair = Some(RepairOrder {
                     target,
                     holds: false,
-                };
-                (None, None, Some(repair))
+                });
+            }
+            OrderKind::Dock { target } => {
+                dock = Some(DockOrder {
+                    dock: target,
+                    docked: None,
+                });
             }
             OrderKind::Use { .. }
             | OrderKind::Enter { .. }
             | OrderKind::Attack
-            | OrderKind::Other => (None, None, None),
+            | OrderKind::Other => {}
             OrderKind::Exit { .. } | OrderKind::Evacuate => return,
-        };
+        }
         if let Some(mut builder) = builder
             && (build.is_some() || builder.order().is_some())
         {
@@ -104,6 +112,11 @@ impl ProductionOrders {
             && (repair.is_some() || repairer.order().is_some())
         {
             repairer.set(repair, &mut UnitDues::new(&mut repairers, id, entity));
+        }
+        if let Some(mut docker) = docker
+            && (dock.is_some() || docker.order().is_some())
+        {
+            docker.set(dock, &mut UnitDues::new(&mut dockers, id, entity));
         }
     }
 

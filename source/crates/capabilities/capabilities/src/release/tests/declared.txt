@@ -49,6 +49,7 @@ part BodyUnit Node
 part BodyUnit Gatherer
 part BodyUnit Repairer
 part BodyUnit RepairWait
+part BodyUnit Docker
 part BodyUnit Leader
 part BodyUnit Runways
 part BodyUnit Sortie
@@ -142,6 +143,8 @@ book production ById<UnitType, Builder>
 book production ById<UnitType, Node>
 book production ById<UnitType, Gatherer>
 book production ById<UnitType, RepairSpec>
+book production ById<UnitType, DockSpec>
+book production ById<UnitType, Docker>
 book airfields ById<UnitType, AirfieldSpec>
 book airfields ById<UnitType, SortieSpec>
 book items ItemBook

@@ -26,6 +26,7 @@ use campfire_units::{
 use campfire_values::{ActionId, Block, EngineTag, TagProperties, UnitType};
 use campfire_vision::{ByHolding, ByVision, TeamSight};
 
+use crate::docks::Docks;
 use crate::held_places::ProducerPlaces;
 use crate::holdings::Holdings;
 use crate::kept_spawns::KeptSpawns;
@@ -45,6 +46,11 @@ mod builder;
 mod completed_sites;
 mod construct_data;
 mod construction;
+mod dock_data;
+mod dock_spec;
+mod docker;
+mod docking;
+mod docks;
 mod door_times;
 mod doors;
 mod doors_data;
@@ -127,6 +133,10 @@ pub use crate::completed_sites::{CompletedSites, OnSiteComplete};
 pub use crate::construct_data::ConstructData;
 pub use crate::construction::Construction;
 pub use crate::construction::step::{StartingBuild, Step};
+pub use crate::dock_data::DockData;
+pub use crate::dock_spec::DockSpec;
+pub use crate::docker::{DockOrder, Docker};
+pub use crate::docking::{DockAim, Docking};
 pub use crate::door_times::DoorTimes;
 pub use crate::doors::{DoorPhase, Doors, OpenedDoor};
 pub use crate::doors_data::DoorsData;
@@ -343,6 +353,11 @@ impl Module for Production {
         d.server_part::<Repairer, AtWork>();
         d.component::<RepairWait>();
         d.timed::<RepairWait>();
+        d.section::<DockData>();
+        d.book::<ById<UnitType, DockSpec>>(DockSpec::book);
+        d.book::<ById<UnitType, Docker>>(DockSpec::dockers);
+        d.component::<Docker>();
+        d.timed::<Docker>();
         d.part::<BodyUnit, TrainQueue>(|at| {
             at.of_type::<ProducerSpec>().map(|_| TrainQueue::default())
         });
@@ -369,6 +384,7 @@ impl Module for Production {
                 .idle
                 .map(|_| RepairWait::default())
         });
+        d.part::<BodyUnit, Docker>(|at| at.of_type::<Docker>().copied());
         d.part::<BodyUnit, Leader>(|at| {
             at.of_type::<SpawnSpec>()
                 .filter(|spec| spec.led)
@@ -383,13 +399,14 @@ impl Module for Production {
     /// trains whose time ended spawn, a train of a producer of places waiting for a free one, and
     /// the sales whose time ended pay and remove their buildings, on the server. With navigation,
     /// which tests a box for room and walks a worker, construction and gathering too: in Inputs,
-    /// the build and gather orders that changed are checked; in Act, after the trains, builds start,
-    /// workers run their loops and repairers walk to their targets and hold them, the server
-    /// healing what they hold; in Mode, before the trains finish, sites grow; as the tick ends,
-    /// the nodes that ran out despawn, each leader stands at its spawns' centre, a predicting
-    /// client's too, and then the server's idle repairers search for a hurt unit. A player's supply, a node's end, and the units trains and builds
-    /// spawn are the server's: a predicting client derives none, as it holds only the units its
-    /// team sees, and its unit comes back by replication. A build's placement tests the units the
+    /// the build and gather orders that changed are checked; in Act, after the trains, builds
+    /// start, workers run their loops, repairers walk to their targets and hold them and dockers
+    /// walk to their docks and dock there, the server healing what the repairers hold and what
+    /// docked; in Mode, before the trains finish, sites grow; as the tick ends, the nodes that ran
+    /// out despawn, each leader stands at its spawns' centre, a predicting client's too, and then
+    /// the server's idle repairers search for a hurt unit. A player's supply, a node's end, and
+    /// the units trains and builds spawn are the server's: a predicting client derives none, as it
+    /// holds only the units its team sees, and its unit comes back by replication. A build's placement tests the units the
     /// server's vision sees, or, on a predicting client, the units it holds. On the server, a
     /// player spawns with its supply and its power, which the refreshes of a mode that counts them
     /// write in place, the power's giving or taking its player's shortage modifier; a client
@@ -453,7 +470,10 @@ impl Module for Production {
         );
         cx.server(ProductionSystems::Supply, GatherLoop::despawn_empty_nodes);
         cx.add(ProductionSystems::Lead, Leaders::centre);
-        cx.server(ProductionSystems::Start, Repairs::heal.after(Repairs::run));
+        cx.server(
+            ProductionSystems::Start,
+            (Repairs::heal, Docks::heal).chain().after(Docks::run),
+        );
         cx.server(ProductionSystems::Work, Builder::show_work);
         cx.server(
             ProductionSystems::Search,
@@ -565,6 +585,8 @@ impl Production {
             GatherLoop::tag_gatherers,
             Repairs::forget_dead,
             Repairs::run,
+            Docks::forget_dead,
+            Docks::run,
         )
             .chain()
             .into_configs()

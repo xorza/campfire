@@ -253,6 +253,9 @@ impl UnitOrders {
                     OrdersDirective::Repair { target } => sees(target)
                         .then_some(UnitOrder::Repair { target })
                         .ok_or(OrderDropCause::Hidden),
+                    OrdersDirective::Dock { target } => sees(target)
+                        .then_some(UnitOrder::Dock { target })
+                        .ok_or(OrderDropCause::Hidden),
                     OrdersDirective::Enter { target } => sees(target)
                         .then_some(UnitOrder::Enter { target })
                         .ok_or(OrderDropCause::Hidden),

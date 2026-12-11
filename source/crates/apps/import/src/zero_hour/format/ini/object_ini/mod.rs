@@ -34,6 +34,7 @@ pub(crate) mod ini_power;
 pub(crate) mod ini_propaganda;
 pub(crate) mod ini_recoil;
 pub(crate) mod ini_repair;
+pub(crate) mod ini_repair_dock;
 pub(crate) mod ini_supply;
 pub(crate) mod ini_upgrade_module;
 pub(crate) mod ini_voices;
@@ -156,6 +157,7 @@ impl ObjectFiles {
                 lifetime_ms: None,
                 propaganda: None,
                 overcharge: None,
+                repair_dock: None,
                 repair: None,
                 voices: IniVoices::default(),
                 vision_range: 0.0,

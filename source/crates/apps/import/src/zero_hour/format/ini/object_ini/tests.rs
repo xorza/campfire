@@ -16,6 +16,7 @@ use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_object::PlacedAs;
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
+use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_supply::{IniSpawn, SupplyDock, SupplyGatherer};
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::HealthChange;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
@@ -588,6 +589,9 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
                  End\nEnd\n\
                 Object Dozer\n Behavior = DozerAIUpdate M1\n  RepairHealthPercentPerSecond = 3%\n\
                   Turret\n   TurretTurnRate = 45\n  End\n End\nEnd\n\
+                Object Factory\n Behavior = RepairDockUpdate M1\n  TimeForFullHeal = 5000\n\
+                  NumberApproachPositions = 5\n End\nEnd\n\
+                Object Pad\n Behavior = RepairDockUpdate M1\n End\nEnd\n\
                 Object Zone\n Behavior = OCLUpdate M1\n  OCL = OCL_CargoPlane\n End\nEnd\n\
                 Object Mob\n Behavior = SpawnBehavior M1\n  SpawnNumber = 10\n\
                   SpawnReplaceDelay = 30000\n  SpawnTemplateName = Guard\n\
@@ -679,6 +683,14 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
     assert_eq!(supply("Dozer").gatherer, None);
     let turret = ini.named("Dozer").unwrap().fight().turret;
     assert_eq!(turret.map(|turret| turret.turn_rate), Some(45.0));
+    // A repair dock's time to heal a docker whole, a frame's where absent, the game's `f32` of a
+    // 30th of a second times 1,000, 33.333336, a step above the nearest `f32` to 100 / 3; its
+    // dock's fields read past; a dozer docks nothing.
+    let dock = |name: &str| ini.named(name).unwrap().repair_dock().cloned();
+    let heals = |full_heal_ms| Some(IniRepairDock { full_heal_ms });
+    assert_eq!(dock("Factory"), heals(5000.0));
+    assert_eq!(dock("Pad"), heals(33.333_336));
+    assert_eq!(dock("Dozer"), None);
 }
 
 #[test]

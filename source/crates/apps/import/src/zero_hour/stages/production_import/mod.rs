@@ -621,7 +621,7 @@ impl ProductionImport {
 }
 
 mod button_plan;
-mod exit_points;
+pub(crate) mod exit_points;
 pub(crate) mod faction_base;
 mod overcharge_toggle;
 pub(crate) mod power_cast;

@@ -1,6 +1,8 @@
+use std::num::NonZeroU32;
+
 use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num, Rounding};
-use campfire_production::{RepairData, RepairIdleData};
+use campfire_production::{DockData, FramePoint, RepairData, RepairIdleData};
 use campfire_stats::{HeldSources, UpgradeData, UpgradesData};
 use campfire_values::{FilterData, FilterTag, Number, RelationSet};
 
@@ -8,6 +10,7 @@ use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
+use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKinds};
 use crate::zero_hour::loss::dropped::Dropped;
@@ -19,6 +22,7 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
+use crate::zero_hour::stages::production_import::exit_points;
 use crate::zero_hour::stages::supply_import::DOCK_RANGE;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
@@ -30,9 +34,9 @@ use crate::zero_hour::types::stores::Stores;
 /// modifier of its `BaseRegenDelay`, which the mode's combat names; and each `AutoHealBehavior`
 /// that heals for a time, an entry of its triggers, or of none for one that starts active, of the
 /// heal of its own amount a second, or of an aura of the heal on the allies of its kinds within
-/// its radius; and each dozer's and worker's repair. A heal holds from one source, as
-/// `attemptHealingFromSoleBenefactor` takes one healer. A single burst is the special power's,
-/// which its own stage converts; what it drops goes to the losses.
+/// its radius; each dozer's and worker's repair; and each repair dock. A heal holds from one
+/// source, as `attemptHealingFromSoleBenefactor` takes one healer. A single burst is the special
+/// power's, which its own stage converts; what it drops goes to the losses.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct HealImport {
     /// The modifier a damage gives the unit it takes life of, none of a mode whose buildings do
@@ -107,6 +111,14 @@ impl HealImport {
                     Err(cause) => stores.losses.drop(Dropped::of(&object.name, cause)),
                 }
             }
+            if let Some(dock) = object.repair_dock() {
+                let bone = stores.additions.get(name).and_then(|added| added.dock);
+                let point = bone.and_then(exit_points::frame);
+                match Self::repair_dock(dock, point, &rules.names) {
+                    Ok(dock) => stores.additions.type_mut(name).repair_dock = Some(dock),
+                    Err(cause) => stores.losses.drop(Dropped::of(&object.name, cause)),
+                }
+            }
         }
         let Some(base) = base.filter(|_| regenerated) else {
             return Ok(Self { struck: None });
@@ -176,6 +188,36 @@ impl HealImport {
             ],
             reach: Distance::new(DOCK_RANGE).expect("the dock range is no distance below 0"),
             idle,
+        })
+    }
+
+    /// The `dock` of a repair dock (repair.md, A dock mends one unit at a time): of the vehicles
+    /// of a team its own regards as an ally but aircraft, as `ActionManager::canGetRepairedAt`
+    /// takes them, an airfield taking aircraft, within the dock range a dozer builds from of
+    /// `point`, its model's `DockAction`, or of its body for none, healing a docker over its
+    /// `TimeForFullHeal`, the game's real time to the nearest millisecond, or over 1 ms for a
+    /// time below half of one, which heals it whole in a tick, as the game's 0 frames heal it
+    /// whole at once; why the import drops it.
+    fn repair_dock(
+        dock: &IniRepairDock,
+        point: Option<FramePoint>,
+        names: &RulesNames,
+    ) -> Result<DockData, HealDropCause> {
+        let ms = dock.full_heal_ms.round();
+        if !(0.0..=u32::MAX as f32).contains(&ms) {
+            return Err(HealDropCause::BadNumber);
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a whole count of milliseconds from 0 within a u32"
+        )]
+        let ms = NonZeroU32::new(ms as u32).unwrap_or(NonZeroU32::MIN);
+        Ok(DockData {
+            filter: names.allied_ground_vehicles.clone(),
+            ms,
+            reach: Distance::new(DOCK_RANGE).expect("the dock range is no distance below 0"),
+            point,
         })
     }
 

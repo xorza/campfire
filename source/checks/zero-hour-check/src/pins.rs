@@ -835,13 +835,15 @@ pub(crate) struct ContainedCounts {
 
 /// How many unit types regenerate as a base's building, while not struck, how many heal
 /// themselves or the units round them by a heal of the life pool's regen, how many heal their
-/// riders by a share of their most life, how many of those heal them whole, how many repair and
-/// how many of those search as they stand idle; and how many heals it drops for each cause, in
-/// the order of `HealDropCause::ALL` (repair.md, The import converts every heal of a unit).
+/// riders by a share of their most life, how many of those heal them whole, how many repair, how
+/// many of those search as they stand idle, and how many dock units to mend them, and of those
+/// how many at a point of their own; and how many heals it drops for each cause, in the order of
+/// `HealDropCause::ALL` (repair.md, The import converts every heal of a unit).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
     "{regenerating} regenerating, {healing} healing, {rider_healing} healing riders, \
-     {whole_healing} whole, {repairing} repairing, {searching} searching, dropped {:?}",
+     {whole_healing} whole, {repairing} repairing, {searching} searching, {docking} docking, \
+     {pointed} at a point, dropped {:?}",
     dropped
 )]
 #[serde(deny_unknown_fields)]
@@ -852,6 +854,8 @@ pub(crate) struct HealCounts {
     pub(crate) whole_healing: usize,
     pub(crate) repairing: usize,
     pub(crate) searching: usize,
+    pub(crate) docking: usize,
+    pub(crate) pointed: usize,
     pub(crate) dropped: [usize; HealDropCause::ALL.len()],
 }
 

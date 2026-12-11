@@ -29,6 +29,9 @@ pub enum OrderKind {
     /// Repair the unit `target`, which the unit's repair walks to (repair.md, Repair is a builder's
     /// own).
     Repair { target: StableId },
+    /// Dock at the dock `target`, which the unit's dock order walks to (repair.md, A dock mends
+    /// one unit at a time).
+    Dock { target: StableId },
     /// Use the object `target`, with the use slot and the action its users give the unit.
     Use { target: StableId },
     /// Enter the container `target`, with the use slot and its entry

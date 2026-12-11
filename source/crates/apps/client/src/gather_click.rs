@@ -3,7 +3,7 @@ use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::{Res, ResMut};
 use campfire_net::PendingOrders;
 
-use crate::dock_click::Docks;
+use crate::dock_click::DockClicks;
 use crate::right_click::{ClickSystems, RightClick};
 use crate::selection::Selection;
 
@@ -21,7 +21,7 @@ impl Plugin for GatherClickPlugin {
 
 impl GatherClickPlugin {
     fn gather(
-        (selection, docks): (Res<'_, Selection>, Docks<'_, '_>),
+        (selection, docks): (Res<'_, Selection>, DockClicks<'_, '_>),
         mut click: ResMut<'_, RightClick>,
         mut orders: ResMut<'_, PendingOrders>,
     ) {

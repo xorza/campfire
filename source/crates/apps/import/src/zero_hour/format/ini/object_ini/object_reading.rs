@@ -16,6 +16,7 @@ use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPrio
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
+use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_supply::SupplyModule;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
 use crate::zero_hour::format::ini::object_ini::module_class::{AiClass, ModuleClass};
@@ -120,6 +121,8 @@ pub(super) enum ReadBlock {
     Propaganda,
     /// An `OverchargeBehavior`, which its plant toggles.
     Overcharge,
+    /// A `RepairDockUpdate`, whose dock mends.
+    RepairDock,
     /// A `GrantUpgradeCreate`, whose upgrade the object is made with.
     GrantUpgrade,
     /// A `VeterancyGainCreate`, whose level the object is made at.
@@ -190,6 +193,10 @@ impl OpenObject {
             ModuleClass::Overcharge => {
                 self.object.overcharge = Some(IniOvercharge::default());
                 ReadBlock::Overcharge
+            }
+            ModuleClass::RepairDock => {
+                self.object.repair_dock = Some(IniRepairDock::default());
+                ReadBlock::RepairDock
             }
             ModuleClass::GrantUpgradeCreate => ReadBlock::GrantUpgrade,
             ModuleClass::VeterancyGainCreate => {
@@ -311,6 +318,7 @@ impl Reading {
             | ReadBlock::Lifetime
             | ReadBlock::Propaganda
             | ReadBlock::Overcharge
+            | ReadBlock::RepairDock
             | ReadBlock::GrantUpgrade
             | ReadBlock::VeterancyGain
             | ReadBlock::Power
@@ -574,6 +582,14 @@ impl Reading {
                 let overcharge = open.object.overcharge.as_mut();
                 let overcharge = overcharge.expect("an overcharge block opened its module");
                 if !overcharge.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::RepairDock => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let dock = open.object.repair_dock.as_mut();
+                let dock = dock.expect("a repair dock's block opened its module");
+                if !dock.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

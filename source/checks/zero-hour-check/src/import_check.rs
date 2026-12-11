@@ -21,7 +21,7 @@ use campfire_navigation::{LocomotorAppearance, LocomotorData, MapNavigationData}
 use campfire_orders::RetaliateData;
 use campfire_package::{ModePackages, ModeRead};
 use campfire_package_format::PackageReader;
-use campfire_production::{DropOffData, NodeData, RepairData, SellData};
+use campfire_production::{DockData, DropOffData, NodeData, RepairData, SellData};
 use campfire_progression::{ModePerksData, TypeTracksData};
 use campfire_stats::{HurtData, ModePoolsData, ModifiersData, UpgradeData, UpgradesData};
 use campfire_units::BoundsData;
@@ -499,6 +499,8 @@ impl ImportCheck<'_> {
             whole_healing: 0,
             repairing: 0,
             searching: 0,
+            docking: 0,
+            pointed: 0,
             dropped: self.dropped(HealDropCause::ALL, |loss| match loss {
                 ImportLoss::Heal(heal) => Some(heal.cause),
                 _ => None,
@@ -522,6 +524,9 @@ impl ImportCheck<'_> {
             let repair = unit.section::<RepairData>();
             healed.repairing += usize::from(repair.is_some());
             healed.searching += usize::from(repair.is_some_and(|repair| repair.idle.is_some()));
+            let dock = unit.section::<DockData>();
+            healed.docking += usize::from(dock.is_some());
+            healed.pointed += usize::from(dock.is_some_and(|dock| dock.point.is_some()));
         }
         let expected = self.pinned(|golden| golden.heals, healed);
         self.failures

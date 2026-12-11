@@ -4,14 +4,14 @@ use bevy::ecs::system::{Res, ResMut};
 use campfire_capabilities::Order;
 use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
-use campfire_production::Repairing;
+use campfire_production::{Docking, Repairing};
 use campfire_sim::{EntityIndex, StableId};
 
 use crate::right_click::{ClickSystems, RightClick};
 use crate::selection::Selection;
 
-/// A right click on a unit a selected unit may repair orders each selected unit that may repair
-/// it to, and takes the click (repair.md, Repair is a builder's own).
+/// A right click on a unit a selected unit may repair, or dock at, orders each selected unit
+/// that may to, and takes the click (repair.md, A right click repairs and docks).
 #[derive(Debug)]
 pub(crate) struct RepairClickPlugin;
 
@@ -23,10 +23,11 @@ impl Plugin for RepairClickPlugin {
 
 impl RepairClickPlugin {
     fn repair(
-        (selection, index, repairing): (
+        (selection, index, repairing, docking): (
             Res<'_, Selection>,
             Res<'_, EntityIndex>,
             Repairing<'_, '_>,
+            Docking<'_, '_>,
         ),
         mut click: ResMut<'_, RightClick>,
         mut orders: ResMut<'_, PendingOrders>,
@@ -34,30 +35,36 @@ impl RepairClickPlugin {
         let Some(under) = click.get().and_then(|at| at.under) else {
             return;
         };
-        let repairs = |unit| {
-            let entity = index.get(unit);
-            entity.is_some_and(|entity| repairing.aim(entity, under.id).is_some())
+        let target = under.id;
+        let mends = |unit| {
+            let entity = index.get(unit)?;
+            if repairing.aim(entity, target).is_some() {
+                Some(OrdersDirective::Repair { target })
+            } else {
+                let docks = docking.aim(entity, target).is_some();
+                docks.then_some(OrdersDirective::Dock { target })
+            }
         };
-        let repairs = Self::repairs(selection.get(), under.id, repairs);
-        if repairs.is_empty() {
+        let mended = Self::mends(selection.get(), mends);
+        if mended.is_empty() {
             return;
         }
         click.take();
-        for repair in repairs {
-            orders.push(repair);
+        for order in mended {
+            orders.push(order);
         }
     }
 
-    /// The repairs of `target` a right click orders of `selection`: each selected unit that
-    /// `repairs` says may repair it, ordered alone, in the selection's order.
-    fn repairs(
+    /// The orders a right click gives `selection`: each selected unit's that `mends` gives it,
+    /// a repair or a dock, ordered alone, in the selection's order.
+    fn mends(
         selection: &[StableId],
-        target: StableId,
-        repairs: impl Fn(StableId) -> bool,
+        mends: impl Fn(StableId) -> Option<OrdersDirective>,
     ) -> Vec<Order> {
-        let repairing = selection.iter().copied().filter(|&unit| repairs(unit));
-        let repair = OrdersDirective::Repair { target };
-        repairing.map(|unit| Order::one(unit, repair)).collect()
+        let mended = selection
+            .iter()
+            .filter_map(|&unit| Some((unit, mends(unit)?)));
+        mended.map(|(unit, mend)| Order::one(unit, mend)).collect()
     }
 }
 
@@ -68,19 +75,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_right_click_on_a_hurt_building_orders_each_selected_unit_that_may_repair_it_to() {
-        // Of a dozer, a tank and a second dozer selected, the dozers alone may repair the
-        // building: each is ordered to repair it alone, in the selection's order; with no dozer
-        // selected, the click orders nothing, and the next module takes it.
+    fn a_right_click_orders_each_selected_unit_that_may_repair_or_dock_at_the_unit_under_it() {
+        // Of a dozer, a whole tank, a hurt tank and a second dozer selected, the dozers may repair
+        // the war factory and the hurt tank dock at it: each is ordered alone, in the selection's
+        // order, the whole tank not; with the whole tank alone selected, the click orders
+        // nothing, and the next module takes it.
         let mut ids = IdAllocator::default();
-        let [dozer, tank, second, building] = [(); 4].map(|()| ids.allocate());
-        let dozers = [dozer, second];
-        let may = |unit| dozers.contains(&unit);
-        let repair = OrdersDirective::Repair { target: building };
+        let [dozer, whole, hurt, second, factory] = [(); 5].map(|()| ids.allocate());
+        let repair = OrdersDirective::Repair { target: factory };
+        let dock = OrdersDirective::Dock { target: factory };
+        let mends = |unit| match unit {
+            unit if unit == dozer || unit == second => Some(repair),
+            unit if unit == hurt => Some(dock),
+            _ => None,
+        };
         assert_eq!(
-            RepairClickPlugin::repairs(&[dozer, tank, second], building, may),
-            vec![Order::one(dozer, repair), Order::one(second, repair)]
+            RepairClickPlugin::mends(&[dozer, whole, hurt, second], mends),
+            vec![
+                Order::one(dozer, repair),
+                Order::one(hurt, dock),
+                Order::one(second, repair)
+            ]
         );
-        assert_eq!(RepairClickPlugin::repairs(&[tank], building, may), vec![]);
+        assert_eq!(RepairClickPlugin::mends(&[whole], mends), vec![]);
     }
 }

@@ -15,6 +15,7 @@ use campfire_values::UnitType;
 
 use crate::activity::{Activity, ActivityParts};
 use crate::builder::Builder;
+use crate::docker::Docker;
 use crate::gatherer::Gatherer;
 use crate::repair_spec::{RepairIdle, RepairSpec};
 use crate::repair_wait::RepairWait;
@@ -53,6 +54,7 @@ type ActivityReads = (
     Option<&'static AtWork>,
     Option<&'static Gatherer>,
     Option<&'static Builder>,
+    Option<&'static Docker>,
 );
 
 /// The parts of `ActivityReads` of one unit.
@@ -62,6 +64,7 @@ type ActivityReadsItem<'a> = (
     Option<&'a AtWork>,
     Option<&'a Gatherer>,
     Option<&'a Builder>,
+    Option<&'a Docker>,
 );
 
 /// The living repairers of an idle search whose activity may have changed since the last run.
@@ -83,6 +86,7 @@ type Watched<'w, 's> = Query<
             Changed<Builder>,
             Changed<Gatherer>,
             Changed<Repairer>,
+            Changed<Docker>,
             Added<RepairWait>,
         )>,
         Without<Dead>,
@@ -359,7 +363,7 @@ impl Repairs {
 
     /// What a repairer of `reads` and `repairer` does.
     fn activity(
-        (progress, destination, at_work, gatherer, builder): ActivityReadsItem<'_>,
+        (progress, destination, at_work, gatherer, builder, docker): ActivityReadsItem<'_>,
         repairer: &Repairer,
     ) -> Activity {
         ActivityParts {
@@ -369,6 +373,7 @@ impl Repairs {
             gatherer,
             builder,
             repairer: Some(repairer),
+            docker,
         }
         .activity()
     }

@@ -14,6 +14,7 @@ use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
+use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
@@ -58,6 +59,8 @@ pub(crate) struct IniObject {
     pub(super) propaganda: Option<IniPropaganda>,
     /// Its `OverchargeBehavior`, none when it has none.
     pub(super) overcharge: Option<IniOvercharge>,
+    /// Its `RepairDockUpdate`, none when it has none.
+    pub(super) repair_dock: Option<IniRepairDock>,
     /// Its `DozerAIUpdate`'s or `WorkerAIUpdate`'s repair, none when it has neither.
     pub(super) repair: Option<IniRepair>,
     pub(super) voices: IniVoices,
@@ -386,6 +389,11 @@ impl IniObject {
     /// Its `OverchargeBehavior`, none when it has none.
     pub(crate) const fn overcharge(&self) -> Option<&IniOvercharge> {
         self.overcharge.as_ref()
+    }
+
+    /// Its `RepairDockUpdate`, none when it has none.
+    pub(crate) const fn repair_dock(&self) -> Option<&IniRepairDock> {
+        self.repair_dock.as_ref()
     }
 
     /// Its `DozerAIUpdate`'s or `WorkerAIUpdate`'s repair, none when it has neither.

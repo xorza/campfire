@@ -62,6 +62,9 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
     },
     /// Repair the unit `target`, as the unit's repair does (repair.md, Repair is a builder's own).
     Repair { target: R::Unit },
+    /// Dock at the dock `target`, which mends the unit (repair.md, A dock mends one unit at a
+    /// time).
+    Dock { target: R::Unit },
 }
 
 impl Copy for OrdersDirective {}
@@ -103,6 +106,9 @@ impl<R: OrderRefs> OrdersDirective<R> {
             Self::Stop => OrdersDirective::Stop,
             Self::Repair { target } => OrdersDirective::Repair {
                 target: refs.repaired(target)?,
+            },
+            Self::Dock { target } => OrdersDirective::Dock {
+                target: refs.docked(target)?,
             },
             Self::Use { target } => OrdersDirective::Use {
                 target: refs.used(target)?,

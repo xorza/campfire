@@ -15,7 +15,10 @@ use crate::zero_hour::types::import_names::ImportNames;
 /// heals the import drops: a hospital's of its whole player, a mine's after its last damage, one
 /// that never starts, one of two kinds, and one of no file's trigger; a marker's single burst,
 /// the power's; a dozer that repairs 2 % a second and searches within 150 after 5,000 ms idle, a
-/// worker that repairs 3 % and does not search, and a dozer whose repair of 150 % the import drops.
+/// worker that repairs 3 % and does not search, and a dozer whose repair of 150 % the import drops;
+/// a war factory whose dock heals a vehicle whole in 5 s at its model's `DockAction`, a pad whose
+/// dock of no time heals one in a frame at its body, one of 0 that heals one at once, and a pad
+/// of a time below 0 the import drops.
 const HEALS: &str = "Object Barracks
   KindOf = STRUCTURE
   Behavior = BaseRegenerateUpdate ModuleTag_01
@@ -124,15 +127,43 @@ Object Overdozer
     RepairHealthPercentPerSecond = 150%
   End
 End
+Object Factory
+  KindOf = STRUCTURE REPAIR_PAD
+  Behavior = RepairDockUpdate ModuleTag_01
+    TimeForFullHeal = 5000
+    NumberApproachPositions = 5
+  End
+End
+Object Pad
+  KindOf = STRUCTURE REPAIR_PAD
+  Behavior = RepairDockUpdate ModuleTag_01
+  End
+End
+Object ZeroPad
+  KindOf = STRUCTURE REPAIR_PAD
+  Behavior = RepairDockUpdate ModuleTag_01
+    TimeForFullHeal = 0
+  End
+End
+Object BadPad
+  KindOf = STRUCTURE REPAIR_PAD
+  Behavior = RepairDockUpdate ModuleTag_01
+    TimeForFullHeal = -1
+  End
+End
 ";
 
-/// The rules of `HEALS`, the entries of the upgrades its import gave each type, the repair it gave
-/// each, the modifiers it gave the mode, what it dropped, and its result.
+/// The factory's `DockAction` bone on the ground in its frame, the game's axes.
+const FACTORY_DOCK: [f32; 2] = [30.0, -5.0];
+
+/// The rules of `HEALS`, the entries of the upgrades its import gave each type, the repair and the
+/// dock it gave each, the modifiers it gave the mode, what it dropped, and its result.
 #[derive(Debug)]
 struct Heals {
     rules: ZeroHourRules,
     upgrades: BTreeMap<TypeName, Vec<UpgradeData>>,
     repairs: BTreeMap<TypeName, RepairData>,
+    docks: BTreeMap<TypeName, DockData>,
     modifiers: ModeModifiers,
     losses: Vec<ImportLoss>,
     import: HealImport,
@@ -162,12 +193,17 @@ fn heals(share: f32, delay_ms: f32) -> Result<Heals, ZeroHourError> {
         "Dozer",
         "Worker",
         "Overdozer",
+        "Factory",
+        "Pad",
+        "ZeroPad",
+        "BadPad",
     ] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
     let names = names.into_production().into_projectiles();
     let mut stores = Stores::default();
+    stores.additions.type_mut(&TypeName::named("factory")).dock = Some(FACTORY_DOCK);
     let import = HealImport::convert(&rules, &names, &mut stores)?;
     let upgrades = (stores.additions.iter())
         .filter_map(|(name, added)| Some((name.clone(), added.upgrades.clone()?.0)))
@@ -175,10 +211,14 @@ fn heals(share: f32, delay_ms: f32) -> Result<Heals, ZeroHourError> {
     let repairs = (stores.additions.iter())
         .filter_map(|(name, added)| Some((name.clone(), added.repair.clone()?)))
         .collect();
+    let docks = (stores.additions.iter())
+        .filter_map(|(name, added)| Some((name.clone(), added.repair_dock.clone()?)))
+        .collect();
     Ok(Heals {
         rules,
         upgrades,
         repairs,
+        docks,
         modifiers: stores.modifiers,
         losses: stores.losses.finish(),
         import,
@@ -191,6 +231,7 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
         rules,
         upgrades,
         repairs,
+        docks,
         modifiers,
         losses,
         import,
@@ -304,9 +345,30 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
             (TypeName::named("worker"), repair(29_999_999, None)),
         ])
     );
+    // The factory docks the allied vehicles but aircraft within 10 m of its `DockAction`, turned
+    // into the engine's frame, and heals one whole over its 5,000 ms; the pad of no time over a
+    // frame's 33.3 ms, 33 to the nearest, and the pad of 0 over 1 ms, each at its body.
+    let dock = |ms, point| DockData {
+        filter: FilterData::parse("allies:vehicle:!aircraft").unwrap(),
+        ms: NonZeroU32::new(ms).unwrap(),
+        reach: Distance::new(Num::int(10)).unwrap(),
+        point,
+    };
+    assert_eq!(
+        docks,
+        BTreeMap::from([
+            (
+                TypeName::named("factory"),
+                dock(5000, exit_points::frame(FACTORY_DOCK))
+            ),
+            (TypeName::named("pad"), dock(33, None)),
+            (TypeName::named("zeropad"), dock(1, None)),
+        ])
+    );
+    assert!(exit_points::frame(FACTORY_DOCK).is_some());
     // The heals of the whole player, after a damage, of no start, of two kinds and of no file's
-    // trigger drop, as the repair of more than the whole life a second does; the marker's burst
-    // is the power's, and no loss.
+    // trigger drop, as the repair of more than the whole life a second and the dock of a time
+    // below 0 do; the marker's burst is the power's, and no loss.
     let dropped = |object: &str, cause| ImportLoss::Heal(Dropped::of(object, cause));
     let mut losses = losses;
     losses.sort();
@@ -317,6 +379,7 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
         dropped("Wide", HealDropCause::Kinds),
         dropped("Lost", HealDropCause::NoUpgrade),
         dropped("Overdozer", HealDropCause::BadNumber),
+        dropped("BadPad", HealDropCause::BadNumber),
     ];
     expected.sort();
     assert_eq!(losses, expected);

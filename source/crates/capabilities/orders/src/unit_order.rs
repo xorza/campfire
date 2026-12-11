@@ -65,6 +65,9 @@ pub enum UnitOrder {
     /// Repair the unit `target`, off any path; the repair walks the unit (repair.md, Repair is a
     /// builder's own).
     Repair { target: StableId },
+    /// Dock at the dock `target`, off any path; the dock order walks the unit (repair.md, A dock
+    /// mends one unit at a time).
+    Dock { target: StableId },
     /// Use the object `target`, which `interaction` starts in the use slot the object's users
     /// give the unit, as `Slot` starts an action.
     Use { target: StableId },
@@ -326,7 +329,9 @@ impl UnitOrder {
                 }
                 None
             }
-            Self::Build { .. } | Self::Gather { .. } | Self::Repair { .. } => None,
+            Self::Build { .. } | Self::Gather { .. } | Self::Repair { .. } | Self::Dock { .. } => {
+                None
+            }
             Self::Formation { .. } => unreachable!("a formation was given before any loop"),
         };
         if let Some(underway) = &mut underway {
@@ -394,6 +399,7 @@ impl UnitOrder {
                 from: position,
             },
             Self::Repair { target } => OrderKind::Repair { target },
+            Self::Dock { target } => OrderKind::Dock { target },
             Self::Use { target } => OrderKind::Use { target },
             Self::Enter { target } => OrderKind::Enter { target },
             Self::Exit { rider } => OrderKind::Exit { rider },

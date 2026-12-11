@@ -391,6 +391,10 @@ impl<S: TeamSight> RefMap<Loaded, Ids> for DueRefs<'_, '_, '_, S> {
         self.nearest(UnitRole::Repaired, unit)
     }
 
+    fn docked(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
+        self.nearest(UnitRole::Docked, unit)
+    }
+
     fn shop(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
         self.nearest(UnitRole::Shop, unit)
     }

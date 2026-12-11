@@ -103,6 +103,9 @@ pub trait RefMap<From: OrderRefs, To: OrderRefs> {
     /// The unit a repair repairs.
     fn repaired(&mut self, unit: From::Unit) -> Result<To::Unit, Self::Error>;
 
+    /// The dock a unit docks at.
+    fn docked(&mut self, unit: From::Unit) -> Result<To::Unit, Self::Error>;
+
     /// The shop of a buy or a sale.
     fn shop(&mut self, unit: From::Unit) -> Result<To::Unit, Self::Error>;
 

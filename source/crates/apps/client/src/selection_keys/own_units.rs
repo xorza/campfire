@@ -6,7 +6,7 @@ use bevy::ecs::system::{Query, Res, SystemParam};
 use bevy::math::Vec2;
 use campfire_actions::ActionProgress;
 use campfire_interaction::Riding;
-use campfire_production::{Activity, ActivityParts, Builder, Gatherer, Repairer, Sold};
+use campfire_production::{Activity, ActivityParts, Builder, Docker, Gatherer, Repairer, Sold};
 use campfire_sim::{EntityIndex, Position, StableId, Unpredicted};
 use campfire_units::{Dead, Destination, Owner, TagBook};
 use campfire_values::{TagSet, UnitType};
@@ -58,6 +58,7 @@ type UnitParts<'w, 's> = Query<
             Option<&'static Gatherer>,
             Option<&'static Builder>,
             Option<&'static Repairer>,
+            Option<&'static Docker>,
         ),
     ),
     (Allow<Unpredicted>, Allow<Disabled>),
@@ -73,6 +74,7 @@ type Parts<'a> = (
         Option<&'a Gatherer>,
         Option<&'a Builder>,
         Option<&'a Repairer>,
+        Option<&'a Docker>,
     ),
 );
 
@@ -95,7 +97,7 @@ impl OwnUnits<'_, '_> {
         if !own {
             return None;
         }
-        let (progress, destination, gatherer, builder, repairer) = activity;
+        let (progress, destination, gatherer, builder, repairer, docker) = activity;
         // The server alone holds `AtWork`, which holds while a build or a repair order does, so
         // the client's parts give the same answer (02-engine-core.md, An idle worker is
         // production's idle).
@@ -106,6 +108,7 @@ impl OwnUnits<'_, '_> {
             gatherer,
             builder,
             repairer,
+            docker,
         };
         let at = position.get();
         Some(OwnUnit {
