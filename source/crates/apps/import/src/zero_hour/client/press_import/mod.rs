@@ -11,16 +11,16 @@ const MILLISECONDS: f32 = 1000.0;
 
 /// The imported package's keys (02-engine-core.md, Keys are the mode's data):
 /// - each act of an event of `map`, its control groups', its saved views', its sets' and its
-///   stop, the event's chord (selection-and-camera.md, The import writes the original's key map);
+///   stop, the event's chord (09-zero-hour.md, The import writes the original's key map);
 /// - none for an avatar's casts and learning, its items and the shop, which the game lacks;
 /// - the engine's own for its other acts, each with Shift where a chord written above or a key
-///   of `panel`'s buttons takes it (selection-and-camera.md, The engine's acts the game lacks);
+///   of `panel`'s buttons takes it (09-zero-hour.md, The engine's acts the game lacks);
 /// - and its press, `mouse`'s, which drags past its `DragTolerance` pixels and clicks within its
 ///   `DragToleranceMS`, its double click the engine's, as Zero Hour takes Windows'. The game's
 ///   pixels are taken as logical pixels.
 ///
 /// An error for a row of `map` with a slot of no chord before one of a chord, or keys that give
-/// one chord twice (selection-and-camera.md, A map the keys file cannot hold fails the import).
+/// one chord twice (09-zero-hour.md, A map the keys file cannot hold fails the import).
 #[expect(
     clippy::cast_precision_loss,
     reason = "the pixels and the milliseconds `Mouse.ini` sets are far below 2²⁴, exact in f32"

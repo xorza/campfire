@@ -15,7 +15,7 @@ use crate::own_player::OwnPlayer;
 use crate::view::float_num::FloatNum;
 
 /// The player's own units as the selection's keys read them: those living and not sold, riders
-/// among them, none before the match's tags come (selection-and-camera.md, A key's set is the
+/// among them, none before the match's tags come (02-engine-core.md, A key's set is the
 /// player's own units in the world).
 #[derive(SystemParam)]
 pub(crate) struct OwnUnits<'w, 's> {
@@ -95,7 +95,7 @@ impl OwnUnits<'_, '_> {
         }
         let (progress, destination, gatherer, builder) = activity;
         // The server alone holds `AtWork`, which holds while a build order does, so the client's
-        // parts give the same answer (selection-and-camera.md, An idle worker is production's
+        // parts give the same answer (02-engine-core.md, An idle worker is production's
         // idle).
         let parts = ActivityParts {
             progress,

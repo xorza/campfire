@@ -8,7 +8,7 @@ use crate::selection_keys::own_units::OwnUnit;
 
 /// The sets the selection's keys take, as the mode's selecting file names them with their filters
 /// resolved against the match's tags: none of each until the match's names come, or for a file
-/// that names a tag the match lacks (selection-and-camera.md, The mode names what each key takes).
+/// that names a tag the match lacks (02-engine-core.md, The mode names what each key takes).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct SelectionSets {
     army: Option<Filter>,

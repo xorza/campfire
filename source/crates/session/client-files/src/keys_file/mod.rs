@@ -12,7 +12,7 @@ use crate::client_path;
 /// A mode's `client/keys.toml`: the keys of each of the client's actions, each a list of
 /// chords, any of which does it; a field the file does not give keeps the engine's own keys, as
 /// a mode of no file does (02-engine-core.md, Keys are the mode's data). A chord does one action,
-/// or one slot of one row (selection-and-camera.md, A chord does one act).
+/// or one slot of one row (02-engine-core.md, A chord does one act).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct KeysFile {
     /// The chords that cast the avatar's abilities, one for each of its slots in their order.
@@ -42,7 +42,7 @@ pub struct KeysFile {
     pub report: Vec<Chord>,
     /// The chords that select the player's army, its aircraft and its units of the selection's
     /// types, the next and the previous of its units and of its workers, its next idle worker
-    /// and its hero, and the one that looks at its base (selection-and-camera.md, The mode names
+    /// and its hero, and the one that looks at its base (02-engine-core.md, The mode names
     /// what each key takes).
     pub select_army: Vec<Chord>,
     pub select_aircraft: Vec<Chord>,
@@ -56,7 +56,7 @@ pub struct KeysFile {
     pub view_base: Vec<Chord>,
     /// The chords that make, select, add and look at a control group, one for each group in
     /// their order, and the ones that save and recall a view of the camera, one for each view
-    /// (selection-and-camera.md, Groups and saved views are the client's).
+    /// (02-engine-core.md, Groups and saved views are the client's).
     pub group_make: Vec<Chord>,
     pub group_select: Vec<Chord>,
     pub group_add: Vec<Chord>,
@@ -476,7 +476,7 @@ impl KeysFile {
 /// it; and Shift adds to the selection and Alt takes a double click's type across the map, as Zero
 /// Hour's do (02-engine-core.md, Every key on a keyboard with no keypad). The selection's sets, its
 /// groups and the camera's views take none, as a MOBA has no group and its items take the digits
-/// (selection-and-camera.md, The selection's and the camera's keys are acts of the keys file).
+/// (02-engine-core.md, The selection's and the camera's keys are acts of the keys file).
 impl Default for KeysFile {
     fn default() -> Self {
         let alt = KeyModifiers {

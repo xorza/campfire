@@ -5,7 +5,7 @@
 //! place in a simulated cache and by the count of its triangles left, the triangle of the
 //! greatest sum among those that touch the cache is drawn next, and the first one left of the
 //! input when none touches it. Its scores are meshoptimizer's tables in thousandths, so every OS
-//! adds the same integers (model-meshes.md, An opaque primitive's triangles go in vertex cache
+//! adds the same integers (09-zero-hour.md, An opaque primitive's triangles go in vertex cache
 //! order).
 
 /// The vertices the simulated cache holds; a primitive of no more fits it whole, in any order.

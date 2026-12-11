@@ -54,7 +54,7 @@ pub enum ShownBars {
 
 /// Whether the HUD shows the button of the player's idle workers, which shows their count, dimmed
 /// at none, and selects the next as the idle worker key does, as StarCraft II's counts them
-/// (selection-and-camera.md, The idle worker key and button take the next idle worker).
+/// (02-engine-core.md, The idle worker key and button take the next idle worker).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IdleWorkers {

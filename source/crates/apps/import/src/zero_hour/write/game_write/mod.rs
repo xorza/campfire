@@ -535,7 +535,7 @@ impl<'r> GameWrite<'r> {
     /// The selection's sets of the game's kinds: the army, which select all takes, of no
     /// structure, dozer, harvester or unit select all passes over; the aircraft of those; the
     /// dozers; the heroes; and the bases, a command center, then any structure
-    /// (selection-and-camera.md, The import tags what the keys select).
+    /// (09-zero-hour.md, The import tags what the keys select).
     fn selecting(names: &RulesNames) -> SelectingFile {
         let tags = |tags: &[(&DeclaredName, bool)]| {
             TagFilterData::new(tags.iter().map(|&(name, negated)| FilterTag {

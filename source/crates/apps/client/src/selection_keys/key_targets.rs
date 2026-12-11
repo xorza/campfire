@@ -11,8 +11,8 @@ use crate::selection_keys::selection_sets::{SelectionSets, UnitSet};
 use crate::view::camera_rig::CameraRig;
 
 /// What the keys that take one unit read and change: the player's own units, the mode's sets, the
-/// selection and its voice, the camera, and the mobs' leaders (selection-and-camera.md, Next and previous go by
-/// stable id; selection-and-camera.md, The hero and the base).
+/// selection and its voice, the camera, and the mobs' leaders (02-engine-core.md, Next and previous go by
+/// stable id; 02-engine-core.md, The hero and the base).
 #[derive(SystemParam)]
 pub(crate) struct KeyTargets<'w, 's> {
     units: OwnUnits<'w, 's>,
@@ -58,7 +58,7 @@ impl KeyTargets<'_, '_> {
     }
 
     /// Selects the idle worker after the one unit selected, wrapping, or the first with another
-    /// selection (selection-and-camera.md, The idle worker key and button take the next idle
+    /// selection (02-engine-core.md, The idle worker key and button take the next idle
     /// worker).
     pub(crate) fn idle_worker(&mut self) {
         let from = match self.selection.get() {

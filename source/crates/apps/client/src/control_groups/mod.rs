@@ -24,13 +24,13 @@ use crate::view::camera_rig::CameraRig;
 use crate::view::float_num::FloatNum;
 
 /// The player's control groups, which the keys file's rows of groups make, select, add and
-/// look at, one group for each slot (selection-and-camera.md, Groups and saved views are the
+/// look at, one group for each slot (02-engine-core.md, Groups and saved views are the
 /// client's).
 #[derive(Debug)]
 pub(crate) struct ControlGroupsPlugin;
 
 /// The units of each control group, the client's alone, by stable id, each unit in one group at
-/// most (selection-and-camera.md, A unit is in one group), and the scratch of a group's units a
+/// most (02-engine-core.md, A unit is in one group), and the scratch of a group's units a
 /// key chooses.
 #[derive(Resource, Debug, Default)]
 struct ControlGroups {
@@ -183,7 +183,7 @@ impl ControlGroupsPlugin {
 
 impl ControlGroups {
     /// Does what `press` asks of `selection` and of the units `member` says are still the
-    /// player's (selection-and-camera.md, A select replaces, an add adds, a view looks). A unit
+    /// player's (02-engine-core.md, A select replaces, an add adds, a view looks). A unit
     /// no longer the player's leaves its group first; a rider stays, but no key selects it or
     /// looks at it.
     fn press(
@@ -208,7 +208,7 @@ impl ControlGroups {
             Self::in_group(&self.units, group)
                 .filter(|&unit| member(unit).is_some_and(|member| !member.rides)),
         );
-        // A group's camera looks at its newest unit (selection-and-camera.md, A group centers on
+        // A group's camera looks at its newest unit (02-engine-core.md, A group centers on
         // its newest unit).
         let look_at = members
             .last()

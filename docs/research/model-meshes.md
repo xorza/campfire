@@ -1,6 +1,6 @@
 # Model meshes — research
 
-How the import stores a model's meshes, how Bevy loads them, and what mesh tools do to a mesh before a GPU draws it, for [Model meshes](../design/model-meshes.md). Facts only.
+How the import stores a model's meshes, how Bevy loads them, and what mesh tools do to a mesh before a GPU draws it, for [the importer's models](../design/09-zero-hour.md#the-importer). Facts only.
 
 ## The Zero Hour import
 

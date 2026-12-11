@@ -56,7 +56,7 @@ pub(crate) struct RulesNames {
     pub(crate) no_garrison: DeclaredName,
     /// The tags of a dozer, a harvester, a hero, a unit select all passes over and a command
     /// center, of the objects' `KindOf`, which the selection's keys take by
-    /// (selection-and-camera.md, The import tags what the keys select).
+    /// (09-zero-hour.md, The import tags what the keys select).
     pub(crate) dozer: DeclaredName,
     pub(crate) harvester: DeclaredName,
     pub(crate) hero: DeclaredName,

@@ -12,8 +12,6 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **Model meshes: the end.** A run of the client through the game tools shows Tournament Desert's base and units drawn and a unit and a building picked; then the slice's decisions fold into `09-zero-hour.md`'s The importer, its limits into its Losses where a player may see one, and `model-meshes.md` goes.
-- [ ] **Selection and camera: the end.** The client's headless tests press the keys of the design's last check, and a run of the client through the game tools shows the idle workers' button; then the slice's decisions fold into `02-engine-core.md` and `09-zero-hour.md`, its losses into `09-zero-hour.md`'s, and `selection-and-camera.md` goes.
 - [ ] **R1b. Orders**, as [the roadmap](ROADMAP.md) ends it. Its first facts are [Zero Hour's orders](../docs/research/zero-hour-orders.md); its design builds the order queue and the standing orders, and the attack at a point and at a unit of no enemy, for the slices that share them (Shared mechanisms).
 - [ ] **R2. Repair and heal**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R3. Weapon sets and bonuses**, as [the roadmap](ROADMAP.md) ends it.
@@ -48,6 +46,10 @@ What the user plays to review a slice that ended without them, in the client; no
 - [ ] **R32. The campaign**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R33. Generals' Challenge**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R34. Saves and replays**, as [the roadmap](ROADMAP.md) ends it.
+
+## Changed
+
+- **Model meshes and Selection and camera: the ends.** Their decisions folded and their documents went with no run of the client: another program held the GPU's memory, so the client could not start; their checks stay in To play.
 
 ## Shared mechanisms
 

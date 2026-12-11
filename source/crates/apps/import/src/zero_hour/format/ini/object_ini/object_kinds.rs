@@ -24,7 +24,7 @@ pub(crate) struct ObjectKinds(u64);
 /// package's); the faction structures, `KINDOFMASK_FS`, the base defense among them, which a human
 /// player's idle unit takes as a target among structures; and a hero, a harvester, a unit select
 /// all passes over and a command center, which the selection's keys take by, with the dozer
-/// (selection-and-camera.md, The import tags what the keys select).
+/// (09-zero-hour.md, The import tags what the keys select).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
