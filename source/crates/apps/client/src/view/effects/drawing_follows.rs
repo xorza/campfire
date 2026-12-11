@@ -36,11 +36,13 @@ struct Flight {
 }
 
 /// A system an effect started on its object, which follows the object's drawing until either
-/// goes.
+/// goes, at the place it started at in the root's frame: its list's offset from its source, or
+/// the shot's barrel.
 #[derive(Debug)]
 struct Follower {
     system: SystemKey,
     root: Entity,
+    in_root: Affine3A,
 }
 
 /// The projectiles drawn of late, of their types and drawings.
@@ -52,11 +54,21 @@ type NewShots<'w, 's> = Query<
 >;
 
 impl DrawingFollows {
-    /// Keeps the systems the last play of `run` started on its object following `root`.
-    pub(super) fn follow_last(&mut self, run: &ParticleRun, root: Entity) {
+    /// Keeps the systems the last play of `run` started on its object following `root`, which
+    /// stood at `root_at` as they started, each at its place in the root's frame, as Zero Hour's
+    /// attached system keeps its offset on its object as the object moves and turns
+    /// (`ParticleSystem::setPosition` beside `attachToObject`).
+    pub(super) fn follow_last(&mut self, run: &ParticleRun, root: Entity, root_at: Affine3A) {
+        let from_root = root_at.inverse();
         let attached = run.attached().iter();
-        self.followers
-            .extend(attached.map(|&system| Follower { system, root }));
+        self.followers.extend(attached.filter_map(|&system| {
+            let in_root = from_root * run.placement(system)?;
+            Some(Follower {
+                system,
+                root,
+                in_root,
+            })
+        }));
     }
 }
 
@@ -107,8 +119,8 @@ impl EffectsPlugin {
         });
     }
 
-    /// Moves each system an effect started on its object with the object's drawing, stops it
-    /// once the drawing goes, and lets go of one that ended.
+    /// Moves each system an effect started on its object with the object's drawing, at its place
+    /// in the drawing's frame, stops it once the drawing goes, and lets go of one that ended.
     pub(super) fn follow(
         mut follows: ResMut<'_, DrawingFollows>,
         mut run: ResMut<'_, ParticleRun>,
@@ -119,19 +131,29 @@ impl EffectsPlugin {
                 run.destroy(follower.system);
                 return false;
             };
-            run.place(follower.system, place.affine()) == SystemMove::Moved
+            run.place(follower.system, place.affine() * follower.in_root) == SystemMove::Moved
         });
     }
 }
 
 #[cfg(test)]
 pub(super) mod reach_in {
+    use bevy::math::Vec3;
+
     use super::*;
 
     impl DrawingFollows {
         /// The systems that follow a drawing on its object, and the projectiles in flight.
         pub(in crate::view::effects) fn counts(&self) -> [usize; 2] {
             [self.followers.len(), self.flights.len()]
+        }
+
+        /// Where each system that follows a drawing stands in `run`, of those alive.
+        pub(in crate::view::effects) fn placed(&self, run: &ParticleRun) -> Vec<Vec3> {
+            (self.followers.iter())
+                .filter_map(|follower| run.placement(follower.system))
+                .map(|placement| Vec3::from(placement.translation))
+                .collect()
         }
     }
 }

@@ -126,7 +126,9 @@ impl EffectsPlugin {
             }
             if let (Some(fire), Ok(place)) = (plays.fire, places.get(at)) {
                 run.play(&book, fire, place.affine(), &ground);
-                follows.follow_last(&run, root);
+                if let Ok(root_at) = places.get(root) {
+                    follows.follow_last(&run, root, root_at.affine());
+                }
             }
             if let Some(hit) = plays.hit {
                 let target = progress.attacking().and_then(|target| index.get(target));

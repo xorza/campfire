@@ -309,6 +309,11 @@ impl ParticleRun {
         self.key(slot)
     }
 
+    /// The placement of the system of `key`; none for one that ended.
+    pub(crate) fn placement(&self, key: SystemKey) -> Option<Affine3A> {
+        self.live(key).map(|system| system.placement)
+    }
+
     /// Moves the system of `key` to `placement`, as a system on an object follows it; a system
     /// that ended since is gone, so what follows it lets it go.
     pub(crate) fn place(&mut self, key: SystemKey, placement: Affine3A) -> SystemMove {
@@ -1043,6 +1048,13 @@ impl ParticleRun {
             slot,
             generation: self.systems[Self::index(slot)].generation,
         }
+    }
+
+    fn live(&self, key: SystemKey) -> Option<&LiveSystem> {
+        let entry = self.systems.get(Self::index(key.slot))?;
+        (entry.generation == key.generation)
+            .then_some(entry.system.as_ref())
+            .flatten()
     }
 
     fn live_mut(&mut self, key: SystemKey) -> Option<&mut LiveSystem> {

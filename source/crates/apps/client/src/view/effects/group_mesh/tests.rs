@@ -48,7 +48,12 @@ impl Drawing {
 
     /// A frame that draws `count` squares from (100, 0, 50).
     fn frame(&mut self, count: u32) {
-        fill(&mut self.scratch, count, Vec3::new(100.0, 0.0, 50.0));
+        self.frame_from(count, Vec3::new(100.0, 0.0, 50.0));
+    }
+
+    /// A frame that draws `count` squares from `at`.
+    fn frame_from(&mut self, count: u32, at: Vec3) {
+        fill(&mut self.scratch, count, at);
         let Self {
             world,
             group,
@@ -140,6 +145,14 @@ fn a_group_of_particles_holds_the_box_about_them_and_marks_are_never_culled() {
     assert_eq!(
         bounds(&drawing.world).half_extents,
         Vec3A::new(0.5, 0.5, 0.0)
+    );
+    // Across the map's origin, from (−3, 0, −5): from −3.5 to 1.5 along `x`, its middle at −1,
+    // so the transparent phase orders the group by where its particles are on either side.
+    drawing.frame_from(3, Vec3::new(-3.0, 0.0, -5.0));
+    assert_eq!(bounds(&drawing.world).center, Vec3A::new(-1.0, 0.0, -5.0));
+    assert_eq!(
+        bounds(&drawing.world).half_extents,
+        Vec3A::new(2.5, 0.5, 0.0)
     );
     // Marks take the ground's shadows, and hold no box.
     let mut marks = Drawing::new(GroupKind::Marks);

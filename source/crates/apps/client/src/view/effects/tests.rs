@@ -288,6 +288,11 @@ fn a_shot_and_a_death_play_their_lists_and_a_group_draws_its_particles() {
     assert_eq!(world.get::<Visibility>(flash), Some(&Visibility::Inherited));
     assert_eq!(stage.particles(), [Vec3::new(5.0, 1.0, 0.0)]);
     assert_eq!(stage.follows(), [1, 0]);
+    // The puff follows the drawing at the muzzle it started at, in the drawing's frame, not at
+    // the drawing's root, at the origin.
+    let world = stage.app.world();
+    let placed = (world.resource::<DrawingFollows>()).placed(world.resource::<ParticleRun>());
+    assert_eq!(placed, [Vec3::new(5.0, 1.0, 0.0)]);
     // The next frame holds no shot. The puff ends with its second step, and the frame after
     // finds it gone and lets it go: the followers are those of the systems alive.
     stage.frame();

@@ -726,14 +726,8 @@ fn a_turrets_nodes_turn_about_their_own_up_and_side_from_their_rest_or_their_cli
     let [turret, elevation] =
         [tilt, quarter].map(|rotation| world.spawn(Transform::from_rotation(rotation)).id());
     world.spawn(TurretNodes {
-        angle: Some(TurretNode {
-            node: turret,
-            base: tilt,
-        }),
-        pitch: Some(TurretNode {
-            node: elevation,
-            base: quarter,
-        }),
+        angle: Some(TurretNode::at_rest(turret, tilt)),
+        pitch: Some(TurretNode::at_rest(elevation, quarter)),
     });
     let turn = world.register_system(turned);
     let at = |world: &mut World, angle: i64, pitch: i64| {
@@ -756,6 +750,13 @@ fn a_turrets_nodes_turn_about_their_own_up_and_side_from_their_rest_or_their_cli
     assert!((turned * Vec3::X).abs_diff_eq(both * Vec3::X, 1e-6));
     // A frame its clip does not write keeps the pose, turned once, not again.
     assert_eq!(at(&mut world, 90, 0)[0], turned);
+    // A clip that moves the node and leaves its rotation, as a recoil's, keeps the base: the
+    // node stays turned once, frame after frame, not turned again by each.
+    for _ in 0..3 {
+        world.increment_change_tick();
+        world.get_mut::<Transform>(turret).unwrap().translation.z -= 0.5;
+        assert_eq!(at(&mut world, 90, 0)[0], turned);
+    }
 }
 
 #[test]

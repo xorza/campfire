@@ -130,7 +130,7 @@ impl EffectsPlugin {
             };
             for &list in &plays.start {
                 run.play(&book, list, death.place, &ground);
-                follows.follow_last(&run, death.root);
+                follows.follow_last(&run, death.root, death.place);
             }
             wrecks.throw_one(&plays.wrecks[0], death.place, &ground, &mut spawn);
             let [_, middle_wrecks, end_wrecks] = &plays.wrecks;

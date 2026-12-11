@@ -313,8 +313,8 @@ impl UnitModelsPlugin {
         // The first node of each name its turret turns, at rest.
         let at_rest = |at: Option<NodePlace>| {
             let &node = nodes.at(at?.index()).first()?;
-            let base = transforms.get(node).ok()?.rotation;
-            Some(TurretNode { node, base })
+            let rest = transforms.get(node).ok()?.rotation;
+            Some(TurretNode::at_rest(node, rest))
         };
         let turret = TurretNodes {
             angle: at_rest(look_nodes.turret.angle),
