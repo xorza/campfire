@@ -24,13 +24,7 @@ It touches the client's view, and stands once the MCP server connects, as its st
 
 - [ ] **IL21. Look at the three.** A turret's node that a clip moves turns further each frame the clip plays; a system an effect starts on its object stands at its drawing's root; and whether a blended effect part inside smoke draws in order on each side of the map's origin was never looked at. See each in a window, by `view_screenshot`, and write each one's cause into the log.
 
-### Batch 2: the terminal's log
-
-It touches `logging`, and stands after the engine's smaller batches: its step asks a decision.
-
-- [ ] **IL29. The terminal's log blocks no thread.** A binary writes each line of its terminal log to standard error on the thread that logs it, which held two bots 0.5 s each on CI's Windows runner. Decide what a full buffer does to the terminal's lines, then write them through a worker as the log file's are (02-engine-core.md, Every thread is a job of one list).
-
-### Batch 3: the network's bounds
+### Batch 2: the network's bounds
 
 It touches the network stack and its use of Replicon, and stands last: each step investigates first, and writes its fix as a step of its own once it ends.
 
@@ -38,7 +32,7 @@ It touches the network stack and its use of Replicon, and stands last: each step
 - [ ] **IL31. A client past the rollback window.** A client further ahead of the server's confirmed tick than the window refuses each rollback and corrects no prediction until its timeline is back inside it; find what established netcode does there, as a resync or a slower clock, and propose it.
 - [ ] **IL32. A replication message Replicon refuses counts a fault.** Replicon logs its own decode's refusal and drops it, so the client stays linked with a world that differs from the server's; find a way to see the refusal, by Replicon's API or the engine's use of it.
 
-### Batch 4: the benches' build
+### Batch 3: the benches' build
 
 It touches the build tasks, and stands last: its step measures the bench builds' memory, which waits for a machine free of other work.
 

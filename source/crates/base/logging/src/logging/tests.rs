@@ -4,6 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use campfire_log::internals::capture;
 use campfire_log::{LogLevel, LogLine, LogRecord, LogValue};
+use campfire_store::internals::TestDir;
+use campfire_threads::ThreadName;
 use tracing::{debug, info, subscriber};
 
 use super::*;
@@ -101,14 +103,22 @@ fn a_command_line_reads_or_ends_the_binary_with_its_status() {
 #[test]
 fn a_tap_that_starts_sees_a_callsite_every_layer_refused_before() {
     // With no file, a callsite the file's filter passes and the terminal's refuses is no
-    // layer's before the tap starts, and the tap's from then on.
+    // layer's before the tap starts, and the tap's from then on. The terminal's worker, here
+    // into a file, writes the one line its filter passes, logged before the tap starts.
     let filters = LogFilters {
         terminal: ChosenFilter::parse("warn").unwrap(),
         file: ChosenFilter::parse("warn,campfire_logging=debug").unwrap(),
     };
     let tap = LogTap::default();
     let records = Arc::new(Mutex::new(Vec::<LogRecord>::new()));
-    subscriber::with_default(Logging::subscriber(&filters, None, &tap), || {
+    let test_dir = TestDir::new();
+    let lost = |_: u64| unreachable!("no line is lost");
+    let terminal = test_dir.path("terminal");
+    let writer =
+        StreamWriter::create(ThreadName::fixture("terminal"), &terminal, 1 << 16, lost).unwrap();
+    let lines = LogLines(writer.sender());
+    subscriber::with_default(Logging::subscriber(&filters, lines, None, &tap), || {
+        warn!("shown");
         let hit = |n: u64| debug!(n, "hit");
         hit(1);
         let taken = Arc::clone(&records);
@@ -117,6 +127,15 @@ fn a_tap_that_starts_sees_a_callsite_every_layer_refused_before() {
         // One the file's filter refuses stays refused.
         info!(target: "elsewhere", "refused");
     });
+    assert!(writer.close().is_none());
+    let text = test_dir.read_text(Path::new("terminal"));
+    let [line] = text.lines().collect::<Vec<_>>()[..] else {
+        panic!("{text}");
+    };
+    assert!(
+        line.ends_with(" WARN campfire_logging::logging::tests: shown"),
+        "{line}"
+    );
     let records = records.lock().unwrap();
     let [record] = records.as_slice() else {
         panic!("{records:?}");

@@ -11,13 +11,14 @@ use campfire_threads::Job;
 use clap::Parser;
 use tracing::{Subscriber, error, warn};
 use tracing_subscriber::filter::{self, Directive, FilterExt};
+use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, Layer, Registry, fmt};
 
 use crate::error::FilterRefused;
-use crate::log_file::{LinesLost, LogFile, LogLines};
 use crate::log_tap::LogTap;
+use crate::log_writer::{LinesLost, LogLines, LogStream, LogWriter};
 use crate::panic_log::PanicLog;
 
 /// Where a binary logs: to standard error, as text colored only on a terminal, by `RUST_LOG`;
@@ -33,16 +34,17 @@ pub struct Logging {
     pub file: &'static str,
 }
 
-/// The bytes of lines the log file's worker holds before a line that comes is dropped: a
-/// megabyte, many frames of a busy server's events, so a line is lost only when the disk falls
-/// far behind.
+/// The bytes of lines each stream's worker holds before a line that comes is dropped: a
+/// megabyte, many frames of a busy server's events, so a line is lost only when the disk or the
+/// terminal falls far behind.
 const LOG_BUFFER: usize = 1 << 20;
 
-/// What a binary holds of its log to the end of `main`: the log file, and the tap a console
-/// starts.
+/// What a binary holds of its log to the end of `main`: the log file, the terminal, and the tap
+/// a console starts. The file closes first, so a failure of its last write reaches the terminal.
 #[derive(Debug)]
 pub struct LogOutputs {
-    pub file: LogFile,
+    pub file: LogWriter,
+    pub terminal: LogWriter,
     pub tap: LogTap,
 }
 
@@ -80,23 +82,31 @@ impl Logging {
             terminal: terminal.directives,
             file: file.directives,
         };
+        let lost = |stream| {
+            move |lines| {
+                LinesLost { stream, lines }.log();
+            }
+        };
         let path = env::var_os("CAMPFIRE_LOG");
         let opened = path
             .as_ref()
             .map(|path| {
-                StreamWriter::create(Job::Log, Path::new(path), LOG_BUFFER, |lines| {
-                    LinesLost { lines }.log();
-                })
+                let lost = lost(LogStream::File);
+                StreamWriter::create(Job::Log, Path::new(path), LOG_BUFFER, lost)
             })
             .transpose();
         let (writer, failed) = match opened {
             Ok(writer) => (writer, None),
             Err(error) => (None, Some(error)),
         };
+        let file = LogWriter::of(LogStream::File, writer);
+        let stderr =
+            StreamWriter::standard_error(Job::Terminal, LOG_BUFFER, lost(LogStream::Terminal));
+        let terminal_lines = LogLines(stderr.sender());
+        let terminal = LogWriter::of(LogStream::Terminal, Some(stderr));
         let tap = LogTap::default();
-        let lines = writer.as_ref().map(|writer| LogLines(writer.sender()));
-        Self::subscriber(&filters, lines, &tap).init();
-        PanicLog::install(writer.as_ref().map(StreamWriter::sender));
+        Self::subscriber(&filters, terminal_lines.clone(), file.lines(), &tap).init();
+        PanicLog::install([Some(terminal_lines), file.lines()].into_iter().flatten());
         if let Some(error) = failed {
             error!(error = %ErrorReport::of(&error), "CAMPFIRE_LOG names a file that cannot be created");
         }
@@ -109,25 +119,27 @@ impl Logging {
             warn!(variable = "CAMPFIRE_LOG_FILTER_EXTRA", error = %ErrorReport::of(&refused), "the variable holds no directives, so it adds none");
         }
         LogOutputs {
-            file: writer.map_or_else(LogFile::default, LogFile::of),
+            file,
+            terminal,
             tap,
         }
     }
 
-    /// The subscriber of a binary's log: the terminal's text by its filter, the file's JSON lines
-    /// by the file's when `file` takes them, and the tap by the file's too, once it started. It
-    /// stacks the layers it has and none it lacks, so tracing keeps each callsite's refusal
-    /// (02-engine-core.md, The log stacks the layers it has).
-    fn subscriber(
+    /// The subscriber of a binary's log: the terminal's text into `terminal` by its filter, the
+    /// file's JSON lines by the file's when `file` takes them, and the tap by the file's too, once
+    /// it started. It stacks the layers it has and none it lacks, so tracing keeps each
+    /// callsite's refusal (02-engine-core.md, The log stacks the layers it has).
+    fn subscriber<W: for<'a> MakeWriter<'a> + Send + Sync + 'static>(
         filters: &LogFilters,
+        terminal: W,
         file: Option<LogLines>,
         tap: &LogTap,
-    ) -> impl Subscriber + Send + Sync + use<> {
+    ) -> impl Subscriber + Send + Sync + use<W> {
         let mut layers: Vec<Box<dyn Layer<Registry> + Send + Sync>> = Vec::with_capacity(4);
         layers.extend(check_layer());
         layers.push(
             fmt::layer()
-                .with_writer(io::stderr)
+                .with_writer(terminal)
                 .with_ansi(io::stderr().is_terminal())
                 .with_filter(filters.terminal())
                 .boxed(),

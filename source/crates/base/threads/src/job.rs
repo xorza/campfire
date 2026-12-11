@@ -6,6 +6,8 @@ use campfire_common::NamedEnum;
 pub enum Job {
     /// Writes the process's log file.
     Log,
+    /// Writes the process's log to its standard error.
+    Terminal,
     /// Appends and syncs a session's journal.
     Journal,
     /// Applies, encodes, hashes and writes a session's checkpoint.
@@ -42,7 +44,7 @@ mod tests {
     #[test]
     fn each_job_has_its_own_name_whole() {
         let names: Vec<&str> = Job::ALL.iter().map(|job| job.name()).collect();
-        assert_eq!(names.len(), 9);
+        assert_eq!(names.len(), 10);
         let long: Vec<&str> = (names.iter().copied())
             .filter(|name| name.len() > Job::MAX_NAME)
             .collect();

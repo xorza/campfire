@@ -89,11 +89,19 @@ impl StreamWriter {
             Ok(file)
         };
         let file = open().map_err(PathError::at(path))?;
-        let bounds = StreamBounds {
-            buffer: bound,
-            close_wait: EXIT_WAIT,
-        };
+        let bounds = StreamBounds::of(bound);
         Ok(Self::start(name.into(), file, bounds, Box::new(lost)))
+    }
+
+    /// A writer to the process's standard error, as `create`'s to a file, for a terminal's log,
+    /// which a write that blocks, as a full pipe's, then holds on the worker alone.
+    pub fn standard_error(
+        name: impl Into<ThreadName>,
+        bound: usize,
+        lost: impl Fn(u64) + Send + 'static,
+    ) -> Self {
+        let bounds = StreamBounds::of(bound);
+        Self::start(name.into(), io::stderr(), bounds, Box::new(lost))
     }
 
     /// A writer that writes to `file` on the worker `name`, and keeps `bounds`.
@@ -134,6 +142,16 @@ impl StreamWriter {
         let shared = Arc::clone(&self.shared);
         drop(self);
         shared.state.lock().failure.take()
+    }
+}
+
+impl StreamBounds {
+    /// A buffer of `bound` bytes, closed within the exit's wait.
+    const fn of(bound: usize) -> Self {
+        Self {
+            buffer: bound,
+            close_wait: EXIT_WAIT,
+        }
     }
 }
 

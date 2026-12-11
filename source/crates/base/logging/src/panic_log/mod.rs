@@ -2,9 +2,11 @@ use std::panic::{self, PanicHookInfo};
 use std::thread;
 
 use campfire_log::LogEvent;
-use campfire_store::{EXIT_WAIT, StreamSender};
+use campfire_store::EXIT_WAIT;
 use serde::Deserialize;
 use tracing::error;
+
+use crate::log_writer::LogLines;
 
 /// A thread panicked: what the process's panic hook logs, so the log file and a console hold why
 /// a run ended, which the shipped build's abort would else leave on standard error alone.
@@ -18,10 +20,10 @@ pub struct Panicked {
     pub thread: String,
 }
 
-/// The process's panic hook: it logs each panic as `Panicked`, waits for the log file's worker
-/// to write what it holds, then runs the hook that stood before it, std's, which prints the
-/// panic and its backtrace. A build that aborts on a panic ends right after the hook, so without
-/// the wait the file would lose its buffer, the panic's own line with it
+/// The process's panic hook: it logs each panic as `Panicked`, waits for the workers of the
+/// log's streams to write what they hold, then runs the hook that stood before it, std's, which
+/// prints the panic and its backtrace. A build that aborts on a panic ends right after the hook,
+/// so without the wait each stream would lose its buffer, the panic's own line with it
 /// (02-engine-core.md, A panic is a log event).
 #[derive(Debug)]
 pub(crate) struct PanicLog;
@@ -56,17 +58,18 @@ impl Panicked {
 }
 
 impl PanicLog {
-    /// Puts the hook before the one the process holds, with the log `file`'s sender when a file
-    /// is written. The hook is the process's one, as std keeps it, so a binary installs it once,
+    /// Puts the hook before the one the process holds, with the layers' handles of the log's
+    /// `streams`. The hook is the process's one, as std keeps it, so a binary installs it once,
     /// as its log starts.
-    pub(crate) fn install(file: Option<StreamSender>) {
+    pub(crate) fn install(streams: impl IntoIterator<Item = LogLines>) {
+        let streams: Vec<LogLines> = streams.into_iter().collect();
         let before = panic::take_hook();
         panic::set_hook(Box::new(move |info| {
             Panicked::of(info).log();
-            if let Some(file) = &file {
-                // Whether the worker wrote all, the panic goes on: a file that stopped is its
+            for LogLines(stream) in &streams {
+                // Whether the worker wrote all, the panic goes on: a stream that stopped is its
                 // holder's to report.
-                let _ = file.drain(EXIT_WAIT);
+                let _ = stream.drain(EXIT_WAIT);
             }
             before(info);
         }));
