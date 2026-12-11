@@ -4,6 +4,7 @@ use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::object_ini::draw_module::DrawModule;
 use crate::zero_hour::format::ini::object_ini::fight_data::FightData;
 use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
+use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
 use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniContain};
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
@@ -13,7 +14,9 @@ use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
-use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
+use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
+    IniUpgradeModule, UpgradeEffect,
+};
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::{IniFile, ObjectId};
@@ -75,6 +78,8 @@ pub(crate) struct IniObject {
     pub(super) button_image: Option<String>,
     pub(super) experience: IniExperience,
     pub(super) powers: IniPowers,
+    /// Whether it has a `BaseRegenerateUpdate`.
+    pub(super) regenerates: bool,
 }
 
 /// An object's `RadarPriority` (`RadarPriorityNames`): none set, `INVALID`; one the radar draws
@@ -344,9 +349,24 @@ impl IniObject {
         }
     }
 
-    /// Its special powers and its heal burst.
+    /// Its special powers.
     pub(crate) const fn powers(&self) -> &IniPowers {
         &self.powers
+    }
+
+    /// Whether it regenerates as a base's building does, by a `BaseRegenerateUpdate`.
+    pub(crate) const fn regenerates(&self) -> bool {
+        self.regenerates
+    }
+
+    /// Its `AutoHealBehavior`s, in their order.
+    pub(crate) fn auto_heals(&self) -> impl Iterator<Item = (&IniUpgradeModule, &IniAutoHeal)> {
+        self.upgrades
+            .iter()
+            .filter_map(|module| match &module.effect {
+                UpgradeEffect::AutoHeal(heal) => Some((module, heal)),
+                _ => None,
+            })
     }
 
     /// Its veterancy: what its death gives, what each level needs, whether it gains any, and the

@@ -27,6 +27,7 @@ use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::game_time;
+use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
@@ -136,6 +137,17 @@ impl ContainImport {
                     continue;
                 }
             };
+            // A transport that heals its riders holds its heal on them, a modifier of its own
+            // (repair.md, A rider regenerates).
+            if contain.heal > 0.0 {
+                match Self::rider_heal(typed.name, contain.heal, names) {
+                    Some((name, heal)) if enter.modifier.is_none() => {
+                        modifiers.insert(ModifierSource::Heal, name.clone(), heal)?;
+                        enter.modifier = Some(name);
+                    }
+                    _ => drop(ContainDropCause::RiderHeal),
+                }
+            }
             // A transport whose riders fire by an upgrade lets its infantry fire while it holds
             // the upgrade's tag, as `PassengersFireUpgrade` does (04-capabilities/interaction.md, A
             // rider's fire follows its container's tags).
@@ -269,9 +281,6 @@ impl ContainImport {
             .ok()
             .and_then(|ms| u32::try_from(ms).ok())
             .ok_or(ContainDropCause::BadNumber)?;
-        if contain.heal > 0.0 {
-            drop(ContainDropCause::RiderHeal);
-        }
         let every = || TagFilterData::new([]);
         let fire = match (garrison, contain.enclosing) {
             (false, _) if contain.fire => {
@@ -384,6 +393,22 @@ impl ContainImport {
             ContainClass::Overlord => ContainDropCause::Overlord,
             ContainClass::Parachute => ContainDropCause::Parachute,
         })
+    }
+
+    /// The heal of the riders of the type of `name`, `percent` of their most life a second, as
+    /// `TransportContain::update` heals each its most life × `percent` ÷ 100 a frame's share, in
+    /// the game's `f32`, by its name, its type's; none for a share or a name the engine does not
+    /// hold.
+    fn rider_heal(
+        name: &TypeName,
+        percent: f32,
+        names: &RulesNames,
+    ) -> Option<(DeclaredName, ImportedModifier)> {
+        let share = game_float::to_num(percent / 100.0).ok()?;
+        let named = ImportName::of(name.declared().as_str().as_bytes()).suffixed("riders_heal");
+        let heal =
+            ImportedModifier::adding([(names.life_regen_share.clone(), Number::from(share))]);
+        Some((named.ok()?, heal))
     }
 
     /// The modifier of `bonus`: what it adds to the range and the damage of every weapon of a

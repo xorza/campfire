@@ -1,0 +1,275 @@
+use campfire_common::DeclaredName;
+use campfire_math::{Num, Rounding};
+use campfire_stats::{HeldSources, UpgradeData, UpgradesData};
+use campfire_values::{FilterData, FilterTag, Number, RelationSet};
+
+use crate::zero_hour::error::ZeroHourError;
+use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
+use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
+use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKinds};
+use crate::zero_hour::loss::dropped::Dropped;
+use crate::zero_hour::loss::heal_drop_cause::HealDropCause;
+use crate::zero_hour::modifiers::imported_modifier::{ImportedAura, ImportedModifier};
+use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
+use crate::zero_hour::rules::game_time;
+use crate::zero_hour::rules::import_name::ImportName;
+use crate::zero_hour::rules::rules_names::RulesNames;
+use crate::zero_hour::rules::type_name::TypeName;
+use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
+use crate::zero_hour::types::additions::Additions;
+use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
+use crate::zero_hour::types::stores::Stores;
+
+/// Zero Hour's heals over time (repair.md, The import converts every heal of a unit; repair.md, A
+/// heal over time is regen): a building's `BaseRegenerateUpdate`, an upgrade of no trigger, while
+/// the unit is no site and not struck, of `GameData.ini`'s share a second, and the struck
+/// modifier of its `BaseRegenDelay`, which the mode's combat names; and each `AutoHealBehavior`
+/// that heals for a time, an entry of its triggers, or of none for one that starts active, of the
+/// heal of its own amount a second, or of an aura of the heal on the allies of its kinds within
+/// its radius. A heal holds from one source, as `attemptHealingFromSoleBenefactor` takes one
+/// healer. A single burst is the special power's, which its own stage converts; what it drops
+/// goes to the losses.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct HealImport {
+    /// The modifier a damage gives the unit it takes life of, none of a mode whose buildings do
+    /// not regenerate.
+    pub(crate) struck: Option<DeclaredName>,
+}
+
+/// A heal module converted: its type's entry, the modifiers it gives the mode by their names,
+/// and the upgrades its triggers and its conflicts name.
+#[derive(Debug)]
+struct ConvertedHeal {
+    entry: UpgradeData,
+    modifiers: Vec<(DeclaredName, ImportedModifier)>,
+    upgrades: Vec<DeclaredName>,
+}
+
+impl HealImport {
+    /// Converts the heals of the types of `names`, the objects of `rules`, each type's entries
+    /// given it, after those it holds, in the additions of `stores` and each modifier in its
+    /// modifiers. An error for a base regeneration of a number no `Num` holds, and for a
+    /// modifier's name another stage gave.
+    pub(crate) fn convert(
+        rules: &ZeroHourRules,
+        names: &ProjectileNames<'_>,
+        stores: &mut Stores,
+    ) -> Result<Self, ZeroHourError> {
+        let game = &rules.game_data;
+        let base = (game.base_regen_share > 0.0)
+            .then(|| Self::base(game.base_regen_share, game.base_regen_ms, &rules.names))
+            .transpose()?;
+        let mut regenerated = false;
+        for NamedType {
+            name,
+            object,
+            imported,
+        } in names.types()
+        {
+            if imported.is_projectile() {
+                continue;
+            }
+            let mut entries = Vec::new();
+            if let Some(base) = base.as_ref().filter(|_| object.regenerates()) {
+                regenerated = true;
+                entries.push(base.entry.clone());
+            }
+            let heals = object.auto_heals().filter(|(_, heal)| !heal.single_burst);
+            for (at, (module, heal)) in heals.enumerate() {
+                match Self::heal(rules, name, at, (module, heal)) {
+                    Ok(ConvertedHeal {
+                        entry,
+                        modifiers,
+                        upgrades,
+                    }) => {
+                        for (modifier, given) in modifiers {
+                            (stores.modifiers).insert(ModifierSource::Heal, modifier, given)?;
+                        }
+                        for upgrade in upgrades {
+                            let nothing = ImportedModifier::default();
+                            (stores.modifiers).insert(ModifierSource::Upgrade, upgrade, nothing)?;
+                        }
+                        entries.push(entry);
+                    }
+                    Err(cause) => stores.losses.drop(Dropped::of(&object.name, cause)),
+                }
+            }
+            if !entries.is_empty() {
+                Self::entries(&mut stores.additions, name).extend(entries);
+            }
+        }
+        let Some(base) = base.filter(|_| regenerated) else {
+            return Ok(Self { struck: None });
+        };
+        for (modifier, given) in base.modifiers {
+            (stores.modifiers).insert(ModifierSource::Heal, modifier, given)?;
+        }
+        Ok(Self {
+            struck: Some(rules.names.struck.clone()),
+        })
+    }
+
+    /// The base regeneration of `share` a second after `delay_ms` with no damage: its entry,
+    /// while built and not struck, and its modifiers, the heal and the struck modifier of the
+    /// game's frames of `delay_ms`; an error for a share or a delay no number holds.
+    fn base(share: f32, delay_ms: f32, names: &RulesNames) -> Result<ConvertedHeal, ZeroHourError> {
+        let share = game_float::to_num(share).map_err(|_| ZeroHourError::BaseRegen)?;
+        let delay = game_time::of_duration(delay_ms).map_err(|_| ZeroHourError::BaseRegen)?;
+        let heal =
+            ImportedModifier::adding([(names.life_regen_share.clone(), Number::from(share))]);
+        let struck = ImportedModifier {
+            duration_ms: Some(Number::from(
+                i64::try_from(delay).map_err(|_| ZeroHourError::BaseRegen)?,
+            )),
+            ..ImportedModifier::default()
+        };
+        Ok(ConvertedHeal {
+            entry: UpgradeData {
+                triggers: Vec::new(),
+                all: false,
+                conflicts: vec![names.struck.clone()],
+                when: Some(names.built.clone()),
+                modifier: names.base_regen.clone(),
+            },
+            modifiers: vec![
+                (names.base_regen.clone(), heal),
+                (names.struck.clone(), struck),
+            ],
+            upgrades: Vec::new(),
+        })
+    }
+
+    /// The heal `heal` of `module`, the `at`th of the type of `name` that is no single burst:
+    /// its entry, of its triggers and its conflicts, of no trigger for one that starts active,
+    /// and its modifiers, its heal of its amount over its delay's frames a second, held from one
+    /// source, named of the two, and for a radius above 0 its aura on the allies of its kind,
+    /// within it, but those of its forbidden kinds, and but itself when it skips itself, named of
+    /// its type; why the import drops it.
+    fn heal(
+        rules: &ZeroHourRules,
+        name: &TypeName,
+        at: usize,
+        (module, heal): (&IniUpgradeModule, &IniAutoHeal),
+    ) -> Result<ConvertedHeal, HealDropCause> {
+        let names = &rules.names;
+        if heal.whole_player {
+            return Err(HealDropCause::WholePlayer);
+        }
+        if heal.start_delay_ms > 0.0 {
+            return Err(HealDropCause::StartDelay);
+        }
+        if module.triggers.is_empty() && !heal.starts_active {
+            return Err(HealDropCause::Inactive);
+        }
+        let known = |name: &String| rules.upgrades.get(name).is_some();
+        if !module.triggers.iter().all(known) {
+            return Err(HealDropCause::NoUpgrade);
+        }
+        let declared = |name: &String| {
+            ImportName::latin(name)
+                .declared()
+                .map_err(|_| HealDropCause::LongName)
+        };
+        let triggers = (module.triggers.iter())
+            .map(declared)
+            .collect::<Result<Vec<_>, _>>()?;
+        let conflicts = (module.conflicts.iter().filter(|name| known(name)))
+            .map(declared)
+            .collect::<Result<Vec<_>, _>>()?;
+        let delay_ms = game_time::of_duration(heal.delay_ms)
+            .ok()
+            .and_then(|ms| i64::try_from(ms).ok())
+            .filter(|&ms| ms > 0)
+            .ok_or(HealDropCause::BadNumber)?;
+        let amount = i64::from(heal.amount);
+        let per_second = Num::from_int(amount)
+            .filter(|_| amount > 0)
+            .and_then(|amount| amount.checked_mul_div_int(1000, delay_ms, Rounding::NearestEven))
+            .ok_or(HealDropCause::BadNumber)?;
+        let heal_name = ImportName::of(format!("heal_{amount}_per_{delay_ms}").as_bytes())
+            .declared()
+            .map_err(|_| HealDropCause::LongName)?;
+        let healing = ImportedModifier {
+            held_sources: Some(HeldSources::One),
+            ..ImportedModifier::adding([(names.life_regen.clone(), Number::from(per_second))])
+        };
+        let mut modifiers = vec![(heal_name.clone(), healing)];
+        let modifier = if heal.radius > 0.0 {
+            let radius = game_float::to_num(heal.radius).map_err(|_| HealDropCause::BadNumber)?;
+            let affects = Self::affects(heal.kinds, heal.forbidden, names)?;
+            let aura_name = ImportName::of(name.declared().as_str().as_bytes())
+                .suffixed(&format!("heal_{}", at + 1))
+                .map_err(|_| HealDropCause::LongName)?;
+            let aura = ImportedModifier {
+                aura: Some(ImportedAura {
+                    radius: Number::from(radius),
+                    affects,
+                    spares_source: heal.skips_self,
+                    modifier: heal_name,
+                }),
+                ..ImportedModifier::default()
+            };
+            modifiers.push((aura_name.clone(), aura));
+            aura_name
+        } else {
+            heal_name
+        };
+        let upgrades = triggers.iter().chain(&conflicts).cloned().collect();
+        Ok(ConvertedHeal {
+            entry: UpgradeData {
+                triggers,
+                all: module.all,
+                conflicts,
+                when: None,
+                modifier,
+            },
+            modifiers,
+            upgrades,
+        })
+    }
+
+    /// The allies of the one kind of `kinds` and none of `forbidden`, by the tags of `names`;
+    /// `Kinds` for a mask of a kind the import does not read or of no tag, or of other than one
+    /// kind, which a filter of tags cannot take alike.
+    fn affects(
+        kinds: KindMask,
+        forbidden: KindMask,
+        names: &RulesNames,
+    ) -> Result<FilterData, HealDropCause> {
+        if kinds.unread || forbidden.unread {
+            return Err(HealDropCause::Kinds);
+        }
+        let tags = names.kind_tags();
+        let tagged = ObjectKinds::of(&tags.map(|(kind, _)| kind));
+        let untagged = |mask: ObjectKinds| mask.intersection(tagged) != mask;
+        if untagged(kinds.kinds) || untagged(forbidden.kinds) {
+            return Err(HealDropCause::Kinds);
+        }
+        let taken = tags.iter().filter(|(kind, _)| kinds.kinds.holds(*kind));
+        let [(_, taken)] = taken.collect::<Vec<_>>()[..] else {
+            return Err(HealDropCause::Kinds);
+        };
+        let refused = tags.iter().filter(|(kind, _)| forbidden.kinds.holds(*kind));
+        let tag = |name: &DeclaredName, negated| FilterTag {
+            name: name.clone(),
+            negated,
+        };
+        Ok(FilterData {
+            relations: RelationSet::Allies,
+            tags: [tag(taken, false)]
+                .into_iter()
+                .chain(refused.map(|(_, name)| tag(name, true)))
+                .collect(),
+        })
+    }
+
+    /// The entries of the upgrades of the type of `name` in `additions`, after those it holds.
+    fn entries<'a>(additions: &'a mut Additions, name: &TypeName) -> &'a mut Vec<UpgradeData> {
+        let upgrades = &mut additions.type_mut(name).upgrades;
+        &mut upgrades.get_or_insert_with(|| UpgradesData(Vec::new())).0
+    }
+}
+
+#[cfg(test)]
+mod tests;

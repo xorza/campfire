@@ -438,7 +438,7 @@ fn an_items_last_use_channels_whole_as_its_first_does() {
     // `when` refuses, taken as it runs, cut it at its next step as they would with the slot full.
     assert_eq!(carrier.items(&game), [Some((0, 1)), None, None]);
     let refused = channels(&mut game, None, &|game| {
-        Stats::apply_unending(game, carrier.id, sealed, carrier.id);
+        Stats::apply(game, carrier.id, sealed, Some(carrier.id));
     });
     assert_eq!(refused, cut);
 }

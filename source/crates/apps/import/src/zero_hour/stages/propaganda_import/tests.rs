@@ -183,6 +183,7 @@ fn a_tower_is_an_aura_of_its_heal_an_upgrade_of_its_own_type_while_built_or_of_i
         aura: Some(ImportedAura {
             radius: number(150.0),
             affects: FilterData::parse("allies:!structure").unwrap(),
+            spares_source: false,
             modifier: declared(modifier),
         }),
         ..ImportedModifier::default()

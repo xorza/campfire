@@ -3,7 +3,6 @@
 //! modifier).
 
 use campfire_stats::{StatChange, StatOp};
-use campfire_values::{Number, Scalar};
 
 use super::*;
 

@@ -13,6 +13,7 @@ use crate::applier_param::ApplierParam;
 use crate::error::{ModifierProblem, SpecError};
 use crate::interval_revival::IntervalRevival;
 use crate::modifier_data::{HeldSources, ModifierData, Reapply};
+use crate::projection::Affects;
 use crate::stat_op::StatOp;
 
 /// A modifier as a match runs it: its data with every name resolved at load, its stats to their
@@ -52,7 +53,7 @@ pub struct SpecChange {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuraSpec {
     pub radius: SpecNumber,
-    pub affects: Filter,
+    pub affects: Affects,
     pub modifier: ModifierId,
 }
 
@@ -139,7 +140,11 @@ impl ModifierSpec {
         let aura = match &data.aura {
             Some(aura) => Some(AuraSpec {
                 radius: places.number(&aura.radius)?,
-                affects: filter(&aura.affects)?,
+                affects: if aura.spares_source {
+                    Affects::Others(filter(&aura.affects)?)
+                } else {
+                    Affects::Filter(filter(&aura.affects)?)
+                },
                 modifier: (names.modifier)(aura.modifier.as_str())?,
             }),
             None => None,

@@ -5,8 +5,8 @@ use campfire_bots::OrderUnsent;
 use campfire_client_files::{ClientUnits, StateAnimation};
 use campfire_common::{DeclaredName, PackageFingerprint};
 use campfire_import::{
-    AnimationDropCause, ButtonDropCause, ContainDropCause, EffectDropCause, PanelDropCause,
-    PowerDropCause, RoadDropCause, SoundDropCause, StateDropCause, SupplyDropCause,
+    AnimationDropCause, ButtonDropCause, ContainDropCause, EffectDropCause, HealDropCause,
+    PanelDropCause, PowerDropCause, RoadDropCause, SoundDropCause, StateDropCause, SupplyDropCause,
     UpgradeDropCause, WeaponDropCause,
 };
 use campfire_math::Num;
@@ -829,6 +829,23 @@ pub(crate) struct ContainedCounts {
     pub(crate) fire_points: usize,
     pub(crate) riders: usize,
     pub(crate) dropped: [usize; ContainDropCause::ALL.len()],
+}
+
+/// How many unit types regenerate as a base's building, while not struck, how many heal
+/// themselves or the units round them by a heal of the life pool's regen, and how many heal their
+/// riders by a share of their most life; and how many heal modules it drops for each cause, in the
+/// order of `HealDropCause::ALL` (repair.md, The import converts every heal of a unit).
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[display(
+    "{regenerating} regenerating, {healing} healing, {rider_healing} healing riders, dropped {:?}",
+    dropped
+)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HealCounts {
+    pub(crate) regenerating: usize,
+    pub(crate) healing: usize,
+    pub(crate) rider_healing: usize,
+    pub(crate) dropped: [usize; HealDropCause::ALL.len()],
 }
 
 /// How many particle systems and effect lists the import converts, how many textures the systems

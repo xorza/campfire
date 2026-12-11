@@ -12,7 +12,7 @@ use campfire_values::{
 use serde::Serialize;
 
 use crate::zero_hour::error::NameError;
-use crate::zero_hour::format::ini::object_ini::ini_power::IniAutoHeal;
+use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::import_name::ImportName;
 

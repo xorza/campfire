@@ -14,7 +14,6 @@ use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
-use crate::zero_hour::format::ini::object_ini::ini_power::PowerModule;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
 use crate::zero_hour::format::ini::object_ini::ini_supply::SupplyModule;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
@@ -103,8 +102,8 @@ pub(super) enum ReadBlock {
     Production(ProductionModule),
     /// A behavior module whose fields supply reads.
     Supply(SupplyModule),
-    /// A special power's or a heal burst's module.
-    Power(PowerModule),
+    /// A special power's module.
+    Power,
     /// An upgrade module, the object's last.
     Upgrade,
     /// A `PhysicsBehavior`, whose mass a wreck reads.
@@ -162,8 +161,14 @@ impl OpenObject {
             }
             ModuleClass::Spawn => self.supply(SupplyModule::Spawn),
             ModuleClass::AutoDeposit => self.supply(SupplyModule::Deposit),
-            ModuleClass::OclSpecialPower => self.power(PowerModule::Ocl),
-            ModuleClass::AutoHeal => self.power(PowerModule::Heal),
+            ModuleClass::OclSpecialPower => {
+                self.object.powers.open();
+                ReadBlock::Power
+            }
+            ModuleClass::BaseRegenerate => {
+                self.object.regenerates = true;
+                return None;
+            }
             ModuleClass::Upgrade(class) => {
                 self.object
                     .upgrades
@@ -224,11 +229,6 @@ impl OpenObject {
     fn supply(&mut self, module: SupplyModule) -> ReadBlock {
         self.object.supply.open(module);
         ReadBlock::Supply(module)
-    }
-
-    fn power(&mut self, module: PowerModule) -> ReadBlock {
-        self.object.powers.open(module);
-        ReadBlock::Power(module)
     }
 
     fn production(&mut self, module: ProductionModule) -> ReadBlock {
@@ -300,7 +300,7 @@ impl Reading {
             | ReadBlock::Overcharge
             | ReadBlock::GrantUpgrade
             | ReadBlock::VeterancyGain
-            | ReadBlock::Power(_)
+            | ReadBlock::Power
             | ReadBlock::Death
             | ReadBlock::Contain
             | ReadBlock::UnitSounds
@@ -525,10 +525,9 @@ impl Reading {
                     self.stack.push(ReadBlock::Other);
                 }
             }
-            ReadBlock::Power(module) => {
-                let module = *module;
+            ReadBlock::Power => {
                 let open = self.object.as_mut().expect("a module is an object's");
-                open.object.powers.module_field(module, word, at)?;
+                open.object.powers.module_field(word, at)?;
                 if ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }

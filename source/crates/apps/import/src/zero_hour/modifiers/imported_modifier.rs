@@ -11,6 +11,8 @@ use serde::{Serialize, Serializer};
 /// side).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct ImportedModifier {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) duration_ms: Option<Number>,
     /// The units a player's modifier holds on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) affects: Option<FilterData>,
@@ -31,12 +33,14 @@ pub(crate) enum ImportedStat {
     Pct(Number),
 }
 
-/// An aura as the mode's data writes it: its radius, the units it takes, and the modifier it
-/// holds on them.
+/// An aura as the mode's data writes it: its radius, the units it takes, whether its source is
+/// spared, and the modifier it holds on them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct ImportedAura {
     pub(crate) radius: Number,
     pub(crate) affects: FilterData,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) spares_source: bool,
     pub(crate) modifier: DeclaredName,
 }
 

@@ -47,6 +47,8 @@ pub enum ModifierSource {
     Shortage,
     #[display("an overcharge")]
     Overcharge,
+    #[display("a heal")]
+    Heal,
 }
 
 /// Two modifiers of one name in the mode's one table, where each would replace the other: what

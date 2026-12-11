@@ -142,6 +142,15 @@ End
     ini.read(b"GameData\n  SellPercentage = 50%\nEnd\n")
         .unwrap();
     assert_eq!(ini.sell_share, 0.5);
+    // A base regenerates nothing and waits no time by default; the shipped 0.3 % a second, the
+    // game's `f32` of 0.3 ÷ 100, after 3,000 ms once it reads.
+    assert_eq!((ini.base_regen_share, ini.base_regen_ms), (0.0, 0.0));
+    ini.read(b"GameData\n  BaseRegenHealthPercentPerSecond = 0.3%\n  BaseRegenDelay = 3000\nEnd\n")
+        .unwrap();
+    assert_eq!(
+        (ini.base_regen_share, ini.base_regen_ms),
+        (0.3 / 100.0, 3000.0)
+    );
     // The shroud: white, with clear cells whole, fogged ones at 127 and shrouded ones dark, until
     // a file sets them; a level past a byte refused.
     assert_eq!(

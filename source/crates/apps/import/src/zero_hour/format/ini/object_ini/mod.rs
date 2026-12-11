@@ -22,6 +22,7 @@ pub(crate) mod draw_module;
 pub(crate) mod fight_data;
 pub(crate) mod geometry;
 pub(crate) mod ini_animation;
+pub(crate) mod ini_auto_heal;
 pub(crate) mod ini_build;
 pub(crate) mod ini_contain;
 pub(crate) mod ini_death;
@@ -166,6 +167,7 @@ impl ObjectFiles {
                 button_image: None,
                 experience: IniExperience::default(),
                 powers: IniPowers::default(),
+                regenerates: false,
             },
             Some(base) => IniObject {
                 id,

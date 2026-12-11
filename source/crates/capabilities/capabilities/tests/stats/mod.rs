@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::slice;
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::world::World;
 use campfire_capabilities::internals::StatsFixtures;
 use campfire_capabilities::{Match, Release};
@@ -202,9 +203,11 @@ fn a_units_stats_follow_its_type_and_level_within_their_limits() {
         let health = (Num::int(1592) + regen, Num::int(1672));
         assert_eq!(pools(&game), [health, full(1015)], "{bound}");
 
-        // Over the next 29 ticks the regen adds the rest of the second: 30 ticks gain exactly
-        // 1.5.
+        // Over the next 29 ticks the regen adds the rest of the second, out of the world as a
+        // rider is (repair.md, A rider regenerates): 30 ticks gain exactly 1.5.
+        game.entity_mut(unit).insert(Disabled);
         game.steps(29);
+        game.entity_mut(unit).remove::<Disabled>();
         let health = (Num::int(1592) + sixteenths(24), Num::int(1672));
         assert_eq!(pools(&game)[0], health, "{bound}");
 
@@ -658,6 +661,7 @@ fn warding_match() -> (Match, ModifierId) {
         ..Stats::modifier_data(Some(AuraData {
             radius: param("reach"),
             affects: FilterData::parse("allies").unwrap(),
+            spares_source: false,
             modifier: DeclaredName::new("heartened").unwrap(),
         }))
     };
@@ -735,6 +739,7 @@ fn an_aura_holds_its_modifier_on_the_units_it_selects_within_its_radius() {
     let presence = AuraData {
         radius: Number::Value(Scalar::Int(2)),
         affects: FilterData::parse("allies").unwrap(),
+        spares_source: false,
         modifier: DeclaredName::new("inspired").unwrap(),
     };
     let inspired = ModifierData {
@@ -1136,7 +1141,9 @@ fn a_held_modifier_of_one_source_holds_from_the_lowest_source_alone() {
     // Two carriers, at 0 and 2, of an aura of 2 m on allies that holds `rallied`, which an ally at
     // 1 takes from both, and `heartened` of one source, which it takes from the first alone, the
     // lower id; the first gone, it takes `heartened` from the second
-    // (04-capabilities/stats.md, A held modifier may hold from one source).
+    // (04-capabilities/stats.md, A held modifier may hold from one source). The aura of `rallied`
+    // spares its source, so each carrier takes it from the other alone, 2 m away, on the edge
+    // (repair.md, An aura may spare its source).
     let mut game = Match::builder(&[Capability::Stats]).build();
     let book = StatBook::new(&Stats::rules(), Num::int(6));
     book.load_into(&mut game);
@@ -1148,6 +1155,7 @@ fn a_held_modifier_of_one_source_holds_from_the_lowest_source_alone() {
         Stats::modifier_data(Some(AuraData {
             radius: Number::Value(Scalar::Int(2)),
             affects: FilterData::parse("allies").unwrap(),
+            spares_source: modifier == "rallied",
             modifier: DeclaredName::new(modifier).unwrap(),
         }))
     };
@@ -1174,15 +1182,18 @@ fn a_held_modifier_of_one_source_holds_from_the_lowest_source_alone() {
             CarriedMut::with(&mut game, entity, |carried| carried.apply(aura)).unwrap();
         }
     }
-    let sources = |game: &Match, name| {
+    let sources_on = |game: &Match, unit, name| {
         let modifier = named(game, name);
         let modifiers = game
-            .get::<Modifiers>(game.entity_of(ally).unwrap())
+            .get::<Modifiers>(game.entity_of(unit).unwrap())
             .unwrap();
         [first, second].map(|source| modifiers.get(modifier, Some(source)).is_some())
     };
+    let sources = |game: &Match, name| sources_on(game, ally, name);
     game.step();
     assert_eq!(sources(&game, "rallied"), [true, true]);
+    assert_eq!(sources_on(&game, first, "rallied"), [false, true]);
+    assert_eq!(sources_on(&game, second, "rallied"), [true, false]);
     assert_eq!(sources(&game, "heartened"), [true, false]);
     let entity = game.entity_of(first).unwrap();
     game.entity_mut(entity).insert(Dead);
@@ -1209,6 +1220,7 @@ fn a_client_holds_a_modifier_of_one_source_from_an_unseen_source_alone() {
     let uplift = Stats::modifier_data(Some(AuraData {
         radius: Number::Value(Scalar::Int(2)),
         affects: FilterData::parse("allies").unwrap(),
+        spares_source: false,
         modifier: DeclaredName::new("heartened").unwrap(),
     }));
     for (name, data) in [("heartened", heartened), ("uplift", uplift)] {

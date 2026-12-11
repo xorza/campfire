@@ -33,6 +33,7 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::contain_import::ContainImport;
 use crate::zero_hour::stages::energy_import::EnergyImport;
+use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
@@ -192,6 +193,7 @@ pub(crate) struct ModeImport<'a> {
     pub(crate) start_money: &'a MoneyChoices,
     pub(crate) retaliation: Option<&'a ModeRetaliationPatch>,
     pub(crate) guard: &'a ModeGuardPatch,
+    pub(crate) heals: &'a HealImport,
     pub(crate) modifiers: &'a ModeModifiers,
     pub(crate) energy: &'a EnergyImport,
 }
@@ -220,6 +222,7 @@ impl ModeImport<'_> {
             start_money,
             retaliation,
             guard,
+            heals,
             modifiers,
             energy,
         } = self;
@@ -354,11 +357,13 @@ impl ModeImport<'_> {
         if energy.power != ModePowerPatch::default() {
             writer.patch::<ModePowerData>(&energy.power);
         }
-        if !combat.armors.is_empty() {
-            writer.patch::<ModeCombatData>(&ModeCombatPatch {
-                armors: Some(combat.armors.clone()),
-                ..ModeCombatPatch::default()
-            });
+        let combat_patch = ModeCombatPatch {
+            armors: (!combat.armors.is_empty()).then(|| combat.armors.clone()),
+            struck: heals.struck.clone(),
+            ..ModeCombatPatch::default()
+        };
+        if combat_patch != ModeCombatPatch::default() {
+            writer.patch::<ModeCombatData>(&combat_patch);
         }
         let weapons = combat
             .actions

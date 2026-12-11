@@ -146,12 +146,15 @@ impl Reapply {
     }
 }
 
-/// A modifier held on the units within `radius` that `affects` selects.
+/// A modifier held on the units within `radius` that `affects` selects, its source among them
+/// unless `spares_source`, as a splash spares it (repair.md, An aura may spare its source).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuraData {
     pub radius: Number,
     pub affects: FilterData,
+    #[serde(default)]
+    pub spares_source: bool,
     pub modifier: DeclaredName,
 }
 

@@ -60,6 +60,11 @@ pub(crate) struct GameDataIni {
     /// lines of `ENTHUSIASTIC` and of `SUBLIMINAL`, each 1 by default.
     pub(crate) enthusiastic_rate: f32,
     pub(crate) subliminal_rate: f32,
+    /// `BaseRegenHealthPercentPerSecond`, as `parsePercentToReal` reads it, the share of its most
+    /// life a base's building regains a second, and `BaseRegenDelay`, the milliseconds it must go
+    /// undamaged first, each 0 by default.
+    pub(crate) base_regen_share: f32,
+    pub(crate) base_regen_ms: f32,
     /// A short player's production speed: `MinLowEnergyProductionSpeed`,
     /// `MaxLowEnergyProductionSpeed` and `LowEnergyPenaltyModifier` (`calcTimeToBuild`).
     pub(crate) low_energy: LowEnergy,
@@ -155,6 +160,8 @@ impl Default for GameDataIni {
             },
             enthusiastic_rate: 1.0,
             subliminal_rate: 1.0,
+            base_regen_share: 0.0,
+            base_regen_ms: 0.0,
             low_energy: LowEnergy {
                 min: 0.0,
                 max: 0.0,
@@ -210,6 +217,9 @@ impl GameDataIni {
                         self.max_particles = count.ok_or(IniError::Range { line: line.number })?;
                     }
                     "sellpercentage" => self.sell_share = line.real()? / 100.0,
+                    "baseregenhealthpercentpersecond" => {
+                        self.base_regen_share = line.real()? / 100.0;
+                    }
                     "shroudcolor" => {
                         let channels = line.int_coord(["R", "G", "B"])?;
                         for (channel, value) in self.shroud_color.iter_mut().zip(channels) {
@@ -291,6 +301,7 @@ impl GameDataIni {
                             "maxlowenergyproductionspeed" => &mut self.low_energy.max,
                             "lowenergypenaltymodifier" => &mut self.low_energy.penalty,
                             "powerbarintervals" => &mut self.power_bar.intervals,
+                            "baseregendelay" => &mut self.base_regen_ms,
                             _ => continue,
                         };
                         *field = line.real()?;

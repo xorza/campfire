@@ -10,9 +10,9 @@ use campfire_combat::{AttackData, ModeCombatData, SecondLifeData};
 use campfire_common::{DeclaredName, MapName};
 use campfire_geometry::Grid;
 use campfire_import::{
-    AnimationDropCause, ButtonDropCause, ContainDropCause, EffectDropCause, ImportLoss, Imported,
-    PanelDropCause, PowerDropCause, RoadDropCause, SoundDropCause, StateDropCause, SupplyDropCause,
-    UpgradeDropCause, WeaponDropCause,
+    AnimationDropCause, ButtonDropCause, ContainDropCause, EffectDropCause, HealDropCause,
+    ImportLoss, Imported, PanelDropCause, PowerDropCause, RoadDropCause, SoundDropCause,
+    StateDropCause, SupplyDropCause, UpgradeDropCause, WeaponDropCause,
 };
 use campfire_interaction::{EnterData, FireData, RiderCount, RidesData};
 use campfire_math::{Num, Vec3};
@@ -23,9 +23,9 @@ use campfire_package::{ModePackages, ModeRead};
 use campfire_package_format::PackageReader;
 use campfire_production::{DropOffData, NodeData, SellData};
 use campfire_progression::{ModePerksData, TypeTracksData};
-use campfire_stats::{HurtData, UpgradesData};
+use campfire_stats::{HurtData, ModePoolsData, ModifiersData, UpgradeData, UpgradesData};
 use campfire_units::BoundsData;
-use campfire_values::PackagePath;
+use campfire_values::{PackagePath, Stat};
 use campfire_vision::{GridData, VisionData};
 use tracing::info;
 
@@ -46,10 +46,10 @@ use crate::missile_play::MissilePlay;
 use crate::orders_play::OrdersPlay;
 use crate::pins::{
     CombatSteps, ContainedCounts, DrivenCounts, EffectCounts, EntrySteps, FactorySteps, FightSteps,
-    Fingerprints, FoughtCounts, GarrisonSteps, HZ, HelicopterSteps, LookCounts, MapCounts,
-    OrdersSteps, PanelCounts, ProducedCounts, ProductionSteps, RangerLook, RoadCounts, SaleSteps,
-    SkirmishTicks, SoundCounts, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn,
-    TransportSteps, UpgradeSteps, UpgradedCounts,
+    Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts, HelicopterSteps, LookCounts,
+    MapCounts, OrdersSteps, PanelCounts, ProducedCounts, ProductionSteps, RangerLook, RoadCounts,
+    SaleSteps, SkirmishTicks, SoundCounts, SuppliedCounts, SupplySteps, TerrainCounts,
+    TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_selection::PlaySelection;
@@ -465,6 +465,61 @@ impl ImportCheck<'_> {
             .extend(Differs::of(contained, expected).map(CheckFailure::Contained));
         self.measured.contained = Some(contained);
         info!(%contained, "the transports, garrisons and riders");
+    }
+
+    /// The types that regenerate, that heal by regen and that heal their riders, and the heal
+    /// modules dropped, by cause.
+    pub(crate) fn heals(&mut self) {
+        let data = self.packages.data();
+        let combat = data.section_or_default::<ModeCombatData>();
+        let pools = data.section_or_default::<ModePoolsData>();
+        let life = combat.life.as_ref().and_then(|life| pools.0.get(life));
+        let content = self.packages.content();
+        let none = ModifiersData::default();
+        let modifiers = &content.sections.get::<ModifiersData>().unwrap_or(&none).0;
+        let changes = |name: &DeclaredName, stat: Option<&Stat>| {
+            let modifier = modifiers.get(name);
+            stat.zip(modifier)
+                .is_some_and(|(stat, modifier)| modifier.stats.contains_key(stat))
+        };
+        let regen = life.and_then(|life| life.regen.as_ref());
+        let share = life.and_then(|life| life.regen_share.as_ref());
+        let heals = |name: &DeclaredName| {
+            let aura = modifiers
+                .get(name)
+                .and_then(|modifier| modifier.aura.as_ref());
+            changes(name, regen) || aura.is_some_and(|aura| changes(&aura.modifier, regen))
+        };
+        let mut healed = HealCounts {
+            regenerating: 0,
+            healing: 0,
+            rider_healing: 0,
+            dropped: self.dropped(HealDropCause::ALL, |loss| match loss {
+                ImportLoss::Heal(heal) => Some(heal.cause),
+                _ => None,
+            }),
+        };
+        for unit in content.units.values() {
+            let entries = unit.section::<UpgradesData>().into_iter();
+            let entries: Vec<&UpgradeData> = entries.flat_map(|upgrades| &upgrades.0).collect();
+            let struck = |entry: &&UpgradeData| {
+                combat
+                    .struck
+                    .as_ref()
+                    .is_some_and(|struck| entry.conflicts.contains(struck))
+            };
+            healed.regenerating += usize::from(entries.iter().any(struck));
+            healed.healing += usize::from(entries.iter().any(|entry| heals(&entry.modifier)));
+            let riders = unit
+                .section::<EnterData>()
+                .and_then(|enter| enter.modifier.as_ref());
+            healed.rider_healing += usize::from(riders.is_some_and(|name| changes(name, share)));
+        }
+        let expected = self.pinned(|golden| golden.heals, healed);
+        self.failures
+            .extend(Differs::of(healed, expected).map(CheckFailure::Heals));
+        self.measured.heals = Some(healed);
+        info!(%healed, "the regenerating and healing types");
     }
 
     /// The panel: the actions' icons and keys, the looks' places, the grid's commands of an icon,

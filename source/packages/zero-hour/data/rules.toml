@@ -14,8 +14,9 @@ marker_params = ["name", "player_slot"]
 # bonus condition, the range and the damage a garrison adds to every weapon of its riders, as
 # `GarrisonContain::onContaining` sets `GARRISONED`, the rate of fire a propaganda tower adds to
 # every weapon, as `PropagandaTowerBehavior::effectLogic` sets `ENTHUSIASTIC` and `SUBLIMINAL`,
-# the share of its most life a unit regains a second, which the tower's heal adds to, and the
-# power a unit gives above 0 and takes below, its object's `EnergyProduction`.
+# the share of its most life a unit regains a second, which the tower's heal adds to, the life
+# it regains a second, which a heal of a module adds to, and the power a unit gives above 0 and
+# takes below, its object's `EnergyProduction`.
 [stats]
 move_speed = {}
 turn_rate = {}
@@ -28,10 +29,12 @@ garrison_range = {}
 garrison_damage = {}
 propaganda_rate = {}
 life_regen_share = {}
+life_regen = {}
 power = {}
 
 [pools.life]
 max = "life"
+regen = "life_regen"
 regen_share = "life_regen_share"
 
 # The game's damage types, as its INI names them, in lower case, in the order of its

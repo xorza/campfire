@@ -3,8 +3,8 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "26be28ae06d9575a8cb04e0de0bb0041899615663822906e7baa7f61447159f3"
-rules = "ae4a552f231e922679c43c31e5cdbe4bb9a45518d558498b7d59bef0d6961ee6"
+game = "d01323296ee8d3d4ea828852e1190e5b5f9abb1fe66376b8b4851ecba104f3c5"
+rules = "886801999c99d2990f5863dc929c1d1359e1c6e2d4def0c1beda0533bb2bc0bf"
 
 [map]
 heights = [270, 340]
@@ -66,7 +66,7 @@ powers_dropped = [40, 25, 9, 0, 0, 0, 0]
 
 [upgraded]
 researches = 70
-modules = 567
+modules = 694
 dropped = [182, 0, 0, 7, 0, 14, 0, 116]
 
 [supplied]
@@ -81,7 +81,13 @@ transports = 55
 garrisons = 193
 fire_points = 159
 riders = 354
-dropped = [0, 0, 15, 4, 1, 9, 0, 12, 6, 0, 0, 1, 0, 0, 0, 0, 14, 4]
+dropped = [0, 0, 15, 4, 1, 9, 0, 12, 6, 0, 0, 1, 0, 0, 0, 0, 0, 4]
+
+[heals]
+regenerating = 54
+healing = 69
+rider_healing = 14
+dropped = [2, 0, 0, 0, 0, 0, 0]
 
 [effects]
 systems = 561

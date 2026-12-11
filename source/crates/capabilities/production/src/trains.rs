@@ -356,7 +356,7 @@ impl Trains {
                     .add(spec.modifier);
             }
             ResearchHolder::Producer => {
-                Stats::apply_unending(world, producer, spec.modifier, producer);
+                Stats::apply(world, producer, spec.modifier, Some(producer));
             }
         }
     }

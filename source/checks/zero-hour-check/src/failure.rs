@@ -10,7 +10,7 @@ use derive_more::Display;
 use crate::decal_ground::DecalGround;
 use crate::pins::{
     BotBase, BotMatchEnd, CombatSteps, ContainedCounts, DefenseTicks, DrivenCounts, EffectCounts,
-    EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps,
+    EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HealCounts,
     HelicopterSteps, JetTicks, LookCounts, MapCounts, MissileTicks, OrdersSteps, PanelCounts,
     PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RoadCounts, SaleSteps, ScienceSteps,
     SoundCounts, SuppliedCounts, SupplySteps, TerrainDrawn, TransportSteps, UpgradeSteps,
@@ -66,6 +66,10 @@ pub(crate) enum CheckFailure {
     /// from the pinned.
     #[display("it contained {_0}")]
     Contained(Box<Differs<ContainedCounts>>),
+    /// The import's regenerating, healing and rider-healing types and dropped heals by cause
+    /// differ from the pinned.
+    #[display("it healed {_0}")]
+    Heals(Box<Differs<HealCounts>>),
     /// The import's panel: its icons, keys, places, commands and drops by cause.
     #[display("it converted the panel as {_0}")]
     Panel(Box<Differs<PanelCounts>>),

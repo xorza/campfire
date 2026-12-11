@@ -7,14 +7,15 @@ use campfire_declarations::{
 use campfire_names::UnknownName;
 use campfire_script::{ApiVersion, Status};
 use campfire_script::{DataSection, DataTable};
+use campfire_stats::{ModifierAppliers, Way};
 use campfire_units::PoolId;
-use campfire_values::{Named, Names, Stat};
+use campfire_values::{Named, Names, PackageIndex, Stat};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::armor::{Armor, ArmorShare};
 
 /// The mode's `[combat]` section: its damage kinds, its assist window, the pool that is life,
-/// the stats its damage rules read, and its armors.
+/// the stats its damage rules read, the modifier a struck unit holds, and its armors.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModeCombatData {
     /// The kinds of damage its scripts deal and its `calc_damage` weighs.
@@ -30,6 +31,9 @@ pub struct ModeCombatData {
     pub leech: Option<LeechData>,
     /// The stat that scales the heals its unit receives, by one plus its value.
     pub heal_scale: Option<Stat>,
+    /// The modifier of the mode a damage that takes life applies to its target, for its own
+    /// duration (repair.md, A struck unit holds a modifier for a time).
+    pub struck: Option<DeclaredName>,
     /// Its armors by name, each a share of damage by damage kind, which a unit type names.
     pub armors: BTreeMap<DeclaredName, BTreeMap<DeclaredName, ArmorShare>>,
 }
@@ -51,6 +55,8 @@ pub struct ModeCombatPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub heal_scale: Option<Stat>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub struck: Option<DeclaredName>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub armors: Option<BTreeMap<DeclaredName, BTreeMap<DeclaredName, ArmorShare>>>,
 }
 
@@ -65,6 +71,7 @@ impl Patched for ModeCombatData {
             life: patch.life,
             leech: patch.leech,
             heal_scale: patch.heal_scale,
+            struck: patch.struck,
             armors: patch.armors.unwrap_or_default(),
         })
     }
@@ -108,6 +115,25 @@ impl ModeCombatData {
         ]
         .into_iter()
         .flatten()
+    }
+
+    /// Adds that the modifier it names for a struck unit is applied by no action, as a damage
+    /// applies it.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "a book's builder and an extension take the build's signature"
+    )]
+    pub(crate) fn applied_ways(
+        cx: &BookCx<'_>,
+        appliers: &mut ModifierAppliers,
+    ) -> Result<(), BookError> {
+        let struck = cx
+            .mode_section::<Self>()
+            .and_then(|combat| combat.struck.as_ref());
+        if let Some(struck) = struck {
+            appliers.apply(PackageIndex::MODE, struck.as_str(), Way::NoAction);
+        }
+        Ok(())
     }
 
     /// Adds the armors it names to `sets`, as a unit type names one.

@@ -14,7 +14,8 @@ use campfire_script::{
 };
 use campfire_sim::{EntityIndex, SimTick, SimWorld, StableId};
 use campfire_stats::{
-    CarriedMut, ModifierBook, ModifierClocks, ModifierEvents, ModifierHooks, StatsWorld, UnitStats,
+    CarriedMut, ModifierBook, ModifierClocks, ModifierEvents, ModifierHooks, Stats, StatsWorld,
+    UnitStats,
 };
 use campfire_units::{DamageHit, DamageHits, Deaths, Fallen, Life, StatId, TagEffect};
 use campfire_values::{Block, DamageKind, NameId, UnitTags, UnitType};
@@ -359,7 +360,8 @@ impl DamagePass {
     /// channel that damage interrupts, then shields absorb it, and the life pool takes the rest.
     /// The source is recorded as the target's attacker; when the damage took the target to zero,
     /// the source is its killer if it still exists, and the others that damaged it within the
-    /// assist window assisted. A living source heals by its `leech` stat, `attack` for an attack's
+    /// assist window assisted. A target the damage took life of and left living holds the mode's
+    /// struck modifier anew. A living source heals by its `leech` stat, `attack` for an attack's
     /// damage and `other` for the rest, times the life taken. Each write follows the reads it
     /// needs, which go to `scratch`.
     fn deal(world: &mut World, damage: Damage, scratch: &mut DamageScratch) -> Landed {
@@ -418,6 +420,12 @@ impl DamagePass {
             world.entity_mut(entity).insert(InSecondLife);
         }
         let killed = !living(world);
+        // From no source, so that every damage renews one instance (repair.md, A struck unit
+        // holds a modifier for a time).
+        let struck = world.resource::<CombatBook>().struck;
+        if let Some(struck) = struck.filter(|_| taken > Num::ZERO && !killed) {
+            Stats::apply(world, damage.target, struck, None);
+        }
         if let Some(source) = source {
             let target = damage.target;
             world

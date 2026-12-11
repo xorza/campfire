@@ -11,6 +11,7 @@ use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::dropped_roads::DroppedRoads;
 use crate::zero_hour::loss::dropped_states::DroppedStates;
 use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
+use crate::zero_hour::loss::heal_drop_cause::HealDropCause;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::loss::skipped_model::SkipReason;
@@ -98,6 +99,9 @@ pub enum ImportLoss {
     /// An object's contain module, or a part of one, by the object's name, the import does not
     /// convert (09-zero-hour.md, Transports and garrisons).
     Contain(Dropped<ContainDropCause>),
+    /// An object's heal module, by the object's name, the import does not convert (repair.md, The
+    /// import converts every heal of a unit).
+    Heal(Dropped<HealDropCause>),
 }
 
 /// What the loss is, then the part of the install it is of, and why.
@@ -198,6 +202,7 @@ impl Display for ImportLoss {
                     "an object's contain module is not imported whole: {contain}"
                 )
             }
+            Self::Heal(heal) => write!(f, "an object's heal is not imported: {heal}"),
         }
     }
 }
@@ -226,6 +231,7 @@ dropped_losses!(
     Power(PowerDropCause),
     Sound(SoundDropCause),
     Contain(ContainDropCause),
+    Heal(HealDropCause),
 );
 
 impl From<SkippedModel> for ImportLoss {

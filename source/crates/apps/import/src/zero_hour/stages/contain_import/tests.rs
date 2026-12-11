@@ -292,8 +292,8 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     assert_eq!(enter("loader"), loader);
     // The crawler comes with its 8 Guards, deals each 10 % of its life, the game's `f32` of
     // 0.100000001490116… to the nearest billionth, lets none fire, and lets out to fight those
-    // above half their life as it is ordered to attack; its heal is lost. The one of 9 Guards,
-    // past its room and of no assault, comes empty.
+    // above half their life as it is ordered to attack, and holds its heal on its riders. The one
+    // of 9 Guards, past its room and of no assault, comes empty, and heals none.
     let crawler = EnterData {
         capacity: 8,
         damage: share(100_000_001),
@@ -303,6 +303,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         }],
         fire: FireData::None,
         assault: Some(share(500_000_000)),
+        modifier: Some(DeclaredName::new("crawler_riders_heal").unwrap()),
         ..humvee.clone()
     };
     assert_eq!(enter("crawler"), crawler);
@@ -313,6 +314,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             exit_ms: 0,
             payload: Vec::new(),
             assault: None,
+            modifier: None,
             ..crawler
         }
     );
@@ -407,9 +409,9 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         }
     );
     // Each other module, and each container no tag of the mode can say who rides, goes: the
-    // hospital's; the bomber, which takes no unit that rides; the locked, which takes no ally; the empty, of no room; the odd, of a kind the
-    // import does not read. The crawler's heal, the fire base's station points and the
-    // overfull's payload are lost.
+    // hospital's; the bomber, which takes no unit that rides; the locked, which takes no ally;
+    // the empty, of no room; the odd, of a kind the import does not read. The fire base's station
+    // points and the overfull's payload are lost.
     let dropped = losses.dropped(|loss| match loss {
         ImportLoss::Contain(dropped) => Some(dropped),
         _ => None,
@@ -419,7 +421,6 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         dropped,
         [
             ("Bomber", ContainDropCause::NoRider),
-            ("Crawler", ContainDropCause::RiderHeal),
             ("Empty", ContainDropCause::NoRoom),
             ("Firebase", ContainDropCause::StationPoints),
             ("Hospital", ContainDropCause::Heal),
@@ -455,5 +456,12 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     assert_eq!(
         Toml::write(modifiers.of(rules.names.garrisoned.as_str())),
         format!("[stats]\ngarrison_damage = \"0.25\"\ngarrison_range = \"{range}\"\n")
+    );
+    // The crawler's riders regain 10 % of their most life a second, the game's `f32` of 10 ÷ 100
+    // (repair.md, A rider regenerates).
+    let heal = game_float::to_num(10.0_f32 / 100.0).unwrap();
+    assert_eq!(
+        Toml::write(modifiers.of("crawler_riders_heal")),
+        format!("[stats]\nlife_regen_share = \"{heal}\"\n")
     );
 }

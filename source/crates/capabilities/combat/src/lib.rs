@@ -273,6 +273,7 @@ impl Module for Combat {
         d.book::<ById<ActionId, Weapon>>(Weapon::book);
         d.book::<ById<ActionId, RangeBonus>>(Self::range_bonuses);
         d.extend::<ModifierAppliers>(ShotStreak::applied_ways);
+        d.extend::<ModifierAppliers>(ModeCombatData::applied_ways);
         d.rule(Self::rule);
         d.rule(Self::attacks_rule);
         d.listed::<DamageEffectData>();

@@ -42,6 +42,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             start_money: &money,
             retaliation: None,
             guard: &ModeGuardPatch::default(),
+            heals: &HealImport::default(),
             modifiers,
             energy: &EnergyImport::default(),
         }
@@ -118,6 +119,9 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         start_money: &money,
         retaliation: Some(&patch),
         guard: &guard(ai).unwrap(),
+        heals: &HealImport {
+            struck: Some(names.struck.clone()),
+        },
         modifiers: &ModeModifiers::default(),
         energy: &energy,
     }
@@ -134,6 +138,12 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         "{written}"
     );
     assert!(!none.contains("[guard]"), "{none}");
+    // The struck modifier of the heals is the combat's; a mode of none writes no `[combat]`.
+    assert!(
+        written.contains("[combat]\nstruck = \"struck\"\n"),
+        "{written}"
+    );
+    assert!(!none.contains("[combat]"), "{none}");
     let below = HumanAi {
         scan_ms: Some(-1),
         ..ai

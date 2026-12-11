@@ -1157,7 +1157,7 @@ fn a_rider_takes_a_modifier_added_while_it_rides() {
     enter(&mut game, 0, rider, humvee);
     assert!(is_out(&mut game, rider));
     assert_eq!(Stats::carried_modifiers(&game, rider), []);
-    Stats::apply_unending(&mut game, rider, garrisoned, humvee);
+    Stats::apply(&mut game, rider, garrisoned, Some(humvee));
     let held = [(garrisoned, Some(humvee))];
     assert_eq!(Stats::carried_modifiers(&game, rider), held);
     order(&mut game, 0, humvee, OrdersDirective::Exit { rider });

@@ -13,8 +13,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R2. Repair and heal**, as [its proposal](../docs/design/repair.md) ends it, in five batches:
-  - [ ] **Batch 1: heals over time.** `combat`'s `[combat] struck`, `stats`' aura `spares_source`; the import's base regeneration, `AutoHealBehavior` and transports' rider heal; the rules package's `life_regen`. First, as every later batch's heal is regen.
+- [ ] **R2. Repair and heal**, as [its proposal](../docs/design/repair.md) ends it, in four batches left:
   - [ ] **Batch 2: the heal container.** `interaction`'s `heals`, the import's `HealContain`, the client's entry of a hurt rider.
   - [ ] **Batch 3: the builder's repair.** `production`'s `repair` and its idle search, `orders`' directive, the client's right click, the import's dozers and workers.
   - [ ] **Batch 4: the dock.** `production`'s `dock`, its directive, the client's right click, the import's `RepairDockUpdate`.

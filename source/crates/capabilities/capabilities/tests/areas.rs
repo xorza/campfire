@@ -154,6 +154,7 @@ fn an_area_and_an_aura_hold_on_the_same_units_of_each_relation_and_life() {
         aura: Some(AuraData {
             radius: Number::Value(Scalar::Int(2)),
             affects: FilterData::parse("enemies").unwrap(),
+            spares_source: false,
             modifier: name("inspired"),
         }),
         ..ModifierData::default()

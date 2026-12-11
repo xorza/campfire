@@ -41,7 +41,8 @@ pub enum ContainDropCause {
     /// A payload of an object of no type that rides, or past the container's room: the container
     /// is made empty.
     Payload,
-    /// A transport's `HealthRegen%PerSec`, as no rider heals inside.
+    /// A transport's `HealthRegen%PerSec` of a share or a name the engine does not hold, or of a
+    /// transport whose riders hold another modifier of it.
     RiderHeal,
     /// A garrison that encloses no rider, which its riders fire from its station points, here
     /// from its place.

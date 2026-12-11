@@ -1,5 +1,6 @@
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
+use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::module_class::UpgradeClass;
 
 /// An object's upgrade module, as `UpgradeMuxData` and its module's data read it: what it does, the
@@ -45,6 +46,8 @@ pub(crate) enum UpgradeEffect {
     ObjectCreation { list: Option<String> },
     /// `PassengersFireUpgrade`: its object's passengers fire from it.
     PassengersFire,
+    /// `AutoHealBehavior`: its object heals itself or the units round it.
+    AutoHeal(IniAutoHeal),
     /// `CommandSetUpgrade`: its object takes the command set `set`, its `CommandSet`, none for
     /// none named, or the set `alt`, its `CommandSetAlt`, once its player or it holds its
     /// `TriggerAlt`, none for none named.
@@ -100,6 +103,7 @@ impl IniUpgradeModule {
             },
             UpgradeClass::ObjectCreation => UpgradeEffect::ObjectCreation { list: None },
             UpgradeClass::PassengersFire => UpgradeEffect::PassengersFire,
+            UpgradeClass::AutoHeal => UpgradeEffect::AutoHeal(IniAutoHeal::default()),
             UpgradeClass::CommandSet => UpgradeEffect::CommandSet {
                 set: None,
                 alt: None,
@@ -127,6 +131,7 @@ impl IniUpgradeModule {
             UpgradeEffect::SubObjects { .. } => "SubObjectsUpgrade",
             UpgradeEffect::ObjectCreation { .. } => "ObjectCreationUpgrade",
             UpgradeEffect::PassengersFire => "PassengersFireUpgrade",
+            UpgradeEffect::AutoHeal(_) => "AutoHealBehavior",
             UpgradeEffect::CommandSet { .. } => "CommandSetUpgrade",
             UpgradeEffect::Other(class) => class,
         }
@@ -163,6 +168,7 @@ impl IniUpgradeModule {
             ("changetype", UpgradeEffect::MaxHealth { change, .. }) => {
                 *change = at.listed(&HealthChange::NAMED)?;
             }
+            (word, UpgradeEffect::AutoHeal(heal)) => heal.field(word, at)?,
             _ => {}
         }
         Ok(())

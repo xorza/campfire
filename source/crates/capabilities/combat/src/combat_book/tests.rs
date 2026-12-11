@@ -32,6 +32,7 @@ fn a_book_binds_its_stats_and_counts_its_window_in_ticks() {
             heal_scale: Some(StatId::new(5)),
             assist_window: Some(Ticks::new(30)),
             attackers_kept: None,
+            struck: None,
         }
     );
     let later = CombatBook::new(&rules(1_010, "vamp"), rate, stat).unwrap();

@@ -8,7 +8,9 @@ use campfire_values::{FilterData, Stat};
 use crate::zero_hour::error::NameError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::creation_list_ini::CreationNugget;
-use crate::zero_hour::format::ini::object_ini::ini_power::{IniAutoHeal, IniOclPower};
+use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
+use crate::zero_hour::format::ini::object_ini::ini_power::IniOclPower;
+use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
@@ -100,7 +102,7 @@ impl PowerImport {
                 return None;
             };
             let object = rules.objects.named(object)?;
-            let heal = object.powers().heal.as_ref()?;
+            let (_, heal) = object.auto_heals().last()?;
             (creation.count == 1 && heal.single_burst && heal.starts_active)
                 .then_some((object, heal))
         };
@@ -114,7 +116,8 @@ impl PowerImport {
         let Some(upgrades) = upgrades.collect::<Option<Vec<_>>>() else {
             return drop(PowerDropCause::NoBurst);
         };
-        let vehicles = |heal: &IniAutoHeal| matches!(&*heal.kinds, [kind] if kind.eq_ignore_ascii_case("vehicle"));
+        let vehicle = KindMask::of(ObjectKinds::of(&[ObjectKind::Vehicle]));
+        let vehicles = |heal: &IniAutoHeal| heal.kinds == vehicle;
         if !vehicles(first) || !upgrades.iter().all(|(_, heal)| vehicles(heal)) {
             return drop(PowerDropCause::Kind);
         }

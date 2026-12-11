@@ -1,0 +1,284 @@
+use std::collections::BTreeMap;
+
+use super::*;
+use crate::zero_hour::format::ini::object_ini::ObjectIni;
+use crate::zero_hour::loss::import_loss::ImportLoss;
+use crate::zero_hour::modifiers::mode_modifiers::ModeModifiers;
+use crate::zero_hour::samples::declared;
+use crate::zero_hour::types::import_names::ImportNames;
+
+/// A barracks that regenerates; an ambulance that heals infantry 4 a second and vehicles but
+/// aircraft 5 a second within 100, not itself; a technical that heals itself 2 a second once
+/// `Upgrade_GLAJunkRepair` is held, but while `Upgrade_Gone`, which no file defines, is; and the
+/// heals the import drops: a hospital's of its whole player, a mine's after its last damage, one
+/// that never starts, one of two kinds, and one of no file's trigger; and a marker's single burst,
+/// the power's.
+const HEALS: &str = "Object Barracks
+  KindOf = STRUCTURE
+  Behavior = BaseRegenerateUpdate ModuleTag_01
+  End
+End
+Object Ambulance
+  KindOf = VEHICLE
+  Behavior = AutoHealBehavior ModuleTag_01
+    HealingAmount = 4
+    HealingDelay = 1000
+    Radius = 100.0
+    StartsActive = Yes
+    KindOf = INFANTRY
+  End
+  Behavior = AutoHealBehavior ModuleTag_02
+    HealingAmount = 5
+    HealingDelay = 1000
+    Radius = 100.0
+    StartsActive = Yes
+    KindOf = VEHICLE
+    ForbiddenKindOf = AIRCRAFT
+    SkipSelfForHealing = Yes
+  End
+End
+Object Technical
+  KindOf = VEHICLE
+  Behavior = AutoHealBehavior ModuleTag_01
+    HealingAmount = 2
+    HealingDelay = 1000
+    TriggeredBy = Upgrade_GLAJunkRepair
+    ConflictsWith = Upgrade_Gone
+  End
+End
+Object Hospital
+  KindOf = STRUCTURE
+  Behavior = AutoHealBehavior ModuleTag_01
+    HealingAmount = 2
+    HealingDelay = 1000
+    AffectsWholePlayer = Yes
+    StartsActive = Yes
+    KindOf = INFANTRY
+  End
+End
+Object Mine
+  KindOf = STRUCTURE
+  Behavior = AutoHealBehavior ModuleTag_01
+    StartsActive = Yes
+    HealingAmount = 2
+    HealingDelay = 5000
+    StartHealingDelay = 15000
+  End
+End
+Object Idle
+  KindOf = VEHICLE
+  Behavior = AutoHealBehavior ModuleTag_01
+    HealingAmount = 2
+    HealingDelay = 1000
+  End
+End
+Object Wide
+  KindOf = VEHICLE
+  Behavior = AutoHealBehavior ModuleTag_01
+    HealingAmount = 2
+    HealingDelay = 1000
+    Radius = 50.0
+    StartsActive = Yes
+    KindOf = INFANTRY VEHICLE
+  End
+End
+Object Lost
+  KindOf = VEHICLE
+  Behavior = AutoHealBehavior ModuleTag_01
+    HealingAmount = 2
+    HealingDelay = 1000
+    TriggeredBy = Upgrade_Gone
+  End
+End
+Object Marker
+  KindOf = VEHICLE
+  Behavior = AutoHealBehavior ModuleTag_01
+    HealingAmount = 300
+    HealingDelay = 1
+    Radius = 100.0
+    StartsActive = Yes
+    KindOf = VEHICLE
+    SingleBurst = Yes
+  End
+End
+";
+
+/// The rules of `HEALS`, the entries of the upgrades its import gave each type, the modifiers it
+/// gave the mode, what it dropped, and its result.
+#[derive(Debug)]
+struct Heals {
+    rules: ZeroHourRules,
+    upgrades: BTreeMap<TypeName, Vec<UpgradeData>>,
+    modifiers: ModeModifiers,
+    losses: Vec<ImportLoss>,
+    import: HealImport,
+}
+
+/// The heals of `HEALS`, of game data of a base's regeneration of `share` a second after
+/// `delay_ms`.
+fn heals(share: f32, delay_ms: f32) -> Result<Heals, ZeroHourError> {
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[HEALS]));
+    rules
+        .upgrades
+        .read(b"Upgrade Upgrade_GLAJunkRepair\nEnd\n")
+        .unwrap();
+    rules.game_data.base_regen_share = share;
+    rules.game_data.base_regen_ms = delay_ms;
+    let mut names = ImportNames::default();
+    for object in [
+        "Barracks",
+        "Ambulance",
+        "Technical",
+        "Hospital",
+        "Mine",
+        "Idle",
+        "Wide",
+        "Lost",
+        "Marker",
+    ] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let names = names.into_production().into_projectiles();
+    let mut stores = Stores::default();
+    let import = HealImport::convert(&rules, &names, &mut stores)?;
+    let upgrades = (stores.additions.iter())
+        .filter_map(|(name, added)| Some((name.clone(), added.upgrades.clone()?.0)))
+        .collect();
+    Ok(Heals {
+        rules,
+        upgrades,
+        modifiers: stores.modifiers,
+        losses: stores.losses.finish(),
+        import,
+    })
+}
+
+#[test]
+fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while_struck() {
+    let Heals {
+        rules,
+        upgrades,
+        modifiers,
+        losses,
+        import,
+    } = heals(0.003, 3000.0).unwrap();
+    let names = &rules.names;
+    // The barracks regenerates while built and not struck, by an entry of no trigger; the
+    // ambulance's two auras are entries of no trigger, as each starts active; the technical's
+    // heal is its trigger's, of none of the conflict no file defines.
+    let entry = |triggers: &[&str], modifier| UpgradeData {
+        triggers: triggers.iter().map(|name| declared(name)).collect(),
+        all: false,
+        conflicts: Vec::new(),
+        when: None,
+        modifier: declared(modifier),
+    };
+    let base = UpgradeData {
+        conflicts: vec![declared("struck")],
+        when: Some(names.built.clone()),
+        ..entry(&[], "base_regen")
+    };
+    assert_eq!(
+        upgrades,
+        BTreeMap::from([
+            (
+                TypeName::named("ambulance"),
+                vec![
+                    entry(&[], "ambulance_heal_1"),
+                    entry(&[], "ambulance_heal_2")
+                ]
+            ),
+            (TypeName::named("barracks"), vec![base]),
+            (
+                TypeName::named("technical"),
+                vec![entry(&["upgrade_glajunkrepair"], "heal_2_per_1000")]
+            ),
+        ])
+    );
+    // A heal adds its amount over its delay of 30 frames a second to the life regained, from one
+    // healer at a time; an aura holds it on the allies of its kind within 100 m, the vehicles'
+    // but aircraft and but the ambulance itself.
+    let heal = |amount| ImportedModifier {
+        held_sources: Some(HeldSources::One),
+        ..ImportedModifier::adding([(names.life_regen.clone(), Number::from(Num::int(amount)))])
+    };
+    let aura = |affects: &str, spares_source, modifier: &str| ImportedModifier {
+        aura: Some(ImportedAura {
+            radius: Number::from(Num::int(100)),
+            affects: FilterData::parse(affects).unwrap(),
+            spares_source,
+            modifier: declared(modifier),
+        }),
+        ..ImportedModifier::default()
+    };
+    assert_eq!(
+        modifiers.of("ambulance_heal_1"),
+        &aura("allies:infantry", false, "heal_4_per_1000")
+    );
+    assert_eq!(
+        modifiers.of("ambulance_heal_2"),
+        &aura("allies:vehicle:!aircraft", true, "heal_5_per_1000")
+    );
+    for (name, amount) in [
+        ("heal_2_per_1000", 2),
+        ("heal_4_per_1000", 4),
+        ("heal_5_per_1000", 5),
+    ] {
+        assert_eq!(modifiers.of(name), &heal(amount), "{name}");
+    }
+    // The base regains 0.3 % of its most life a second, the game's `f32` of it, and a damage
+    // holds it off for 3,000 ms, 90 frames, which the mode's combat names.
+    let share = game_float::to_num(0.003).unwrap();
+    assert_eq!(
+        modifiers.of("base_regen"),
+        &ImportedModifier::adding([(names.life_regen_share.clone(), Number::from(share))])
+    );
+    assert_eq!(
+        modifiers.of("struck"),
+        &ImportedModifier {
+            duration_ms: Some(Number::from(3000)),
+            ..ImportedModifier::default()
+        }
+    );
+    assert_eq!(import.struck, Some(declared("struck")));
+    assert_eq!(
+        modifiers.of("upgrade_glajunkrepair"),
+        &ImportedModifier::default()
+    );
+    assert_eq!(modifiers.iter().len(), 8);
+    // The heals of the whole player, after a damage, of no start, of two kinds and of no file's
+    // trigger drop; the marker's burst is the power's, and no loss.
+    let dropped = |object: &str, cause| ImportLoss::Heal(Dropped::of(object, cause));
+    let mut losses = losses;
+    losses.sort();
+    let mut expected = vec![
+        dropped("Hospital", HealDropCause::WholePlayer),
+        dropped("Mine", HealDropCause::StartDelay),
+        dropped("Idle", HealDropCause::Inactive),
+        dropped("Wide", HealDropCause::Kinds),
+        dropped("Lost", HealDropCause::NoUpgrade),
+    ];
+    expected.sort();
+    assert_eq!(losses, expected);
+}
+
+#[test]
+fn a_game_of_no_base_regeneration_gives_no_struck_modifier_and_a_bad_number_fails() {
+    // A share of 0 regenerates no building, so the mode's combat names no struck modifier, and
+    // the other heals stand as they are.
+    let Heals {
+        upgrades,
+        modifiers,
+        import,
+        ..
+    } = heals(0.0, 3000.0).unwrap();
+    assert_eq!(import.struck, None);
+    assert!(!upgrades.contains_key(&TypeName::named("barracks")));
+    assert!(upgrades.contains_key(&TypeName::named("ambulance")));
+    assert_eq!(modifiers.iter().len(), 6);
+    // A share past what a `Num` holds, or a delay below 0, fails the import.
+    for (share, delay) in [(f32::INFINITY, 3000.0), (0.003, -1.0)] {
+        assert!(matches!(heals(share, delay), Err(ZeroHourError::BaseRegen)));
+    }
+}

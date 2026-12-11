@@ -8,6 +8,7 @@ pub(crate) mod dropped;
 pub(crate) mod dropped_roads;
 pub(crate) mod dropped_states;
 pub(crate) mod effect_drop_cause;
+pub(crate) mod heal_drop_cause;
 pub(crate) mod import_loss;
 pub(crate) mod loss_log;
 pub(crate) mod panel_drop_cause;

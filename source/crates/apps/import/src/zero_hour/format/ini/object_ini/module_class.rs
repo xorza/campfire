@@ -10,7 +10,7 @@ pub(crate) enum ModuleClass {
     Spawn,
     AutoDeposit,
     OclSpecialPower,
-    AutoHeal,
+    BaseRegenerate,
     Upgrade(UpgradeClass),
     Physics,
     Lifetime,
@@ -42,8 +42,8 @@ pub(crate) enum AiClass {
     Other,
 }
 
-/// An upgrade module's class: those whose effect the import reads, and `Other` for every other
-/// class whose name ends in `Upgrade`.
+/// An upgrade module's class: those whose effect the import reads, `AutoHealBehavior` among them,
+/// and `Other` for every other class whose name ends in `Upgrade`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UpgradeClass {
     Armor,
@@ -57,6 +57,7 @@ pub(crate) enum UpgradeClass {
     ObjectCreation,
     PassengersFire,
     CommandSet,
+    AutoHeal,
     Other,
 }
 
@@ -86,7 +87,8 @@ impl ModuleClass {
         ("spawnbehavior", Self::Spawn),
         ("autodepositupdate", Self::AutoDeposit),
         ("oclspecialpower", Self::OclSpecialPower),
-        ("autohealbehavior", Self::AutoHeal),
+        ("autohealbehavior", Self::Upgrade(UpgradeClass::AutoHeal)),
+        ("baseregenerateupdate", Self::BaseRegenerate),
         ("armorupgrade", Self::Upgrade(UpgradeClass::Armor)),
         ("weaponsetupgrade", Self::Upgrade(UpgradeClass::WeaponSet)),
         (

@@ -226,6 +226,7 @@ impl PropagandaImport {
             aura: Some(ImportedAura {
                 radius: radius.clone(),
                 affects: rules.allied_units.clone(),
+                spares_source: false,
                 modifier: modifier.clone(),
             }),
             ..ImportedModifier::default()

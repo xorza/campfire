@@ -3,13 +3,13 @@
 How Zero Hour repairs buildings and vehicles and heals infantry, and how other engines give the same. Read on 11 December 2026 from these sources:
 
 - the install's `INIZH.big` (`GameData.ini`, `Object\FactionBuilding.ini`, `Object\FactionUnit.ini`, `Object\AmericaVehicle.ini`, `Object\GLAVehicle.ini`, `Object\TechBuildings.ini` and the generals' files);
-- [GeneralsX](https://github.com/fbraz3/GeneralsX) at `0e79905d1`: `BaseRegenerateUpdate.cpp`, `RepairDockUpdate.cpp`, `DockUpdate.cpp`, `HealContain.cpp`, `AutoHealBehavior.cpp`, `AutoFindHealingUpdate.cpp`, `CleanupHazardUpdate.cpp`, `DozerAIUpdate.cpp`, `ActionManager.cpp`;
+- [GeneralsX](https://github.com/fbraz3/GeneralsX) at `0e79905d1`: `BaseRenerateUpdate.cpp` (so misspelled in the source tree), `RepairDockUpdate.cpp`, `DockUpdate.cpp`, `HealContain.cpp`, `AutoHealBehavior.cpp`, `AutoFindHealingUpdate.cpp`, `CleanupHazardUpdate.cpp`, `DozerAIUpdate.cpp`, `ActionManager.cpp`;
 - OpenRA's `RepairableBuilding.cs`, `RepairsUnits.cs`, `Repairable.cs` and `ChangesHealth.cs` on its `bleed` branch; Dota 2's and StarCraft II's published rules.
 
 ## Buildings regenerate
 
 - **The rate.** `GameData.ini` gives `BaseRegenHealthPercentPerSecond = 0.3%` and `BaseRegenDelay = 3000` ms. 55 objects carry `BaseRegenerateUpdate`, every faction's buildings among them.
-- **The wait.** Any damage but a heal puts the update to sleep for `BaseRegenDelay`; awake, it heals 3 frames' share of the rate every 3 frames until the life is whole, then sleeps until the next damage (`BaseRegenerateUpdate::onDamage`, `update`).
+- **The wait.** Any damage but a heal, of any amount, puts the update to sleep for `BaseRegenDelay`; awake, it heals 3 frames' share of the rate every 3 frames until the life is whole, then sleeps until the next damage (`BaseRegenerateUpdate::onDamage`, `update`).
 - **What stops it.** A building under construction heals nothing, and a sold one stops for good.
 
 ## A dozer repairs

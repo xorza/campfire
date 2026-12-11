@@ -255,7 +255,8 @@ impl Refresh {
         }
     }
 
-    /// Adds each living unit's regen to its pools: each pool's `regen` stat a second, and its
+    /// Adds each living unit's regen to its pools, a rider's out of the world among them
+    /// (repair.md, A rider regenerates): each pool's `regen` stat a second, and its
     /// `regen_share` stat's share of its maximum a second, rounded down, the tick rate's share a
     /// tick, the remainder carried so a second gains exactly the regen
     /// (04-capabilities/stats.md, A pool regains a share of its maximum).
@@ -265,7 +266,11 @@ impl Refresh {
             '_,
             '_,
             (&UnitStats, UnitPools),
-            (Or<(With<Life>, With<Pools>)>, Without<Dead>),
+            (
+                Or<(With<Life>, With<Pools>)>,
+                Without<Dead>,
+                Allow<Disabled>,
+            ),
         >,
     ) {
         let hz = rate.hz().get();

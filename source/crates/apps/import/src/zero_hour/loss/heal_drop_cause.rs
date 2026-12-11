@@ -1,0 +1,26 @@
+use campfire_common::EnumAll;
+use serde::{Deserialize, Serialize};
+
+/// Why the import drops an object's `AutoHealBehavior` (repair.md, The import converts every heal
+/// of a unit).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
+pub enum HealDropCause {
+    /// It heals every unit of its player, `AffectsWholePlayer`, as the tech hospital and the tech
+    /// repair bay do, which wait for the tech buildings' slice.
+    WholePlayer,
+    /// It heals first a time after its last damage, `StartHealingDelay`, as a mine does, which
+    /// waits for the mines' slice.
+    StartDelay,
+    /// It names no trigger and does not start active, so it never heals.
+    Inactive,
+    /// A trigger no file defines.
+    NoUpgrade,
+    /// Its units are of a kind of no tag, or of more than one kind, which no filter of the
+    /// engine's tags takes alike.
+    Kinds,
+    /// Its amount, its delay or its radius is no number above 0 the engine holds.
+    BadNumber,
+    /// The name of a trigger's or a conflict's modifier, or of the heal's, passes the bytes a
+    /// declared name holds.
+    LongName,
+}

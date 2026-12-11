@@ -120,6 +120,10 @@ pub enum ZeroHourError {
     /// A veterancy bonus of `GameData.ini` is no number the engine holds.
     #[error("the game data's veterancy bonus is no number the engine holds")]
     VeterancyBonus,
+    /// The base regeneration of `GameData.ini`, its share a second or its delay, is no number the
+    /// engine holds.
+    #[error("the game data's base regeneration is no number the engine holds")]
+    BaseRegen,
     /// The garrison's bonus of `GameData.ini` is no number the engine holds.
     #[error("the game data's garrison bonus is no number the engine holds")]
     GarrisonBonus,

@@ -44,9 +44,9 @@ use campfire_units::{
 };
 use campfire_values::TagSet;
 use campfire_values::{
-    ActionId, Allegiance, Block, DamageKind, FilterData, ModifierId, NameId, Names, PackageIndex,
-    Rank, Relation, RelationSet, ResourceId, Stat, Team, TypeScope, UnitTags, UnitType,
-    VisionShare,
+    ActionId, Allegiance, Block, DamageKind, FilterData, ModifierId, NameId, Names, Number,
+    PackageIndex, Rank, Relation, RelationSet, ResourceId, Scalar, Stat, Team, TypeScope, UnitTags,
+    UnitType, VisionShare,
 };
 
 use crate::combatant;
@@ -1523,6 +1523,56 @@ fn the_pass_deals_damage_in_its_order_and_credits_the_kill() {
         .map(|death| (death.fallen.id, death.killer))
         .collect();
     assert_eq!(died, [(first, None), (second, None)]);
+}
+
+#[test]
+fn a_damage_that_takes_life_renews_the_struck_modifier_from_no_source() {
+    // `struck` of 100 ms, 3 ticks at 30 a second, which a damage applies from no source in the
+    // tick it lands (repair.md, A struck unit holds a modifier for a time).
+    let mut game = fight_match();
+    let data = ModifierData {
+        duration_ms: Some(Number::Value(Scalar::Int(100))),
+        ..ModifierData::default()
+    };
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "struck", &data, None);
+    let struck = Stats::modifier(&game, PackageIndex::MODE, "struck").unwrap();
+    CombatBook::amend(&mut game, |_, book| book.set_struck(Some(struck)));
+    let [dummy] = load_types(&mut game, [dummy()]);
+    let spawn =
+        |game: &mut Match, x: i32| Spawn::of(dummy, (x, 0, 0)).team(Team::new(1)).place(game);
+    let [hit, healed, spared, killed] = [0, 1, 2, 3].map(|x| spawn(&mut game, x));
+    let attacker = Spawn::of(dummy, (4, 0, 0)).place(&mut game);
+    let until = |game: &Match, id: StableId| {
+        let modifiers = game.try_part::<Modifiers>(id)?;
+        let instance = modifiers.get(struck, None)?;
+        Some(instance.lifetime.until())
+    };
+    // In tick 0 the hit unit takes 10 from the attacker and the killed one 100; the spared one
+    // takes 0, and the healed one is healed. Only the hit one holds `struck`, from no source,
+    // to the end of tick 3.
+    Combat::damage(&mut game, Some(attacker), hit, 10, ATTACK);
+    Combat::damage(&mut game, Some(attacker), killed, 100, ATTACK);
+    Combat::damage(&mut game, Some(attacker), spared, 0, ATTACK);
+    Combat::heal_unit(&mut game, healed, 5);
+    game.run_until(1);
+    assert_eq!(until(&game, hit), Some(Some(Tick::new(4))));
+    assert_eq!([healed, spared].map(|id| until(&game, id)), [None, None]);
+    assert!(game.try_part::<Dead>(killed).is_some());
+    // A damage from none in tick 2 renews it to the end of tick 5, one instance.
+    game.run_until(2);
+    Combat::damage(&mut game, None, hit, 10, DamageCause::Effect);
+    game.run_until(3);
+    assert_eq!(until(&game, hit), Some(Some(Tick::new(6))));
+    let carried = game.try_part::<Modifiers>(hit).unwrap();
+    assert_eq!(
+        carried
+            .iter()
+            .filter(|held| held.instance.id == struck)
+            .count(),
+        1
+    );
+    game.run_until(7);
+    assert_eq!(until(&game, hit), None);
 }
 
 #[test]

@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::error::CheckError;
 use crate::pins::{
     BotBase, BotMatchEnd, CombatTicks, ContainedCounts, DefenseTicks, DrivenCounts, EffectCounts,
-    EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks, HelicopterTicks, JetTicks, LookCounts,
-    MapCounts, MissileTicks, OrdersTicks, PanelCounts, PowerSteps, ProducedCounts, RangerLook,
-    RoadCounts, ScienceSteps, SkirmishTicks, SoundCounts, SuppliedCounts, SupplyTicks,
+    EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks, HealCounts, HelicopterTicks, JetTicks,
+    LookCounts, MapCounts, MissileTicks, OrdersTicks, PanelCounts, PowerSteps, ProducedCounts,
+    RangerLook, RoadCounts, ScienceSteps, SkirmishTicks, SoundCounts, SuppliedCounts, SupplyTicks,
     TerrainCounts, TransportTicks, UpgradedCounts,
 };
 
@@ -41,6 +41,7 @@ pub(crate) struct Golden {
     pub(crate) upgraded: UpgradedCounts,
     pub(crate) supplied: SuppliedCounts,
     pub(crate) contained: ContainedCounts,
+    pub(crate) heals: HealCounts,
     pub(crate) effects: EffectCounts,
     pub(crate) panel: PanelCounts,
     pub(crate) sounds: SoundCounts,
@@ -81,6 +82,7 @@ pub(crate) struct Measured {
     pub(crate) upgraded: Option<UpgradedCounts>,
     pub(crate) supplied: Option<SuppliedCounts>,
     pub(crate) contained: Option<ContainedCounts>,
+    pub(crate) heals: Option<HealCounts>,
     pub(crate) effects: Option<EffectCounts>,
     pub(crate) panel: Option<PanelCounts>,
     pub(crate) sounds: Option<SoundCounts>,
@@ -159,6 +161,7 @@ impl Measured {
             upgraded: self.upgraded?,
             supplied: self.supplied?,
             contained: self.contained?,
+            heals: self.heals?,
             effects: self.effects?,
             panel: self.panel?,
             sounds: self.sounds?,

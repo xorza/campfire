@@ -110,7 +110,12 @@ impl UpgradeImport {
                 stores.losses.drop(sets);
             }
             let mut entries = Vec::new();
-            for module in object.upgrades() {
+            // A heal is the heals' own stage's (repair.md, The import converts every heal of a
+            // unit).
+            let modules = object.upgrades().iter();
+            for module in
+                modules.filter(|module| !matches!(module.effect, UpgradeEffect::AutoHeal(_)))
+            {
                 let converted = if imported.is_projectile() {
                     Err(UpgradeDropCause::Projectile)
                 } else {
@@ -270,6 +275,7 @@ impl UpgradeImport {
             | UpgradeEffect::Other(_) => {
                 return Err(UpgradeDropCause::Effect);
             }
+            UpgradeEffect::AutoHeal(_) => unreachable!("a heal is the heals' stage's"),
         };
         let adds = matches!(module.effect, UpgradeEffect::MaxHealth { .. });
         let mut name = ImportName::latin(first)

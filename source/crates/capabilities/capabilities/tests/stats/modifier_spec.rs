@@ -50,6 +50,7 @@ fn a_spec_resolves_every_name_of_its_modifier_at_load() {
         aura: Some(AuraData {
             radius: Number::Value(Scalar::Int(2)),
             affects: FilterData::parse("enemies:rooted").unwrap(),
+            spares_source: true,
             modifier: name("chill"),
         }),
         affects: Some(FilterData::parse("allies:!rooted").unwrap()),
@@ -103,7 +104,7 @@ fn a_spec_resolves_every_name_of_its_modifier_at_load() {
         shield: Some(SpecNumber::Value(Num::from_int(40).unwrap())),
         aura: Some(AuraSpec {
             radius: SpecNumber::Value(Num::from_int(2).unwrap()),
-            affects: filter("enemies:rooted"),
+            affects: Affects::Others(filter("enemies:rooted")),
             modifier: ModifierId::new(7),
         }),
         affects: Some(filter("allies:!rooted")),
@@ -150,6 +151,7 @@ fn a_spec_fails_on_a_name_the_match_does_not_have() {
     let aura = |modifier: &str| AuraData {
         radius: Number::Value(Scalar::Int(2)),
         affects: FilterData::parse("enemies").unwrap(),
+        spares_source: false,
         modifier: name(modifier),
     };
     let known = ModifierData {

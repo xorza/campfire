@@ -14,12 +14,13 @@ Its plan is `.notes/PLAN.md`'s R2; its facts are [Zero Hour's repair and heal](.
 
 ### Heals over time
 
-- **A struck unit holds a modifier for a time.** The mode's `[combat] struck = { modifier, ms }` applies the modifier to each unit whose life a damage of the pass takes, for `ms`, renewed by each such damage, as Zero Hour's `BaseRegenerateUpdate::onDamage` puts its heal to sleep for `BaseRegenDelay`, OpenRA's `ChangesHealth` waits its `DamageCooldown` and Dota 2's Blink Dagger waits 3 s after a hit; an upgrade entry's `conflicts` then holds a heal only while the unit is not struck. Refused: a wait of the life pool's regen, which would also stop the ambulance's heal and Junk Repair's under fire, which the original keeps.
+- **A struck unit holds a modifier for a time.** The mode's `[combat] struck` names a modifier that each damage of the pass that takes life applies to its target, from no source, for the modifier's own duration, so each such damage renews one instance, as Zero Hour's `BaseRegenerateUpdate::onDamage` puts its heal to sleep for `BaseRegenDelay`, OpenRA's `ChangesHealth` waits its `DamageCooldown` and Dota 2's Blink Dagger waits 3 s after a hit; an upgrade entry's `conflicts` then holds a heal only while the unit is not struck. Refused: a wait of the life pool's regen, which would also stop the ambulance's heal and Junk Repair's under fire, which the original keeps.
 - **A heal over time is regen.** Each heal Zero Hour gives a unit every so often, `HealingAmount` every `HealingDelay`, a share of the most life a second, is a modifier of the life pool's `regen` or `regen_share`, carried as regen is (04-capabilities/stats.md, Regen carries its remainder), so a unit heals the same life a second. Refused: a heal effect each pulse, which would need a timer of its own beside the pool's.
 - **An aura may spare its source.** A modifier's `aura` takes `spares_source`, as a splash does, so the ambulance's heal of vehicles passes over the ambulance, as `SkipSelfForHealing` does.
 
 ### Containers that heal
 
+- **A rider regenerates.** The regen pass reaches a rider out of the world, as Zero Hour's `TransportContain` and `HealContain` heal their riders each frame, so a container's modifier of regen heals its riders inside. Refused: a heal of the container's own on its riders, which the modifier on them already says. Regen is a pass of each tick, no timer, so a rider's timers still wait (04-capabilities/interaction.md, A rider's timers wait and catch up).
 - **A container may heal its riders whole.** A container's `enter` takes `heals = true`: it takes only a rider below its most life, and lets each rider out at its exit once its life is whole, as Zero Hour's `HealContain` lets a rider out once healed and `canEnterObject` refuses a whole one; the heal itself is the container's modifier on its riders (04-capabilities/combat.md, A container's modifier holds on its riders). Refused: a time inside after which a rider leaves, which the heal's share already gives.
 
 ### A builder repairs
@@ -38,12 +39,14 @@ Its plan is `.notes/PLAN.md`'s R2; its facts are [Zero Hour's repair and heal](.
 
 ### The import
 
-- **The import converts every heal of a unit.** `BaseRegenerateUpdate` becomes an upgrade of no trigger, while built and not struck, of a share of `GameData.ini`'s `BaseRegenHealthPercentPerSecond`, and `[combat] struck` takes its `BaseRegenDelay`; an `AutoHealBehavior` of a radius an aura, of its kinds, held from one source, and of none an upgrade of its triggers; `HealContain` a container that heals, of a share of `TimeForFullHeal`; a transport's `HealthRegen%PerSec` its riders' modifier; `DozerAIUpdate` and `WorkerAIUpdate` a repair of structures of allies; `RepairDockUpdate` a dock of vehicles but aircraft.
-- **What the import leaves to later slices.** `AffectsWholePlayer`, the tech hospital's and the repair bay's, waits for R20's tech buildings; `SingleBurst`, the repair power's markers, for R18; `StartHealingDelay`, the mines', for R11; `CleanupHazardUpdate` for R8, which makes the hazards; and `AutoFindHealingUpdate`, which runs for computer players alone, for R30's skirmish AI.
+- **The import converts every heal of a unit.** `BaseRegenerateUpdate` becomes an upgrade of no trigger, while built and not struck, of a share of `GameData.ini`'s `BaseRegenHealthPercentPerSecond`, and `[combat] struck` takes its `BaseRegenDelay`; an `AutoHealBehavior` of a radius an aura, of its kinds, held from one source, and of none an upgrade of its triggers, each an upgrade module the heals' own stage converts, a `SingleBurst` the repair power's, which its stage converts already; `HealContain` a container that heals, of a share of `TimeForFullHeal`; a transport's `HealthRegen%PerSec` its riders' modifier; `DozerAIUpdate` and `WorkerAIUpdate` a repair of structures of allies; `RepairDockUpdate` a dock of vehicles but aircraft.
+- **What the import leaves to later slices.** `AffectsWholePlayer`, the tech hospital's and the repair bay's, waits for R20's tech buildings; `StartHealingDelay`, the mines', for R11; `CleanupHazardUpdate` for R8, which makes the hazards; and `AutoFindHealingUpdate`, which runs for computer players alone, for R30's skirmish AI.
 
 ## Losses
 
 - **A heal's pulse.** A unit heals each tick, where the original heals each `HealingDelay`, each 3 frames for a building, so a unit that leaves an ambulance's radius has its heal to the tick.
+- **One healer of each heal.** A unit heals from one healer of each heal module's numbers at a time, where the original's `attemptHealingFromSoleBenefactor` takes one healer of every kind: beside a propaganda tower and an ambulance, a unit heals from both.
+- **A damage of nothing.** A damage that takes no life, as one its armor takes whole, does not hold off a building's regeneration, where the original's `onDamage` holds it off for any damage but a heal.
 - **A sold building's regeneration.** A building whose sale started still regenerates until it goes, where the original stops.
 - **The dock's approach.** A unit waits at the dock's side, not at the original's 5 approach positions, and drives to its point, not from `DockStart` to `DockEnd`.
 
@@ -51,7 +54,7 @@ Its plan is `.notes/PLAN.md`'s R2; its facts are [Zero Hour's repair and heal](.
 
 Each check states exact values, hand-computed in its test.
 
-- **Struck.** A unit hit at tick 10 for a struck time of 3 s holds the modifier through tick 99 at 30 ticks a second and loses it at 100; a second hit at 50 holds it to 140; a heal holds none.
+- **Struck.** A unit hit in tick 0 by a struck modifier of 100 ms holds it to tick 4 at 30 ticks a second, one instance from no source, renewed to tick 6 by a hit in tick 2; a heal, a damage of nothing and a killing one leave none.
 - **Regeneration.** A building of 1,000 life at 400, struck at 0, regenerates 0.3 % a second from tick 90: 3 life a second; an upgrade of the struck modifier in its conflicts holds nothing while struck.
 - **Aura.** An ambulance's vehicle heal of 5 a second heals a tank beside it and not itself; two ambulances heal a unit once.
 - **Heal container.** A rider at 50 of 100 in a container of 50 % a second leaves whole at the tick its life reaches 100; a whole rider's entry is refused.

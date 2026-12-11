@@ -31,6 +31,13 @@ pub(crate) struct RulesNames {
     /// (09-zero-hour.md, A propaganda tower is an aura).
     pub(crate) propaganda_rate: Stat,
     pub(crate) life_regen_share: Stat,
+    /// The life a unit regains a second, which a heal of a module adds to, the heal of a base's
+    /// building, and the modifier a damage gives the unit it takes life of, which keeps that heal
+    /// off (repair.md, A heal over time is regen; repair.md, A struck unit holds a modifier for a
+    /// time).
+    pub(crate) life_regen: Stat,
+    pub(crate) base_regen: DeclaredName,
+    pub(crate) struck: DeclaredName,
     /// The stat of the power a unit gives above 0 and takes below, its object's `EnergyProduction`,
     /// the tag of an object of `KindOf = POWERED`, and the modifier a short player holds, which
     /// disables its units of that tag (09-zero-hour.md, A disabled unit is the rules package's).
@@ -185,6 +192,9 @@ impl Default for RulesNames {
             garrisoned: name("garrisoned"),
             propaganda_rate: stat(&name("propaganda_rate")),
             life_regen_share: stat(&name("life_regen_share")),
+            life_regen: stat(&name("life_regen")),
+            base_regen: name("base_regen"),
+            struck: name("struck"),
             power: stat(&name("power")),
             powered: name("powered"),
             underpowered: name("underpowered"),
