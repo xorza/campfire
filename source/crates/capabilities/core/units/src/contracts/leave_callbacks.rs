@@ -3,6 +3,7 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use campfire_declarations::{CallbackTable, Callbacks};
 use campfire_sim::Capability;
+use campfire_values::Allegiance;
 
 /// Why a unit stops standing for its player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,9 +11,9 @@ pub enum LeaveCause {
     /// It leaves the match for good, after a death or with none: its despawn follows in the same
     /// call.
     Match,
-    /// Its owner changes: it still holds the owner it leaves, and the write follows in the same
-    /// call.
-    Owner,
+    /// Its owner changes to the side `to`: it still holds the owner it leaves, and the write
+    /// follows in the same call.
+    Owner(Allegiance),
 }
 
 /// What a capability above the core does to the units of a batch as they leave, while each holds

@@ -227,6 +227,47 @@ fn a_unit_that_goes_with_no_death_frees_its_place() {
 }
 
 #[test]
+fn a_captured_airfield_keeps_its_grounded_jets_and_lets_its_flying_ones_go() {
+    // The barracks of two places, of no player, makes two jets in tick 0, parked; the second is
+    // then in the air. Player 1's team 1 takes the barracks: the parked jet takes its side and
+    // keeps its place; the flying one keeps its side, of no player, and lets its place go, so a
+    // step finds it no airfield of its team, and it holds none (04-capabilities/airfields.md, A
+    // captured airfield keeps its grounded jets).
+    let (mut game, shop) = airfield_match();
+    let train = Production::add_train_at_place(&mut game, shop.grunt, Ticks::ZERO);
+    let barracks = Production::allocate_id(&mut game);
+    let waiting = queue(train, &[0, 0]);
+    shop.producer(&mut game, barracks, 10, Team::new(0), None, train, waiting);
+    game.step();
+    let made: Vec<StableId> = Shop::spawned(&mut game, shop.grunt)
+        .iter()
+        .map(|spawn| spawn.id)
+        .collect();
+    let [parked, flying] = made[..] else {
+        panic!("two units made: {made:?}");
+    };
+    assert_eq!(game.part::<Sortie>(parked), &Sortie::Parked);
+    game.insert_parts(flying, Sortie::Flying { idle_since: None });
+    let field = game.entity_of(barracks).unwrap();
+    let taker = PlayerSlot::new(1);
+    game.change_side(field, Some(Owner::new(taker)), Team::new(1));
+    let side = |game: &Match, id| {
+        let owner = game.try_part::<Owner>(id).map(|owner| owner.player_slot());
+        (*game.part::<Team>(id), owner)
+    };
+    let holders = |game: &Match| {
+        let held = game.part::<HeldPlaces>(barracks);
+        [held.holder(0), held.holder(1)]
+    };
+    assert_eq!(side(&game, parked), (Team::new(1), Some(taker)));
+    assert_eq!(side(&game, flying), (Team::new(0), None));
+    assert_eq!(holders(&game), [Some(parked), None]);
+    game.step();
+    assert_eq!(holders(&game), [Some(parked), None]);
+    assert_eq!(side(&game, flying), (Team::new(0), None));
+}
+
+#[test]
 fn a_train_at_a_place_joins_its_queue_only_while_a_place_is_free_of_units_and_queued_trains() {
     // The barracks of two places trains at a place in 5 ticks: ordered in ticks 1 and 2, two
     // trains queue, one for each place; the third, ordered in tick 3, finds none free and is

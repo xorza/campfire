@@ -467,7 +467,7 @@ impl Production {
                 }
             }
         }
-        if cause == LeaveCause::Owner {
+        if let LeaveCause::Owner(_) = cause {
             return;
         }
         let tick = *world.resource::<SimTick>();

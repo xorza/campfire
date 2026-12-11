@@ -18,4 +18,7 @@ pub enum PowerDropCause {
     NoScience,
     /// Its name, as the package names it, passes the bytes a name holds.
     LongName,
+    /// Its building's module of the power holds other lists than the module the power was made
+    /// of, its first producer's, whose one action and shared cooldown it would cast.
+    OtherLists,
 }

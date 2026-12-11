@@ -62,7 +62,7 @@ builds = 160
 sells = 173
 dropped = [0, 0, 6, 4, 0, 0, 0, 0]
 casts = 11
-powers_dropped = [40, 25, 9, 0, 0, 0]
+powers_dropped = [40, 25, 9, 0, 0, 0, 0]
 
 [upgraded]
 researches = 70

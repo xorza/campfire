@@ -108,18 +108,22 @@ fn a_unit_leaves_through_each_capability_s_callback_then_goes() {
     );
     assert!(world.get_entity(c).is_ok());
 
-    // A change of side: the callbacks see the side it leaves, then both are written; a
-    // change to no player takes the owner away.
+    // A change of side: the callbacks see the side it leaves, and are told the side it goes to,
+    // then both are written; a change to no player takes the owner away.
     for (owner, team, left) in [
         (Some(owner), first, (None, Some(second))),
         (None, second, (Some(owner), Some(first))),
     ] {
         world.change_side(c, owner, team);
+        let to = LeaveCause::Owner(Allegiance {
+            team,
+            owner: owner.map(Owner::player_slot),
+        });
         assert_eq!(
             std::mem::take(&mut world.resource_mut::<Calls>().0),
             [
-                call(Capability::Stats, LeaveCause::Owner, &[c], left),
-                call(Capability::Production, LeaveCause::Owner, &[c], left),
+                call(Capability::Stats, to, &[c], left),
+                call(Capability::Production, to, &[c], left),
             ]
         );
         let unit = world.entity(c);

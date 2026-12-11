@@ -77,7 +77,7 @@ impl HeldPlaces {
 
     /// Frees the place `place` of `unit`; whether it held it, which no unit does of a place the
     /// producer lacks, as a restored unit may name one.
-    pub(crate) fn release(&mut self, place: u8, unit: StableId) -> bool {
+    pub fn release(&mut self, place: u8, unit: StableId) -> bool {
         let Some(held) = self.0.get_mut(usize::from(place)) else {
             return false;
         };

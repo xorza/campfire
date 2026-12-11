@@ -17,9 +17,9 @@ use campfire_production::{Doors, FramePoint, HeldPlaces, MadeAt, ProducerSpec, R
 use campfire_sim::{EntityIndex, Keyed, MatchRate, Ordered, Position, SimTick, SimWorld, StableId};
 use campfire_units::{
     DashTo, Dead, Destination, Facing, FlightGoal, ForcedMove, ForcedStep, LeaveCause, Life,
-    MoveStep, StatusTags, Unfinished, UnitsWorld,
+    MoveStep, Owner, StatusTags, Unfinished, UnitsWorld,
 };
-use campfire_values::{ActionId, Team, UnitType};
+use campfire_values::{ActionId, Allegiance, Team, UnitType};
 
 use crate::Airfields;
 use crate::airfield_spec::AirfieldSpec;
@@ -253,10 +253,14 @@ impl Sorties {
                 .max()
                 .unwrap_or(Ticks::ZERO);
             let producer = index.get(made.producer);
-            let mut field = producer.filter(|&field| fields.contains(field));
+            // An airfield of another team is no home: one that flies takes another of its own.
+            let ours = |field: Entity| fields.get(field).is_ok_and(|(_, (_, &of), _)| of == team);
+            let mut field = producer.filter(|&field| ours(field));
             // A unit of a gone airfield that flies takes another of its team's with a free place;
             // one of a living producer of no runways keeps its place there.
-            let gone = producer.is_none_or(|producer| !living.contains(producer));
+            let gone = producer.is_none_or(|producer| {
+                !living.contains(producer) || fields.contains(producer) && !ours(producer)
+            });
             if field.is_none() && gone && sortie.flies() {
                 let free =
                     fields
@@ -447,10 +451,14 @@ impl Sorties {
     /// Airfields' leave callback, for the units of `entities` that leave the match, by a death or
     /// with none: a unit of a sortie lets go the runway it holds, as one that dies does, and the
     /// units an airfield holds die as it goes, as they do at its death, so none stays held by an
-    /// airfield that is gone (04-capabilities/airfields.md, A jet goes home). A change of owner
-    /// frees no runway.
+    /// airfield that is gone (04-capabilities/airfields.md, A jet goes home). An airfield whose
+    /// side changes gives its side to the units it holds on the ground, as `Sorties::defect`
+    /// says.
     pub(crate) fn leave(world: &mut World, entities: &[Entity], cause: LeaveCause) {
-        if cause != LeaveCause::Match {
+        if let LeaveCause::Owner(to) = cause {
+            for &entity in entities {
+                Self::defect(world, entity, to);
+            }
             return;
         }
         for &entity in entities {
@@ -478,6 +486,45 @@ impl Sorties {
                 .get_mut::<Runways>(producer)
                 .expect("an airfield's runways");
             Self::let_go(runways, runway, id);
+        }
+    }
+
+    /// Gives the side `to` to each unit the airfield of `field` holds on the ground, or that takes
+    /// off or lands; one in the air of another player than `to`'s lets go its place and its
+    /// runway, and keeps its side, so it takes another airfield of its team, as Zero Hour's
+    /// airfield defects its parked jets and lets its flying ones go
+    /// (`ParkingPlaceBehavior::defectAllParkedUnits`; 04-capabilities/airfields.md, A captured
+    /// airfield keeps its grounded jets); nothing for a unit that is no airfield.
+    fn defect(world: &mut World, field: Entity, to: Allegiance) {
+        let places = (world.get::<UnitType>(field))
+            .filter(|_| world.get::<Runways>(field).is_some())
+            .and_then(|&field| world.resource::<ById<UnitType, AirfieldSpec>>().get(field))
+            .map(|airfield| airfield.places.clone());
+        let Some(places) = places else {
+            return;
+        };
+        for (place, at) in (0..=u8::MAX).zip(&*places) {
+            let holder = (world.get::<HeldPlaces>(field)).and_then(|held| held.holder(place));
+            let Some((id, unit)) = holder.and_then(|id| Some((id, world.entity_of(id)?))) else {
+                continue;
+            };
+            let held = world.entity(unit);
+            let (Some(&sortie), false) = (held.get::<Sortie>(), held.contains::<Dead>()) else {
+                continue;
+            };
+            let owner = held.get::<Owner>().map(|owner| owner.player_slot());
+            if sortie.flies() && owner != to.owner {
+                let mut held = world
+                    .get_mut::<HeldPlaces>(field)
+                    .expect("an airfield's places");
+                held.release(place, id);
+                let runways = world
+                    .get_mut::<Runways>(field)
+                    .expect("an airfield's runways");
+                Self::let_go(runways, at.runway, id);
+            } else {
+                world.change_side(unit, to.owner.map(Owner::new), to.team);
+            }
         }
     }
 

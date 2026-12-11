@@ -971,7 +971,8 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     // makes a marker that heals vehicles by 100 within 100 m, 200 by `SCIENCE_Repair2`'s list and
     // 300 by `SCIENCE_Repair3`'s. Patch, a second power of `SCIENCE_Repair1`, makes the first
     // marker too. An outpost, which comes after the center, holds Emergency Repair of the second
-    // marker alone. A power of a list of two objects, and one of infantry, drop.
+    // marker alone, whose button drops, as the power is the center's lists. A power of a list
+    // of two objects, and one of infantry, drop.
     const OBJECTS: &str = "\
         Object Center\n CommandSet = CenterSet\n\
          Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Repair\n\
@@ -1064,7 +1065,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     }
     // The first science's perk gives the tag and 100; each upgrade 100 more than the one below.
     // The perk of the science both powers name keeps what each gives: both tags, in the order
-    // of their buttons, and both heals. The power is made once, of the center, so the outpost's
+    // of their buttons, and both heals. The power is made once, of the center, and the outpost's
     // marker of 200 changes no heal.
     let added = |amount: i64| ImportedModifier::adding([(heal.clone(), Number::from(amount))]);
     let tagged = ImportedModifier {
@@ -1093,8 +1094,13 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         radius: Num::int(100),
         affects: FilterData::parse("allies:vehicle").unwrap(),
     };
-    // The outpost's marker is an area too, which no cast lands.
-    assert_eq!(areas, [("marker1", &area), ("marker2", &area)]);
+    // The outpost's marker is no area, as its button dropped before it.
+    assert_eq!(areas, [("marker1", &area)]);
+    let outpost = produced
+        .stores
+        .additions
+        .commands(&TypeName::named("outpost"));
+    assert!(outpost.is_empty(), "{outpost:?}");
     let sciences = ["SCIENCE_Repair1", "SCIENCE_Repair2", "SCIENCE_Repair3"];
     assert!(
         sciences
@@ -1111,6 +1117,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         [
             ("Command_Twice", PowerDropCause::NoBurst),
             ("Command_Medic", PowerDropCause::Kind),
+            ("Command_Repair", PowerDropCause::OtherLists),
         ]
     );
 }

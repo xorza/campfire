@@ -117,7 +117,11 @@ impl UnitsWorld for World {
     }
 
     fn change_side(&mut self, entity: Entity, owner: Option<Owner>, team: Team) {
-        LeaveCallbacks::run(self, &[entity], LeaveCause::Owner);
+        let to = Allegiance {
+            team,
+            owner: owner.map(Owner::player_slot),
+        };
+        LeaveCallbacks::run(self, &[entity], LeaveCause::Owner(to));
         let mut unit = self.entity_mut(entity);
         match owner {
             Some(owner) => drop(unit.insert((owner, team))),

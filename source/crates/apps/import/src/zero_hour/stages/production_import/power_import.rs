@@ -8,7 +8,7 @@ use campfire_values::{FilterData, Stat};
 use crate::zero_hour::error::NameError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::creation_list_ini::CreationNugget;
-use crate::zero_hour::format::ini::object_ini::ini_power::IniAutoHeal;
+use crate::zero_hour::format::ini::object_ini::ini_power::{IniAutoHeal, IniOclPower};
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
@@ -32,7 +32,10 @@ pub(crate) struct PowerImport {
     pub(crate) modifiers: BTreeMap<DeclaredName, ImportedModifier>,
     pub(crate) stats: BTreeSet<Stat>,
     overcharges: BTreeMap<DeclaredName, ImportedModifier>,
-    made: BTreeSet<DeclaredName>,
+    /// The module each power is made of, its first producer's, by the power's name.
+    lists: BTreeMap<String, IniOclPower>,
+    /// The overcharges' toggles made, by their ids.
+    toggles: BTreeSet<DeclaredName>,
 }
 
 /// What a power's or an overcharge's button made: its action's id, its message and its text, the
@@ -81,6 +84,11 @@ impl PowerImport {
         };
         if !module.at_location {
             return drop(PowerDropCause::NotAtLocation);
+        }
+        // A power is one action, of its first producer's lists: a producer of other lists drops
+        // its button, written down (09-zero-hour.md, A power is a cast of its building).
+        if self.lists.get(name).is_some_and(|first| first != module) {
+            return drop(PowerDropCause::OtherLists);
         }
         // The one object a list makes, of a single burst that starts on.
         let marker = |list: &str| {
@@ -148,7 +156,8 @@ impl PowerImport {
         });
         // A power is made once, of the first producer that holds its button: its cast, and with
         // it what its sciences' perks give for it.
-        let action = self.made.insert(id.clone()).then(|| {
+        let made = self.lists.insert(name.to_owned(), module.clone()).is_none();
+        let action = made.then(|| {
             power_names.give(&mut self.modifiers, (first_perk, first), &upgrades);
             self.stats.insert(power_names.heal.clone());
             ImportedAction {
@@ -208,7 +217,7 @@ impl PowerImport {
         self.overcharges.insert(toggle.bonus.clone(), modifier);
         let message = action_message(&id);
         let text = ProductionImport::text(&rules.strings, button, named.name);
-        let action = self.made.insert(id.clone()).then(|| ImportedAction {
+        let action = self.toggles.insert(id.clone()).then(|| ImportedAction {
             keys: toggle.keys(&rules.names.life, &message),
             made: MadeSection::Toggle,
         });
