@@ -1,4 +1,5 @@
 use campfire_combat::TaggedArmorData;
+use campfire_values::{FilterData, TagFilterData};
 
 use super::*;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
@@ -57,8 +58,7 @@ fn a_hive_lives_as_a_structure_and_an_undead_body_lives_twice_by_a_shared_modifi
         (fire_base.life(), fire_base.second_life()),
         (Some(Num::int(1000)), None)
     );
-    // The bus lives its 400, then 650, 250 more, its second life's armor first, tested by the tag
-    // of a unit in its second life; the set of a crate's upgrade too is not converted.
+    // The bus lives its 400, then 650, 250 more.
     assert_eq!(
         (bus.life(), bus.second_life()),
         (Some(Num::int(400)), Some(Num::int(250)))
@@ -69,22 +69,23 @@ fn a_hive_lives_as_a_structure_and_an_undead_body_lives_twice_by_a_shared_modifi
         of("PlainUndead").unwrap().second_life(),
         Some(Num::int(-399))
     );
+    // Its second life's armor holds in a second life of no crate's level; that of a crate's level
+    // and a second life wherever a crate's level is, as a bus of the level alone matches it once
+    // and the others never (weapon-sets.md, The import compiles the best match into tests).
     let armors = bus.combat().unwrap().armors.clone().unwrap();
+    let tags = |text: &str| TagFilterData::new(FilterData::parse(text).unwrap().tags);
     assert_eq!(
         armors,
-        [TaggedArmorData {
-            when: rules.names.in_second_life.clone(),
-            armor: DeclaredName::new("battlebusstructurearmortough").unwrap(),
-        }]
-    );
-    assert_eq!(
-        rules
-            .objects
-            .named("BattleBus")
-            .unwrap()
-            .fight()
-            .unconverted_sets(),
-        1
+        [
+            TaggedArmorData {
+                when: tags("all:!set_crate_upgrade_one:second_life"),
+                armor: DeclaredName::new("battlebusstructurearmortough").unwrap(),
+            },
+            TaggedArmorData {
+                when: tags("all:set_crate_upgrade_one"),
+                armor: DeclaredName::new("battlebusstructurearmortoughplusone").unwrap(),
+            }
+        ]
     );
     // One modifier for each raise, adding it to the life stat and giving the tag; the bus's
     // second life names it, and dies through it by `UNRESISTABLE` damage alone.

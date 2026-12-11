@@ -5,7 +5,7 @@ use crate::zero_hour::format::ini::object_ini::draw_module::{
     DrawKind, DrawModule, HideShow, StateLook, WeaponBones,
 };
 use crate::zero_hour::format::ini::object_ini::fight_data::{
-    IniJet, IniShell, IniTurret, IniTurretPitch, WeaponSet,
+    IniJet, IniShell, IniTurret, IniTurretPitch,
 };
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_animation::{AnimationFlag, IniClip, IniMode};
@@ -23,6 +23,7 @@ use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
 };
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, OBJECTS};
+use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetConditions};
 use crate::zero_hour::format::look_conditions::LookConditions;
 
 /// Objects of each kind a placed object can be, their reskins, and lists of each form.
@@ -940,80 +941,44 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
         Err(IniError::WeaponSlot { line: 4 })
     );
 
-    // The ranger starts with its set of no condition, its second, and takes its first, of
-    // `PLAYER_UPGRADE`, by an upgrade; the crusader's crate set is neither, and its armor of
-    // that flag its upgrade's.
+    // Each set's conditions, by its kind's names: the ranger's first set is of the upgrade, its
+    // second of none; the crusader's weapon sets of none and the crate's first level, its armor
+    // sets of none and the upgrade.
     let fixture = ObjectIni::of(&[DEFAULT_OBJECTS, OBJECTS]);
     let object = |name: &str| fixture.named(name).unwrap();
-    let weapons = |set: Option<&WeaponSet>| set.map(|set| set.weapons.clone());
-    let named = |weapons: [Option<&str>; 3]| Some(weapons.map(|weapon| weapon.map(str::to_owned)));
+    let of = |conditions: &[SetCondition]| SetConditions::of(conditions.iter().copied());
     let ranger = object("AmericaInfantryRanger").fight();
     assert_eq!(
-        weapons(ranger.starting_weapons()),
-        named([Some("RangerRifle"), Some("Pistol"), None])
-    );
-    assert_eq!(
-        weapons(ranger.upgrade_weapons()),
-        named([Some("RangerRifle"), Some("Bolt"), Some("Flamer")])
-    );
-    assert_eq!(
-        (ranger.upgrade_armor(), ranger.unconverted_sets()),
-        (None, 0)
+        ranger.weapon_conditions(),
+        [of(&[SetCondition::PlayerUpgrade]), SetConditions::NONE]
     );
     let crusader = object("AmericaTankCrusader").fight();
-    assert_eq!(crusader.upgrade_weapons(), None);
     assert_eq!(
-        (
-            crusader.starting_armor(),
-            crusader.upgrade_armor(),
-            crusader.unconverted_sets()
-        ),
-        (Some("HumanArmor"), Some("StructureArmor"), 1)
+        crusader.weapon_conditions(),
+        [SetConditions::NONE, of(&[SetCondition::CrateUpgradeOne])]
     );
-    // A set of that flag alone it starts with, as it has no other, is no upgrade's.
-    let mut alone = ObjectFiles::default();
-    alone
-        .read(
-            b"Object A
- ArmorSet
-  Conditions = PLAYER_UPGRADE
-  Armor = X
- End
-End
-",
-        )
-        .unwrap();
-    let alone = alone.named("A").unwrap().fight();
     assert_eq!(
-        (alone.starting_armor(), alone.upgrade_armor()),
-        (Some("X"), None)
+        crusader.armor_conditions(),
+        [SetConditions::NONE, of(&[SetCondition::PlayerUpgrade])]
     );
-    // A set is unconverted once whatever takes it. An armor set of `SECOND_LIFE` alone is its
-    // second life's, also when the object starts with it as it has no other, or as it comes
-    // before one of `PLAYER_UPGRADE` alone, which an upgrade then takes; beside a set of no
-    // condition, which it starts with, only one of `VETERAN` is left.
-    let armor_sets = |conditions: &[&str]| {
-        let set = |flags| format!(" ArmorSet\n  Conditions = {flags}\n  Armor = X\n End\n");
-        let sets: String = conditions.iter().map(set).collect();
+    // An armor set names a crate's level `CRATE_UPGRADE_ONE`, and refuses the weapon set's name.
+    let armor_sets = |conditions: &str| {
+        let text = format!("Object A\n ArmorSet\n  Conditions = {conditions}\n End\nEnd\n");
         let mut ini = ObjectFiles::default();
-        ini.read(format!("Object A\n{sets}End\n").as_bytes())
-            .unwrap();
-        ini.named("A").unwrap().fight().clone()
+        ini.read(text.as_bytes())
+            .map(|()| ini.named("A").unwrap().fight().armor_conditions())
     };
-    let unconverted = [
-        &["SECOND_LIFE"][..],
-        &["SECOND_LIFE", "PLAYER_UPGRADE"],
-        &["NONE", "SECOND_LIFE", "VETERAN"],
-        &["NONE", "VETERAN", "VETERAN ELITE"],
-    ]
-    .map(|conditions| armor_sets(conditions).unconverted_sets());
-    assert_eq!(unconverted, [0, 0, 1, 2]);
-    let second = armor_sets(&["SECOND_LIFE", "PLAYER_UPGRADE"]);
     assert_eq!(
-        (second.starting_armor(), second.upgrade_armor()),
-        (Some("X"), Some("X"))
+        armor_sets("CRATE_UPGRADE_ONE SECOND_LIFE"),
+        Ok(vec![of(&[
+            SetCondition::CrateUpgradeOne,
+            SetCondition::SecondLife
+        ])])
     );
-    assert_eq!(second.second_life_armor(), Some("X"));
+    assert_eq!(
+        armor_sets("CRATEUPGRADE_ONE"),
+        Err(IniError::NotListed { line: 3 })
+    );
     // An object of an AI module answers by itself, whatever else reads the module's fields: a
     // gatherer's, a hacker's and a Chinook's, which supply reads, a dozer's, which the repair
     // reads, a jet's, and one of no fields of its own. A missile's module is no such module, and an object may have none.

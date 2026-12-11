@@ -371,8 +371,8 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
     weapons.read(WEAPONS.as_bytes()).unwrap();
     let shell = declared("tank_shell");
     let [starting, upgraded, rifle] = [
-        "weapon_tankcannon_starting",
-        "weapon_tankcannon_upgraded",
+        "weapon_tankcannon_if_nu",
+        "weapon_tankcannon_if_u",
         "weapon_rangerrifle",
     ]
     .map(declared);

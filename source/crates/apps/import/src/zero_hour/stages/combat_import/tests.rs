@@ -47,6 +47,7 @@ use crate::zero_hour::samples::{declared, every_rate};
 use crate::zero_hour::types::carried_look::CarriedParts;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::model_bones::ModelBones;
+use crate::zero_hour::types::set_choice::SetTest;
 
 /// A rocket of a `MissileAIUpdate` and no locomotor that thrusts, which the import flies not.
 const ROCKET: &str = "Object Rocket\n  Behavior = MissileAIUpdate ModuleTag_01\n  End\nEnd\n";
@@ -122,13 +123,17 @@ const MISSILE_WEAPONS: &str = "Weapon TankHunter\n  PrimaryDamage = 40\n  \
     Weapon NoReload\n  PrimaryDamage = 10\n  AttackRange = 75\n  DelayBetweenShots = 100\n  \
     ClipSize = 1\nEnd\n";
 
-/// The weapon `name` of `ini` as a type holds it in both its sets, of no preference.
+/// The weapon `name` of `ini` as a type holds it in every set, of no preference.
 fn converted<'a>(
     ini: &'a WeaponIni,
     rules: &'a ZeroHourRules,
     name: &str,
 ) -> Result<ConvertedWeapon<'a>, WeaponDropCause> {
-    let key = WeaponKey::new(name, WeaponForm::Gated(WeaponGate::Both), None);
+    let always = SetTest {
+        held: SetConditions::NONE,
+        lacked: SetConditions::NONE,
+    };
+    let key = WeaponKey::new(name, WeaponForm::Own(always), None);
     ConvertedWeapon::of(&key, ini.get(name).unwrap(), rules)
 }
 
@@ -736,7 +741,7 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
     assert_eq!(
         prefers,
         [
-            ("weapon_cannon_upgraded", None),
+            ("weapon_cannon_if_u", None),
             ("weapon_cannon_vs_i", all("infantry")),
             ("weapon_flak", None),
             ("weapon_missiles", None),
@@ -752,7 +757,7 @@ fn a_slots_preference_is_its_weapons_filter_of_all_its_kinds_and_a_locked_slot_d
         ["weapon_cannon_vs_i", "weapon_missiles_vs_vs"]
     );
     assert_eq!(weapons("raider"), ["weapon_cannon_vs_i", "weapon_missiles"]);
-    assert_eq!(weapons("tank"), ["weapon_cannon_upgraded"]);
+    assert_eq!(weapons("tank"), ["weapon_cannon_if_u"]);
     // The flak's preference goes, once however many types carry it, and the assist weapon, which
     // no source chooses, is dropped.
     let flak = ImportLoss::Unpreferred("Flak".to_owned());
@@ -1233,11 +1238,11 @@ fn the_exhausts_are_of_every_action_a_weapon_converts_to_that_fires_a_projectile
     hunter.delivery = Some(ProjectileDeliveryData::one(id("missile")));
     let combat = CombatImport {
         actions: BTreeMap::from([
-            (id("weapon_tankhunter_upgraded"), hunter),
+            (id("weapon_tankhunter_if_u"), hunter),
             (id("weapon_oneshot"), weapon("OneShot")),
         ]),
         sources: BTreeMap::from([
-            (id("weapon_tankhunter_upgraded"), "TankHunter".to_owned()),
+            (id("weapon_tankhunter_if_u"), "TankHunter".to_owned()),
             (id("weapon_oneshot"), "OneShot".to_owned()),
         ]),
         ..CombatImport::default()

@@ -11,7 +11,6 @@ use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     HealthChange, IniUpgradeModule, UpgradeEffect,
 };
 use crate::zero_hour::looks::portable_structure;
-use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
@@ -105,10 +104,6 @@ impl UpgradeImport {
             imported,
         } in names.types()
         {
-            if !imported.is_projectile() && object.fight().unconverted_sets() > 0 {
-                let sets = Dropped::of(&object.name, UpgradeDropCause::Set);
-                stores.losses.drop(sets);
-            }
             let mut entries = Vec::new();
             // A heal is the heals' own stage's (09-zero-hour.md, The import converts every heal of
             // a unit).

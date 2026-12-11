@@ -2,6 +2,9 @@ use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{FlagSet, IniLine};
 use crate::zero_hour::format::ini::object_ini::module_class::AiClass;
+use crate::zero_hour::format::ini::object_ini::set_condition::{
+    SetConditions, SetConditionsReader, SetKind,
+};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// What an object gives combat, as `ThingTemplate` and its modules read it: its body, none with
@@ -161,16 +164,6 @@ pub(crate) struct ArmorSet {
     pub(crate) armor: Option<String>,
 }
 
-/// The conditions a set is for, as its `Conditions` names them, `NONE` none: whether they hold
-/// `PLAYER_UPGRADE`, which an upgrade module sets, and `SECOND_LIFE`, which an undead body sets
-/// in its second life, and how many others they hold.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct SetConditions {
-    pub(crate) upgrade: bool,
-    pub(crate) second_life: bool,
-    pub(crate) others: usize,
-}
-
 /// A block of combat an object's reader is inside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FightBlock {
@@ -211,34 +204,6 @@ impl FlagSet for IniScan {
             _ => return false,
         }
         true
-    }
-}
-
-impl SetConditions {
-    /// How many conditions it holds.
-    pub(crate) const fn count(self) -> usize {
-        self.others + if self.upgrade { 1 } else { 0 } + if self.second_life { 1 } else { 0 }
-    }
-
-    /// Whether it holds `SECOND_LIFE` and no other condition.
-    const fn second_life_alone(self) -> bool {
-        self.second_life && !self.upgrade && self.others == 0
-    }
-
-    /// Whether it holds `PLAYER_UPGRADE` and no other condition.
-    const fn upgrade_alone(self) -> bool {
-        self.upgrade && self.others == 0
-    }
-
-    /// Of sets of `conditions`, in their order, the place of the one an object starts with, of
-    /// the fewest conditions, the first on a tie, and of the one it takes by `PLAYER_UPGRADE`, the
-    /// first other of that condition alone.
-    fn chosen(conditions: impl Iterator<Item = Self>) -> [Option<usize>; 2] {
-        let conditions: Vec<Self> = conditions.collect();
-        let starting = (0..conditions.len()).min_by_key(|&at| conditions[at].count());
-        let upgrade = (0..conditions.len())
-            .find(|&at| Some(at) != starting && conditions[at].upgrade_alone());
-        [starting, upgrade]
     }
 }
 
@@ -365,26 +330,16 @@ impl FightData {
         at: &IniLine<'_>,
     ) -> Result<Option<FightBlock>, IniError> {
         let named = |value: &str| (!value.eq_ignore_ascii_case("none")).then(|| value.to_owned());
-        let conditions = || {
-            let mut conditions = SetConditions::default();
-            for flag in &at.tokens[1..] {
-                if flag.eq_ignore_ascii_case("player_upgrade") {
-                    conditions.upgrade = true;
-                } else if flag.eq_ignore_ascii_case("second_life") {
-                    conditions.second_life = true;
-                } else if !flag.eq_ignore_ascii_case("none") {
-                    conditions.others += 1;
-                }
-            }
-            conditions
-        };
         match (block, word) {
             (FightBlock::Body, "maxhealth") => self.body_mut().max = at.real()?,
             (FightBlock::Body, "initialhealth") => self.body_mut().initial = at.real()?,
             (FightBlock::Body, "secondlifemaxhealth") => {
                 self.body_mut().second_life = at.real()?;
             }
-            (FightBlock::WeaponSet, "conditions") => self.last_weapons().conditions = conditions(),
+            (FightBlock::WeaponSet, "conditions") => at.set_flags(&mut SetConditionsReader {
+                kind: SetKind::Weapon,
+                conditions: &mut self.last_weapons().conditions,
+            })?,
             (FightBlock::WeaponSet, "weapon") => {
                 let slot = Self::slot(at)?;
                 let name = at
@@ -412,7 +367,10 @@ impl FightData {
                     .all(|source| source.eq_ignore_ascii_case("none"));
                 self.last_weapons().locked[slot.index()] = none;
             }
-            (FightBlock::ArmorSet, "conditions") => self.last_armor().conditions = conditions(),
+            (FightBlock::ArmorSet, "conditions") => at.set_flags(&mut SetConditionsReader {
+                kind: SetKind::Armor,
+                conditions: &mut self.last_armor().conditions,
+            })?,
             (FightBlock::ArmorSet, "armor") => self.last_armor().armor = named(at.value()?),
             (FightBlock::Shell, field) => {
                 let shell = self.shell.as_mut().expect("a shell block opened its shell");
@@ -514,60 +472,14 @@ impl FightData {
             .expect("a turret block opened its turret")
     }
 
-    /// The weapon set it starts with, of no condition set: the one of the fewest conditions,
-    /// the first on a tie, as the game's sparse match finds it for no flag; none with none.
-    pub(crate) fn starting_weapons(&self) -> Option<&WeaponSet> {
-        let [starting, _] =
-            SetConditions::chosen(self.weapon_sets.iter().map(|set| set.conditions));
-        Some(&self.weapon_sets[starting?])
+    /// The conditions of each of its weapon sets, in their order.
+    pub(crate) fn weapon_conditions(&self) -> Vec<SetConditions> {
+        self.weapon_sets.iter().map(|set| set.conditions).collect()
     }
 
-    /// The weapon set it takes once an upgrade sets `PLAYER_UPGRADE`: the first set of that
-    /// condition alone it does not start with, as the game's sparse match finds it for that flag;
-    /// none with none.
-    pub(crate) fn upgrade_weapons(&self) -> Option<&WeaponSet> {
-        let [_, upgrade] = SetConditions::chosen(self.weapon_sets.iter().map(|set| set.conditions));
-        Some(&self.weapon_sets[upgrade?])
-    }
-
-    /// The armor it starts with, found as its weapon set is; none with no set or none named.
-    pub(crate) fn starting_armor(&self) -> Option<&str> {
-        let [starting, _] = SetConditions::chosen(self.armor_sets.iter().map(|set| set.conditions));
-        self.armor_sets[starting?].armor.as_deref()
-    }
-
-    /// The armor it takes once an upgrade sets `PLAYER_UPGRADE`, found as its weapon set is; none
-    /// with no such set or none named.
-    pub(crate) fn upgrade_armor(&self) -> Option<&str> {
-        let [_, upgrade] = SetConditions::chosen(self.armor_sets.iter().map(|set| set.conditions));
-        self.armor_sets[upgrade?].armor.as_deref()
-    }
-
-    /// The armor it takes in its second life, of the set of `SECOND_LIFE` alone; none with no such
-    /// set or none named.
-    pub(crate) fn second_life_armor(&self) -> Option<&str> {
-        let set = self
-            .armor_sets
-            .iter()
-            .find(|set| set.conditions.second_life_alone());
-        set?.armor.as_deref()
-    }
-
-    /// How many of its weapon sets and armor sets it neither starts with nor takes by an upgrade,
-    /// nor, of an armor set, in its second life, as each is of a condition the import does not
-    /// convert. A set is counted once whatever takes it: an armor set of `SECOND_LIFE` alone that
-    /// the object also starts with is converted once.
-    pub(crate) fn unconverted_sets(&self) -> usize {
-        fn count(sets: impl Iterator<Item = (SetConditions, bool)> + Clone) -> usize {
-            let chosen = SetConditions::chosen(sets.clone().map(|(conditions, _)| conditions));
-            sets.enumerate()
-                .filter(|&(at, (_, converted))| !converted && !chosen.contains(&Some(at)))
-                .count()
-        }
-        let weapons = self.weapon_sets.iter().map(|set| (set.conditions, false));
-        let armors = self.armor_sets.iter();
-        count(weapons)
-            + count(armors.map(|set| (set.conditions, set.conditions.second_life_alone())))
+    /// The conditions of each of its armor sets, in their order.
+    pub(crate) fn armor_conditions(&self) -> Vec<SetConditions> {
+        self.armor_sets.iter().map(|set| set.conditions).collect()
     }
 
     const fn body_mut(&mut self) -> &mut IniBody {

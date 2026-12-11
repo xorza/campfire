@@ -142,6 +142,44 @@ blocks = ["move"]
 
 [tags.weapon_upgrade]
 
+# The tags of the other conditions of a weapon set or an armor set, which its weapons and armors
+# test by the original's best match: its veterancy, a salvage crate's levels, a hijacked vehicle, a
+# car bomb, a mine clearing detail, a combat bike's rider and a weakness to base defenses, which
+# the slices that set them grant (weapon-sets.md, Each set condition is a tag).
+[tags.set_veteran]
+
+[tags.set_elite]
+
+[tags.set_hero]
+
+[tags.set_crate_upgrade_one]
+
+[tags.set_crate_upgrade_two]
+
+[tags.set_vehicle_hijack]
+
+[tags.set_car_bomb]
+
+[tags.set_mine_clearing_detail]
+
+[tags.set_rider_1]
+
+[tags.set_rider_2]
+
+[tags.set_rider_3]
+
+[tags.set_rider_4]
+
+[tags.set_rider_5]
+
+[tags.set_rider_6]
+
+[tags.set_rider_7]
+
+[tags.set_rider_8]
+
+[tags.set_weak_versus_base_defenses]
+
 # The tags of a unit at each stage of its continuous fire, and of one fallen from a stage, which the
 # stages' and the fall's modifiers give and its looks' `CONTINUOUS_FIRE_*` conditions test.
 [tags.continuous_fire_mean]

@@ -3,8 +3,8 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "2161e489321a0923e8b77c4db42f697ec47d394b52cb5f606e5669802edaee2d"
-rules = "886801999c99d2990f5863dc929c1d1359e1c6e2d4def0c1beda0533bb2bc0bf"
+game = "0433d38183cfa034df31511392e0999540def40ae0f5f24e6b503298689cda25"
+rules = "c6d4cb53a3750034abe06d2ffe748cfd33288932a0ee6c3bb2594c0a56065342"
 
 [map]
 heights = [270, 340]
@@ -42,7 +42,7 @@ dropped = [0, 0, 0, 0, 0]
 [looks]
 varied = 895
 empty = 142
-states = 17203
+states = 17213
 untested = 190
 night = 15
 snowy = 17
@@ -67,7 +67,7 @@ powers_dropped = [40, 25, 9, 0, 0, 0, 0]
 [upgraded]
 researches = 70
 modules = 694
-dropped = [182, 0, 0, 7, 0, 14, 0, 116]
+dropped = [182, 0, 0, 7, 0, 16, 0, 0]
 
 [supplied]
 nodes = 4
@@ -98,10 +98,10 @@ dropped = [2, 0, 0, 0, 0, 0, 0]
 systems = 561
 lists = 398
 textures = 46
-fires = 73
+fires = 96
 hits = 0
-trails = 5
-ends = 41
+trails = 9
+ends = 51
 deaths = 866
 bones = 1883
 dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 42, 1, 9, 3, 0, 14, 77, 0, 0]
@@ -115,18 +115,18 @@ commands = 8
 dropped = [1, 28, 2, 0, 0, 4, 62, 2, 5, 0]
 
 [sounds]
-sounds = 465
+sounds = 467
 lists = 278
-fires = 96
+fires = 123
 voiced = 489
-files = 1604
+files = 1609
 tracks = 33
 playlists = 13
-dropped = [2, 7, 0, 0, 32, 0, 7, 11, 168, 0]
+dropped = [2, 7, 0, 0, 32, 0, 7, 11, 170, 0]
 
 [fought]
-weapons = 107
-dropped = [0, 0, 9, 0, 0, 1, 2, 10, 8, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 2, 0, 29, 0]
+weapons = 134
+dropped = [0, 0, 15, 0, 0, 1, 2, 17, 8, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 4, 0, 2, 1, 35, 0]
 armors = 53
 kinds = 38
 unliving = 20
@@ -134,7 +134,7 @@ wounded = 0
 second_lives = 4
 preferring = 8
 unpreferred = 9
-retaliating = 170
+retaliating = 179
 
 [driven]
 movers = [65, 145, 158, 9]

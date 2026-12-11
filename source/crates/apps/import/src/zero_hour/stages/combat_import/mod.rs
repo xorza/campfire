@@ -11,11 +11,13 @@ use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::error::{NameClash, NameError, NameSpace};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::format::ini::object_ini::set_condition::SetConditions;
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::looks::portable_structure;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::import_loss::ImportLoss;
+use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
@@ -27,27 +29,29 @@ use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::carried_look::CarriedLook;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::imported_type::ImportedType;
+use crate::zero_hour::types::set_choice::SetChoice;
 use crate::zero_hour::types::stores::Stores;
 
 pub(crate) mod converted_shot;
 pub(crate) mod converted_weapon;
 pub(crate) mod imported_weapon;
-mod weapon_gate;
+mod set_weapon;
 mod weapon_key;
 
 use crate::zero_hour::stages::combat_import::converted_weapon::{
     ConvertedWeapon, DamageBonus, FiredProjectile,
 };
 use crate::zero_hour::stages::combat_import::imported_weapon::ImportedWeapon;
-use crate::zero_hour::stages::combat_import::weapon_gate::{GatedWeapon, WeaponGate};
+use crate::zero_hour::stages::combat_import::set_weapon::SetWeapon;
 use crate::zero_hour::stages::combat_import::weapon_key::{CarriedWeapons, WeaponForm, WeaponKey};
 
 /// Zero Hour's combat (04-capabilities/combat.md, Armor by damage kind; 09-zero-hour.md, Life is
 /// the original's; 09-zero-hour.md, A weapon converts when it hits one target at once;
 /// 09-zero-hour.md, The import converts shells, splash, scatter, pitch, turrets and slow weapons;
-/// 09-zero-hour.md, Zero Hour's upgrade flags are tags and stats): the weapons of each unit type's
-/// starting weapon set and of its set of `PLAYER_UPGRADE` that convert, as attack actions, once for
-/// the whole import and its gate between the sets, each in its type's slot kind `weapon`; the stats
+/// 09-zero-hour.md, Zero Hour's upgrade flags are tags and stats; weapon-sets.md, The import
+/// compiles the best match into tests): the weapons of each unit type's weapon sets that convert,
+/// as attack actions, once for the whole import and each test of its set conditions under which
+/// the original chooses a set that holds it, each in its type's slot kind `weapon`; the stats
 /// their upgrades' damage bonuses name, each with what a `WeaponBonusUpgrade` adds to it; every
 /// armor, the share of each damage kind it does not take whole; the projectile types of a
 /// weapon's own, each with the object whose look it takes. It gives each type its actions of
@@ -127,11 +131,13 @@ impl CombatImport {
         } in names.types()
         {
             let fight = object.fight();
-            // A type of an armor lives, and its armors are its object's starting and upgrade
-            // ones.
-            let armors = [fight.starting_armor(), fight.upgrade_armor()].into_iter();
+            // A type of an armor lives, and its armors are its object's sets' armors.
+            let armors = fight
+                .armor_sets
+                .iter()
+                .filter_map(|set| set.armor.as_deref());
             if typed.armor().is_some() || !typed.tagged_armors().is_empty() {
-                for armor in armors.flatten() {
+                for armor in armors {
                     if rules.armors.get(armor).is_none() {
                         return Err(ZeroHourError::NoArmor {
                             object: object.name.clone(),
@@ -153,17 +159,22 @@ impl CombatImport {
             // (09-zero-hour.md, The import converts a mob). A portable structure an upgrade makes
             // inside it adds its starting set, of the slots past its own, armed by the upgrade's
             // tag (09-zero-hour.md, A portable structure is a part of its carrier).
-            let own = fight.starting_weapons().filter(|_| !typed.leads());
+            let sets = &fight.weapon_sets;
             let mut sources = Vec::new();
-            if let Some(set) = own {
-                let gated = WeaponGate::of(set, fight.upgrade_weapons());
-                sources.push((gated, None));
+            if !typed.leads() && !sets.is_empty() {
+                let Some(choice) = SetChoice::of(&fight.weapon_conditions()) else {
+                    losses.drop(Dropped::of(&object.name, UpgradeDropCause::Set));
+                    continue;
+                };
+                sources.push((SetWeapon::of(sets, &choice), None));
             }
             for module in object.upgrades() {
                 let Some(structure) = portable_structure::structure(rules, module) else {
                     continue;
                 };
-                let set = structure.fight().starting_weapons();
+                let carried_sets = &structure.fight().weapon_sets;
+                let choice = SetChoice::of(&structure.fight().weapon_conditions());
+                let set = choice.map(|choice| &carried_sets[choice.starting()]);
                 let tag = portable_structure::tag(module)?;
                 let (Some(set), Some(tag)) = (set, tag) else {
                     continue;
@@ -175,7 +186,9 @@ impl CombatImport {
                 // A carrier's weapon slots are numbered by a `u8`, so a structure whose slots would
                 // pass them arms none of its weapons.
                 let first_slot = WeaponSlot::ALL.len() * sources.len();
-                let gated = WeaponGate::of(set, None);
+                let held = std::slice::from_ref(set);
+                let gated = SetChoice::of(&[set.conditions])
+                    .map_or_else(Vec::new, |alone| SetWeapon::of(held, &alone));
                 let fits = u8::try_from(first_slot + WeaponSlot::ALL.len() - 1).is_ok();
                 let Some(first_slot) = u8::try_from(first_slot).ok().filter(|_| fits) else {
                     for weapon in &gated {
@@ -198,24 +211,25 @@ impl CombatImport {
                 });
             for (
                 offset,
-                &GatedWeapon {
+                &SetWeapon {
                     slot,
                     weapon,
-                    gate,
-                    set,
+                    preferred,
+                    locked,
+                    test,
                 },
                 carried,
             ) in gated
             {
-                if set.locked[slot.index()] {
+                if locked {
                     losses.drop(Dropped::of(weapon, WeaponDropCause::Locked));
                     continue;
                 }
                 let form = match carried {
                     Some(carried) => WeaponForm::Carried(carried),
-                    None => WeaponForm::Gated(gate),
+                    None => WeaponForm::Own(test),
                 };
-                let key = WeaponKey::new(weapon, form, set.preferred[slot.index()]);
+                let key = WeaponKey::new(weapon, form, preferred);
                 let converted = rules
                     .weapons
                     .get(weapon)
@@ -228,7 +242,7 @@ impl CombatImport {
                 match converted {
                     Ok(converted) => {
                         let id = converted.id;
-                        if set.preferred[slot.index()].is_some_and(|kinds| kinds.other) {
+                        if preferred.is_some_and(|kinds| kinds.other) {
                             losses.drop(ImportLoss::Unpreferred(weapon.to_owned()));
                         }
                         // One key converts to one action. Two keys give one id where their names
@@ -272,7 +286,7 @@ impl CombatImport {
                         if !added.weapons.contains(&id) {
                             added.weapons.push(id);
                         }
-                        if gate != WeaponGate::Upgraded && carried.is_none() {
+                        if test.held == SetConditions::NONE && carried.is_none() {
                             import.armed.insert(type_name.clone());
                         }
                     }

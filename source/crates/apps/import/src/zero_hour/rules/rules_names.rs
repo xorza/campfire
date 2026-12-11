@@ -2,6 +2,7 @@ use campfire_common::DeclaredName;
 use campfire_values::{FilterData, FilterTag, RelationSet, Stat, TagFilterData};
 
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
+use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 
 /// The names the import's stages write that the rules package beside the mode declares,
 /// `source/packages/zero-hour/data/rules.toml`, each checked once as the import's rules are
@@ -80,14 +81,14 @@ pub(crate) struct RulesNames {
     /// a stage, `SLOW`.
     pub(crate) continuous_fire: [DeclaredName; 2],
     pub(crate) continuous_fire_slow: DeclaredName,
-    /// The tests of a unit of each, and of one of no `weapon_upgrade`.
-    pub(crate) armor_upgraded: TagFilterData,
-    pub(crate) weapon_upgraded: TagFilterData,
-    pub(crate) weapon_unupgraded: TagFilterData,
-    /// The tag of a unit in its second life, which its modifier gives and its armor tests, and its
-    /// test (04-capabilities/combat.md, A type may live twice).
+    /// The tag of a unit in its second life, which its modifier gives and its armor tests
+    /// (04-capabilities/combat.md, A type may live twice).
     pub(crate) second_life: DeclaredName,
-    pub(crate) in_second_life: TagFilterData,
+    /// The tag of each condition of a set, by its place among `SetCondition`'s, which the
+    /// tests of a set's weapons and armors take (weapon-sets.md, Each set condition is a tag):
+    /// the weapon set's `PLAYER_UPGRADE` at its place, which `set_condition` reads as the armor
+    /// set's for an armor set's.
+    set_conditions: [DeclaredName; SetCondition::ALL.len()],
     /// The test of a unit that is no site, of no engine tag `constructing`.
     pub(crate) built: TagFilterData,
     /// The tags of the markers the players start at and their starting units rally at, which a
@@ -155,6 +156,22 @@ impl RulesNames {
             (ObjectKind::IgnoresSelectAll, &self.ignores_select_all),
             (ObjectKind::CommandCenter, &self.command_center),
         ]
+    }
+}
+
+impl RulesNames {
+    /// The tag of `condition` in a set of `kind`: the armor set's `PLAYER_UPGRADE` its own, and
+    /// every other condition's one of both kinds, as a salvage crate sets the weapon's and the
+    /// armor's levels together (`SalvageCrateCollide`).
+    pub(crate) const fn set_condition(
+        &self,
+        kind: SetKind,
+        condition: SetCondition,
+    ) -> &DeclaredName {
+        match (kind, condition) {
+            (SetKind::Armor, SetCondition::PlayerUpgrade) => &self.armor_upgrade,
+            _ => &self.set_conditions[condition as usize],
+        }
     }
 }
 
@@ -251,10 +268,27 @@ impl Default for RulesNames {
                 ],
             },
             walls: filter(RelationSet::All, Some((&wall, false))),
-            armor_upgraded: tagged(&armor_upgrade, false),
-            weapon_upgraded: tagged(&weapon_upgrade, false),
-            weapon_unupgraded: tagged(&weapon_upgrade, true),
-            in_second_life: tagged(&second_life, false),
+            set_conditions: SetCondition::ALL.map(|condition| match condition {
+                SetCondition::PlayerUpgrade => weapon_upgrade.clone(),
+                SetCondition::SecondLife => second_life.clone(),
+                SetCondition::Veteran => name("set_veteran"),
+                SetCondition::Elite => name("set_elite"),
+                SetCondition::Hero => name("set_hero"),
+                SetCondition::CrateUpgradeOne => name("set_crate_upgrade_one"),
+                SetCondition::CrateUpgradeTwo => name("set_crate_upgrade_two"),
+                SetCondition::VehicleHijack => name("set_vehicle_hijack"),
+                SetCondition::CarBomb => name("set_car_bomb"),
+                SetCondition::MineClearingDetail => name("set_mine_clearing_detail"),
+                SetCondition::Rider1 => name("set_rider_1"),
+                SetCondition::Rider2 => name("set_rider_2"),
+                SetCondition::Rider3 => name("set_rider_3"),
+                SetCondition::Rider4 => name("set_rider_4"),
+                SetCondition::Rider5 => name("set_rider_5"),
+                SetCondition::Rider6 => name("set_rider_6"),
+                SetCondition::Rider7 => name("set_rider_7"),
+                SetCondition::Rider8 => name("set_rider_8"),
+                SetCondition::WeakVersusBaseDefenses => name("set_weak_versus_base_defenses"),
+            }),
             built: tagged(&name("constructing"), true),
             second_life,
             armor_upgrade,
@@ -292,14 +326,24 @@ mod tests {
         ] {
             assert_eq!(*filter, FilterData::parse(text).unwrap(), "{text}");
         }
-        for (filter, text) in [
-            (&names.armor_upgraded, "all:armor_upgrade"),
-            (&names.weapon_upgraded, "all:weapon_upgrade"),
-            (&names.weapon_unupgraded, "all:!weapon_upgrade"),
-            (&names.in_second_life, "all:second_life"),
-            (&names.built, "all:!constructing"),
-        ] {
-            assert_eq!(*filter.filter(), FilterData::parse(text).unwrap(), "{text}");
+        let built = FilterData::parse("all:!constructing").unwrap();
+        assert_eq!(*names.built.filter(), built);
+        // The upgrade's tag is its kind's; a crate's level and a second life are one of both.
+        let tag = |kind, condition| names.set_condition(kind, condition).as_str();
+        assert_eq!(
+            tag(SetKind::Weapon, SetCondition::PlayerUpgrade),
+            "weapon_upgrade"
+        );
+        assert_eq!(
+            tag(SetKind::Armor, SetCondition::PlayerUpgrade),
+            "armor_upgrade"
+        );
+        for kind in [SetKind::Weapon, SetKind::Armor] {
+            assert_eq!(
+                tag(kind, SetCondition::CrateUpgradeOne),
+                "set_crate_upgrade_one"
+            );
+            assert_eq!(tag(kind, SetCondition::SecondLife), "second_life");
         }
     }
 }

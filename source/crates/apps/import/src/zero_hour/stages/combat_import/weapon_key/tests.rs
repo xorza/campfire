@@ -1,3 +1,5 @@
+use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetConditions};
+
 use super::*;
 
 /// A key's id is its weapon's name, then its form's suffix, then its preference's, and its
@@ -16,24 +18,44 @@ fn a_keys_id_holds_its_weapon_its_form_and_its_preference() {
         tag: DeclaredName::new("upgrade_bunker").unwrap(),
     };
     let names = RulesNames::default();
-    let gated = WeaponForm::Gated;
+    let always = WeaponForm::Own(SetTest {
+        held: SetConditions::NONE,
+        lacked: SetConditions::NONE,
+    });
+    let upgrade = SetConditions::of([SetCondition::PlayerUpgrade]);
+    let starting_test = WeaponForm::Own(SetTest {
+        held: SetConditions::NONE,
+        lacked: upgrade,
+    });
+    let upgraded_test = WeaponForm::Own(SetTest {
+        held: upgrade,
+        lacked: SetConditions::NONE,
+    });
     let key = |form, preferred| WeaponKey::new("Gun", form, preferred);
     let id = |key: WeaponKey<'_>| key.id().unwrap().as_str().to_owned();
+    let tags = |when: Option<TagFilterData>| when.map(|when| when.filter().to_string());
     let prefers = |key: WeaponKey<'_>| {
         let prefers = key.prefers(&names);
         prefers.map(|prefers| prefers.filter().to_string())
     };
-    // No preference: the gate's or the carrier's name alone, as before a preference named.
-    let both = key(gated(WeaponGate::Both), None);
+    // No preference: the test's suffix or the carrier's name alone, as before a preference
+    // named.
+    let both = key(always, None);
     assert_eq!(both.base().unwrap().as_str(), "weapon_gun");
     assert_eq!(id(both), "weapon_gun");
     assert_eq!((both.when(&names), prefers(both)), (None, None));
-    let starting = key(gated(WeaponGate::Starting), None);
-    assert_eq!(id(starting), "weapon_gun_starting");
-    assert_eq!(starting.when(&names), Some(names.weapon_unupgraded.clone()));
-    let upgraded = key(gated(WeaponGate::Upgraded), None);
-    assert_eq!(id(upgraded), "weapon_gun_upgraded");
-    assert_eq!(upgraded.when(&names), Some(names.weapon_upgraded.clone()));
+    let starting = key(starting_test, None);
+    assert_eq!(id(starting), "weapon_gun_if_nu");
+    assert_eq!(
+        tags(starting.when(&names)),
+        Some("all:!weapon_upgrade".to_owned())
+    );
+    let upgraded = key(upgraded_test, None);
+    assert_eq!(id(upgraded), "weapon_gun_if_u");
+    assert_eq!(
+        tags(upgraded.when(&names)),
+        Some("all:weapon_upgrade".to_owned())
+    );
     let held = key(WeaponForm::Carried(&carried), None);
     assert_eq!(id(held), "weapon_gun_bunker");
     let when = held.when(&names).unwrap();
@@ -44,18 +66,8 @@ fn a_keys_id_holds_its_weapon_its_form_and_its_preference() {
     let every = Some(kinds(true, true, true, true, false));
     let air = Some(kinds(false, false, false, true, false));
     for (form, preferred, named, filter) in [
-        (
-            gated(WeaponGate::Both),
-            infantry,
-            "weapon_gun_vs_i",
-            "infantry",
-        ),
-        (
-            gated(WeaponGate::Upgraded),
-            air,
-            "weapon_gun_upgraded_vs_a",
-            "aircraft",
-        ),
+        (always, infantry, "weapon_gun_vs_i", "infantry"),
+        (upgraded_test, air, "weapon_gun_if_u_vs_a", "aircraft"),
         (
             WeaponForm::Carried(&carried),
             every,
@@ -74,9 +86,9 @@ fn a_keys_id_holds_its_weapon_its_form_and_its_preference() {
         kinds(false, false, false, false, true),
         kinds(true, false, false, false, true),
     ] {
-        assert_eq!(key(gated(WeaponGate::Both), Some(none)), both, "{none:?}");
+        assert_eq!(key(always, Some(none)), both, "{none:?}");
     }
-    assert_ne!(key(gated(WeaponGate::Both), infantry), both);
+    assert_ne!(key(always, infantry), both);
 
     // `weapon_` and a name of 57 bytes are the 64 a name holds: a byte more, or a suffix, is
     // a long name.
@@ -84,13 +96,13 @@ fn a_keys_id_holds_its_weapon_its_form_and_its_preference() {
     let longer = format!("{fits}w");
     let long = |weapon, form, preferred| WeaponKey::new(weapon, form, preferred).id();
     assert_eq!(
-        long(&fits, gated(WeaponGate::Both), None).unwrap().as_str(),
+        long(&fits, always, None).unwrap().as_str(),
         format!("weapon_{fits}")
     );
     let refused = Err(WeaponDropCause::LongName);
-    assert_eq!(long(&longer, gated(WeaponGate::Both), None), refused);
-    assert_eq!(long(&fits, gated(WeaponGate::Upgraded), None), refused);
-    assert_eq!(long(&fits, gated(WeaponGate::Both), infantry), refused);
-    let base = WeaponKey::new(&longer, gated(WeaponGate::Both), None).base();
+    assert_eq!(long(&longer, always, None), refused);
+    assert_eq!(long(&fits, upgraded_test, None), refused);
+    assert_eq!(long(&fits, always, infantry), refused);
+    let base = WeaponKey::new(&longer, always, None).base();
     assert_eq!(base, refused);
 }

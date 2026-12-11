@@ -272,6 +272,10 @@ pub enum TypeError {
     /// engine does not hold.
     #[error("its sortie is none the engine holds")]
     Sortie,
+    /// Its armor sets name more conditions than the import's choice among them takes, or one the
+    /// original chooses for some conditions names no armor where its first names one.
+    #[error("its armor sets are none the engine holds")]
+    ArmorSets,
 }
 
 /// How an install's archive differs from a version's.

@@ -2,10 +2,11 @@ use campfire_common::DeclaredName;
 use campfire_values::{FilterTag, TagFilterData};
 
 use crate::zero_hour::format::ini::object_ini::fight_data::PreferredKinds;
+use crate::zero_hour::format::ini::object_ini::set_condition::SetKind;
 use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
-use crate::zero_hour::stages::combat_import::weapon_gate::WeaponGate;
+use crate::zero_hour::types::set_choice::SetTest;
 
 /// All that decides a weapon's action but the weapon's own numbers (09-zero-hour.md, A weapon
 /// action's id holds all that decides it): the weapon's name, the form its holder holds it in, and
@@ -19,11 +20,11 @@ pub(super) struct WeaponKey<'a> {
     prefers: Option<PreferredKinds>,
 }
 
-/// How a unit type holds a weapon: in its own sets, by the gate between them, or by a portable
-/// structure it carries.
+/// How a unit type holds a weapon: in its own sets, under a test of its set conditions, or by a
+/// portable structure it carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WeaponForm<'a> {
-    Gated(WeaponGate),
+    Own(SetTest),
     Carried(&'a CarriedWeapons),
 }
 
@@ -70,13 +71,13 @@ impl<'a> WeaponKey<'a> {
             .map_err(|_| WeaponDropCause::LongName)
     }
 
-    /// The action's name: `base`; then `_starting` or `_upgraded` for a weapon of one set alone, or
-    /// its structure's name for a carried one; then `_vs_` and a letter for each kind it prefers,
-    /// of `i`, `v`, `s` and `a`, in that order. A long name past the bytes a name holds.
+    /// The action's name: `base`; then its test's suffix for a weapon of its own sets, or its
+    /// structure's name for a carried one; then `_vs_` and a letter for each kind it prefers, of
+    /// `i`, `v`, `s` and `a`, in that order. A long name past the bytes a name holds.
     pub(super) fn id(&self) -> Result<DeclaredName, WeaponDropCause> {
         let form = match self.form {
-            WeaponForm::Gated(gate) => gate.suffix(),
-            WeaponForm::Carried(carried) => Some(carried.by.as_str()),
+            WeaponForm::Own(test) => test.suffix(),
+            WeaponForm::Carried(carried) => Some(carried.by.as_str().to_owned()),
         };
         let versus = self.prefers.map(|kinds| {
             let letters = [
@@ -91,7 +92,7 @@ impl<'a> WeaponKey<'a> {
             versus
         });
         let mut id = self.base()?;
-        for suffix in form.into_iter().chain(versus.as_deref()) {
+        for suffix in form.iter().chain(&versus) {
             id = ImportName::of(id.as_str().as_bytes())
                 .suffixed(suffix)
                 .map_err(|_| WeaponDropCause::LongName)?;
@@ -99,12 +100,12 @@ impl<'a> WeaponKey<'a> {
         Ok(id)
     }
 
-    /// The test of its holder's tags the action takes: of `names`' tag of the weapon set's
-    /// `PLAYER_UPGRADE` for a weapon of one set alone, and of the upgrade that makes its structure
-    /// for a carried one.
+    /// The test of its holder's tags the action takes: its test's of `names`' tags of the set
+    /// conditions for a weapon of its own sets, and of the upgrade that makes its structure for a
+    /// carried one.
     pub(super) fn when(&self, names: &RulesNames) -> Option<TagFilterData> {
         match self.form {
-            WeaponForm::Gated(gate) => gate.when(names),
+            WeaponForm::Own(test) => test.when(SetKind::Weapon, names),
             WeaponForm::Carried(carried) => Some(TagFilterData::new([FilterTag {
                 name: carried.tag.clone(),
                 negated: false,

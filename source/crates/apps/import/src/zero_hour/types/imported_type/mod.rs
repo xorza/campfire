@@ -26,12 +26,14 @@ use crate::zero_hour::format::ini::object_ini::fight_data::{BodyKind, IniTurretP
 use crate::zero_hour::format::ini::object_ini::geometry::GeometryShape;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSpawn;
+use crate::zero_hour::format::ini::object_ini::set_condition::SetKind;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::types::model_bones::ModelBones;
 use crate::zero_hour::types::mover_import::ImportedMover;
+use crate::zero_hour::types::set_choice::SetChoice;
 
 /// An object's unit type as the import writes it in `data/units.toml`  (09-zero-hour.md, Units move
 /// by the generic backends with the original's numbers; 09-zero-hour.md, Only walkers and standing
@@ -286,38 +288,41 @@ impl ImportedType {
             let power = Num::from_int(i64::from(object.energy())).expect("an `Int` is a `Num`");
             stats.push((names.power.clone(), StatValue::flat(power)));
         }
-        let armor = fight
-            .starting_armor()
-            .map(|armor| ImportName::latin(armor).declared())
-            .transpose()?;
-        let upgraded = fight
-            .upgrade_armor()
-            .filter(|&upgraded| fight.starting_armor() != Some(upgraded))
-            .map(|upgraded| ImportName::latin(upgraded).declared())
-            .transpose()?;
+        // Each armor its sets hold where the original's best match chooses them, the one of no
+        // condition its own, and each other by the tests of its conditions
+        // (weapon-sets.md, The import compiles the best match into tests).
+        let mut armor = None;
+        let mut armors = Vec::new();
+        if !fight.armor_sets.is_empty() {
+            let choice = SetChoice::of(&fight.armor_conditions()).ok_or(TypeError::ArmorSets)?;
+            let held = |at: usize| fight.armor_sets[at].armor.as_deref();
+            armor = held(choice.starting())
+                .map(|armor| ImportName::latin(armor).declared())
+                .transpose()?;
+            let mut seen = vec![held(choice.starting())];
+            for at in (0..fight.armor_sets.len()).filter(|&at| choice.chooses(at)) {
+                if seen.contains(&held(at)) {
+                    continue;
+                }
+                seen.push(held(at));
+                let named = held(at).ok_or(TypeError::ArmorSets)?;
+                let named = ImportName::latin(named).declared()?;
+                for test in choice.tests(|chosen| held(chosen) == held(at)) {
+                    let when = test.when(SetKind::Armor, names);
+                    armors.push(TaggedArmorData {
+                        when: when.ok_or(TypeError::ArmorSets)?,
+                        armor: named.clone(),
+                    });
+                }
+            }
+        }
         // An undead body's second life raises its most life to its `SecondLifeMaxHealth`, and its
-        // armor is that of its set of `SECOND_LIFE`, ahead of an upgrade's
-        // (04-capabilities/combat.md, A type may live twice).
+        // armor is that of its set of `SECOND_LIFE` (04-capabilities/combat.md, A type may live
+        // twice).
         let second_life = body
             .filter(|body| body.kind == BodyKind::Undead && life.is_some())
             .map(|body| Ok::<_, TypeError>(num(body.second_life)? - num(body.max)?))
             .transpose()?;
-        let second_armor = second_life
-            .and_then(|_| fight.second_life_armor())
-            .map(|armor| ImportName::latin(armor).declared())
-            .transpose()?;
-        let armors: Vec<TaggedArmorData> = [
-            (second_armor, &names.in_second_life),
-            (upgraded, &names.armor_upgraded),
-        ]
-        .into_iter()
-        .filter_map(|(armor, when)| {
-            Some(TaggedArmorData {
-                when: when.clone(),
-                armor: armor?,
-            })
-        })
-        .collect();
         let armors = (!armors.is_empty()).then_some(armors);
         // A death keeps the object for the delay of the slow death a normal death of it most
         // likely takes (04-capabilities/combat.md, A death keeps its unit for its animation).

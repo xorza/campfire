@@ -47,7 +47,7 @@ use campfire_store::{DirEntries, PathError, ReadError};
 use campfire_units::TypeTagsData;
 use campfire_values::Speed;
 use campfire_values::{
-    FilterData, Number, Ranked, Relation, RelationSet, Scalar, Share, Stat, TextId,
+    FilterData, Number, Ranked, Relation, RelationSet, Scalar, Share, Stat, TagFilterData, TextId,
 };
 
 use super::*;
@@ -539,6 +539,14 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     };
     let mut rifle = ActionData::of(enemies.clone(), rifle);
     rifle.keys.range = meters(100);
+    // The crusader's rifle, of its set of no condition alone, holds while it holds no crate's
+    // first level, as its set of that level holds no rifle.
+    let mut crusader_rifle = rifle.clone();
+    crusader_rifle.keys.when = Some(TagFilterData::new(
+        FilterData::parse("all:!set_crate_upgrade_one")
+            .unwrap()
+            .tags,
+    ));
     // The crusader's cannon fires its shell, of 60 armor-piercing damage within 5 m of where it
     // ends, to all but its own unit, which scatters 10 m at infantry, within 15° of level.
     let cannon = AttackData {
@@ -590,7 +598,9 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     };
     let mut bolt = ActionData::of(enemies, bolt);
     bolt.keys.range = meters(100);
-    bolt.keys.when = Some(RulesNames::default().weapon_upgraded);
+    bolt.keys.when = Some(TagFilterData::new(
+        FilterData::parse("all:weapon_upgrade").unwrap().tags,
+    ));
     // The center's and the barracks' researches, each of its upgrade's cost and time, 30 s, 15.5
     // s and 10 s, 900, 465 and 300 frames, ⌊frames × 100 / 3⌋ ms; the barracks' walls an
     // object's upgrade, which its producer holds.
@@ -634,8 +644,9 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
                 15500,
                 research("upgrade_americarangerflashbang", ResearchHolder::Player)
             ),
-            (declared("weapon_bolt_upgraded"), bolt),
+            (declared("weapon_bolt_if_u"), bolt),
             (declared("weapon_rangerrifle"), rifle),
+            (declared("weapon_rangerrifle_if_nc1"), crusader_rifle),
             (declared("weapon_tankcannon"), cannon),
         ])
     );
@@ -758,11 +769,11 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
     let weapons = |name: &str| slotted(name, "weapon");
     assert_eq!(
         weapons("americainfantryranger"),
-        all_declared(&["weapon_rangerrifle", "weapon_bolt_upgraded"])
+        all_declared(&["weapon_rangerrifle", "weapon_bolt_if_u"])
     );
     assert_eq!(
         weapons("americatankcrusader"),
-        all_declared(&["weapon_tankcannon", "weapon_rangerrifle"])
+        all_declared(&["weapon_tankcannon", "weapon_rangerrifle_if_nc1"])
     );
     assert_eq!(weapons("americavehicledozer"), Vec::<DeclaredName>::new());
     // The crusader scans each 250 ms, written as 266, for the rules data's targets: a hostile unit
@@ -1052,7 +1063,6 @@ fn an_imported_type_takes_its_upgrades_by_their_modifiers() {
         class: class.to_owned(),
         cause,
     };
-    let sets = Dropped::of("AmericaTankCrusader", UpgradeDropCause::Set);
     assert_eq!(
         dropped,
         [
@@ -1061,7 +1071,6 @@ fn an_imported_type_takes_its_upgrades_by_their_modifiers() {
                 "ArmorUpgrade",
                 UpgradeDropCause::NoUpgrade
             ),
-            &ImportLoss::Upgrade(sets),
             &module(
                 "AmericaTankCrusader",
                 "MaxHealthUpgrade",
@@ -1699,15 +1708,15 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
             ("americainfantrypathfinder", empty()),
             // The Ranger's rifle, of both its sets, in slot A, and its upgrade set's bolt in slot
             // B, the groups its look's attack conditions test; the Crusader's cannon in A and its
-            // rifle in B.
+            // rifle of no crate level in B.
             (
                 "americainfantryranger",
-                armed(&["weapon_rangerrifle", "weapon_bolt_upgraded"]),
+                armed(&["weapon_rangerrifle", "weapon_bolt_if_u"]),
             ),
             ("americapowerplant", empty()),
             (
                 "americatankcrusader",
-                armed(&["weapon_tankcannon", "weapon_rangerrifle"]),
+                armed(&["weapon_tankcannon", "weapon_rangerrifle_if_nc1"]),
             ),
             (
                 "americavehicledozer",

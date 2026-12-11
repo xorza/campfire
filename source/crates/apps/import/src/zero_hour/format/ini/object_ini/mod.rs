@@ -41,6 +41,7 @@ pub(crate) mod ini_voices;
 pub(crate) mod module_class;
 pub(crate) mod object_kinds;
 pub(crate) mod object_reading;
+pub(crate) mod set_condition;
 
 /// The objects of Zero Hour's object INI files, as `ThingFactory` reads them, each with what its
 /// draw modules show by default, every file read.
