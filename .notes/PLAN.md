@@ -28,19 +28,6 @@ The slice of [Selection and camera](../docs/design/selection-and-camera.md), R1a
 
 Its facts are [Zero Hour's selection keys](../docs/research/zero-hour-selection-keys.md); its checks are the design's.
 
-### Batch 1: the keys
-
-It touches `client-files`' keys file, the client's input map and its command panel. It stands first, as every later act reads its chords.
-
-- [ ] **SC1. The keys file's new acts.** `KeysFile` (`client-files/src/keys_file.rs:17`) holds no selection or view act.
-  - It gains chord lists for these acts: select army, select aircraft, select matching, next and previous unit, next and previous worker, idle worker, select hero and view base.
-  - It gains rows by slot for the groups' make, select, add and view and the views' save and recall.
-  - The engine's own keys (`:286`) give them none.
-  - A file whose chords give one chord to two acts or rows fails to read, after the engine's fill the fields it leaves out.
-
-  Direction: one way to do each thing. Check: the design's keys file tests.
-- [ ] **SC2. An act's key beats the panel's.** The panel presses a shown button by any plain key and takes it from the frame (`client/src/command_panel/mod.rs:555`), and `Act` and `ChordRow` (`client/src/input_map.rs:17`, `:41`) hold no new act. They gain the acts and rows of SC1, and `InputMap` says whether a chord is any act's. The panel presses no button by a key an act holds. `02-engine-core.md`'s A key presses a shown button is rewritten to the new order. Check: the design's input map tests.
-
 ### Batch 2: groups and views
 
 It touches the client's selection, its camera and a new plugin of the groups. It stands after the keys, which give their chords, and before the sets, as it needs no new file of the mode.
@@ -83,7 +70,6 @@ It touches the import's INI readers, its object kinds, the rules package and the
   - A reader of `CommandMap.ini` takes `Data\<language>\` (`install/mod.rs:212`), then `Data\INI\` over it.
   - The import writes each selection and view event and `STOP` as its act's chord.
   - The idle worker takes Ctrl+I.
-  - Cast, learn, items and shop take none.
   - Each engine act whose key a written chord or a panel button's key takes, takes it with Shift.
 
   Direction: the importer takes a game's data as it is. Check: the design's import tests of the map and the keys.

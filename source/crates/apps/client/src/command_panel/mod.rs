@@ -548,19 +548,19 @@ impl CommandPanelPlugin {
         }
     }
 
-    /// A key with no modifier that went down presses the shown button of that key, the first in
-    /// the order of their places, when its player may; one it may not takes the key and does
-    /// nothing. A key a shown button takes is the panel's alone, as the frame's other readers see
-    /// no press of it.
+    /// A key with no modifier that went down, and that no act of the keys file does, presses the
+    /// shown button of that key, the first in the order of their places, when its player may; one
+    /// it may not takes the key and does nothing. A key a shown button takes is the panel's alone,
+    /// as the frame's other readers see no press of it.
     fn press_keys(
-        mut keys: ResMut<'_, ButtonInput<KeyCode>>,
+        (mut keys, input): (ResMut<'_, ButtonInput<KeyCode>>, Res<'_, InputMap>),
         (shown, pressable): (Res<'_, Shown>, Res<'_, Pressable>),
         mut presses: Presses<'_, '_>,
     ) {
         let Some(unit) = shown.unit else {
             return;
         };
-        let keyed = shown.keyed(|key| InputMap::take_pressed(Chord::plain(key), &mut keys));
+        let keyed = shown.keyed(|key| input.take_unbound(Chord::plain(key), &mut keys));
         for (at, button) in keyed {
             if pressable.0.get(at) == Some(&true) {
                 presses.press(unit, button);

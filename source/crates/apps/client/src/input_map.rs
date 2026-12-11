@@ -14,6 +14,13 @@ pub(crate) struct InputMap {
 
 /// An action of the client that its chords do, any of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the plan's later steps of the selection read its sets"
+    )
+)]
 pub(crate) enum Act {
     Stop,
     DropBuild,
@@ -25,6 +32,16 @@ pub(crate) enum Act {
     Save,
     Load,
     Report,
+    SelectArmy,
+    SelectAircraft,
+    SelectMatching,
+    NextUnit,
+    PreviousUnit,
+    NextWorker,
+    PreviousWorker,
+    IdleWorker,
+    SelectHero,
+    ViewBase,
     ScrollLeft,
     ScrollRight,
     ScrollUp,
@@ -38,10 +55,23 @@ pub(crate) enum Act {
 
 /// A row of chords, one for each slot in their order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the plan's later steps of the selection read its groups and views"
+    )
+)]
 pub(crate) enum ChordRow {
     Cast,
     Learn,
     Items,
+    GroupMake,
+    GroupSelect,
+    GroupAdd,
+    GroupView,
+    ViewSave,
+    ViewRecall,
 }
 
 impl InputMap {
@@ -82,7 +112,18 @@ impl InputMap {
             ChordRow::Cast => &self.file.cast,
             ChordRow::Learn => &self.file.learn,
             ChordRow::Items => &self.file.items,
+            ChordRow::GroupMake => &self.file.group_make,
+            ChordRow::GroupSelect => &self.file.group_select,
+            ChordRow::GroupAdd => &self.file.group_add,
+            ChordRow::GroupView => &self.file.group_view,
+            ChordRow::ViewSave => &self.file.view_save,
+            ChordRow::ViewRecall => &self.file.view_recall,
         }
+    }
+
+    /// Whether `chord` does an act or a row's slot.
+    fn binds(&self, chord: Chord) -> bool {
+        self.file.chords().any(|bound| bound == chord)
     }
 
     /// Whether `chord` went down this frame.
@@ -90,9 +131,13 @@ impl InputMap {
         chord.modifiers == held_modifiers(keys) && keys.just_pressed(code(chord.key))
     }
 
-    /// Whether `chord` went down this frame, which then no other reader of the frame sees go down.
-    pub(crate) fn take_pressed(chord: Chord, keys: &mut ButtonInput<KeyCode>) -> bool {
-        Self::chord_pressed(chord, keys) && keys.clear_just_pressed(code(chord.key))
+    /// Whether `chord`, which no act or row's slot does, went down this frame, which then no
+    /// other reader of the frame sees go down: a chord an act does stays the act's
+    /// (02-engine-core.md, A key presses a shown button).
+    pub(crate) fn take_unbound(&self, chord: Chord, keys: &mut ButtonInput<KeyCode>) -> bool {
+        Self::chord_pressed(chord, keys)
+            && !self.binds(chord)
+            && keys.clear_just_pressed(code(chord.key))
     }
 
     /// Whether the modifiers that orbit the camera are exactly the ones held.
@@ -124,6 +169,16 @@ impl InputMap {
             Act::Save => &file.save,
             Act::Load => &file.load,
             Act::Report => &file.report,
+            Act::SelectArmy => &file.select_army,
+            Act::SelectAircraft => &file.select_aircraft,
+            Act::SelectMatching => &file.select_matching,
+            Act::NextUnit => &file.next_unit,
+            Act::PreviousUnit => &file.previous_unit,
+            Act::NextWorker => &file.next_worker,
+            Act::PreviousWorker => &file.previous_worker,
+            Act::IdleWorker => &file.idle_worker,
+            Act::SelectHero => &file.select_hero,
+            Act::ViewBase => &file.view_base,
             Act::ScrollLeft => &file.scroll_left,
             Act::ScrollRight => &file.scroll_right,
             Act::ScrollUp => &file.scroll_up,
@@ -220,5 +275,96 @@ mod tests {
         assert!(input.pressed(Act::Stop, &keys));
         keys.clear();
         assert!(!input.pressed(Act::Stop, &keys) && keys.pressed(KeyCode::KeyS));
+    }
+
+    #[test]
+    fn the_selection_s_acts_and_rows_take_the_file_s_chords() {
+        // The engine's keys give the selection's sets, its groups and its views none.
+        let engine = InputMap::default();
+        let acts = [
+            Act::SelectArmy,
+            Act::SelectAircraft,
+            Act::SelectMatching,
+            Act::NextUnit,
+            Act::PreviousUnit,
+            Act::NextWorker,
+            Act::PreviousWorker,
+            Act::IdleWorker,
+            Act::SelectHero,
+            Act::ViewBase,
+        ];
+        let rows = [
+            ChordRow::GroupMake,
+            ChordRow::GroupSelect,
+            ChordRow::GroupAdd,
+            ChordRow::GroupView,
+            ChordRow::ViewSave,
+            ChordRow::ViewRecall,
+        ];
+        assert!(acts.iter().all(|&act| engine.chords(act).is_empty()));
+        assert!(rows.iter().all(|&row| engine.row(row).is_empty()));
+        // A file of each, its act and row by field: Control with 1 makes the first group and
+        // does not select it, which 1 alone does.
+        let control = KeyModifiers {
+            control: true,
+            ..KeyModifiers::NONE
+        };
+        let digits = [Key::Digit1, Key::Digit2];
+        let input = InputMap::new(KeysFile {
+            cast: Vec::new(),
+            learn: Vec::new(),
+            items: Vec::new(),
+            select_army: vec![Chord::plain(Key::KeyQ)],
+            select_matching: vec![Chord::plain(Key::KeyE)],
+            idle_worker: vec![Chord {
+                key: Key::KeyI,
+                modifiers: control,
+            }],
+            group_make: digits
+                .map(|key| Chord {
+                    key,
+                    modifiers: control,
+                })
+                .to_vec(),
+            group_select: digits.map(Chord::plain).to_vec(),
+            view_recall: vec![Chord::plain(Key::F1)],
+            ..KeysFile::default()
+        });
+        assert_eq!(input.chords(Act::SelectArmy), [Chord::plain(Key::KeyQ)]);
+        assert_eq!(input.chords(Act::IdleWorker)[0].to_string(), "Control+KeyI");
+        assert_eq!(input.row(ChordRow::ViewRecall), [Chord::plain(Key::F1)]);
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::ControlLeft);
+        keys.press(KeyCode::Digit1);
+        let first = |row| input.row(row)[0];
+        assert!(InputMap::chord_pressed(first(ChordRow::GroupMake), &keys));
+        assert!(!InputMap::chord_pressed(
+            first(ChordRow::GroupSelect),
+            &keys
+        ));
+        // A chord of an act or a row's slot is bound, the engine's stop too, and one of no act,
+        // or of other modifiers, is not.
+        for chord in [
+            Chord::plain(Key::KeyE),
+            Chord::plain(Key::Digit2),
+            Chord::plain(Key::F1),
+            Chord::plain(Key::KeyS),
+        ] {
+            assert!(input.binds(chord), "{chord}");
+        }
+        for chord in [
+            Chord::plain(Key::KeyD),
+            Chord::plain(Key::KeyI),
+            Chord::plain(Key::F2),
+            Chord {
+                key: Key::KeyE,
+                modifiers: control,
+            },
+        ] {
+            assert!(!input.binds(chord), "{chord}");
+        }
+        // Q casts with the engine's keys and selects the army with the file's.
+        assert!(engine.binds(Chord::plain(Key::KeyQ)));
+        assert!(input.binds(Chord::plain(Key::KeyQ)));
     }
 }

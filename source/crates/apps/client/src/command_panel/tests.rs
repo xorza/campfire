@@ -7,7 +7,7 @@ use bevy::math::Rect;
 use campfire_actions::SlotKind;
 use campfire_capabilities::{Directive, Match};
 use campfire_client_files::{
-    ButtonLook, ClientUnits, GridCell, HudFile, Key, PanelCommand, PanelGrid, PlaceOrder,
+    ButtonLook, ClientUnits, GridCell, HudFile, Key, KeysFile, PanelCommand, PanelGrid, PlaceOrder,
 };
 use campfire_codec::Toml;
 use campfire_common::Tick;
@@ -390,7 +390,8 @@ fn the_looks_load_each_actions_face_and_refuse_a_place_past_the_grid_or_of_no_ac
 #[test]
 fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_work() {
     // Three buttons of the key D, the second the first's twin, and a stop of S; a press of D and
-    // of S takes each key once, and gives the first button of D and the stop.
+    // of S takes D once and gives the first button of D, and leaves S, the engine's stop act's,
+    // to the act.
     let mut ids = IdAllocator::default();
     let [dozer, tank] = [(); 2].map(|()| ids.allocate());
     let train = Does::Action {
@@ -419,6 +420,7 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
         ],
         ..Shown::default()
     };
+    let input = InputMap::default();
     let mut keys = ButtonInput::<KeyCode>::default();
     keys.press(KeyCode::KeyD);
     keys.press(KeyCode::KeyS);
@@ -426,18 +428,28 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
     let pressed: Vec<(usize, Button)> = shown
         .keyed(|key| {
             asked.push(key);
-            InputMap::take_pressed(Chord::plain(key), &mut keys)
+            input.take_unbound(Chord::plain(key), &mut keys)
         })
         .collect();
-    assert_eq!(pressed, [(0, first), (2, stop)]);
+    assert_eq!(pressed, [(0, first)]);
     assert_eq!(asked, [Key::KeyD, Key::KeyS]);
-    // The keys are the panel's alone: the frame's other readers see neither go down.
-    assert!(!keys.just_pressed(KeyCode::KeyD) && !keys.just_pressed(KeyCode::KeyS));
+    // D is the panel's alone: the frame's other readers see it go down no more, and see S, which
+    // stops.
+    assert!(!keys.just_pressed(KeyCode::KeyD));
+    assert!(input.pressed(Act::Stop, &keys));
+    // A keys file of no stop leaves S to its button.
+    let unbound = InputMap::new(KeysFile {
+        stop: Vec::new(),
+        ..KeysFile::default()
+    });
+    let take = |key| unbound.take_unbound(Chord::plain(key), &mut keys);
+    assert_eq!(shown.keyed(take).collect::<Vec<_>>(), [(2, stop)]);
+    assert!(!keys.just_pressed(KeyCode::KeyS));
     // A key with a modifier presses nothing.
     let mut keys = ButtonInput::<KeyCode>::default();
     keys.press(KeyCode::ShiftLeft);
     keys.press(KeyCode::KeyD);
-    let take = |key| InputMap::take_pressed(Chord::plain(key), &mut keys);
+    let take = |key| input.take_unbound(Chord::plain(key), &mut keys);
     assert_eq!(shown.keyed(take).count(), 0);
 
     // A train orders its unit; a stop and a sale the selection, none for an empty one; an attack

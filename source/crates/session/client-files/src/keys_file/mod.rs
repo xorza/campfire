@@ -11,9 +11,9 @@ use crate::client_path;
 
 /// A mode's `client/keys.toml`: the keys of each of the client's actions, each a list of
 /// chords, any of which does it; a field the file does not give keeps the engine's own keys, as
-/// a mode of no file does (02-engine-core.md, Keys are the mode's data).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+/// a mode of no file does (02-engine-core.md, Keys are the mode's data). A chord does one action,
+/// or one slot of one row (selection-and-camera.md, A chord does one act).
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct KeysFile {
     /// The chords that cast the avatar's abilities, one for each of its slots in their order.
     pub cast: Vec<Chord>,
@@ -40,6 +40,29 @@ pub struct KeysFile {
     /// The chords that write a report of what the client shows, for a bug the player sees
     /// (02-engine-core.md, A report is a folder of plain files).
     pub report: Vec<Chord>,
+    /// The chords that select the player's army, its aircraft and its units of the selection's
+    /// types, the next and the previous of its units and of its workers, its next idle worker
+    /// and its hero, and the one that looks at its base (selection-and-camera.md, The mode names
+    /// what each key takes).
+    pub select_army: Vec<Chord>,
+    pub select_aircraft: Vec<Chord>,
+    pub select_matching: Vec<Chord>,
+    pub next_unit: Vec<Chord>,
+    pub previous_unit: Vec<Chord>,
+    pub next_worker: Vec<Chord>,
+    pub previous_worker: Vec<Chord>,
+    pub idle_worker: Vec<Chord>,
+    pub select_hero: Vec<Chord>,
+    pub view_base: Vec<Chord>,
+    /// The chords that make, select, add and look at a control group, one for each group in
+    /// their order, and the ones that save and recall a view of the camera, one for each view
+    /// (selection-and-camera.md, Groups and saved views are the client's).
+    pub group_make: Vec<Chord>,
+    pub group_select: Vec<Chord>,
+    pub group_add: Vec<Chord>,
+    pub group_view: Vec<Chord>,
+    pub view_save: Vec<Chord>,
+    pub view_recall: Vec<Chord>,
     /// The chords held that scroll the camera, zoom it and turn it, and the ones that set it
     /// back.
     pub scroll_left: Vec<Chord>,
@@ -62,6 +85,72 @@ pub struct KeysFile {
     pub across_map: KeyModifiers,
     /// What a press of a button is, a selection's and the camera's.
     pub press: Press,
+}
+
+/// A package's file is untrusted, so a file whose chords give one chord to two actions or slots,
+/// after the engine's keys fill the fields it does not give, fails to read, naming the chord.
+impl<'de> Deserialize<'de> for KeysFile {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let file = Unchecked::deserialize(deserializer)?;
+        match file.repeated() {
+            None => Ok(file),
+            Some(chord) => Err(D::Error::custom(format!(
+                "the chord `{chord}` does more than one action"
+            ))),
+        }
+    }
+}
+
+/// The keys file as its text gives it, before its chords are checked.
+#[derive(Debug, Deserialize)]
+#[serde(
+    remote = "KeysFile",
+    default = "KeysFile::default",
+    deny_unknown_fields
+)]
+struct Unchecked {
+    cast: Vec<Chord>,
+    learn: Vec<Chord>,
+    items: Vec<Chord>,
+    stop: Vec<Chord>,
+    drop_build: Vec<Chord>,
+    shop: Vec<Chord>,
+    perks: Vec<Chord>,
+    pause: Vec<Chord>,
+    slower: Vec<Chord>,
+    faster: Vec<Chord>,
+    save: Vec<Chord>,
+    load: Vec<Chord>,
+    report: Vec<Chord>,
+    select_army: Vec<Chord>,
+    select_aircraft: Vec<Chord>,
+    select_matching: Vec<Chord>,
+    next_unit: Vec<Chord>,
+    previous_unit: Vec<Chord>,
+    next_worker: Vec<Chord>,
+    previous_worker: Vec<Chord>,
+    idle_worker: Vec<Chord>,
+    select_hero: Vec<Chord>,
+    view_base: Vec<Chord>,
+    group_make: Vec<Chord>,
+    group_select: Vec<Chord>,
+    group_add: Vec<Chord>,
+    group_view: Vec<Chord>,
+    view_save: Vec<Chord>,
+    view_recall: Vec<Chord>,
+    scroll_left: Vec<Chord>,
+    scroll_right: Vec<Chord>,
+    scroll_up: Vec<Chord>,
+    scroll_down: Vec<Chord>,
+    zoom_in: Vec<Chord>,
+    zoom_out: Vec<Chord>,
+    turn_left: Vec<Chord>,
+    turn_right: Vec<Chord>,
+    reset_camera: Vec<Chord>,
+    orbit: KeyModifiers,
+    add: KeyModifiers,
+    across_map: KeyModifiers,
+    press: Press,
 }
 
 /// The one rule of every press of a button, a selection's and the camera's: it drags once the
@@ -274,6 +363,109 @@ impl KeysFile {
     pub fn path() -> PackagePath {
         client_path::parse("client/keys.toml")
     }
+
+    /// Every chord of every action and slot, in the order of its fields.
+    pub fn chords(&self) -> impl Iterator<Item = Chord> + '_ {
+        let Self {
+            cast,
+            learn,
+            items,
+            stop,
+            drop_build,
+            shop,
+            perks,
+            pause,
+            slower,
+            faster,
+            save,
+            load,
+            report,
+            select_army,
+            select_aircraft,
+            select_matching,
+            next_unit,
+            previous_unit,
+            next_worker,
+            previous_worker,
+            idle_worker,
+            select_hero,
+            view_base,
+            group_make,
+            group_select,
+            group_add,
+            group_view,
+            view_save,
+            view_recall,
+            scroll_left,
+            scroll_right,
+            scroll_up,
+            scroll_down,
+            zoom_in,
+            zoom_out,
+            turn_left,
+            turn_right,
+            reset_camera,
+            orbit: _,
+            add: _,
+            across_map: _,
+            press: _,
+        } = self;
+        [
+            cast,
+            learn,
+            items,
+            stop,
+            drop_build,
+            shop,
+            perks,
+            pause,
+            slower,
+            faster,
+            save,
+            load,
+            report,
+            select_army,
+            select_aircraft,
+            select_matching,
+            next_unit,
+            previous_unit,
+            next_worker,
+            previous_worker,
+            idle_worker,
+            select_hero,
+            view_base,
+            group_make,
+            group_select,
+            group_add,
+            group_view,
+            view_save,
+            view_recall,
+            scroll_left,
+            scroll_right,
+            scroll_up,
+            scroll_down,
+            zoom_in,
+            zoom_out,
+            turn_left,
+            turn_right,
+            reset_camera,
+        ]
+        .into_iter()
+        .flatten()
+        .copied()
+    }
+
+    /// The first chord that does two actions, or one action's two slots, or is twice in one list.
+    /// Of the 90 keys' 8 sets of modifiers, a file holds at most 720 chords before one repeats, so
+    /// the search over an untrusted file's chords stops within 721 of them.
+    fn repeated(&self) -> Option<Chord> {
+        let chords: Vec<Chord> = self.chords().collect();
+        chords
+            .iter()
+            .enumerate()
+            .find(|&(at, chord)| chords[..at].contains(chord))
+            .map(|(_, &chord)| chord)
+    }
 }
 
 /// The engine's own keys: Q, W, E and R cast and, with Control, learn; 1 to 6 cast the items; S
@@ -282,7 +474,9 @@ impl KeysFile {
 /// keypad's 8, 2, 4 and 6 zoom and turn, as the arrows do with Alt, for a keyboard with no keypad;
 /// the keypad's 5 and Alt with Backspace set the camera back; Control with the middle button orbits
 /// it; and Shift adds to the selection and Alt takes a double click's type across the map, as Zero
-/// Hour's do (02-engine-core.md, Every key on a keyboard with no keypad).
+/// Hour's do (02-engine-core.md, Every key on a keyboard with no keypad). The selection's sets, its
+/// groups and the camera's views take none, as a MOBA has no group and its items take the digits
+/// (selection-and-camera.md, The selection's and the camera's keys are acts of the keys file).
 impl Default for KeysFile {
     fn default() -> Self {
         let alt = KeyModifiers {
@@ -321,6 +515,22 @@ impl Default for KeysFile {
             save: plain(&[Key::F5]),
             load: plain(&[Key::F9]),
             report: plain(&[Key::F12]),
+            select_army: Vec::new(),
+            select_aircraft: Vec::new(),
+            select_matching: Vec::new(),
+            next_unit: Vec::new(),
+            previous_unit: Vec::new(),
+            next_worker: Vec::new(),
+            previous_worker: Vec::new(),
+            idle_worker: Vec::new(),
+            select_hero: Vec::new(),
+            view_base: Vec::new(),
+            group_make: Vec::new(),
+            group_select: Vec::new(),
+            group_add: Vec::new(),
+            group_view: Vec::new(),
+            view_save: Vec::new(),
+            view_recall: Vec::new(),
             scroll_left: plain(&[Key::ArrowLeft]),
             scroll_right: plain(&[Key::ArrowRight]),
             scroll_up: plain(&[Key::ArrowUp]),
@@ -506,95 +716,4 @@ impl ClientFile for KeysFile {
 }
 
 #[cfg(test)]
-mod tests {
-    use campfire_codec::Toml;
-
-    use super::*;
-
-    #[test]
-    fn a_file_gives_its_own_chords_and_keeps_the_engine_s_for_the_rest() {
-        let text = r#"
-            cast = ["KeyA", "Shift+Control+KeyB"]
-            stop = []
-            orbit = "Alt"
-        "#;
-        let file: KeysFile = Toml::parse(text).unwrap();
-        let both = KeyModifiers {
-            shift: true,
-            control: true,
-            alt: false,
-        };
-        assert_eq!(
-            file.cast,
-            [
-                Chord::plain(Key::KeyA),
-                Chord {
-                    key: Key::KeyB,
-                    modifiers: both,
-                }
-            ]
-        );
-        assert!(file.stop.is_empty());
-        assert_eq!(
-            file.orbit,
-            KeyModifiers {
-                alt: true,
-                ..KeyModifiers::NONE
-            }
-        );
-        // A field it does not give is the engine's: the items are 1 to 6.
-        let engine = KeysFile::default();
-        assert_eq!(file.items, engine.items);
-        assert_eq!(file.items.len(), 6);
-        assert_ne!(file.cast, engine.cast);
-        // Each writes as it reads, the engine's own too.
-        assert_eq!(Toml::parse::<KeysFile>(&Toml::write(&file)).unwrap(), file);
-        assert_eq!(
-            Toml::parse::<KeysFile>(&Toml::write(&engine)).unwrap(),
-            engine
-        );
-        assert!(Toml::write(&file).contains(r#""Shift+Control+KeyB""#));
-        // A key no chord names, a modifier key, a modifier twice or unknown, a chord of no key,
-        // and an unknown field fail to read.
-        let refusal = |text: &str| {
-            let refused = Toml::parse::<KeysFile>(text).unwrap_err();
-            refused.message().to_owned()
-        };
-        for chord in [
-            "KeyÄ",
-            "ControlLeft",
-            "Control+Control+KeyA",
-            "Meta+KeyA",
-            "Control+",
-            "",
-        ] {
-            let text = format!("cast = [\"{chord}\"]");
-            assert_eq!(
-                refusal(&text),
-                "a chord is modifiers and a key by name",
-                "{chord}"
-            );
-        }
-        assert_eq!(
-            refusal("orbit = \"Shift+Shift\""),
-            "modifiers are `Shift`, `Control` and `Alt`, each once"
-        );
-        let fire = refusal("fire = []");
-        assert!(fire.starts_with("unknown field `fire`"), "{fire}");
-    }
-
-    #[test]
-    fn a_key_reads_by_its_name_and_shows_its_cap() {
-        for key in Key::ALL {
-            assert_eq!(Key::parse(key.name()), Some(key));
-        }
-        assert_eq!(Key::ALL.len(), 90);
-        let labels = [Key::KeyQ, Key::Digit1, Key::F5, Key::Numpad8].map(Key::label);
-        assert_eq!(labels, ["Q", "1", "F5", "Numpad8"]);
-        let learn = KeysFile::default().learn[0];
-        assert_eq!(
-            (learn.to_string(), learn.label().to_string()),
-            ("Control+KeyQ".to_owned(), "Control+Q".to_owned())
-        );
-    }
-}
+mod tests;
