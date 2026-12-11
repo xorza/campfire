@@ -12,7 +12,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 - **Client.** **Plan: IL21.** A turret's node whose clip moves it without turning it is written by the clip each frame, so its turn takes its own turned rotation as its base, and turns further each frame a clip plays.
 - **Client effects.** **Plan: IL21.** A system an effect starts on its object, at its list's offset from its source or at a shot's barrel, stands at its drawing's root from its first frame on, as the follow of a drawing gives it the root's whole place.
 - **Client.** **Plan: IL21.** Whether a blended effect part inside smoke draws in order on each side of the map's origin was not looked at in a window since the group mesh's box became what the transparent phase sorts by (`source/crates/apps/client/src/view/effects/group_mesh/mod.rs`).
-- **Import.** **Plan: IL36.** A model file's JSON is 41 % of its bytes, 127 of the install's 310 MiB: each accessor, node and material is written out, 76,143 of the 265,503 nodes with a rotation of identity ([Model meshes](../docs/research/model-meshes.md#the-zero-hour-import)).
 
 ## Ready
 

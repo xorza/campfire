@@ -21,6 +21,7 @@ mod compare;
 mod drop_option;
 mod error;
 mod json;
+mod json_default;
 mod json_value;
 mod png;
 mod rgba_image;
@@ -39,6 +40,7 @@ pub use crate::error::{
     TomlError, TomlWriteError,
 };
 pub use crate::json::Json;
+pub use crate::json_default::JsonDefault;
 pub use crate::json_value::JsonValue;
 pub use crate::png::Png;
 pub use crate::rgba_image::RgbaImage;

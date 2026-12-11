@@ -9,6 +9,8 @@ use gltf_json::{
     Scene, Skin, Texture,
 };
 
+use crate::gltf::gltf_defaults::GLTF_DEFAULTS;
+
 /// A glTF document of `gltf-json`'s schema and its one buffer, which `encode` writes as a GLB
 /// file: a 12-byte header, the JSON chunk padded with spaces, and the buffer's chunk padded with
 /// zeros, each to 4 bytes.
@@ -197,8 +199,8 @@ impl GlbBuilder {
         }
         let accessor = self.floats(vectors.as_flattened(), vectors.len(), Elements::VEC3);
         let bounds = &mut self.document.accessors[accessor.value()];
-        bounds.min = Some(Json::convert(&min).expect("three floats are JSON"));
-        bounds.max = Some(Json::convert(&max).expect("three floats are JSON"));
+        bounds.min = Some(Json::f32s(&min).expect("three floats are JSON"));
+        bounds.max = Some(Json::f32s(&max).expect("three floats are JSON"));
         accessor
     }
 
@@ -241,7 +243,7 @@ impl GlbBuilder {
         let bounds = &mut self.document.accessors[accessor.value()];
         let [min, max] = [times.first(), times.last()].map(|time| {
             let time = *time.expect("a sampler of a key at least");
-            Some(Json::convert(&[time]).expect("a float is JSON"))
+            Some(Json::f32s(&[time]).expect("a float is JSON"))
         });
         (bounds.min, bounds.max) = (min, max);
         accessor
@@ -431,7 +433,7 @@ impl GlbBuilder {
             Vec::<String>::new(),
             "the importer writes a valid glTF"
         );
-        let mut json = Json::write(&self.document).into_bytes();
+        let mut json = Json::write_pruned(&self.document, GLTF_DEFAULTS).into_bytes();
         json.resize(json.len().next_multiple_of(4), b' ');
         buffer.resize(buffer.len().next_multiple_of(4), 0);
         let word = |value: usize| {

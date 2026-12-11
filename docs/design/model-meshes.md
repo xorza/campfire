@@ -22,7 +22,7 @@ A slice's proposal. At its end, a player of a Zero Hour skirmish sees and picks 
 - **A primitive's bounds are its own.** Bevy bounds a primitive by its position accessor, the whole mesh's before, and orders blended meshes by their bounds' centres plus their depth biases, so a mesh's blended layers of different bounds may order by the view. None of the install's 307 meshes of two blended primitives holds such a pair.
 - **Triangles in a line stay,** 181 of the install's.
 - **Opaque triangles in one plane may tie.** Two opaque triangles of one primitive that overlap in a plane on different positions fight for depth in the game as here; where their depths tie, the later shows, which the cache's order may change.
-- **The JSON stays as it is,** 41 % of the files' bytes: the issue log holds it.
+- **The JSON stays as it is,** 41 % of the files' bytes: the plan holds what it sheds, as `09-zero-hour.md`'s A model file writes no default and no long float.
 
 ## Checks
 

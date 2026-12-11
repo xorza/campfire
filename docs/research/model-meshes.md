@@ -47,6 +47,32 @@ Measured on 9 December 2026 in the packages of the import's output versions 99 a
 - **Vertex cache.** In version 100 a cache of 16 vertices, first in first out, misses 1.718 vertices a triangle in those 32,809 primitives, whose floor is 1.713, and a cache of 32 misses 1.715; in the 4,765 primitives of more than 16 vertices that blend or write no depth, which keep their order, 1.698 and 1.689 over a floor of 1.680. Every primitive's vertices stand in the order of their first use.
 - **The check.** The Zero Hour check's plays do not move; its golden moves by the game package's fingerprint alone. The files measure 301.2 MiB, as in version 99.
 
+## The model files' JSON
+
+Measured on 11 December 2026 in the package the Zero Hour check imported, after the slice's buffers, by scripts that read each GLB's JSON and its buffer: 8,339 files of 292.8 MiB, 117.3 of JSON, written compact, and 175.3 of buffers.
+
+| Member | MiB |
+| --- | --- |
+| Accessors | 46.4 |
+| Nodes | 25.3 |
+| Animations | 18.5 |
+| Materials | 12.5 |
+| Meshes | 8.7 |
+| Images | 1.6 |
+| Buffer views | 1.3 |
+| The rest | 2.9 |
+
+- **Accessors.** 485,458, some 100 bytes each; only those of a position or an animation's times hold bounds, as glTF asks; the slice's files hold 19,964 buffer views, their accessors sharing them.
+- **Defaults written.** Of 265,455 nodes, 76,121 write a rotation of identity, some as `[-0.0,-0.0,0.0,1.0]`, 2.11 MiB, and 12,676 a translation of zero, 0.34 MiB. The 34,939 materials, no two alike, write glTF's defaults for 5.47 MiB: `specularColorFactor` 1.20, `baseColorFactor` 1.03, `emissiveFactor` 0.99, `roughnessFactor` 0.73, `doubleSided` 0.66, `alphaMode` 0.45, a texture's `texCoord` 0.41.
+- **Floats.** Of 2,381,176 numbers with a point, 432,120 are written as an `f64`'s shortest text of an `f32`, as an accessor's bounds are, 3.61 MiB longer than the `f32`'s own shortest text.
+- **Names.** The nodes' names are 5.64 MiB.
+- **Samplers.** All 182,006 animation samplers write their linear interpolation, glTF's default, 4.34 MiB, and the 5,659 texture samplers a wrap of `REPEAT`, 0.15 MiB.
+- **Animations.** All 182,006 samplers interpolate linearly; 154,212 of their channels hold one value in every key, 45,688 of them the node's own rest value. The keys a constant run makes redundant are 2.0 MiB of the 56.1 MiB of the outputs; 5,505 time accessors serve several samplers.
+
+## The model files' JSON with no default
+
+Measured on 11 December 2026 in the package of the import's output version 115, of the same install, by the same scripts: 8,339 files of 276.6 MiB, 101.1 of JSON and 175.3 of buffers, the JSON 16.2 MiB smaller: its nodes 22.7 MiB, its accessors 42.8, its animations 14.1 and its materials 7.1. The Zero Hour check's plays do not move; its golden moves by the game package's fingerprint alone.
+
 ## Bevy
 
 Read from `bevy_gltf` 0.20.1 and `wgpu-types` 27.

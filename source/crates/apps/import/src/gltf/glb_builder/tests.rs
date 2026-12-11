@@ -1,9 +1,12 @@
+use gltf_json::material::{PbrMetallicRoughness, StrengthFactor};
+use gltf_json::scene::UnitQuaternion;
+
 use super::*;
 
 #[test]
 fn a_glb_holds_its_json_and_its_buffer_each_padded_to_4_bytes() {
     let mut glb = GlbBuilder::new();
-    let position = glb.positions(&[[1.0, 2.0, 3.0], [4.0, -5.0, 6.0]]);
+    let position = glb.positions(&[[1.0, 2.0, 3.0], [4.0, -5.0, 0.1]]);
     let color = glb.colors(&[[1, 2, 3, 4]]);
     let texture = glb.texture(
         "../a.ktx2".to_owned(),
@@ -14,16 +17,18 @@ fn a_glb_holds_its_json_and_its_buffer_each_padded_to_4_bytes() {
         [position.value(), color.value(), texture.value()],
         [0, 1, 0]
     );
-    assert_eq!(glb.floats_of(position), [1.0, 2.0, 3.0, 4.0, -5.0, 6.0]);
+    assert_eq!(glb.floats_of(position), [1.0, 2.0, 3.0, 4.0, -5.0, 0.1]);
     assert_eq!(glb.colors_of(color), [1, 2, 3, 4]);
-    // Each kind's view, in the order it first came: attributes of 12 bytes, then of 4.
+    // Each kind's view, in the order it first came: attributes of 12 bytes, then of 4. A bound
+    // is its `f32`'s shortest text, `0.1`, not its `f64`'s, the sampler's `wrapT` of `REPEAT`,
+    // glTF's default, goes, and each object's members stand in the order of their names.
     let json = concat!(
-        r#"{"accessors":[{"bufferView":0,"count":2,"componentType":5126,"type":"VEC3","min":[1.0,-5.0,3.0],"max":[4.0,2.0,6.0]},"#,
-        r#"{"bufferView":1,"count":1,"componentType":5121,"type":"VEC4","normalized":true}],"#,
-        r#""asset":{"generator":"campfire-import","version":"2.0"},"buffers":[{"byteLength":28}],"#,
+        r#"{"accessors":[{"bufferView":0,"componentType":5126,"count":2,"max":[4.0,2.0,3.0],"min":[1.0,-5.0,0.1],"type":"VEC3"},"#,
+        r#"{"bufferView":1,"componentType":5121,"count":1,"normalized":true,"type":"VEC4"}],"#,
+        r#""asset":{"generator":"campfire-import","version":"2.0"},"#,
         r#""bufferViews":[{"buffer":0,"byteLength":24,"byteOffset":0,"byteStride":12,"target":34962},"#,
-        r#"{"buffer":0,"byteLength":4,"byteOffset":24,"byteStride":4,"target":34962}],"#,
-        r#""scene":0,"images":[{"uri":"../a.ktx2"}],"samplers":[{"wrapS":33071,"wrapT":10497}],"scenes":[{}],"#,
+        r#"{"buffer":0,"byteLength":4,"byteOffset":24,"byteStride":4,"target":34962}],"buffers":[{"byteLength":28}],"#,
+        r#""images":[{"uri":"../a.ktx2"}],"samplers":[{"wrapS":33071}],"scene":0,"scenes":[{}],"#,
         r#""textures":[{"sampler":0,"source":0}]}"#,
     );
     // The JSON padded with spaces to 4 bytes; the buffer, 28 bytes, needs none.
@@ -127,12 +132,12 @@ fn accessors_of_one_kind_share_a_view_at_their_offsets() {
     let length = usize::try_from(u32::from_le_bytes(bytes[12..16].try_into().unwrap())).unwrap();
     let json = str::from_utf8(&bytes[20..20 + length]).unwrap();
     let views = concat!(
-        r#""buffers":[{"byteLength":112}],"bufferViews":["#,
+        r#""bufferViews":["#,
         r#"{"buffer":0,"byteLength":36,"byteOffset":0,"byteStride":12,"target":34962},"#,
         r#"{"buffer":0,"byteLength":24,"byteOffset":36,"byteStride":8,"target":34962},"#,
         r#"{"buffer":0,"byteLength":26,"byteOffset":60,"target":34963},"#,
         r#"{"buffer":0,"byteLength":16,"byteOffset":88,"byteStride":16,"target":34962},"#,
-        r#"{"buffer":0,"byteLength":8,"byteOffset":104}]"#,
+        r#"{"buffer":0,"byteLength":8,"byteOffset":104}],"buffers":[{"byteLength":112}]"#,
     );
     assert!(json.contains(views), "{json}");
     // The wide indices' third, 65,535 in 32 bits, at 8 of the indices' view.
@@ -226,4 +231,49 @@ fn a_pushed_node_mesh_and_skin_take_the_next_index_of_their_list() {
     assert_eq!(meshes, [Some("hull"), Some("turret")]);
     let joints = document.skins.iter().map(|skin| skin.joints[0].value());
     assert_eq!(joints.collect::<Vec<_>>(), [0, 1]);
+}
+
+/// A node and a material write no value glTF gives them when absent: a node at rest, its
+/// rotation of identity with negative zeros and its translation of zero, writes its name alone,
+/// and a default material nothing but its name, where a turned node and a material of no metal
+/// keep what differs (09-zero-hour.md, A model file writes no default and no long float).
+#[test]
+fn a_document_writes_no_value_gltf_gives_when_absent() {
+    let mut glb = GlbBuilder::new();
+    for (name, rotation, translation) in [
+        ("rest", [-0.0, -0.0, 0.0, 1.0], [0.0, -0.0, 0.0]),
+        ("turned", [0.0, 0.0, 1.0, 0.0], [0.0, 2.0, 0.0]),
+    ] {
+        glb.node(Node {
+            name: Some(name.to_owned()),
+            rotation: Some(UnitQuaternion(rotation)),
+            translation: Some(translation),
+            scale: Some([1.0, 1.0, 1.0]),
+            ..Node::default()
+        });
+    }
+    glb.material(Material {
+        name: Some("plain".to_owned()),
+        ..Material::default()
+    });
+    glb.material(Material {
+        name: Some("dull".to_owned()),
+        pbr_metallic_roughness: PbrMetallicRoughness {
+            metallic_factor: StrengthFactor(0.0),
+            ..PbrMetallicRoughness::default()
+        },
+        ..Material::default()
+    });
+    let bytes = glb.encode();
+    let length = usize::try_from(u32::from_le_bytes(bytes[12..16].try_into().unwrap())).unwrap();
+    let json = str::from_utf8(&bytes[20..20 + length]).unwrap().trim_end();
+    assert_eq!(
+        json,
+        concat!(
+            r#"{"asset":{"generator":"campfire-import","version":"2.0"},"#,
+            r#""materials":[{"name":"plain"},{"name":"dull","pbrMetallicRoughness":{"metallicFactor":0.0}}],"#,
+            r#""nodes":[{"name":"rest"},{"name":"turned","rotation":[0.0,0.0,1.0,0.0],"translation":[0.0,2.0,0.0]}],"#,
+            r#""scene":0,"scenes":[{}]}"#,
+        )
+    );
 }

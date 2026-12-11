@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::error::JsonError;
+use crate::json_default::JsonDefault;
 
 /// JSON, the format of the values an event logs as text, the log's lines read back, and a glTF
 /// model's JSON.
@@ -28,6 +29,47 @@ impl Json {
     pub fn convert<T: Serialize + ?Sized, U: DeserializeOwned>(value: &T) -> Result<U, JsonError> {
         let value = serde_json::to_value(value).expect("a caller writes only a type JSON holds");
         Ok(U::deserialize(value)?)
+    }
+
+    /// `value` as `write` gives it, less each member of `defaults` that holds the value its
+    /// schema gives it when absent: as a glTF document leaves out what the specification
+    /// defaults. Its text is read back to be pruned, not its data moved as `convert` moves it,
+    /// so an `f32` keeps its own shortest text, which a value would write as its `f64`'s.
+    pub fn write_pruned<T: Serialize + ?Sized>(value: &T, defaults: &[JsonDefault]) -> String {
+        let mut document: serde_json::Value =
+            Self::parse(&Self::write(value)).expect("JSON's own text reads back");
+        JsonDefault::prune(&mut document, defaults);
+        Self::write(&document)
+    }
+
+    /// `values` as a JSON array of numbers moved into a `U`, each the shortest text that reads
+    /// back to its `f32`'s bits through an `f64`, as a JSON reader takes a number: the `f32`'s
+    /// own shortest text, or its `f64`'s where the two roundings of a reader would move it, where
+    /// `convert` writes each as its `f64`'s, some twice as long. A value JSON cannot hold, an
+    /// infinity or a NaN, is a caller's error, and panics.
+    pub fn f32s<U: DeserializeOwned>(values: &[f32]) -> Result<U, JsonError> {
+        let numbers = values
+            .iter()
+            .map(|&value| {
+                assert!(value.is_finite(), "JSON holds no {value}");
+                let short: f64 = format!("{value:?}")
+                    .parse()
+                    .expect("an f32's text is a number");
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "a JSON reader rounds the f64 it read to the f32 it keeps"
+                )]
+                let read = short as f32;
+                let exact = if read.to_bits() == value.to_bits() {
+                    short
+                } else {
+                    f64::from(value)
+                };
+                serde_json::Number::from_f64(exact).expect("a finite number")
+            })
+            .map(serde_json::Value::Number)
+            .collect();
+        Ok(U::deserialize(serde_json::Value::Array(numbers))?)
     }
 
     /// Writes `value` as `write` gives it into `out`, with no text between: an error only for
@@ -75,30 +117,4 @@ impl fmt::Debug for FmtWriter<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-    use std::panic;
-
-    use super::*;
-
-    #[test]
-    fn a_value_writes_compact_and_parses_back_and_bad_text_fails() {
-        let value = BTreeMap::from([("a", vec![1, 2])]);
-        assert_eq!(Json::write(&value), r#"{"a":[1,2]}"#);
-        assert_eq!(
-            Json::parse::<BTreeMap<String, Vec<u8>>>(r#"{"a":[1,2]}"#).unwrap()["a"],
-            [1, 2]
-        );
-        assert!(Json::parse::<Vec<u8>>("[1,").is_err());
-        assert!(panic::catch_unwind(|| Json::write(&BTreeMap::from([((1, 2), 3)]))).is_err());
-        // Into a text sink, the same text, a string's escapes and its letters past ASCII whole.
-        let text = BTreeMap::from([("ä \"q\"", "é\n")]);
-        let mut out = String::new();
-        Json::write_into(&text, &mut out).unwrap();
-        assert_eq!(out, Json::write(&text));
-        // Moved into another type of the same JSON, and refused by one of other JSON.
-        let moved: BTreeMap<String, Vec<u16>> = Json::convert(&value).unwrap();
-        assert_eq!(moved["a"], [1, 2]);
-        assert!(Json::convert::<_, Vec<u8>>(&value).is_err());
-    }
-}
+mod tests;
