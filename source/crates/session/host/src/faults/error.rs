@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use campfire_store::{DurableDirError, DurableError, PathError, ReadError};
 use thiserror::Error;
 
@@ -31,4 +33,7 @@ pub enum ReceiptWriteError {
     Dir(#[from] PathError<DurableDirError>),
     #[error(transparent)]
     File(#[from] PathError<DurableError>),
+    /// The writer's close waited `waited` for the disk, and left the receipt it held unwritten.
+    #[error("the close waited {waited:?} for the disk and left the receipt unwritten")]
+    Unwritten { waited: Duration },
 }

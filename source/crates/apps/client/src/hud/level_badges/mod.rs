@@ -2,6 +2,7 @@ use bevy::asset::{AssetPath, AssetServer, Assets, Handle};
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::entity::Entity;
+use bevy::ecs::lifecycle::RemovedComponents;
 use bevy::ecs::query::{Added, Allow, Changed, Has, Or, With, Without};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Commands, Query, Res, ResMut};
@@ -115,16 +116,18 @@ impl LevelBadges {
         }
     }
 
-    /// Shows the badge of each drawn unit's level that changed, or whose gauges are new: the icon
-    /// of its level, none at level 1 or past the HUD file's last icon, nor while it is dead.
+    /// Shows the badge of each drawn unit whose level changed, that died or came back, or whose
+    /// gauges are new: the icon of its level, none at level 1 or past the HUD file's last icon,
+    /// nor while it is dead.
     pub(super) fn show(
         badges: Res<'_, Self>,
         (changed, newly, gauged): (ChangedLevels<'_, '_>, NewlyGauged<'_, '_>, Roots<'_, '_>),
+        mut revived: RemovedComponents<'_, '_, Dead>,
         units: Leveled<'_, '_>,
         mut shown: Badges<'_, '_>,
     ) {
         let new = newly.iter().map(|&DrawingOf(unit)| unit);
-        for unit in changed.iter().chain(new) {
+        for unit in changed.iter().chain(new).chain(revived.read()) {
             let Ok((drawing, level, dead)) = units.get(unit) else {
                 continue;
             };

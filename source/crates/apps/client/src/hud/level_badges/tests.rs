@@ -20,7 +20,7 @@ use crate::view::view_systems::ViewSystems;
 fn a_unit_shows_the_badge_of_its_level_from_2_by_its_stand_and_none_at_level_1() {
     // A unit drawn, its root gauged with a badge on its stand, and two levels' materials, of
     // levels 2 and 3: at level 1 the badge is hidden; at 2 it shows the first, at 3 the second,
-    // and at 4, past the last, none; dead, none.
+    // and at 4, past the last, none; dead, none; back from its death, the first again.
     let mut app = test_app::view();
     app.add_plugins(ViewPlugin);
     app.add_systems(
@@ -108,6 +108,9 @@ fn a_unit_shows_the_badge_of_its_level_from_2_by_its_stand_and_none_at_level_1()
     app.world_mut().entity_mut(unit).insert(Dead);
     app.update();
     assert_eq!(shown(&app), None);
+    app.world_mut().entity_mut(unit).remove::<Dead>();
+    app.update();
+    assert_eq!(shown(&app), Some(Some(0)));
     // A rectangle of a texture, as its share: (16, 0) to (32, 16) of 64 by 32 scales by a
     // quarter and a half, and moves a quarter across.
     let uv = badge_uv(Rect::new(16.0, 0.0, 32.0, 16.0), Vec2::new(64.0, 32.0));

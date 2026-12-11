@@ -57,7 +57,7 @@ impl UpnpGateway {
     /// documents do not read is passed over for the next that answers. The map's stop ends it
     /// between two reads.
     pub(crate) fn search(ssdp: SocketAddr, turn: &MapTurn<'_>) -> Result<Self, PortMapError> {
-        let search =
+        let mut search =
             SsdpSearch::send(turn.io, ssdp, turn.times.search).map_err(PortMapError::Io)?;
         while let Some(location) = search.next_location() {
             match Self::at(&location, || search.remaining(), turn) {

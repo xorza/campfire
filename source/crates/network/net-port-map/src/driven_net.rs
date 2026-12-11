@@ -31,6 +31,8 @@ struct NetState {
     stream_servers: Vec<StreamServer>,
     /// The datagrams that wait on each socket, by the socket's number.
     inboxes: Vec<Inbox>,
+    /// How many reads to come fail, of any socket, as the OS's errors of a socket that breaks.
+    failing_reads: usize,
 }
 
 /// What answers datagrams at an address, and each datagram it was sent.
@@ -112,6 +114,7 @@ impl DrivenNet {
                 datagram_servers: Vec::new(),
                 stream_servers: Vec::new(),
                 inboxes: Vec::new(),
+                failing_reads: 0,
             }),
         })
     }
@@ -124,6 +127,11 @@ impl DrivenNet {
     pub(crate) fn now(&self) -> Instant {
         let state = self.state.lock().unwrap();
         state.origin + state.elapsed
+    }
+
+    /// Has the next `reads` reads of any socket fail, `usize::MAX` for every one.
+    pub(crate) fn fail_reads(&self, reads: usize) {
+        self.state.lock().unwrap().failing_reads = reads;
     }
 
     /// How far the waits moved the clock since the net started.
@@ -247,6 +255,10 @@ impl DrivenSocket {
         wait: Duration,
     ) -> io::Result<Option<SocketRead>> {
         let mut state = self.net.state.lock().unwrap();
+        if state.failing_reads > 0 {
+            state.failing_reads -= 1;
+            return Err(io::Error::other("the socket failed"));
+        }
         let inbox = &mut state.inboxes[self.inbox];
         if inbox.refused {
             inbox.refused = false;

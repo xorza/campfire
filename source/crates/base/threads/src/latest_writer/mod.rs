@@ -1,4 +1,5 @@
 use std::sync::{Arc, Condvar};
+use std::time::Duration;
 
 use crate::thread_name::ThreadName;
 use crate::worker::Worker;
@@ -9,12 +10,24 @@ use crate::worker_lock::WorkerLock;
 /// failed write stops nothing, as each write is whole and the next value replaces the one that
 /// failed: the newest failure is kept for the holder to take once, through `take_failure` or
 /// `close`, in place of one not taken yet, as a newer value replaces an older one. Closing or
-/// dropping the writer writes the value it holds, then ends the worker.
+/// dropping the writer writes the value it holds, then ends the worker; it waits for that as long
+/// as its `CloseWait` says, then keeps that wait's failure and leaves the worker inside its write,
+/// so a disk that never answers does not hold its holder's exit (02-engine-core.md, An exit waits
+/// two seconds for a disk).
 #[derive(Debug)]
 pub struct LatestWriter<T, E> {
     shared: Arc<LatestShared<T, E>>,
-    /// Dropped after the writer's `Drop` closes it.
-    _worker: Worker,
+    close: CloseWait<E>,
+    /// Dropped after the writer's `Drop` closes it, or leaves it.
+    worker: Worker,
+}
+
+/// How long a writer's close waits for its worker, `wait`, and the failure it keeps of a value
+/// its worker has not written by then, `unwritten` of the wait.
+#[derive(Debug, Clone, Copy)]
+pub struct CloseWait<E> {
+    pub wait: Duration,
+    pub unwritten: fn(Duration) -> E,
 }
 
 /// What the caller and the worker share.
@@ -38,10 +51,12 @@ struct Latest<T, E> {
 }
 
 impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
-    /// Starts the worker `name`, which writes each value with `write`.
+    /// Starts the worker `name`, which writes each value with `write`, its close waiting as
+    /// `close` says.
     pub fn start(
         name: impl Into<ThreadName>,
         mut write: impl FnMut(&T) -> Result<(), E> + Send + 'static,
+        close: CloseWait<E>,
     ) -> Self {
         let shared = Arc::new(LatestShared {
             latest: WorkerLock::new(Latest {
@@ -77,7 +92,8 @@ impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
         });
         Self {
             shared,
-            _worker: worker,
+            close,
+            worker,
         }
     }
 
@@ -92,8 +108,9 @@ impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
         self.shared.latest.lock().failure.take()
     }
 
-    /// Closes the writer, as a drop does, once the worker wrote the value it held; the newest
-    /// failure no `take_failure` took, if one.
+    /// Closes the writer, as a drop does, once the worker wrote the value it held or the close's
+    /// wait passed; the newest failure no `take_failure` took, if one, the wait's for a value
+    /// left unwritten.
     pub fn close(self) -> Option<E> {
         let shared = Arc::clone(&self.shared);
         drop(self);
@@ -101,12 +118,29 @@ impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
     }
 }
 
+/// Closes the writer: the worker writes the value it holds, then ends, and the writer's worker
+/// joins it as it drops after this; a worker that has not written it once the close's wait
+/// passed is left, the value dropped and the wait's failure kept.
 impl<T, E> Drop for LatestWriter<T, E> {
     fn drop(&mut self) {
-        let mut latest = self.shared.latest.lock_to_close();
+        let shared = &self.shared;
+        let mut latest = shared.latest.lock_to_close();
         latest.closing = true;
         drop(latest);
-        self.shared.wake.notify_one();
+        shared.wake.notify_one();
+        if !self.worker.joins() {
+            return;
+        }
+        let CloseWait { wait, unwritten } = self.close;
+        let written = |latest: &Latest<T, E>| latest.newest.is_none() && !latest.writing;
+        let mut latest = shared.latest.wait_to_close(&shared.written, wait, written);
+        if written(&latest) {
+            return;
+        }
+        latest.newest = None;
+        latest.failure = Some(unwritten(wait));
+        drop(latest);
+        self.worker.leave();
     }
 }
 

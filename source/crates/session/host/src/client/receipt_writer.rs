@@ -4,9 +4,8 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_protocol::SignedReceipt;
-use campfire_store::{DurableDir, DurableFile};
-use campfire_threads::Job;
-use campfire_threads::LatestWriter;
+use campfire_store::{DurableDir, DurableFile, EXIT_WAIT};
+use campfire_threads::{CloseWait, Job, LatestWriter};
 
 use crate::client::client_dir::ClientDir;
 use crate::faults::WorkerFaults;
@@ -16,7 +15,7 @@ use crate::faults::fault::Fault;
 /// Writes the newest receipt a client keeps to its data directory, on a worker of its own, so no
 /// frame waits for a sync: the main thread hands over each receipt it keeps, which replaces one
 /// not yet written, and takes back the newest failure to log. The app closes it as it exits,
-/// which writes the receipt it holds, then ends the worker.
+/// which writes the receipt it holds, then ends the worker, waiting `EXIT_WAIT` at most.
 #[derive(Resource, Debug)]
 pub struct ReceiptWriter(LatestWriter<SignedReceipt, ReceiptWriteError>);
 
@@ -37,6 +36,10 @@ impl ReceiptWriter {
                 receipt.encode(&mut bytes);
                 DurableFile::write(&file, &bytes)?;
                 Ok(())
+            },
+            CloseWait {
+                wait: EXIT_WAIT,
+                unwritten: |waited| ReceiptWriteError::Unwritten { waited },
             },
         ))
     }

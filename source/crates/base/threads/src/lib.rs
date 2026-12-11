@@ -21,7 +21,7 @@ mod worker_lock;
 
 pub use crate::exchange::Exchange;
 pub use crate::job::Job;
-pub use crate::latest_writer::LatestWriter;
+pub use crate::latest_writer::{CloseWait, LatestWriter};
 pub use crate::parallel::Parallel;
 pub use crate::thread_name::ThreadName;
 pub use crate::worker::Worker;
