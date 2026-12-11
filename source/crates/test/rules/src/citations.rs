@@ -483,8 +483,12 @@ fn a_heading_is_named_by_its_anchor_and_a_link_to_none_is_found() {
         "# B\n\n[1](../a.md#one-title) [2](../a.md#none) [3](#b) [4](#one-title) \
          [5](../a.md) [6](../c.rs#L4) [7](../gone.md#b) [8](../a.md#two)\n",
     );
-    let exists =
-        |path: &Path| ["docs/a.md", "docs/sub/b.md", "docs/c.rs"].contains(&path.to_str().unwrap());
+    // As paths, so a target joined by `\` on Windows is the file it names.
+    let exists = |path: &Path| {
+        ["docs/a.md", "docs/sub/b.md", "docs/c.rs"]
+            .iter()
+            .any(|known| Path::new(known) == path)
+    };
     assert_eq!(
         broken_links(&[&a, &b], exists),
         [

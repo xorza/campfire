@@ -89,7 +89,7 @@ impl Native {
     pub(crate) fn default_gateway() -> io::Result<Option<Ipv4Addr>> {
         let mut route = MIB_IPFORWARDROW::default();
         // The route to `0.0.0.0`, which the stack takes for a packet to the internet.
-        let code = WIN32_ERROR(unsafe { GetBestRoute(0, None, &mut route) });
+        let code = WIN32_ERROR(unsafe { GetBestRoute(0, None, &raw mut route) });
         if code == ERROR_NETWORK_UNREACHABLE {
             return Ok(None);
         }

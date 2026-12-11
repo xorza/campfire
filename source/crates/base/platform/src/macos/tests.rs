@@ -23,13 +23,13 @@ fn a_release_binary_gives_its_debug_info_to_the_file_its_os_reads() {
 /// A routing message of `flags` with the addresses of `addresses`, each its bit and its bytes,
 /// as the kernel writes one.
 fn message(flags: i32, addresses: &[(i32, Vec<u8>)]) -> Vec<u8> {
-    let header = mem::size_of::<rt_msghdr>();
+    let header = size_of::<rt_msghdr>();
     let mut message = vec![0; header];
     message[VERSION] = u8::try_from(RTM_VERSION).unwrap();
     message[FLAGS..FLAGS + 4].copy_from_slice(&flags.to_ne_bytes());
     let addrs = addresses
         .iter()
-        .fold(0, |addrs, (index, _)| addrs | (1 << index));
+        .fold(0_i32, |addrs, (index, _)| addrs | (1 << index));
     message[ADDRS..ADDRS + 4].copy_from_slice(&addrs.to_ne_bytes());
     for (_, address) in addresses {
         let padded = if address.is_empty() {

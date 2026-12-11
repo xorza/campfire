@@ -1,6 +1,6 @@
 use std::net::Ipv4Addr;
 use std::path::Path;
-use std::{io, mem, ptr};
+use std::{io, ptr};
 
 use libc::{
     AF_INET, CTL_NET, ENOMEM, NET_RT_FLAGS, PF_ROUTE, RTAX_DST, RTAX_GATEWAY, RTAX_MAX,
@@ -41,7 +41,7 @@ impl Native {
                     mib.as_mut_ptr(),
                     names,
                     ptr::null_mut(),
-                    &mut len,
+                    &raw mut len,
                     ptr::null_mut(),
                     0,
                 )
@@ -58,7 +58,7 @@ impl Native {
                     mib.as_mut_ptr(),
                     names,
                     dump.as_mut_ptr().cast(),
-                    &mut len,
+                    &raw mut len,
                     ptr::null_mut(),
                     0,
                 )
@@ -81,7 +81,7 @@ impl Native {
     /// interface beside the primary. A message of another version or short of its header ends
     /// the walk, as nothing after it can be found.
     fn gateway_in(dump: &[u8]) -> Option<Ipv4Addr> {
-        let header = mem::size_of::<rt_msghdr>();
+        let header = size_of::<rt_msghdr>();
         let mut rest = dump;
         let mut scoped = None;
         while let Some(len) = rest.get(MSGLEN..MSGLEN + 2) {
