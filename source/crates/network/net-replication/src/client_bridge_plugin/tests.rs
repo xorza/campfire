@@ -1,4 +1,5 @@
 use bevy_replicon::client::server_mutate_ticks::ServerMutateTicks;
+use bevy_replicon::shared::backend::channels::ServerChannel;
 use campfire_net_connection::NetworkTarget;
 use campfire_net_core::NetTick;
 use campfire_net_link::Unlinked;
@@ -421,39 +422,50 @@ impl<'de> Deserialize<'de> for CutShort {
 /// The replication stack with `CutShort` in its protocol.
 type CutShortStack = (ReplicationStack, ProtocolLayer);
 
-/// A component that does not decode, whose message Replicon drops the rest of with one error,
-/// unlinks the server as the frame ends its receive: the client's world would differ from the
-/// server's for good, as the updates are reliable and never sent again.
+/// A message Replicon cannot read or apply, which it drops with one error and tells, unlinks
+/// the server as the frame ends its receive: the client's world would differ from the server's
+/// for good, as the updates are reliable and never sent again. A component that does not
+/// decode fails its message in the engine's write function; an update cut short in its header
+/// fails in Replicon's own decode, which runs no function of the engine's.
 #[test]
-fn a_server_whose_component_does_not_decode_is_unlinked() {
-    let mut stepper = Stepper::new(
+fn a_server_whose_message_replicon_refuses_is_unlinked() {
+    let stack = || {
         (
             ReplicationStack::default(),
             ProtocolLayer(|app| {
                 app.register_component::<CutShort>().replicate();
             }),
-        ),
-        StepperSetup::with_plain_clients(1),
-    );
-    stepper.frame_step(PROPAGATION_FRAMES);
-    let client = stepper.client_entity(0);
+        )
+    };
     let unlinked = |stepper: &Stepper<CutShortStack>| {
-        let link = stepper.client_world(0).entity(client);
+        let link = stepper.client_world(0).entity(stepper.client_entity(0));
         link.get::<Unlinked>().map(|unlinked| unlinked.reason)
     };
-    let faults = |stepper: &Stepper<CutShortStack>| {
-        ReceiveFaults::of(stepper.client_world(0).resource::<ReplicationStorage>())
-    };
-    assert_eq!(unlinked(&stepper), None);
-    assert_eq!(faults(&stepper).undecodable_values, 0);
+    let cases: [fn(&mut Stepper<CutShortStack>); 2] = [
+        |stepper| {
+            stepper
+                .server_world_mut()
+                .spawn((CutShort, Replicate::to_clients(NetworkTarget::All)));
+        },
+        |stepper| {
+            let mut messages = stepper.client_world_mut(0).resource_mut::<ClientMessages>();
+            messages.insert_received(ServerChannel::Updates, Vec::new());
+        },
+    ];
+    for (case, refuse) in cases.into_iter().enumerate() {
+        let mut stepper = Stepper::new(stack(), StepperSetup::with_plain_clients(1));
+        stepper.frame_step(PROPAGATION_FRAMES);
+        assert_eq!(unlinked(&stepper), None, "{case}");
 
-    stepper
-        .server_world_mut()
-        .spawn((CutShort, Replicate::to_clients(NetworkTarget::All)));
-    stepper.frame_step(PROPAGATION_FRAMES);
-    assert_eq!(unlinked(&stepper), Some(UnlinkReason::ProtocolViolation));
-    assert_eq!(faults(&stepper).undecodable_values, 1);
-    // Replicon's own line of the message it dropped.
-    let logged = stepper.log_check().untaken();
-    assert_eq!(logged.len(), 1, "{logged:?}");
+        refuse(&mut stepper);
+        stepper.frame_step(PROPAGATION_FRAMES);
+        assert_eq!(
+            unlinked(&stepper),
+            Some(UnlinkReason::ProtocolViolation),
+            "{case}"
+        );
+        // Replicon's own line of the message it dropped.
+        let logged = stepper.log_check().untaken();
+        assert_eq!(logged.len(), 1, "{case}: {logged:?}");
+    }
 }

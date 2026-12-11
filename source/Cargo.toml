@@ -260,6 +260,12 @@ windows = { version = "=0.62.2", default-features = false }
 zeroize = { version = "=1.9.2", default-features = false }
 
 
+[patch.crates-io]
+# The fork's commit on 0.45.11 tells each replication message Replicon refuses by a
+# `ReplicationError`, which upstream lacks; it goes once a release holds it
+# (11-net-stack/replication.md, Replicon's own refusal counts a fault).
+bevy_replicon = { git = "https://github.com/xorza/bevy_replicon", rev = "39ec0a230c7c730436b5afbccd1aaad8840c06dd" }
+
 [profile.dev]
 opt-level = 1
 debug = "line-tables-only"

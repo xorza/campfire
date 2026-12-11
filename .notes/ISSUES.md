@@ -15,7 +15,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 - **Client.** **Plan: IL21.** Whether a blended effect part inside smoke draws in order on each side of the map's origin was not looked at in a window since the group mesh's box became what the transparent phase sorts by (`source/crates/apps/client/src/view/effects/group_mesh/mod.rs`).
 - **Import.** A model file's JSON is 41 % of its bytes, 127 of the install's 310 MiB: each accessor, node and material is written out, 76,143 of the 265,503 nodes with a rotation of identity ([Model meshes](../docs/research/model-meshes.md#the-zero-hour-import)).
 - **Net.** **Plan: IL31.** A client whose tick runs further ahead of the tick the server confirms than the rollback window, 20 ticks, as at a one-way latency of 144 ms or after a server's stall of 600 ms, refuses a rollback each frame with a warning and corrects no prediction until its timeline is back inside the window, 50 frames in a row in a swarm run.
-- **Net.** **Plan: IL32.** A replication message that Replicon's own decode refuses, as an entity mapping, an array's length or a rule's id cut short, or a diff of a component with no history marker, which Replicon's own functions read, is dropped from the fault on with one error and counts no fault: the client stays linked with a world that differs from the server's.
 
 ## Ready
 

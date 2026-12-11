@@ -58,7 +58,6 @@ mod pre_spawned_plugin;
 mod pre_spawned_receiver;
 mod pre_spawned_receiver_plugin;
 mod pre_spawned_systems;
-mod receive_faults;
 mod remote_parent;
 mod replicate_like;
 mod replication_kind;

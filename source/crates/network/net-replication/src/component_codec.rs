@@ -8,8 +8,6 @@ use campfire_codec::{Binary, BinaryError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::receive_faults::ReceiveFaults;
-
 /// How a replicated component, and every value the replication writes into Replicon's messages,
 /// encodes: in `codec`'s binary encoding, and decodes only from its one encoding.
 #[derive(Debug)]
@@ -67,24 +65,15 @@ impl ComponentCodec {
     }
 
     /// The component at the front of `message`, the server's entities it holds mapped to the
-    /// client's, as Replicon's own default maps them; one that does not decode is counted as a
-    /// fault of the peer's, as Replicon drops the rest of its message.
+    /// client's, as Replicon's own default maps them; one that does not decode fails its message,
+    /// which Replicon drops and counts.
     fn read_component<C: Component + Serialize + DeserializeOwned>(
         ctx: &mut WriteCtx<'_>,
         message: &mut Bytes,
     ) -> Result<C> {
-        let mut component: C = Self::read_counted(ctx, message)?;
+        let mut component: C = Self::read(message)?;
         C::map_entities(&mut component, ctx);
         Ok(component)
-    }
-
-    /// The value at the front of a message that `ctx` writes, which then starts past it; one
-    /// that does not decode is counted as a fault of the peer's.
-    pub(crate) fn read_counted<T: Serialize + DeserializeOwned>(
-        ctx: &mut WriteCtx<'_>,
-        message: &mut Bytes,
-    ) -> Result<T, BinaryError> {
-        Self::read(message).inspect_err(|_| ReceiveFaults::count_undecodable(ctx))
     }
 }
 

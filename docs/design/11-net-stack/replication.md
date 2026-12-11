@@ -83,22 +83,16 @@ visibility.
   Refused: a prune only on a confirmed tick change or a moved front, which then never runs; a late
   diff refused at the receive with the prune moved into the holders, a change of two holders to
   spare one storage lookup for each entity.
-- **A write function counts a peer's faults in Replicon's storage.** A value or a diff that does
-  not decode is counted in `ReceiveFaults`, a value of `ReplicationStorage::global`, which each
-  write borrows mutably through its `WriteCtx`, and the frame's end unlinks the server on a new
-  one: Replicon drops the rest of the message, and the reliable updates are never sent again. A
-  message of a tick no userdata named stays an atomic count of `ConfirmedTickMap`, as a removal's
-  and a despawn's contexts hold no storage and one fact has one counter. Refused: a count in the
-  map by its observers, which do not see a write's result. Source: the storage's own doc, "Storage
-  for data not tied to a specific entity" (`bevy_replicon` 0.45.11,
-  `shared/replication/storage.rs`), and its `client.rs`, which takes the storage out of the world
-  while a message applies.
-- **Replicon's own refusal counts a fault, planned** (decided 2026-12-11). A message Replicon's own
-  decode refuses, which it logs and drops, is counted as a fault once Replicon gives a signal of
-  it, which the engine asks of it upstream ([Net bounds](../../research/net-bounds.md#a-replication-message-replicon-refuses)).
-  Refused: a tracing layer that counts Replicon's error events, which reads its log's callsites
-  and breaks unseen when they change; a patched fork, which the project would rebase on each
-  release.
+- **Replicon's own refusal counts a fault** (decided 2026-12-11). Each message Replicon cannot
+  read or apply, which it logs and drops, its own decode's or a write function's, it tells by a
+  `ReplicationError` message, and one unlinks the server as a protocol violation: the updates are reliable and never sent again, so the client's world would differ
+  from the server's for good. Upstream counts none, so the workspace patches Replicon to a fork's
+  commit on its release that adds the message, offered upstream, until a release holds it
+  ([Net bounds](../../research/net-bounds.md#a-replication-message-replicon-refuses)). Refused: a
+  tracing layer that counts Replicon's error events, which reads its log's callsites and breaks
+  unseen when they change; a count in Replicon's `ClientReplicationStats`, a diagnostic that is
+  kept only when its resource is present and starts again at each disconnect; a count of the
+  engine's own in Replicon's storage, which saw only its write functions' failures.
 - **The server alone ends a replicated entity's life on the receiver.** The server sends a despawn
   for each entity it despawns or hides, so the receiver's despawn of an entity detaches each
   `Remote` entity that only local entities hold under it and despawns those local entities with it,

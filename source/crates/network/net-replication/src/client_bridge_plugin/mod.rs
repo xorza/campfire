@@ -17,7 +17,6 @@ use tracing::debug;
 
 use crate::confirmed_tick_map::ConfirmedTickMap;
 use crate::persistent::Persistent;
-use crate::receive_faults::ReceiveFaults;
 use crate::remote_parent::RemoteParent;
 use crate::replication_receiver::ReplicationReceiver;
 use crate::replication_systems::ReplicationSystems;
@@ -104,25 +103,27 @@ impl ClientBridgePlugin {
 
     /// Unlinks the server whose replication broke the protocol this frame, as a message that does
     /// not decode unlinks its peer: a confirmed tick's userdata that is no tick, a message of a
-    /// tick no userdata named, or a value or a diff that did not decode, the rest of whose
-    /// message Replicon dropped; none of which an honest server sends.
+    /// tick no userdata named, or a message Replicon could not read or apply and dropped, its
+    /// own decode's or a write function's, which it tells by a `ReplicationError`; none of which
+    /// an honest server sends (11-net-stack/replication.md, Replicon's own refusal counts a
+    /// fault).
     fn unlink_faulty_server(
         confirmed_ticks: Res<'_, ConfirmedTickMap>,
-        storage: Res<'_, ReplicationStorage>,
+        mut refused: MessageReader<'_, '_, ReplicationError>,
         links: Query<'_, '_, Entity, (With<Client>, With<Connected>, With<ReplicationReceiver>)>,
         mut seen: Local<'_, u64>,
         mut commands: Commands<'_, '_>,
     ) {
-        let faults =
-            confirmed_ticks.protocol_faults() + ReceiveFaults::of(&storage).undecodable_values;
-        if faults == *seen {
+        let refused = refused.read().count();
+        let protocol = confirmed_ticks.protocol_faults();
+        if protocol == *seen && refused == 0 {
             return;
         }
-        *seen = faults;
+        *seen = protocol;
         for entity in &links {
             debug!(
                 ?entity,
-                faults, "unlinking a server whose replication broke the protocol"
+                protocol, refused, "unlinking a server whose replication broke the protocol"
             );
             commands.trigger(Unlink {
                 entity,
