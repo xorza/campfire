@@ -131,6 +131,15 @@ send costs.
   `ReliableChannelMaxMemoryReached`; GameNetworkingSockets' `SendBufferSize` returns
   `LimitExceeded`. Refused: a refusal for each caller to answer, which every caller logged and
   dropped.
+- **A reliable channel holds a count of messages, planned** (decided 2026-12-11). Each reliable
+  channel takes from its setup the count of messages its send lists and its ordered receiver's
+  ready list hold, each reserved at that count as the link opens, and a message past it is refused
+  as `Backlogged` is, which ends the link, so a burst after a gap grows no list in its frame, as
+  yojimbo's `messageSendQueueSize` and `messageReceiveQueueSize`, 1024 by default, bound its
+  channels ([Net bounds](../../research/net-bounds.md#the-lists-a-burst-grows)). Refused: each list
+  reserved at the count the byte budget allows, about 13,000 entries, a megabyte a list of each
+  channel of each link; growth at a new most, which a burst's frame pays. Replicon's list of
+  received packets and its map of unacknowledged mutations are its own, and stay so.
 - **A sequenced channel sends its newest message,** and drops each older one, as its receiver
   takes only the newest: an unreliable one those no packet carried, a reliable one those not
   acknowledged too. A fragmented message a packet started keeps its fragments on both, and the

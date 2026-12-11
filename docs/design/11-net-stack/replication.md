@@ -93,6 +93,12 @@ visibility.
   for data not tied to a specific entity" (`bevy_replicon` 0.45.11,
   `shared/replication/storage.rs`), and its `client.rs`, which takes the storage out of the world
   while a message applies.
+- **Replicon's own refusal counts a fault, planned** (decided 2026-12-11). A message Replicon's own
+  decode refuses, which it logs and drops, is counted as a fault once Replicon gives a signal of
+  it, which the engine asks of it upstream ([Net bounds](../../research/net-bounds.md#a-replication-message-replicon-refuses)).
+  Refused: a tracing layer that counts Replicon's error events, which reads its log's callsites
+  and breaks unseen when they change; a patched fork, which the project would rebase on each
+  release.
 - **The server alone ends a replicated entity's life on the receiver.** The server sends a despawn
   for each entity it despawns or hides, so the receiver's despawn of an entity detaches each
   `Remote` entity that only local entities hold under it and despawns those local entities with it,
