@@ -10,9 +10,10 @@ use crate::dock_data::DockData;
 use crate::docker::Docker;
 use crate::frame_point::FramePoint;
 
-/// A unit type's `dock` as a match reads it, package data and not state (repair.md, A dock mends
-/// one unit at a time): the units it takes, the milliseconds over which it heals one, how near a
-/// unit comes to its point, and that point, its body for none.
+/// A unit type's `dock` as a match reads it, package data and not state
+/// (04-capabilities/production.md, A dock mends one unit at a time): the units it takes, the
+/// milliseconds over which it heals one, how near a unit comes to its point, and that point, its
+/// body for none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DockSpec {
     pub filter: Filter,

@@ -8,7 +8,9 @@ use campfire_values::{FilterData, FilterTag, Number, RelationSet};
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::ini::object_ini::geometry::GeometryShape;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
+use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
@@ -28,15 +30,15 @@ use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::stores::Stores;
 
-/// Zero Hour's heals over time (repair.md, The import converts every heal of a unit; repair.md, A
-/// heal over time is regen): a building's `BaseRegenerateUpdate`, an upgrade of no trigger, while
-/// the unit is no site and not struck, of `GameData.ini`'s share a second, and the struck
-/// modifier of its `BaseRegenDelay`, which the mode's combat names; and each `AutoHealBehavior`
-/// that heals for a time, an entry of its triggers, or of none for one that starts active, of the
-/// heal of its own amount a second, or of an aura of the heal on the allies of its kinds within
-/// its radius; each dozer's and worker's repair; and each repair dock. A heal holds from one
-/// source, as `attemptHealingFromSoleBenefactor` takes one healer. A single burst is the special
-/// power's, which its own stage converts; what it drops goes to the losses.
+/// Zero Hour's heals over time (09-zero-hour.md, The import converts every heal of a unit;
+/// 04-capabilities/stats.md, A heal over time is regen): a building's `BaseRegenerateUpdate`, an
+/// upgrade of no trigger, while the unit is no site and not struck, of `GameData.ini`'s share a
+/// second, and the struck modifier of its `BaseRegenDelay`, which the mode's combat names; and each
+/// `AutoHealBehavior` that heals for a time, an entry of its triggers, or of none for one that
+/// starts active, of the heal of its own amount a second, or of an aura of the heal on the allies
+/// of its kinds within its radius; each dozer's and worker's repair; and each repair dock. A heal
+/// holds from one source, as `attemptHealingFromSoleBenefactor` takes one healer. A single burst is
+/// the special power's, which its own stage converts; what it drops goes to the losses.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct HealImport {
     /// The modifier a damage gives the unit it takes life of, none of a mode whose buildings do
@@ -113,7 +115,9 @@ impl HealImport {
             }
             if let Some(dock) = object.repair_dock() {
                 let bone = stores.additions.get(name).and_then(|added| added.dock);
-                let point = bone.and_then(exit_points::frame);
+                let point = bone
+                    .map(|bone| Self::outside(bone, object))
+                    .and_then(exit_points::frame);
                 match Self::repair_dock(dock, point, &rules.names) {
                     Ok(dock) => stores.additions.type_mut(name).repair_dock = Some(dock),
                     Err(cause) => stores.losses.drop(Dropped::of(&object.name, cause)),
@@ -148,7 +152,7 @@ impl HealImport {
         Ok(ConvertedHeal {
             entry: UpgradeData {
                 triggers: Vec::new(),
-                all: false,
+                all: true,
                 conflicts: vec![names.struck.clone()],
                 when: Some(names.built.clone()),
                 modifier: names.base_regen.clone(),
@@ -161,12 +165,13 @@ impl HealImport {
         })
     }
 
-    /// The `repair` of a dozer or a worker (repair.md, Repair is a builder's own): its share a
-    /// second of its target's most life, of the structures of a team its own does not regard as
-    /// an enemy, as `ActionManager::canRepairObject` takes them, within the dock range a dozer
-    /// builds from, and, for a range above 0, its idle search, of its own player's within that
-    /// range, from the end of the first frame past its `BoredTime`, as `DozerPrimaryIdleState`
-    /// waits (repair.md, An idle builder repairs); why the import drops it.
+    /// The `repair` of a dozer or a worker (04-capabilities/production.md, Repair is a builder's
+    /// own): its share a second of its target's most life, of the structures of a team its own does
+    /// not regard as an enemy, as `ActionManager::canRepairObject` takes them, within the dock
+    /// range a dozer builds from, and, for a range above 0, its idle search, of its own player's
+    /// within that range, from the end of the first frame past its `BoredTime`, as
+    /// `DozerPrimaryIdleState` waits (04-capabilities/production.md, An idle builder repairs); why
+    /// the import drops it.
     fn repair(repair: &IniRepair, names: &RulesNames) -> Result<RepairData, HealDropCause> {
         let share = game_float::to_share(repair.share).ok_or(HealDropCause::BadNumber)?;
         let range = game_float::to_num(repair.bored_range)
@@ -191,13 +196,13 @@ impl HealImport {
         })
     }
 
-    /// The `dock` of a repair dock (repair.md, A dock mends one unit at a time): of the vehicles
-    /// of a team its own regards as an ally but aircraft, as `ActionManager::canGetRepairedAt`
-    /// takes them, an airfield taking aircraft, within the dock range a dozer builds from of
-    /// `point`, its model's `DockAction`, or of its body for none, healing a docker over its
-    /// `TimeForFullHeal`, the game's real time to the nearest millisecond, or over 1 ms for a
-    /// time below half of one, which heals it whole in a tick, as the game's 0 frames heal it
-    /// whole at once; why the import drops it.
+    /// The `dock` of a repair dock (04-capabilities/production.md, A dock mends one unit at a
+    /// time): of the vehicles of a team its own regards as an ally but aircraft, as
+    /// `ActionManager::canGetRepairedAt` takes them, an airfield taking aircraft, within the dock
+    /// range a dozer builds from of `point`, its model's `DockAction`, or of its body for none,
+    /// healing a docker over its `TimeForFullHeal`, the game's real time to the nearest
+    /// millisecond, or over 1 ms for a time below half of one, which heals it whole in a tick, as
+    /// the game's 0 frames heal it whole at once; why the import drops it.
     fn repair_dock(
         dock: &IniRepairDock,
         point: Option<FramePoint>,
@@ -219,6 +224,43 @@ impl HealImport {
             reach: Distance::new(DOCK_RANGE).expect("the dock range is no distance below 0"),
             point,
         })
+    }
+
+    /// The point of `object`'s frame, the game's axes, where a unit docks for `bone`: `bone`, or
+    /// the nearest point of the edge of the body the import gives a structure when it lies
+    /// inside it, as no walker passes a static body where Zero Hour's docker drives into its dock
+    /// (09-zero-hour.md, A dock's point is on its body's edge).
+    #[expect(
+        clippy::imprecise_flops,
+        reason = "`hypot` is the platform's, and `sqrt` rounds alike on every platform"
+    )]
+    fn outside(bone: [f32; 2], object: &IniObject) -> [f32; 2] {
+        let geometry = object.geometry();
+        if !object.is_structure() || geometry.small {
+            return bone;
+        }
+        let [x, y] = bone;
+        match geometry.shape {
+            GeometryShape::Box => {
+                let slack = [geometry.major - x.abs(), geometry.minor - y.abs()];
+                match slack {
+                    [along_x, along_y] if along_x <= 0.0 || along_y <= 0.0 => bone,
+                    [along_x, along_y] if along_x <= along_y => [geometry.major.copysign(x), y],
+                    _ => [x, geometry.minor.copysign(y)],
+                }
+            }
+            GeometryShape::Sphere | GeometryShape::Cylinder => {
+                let radius = geometry.major;
+                let length = (x * x + y * y).sqrt();
+                if length >= radius {
+                    bone
+                } else if length == 0.0 {
+                    [radius, 0.0]
+                } else {
+                    [x * radius / length, y * radius / length]
+                }
+            }
+        }
     }
 
     /// The heal `heal` of `module`, the `at`th of the type of `name` that is no single burst:
@@ -297,10 +339,13 @@ impl HealImport {
             heal_name
         };
         let upgrades = triggers.iter().chain(&conflicts).cloned().collect();
+        // An entry of no trigger holds only as one of all of them, as one of any of none holds
+        // never (04-capabilities/stats.md, A unit type takes modifiers by upgrades).
+        let all = module.all || triggers.is_empty();
         Ok(ConvertedHeal {
             entry: UpgradeData {
                 triggers,
-                all: module.all,
+                all,
                 conflicts,
                 when: None,
                 modifier,

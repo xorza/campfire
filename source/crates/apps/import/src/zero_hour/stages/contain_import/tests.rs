@@ -377,7 +377,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
     );
     // The hospital takes 10 infantry, one each, of its own player, lets them out at once, and heals
     // each whole in 2,000 ms, 60 frames, a whole life ÷ 2 s = 0.5 of it a second, by its riders'
-    // heal (repair.md, A container may heal its riders whole).
+    // heal (04-capabilities/interaction.md, A container may heal its riders whole).
     assert_eq!(
         enter("hospital"),
         EnterData {
@@ -441,10 +441,10 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             ..bunker
         }
     );
-    // Each other module, and each container no tag of the mode can say who rides, goes: the
-    // clinic, which heals in no time; the bomber, which takes no unit that rides; the locked, which takes no ally;
-    // the empty, of no room; the odd, of a kind the import does not read. The fire base's station
-    // points and the overfull's payload are lost.
+    // Each other module, and each container no tag of the mode can say who rides, goes: the clinic,
+    // which heals in no time; the bomber, which takes no unit that rides; the locked, which takes
+    // no ally; the empty, of no room; the odd, of a kind the import does not read. The fire base's
+    // station points and the overfull's payload are lost.
     let dropped = losses.dropped(|loss| match loss {
         ImportLoss::Contain(dropped) => Some(dropped),
         _ => None,
@@ -492,7 +492,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         format!("[stats]\ngarrison_damage = \"0.25\"\ngarrison_range = \"{range}\"\n")
     );
     // The crawler's riders regain 10 % of their most life a second, the game's `f32` of 10 ÷ 100
-    // (repair.md, A rider regenerates).
+    // (04-capabilities/stats.md, A rider regenerates).
     let heal = game_float::to_num(10.0_f32 / 100.0).unwrap();
     assert_eq!(
         Toml::write(modifiers.of("crawler_riders_heal")),

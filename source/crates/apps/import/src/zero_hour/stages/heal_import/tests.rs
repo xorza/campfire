@@ -16,7 +16,8 @@ use crate::zero_hour::types::import_names::ImportNames;
 /// that never starts, one of two kinds, and one of no file's trigger; a marker's single burst,
 /// the power's; a dozer that repairs 2 % a second and searches within 150 after 5,000 ms idle, a
 /// worker that repairs 3 % and does not search, and a dozer whose repair of 150 % the import drops;
-/// a war factory whose dock heals a vehicle whole in 5 s at its model's `DockAction`, a pad whose
+/// a war factory whose dock heals a vehicle whole in 5 s at its model's `DockAction` inside its
+/// box, a yard and a ring whose `DockAction` lies outside and inside their bodies, a pad whose
 /// dock of no time heals one in a frame at its body, one of 0 that heals one at once, and a pad
 /// of a time below 0 the import drops.
 const HEALS: &str = "Object Barracks
@@ -129,9 +130,29 @@ Object Overdozer
 End
 Object Factory
   KindOf = STRUCTURE REPAIR_PAD
+  Geometry = BOX
+  GeometryMajorRadius = 40
+  GeometryMinorRadius = 50
   Behavior = RepairDockUpdate ModuleTag_01
     TimeForFullHeal = 5000
     NumberApproachPositions = 5
+  End
+End
+Object Yard
+  KindOf = STRUCTURE REPAIR_PAD
+  Geometry = BOX
+  GeometryMajorRadius = 10
+  GeometryMinorRadius = 10
+  Behavior = RepairDockUpdate ModuleTag_01
+    TimeForFullHeal = 5000
+  End
+End
+Object Ring
+  KindOf = STRUCTURE REPAIR_PAD
+  Geometry = CYLINDER
+  GeometryMajorRadius = 20
+  Behavior = RepairDockUpdate ModuleTag_01
+    TimeForFullHeal = 5000
   End
 End
 Object Pad
@@ -153,8 +174,10 @@ Object BadPad
 End
 ";
 
-/// The factory's `DockAction` bone on the ground in its frame, the game's axes.
+/// The factory's, the yard's and the ring's `DockAction` bones on the ground in their frames, the
+/// game's axes.
 const FACTORY_DOCK: [f32; 2] = [30.0, -5.0];
+const RING_DOCK: [f32; 2] = [6.0, -8.0];
 
 /// The rules of `HEALS`, the entries of the upgrades its import gave each type, the repair and the
 /// dock it gave each, the modifiers it gave the mode, what it dropped, and its result.
@@ -194,6 +217,8 @@ fn heals(share: f32, delay_ms: f32) -> Result<Heals, ZeroHourError> {
         "Worker",
         "Overdozer",
         "Factory",
+        "Yard",
+        "Ring",
         "Pad",
         "ZeroPad",
         "BadPad",
@@ -203,7 +228,13 @@ fn heals(share: f32, delay_ms: f32) -> Result<Heals, ZeroHourError> {
     }
     let names = names.into_production().into_projectiles();
     let mut stores = Stores::default();
-    stores.additions.type_mut(&TypeName::named("factory")).dock = Some(FACTORY_DOCK);
+    for (name, bone) in [
+        ("factory", FACTORY_DOCK),
+        ("yard", FACTORY_DOCK),
+        ("ring", RING_DOCK),
+    ] {
+        stores.additions.type_mut(&TypeName::named(name)).dock = Some(bone);
+    }
     let import = HealImport::convert(&rules, &names, &mut stores)?;
     let upgrades = (stores.additions.iter())
         .filter_map(|(name, added)| Some((name.clone(), added.upgrades.clone()?.0)))
@@ -240,9 +271,10 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
     // The barracks regenerates while built and not struck, by an entry of no trigger; the
     // ambulance's two auras are entries of no trigger, as each starts active; the technical's
     // heal is its trigger's, of none of the conflict no file defines.
+    // An entry of no trigger is one of all of none, which every unit meets.
     let entry = |triggers: &[&str], modifier| UpgradeData {
         triggers: triggers.iter().map(|name| declared(name)).collect(),
-        all: false,
+        all: triggers.is_empty(),
         conflicts: Vec::new(),
         when: None,
         modifier: declared(modifier),
@@ -346,8 +378,12 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
         ])
     );
     // The factory docks the allied vehicles but aircraft within 10 m of its `DockAction`, turned
-    // into the engine's frame, and heals one whole over its 5,000 ms; the pad of no time over a
-    // frame's 33.3 ms, 33 to the nearest, and the pad of 0 over 1 ms, each at its body.
+    // into the engine's frame, and heals one whole over its 5,000 ms. Its bone at (30, −5) lies
+    // inside its box of ±40 by ±50, 10 m from its side along x and 45 m along y, so it docks at
+    // (40, −5) on the nearer side; the yard's same bone lies outside its box of ±10 and stays; the
+    // ring's at (6, −8), 10 m from its middle, inside its radius of 20, goes out along its line to
+    // (12, −16). The pad of no time heals over a frame's 33.3 ms, 33 to the nearest, and the pad
+    // of 0 over 1 ms, each at its body.
     let dock = |ms, point| DockData {
         filter: FilterData::parse("allies:vehicle:!aircraft").unwrap(),
         ms: NonZeroU32::new(ms).unwrap(),
@@ -359,13 +395,23 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
         BTreeMap::from([
             (
                 TypeName::named("factory"),
-                dock(5000, exit_points::frame(FACTORY_DOCK))
+                dock(5000, exit_points::frame([40.0, -5.0]))
             ),
             (TypeName::named("pad"), dock(33, None)),
+            (
+                TypeName::named("ring"),
+                dock(5000, exit_points::frame([12.0, -16.0]))
+            ),
+            (
+                TypeName::named("yard"),
+                dock(5000, exit_points::frame(FACTORY_DOCK))
+            ),
             (TypeName::named("zeropad"), dock(1, None)),
         ])
     );
     assert!(exit_points::frame(FACTORY_DOCK).is_some());
+    assert!(exit_points::frame([40.0, -5.0]).is_some());
+    assert!(exit_points::frame([12.0, -16.0]).is_some());
     // The heals of the whole player, after a damage, of no start, of two kinds and of no file's
     // trigger drop, as the repair of more than the whole life a second and the dock of a time
     // below 0 do; the marker's burst is the power's, and no loss.

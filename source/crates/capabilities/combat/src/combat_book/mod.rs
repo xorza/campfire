@@ -11,14 +11,14 @@ use campfire_values::{ModifierId, Named, PackageIndex, Stat};
 use crate::Combat;
 use crate::mode_combat_data::ModeCombatData;
 
-/// What the mode's `[combat]` binds besides its life pool: the places among the stats of leech
-/// from attacks and from other damage, and of the heal scale, without which its rule does
-/// nothing; how long after its last strike an attacker counts as assisting in a death,
-/// `assist_window_ms` in ticks, without which no one assists; and how long a unit remembers a
-/// strike, `attackers_ms` in ticks, without which it does for as long as its attacker lives
-/// (04-capabilities/combat.md, A mode may bound how long a strike is remembered); and the modifier
-/// a damage that takes life applies to its target (repair.md, A struck unit holds a modifier for
-/// a time). Package data, not state.
+/// What the mode's `[combat]` binds besides its life pool: the places among the stats of leech from
+/// attacks and from other damage, and of the heal scale, without which its rule does nothing; how
+/// long after its last strike an attacker counts as assisting in a death, `assist_window_ms` in
+/// ticks, without which no one assists; and how long a unit remembers a strike, `attackers_ms` in
+/// ticks, without which it does for as long as its attacker lives (04-capabilities/combat.md, A
+/// mode may bound how long a strike is remembered); and the modifier a damage that takes life
+/// applies to its target (04-capabilities/combat.md, A struck unit holds a modifier for a time).
+/// Package data, not state.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[component(immutable)]
 pub struct CombatBook {

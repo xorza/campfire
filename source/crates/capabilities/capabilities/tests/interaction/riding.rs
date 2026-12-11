@@ -62,10 +62,10 @@ use crate::interaction::{USES, order, users_match_with};
 /// anyone, one each, lets them out at once, takes its first rider's side, deals each all its life
 /// as it falls, lets them out at 35 % of its own, and lets them see from it; a `crawler`, which
 /// comes with 2 walking casters; and a `hospital`, which stands, takes 2 of its allies' hurt
-/// riders, one each, and lets each out at once once its life is whole. Each is entered by `board`, which reaches 1 m and winds up 100 ms,
-/// 3 ticks at 30 a second. The riders are the types `walking caster`, of size 1, which walks a
-/// meter a tick, and `caster`, of size 2, which stands; `combatant`, with a use slot and no size,
-/// rides nothing.
+/// riders, one each, and lets each out at once once its life is whole. Each is entered by `board`,
+/// which reaches 1 m and winds up 100 ms, 3 ticks at 30 a second. The riders are the types `walking
+/// caster`, of size 1, which walks a meter a tick, and `caster`, of size 2, which stands;
+/// `combatant`, with a use slot and no size, rides nothing.
 #[derive(Debug, Clone, Copy)]
 struct Rides {
     humvee: UnitType,
@@ -1002,8 +1002,8 @@ fn an_assault_transports_attack_lets_out_each_rider_above_its_share_of_life() {
 #[test]
 fn a_container_that_heals_takes_a_hurt_rider_alone_and_lets_it_out_once_whole() {
     // A hospital refuses a whole walking caster, at its order and at its entry, and takes one hurt
-    // to 499 of 500, which stays while hurt and leaves in the tick its life comes whole (repair.md,
-    // A container may heal its riders whole).
+    // to 499 of 500, which stays while hurt and leaves in the tick its life comes whole
+    // (04-capabilities/interaction.md, A container may heal its riders whole).
     let (mut game, rides) = Rides::load();
     let hospital = container(&mut game, rides.hospital, 0, 0, Some(0));
     let [hurt, whole, late] = [1, -1, 2].map(|x| rider(&mut game, "walking caster", x, 0, 0));

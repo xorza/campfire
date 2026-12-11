@@ -617,6 +617,32 @@ pub(crate) struct EntryTicks {
     pub(crate) bunker: u64,
 }
 
+/// The repair play's steps (04-capabilities/production.md, Repair is a builder's own;
+/// 04-capabilities/production.md, A dock mends one unit at a time; 04-capabilities/stats.md, A heal
+/// over time is regen): its ticks; whether the dozer held its repair of the barracks, whether the
+/// Crusader docked at the war factory, and whether the Ranger rode in the barracks as it came
+/// whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RepairSteps {
+    pub(crate) ticks: RepairTicks,
+    pub(crate) held: bool,
+    pub(crate) docked: bool,
+    pub(crate) rode: bool,
+}
+
+/// The ticks of the repair play's heals no closed form gives, each to whole from its order or
+/// from its stopped shot: the barracks' repair, the plant's regeneration, the Crusader's dock,
+/// the Ranger's heal in the barracks and the other's beside the ambulance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RepairTicks {
+    pub(crate) repaired: u64,
+    pub(crate) regenerated: u64,
+    pub(crate) docked: u64,
+    pub(crate) healed_inside: u64,
+    pub(crate) healed_beside: u64,
+}
+
 /// The garrison play's steps (04-capabilities/interaction.md, A free building takes its riders'
 /// side; 04-capabilities/combat.md, A container's modifier holds on its riders;
 /// 04-capabilities/interaction.md, A container's fall hurts its riders): its ticks; whether the
@@ -838,7 +864,7 @@ pub(crate) struct ContainedCounts {
 /// riders by a share of their most life, how many of those heal them whole, how many repair, how
 /// many of those search as they stand idle, and how many dock units to mend them, and of those
 /// how many at a point of their own; and how many heals it drops for each cause, in the order of
-/// `HealDropCause::ALL` (repair.md, The import converts every heal of a unit).
+/// `HealDropCause::ALL` (09-zero-hour.md, The import converts every heal of a unit).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
     "{regenerating} regenerating, {healing} healing, {rider_healing} healing riders, \
@@ -1080,6 +1106,19 @@ impl EntrySteps {
             ticks,
             riders: [CRAWLER_LOAD, HELIX_PLACES, CRAWLER_LOAD - HELIX_PLACES],
             still: [true; 2],
+        }
+    }
+}
+
+impl RepairSteps {
+    /// The steps of `ticks` when the dozer repairs the barracks, the Crusader docks and the Ranger
+    /// rides in the barracks.
+    pub(crate) const fn expected(ticks: RepairTicks) -> Self {
+        Self {
+            ticks,
+            held: true,
+            docked: true,
+            rode: true,
         }
     }
 }

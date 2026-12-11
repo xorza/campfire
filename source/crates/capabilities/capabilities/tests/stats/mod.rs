@@ -204,7 +204,7 @@ fn a_units_stats_follow_its_type_and_level_within_their_limits() {
         assert_eq!(pools(&game), [health, full(1015)], "{bound}");
 
         // Over the next 29 ticks the regen adds the rest of the second, out of the world as a
-        // rider is (repair.md, A rider regenerates): 30 ticks gain exactly 1.5.
+        // rider is (04-capabilities/stats.md, A rider regenerates): 30 ticks gain exactly 1.5.
         game.entity_mut(unit).insert(Disabled);
         game.steps(29);
         game.entity_mut(unit).remove::<Disabled>();
@@ -1143,7 +1143,7 @@ fn a_held_modifier_of_one_source_holds_from_the_lowest_source_alone() {
     // lower id; the first gone, it takes `heartened` from the second
     // (04-capabilities/stats.md, A held modifier may hold from one source). The aura of `rallied`
     // spares its source, so each carrier takes it from the other alone, 2 m away, on the edge
-    // (repair.md, An aura may spare its source).
+    // (04-capabilities/stats.md, An aura may spare its source).
     let mut game = Match::builder(&[Capability::Stats]).build();
     let book = StatBook::new(&Stats::rules(), Num::int(6));
     book.load_into(&mut game);

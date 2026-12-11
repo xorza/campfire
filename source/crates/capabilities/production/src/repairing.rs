@@ -55,9 +55,9 @@ impl Repairing<'_, '_> {
 
     /// The repair of `target` by the living unit of `repairer`: none when the repairer's type has
     /// no `repair`, or the target is not a living, hurt unit its targets select, by how the
-    /// repairer's team regards the target's and the target's tags, that is no site and not sold,
-    /// as Zero Hour's `canRepairObject` refuses a whole or an unfinished building (repair.md,
-    /// Repair is a builder's own).
+    /// repairer's team regards the target's and the target's tags, that is no site and not sold, as
+    /// Zero Hour's `canRepairObject` refuses a whole or an unfinished building
+    /// (04-capabilities/production.md, Repair is a builder's own).
     pub fn aim(&self, repairer: Entity, target: StableId) -> Option<RepairAim<'_>> {
         let spec = self.spec(repairer)?;
         let (_, &team) = self.repairers.get(repairer).ok()?;

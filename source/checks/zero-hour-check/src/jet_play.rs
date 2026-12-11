@@ -28,7 +28,7 @@ const TARGET: &str = "glacommandcenter";
 /// Player 1's airfield trains a Raptor, made at its place; sent over GLA's command center, it takes
 /// off down its runway and flies there, and ordered to attack the center, as it sees it, strikes
 /// it, goes home empty, lands, taxis back to its place and reloads its clip there, as a GLA worker
-/// repairs the center meanwhile (repair.md, An idle builder repairs).
+/// repairs the center meanwhile (04-capabilities/production.md, An idle builder repairs).
 #[derive(Debug)]
 pub(crate) struct JetPlay;
 

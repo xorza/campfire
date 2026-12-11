@@ -223,7 +223,7 @@ pub enum ProductionSystems {
     Lead,
     /// After the leaders stand and the stats refreshed, as the tick's units are where it leaves
     /// them: the repairers that stood idle wait, and those whose wait ended search for a unit to
-    /// repair (repair.md, An idle builder repairs).
+    /// repair (04-capabilities/production.md, An idle builder repairs).
     Search,
 }
 
@@ -378,7 +378,8 @@ impl Module for Production {
         d.part::<BodyUnit, Node>(|at| at.of_type::<Node>().copied());
         d.part::<BodyUnit, Gatherer>(|at| at.of_type::<Gatherer>().copied());
         d.part::<BodyUnit, Repairer>(|at| at.of_type::<RepairSpec>().map(|_| Repairer::default()));
-        // A repairer of an idle search waits for it (repair.md, An idle builder repairs).
+        // A repairer of an idle search waits for it (04-capabilities/production.md, An idle builder
+        // repairs).
         d.part::<BodyUnit, RepairWait>(|at| {
             at.of_type::<RepairSpec>()?
                 .idle
@@ -404,13 +405,13 @@ impl Module for Production {
     /// walk to their docks and dock there, the server healing what the repairers hold and what
     /// docked; in Mode, before the trains finish, sites grow; as the tick ends, the nodes that ran
     /// out despawn, each leader stands at its spawns' centre, a predicting client's too, and then
-    /// the server's idle repairers search for a hurt unit. A player's supply, a node's end, and
-    /// the units trains and builds spawn are the server's: a predicting client derives none, as it
-    /// holds only the units its team sees, and its unit comes back by replication. A build's placement tests the units the
-    /// server's vision sees, or, on a predicting client, the units it holds. On the server, a
-    /// player spawns with its supply and its power, which the refreshes of a mode that counts them
-    /// write in place, the power's giving or taking its player's shortage modifier; a client
-    /// receives its own player's.
+    /// the server's idle repairers search for a hurt unit. A player's supply, a node's end, and the
+    /// units trains and builds spawn are the server's: a predicting client derives none, as it
+    /// holds only the units its team sees, and its unit comes back by replication. A build's
+    /// placement tests the units the server's vision sees, or, on a predicting client, the units it
+    /// holds. On the server, a player spawns with its supply and its power, which the refreshes of
+    /// a mode that counts them write in place, the power's giving or taking its player's shortage
+    /// modifier; a client receives its own player's.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.by_role(
             ProductionSystems::Commands,

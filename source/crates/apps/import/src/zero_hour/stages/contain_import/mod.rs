@@ -39,11 +39,12 @@ use crate::zero_hour::types::stores::Stores;
 /// Zero Hour's transports, garrisons and heal containers, of the unit types the import makes
 /// (04-capabilities/interaction.md, A container says who rides; 04-capabilities/combat.md, A
 /// container may let its riders fire; 04-capabilities/interaction.md, A garrison's riders see from
-/// it; 04-capabilities/combat.md, A container's modifier holds on its riders; repair.md, A
-/// container may heal its riders whole): the entry the containers name. It gives each type of a
-/// `TransportContain`, a `GarrisonContain` or a `HealContain` its `enter`, and each type that walks
-/// and takes room of a transport its `rides`, as additions, gives the mode the garrison's modifier
-/// of `GameData.ini`'s `GARRISONED` bonuses, and writes what it drops to the losses.
+/// it; 04-capabilities/combat.md, A container's modifier holds on its riders;
+/// 04-capabilities/interaction.md, A container may heal its riders whole): the entry the containers
+/// name. It gives each type of a `TransportContain`, a `GarrisonContain` or a `HealContain` its
+/// `enter`, and each type that walks and takes room of a transport its `rides`, as additions, gives
+/// the mode the garrison's modifier of `GameData.ini`'s `GARRISONED` bonuses, and writes what it
+/// drops to the losses.
 #[derive(Debug, Default)]
 pub(crate) struct ContainImport {
     pub(crate) entries: BTreeMap<DeclaredName, ActionKeys>,
@@ -138,8 +139,8 @@ impl ContainImport {
                 }
             };
             // A container that heals its riders holds its heal on them, a modifier of its own
-            // (repair.md, A rider regenerates): a heal container's whole life over its time, which
-            // it lives by, and a transport's share a second, which it may lose.
+            // (04-capabilities/stats.md, A rider regenerates): a heal container's whole life over
+            // its time, which it lives by, and a transport's share a second, which it may lose.
             let share = match (enter.heals, contain.heal > 0.0) {
                 (true, _) => Some(Self::full_heal(contain.full_heal_ms)),
                 (false, true) => Some(game_float::to_num(contain.heal / 100.0).ok()),

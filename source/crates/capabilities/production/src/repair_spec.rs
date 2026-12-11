@@ -7,9 +7,10 @@ use campfire_values::{Share, TimeTooLarge, UnitType};
 
 use crate::repair_data::RepairData;
 
-/// A unit type's `repair` as a match reads it, package data and not state (repair.md, Repair is
-/// a builder's own): the share of its target's most life it heals a second, the units it
-/// repairs, how near it comes to its target's body, and its search as it stands idle.
+/// A unit type's `repair` as a match reads it, package data and not state
+/// (04-capabilities/production.md, Repair is a builder's own): the share of its target's most life
+/// it heals a second, the units it repairs, how near it comes to its target's body, and its search
+/// as it stands idle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepairSpec {
     pub share: Share,
@@ -18,8 +19,8 @@ pub struct RepairSpec {
     pub idle: Option<RepairIdle>,
 }
 
-/// A repairer's idle search, its time in whole ticks, at least one (repair.md, An idle builder
-/// repairs).
+/// A repairer's idle search, its time in whole ticks, at least one (04-capabilities/production.md,
+/// An idle builder repairs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RepairIdle {
     pub wait: Ticks,

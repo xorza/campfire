@@ -416,11 +416,11 @@ impl Module for Stats {
 }
 
 impl Stats {
-    /// Applies modifier `id` to unit `target` from `source`, by no action, for its own duration,
-    /// as a script's `add_modifier` of no duration applies one: what an object research gives its
-    /// producer (04-capabilities/production.md, Research is an action kind of production), and
-    /// what a damage gives its struck target (repair.md, A struck unit holds a modifier for a
-    /// time).
+    /// Applies modifier `id` to unit `target` from `source`, by no action, for its own duration, as
+    /// a script's `add_modifier` of no duration applies one: what an object research gives its
+    /// producer (04-capabilities/production.md, Research is an action kind of production), and what
+    /// a damage gives its struck target (04-capabilities/combat.md, A struck unit holds a modifier
+    /// for a time).
     pub fn apply(world: &mut World, target: StableId, id: ModifierId, source: Option<StableId>) {
         let applier = Applier {
             source,

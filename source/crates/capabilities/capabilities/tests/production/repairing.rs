@@ -175,15 +175,16 @@ fn dock_yard(point: Option<FramePoint>) -> (Building, StableId) {
 #[test]
 fn a_dock_mends_its_first_docker_over_its_time_while_the_next_waits_beside_it_then_docks() {
     // The hall at the origin, a box of x −2 to 2 and z −1 to 1, docks allied units at its point
-    // 3 m south of its middle, within 1 m, mending each over 5 s. Two builders of a half meter
-    // and 400 life are ordered there: the first, at 200 from (0, 10), walks a meter a tick to
-    // the point; the second, at 100 from (10, 0), finds the dock held once the first docks, and
-    // waits within 1 m of the hall's box; a third, whole, the dock refuses in the order's tick. The first docks in the 6th tick after the order's, at
-    // (0, 4), its body within 1 m of the point. Docked, it gains its 200 missing over 5 s, 40 a
-    // second, a 30th a tick, the remainder carried, from the tick it docks: 300 after 75 ticks,
-    // whole after 150, and its order ends in the tick after, as it leaves whole and stands; in
-    // that tick the second walks from beside the box to the point, 3.9 m off, a meter a tick,
-    // and docks in the 3rd tick after, at 60 a second, its 300 missing over 5 s.
+    // (0, 3), within 1 m, mending each over 5 s. Two builders of a half meter and 400 life are
+    // ordered there: the first, at 200 from (0, 10), walks a meter a tick to the point; the
+    // second, at 100 from (10, 0), finds the dock held once the first docks, and waits within 1 m
+    // of the hall's box; a third, whole, the dock refuses in the order's tick. The first docks in
+    // the 6th tick after the order's, at (0, 4), its body within 1 m of the point. Docked, it
+    // gains its 200 missing over 5 s, 40 a second, a 30th a tick, the remainder carried, from the
+    // tick it docks: 300 after 75 ticks, whole after 150, and its order ends in the tick after, as
+    // it leaves whole and stands; in that tick the second walks from beside the box to the point,
+    // 3.9 m off, a meter a tick, and docks in the 3rd tick after, at 60 a second, its 300 missing
+    // over 5 s.
     let (scene, hall) = dock_yard(FramePoint::new([Num::ZERO, Num::int(3)]));
     let Building { mut game, yard, .. } = scene;
     let first = yard.builder(&mut game, halves(0, 20), Team::new(0), 0);

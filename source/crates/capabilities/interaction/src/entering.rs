@@ -36,12 +36,13 @@ impl Riders {
     /// whether it did. A container takes a living rider of a size, not inside already, that its
     /// filter selects and its room fits, while it lives above its `full` share of life
     /// (04-capabilities/interaction.md, A container says who rides), a hurt one alone of a
-    /// container that heals (repair.md, A container may heal its riders whole), of the rider's player, or of a
-    /// free building no other player's rider holds (04-capabilities/interaction.md, A rider may
-    /// enter its own player's container, or a free one). The rider leaves the world with its stable
-    /// id and parts, its team alone sees it, and it walks nowhere; the container holds the
-    /// `holding` tag, and a free building takes its first rider's player and team
-    /// (04-capabilities/interaction.md, A free building takes its riders' side).
+    /// container that heals (04-capabilities/interaction.md, A container may heal its riders
+    /// whole), of the rider's player, or of a free building no other player's rider holds
+    /// (04-capabilities/interaction.md, A rider may enter its own player's container, or a free
+    /// one). The rider leaves the world with its stable id and parts, its team alone sees it, and
+    /// it walks nowhere; the container holds the `holding` tag, and a free building takes its first
+    /// rider's player and team (04-capabilities/interaction.md, A free building takes its riders'
+    /// side).
     pub(crate) fn enter(world: &mut World, rider: Entity, container: Entity) -> bool {
         let Some(room) = Self::admits(world, rider, container) else {
             return false;

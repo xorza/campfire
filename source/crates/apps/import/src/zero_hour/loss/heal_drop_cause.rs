@@ -2,7 +2,7 @@ use campfire_common::EnumAll;
 use serde::{Deserialize, Serialize};
 
 /// Why the import drops an object's `AutoHealBehavior`, or its dozer's or worker's repair
-/// (repair.md, The import converts every heal of a unit).
+/// (09-zero-hour.md, The import converts every heal of a unit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum HealDropCause {
     /// It heals every unit of its player, `AffectsWholePlayer`, as the tech hospital and the tech

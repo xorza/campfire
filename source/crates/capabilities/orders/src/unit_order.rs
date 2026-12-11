@@ -62,11 +62,11 @@ pub enum UnitOrder {
     /// Gather with the gather in `slot` at `target`, a node, or a drop-off for the load it
     /// carries, off any path; the loop walks the unit.
     Gather { slot: u8, target: StableId },
-    /// Repair the unit `target`, off any path; the repair walks the unit (repair.md, Repair is a
-    /// builder's own).
+    /// Repair the unit `target`, off any path; the repair walks the unit
+    /// (04-capabilities/production.md, Repair is a builder's own).
     Repair { target: StableId },
-    /// Dock at the dock `target`, off any path; the dock order walks the unit (repair.md, A dock
-    /// mends one unit at a time).
+    /// Dock at the dock `target`, off any path; the dock order walks the unit
+    /// (04-capabilities/production.md, A dock mends one unit at a time).
     Dock { target: StableId },
     /// Use the object `target`, which `interaction` starts in the use slot the object's users
     /// give the unit, as `Slot` starts an action.

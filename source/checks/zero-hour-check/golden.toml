@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "29eeb7a4b9ef009b5751d65669108fc01880a16322eea63fa0bbe1b6da686f64"
+game = "2161e489321a0923e8b77c4db42f697ec47d394b52cb5f606e5669802edaee2d"
 rules = "886801999c99d2990f5863dc929c1d1359e1c6e2d4def0c1beda0533bb2bc0bf"
 
 [map]
@@ -204,6 +204,13 @@ out = 57
 crawler = 1
 helix = 269
 bunker = 873
+
+[repair]
+repaired = 682
+regenerated = 841
+docked = 524
+healed_inside = 518
+healed_beside = 434
 
 [garrison]
 garrisoned = 946

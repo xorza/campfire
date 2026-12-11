@@ -8,11 +8,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::frame_point::FramePoint;
 
-/// A unit type's `dock` section, which makes its units docks that mend (repair.md, A dock mends
-/// one unit at a time): the units it takes, by how its team regards theirs and their tags, the
-/// milliseconds over which it heals a docked unit the life it missed as it docked, how near a
-/// unit comes to its point, and its point in its own frame, its body when absent
-/// (04-capabilities/production.md, A dock has its point).
+/// A unit type's `dock` section, which makes its units docks that mend
+/// (04-capabilities/production.md, A dock mends one unit at a time): the units it takes, by how its
+/// team regards theirs and their tags, the milliseconds over which it heals a docked unit the life
+/// it missed as it docked, how near a unit comes to its point, and its point in its own frame, its
+/// body when absent (04-capabilities/production.md, A dock has its point).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DockData {

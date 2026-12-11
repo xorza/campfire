@@ -1528,7 +1528,7 @@ fn the_pass_deals_damage_in_its_order_and_credits_the_kill() {
 #[test]
 fn a_damage_that_takes_life_renews_the_struck_modifier_from_no_source() {
     // `struck` of 100 ms, 3 ticks at 30 a second, which a damage applies from no source in the
-    // tick it lands (repair.md, A struck unit holds a modifier for a time).
+    // tick it lands (04-capabilities/combat.md, A struck unit holds a modifier for a time).
     let mut game = fight_match();
     let data = ModifierData {
         duration_ms: Some(Number::Value(Scalar::Int(100))),

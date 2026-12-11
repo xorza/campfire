@@ -11,7 +11,7 @@ use crate::right_click::{ClickSystems, RightClick};
 use crate::selection::Selection;
 
 /// A right click on a unit a selected unit may repair, or dock at, orders each selected unit
-/// that may to, and takes the click (repair.md, A right click repairs and docks).
+/// that may to, and takes the click (02-engine-core.md, A right click repairs and docks).
 #[derive(Debug)]
 pub(crate) struct RepairClickPlugin;
 

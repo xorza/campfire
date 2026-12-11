@@ -110,8 +110,8 @@ impl UpgradeImport {
                 stores.losses.drop(sets);
             }
             let mut entries = Vec::new();
-            // A heal is the heals' own stage's (repair.md, The import converts every heal of a
-            // unit).
+            // A heal is the heals' own stage's (09-zero-hour.md, The import converts every heal of
+            // a unit).
             let modules = object.upgrades().iter();
             for module in
                 modules.filter(|module| !matches!(module.effect, UpgradeEffect::AutoHeal(_)))
@@ -150,14 +150,14 @@ impl UpgradeImport {
     }
 
     /// The entry of `module`, of `object`'s type of the entries `held` before it, with its
-    /// trigger's and its conflicts' upgrades and its effect's modifier; why the import drops it. A conflict no
-    /// file defines is no upgrade any player or object holds, so it keeps nothing from triggering,
-    /// and goes. A radar of triggers its object grants itself as it is made holds from its spawn,
-    /// of no trigger, and one not `DisableProof` conflicts with its player's shortage of power,
-    /// as `Player::disableRadar` turns it off (09-zero-hour.md, The radar falls by an upgrade's
-    /// conflict). A life its type holds an entry of already takes the next of `_2`, `_3` and so on
-    /// after its name, as each `MaxHealthUpgrade` adds its own, where a tag or a weapon's bonus
-    /// is a flag the original sets once however many modules set it.
+    /// trigger's and its conflicts' upgrades and its effect's modifier; why the import drops it. A
+    /// conflict no file defines is no upgrade any player or object holds, so it keeps nothing from
+    /// triggering, and goes. A radar of triggers its object grants itself as it is made holds from
+    /// its spawn, of no trigger, and one not `DisableProof` conflicts with its player's shortage of
+    /// power, as `Player::disableRadar` turns it off (09-zero-hour.md, The radar falls by an
+    /// upgrade's conflict). A life its type holds an entry of already takes the next of `_2`, `_3`
+    /// and so on after its name, as each `MaxHealthUpgrade` adds its own, where a tag or a weapon's
+    /// bonus is a flag the original sets once however many modules set it.
     fn module(
         sources: ModuleSources<'_>,
         object: &IniObject,

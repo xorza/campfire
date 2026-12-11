@@ -52,11 +52,11 @@ pub struct DockAim<'a> {
 }
 
 impl Docking<'_, '_> {
-    /// The dock of the living docker of `docker` at `dock`: none when the docker is no living,
-    /// hurt docker, or the dock no living unit of a `dock` that is no site and not sold and whose
-    /// filter takes the docker, by how the dock's team regards the docker's and the docker's tags,
-    /// as Zero Hour's `canGetRepairedAt` refuses a whole unit and a pad built or sold (repair.md,
-    /// A dock mends one unit at a time).
+    /// The dock of the living docker of `docker` at `dock`: none when the docker is no living, hurt
+    /// docker, or the dock no living unit of a `dock` that is no site and not sold and whose filter
+    /// takes the docker, by how the dock's team regards the docker's and the docker's tags, as Zero
+    /// Hour's `canGetRepairedAt` refuses a whole unit and a pad built or sold
+    /// (04-capabilities/production.md, A dock mends one unit at a time).
     pub fn aim(&self, docker: Entity, dock: StableId) -> Option<DockAim<'_>> {
         let (&team, tags, life) = self.dockers.get(docker).ok()?;
         let entity = self.index.get(dock)?;

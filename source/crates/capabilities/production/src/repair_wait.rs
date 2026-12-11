@@ -13,10 +13,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::repair_spec::RepairSpec;
 
-/// The tick an idle repairer searches for a unit to repair, none while it does something, a part
-/// of each unit of a type with an idle search, the server's alone (repair.md, An idle builder
-/// repairs). Its hook pushes its unit into the index of the searches at each insert, a spawn's
-/// and a restore's alike.
+/// The tick an idle repairer searches for a unit to repair, none while it does something, a part of
+/// each unit of a type with an idle search, the server's alone (04-capabilities/production.md, An
+/// idle builder repairs). Its hook pushes its unit into the index of the searches at each insert, a
+/// spawn's and a restore's alike.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[component(on_insert = DueIndex::<Self>::pushed)]
 #[serde(transparent)]

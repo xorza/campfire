@@ -103,8 +103,8 @@ impl EnterSpec {
     }
 
     /// Whether it takes a rider of `life`: any, or into a container that heals, one below its most
-    /// life, as Zero Hour's `canEnterObject` refuses a whole rider a `HealContain` (repair.md, A
-    /// container may heal its riders whole).
+    /// life, as Zero Hour's `canEnterObject` refuses a whole rider a `HealContain`
+    /// (04-capabilities/interaction.md, A container may heal its riders whole).
     pub fn takes_life(&self, life: Option<&Life>) -> bool {
         !self.heals || life.is_some_and(|life| !life.is_whole())
     }
@@ -231,9 +231,9 @@ pub(crate) mod internals {
         }
     }
 
-    /// An `EnterSpec` of its entry and capacity, each other field as a container of no `enter` field
-    /// set has it: riders counted by size, none selected, no exit time, no damage or full share, no
-    /// capture, payload, fire, sight, modifier, open tags or assault, and no heal.
+    /// An `EnterSpec` of its entry and capacity, each other field as a container of no `enter`
+    /// field set has it: riders counted by size, none selected, no exit time, no damage or full
+    /// share, no capture, payload, fire, sight, modifier, open tags or assault, and no heal.
     #[derive(Debug, Clone)]
     pub struct EnterSpecBuilder(EnterSpec);
 

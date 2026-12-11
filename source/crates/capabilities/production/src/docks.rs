@@ -13,7 +13,7 @@ use crate::docker::{DockOrder, Docker};
 use crate::docking::Docking;
 
 /// The systems of the docks that mend: each docker's walk to its dock, its wait beside it and
-/// its dock there, and its heal (repair.md, A dock mends one unit at a time).
+/// its dock there, and its heal (04-capabilities/production.md, A dock mends one unit at a time).
 #[derive(Debug)]
 pub(crate) struct Docks;
 
@@ -56,9 +56,8 @@ impl Docks {
     /// Runs each docker's order, in Act, by stable id: one whose dock no more takes it, as it
     /// came whole, died, or the dock died or sold, stands and ends it, as Zero Hour's docker
     /// leaves whole; one whose dock another holds walks to the dock's body, out of its reach, and
-    /// waits within it; one whose dock is free walks to the dock's place, its point or its body
-    /// for none, out of its reach of it, and within it stands and holds the dock, docked at the
-    /// life a second that heals the life it misses then over the dock's time, as
+    /// waits within it; one whose dock is free walks to the dock's point, or its body for none,
+    /// out of its reach of it, and within it stands and holds the dock, docked at the life a second that heals the life it misses then over the dock's time, as
     /// `RepairDockUpdate::action` takes the rate of its docker as it first acts. A walk short of
     /// where it goes ends the order. The holds of the tick before stand as the run starts, so the
     /// docker that came first keeps its dock, and of two that come in one tick the lower stable
@@ -151,7 +150,8 @@ impl Docks {
 
     /// Heals each docked unit its order's life a second, the tick rate's share a tick, the
     /// remainder carried as regen carries it, as `RepairDockUpdate::action` adds its rate each
-    /// frame (repair.md, A dock mends one unit at a time): the server's, as a unit's life is.
+    /// frame (04-capabilities/production.md, A dock mends one unit at a time): the server's, as a
+    /// unit's life is.
     pub(crate) fn heal(
         rate: Res<'_, MatchRate>,
         mut dockers: Query<'_, '_, (&Docker, &mut Life), Without<Dead>>,

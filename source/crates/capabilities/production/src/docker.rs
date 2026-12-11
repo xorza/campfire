@@ -14,16 +14,16 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 /// A unit that may dock at a dock that mends, as one that walks in a match of docks: its dock
-/// order, none while it has none. Any other order ends it (repair.md, A dock mends one unit at a
-/// time). Its hook pushes its unit into the index of the dockers at each insert, a spawn's and a
-/// restore's alike.
+/// order, none while it has none. Any other order ends it (04-capabilities/production.md, A dock
+/// mends one unit at a time). Its hook pushes its unit into the index of the dockers at each
+/// insert, a spawn's and a restore's alike.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[component(on_insert = DueIndex::<Self>::pushed)]
 #[serde(transparent)]
 pub struct Docker(Option<DockOrder>);
 
 /// A dock order: the dock, and the life a second it heals the unit while it is docked there,
-/// none before it docks (repair.md, A dock mends one unit at a time).
+/// none before it docks (04-capabilities/production.md, A dock mends one unit at a time).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DockOrder {
     pub dock: StableId,

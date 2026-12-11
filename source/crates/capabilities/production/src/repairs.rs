@@ -23,7 +23,7 @@ use crate::repairer::{RepairOrder, Repairer};
 use crate::repairing::Repairing;
 
 /// The systems of repair: each repairer's walk to its target and its hold of it, its heal, and
-/// the idle repairers' search (repair.md, Repair is a builder's own).
+/// the idle repairers' search (04-capabilities/production.md, Repair is a builder's own).
 #[derive(Debug)]
 pub(crate) struct Repairs;
 
@@ -121,15 +121,15 @@ impl Repairs {
         }
     }
 
-    /// Runs each repairer's order, in Act, by stable id: one whose target its repair no more
-    /// takes, as it came whole, died, or sold, stands and ends it; out of its reach of the
-    /// target's body, it walks to the body's point nearest it, unless it arrived short of that
-    /// point, which ends it; within its reach, it stands and holds the target, unless another
-    /// repairer holds it, which ends it, as Zero Hour's `attemptHealingFromSoleBenefactor`
-    /// refuses a second dozer (repair.md, One repairer at a time). The holds of the tick before
-    /// stand as the run starts, so the repairer that came first keeps its target, and of two that
-    /// come in one tick the lower stable id takes it. A repairer whose order ended, or that died,
-    /// leaves the index, which then holds only the repairers of an order, for `heal`.
+    /// Runs each repairer's order, in Act, by stable id: one whose target its repair no more takes,
+    /// as it came whole, died, or sold, stands and ends it; out of its reach of the target's body,
+    /// it walks to the body's point nearest it, unless it arrived short of that point, which ends
+    /// it; within its reach, it stands and holds the target, unless another repairer holds it,
+    /// which ends it, as Zero Hour's `attemptHealingFromSoleBenefactor` refuses a second dozer
+    /// (04-capabilities/production.md, One repairer at a time). The holds of the tick before stand
+    /// as the run starts, so the repairer that came first keeps its target, and of two that come in
+    /// one tick the lower stable id takes it. A repairer whose order ended, or that died, leaves
+    /// the index, which then holds only the repairers of an order, for `heal`.
     pub(crate) fn run(
         (repairing, map): (Repairing<'_, '_>, Res<'_, MapBook>),
         mut repairers: Walkers<'_, '_>,
@@ -220,10 +220,10 @@ impl Repairs {
         }
     }
 
-    /// Heals the target each repairer holds its repair's share of its most life a second, the
-    /// tick rate's share a tick, the remainder carried as regen carries it, as Zero Hour's dozer
-    /// adds its share of the most health each frame (repair.md, Repair is a builder's own): the
-    /// server's, as a target's life is.
+    /// Heals the target each repairer holds its repair's share of its most life a second, the tick
+    /// rate's share a tick, the remainder carried as regen carries it, as Zero Hour's dozer adds
+    /// its share of the most health each frame (04-capabilities/production.md, Repair is a
+    /// builder's own): the server's, as a target's life is.
     pub(crate) fn heal(
         (rate, units, specs): (
             Res<'_, MatchRate>,
@@ -259,7 +259,7 @@ impl Repairs {
 
     /// Notes each repairer of an idle search that stood idle since the last run, as its activity
     /// reads it, to search its type's time on, and each that does something to search no more
-    /// (repair.md, An idle builder repairs).
+    /// (04-capabilities/production.md, An idle builder repairs).
     pub(crate) fn watch_idle(
         (tick, specs): (Res<'_, SimTick>, Res<'_, ById<UnitType, RepairSpec>>),
         mut watched: Watched<'_, '_>,
@@ -287,7 +287,7 @@ impl Repairs {
     /// its repair takes within its search's range of it, between centers on the ground, the lower
     /// stable id at one distance, which it then repairs, as Zero Hour's `findObjectToRepair`; of
     /// none, it waits its time again. A repairer that does something searches no more until it
-    /// stands idle again (repair.md, An idle builder repairs).
+    /// stands idle again (04-capabilities/production.md, An idle builder repairs).
     pub(crate) fn search(
         (tick, repairing, near): (Res<'_, SimTick>, Repairing<'_, '_>, UnitsNear<'_>),
         mut searchers: Searchers<'_, '_>,

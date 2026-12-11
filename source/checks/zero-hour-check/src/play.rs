@@ -38,6 +38,9 @@ pub(crate) enum Play {
     /// China's Red Guards leave their Troop Crawlers and walk into one, a Helix and an Overlord's
     /// bunker.
     Entry,
+    /// America's dozer repairs its barracks, a power plant regenerates, a Crusader docks at the
+    /// war factory, and the barracks and an ambulance heal a Ranger each.
+    Repair,
     /// GLA's Rebels garrison a free building, outrange America's Ranger, and leave it as
     /// America's Crusaders shell it.
     Garrison,

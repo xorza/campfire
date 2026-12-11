@@ -4,10 +4,11 @@ use campfire_script::{ApiVersion, DataSection, DataTable, Status};
 use campfire_values::{FilterData, Share};
 use serde::{Deserialize, Serialize};
 
-/// A unit type's `repair` section, which makes its units repair (repair.md, Repair is a builder's
-/// own): the share of its target's most life it heals a second, the units it repairs, those any
-/// of its filters selects by how its team regards theirs and their tags, how near it comes to its
-/// target's body, from its own, and its search as it stands idle, none when absent.
+/// A unit type's `repair` section, which makes its units repair (04-capabilities/production.md,
+/// Repair is a builder's own): the share of its target's most life it heals a second, the units it
+/// repairs, those any of its filters selects by how its team regards theirs and their tags, how
+/// near it comes to its target's body, from its own, and its search as it stands idle, none when
+/// absent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RepairData {
@@ -18,9 +19,9 @@ pub struct RepairData {
     pub idle: Option<RepairIdleData>,
 }
 
-/// A repairer's search as it stands idle (repair.md, An idle builder repairs): after `ms`
-/// milliseconds idle, the nearest hurt unit of its own player its repair takes within `range`
-/// meters of it, between centers on the ground, and again each `ms` it finds none.
+/// A repairer's search as it stands idle (04-capabilities/production.md, An idle builder repairs):
+/// after `ms` milliseconds idle, the nearest hurt unit of its own player its repair takes within
+/// `range` meters of it, between centers on the ground, and again each `ms` it finds none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RepairIdleData {

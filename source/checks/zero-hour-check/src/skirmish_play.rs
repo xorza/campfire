@@ -532,8 +532,9 @@ impl Play<'_> {
 }
 
 /// The skirmish's crusaders on their way to the bot's command center, which hunt first each unit
-/// that repairs it or stands near enough to, as a player kills the dozer that would outheal
-/// their fire, and keeps at it while it turns to other work (repair.md, An idle builder repairs).
+/// that repairs it or stands near enough to, as a player kills the dozer that would outheal their
+/// fire, and keeps at it while it turns to other work (04-capabilities/production.md, An idle
+/// builder repairs).
 #[derive(Debug)]
 struct Hunt<'a> {
     crusaders: &'a [StableId],

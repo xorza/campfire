@@ -21,8 +21,8 @@ use serde::{Deserialize, Serialize};
 /// when absent (04-capabilities/interaction.md, A bunker is an entry a tag opens); and the share of
 /// its life above which a rider leaves to fight as it is ordered to attack, none for riders that
 /// stay (04-capabilities/interaction.md, A transport may assault); and whether it heals its riders
-/// whole, taking only a hurt one and letting each out once its life is whole (repair.md, A
-/// container may heal its riders whole).
+/// whole, taking only a hurt one and letting each out once its life is whole
+/// (04-capabilities/interaction.md, A container may heal its riders whole).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnterData {

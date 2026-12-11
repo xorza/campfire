@@ -12,9 +12,9 @@ use crate::pins::{
     BotBase, BotMatchEnd, CombatSteps, ContainedCounts, DefenseTicks, DrivenCounts, EffectCounts,
     EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps, HealCounts,
     HelicopterSteps, JetTicks, LookCounts, MapCounts, MissileTicks, OrdersSteps, PanelCounts,
-    PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RoadCounts, SaleSteps, ScienceSteps,
-    SoundCounts, SuppliedCounts, SupplySteps, TerrainDrawn, TransportSteps, UpgradeSteps,
-    UpgradedCounts,
+    PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps,
+    ScienceSteps, SoundCounts, SuppliedCounts, SupplySteps, TerrainDrawn, TransportSteps,
+    UpgradeSteps, UpgradedCounts,
 };
 
 /// What the import holds other than the original gives it: what Tournament Desert holds, or a
@@ -215,6 +215,9 @@ pub(crate) enum CheckFailure {
     /// The entry play's ticks, riders or places differ from the expected.
     #[display("it played the entries as {_0}")]
     Entry(Box<Differs<EntrySteps>>),
+    /// The repair play's ticks, repair, dock or ride differ from the expected.
+    #[display("it played the repairs as {_0}")]
+    Repair(Box<Differs<RepairSteps>>),
     /// The map holds no free building whose riders leave it before it dies.
     #[display("the map holds no free building whose riders leave it before it dies")]
     NoGarrison,

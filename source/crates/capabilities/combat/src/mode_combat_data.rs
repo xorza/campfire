@@ -32,7 +32,7 @@ pub struct ModeCombatData {
     /// The stat that scales the heals its unit receives, by one plus its value.
     pub heal_scale: Option<Stat>,
     /// The modifier of the mode a damage that takes life applies to its target, for its own
-    /// duration (repair.md, A struck unit holds a modifier for a time).
+    /// duration (04-capabilities/combat.md, A struck unit holds a modifier for a time).
     pub struck: Option<DeclaredName>,
     /// Its armors by name, each a share of damage by damage kind, which a unit type names.
     pub armors: BTreeMap<DeclaredName, BTreeMap<DeclaredName, ArmorShare>>,

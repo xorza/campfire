@@ -12,8 +12,8 @@ use crate::pins::{
     BotBase, BotMatchEnd, CombatTicks, ContainedCounts, DefenseTicks, DrivenCounts, EffectCounts,
     EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks, HealCounts, HelicopterTicks, JetTicks,
     LookCounts, MapCounts, MissileTicks, OrdersTicks, PanelCounts, PowerSteps, ProducedCounts,
-    RangerLook, RoadCounts, ScienceSteps, SkirmishTicks, SoundCounts, SuppliedCounts, SupplyTicks,
-    TerrainCounts, TransportTicks, UpgradedCounts,
+    RangerLook, RepairTicks, RoadCounts, ScienceSteps, SkirmishTicks, SoundCounts, SuppliedCounts,
+    SupplyTicks, TerrainCounts, TransportTicks, UpgradedCounts,
 };
 
 /// What the check measured of the known version and this importer, each a value no closed form
@@ -22,10 +22,10 @@ use crate::pins::{
 /// movers; the plays' ticks, the supply play's deliveries, the helicopter play's climb, load and
 /// fall, the jet play's sortie, the science play's Paladin, the combat play's hits and returns, the
 /// orders play's walks, shots and guard, the transport play's boardings, shot, fall and flight, the
-/// entry play's boardings, the garrison play's garrison, hit and leave, the defense plays' hits and
-/// kills and the missile play's shot, hit and kill among them; the bot's base; and how the base
-/// play's and the attack play's matches stood. A run pins them, and a run that blesses writes them
-/// again (09-zero-hour.md, The check's measures are a golden file).
+/// entry play's boardings, the repair play's heals, the garrison play's garrison, hit and leave,
+/// the defense plays' hits and kills and the missile play's shot, hit and kill among them; the
+/// bot's base; and how the base play's and the attack play's matches stood. A run pins them, and a
+/// run that blesses writes them again (09-zero-hour.md, The check's measures are a golden file).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Golden {
@@ -56,6 +56,7 @@ pub(crate) struct Golden {
     pub(crate) orders: OrdersTicks,
     pub(crate) transport: TransportTicks,
     pub(crate) entry: EntryTicks,
+    pub(crate) repair: RepairTicks,
     pub(crate) garrison: GarrisonTicks,
     pub(crate) defense: DefenseTicks,
     pub(crate) patriot: DefenseTicks,
@@ -97,6 +98,7 @@ pub(crate) struct Measured {
     pub(crate) orders: Option<OrdersTicks>,
     pub(crate) transport: Option<TransportTicks>,
     pub(crate) entry: Option<EntryTicks>,
+    pub(crate) repair: Option<RepairTicks>,
     pub(crate) garrison: Option<GarrisonTicks>,
     pub(crate) defense: Option<DefenseTicks>,
     pub(crate) patriot: Option<DefenseTicks>,
@@ -176,6 +178,7 @@ impl Measured {
             orders: self.orders?,
             transport: self.transport?,
             entry: self.entry?,
+            repair: self.repair?,
             garrison: self.garrison?,
             defense: self.defense?,
             patriot: self.patriot?,

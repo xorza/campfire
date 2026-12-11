@@ -99,8 +99,8 @@ pub enum ImportLoss {
     /// An object's contain module, or a part of one, by the object's name, the import does not
     /// convert (09-zero-hour.md, Transports and garrisons).
     Contain(Dropped<ContainDropCause>),
-    /// An object's heal module, by the object's name, the import does not convert (repair.md, The
-    /// import converts every heal of a unit).
+    /// An object's heal module, by the object's name, the import does not convert (09-zero-hour.md,
+    /// The import converts every heal of a unit).
     Heal(Dropped<HealDropCause>),
 }
 

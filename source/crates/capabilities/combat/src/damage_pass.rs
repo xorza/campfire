@@ -420,8 +420,8 @@ impl DamagePass {
             world.entity_mut(entity).insert(InSecondLife);
         }
         let killed = !living(world);
-        // From no source, so that every damage renews one instance (repair.md, A struck unit
-        // holds a modifier for a time).
+        // From no source, so that every damage renews one instance (04-capabilities/combat.md, A
+        // struck unit holds a modifier for a time).
         let struck = world.resource::<CombatBook>().struck;
         if let Some(struck) = struck.filter(|_| taken > Num::ZERO && !killed) {
             Stats::apply(world, damage.target, struck, None);

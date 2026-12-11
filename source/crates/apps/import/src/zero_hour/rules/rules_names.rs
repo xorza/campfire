@@ -33,8 +33,8 @@ pub(crate) struct RulesNames {
     pub(crate) life_regen_share: Stat,
     /// The life a unit regains a second, which a heal of a module adds to, the heal of a base's
     /// building, and the modifier a damage gives the unit it takes life of, which keeps that heal
-    /// off (repair.md, A heal over time is regen; repair.md, A struck unit holds a modifier for a
-    /// time).
+    /// off (04-capabilities/stats.md, A heal over time is regen; 04-capabilities/combat.md, A
+    /// struck unit holds a modifier for a time).
     pub(crate) life_regen: Stat,
     pub(crate) base_regen: DeclaredName,
     pub(crate) struck: DeclaredName,

@@ -9,12 +9,11 @@ What the user plays to review a slice that ended without them, in the client; no
 - **Power.** A player of Tournament Desert as America against the China builder bot builds a war factory, a supply center and two Patriot batteries on one power plant, sees the bar red, the batteries grey, still and silent and the minimap out, builds a second power plant and sees each come back; then as GLA trains a Rebel in 10 s ([Power](../docs/design/04-capabilities/production.md#power)).
 - **Model meshes.** A player of Tournament Desert as America against a bot sees its base, its units, their team colors and their blended parts as before, and picks a unit and a building under the cursor.
 - **Orders.** A player of Tournament Desert as America against a bot holds Alt and right-clicks three points for a Crusader, which walks them in turn as the path shows; Ctrl+right-clicks the ground for a Crusader, which shells it until stopped, and a friendly Ranger, which it kills; presses the Guard button and clicks a point, where the unit fights off a Rebel and walks back; presses X with two tanks selected, which step apart; and presses Ctrl+F with a Crusader and a Humvee, which then move together at the Crusader's pace ([Orders](../docs/design/04-capabilities/control.md#orders)).
+- **Repair and heal.** A player of Tournament Desert as America against a bot shells its own barracks with a Crusader's attack on the ground, right-clicks the barracks with a dozer, which repairs it; right-clicks the war factory with a hurt Crusader, which drives to its repair bay's side and leaves whole in 5 s while a second waits beside it; sends a hurt Ranger into the barracks, which lets it out whole; stands a hurt Ranger by an ambulance; and sees a hurt building regenerate 3 s after its last hit ([Repair](../docs/design/04-capabilities/production.md#repair)).
 - **Selection and camera.** A player of Tournament Desert as America against a bot makes, selects, adds to and views control groups, selects all, all aircraft and matching units, steps through its units and workers, takes the idle worker by its key and its button, selects the hero, views the command center and saves and recalls views, each by the original's keys.
 
 ## Steps
 
-- [ ] **R2. Repair and heal**, as [its proposal](../docs/design/repair.md) ends it, in one batch left:
-  - [ ] **Batch 5: the end.** The Zero Hour check plays the repairs and heals; the slice's decisions fold.
 - [ ] **R3. Weapon sets and bonuses**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R4. Crates and salvage**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R5. Stealth and detection**, as [the roadmap](ROADMAP.md) ends it.

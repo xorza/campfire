@@ -43,9 +43,11 @@ pub(crate) struct TypeAdditions {
     pub(crate) commands: Vec<DeclaredName>,
     pub(crate) production: Option<ProductionData>,
     pub(crate) sell: Option<SellData>,
-    /// The `repair` of a dozer or a worker (repair.md, Repair is a builder's own).
+    /// The `repair` of a dozer or a worker (04-capabilities/production.md, Repair is a builder's
+    /// own).
     pub(crate) repair: Option<RepairData>,
-    /// The `dock` of a repair dock (repair.md, A dock mends one unit at a time).
+    /// The `dock` of a repair dock (04-capabilities/production.md, A dock mends one unit at a
+    /// time).
     pub(crate) repair_dock: Option<DockData>,
     pub(crate) airfield: Option<AirfieldData>,
     pub(crate) node: Option<NodeData>,

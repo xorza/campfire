@@ -41,9 +41,9 @@ type Objects<'w, 's> = Query<
     (Without<Dead>, Allow<Unpredicted>),
 >;
 
-/// A living unit's type, team, tags, slots, player and life, of those that hold their slots' times and
-/// progress beside their id, as the use order writes them: a client may hold a unit's slots before
-/// their times, which only its owner receives.
+/// A living unit's type, team, tags, slots, player and life, of those that hold their slots' times
+/// and progress beside their id, as the use order writes them: a client may hold a unit's slots
+/// before their times, which only its owner receives.
 type Users<'w, 's> = Query<
     'w,
     's,
@@ -94,9 +94,9 @@ impl Using<'_, '_> {
     /// The entry of the living unit `container` by the living unit of `rider`: none when the
     /// container's type has no `enter`, the container's tags do not open it, the rider's no `uses`
     /// or no size, the container's riders' filters do not select the rider, the container is
-    /// another player's, or it heals and the rider is whole (repair.md, A container may heal its
-    /// riders whole). Whether the container takes it, its room among it, its resolve tests
-    /// (04-capabilities/interaction.md, An entry is an action of the container's;
+    /// another player's, or it heals and the rider is whole (04-capabilities/interaction.md, A
+    /// container may heal its riders whole). Whether the container takes it, its room among it, its
+    /// resolve tests (04-capabilities/interaction.md, An entry is an action of the container's;
     /// 04-capabilities/interaction.md, A bunker is an entry a tag opens).
     pub fn entry(&self, rider: Entity, container: StableId) -> Option<UnitUse> {
         let (&container_type, &container_team, held_by, container_tags) =

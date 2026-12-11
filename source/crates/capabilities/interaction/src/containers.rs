@@ -330,7 +330,7 @@ impl Containers {
 
     /// Lets out each rider of a container that heals whose life came whole this tick, after the
     /// riders that leave before it, as Zero Hour's `HealContain::update` lets a healed rider out
-    /// (repair.md, A container may heal its riders whole).
+    /// (04-capabilities/interaction.md, A container may heal its riders whole).
     pub(crate) fn heal_out(
         healed: Healed<'_, '_>,
         mut containers: Query<'_, '_, (Entity, &StableId, &UnitType, &mut Riders), Without<Dead>>,

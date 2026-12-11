@@ -59,6 +59,7 @@
 - **`calc_damage` and `calc_heal` decide the rest.** The mode's pure hooks turn each amount into its final one; with none, or a failed call, the amount stays, and neither counts against a pool.
 - **Shields that end soonest absorb first.**
 - **Leech counts what life took.** Leech heals by a share of the life an attack or other damage took, not what shields absorbed, as League of Legends' life steal counts.
+- **A struck unit holds a modifier for a time.** The mode's `[combat] struck` names a modifier that each damage of the pass that takes life applies to its target, from no source, for the modifier's own duration, so each such damage renews one instance, as Zero Hour's `BaseRegenerateUpdate::onDamage` puts its heal to sleep for `BaseRegenDelay`, OpenRA's `ChangesHealth` waits its `DamageCooldown` and Dota 2's Blink Dagger waits 3 s after a hit; an upgrade entry's `conflicts` then holds a heal only while the unit is not struck. Refused: a wait of the life pool's regen, which would also stop the ambulance's heal and Junk Repair's under fire, which the original keeps.
 
 ## Death and respawn
 

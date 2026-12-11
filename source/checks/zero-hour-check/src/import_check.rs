@@ -47,13 +47,14 @@ use crate::orders_play::OrdersPlay;
 use crate::pins::{
     CombatSteps, ContainedCounts, DrivenCounts, EffectCounts, EntrySteps, FactorySteps, FightSteps,
     Fingerprints, FoughtCounts, GarrisonSteps, HZ, HealCounts, HelicopterSteps, LookCounts,
-    MapCounts, OrdersSteps, PanelCounts, ProducedCounts, ProductionSteps, RangerLook, RoadCounts,
-    SaleSteps, SkirmishTicks, SoundCounts, SuppliedCounts, SupplySteps, TerrainCounts,
+    MapCounts, OrdersSteps, PanelCounts, ProducedCounts, ProductionSteps, RangerLook, RepairSteps,
+    RoadCounts, SaleSteps, SkirmishTicks, SoundCounts, SuppliedCounts, SupplySteps, TerrainCounts,
     TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_selection::PlaySelection;
 use crate::power_play::PowerPlay;
+use crate::repair_play::RepairPlay;
 use crate::science_play::SciencePlay;
 use crate::skirmish_play::{SkirmishPlay, SkirmishSteps};
 use crate::start_drive::StartDrive;
@@ -1042,6 +1043,23 @@ impl ImportCheck<'_> {
                 still = ?entry.still,
                 "player 2's Red Guards left their Troop Crawlers and walked into one, a Helix and \
                  an Overlord's bunker"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Repair, rate)?
+            && let Some(repair) = RepairPlay::run(played, rate, tools, &mut self.failures)
+        {
+            let ticks = repair.ticks;
+            let expected = RepairSteps::expected(self.pinned(|golden| golden.repair, ticks));
+            self.failures
+                .extend(Differs::of(repair, expected).map(CheckFailure::Repair));
+            self.measured.repair = Some(ticks);
+            info!(
+                ticks = ?repair.ticks,
+                held = repair.held,
+                docked = repair.docked,
+                rode = repair.rode,
+                "player 1's dozer repaired its barracks, its power plant regenerated, a Crusader \
+                 docked at its war factory, and its barracks and an ambulance healed a Ranger each"
             );
         }
         if let Some((played, tools)) = self.played(Play::Garrison, rate)?

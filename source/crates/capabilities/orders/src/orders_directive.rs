@@ -60,10 +60,11 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
         at: R::Ground,
         targets: GuardTargets,
     },
-    /// Repair the unit `target`, as the unit's repair does (repair.md, Repair is a builder's own).
+    /// Repair the unit `target`, as the unit's repair does (04-capabilities/production.md, Repair
+    /// is a builder's own).
     Repair { target: R::Unit },
-    /// Dock at the dock `target`, which mends the unit (repair.md, A dock mends one unit at a
-    /// time).
+    /// Dock at the dock `target`, which mends the unit (04-capabilities/production.md, A dock mends
+    /// one unit at a time).
     Dock { target: R::Unit },
 }
 
