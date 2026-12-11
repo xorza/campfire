@@ -17,6 +17,7 @@ use crate::hud::gauge::GaugeKind;
 use crate::hud::gauged::Gauged;
 use crate::hud::level_badges::LevelBadges;
 use crate::hud::marked_units::MarkedUnits;
+use crate::hud::path_marks::PathMarks;
 use crate::hud::ring::Ring;
 use crate::hud::tag_icons::TagIcons;
 use crate::hud::unit_ring::{RING_WIDTH, UnitRing};
@@ -28,6 +29,7 @@ mod gauge;
 mod gauged;
 mod level_badges;
 mod marked_units;
+mod path_marks;
 mod ring;
 mod tag_icons;
 mod unit_ring;
@@ -39,7 +41,8 @@ mod unit_ring;
 /// its cooldowns, a tick for each rank of an ability that ranks up, bright once learned, and a tick
 /// for each charge of an ability with charges, bright while held and filling while it comes back; a
 /// ring where each hit lands; and one overlay of rings under units, one under each unit the player
-/// selected and a wider one under the unit the own avatar attacks. It reads the sim's components
+/// selected and a wider one under the unit the own avatar attacks; and the path of each selected
+/// unit of the player's on waypoints, while the waypoints' modifier is held. It reads the sim's components
 /// and changes none, and keeps its own on its drawings.
 #[derive(Debug)]
 pub(crate) struct HudPlugin;
@@ -104,6 +107,7 @@ impl Plugin for HudPlugin {
                 TagIcons::show.run_if(resource_exists::<TagIcons>),
                 Ring::widen,
                 UnitRing::mark,
+                PathMarks::show,
             )
                 .chain()
                 .after(ViewSystems)

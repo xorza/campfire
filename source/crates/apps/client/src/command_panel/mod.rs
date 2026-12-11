@@ -613,8 +613,9 @@ impl CommandPanelPlugin {
                 };
                 if let Some(order) = command.order(to, at, &selection) {
                     orders.push(order);
-                    // An attack move answers as a move does (`pickAndPlayUnitVoiceResponse`).
-                    if command == PointCommand::AttackMove {
+                    // An attack move and a guard answer as a move does
+                    // (`pickAndPlayUnitVoiceResponse`).
+                    if matches!(command, PointCommand::AttackMove | PointCommand::Guard(_)) {
                         voices.write(SelectionVoice::Move);
                     }
                 }

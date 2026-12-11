@@ -27,6 +27,8 @@ pub(crate) enum EngineMessage {
     Rally,
     Exit,
     Evacuate,
+    Guard,
+    GuardAir,
     /// A time in whole seconds, `seconds`.
     Seconds,
     /// A cast on its cooldown, ready in `seconds`.
@@ -56,6 +58,8 @@ impl EngineMessage {
             PanelCommand::Rally => Self::Rally,
             PanelCommand::Exit => Self::Exit,
             PanelCommand::Evacuate => Self::Evacuate,
+            PanelCommand::Guard => Self::Guard,
+            PanelCommand::GuardAir => Self::GuardAir,
         }
     }
 
@@ -71,6 +75,8 @@ impl EngineMessage {
             Self::Rally => "command-rally",
             Self::Exit => "command-exit",
             Self::Evacuate => "command-evacuate",
+            Self::Guard => "command-guard",
+            Self::GuardAir => "command-guard-air",
             Self::Seconds => "time-seconds",
             Self::ReadyIn => "button-ready",
             Self::Done => "button-done",
@@ -173,6 +179,8 @@ mod tests {
                 "Set rally point",
                 "Exit",
                 "Evacuate",
+                "Guard",
+                "Guard against aircraft",
                 "1 s",
                 "ready in 1 s",
                 "done",

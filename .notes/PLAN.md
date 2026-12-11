@@ -13,7 +13,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R1b. Orders**, as [its proposal](../docs/design/orders.md) ends it, in five batches:
-  - [ ] **Batch 4: the client.** `client-files`' keys file gains the modifiers and the acts, its panel the guard; the client sends the new orders and draws the path.
   - [ ] **Batch 5: the import and the end.** The import writes the keys, `[guard]`, `[scatter]` and the guard buttons; the Zero Hour check plays the orders; the slice's decisions fold.
 - [ ] **R2. Repair and heal**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R3. Weapon sets and bonuses**, as [the roadmap](ROADMAP.md) ends it.

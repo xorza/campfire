@@ -72,6 +72,32 @@ fn a_file_gives_its_own_chords_and_keeps_the_engine_s_for_the_rest() {
     );
     let fire = refusal("fire = []");
     assert!(fire.starts_with("unknown field `fire`"), "{fire}");
+    // A right click's two modifiers read as Zero Hour's import gives them, Control and Alt, and
+    // differ: one the other's too, or Shift where the engine's waypoints are Shift, fails.
+    let clicks: KeysFile = Toml::parse("force_attack = \"Control\"\nwaypoints = \"Alt\"").unwrap();
+    assert_eq!(clicks.force_attack, engine.force_attack);
+    assert_eq!(
+        [clicks.waypoints, engine.waypoints],
+        [
+            KeyModifiers {
+                alt: true,
+                ..KeyModifiers::NONE
+            },
+            KeyModifiers {
+                shift: true,
+                ..KeyModifiers::NONE
+            }
+        ]
+    );
+    let same = "a right click's force-attack and waypoint modifiers differ";
+    assert_eq!(refusal("force_attack = \"Shift\""), same);
+    assert_eq!(refusal("force_attack = \"Alt\"\nwaypoints = \"Alt\""), same);
+    // A mode of neither gives both none.
+    let neither: KeysFile = Toml::parse("force_attack = \"\"\nwaypoints = \"\"").unwrap();
+    assert_eq!(
+        [neither.force_attack, neither.waypoints],
+        [KeyModifiers::NONE; 2]
+    );
 }
 
 #[test]
@@ -82,6 +108,8 @@ fn a_chord_does_one_act() {
         cast = []
         items = []
         select_matching = ["KeyE"]
+        scatter = ["Control+KeyX"]
+        formation = ["Control+KeyF"]
         group_make = ["Control+Digit1", "Control+Digit2"]
         group_select = ["Digit1", "Digit2"]
         view_recall = ["F1"]
@@ -94,6 +122,8 @@ fn a_chord_does_one_act() {
     );
     assert_eq!(file.group_make[1].to_string(), "Control+Digit2");
     assert_eq!(file.view_recall, [Chord::plain(Key::F1)]);
+    assert_eq!(file.scatter[0].to_string(), "Control+KeyX");
+    assert_eq!(file.formation[0].to_string(), "Control+KeyF");
     assert_eq!(Toml::parse::<KeysFile>(&Toml::write(&file)).unwrap(), file);
     let engine = KeysFile::default();
     let none = [
@@ -107,6 +137,8 @@ fn a_chord_does_one_act() {
         &engine.idle_worker,
         &engine.select_hero,
         &engine.view_base,
+        &engine.scatter,
+        &engine.formation,
         &engine.group_make,
         &engine.group_select,
         &engine.group_add,

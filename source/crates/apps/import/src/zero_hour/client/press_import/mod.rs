@@ -114,6 +114,8 @@ fn shift_taken(keys: &mut KeysFile, panel: &[Key]) {
         idle_worker,
         select_hero,
         view_base,
+        scatter,
+        formation,
         group_make,
         group_select,
         group_add,
@@ -132,6 +134,8 @@ fn shift_taken(keys: &mut KeysFile, panel: &[Key]) {
         orbit: _,
         add: _,
         across_map: _,
+        force_attack: _,
+        waypoints: _,
         press: _,
     } = keys;
     let written = [
@@ -150,6 +154,8 @@ fn shift_taken(keys: &mut KeysFile, panel: &[Key]) {
         &*idle_worker,
         &*select_hero,
         &*view_base,
+        &*scatter,
+        &*formation,
         &*group_make,
         &*group_select,
         &*group_add,

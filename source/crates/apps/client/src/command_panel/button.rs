@@ -7,7 +7,7 @@ use campfire_common::{Tick, Ticks};
 use campfire_declarations::ById;
 use campfire_math::Num;
 use campfire_names::Filter;
-use campfire_orders::OrdersDirective;
+use campfire_orders::{GuardTargets, OrdersDirective};
 use campfire_players::ResourceAmount;
 use campfire_production::{
     BuildBook, HeadTimes, HeldPlaces, ProductionDirective, QueuedSpec, RequirementBook,
@@ -181,7 +181,7 @@ impl Button {
     /// What a press of it, a button of `unit`'s, does with `selection`, a build's building at the
     /// angle `angle` gives: a train, a research or a cast that takes no target orders the unit; a
     /// cast that takes one aims at it; a build places its building; a sale and a stop order the
-    /// selection, none for an empty one; an attack move and a rally aim.
+    /// selection, none for an empty one; an attack move, a rally and a guard aim.
     pub(super) fn pressed(
         self,
         unit: StableId,
@@ -224,6 +224,12 @@ impl Button {
             }
             Does::Command(PanelCommand::Rally) => {
                 Pressed::Aim(AimedCommand::Point(PointCommand::Rally))
+            }
+            Does::Command(PanelCommand::Guard) => {
+                Pressed::Aim(AimedCommand::Point(PointCommand::Guard(GuardTargets::All)))
+            }
+            Does::Command(PanelCommand::GuardAir) => {
+                Pressed::Aim(AimedCommand::Point(PointCommand::Guard(GuardTargets::Air)))
             }
             Does::Command(PanelCommand::Evacuate) => {
                 Pressed::Order(selection.order(OrdersDirective::Evacuate)?)

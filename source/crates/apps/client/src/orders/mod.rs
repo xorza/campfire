@@ -16,7 +16,7 @@ use campfire_orders::OrdersDirective;
 use campfire_sim::Unpredicted;
 use campfire_values::{Relation, Team};
 
-use crate::input_map::{Act, ChordRow, InputMap};
+use crate::input_map::{Act, ChordRow, ClickKind, InputMap};
 use crate::input_mode::InputMode;
 use crate::orders::cast_takes::CastTakes;
 use crate::own_player::OwnPlayer;
@@ -30,8 +30,10 @@ pub(crate) mod cast_takes;
 /// Turns the player's clicks and keys into orders: reads each right click on the ground, which the
 /// click modules of the mode's capabilities look at first, and orders what no module took, the
 /// selection, as one group order, to attack an enemy under the cursor, and anywhere else but the
-/// UI to walk there; the stop chord stops it (02-engine-core.md, A selection of the player's own
-/// units); while the player places a build, the right click is the preview's. The key map's cast
+/// UI to walk there, or by a click with a modifier held, before any module, to force an attack or
+/// send a waypoint; the stop chord stops it (02-engine-core.md, A selection of the player's own
+/// units), and the scatter's and the formation's chords scatter it and make or break its
+/// formation; while the player places a build, the right click is the preview's. The key map's cast
 /// chords cast the avatar's abilities, the slots of the kinds whose ranks the player learns, in
 /// order, as the item chords find the inventory's slots by its kind and cast their actions. A
 /// chord aims as its slot's action takes: at the unit under the cursor, at the ground point under
@@ -55,6 +57,7 @@ impl Plugin for OrdersPlugin {
             Update,
             (
                 ClickSystems::Read,
+                ClickSystems::Modified,
                 ClickSystems::Gather,
                 ClickSystems::Use,
                 ClickSystems::Rally,
@@ -68,10 +71,17 @@ impl Plugin for OrdersPlugin {
             Update,
             (
                 Self::read_click.in_set(ClickSystems::Read),
+                Self::modified.in_set(ClickSystems::Modified),
                 Self::walk.in_set(ClickSystems::Walk),
                 Self::cast.run_if(Self::cast_pressed).in_set(OrderSystems),
                 Self::stop
                     .run_if(InputMap::on(&[Act::Stop]))
+                    .in_set(OrderSystems),
+                Self::scatter
+                    .run_if(InputMap::on(&[Act::Scatter]))
+                    .in_set(OrderSystems),
+                Self::formation
+                    .run_if(InputMap::on(&[Act::Formation]))
                     .in_set(OrderSystems),
             ),
         );
@@ -121,6 +131,66 @@ impl OrdersPlugin {
         if let Some(order) = directive.and_then(|directive| selection.order(directive)) {
             orders.push(order);
             voices.write(voice);
+        }
+    }
+
+    /// Orders the selection by a click with a modifier held, which it takes: to force an attack
+    /// at the unit under the cursor, or else at the ground point, or to send a waypoint there
+    /// (orders.md, Two held modifiers change a click's order).
+    fn modified(
+        (keys, input): (Res<'_, ButtonInput<KeyCode>>, Res<'_, InputMap>),
+        selection: Res<'_, Selection>,
+        mut click: ResMut<'_, RightClick>,
+        mut orders: ResMut<'_, PendingOrders>,
+        mut voices: MessageWriter<'_, SelectionVoice>,
+    ) {
+        let Some(at) = click.get() else {
+            return;
+        };
+        let kind = input.click_kind(&keys);
+        if kind == ClickKind::Plain {
+            return;
+        }
+        click.take();
+        let Some((directive, voice)) = Self::modified_directive(at, kind) else {
+            return;
+        };
+        if let Some(order) = selection.order(directive) {
+            orders.push(order);
+            voices.write(voice);
+        }
+    }
+
+    /// What a click at `at` of `kind`, not a plain one, orders, and the voice that answers it;
+    /// none far off any map.
+    fn modified_directive(at: ClickAt, kind: ClickKind) -> Option<(Directive, SelectionVoice)> {
+        let to = float_num::ground_point(at.point)?;
+        Some(match (kind, at.under) {
+            (ClickKind::ForceAttack, Some(unit)) => (
+                OrdersDirective::ForceAttack { target: unit.id }.into(),
+                SelectionVoice::Attack,
+            ),
+            (ClickKind::ForceAttack, None) => (
+                OrdersDirective::AttackGround { at: to }.into(),
+                SelectionVoice::Attack,
+            ),
+            (ClickKind::Waypoint, _) => (
+                OrdersDirective::Waypoint { to }.into(),
+                SelectionVoice::Move,
+            ),
+            (ClickKind::Plain, _) => unreachable!("a plain click is the click modules'"),
+        })
+    }
+
+    fn scatter(selection: Res<'_, Selection>, mut orders: ResMut<'_, PendingOrders>) {
+        if let Some(order) = selection.order(OrdersDirective::Scatter) {
+            orders.push(order);
+        }
+    }
+
+    fn formation(selection: Res<'_, Selection>, mut orders: ResMut<'_, PendingOrders>) {
+        if let Some(order) = selection.order(OrdersDirective::Formation) {
+            orders.push(order);
         }
     }
 

@@ -14,6 +14,7 @@ use campfire_common::Tick;
 use campfire_declarations::{ByIdBuilder, Role};
 use campfire_math::{Num, Vec3};
 use campfire_names::{Filter, TagNames};
+use campfire_orders::GuardTargets;
 use campfire_players::ResourceAmount;
 use campfire_production::internals::TestBuild;
 use campfire_production::{
@@ -486,6 +487,20 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
         press(Does::Command(PanelCommand::Rally), &selection),
         Some(Pressed::Aim(AimedCommand::Point(PointCommand::Rally)))
     );
+    // Each guard button aims at a point, for its targets.
+    let guard = |targets| {
+        Some(Pressed::Aim(AimedCommand::Point(PointCommand::Guard(
+            targets,
+        ))))
+    };
+    assert_eq!(
+        press(Does::Command(PanelCommand::Guard), &selection),
+        guard(GuardTargets::All)
+    );
+    assert_eq!(
+        press(Does::Command(PanelCommand::GuardAir), &selection),
+        guard(GuardTargets::Air)
+    );
     // An evacuation orders the selection; a rider's button its container, the dozer here, to let
     // that rider out.
     assert_eq!(
@@ -512,6 +527,16 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
     assert_eq!(
         PointCommand::AttackMove.order(to, at, &selection),
         ordered(OrdersDirective::AttackMove { to }.into())
+    );
+    assert_eq!(
+        PointCommand::Guard(GuardTargets::Air).order(to, at, &selection),
+        ordered(
+            OrdersDirective::Guard {
+                at: to,
+                targets: GuardTargets::Air,
+            }
+            .into()
+        )
     );
     assert_eq!(
         PointCommand::Rally.order(to, at, &selection),

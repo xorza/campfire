@@ -8,6 +8,8 @@ use bevy::DefaultPlugins;
 use bevy::app::{App, PluginGroup};
 use bevy::asset::io::{AssetSourceBuilder, AssetSourceId};
 use bevy::asset::{AssetApp, AssetPlugin};
+use bevy::input::ButtonInput;
+use bevy::input::keyboard::KeyCode;
 use bevy::log::LogPlugin;
 use bevy::mesh::Mesh;
 use bevy::pbr::StandardMaterial;
@@ -97,7 +99,7 @@ pub(crate) fn headless() -> App {
 /// Adds to `app` what a client's match holds before any plugin of the client's end: the match's
 /// books and tick, empty, a tick predicted the first time, no state received, the world's bounds
 /// for its map, the client's join, waiting for its offer, no looks, an empty selection, the
-/// engine's keys, and a clock that moves only as a test sets it.
+/// engine's keys, none held, and a clock that moves only as a test sets it.
 pub(crate) fn add_match(app: &mut App) {
     app.init_resource::<EntityIndex>();
     app.init_resource::<SimTick>();
@@ -110,6 +112,7 @@ pub(crate) fn add_match(app: &mut App) {
     app.insert_resource(JoinState::waiting(Arc::new(TestMode::Lane.packages()), hz));
     app.init_resource::<Selection>();
     app.init_resource::<InputMap>();
+    app.init_resource::<ButtonInput<KeyCode>>();
     app.init_resource::<UnitLooks>();
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     Unpredicted::register(app.world_mut());

@@ -18,12 +18,14 @@ pub(crate) struct ClickAt {
     pub(crate) point: Vec3,
 }
 
-/// The click modules' systems, in the order they look at a right click: its read, then a
-/// gather's, a use's and a rally's, which a mode's capabilities add, then the walk or the attack
-/// every mode gives.
+/// The click modules' systems, in the order they look at a right click: its read, then the
+/// forced attack's or the waypoint's of a click with their modifiers held, then a gather's, a
+/// use's and a rally's, which a mode's capabilities add, then the walk or the attack every mode
+/// gives.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ClickSystems {
     Read,
+    Modified,
     Gather,
     Use,
     Rally,

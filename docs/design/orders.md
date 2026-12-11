@@ -42,7 +42,7 @@ Its plan is `.notes/PLAN.md`'s R1b; its facts are [Zero Hour's orders](../resear
 
 ### The client
 
-- **Two held modifiers change a click's order.** The keys file gains `force_attack` and `waypoints`: a right click with the first held force-attacks the unit under the cursor, or the ground, and with the second sends a waypoint to the ground; the engine gives them Ctrl and Shift, as OpenRA and StarCraft II, and the import Zero Hour's Ctrl and Alt.
+- **Two held modifiers change a click's order.** The keys file gains `force_attack` and `waypoints`: a right click with the first held force-attacks the unit under the cursor, or the ground, and with the second sends a waypoint to the ground; the engine gives them Ctrl and Shift, as OpenRA and StarCraft II, and the import Zero Hour's Ctrl and Alt. A modified click is taken before any module's, so a click with the force held attacks a mine a worker would gather, as Zero Hour's force-attack mode overrides each other click, and the first wins where both are held; a keys file that gives both one set of modifiers fails to read, as a chord that does two acts does.
 - **Scatter and formation are acts of the keys file**, as the selection's are, of no key of the engine's own.
 - **The guard buttons aim at a point.** The panel's command `guard`, of every target or of air targets, puts the client in its aim mode, as attack-move does, and sends the guard at the clicked ground.
 - **A path shows while its modifier is held.** Each selected unit of the player's that holds waypoints draws a line from itself through its destination and each point, with a marker at each, as `W3DWaypointBuffer::drawWaypoints`.

@@ -9,6 +9,8 @@ command-attack-move = Attack move
 command-rally = Set rally point
 command-exit = Exit
 command-evacuate = Evacuate
+command-guard = Guard
+command-guard-air = Guard against aircraft
 # The panels' values: a time, a cast's cooldown, a research held, a player's rank and points, and
 # a perk held.
 time-seconds = { $seconds } s
