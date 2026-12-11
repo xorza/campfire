@@ -1,8 +1,8 @@
 use campfire_common::EnumAll;
 use serde::{Deserialize, Serialize};
 
-/// Why the import drops an object's `AutoHealBehavior` (repair.md, The import converts every heal
-/// of a unit).
+/// Why the import drops an object's `AutoHealBehavior`, or its dozer's or worker's repair
+/// (repair.md, The import converts every heal of a unit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum HealDropCause {
     /// It heals every unit of its player, `AffectsWholePlayer`, as the tech hospital and the tech
@@ -18,7 +18,9 @@ pub enum HealDropCause {
     /// Its units are of a kind of no tag, or of more than one kind, which no filter of the
     /// engine's tags takes alike.
     Kinds,
-    /// Its amount, its delay or its radius is no number above 0 the engine holds.
+    /// Its amount, its delay or its radius is no number above 0 the engine holds; or a repair's
+    /// share is no share from 0 to 1, or its idle time or range no number from 0 the engine
+    /// holds.
     BadNumber,
     /// The name of a trigger's or a conflict's modifier, or of the heal's, passes the bytes a
     /// declared name holds.

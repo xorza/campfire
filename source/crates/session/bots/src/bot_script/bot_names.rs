@@ -133,6 +133,10 @@ impl RefMap<NamedRefs, Loaded> for LoadRefs<'_, '_> {
         self.filter(&unit)
     }
 
+    fn repaired(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
+        self.filter(&unit)
+    }
+
     fn shop(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
         self.filter(&unit)
     }

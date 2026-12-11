@@ -26,6 +26,9 @@ pub enum OrderKind {
         node: StableId,
         from: Vec3,
     },
+    /// Repair the unit `target`, which the unit's repair walks to (repair.md, Repair is a builder's
+    /// own).
+    Repair { target: StableId },
     /// Use the object `target`, with the use slot and the action its users give the unit.
     Use { target: StableId },
     /// Enter the container `target`, with the use slot and its entry

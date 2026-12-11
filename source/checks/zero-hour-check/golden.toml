@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "4aab9d95b2c31d102284e3cc6e04ed0a52b85e35971eb587be15c732e71bf16f"
+game = "ed6bdff026a1302f9e64ece1e5943571100b60af657dfb29b6a98572176efc15"
 rules = "886801999c99d2990f5863dc929c1d1359e1c6e2d4def0c1beda0533bb2bc0bf"
 
 [map]
@@ -88,6 +88,8 @@ regenerating = 54
 healing = 69
 rider_healing = 29
 whole_healing = 15
+repairing = 16
+searching = 16
 dropped = [2, 0, 0, 0, 0, 0, 0]
 
 [effects]
@@ -143,9 +145,9 @@ uncorrected = 16
 barracks = 948
 factory = [760, 650, 933]
 strategy_center = 1879
-shot = 947
-hit = 957
-fight = 2637
+shot = 1031
+hit = 1566
+fight = 2854
 
 [supply]
 built = [777, 418]
@@ -164,7 +166,7 @@ hit = 107
 home = 236
 parked = 490
 reloaded = 240
-target_life = 4600
+target_life = 4713
 
 [science]
 queued_before = 0
@@ -237,12 +239,12 @@ built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517
 
 [base]
-ended = 18238
+ended = 18654
 standing = [0, 9]
 ranks = [3, 5]
 perks = [4, 8]
 think_ops = 19928
-stalls = 673
+stalls = 656
 
 [base.result]
 Won = 1
@@ -336,7 +338,7 @@ no_perk = 0
 perk_refused = 55
 
 [base.sight]
-seen = [5916, 6848]
+seen = [5846, 7134]
 explored = [0, 0]
 words = 91
 

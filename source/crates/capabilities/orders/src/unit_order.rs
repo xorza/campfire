@@ -62,6 +62,9 @@ pub enum UnitOrder {
     /// Gather with the gather in `slot` at `target`, a node, or a drop-off for the load it
     /// carries, off any path; the loop walks the unit.
     Gather { slot: u8, target: StableId },
+    /// Repair the unit `target`, off any path; the repair walks the unit (repair.md, Repair is a
+    /// builder's own).
+    Repair { target: StableId },
     /// Use the object `target`, which `interaction` starts in the use slot the object's users
     /// give the unit, as `Slot` starts an action.
     Use { target: StableId },
@@ -323,7 +326,7 @@ impl UnitOrder {
                 }
                 None
             }
-            Self::Build { .. } | Self::Gather { .. } => None,
+            Self::Build { .. } | Self::Gather { .. } | Self::Repair { .. } => None,
             Self::Formation { .. } => unreachable!("a formation was given before any loop"),
         };
         if let Some(underway) = &mut underway {
@@ -365,7 +368,8 @@ impl UnitOrder {
     }
 
     /// What the order asks of the capabilities that keep the unit's loops: a build's, its point
-    /// taken into `bounds`, a gather's, aimed at its node from `position`, a use's, or any other's.
+    /// taken into `bounds`, a gather's, aimed at its node from `position`, a repair's, a use's, or
+    /// any other's.
     fn kind(self, bounds: &Bounds, position: Vec3) -> OrderKind {
         match self {
             Self::Build { slot, target } => {
@@ -389,6 +393,7 @@ impl UnitOrder {
                 node: target,
                 from: position,
             },
+            Self::Repair { target } => OrderKind::Repair { target },
             Self::Use { target } => OrderKind::Use { target },
             Self::Enter { target } => OrderKind::Enter { target },
             Self::Exit { rider } => OrderKind::Exit { rider },

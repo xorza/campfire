@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use campfire_values::Share;
+
 use super::*;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::loss::import_loss::ImportLoss;
@@ -11,8 +13,9 @@ use crate::zero_hour::types::import_names::ImportNames;
 /// aircraft 5 a second within 100, not itself; a technical that heals itself 2 a second once
 /// `Upgrade_GLAJunkRepair` is held, but while `Upgrade_Gone`, which no file defines, is; and the
 /// heals the import drops: a hospital's of its whole player, a mine's after its last damage, one
-/// that never starts, one of two kinds, and one of no file's trigger; and a marker's single burst,
-/// the power's.
+/// that never starts, one of two kinds, and one of no file's trigger; a marker's single burst,
+/// the power's; a dozer that repairs 2 % a second and searches within 150 after 5,000 ms idle, a
+/// worker that repairs 3 % and does not search, and a dozer whose repair of 150 % the import drops.
 const HEALS: &str = "Object Barracks
   KindOf = STRUCTURE
   Behavior = BaseRegenerateUpdate ModuleTag_01
@@ -101,14 +104,35 @@ Object Marker
     SingleBurst = Yes
   End
 End
+Object Dozer
+  KindOf = VEHICLE DOZER
+  Behavior = DozerAIUpdate ModuleTag_01
+    RepairHealthPercentPerSecond = 2%
+    BoredTime = 5000
+    BoredRange = 150
+  End
+End
+Object Worker
+  KindOf = INFANTRY DOZER
+  Behavior = WorkerAIUpdate ModuleTag_01
+    RepairHealthPercentPerSecond = 3%
+  End
+End
+Object Overdozer
+  KindOf = VEHICLE DOZER
+  Behavior = DozerAIUpdate ModuleTag_01
+    RepairHealthPercentPerSecond = 150%
+  End
+End
 ";
 
-/// The rules of `HEALS`, the entries of the upgrades its import gave each type, the modifiers it
-/// gave the mode, what it dropped, and its result.
+/// The rules of `HEALS`, the entries of the upgrades its import gave each type, the repair it gave
+/// each, the modifiers it gave the mode, what it dropped, and its result.
 #[derive(Debug)]
 struct Heals {
     rules: ZeroHourRules,
     upgrades: BTreeMap<TypeName, Vec<UpgradeData>>,
+    repairs: BTreeMap<TypeName, RepairData>,
     modifiers: ModeModifiers,
     losses: Vec<ImportLoss>,
     import: HealImport,
@@ -135,6 +159,9 @@ fn heals(share: f32, delay_ms: f32) -> Result<Heals, ZeroHourError> {
         "Wide",
         "Lost",
         "Marker",
+        "Dozer",
+        "Worker",
+        "Overdozer",
     ] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
@@ -145,9 +172,13 @@ fn heals(share: f32, delay_ms: f32) -> Result<Heals, ZeroHourError> {
     let upgrades = (stores.additions.iter())
         .filter_map(|(name, added)| Some((name.clone(), added.upgrades.clone()?.0)))
         .collect();
+    let repairs = (stores.additions.iter())
+        .filter_map(|(name, added)| Some((name.clone(), added.repair.clone()?)))
+        .collect();
     Ok(Heals {
         rules,
         upgrades,
+        repairs,
         modifiers: stores.modifiers,
         losses: stores.losses.finish(),
         import,
@@ -159,6 +190,7 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
     let Heals {
         rules,
         upgrades,
+        repairs,
         modifiers,
         losses,
         import,
@@ -247,8 +279,34 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
         &ImportedModifier::default()
     );
     assert_eq!(modifiers.iter().len(), 8);
+    // A dozer repairs 2 % of its target's most life a second, an allied or a neutral structure,
+    // from 10 m: the game's `f32` of 0.02, 0.0199999995…, is 20,000,000 billionths to the
+    // nearest. Idle, it searches within 150 m from the end of the 151st frame, past its 150
+    // frames of `BoredTime`, ⌊151 × 100 / 3⌋ = 5,033 ms. A worker of no `BoredRange` repairs 3 %,
+    // the `f32` 0.0299999993…, 29,999,999 billionths, and never searches.
+    let repair = |billionths, idle| RepairData {
+        share: Share::billionths(billionths).unwrap(),
+        targets: vec![
+            FilterData::parse("allies:structure").unwrap(),
+            FilterData::parse("neutrals:structure").unwrap(),
+        ],
+        reach: Distance::new(Num::int(10)).unwrap(),
+        idle,
+    };
+    let searches = RepairIdleData {
+        ms: 5033,
+        range: Distance::new(Num::int(150)).unwrap(),
+    };
+    assert_eq!(
+        repairs,
+        BTreeMap::from([
+            (TypeName::named("dozer"), repair(20_000_000, Some(searches))),
+            (TypeName::named("worker"), repair(29_999_999, None)),
+        ])
+    );
     // The heals of the whole player, after a damage, of no start, of two kinds and of no file's
-    // trigger drop; the marker's burst is the power's, and no loss.
+    // trigger drop, as the repair of more than the whole life a second does; the marker's burst
+    // is the power's, and no loss.
     let dropped = |object: &str, cause| ImportLoss::Heal(Dropped::of(object, cause));
     let mut losses = losses;
     losses.sort();
@@ -258,6 +316,7 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
         dropped("Idle", HealDropCause::Inactive),
         dropped("Wide", HealDropCause::Kinds),
         dropped("Lost", HealDropCause::NoUpgrade),
+        dropped("Overdozer", HealDropCause::BadNumber),
     ];
     expected.sort();
     assert_eq!(losses, expected);

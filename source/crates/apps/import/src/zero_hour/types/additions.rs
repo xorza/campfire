@@ -6,7 +6,9 @@ use campfire_airfields::AirfieldData;
 use campfire_combat::BarrelsData;
 use campfire_common::DeclaredName;
 use campfire_interaction::{EnterData, RidesData};
-use campfire_production::{DropOffData, NodeData, ProductionData, SellData, SpawnsData};
+use campfire_production::{
+    DropOffData, NodeData, ProductionData, RepairData, SellData, SpawnsData,
+};
 use campfire_progression::{ExperienceData, TypeTracksData};
 use campfire_stats::UpgradesData;
 
@@ -41,6 +43,8 @@ pub(crate) struct TypeAdditions {
     pub(crate) commands: Vec<DeclaredName>,
     pub(crate) production: Option<ProductionData>,
     pub(crate) sell: Option<SellData>,
+    /// The `repair` of a dozer or a worker (repair.md, Repair is a builder's own).
+    pub(crate) repair: Option<RepairData>,
     pub(crate) airfield: Option<AirfieldData>,
     pub(crate) node: Option<NodeData>,
     pub(crate) drop_off: Option<DropOffData>,

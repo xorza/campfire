@@ -349,6 +349,7 @@ impl FightData {
             AiClass::AssaultTransport => self.assault = Some(0.0),
             AiClass::SupplyTruck
             | AiClass::Worker
+            | AiClass::Dozer
             | AiClass::Chinook
             | AiClass::HackInternet
             | AiClass::Other => {}

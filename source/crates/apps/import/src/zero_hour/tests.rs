@@ -96,6 +96,7 @@ use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::samples::{declared, every_rate};
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::contain_import::ContainImport;
+use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::skirmish_start::SkirmishStart;
@@ -1151,7 +1152,7 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
     );
     // The units file holds the map's types and the start's, which the start's own reading
     // of the templates adds, those the command sets make, as the import adds them, their
-    // weapons, and the shell the crusader's cannon fires.
+    // weapons, the shell the crusader's cannon fires, and the dozer's repair.
     SkirmishStart::of(&rules, &mut names).unwrap();
     let mut stores = Stores::default();
     let mut names = names.into_production();
@@ -1169,6 +1170,7 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
         combat: &combat,
     };
     UpgradeImport::convert(sources, &names, &mut stores).unwrap();
+    HealImport::convert(&rules, &names, &mut stores).unwrap();
     VeterancyImport::of(&rules, &names, &mut stores).unwrap();
     ContainImport::of(&rules, &names, &mut stores).unwrap();
     let types = names.close();

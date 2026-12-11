@@ -35,6 +35,7 @@ pub(crate) enum ModuleClass {
 pub(crate) enum AiClass {
     SupplyTruck,
     Worker,
+    Dozer,
     Chinook,
     HackInternet,
     Jet,
@@ -154,6 +155,7 @@ impl ModuleClass {
         ("missileaiupdate", Self::Missile),
         ("supplytruckaiupdate", Self::Ai(AiClass::SupplyTruck)),
         ("workeraiupdate", Self::Ai(AiClass::Worker)),
+        ("dozeraiupdate", Self::Ai(AiClass::Dozer)),
         ("chinookaiupdate", Self::Ai(AiClass::Chinook)),
         ("hackinternetaiupdate", Self::Ai(AiClass::HackInternet)),
         ("jetaiupdate", Self::Ai(AiClass::Jet)),

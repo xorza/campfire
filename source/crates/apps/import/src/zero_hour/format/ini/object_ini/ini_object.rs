@@ -13,6 +13,7 @@ use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
+use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
@@ -57,6 +58,8 @@ pub(crate) struct IniObject {
     pub(super) propaganda: Option<IniPropaganda>,
     /// Its `OverchargeBehavior`, none when it has none.
     pub(super) overcharge: Option<IniOvercharge>,
+    /// Its `DozerAIUpdate`'s or `WorkerAIUpdate`'s repair, none when it has neither.
+    pub(super) repair: Option<IniRepair>,
     pub(super) voices: IniVoices,
     /// Its `VisionRange`, 0 when absent, and its `ShroudClearingRange`, -1 when absent, as
     /// `ThingTemplate` starts them.
@@ -383,6 +386,11 @@ impl IniObject {
     /// Its `OverchargeBehavior`, none when it has none.
     pub(crate) const fn overcharge(&self) -> Option<&IniOvercharge> {
         self.overcharge.as_ref()
+    }
+
+    /// Its `DozerAIUpdate`'s or `WorkerAIUpdate`'s repair, none when it has neither.
+    pub(crate) const fn repair(&self) -> Option<&IniRepair> {
+        self.repair.as_ref()
     }
 
     /// The least and the most of its lifetime in milliseconds, its `LifetimeUpdate`'s; none for

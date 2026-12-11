@@ -59,6 +59,7 @@ impl Plugin for OrdersPlugin {
                 ClickSystems::Read,
                 ClickSystems::Modified,
                 ClickSystems::Gather,
+                ClickSystems::Repair,
                 ClickSystems::Use,
                 ClickSystems::Rally,
                 ClickSystems::Walk,

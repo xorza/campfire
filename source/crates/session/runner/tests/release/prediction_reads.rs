@@ -159,9 +159,10 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
     // The server builds each system that computes its own state, and the client none: the pay of
     // ability and attack toggles, the slow weapons' hits, the hits, the damage and the deaths,
     // the forgetting of attackers, the despawns of the dead and of empty nodes, the trades, the
-    // idle scans, the supply's count, the sales' end, the trains' finish and the places freed, the levels shown, the sight, the areas' landings, at their two
-    // places, and triggers, the projectiles' shots, launches and flight, and the containers' aim,
-    // carry, holds, landings, falls, heals and exits.
+    // idle scans, the supply's count, the sales' end, the trains' finish and the places freed,
+    // the repairs' heal, idle watch and search, the levels shown, the sight, the areas' landings,
+    // at their two places, and triggers, the projectiles' shots, launches and flight, and the
+    // containers' aim, carry, holds, landings, falls, heals and exits.
     let mut server = World::new();
     Release::build(
         &mut server,
@@ -202,6 +203,9 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_production::kept_spawns::KeptSpawns::bring_back",
         "campfire_production::kept_spawns::KeptSpawns::follow_deaths",
         "campfire_production::player_supply::PlayerSupply::refresh",
+        "campfire_production::repairs::Repairs::heal",
+        "campfire_production::repairs::Repairs::search",
+        "campfire_production::repairs::Repairs::watch_idle",
         "campfire_production::sales::Sales::end_sales",
         "campfire_production::trains::Trains::finish_trains",
         "campfire_production::trains::Trains::free_places",
@@ -209,8 +213,9 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_projectiles::flying::Flying::fly",
         "campfire_projectiles::launching::Launching::launch",
         "campfire_projectiles::launching::Launching::take_shots",
-        // The refresh of the unit grid before the area trigger, the hits, the flight and the
-        // scan.
+        // The refresh of the unit grid before the area trigger, the hits, the flight, the scan
+        // and the repairs' search.
+        "campfire_units::index::unit_grid::UnitGrid::refresh",
         "campfire_units::index::unit_grid::UnitGrid::refresh",
         "campfire_units::index::unit_grid::UnitGrid::refresh",
         "campfire_units::index::unit_grid::UnitGrid::refresh",

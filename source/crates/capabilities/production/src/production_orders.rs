@@ -26,6 +26,7 @@ use crate::production_drop_cause::ProductionDropCause;
 use crate::queue_pace::{QueuePace, QueuePaces};
 use crate::rally::Rally;
 use crate::rally_target::RallyTarget;
+use crate::repairer::{RepairOrder, Repairer};
 use crate::sell_data::SellSpec;
 use crate::site::Site;
 use crate::sold::Sold;
@@ -37,28 +38,34 @@ use crate::train_queue::{QueueIndex, TrainQueue};
 pub struct ProductionOrders;
 
 impl ProductionOrders {
-    /// The observer that sets a unit's build order and gather loop as an order is given: a
-    /// build's or a gather's sets its own and ends the other, and any other order ends both. A
-    /// unit with neither keeps its parts untouched.
+    /// The observer that sets a unit's build order, gather loop and repair as an order is given:
+    /// a build's, a gather's or a repair's sets its own and ends the others, and any other order
+    /// ends them all. A unit with none keeps its parts untouched.
     pub(super) fn ordered(
         ordered: On<'_, '_, UnitOrdered>,
         mut units: Query<
             '_,
             '_,
-            (&StableId, Option<&mut Builder>, Option<&mut Gatherer>),
+            (
+                &StableId,
+                Option<&mut Builder>,
+                Option<&mut Gatherer>,
+                Option<&mut Repairer>,
+            ),
             Allow<Unpredicted>,
         >,
-        (mut builders, mut gatherers): (
+        (mut builders, mut gatherers, mut repairers): (
             ResMut<'_, DueIndex<Builder>>,
             ResMut<'_, DueIndex<Gatherer>>,
+            ResMut<'_, DueIndex<Repairer>>,
         ),
     ) {
         let entity = ordered.entity;
-        let Ok((&id, builder, gatherer)) = units.get_mut(entity) else {
+        let Ok((&id, builder, gatherer, repairer)) = units.get_mut(entity) else {
             return;
         };
-        let (build, gather) = match ordered.order {
-            OrderKind::Build { slot, target } => (Some(BuildOrder { slot, target }), None),
+        let (build, gather, repair) = match ordered.order {
+            OrderKind::Build { slot, target } => (Some(BuildOrder { slot, target }), None, None),
             OrderKind::Gather { slot, node, from } => {
                 let gather = GatherOrder {
                     slot,
@@ -68,12 +75,19 @@ impl ProductionOrders {
                     },
                     step: GatherStep::Ordered,
                 };
-                (None, Some(gather))
+                (None, Some(gather), None)
+            }
+            OrderKind::Repair { target } => {
+                let repair = RepairOrder {
+                    target,
+                    holds: false,
+                };
+                (None, None, Some(repair))
             }
             OrderKind::Use { .. }
             | OrderKind::Enter { .. }
             | OrderKind::Attack
-            | OrderKind::Other => (None, None),
+            | OrderKind::Other => (None, None, None),
             OrderKind::Exit { .. } | OrderKind::Evacuate => return,
         };
         if let Some(mut builder) = builder
@@ -85,6 +99,11 @@ impl ProductionOrders {
             && (gather.is_some() || gatherer.order().is_some())
         {
             gatherer.set(gather, &mut UnitDues::new(&mut gatherers, id, entity));
+        }
+        if let Some(mut repairer) = repairer
+            && (repair.is_some() || repairer.order().is_some())
+        {
+            repairer.set(repair, &mut UnitDues::new(&mut repairers, id, entity));
         }
     }
 

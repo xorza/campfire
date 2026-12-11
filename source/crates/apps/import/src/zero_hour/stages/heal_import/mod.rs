@@ -1,11 +1,13 @@
 use campfire_common::DeclaredName;
-use campfire_math::{Num, Rounding};
+use campfire_math::{Distance, Num, Rounding};
+use campfire_production::{RepairData, RepairIdleData};
 use campfire_stats::{HeldSources, UpgradeData, UpgradesData};
 use campfire_values::{FilterData, FilterTag, Number, RelationSet};
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
+use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKinds};
 use crate::zero_hour::loss::dropped::Dropped;
@@ -17,6 +19,7 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
+use crate::zero_hour::stages::supply_import::DOCK_RANGE;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::stores::Stores;
@@ -27,9 +30,9 @@ use crate::zero_hour::types::stores::Stores;
 /// modifier of its `BaseRegenDelay`, which the mode's combat names; and each `AutoHealBehavior`
 /// that heals for a time, an entry of its triggers, or of none for one that starts active, of the
 /// heal of its own amount a second, or of an aura of the heal on the allies of its kinds within
-/// its radius. A heal holds from one source, as `attemptHealingFromSoleBenefactor` takes one
-/// healer. A single burst is the special power's, which its own stage converts; what it drops
-/// goes to the losses.
+/// its radius; and each dozer's and worker's repair. A heal holds from one source, as
+/// `attemptHealingFromSoleBenefactor` takes one healer. A single burst is the special power's,
+/// which its own stage converts; what it drops goes to the losses.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct HealImport {
     /// The modifier a damage gives the unit it takes life of, none of a mode whose buildings do
@@ -98,6 +101,12 @@ impl HealImport {
             if !entries.is_empty() {
                 Self::entries(&mut stores.additions, name).extend(entries);
             }
+            if let Some(repair) = object.repair() {
+                match Self::repair(repair, &rules.names) {
+                    Ok(repair) => stores.additions.type_mut(name).repair = Some(repair),
+                    Err(cause) => stores.losses.drop(Dropped::of(&object.name, cause)),
+                }
+            }
         }
         let Some(base) = base.filter(|_| regenerated) else {
             return Ok(Self { struck: None });
@@ -137,6 +146,36 @@ impl HealImport {
                 (names.struck.clone(), struck),
             ],
             upgrades: Vec::new(),
+        })
+    }
+
+    /// The `repair` of a dozer or a worker (repair.md, Repair is a builder's own): its share a
+    /// second of its target's most life, of the structures of a team its own does not regard as
+    /// an enemy, as `ActionManager::canRepairObject` takes them, within the dock range a dozer
+    /// builds from, and, for a range above 0, its idle search, of its own player's within that
+    /// range, from the end of the first frame past its `BoredTime`, as `DozerPrimaryIdleState`
+    /// waits (repair.md, An idle builder repairs); why the import drops it.
+    fn repair(repair: &IniRepair, names: &RulesNames) -> Result<RepairData, HealDropCause> {
+        let share = game_float::to_share(repair.share).ok_or(HealDropCause::BadNumber)?;
+        let range = game_float::to_num(repair.bored_range)
+            .ok()
+            .and_then(Distance::new)
+            .ok_or(HealDropCause::BadNumber)?;
+        let idle = if range == Distance::ZERO {
+            None
+        } else {
+            let ms = game_time::of_wait(repair.bored_ms).map_err(|_| HealDropCause::BadNumber)?;
+            let ms = u32::try_from(ms).map_err(|_| HealDropCause::BadNumber)?;
+            Some(RepairIdleData { ms, range })
+        };
+        Ok(RepairData {
+            share,
+            targets: vec![
+                names.allied_structures.clone(),
+                names.neutral_structures.clone(),
+            ],
+            reach: Distance::new(DOCK_RANGE).expect("the dock range is no distance below 0"),
+            idle,
         })
     }
 

@@ -148,6 +148,7 @@ impl ImportedTypes {
             carried: _,
             production,
             sell,
+            repair,
             airfield,
             node,
             drop_off,
@@ -165,6 +166,9 @@ impl ImportedTypes {
         }
         if let Some(sell) = sell {
             writer.section(sell);
+        }
+        if let Some(repair) = repair {
+            writer.section(repair);
         }
         if let Some(airfield) = airfield {
             writer.section(airfield);

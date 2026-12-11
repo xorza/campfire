@@ -100,6 +100,9 @@ pub trait RefMap<From: OrderRefs, To: OrderRefs> {
     /// The container an entry enters.
     fn entered(&mut self, unit: From::Unit) -> Result<To::Unit, Self::Error>;
 
+    /// The unit a repair repairs.
+    fn repaired(&mut self, unit: From::Unit) -> Result<To::Unit, Self::Error>;
+
     /// The shop of a buy or a sale.
     fn shop(&mut self, unit: From::Unit) -> Result<To::Unit, Self::Error>;
 

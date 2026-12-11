@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::num::NonZeroU32;
 
 use campfire_actions::ActionTarget;
@@ -26,13 +27,14 @@ const TARGET: &str = "glacommandcenter";
 /// start, and player 2, GLA, from its standard start, ordered nothing but the play's orders.
 /// Player 1's airfield trains a Raptor, made at its place; sent over GLA's command center, it takes
 /// off down its runway and flies there, and ordered to attack the center, as it sees it, strikes
-/// it, goes home empty, lands, taxis back to its place and reloads its clip there.
+/// it, goes home empty, lands, taxis back to its place and reloads its clip there, as a GLA worker
+/// repairs the center meanwhile (repair.md, An idle builder repairs).
 #[derive(Debug)]
 pub(crate) struct JetPlay;
 
 impl JetPlay {
     /// Plays the sortie in a match of `packages` at `rate` ticks a second: the ticks of its steps
-    /// and the target's life after them; a failure goes to `failures`.
+    /// and the target's lowest life through them; a failure goes to `failures`.
     pub(crate) fn run(
         packages: ModePackages,
         rate: NonZeroU32,
@@ -110,18 +112,23 @@ impl JetPlay {
         let life = play.life(target);
         play.order(&[Order::one(raptor, OrdersDirective::Attack { target })]);
         let hit = Self::until(play, "its first hit", |play| play.life(target) != life)?;
+        let lowest = Cell::new(play.life(target));
+        let struck = |play: &MatchPlay<'_>| lowest.set(lowest.get().min(play.life(target)));
         let home = Self::until(play, "its way home", |play| {
+            struck(play);
             sortie(play) == Some(Sortie::Home)
         })?;
         let parked = Self::until(play, "its landing", |play| {
+            struck(play);
             matches!(sortie(play), Some(Sortie::Reload { .. } | Sortie::Parked))
         })?;
         let reloaded = Self::until(play, "its reload", |play| {
+            struck(play);
             let units = MatchUnits::of(play.game());
             let full = units.unit(raptor).get::<ClipShots>() == Some(&ClipShots::default());
             full && sortie(play) == Some(Sortie::Parked)
         })?;
-        let target_life = play.life(target).map_or(0, Num::floor);
+        let target_life = lowest.get().map_or(0, Num::floor);
         Ok(JetTicks {
             trained,
             took_off,

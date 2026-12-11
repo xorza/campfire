@@ -1,4 +1,4 @@
-data_version 119
+data_version 120
 actions.player_cooldowns e392c93f37f118db
 actions.progress ca5ef9e50c8a5ccd
 actions.slot_times 64ae3f2de79539cf
@@ -54,7 +54,7 @@ navigation.zero_hour_drive 88e14c04fa04f7cd
 orders.attack_move 5027e088e5113fa8
 orders.formation 3332d4f053c2195e
 orders.guard f83702d90dbe2acb
-orders.held_order 4e71d9fa23a8b09c
+orders.held_order f94571b2430074e6
 orders.next_scan a53661197d67a547
 orders.next_think fd16837f474306ba
 orders.resetting 38f27f78ec03c9db
@@ -75,6 +75,8 @@ production.kept_spawns a547cf3f5ad273a6
 production.made_at d632a7e80fb6f481
 production.node 024f1723ff67fb73
 production.rally 3dfad42e3fcd1064
+production.repair_wait 0b54b3726da8f86f
+production.repairer 81df534e3585fabe
 production.site cdbba5f2eae6c68f
 production.site_progress e458cddc4fb70b3b
 production.sold ffc96ab57b36357e

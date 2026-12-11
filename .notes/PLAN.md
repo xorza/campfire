@@ -13,8 +13,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R2. Repair and heal**, as [its proposal](../docs/design/repair.md) ends it, in three batches left:
-  - [ ] **Batch 3: the builder's repair.** `production`'s `repair` and its idle search, `orders`' directive, the client's right click, the import's dozers and workers.
+- [ ] **R2. Repair and heal**, as [its proposal](../docs/design/repair.md) ends it, in two batches left:
   - [ ] **Batch 4: the dock.** `production`'s `dock`, its directive, the client's right click, the import's `RepairDockUpdate`.
   - [ ] **Batch 5: the end.** The Zero Hour check plays the repairs and heals; the slice's decisions fold.
 - [ ] **R3. Weapon sets and bonuses**, as [the roadmap](ROADMAP.md) ends it.

@@ -768,5 +768,6 @@ mod construction;
 mod gathering;
 mod orders;
 mod places;
+mod repairing;
 mod research;
 mod supply;

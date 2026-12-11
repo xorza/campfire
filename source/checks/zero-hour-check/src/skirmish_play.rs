@@ -10,12 +10,12 @@ use campfire_mode::{MatchEnd, OptionPicks, OptionValue};
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
 use campfire_players::{OrderUnits, PlayersWorld};
-use campfire_production::{ProductionDirective, Site, TrainQueue};
+use campfire_production::{ProductionDirective, Repairer, Site, TrainQueue};
 use campfire_projectiles::Projectile;
 use campfire_protocol::PlayerSlotPlan;
 use campfire_sim::StableId;
 use campfire_stats::{Modifiers, PlayerModifiers, Stats};
-use campfire_units::{GroundPoint, Life, SeenBy, UnitsWorld};
+use campfire_units::{Dead, GroundPoint, Life, SeenBy, UnitsWorld};
 use campfire_values::{ModifierId, PackageIndex, ResourceId, TagSet, Team, UnitTags};
 
 use crate::failure::CheckFailure;
@@ -105,9 +105,10 @@ const BUILDER: &str = include_str!("../fixtures/builder.toml");
 /// player 1's command center trains a dozer, its start dozer builds a barracks, and the barracks
 /// trains a ranger; then the dozer builds a power plant, a supply center and a war factory, the
 /// factory trains `CRUSADERS`, the dozer builds a strategy center, the player researches
-/// `RESEARCHES` and sells its power plant, and the crusaders' shells destroy the bot's command
-/// center, which ends no match, as the bot's other buildings count for its victory. The bot builds
-/// its base and trains its units meanwhile, and orders no attack.
+/// `RESEARCHES` and sells its power plant, and the crusaders' shells destroy the bot's dozers by
+/// its command center, and then the center, which ends no match, as the bot's other buildings
+/// count for its victory. The bot builds its base and trains its units meanwhile, and orders no
+/// attack.
 #[derive(Debug)]
 pub(crate) struct SkirmishPlay;
 
@@ -469,10 +470,10 @@ impl Play<'_> {
         Ok(built)
     }
 
-    /// The fight in `play`, after player 1's crusaders were trained in `train_ticks`: they drive at
-    /// the bot's command center and attack it once their team sees it, as an attack aims only at
-    /// what its team sees; the ticks from the drive's order to the first shell's launch, to the
-    /// first damage to the center, and to its death; the money left, and how the match ended by
+    /// The fight in `play`, after player 1's crusaders were trained in `train_ticks`: they hunt
+    /// the bot's dozers that would repair its command center, then attack the center (`Hunt`);
+    /// the ticks from their first order to the first shell's launch, to the first damage to the
+    /// center, and to its death; the money left, and how the match ended by
     /// then, if it did, as the bot's other buildings count for its victory.
     fn attack(
         &self,
@@ -484,34 +485,25 @@ impl Play<'_> {
         };
         let money = play.money(self.money);
         let crusaders = play.owned(CRUSADER, 0)?;
-        let units = OrderUnits::new(&crusaders).expect("the play's crusaders");
-        let order = |directive: OrdersDirective| Order {
-            units: units.clone(),
-            directive: directive.into(),
-        };
         let matched = MatchUnits::of(play.game());
         let team = *matched
             .unit(crusaders[0])
             .get::<Team>()
             .expect("a unit's team");
-        let at = matched.position(target);
-        let to = GroundPoint { x: at.x, z: at.z };
-        play.order(&[order(OrdersDirective::Move { to })]);
         let full = play.life(target);
-        let (mut shot_ticks, mut hit_ticks, mut attacked) = (None, None, false);
+        let (mut shot_ticks, mut hit_ticks) = (None, None);
+        let mut hunt = Hunt {
+            crusaders: &crusaders,
+            team,
+            target,
+            prey: None,
+            aim: None,
+        };
         for fight_ticks in 1..=STEP_LIMIT {
-            play.step();
-            if !attacked {
-                let units = MatchUnits::of(play.game());
-                let seen = units
-                    .unit(target)
-                    .get::<SeenBy>()
-                    .and_then(|seen| seen.get());
-                if seen.is_some_and(|teams| teams.contains(team)) {
-                    play.order(&[order(OrdersDirective::Attack { target })]);
-                    attacked = true;
-                }
+            if let Some(order) = hunt.next(play) {
+                play.order(&[order]);
             }
+            play.step();
             let world = play.game();
             let units = MatchUnits::of(world);
             if shot_ticks.is_none() && units.all().any(|(_, unit)| unit.contains::<Projectile>()) {
@@ -537,4 +529,114 @@ impl Play<'_> {
         }
         Err(CheckFailure::NoEnd)
     }
+}
+
+/// The skirmish's crusaders on their way to the bot's command center, which hunt first each unit
+/// that repairs it or stands near enough to, as a player kills the dozer that would outheal
+/// their fire, and keeps at it while it turns to other work (repair.md, An idle builder repairs).
+#[derive(Debug)]
+struct Hunt<'a> {
+    crusaders: &'a [StableId],
+    team: Team,
+    target: StableId,
+    /// The unit they hunt before the target, while it lives.
+    prey: Option<StableId>,
+    /// What they were last ordered.
+    aim: Option<Aim>,
+}
+
+impl Hunt<'_> {
+    /// How far from the prey one of the crusaders stands before they attack it: past this, the
+    /// bot's buildings would take their shells.
+    const CLEAR: Num = Num::int(80);
+
+    /// How far from the target's middle a unit that repairs stands to be hunted before it
+    /// repairs: Zero Hour's dozers' `BoredRange` of 150, with the half of the command center's
+    /// 140 by which its edge stands from its middle along its depth.
+    const NEAR: Num = Num::int(150 + 70);
+
+    /// The living crusaders' next order in `play`, when it differs from the last, as an order
+    /// that names a dead unit is refused; none once all are dead.
+    fn next(&mut self, play: &MatchPlay<'_>) -> Option<Order> {
+        let units = MatchUnits::of(play.game());
+        self.prey = self.prey(units);
+        let aim = Some(self.aim(units)).filter(|&aim| self.aim != Some(aim))?;
+        let living: Vec<StableId> = units
+            .all()
+            .filter(|(id, unit)| self.crusaders.contains(id) && !unit.contains::<Dead>())
+            .map(|(id, _)| id)
+            .collect();
+        let crusaders = OrderUnits::new(&living)?;
+        self.aim = Some(aim);
+        let directive = match aim {
+            Aim::Attack(target) => OrdersDirective::Attack { target },
+            Aim::Walk(to) => {
+                let at = units.position(to);
+                OrdersDirective::Move {
+                    to: GroundPoint { x: at.x, z: at.z },
+                }
+            }
+        };
+        Some(Order {
+            units: crusaders,
+            directive: directive.into(),
+        })
+    }
+
+    /// The prey while it lives, else the lowest stable id of the bot's living units that repair
+    /// the target or stand within `NEAR` of it; none when no unit does.
+    fn prey(&self, units: MatchUnits<'_>) -> Option<StableId> {
+        if let Some(prey) = self.prey
+            && units
+                .all()
+                .any(|(id, unit)| id == prey && !unit.contains::<Dead>())
+        {
+            return Some(prey);
+        }
+        let at = units.position(self.target);
+        let repairs = |id, repairer: &Repairer| {
+            let order = repairer.order();
+            order.is_some_and(|order| order.target == self.target)
+                || units.position(id).distance(at) <= Self::NEAR
+        };
+        let repairer = units.all().find(|(id, unit)| {
+            MatchUnits::owned_by(unit, 1)
+                && !unit.contains::<Dead>()
+                && unit
+                    .get::<Repairer>()
+                    .is_some_and(|repairer| repairs(*id, repairer))
+        });
+        repairer.map(|(id, _)| id)
+    }
+
+    /// What the crusaders do: walk to the prey, or with none the target, until they see it,
+    /// and for the prey, until one of them stands within `CLEAR` of it, then attack it, as an
+    /// attack aims only at what its team sees.
+    fn aim(&self, units: MatchUnits<'_>) -> Aim {
+        let unit = self.prey.unwrap_or(self.target);
+        let seen = units.unit(unit).get::<SeenBy>();
+        let teams = seen.and_then(|seen| seen.get());
+        let sees = teams.is_some_and(|teams| teams.contains(self.team));
+        let at = units.position(unit);
+        let near = self.prey.is_none()
+            || units.all().any(|(id, crusader)| {
+                self.crusaders.contains(&id)
+                    && !crusader.contains::<Dead>()
+                    && units.position(id).distance(at) <= Self::CLEAR
+            });
+        if sees && near {
+            Aim::Attack(unit)
+        } else {
+            Aim::Walk(unit)
+        }
+    }
+}
+
+/// What the skirmish's crusaders are ordered to do to a unit of the bot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Aim {
+    /// Attack the unit, which they see.
+    Attack(StableId),
+    /// Walk to the unit, which they do not see, or stand too far from to hit.
+    Walk(StableId),
 }

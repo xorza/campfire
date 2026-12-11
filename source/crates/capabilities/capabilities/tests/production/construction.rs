@@ -43,7 +43,7 @@ const fn at_site(site: StableId) -> OrdersDirective {
 
 /// How a yard's build starts, how it grows and where it places, and its depot's body.
 #[derive(Debug, Clone)]
-struct Rules<'a> {
+pub(super) struct Rules<'a> {
     form: BodyForm,
     start: BuildStart,
     style: Style<'a>,
@@ -53,7 +53,7 @@ struct Rules<'a> {
 }
 
 impl<'a> Rules<'a> {
-    fn of(style: Style<'a>) -> Self {
+    pub(super) fn of(style: Style<'a>) -> Self {
         Rules {
             form: BodyForm::new(
                 BodyShape::box_sized([Num::int(4), Num::int(2)]).unwrap(),
@@ -70,22 +70,22 @@ impl<'a> Rules<'a> {
 
 /// A yard's match: a depot's build, of the shop's depot.
 #[derive(Debug, Clone, Copy)]
-struct Yard {
+pub(super) struct Yard {
     build: ActionId,
-    builder: UnitType,
+    pub(super) builder: UnitType,
 }
 
 /// A construction scene: an ordering match with the shop's and the yard's types loaded, by
 /// `rules`.
 #[derive(Debug)]
-struct Building {
-    game: Match,
-    shop: Shop,
-    yard: Yard,
+pub(super) struct Building {
+    pub(super) game: Match,
+    pub(super) shop: Shop,
+    pub(super) yard: Yard,
 }
 
 impl Building {
-    fn new(rules: Rules<'_>) -> Self {
+    pub(super) fn new(rules: Rules<'_>) -> Self {
         Self::of(ordering_match(), rules)
     }
 
@@ -158,7 +158,7 @@ impl Yard {
 
     /// A builder of `team`, owned by player `owner`, at `position`, of a half meter, that walks a
     /// meter a tick, with the build in its slot 0.
-    fn builder(
+    pub(super) fn builder(
         self,
         game: &mut World,
         position: impl Into<Vec3>,

@@ -15,6 +15,7 @@ use crate::zero_hour::format::ini::object_ini::ini_build::{
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
 use crate::zero_hour::format::ini::object_ini::ini_object::PlacedAs;
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
+use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_supply::{IniSpawn, SupplyDock, SupplyGatherer};
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::HealthChange;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
@@ -582,7 +583,11 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
                   SupplyCenterActionDelay = 400\n  SupplyWarehouseActionDelay = 1000\n\
                   SupplyWarehouseScanDistance = 700\n  Turret\n   TurretTurnRate = 60\n  End\n\
                  End\nEnd\n\
-                Object Worker\n Behavior = WorkerAIUpdate M1\n  MaxBoxes = 1\n End\nEnd\n\
+                Object Worker\n Behavior = WorkerAIUpdate M1\n  MaxBoxes = 1\n\
+                  RepairHealthPercentPerSecond = 2%\n  BoredTime = 5000\n  BoredRange = 150\n\
+                 End\nEnd\n\
+                Object Dozer\n Behavior = DozerAIUpdate M1\n  RepairHealthPercentPerSecond = 3%\n\
+                  Turret\n   TurretTurnRate = 45\n  End\n End\nEnd\n\
                 Object Zone\n Behavior = OCLUpdate M1\n  OCL = OCL_CargoPlane\n End\nEnd\n\
                 Object Mob\n Behavior = SpawnBehavior M1\n  SpawnNumber = 10\n\
                   SpawnReplaceDelay = 30000\n  SpawnTemplateName = Guard\n\
@@ -657,6 +662,23 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
     // A gatherer's module is an AI module, whose turret combat reads too.
     let turret = ini.named("Truck").unwrap().fight().turret;
     assert_eq!(turret.map(|turret| turret.turn_rate), Some(60.0));
+    // A worker's and a dozer's module repairs: its share a second, its idle time and range, 0
+    // where absent; a dozer's gathers nothing, and its turret combat reads. A truck repairs
+    // nothing.
+    let repair = |name: &str| ini.named(name).unwrap().repair().cloned();
+    let repairs = |share, bored_ms, bored_range| {
+        Some(IniRepair {
+            share,
+            bored_ms,
+            bored_range,
+        })
+    };
+    assert_eq!(repair("Worker"), repairs(0.02, 5000.0, 150.0));
+    assert_eq!(repair("Dozer"), repairs(0.03, 0.0, 0.0));
+    assert_eq!(repair("Truck"), None);
+    assert_eq!(supply("Dozer").gatherer, None);
+    let turret = ini.named("Dozer").unwrap().fight().turret;
+    assert_eq!(turret.map(|turret| turret.turn_rate), Some(45.0));
 }
 
 #[test]
@@ -981,11 +1003,12 @@ End
     );
     assert_eq!(second.second_life_armor(), Some("X"));
     // An object of an AI module answers by itself, whatever else reads the module's fields: a
-    // gatherer's, a hacker's and a Chinook's, which supply reads, a jet's, and one of no fields
-    // of its own. A missile's module is no such module, and an object may have none.
+    // gatherer's, a hacker's and a Chinook's, which supply reads, a dozer's, which the repair
+    // reads, a jet's, and one of no fields of its own. A missile's module is no such module, and an object may have none.
     let classes = [
         "SupplyTruckAIUpdate",
         "WorkerAIUpdate",
+        "DozerAIUpdate",
         "ChinookAIUpdate",
         "HackInternetAIUpdate",
         "JetAIUpdate",
@@ -1010,6 +1033,7 @@ End
         [
             (true, true, false),
             (true, true, false),
+            (true, false, false),
             (true, true, false),
             (true, false, true),
             (true, false, false),

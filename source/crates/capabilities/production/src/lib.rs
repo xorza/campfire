@@ -32,6 +32,7 @@ use crate::kept_spawns::KeptSpawns;
 use crate::leaders::Leaders;
 use crate::power_count::PowerCount;
 use crate::production_column::RowReads;
+use crate::repairs::Repairs;
 use crate::sales::Sales;
 
 mod activity;
@@ -85,6 +86,12 @@ mod queue_pace;
 mod queued_spec;
 mod rally;
 mod rally_target;
+mod repair_data;
+mod repair_spec;
+mod repair_wait;
+mod repairer;
+mod repairing;
+mod repairs;
 mod requirement_book;
 mod requires_data;
 mod research_check;
@@ -155,6 +162,11 @@ pub use crate::queue_pace::QueuePace;
 pub use crate::queued_spec::QueuedSpec;
 pub use crate::rally::Rally;
 pub use crate::rally_target::RallyTarget;
+pub use crate::repair_data::{RepairData, RepairIdleData};
+pub use crate::repair_spec::{RepairIdle, RepairSpec};
+pub use crate::repair_wait::RepairWait;
+pub use crate::repairer::{RepairOrder, Repairer};
+pub use crate::repairing::{RepairAim, Repairing};
 pub use crate::requirement_book::{Required, RequirementBook};
 pub use crate::requires_data::{RequiredUnit, RequiresData};
 pub use crate::research_data::{ResearchData, ResearchHolder};
@@ -188,17 +200,21 @@ pub enum ProductionSystems {
     Commands,
     /// The build orders that changed are checked, after the orders apply.
     CheckBuilds,
-    /// After the actions start: trains start, builds start and workers gather.
+    /// After the actions start: trains start, builds start, workers gather and repairers repair.
     Start,
     /// Sites progress, and the trains whose time ended spawn.
     Finish,
     /// Each player's supply and power are counted again, and the emptied nodes go.
     Supply,
-    /// After the actions run and before units move: each builder shows whether it holds a build,
-    /// for what moves idle units aside as they move.
+    /// After the actions run and before units move: each builder and repairer shows whether it
+    /// holds an order, for what moves idle units aside as they move.
     Work,
     /// After the Mode stage's spawns and before vision: each leader stands at its spawns' centre.
     Lead,
+    /// After the leaders stand and the stats refreshed, as the tick's units are where it leaves
+    /// them: the repairers that stood idle wait, and those whose wait ended search for a unit to
+    /// repair (repair.md, An idle builder repairs).
+    Search,
 }
 
 impl ModuleSystems for ProductionSystems {
@@ -218,6 +234,12 @@ impl ModuleSystems for ProductionSystems {
             Self::Supply => SetPlace::at(UnitsSystems::End),
             Self::Work => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)),
             Self::Lead => SetPlace::gap(SimEdgeSystems::After(SimSystems::Mode)),
+            // After the stats refreshed, as the search reads the life and tags they derive.
+            Self::Search => SetPlace::gap(SimEdgeSystems::After(SimSystems::Mode))
+                .after(Self::Lead)
+                .after(StatsSystems::Refresh(SimEdgeSystems::After(
+                    SimSystems::Mode,
+                ))),
         }
     }
 }
@@ -314,6 +336,13 @@ impl Module for Production {
         d.book::<ById<UnitType, Builder>>(Builder::book);
         d.book::<ById<UnitType, Node>>(Node::book);
         d.book::<ById<UnitType, Gatherer>>(Gatherer::book);
+        d.section::<RepairData>();
+        d.book::<ById<UnitType, RepairSpec>>(RepairSpec::book);
+        d.component::<Repairer>();
+        d.timed::<Repairer>();
+        d.server_part::<Repairer, AtWork>();
+        d.component::<RepairWait>();
+        d.timed::<RepairWait>();
         d.part::<BodyUnit, TrainQueue>(|at| {
             at.of_type::<ProducerSpec>().map(|_| TrainQueue::default())
         });
@@ -333,6 +362,13 @@ impl Module for Production {
         d.part::<BodyUnit, Builder>(|at| at.of_type::<Builder>().copied());
         d.part::<BodyUnit, Node>(|at| at.of_type::<Node>().copied());
         d.part::<BodyUnit, Gatherer>(|at| at.of_type::<Gatherer>().copied());
+        d.part::<BodyUnit, Repairer>(|at| at.of_type::<RepairSpec>().map(|_| Repairer::default()));
+        // A repairer of an idle search waits for it (repair.md, An idle builder repairs).
+        d.part::<BodyUnit, RepairWait>(|at| {
+            at.of_type::<RepairSpec>()?
+                .idle
+                .map(|_| RepairWait::default())
+        });
         d.part::<BodyUnit, Leader>(|at| {
             at.of_type::<SpawnSpec>()
                 .filter(|spec| spec.led)
@@ -347,10 +383,11 @@ impl Module for Production {
     /// trains whose time ended spawn, a train of a producer of places waiting for a free one, and
     /// the sales whose time ended pay and remove their buildings, on the server. With navigation,
     /// which tests a box for room and walks a worker, construction and gathering too: in Inputs,
-    /// the build and gather orders that changed are checked; in Act, after the trains, builds start
-    /// and workers run their loops; in Mode, before the trains finish, sites grow; as the tick
-    /// ends, the nodes that ran out despawn, and each leader stands at its spawns' centre, a
-    /// predicting client's too. A player's supply, a node's end, and the units trains and builds
+    /// the build and gather orders that changed are checked; in Act, after the trains, builds start,
+    /// workers run their loops and repairers walk to their targets and hold them, the server
+    /// healing what they hold; in Mode, before the trains finish, sites grow; as the tick ends,
+    /// the nodes that ran out despawn, each leader stands at its spawns' centre, a predicting
+    /// client's too, and then the server's idle repairers search for a hurt unit. A player's supply, a node's end, and the units trains and builds
     /// spawn are the server's: a predicting client derives none, as it holds only the units its
     /// team sees, and its unit comes back by replication. A build's placement tests the units the
     /// server's vision sees, or, on a predicting client, the units it holds. On the server, a
@@ -416,7 +453,12 @@ impl Module for Production {
         );
         cx.server(ProductionSystems::Supply, GatherLoop::despawn_empty_nodes);
         cx.add(ProductionSystems::Lead, Leaders::centre);
+        cx.server(ProductionSystems::Start, Repairs::heal.after(Repairs::run));
         cx.server(ProductionSystems::Work, Builder::show_work);
+        cx.server(
+            ProductionSystems::Search,
+            UnitGrid::before_reading((Repairs::watch_idle, Repairs::search).chain()),
+        );
     }
 }
 
@@ -521,6 +563,8 @@ impl Production {
             GatherLoop::forget_dead_gathers,
             GatherLoop::run::<S>,
             GatherLoop::tag_gatherers,
+            Repairs::forget_dead,
+            Repairs::run,
         )
             .chain()
             .into_configs()

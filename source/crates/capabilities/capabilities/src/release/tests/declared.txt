@@ -47,6 +47,8 @@ part BodyUnit Doors
 part BodyUnit Builder
 part BodyUnit Node
 part BodyUnit Gatherer
+part BodyUnit Repairer
+part BodyUnit RepairWait
 part BodyUnit Leader
 part BodyUnit Runways
 part BodyUnit Sortie
@@ -139,6 +141,7 @@ book production PowerBook
 book production ById<UnitType, Builder>
 book production ById<UnitType, Node>
 book production ById<UnitType, Gatherer>
+book production ById<UnitType, RepairSpec>
 book airfields ById<UnitType, AirfieldSpec>
 book airfields ById<UnitType, SortieSpec>
 book items ItemBook
@@ -206,6 +209,7 @@ server Player SeenCells
 server Player PlayerSupply
 server Player PlayerPower
 server Builder AtWork
+server Repairer AtWork
 engine_tag avatar
 engine_tag dead
 engine_tag air_target

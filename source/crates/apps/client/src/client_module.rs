@@ -32,6 +32,7 @@ use crate::perk_panel::PerkPanelPlugin;
 use crate::pointer::unit_picking::UnitPickingPlugin;
 use crate::power_bar::PowerBarPlugin;
 use crate::rally_click::RallyClickPlugin;
+use crate::repair_click::RepairClickPlugin;
 use crate::report::ReportPlugin;
 use crate::selecting::SelectingPlugin;
 use crate::selection_keys::SelectionKeysPlugin;
@@ -92,6 +93,7 @@ pub(crate) enum ClientModule {
     SelectionKeys,
     Orders,
     GatherClick,
+    RepairClick,
     UseClick,
     RallyClick,
     LearnKeys,
@@ -170,6 +172,7 @@ impl ClientModule {
             | Self::PowerBar
             | Self::GatherClick
             | Self::RallyClick => &[Capability::Production],
+            Self::RepairClick => &[Capability::Production, Capability::Navigation],
             Self::UseClick => &[Capability::Interaction],
             Self::DeathKeeps | Self::WeaponClips => &[Capability::Combat],
             Self::ProducerDoors => &[Capability::Production],
@@ -230,6 +233,7 @@ impl ClientModule {
             | Self::SelectionKeys
             | Self::Orders
             | Self::GatherClick
+            | Self::RepairClick
             | Self::UseClick
             | Self::RallyClick
             | Self::LearnKeys
@@ -408,6 +412,9 @@ impl ClientModule {
             Self::GatherClick => {
                 app.add_plugins(GatherClickPlugin);
             }
+            Self::RepairClick => {
+                app.add_plugins(RepairClickPlugin);
+            }
             Self::UseClick => {
                 app.add_plugins(UseClickPlugin);
             }
@@ -534,10 +541,11 @@ mod tests {
         assert_eq!(of(remote, &[]), core);
         // A local one adds its keys and the report chord, and a remote one that keeps a data
         // directory the chord alone; production alone adds its doors' looks, the gather and
-        // rally clicks, the panel and its names, the preview only with navigation, and its
-        // upgrades' conflicts only with stats; combat its deaths' keeps and its weapons' clips,
-        // and the shots' stand-ins only with projectiles; items the shop, the inventory and their
-        // names; areas their discs; interaction the use click; progression the learn keys.
+        // rally clicks, the panel and its names, the repair click and the preview only with
+        // navigation, and its upgrades' conflicts only with stats; combat its deaths' keeps and
+        // its weapons' clips, and the shots' stand-ins only with projectiles; items the shop, the
+        // inventory and their names; areas their discs; interaction the use click; progression
+        // the learn keys.
         let with = |extra: &[ClientModule], keeps: &WindowKeeps| {
             let mut modules = core.to_vec();
             if matches!(keeps, WindowKeeps::Local { .. }) {
@@ -562,7 +570,11 @@ mod tests {
         ];
         assert_eq!(of(remote, &[Capability::Production]), with(&panel, remote));
         let built = [Capability::Production, Capability::Navigation];
-        let preview = [&panel[..], &[ClientModule::BuildPreview]].concat();
+        let preview = [
+            &panel[..],
+            &[ClientModule::RepairClick, ClientModule::BuildPreview],
+        ]
+        .concat();
         assert_eq!(of(remote, &built), with(&preview, remote));
         let stats = [Capability::Production, Capability::Stats];
         let conflicts = [&panel[..], &[ClientModule::UpgradeConflicts]].concat();

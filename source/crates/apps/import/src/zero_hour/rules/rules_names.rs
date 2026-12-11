@@ -125,9 +125,11 @@ pub(crate) struct RulesNames {
     pub(crate) allied_units: FilterData,
     /// Every unit that is no structure.
     pub(crate) no_structures: FilterData,
-    /// Every structure its own team may attack, and every structure of a friendly team.
+    /// Every structure its own team may attack, every structure of a friendly team, and every
+    /// structure of a neutral team.
     pub(crate) enemy_structures: FilterData,
     pub(crate) allied_structures: FilterData,
+    pub(crate) neutral_structures: FilterData,
     /// Every wall.
     pub(crate) walls: FilterData,
 }
@@ -232,6 +234,7 @@ impl Default for RulesNames {
             no_structures: filter(RelationSet::All, Some((&structure, true))),
             enemy_structures: filter(RelationSet::Enemies, Some((&structure, false))),
             allied_structures: filter(RelationSet::Allies, Some((&structure, false))),
+            neutral_structures: filter(RelationSet::Neutrals, Some((&structure, false))),
             walls: filter(RelationSet::All, Some((&wall, false))),
             armor_upgraded: tagged(&armor_upgrade, false),
             weapon_upgraded: tagged(&weapon_upgrade, false),
@@ -268,6 +271,7 @@ mod tests {
             (&names.no_structures, "all:!structure"),
             (&names.enemy_structures, "enemies:structure"),
             (&names.allied_structures, "allies:structure"),
+            (&names.neutral_structures, "neutrals:structure"),
             (&names.walls, "all:wall"),
         ] {
             assert_eq!(*filter, FilterData::parse(text).unwrap(), "{text}");

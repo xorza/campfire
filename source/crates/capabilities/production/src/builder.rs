@@ -1,7 +1,7 @@
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::Changed;
+use bevy_ecs::query::{Changed, Or};
 use bevy_ecs::system::Query;
 use bevy_ecs::world::World;
 use campfire_actions::ActionKind;
@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Production;
 use crate::order_dues::{self, StandingOrder};
+use crate::repairer::Repairer;
 
 /// A unit that builds, as one whose slots hold a build: its build order, none while it has none.
 /// Any other order ends it. Its hook pushes its unit into the index of the builders at each
@@ -44,12 +45,21 @@ impl Builder {
         dues.push(Self::due(&(), self));
     }
 
-    /// Shows in each builder's `AtWork` whether it holds a build, once its order changed, so what
-    /// moves an idle unit aside leaves it (04-capabilities/navigation.md, An idle friend steps
-    /// aside).
-    pub(crate) fn show_work(mut builders: Query<'_, '_, (&Self, &mut AtWork), Changed<Self>>) {
-        for (builder, mut at_work) in &mut builders {
-            at_work.set_if_neq(AtWork::new(builder.0.is_some()));
+    /// Shows in each builder's and repairer's `AtWork` whether it holds a build or a repair, once
+    /// an order changed, so what moves an idle unit aside leaves it (04-capabilities/navigation.md,
+    /// An idle friend steps aside).
+    pub(crate) fn show_work(
+        mut workers: Query<
+            '_,
+            '_,
+            (Option<&Self>, Option<&Repairer>, &mut AtWork),
+            Or<(Changed<Self>, Changed<Repairer>)>,
+        >,
+    ) {
+        for (builder, repairer, mut at_work) in &mut workers {
+            let builds = builder.is_some_and(|builder| builder.0.is_some());
+            let repairs = repairer.is_some_and(|repairer| repairer.order().is_some());
+            at_work.set_if_neq(AtWork::new(builds || repairs));
         }
     }
 

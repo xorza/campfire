@@ -60,6 +60,8 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
         at: R::Ground,
         targets: GuardTargets,
     },
+    /// Repair the unit `target`, as the unit's repair does (repair.md, Repair is a builder's own).
+    Repair { target: R::Unit },
 }
 
 impl Copy for OrdersDirective {}
@@ -99,6 +101,9 @@ impl<R: OrderRefs> OrdersDirective<R> {
                 target: target.map_refs(refs)?,
             },
             Self::Stop => OrdersDirective::Stop,
+            Self::Repair { target } => OrdersDirective::Repair {
+                target: refs.repaired(target)?,
+            },
             Self::Use { target } => OrdersDirective::Use {
                 target: refs.used(target)?,
             },

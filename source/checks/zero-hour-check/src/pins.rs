@@ -50,8 +50,9 @@ const SALE_REFUND: i64 = 800 / 2;
 /// What `CRUSADERS` crusaders' trains cost, 900 each.
 const CRUSADERS_COST: i64 = CRUSADERS as i64 * 900;
 
-/// How many crusaders the war factory trains and sends to fight, as the money left pays for.
-pub(crate) const CRUSADERS: u16 = 3;
+/// How many crusaders the war factory trains and sends to fight: enough to kill the bot's dozers
+/// that repair its command center, and then the center, before the bot's army kills them.
+pub(crate) const CRUSADERS: u16 = 6;
 
 /// The unit types of the bot's base, which the play counts as player 1's attack starts.
 pub(crate) const BOT_TYPES: [&str; 10] = [
@@ -656,7 +657,8 @@ pub(crate) struct ScienceSteps {
 /// The ticks of the jet play's steps no closed form gives, each from the one before: the Raptor's
 /// train, from its order; its takeoff, from its order to fly over the target; its flight there;
 /// its first hit, from its attack's order; its way home;
-/// its landing, at its place; and its reload; and the target's life after them.
+/// its landing, at its place; and its reload; and the target's lowest life through them, as a
+/// worker repairs it after the strikes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct JetTicks {
@@ -833,12 +835,13 @@ pub(crate) struct ContainedCounts {
 
 /// How many unit types regenerate as a base's building, while not struck, how many heal
 /// themselves or the units round them by a heal of the life pool's regen, how many heal their
-/// riders by a share of their most life, and how many of those heal them whole; and how many heal modules it drops for each cause, in the
-/// order of `HealDropCause::ALL` (repair.md, The import converts every heal of a unit).
+/// riders by a share of their most life, how many of those heal them whole, how many repair and
+/// how many of those search as they stand idle; and how many heals it drops for each cause, in
+/// the order of `HealDropCause::ALL` (repair.md, The import converts every heal of a unit).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
     "{regenerating} regenerating, {healing} healing, {rider_healing} healing riders, \
-     {whole_healing} whole, dropped {:?}",
+     {whole_healing} whole, {repairing} repairing, {searching} searching, dropped {:?}",
     dropped
 )]
 #[serde(deny_unknown_fields)]
@@ -847,6 +850,8 @@ pub(crate) struct HealCounts {
     pub(crate) healing: usize,
     pub(crate) rider_healing: usize,
     pub(crate) whole_healing: usize,
+    pub(crate) repairing: usize,
+    pub(crate) searching: usize,
     pub(crate) dropped: [usize; HealDropCause::ALL.len()],
 }
 
