@@ -87,8 +87,8 @@ impl AimedTarget {
 impl Targets<'_, '_> {
     /// What `aim` names when a unit of `team` may attack it: a living enemy; a living unit that may
     /// be a target, which a forced aim regards as hostile whatever its team; or the ground's point,
-    /// a target of no body and no tags regarded as hostile (orders.md, A forced attack regards its
-    /// target as an enemy).
+    /// a target of no body and no tags regarded as hostile (04-capabilities/combat.md, A forced
+    /// attack regards its target as an enemy).
     pub fn aimed(&self, team: Team, aim: AttackAim) -> Option<AimedTarget> {
         let of = |unit: LivingUnit, relation| AimedTarget {
             unit: Some(unit.id),

@@ -41,6 +41,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             contains: &ContainImport::default(),
             start_money: &money,
             retaliation: None,
+            guard: &ModeGuardPatch::default(),
             modifiers,
             energy: &EnergyImport::default(),
         }
@@ -59,12 +60,14 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
     let names = RulesNames::default();
     // The retaliation of `AIData.ini`'s values, its aggressors the enemies on the ground; none of
     // a file of none of them.
-    let ai = AiRetaliation {
+    let ai = HumanAi {
         distance: Some(200.0),
         radius: Some(120.0),
         chase_ms: Some(10_000),
         inner: Some(1.8),
         outer: Some(2.2),
+        scan_ms: Some(500),
+        return_scan_ms: None,
     };
     let patch = retaliation(ai, &names).unwrap().unwrap();
     assert_eq!(
@@ -76,10 +79,10 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             chase_ms: Some(10_000),
         }
     );
-    assert_eq!(retaliation(AiRetaliation::default(), &names).unwrap(), None);
+    assert_eq!(retaliation(HumanAi::default(), &names).unwrap(), None);
     // A length below 0 is none the engine holds; one of 0 is.
     let with_radius = |radius| {
-        let ai = AiRetaliation {
+        let ai = HumanAi {
             radius: Some(radius),
             ..ai
         };
@@ -114,6 +117,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         contains: &ContainImport::default(),
         start_money: &money,
         retaliation: Some(&patch),
+        guard: &guard(ai).unwrap(),
         modifiers: &ModeModifiers::default(),
         energy: &energy,
     }
@@ -123,6 +127,23 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         "{written}"
     );
     assert!(!none.contains("retaliation"), "{none}");
+    // The guard's of the file's values, its ranges' ratios each the f32 the game reads, exactly,
+    // the return's scan the rules package's; a mode of none writes no `[guard]`.
+    assert!(
+        written.contains("[guard]\nchase_ms = 10000\ninner = \"1.7999999523162841796875\"\nouter = \"2.2000000476837158203125\"\nscan_ms = 500\n"),
+        "{written}"
+    );
+    assert!(!none.contains("[guard]"), "{none}");
+    let below = HumanAi {
+        scan_ms: Some(-1),
+        ..ai
+    };
+    assert!(matches!(guard(below), Err(ZeroHourError::Guard)));
+    let infinite = HumanAi {
+        inner: Some(f32::INFINITY),
+        ..ai
+    };
+    assert!(matches!(guard(infinite), Err(ZeroHourError::Guard)));
     assert!(
         written.contains("[power.speed]\nempty = \"none\"\nmax = \"0.8\"\nmin = \"0.5\"\npenalty = 1\nslows = [\"train\", \"build\"]"),
         "{written}"

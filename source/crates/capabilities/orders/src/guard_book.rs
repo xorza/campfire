@@ -9,7 +9,7 @@ use crate::error::GuardError;
 use crate::mode_guard_data::ModeGuardData;
 
 /// The mode's `[guard]` as a match runs it, none for a mode of none, which refuses a guard
-/// (orders.md, The mode's `[guard]` gives its numbers). Package data, not state.
+/// (04-capabilities/control.md, The mode's `[guard]` gives its numbers). Package data, not state.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[component(immutable)]
 pub struct GuardBook(pub(crate) Option<GuardRule>);

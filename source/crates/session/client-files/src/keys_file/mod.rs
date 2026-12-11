@@ -55,7 +55,7 @@ pub struct KeysFile {
     pub select_hero: Vec<Chord>,
     pub view_base: Vec<Chord>,
     /// The chords that scatter the selection and that make it a formation or break the one it
-    /// holds (orders.md, Scatter and formation are acts of the keys file).
+    /// holds (02-engine-core.md, Scatter and formation are acts of the keys file).
     pub scatter: Vec<Chord>,
     pub formation: Vec<Chord>,
     /// The chords that make, select, add and look at a control group, one for each group in
@@ -89,7 +89,7 @@ pub struct KeysFile {
     pub across_map: KeyModifiers,
     /// The modifiers held with a right click that force an attack at the unit under the cursor
     /// or the ground, and that send a waypoint to the ground, the first where both are held
-    /// (orders.md, Two held modifiers change a click's order).
+    /// (02-engine-core.md, Two held modifiers change a click's order).
     pub force_attack: KeyModifiers,
     pub waypoints: KeyModifiers,
     /// What a press of a button is, a selection's and the camera's.
@@ -502,10 +502,10 @@ impl KeysFile {
 /// it; Shift adds to the selection and Alt takes a double click's type across the map, as Zero
 /// Hour's do (02-engine-core.md, Every key on a keyboard with no keypad); and a right click with
 /// Control forces an attack and with Shift sends a waypoint, as OpenRA's and StarCraft II's do
-/// (orders.md, Two held modifiers change a click's order). The selection's sets, its groups, the
-/// camera's views, the scatter and the formation take none, as a MOBA has no group and its items
-/// take the digits (02-engine-core.md, The selection's and the camera's keys are acts of the keys
-/// file).
+/// (02-engine-core.md, Two held modifiers change a click's order). The selection's sets, its
+/// groups, the camera's views, the scatter and the formation take none, as a MOBA has no group and
+/// its items take the digits (02-engine-core.md, The selection's and the camera's keys are acts of
+/// the keys file).
 impl Default for KeysFile {
     fn default() -> Self {
         let alt = KeyModifiers {

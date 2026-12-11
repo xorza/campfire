@@ -19,7 +19,8 @@ use crate::acquire::Acquire;
 use crate::guard::{Guard, GuardPhase, GuardPost, GuardTargets};
 use crate::guard_book::{GuardBook, GuardRanges};
 
-/// The guards of the units that keep one (orders.md, A guard is a standing order at a point).
+/// The guards of the units that keep one (04-capabilities/control.md, A guard is a standing order
+/// at a point).
 #[derive(Debug)]
 pub struct Guarding;
 
@@ -28,16 +29,16 @@ pub struct Guarding;
 type Candidate = (u128, StableId);
 
 impl Guarding {
-    /// Runs each guard due this tick (orders.md, The guard's scan replaces the idle scan). One that
-    /// watches, with no target and nothing under way, takes as its attack target the nearest unit
-    /// to its post on the ground plane, within its inner range, that its team sees, that a filter
-    /// of its type's scan selects, of the air targets alone for a guard of them, and that a weapon
-    /// of it selects, reached or not, the lower stable id at one distance, and chases it; else it
-    /// scans again a period later, the return's while it walks. One that chases puts its end off
-    /// by the chase's time while its target lies within the inner range, and drops it once it lies
-    /// past the outer one, its time ends or it is gone, then walks back to its post and scans
-    /// again a return's period later. A unit that died since the last run drops its guard, and the
-    /// index forgets each unit that keeps none.
+    /// Runs each guard due this tick (04-capabilities/control.md, The guard's scan replaces the
+    /// idle scan). One that watches, with no target and nothing under way, takes as its attack
+    /// target the nearest unit to its post on the ground plane, within its inner range, that its
+    /// team sees, that a filter of its type's scan selects, of the air targets alone for a guard of
+    /// them, and that a weapon of it selects, reached or not, the lower stable id at one distance,
+    /// and chases it; else it scans again a period later, the return's while it walks. One that
+    /// chases puts its end off by the chase's time while its target lies within the inner range,
+    /// and drops it once it lies past the outer one, its time ends or it is gone, then walks back
+    /// to its post and scans again a return's period later. A unit that died since the last run
+    /// drops its guard, and the index forgets each unit that keeps none.
     pub(super) fn watch(
         (tick, book, actions, scans): (
             Res<'_, SimTick>,

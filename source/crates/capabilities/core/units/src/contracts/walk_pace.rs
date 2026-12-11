@@ -12,9 +12,9 @@ use crate::kind::unit_entity::UnitEntity;
 
 /// The most a unit walks in a tick on one walk, a part of each unit that walks: a formation's
 /// slowest member's step, which holds while the unit walks to the walk's point, so a walk to any
-/// other goal takes the unit's own step (orders.md, A formation keeps its offsets at its slowest
-/// pace). An order sets it, a `Walk` drops it, and `navigation` reads it, through `units` as
-/// `Destination`.
+/// other goal takes the unit's own step (04-capabilities/control.md, A formation keeps its offsets
+/// at its slowest pace). An order sets it, a `Walk` drops it, and `navigation` reads it, through
+/// `units` as `Destination`.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct WalkPace(Option<PacedWalk>);

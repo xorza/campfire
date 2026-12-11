@@ -160,7 +160,7 @@ impl InputMap {
     }
 
     /// What the modifiers held make of a right click: a forced attack, a waypoint, or the
-    /// click's own order (orders.md, Two held modifiers change a click's order).
+    /// click's own order (02-engine-core.md, Two held modifiers change a click's order).
     pub(crate) fn click_kind(&self, keys: &ButtonInput<KeyCode>) -> ClickKind {
         let held = held_modifiers(keys);
         if self.file.force_attack.held_in(held) {

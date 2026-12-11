@@ -10,7 +10,7 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 /// The formation a unit that walks holds, a part of it from its spawn: none, or its place in one
-/// (orders.md, A formation is a part of its units).
+/// (04-capabilities/control.md, A formation is a part of its units).
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Formation(Option<FormationPlace>);

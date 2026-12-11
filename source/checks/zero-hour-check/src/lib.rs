@@ -47,6 +47,7 @@ mod import_stamp;
 mod jet_play;
 mod match_play;
 mod missile_play;
+mod orders_play;
 mod pins;
 mod play;
 mod play_selection;

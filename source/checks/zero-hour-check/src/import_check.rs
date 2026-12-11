@@ -43,12 +43,13 @@ use crate::helicopter_play::HelicopterPlay;
 use crate::jet_play::JetPlay;
 use crate::match_play::PlayTools;
 use crate::missile_play::MissilePlay;
+use crate::orders_play::OrdersPlay;
 use crate::pins::{
     CombatSteps, ContainedCounts, DrivenCounts, EffectCounts, EntrySteps, FactorySteps, FightSteps,
     Fingerprints, FoughtCounts, GarrisonSteps, HZ, HelicopterSteps, LookCounts, MapCounts,
-    PanelCounts, ProducedCounts, ProductionSteps, RangerLook, RoadCounts, SaleSteps, SkirmishTicks,
-    SoundCounts, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn, TransportSteps,
-    UpgradeSteps, UpgradedCounts,
+    OrdersSteps, PanelCounts, ProducedCounts, ProductionSteps, RangerLook, RoadCounts, SaleSteps,
+    SkirmishTicks, SoundCounts, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn,
+    TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_selection::PlaySelection;
@@ -917,6 +918,27 @@ impl ImportCheck<'_> {
                 "player 1's Comanche fired its cannon at a Rebel and its missiles at a Scorpion, its \
                  Crusaders answered a rocket buggy and walked back, and a Crusader fired from its \
                  turret as it drove"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Orders, rate)?
+            && let Some(orders) = OrdersPlay::run(played, rate, tools, &mut self.failures)
+        {
+            let ticks = orders.ticks;
+            let pinned = self.pinned(|golden| golden.orders, ticks);
+            let expected = OrdersSteps::expected(pinned, orders.radius);
+            self.failures
+                .extend(Differs::of(orders, expected).map(CheckFailure::Orders));
+            self.measured.orders = Some(ticks);
+            info!(
+                ticks = ?orders.ticks,
+                spread = %orders.spread,
+                walked = orders.walked,
+                aimed = orders.aimed,
+                formed = orders.formed,
+                paced = orders.paced,
+                guarding = orders.guarding,
+                "player 1's Crusaders scattered, walked a path, fired at the ground, moved in \
+                 formation with a Humvee and guarded a point against a rush of Rebels"
             );
         }
         if let Some((played, tools)) = self.played(Play::Transport, rate)?

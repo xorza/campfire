@@ -218,7 +218,8 @@ impl<'r> GameWrite<'r> {
             .chain(panel.textures);
         let files = TextureWrite::files(drawn)?;
         self.textures.write_rest(&mut self.writer, files)?;
-        let retaliation = rules_package::retaliation(game.ai.retaliation, &game.names)?;
+        let retaliation = rules_package::retaliation(game.ai.human, &game.names)?;
+        let guard = rules_package::guard(game.ai.human)?;
         let type_modifiers = types.modifiers(&game.names, &mut stores.modifiers)?;
         let mode = ModeImport {
             start: &start,
@@ -230,6 +231,7 @@ impl<'r> GameWrite<'r> {
             contains: &contains,
             start_money: &money,
             retaliation: retaliation.as_ref(),
+            guard: &guard,
             modifiers: &stores.modifiers,
             energy: &energy,
         };

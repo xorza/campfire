@@ -3,8 +3,8 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "463eaa230d5b49dbacbf795a6f8328669a55637507c0c763a5985de8c67c9f8c"
-rules = "77717e16552173828387ad71357e023716dc6bd36769b5efa6b633246d25bb7d"
+game = "26be28ae06d9575a8cb04e0de0bb0041899615663822906e7baa7f61447159f3"
+rules = "ae4a552f231e922679c43c31e5cdbe4bb9a45518d558498b7d59bef0d6961ee6"
 
 [map]
 heights = [270, 340]
@@ -99,9 +99,9 @@ dropped = [35, 0, 8, 2, 7, 0, 18, 65, 139, 46, 5, 0, 42, 1, 9, 3, 0, 14, 77, 0, 
 icons = 478
 keys = 478
 panels = 544
-places = 2343
-commands = 6
-dropped = [1, 30, 2, 0, 0, 4, 62, 2, 5, 0]
+places = 2665
+commands = 8
+dropped = [1, 28, 2, 0, 0, 4, 62, 2, 5, 0]
 
 [sounds]
 sounds = 465
@@ -171,6 +171,13 @@ rockets = 38
 back = [134, 139]
 turret = 209
 arrived = 576
+
+[orders]
+scatter = 97
+waypoints = 440
+shots = [15, 75]
+formation = [138, 113]
+guard = [270, 2695, 2782]
 
 [transport]
 loaded = 972

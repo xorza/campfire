@@ -29,6 +29,9 @@ pub(crate) enum Play {
     /// America's Comanche chooses its weapons, its Crusaders answer a rocket buggy, and one fires
     /// from its turret as it drives.
     Combat,
+    /// America's Crusaders scatter, walk a path, fire at the ground, move in formation with a
+    /// Humvee and guard a point against GLA's Rebels.
+    Orders,
     /// America's Chinook flies a Ranger and a Crusader across the map, its Ranger and Missile
     /// Defender fire from a Humvee, and its Crusaders destroy China's Troop Crawler of Red Guards.
     Transport,

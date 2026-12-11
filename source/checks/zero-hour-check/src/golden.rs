@@ -11,22 +11,21 @@ use crate::error::CheckError;
 use crate::pins::{
     BotBase, BotMatchEnd, CombatTicks, ContainedCounts, DefenseTicks, DrivenCounts, EffectCounts,
     EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks, HelicopterTicks, JetTicks, LookCounts,
-    MapCounts, MissileTicks, PanelCounts, PowerSteps, ProducedCounts, RangerLook, RoadCounts,
-    ScienceSteps, SkirmishTicks, SoundCounts, SuppliedCounts, SupplyTicks, TerrainCounts,
-    TransportTicks, UpgradedCounts,
+    MapCounts, MissileTicks, OrdersTicks, PanelCounts, PowerSteps, ProducedCounts, RangerLook,
+    RoadCounts, ScienceSteps, SkirmishTicks, SoundCounts, SuppliedCounts, SupplyTicks,
+    TerrainCounts, TransportTicks, UpgradedCounts,
 };
 
 /// What the check measured of the known version and this importer, each a value no closed form
 /// gives: the fingerprints, a run on Linux and a run on macOS alike; Tournament Desert's counts and
-/// roads; the import's looks, trains, builds, researches, upgrades, supply, containers, weapons
-/// and movers; the plays'
-/// ticks, the supply play's deliveries, the helicopter play's climb, load and fall, the jet play's
-/// sortie, the science play's Paladin, the combat play's hits and returns, the transport play's
-/// boardings, shot, fall and flight, the entry play's boardings, the garrison play's garrison, hit and leave, the defense plays' hits and kills and the missile play's
-/// shot, hit and kill among them;
-/// the bot's base; and how the base play's and the attack play's matches stood. A run pins them,
-/// and a run that blesses writes them again (09-zero-hour.md, The check's measures are a golden
-/// file).
+/// roads; the import's looks, trains, builds, researches, upgrades, supply, containers, weapons and
+/// movers; the plays' ticks, the supply play's deliveries, the helicopter play's climb, load and
+/// fall, the jet play's sortie, the science play's Paladin, the combat play's hits and returns, the
+/// orders play's walks, shots and guard, the transport play's boardings, shot, fall and flight, the
+/// entry play's boardings, the garrison play's garrison, hit and leave, the defense plays' hits and
+/// kills and the missile play's shot, hit and kill among them; the bot's base; and how the base
+/// play's and the attack play's matches stood. A run pins them, and a run that blesses writes them
+/// again (09-zero-hour.md, The check's measures are a golden file).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Golden {
@@ -53,6 +52,7 @@ pub(crate) struct Golden {
     pub(crate) jet: JetTicks,
     pub(crate) science: ScienceSteps,
     pub(crate) combat: CombatTicks,
+    pub(crate) orders: OrdersTicks,
     pub(crate) transport: TransportTicks,
     pub(crate) entry: EntryTicks,
     pub(crate) garrison: GarrisonTicks,
@@ -92,6 +92,7 @@ pub(crate) struct Measured {
     pub(crate) jet: Option<JetTicks>,
     pub(crate) science: Option<ScienceSteps>,
     pub(crate) combat: Option<CombatTicks>,
+    pub(crate) orders: Option<OrdersTicks>,
     pub(crate) transport: Option<TransportTicks>,
     pub(crate) entry: Option<EntryTicks>,
     pub(crate) garrison: Option<GarrisonTicks>,
@@ -169,6 +170,7 @@ impl Measured {
             jet: self.jet?,
             science: self.science?,
             combat: self.combat?,
+            orders: self.orders?,
             transport: self.transport?,
             entry: self.entry?,
             garrison: self.garrison?,

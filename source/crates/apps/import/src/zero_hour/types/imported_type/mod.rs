@@ -19,7 +19,7 @@ use campfire_vision::{Sight, VisionData};
 
 use crate::zero_hour::error::TypeError;
 use crate::zero_hour::format::game_float;
-use crate::zero_hour::format::ini::ai_data_ini::AiRetaliation;
+use crate::zero_hour::format::ini::ai_data_ini::HumanAi;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::locomotor_ini::Locomotor;
 use crate::zero_hour::format::ini::object_ini::fight_data::{BodyKind, IniTurretPitch};
@@ -394,7 +394,7 @@ impl ImportedType {
             flight,
             sortie,
             acquire,
-            retaliate: Self::retaliating(object, rules.ai.retaliation, navigation.is_some())?,
+            retaliate: Self::retaliating(object, rules.ai.human, navigation.is_some())?,
             vision: Self::vision(object)?,
         })))
     }
@@ -407,7 +407,7 @@ impl ImportedType {
     /// factor of `AIData`.
     fn retaliating(
         object: &IniObject,
-        ai: AiRetaliation,
+        ai: HumanAi,
         drives: bool,
     ) -> Result<Option<RetaliatePatch>, TypeError> {
         let answers = object.fight().ai && drives && object.may_retaliate();

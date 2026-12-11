@@ -1,7 +1,5 @@
 use std::fmt::Write as _;
 
-use campfire_client_files::KeyModifiers;
-
 use super::*;
 
 /// The modifiers of `shift` and `control`.
@@ -49,6 +47,10 @@ fn english() -> CommandMapIni {
         ("SELECT_HERO", "KEY_H", "CTRL"),
         ("VIEW_COMMAND_CENTER", "KEY_H", "NONE"),
         ("STOP", "KEY_S", "NONE"),
+        ("SCATTER", "KEY_X", "CTRL"),
+        ("CREATE_FORMATION", "KEY_F", "CTRL"),
+        ("BEGIN_FORCEATTACK", "KEY_NONE", "CTRL"),
+        ("BEGIN_WAYPOINTS", "KEY_NONE", "ALT"),
     ] {
         block(&mut text, event, key, modifiers);
     }
@@ -112,6 +114,17 @@ fn the_keys_are_the_map_s_and_the_engine_s_take_shift_where_the_map_or_the_panel
     assert_eq!(keys.select_hero, [with(Key::KeyH, control)]);
     assert_eq!(keys.view_base, [Chord::plain(Key::KeyH)]);
     assert_eq!(keys.stop, [Chord::plain(Key::KeyS)]);
+    assert_eq!(keys.scatter, [with(Key::KeyX, control)]);
+    assert_eq!(keys.formation, [with(Key::KeyF, control)]);
+    // The modes of no key give a right click's modifiers: Control forces, Alt sends waypoints.
+    assert_eq!(keys.force_attack, control);
+    assert_eq!(
+        keys.waypoints,
+        KeyModifiers {
+            alt: true,
+            ..KeyModifiers::NONE
+        }
+    );
     // The idle worker, which no block maps, takes the game's Control with I.
     assert_eq!(keys.idle_worker, [with(Key::KeyI, control)]);
     // The game has no avatar, no inventory and no shop: their keys are free for its panel.
@@ -145,6 +158,7 @@ fn the_keys_are_the_map_s_and_the_engine_s_take_shift_where_the_map_or_the_panel
     none.generate();
     let bare = keys_file(&mouse, &none, &[]).unwrap();
     assert!(bare.group_select.is_empty() && bare.stop.is_empty());
+    assert_eq!([bare.force_attack, bare.waypoints], [KeyModifiers::NONE; 2]);
     assert_eq!((&bare.save, &bare.perks), (&engine.save, &engine.perks));
 }
 

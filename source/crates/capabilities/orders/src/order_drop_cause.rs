@@ -19,12 +19,13 @@ pub enum OrderDropCause {
     /// A slot's action whose `when` its unit's tags do not pass (04-capabilities/actions.md, An
     /// action may need tags).
     Unusable,
-    /// A waypoint past the most points a path holds (orders.md, A path holds 64 points).
+    /// A waypoint past the most points a path holds (04-capabilities/control.md, A path holds 64
+    /// points).
     PathFull,
     /// An order the mode gives no rule for, as a scatter in a mode of no `[scatter]` or a guard in
     /// one of no `[guard]`.
     NoRule,
-    /// A guard of a unit with no idle scan or no sight (orders.md, The mode's `[guard]` gives its
-    /// numbers).
+    /// A guard of a unit with no idle scan or no sight (04-capabilities/control.md, The mode's
+    /// `[guard]` gives its numbers).
     NoScan,
 }

@@ -8,12 +8,11 @@ What the user plays to review a slice that ended without them, in the client; no
 
 - **Power.** A player of Tournament Desert as America against the China builder bot builds a war factory, a supply center and two Patriot batteries on one power plant, sees the bar red, the batteries grey, still and silent and the minimap out, builds a second power plant and sees each come back; then as GLA trains a Rebel in 10 s ([Power](../docs/design/04-capabilities/production.md#power)).
 - **Model meshes.** A player of Tournament Desert as America against a bot sees its base, its units, their team colors and their blended parts as before, and picks a unit and a building under the cursor.
+- **Orders.** A player of Tournament Desert as America against a bot holds Alt and right-clicks three points for a Crusader, which walks them in turn as the path shows; Ctrl+right-clicks the ground for a Crusader, which shells it until stopped, and a friendly Ranger, which it kills; presses the Guard button and clicks a point, where the unit fights off a Rebel and walks back; presses X with two tanks selected, which step apart; and presses Ctrl+F with a Crusader and a Humvee, which then move together at the Crusader's pace ([Orders](../docs/design/04-capabilities/control.md#orders)).
 - **Selection and camera.** A player of Tournament Desert as America against a bot makes, selects, adds to and views control groups, selects all, all aircraft and matching units, steps through its units and workers, takes the idle worker by its key and its button, selects the hero, views the command center and saves and recalls views, each by the original's keys.
 
 ## Steps
 
-- [ ] **R1b. Orders**, as [its proposal](../docs/design/orders.md) ends it, in five batches:
-  - [ ] **Batch 5: the import and the end.** The import writes the keys, `[guard]`, `[scatter]` and the guard buttons; the Zero Hour check plays the orders; the slice's decisions fold.
 - [ ] **R2. Repair and heal**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R3. Weapon sets and bonuses**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R4. Crates and salvage**, as [the roadmap](ROADMAP.md) ends it.
@@ -56,8 +55,6 @@ What the user plays to review a slice that ended without them, in the client; no
 
 What several slices need and the engine lacks, found by reading the slices' *Takes* against the code on 11 December 2026. The first slice that needs one designs it for every slice listed, which its proposal names; the entry goes when it is built.
 
-- **An order queue and standing orders.** A unit holds one order: no queue of orders, no order that stands and scans, as a guard, a patrol or a hold. R1b's waypoints and guard, R2's repair at a dock, R13's slaves that follow their master, R14's tunnels, R30's teams.
-- **An attack at a point or at a unit of no enemy.** An attack's target is a living enemy unit. R1b's force-fire, R8's streams and fields at the ground, R11's charges and traps, R16's and R17's strikes, R18's aimed powers.
 - **Objects a list creates.** No object of gameplay comes of a death, a detonation, a power or an upgrade (09-zero-hour.md, Wrecks; 09-zero-hour.md, A supply drop zone's crates are lost). R4's crates, R8's fields and fires, R11's mines, R12's ejected pilots, R16's to R18's powers, R20's holes, R27's deaths.
 - **Units that touch.** Nothing happens as one unit runs over another but collision's parting. R4's crates picked up, R7's crush and squish, R11's mines.
 - **Conditions as tags.** Of the original's object statuses and weapon set conditions only a few are tags: garrisoned, veteran, crate-upgraded, prone, stealthed, detected, hijacked and each kind of disabled are not. R3, R5, R10, R12, R15, R18.

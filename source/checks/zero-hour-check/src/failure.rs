@@ -11,9 +11,10 @@ use crate::decal_ground::DecalGround;
 use crate::pins::{
     BotBase, BotMatchEnd, CombatSteps, ContainedCounts, DefenseTicks, DrivenCounts, EffectCounts,
     EntrySteps, FactorySteps, FightSteps, Fingerprints, FoughtCounts, GarrisonSteps,
-    HelicopterSteps, JetTicks, LookCounts, MapCounts, MissileTicks, PanelCounts, PowerSteps,
-    ProducedCounts, ProductionSteps, RangerLook, RoadCounts, SaleSteps, ScienceSteps, SoundCounts,
-    SuppliedCounts, SupplySteps, TerrainDrawn, TransportSteps, UpgradeSteps, UpgradedCounts,
+    HelicopterSteps, JetTicks, LookCounts, MapCounts, MissileTicks, OrdersSteps, PanelCounts,
+    PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RoadCounts, SaleSteps, ScienceSteps,
+    SoundCounts, SuppliedCounts, SupplySteps, TerrainDrawn, TransportSteps, UpgradeSteps,
+    UpgradedCounts,
 };
 
 /// What the import holds other than the original gives it: what Tournament Desert holds, or a
@@ -42,8 +43,8 @@ pub(crate) enum CheckFailure {
     /// Cells it draws have a tile with no texture.
     #[display("{_0} of its drawn cells have a tile with no texture")]
     Untextured(usize),
-    /// The import's varied looks, its empty looks, its states, its sets of untested conditions, its maps
-    /// of night and snow, and its animations converted and dropped by cause differ from the
+    /// The import's varied looks, its empty looks, its states, its sets of untested conditions, its
+    /// maps of night and snow, and its animations converted and dropped by cause differ from the
     /// pinned.
     #[display("it has {_0}")]
     Looks(Box<Differs<LookCounts>>),
@@ -201,6 +202,9 @@ pub(crate) enum CheckFailure {
     /// The combat play's ticks, weapons, returns or drive differ from the expected.
     #[display("it played combat as {_0}")]
     Combat(Box<Differs<CombatSteps>>),
+    /// The orders play's ticks, scatter, path, aim, formation or guard differ from the expected.
+    #[display("it played the orders as {_0}")]
+    Orders(Box<Differs<OrdersSteps>>),
     /// The transport play's ticks, shot, fall or flight differ from the expected.
     #[display("it played transports as {_0}")]
     Transport(Box<Differs<TransportSteps>>),

@@ -12,7 +12,7 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 /// The guard a unit with an idle scan keeps, a part of it from its spawn: none, or its post until
-/// another order (orders.md, A guard is a standing order at a point).
+/// another order (04-capabilities/control.md, A guard is a standing order at a point).
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Guard(Option<GuardPost>);
@@ -26,7 +26,8 @@ pub struct GuardPost {
 }
 
 /// Which targets a guard takes: every target its type's scan takes, or those of them that hold the
-/// engine's `air_target` tag (orders.md, A guard takes every target or air targets only).
+/// engine's `air_target` tag (04-capabilities/control.md, A guard takes every target or air targets
+/// only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GuardTargets {
@@ -60,8 +61,8 @@ impl Guard {
     }
 
     /// Gives the unit `id`, of `entity`, the guard `guard`, due at once while it keeps a post: on
-    /// the server alone, which holds the guard's index, as the guard is its own (orders.md, The
-    /// guard is the server's, as the idle scan is).
+    /// the server alone, which holds the guard's index, as the guard is its own
+    /// (04-capabilities/control.md, The guard is the server's, as the idle scan is).
     pub(crate) fn keep(world: &mut World, id: StableId, entity: Entity, guard: Self) {
         let Some(mut index) = world.get_resource_mut::<DueIndex<Self>>() else {
             return;

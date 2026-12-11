@@ -1,4 +1,4 @@
-use campfire_client_files::{Chord, Key, KeysFile, Press};
+use campfire_client_files::{Chord, Key, KeyModifiers, KeysFile, Press};
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::ini::command_map_ini::{
@@ -10,8 +10,11 @@ use crate::zero_hour::format::ini::mouse_ini::MouseIni;
 const MILLISECONDS: f32 = 1000.0;
 
 /// The imported package's keys (02-engine-core.md, Keys are the mode's data):
-/// - each act of an event of `map`, its control groups', its saved views', its sets' and its
-///   stop, the event's chord (09-zero-hour.md, The import writes the original's key map);
+/// - each act of an event of `map`, its control groups', its saved views', its sets', its stop,
+///   its scatter and its formation, the event's chord, and the modifiers of a right click that
+///   force an attack and send a waypoint, those that begin the game's modes, none where the map
+///   gives none (09-zero-hour.md, The import writes the original's key map; 09-zero-hour.md, The
+///   import writes the keys of the new events);
 /// - none for an avatar's casts and learning, its items and the shop, which the game lacks;
 /// - the engine's own for its other acts, each with Shift where a chord written above or a key
 ///   of `panel`'s buttons takes it (09-zero-hour.md, The engine's acts the game lacks);
@@ -31,6 +34,10 @@ pub(crate) fn keys_file(
     panel: &[Key],
 ) -> Result<KeysFile, ZeroHourError> {
     let own = |event| map.chord(MetaEvent::Own(event)).into_iter().collect();
+    let held = |event| {
+        map.modifiers(MetaEvent::Own(event))
+            .unwrap_or(KeyModifiers::NONE)
+    };
     let group = |event| row(map, GROUPS.map(|slot| MetaEvent::Group(event, slot)));
     let view = |event| row(map, VIEWS.map(|slot| MetaEvent::View(event, slot)));
     let mut keys = KeysFile {
@@ -49,6 +56,10 @@ pub(crate) fn keys_file(
         idle_worker: own(OwnEvent::SelectNextIdleWorker),
         select_hero: own(OwnEvent::SelectHero),
         view_base: own(OwnEvent::ViewCommandCenter),
+        scatter: own(OwnEvent::Scatter),
+        formation: own(OwnEvent::CreateFormation),
+        force_attack: held(OwnEvent::BeginForceAttack),
+        waypoints: held(OwnEvent::BeginWaypoints),
         group_make: group(GroupEvent::Create)?,
         group_select: group(GroupEvent::Select)?,
         group_add: group(GroupEvent::Add)?,

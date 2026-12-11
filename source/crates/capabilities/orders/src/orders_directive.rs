@@ -40,22 +40,22 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
     /// the way, then walking on (04-capabilities/control.md, An army attack-moves).
     AttackMove { to: R::Ground },
     /// Attack a unit of any team but its own until it dies or another order comes, as an enemy
-    /// (orders.md, A forced attack regards its target as an enemy).
+    /// (04-capabilities/combat.md, A forced attack regards its target as an enemy).
     ForceAttack { target: R::Unit },
-    /// Attack a point on the ground plane until another order comes (orders.md, An aim at the
-    /// ground holds until another order).
+    /// Attack a point on the ground plane until another order comes (04-capabilities/combat.md, An
+    /// aim at the ground holds until another order).
     AttackGround { at: R::Ground },
     /// Append a point on the ground plane to the path of a unit on a move, or else move to it
-    /// (orders.md, A waypoint appends a move).
+    /// (04-capabilities/control.md, A waypoint appends a move).
     Waypoint { to: R::Ground },
-    /// Step each unit away from the center of the order's units (orders.md, Scatter steps each
-    /// unit away from the group's center).
+    /// Step each unit away from the center of the order's units (04-capabilities/control.md,
+    /// Scatter steps each unit away from the group's center).
     Scatter,
-    /// Break the formation the order's units hold, or else make them one (orders.md, A formation
-    /// is a part of its units).
+    /// Break the formation the order's units hold, or else make them one
+    /// (04-capabilities/control.md, A formation is a part of its units).
     Formation,
     /// Keep the point `at` on the ground plane until another order, taking `targets` round it
-    /// (orders.md, A guard is a standing order at a point).
+    /// (04-capabilities/control.md, A guard is a standing order at a point).
     Guard {
         at: R::Ground,
         targets: GuardTargets,

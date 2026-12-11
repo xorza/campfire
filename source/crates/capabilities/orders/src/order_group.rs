@@ -107,7 +107,7 @@ impl OrderGroup {
     /// A move or an attack-move to `to`: a lone unit walks to it; a group walks as one party, each
     /// unit to its goal by the group's box; a move of units that all hold one formation, each that
     /// does not fly, two or more, sends each of those to the goal by its offset at the least of
-    /// their steps (orders.md, A formation keeps its offsets at its slowest pace).
+    /// their steps (04-capabilities/control.md, A formation keeps its offsets at its slowest pace).
     fn walk(
         &self,
         GroundPoint { x, z }: GroundPoint,
@@ -160,9 +160,9 @@ impl OrderGroup {
         (count >= 2).then(|| Distance::new(least).expect("a step is at least 0"))
     }
 
-    /// A waypoint to `to`: each unit's point keeps its offset from the group's box's center, a
-    /// lone unit's is `to` (orders.md, A group's waypoint keeps each unit's offset); a unit whose
-    /// path, after the tick's orders before it, holds the most points drops it.
+    /// A waypoint to `to`: each unit's point keeps its offset from the group's box's center, a lone
+    /// unit's is `to` (04-capabilities/control.md, A group's waypoint keeps each unit's offset); a
+    /// unit whose path, after the tick's orders before it, holds the most points drops it.
     fn waypoint(
         &self,
         GroundPoint { x, z }: GroundPoint,

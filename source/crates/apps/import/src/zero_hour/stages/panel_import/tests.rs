@@ -50,15 +50,24 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
     );
     let sell = button(ButtonCommand::Sell, "CONTROLBAR:Sell", Some("SSSell2"));
     let stop = button(ButtonCommand::Stop, "CONTROLBAR:Stop", Some("Turned"));
-    let guard = button(ButtonCommand::Other, "CONTROLBAR:Guard", None);
-    // The dozer's train at 1, the sell at 14, the stop at 13, a power at 2 the engine holds no
-    // order for, a dozer's train again past 14, and a train the import dropped at 3.
+    let follow = button(ButtonCommand::Other, "CONTROLBAR:Guard", None);
+    let guard = button(ButtonCommand::Guard, "CONTROLBAR:Guard", None);
+    let guard_air = button(
+        ButtonCommand::GuardFlyingUnitsOnly,
+        "CONTROLBAR:Guard",
+        None,
+    );
+    // The dozer's train at 1, the sell at 14, the stop at 13, a command at 2 the engine holds no
+    // order for, a dozer's train again past 14, a train the import dropped at 3, and the guards
+    // of every target and of aircraft at 4 and 5.
     place(1, "Command_ConstructAmericaDozer", &train, Some(&dozer));
     place(14, "Command_Sell", &sell, None);
     place(13, "Command_Stop", &stop, None);
-    place(2, "Command_Guard", &guard, None);
+    place(2, "Command_Follow", &follow, None);
     place(15, "Command_ConstructAmericaDozer", &train, Some(&dozer));
     place(3, "Command_ConstructGhost", &train, None);
+    place(4, "Command_Guard", &guard, None);
+    place(5, "Command_GuardFlyingUnitsOnly", &guard_air, None);
     let at = |place: u8, button| PanelPlace {
         place: NonZeroU8::new(place).unwrap(),
         button,
@@ -69,6 +78,8 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
             at(1, PanelButton::Action(dozer.clone())),
             at(14, PanelButton::Command(PanelCommand::Sell)),
             at(13, PanelButton::Command(PanelCommand::Stop)),
+            at(4, PanelButton::Command(PanelCommand::Guard)),
+            at(5, PanelButton::Command(PanelCommand::GuardAir)),
         ]
     );
     // The dozer's face, its key the letter after its `&`, and the stop's a digit's.
@@ -84,7 +95,7 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
     assert_eq!(
         causes(losses),
         [
-            ("Command_Guard".to_owned(), PanelDropCause::Command),
+            ("Command_Follow".to_owned(), PanelDropCause::Command),
             (
                 "Command_ConstructAmericaDozer".to_owned(),
                 PanelDropCause::Place
@@ -156,11 +167,17 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
         (grid.columns.get(), grid.rows.get(), grid.order),
         (7, 2, PlaceOrder::Columns)
     );
+    // The guards' label gives no key, and they name no image.
+    let lost = |name: &str, cause| (name.to_owned(), cause);
     assert_eq!(
         causes(losses),
         [
-            ("Command_Sell".to_owned(), PanelDropCause::NoTexture),
-            ("Command_Stop".to_owned(), PanelDropCause::Rotated),
+            lost("Command_Sell", PanelDropCause::NoTexture),
+            lost("Command_Stop", PanelDropCause::Rotated),
+            lost("Command_Guard", PanelDropCause::NoKey),
+            lost("Command_Guard", PanelDropCause::NoImage),
+            lost("Command_GuardFlyingUnitsOnly", PanelDropCause::NoKey),
+            lost("Command_GuardFlyingUnitsOnly", PanelDropCause::NoImage),
         ]
     );
 }

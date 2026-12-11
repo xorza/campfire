@@ -136,7 +136,7 @@ impl OrdersPlugin {
 
     /// Orders the selection by a click with a modifier held, which it takes: to force an attack
     /// at the unit under the cursor, or else at the ground point, or to send a waypoint there
-    /// (orders.md, Two held modifiers change a click's order).
+    /// (02-engine-core.md, Two held modifiers change a click's order).
     fn modified(
         (keys, input): (Res<'_, ButtonInput<KeyCode>>, Res<'_, InputMap>),
         selection: Res<'_, Selection>,

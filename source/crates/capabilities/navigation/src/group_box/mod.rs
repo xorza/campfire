@@ -54,8 +54,8 @@ impl GroupBox {
 
     /// The goal of the unit at `position` of a group ordered to `goal`, a point within `bounds`,
     /// that keeps its offset from the center wherever `goal` lies: `goal` plus the offset, taken
-    /// into the bounds, as a waypoint takes it (orders.md, A group's waypoint keeps each unit's
-    /// offset).
+    /// into the bounds, as a waypoint takes it (04-capabilities/control.md, A group's waypoint
+    /// keeps each unit's offset).
     pub fn kept_goal(self, position: Vec3, goal: [Num; 2], bounds: Bounds) -> [Num; 2] {
         let [cx, cz] = self.center();
         bounds.clamp_ground([goal[0] + (position.x - cx), goal[1] + (position.z - cz)])

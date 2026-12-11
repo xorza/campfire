@@ -12,7 +12,7 @@ use campfire_mode::{
     ChoiceData, ListEntry, ModeData, ModeParam, ModePatch, Offers, OptionData, RelationData,
     TeamData, TeamManifest,
 };
-use campfire_orders::{ModeRetaliationData, ModeRetaliationPatch};
+use campfire_orders::{ModeGuardData, ModeGuardPatch, ModeRetaliationData, ModeRetaliationPatch};
 use campfire_package::{
     BotData, BotList, Dependency, Language, ModeManifest, PackageHeader, ScriptOrder, TickRange,
 };
@@ -26,7 +26,7 @@ use campfire_values::{PackageName, PackagePath, Relation, Scalar, ScriptSource, 
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
-use crate::zero_hour::format::ini::ai_data_ini::AiRetaliation;
+use crate::zero_hour::format::ini::ai_data_ini::HumanAi;
 use crate::zero_hour::format::ini::multiplayer_ini::MoneyChoices;
 use crate::zero_hour::modifiers::mode_modifiers::ModeModifiers;
 use crate::zero_hour::rules::rules_names::RulesNames;
@@ -191,6 +191,7 @@ pub(crate) struct ModeImport<'a> {
     pub(crate) contains: &'a ContainImport,
     pub(crate) start_money: &'a MoneyChoices,
     pub(crate) retaliation: Option<&'a ModeRetaliationPatch>,
+    pub(crate) guard: &'a ModeGuardPatch,
     pub(crate) modifiers: &'a ModeModifiers,
     pub(crate) energy: &'a EnergyImport,
 }
@@ -218,6 +219,7 @@ impl ModeImport<'_> {
             contains,
             start_money,
             retaliation,
+            guard,
             modifiers,
             energy,
         } = self;
@@ -346,6 +348,9 @@ impl ModeImport<'_> {
         if let Some(retaliation) = retaliation {
             writer.patch::<ModeRetaliationData>(retaliation);
         }
+        if *guard != ModeGuardPatch::default() {
+            writer.patch::<ModeGuardData>(guard);
+        }
         if energy.power != ModePowerPatch::default() {
             writer.patch::<ModePowerData>(&energy.power);
         }
@@ -440,7 +445,7 @@ fn merged_actions<'a>(
 /// converts what the choice and the answer read); none when `AIData` gives none of them, and an
 /// error for a value the engine holds no number of.
 pub(crate) fn retaliation(
-    ai: AiRetaliation,
+    ai: HumanAi,
     names: &RulesNames,
 ) -> Result<Option<ModeRetaliationPatch>, ZeroHourError> {
     let (Some(distance), Some(radius), Some(chase_ms)) = (ai.distance, ai.radius, ai.chase_ms)
@@ -460,6 +465,29 @@ pub(crate) fn retaliation(
         radius: Some(length(radius)?),
         chase_ms: Some(u64::try_from(chase_ms).map_err(|_| ZeroHourError::Retaliation)?),
     }))
+}
+
+/// The mode's `[guard]` of `ai`'s values, over the rules package's, which holds the game's own
+/// where `AIData` gives none (09-zero-hour.md, The import writes the guard's numbers); an error for
+/// a value the engine holds no number of, as a time below 0; the mode's load checks the rest.
+pub(crate) fn guard(ai: HumanAi) -> Result<ModeGuardPatch, ZeroHourError> {
+    let ratio = |value: Option<f32>| {
+        value
+            .map(|value| game_float::to_num(value).map_err(|_| ZeroHourError::Guard))
+            .transpose()
+    };
+    let ms = |value: Option<i32>| {
+        value
+            .map(|value| u64::try_from(value).map_err(|_| ZeroHourError::Guard))
+            .transpose()
+    };
+    Ok(ModeGuardPatch {
+        inner: ratio(ai.inner)?,
+        outer: ratio(ai.outer)?,
+        chase_ms: ms(ai.chase_ms)?,
+        scan_ms: ms(ai.scan_ms)?,
+        return_scan_ms: ms(ai.return_scan_ms)?,
+    })
 }
 
 /// The imported package's text in its own language: the names its mode data gives, and each of

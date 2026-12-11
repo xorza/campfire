@@ -5,8 +5,8 @@ use campfire_names::MatchNames;
 use crate::mode_scatter_data::ModeScatterData;
 
 /// The radii a scatter steps each unit by, the mode's `[scatter]`; none for a mode of none, which
-/// refuses a scatter (orders.md, Scatter steps each unit away from the group's center). Package
-/// data, not state.
+/// refuses a scatter (04-capabilities/control.md, Scatter steps each unit away from the group's
+/// center). Package data, not state.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[component(immutable)]
 pub struct ScatterBook(pub(crate) Option<u8>);

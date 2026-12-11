@@ -114,6 +114,9 @@ pub enum ZeroHourError {
     /// A value of retaliation of `AIData.ini` is no number the engine holds.
     #[error("the AI data's retaliation is no number the engine holds")]
     Retaliation,
+    /// A value of the guard of `AIData.ini` is no number the engine holds.
+    #[error("the AI data's guard is no number the engine holds")]
+    Guard,
     /// A veterancy bonus of `GameData.ini` is no number the engine holds.
     #[error("the game data's veterancy bonus is no number the engine holds")]
     VeterancyBonus,

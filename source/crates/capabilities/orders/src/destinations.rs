@@ -25,16 +25,16 @@ impl Destinations {
     /// Walks each unit that can move to its attack target while out of the range of the weapon
     /// combat chose against it (04-capabilities/combat.md, The chosen weapon is the attack's), and
     /// straight away from it to halfway between the weapon's minimum and its range while nearer
-    /// than its minimum, of those the index of the attack targets holds, and
-    /// stops it in reach or in its windup, but a unit on wings, which flies on at its target; a
-    /// cast that walks in range walks the unit instead; a target is a unit or a point of the ground
-    /// (orders.md, An attack aims at a unit or at the ground). A unit whose target is gone, dead,
-    /// no longer an enemy, unless forced, or one it chose no weapon against drops it and stops, and so does one, that
-    /// walks or stands, whose scan gave it a target out of that reach, which it does not chase
-    /// (04-capabilities/control.md, A scanned target holds only in reach;
-    /// 04-capabilities/actions.md, An action may keep a minimum range). A retaliation's target is
-    /// chased as an ordered one until it ends, and its unit then attack-moves back to where it
-    /// stood.
+    /// than its minimum, of those the index of the attack targets holds, and stops it in reach or
+    /// in its windup, but a unit on wings, which flies on at its target; a cast that walks in range
+    /// walks the unit instead; a target is a unit or a point of the ground
+    /// (04-capabilities/combat.md, An attack aims at a unit or at the ground). A unit whose target
+    /// is gone, dead, no longer an enemy, unless forced, or one it chose no weapon against drops it
+    /// and stops, and so does one, that walks or stands, whose scan gave it a target out of that
+    /// reach, which it does not chase (04-capabilities/control.md, A scanned target holds only in
+    /// reach; 04-capabilities/actions.md, An action may keep a minimum range). A retaliation's
+    /// target is chased as an ordered one until it ends, and its unit then attack-moves back to
+    /// where it stood.
     pub(super) fn chase(
         (tick, book, retaliates, bonuses): (
             Res<'_, SimTick>,

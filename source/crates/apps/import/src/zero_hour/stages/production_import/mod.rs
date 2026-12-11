@@ -344,6 +344,8 @@ impl ProductionImport {
             | ButtonCommand::SetRallyPoint
             | ButtonCommand::ExitContainer
             | ButtonCommand::Evacuate
+            | ButtonCommand::Guard
+            | ButtonCommand::GuardFlyingUnitsOnly
             | ButtonCommand::PurchaseScience
             | ButtonCommand::Other => return Ok(ButtonMade::default()),
         };

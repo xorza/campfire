@@ -380,7 +380,7 @@ fn a_shell_at_the_ground_lands_at_its_point_and_splashes_there() {
     // The shooter attacks the ground at the target's place, (8, 0, 0), in place of the target:
     // its shell ends there in tick 5, as at the target, and its splash of 2 m at the enemies
     // deals the target and an enemy 1.5 m from it 30 each, as no hit of its own lands; the aim
-    // holds after the shot (orders.md, A shot at the ground lands at its point).
+    // holds after the shot (04-capabilities/combat.md, A shot at the ground lands at its point).
     let splash = Splash::new(Num::int(2), RelationSet::Enemies, true).unwrap();
     let mut near = None;
     let mut shot = Shot::new(

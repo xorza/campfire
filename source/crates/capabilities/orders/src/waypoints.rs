@@ -14,11 +14,11 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 /// The waypoint path of a unit that walks, a part of it from its spawn: none off a move, and on a
-/// move the points it walks to after its destination, in turn, at most `MAX` (orders.md, A
-/// waypoint appends a move; orders.md, A path holds 64 points). A move starts an empty path, a
-/// waypoint appends to it, and any other order drops it (orders.md, Any order other than a
-/// waypoint drops the path); the move ends, and its path with it, once its unit stands with no
-/// point left.
+/// move the points it walks to after its destination, in turn, at most `MAX`
+/// (04-capabilities/control.md, A waypoint appends a move; 04-capabilities/control.md, A path holds
+/// 64 points). A move starts an empty path, a waypoint appends to it, and any other order drops it
+/// (04-capabilities/control.md, Any order other than a waypoint drops the path); the move ends, and
+/// its path with it, once its unit stands with no point left.
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Waypoints(Option<Vec<Vec3>>);

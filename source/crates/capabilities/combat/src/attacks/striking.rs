@@ -262,8 +262,8 @@ impl Striking {
                     },
                 });
             } else if let Some(target) = target.unit() {
-                // A weapon of no projectile at the ground strikes no unit (orders.md, A shot at
-                // the ground lands at its point).
+                // A weapon of no projectile at the ground strikes no unit
+                // (04-capabilities/combat.md, A shot at the ground lands at its point).
                 let damage = Damage {
                     source: Some(source),
                     target,

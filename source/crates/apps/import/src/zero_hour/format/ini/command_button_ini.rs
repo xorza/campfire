@@ -48,6 +48,10 @@ pub(crate) enum ButtonCommand {
     ExitContainer,
     /// `EVACUATE`: its containers let out every rider.
     Evacuate,
+    /// `GUARD` and `GUARD_FLYING_UNITS_ONLY`: its units guard the point the next click picks,
+    /// against every target or against aircraft alone.
+    Guard,
+    GuardFlyingUnitsOnly,
     /// `PURCHASE_SCIENCE`: its player buys its science.
     PurchaseScience,
     /// `SPECIAL_POWER`: its building fires its power.
@@ -61,7 +65,7 @@ pub(crate) enum ButtonCommand {
 
 impl ButtonCommand {
     /// Each command the import converts by its name, of `TheCommandNames`.
-    const NAMED: [(&'static str, Self); 13] = [
+    const NAMED: [(&'static str, Self); 15] = [
         ("UNIT_BUILD", Self::UnitBuild),
         ("DOZER_CONSTRUCT", Self::DozerConstruct),
         ("PLAYER_UPGRADE", Self::PlayerUpgrade),
@@ -72,6 +76,8 @@ impl ButtonCommand {
         ("SET_RALLY_POINT", Self::SetRallyPoint),
         ("EXIT_CONTAINER", Self::ExitContainer),
         ("EVACUATE", Self::Evacuate),
+        ("GUARD", Self::Guard),
+        ("GUARD_FLYING_UNITS_ONLY", Self::GuardFlyingUnitsOnly),
         ("PURCHASE_SCIENCE", Self::PurchaseScience),
         ("SPECIAL_POWER", Self::SpecialPower),
         ("TOGGLE_OVERCHARGE", Self::ToggleOvercharge),

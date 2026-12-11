@@ -190,8 +190,8 @@ impl Walking {
             }
             ArrivedAt::set(&mut arrived, None);
             let model = MovementModel::of(&models, *unit_type);
-            // A walk at a pace takes it for its step (orders.md, A formation keeps its offsets at
-            // its slowest pace).
+            // A walk at a pace takes it for its step (04-capabilities/control.md, A formation keeps
+            // its offsets at its slowest pace).
             let full = pace.step(destination.goal(), step.get());
             let brake = Self::going(&model, at, *facing, route.read().ahead())
                 .map(|way| (blocking.brake(id, &way, full), way));
@@ -328,10 +328,11 @@ impl Walking {
 
     /// Whether a unit is firm, with `progress`, `at_work`, `tags` and `hemmed`: it has an action
     /// under way or a target to attack, it works, its tags root it, or it found no place to step
-    /// aside to of late, `hemmed`, as no push or step aside moves such a unit, as Zero Hour's `moveAllies` leaves a
-    /// busy ally and StarCraft II's hold position stays (04-capabilities/navigation.md, Who may
-    /// move whom is the game's; 04-capabilities/navigation.md, A friend that cannot yield is
-    /// firm, and a stuck walker's route walls it).
+    /// aside to of late, `hemmed`, as no push or step aside moves such a unit, as Zero Hour's
+    /// `moveAllies` leaves a busy ally and StarCraft II's hold position stays
+    /// (04-capabilities/navigation.md, Who may move whom is the game's;
+    /// 04-capabilities/navigation.md, A friend that cannot yield is firm, and a stuck walker's
+    /// route walls it).
     pub(crate) fn firm(
         progress: Option<&ActionProgress>,
         at_work: Option<&AtWork>,

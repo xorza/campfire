@@ -521,6 +521,46 @@ pub(crate) struct CombatTicks {
     pub(crate) arrived: u64,
 }
 
+/// The orders play's steps (04-capabilities/control.md, Scatter steps each unit away from the
+/// group's center; 04-capabilities/control.md, A waypoint appends a move;
+/// 04-capabilities/combat.md, An aim at the ground holds until another order;
+/// 04-capabilities/control.md, A formation keeps its offsets at its slowest pace;
+/// 04-capabilities/control.md, The guard's scan replaces the idle scan): its ticks; how much
+/// farther apart the two Crusaders stood after their scatter, and the radius of a Crusader's body;
+/// whether the first walked its move's and its waypoints' points in their order, and how far from
+/// the last it stood; whether the second still aimed at the ground after its second shot, standing;
+/// whether the formation's two units each took a place in it, each walked at the slower one's step,
+/// kept their offset to the goal, and left it on its second order; and whether the first Crusader
+/// still guarded its post, back at it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OrdersSteps {
+    pub(crate) ticks: OrdersTicks,
+    pub(crate) spread: Num,
+    pub(crate) radius: Num,
+    pub(crate) walked: bool,
+    pub(crate) left: Num,
+    pub(crate) aimed: bool,
+    pub(crate) formed: bool,
+    pub(crate) paced: bool,
+    pub(crate) kept: bool,
+    pub(crate) broke: bool,
+    pub(crate) guarding: bool,
+}
+
+/// The ticks of the orders play's steps no closed form gives: the scatter's, from its order until
+/// both Crusaders stand; the path's, from its move's order until its unit stands; each shot at the
+/// ground's, from its order; each formation member's walk, from the move's order; and the guard's
+/// target, the rush's death and its return to its post, from the rush's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OrdersTicks {
+    pub(crate) scatter: u64,
+    pub(crate) waypoints: u64,
+    pub(crate) shots: [u64; 2],
+    pub(crate) formation: [u64; 2],
+    pub(crate) guard: [u64; 3],
+}
+
 /// The transport play's steps (04-capabilities/interaction.md, A container says who rides;
 /// 04-capabilities/combat.md, A container may let its riders fire; 04-capabilities/interaction.md,
 /// A container's fall hurts its riders; 04-capabilities/navigation.md, A flier lands for its
@@ -960,6 +1000,30 @@ impl CombatSteps {
             strays: [Num::ZERO; 2],
             drove: true,
             left: Num::ZERO,
+        }
+    }
+}
+
+impl OrdersSteps {
+    /// The radii of its body each unit steps on a scatter, the rules package's `[scatter]`.
+    const SCATTER_RADII: i64 = 4;
+
+    /// The steps of `ticks` when two Crusaders of bodies of `radius` scatter along their line, each
+    /// by its radii, so they stand twice that farther apart; a path ends at its last point; a
+    /// shot at the ground keeps its aim; and a formation and a guard hold.
+    pub(crate) fn expected(ticks: OrdersTicks, radius: Num) -> Self {
+        Self {
+            ticks,
+            spread: radius * Num::int(2 * Self::SCATTER_RADII),
+            radius,
+            walked: true,
+            left: Num::ZERO,
+            aimed: true,
+            formed: true,
+            paced: true,
+            kept: true,
+            broke: true,
+            guarding: true,
         }
     }
 }

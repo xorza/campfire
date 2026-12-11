@@ -139,7 +139,8 @@ impl Action {
             (Aim::Unit(filter), ActionTarget::Unit(id)) => unit(id)
                 .is_some_and(|(relation, tags)| filter.selects(relation, tags))
                 .then_some(ActionTarget::Unit(id)),
-            // An attack at the ground (orders.md, A forced attack regards its target as an enemy).
+            // An attack at the ground (04-capabilities/combat.md, A forced attack regards its
+            // target as an enemy).
             (Aim::Unit(filter), ActionTarget::Point(at)) if self.kind == ActionKind::Attack => {
                 let (relation, tags) = AttackAim::GROUND;
                 filter

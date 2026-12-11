@@ -4,8 +4,8 @@ use campfire_values::{Relation, TagSet};
 use serde::{Deserialize, Serialize};
 
 /// What a unit's attacks aim at: an enemy unit, a unit a forced order names, which its attacks
-/// regard as an enemy whatever its team, or a point of the ground (orders.md, An attack aims at a
-/// unit or at the ground).
+/// regard as an enemy whatever its team, or a point of the ground (04-capabilities/combat.md, An
+/// attack aims at a unit or at the ground).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AttackAim {
     Enemy(StableId),

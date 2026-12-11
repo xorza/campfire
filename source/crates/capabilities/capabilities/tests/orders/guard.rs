@@ -1,4 +1,4 @@
-//! The guard of `orders` (orders.md, A guard is a standing order at a point).
+//! The guard of `orders` (04-capabilities/control.md, A guard is a standing order at a point).
 
 use campfire_units::StatusTags;
 use campfire_vision::Sight;

@@ -6,8 +6,9 @@ use serde::{Deserialize, Serialize};
 use crate::attack_aim::AttackAim;
 
 /// What a unit's attacks aim at, and what gave it (04-capabilities/control.md, A scanned target
-/// holds only in reach). Only an order forces an aim or aims at the ground (orders.md, A forced
-/// attack regards its target as an enemy), which its constructors keep.
+/// holds only in reach). Only an order forces an aim or aims at the ground
+/// (04-capabilities/combat.md, A forced attack regards its target as an enemy), which its
+/// constructors keep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttackTarget {
     aim: AttackAim,

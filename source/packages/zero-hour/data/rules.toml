@@ -181,6 +181,22 @@ defeat = "kill_all"
 killer = "enemies"
 victim = "all:!constructing"
 
+# A scatter steps each unit 4 of its radii from its group's center, as `AIGroup::groupScatter` steps
+# it 4 times its bounding circle's radius (04-capabilities/control.md, Scatter steps each unit away
+# from the group's center).
+[scatter]
+radii = 4
+
+# A guard's numbers where the install's `AIData.ini` gives none, as `TAiData`'s constructor sets
+# them: ranges and a chase of 0, a scan each half second and one each second on the way back. The
+# import gives the file's over them (09-zero-hour.md, The import writes the guard's numbers).
+[guard]
+inner = "0"
+outer = "0"
+chase_ms = 0
+scan_ms = 500
+return_scan_ms = 1000
+
 # The slot kinds of its units' weapons, of their command buttons, and of the entry a rider runs.
 [[slots]]
 name = "weapon"

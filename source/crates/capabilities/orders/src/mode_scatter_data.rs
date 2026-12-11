@@ -2,8 +2,9 @@ use campfire_declarations::{PatchError, Patched, Section, SectionTable};
 use campfire_script::{ApiVersion, DataSection, DataTable, Status};
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// The mode's `[scatter]` (orders.md, Scatter steps each unit away from the group's center): how
-/// many of its body's radii each unit of a scatter steps away from its group's center.
+/// The mode's `[scatter]` (04-capabilities/control.md, Scatter steps each unit away from the
+/// group's center): how many of its body's radii each unit of a scatter steps away from its group's
+/// center.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ModeScatterData {
     pub radii: u8,

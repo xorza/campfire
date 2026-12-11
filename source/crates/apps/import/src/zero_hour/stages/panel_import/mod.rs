@@ -158,6 +158,8 @@ impl PanelButtons {
             ButtonCommand::SetRallyPoint => Some(PanelCommand::Rally),
             ButtonCommand::ExitContainer => Some(PanelCommand::Exit),
             ButtonCommand::Evacuate => Some(PanelCommand::Evacuate),
+            ButtonCommand::Guard => Some(PanelCommand::Guard),
+            ButtonCommand::GuardFlyingUnitsOnly => Some(PanelCommand::GuardAir),
             ButtonCommand::UnitBuild
             | ButtonCommand::DozerConstruct
             | ButtonCommand::PlayerUpgrade

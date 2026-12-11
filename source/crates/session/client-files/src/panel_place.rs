@@ -47,7 +47,7 @@ pub enum PanelButton {
 /// move to a point, a producer's rally to a point, a container's exit of a rider, each place of
 /// one showing the next of its riders in their order, its evacuation of every rider, and a guard
 /// of a point, of every target or of air targets alone (02-engine-core.md, The client orders
-/// entries by the right click; orders.md, The guard buttons aim at a point).
+/// entries by the right click; 02-engine-core.md, The guard buttons aim at a point).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PanelCommand {

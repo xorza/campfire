@@ -170,8 +170,8 @@ pub(super) static MAP_FLAWS: &[Flaw] = &[
         MODE,
         |problem| rule_at(problem, &unit_type("tower"), &RetaliationError::NoWalk),
     ),
-    // A guard's ratios are at least 0, the outer at least the inner (orders.md, The mode's
-    // `[guard]` gives its numbers).
+    // A guard's ratios are at least 0, the outer at least the inner (04-capabilities/control.md,
+    // The mode's `[guard]` gives its numbers).
     Flaw::of(
         MODE_DATA,
         Edit::Replace(
