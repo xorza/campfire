@@ -24,7 +24,21 @@ It touches the client's view, and stands once the MCP server connects, as its st
 
 - [ ] **IL21. Look at the three.** A turret's node that a clip moves turns further each frame the clip plays; a system an effect starts on its object stands at its drawing's root; and whether a blended effect part inside smoke draws in order on each side of the map's origin was never looked at. See each in a window, by `view_screenshot`, and write each one's cause into the log.
 
-### Batch 2: the benches' build
+### Batch 2: CI's other platforms
+
+It touches `platform`'s macOS and Windows code and `rules`' citations test, and stands first of the batches no bench waits on: CI's macOS and Windows gates fail on these alone since run 48667667106, so every later batch's CI is red there until it lands. No target of either is installed here, so CI alone builds and lints them: the batch ends with a push and both gates green, not with `cargo xtask gate`.
+
+- [ ] **IL33. The macOS platform code passes its lint and builds its tests.** `macos/mod.rs` passes `&mut len` where `sysctl` takes a raw pointer (lines 44 and 61) and names `mem::size_of`, which the prelude holds (line 84); `macos/tests.rs` folds a mask from an untyped `0` (line 33), which leaves `to_ne_bytes` no integer type, and names `mem::size_of` too. Builds: one behavior on every OS, the platform's code held to the lints the others are. Check: CI's macOS `check` job passes its lint and its tests.
+- [ ] **IL34. The Windows platform code passes its lint.** `windows.rs` passes `&mut route` where `GetBestRoute` takes a raw pointer (line 92). Builds: as IL33. Check: CI's Windows `check` job passes its lint.
+- [ ] **IL35. A link's target is found by its path on every OS.** `citations::a_heading_is_named_by_its_anchor_and_a_link_to_none_is_found`'s sample compares a resolved link's target to its known files as text, `docs/a.md`, and `lexical` joins a Windows path by `\`, so on Windows every link of the sample reads broken; the workspace's own check of its documents lists folders by the path and passes. Compare the sample's targets as paths, so the test holds on every OS. Builds: one behavior on every OS. Check: CI's Windows `check` job passes its tests.
+
+### Batch 3: the model files' JSON
+
+It touches the import's GLB writer, and stands after the model meshes slice, whose decision leaves the JSON as it is (model-meshes.md, The JSON stays as it is): its first step measures the files that slice writes, and the batch's later steps are written once it ends.
+
+- [ ] **IL36. Measure what a model file's JSON holds, and propose its layout.** A model file's JSON was 41 % of its bytes on 9 December, 117 of 301 MiB once the slice's buffers were laid out again: its accessors, nodes, buffer views, animations and materials, 76,143 nodes writing a rotation of identity and 12,691 a translation of zero, which glTF holds as their defaults. Measure each member's bytes in the import the slice writes, and what each glTF allows to leave out or share: a default, an accessor's bounds where glTF asks for none, a buffer view shared by its accessors, a material each file repeats; then propose the layout, its savings and how the client's load reads it, as a decision with its sources. Builds: the importer takes a game's data as it is, and the engine reads it as it should be.
+
+### Batch 4: the benches' build
 
 It touches the build tasks, and stands last: its step measures the bench builds' memory, which waits for a machine free of other work.
 

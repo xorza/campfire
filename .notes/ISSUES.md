@@ -9,14 +9,13 @@ The issue log: every open problem of the project, under the step it waits for. T
 ## Research
 
 - **Build tasks.** **Plan: IL25.** `cargo benches --list`, with the bench binaries not yet built, links every bench in the bench profile at once, and the links together took all of a 64 GB machine's memory and 10 GB of its swap before they ended.
-- **CI.** The macOS job of the run of `5ca222482` ended cancelled 15 minutes after it started, with no step run, while the Linux and Windows jobs ran on; its cause is not known.
 - **Client.** **Plan: IL21.** A turret's node whose clip moves it without turning it is written by the clip each frame, so its turn takes its own turned rotation as its base, and turns further each frame a clip plays.
 - **Client effects.** **Plan: IL21.** A system an effect starts on its object, at its list's offset from its source or at a shot's barrel, stands at its drawing's root from its first frame on, as the follow of a drawing gives it the root's whole place.
 - **Client.** **Plan: IL21.** Whether a blended effect part inside smoke draws in order on each side of the map's origin was not looked at in a window since the group mesh's box became what the transparent phase sorts by (`source/crates/apps/client/src/view/effects/group_mesh/mod.rs`).
-- **Import.** A model file's JSON is 41 % of its bytes, 127 of the install's 310 MiB: each accessor, node and material is written out, 76,143 of the 265,503 nodes with a rotation of identity ([Model meshes](../docs/research/model-meshes.md#the-zero-hour-import)).
+- **Import.** **Plan: IL36.** A model file's JSON is 41 % of its bytes, 127 of the install's 310 MiB: each accessor, node and material is written out, 76,143 of the 265,503 nodes with a rotation of identity ([Model meshes](../docs/research/model-meshes.md#the-zero-hour-import)).
 
 ## Ready
 
-- **Platform.** The macOS platform code fails the lint on CI (run 48667667106): `source/crates/base/platform/src/macos/mod.rs` holds an unnecessary qualification (line 84) and two implicit borrows as raw pointers (lines 44 and 61), and its tests fail to build, a `to_ne_bytes` called on an integer of no type (`macos/tests.rs`, line 33).
-- **Platform.** The Windows platform code fails the lint on CI (run 48667667106): `source/crates/base/platform/src/windows.rs` holds an implicit borrow as a raw pointer (line 92).
-- **Rules.** `citations::a_heading_is_named_by_its_anchor_and_a_link_to_none_is_found` fails on CI's Windows runner (run 48667667106): it finds broken every link of its sample, `../a.md#one-title` and `../c.rs#L4` among them, where Linux finds three.
+- **Platform.** **Plan: IL33.** The macOS platform code fails the lint on CI (run 48667667106): `source/crates/base/platform/src/macos/mod.rs` holds an unnecessary qualification (line 84) and two implicit borrows as raw pointers (lines 44 and 61), and its tests fail to build, a `to_ne_bytes` called on an integer of no type (`macos/tests.rs`, line 33).
+- **Platform.** **Plan: IL34.** The Windows platform code fails the lint on CI (run 48667667106): `source/crates/base/platform/src/windows.rs` holds an implicit borrow as a raw pointer (line 92).
+- **Rules.** **Plan: IL35.** `citations::a_heading_is_named_by_its_anchor_and_a_link_to_none_is_found` fails on CI's Windows runner (run 48667667106): it finds broken every link of its sample, `../a.md#one-title` and `../c.rs#L4` among them, where Linux finds three.

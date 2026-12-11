@@ -17,3 +17,7 @@ How long each platform's `check` job of CI took with the LAN check built in the 
 
 - The jobs' limit is 90 min; the macOS job ran past 80 min.
 - The difference is the build of the client and its dependencies at the release profile's optimization, with thin LTO, which no cache held.
+
+## A macOS job no runner took
+
+On 2026-12-10, run 48647009184's macOS job, at `5ca222482`, ended cancelled 15 minutes after it was queued, with no step run, while its Linux and Windows jobs ran on. Its annotations read "The job was not acquired by Runner of type hosted even after multiple attempts" and "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times": GitHub had no macOS arm64 runner for it, which no change of the repository's touches.
