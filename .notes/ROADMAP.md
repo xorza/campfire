@@ -59,11 +59,10 @@ The commands and mechanics a player meets within the first minutes of any skirmi
   - *Takes:* `RepairDockUpdate`, `AutoFindHealingUpdate`, `BaseRegenerateUpdate`, `CleanupHazardUpdate`; the 15 healing and 14 rider-heal containers dropped.
 - **R3. Weapon sets and bonuses.**
   - *End:* a weapon set or armor set changes by condition:
-    - garrisoned, veteran, crate-upgraded;
-    - China's Horde and Nationalism;
-    - GLA's Frenzy and salvage.
-  - *End:* weapon switches work, such as the Ranger's flash-bang and the Missile Defender's laser lock.
-  - *Takes:* the loss *Weapon sets and bonuses*; `HordeUpdate`, `WeaponBonusUpdate`, `LockWeaponCreate`; the 116 objects of a set of another condition; the panel's weapon switches.
+    - garrisoned, veteran, upgraded, a second life, by the original's best match;
+    - China's Horde and Nationalism.
+  - *End:* weapon switches work: the Ranger's flash-bang, the Scud Launcher's warheads and the Nuke Cannon's shells.
+  - *Takes:* the loss *Weapon sets and bonuses*; `HordeUpdate`, `LockWeaponCreate`; the 116 objects of a set of another condition; the panel's weapon switches.
 - **R4. Crates and salvage.**
   - *End:* a destroyed unit drops its crates:
     - money;
@@ -72,6 +71,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - units;
     - shroud;
     - GLA salvage, which arms a vehicle up to its third level.
+    - the crate sets' weapons and armors, of the tags R3 declares.
   - *End:* a unit that drives over a crate picks it up.
   - *Takes:* `CreateCrateDie`, `MoneyCrateCollide`, `VeterancyCrateCollide`, `HealCrateCollide`, `UnitCrateCollide`, `ShroudCrateCollide`, `SalvageCrateCollide`, an object on the ground that a unit picks up (items' world items, planned).
 - **R5. Stealth and detection.**
@@ -110,6 +110,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - the Avenger's and Paladin's lasers and the Patriot's assist shoot missiles and shells down;
     - jets and helicopters fire countermeasures;
     - a missile coasts, falls and dies as in the original.
+    - the Avenger's designator marks its target, at which others fire faster (`TARGET_FAERIE_FIRE`).
   - *Takes:* the losses *A projectile's life and its sound* and *A missile's flight*; `PointDefenseLaserUpdate`, `CountermeasuresBehavior`, `AssistedTargetingUpdate` (29 assisted weapons), `LaserUpdate`.
 - **R10. Capture, hack and sabotage.**
   - *End:*
@@ -119,6 +120,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - the Saboteur sabotages each kind of building;
     - the Hijacker takes a vehicle;
     - Jarmen Kell shoots its pilot out.
+    - the Missile Defender's laser lock fires its laser-guided missiles.
   - *Takes:* `SpecialAbility`, `SpecialAbilityUpdate`, `HijackerUpdate`, `ConvertToHijackedVehicleCrateCollide`, `SabotageCommandCenterCrateCollide`, `SabotageFakeBuildingCrateCollide`, `SabotageInternetCenterCrateCollide`, `SabotageMilitaryFactoryCrateCollide`, `SabotagePowerPlantCrateCollide`, `SabotageSuperweaponCrateCollide`, `SabotageSupplyCenterCrateCollide`, `SabotageSupplyDropzoneCrateCollide`; the weapons whose damage takes no life, 4.
 - **R11. Demolitions and mines.**
   - *End:*
@@ -189,7 +191,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - Cleanup Area;
     - Defector;
     - the Rebel ambush.
-  - *Takes:* `SpyVisionSpecialPower`, `CashHackSpecialPower`, `CashBountyPower`, `LeafletDropBehavior`, `EMPUpdate`, `SpectreGunshipUpdate`, `SpectreGunshipDeploymentUpdate`, `CleanupAreaPower`, `DefectorSpecialPower`, `DemoralizeSpecialPower`, `FireWeaponPower`, `SpecialPowerCreate`, `SmartBombTargetHomingUpdate`; the 40 powers no `OCLSpecialPower` holds and the 9 of another list; the loss *Veterancy and generals*.
+  - *Takes:* `SpyVisionSpecialPower`, `WeaponBonusUpdate`, `CashHackSpecialPower`, `CashBountyPower`, `LeafletDropBehavior`, `EMPUpdate`, `SpectreGunshipUpdate`, `SpectreGunshipDeploymentUpdate`, `CleanupAreaPower`, `DefectorSpecialPower`, `DemoralizeSpecialPower`, `FireWeaponPower`, `SpecialPowerCreate`, `SmartBombTargetHomingUpdate`; the 40 powers no `OCLSpecialPower` holds and the 9 of another list; the loss *Veterancy and generals*.
 
 ## Phase 4: the map
 

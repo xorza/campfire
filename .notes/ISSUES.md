@@ -4,7 +4,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Decide
 
-- **Stats.** A unit type's `upgrades` entry of no trigger loads whether `all` is set or not, and holds always with `all` and never without it: the second is an entry that does nothing, which the load takes silently. The question is whether such an entry is refused at the load or whether no trigger means always, whatever `all` says.
+- **Stats.** **Plan: R3.** A unit type's `upgrades` entry of no trigger loads whether `all` is set or not, and holds always with `all` and never without it: the second is an entry that does nothing, which the load takes silently. The question is whether such an entry is refused at the load or whether no trigger means always, whatever `all` says.
 
 ## Research
 

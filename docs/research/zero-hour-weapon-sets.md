@@ -1,0 +1,38 @@
+# Zero Hour's weapon sets, bonuses and switches
+
+How Zero Hour chooses a unit's weapon set and armor set, which conditions change them, how its hordes and their bonuses work, and how a unit switches its weapon, and how other engines give the same. Read on 12 December 2026 from these sources:
+
+- the install's `INIZH.big` (`GameData.ini`, `CommandButton.ini`, `CommandSet.ini`, `Upgrade.ini`, `Weapon.ini`, `SpecialPower.ini` and every file of `Object\`);
+- [GeneralsX](https://github.com/fbraz3/GeneralsX) at `0e79905d1`: `SparseMatchFinder.h`, `WeaponSet.cpp`, `HordeUpdate.cpp`, `AIUpdate.cpp`, `LockWeaponCreate.cpp`, `Object.cpp`, `SalvageCrateCollide.cpp`, `ConvertToCarBombCrateCollide.cpp`, `TransportContain.cpp`, `AIGroup.cpp`, `FiringTracker.cpp`, `PropagandaTowerBehavior.cpp`, `SpecialAbilityUpdate.cpp`;
+- OpenRA's `VariableExpression.cs` and `ProximityExternalCondition.cs` on its `bleed` branch.
+
+## Sets by condition
+
+- **The best match.** A unit's weapon set and its armor set are each the entry of its object whose conditions best match the flags it holds (`SparseMatchFinder::findBestInfoSlow`): the most conditions it holds, then the fewest it does not, the first in the object's order on a tie, as a later entry replaces the best only when strictly better. An entry may win with a condition the unit does not hold, as one of `CRATEUPGRADE_ONE PLAYER_UPGRADE` over `None` for a unit that holds `PLAYER_UPGRADE` alone, where no entry of `PLAYER_UPGRADE` alone stands.
+- **The conditions in the install.** Of the objects' `Conditions` lines: `None` 1,665; `PLAYER_UPGRADE` 203; `CARBOMB` 68; `CRATEUPGRADE_ONE` 32 and `CRATEUPGRADE_TWO` 32, each 13 more with `PLAYER_UPGRADE`; `MINE_CLEARING_DETAIL` 17, 1 more with `PLAYER_UPGRADE`; `WEAPON_RIDER2` to `WEAPON_RIDER5` 11 each, 1 more of `WEAPON_RIDER3 PLAYER_UPGRADE`; the armor sets' `SECOND_LIFE` 6, `CRATE_UPGRADE_ONE` and `CRATE_UPGRADE_TWO` 6 each and 6 each more with `SECOND_LIFE`.
+- **Who sets each.** `PLAYER_UPGRADE`: `WeaponSetUpgrade` and `ArmorUpgrade`, and a transport of `ArmedRidersUpgradeMyWeaponSet` while it holds an armed rider (`TransportContain`). `CRATEUPGRADE_ONE` and `CRATEUPGRADE_TWO`: a salvage crate, the first to one, the second from one to two, clearing one (`SalvageCrateCollide`), the armor's alike. `CARBOMB`: a vehicle a terrorist converts (`ConvertToCarBombCrateCollide`). `MINE_CLEARING_DETAIL`: the group's mine clearing order (`AIGroup`). `WEAPON_RIDER2` to `5`: the combat bike's rider. `SECOND_LIFE`: an undead body in its second life.
+
+## Bonuses
+
+- **`GameData.ini`'s table.** `HORDE` rate of fire 150 %; `NATIONALISM` and `FANATICISM` 125 %; `ENTHUSIASTIC` and `SUBLIMINAL` 125 %; `GARRISONED` range 133 % and damage 125 %; `TARGET_FAERIE_FIRE` rate of fire 150 %; `FRENZY_ONE` to `THREE` damage 110 %, 120 %, 130 %; `VETERAN`, `ELITE`, `HERO` rate of fire 120 %, 140 %, 160 % and damage 110 %, 120 %, 130 %; `BATTLEPLAN_BOMBARDMENT` damage 120 %, `BATTLEPLAN_SEARCHANDDESTROY` range 120 %, `BATTLEPLAN_HOLDTHELINE` 100 %; `SOLO_AI_EASY`, `NORMAL`, `HARD` 80 %, 100 %, 120 %.
+- **Who sets the rest.** `ENTHUSIASTIC` and `SUBLIMINAL`: a propaganda tower's heal. `TARGET_FAERIE_FIRE`: a shot at a target of the status `FAERIE_FIRE`, which only the Avenger's `AvengerTargetDesignator`, of the damage type `STATUS`, puts (`FiringTracker::shotFired`). `FRENZY_*`: `WeaponBonusUpdate`, of the three invisible markers of China's Frenzy power alone. `BATTLEPLAN_*`: the Strategy Center's plans. `SOLO_*`: the difficulty of a single-player game.
+
+## Hordes
+
+- **Who.** 17 objects carry `HordeUpdate`: the Red Guard, the Tank Hunter and the Battlemaster, their generals' copies, and the Infantry General's Mini-Gunner; the Battle Bus's is commented out. The infantry's count other `INFANTRY` within `Radius = 30`, `Count = 5`, `RubOffRadius = 60` (the Mini-Gunner's 100); the Battlemaster's other Battlemasters (`ExactMatch = Yes`) within 75, `Count = 5`, `RubOffRadius = 150`; each `AlliesOnly = Yes`, `UpdateRate = 1000`, `Action = HORDE`, and no object sets `AllowedNationalism`, which defaults to yes.
+- **The count.** Each `UpdateRate`, from a random first frame within it, a member counts the objects within `Radius` of its bounding sphere that carry a horde module, are of its `KindOf`, or of its own template under `ExactMatch`, and are its allies under `AlliesOnly`, itself not among them; at `Count − 1` or more it is a true member and in the horde. Else it is in the horde when a true member stands within `RubOffRadius` of it, center to center on the ground (`HordeUpdate::update`). The release game counts a dead object too, which TheSuperHackers' build skips.
+- **The bonus.** In the horde a member holds `HORDE`. In the release game's `evaluateNationalismBonusClassic`, the one `Action = HORDE` runs, a member of `AllowedNationalism` holds `NATIONALISM` whenever its player has `Upgrade_Nationalism`, in the horde or not, and `FANATICISM` too while it has `Upgrade_Fanaticism`; `FANATICISM` is never cleared once set. TheSuperHackers' `HORDE_FIXED` ties both to the horde.
+- **How bonuses add.** Each condition's bonus less 1 adds to the weapon's field (`WeaponBonusSet::appendBonuses`): a horde member with Nationalism fires at 1 + 0.5 + 0.25 = 1.75 times its rate.
+
+## Switches and locks
+
+- **The lock.** A unit's weapon set holds at most one locked slot, `LOCKED_TEMPORARILY` or `LOCKED_PERMANENTLY`; while one is locked, the unit fires that slot's weapon alone (`WeaponSet::chooseBestWeaponForTarget`). A permanent lock replaces any lock; a temporary one does not replace a permanent one (`WeaponSet::setWeaponLock`).
+- **`LockWeaponCreate`.** Locks its `SlotToLock` permanently as the object is built (`onBuildComplete`): `PRIMARY` for the Ranger and the Scud Launcher and their copies, 11 objects.
+- **`SWITCH_WEAPON`.** A button that locks its `WeaponSlot` permanently until another switch (`Object::doCommandButton`): the Ranger's flash-bangs, `SECONDARY`, a button that needs `Upgrade_AmericaRangerFlashBangGrenade`, and its machine gun, `PRIMARY`; the Scud Launcher's anthrax or toxin warhead, `SECONDARY`, and its explosive one, `PRIMARY`; the Nuke Cannon's neutron shells, `SECONDARY`, and its nuclear ones, `PRIMARY`; the Demo General's traps' manual and proximity detonation. Each is `CHECK_LIKE`, lit while its slot is the locked one.
+- **The switched sets.** The Ranger's and the Scud Launcher's `PRIMARY` auto-chooses from scripts, the AI and `DEFAULT_SWITCH_WEAPON`, their `SECONDARY` from scripts and the AI, never from a player, so a player's unit fires what its lock names; the Nuke Cannon's `PRIMARY` chooses from a player too, and it has no `LockWeaponCreate`.
+- **`FIRE_WEAPON`.** A button that locks its slot temporarily and fires it, at a point, an object or where the unit stands, as the Comanche's rocket pods, the MiG's napalm and the bomb truck's detonation.
+- **The Missile Defender's laser lock.** A `SPECIAL_POWER` button of `SpecialAbilityMissileDefenderLaserGuidedMissiles`, whose `SpecialAbilityUpdate` aims a laser at a vehicle, never a structure, and fires the `SECONDARY` weapon, whose set auto-chooses it from no source; it is a special ability, as the Black Lotus's hacks, not a switch.
+
+## Other engines
+
+- **OpenRA's conditions.** A trait's `RequiresCondition` is an expression of conditions with `!`, `&&`, `||` and comparisons, `<`, `<=`, `>`, `>=`, `==`, `!=`, of a condition's value, the number of tokens that grant it (`VariableExpression.cs`). `ProximityExternalCondition` grants a token of its condition to each actor within its `Range` of its relations, one from each source, so an actor among four sources holds four, which `RequiresCondition: horde >= 4` tests.
