@@ -1,3 +1,5 @@
+use std::num::NonZeroU32;
+
 use campfire_common::DeclaredName;
 use campfire_declarations::{BookCx, BookError, BookPlace, ById, ByIdBuilder, PerId};
 use campfire_names::{Filter, UnknownName};
@@ -27,10 +29,17 @@ pub struct TypeUpgrade {
 /// What a unit must hold or be for an upgrade of its type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpgradeTest {
-    /// It holds one of these at the least; of none, never met.
-    Any(Box<[ModifierId]>),
-    /// It holds each of these.
-    All(Box<[ModifierId]>),
+    /// It holds one of `triggers` from `sources` sources at the least; of no trigger, always met,
+    /// as a test of nothing asks nothing (weapon-sets.md, An upgrade of no trigger holds always).
+    Any {
+        triggers: Box<[ModifierId]>,
+        sources: NonZeroU32,
+    },
+    /// It holds each of `triggers` from `sources` sources at the least.
+    All {
+        triggers: Box<[ModifierId]>,
+        sources: NonZeroU32,
+    },
     /// Its life is at most this share of its maximum, a unit of no life never: a type's `hurt`.
     LifeAtMost(Share),
 }
@@ -39,31 +48,45 @@ impl UpgradeTest {
     /// The modifiers it tests its unit for; none for a test of its life.
     pub fn triggers(&self) -> &[ModifierId] {
         match self {
-            Self::Any(triggers) | Self::All(triggers) => triggers,
+            Self::Any { triggers, .. } | Self::All { triggers, .. } => triggers,
             Self::LifeAtMost(_) => &[],
         }
     }
 }
 
 impl TypeUpgrade {
-    /// Whether a unit of `tags` and `life` that holds each modifier `holds` says it holds meets it:
-    /// its tags pass `when`, it passes its test, and it holds none of its conflicts.
+    /// Whether a unit of `tags` and `life`, which holds each modifier from as many sources as
+    /// `sources` says, a player's as one, meets it: its tags pass `when`, it passes its test, and
+    /// it holds none of its conflicts (weapon-sets.md, A trigger may need several sources).
     pub fn met(
         &self,
         tags: TagSet,
         life: Option<Life>,
-        holds: impl Fn(ModifierId) -> bool,
+        sources: impl Fn(ModifierId) -> u32,
     ) -> bool {
         let passed = match &self.test {
-            UpgradeTest::Any(triggers) => triggers.iter().any(|&trigger| holds(trigger)),
-            UpgradeTest::All(triggers) => triggers.iter().all(|&trigger| holds(trigger)),
+            UpgradeTest::Any {
+                triggers,
+                sources: least,
+            } => {
+                triggers.is_empty()
+                    || triggers
+                        .iter()
+                        .any(|&trigger| sources(trigger) >= least.get())
+            }
+            UpgradeTest::All {
+                triggers,
+                sources: least,
+            } => triggers
+                .iter()
+                .all(|&trigger| sources(trigger) >= least.get()),
             UpgradeTest::LifeAtMost(share) => {
                 life.is_some_and(|life| share.covers(life.current(), life.max()))
             }
         };
         self.when.is_none_or(|when| when.selects_tags(tags))
             && passed
-            && !self.conflicts.iter().any(|&conflict| holds(conflict))
+            && !self.conflicts.iter().any(|&conflict| sources(conflict) > 0)
     }
 }
 
@@ -117,10 +140,11 @@ impl TypeUpgrades {
                     .as_ref()
                     .map(|when| Filter::resolve(when.filter(), tags));
                 let triggers = entry.triggers.iter().map(named).collect::<Result<_, _>>()?;
+                let sources = entry.sources;
                 let test = if entry.all {
-                    UpgradeTest::All(triggers)
+                    UpgradeTest::All { triggers, sources }
                 } else {
-                    UpgradeTest::Any(triggers)
+                    UpgradeTest::Any { triggers, sources }
                 };
                 entries.push(TypeUpgrade {
                     test,
@@ -180,13 +204,20 @@ mod tests {
             when: when.map(|text| Filter::parse(text, &names).unwrap()),
             modifier: ModifierId::new(9),
         };
-        let any = |triggers: &[ModifierId]| UpgradeTest::Any(triggers.into());
-        let all = |triggers: &[ModifierId]| UpgradeTest::All(triggers.into());
+        let one = NonZeroU32::MIN;
+        let any = |triggers: &[ModifierId]| UpgradeTest::Any {
+            triggers: triggers.into(),
+            sources: one,
+        };
+        let all = |triggers: &[ModifierId]| UpgradeTest::All {
+            triggers: triggers.into(),
+            sources: one,
+        };
         let none = TagSet::NONE;
         let site = none.with(constructing);
         let holding = |held: &[ModifierId]| {
             let held = held.to_vec();
-            move |modifier| held.contains(&modifier)
+            move |modifier| u32::from(held.contains(&modifier))
         };
         let either = entry(any(&[drill, walls]), &[], None);
         let both = entry(all(&[drill, walls]), &[], None);
@@ -198,11 +229,38 @@ mod tests {
         // All: both, not one.
         assert!(both.met(none, None, holding(&[drill, walls])));
         assert!(!both.met(none, None, holding(&[drill])));
-        // Of no trigger, any is never met and all always, whatever the unit holds.
+        // Of no trigger, any and all are met always, whatever the unit holds.
         for held in [&[][..], &[drill, walls, mines]] {
-            assert!(!entry(any(&[]), &[], None).met(none, None, holding(held)));
+            assert!(entry(any(&[]), &[], None).met(none, None, holding(held)));
             assert!(entry(all(&[]), &[], None).met(none, None, holding(held)));
         }
+        // Of two sources: met by the drill from two, not from one, and either trigger counts
+        // apart, so a drill and the walls from one each meet neither.
+        let twice = |all_of: bool| {
+            let triggers = [drill, walls].into();
+            let sources = NonZeroU32::new(2).unwrap();
+            let test = if all_of {
+                UpgradeTest::All { triggers, sources }
+            } else {
+                UpgradeTest::Any { triggers, sources }
+            };
+            entry(test, &[], None)
+        };
+        let from = |drills: u32, walls_from: u32| {
+            move |modifier| {
+                if modifier == drill {
+                    drills
+                } else if modifier == walls {
+                    walls_from
+                } else {
+                    0
+                }
+            }
+        };
+        assert!(twice(false).met(none, None, from(2, 0)));
+        assert!(!twice(false).met(none, None, from(1, 1)));
+        assert!(twice(true).met(none, None, from(2, 3)));
+        assert!(!twice(true).met(none, None, from(2, 1)));
         // A conflict held refuses what its trigger meets.
         assert!(unmined.met(none, None, holding(&[drill])));
         assert!(!unmined.met(none, None, holding(&[drill, mines])));

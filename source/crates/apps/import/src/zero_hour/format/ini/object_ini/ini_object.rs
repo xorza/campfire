@@ -10,6 +10,7 @@ use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniCo
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
+use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
@@ -57,6 +58,8 @@ pub(crate) struct IniObject {
     pub(super) lifetime_ms: Option<[f32; 2]>,
     /// Its `PropagandaTowerBehavior`, none when it has none.
     pub(super) propaganda: Option<IniPropaganda>,
+    /// Its last `HordeUpdate`, none when it has none.
+    pub(super) horde: Option<IniHorde>,
     /// Its `OverchargeBehavior`, none when it has none.
     pub(super) overcharge: Option<IniOvercharge>,
     /// Its `RepairDockUpdate`, none when it has none.
@@ -384,6 +387,11 @@ impl IniObject {
     /// Its `PropagandaTowerBehavior`, none when it has none.
     pub(crate) const fn propaganda(&self) -> Option<&IniPropaganda> {
         self.propaganda.as_ref()
+    }
+
+    /// Its last `HordeUpdate`, none when it has none.
+    pub(crate) const fn horde(&self) -> Option<&IniHorde> {
+        self.horde.as_ref()
     }
 
     /// Its `OverchargeBehavior`, none when it has none.

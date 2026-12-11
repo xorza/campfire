@@ -296,6 +296,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         BonusData::of([
             RulesNames::default().veterancy_rate,
             RulesNames::default().propaganda_rate,
+            RulesNames::default().horde_rate,
             RulesNames::default().rate_of_fire
         ])
     );

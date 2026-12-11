@@ -131,6 +131,10 @@ pub enum ZeroHourError {
     /// engine holds.
     #[error("the game data's propaganda bonus is no number the engine holds")]
     Propaganda,
+    /// The game data's bonus of a horde, of Nationalism or of Fanaticism is no number the engine
+    /// holds.
+    #[error("the game data's horde bonus is no number the engine holds")]
+    Morale,
     /// The general's ranks of `Rank.ini` are not numbered from 1 on, rank 1 needs skill points,
     /// or a rank needs no more than the one before.
     #[error("the general's ranks do not rise from rank 1 at no skill points")]

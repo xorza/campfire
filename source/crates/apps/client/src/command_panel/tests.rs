@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroU32};
 use std::sync::Arc;
 
 use bevy::asset::Handle;
@@ -695,7 +695,10 @@ fn a_research_is_done_as_its_player_or_its_unit_from_itself_holds_it() {
     book.set(
         tank,
         TypeUpgrades(Box::new([TypeUpgrade {
-            test: UpgradeTest::Any(Box::new([drill])),
+            test: UpgradeTest::Any {
+                triggers: Box::new([drill]),
+                sources: NonZeroU32::MIN,
+            },
             conflicts: Box::new([walls]),
             when: None,
             modifier: ModifierId::new(2),

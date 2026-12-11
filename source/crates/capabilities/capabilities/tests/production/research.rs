@@ -159,8 +159,8 @@ fn a_research_pays_as_it_joins_gives_its_modifier_as_it_ends_and_never_runs_twic
 
 #[test]
 fn a_types_upgrades_hold_while_its_players_and_its_own_modifiers_meet_them() {
-    // The barracks type takes `tough` by `drill` or `walls`, `armored` by both, and `fast` by
-    // `drill` unless `walls`. Player 0's first barracks researches `drill` for its player, its
+    // The barracks type takes `tough` by `drill` or `walls`, `armored` by both, `fast` by
+    // `drill` unless `walls`, and `twice` by `drill` from two sources, its player's as one. Player 0's first barracks researches `drill` for its player, its
     // second `walls` for itself, each in 1 tick; a research gives as its tick ends, and its
     // grants hold from the next tick's Resolve.
     let mut game = ordering_match();
@@ -176,13 +176,20 @@ fn a_types_upgrades_hold_while_its_players_and_its_own_modifiers_meet_them() {
         Stats::modifier(game, PackageIndex::MODE, name).unwrap()
     };
     // Modifiers load in the order of their names.
-    let [armored, drill, fast, tough, walls] =
-        ["armored", "drill", "fast", "tough", "walls"].map(|name| modifier(&mut game, name));
+    let [armored, drill, fast, tough, twice, walls] =
+        ["armored", "drill", "fast", "tough", "twice", "walls"]
+            .map(|name| modifier(&mut game, name));
     let upgrade = |triggers: &[ModifierId], all, conflicts: &[ModifierId], modifier| TypeUpgrade {
         test: if all {
-            UpgradeTest::All(triggers.into())
+            UpgradeTest::All {
+                triggers: triggers.into(),
+                sources: NonZeroU32::MIN,
+            }
         } else {
-            UpgradeTest::Any(triggers.into())
+            UpgradeTest::Any {
+                triggers: triggers.into(),
+                sources: NonZeroU32::MIN,
+            }
         },
         conflicts: conflicts.into(),
         when: None,
@@ -192,6 +199,13 @@ fn a_types_upgrades_hold_while_its_players_and_its_own_modifiers_meet_them() {
         upgrade(&[drill, walls], false, &[], tough),
         upgrade(&[drill, walls], true, &[], armored),
         upgrade(&[drill], false, &[walls], fast),
+        TypeUpgrade {
+            test: UpgradeTest::Any {
+                triggers: Box::new([drill]),
+                sources: NonZeroU32::new(2).unwrap(),
+            },
+            ..upgrade(&[], false, &[], twice)
+        },
     ]));
     Shop::give(&mut game, shop.barracks, upgrades);
     let player = PlayerSlot::new(0);
@@ -226,7 +240,8 @@ fn a_types_upgrades_hold_while_its_players_and_its_own_modifiers_meet_them() {
     }
     let upgraded = |game: &Match, id| {
         let carried = Stats::carried_modifiers(game, id).into_iter();
-        let held = carried.filter(|&(modifier, _)| [tough, armored, fast].contains(&modifier));
+        let held =
+            carried.filter(|&(modifier, _)| [tough, armored, fast, twice].contains(&modifier));
         held.map(|(modifier, _)| modifier).collect::<Vec<_>>()
     };
 
@@ -266,6 +281,21 @@ fn a_types_upgrades_hold_while_its_players_and_its_own_modifiers_meet_them() {
     assert_eq!(upgraded(&game, first), []);
     assert_eq!(upgraded(&game, later), []);
     assert_eq!(upgraded(&game, own), [tough]);
+    // `drill` on the later barracks from the first: one source, not `twice`; from the second
+    // too, two.
+    Stats::apply(&mut game, later, drill, Some(first));
+    game.step();
+    assert_eq!(upgraded(&game, later), [fast, tough]);
+    Stats::apply(&mut game, later, drill, Some(own));
+    game.step();
+    assert_eq!(upgraded(&game, later), [fast, tough, twice]);
+    // The player's `drill` again, one source more: the first, of its own `drill` from the later,
+    // holds `twice` by two; the second, of its player's alone, does not.
+    game.player_modifiers_mut(player).unwrap().add(drill);
+    Stats::apply(&mut game, first, drill, Some(later));
+    game.step();
+    assert_eq!(upgraded(&game, first), [fast, tough, twice]);
+    assert_eq!(upgraded(&game, own), [armored, tough]);
 }
 
 #[test]
@@ -281,7 +311,10 @@ fn a_research_is_refused_while_its_player_holds_or_queues_one_its_upgrade_confli
         Stats::modifier(&game, PackageIndex::MODE, name).unwrap()
     });
     let upgrade = TypeUpgrade {
-        test: UpgradeTest::Any(Box::new([gun])),
+        test: UpgradeTest::Any {
+            triggers: Box::new([gun]),
+            sources: NonZeroU32::MIN,
+        },
         conflicts: Box::new([tower]),
         when: None,
         modifier: gunned,

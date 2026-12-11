@@ -60,6 +60,7 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
         UpgradeData {
             triggers: vec![declared("upgrade_a")],
             all: false,
+            sources: NonZeroU32::MIN,
             conflicts: vec![declared("upgrade_b")],
             when: None,
             modifier: declared("upgrade_a_life_50"),
@@ -243,10 +244,10 @@ fn a_module_converts_by_its_triggers_effect_and_life_change_or_drops_by_the_firs
             center,
             false,
             Vec::new(),
-            true,
+            false,
             vec![declared("upgrade_b"), short],
         ),
-        (center, true, Vec::new(), true, vec![declared("upgrade_b")]),
+        (center, true, Vec::new(), false, vec![declared("upgrade_b")]),
     ] {
         let ConvertedModule {
             entry,

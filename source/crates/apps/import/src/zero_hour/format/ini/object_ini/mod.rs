@@ -28,6 +28,7 @@ pub(crate) mod ini_contain;
 pub(crate) mod ini_death;
 pub(crate) mod ini_experience;
 pub(crate) mod ini_fall;
+pub(crate) mod ini_horde;
 pub(crate) mod ini_object;
 pub(crate) mod ini_overcharge;
 pub(crate) mod ini_power;
@@ -157,6 +158,7 @@ impl ObjectFiles {
                 lateral_friction: None,
                 lifetime_ms: None,
                 propaganda: None,
+                horde: None,
                 overcharge: None,
                 repair_dock: None,
                 repair: None,

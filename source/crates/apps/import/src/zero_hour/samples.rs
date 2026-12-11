@@ -10,8 +10,14 @@ pub(crate) fn declared(name: &str) -> DeclaredName {
     DeclaredName::new(name).unwrap()
 }
 
-/// A weapon's rate bonus of every weapon's stats, the veterancy's and the propaganda towers'.
+/// A weapon's rate bonus of every weapon's stats, the veterancy's, the propaganda towers' and the
+/// horde's.
 pub(crate) fn every_rate() -> BonusData {
     let names = RulesNames::default();
-    BonusData::of([names.veterancy_rate, names.propaganda_rate]).unwrap()
+    BonusData::of([
+        names.veterancy_rate,
+        names.propaganda_rate,
+        names.horde_rate,
+    ])
+    .unwrap()
 }

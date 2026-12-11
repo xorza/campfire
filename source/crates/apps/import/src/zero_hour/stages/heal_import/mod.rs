@@ -152,7 +152,8 @@ impl HealImport {
         Ok(ConvertedHeal {
             entry: UpgradeData {
                 triggers: Vec::new(),
-                all: true,
+                all: false,
+                sources: NonZeroU32::MIN,
                 conflicts: vec![names.struck.clone()],
                 when: Some(names.built.clone()),
                 modifier: names.base_regen.clone(),
@@ -339,13 +340,11 @@ impl HealImport {
             heal_name
         };
         let upgrades = triggers.iter().chain(&conflicts).cloned().collect();
-        // An entry of no trigger holds only as one of all of them, as one of any of none holds
-        // never (04-capabilities/stats.md, A unit type takes modifiers by upgrades).
-        let all = module.all || triggers.is_empty();
         Ok(ConvertedHeal {
             entry: UpgradeData {
                 triggers,
-                all,
+                all: module.all,
+                sources: NonZeroU32::MIN,
                 conflicts,
                 when: None,
                 modifier,

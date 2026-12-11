@@ -17,7 +17,7 @@ use crate::player_modifiers::PlayerModifiers;
 use crate::type_upgrades::TypeUpgrades;
 
 /// The grants of the modifiers each unit holds by its type's upgrades: each entry's modifier
-/// while its player's modifiers and its own meet the entry, from no source, at rank 1, while the
+/// while its player's modifiers and its own, each counted by its sources, meet the entry, from no source, at rank 1, while the
 /// unit lives (04-capabilities/stats.md, A unit type takes modifiers by upgrades).
 #[derive(Debug)]
 pub(crate) struct UpgradeGrants;
@@ -85,15 +85,20 @@ impl UpgradeGrants {
                     || !(instance.lifetime.held_by(Hold::Player)
                         || instance.lifetime.held_by(Hold::Upgrade))
             });
-            let holds = |modifier| {
-                player.is_some_and(|held| held.holds(modifier))
-                    || own.clone().any(|carried| carried.instance.id == modifier)
+            // A unit carries one instance of a modifier from each source, and its player's
+            // counts as one more (weapon-sets.md, A trigger may need several sources).
+            let sources = |modifier| {
+                let from_player = player.is_some_and(|held| held.holds(modifier));
+                let carried = own
+                    .clone()
+                    .filter(|carried| carried.instance.id == modifier);
+                u32::from(from_player) + u32::try_from(carried.count()).unwrap()
             };
             let tags = tags.map_or(TagSet::NONE, |tags| tags.tags);
             if !dead {
                 let entries = upgrades.into_iter().flat_map(|upgrades| &upgrades.0);
                 let life = life.as_deref().copied();
-                let met = entries.filter(|entry| entry.met(tags, life, holds));
+                let met = entries.filter(|entry| entry.met(tags, life, sources));
                 for entry in met {
                     if !wanted.contains(&entry.modifier) {
                         wanted.push(entry.modifier);

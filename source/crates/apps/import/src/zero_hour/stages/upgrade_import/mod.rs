@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use campfire_common::DeclaredName;
 use campfire_stats::{UpgradeData, UpgradesData};
@@ -290,7 +291,7 @@ impl UpgradeImport {
                 let short = (!disable_proof).then(|| names.underpowered.clone());
                 let conflicts = conflicts.into_iter().chain(short).collect();
                 if object.grants_itself(module) {
-                    (Vec::new(), true, conflicts)
+                    (Vec::new(), false, conflicts)
                 } else {
                     (triggers, module.all, conflicts)
                 }
@@ -301,6 +302,7 @@ impl UpgradeImport {
             entry: UpgradeData {
                 triggers,
                 all,
+                sources: NonZeroU32::MIN,
                 conflicts,
                 when: None,
                 modifier: name,

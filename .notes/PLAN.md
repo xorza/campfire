@@ -14,8 +14,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R3. Weapon sets and bonuses**, as [its proposal](../docs/design/weapon-sets.md) ends it, in three batches left:
-  - [ ] **Batch 2: hordes.** Stats, an upgrade entry's `sources` and an entry of no trigger always met (the issue log's **Stats.** entry of no trigger, **Plan: R3.**); the import, the hordes' auras and entries, Nationalism's and Fanaticism's, and the horde's rate stat in every weapon's bonus.
+- [ ] **R3. Weapon sets and bonuses**, as [its proposal](../docs/design/weapon-sets.md) ends it, in two batches left:
   - [ ] **Batch 3: switches.** The import: a switched type's lock tags in its weapons' tests, its switch actions, purging and applying, and their panel buttons.
   - [ ] **Batch 4: the end.** The Zero Hour check plays a horde and a switch; the slice's decisions fold.
 - [ ] **R4. Crates and salvage**, as [the roadmap](ROADMAP.md) ends it.

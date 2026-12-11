@@ -26,4 +26,8 @@ pub enum UpgradeDropCause {
     /// An object's weapon sets or armor sets name more conditions than the import's choice among
     /// them takes, `SetChoice::MOST_NAMED`, by the object's name.
     Set,
+    /// A `HordeUpdate` whose `KindOf` names a kind of no tag or one the import does not read,
+    /// which an aura's filter cannot take alike, or whose radius no number holds, by the object's
+    /// name.
+    Horde,
 }

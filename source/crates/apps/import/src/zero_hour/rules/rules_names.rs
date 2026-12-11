@@ -32,6 +32,9 @@ pub(crate) struct RulesNames {
     /// (09-zero-hour.md, A propaganda tower is an aura).
     pub(crate) propaganda_rate: Stat,
     pub(crate) life_regen_share: Stat,
+    /// What a horde, Nationalism and Fanaticism add to a weapon's rate of fire, one stat as a
+    /// weapon sums their bonuses (weapon-sets.md, The horde's bonuses are one stat).
+    pub(crate) horde_rate: Stat,
     /// The life a unit regains a second, which a heal of a module adds to, the heal of a base's
     /// building, and the modifier a damage gives the unit it takes life of, which keeps that heal
     /// off (04-capabilities/stats.md, A heal over time is regen; 04-capabilities/combat.md, A
@@ -212,6 +215,7 @@ impl Default for RulesNames {
             garrison_damage: stat(&name("garrison_damage")),
             garrisoned: name("garrisoned"),
             propaganda_rate: stat(&name("propaganda_rate")),
+            horde_rate: stat(&name("horde_rate")),
             life_regen_share: stat(&name("life_regen_share")),
             life_regen: stat(&name("life_regen")),
             base_regen: name("base_regen"),

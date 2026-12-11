@@ -1,3 +1,5 @@
+use std::num::NonZeroU32;
+
 use campfire_common::DeclaredName;
 use campfire_stats::{HeldSources, UpgradeData, UpgradesData};
 use campfire_values::Number;
@@ -95,7 +97,8 @@ impl PropagandaImport {
                 if let Some(modifiers) = Self::modifiers(made, &rates, rules, &mut stores.losses) {
                     let built = |triggers, modifier: &DeclaredName| UpgradeData {
                         triggers,
-                        all: true,
+                        all: false,
+                        sources: NonZeroU32::MIN,
                         conflicts: Vec::new(),
                         when: Some(rules.names.built.clone()),
                         modifier: modifier.clone(),
@@ -192,6 +195,7 @@ impl PropagandaImport {
         let mut entries = vec![UpgradeData {
             triggers: triggers.clone(),
             all: module.all,
+            sources: NonZeroU32::MIN,
             conflicts: conflicts.clone(),
             when: None,
             modifier: names.aura.clone(),
@@ -201,6 +205,7 @@ impl PropagandaImport {
             entries.push(UpgradeData {
                 triggers: triggers.into_iter().chain([required]).collect(),
                 all: true,
+                sources: NonZeroU32::MIN,
                 conflicts,
                 when: None,
                 modifier: names.upgraded.clone(),

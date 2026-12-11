@@ -274,7 +274,8 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
     // An entry of no trigger is one of all of none, which every unit meets.
     let entry = |triggers: &[&str], modifier| UpgradeData {
         triggers: triggers.iter().map(|name| declared(name)).collect(),
-        all: triggers.is_empty(),
+        all: false,
+        sources: NonZeroU32::MIN,
         conflicts: Vec::new(),
         when: None,
         modifier: declared(modifier),

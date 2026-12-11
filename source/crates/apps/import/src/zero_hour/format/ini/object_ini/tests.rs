@@ -979,6 +979,19 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
         armor_sets("CRATEUPGRADE_ONE"),
         Err(IniError::NotListed { line: 3 })
     );
+    // A horde's `Action` is `HORDE`, of either case, the one the release game knows; another is
+    // no value the module takes.
+    let horde = |action: &str| {
+        let text = format!(
+            "Object A\n  Behavior = HordeUpdate ModuleTag_01\n    Count = 5\n    \
+             Action = {action}\n  End\nEnd\n"
+        );
+        let mut ini = ObjectFiles::default();
+        ini.read(text.as_bytes())
+            .map(|()| ini.named("A").unwrap().horde().map(|horde| horde.count))
+    };
+    assert_eq!(horde("horde"), Ok(Some(5)));
+    assert_eq!(horde("HORDE_FIXED"), Err(IniError::NotListed { line: 4 }));
     // An object of an AI module answers by itself, whatever else reads the module's fields: a
     // gatherer's, a hacker's and a Chinook's, which supply reads, a dozer's, which the repair
     // reads, a jet's, and one of no fields of its own. A missile's module is no such module, and an object may have none.

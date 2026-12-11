@@ -957,6 +957,7 @@ fn an_imported_type_takes_its_upgrades_by_their_modifiers() {
     let entry = |triggers: &[&str], all, conflicts: &[&str], modifier| UpgradeData {
         triggers: all_declared(triggers),
         all,
+        sources: NonZeroU32::MIN,
         conflicts: all_declared(conflicts),
         when: None,
         modifier: declared(modifier),

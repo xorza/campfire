@@ -28,6 +28,7 @@ veterancy_rate = {}
 garrison_range = {}
 garrison_damage = {}
 propaganda_rate = {}
+horde_rate = {}
 life_regen_share = {}
 life_regen = {}
 power = {}

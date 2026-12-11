@@ -50,6 +50,7 @@ use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::contain_import::ContainImport;
 use crate::zero_hour::stages::energy_import::EnergyImport;
 use crate::zero_hour::stages::heal_import::HealImport;
+use crate::zero_hour::stages::horde_import::HordeImport;
 use crate::zero_hour::stages::panel_import::{DISABLED_ANIMATION, PanelImport};
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ProductionImport;
@@ -176,6 +177,7 @@ impl<'r> GameWrite<'r> {
         };
         UpgradeImport::convert(sources, &names, &mut stores)?;
         PropagandaImport::convert(game, &names, &mut stores)?;
+        HordeImport::convert(game, &names, &mut stores)?;
         let heals = HealImport::convert(game, &names, &mut stores)?;
         let energy = EnergyImport::of(game, &names, &mut stores)?;
         let veterancy = VeterancyImport::of(game, &names, &mut stores)?;

@@ -60,6 +60,9 @@ pub(crate) struct GameDataIni {
     /// lines of `ENTHUSIASTIC` and of `SUBLIMINAL`, each 1 by default.
     pub(crate) enthusiastic_rate: f32,
     pub(crate) subliminal_rate: f32,
+    /// What a horde, Nationalism and Fanaticism multiply a member's rate of fire by, of the
+    /// global `WeaponBonus` lines of `HORDE`, `NATIONALISM` and `FANATICISM`, each 1 by default.
+    pub(crate) morale_rates: MoraleRates,
     /// `BaseRegenHealthPercentPerSecond`, as `parsePercentToReal` reads it, the share of its most
     /// life a base's building regains a second, and `BaseRegenDelay`, the milliseconds it must go
     /// undamaged first, each 0 by default.
@@ -95,6 +98,15 @@ pub(crate) struct IniPowerBar {
 pub(crate) struct GarrisonBonus {
     pub(crate) range: f32,
     pub(crate) damage: f32,
+}
+
+/// What a horde member's morale multiplies its rate of fire by: its horde's, its player's
+/// Nationalism's and its Fanaticism's, each 1 by default.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct MoraleRates {
+    pub(crate) horde: f32,
+    pub(crate) nationalism: f32,
+    pub(crate) fanaticism: f32,
 }
 
 /// What a level of veterancy multiplies: its weapons' damage and rate of fire, and its most
@@ -160,6 +172,11 @@ impl Default for GameDataIni {
             },
             enthusiastic_rate: 1.0,
             subliminal_rate: 1.0,
+            morale_rates: MoraleRates {
+                horde: 1.0,
+                nationalism: 1.0,
+                fanaticism: 1.0,
+            },
             base_regen_share: 0.0,
             base_regen_ms: 0.0,
             low_energy: LowEnergy {
@@ -251,6 +268,15 @@ impl GameDataIni {
                             }
                             (_, BonusCondition::Subliminal, BonusField::RateOfFire) => {
                                 self.subliminal_rate = value;
+                            }
+                            (_, BonusCondition::Horde, BonusField::RateOfFire) => {
+                                self.morale_rates.horde = value;
+                            }
+                            (_, BonusCondition::Nationalism, BonusField::RateOfFire) => {
+                                self.morale_rates.nationalism = value;
+                            }
+                            (_, BonusCondition::Fanaticism, BonusField::RateOfFire) => {
+                                self.morale_rates.fanaticism = value;
                             }
                             (_, BonusCondition::Garrisoned, BonusField::Damage) => {
                                 self.garrison.damage = value;

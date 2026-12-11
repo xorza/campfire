@@ -12,6 +12,7 @@ use crate::zero_hour::format::ini::object_ini::ini_build::ProductionModule;
 use crate::zero_hour::format::ini::object_ini::ini_contain::IniContain;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniStart;
+use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
@@ -119,6 +120,8 @@ pub(super) enum ReadBlock {
     Lifetime,
     /// A `PropagandaTowerBehavior`, whose aura heals.
     Propaganda,
+    /// A `HordeUpdate`, whose objects fire faster together.
+    Horde,
     /// An `OverchargeBehavior`, which its plant toggles.
     Overcharge,
     /// A `RepairDockUpdate`, whose dock mends.
@@ -189,6 +192,10 @@ impl OpenObject {
             ModuleClass::PropagandaTower => {
                 self.object.propaganda = Some(IniPropaganda::default());
                 ReadBlock::Propaganda
+            }
+            ModuleClass::Horde => {
+                self.object.horde = Some(IniHorde::default());
+                ReadBlock::Horde
             }
             ModuleClass::Overcharge => {
                 self.object.overcharge = Some(IniOvercharge::default());
@@ -317,6 +324,7 @@ impl Reading {
             | ReadBlock::Physics
             | ReadBlock::Lifetime
             | ReadBlock::Propaganda
+            | ReadBlock::Horde
             | ReadBlock::Overcharge
             | ReadBlock::RepairDock
             | ReadBlock::GrantUpgrade
@@ -574,6 +582,14 @@ impl Reading {
                 let propaganda = open.object.propaganda.as_mut();
                 let propaganda = propaganda.expect("a propaganda block opened its module");
                 if !propaganda.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Horde => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let horde = open.object.horde.as_mut();
+                let horde = horde.expect("a horde block opened its module");
+                if !horde.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

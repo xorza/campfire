@@ -64,6 +64,24 @@ fn a_field_keeps_the_default_until_a_file_sets_it_and_the_last_file_wins() {
         ..VeterancyBonus::NONE
     };
     assert_eq!(ini.veterancy, [veteran, VeterancyBonus::NONE, heroic]);
+    // A horde's rate of fire, not its damage, and Nationalism's and Fanaticism's, each 1 until
+    // it reads.
+    let morale = |horde, nationalism, fanaticism| MoraleRates {
+        horde,
+        nationalism,
+        fanaticism,
+    };
+    assert_eq!(ini.morale_rates, morale(1.0, 1.0, 1.0));
+    ini.read(
+        b"GameData
+  WeaponBonus = HORDE RATE_OF_FIRE 150%
+            WeaponBonus = NATIONALISM RATE_OF_FIRE 125%
+            WeaponBonus = FANATICISM RATE_OF_FIRE 130%
+End
+",
+    )
+    .unwrap();
+    assert_eq!(ini.morale_rates, morale(1.5, 1.25, 1.3));
     // A box pays 100 by default, the shipped file's 75 once it reads; none of no money.
     assert_eq!(ini.box_value.get(), 100);
     ini.read(b"GameData\n  ValuePerSupplyBox = 75\nEnd\n")

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use std::slice;
 
 use bevy_ecs::entity::Entity;
@@ -463,7 +464,10 @@ fn a_hurt_type_holds_its_modifier_at_its_share_of_life_and_below_and_drops_it_ab
     // A hurt reads its unit's life, so a change of life revisits its units; an upgrade of
     // triggers alone does not.
     let triggered = TypeUpgrade {
-        test: UpgradeTest::All(Box::new([])),
+        test: UpgradeTest::All {
+            triggers: Box::new([]),
+            sources: NonZeroU32::MIN,
+        },
         ..upgrade.clone()
     };
     assert!(TypeUpgrades(Box::new([upgrade.clone()])).reads_life());
@@ -513,6 +517,108 @@ fn a_hurt_type_holds_its_modifier_at_its_share_of_life_and_below_and_drops_it_ab
     assert_eq!(
         (held(&game), step(&game)),
         (true, Num::from_bits(1_118_481))
+    );
+}
+
+#[test]
+fn a_horde_counts_the_sources_of_its_members_presence_and_lends_itself_by_a_true_members_reach() {
+    // A horde of 5 within 4 m as Zero Hour's import writes one (weapon-sets.md, A horde is
+    // auras): each member's aura of its presence on its allies, sparing itself; a true member by
+    // the presence of 4 others; its aura of its reach on its allies, itself among them; and the
+    // horde by a reach.
+    let mut game = stat_match(&[StatsData::default()]);
+    let aura = |radius: i64, spares_source, modifier: &str| AuraData {
+        radius: Number::Value(Scalar::Int(radius)),
+        affects: FilterData::parse("allies").unwrap(),
+        spares_source,
+        modifier: DeclaredName::new(modifier).unwrap(),
+    };
+    let one = ModifierData {
+        held_sources: HeldSources::One,
+        ..ModifierData::default()
+    };
+    // Modifiers load in the order of their names, an aura after the modifier it holds: a member's
+    // presence by `presence_aura`, a true member's reach by `reach_aura`.
+    for (name, data) in [
+        ("horde", ModifierData::default()),
+        ("presence", ModifierData::default()),
+        (
+            "presence_aura",
+            Stats::modifier_data(Some(aura(4, true, "presence"))),
+        ),
+        ("reach", one),
+        (
+            "reach_aura",
+            Stats::modifier_data(Some(aura(4, false, "reach"))),
+        ),
+    ] {
+        Stats::load_modifier(&mut game, PackageIndex::MODE, name, &data, None);
+    }
+    let [horde, presence, member, reach, true_member] =
+        ["horde", "presence", "presence_aura", "reach", "reach_aura"]
+            .map(|name| Stats::modifier(&game, PackageIndex::MODE, name).unwrap());
+    let entry = |triggers: &[ModifierId], sources: u32, modifier| TypeUpgrade {
+        test: UpgradeTest::Any {
+            triggers: triggers.into(),
+            sources: NonZeroU32::new(sources).unwrap(),
+        },
+        conflicts: Box::new([]),
+        when: None,
+        modifier,
+    };
+    let upgrades = TypeUpgrades(Box::new([
+        entry(&[], 1, member),
+        entry(&[presence], 4, true_member),
+        entry(&[reach], 1, horde),
+    ]));
+    let member_type = UnitType::new(0);
+    Units::give_type(&mut game, member_type, upgrades);
+    let at = |x: i64| Vec3::new(Num::int(x), Num::ZERO, Num::ZERO);
+    let spawn = |game: &mut Match, x: i64, team: u8| {
+        let id = Spawn::of(member_type, at(x))
+            .team(Team::new(team))
+            .place(game);
+        game.unit_entity(id)
+    };
+    let move_to = |game: &mut Match, unit: Entity, x: i64| {
+        *game.get_mut::<Position>(unit).unwrap() = Position::from(at(x));
+    };
+    let held = |game: &Match, unit: Entity, modifier: ModifierId| {
+        let modifiers = game.get::<Modifiers>(unit).unwrap();
+        modifiers
+            .iter()
+            .any(|carried| carried.instance.id == modifier)
+    };
+    // The aura of a presence, the true membership its count holds, the aura of a reach and the
+    // horde its reach holds: each a Resolve after the one before.
+    let settle = |game: &mut Match| {
+        for _ in 0..4 {
+            game.step();
+        }
+    };
+    // Five at 0 to 4 m: each within 4 m of the other four, its edge's included, holds the horde.
+    let five = [0, 1, 2, 3, 4].map(|x| spawn(&mut game, x, 0));
+    settle(&mut game);
+    assert_eq!(five.map(|unit| held(&game, unit, true_member)), [true; 5]);
+    assert_eq!(five.map(|unit| held(&game, unit, horde)), [true; 5]);
+    // The fifth walks off, and an enemy stands among the four: three allies each, none a true
+    // member, and no horde, the fifth's alone neither.
+    move_to(&mut game, five[4], 100);
+    let enemy = spawn(&mut game, 1, 1);
+    settle(&mut game);
+    assert_eq!(five.map(|unit| held(&game, unit, horde)), [false; 5]);
+    assert!(!held(&game, enemy, horde));
+    // The fifth back, and a sixth at 7 m, of two allies within 4 m, a true member among them, 3 m
+    // off: it holds the horde by the true member's reach, not its own count; a seventh at 12 m,
+    // 5 m off the sixth, holds nothing.
+    move_to(&mut game, five[4], 4);
+    let sixth = spawn(&mut game, 7, 0);
+    let seventh = spawn(&mut game, 12, 0);
+    settle(&mut game);
+    assert_eq!(five.map(|unit| held(&game, unit, horde)), [true; 5]);
+    assert_eq!(
+        [sixth, seventh].map(|unit| (held(&game, unit, true_member), held(&game, unit, horde))),
+        [(false, true), (false, false)]
     );
 }
 
