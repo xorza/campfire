@@ -25,9 +25,10 @@ use windows::Win32::Security::Authorization::{
     SDDL_REVISION_1, SE_FILE_OBJECT,
 };
 use windows::Win32::Security::{
-    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, GetAce, GetTokenInformation,
-    LookupAccountSidW, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
-    SID_NAME_USE, TOKEN_QUERY, TOKEN_USER, TokenUser,
+    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, GetAce,
+    GetSecurityDescriptorLength, GetTokenInformation, LookupAccountSidW,
+    OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SID_NAME_USE,
+    TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows::Win32::Storage::FileSystem::{
     CREATE_NEW, CreateDirectoryW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT,
@@ -69,6 +70,13 @@ enum Reach {
     Object,
     Children,
 }
+
+/// The owner-only descriptors, of a file's reach and of a directory's: each the bytes of the
+/// self-relative descriptor its SDDL makes, in words so its fields stand aligned, which a
+/// creation reads and nothing writes. Built once a process, as the user it runs as never changes,
+/// where each file made built its own of five calls; a static, as the store's every creation
+/// reaches it with no owner between, written once and read only after.
+static USER_ONLY: OnceLock<[Box<[u64]>; 2]> = OnceLock::new();
 
 /// The accounts besides the user that a private key's file may name, as OpenSSH for Windows lets
 /// them: `LocalSystem`, the Administrators group and `TrustedInstaller`, which can take any file.
@@ -154,9 +162,9 @@ impl Native {
     /// made.
     fn create_file(path: &Path, disposition: FILE_CREATION_DISPOSITION) -> io::Result<File> {
         let path = wide(path)?;
-        let descriptor = user_only(Reach::Object)?;
-        let attributes = attributes(&descriptor);
-        // SAFETY: `attributes` and the descriptor it points to live through the call.
+        let attributes = attributes(user_only(Reach::Object)?);
+        // SAFETY: `attributes` lives through the call, and the descriptor it points to as long as
+        // the process.
         let handle = unsafe {
             CreateFileW(
                 &path,
@@ -176,8 +184,7 @@ impl Native {
     pub(crate) fn create_dir_user_only(path: &Path) -> io::Result<()> {
         let path = wide(path)?;
         // Its entry is inherited, so a file made in it by another way is its user's only too.
-        let descriptor = user_only(Reach::Children)?;
-        let attributes = attributes(&descriptor);
+        let attributes = attributes(user_only(Reach::Children)?);
         // SAFETY: as in `create_file`.
         unsafe { CreateDirectoryW(&path, Some(&raw const attributes)) }.map_err(io_error)
     }
@@ -397,15 +404,41 @@ impl Native {
     }
 }
 
-/// A security descriptor whose DACL, protected from inheritance, lets the user alone in, with
-/// its one entry reaching as `reach` says.
-fn user_only(reach: Reach) -> io::Result<Owned<HLOCAL>> {
-    let user = user_sid()?;
-    let flags = match reach {
-        Reach::Object => "",
-        Reach::Children => "OICI",
+/// The security descriptor whose DACL, protected from inheritance, lets the user alone in, with
+/// its one entry reaching as `reach` says, built with the other on the first ask (`USER_ONLY`).
+fn user_only(reach: Reach) -> io::Result<&'static [u64]> {
+    let built = if let Some(built) = USER_ONLY.get() {
+        built
+    } else {
+        let user = user_sid()?;
+        let owned = |flags: &str| descriptor_words(&format!("D:P(A;{flags};FA;;;{user})"));
+        let both = [owned("")?, owned("OICI")?];
+        USER_ONLY.get_or_init(|| both)
     };
-    descriptor(&format!("D:P(A;{flags};FA;;;{user})"))
+    Ok(match reach {
+        Reach::Object => &built[0],
+        Reach::Children => &built[1],
+    })
+}
+
+/// The bytes of the self-relative descriptor that `sddl` spells, in words.
+fn descriptor_words(sddl: &str) -> io::Result<Box<[u64]>> {
+    let descriptor = descriptor(sddl)?;
+    let pointer = PSECURITY_DESCRIPTOR(descriptor.0);
+    // SAFETY: a valid descriptor the call above made.
+    let length = unsafe { GetSecurityDescriptorLength(pointer) };
+    let length = usize::try_from(length).expect("a descriptor's length fits memory");
+    let mut words = vec![0_u64; length.div_ceil(8)].into_boxed_slice();
+    // SAFETY: `length` bytes of the descriptor, which lives through the copy, into words of at
+    // least as many bytes, which do not overlap it.
+    unsafe {
+        ptr::copy_nonoverlapping(
+            descriptor.0.cast::<u8>(),
+            words.as_mut_ptr().cast::<u8>(),
+            length,
+        );
+    }
+    Ok(words)
 }
 
 /// The security descriptor that `sddl` spells.
@@ -425,12 +458,13 @@ fn descriptor(sddl: &str) -> io::Result<Owned<HLOCAL>> {
     Ok(unsafe { Owned::new(HLOCAL(descriptor.0)) })
 }
 
-/// Security attributes that give an object `descriptor`, which must outlive them.
-fn attributes(descriptor: &Owned<HLOCAL>) -> SECURITY_ATTRIBUTES {
+/// Security attributes that give an object `descriptor`, the words of a self-relative descriptor
+/// that live as long as the process; a creation reads it and writes none of it.
+fn attributes(descriptor: &'static [u64]) -> SECURITY_ATTRIBUTES {
     SECURITY_ATTRIBUTES {
         nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>())
             .expect("the attributes' size fits its field"),
-        lpSecurityDescriptor: descriptor.0,
+        lpSecurityDescriptor: descriptor.as_ptr().cast_mut().cast(),
         bInheritHandle: false.into(),
     }
 }
@@ -664,8 +698,23 @@ pub(crate) mod internals {
 mod tests {
     use std::path::Path;
 
+    use super::{Reach, user_only};
     use crate::debug_split::{MoveBy, SplitMove};
     use crate::os::Native;
+
+    /// Each reach's descriptor is built once a process: a second ask reads the same words, and
+    /// the two reaches hold two descriptors, the directory's of an entry its children inherit.
+    #[test]
+    fn the_owner_only_descriptors_are_built_once_a_process() {
+        let [object, children] =
+            [Reach::Object, Reach::Children].map(|reach| user_only(reach).unwrap());
+        assert_eq!(user_only(Reach::Object).unwrap().as_ptr(), object.as_ptr());
+        assert_eq!(
+            user_only(Reach::Children).unwrap().as_ptr(),
+            children.as_ptr()
+        );
+        assert_ne!(object, children);
+    }
 
     #[test]
     fn a_release_binary_and_its_pdb_are_copied_beside_each_other() {

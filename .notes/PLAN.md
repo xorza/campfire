@@ -18,12 +18,4 @@ The slice of [Model meshes](../docs/design/model-meshes.md): a player of a Zero 
 
 The open items of [the issue log](ISSUES.md), by the cause they share and not one by one: each batch is one commit, an item a step takes carries its tag, and an item no step takes waits in the log. A batch whose first step investigates or asks a decision writes its later steps again once that step ends.
 
-### Batch 1: CI's other platforms
-
-It touches `platform`'s macOS and Windows code and `rules`' citations test, and stands first of the batches no bench waits on: CI's macOS and Windows gates fail on these alone since run 48667667106, so every later batch's CI is red there until it lands. No target of either is installed here, so CI alone builds and lints them: the batch ends with a push and both gates green, not with `cargo xtask gate`.
-
-- [ ] **IL33. The macOS platform code passes its lint and builds its tests.** `macos/mod.rs` passes `&mut len` where `sysctl` takes a raw pointer (lines 44 and 61) and names `mem::size_of`, which the prelude holds (line 84); `macos/tests.rs` folds a mask from an untyped `0` (line 33), which leaves `to_ne_bytes` no integer type, and names `mem::size_of` too. Builds: one behavior on every OS, the platform's code held to the lints the others are. Check: CI's macOS `check` job passes its lint and its tests.
-- [ ] **IL34. The Windows platform code passes its lint.** `windows.rs` passes `&mut route` where `GetBestRoute` takes a raw pointer (line 92). Builds: as IL33. Check: CI's Windows `check` job passes its lint.
-- [ ] **IL35. A link's target is found by its path on every OS.** `citations::a_heading_is_named_by_its_anchor_and_a_link_to_none_is_found`'s sample compares a resolved link's target to its known files as text, `docs/a.md`, and `lexical` joins a Windows path by `\`, so on Windows every link of the sample reads broken; the workspace's own check of its documents lists folders by the path and passes. Compare the sample's targets as paths, so the test holds on every OS. Builds: one behavior on every OS. Check: CI's Windows `check` job passes its tests.
-
 ## Foundations
