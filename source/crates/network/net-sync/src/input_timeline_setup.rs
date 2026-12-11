@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
-use campfire_net_core::PositiveTickSpan;
+use campfire_net_core::{NetTick, PositiveTickSpan};
 
 use crate::input_delay_setup::InputDelaySetup;
 use crate::sync_setup::{SyncMargins, SyncSetup};
@@ -17,10 +17,17 @@ pub struct InputTimelineSetup {
 }
 
 impl InputTimelineSetup {
-    /// Maximum number of ticks the local simulation may predict beyond confirmed remote input.
+    /// The client's rollback window: the most ticks it predicts past the newest tick of its
+    /// server's packets, and the most a rollback goes back (11-net-stack/time.md, A client
+    /// predicts no further than its rollback window).
     #[inline]
     pub const fn max_predicted_ticks(&self) -> u16 {
         self.input_delay_setup.max_predicted_ticks()
+    }
+
+    /// The oldest tick a rollback from `now` may restore.
+    pub fn oldest_rollback_tick(&self, now: NetTick) -> NetTick {
+        now - u32::from(self.max_predicted_ticks())
     }
 }
 

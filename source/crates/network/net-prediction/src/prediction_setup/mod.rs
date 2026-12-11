@@ -1,8 +1,6 @@
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
 use campfire_net_connection::NetworkingState;
-use campfire_net_core::NetTick;
-use campfire_net_sync::InputTimelineSetup;
 
 use crate::correction_policy::CorrectionPolicy;
 use crate::rollback_setup::RollbackSetup;
@@ -18,18 +16,6 @@ pub struct PredictionSetup {
 }
 
 impl PredictionSetup {
-    /// How many ticks a rollback may go back: the policy's bound, within what the input
-    /// timeline predicts.
-    pub fn max_rollback_ticks(&self, input_setup: &InputTimelineSetup) -> u16 {
-        self.rollback_setup
-            .effective_max_rollback_ticks(input_setup)
-    }
-
-    /// The oldest tick a rollback from `now` may restore.
-    pub fn oldest_rollback_tick(&self, now: NetTick, input_setup: &InputTimelineSetup) -> NetTick {
-        now - u32::from(self.max_rollback_ticks(input_setup))
-    }
-
     /// Returns true if this application opted into prediction and has a supported active topology.
     pub(crate) fn should_run(
         setup: Option<Res<'_, Self>>,

@@ -24,13 +24,7 @@ It touches the client's view, and stands once the MCP server connects, as its st
 
 - [ ] **IL21. Look at the three.** A turret's node that a clip moves turns further each frame the clip plays; a system an effect starts on its object stands at its drawing's root; and whether a blended effect part inside smoke draws in order on each side of the map's origin was never looked at. See each in a window, by `view_screenshot`, and write each one's cause into the log.
 
-### Batch 2: the client's prediction bound
-
-It touches `net-sync`, `net-transport` and `net-prediction`, the network's last batch: it bounds what the client predicts.
-
-- [ ] **IL31. A client predicts no further than its rollback window.** The input timeline's lead objective grows with the round trip past the rollback window, and a client the server leaves behind keeps predicting past it, refusing a rollback each frame, where the design caps the objective at the window and holds the prediction at its edge until the server's ticks come back (11-net-stack/time.md, A client predicts no further than its rollback window, planned). Builds: a pass visits what changed, the hold a run condition of the prediction's schedule. Check: a case of a one-way latency of 144 ms keeps the lead at the window and refuses no rollback; a case of a server stall of 600 ms holds the client at the window's edge, refuses no rollback, and corrects its prediction once the server's ticks come back.
-
-### Batch 3: the benches' build
+### Batch 2: the benches' build
 
 It touches the build tasks, and stands last: its step measures the bench builds' memory, which waits for a machine free of other work.
 

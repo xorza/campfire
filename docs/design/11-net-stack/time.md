@@ -165,15 +165,20 @@ How the stack answers "what time is it".
 - **A client behind steps, a client ahead slews.** The input timeline steps to its objective at any
   deficit, by whole ticks rounded up, as a late input costs more than latency, and the interpolation
   timeline slews, as a step shows as a jump ([LAN late input](../../research/lan-late-input.md)).
-- **A client predicts no further than its rollback window, planned** (decided 2026-12-11). The
-  input timeline's lead objective is capped at the rollback window, so a link slower than it plays
-  with late inputs, not with predictions no rollback corrects, as Netcode for Entities clamps the
-  round trip to `MaxPredictAheadTimeMS`; and a client the server leaves behind, as in a stall, holds
-  its prediction at the window's edge until the server's ticks come back, as GGPO stops at its
-  prediction barrier ([Net bounds](../../research/net-bounds.md#a-client-past-its-rollback-window)).
-  Refused: the hold alone, which freezes a client on a slow link every few frames; a resync past the
-  window, a visible jump each time and over and over on a slow link; a wider window, which a stall
-  still outruns.
+- **A client predicts no further than its rollback window** (decided 2026-12-11). The window is
+  one value, the input delay's most predicted ticks, which the rollbacks' depth is too. The input
+  delay keeps the prediction within it, the round trip, its jitter margin, the lead's pipeline
+  ticks, its band and the link's heartbeat counted, so a link slower than it plays with late
+  inputs, as Netcode for Entities clamps the round trip to `MaxPredictAheadTimeMS`; and a client
+  the window past its server's newest packet, as in a stall, holds there, its fixed loop stopped
+  and its virtual time stood, until a packet comes, as GGPO stops at its prediction barrier
+  ([Net bounds](../../research/net-bounds.md#a-client-past-its-rollback-window)). The heartbeat's
+  ticks keep a live link's quiet gaps from holding. Refused: the hold alone, which freezes a
+  client on a slow link every few frames; a resync past the window, a visible jump each time and
+  over and over on a slow link; a wider window, which a stall still outruns; a hold on the
+  confirmed tick, as GGPO's `last_confirmed_frame`, which freezes a match whose state stands
+  still, as Replicon sends nothing then; two settings for the window and the prediction, which
+  let the prediction outrun the rollbacks.
 - **An input is stamped for the frame's last tick.** A client gathers its frame's orders once and
   stamps them for the last tick the frame predicts, as Netcode for Entities' command send gathers
   them once a frame for the tick it predicts: the message leaves at the frame's end, so an input

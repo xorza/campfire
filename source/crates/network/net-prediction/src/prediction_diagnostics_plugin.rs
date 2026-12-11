@@ -31,6 +31,7 @@ impl Default for PredictionDiagnosticsPlugin {
 struct Flushed {
     rollbacks: u32,
     rollback_ticks: u32,
+    held_frames: u32,
 }
 
 impl PredictionDiagnosticsPlugin {
@@ -46,6 +47,10 @@ impl PredictionDiagnosticsPlugin {
     pub const ROLLBACK_DEPTH: DiagnosticPath =
         DiagnosticPath::const_new("replication.prediction.rollback_depth");
 
+    /// Number of frames held at the rollback window's edge in a flush interval
+    pub const HELD_FRAMES: DiagnosticPath =
+        DiagnosticPath::const_new("replication.prediction.held_frames");
+
     /// Measures the rollbacks since the last flush, so that each measurement and the depth's
     /// average are the interval's, while the counts keep their totals.
     fn flush_measurements(
@@ -55,10 +60,13 @@ impl PredictionDiagnosticsPlugin {
     ) {
         let rollbacks = counts.rollbacks.saturating_sub(flushed.rollbacks);
         let rollback_ticks = counts.rollback_ticks.saturating_sub(flushed.rollback_ticks);
+        let held_frames = counts.held_frames.saturating_sub(flushed.held_frames);
         *flushed = Flushed {
             rollbacks: counts.rollbacks,
             rollback_ticks: counts.rollback_ticks,
+            held_frames: counts.held_frames,
         };
+        diagnostics.add_measurement(&Self::HELD_FRAMES, || f64::from(held_frames));
         diagnostics.add_measurement(&Self::ROLLBACKS, || f64::from(rollbacks));
         diagnostics.add_measurement(&Self::ROLLBACK_TICKS, || f64::from(rollback_ticks));
         diagnostics.add_measurement(&Self::ROLLBACK_DEPTH, || {
@@ -80,6 +88,7 @@ impl Plugin for PredictionDiagnosticsPlugin {
             (Self::ROLLBACKS, "rollbacks"),
             (Self::ROLLBACK_TICKS, "ticks resimulated during rollback"),
             (Self::ROLLBACK_DEPTH, "Average rollback depth"),
+            (Self::HELD_FRAMES, "frames held at the rollback window"),
         ] {
             // `with_max_history_length` reserves the length less the capacity it finds, so from
             // `Diagnostic::new`'s 20 it reserves 20 short and the history grows on a later frame.
@@ -108,8 +117,8 @@ mod tests {
             .map(|m| m.value)
     }
 
-    /// Each flush measures the interval since the last: 3 rollbacks of 12 ticks, then 1 more of
-    /// 2 ticks, read 3, 12, 4 and then 1, 2, 2.
+    /// Each flush measures the interval since the last: 3 rollbacks of 12 ticks and 5 frames held,
+    /// then 1 more of 2 ticks and 2 more held, read 3, 12, 4, 5 and then 1, 2, 2, 2.
     #[test]
     fn each_flush_measures_its_interval() {
         let mut app = App::new();
@@ -121,21 +130,29 @@ mod tests {
         let world = app.world_mut();
         // A registered system keeps its `Local` across runs, as a scheduled one does.
         let system = world.register_system(PredictionDiagnosticsPlugin::flush_measurements);
-        let flush = |world: &mut World, rollbacks, rollback_ticks| {
+        let flush = |world: &mut World, rollbacks, rollback_ticks, held_frames| {
             *world.resource_mut::<PredictionCounts>() = PredictionCounts {
                 rollbacks,
                 rollback_ticks,
+                held_frames,
             };
             world.run_system(system).unwrap();
             [
                 PredictionDiagnosticsPlugin::ROLLBACKS,
                 PredictionDiagnosticsPlugin::ROLLBACK_TICKS,
                 PredictionDiagnosticsPlugin::ROLLBACK_DEPTH,
+                PredictionDiagnosticsPlugin::HELD_FRAMES,
             ]
             .map(|path| latest(world, &path))
         };
 
-        assert_eq!(flush(world, 3, 12), [Some(3.0), Some(12.0), Some(4.0)]);
-        assert_eq!(flush(world, 4, 14), [Some(1.0), Some(2.0), Some(2.0)]);
+        assert_eq!(
+            flush(world, 3, 12, 5),
+            [Some(3.0), Some(12.0), Some(4.0), Some(5.0)]
+        );
+        assert_eq!(
+            flush(world, 4, 14, 7),
+            [Some(1.0), Some(2.0), Some(2.0), Some(2.0)]
+        );
     }
 }

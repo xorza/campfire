@@ -1,5 +1,7 @@
 //! A link's channels on its entity.
 
+use core::time::Duration;
+
 use bevy_ecs::component::Component;
 use bevy_ecs::lifecycle::Insert;
 use bevy_ecs::observer::On;
@@ -44,6 +46,11 @@ impl Transport {
     /// Each receiving channel the link holds.
     pub fn receivers_mut(&mut self) -> impl Iterator<Item = &mut ChannelReceiver> {
         self.channels.channel_receivers_mut()
+    }
+
+    /// The longest the link stays silent, as `Channels::heartbeat` has it.
+    pub const fn heartbeat(&self) -> Duration {
+        self.channels.heartbeat()
     }
 
     /// Why a reliable channel refused a message, which ends the link; none while each took its

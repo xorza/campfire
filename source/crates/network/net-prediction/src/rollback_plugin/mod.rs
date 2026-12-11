@@ -3,10 +3,13 @@ use bevy_ecs::prelude::*;
 use bevy_replicon::prelude::ClientSystems;
 use campfire_net_frame_interpolation::FrameInterpolationSystems;
 use campfire_net_replication::ReplicationSystems;
+use campfire_net_sync::SyncSystems;
 use campfire_net_timeline::Rollback;
 
 use crate::prediction_counts::PredictionCounts;
 use crate::prediction_despawned::PredictionDespawned;
+use crate::prediction_hold::PredictionHold;
+use crate::prediction_setup::PredictionSetup;
 use crate::prediction_systems::PredictionSystems;
 use crate::replay_spawns::ReplaySpawns;
 use crate::rollback_check::RollbackCheck;
@@ -37,6 +40,19 @@ impl Plugin for RollbackPlugin {
         app.add_observer(ReplaySpawns::forget_matched);
         app.add_observer(ReplaySpawns::forget_despawned);
         app.add_systems(FixedPostUpdate, TickPeriodHistory::record_tick);
+        app.add_systems(
+            FixedLast,
+            // A replay's ticks run in `PreUpdate`, outside the frame's loop, whose time they keep.
+            PredictionHold::stop_loop
+                .run_if(PredictionSetup::should_run)
+                .run_if(not(Rollback::is_active)),
+        );
+        app.add_systems(
+            PostUpdate,
+            PredictionHold::hold
+                .after(SyncSystems::Sync)
+                .run_if(PredictionSetup::should_run),
+        );
 
         app.configure_sets(
             PreUpdate,

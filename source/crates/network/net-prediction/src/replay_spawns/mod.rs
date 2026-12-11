@@ -219,13 +219,12 @@ impl ReplaySpawns {
     /// its list too, rolled back again as the next rollback would leave it, as every rollback
     /// from then on is past its protection.
     pub(crate) fn prune(
-        setup: Res<'_, PredictionSetup>,
         input_setup: Res<'_, InputTimelineSetup>,
         timeline: Res<'_, LocalTimeline>,
         mut spawns: ResMut<'_, Self>,
         mut commands: Commands<'_, '_>,
     ) {
-        let oldest = setup.oldest_rollback_tick(timeline.tick(), &input_setup);
+        let oldest = input_setup.oldest_rollback_tick(timeline.tick());
         let stale = (spawns.despawn).partition_point(|(spawn_tick, _)| *spawn_tick < oldest);
         if stale > 0 {
             spawns.despawn.drain(..stale);

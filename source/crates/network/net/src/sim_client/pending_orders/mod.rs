@@ -14,7 +14,6 @@ use campfire_host::{
 use campfire_log::LogEvent;
 use campfire_net_connection::Client;
 use campfire_net_messages::{MessageReceiver, MessageSender};
-use campfire_net_prediction::PredictionSetup;
 use campfire_net_sync::{InputTimelineSetup, RemoteTimeline};
 use campfire_net_timeline::LocalTimeline;
 use campfire_protocol::InputSeq;
@@ -40,7 +39,6 @@ pub struct PendingOrders {
 #[derive(SystemParam)]
 pub(crate) struct OrderSend<'w> {
     timeline: Res<'w, LocalTimeline>,
-    prediction: Res<'w, PredictionSetup>,
     timeline_config: Res<'w, InputTimelineSetup>,
     signer: Res<'w, PlayerSigner>,
     state: ResMut<'w, JoinState>,
@@ -240,7 +238,6 @@ impl PendingOrders {
     ) {
         let OrderSend {
             timeline,
-            prediction,
             timeline_config,
             signer,
             mut state,
@@ -266,7 +263,7 @@ impl PendingOrders {
         if server.is_some_and(|server| stamp.since(server).is_some_and(|ahead| ahead > lead)) {
             return;
         }
-        let reach = prediction.max_rollback_ticks(&timeline_config);
+        let reach = timeline_config.max_predicted_ticks();
         sent.prune(Tick::new(now.get().saturating_sub(u64::from(reach))));
         if let Some(mut bot) = bot {
             for input in bot.due_inputs(stamp) {

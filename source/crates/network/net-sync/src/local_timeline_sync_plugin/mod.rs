@@ -9,13 +9,16 @@ use campfire_net_connection::NetworkingState;
 use campfire_net_timeline::LocalTimeline;
 use campfire_net_timeline::LocalTimelineShift;
 use campfire_net_timeline::TimelineRate;
+use campfire_net_transport::Transport;
 use tracing::trace;
 
 use crate::input_timeline_setup::InputTimelineSetup;
 use crate::link_estimator::LinkEstimator;
+use crate::link_timing::LinkTiming;
 use crate::local_timeline_sync::LocalTimelineSync;
 use crate::remote_timeline::RemoteTimeline;
 use crate::sync_systems::SyncSystems;
+use crate::timeline_hold::TimelineHold;
 
 /// Synchronizes the application-global `LocalTimeline` without maintaining a shadow clock.
 #[derive(Debug, Default)]
@@ -23,40 +26,42 @@ pub(crate) struct LocalTimelineSyncPlugin;
 
 impl LocalTimelineSyncPlugin {
     /// A client's link that connects or disconnects starts the sync again: the timeline waits for
-    /// its first sample of the new link.
+    /// its first sample of the new link, and runs, as no hold outlives its link.
     fn handle_connect(
         trigger: On<'_, '_, Add<Connected>>,
         clients: Query<'_, '_, (), With<Client>>,
-        mut sync: ResMut<'_, LocalTimelineSync>,
+        (mut sync, mut hold): (ResMut<'_, LocalTimelineSync>, ResMut<'_, TimelineHold>),
     ) {
         if clients.contains(trigger.entity) {
             sync.reset();
+            hold.set_if_neq(TimelineHold::Runs);
         }
     }
 
     fn handle_disconnect(
         trigger: On<'_, '_, Add<Disconnected>>,
         clients: Query<'_, '_, (), With<Client>>,
-        mut sync: ResMut<'_, LocalTimelineSync>,
+        (mut sync, mut hold): (ResMut<'_, LocalTimelineSync>, ResMut<'_, TimelineHold>),
     ) {
         if clients.contains(trigger.entity) {
             sync.reset();
+            hold.set_if_neq(TimelineHold::Runs);
         }
     }
 
-    /// Paces `Time<Virtual>` by the controller's factor while a client is synchronized, else by
-    /// 1, as its one writer (11-net-stack/time.md, The sync alone writes the virtual time's
-    /// speed).
+    /// Paces `Time<Virtual>` by the controller's factor while a client is synchronized, or stands
+    /// it while prediction holds the timeline, else by 1, as its one writer (11-net-stack/time.md,
+    /// The sync alone writes the virtual time's speed).
     fn update_virtual_time(
         networking: Res<'_, NetworkingState>,
         local_timeline: Res<'_, LocalTimeline>,
-        sync: Res<'_, LocalTimelineSync>,
+        (sync, hold): (Res<'_, LocalTimelineSync>, Res<'_, TimelineHold>),
         mut virtual_time: ResMut<'_, Time<Virtual>>,
     ) {
-        let factor = if sync.is_synced() && networking.topology.is_client() {
-            sync.relative_speed()
-        } else {
-            1.0
+        let factor = match (sync.is_synced() && networking.topology.is_client(), *hold) {
+            (false, _) => 1.0,
+            (true, TimelineHold::Runs) => sync.relative_speed(),
+            (true, TimelineHold::Held) => 0.0,
         };
         virtual_time.set_relative_speed(factor);
         trace!(
@@ -83,7 +88,12 @@ impl LocalTimelineSyncPlugin {
         setup: Res<'_, InputTimelineSetup>,
         local_timeline: Res<'_, LocalTimeline>,
         mut sync: ResMut<'_, LocalTimelineSync>,
-        remotes: Query<'_, '_, (&RemoteTimeline, &LinkEstimator), (With<Client>, With<Connected>)>,
+        remotes: Query<
+            '_,
+            '_,
+            (&RemoteTimeline, &LinkEstimator, &Transport),
+            (With<Client>, With<Connected>),
+        >,
         mut commands: Commands<'_, '_>,
     ) {
         if networking.is_changed() {
@@ -92,7 +102,7 @@ impl LocalTimelineSyncPlugin {
         let NetworkTopology::Client(client) = &networking.topology else {
             return;
         };
-        let Ok((remote, estimator)) = remotes.get(*client) else {
+        let Ok((remote, estimator, transport)) = remotes.get(*client) else {
             return;
         };
         if !remote.has_received_packet() {
@@ -101,7 +111,11 @@ impl LocalTimelineSyncPlugin {
         let Some(link) = estimator.estimate() else {
             return;
         };
-        sync.set_link_input_delay(&setup, Some(link), tick_rate.0);
+        let timing = LinkTiming {
+            estimate: Some(link),
+            heartbeat: transport.heartbeat(),
+        };
+        sync.set_link_input_delay(&setup, timing, tick_rate.0);
         let local_now = local_timeline.now(&fixed_time);
         let remote_estimate = remote.current_estimate();
         let objective = remote_estimate + sync.lead(&setup, link, tick_rate.0);
@@ -148,6 +162,7 @@ impl Plugin for LocalTimelineSyncPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LocalTimelineSync>();
         app.init_resource::<InputTimelineSetup>();
+        app.init_resource::<TimelineHold>();
 
         app.add_observer(Self::handle_connect);
         app.add_observer(Self::handle_disconnect);

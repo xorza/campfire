@@ -69,16 +69,11 @@ fn a_rollback_undoes_only_the_despawns_it_replays_or_the_server_overrides() {
 #[test]
 fn a_local_despawn_ends_once_it_leaves_the_rollback_window() {
     let mut world = World::new();
-    world.init_resource::<PredictionSetup>();
     world.init_resource::<InputTimelineSetup>();
     let mut timeline = LocalTimeline::default();
     timeline.shift(100);
     world.insert_resource(timeline);
-    let window = u32::from(
-        world
-            .resource::<PredictionSetup>()
-            .max_rollback_ticks(world.resource::<InputTimelineSetup>()),
-    );
+    let window = u32::from(world.resource::<InputTimelineSetup>().max_predicted_ticks());
     let mut despawned_at = |tick| {
         world
             .spawn((

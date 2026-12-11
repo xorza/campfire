@@ -13,7 +13,6 @@ use campfire_net_timeline::Rollback;
 use tracing::trace;
 
 use crate::locally_predicted::{LocalOnly, LocallyPredicted};
-use crate::prediction_setup::PredictionSetup;
 
 /// Disables a predicted entity that a prediction despawn removed, so that a rollback to before
 /// `tick` can bring it back.
@@ -72,11 +71,10 @@ impl PredictionDespawned {
     pub(crate) fn finalize_local(
         mut commands: Commands<'_, '_>,
         timeline: Res<'_, LocalTimeline>,
-        prediction_setup: Res<'_, PredictionSetup>,
         input_setup: Res<'_, InputTimelineSetup>,
         query: Query<'_, '_, (Entity, &Self), (LocalOnly, Allow<Self>)>,
     ) {
-        let oldest = prediction_setup.oldest_rollback_tick(timeline.tick(), &input_setup);
+        let oldest = input_setup.oldest_rollback_tick(timeline.tick());
         for (entity, despawned) in &query {
             if despawned.tick < oldest {
                 commands

@@ -39,7 +39,6 @@ use tracing::{debug, trace};
 use crate::disable_rollback::DisableRollback;
 use crate::locally_predicted::LocallyPredicted;
 use crate::prediction_registry::PredictionRegistry;
-use crate::prediction_setup::PredictionSetup;
 use crate::previous_visual::PreviousVisual;
 use crate::unseeded_histories::UnseededHistories;
 
@@ -182,13 +181,12 @@ impl<T: Component + Clone> PredictionHistory<T> {
     /// pre-sync component values are never recorded under invalid local tick labels. Removals
     /// are [`PredictionHistory::record_removal`]'s.
     pub(crate) fn update(
-        setup: Res<'_, PredictionSetup>,
         input_setup: Res<'_, InputTimelineSetup>,
         mut query: Query<'_, '_, (Entity, &T, &mut Self), Changed<T>>,
         timeline: SyncedLocalTimeline<'_, '_>,
     ) {
         let tick = timeline.tick();
-        let oldest_rollback_tick = setup.oldest_rollback_tick(tick, &input_setup);
+        let oldest_rollback_tick = input_setup.oldest_rollback_tick(tick);
         for (entity, component, mut history) in query.iter_mut() {
             history.add(tick, Some(component.clone()));
             history.clear_until_tick(oldest_rollback_tick);
@@ -220,7 +218,6 @@ impl<T: Component + Clone> PredictionHistory<T> {
     /// (11-net-stack/replication.md, Each gate of a link and an entity is a Replicon filter, and
     /// each query over replicated entities reads the disabled ones).
     pub(crate) fn prune_confirmed(
-        setup: Res<'_, PredictionSetup>,
         input_setup: Res<'_, InputTimelineSetup>,
         confirmed_ticks: Res<'_, ConfirmedTickMap>,
         mut query: Query<'_, '_, &mut ConfirmedHistory<T>, (With<Self>, Allow<Disabled>)>,
@@ -229,7 +226,7 @@ impl<T: Component + Clone> PredictionHistory<T> {
         let Some(confirmed_tick) = confirmed_ticks.last_confirmed_tick() else {
             return;
         };
-        let oldest_rollback_tick = setup.oldest_rollback_tick(timeline.tick(), &input_setup);
+        let oldest_rollback_tick = input_setup.oldest_rollback_tick(timeline.tick());
         let cut = oldest_rollback_tick.min(confirmed_tick);
 
         // A cut is not an authoritative update, which is what `Changed` means for the history.

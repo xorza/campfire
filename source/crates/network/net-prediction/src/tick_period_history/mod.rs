@@ -72,8 +72,8 @@ impl TickPeriodHistory {
     ) {
         let tick = timeline.tick();
         history.record(tick, time.delta());
-        if let (Some(setup), Some(input_setup)) = (setup, input_setup) {
-            history.forget_before(setup.oldest_rollback_tick(tick, &input_setup));
+        if let (Some(_), Some(input_setup)) = (setup, input_setup) {
+            history.forget_before(input_setup.oldest_rollback_tick(tick));
         }
     }
 

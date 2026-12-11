@@ -5,12 +5,15 @@ use campfire_net_connection::NetworkingState;
 use campfire_net_core::TickInstant;
 use campfire_net_core::TickSpan;
 use campfire_net_timeline::TimelineRate;
+use campfire_net_transport::Transport;
 use tracing::trace;
 
 use crate::deficit::Deficit;
+use crate::input_delay_setup::InputDelaySetup;
 use crate::input_timeline_setup::InputTimelineSetup;
 use crate::link_estimate::LinkEstimate;
 use crate::link_estimator::LinkEstimator;
+use crate::link_timing::LinkTiming;
 use crate::sync_adjustment::SyncAdjustment;
 use crate::sync_controller::SyncController;
 use crate::sync_setup::SyncSetup;
@@ -65,7 +68,8 @@ impl LocalTimelineSync {
         // time through a stall that wakes every process together, which takes the
         // phase to the server's next tick away (11-net-stack/time.md, An input
         // leads by one margin for each reason).
-        network_delay + jitter_margin + TickSpan::from(2) - input_delay
+        network_delay + jitter_margin + TickSpan::from(InputDelaySetup::LEAD_PIPELINE_TICKS)
+            - input_delay
     }
 
     /// Takes a sample of the local timeline at `now` against its `objective`, and returns the
@@ -112,7 +116,7 @@ impl LocalTimelineSync {
         &mut self,
         setup: &InputTimelineSetup,
         topology: &NetworkTopology,
-        links: &Query<'_, '_, &LinkEstimator>,
+        links: &Query<'_, '_, (&LinkEstimator, &Transport)>,
         tick_rate: TickRate,
     ) -> bool {
         let client = match topology {
@@ -121,11 +125,15 @@ impl LocalTimelineSync {
             | NetworkTopology::Server(_)
             | NetworkTopology::Invalid(_) => return false,
         };
-        let Ok(estimator) = links.get(client) else {
+        let Ok((estimator, transport)) = links.get(client) else {
             return false;
         };
         // At once, where no resync will.
-        self.set_link_input_delay(setup, estimator.estimate(), tick_rate);
+        let link = LinkTiming {
+            estimate: estimator.estimate(),
+            heartbeat: transport.heartbeat(),
+        };
+        self.set_link_input_delay(setup, link, tick_rate);
         self.input_delay_ticks = self.link_input_delay_ticks;
         true
     }
@@ -135,7 +143,7 @@ impl LocalTimelineSync {
         _trigger: On<'_, '_, Insert<InputTimelineSetup>>,
         tick_rate: Res<'_, TimelineRate>,
         networking: Res<'_, NetworkingState>,
-        links: Query<'_, '_, &LinkEstimator>,
+        links: Query<'_, '_, (&LinkEstimator, &Transport)>,
         setup: Res<'_, InputTimelineSetup>,
         mut timeline: ResMut<'_, Self>,
     ) {
@@ -153,17 +161,17 @@ impl LocalTimelineSync {
         );
     }
 
-    /// Records the input delay the link's `estimate` calls for, which the next resync applies.
+    /// Records the input delay the `link` calls for, which the next resync applies.
     pub(crate) fn set_link_input_delay(
         &mut self,
         setup: &InputTimelineSetup,
-        estimate: Option<LinkEstimate>,
+        link: LinkTiming,
         tick_rate: TickRate,
     ) {
         self.link_input_delay_ticks =
             setup
                 .input_delay_setup
-                .input_delay_ticks(estimate, &setup.sync, tick_rate);
+                .input_delay_ticks(link, &setup.sync, tick_rate);
     }
 }
 

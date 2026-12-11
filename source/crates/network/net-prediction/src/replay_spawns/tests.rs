@@ -3,6 +3,7 @@ use bevy_ecs::system::RunSystemOnce;
 use campfire_math::TickRate;
 use campfire_net_connection::RemoteId;
 use campfire_net_core::PeerId;
+use campfire_net_sync::InputDelaySetup;
 use campfire_net_timeline::internals::TestTimelinePlugins;
 
 use super::*;
@@ -115,11 +116,9 @@ fn a_shift_of_the_local_timeline_moves_both_lists() {
 #[test]
 fn the_lists_are_pruned_to_the_rollback_window() {
     let mut world = spawns_world();
-    world
-        .resource_mut::<PredictionSetup>()
-        .rollback_setup
-        .max_rollback_ticks = 4;
-    world.insert_resource(InputTimelineSetup::default());
+    world.insert_resource(
+        InputTimelineSetup::default().with_input_delay(InputDelaySetup::new(0, 0, 4)),
+    );
     let entities = [1, 16, 17].map(|tick| (NetTick::new(tick), world.spawn_empty().id()));
     // Protections ending at ticks 15, 16 and 17: the one before tick 16 ends, rolled back
     // again, the other two stay; one ended for a unit gone ends with nothing to roll back.

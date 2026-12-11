@@ -19,7 +19,7 @@ fn tick(tick: u32) -> TickInstant {
 }
 
 /// A client's app with the local timeline's sync, whose one link to its server holds a latency
-/// estimate of [`LOCALHOST`] and no packet yet.
+/// estimate of [`LOCALHOST`], the default heartbeat, and no packet yet.
 struct SyncApp {
     app: App,
     link: Entity,
@@ -44,6 +44,7 @@ impl SyncApp {
                 Connected,
                 RemoteTimeline::default(),
                 estimator,
+                Transport::default(),
             ))
             .id();
         app.world_mut().resource_mut::<NetworkingState>().topology = NetworkTopology::Client(link);
@@ -67,6 +68,10 @@ impl SyncApp {
 
     fn sync(&self) -> &LocalTimelineSync {
         self.app.world().resource::<LocalTimelineSync>()
+    }
+
+    fn set_hold(&mut self, hold: TimelineHold) {
+        *self.app.world_mut().resource_mut::<TimelineHold>() = hold;
     }
 
     fn virtual_time(&mut self) -> Mut<'_, Time<Virtual>> {
@@ -160,6 +165,12 @@ fn the_sync_alone_sets_the_virtual_time_s_speed() {
     client.frame(98, Packet::Arrived);
     assert_eq!(client.local_tick(), 102);
     assert_eq!(client.virtual_time().relative_speed(), 1.0 / 1.02);
+    // Held by prediction, the timeline stands, and runs at the controller's speed once let go.
+    for (hold, speed) in [(TimelineHold::Held, 0.0), (TimelineHold::Runs, 1.0 / 1.02)] {
+        client.set_hold(hold);
+        client.frame(98, Packet::None);
+        assert_eq!(client.virtual_time().relative_speed(), speed, "{hold:?}");
+    }
 
     client
         .app
@@ -170,12 +181,13 @@ fn the_sync_alone_sets_the_virtual_time_s_speed() {
     assert_eq!(client.virtual_time().relative_speed(), 1.0);
 }
 
-/// A link that connects or disconnects starts the sync again.
+/// A link that connects or disconnects starts the sync again, and lets a hold go.
 #[test]
 fn a_connection_and_a_disconnection_start_the_sync_again() {
     let mut client = SyncApp::new();
     client.frame(100, Packet::Arrived);
     assert!(client.sync().is_synced());
+    client.set_hold(TimelineHold::Held);
     let link = client.link;
     client
         .app
@@ -183,10 +195,15 @@ fn a_connection_and_a_disconnection_start_the_sync_again() {
         .entity_mut(link)
         .insert(Disconnected::default());
     assert!(!client.sync().is_synced());
+    assert_eq!(
+        *client.app.world().resource::<TimelineHold>(),
+        TimelineHold::Runs
+    );
 
     client.app.world_mut().entity_mut(link).insert(Connected);
     client.frame(100, Packet::Arrived);
     assert!(client.sync().is_synced());
+    client.set_hold(TimelineHold::Held);
     client
         .app
         .world_mut()
@@ -194,4 +211,8 @@ fn a_connection_and_a_disconnection_start_the_sync_again() {
         .remove::<Connected>()
         .insert(Connected);
     assert!(!client.sync().is_synced());
+    assert_eq!(
+        *client.app.world().resource::<TimelineHold>(),
+        TimelineHold::Runs
+    );
 }

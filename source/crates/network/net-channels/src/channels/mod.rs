@@ -55,6 +55,11 @@ impl Channels {
         self
     }
 
+    /// The longest the transport stays silent: the most a live peer's packets lie apart.
+    pub const fn heartbeat(&self) -> Duration {
+        self.send.heartbeat.interval
+    }
+
     /// Sets the longest the transport stays silent: a flush with no message that comes `heartbeat`
     /// or more after the last packet sends a packet of its tick alone. The peer's timeline reads
     /// the tick of each packet, and the link's RTT samples come from its ACK, so an idle peer would

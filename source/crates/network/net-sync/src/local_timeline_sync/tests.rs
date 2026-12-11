@@ -9,7 +9,6 @@ use campfire_net_timeline::LocalTimeline;
 
 use super::*;
 use crate::fixtures::sync_layer::SyncStack;
-use crate::input_delay_setup::InputDelaySetup;
 use crate::sync_setup::SyncMargins;
 use crate::synced_local_timeline::SyncedLocalTimeline;
 
@@ -115,38 +114,61 @@ fn the_local_timeline_leads_by_its_delays_and_two_ticks_less_its_input_delay() {
 }
 
 /// At 50 Hz a tick is 20 ms, and the default jitter margin adds one tick to the RTT, so the delay
-/// covers `⌈(rtt + 20 ms) / 20 ms⌉` ticks within the bounds 2, 3 and 7.
+/// covers `⌈(rtt + 20 ms) / 20 ms⌉` ticks within the bounds 2, 3 and 7, and keeps the prediction
+/// of that latency, the lead's 2 pipeline ticks, the band's 1 and the heartbeat's within the
+/// window of 7 predicted ticks.
 #[test]
 fn the_input_delay_follows_the_rtt_within_its_bounds() {
     let sync_setup = SyncSetup::default();
     let config_1 = InputDelaySetup::new(2, 3, 7);
     let rate = TickRate::try_from(50).unwrap();
-    let delay = |setup: InputDelaySetup, rtt| {
-        setup.input_delay_ticks(
-            Some(LinkEstimate::new(rtt, Duration::ZERO)),
-            &sync_setup,
-            rate,
-        )
+    let delay_past = |setup: InputDelaySetup, rtt, heartbeat| {
+        let link = LinkTiming {
+            estimate: Some(LinkEstimate::new(rtt, Duration::ZERO)),
+            heartbeat,
+        };
+        setup.input_delay_ticks(link, &sync_setup, rate)
     };
-    // (10 + 20) / 20 = 1.5, so 2 ticks: the minimum, 2.
+    let delay = |setup, rtt| delay_past(setup, rtt, Duration::ZERO);
+    // (10 + 20) / 20 = 1.5, so 2 ticks: the minimum, 2; 1.5 + 3 = 4.5 predicted, in the window.
     assert_eq!(delay(config_1, Duration::from_millis(10)), 2);
-    // 80 / 20 = 4 ticks, past the 3 before prediction and within 3 + 7: the delay stops at 3.
+    // 80 / 20 = 4 ticks, past the 3 before prediction: the delay stops at 3, and 4 + 3 = 7 ticks
+    // predicted less 3 delayed lie in the window.
     assert_eq!(delay(config_1, Duration::from_millis(60)), 3);
-    // 220 / 20 = 11 and 320 / 20 = 16 ticks, past 3 + 7: the delay takes all but the 7 predicted.
-    assert_eq!(delay(config_1, Duration::from_millis(200)), 4);
-    assert_eq!(delay(config_1, Duration::from_millis(300)), 9);
+    // 220 / 20 = 11 and 320 / 20 = 16 ticks, and 3 more: the delay takes all but the 7 predicted.
+    assert_eq!(delay(config_1, Duration::from_millis(200)), 7);
+    assert_eq!(delay(config_1, Duration::from_millis(300)), 12);
+    // A heartbeat of 100 ms, 5 ticks, is 5 more of them: 11 + 3 + 5 - 7 = 12.
+    assert_eq!(
+        delay_past(
+            config_1,
+            Duration::from_millis(200),
+            Duration::from_millis(100)
+        ),
+        12
+    );
     // A whole number of ticks is covered by as many, and a millisecond more by one more: with
     // no bound but the latency, (40 + 20) / 20 = 3 and (41 + 20) / 20 = 3.05, so 4.
-    let unbounded = InputDelaySetup::new(0, 100, 0);
+    let unbounded = InputDelaySetup::new(0, 100, 100);
     assert_eq!(delay(unbounded, Duration::from_millis(40)), 3);
     assert_eq!(delay(unbounded, Duration::from_millis(41)), 4);
     // No estimate counts as an RTT and a jitter of zero: the tail's tick alone.
-    assert_eq!(unbounded.input_delay_ticks(None, &sync_setup, rate), 1);
+    let none = LinkTiming {
+        estimate: None,
+        heartbeat: Duration::ZERO,
+    };
+    assert_eq!(unbounded.input_delay_ticks(none, &sync_setup, rate), 1);
     // An RTT past `u16::MAX` ticks saturates there, and no prediction covers any of it.
     assert_eq!(
         delay(InputDelaySetup::new(0, 0, 0), Duration::from_secs(10_000)),
         u16::MAX
     );
+    // With no delay the default window of 20 holds a round trip of 200 ms past the default
+    // heartbeat, 11 + 3 + 5 = 19 ticks, and 260 ms, 14 + 3 + 5 = 22 ticks, takes a delay of 2.
+    let window = InputDelaySetup::no_input_delay();
+    let heartbeat = Duration::from_millis(100);
+    assert_eq!(delay_past(window, Duration::from_millis(200), heartbeat), 0);
+    assert_eq!(delay_past(window, Duration::from_millis(260), heartbeat), 2);
 }
 
 #[test]
@@ -203,6 +225,14 @@ fn the_input_timeline_changes_its_speed_after_a_repeated_error() {
     assert_eq!(sync.sync(&setup, instant("113.5"), objective), Some(-10));
 }
 
+/// The loopback link, with no heartbeat.
+const fn localhost() -> LinkTiming {
+    LinkTiming {
+        estimate: Some(LOCALHOST),
+        heartbeat: Duration::ZERO,
+    }
+}
+
 /// A resync applies the delay the link calls for in the same step as its objective: at the
 /// applied delay 0 the objective is 103, so at the link's delay 2 it is 101, and from 0.5 the
 /// shift of 100.5 is rounded up to 101, ahead of the objective. A sample that only slews keeps
@@ -212,14 +242,14 @@ fn a_resync_applies_the_link_input_delay_with_its_objective() {
     let input_setup = setup(SyncMargins::default(), 2);
     let sync_setup = SyncSetup::default();
     let mut sync = LocalTimelineSync::default();
-    sync.set_link_input_delay(&input_setup, Some(LOCALHOST), RATE);
+    sync.set_link_input_delay(&input_setup, localhost(), RATE);
     assert_eq!(sync.input_delay(), 0);
 
     assert_eq!(sync.sync(&sync_setup, instant("0.5"), tick(103)), Some(101));
     assert_eq!(sync.input_delay(), 2);
 
     let wider = setup(SyncMargins::default(), 5);
-    sync.set_link_input_delay(&wider, Some(LOCALHOST), RATE);
+    sync.set_link_input_delay(&wider, localhost(), RATE);
     assert_eq!(sync.sync(&sync_setup, tick(101), tick(101)), None);
     assert_eq!(sync.input_delay(), 2);
     // A tick behind steps: the objective at the delay of 5 is 3 earlier, 98, 2 behind the timeline.

@@ -23,7 +23,6 @@ use crate::fixtures::prediction_layer::PredictionStack;
 use crate::fixtures::protocol::CompCorr;
 use crate::fixtures::steps::trigger_state_rollback;
 use crate::fixtures::steps::{RollbackObserved, record_rollback};
-use crate::rollback_setup::RollbackSetup;
 use crate::rollback_systems::RollbackSystems;
 
 #[derive(Component, Clone, PartialEq, Debug)]
@@ -48,22 +47,11 @@ fn a_clear_after_a_tick_removes_the_later_predictions() {
     assert!(!has_tick_9);
 }
 
-fn prediction_history_test_app(
-    max_rollback_ticks: u16,
-    input_delay_setup: InputDelaySetup,
-    tick: i32,
-) -> App {
+fn prediction_history_test_app(input_delay_setup: InputDelaySetup, tick: i32) -> App {
     let mut app = App::new();
     let mut timeline = LocalTimeline::default();
     timeline.shift(tick);
     app.insert_resource(timeline);
-    app.insert_resource(PredictionSetup {
-        rollback_setup: RollbackSetup {
-            max_rollback_ticks,
-            ..Default::default()
-        },
-        ..Default::default()
-    });
     app.insert_resource(InputTimelineSetup::default().with_input_delay(input_delay_setup));
     app.insert_resource(LocalTimelineSync::synced(0));
     app
@@ -74,7 +62,6 @@ fn a_prediction_history_records_nothing_before_the_timeline_syncs() {
     let mut app = App::new();
     app.init_resource::<LocalTimeline>();
     app.init_resource::<LocalTimelineSync>();
-    app.insert_resource(PredictionSetup::default());
     app.insert_resource(InputTimelineSetup::default());
     app.add_systems(Update, PredictionHistory::<TestValue>::update);
     app.add_observer(PredictionHistory::<TestValue>::record_removal);
@@ -118,7 +105,7 @@ fn a_prediction_history_records_nothing_before_the_timeline_syncs() {
 
 #[test]
 fn a_prediction_history_is_pruned_to_its_rollback_horizon() {
-    let mut app = prediction_history_test_app(20, InputDelaySetup::balanced(), 100);
+    let mut app = prediction_history_test_app(InputDelaySetup::balanced(), 100);
     app.insert_resource(confirmed_through(NetTick::new(100)));
     app.add_systems(
         Update,
@@ -189,7 +176,7 @@ fn confirmed_through(tick: NetTick) -> ConfirmedTickMap {
 #[test]
 fn confirmed_history_is_not_pruned_past_the_latest_confirmed_tick() {
     // Local tick 200, horizon 7, confirmed up to 100: the cut stops at 100, not 193.
-    let mut app = prediction_history_test_app(20, InputDelaySetup::balanced(), 200);
+    let mut app = prediction_history_test_app(InputDelaySetup::balanced(), 200);
     app.insert_resource(confirmed_through(NetTick::new(100)));
     app.add_systems(Update, PredictionHistory::<TestValue>::prune_confirmed);
     let confirmed_history = || {
@@ -261,7 +248,7 @@ fn confirmed_history_is_not_pruned_past_the_latest_confirmed_tick() {
     assert_eq!(ticks(&app), [NetTick::new(100), NetTick::new(120)]);
 
     // No completed confirmed tick: nothing is pruned.
-    let mut app = prediction_history_test_app(20, InputDelaySetup::balanced(), 200);
+    let mut app = prediction_history_test_app(InputDelaySetup::balanced(), 200);
     app.insert_resource(ConfirmedTickMap::default());
     app.add_systems(Update, PredictionHistory::<TestValue>::prune_confirmed);
     let mut confirmed_history = ConfirmedHistory::default();

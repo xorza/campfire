@@ -11,7 +11,6 @@ use campfire_net_sync::InputTimelineSetup;
 use campfire_net_timeline::{LocalTimeline, Rollback};
 
 use crate::fixtures::prediction_layer::PredictionStack;
-use crate::prediction_setup::PredictionSetup;
 use crate::rollback_check_state::RollbackCheckState;
 
 /// Completes the server's mutate tick `replicon_tick`, which confirms `tick`, as the rollback
@@ -53,9 +52,7 @@ pub(crate) fn request_forced_rollback_at_completed_tick(
 /// mismatch.
 pub(crate) fn trigger_state_rollback(world: &mut World, tick: NetTick) {
     let now = world.resource::<LocalTimeline>().tick();
-    let max_ticks = world
-        .resource::<PredictionSetup>()
-        .max_rollback_ticks(world.resource::<InputTimelineSetup>());
+    let max_ticks = world.resource::<InputTimelineSetup>().max_predicted_ticks();
     let rollback = Rollback::within(tick, now, max_ticks)
         .unwrap_or_else(|| panic!("{tick:?} is within {max_ticks} ticks before {now:?}"));
     world.insert_resource(rollback);

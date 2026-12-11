@@ -139,7 +139,7 @@ impl RollbackCheck {
         let inputs = CheckInputs {
             window: RollbackWindow {
                 now,
-                max_ticks: prediction_setup.max_rollback_ticks(&input_setup),
+                max_ticks: input_setup.max_predicted_ticks(),
             },
             mode: prediction_setup.rollback_setup.mode,
             last_processed: state.last_processed,
