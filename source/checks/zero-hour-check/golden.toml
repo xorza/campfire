@@ -3,8 +3,8 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "ebab72da89f0cb2659c19653969b090b90847ce1c3691f16080d80e50071fd93"
-rules = "a0dae9973c09a45df734121be78d447c11ea7c480eaa4093256d43aab359ca7f"
+game = "5e1df78c988081f72c2e10ec77d7225f6369a4087a4cfafdee0d0b4df30b2ab4"
+rules = "10b1eed330fe9cb719e194628ee6bedfcf447acc8f26bb5dc03c00f30fc94b56"
 
 [map]
 heights = [270, 340]
@@ -40,15 +40,15 @@ joins = 16
 dropped = [0, 0, 0, 0, 0]
 
 [looks]
-varied = 898
+varied = 905
 empty = 158
-states = 17238
+states = 17259
 untested = 190
 night = 15
 snowy = 17
 animations = 2679
 dropped_animations = [47, 0, 1]
-dropped_states = [324, 24, 0]
+dropped_states = [323, 24, 0]
 
 [ranger]
 stands = ["airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_ida", "airngr_skl.airngr_idb"]
@@ -149,6 +149,8 @@ unpreferred = 10
 retaliating = 197
 pulsing = 11
 exclusive = 4
+flammable = 715
+unflammable = 0
 
 [driven]
 movers = [65, 145, 158, 9]

@@ -7,6 +7,8 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Research
 
+- **Combat.** An object of a `HighlanderBody` or an `ImmortalBody` imports with no life, so Zero Hour's trees take no damage and flame never sets them aflame, and their `FireSpreadUpdate` and `FireWeaponCollide` do not import.
+- **Combat.** The Dragon Tank's fire wall, a `FIRE_WEAPON` button of its secondary weapon, whose detonations create a `FireWallSegment` of a `LIKE_EXISTING` disposition, an `ImmortalBody`, a `DeletionUpdate` and a `WanderAIUpdate`, does not import.
 - **Client.** A received unit's drawing takes as its velocity the step to its new spot over one tick, however many ticks the receipt spans: a spectator of a local match run fast by the game tools, as `sim_run` to a tick, draws moving vehicles at hundreds of metres a second, and their chassis kicks stand a Crusader on its end or roll a dozer on its side, tilted still after they stop.
 - **Game tools.** `game_start` of the client with `local --data target/il21-data … target/zh-check/game`, paths relative to `source/` as its description gives them, ends at once with "the client does not start" and no cause, where the same paths made absolute start the match, and the same relative command in a shell from `source/` starts it too.
 - **Navigation.** America's start dozer on Tournament Desert's base start, at (1004.8, −475.9) by its command center, ordered to repair the barracks at (874.8, −583.6), drives 10 m and arrives short at (995, −495), where no route leaves the buildings round it; ordered to (1007.8, −1243.2) by the map's middle, it stops at (1005, −495), and the dozers its command center trained, at (944.8, −395.9) and (894.8, −395.9), take no goal at all.

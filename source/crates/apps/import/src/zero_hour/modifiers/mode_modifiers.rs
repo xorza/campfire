@@ -59,6 +59,8 @@ pub enum ModifierSource {
     Crate,
     #[display("a poison")]
     Poison,
+    #[display("a fire")]
+    Fire,
 }
 
 /// Two modifiers of one name in the mode's one table, where each would replace the other: what

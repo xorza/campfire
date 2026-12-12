@@ -16,6 +16,7 @@ use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
+use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
 use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
@@ -122,6 +123,7 @@ pub(crate) struct IniObject {
     pub(super) topple: Option<IniTopple>,
     pub(super) collapse: Option<IniCollapse>,
     pub(super) poisoned: Option<IniPoisoned>,
+    pub(super) flammable: Option<IniFlammable>,
     /// Its `FireWeaponUpdate`s, in the order it gives them.
     pub(super) fire_weapons: Vec<IniFireWeapon>,
 }
@@ -252,6 +254,11 @@ impl IniObject {
     /// Its `PoisonedBehavior`, of an object a poison hurts over time.
     pub(crate) const fn poisoned(&self) -> Option<IniPoisoned> {
         self.poisoned
+    }
+
+    /// Its `FlammableUpdate`, of an object flame sets aflame.
+    pub(crate) const fn flammable(&self) -> Option<IniFlammable> {
+        self.flammable
     }
 
     /// How it falls once felled, of an object of a `ToppleUpdate` and of no life, with the slow

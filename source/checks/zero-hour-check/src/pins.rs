@@ -848,15 +848,16 @@ pub(crate) struct SkirmishTicks {
 /// live twice (04-capabilities/combat.md, A type may live twice), how many weapons prefer a
 /// target, how many lose the preference of a kind of no tag, how many unit
 /// types answer an ally's call, how many fire pulses at their place and how many of those
-/// pulses fire on while their object attacks (streams-fire-and-poison.md, A type may fire at
-/// its place; 09-zero-hour.md, The import converts what the choice and the
+/// pulses fire on while their object attacks, and how many flame sets aflame and how many burn
+/// by no number the engine holds (streams-fire-and-poison.md, A type may fire at its place;
+/// streams-fire-and-poison.md, A type answers the damage it takes; 09-zero-hour.md, The import converts what the choice and the
 /// answer read; 09-zero-hour.md,
 /// Life is the original's; 09-zero-hour.md, A weapon converts when it hits one
 /// target at once; 09-zero-hour.md, The import converts shells, splash, scatter, pitch, turrets and
 /// slow weapons).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
-    "{weapons} weapons, dropped {:?}, {armors} armors, {kinds} damage kinds, {unliving} unliving, {wounded} wounded, {second_lives} of a second life, {preferring} preferring, {unpreferred} unpreferred, {retaliating} retaliating, {pulsing} pulsing, {exclusive} exclusive",
+    "{weapons} weapons, dropped {:?}, {armors} armors, {kinds} damage kinds, {unliving} unliving, {wounded} wounded, {second_lives} of a second life, {preferring} preferring, {unpreferred} unpreferred, {retaliating} retaliating, {pulsing} pulsing, {exclusive} exclusive, {flammable} flammable, {unflammable} unflammable",
     dropped
 )]
 #[serde(deny_unknown_fields)]
@@ -873,6 +874,8 @@ pub(crate) struct FoughtCounts {
     pub(crate) retaliating: usize,
     pub(crate) pulsing: usize,
     pub(crate) exclusive: usize,
+    pub(crate) flammable: usize,
+    pub(crate) unflammable: usize,
 }
 
 /// How many unit types the import makes movers of each appearance, treads, two legs, four wheels

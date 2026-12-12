@@ -25,6 +25,7 @@ use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierSource}
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
+use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
@@ -39,6 +40,7 @@ use crate::zero_hour::types::weapon_switch::{SlotLock, WeaponSwitch};
 pub(crate) mod converted_shot;
 pub(crate) mod converted_weapon;
 pub(crate) mod imported_weapon;
+pub(crate) mod object_fire;
 mod set_weapon;
 pub(crate) mod weapon_end;
 mod weapon_key;
@@ -48,6 +50,7 @@ use crate::zero_hour::stages::combat_import::converted_weapon::{
     ConvertedWeapon, DamageBonus, FiredProjectile,
 };
 use crate::zero_hour::stages::combat_import::imported_weapon::ImportedWeapon;
+use crate::zero_hour::stages::combat_import::object_fire::{FireError, ObjectFire};
 use crate::zero_hour::stages::combat_import::set_weapon::SetWeapon;
 use crate::zero_hour::stages::combat_import::weapon_key::{CarriedWeapons, WeaponForm, WeaponKey};
 
@@ -70,8 +73,8 @@ use crate::zero_hour::stages::combat_import::weapon_key::{CarriedWeapons, Weapon
 #[derive(Debug, Default)]
 pub(crate) struct CombatImport {
     pub(crate) actions: BTreeMap<DeclaredName, ImportedWeapon>,
-    /// The actions of the poisons' intervals, by their ids.
-    pub(crate) poisons: BTreeMap<DeclaredName, TomlTable>,
+    /// The actions of the poisons' and the burnings' intervals, by their ids.
+    pub(crate) intervals: BTreeMap<DeclaredName, TomlTable>,
     /// The game's weapon each action converts, by the action.
     sources: BTreeMap<DeclaredName, String>,
     /// The types a weapon of their starting set arms.
@@ -163,6 +166,22 @@ impl CombatImport {
                     losses.drop(ImportLoss::Unliving(object.name.clone()));
                 }
                 _ => {}
+            }
+            // A living type's burning (streams-fire-and-poison.md, A type answers the damage it
+            // takes).
+            if let Some(flammable) = object.flammable().filter(|_| typed.life().is_some()) {
+                match ObjectFire::of(flammable) {
+                    Ok(Some(fire)) => {
+                        let names = &rules.names;
+                        additions
+                            .type_mut(type_name)
+                            .responses
+                            .push(fire.response(names));
+                        import.burn(fire, names, modifiers)?;
+                    }
+                    Ok(None) => {}
+                    Err(FireError) => losses.drop(ImportLoss::Unflammable(object.name.clone())),
+                }
             }
             // A type's pulses, in its modules' order (streams-fire-and-poison.md, A type may fire at
             // its place). A module of no weapon fires nothing.
@@ -354,11 +373,31 @@ impl CombatImport {
                 if let Some(poison) = converted.poison {
                     let name = poison.modifier_id();
                     modifiers.insert(ModifierSource::Poison, name, poison.modifier())?;
-                    self.poisons.insert(poison.action_id(), poison.action());
+                    self.intervals.insert(poison.action_id(), poison.action());
                 }
             }
         }
         Ok(id)
+    }
+
+    /// Keeps the burning of `fire` in `modifiers`, its interval's action among its own, and the
+    /// modifier that burns a unit out once `fire` burns one out; a burning given alike again is the
+    /// one burning.
+    fn burn(
+        &mut self,
+        fire: ObjectFire,
+        names: &RulesNames,
+        modifiers: &mut ModeModifiers,
+    ) -> Result<(), ZeroHourError> {
+        modifiers.insert(ModifierSource::Fire, fire.aflame_id(), fire.aflame(names))?;
+        if fire.burns_out() {
+            let burned = ObjectFire::burned(names);
+            modifiers.insert(ModifierSource::Fire, names.burned.clone(), burned)?;
+        }
+        if let Some((id, table)) = fire.interval_action(names) {
+            self.intervals.insert(id, table);
+        }
+        Ok(())
     }
 
     /// The pulse of `module`, a `FireWeaponUpdate` of an object of `rules` whose type `lives`:

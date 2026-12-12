@@ -74,6 +74,10 @@ pub enum ImportLoss {
     /// pulse fires on while its object attacks (streams-fire-and-poison.md, A type may fire at
     /// its place).
     Exclusive(String),
+    /// An object's `FlammableUpdate` of a limit or a time of no number the engine holds, by the
+    /// object's name, which flame sets aflame no more (streams-fire-and-poison.md, A type answers
+    /// the damage it takes).
+    Unflammable(String),
     /// A weapon whose `PreferredAgainst` names a kind of no tag, by its name, which prefers no
     /// target (09-zero-hour.md, The import converts what the choice and the answer read).
     Unpreferred(String),
@@ -187,6 +191,11 @@ impl Display for ImportLoss {
                 f,
                 "an object's pulse holds its fire after its own shots, which the engine's fires \
                  on: {object}"
+            ),
+            Self::Unflammable(object) => write!(
+                f,
+                "an object burns by a number the engine does not hold, so it does not burn: \
+                 {object}"
             ),
             Self::Unpreferred(weapon) => write!(
                 f,

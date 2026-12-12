@@ -27,7 +27,9 @@ use crate::zero_hour::types::upgrade_tag;
 /// the slot `A`, `B` or `C`, the look's group at that slot's place, and `USING_WEAPON_<slot>` any
 /// of them; `WEAPONSET_PLAYER_UPGRADE` the tag of a `WeaponSetUpgrade`; `CONTINUOUS_FIRE_MEAN`,
 /// `CONTINUOUS_FIRE_FAST` and `CONTINUOUS_FIRE_SLOW` the tags of a streak's stages and of its fall,
-/// which their modifiers give; a flag an upgrade module of an object sets the tag of its name,
+/// which their modifiers give; `AFLAME` and `SMOLDERING` the tags of a burning and of a unit
+/// burned out, as `FlammableUpdate` sets them (streams-fire-and-poison.md, Aflame is a modifier,
+/// burned a tag); a flag an upgrade module of an object sets the tag of its name,
 /// which the module's modifier gives (09-zero-hour.md, An upgrade's look is a tag); and any other
 /// flag none, a condition no test says, which a set counts (02-engine-core.md, A set counts the
 /// conditions no test says).
@@ -37,6 +39,8 @@ pub(crate) struct LookFlags {
     really_damaged: LifeShare,
     weapon_upgrade: DeclaredName,
     continuous_fire: [DeclaredName; 3],
+    aflame: DeclaredName,
+    burned: DeclaredName,
     upgraded: BTreeSet<DeclaredName>,
 }
 
@@ -87,6 +91,8 @@ impl LookFlags {
                 names.continuous_fire[1].clone(),
                 names.continuous_fire_slow.clone(),
             ],
+            aflame: names.aflame.clone(),
+            burned: names.burned.clone(),
             upgraded,
         })
     }
@@ -171,6 +177,12 @@ impl LookFlags {
             },
             "continuous_fire_slow" => ConditionTest::Tag {
                 tag: self.continuous_fire[2].clone(),
+            },
+            "aflame" => ConditionTest::Tag {
+                tag: self.aflame.clone(),
+            },
+            "smoldering" => ConditionTest::Tag {
+                tag: self.burned.clone(),
             },
             _ if self.upgraded.contains(&name) => ConditionTest::Tag { tag: name.clone() },
             _ => return Ok(FlagCondition { name, test: None }),

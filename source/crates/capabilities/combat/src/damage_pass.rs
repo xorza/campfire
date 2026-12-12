@@ -32,6 +32,7 @@ use crate::next_damage::NextDamage;
 use crate::pass_queue::{PassEntry, PassQueue};
 use crate::recent_attack::RecentAttack;
 use crate::recent_attackers::RecentAttackers;
+use crate::response_limits::{HeardDamage, ResponseLimits};
 use crate::second_life::SecondLife;
 use crate::weighers::{Weigh, Weighers};
 
@@ -361,10 +362,11 @@ impl DamagePass {
     /// The source is recorded as the target's attacker; when the damage took the target to zero,
     /// the source is its killer if it still exists, and the others that damaged it within the
     /// assist window assisted. A target the damage took life of and left living holds the mode's
-    /// struck modifier anew, and, of a stealth, records the strike (04-capabilities/vision.md, A break comes by a
-    /// contract). A living source heals by its `leech` stat, `attack` for an attack's
-    /// damage and `other` for the rest, times the life taken. Each write follows the reads it
-    /// needs, which go to `scratch`.
+    /// struck modifier anew, and its type's responses hear the damage (streams-fire-and-poison.md,
+    /// A type answers the damage it takes); of a stealth, the strike is recorded
+    /// (04-capabilities/vision.md, A break comes by a contract). A living source heals by its
+    /// `leech` stat, `attack` for an attack's damage and `other` for the rest, times the life
+    /// taken. Each write follows the reads it needs, which go to `scratch`.
     fn deal(world: &mut World, damage: Damage, scratch: &mut DamageScratch) -> Landed {
         let Some(entity) = Self::damageable(world, damage.target) else {
             return Landed::Nothing;
@@ -423,9 +425,17 @@ impl DamagePass {
         let killed = !living(world);
         // From no source, so that every damage renews one instance (04-capabilities/combat.md, A
         // struck unit holds a modifier for a time).
-        let struck = world.resource::<CombatBook>().struck;
-        if let Some(struck) = struck.filter(|_| taken > Num::ZERO && !killed) {
-            Stats::apply(world, damage.target, struck, None);
+        if taken > Num::ZERO && !killed {
+            let struck = world.resource::<CombatBook>().struck;
+            if let Some(struck) = struck {
+                Stats::apply(world, damage.target, struck, None);
+            }
+            let heard = HeardDamage {
+                kind: damage.kind,
+                taken,
+                source,
+            };
+            ResponseLimits::answer(world, entity, damage.target, heard, now);
         }
         if taken > Num::ZERO
             && let Some(mut ticks) = world.get_mut::<BreakTicks>(entity)

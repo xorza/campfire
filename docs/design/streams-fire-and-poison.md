@@ -5,7 +5,7 @@ A slice's proposal, R8 of [the roadmap](../../.notes/ROADMAP.md). At its end, a 
 - the Toxin Tractor and the Dragon Tank spray their streams, a line through their shots, and a stream that strikes a garrisoned building kill the soldiers inside;
 - a soldier struck by toxin go on losing life for 3 s;
 - a Scud's toxin warhead leaves a field that hurts what stands in it for 30 s, and a Nuke Cannon's shell a radiation field;
-- flame set a unit or a building aflame, burning for 5 s, and a burning tree set the next on fire.
+- flame set a unit or a building aflame, burning for 5 s.
 
 Its plan is `.notes/PLAN.md`'s R8; its facts are [Zero Hour's streams, fire and poison](../research/zero-hour-streams-fire-and-poison.md). When the slice ends, its lasting decisions fold into `04-capabilities/combat.md`, `04-capabilities/stats.md`, `04-capabilities/actions.md`, `04-capabilities/interaction.md`, `02-engine-core.md` and `09-zero-hour.md`, and this document goes.
 
@@ -38,9 +38,8 @@ Its plan is `.notes/PLAN.md`'s R8; its facts are [Zero Hour's streams, fire and 
 
 ### Fire
 
-- **A type answers the damage it takes.** A type's `combat.responses` lists `{ kinds, when, limit, window_ms, modifier }`: each damage of a kind it names that takes life of a unit whose tags pass `when` takes that life from the response's `limit`, which comes back whole once `window_ms` passed since the last such damage, and at none or below applies `modifier` from the damage's source with the param `amount` the life the damage took, the limit then whole again; with no `limit` every such damage applies it, as StarCraft II's damage response answers its kinds and Zero Hour's `PoisonedBehavior` and `FlammableUpdate` answer `POISON` and `FLAME`. Refused: the mode's `struck` widened by kind, which no type tells apart; a response in the rules package's script.
-- **Aflame is a modifier, burned a tag.** The flame response applies a modifier of the tag `aflame`, its duration and an interval action of its burning's damage, and a tree's a second, applied with it, that grants `burned` once its delay ends; the response's `when` passes neither tag, as Zero Hour ignites only an object neither aflame nor burned.
-- **Fire spreads by a pulse.** A burning tree's spread is a pulse of a weapon whose `on_end` applies `aflame` to the nearest unit its filter selects within its range, as `FireSpreadUpdate` ignites the closest object that would ignite.
+- **A type answers the damage it takes.** A type's `combat.responses` lists `{ kinds, limit, window_ms, modifiers }`: each damage of a kind it names that takes life of a unit it leaves living renews the response's window, and, unless the unit holds one of the response's modifiers, takes that life from its `limit`, which is whole again once more than `window_ms` passed since the last such damage; at none or below it applies its modifiers from the damage's source, the limit left spent, as Zero Hour's `FlammableUpdate::onDamage` ignites an object neither aflame nor burned at its limit and refills it only past its expiration, and as StarCraft II's damage response answers its kinds. A limit of 0 answers every such damage. Refused: a tag filter `when`, which reads the tags a modifier gives only at the tick's stats refresh, so a second damage in the tick would apply a second instance from another source; the mode's `struck` widened by kind, which no type tells apart; a response in the rules package's script; a param `amount` of the life taken, which no response reads.
+- **Aflame is a modifier, burned a tag.** The flame response applies a modifier of the tag `aflame` for the burning's time, whose interval casts its damage of `FLAME`, as `FlammableUpdate::doAflameDamage` deals it; an object of no damage and a burned delay, as Zero Hour's trees, is burned by that interval instead, which applies the modifier `burned` of the tag `burned`, for good, once the delay passed, as `FlammableUpdate::update` burns it then; holding it, the unit answers flame no more. The client draws `AFLAME` and `SMOLDERING` by the two tags.
 
 ## Losses
 
@@ -53,8 +52,11 @@ Its plan is `.notes/PLAN.md`'s R8; its facts are [Zero Hour's streams, fire and 
 - **Two poisons.** Two weapons of different amounts poison a unit twice at once, where the original keeps the last hit's amount alone.
 - **A poison's source.** A poison whose source the match no longer holds stops, where the original's goes on from a source gone.
 - **A poison's times.** Every poisoned type takes the times most of them give.
-- **A fire wall stands.** A fire wall's segment does not inch forward.
-- **Embers.** A burning tree's embers are drawn by its look, not created as objects.
+- **Trees do not burn.** A tree, of a `HighlanderBody`, has no life, so flame never sets it aflame, and its `FireSpreadUpdate` and `FireWeaponCollide` do not import.
+- **No fire wall.** The Dragon Tank's fire wall, its `FIRE_WEAPON` button's secondary weapon, whose detonations create a `FireWallSegment` `LIKE_EXISTING`, does not import.
+- **A burning's flames.** A unit aflame draws its look's `AFLAME` state, not the flames the original's body adds at its `Aflame` bones.
+- **A burning's source.** A burning whose source the match no longer holds deals no more damage, and a tree's never burns out, where the original's goes on.
+- **Burned at once.** An object of both a burning's damage and a burned delay, which none of the game is, is burned as it ignites.
 - **A field's kills.** A field's damage credits no player, where the original credits the player whose shot left it.
 - **A field's height.** A field left by a projectile that ended on a unit stands at the center of the unit's volume, where the original's `ON_GROUND_ALIGNED` field stands on the ground.
 - **A pulse's quiet.** A pulse fires on while its unit attacks, where the original's `ExclusiveWeaponDelay` holds it for that time after its object's last shot, as the Microwave Tank's emitter does.
@@ -66,9 +68,9 @@ Each check states exact values, hand-computed in its test.
 - **Stream.** The client's strip of three shots of one source, weapon and aim passes through their three points, and a shot at another aim starts a second strip.
 - **Clear.** A clear of a count of 1 and a filter of riders that do not hold kills the first walker to enter of a humvee's crawler and two walkers, then the second, then none, the crawler left whole.
 - **Interval action.** A modifier whose interval of 500 ms casts a damage of 2 deals 2 at 500 ms and at 1000 ms, a reapply at 667 ms keeps the next at 1000 ms, and a source gone at 667 ms casts no more.
-- **Response.** A response of a limit of 20 and a window of 2 s applies its modifier at the damage that takes the limit to 0, not before, and starts from 20 again after 2 s of no such damage; a response of no limit applies it with `amount` the life taken.
+- **Response.** A response of a limit of 20 and a window of 2 s applies its modifier at the damage that takes the limit to 0, not before, from that damage's source alone in its tick; held, a damage takes nothing from the limit; past its modifier, within the window, it applies again at once, and after more than 2 s of no such damage it starts from 20; a limit of 0 answers the first damage.
 - **Pulse.** A unit of a pulse of a weapon of a 5-tick period and a splash of 3 deals its damage to each unit within 3 at its spawn and each 5 ticks after; delayed 3 ticks, of a clip of 2 that reloads in 20 and a period of 4, in ticks 3, 7, 27 and 31; dead, none until it lives again.
 - **Weapon end.** An attack whose `on_end` spawns a unit spawns it where its projectile ends, of its attacker's allegiance, and an attack of no projectile that names `on_end` fails the load.
 - **Filtered splash.** A splash of `all:!sheltered` deals nothing to a sheltered unit within it.
-- **Import.** The toxin gun converts with its stream look and a clear of 2 infantry; a poison weapon's hit applies `poisoned_<amount>` to a `poisonable` unit, whose interval casts its amount of `POISON` each 100 ms for 3000 ms; a tree's flame response of a limit of 2; a poison field's pulse of its weapon; a missile's detonation list of one object on the ground its spawn on the neutral team, of its object's lifetime, and a `FireOCL` and a list of two objects each dropped by its cause.
+- **Import.** The toxin gun converts with its stream look and a clear of 2 infantry; a poison weapon's hit applies `poisoned_<amount>` to a `poisonable` unit, whose interval casts its amount of `POISON` each 100 ms for 3000 ms; a tree's flame response of a limit of 2 and no window, whose burning burns it out 2,500 ms in, and a building's of 20 and 2 s, whose burning casts its 5 of `FLAME` each 500 ms; a poison field's pulse of its weapon; a missile's detonation list of one object on the ground its spawn on the neutral team, of its object's lifetime, and a `FireOCL` and a list of two objects each dropped by its cause.
 - **Zero Hour's check.** A play on Tournament Desert: GLA's Toxin Tractor sprays America's Rangers, which die poisoned; a Scud's toxin warhead leaves a field that hurts a Ranger standing in it.

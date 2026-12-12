@@ -17,6 +17,7 @@ use campfire_combat::OuterData;
 use campfire_combat::PitchData;
 use campfire_combat::PreAttackData;
 use campfire_combat::PreAttackEach;
+use campfire_combat::ResponseData;
 use campfire_combat::ScatterData;
 use campfire_combat::SplashData;
 use campfire_combat::StageData;
@@ -46,7 +47,6 @@ use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::looks::object_flight::samples::shell_projectile;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::poison_profile::PoisonProfile;
-use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::samples::{declared, every_rate};
 use crate::zero_hour::stages::combat_import::imported_weapon::{
     GarrisonClear, PoisonHit, WeaponSpawn,
@@ -1745,5 +1745,132 @@ fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
             ImportLoss::Exclusive("Field".to_owned()),
             ImportLoss::Weapon(Dropped::of("Burn", WeaponDropCause::PulseHolder)),
         ]
+    );
+}
+
+#[test]
+fn a_flammable_object_answers_flame_with_its_burning_and_a_tree_burns_out() {
+    // A hut of the defaults, a limit of 20 that is whole again after 2,000 ms, 60 frames, burning
+    // 5,000 ms and taking 5 each 500 ms, 15 frames; a tree of a limit of 2 and no window, burning
+    // 3,500 ms, of no damage, burned after 2,500 ms; a shed burning and burned alike, of a damage
+    // too; a rock that burns for no time; a ghost of no body; and a coal of a time no frame
+    // counts.
+    let flammable = |name: &str, body: bool, lines: &str| {
+        let body = if body {
+            "  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n    InitialHealth = 100\n  End\n"
+        } else {
+            ""
+        };
+        format!(
+            "Object {name}\n{body}  Behavior = FlammableUpdate ModuleTag_02\n{lines}  End\nEnd\n"
+        )
+    };
+    let objects = [
+        flammable(
+            "Hut",
+            true,
+            "    AflameDuration = 5000\n    AflameDamageAmount = 5\n    AflameDamageDelay = 500\n",
+        ),
+        flammable(
+            "Tree",
+            true,
+            "    FlameDamageLimit = 2\n    FlameDamageExpiration = 0\n    AflameDuration = 3500\n    \
+             BurnedDelay = 2500\n",
+        ),
+        flammable(
+            "Shed",
+            true,
+            "    AflameDuration = 5000\n    AflameDamageAmount = 3\n    AflameDamageDelay = 500\n    \
+             BurnedDelay = 2500\n",
+        ),
+        flammable("Rock", true, "    FlameDamageLimit = 5\n"),
+        flammable("Ghost", false, "    AflameDuration = 5000\n"),
+        flammable("Coal", true, "    AflameDuration = -1\n"),
+    ];
+    let objects: Vec<&str> = objects.iter().map(String::as_str).collect();
+    let rules = ZeroHourRules::of_objects(ObjectIni::of(&objects));
+    let mut names = ImportNames::default();
+    for object in ["Hut", "Tree", "Shed", "Rock", "Ghost", "Coal"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let responses = |name: &str| {
+        let name = TypeName::new(&ImportName::latin(name)).unwrap();
+        (stores.additions.get(&name)).map(|added| added.responses.clone())
+    };
+    let response = |limit: i64, window_ms, modifiers: &[&str]| ResponseData {
+        kinds: vec![declared("flame"), declared("particle_beam")],
+        limit: Num::int(limit),
+        window_ms,
+        modifiers: modifiers.iter().map(|name| declared(name)).collect(),
+    };
+    assert_eq!(
+        responses("Hut"),
+        Some(vec![response(20, 2000, &["aflame_5_500_5000_0"])])
+    );
+    assert_eq!(
+        responses("Tree"),
+        Some(vec![response(2, 0, &["aflame_0_0_3500_2500"])])
+    );
+    // The shed's burning casts its damage, so its burned comes at once.
+    assert_eq!(
+        responses("Shed"),
+        Some(vec![response(
+            20,
+            2000,
+            &["aflame_3_500_5000_2500", "burned"]
+        )])
+    );
+    for name in ["Rock", "Ghost", "Coal"] {
+        assert_eq!(responses(name), None, "{name}");
+    }
+    // The hut's burning gives `aflame` for 5,000 ms, its interval of 500 casting `burn_5`; the
+    // tree's, of no damage, casts `burn_out` once, 2,500 ms in.
+    let ms = |ms: i64| Some(Number::from(ms));
+    let aflame = |interval_ms: i64, action: &str| ImportedModifier {
+        duration_ms: ms(if action == "burn_out" { 3500 } else { 5000 }),
+        interval_ms: ms(interval_ms),
+        interval_action: Some(declared(action)),
+        tags: vec![declared("aflame")],
+        ..ImportedModifier::default()
+    };
+    let modifiers = &stores.modifiers;
+    assert_eq!(*modifiers.of("aflame_5_500_5000_0"), aflame(500, "burn_5"));
+    assert_eq!(
+        *modifiers.of("aflame_0_0_3500_2500"),
+        aflame(2500, "burn_out")
+    );
+    assert_eq!(
+        *modifiers.of("aflame_3_500_5000_2500"),
+        aflame(500, "burn_3")
+    );
+    assert_eq!(
+        *modifiers.of("burned"),
+        ImportedModifier::tagged(&declared("burned"))
+    );
+    // `burn_5` deals 5 of `FLAME` at the burning unit, and `burn_out` burns it out.
+    let actions: Vec<(&str, String)> = (import.intervals.iter())
+        .map(|(id, table)| (id.as_str(), Toml::write(table)))
+        .collect();
+    let at_unit = "kind = \"interval\"\ntargeting = \"all\"\n\n[[on_resolve]]\n\n";
+    let burn =
+        |amount| format!("{at_unit}[on_resolve.damage]\namount = {amount}\nkind = \"flame\"\n");
+    assert_eq!(
+        actions,
+        [
+            ("burn_3", burn(3)),
+            ("burn_5", burn(5)),
+            (
+                "burn_out",
+                format!("{at_unit}[on_resolve.modifier]\nid = \"burned\"\n")
+            ),
+        ]
+    );
+    assert_eq!(
+        stores.losses.finish(),
+        [ImportLoss::Unflammable("Coal".to_owned())]
     );
 }

@@ -101,6 +101,15 @@ pub enum PulseError {
     Time(#[from] TimeTooLarge),
 }
 
+/// Why a unit type's responses break a rule of combat (streams-fire-and-poison.md, A type
+/// answers the damage it takes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum ResponseError {
+    /// A response of a limit below 0.
+    #[error("a response's limit is at least 0")]
+    Negative,
+}
+
 /// Why the combat capability refused a script call: a script gave it a value it does not take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumAll)]
 pub enum CombatRefusal {

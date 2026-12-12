@@ -40,6 +40,11 @@ fn each_flag_tests_its_part_of_a_unit_and_any_other_none() {
         .map(test),
         [mean, fast, names.continuous_fire_slow].map(|tag| ConditionTest::Tag { tag })
     );
+    // Aflame and smoldering the tags of a burning and of a unit burned out.
+    assert_eq!(
+        ["aflame", "smoldering"].map(test),
+        [names.aflame, names.burned].map(|tag| ConditionTest::Tag { tag })
+    );
     // Dying, and rubble, the damage state of no life, which only a dead unit holds.
     assert_eq!(test("dying"), ConditionTest::Dead);
     assert_eq!(test("rubble"), ConditionTest::Dead);

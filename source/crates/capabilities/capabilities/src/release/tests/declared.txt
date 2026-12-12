@@ -28,6 +28,7 @@ part BodyUnit Points
 part BodyUnit TurretAim
 part BodyUnit Life
 part BodyUnit PulseTimes
+part BodyUnit ResponseLimits
 part BodyUnit RecentAttackers
 part BodyUnit Route
 part BodyUnit Progress
@@ -123,6 +124,7 @@ book combat ById<UnitType, OnDeath>
 book combat ArmorBook
 book combat ById<UnitType, SecondLife>
 book combat ById<UnitType, Pulses>
+book combat ById<UnitType, Responses>
 book navigation ById<UnitType, Walker>
 book navigation WalkerBook
 book navigation ById<UnitType, UnitNavigationData>

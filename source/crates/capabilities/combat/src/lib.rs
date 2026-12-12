@@ -81,6 +81,9 @@ mod pulses;
 mod recent_attack;
 mod recent_attackers;
 mod respawn;
+mod response_data;
+mod response_limits;
+mod responses;
 mod second_life;
 mod second_life_data;
 mod shot_source;
@@ -122,7 +125,7 @@ pub use crate::death_action_data::DeathActionData;
 pub use crate::death_actions::DeathActions;
 pub use crate::decay::Decay;
 pub use crate::dying::Dying;
-pub use crate::error::{CombatDataError, CombatRefusal, DeathError, PulseError};
+pub use crate::error::{CombatDataError, CombatRefusal, DeathError, PulseError, ResponseError};
 pub use crate::heal::{Heal, HealCause};
 pub use crate::heal_effect_data::HealEffectData;
 pub use crate::heal_handle::HealHandle;
@@ -138,6 +141,9 @@ pub use crate::pulses::{Pulse, Pulses};
 pub use crate::recent_attack::RecentAttack;
 pub use crate::recent_attackers::RecentAttackers;
 pub use crate::respawn::Respawn;
+pub use crate::response_data::ResponseData;
+pub use crate::response_limits::ResponseLimits;
+pub use crate::responses::{Response, Responses};
 pub use crate::second_life::SecondLife;
 pub use crate::second_life_data::SecondLifeData;
 pub use crate::shot_source::ShotSource;
@@ -296,6 +302,7 @@ impl Module for Combat {
         d.book::<ById<ActionId, RangeBonus>>(Self::range_bonuses);
         d.extend::<ModifierAppliers>(ShotStreak::applied_ways);
         d.extend::<ModifierAppliers>(ModeCombatData::applied_ways);
+        d.extend::<ModifierAppliers>(Responses::applied_ways);
         d.rule(Self::rule);
         d.rule(Self::attacks_rule);
         d.listed::<DeathActionData>();
@@ -333,6 +340,11 @@ impl Module for Combat {
             let now = at.world().get_resource::<SimTick>()?.start();
             at.of_type::<Pulses>()
                 .map(|pulses| PulseTimes::start(pulses, now))
+        });
+        d.book::<ById<UnitType, Responses>>(Responses::book);
+        d.component::<ResponseLimits>();
+        d.part::<BodyUnit, ResponseLimits>(|at| {
+            at.of_type::<Responses>().map(ResponseLimits::start)
         });
         // A unit that can die keeps who struck it, for its death's assisters.
         d.part::<BodyUnit, RecentAttackers>(|at| {

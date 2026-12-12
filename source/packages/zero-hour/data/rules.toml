@@ -141,6 +141,11 @@ life = "life"
 # A unit a poison hurts, of a `PoisonedBehavior`, which a hit of `POISON` poisons.
 [tags.poisonable]
 
+# A unit aflame, and one burned, which flame sets aflame no more, of a `FlammableUpdate`, as its
+# modifiers give them.
+[tags.aflame]
+[tags.burned]
+
 [tags.trainable]
 
 # The tag of a unit that gives its player a radar, which a `RadarUpgrade` gives and the minimap

@@ -88,6 +88,10 @@ pub(crate) struct RulesNames {
     pub(crate) shrubbery: DeclaredName,
     /// The tag of a unit a poison hurts, of a `PoisonedBehavior`.
     pub(crate) poisonable: DeclaredName,
+    /// The tag of a unit aflame, and of one burned, which flame sets aflame no more, of a
+    /// `FlammableUpdate`.
+    pub(crate) aflame: DeclaredName,
+    pub(crate) burned: DeclaredName,
     pub(crate) trainable: DeclaredName,
     /// The tag of a unit that gives its player a radar, which the minimap shows by
     /// (02-engine-core.md, A minimap by a radar tag).
@@ -305,6 +309,8 @@ impl Default for RulesNames {
             armor_salvager: name("armor_salvager"),
             shrubbery: shrubbery.clone(),
             poisonable: name("poisonable"),
+            aflame: name("aflame"),
+            burned: name("burned"),
             trainable: name("trainable"),
             infantry: name("infantry"),
             vehicle: name("vehicle"),
