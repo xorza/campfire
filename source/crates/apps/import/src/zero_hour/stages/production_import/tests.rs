@@ -26,7 +26,7 @@ use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::combat_import::CombatImport;
-use crate::zero_hour::stages::production_import::ability_cast::AbilityEffect;
+use crate::zero_hour::stages::production_import::ability_cast::{AbilityEffect, Persistence};
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
 use crate::zero_hour::stages::production_import::power_cast::{
@@ -1109,79 +1109,151 @@ fn a_switch_is_a_cast_of_its_unit_that_locks_its_slot_and_tests_the_upgrade_it_n
 fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_preparation() {
     // A ranger whose capture needs an upgrade: within 5 m, of an unpack of 3000 ms and a
     // preparation of 20000, each a whole count of frames, so a windup of 23000, its power's
-    // `ReloadTime` of 15000 its cooldown, and its pack of 2000 lost. A lotus's hack, an effect the
-    // import does not convert, and a capture of an unpack below 0 drop their buttons.
+    // `ReloadTime` of 15000 its cooldown, and its pack of 2000 lost. A hacker's persistent hack of
+    // a building: an unpack of 7300 and a preparation of 3000, then a channel of no end that
+    // ticks each 333 ms, 10 frames, and winds down 5133, 154 frames, each holding the target
+    // `hacked` 2000 ms. A lotus's steal of 1000 of an unpack of 6730 ms, 202 frames, so 6733,
+    // and a preparation of 6000, its pack of 5800 lost; a capture of an unpack below 0 and a tank
+    // hunter's charge, an effect the import does not convert, drop their buttons, each loss in
+    // the order the walk meets it.
     const OBJECTS: &str = "\
         Object Ranger\n CommandSet = RangerSet\n\
          Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = RangerCapture\n\
           StartAbilityRange = 5.0\n  UnpackTime = 3000\n  PreparationTime = 20000\n\
           PackTime = 2000\n End\nEnd\n\
+        Object Hacker\n CommandSet = HackerSet\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = HackerHack\n\
+          StartAbilityRange = 150.0\n  UnpackTime = 7300\n  PreparationTime = 3000\n\
+          PersistentPrepTime = 333\n  PackTime = 5133\n  EffectDuration = 2000\n End\nEnd\n\
         Object Lotus\n CommandSet = LotusSet\n\
-         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = LotusHack\n End\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = LotusCash\n\
+          StartAbilityRange = 150.0\n  UnpackTime = 6730\n  PreparationTime = 6000\n\
+          PackTime = 5800\n  EffectValue = 1000\n End\n\
          Behavior = SpecialAbilityUpdate M2\n  SpecialPowerTemplate = LotusCapture\n\
-          UnpackTime = -1\n End\nEnd\n";
+          UnpackTime = -1\n End\n\
+         Behavior = SpecialAbilityUpdate M3\n  SpecialPowerTemplate = Charge\n End\nEnd\n";
     const SETS: &str = "\
         CommandSet RangerSet\n 1 = Command_Capture\nEnd\n\
-        CommandSet LotusSet\n 1 = Command_Hack\n 2 = Command_Seize\nEnd\n";
+        CommandSet HackerSet\n 1 = Command_Hack\nEnd\n\
+        CommandSet LotusSet\n 1 = Command_Cash\n 2 = Command_Seize\n 3 = Command_Charge\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Capture\n Command = SPECIAL_POWER\n SpecialPower = RangerCapture\n\
          Options = NEED_TARGET_ENEMY_OBJECT NEED_UPGRADE\n Upgrade = Upgrade_Capture\nEnd\n\
-        CommandButton Command_Hack\n Command = SPECIAL_POWER\n SpecialPower = LotusHack\nEnd\n\
-        CommandButton Command_Seize\n Command = SPECIAL_POWER\n SpecialPower = LotusCapture\nEnd\n";
+        CommandButton Command_Hack\n Command = SPECIAL_POWER\n SpecialPower = HackerHack\nEnd\n\
+        CommandButton Command_Cash\n Command = SPECIAL_POWER\n SpecialPower = LotusCash\nEnd\n\
+        CommandButton Command_Seize\n Command = SPECIAL_POWER\n SpecialPower = LotusCapture\nEnd\n\
+        CommandButton Command_Charge\n Command = SPECIAL_POWER\n SpecialPower = Charge\nEnd\n";
     const POWERS: &str = "\
         SpecialPower RangerCapture\n Enum = SPECIAL_INFANTRY_CAPTURE_BUILDING\n\
          ReloadTime = 15000\nEnd\n\
-        SpecialPower LotusHack\n Enum = SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK\nEnd\n\
-        SpecialPower LotusCapture\n Enum = SPECIAL_BLACKLOTUS_CAPTURE_BUILDING\nEnd\n";
+        SpecialPower HackerHack\n Enum = SPECIAL_HACKER_DISABLE_BUILDING\n ReloadTime = 500\nEnd\n\
+        SpecialPower LotusCash\n Enum = SPECIAL_BLACKLOTUS_STEAL_CASH_HACK\n ReloadTime = 2000\nEnd\n\
+        SpecialPower LotusCapture\n Enum = SPECIAL_BLACKLOTUS_CAPTURE_BUILDING\nEnd\n\
+        SpecialPower Charge\n Enum = SPECIAL_TANKHUNTER_TNT_ATTACK\nEnd\n";
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
     rules.powers.read(POWERS.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    for object in ["Ranger", "Lotus"] {
+    for object in ["Ranger", "Hacker", "Lotus"] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
     let produced = Produced::of(&rules, names, Additions::default());
-    let id = declared("capture_ranger");
-    let commands = produced
-        .stores
-        .additions
-        .commands(&TypeName::named("ranger"));
-    assert_eq!(commands, std::slice::from_ref(&id));
-    let lotus = produced
-        .stores
-        .additions
-        .commands(&TypeName::named("lotus"));
-    assert!(lotus.is_empty(), "{lotus:?}");
-    let cast = AbilityCast {
-        targets: rules.names.captured.to_vec(),
-        range: ActionRange::meters(Num::int(5)),
-        windup_ms: 23_000,
-        reload_ms: 15_000,
-        effect: AbilityEffect::Capture,
-    };
+    let rules_names = &rules.names;
     let held = Some(TagFilterData::new([FilterTag {
         name: declared("upgrade_capture_held"),
         negated: false,
     }]));
-    let expected = ImportedAction {
-        keys: cast.keys(held, &action_message(&id)),
-        made: MadeSection::Ability(cast),
-    };
-    let action = &produced.import.actions[&id];
-    assert_eq!(*action, expected);
-    let table = Toml::write(&action.table());
+    let made = [
+        (
+            "ranger",
+            "capture_ranger",
+            held,
+            AbilityCast {
+                targets: rules_names.captured.to_vec(),
+                range: ActionRange::meters(Num::int(5)),
+                windup_ms: 23_000,
+                reload_ms: 15_000,
+                persists: None,
+                effect: AbilityEffect::Capture,
+            },
+        ),
+        (
+            "hacker",
+            "hack_building_hacker",
+            None,
+            AbilityCast {
+                targets: rules_names.hacked_structures.to_vec(),
+                range: ActionRange::meters(Num::int(150)),
+                windup_ms: 10_300,
+                reload_ms: 500,
+                persists: Some(Persistence {
+                    tick_ms: 333,
+                    pack_ms: 5133,
+                }),
+                effect: AbilityEffect::Hack {
+                    modifier: declared("hacked"),
+                    duration_ms: 2000,
+                },
+            },
+        ),
+        (
+            "lotus",
+            "steal_cash_lotus",
+            None,
+            AbilityCast {
+                targets: vec![rules_names.robbed.clone()],
+                range: ActionRange::meters(Num::int(150)),
+                windup_ms: 12_733,
+                reload_ms: 2000,
+                persists: None,
+                effect: AbilityEffect::Steal {
+                    resource: declared("money"),
+                    amount: 1000,
+                },
+            },
+        ),
+    ];
+    for (unit, id, when, cast) in made {
+        let id = declared(id);
+        let commands = produced.stores.additions.commands(&TypeName::named(unit));
+        assert_eq!(commands, std::slice::from_ref(&id), "{unit}");
+        let expected = ImportedAction {
+            keys: cast.keys(when, &action_message(&id)),
+            made: MadeSection::Ability(cast),
+        };
+        assert_eq!(produced.import.actions[&id], expected, "{unit}");
+    }
+    let table = |id: &str| Toml::write(&produced.import.actions[&declared(id)].table());
+    let capture = table("capture_ranger");
     for line in [
         "windup_ms = 23000",
         "cooldown_ms = 15000",
         "range = \"5\"",
         "when = \"all:upgrade_capture_held\"",
-        "[on_resolve.capture]",
+        "[[on_resolve]]\n\n[on_resolve.capture]",
     ] {
-        assert!(table.contains(line), "{line} of {table}");
+        assert!(capture.contains(line), "{line} of {capture}");
     }
-    assert!(!table.contains("cooldown_holder"), "{table}");
+    assert!(!capture.contains("cooldown_holder"), "{capture}");
+    assert!(!capture.contains("channel"), "{capture}");
+    let hack = table("hack_building_hacker");
+    let held = "duration_ms = 2000\nid = \"hacked\"";
+    for line in [
+        "[channel]\ndamage_interrupts = false\ntick_ms = 333\nwind_down_ms = 5133",
+        &format!("[on_resolve.modifier]\n{held}"),
+        &format!("[on_channel_tick.modifier]\n{held}"),
+    ] {
+        assert!(hack.contains(line), "{line} of {hack}");
+    }
+    let steal = table("steal_cash_lotus");
+    let line = "[on_resolve.steal]\namount = 1000\nname = \"money\"";
+    assert!(steal.contains(line), "{line} of {steal}");
+    assert_eq!(
+        produced.stores.modifiers.of("hacked"),
+        &ImportedModifier::tagged(&declared("disabled"))
+    );
     let dropped = produced.stores.losses.dropped(|loss| match loss {
         ImportLoss::Power(dropped) => Some(dropped),
         _ => None,
@@ -1189,8 +1261,9 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
     assert_eq!(
         dropped,
         [
-            ("Command_Hack", PowerDropCause::Ability),
+            ("Lotus", PowerDropCause::AbilityPack),
             ("Command_Seize", PowerDropCause::AbilityNumber),
+            ("Command_Charge", PowerDropCause::Ability),
             ("Ranger", PowerDropCause::AbilityPack),
         ]
     );

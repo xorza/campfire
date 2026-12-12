@@ -950,6 +950,22 @@ pub(super) static DATA_FLAWS: &[Flaw] = &[
             rule(problem, &effect)
         },
     ),
+    // A channel's tick's list on an action that channels nothing, which never runs.
+    Flaw::of(
+        MODE_DATA,
+        Edit::Replace(
+            "on_resolve = [{ modifier = { id = \"health_potion\"",
+            "on_channel_tick = [{ modifier = { id = \"health_potion\"",
+        ),
+        MODE,
+        |problem| {
+            let effect = ActionProblem::Effect {
+                list: ListHook::OnChannelTick,
+                rule: EffectRule::NoChannel,
+            };
+            rule(problem, &effect)
+        },
+    ),
     Flaw::of(
         RIME,
         Edit::Set(

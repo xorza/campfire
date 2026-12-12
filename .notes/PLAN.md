@@ -21,8 +21,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R10. Capture, hack and sabotage**, as [its proposal](../docs/design/capture-hack-and-sabotage.md) ends it, in 6 batches, the first done:
-  - [ ] **Batch 2: hack and steal.** Actions' `on_channel_tick` list; the `steal` effect; the import's hacks, the Hacker's building and the Black Lotus's vehicle, and the Black Lotus's cash steal. After capture, as the persistent hack is the first ability of a channel.
+- [ ] **R10. Capture, hack and sabotage**, as [its proposal](../docs/design/capture-hack-and-sabotage.md) ends it, in 6 batches, the first two done:
   - [ ] **Batch 3: sabotage.** The Saboteur's sabotage of each kind of building, a cast that spends its unit. After the steal, which the supply center's sabotage takes.
   - [ ] **Batch 4: hijack and pilot.** The Hijacker's hijack, Kell's pilot rifle, and the unmanned vehicle's use. After sabotage, whose spent unit the hijack shares.
   - [ ] **Batch 5: laser lock.** Combat's `attack` effect of a lock; the Missile Defender's ability. Last of the abilities, as it alone needs a new attack target.

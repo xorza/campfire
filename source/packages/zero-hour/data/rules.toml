@@ -119,6 +119,12 @@ life = "life"
 
 [tags.immune_to_capture]
 
+# An object that makes money, of `KindOf = CASH_GENERATOR`, which a steal of cash takes from.
+[tags.cash_generator]
+
+# A faction's tech building, of `KindOf = FS_TECHNOLOGY`, which a hacker may hack.
+[tags.tech_building]
+
 # A garrison a missile's garrison kill clears, of a `GarrisonContain` not
 # `ImmuneToClearBuildingAttacks`.
 [tags.clearable]

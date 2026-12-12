@@ -25,6 +25,7 @@ pub enum PipelineField {
     OnResolve,
     OnHit,
     OnEnd,
+    OnChannelTick,
 }
 
 impl PipelineField {

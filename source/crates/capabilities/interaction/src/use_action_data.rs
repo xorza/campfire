@@ -48,6 +48,7 @@ impl KindSection for UseActionData {
                     PipelineField::Hold,
                     PipelineField::Params,
                     PipelineField::OnResolve,
+                    PipelineField::OnChannelTick,
                 ],
             )
     }

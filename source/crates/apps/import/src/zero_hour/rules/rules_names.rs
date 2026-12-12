@@ -96,6 +96,16 @@ pub(crate) struct RulesNames {
     pub(crate) capturable: DeclaredName,
     pub(crate) immune_to_capture: DeclaredName,
     pub(crate) captured: [FilterData; 2],
+    /// The tags of an object that makes money, of `KindOf = CASH_GENERATOR`, and of a faction's
+    /// tech building, of `FS_TECHNOLOGY`; the modifier a hack disables its target by, of the tag
+    /// `disabled`; and what a building's hack, a vehicle's hack and a steal of cash target
+    /// (capture-hack-and-sabotage.md, A hack disables for its time).
+    pub(crate) cash_generator: DeclaredName,
+    pub(crate) tech_building: DeclaredName,
+    pub(crate) hacked: DeclaredName,
+    pub(crate) hacked_structures: [FilterData; 2],
+    pub(crate) hacked_vehicles: FilterData,
+    pub(crate) robbed: FilterData,
     /// The tag of shrubbery, of `KindOf = SHRUBBERY`.
     pub(crate) shrubbery: DeclaredName,
     /// The engine's tag of a projectile, which a filter selects only when it names it, and the
@@ -208,7 +218,7 @@ pub(crate) struct RulesNames {
 impl RulesNames {
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 21] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 23] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -229,6 +239,8 @@ impl RulesNames {
             (ObjectKind::Shrubbery, &self.shrubbery),
             (ObjectKind::Capturable, &self.capturable),
             (ObjectKind::ImmuneToCapture, &self.immune_to_capture),
+            (ObjectKind::CashGenerator, &self.cash_generator),
+            (ObjectKind::FsTechnology, &self.tech_building),
             (ObjectKind::SmallMissile, &self.small_missile),
             (ObjectKind::BallisticMissile, &self.ballistic_missile),
         ]
@@ -340,6 +352,18 @@ impl Default for RulesNames {
                 "neutrals:structure:capturable:!immune_to_capture:!constructing:!holding",
             ]
             .map(|text| FilterData::parse(text).expect("a filter the import gives")),
+            cash_generator: name("cash_generator"),
+            tech_building: name("tech_building"),
+            hacked: name("hacked"),
+            hacked_structures: [
+                "hostiles:structure:capturable",
+                "hostiles:structure:tech_building:!immune_to_capture",
+            ]
+            .map(|text| FilterData::parse(text).expect("a filter the import gives")),
+            hacked_vehicles: FilterData::parse("hostiles:vehicle:!aircraft:!air_target")
+                .expect("a filter the import gives"),
+            robbed: FilterData::parse("hostiles:cash_generator:capturable:!constructing")
+                .expect("a filter the import gives"),
             projectile: name("projectile"),
             small_missile: name("small_missile"),
             ballistic_missile: name("ballistic_missile"),

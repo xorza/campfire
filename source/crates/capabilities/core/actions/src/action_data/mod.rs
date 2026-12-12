@@ -52,6 +52,9 @@ pub struct ActionData {
     pub on_hit: Vec<EffectData>,
     /// The effects of its delivery's end, which queue before `on_end`.
     pub on_end: Vec<EffectData>,
+    /// The effects of each tick of its channel, which queue before `on_channel_tick`
+    /// (capture-hack-and-sabotage.md, Persistence is a channel's tick).
+    pub on_channel_tick: Vec<EffectData>,
 }
 
 // By hand, as a derive compares the trait objects by a move.
@@ -64,6 +67,7 @@ impl PartialEq for ActionData {
             on_resolve,
             on_hit,
             on_end,
+            on_channel_tick,
         } = self;
         *keys == other.keys
             && *delivery == other.delivery
@@ -71,6 +75,7 @@ impl PartialEq for ActionData {
             && *on_resolve == other.on_resolve
             && *on_hit == other.on_hit
             && *on_end == other.on_end
+            && *on_channel_tick == other.on_channel_tick
     }
 }
 
@@ -487,12 +492,14 @@ impl ActionData {
             .chain(effects)
     }
 
-    /// Its effect lists, each with the hook it runs before: `on_resolve`, `on_hit`, `on_end`.
-    pub const fn effect_lists(&self) -> [(ListHook, &[EffectData]); 3] {
+    /// Its effect lists, each with the hook it runs before: `on_resolve`, `on_hit`, `on_end`,
+    /// `on_channel_tick`.
+    pub const fn effect_lists(&self) -> [(ListHook, &[EffectData]); 4] {
         [
             (ListHook::OnResolve, self.on_resolve.as_slice()),
             (ListHook::OnHit, self.on_hit.as_slice()),
             (ListHook::OnEnd, self.on_end.as_slice()),
+            (ListHook::OnChannelTick, self.on_channel_tick.as_slice()),
         ]
     }
 
@@ -504,6 +511,7 @@ impl ActionData {
             .iter()
             .chain(&self.on_hit)
             .chain(&self.on_end)
+            .chain(&self.on_channel_tick)
             .collect();
         while let Some(effect) = open.pop() {
             open.extend(effect.does.held());
@@ -521,7 +529,7 @@ impl ActionData {
                 .take_value(key)
                 .map_or(Ok(Vec::new()), |list| EffectData::read_list(list, readers))
         };
-        let [on_resolve, on_hit, on_end] = ActionKeys::LISTS.map(&mut list);
+        let [on_resolve, on_hit, on_end, on_channel_tick] = ActionKeys::LISTS.map(&mut list);
         let delivery = table.take_value(ActionKeys::DELIVERY);
         let delivery = delivery.map(|delivery| Self::read_delivery(delivery, readers));
         let kind = table
@@ -550,6 +558,7 @@ impl ActionData {
             on_resolve: on_resolve?,
             on_hit: on_hit?,
             on_end: on_end?,
+            on_channel_tick: on_channel_tick?,
         })
     }
 
@@ -607,6 +616,7 @@ impl ActionData {
             PipelineField::OnResolve => !self.on_resolve.is_empty(),
             PipelineField::OnHit => !self.on_hit.is_empty(),
             PipelineField::OnEnd => !self.on_end.is_empty(),
+            PipelineField::OnChannelTick => !self.on_channel_tick.is_empty(),
         }
     }
 
@@ -664,6 +674,7 @@ pub(crate) mod internals {
                 on_resolve: Vec::new(),
                 on_hit: Vec::new(),
                 on_end: Vec::new(),
+                on_channel_tick: Vec::new(),
             }
         }
     }

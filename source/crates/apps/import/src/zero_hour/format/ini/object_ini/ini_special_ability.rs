@@ -6,7 +6,8 @@ use crate::zero_hour::format::ini::ini_text::IniLine;
 /// `StartAbilityRange`, of no bound by default (`SPECIAL_ABILITY_HUGE_DISTANCE`); and the
 /// milliseconds it unpacks, `UnpackTime`, prepares, `PreparationTime`, prepares again while it
 /// persists, `PersistentPrepTime`, and packs, `PackTime`, each 0 by default
-/// (`SpecialAbilityUpdate::update`).
+/// (`SpecialAbilityUpdate::update`); and the milliseconds its effect lasts, `EffectDuration`, 0
+/// by default, and its amount, `EffectValue`, 1 by default (`triggerAbilityEffect`).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniSpecialAbility {
     pub(crate) power: Option<String>,
@@ -15,6 +16,8 @@ pub(crate) struct IniSpecialAbility {
     pub(crate) prep_ms: i32,
     pub(crate) persistent_ms: i32,
     pub(crate) pack_ms: i32,
+    pub(crate) effect_ms: i32,
+    pub(crate) effect_value: i32,
 }
 
 impl IniSpecialAbility {
@@ -30,6 +33,8 @@ impl IniSpecialAbility {
             "preparationtime" => self.prep_ms = at.int()?,
             "persistentpreptime" => self.persistent_ms = at.int()?,
             "packtime" => self.pack_ms = at.int()?,
+            "effectduration" => self.effect_ms = at.int()?,
+            "effectvalue" => self.effect_value = at.int()?,
             _ => return Ok(false),
         }
         Ok(true)
@@ -45,6 +50,8 @@ impl Default for IniSpecialAbility {
             prep_ms: 0,
             persistent_ms: 0,
             pack_ms: 0,
+            effect_ms: 0,
+            effect_value: 1,
         }
     }
 }

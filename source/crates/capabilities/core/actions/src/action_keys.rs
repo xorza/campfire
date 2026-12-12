@@ -83,7 +83,7 @@ const fn is_off(flag: &bool) -> bool {
 
 impl ActionKeys {
     /// The keys of its table's effect lists, which read with the release's readers.
-    pub const LISTS: [&'static str; 3] = ["on_resolve", "on_hit", "on_end"];
+    pub const LISTS: [&'static str; 4] = ["on_resolve", "on_hit", "on_end", "on_channel_tick"];
 
     /// The key of its table's delivery, whose form its module reads.
     pub const DELIVERY: &'static str = "delivery";

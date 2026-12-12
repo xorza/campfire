@@ -29,6 +29,13 @@ pub(crate) enum SpecialPowerKind {
     /// `SPECIAL_INFANTRY_CAPTURE_BUILDING` and `SPECIAL_BLACKLOTUS_CAPTURE_BUILDING`: its unit
     /// captures the building it targets.
     CaptureBuilding,
+    /// `SPECIAL_HACKER_DISABLE_BUILDING`: its unit disables the building it targets.
+    DisableBuilding,
+    /// `SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK`: its unit disables the vehicle it targets.
+    DisableVehicle,
+    /// `SPECIAL_BLACKLOTUS_STEAL_CASH_HACK`: its unit steals money from the supply building it
+    /// targets.
+    StealCash,
     /// Any other.
     #[default]
     Other,
@@ -36,9 +43,15 @@ pub(crate) enum SpecialPowerKind {
 
 impl SpecialPowerKind {
     /// Each kind the import converts by its names.
-    const NAMED: [(&'static str, Self); 2] = [
+    const NAMED: [(&'static str, Self); 5] = [
         ("SPECIAL_INFANTRY_CAPTURE_BUILDING", Self::CaptureBuilding),
         ("SPECIAL_BLACKLOTUS_CAPTURE_BUILDING", Self::CaptureBuilding),
+        ("SPECIAL_HACKER_DISABLE_BUILDING", Self::DisableBuilding),
+        (
+            "SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK",
+            Self::DisableVehicle,
+        ),
+        ("SPECIAL_BLACKLOTUS_STEAL_CASH_HACK", Self::StealCash),
     ];
 }
 

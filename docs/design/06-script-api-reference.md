@@ -426,6 +426,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `clear` | interaction | since 1.0 |
 | `capture` | interaction | since 1.0 |
 | `resource` | core | since 1.0 |
+| `steal` | core | since 1.0 |
 
 ### An action, `[actions.<id>]`
 
@@ -453,6 +454,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `on_resolve` | core | since 1.0 |
 | `on_hit` | core | since 1.0 |
 | `on_end` | core | since 1.0 |
+| `on_channel_tick` | core | since 1.0 |
 | `delivery` | core | since 1.0 |
 | `kind` | core | since 1.0 |
 | `rate` | combat | since 1.0 |

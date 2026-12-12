@@ -36,7 +36,7 @@ pub struct EffectListBook(Arc<EffectLists>);
 #[derive(Debug, Clone, Default)]
 struct EffectLists {
     effects: Box<[EffectSpec]>,
-    runs: Box<[[Range<u32>; 3]]>,
+    runs: Box<[[Range<u32>; 4]]>,
     launches: Box<[[Range<u32>; 2]]>,
 }
 
@@ -44,7 +44,7 @@ struct EffectLists {
 #[derive(Debug, Default)]
 pub(crate) struct EffectListBuilder {
     effects: Vec<EffectSpec>,
-    runs: Vec<[Range<u32>; 3]>,
+    runs: Vec<[Range<u32>; 4]>,
     launches: Vec<[Range<u32>; 2]>,
 }
 
@@ -65,7 +65,7 @@ impl EffectListBuilder {
     }
 
     /// Adds the lists of `action`, which loaded last, from `data`, their names resolved by
-    /// `names`: `on_resolve`, `on_hit` and `on_end`, and the lists each launch of them holds,
+    /// `names`: `on_resolve`, `on_hit`, `on_end` and `on_channel_tick`, and the lists each launch of them holds,
     /// however deep; an error for a name the match does not have, or a number or a duration that
     /// breaks its rule, which fails the whole load.
     pub(crate) fn push(
@@ -75,9 +75,10 @@ impl EffectListBuilder {
         names: EffectNames<'_>,
     ) -> Result<(), ActionError> {
         if self.runs.len() <= action.index() {
-            self.runs.resize(action.index() + 1, [0..0, 0..0, 0..0]);
+            self.runs
+                .resize(action.index() + 1, [0..0, 0..0, 0..0, 0..0]);
         }
-        let mut runs = [0..0, 0..0, 0..0];
+        let mut runs = [0..0, 0..0, 0..0, 0..0];
         let lists = data.effect_lists();
         for (run, (hook, list)) in runs.iter_mut().zip(lists) {
             *run = self.append(data, hook, list, names)?;

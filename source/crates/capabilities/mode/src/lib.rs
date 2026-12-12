@@ -108,6 +108,7 @@ mod roster;
 mod save_asked;
 mod saves_data;
 mod spawn_group;
+mod steal_effect_data;
 mod team_data;
 mod team_manifest;
 mod timer_id;
@@ -166,6 +167,7 @@ pub use crate::region_data::RegionData;
 pub use crate::relation_data::RelationData;
 pub use crate::resource_effect_data::ResourceEffectData;
 pub use crate::saves_data::{SaveBy, SavesData};
+pub use crate::steal_effect_data::StealEffectData;
 pub use crate::team_data::TeamData;
 pub use crate::team_manifest::TeamManifest;
 pub use crate::timer_id::TimerId;
@@ -273,6 +275,7 @@ impl Module for Mode {
             start.map(BountyShare)
         });
         d.listed::<ResourceEffectData>();
+        d.listed::<StealEffectData>();
         d.api(ModeApi::register);
         d.hook::<OnMatchStart>(Status::Runs(ApiVersion::FIRST));
         d.hook::<OnInput>(Status::Runs(ApiVersion::FIRST));

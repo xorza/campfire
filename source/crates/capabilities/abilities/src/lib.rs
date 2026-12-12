@@ -7,7 +7,9 @@
 )]
 
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
-use campfire_actions::{Action, ActionBook, ActionTarget, ActionsSystems, CastSpends, OnResolve};
+use campfire_actions::{
+    Action, ActionBook, ActionTarget, ActionsSystems, CastSpends, OnChannelTick, OnResolve,
+};
 use campfire_common::EnumAll;
 use campfire_declarations::{Declarations, InstallCx, Module, ModuleSystems, SetPlace};
 use campfire_deliveries::Deliverers;
@@ -16,8 +18,7 @@ use campfire_sim::Capability;
 use campfire_units::Due;
 
 use crate::casts::CastDue;
-use crate::channels::ChannelDue;
-use crate::channels::{OnChannelTick, OnInterrupt};
+use crate::channels::{ChannelDue, OnInterrupt};
 use crate::toggles::ToggledOn;
 
 mod abilities_api;

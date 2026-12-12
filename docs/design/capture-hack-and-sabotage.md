@@ -40,7 +40,7 @@ Its plan is `.notes/PLAN.md`'s R10. Its facts are [Zero Hour's capture, hack and
 
 ### Hack and steal
 
-- **A hack disables for its time.** A hack applies the modifier `hacked_<ms>`, of the tag `disabled`, for its `EffectDuration`, as `setDisabledUntil(DISABLED_HACKED)` does, and the rules package's `disabled` blocks the unit's moves, attacks, casts, uses and production. A sabotaged power plant's power and a hacked one's are the power batch's.
+- **A hack disables for its time.** A hack applies the import's one modifier `hacked`, of the tag `disabled`, for its `EffectDuration`, by the modifier effect's own duration, as `setDisabledUntil(DISABLED_HACKED)` does, and the rules package's `disabled` blocks the unit's moves, attacks, casts, uses and production. The Hacker's targets are the enemies' structures of `capturable` or of `tech_building` and no `immune_to_capture`, the Black Lotus's vehicle hack the enemies' vehicles of no `aircraft` that are not in the air, and her steal the enemies' `cash_generator`s of `capturable` that are not under construction, as `ActionManager`'s tests of each hack read their kinds. Refused: a modifier of each duration, as the effect's duration already says it. A sabotaged power plant's power and a hacked one's are the power batch's.
 - **A steal moves money between players.**
   - `steal = { resource, amount }` takes the lesser of `amount` and what the player of the unit it applies to holds of `resource`, and gives it to the player its list acts for, as `triggerAbilityEffect` and `SabotageSupplyCenterCrateCollide` move cash.
   - Refused: a `resource` effect of a negative amount at the target and another at the caster, which cannot take only what the target holds.

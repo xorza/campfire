@@ -15,6 +15,7 @@ use campfire_common::{DeclaredName, PlayerSlot, Tick};
 use campfire_declarations::Role;
 use campfire_deliveries::DashDelivering;
 use campfire_math::{Num, Vec3};
+use campfire_mode::StealEffectData;
 use campfire_navigation::{MoveEffectData, Navigation, NavigationRefusal};
 use campfire_orders::{AiData, Orders};
 use campfire_players::{Players, PlayersWorld};
@@ -592,6 +593,60 @@ fn a_cost_in_a_pool_and_a_player_resource_is_checked_and_paid_together() {
     assert_eq!(Stats::health(&game, enemy), 450);
     assert_eq!(held(&game, caster), (90, 10));
     assert_eq!(Abilities::time(&game, caster).ready_at, Tick::new(32));
+}
+
+#[test]
+fn a_steal_takes_its_amount_or_all_its_victim_holds_for_the_casters_player() {
+    // Player 0's caster steals 1000 gold from what player 1's unit's player holds: of 600, all
+    // 600; of 5000 then, 1000, so player 1 holds 4000 and player 0 1600. From a unit of no
+    // player it takes nothing.
+    let mut game = abilities_match();
+    let gold = ResourceId::new(0);
+    let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+    let steal = Arc::new(StealEffectData {
+        name: DeclaredName::new("gold").unwrap(),
+        amount: int(1000),
+    });
+    let data = ActionData {
+        keys: ActionKeys {
+            range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
+                Num::int(10),
+            )))),
+            ..ActionData::of(unit(), CastData::default()).keys
+        },
+        on_resolve: vec![effect(steal, EffectTo::Reached)],
+        ..ActionData::of(unit(), CastData::default())
+    };
+    let steal = Abilities::load_weapon(&mut game, "steal", &data);
+    let caster = Abilities::caster(&mut game, steal, 1);
+    let victim = Spawn::named(&game, "combatant", (2, 0, 0))
+        .team(Team::new(1))
+        .parts(Owner::new(PlayerSlot::new(1)))
+        .place(&mut game);
+    let ownerless = Spawn::named(&game, "combatant", (3, 0, 0))
+        .team(Team::new(1))
+        .place(&mut game);
+    let held = |game: &Match| {
+        [0, 1].map(|player| {
+            let resources = game.player_resources(PlayerSlot::new(player)).unwrap();
+            resources.amount(gold)
+        })
+    };
+    let give = |game: &mut Match, amount| {
+        let mut resources = game.player_resources_mut(PlayerSlot::new(1)).unwrap();
+        resources.add(gold, amount).unwrap();
+    };
+    give(&mut game, 600);
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(victim));
+    assert_eq!(held(&game), [600, 0]);
+    give(&mut game, 5000);
+    game.run_until(40);
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(victim));
+    assert_eq!(held(&game), [1600, 4000]);
+    game.run_until(80);
+    Abilities::cast(&mut game, caster, ActionTarget::Unit(ownerless));
+    assert_eq!(held(&game), [1600, 4000]);
+    assert_eq!(Abilities::failed_calls(&mut game), []);
 }
 
 #[test]

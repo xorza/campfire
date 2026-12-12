@@ -28,6 +28,9 @@ pub enum EffectRule {
     /// A list of a delivery's hit or end on an action that delivers nothing, which never runs.
     #[error("the action delivers nothing to hit or end")]
     NoDelivery,
+    /// A list of a channel's tick on an action that channels nothing, which never runs.
+    #[error("the action channels nothing to tick")]
+    NoChannel,
     /// An effect to the unit reached in a list that reaches none: `on_end`, or `on_resolve` of an
     /// action that aims at no unit.
     #[error("an effect to the unit reached, where the list reaches none")]

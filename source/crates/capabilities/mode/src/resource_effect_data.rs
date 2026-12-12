@@ -41,7 +41,7 @@ struct ResourceEffectSpec {
 impl ResourceEffectData {
     /// Adds `amount` of `resource` to player `player_slot`'s in the call `frame` holds; a
     /// negative amount, or a sum past an integer, is refused.
-    fn add(
+    pub(crate) fn add(
         frame: &mut Frame,
         player_slot: PlayerSlot,
         resource: ResourceId,

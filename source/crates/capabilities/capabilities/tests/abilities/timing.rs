@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::num::{NonZeroU8, NonZeroUsize};
+use std::sync::Arc;
 
 use campfire_abilities::internals::MANA;
 use campfire_abilities::*;
@@ -7,12 +8,13 @@ use campfire_actions::internals::LooseDues;
 use campfire_actions::{
     ActionBook, ActionData, ActionKeys, ActionProgress, ActionRange, ActionSlots, ActionTarget,
     Actions, ChannelData, ChannelPaysData, ChargeRule, ChargeUpData, ChargesData, CooldownHolder,
-    InProgress, OrderPhase, PlayerCooldowns, ProgressDues, RangeField, SecondCost, ShareCost,
-    SlotKind, SlotTimes, SlotsMut, StartedOrder, Targeting, TimedSlots, Toggle,
+    EffectData, EffectTo, InProgress, OrderPhase, PlayerCooldowns, ProgressDues, RangeField,
+    SecondCost, ShareCost, SlotKind, SlotTimes, SlotsMut, StartedOrder, Targeting, TimedSlots,
+    Toggle,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Order, Release};
-use campfire_combat::Combat;
+use campfire_combat::{Combat, DamageEffectData};
 use campfire_common::{DeclaredName, PlayerSlot, Tick, Ticks};
 use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
@@ -255,8 +257,8 @@ fn a_client_predicts_a_resolved_casts_slot_as_the_server_resolves_it() {
 fn a_channel_ticks_from_the_tick_after_its_cast_and_an_order_a_stun_a_death_or_its_slot_emptied_cuts_it()
  {
     // Drain: a channel of 300 ms, 9 ticks at 30 a second, that ticks each 100 ms, 3 ticks, at
-    // its first rank, each 50 ms at its later ones, and holds Ward, a shield of 100. Each tick
-    // strikes its target for 10; a cut one strikes it for 7.
+    // its first rank, each 50 ms at its later ones, and holds Ward, a shield of 100. Each tick's
+    // list strikes its target for 1, then its hook for 10; a cut one strikes it for 7.
     let script = r#"
 fn on_channel_tick(ctx, caster, target) {
     ctx.damage(target, "true", 10);
@@ -293,12 +295,21 @@ fn on_interrupt(ctx, caster, target) {
             )
             .keys
         },
+        on_channel_tick: vec![EffectData {
+            does: Arc::new(DamageEffectData {
+                amount: int(1),
+                kind: DeclaredName::new("true").unwrap(),
+            }),
+            to: EffectTo::Reached,
+        }],
         ..ActionData::of(
             Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
             CastData::default(),
         )
     };
-    let drain = Abilities::load(&mut game, "drain", &drain, script);
+    let data = drain;
+    let drain = Abilities::load(&mut game, "drain", &data, script);
+    Actions::load_effect_lists(&mut game, drain, PackageIndex::MODE, &data);
     let ward = Stats::modifier(&game, PackageIndex::MODE, "ward").unwrap();
     // Cast in tick 0 by a caster at x, an enemy beside it; then `cut` in tick 5, if any.
     let run = |game: &mut Match, x: i16, cut: &dyn Fn(&mut Match, StableId)| {
@@ -328,7 +339,7 @@ fn on_interrupt(ctx, caster, target) {
     let health = |seen: &[(i64, bool)]| seen.iter().map(|(health, _)| *health).collect::<Vec<_>>();
     assert_eq!(
         health(&whole),
-        [500, 500, 500, 490, 490, 490, 480, 480, 480, 470, 470, 470]
+        [500, 500, 500, 489, 489, 489, 478, 478, 478, 467, 467, 467]
     );
     let held: Vec<bool> = whole.iter().map(|(_, held)| *held).collect();
     assert_eq!(
@@ -339,7 +350,7 @@ fn on_interrupt(ctx, caster, target) {
     );
     // A new order in tick 5 cuts it, after its tick 4: its `on_interrupt` strikes for 7 then, and
     // it ticks no more; so does a stun in tick 5.
-    let cut = [500, 500, 500, 490, 483, 483, 483, 483, 483, 483, 483, 483];
+    let cut = [500, 500, 500, 489, 482, 482, 482, 482, 482, 482, 482, 482];
     let ordered = run(&mut game, 20, &|game, caster| {
         ProgressDues::change_unit(game, caster, |progress, dues| {
             progress.order(0, ActionTarget::None, dues);
@@ -355,7 +366,7 @@ fn on_interrupt(ctx, caster, target) {
         let damage = Num::int(1000);
         Combat::queue_damage(game, None, caster, damage, "true");
     });
-    let late = [500, 500, 500, 490, 490, 483, 483, 483, 483, 483, 483, 483];
+    let late = [500, 500, 500, 489, 489, 482, 482, 482, 482, 482, 482, 482];
     assert_eq!(health(&killed), late);
     // A slot emptied in tick 5, as an item sold empties its own, cuts it as an order does: its
     // `on_interrupt` is the action it channeled, which the slot no longer holds.

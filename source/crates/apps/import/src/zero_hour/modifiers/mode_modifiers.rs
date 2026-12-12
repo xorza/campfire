@@ -63,6 +63,8 @@ pub enum ModifierSource {
     Fire,
     #[display("a designation")]
     Designation,
+    #[display("a hack")]
+    Hack,
 }
 
 /// Two modifiers of one name in the mode's one table, where each would replace the other: what

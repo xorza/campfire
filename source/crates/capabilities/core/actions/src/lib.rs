@@ -148,7 +148,7 @@ pub use crate::in_progress::{InProgress, OrderPhase};
 pub use crate::kind_section::{KindSection, KindSections};
 pub use crate::kind_takes::{KindTakes, Takes};
 pub use crate::launch_id::LaunchId;
-pub use crate::list_hook::{ListHook, OnEnd, OnHit, OnResolve};
+pub use crate::list_hook::{ListHook, OnChannelTick, OnEnd, OnHit, OnResolve};
 pub use crate::listed_effect::applied_list::AppliedList;
 pub use crate::listed_effect::effect_data::{EffectData, LaunchLists};
 pub use crate::listed_effect::effect_spec::EffectSpec;

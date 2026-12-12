@@ -246,21 +246,32 @@ impl ActionAt<'_, '_> {
     }
 
     /// Its effect lists: a hit's list only of an action that delivers, or of an attack, which
-    /// reaches its target at once, and an end's only of one that delivers, whose delivery ends
-    /// somewhere; and each list as `effect_list` checks it.
+    /// reaches its target at once, an end's only of one that delivers, whose delivery ends
+    /// somewhere, and a channel's tick's only of one that channels; and each list as
+    /// `effect_list` checks it.
     fn effects(self, action: &ActionData) -> Result<(), BookError> {
         for (list, effects) in action.effect_lists() {
             let delivers = match list {
                 ListHook::OnResolve => true,
                 ListHook::OnHit => action.delivery.is_some() || action.kind() == ActionKind::Attack,
                 ListHook::OnEnd => action.delivery.is_some(),
+                ListHook::OnChannelTick => true,
             };
             if !effects.is_empty() && !delivers {
                 let rule = EffectRule::NoDelivery;
                 return Err(self.problem(ActionProblem::Effect { list, rule }));
             }
+            if list == ListHook::OnChannelTick
+                && !effects.is_empty()
+                && action.keys.channel.is_none()
+            {
+                let rule = EffectRule::NoChannel;
+                return Err(self.problem(ActionProblem::Effect { list, rule }));
+            }
             let reaches = match list {
-                ListHook::OnResolve => matches!(action.keys.targeting, Targeting::Unit(_)),
+                ListHook::OnResolve | ListHook::OnChannelTick => {
+                    matches!(action.keys.targeting, Targeting::Unit(_))
+                }
                 ListHook::OnHit => true,
                 ListHook::OnEnd => false,
             };
@@ -283,7 +294,7 @@ impl ActionAt<'_, '_> {
         // point its delivery ended at, and a spawn there takes the point
         // (04-capabilities/actions.md, An end reaches its point).
         let aims_point = match list {
-            ListHook::OnResolve => matches!(
+            ListHook::OnResolve | ListHook::OnChannelTick => matches!(
                 action.keys.targeting,
                 Targeting::Point | Targeting::Direction
             ),

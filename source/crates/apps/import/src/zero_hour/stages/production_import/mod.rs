@@ -196,7 +196,9 @@ impl ProductionImport {
             (cx.stores.modifiers).insert(ModifierSource::Overcharge, name, modifier)?;
         }
         let switched = import.switches.take_modifiers(&rules.names);
-        for (from, name, modifier) in switched.chain(import.needed.take_modifiers()) {
+        let hacked = import.abilities.take_modifiers(&rules.names);
+        let needed = import.needed.take_modifiers();
+        for (from, name, modifier) in switched.chain(hacked).chain(needed) {
             (cx.stores.modifiers).insert(from, name, modifier)?;
         }
         Ok(import)
