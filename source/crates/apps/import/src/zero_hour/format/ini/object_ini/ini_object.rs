@@ -18,6 +18,7 @@ use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
 use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
+use crate::zero_hour::format::ini::object_ini::ini_hijack::IniHijack;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_overcharge::IniOvercharge;
@@ -138,6 +139,8 @@ pub(crate) struct IniObject {
     /// Its `Sabotage*CrateCollide`s, in the order it gives them, the order the original tests
     /// them in.
     pub(super) sabotages: Vec<IniSabotage>,
+    /// Its `ConvertToHijackedVehicleCrateCollide`, if it has one.
+    pub(super) hijack: Option<IniHijack>,
     /// Its `AssistedTargetingUpdate`, if it has one.
     pub(super) assist: Option<IniAssist>,
 }
@@ -599,6 +602,11 @@ impl IniObject {
     /// Its `Sabotage*CrateCollide`s, in the order it gives them.
     pub(crate) fn sabotages(&self) -> &[IniSabotage] {
         &self.sabotages
+    }
+
+    /// Its `ConvertToHijackedVehicleCrateCollide`, if it has one.
+    pub(crate) const fn hijack(&self) -> Option<IniHijack> {
+        self.hijack
     }
 
     /// Its `AssistedTargetingUpdate`, if it has one.

@@ -2,7 +2,7 @@ use campfire_common::DeclaredName;
 use campfire_values::{FilterData, FilterTag, RelationSet, Stat, TagFilterData};
 
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
-use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
+use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
@@ -106,8 +106,16 @@ pub(crate) struct RulesNames {
     pub(crate) hacked_structures: [FilterData; 2],
     pub(crate) hacked_vehicles: FilterData,
     pub(crate) robbed: FilterData,
-    /// The engine's tag of a building under construction or sold, which a sabotage passes over.
+    /// The engine's tag of a building under construction or sold, which a sabotage passes over,
+    /// and of a container that holds riders, which a hijack passes over in a transport.
     pub(crate) constructing: DeclaredName,
+    pub(crate) holding: DeclaredName,
+    /// The tags of a boat, of `KindOf = BOAT`, a drone, of `DRONE`, and a transport, of
+    /// `TRANSPORT`, which a hijack passes over (capture-hack-and-sabotage.md, A hijack captures
+    /// and spends its unit).
+    pub(crate) boat: DeclaredName,
+    pub(crate) drone: DeclaredName,
+    pub(crate) transport: DeclaredName,
     /// The tags of the buildings a sabotage tells apart, each of its kind of `KindOf`: a power
     /// plant, `FS_POWER`, a barracks, a war factory, an airfield, an aircraft carrier, a
     /// superweapon, a strategy center, a supply center, a supply drop zone, an internet center
@@ -234,9 +242,25 @@ pub(crate) struct RulesNames {
 }
 
 impl RulesNames {
+    /// The tags of the kinds of `mask`, each `negated` or not; none for a mask of a kind the
+    /// import does not read or of no tag.
+    pub(crate) fn mask_tags(&self, mask: KindMask, negated: bool) -> Option<Vec<FilterTag>> {
+        let tags = self.kind_tags();
+        let tagged = ObjectKinds::of(&tags.map(|(kind, _)| kind));
+        if mask.unread || mask.kinds.intersection(tagged) != mask.kinds {
+            return None;
+        }
+        let held = tags.into_iter().filter(|&(kind, _)| mask.kinds.holds(kind));
+        let tag = |(_, name): (ObjectKind, &DeclaredName)| FilterTag {
+            name: name.clone(),
+            negated,
+        };
+        Some(held.map(tag).collect())
+    }
+
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 34] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 37] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -259,6 +283,9 @@ impl RulesNames {
             (ObjectKind::ImmuneToCapture, &self.immune_to_capture),
             (ObjectKind::CashGenerator, &self.cash_generator),
             (ObjectKind::FsTechnology, &self.tech_building),
+            (ObjectKind::Boat, &self.boat),
+            (ObjectKind::Drone, &self.drone),
+            (ObjectKind::Transport, &self.transport),
             (ObjectKind::FsPower, &self.power_plant),
             (ObjectKind::FsBarracks, &self.barracks),
             (ObjectKind::FsWarfactory, &self.war_factory),
@@ -384,6 +411,10 @@ impl Default for RulesNames {
             cash_generator: name("cash_generator"),
             tech_building: name("tech_building"),
             constructing: name("constructing"),
+            holding: name("holding"),
+            boat: name("boat"),
+            drone: name("drone"),
+            transport: name("transport"),
             power_plant: name("power_plant"),
             barracks: name("barracks"),
             war_factory: name("war_factory"),

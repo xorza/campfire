@@ -21,7 +21,7 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ability_cast::{
-    AbilityCast, AbilityEffect, Persistence, SabotageCase,
+    AbilityCast, AbilityEffect, EffectCase, Persistence, Spending,
 };
 use crate::zero_hour::stages::production_import::needed_upgrades::NeededUpgrades;
 use crate::zero_hour::stages::production_import::power_import::MadePower;
@@ -182,6 +182,7 @@ impl AbilityImport {
             reload_ms,
             persists,
             effect,
+            spending: Spending::Kept,
         })
     }
 
@@ -247,7 +248,8 @@ impl AbilityImport {
             windup_ms: 0,
             reload_ms: 0,
             persists: None,
-            effect: AbilityEffect::Sabotage(cases),
+            effect: AbilityEffect::First(cases),
+            spending: Spending::Spent,
         };
         let id = producer.name.id("sabotage");
         let id = id.map_err(|_| PowerDropCause::LongName)?;
@@ -263,7 +265,7 @@ impl AbilityImport {
     fn sabotage_cases(
         rules: &ZeroHourRules,
         sabotages: &[IniSabotage],
-    ) -> Result<Vec<SabotageCase>, PowerDropCause> {
+    ) -> Result<Vec<EffectCase>, PowerDropCause> {
         let names = &rules.names;
         let ms = |ms| game_time::of_ms(ms).map_err(|_| PowerDropCause::Sabotage);
         let tag = |name: &DeclaredName, negated| FilterTag {
@@ -318,13 +320,79 @@ impl AbilityImport {
                 if sabotage.kind == SabotageKind::MilitaryFactory {
                     when.push(tag(&names.aircraft_carrier, true));
                 }
-                cases.push(SabotageCase {
+                cases.push(EffectCase {
                     when: TagFilterData::new(when),
                     effect: effect.clone(),
                 });
             }
         }
         Ok(cases)
+    }
+
+    /// Converts the hijack button `named` of the set of `producer` to a cast of the producer at an
+    /// enemy vehicle within touch, made once for each producer, whose resolve captures the vehicle
+    /// and spends the producer (capture-hack-and-sabotage.md, A hijack captures and spends its
+    /// unit); its action, unless it drops the button.
+    pub(super) fn hijack<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        named: NamedButton<'_>,
+    ) -> Option<MadePower<'r>> {
+        let made = Self::convert_hijack(cx.rules, producer).and_then(|cast| {
+            let id = producer.name.id("hijack");
+            let id = id.map_err(|_| PowerDropCause::LongName)?;
+            let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
+            let when = when.map_err(|_| PowerDropCause::LongName)?;
+            Ok(self.made(cx.rules, id, when, named, cast))
+        });
+        made.map_err(|cause| cx.stores.losses.drop(Dropped::of(named.name, cause)))
+            .ok()
+    }
+
+    /// The hijack of `producer` by `rules`: a capture at an enemy of its module's kinds that no
+    /// capture takes, neither an aircraft, a boat nor a drone, nor a transport that holds riders,
+    /// as `ConvertToHijackedVehicleCrateCollide::isValidToExecute` tests; why it drops its button
+    /// else.
+    fn convert_hijack(
+        rules: &ZeroHourRules,
+        producer: &NamedObject<'_>,
+    ) -> Result<AbilityCast, PowerDropCause> {
+        let names = &rules.names;
+        let hijack = producer.object.hijack().ok_or(PowerDropCause::Hijack)?;
+        let required = names.mask_tags(hijack.required, false);
+        let forbidden = names.mask_tags(hijack.forbidden, true);
+        let (Some(mut tags), Some(forbidden)) = (required, forbidden) else {
+            return Err(PowerDropCause::Hijack);
+        };
+        tags.extend(forbidden);
+        let not = |name: &DeclaredName| FilterTag {
+            name: name.clone(),
+            negated: true,
+        };
+        let passed = [
+            &names.immune_to_capture,
+            &names.aircraft,
+            &names.boat,
+            &names.drone,
+        ];
+        tags.extend(passed.map(not));
+        // A transport that holds riders is passed over: a target either of no transport or of no
+        // riders.
+        let either = [&names.transport, &names.holding].map(|name| FilterData {
+            relations: RelationSet::Hostiles,
+            tags: tags.iter().cloned().chain([not(name)]).collect(),
+        });
+        Ok(AbilityCast {
+            targets: either.into(),
+            range: ActionRange::meters(DOCK_RANGE),
+            windup_ms: 0,
+            reload_ms: 0,
+            persists: None,
+            effect: AbilityEffect::Capture,
+            spending: Spending::Spent,
+        })
     }
 
     /// The most life of an object of `KindOf = FS_FAKE` of `rules`, rounded up, which a fake's

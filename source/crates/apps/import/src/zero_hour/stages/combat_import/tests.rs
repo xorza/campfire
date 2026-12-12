@@ -1997,7 +1997,7 @@ fn a_types_fire_weapon_modules_are_its_pulses_or_drop_by_their_cause() {
 fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
     // A tank of 100 life whose first module fires a laser at a missile first, else at infantry,
     // scanning each 500 ms, 15 frames, within 120, its velocity's prediction read as nothing;
-    // whose second fires a gun of a speed, whose hit waits; whose third takes a boat, a kind the
+    // whose second fires a gun of a speed, whose hit waits; whose third takes a mine, a kind the
     // import does not read; whose fourth fires a laser that hits no ground; and whose fifth
     // names no weapon. A ghost of no body fires the laser too.
     let defense = |tag: &str, weapon: &str, kinds: &str| {
@@ -2013,7 +2013,7 @@ fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
          SecondaryTargetTypes = INFANTRY\n    ScanRate = 500\n    ScanRange = 120.0\n    \
          PredictTargetVelocityFactor = 3.0\n  End\n",
         &defense("ModuleTag_03", "Gun", "SMALL_MISSILE"),
-        &defense("ModuleTag_04", "Laser", "BOAT"),
+        &defense("ModuleTag_04", "Laser", "MINE"),
         &defense("ModuleTag_05", "Skyward", "SMALL_MISSILE"),
         "  Behavior = PointDefenseLaserUpdate ModuleTag_06\n  End\nEnd\nObject Ghost\n",
         &defense("ModuleTag_01", "Laser", "SMALL_MISSILE"),

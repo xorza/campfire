@@ -150,6 +150,14 @@ life = "life"
 
 [tags.fake_building]
 
+# The vehicles a hijack passes over, each of its kind of `KindOf`: a boat, a drone, and a transport
+# while it holds riders.
+[tags.boat]
+
+[tags.drone]
+
+[tags.transport]
+
 # A garrison a missile's garrison kill clears, of a `GarrisonContain` not
 # `ImmuneToClearBuildingAttacks`.
 [tags.clearable]

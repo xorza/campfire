@@ -37,6 +37,8 @@ pub(crate) enum ModuleClass {
     CrateCollide(CrateClass),
     /// A `Sabotage*CrateCollide`, whose class says what building it sabotages.
     Sabotage(SabotageKind),
+    /// A `ConvertToHijackedVehicleCrateCollide`, which takes the vehicle its object walks into.
+    Hijack,
     CreateCrateDie,
     DeletionUpdate,
     DumbProjectile,
@@ -242,6 +244,7 @@ impl ModuleClass {
             Self::CrateCollide(CrateClass::Veterancy),
         ),
         ("unitcratecollide", Self::CrateCollide(CrateClass::Unit)),
+        ("converttohijackedvehiclecratecollide", Self::Hijack),
         (
             "sabotagepowerplantcratecollide",
             Self::Sabotage(SabotageKind::PowerPlant),

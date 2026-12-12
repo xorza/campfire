@@ -27,7 +27,7 @@ use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::production_import::ability_cast::{
-    AbilityEffect, Persistence, SabotageCase,
+    AbilityEffect, EffectCase, Persistence, Spending,
 };
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
@@ -1179,6 +1179,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
                 reload_ms: 15_000,
                 persists: None,
                 effect: AbilityEffect::Capture,
+                spending: Spending::Kept,
             },
         ),
         (
@@ -1198,6 +1199,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
                     modifier: declared("hacked"),
                     duration_ms: 2000,
                 },
+                spending: Spending::Kept,
             },
         ),
         (
@@ -1214,6 +1216,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
                     resource: declared("money"),
                     amount: 1000,
                 },
+                spending: Spending::Kept,
             },
         ),
     ];
@@ -1272,7 +1275,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
 }
 
 #[test]
-fn a_sabotage_is_a_cast_at_each_building_its_modules_take_that_spends_its_unit() {
+fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
     // A saboteur of six modules, in its order: a power plant's power cut 30000 ms, a superweapon's
     // and a strategy center's powers and a command center's recharged, a supply center's 1000
     // cash stolen, a barracks', a war factory's and an airfield's hack of 30000 ms but an
@@ -1280,8 +1283,17 @@ fn a_sabotage_is_a_cast_at_each_building_its_modules_take_that_spends_its_unit()
     // 1001, unresistable: a case for each building, at a hostile structure of its tag not under
     // construction, within a cell's 10 m, then the saboteur leaves. A spy's internet center's
     // hack of 15000 ms leaves its hackers inside alone, a loss; a thug of no module drops its
-    // button.
+    // button. A hijacker's hijack captures a hostile vehicle within touch but one no capture
+    // takes, an aircraft, a boat, a drone or a transport that holds riders, each a negated tag,
+    // the last as either of no transport or of no riders, then the hijacker leaves; one whose
+    // module forbids a kind of no tag, a projectile, drops its button, as one of no module.
     const OBJECTS: &str = "\
+        Object Hijacker\n CommandSet = HijackSet\n\
+         Behavior = ConvertToHijackedVehicleCrateCollide M1\n  RequiredKindOf = VEHICLE\n End\nEnd\n\
+        Object Carjacker\n CommandSet = HijackSet\n\
+         Behavior = ConvertToHijackedVehicleCrateCollide M1\n  RequiredKindOf = VEHICLE\n\
+          ForbiddenKindOf = PROJECTILE\n End\nEnd\n\
+        Object Walker\n CommandSet = HijackSet\nEnd\n\
         Object Saboteur\n CommandSet = SabotageSet\n\
          Behavior = SabotagePowerPlantCrateCollide M1\n  SabotagePowerDuration = 30000\n End\n\
          Behavior = SabotageSuperweaponCrateCollide M2\n End\n\
@@ -1296,22 +1308,25 @@ fn a_sabotage_is_a_cast_at_each_building_its_modules_take_that_spends_its_unit()
          Body = ActiveBody M1\n  MaxHealth = 1000.5\n End\nEnd\n\
         Object FakeBarracks\n KindOf = STRUCTURE FS_FAKE\n\
          Body = ActiveBody M1\n  MaxHealth = 400\n End\nEnd\n";
-    const SETS: &str = "CommandSet SabotageSet\n 1 = Command_Sabotage\nEnd\n";
+    const SETS: &str = "CommandSet SabotageSet\n 1 = Command_Sabotage\nEnd\n\
+        CommandSet HijackSet\n 1 = Command_Hijack\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Sabotage\n Command = SABOTAGE_BUILDING\n\
+         Options = NEED_TARGET_ENEMY_OBJECT\nEnd\n\
+        CommandButton Command_Hijack\n Command = HIJACK_VEHICLE\n\
          Options = NEED_TARGET_ENEMY_OBJECT\nEnd\n";
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    for object in ["Saboteur", "Spy", "Thug"] {
+    for object in ["Saboteur", "Spy", "Thug", "Hijacker", "Carjacker", "Walker"] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
     let produced = Produced::of(&rules, names, Additions::default());
     let filter = |text: &str| FilterData::parse(text).unwrap();
     let when = |text: &str| filter(text).tags;
-    let case = |tags: &str, effect: AbilityEffect| SabotageCase {
+    let case = |tags: &str, effect: AbilityEffect| EffectCase {
         when: TagFilterData::new(when(tags)),
         effect,
     };
@@ -1319,7 +1334,7 @@ fn a_sabotage_is_a_cast_at_each_building_its_modules_take_that_spends_its_unit()
         modifier: declared("hacked"),
         duration_ms,
     };
-    let sabotage = |cases: Vec<SabotageCase>| {
+    let sabotage = |cases: Vec<EffectCase>| {
         let targets = cases.iter().map(|case| {
             let mut tags = when("all:structure");
             tags.extend(case.when.filter().tags.iter().cloned());
@@ -1335,7 +1350,8 @@ fn a_sabotage_is_a_cast_at_each_building_its_modules_take_that_spends_its_unit()
             windup_ms: 0,
             reload_ms: 0,
             persists: None,
-            effect: AbilityEffect::Sabotage(cases),
+            effect: AbilityEffect::First(cases),
+            spending: Spending::Spent,
         }
     };
     let saboteur = sabotage(vec![
@@ -1367,12 +1383,27 @@ fn a_sabotage_is_a_cast_at_each_building_its_modules_take_that_spends_its_unit()
         ),
     ]);
     let spy = sabotage(vec![case("all:internet_center", hack(15_000))]);
+    let hijacker = AbilityCast {
+        targets: ["transport", "holding"]
+            .map(|last| {
+                let vehicle = "hostiles:vehicle:!immune_to_capture:!aircraft:!boat:!drone";
+                filter(&format!("{vehicle}:!{last}"))
+            })
+            .into(),
+        effect: AbilityEffect::Capture,
+        ..sabotage(Vec::new())
+    };
     assert_eq!(
         filter("hostiles:structure:power_plant:!constructing"),
         saboteur.targets[0]
     );
-    for (unit, cast) in [("saboteur", saboteur), ("spy", spy)] {
-        let id = declared(&format!("sabotage_{unit}"));
+    let made = [
+        ("sabotage", "saboteur", saboteur),
+        ("sabotage", "spy", spy),
+        ("hijack", "hijacker", hijacker),
+    ];
+    for (kind, unit, cast) in made {
+        let id = declared(&format!("{kind}_{unit}"));
         let commands = produced.stores.additions.commands(&TypeName::named(unit));
         assert_eq!(commands, std::slice::from_ref(&id), "{unit}");
         let expected = ImportedAction {
@@ -1393,6 +1424,11 @@ fn a_sabotage_is_a_cast_at_each_building_its_modules_take_that_spends_its_unit()
         assert!(table.contains(line), "{line} of {table}");
     }
     assert!(!table.contains("windup_ms"), "{table}");
+    let table = Toml::write(&produced.import.actions[&declared("hijack_hijacker")].table());
+    assert!(
+        table.ends_with("[[on_resolve]]\n\n[on_resolve.capture]\n\n[[on_resolve]]\nto = \"source\"\n\n[on_resolve.remove]\n"),
+        "{table}"
+    );
     assert_eq!(
         produced.stores.modifiers.of("hacked"),
         &ImportedModifier::tagged(&declared("disabled"))
@@ -1404,10 +1440,15 @@ fn a_sabotage_is_a_cast_at_each_building_its_modules_take_that_spends_its_unit()
     assert_eq!(
         dropped,
         [
+            ("Command_Hijack", PowerDropCause::Hijack),
             ("Spy", PowerDropCause::SabotageLeftover),
             ("Command_Sabotage", PowerDropCause::Sabotage),
         ]
     );
+    for unit in ["carjacker", "walker", "thug"] {
+        let commands = produced.stores.additions.commands(&TypeName::named(unit));
+        assert!(commands.is_empty(), "{unit}");
+    }
 }
 
 #[test]

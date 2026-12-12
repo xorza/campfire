@@ -169,6 +169,7 @@ impl PanelButtons {
             | ButtonCommand::ToggleOvercharge
             | ButtonCommand::SwitchWeapon
             | ButtonCommand::SabotageBuilding
+            | ButtonCommand::HijackVehicle
             | ButtonCommand::Other => None,
         };
         let placed = match (action, command) {

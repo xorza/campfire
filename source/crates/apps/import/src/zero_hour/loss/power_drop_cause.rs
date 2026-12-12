@@ -41,4 +41,7 @@ pub enum PowerDropCause {
     /// internet center, whose hackers inside it does not disable
     /// (capture-hack-and-sabotage.md, A sabotage's leftovers).
     SabotageLeftover,
+    /// Its `HIJACK_VEHICLE` producer holds no `ConvertToHijackedVehicleCrateCollide`, or one of a
+    /// kind the import does not read or of no tag.
+    Hijack,
 }

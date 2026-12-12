@@ -40,6 +40,7 @@ pub(crate) mod ini_experience;
 pub(crate) mod ini_fall;
 pub(crate) mod ini_fire_weapon;
 pub(crate) mod ini_flammable;
+pub(crate) mod ini_hijack;
 pub(crate) mod ini_horde;
 pub(crate) mod ini_laser_draw;
 pub(crate) mod ini_object;
@@ -233,6 +234,7 @@ impl ObjectFiles {
                 point_defenses: Vec::new(),
                 special_abilities: Vec::new(),
                 sabotages: Vec::new(),
+                hijack: None,
                 assist: None,
             },
             Some(base) => IniObject {

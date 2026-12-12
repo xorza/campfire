@@ -8,7 +8,8 @@ use serde::Serialize;
 /// A special ability's cast (capture-hack-and-sabotage.md, A special ability is a cast): of its
 /// unit at a unit of `targets`, `range` meters off, that resolves after `windup_ms`, its unpack
 /// and its preparation, and is ready again `reload_ms` after, its power's `ReloadTime` of its
-/// unit's own timer; what it does as it resolves, and again at each tick of its persistence.
+/// unit's own timer; what it does as it resolves, and again at each tick of its persistence, and
+/// whether its unit is spent as it resolves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AbilityCast {
     pub(crate) targets: Vec<FilterData>,
@@ -17,6 +18,16 @@ pub(crate) struct AbilityCast {
     pub(crate) reload_ms: u32,
     pub(crate) persists: Option<Persistence>,
     pub(crate) effect: AbilityEffect,
+    pub(crate) spending: Spending,
+}
+
+/// Whether a cast's unit stays as its cast resolves, or leaves, as a crate collide destroys its
+/// object (capture-hack-and-sabotage.md, A sabotage is a cast that spends its unit;
+/// capture-hack-and-sabotage.md, A hijack captures and spends its unit).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Spending {
+    Kept,
+    Spent,
 }
 
 /// How an ability of a `PersistentPrepTime` repeats its effect: a channel of no end that ticks
@@ -50,14 +61,14 @@ pub(crate) enum AbilityEffect {
     Recharge,
     /// Deals it `amount` of the damage kind `kind`.
     Damage { kind: DeclaredName, amount: u32 },
-    /// The effect of the first of `cases` whose tags it holds, then its unit leaves
-    /// (capture-hack-and-sabotage.md, A sabotage is a cast that spends its unit).
-    Sabotage(Vec<SabotageCase>),
+    /// The effect of the first of `cases` whose tags it holds (capture-hack-and-sabotage.md, A
+    /// sabotage is a cast that spends its unit).
+    First(Vec<EffectCase>),
 }
 
-/// A case of a sabotage: its effect at a building whose tags pass `when`.
+/// A case of a `First`: its effect at a unit whose tags pass `when`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SabotageCase {
+pub(crate) struct EffectCase {
     pub(crate) when: TagFilterData,
     pub(crate) effect: AbilityEffect,
 }
@@ -124,9 +135,8 @@ struct Case<'a> {
 }
 
 impl AbilityEffect {
-    /// Its list, each effect at the unit the list reached but a sabotage's removal of its unit.
-    fn list(&self) -> Vec<Listed<'_>> {
-        let at = |effect| Listed { effect, to: None };
+    /// Its effect at the unit the list reached.
+    fn listed(&self) -> Listed<'_> {
         let effect = match self {
             Self::Capture => Effect::Capture {},
             Self::Hack {
@@ -148,19 +158,15 @@ impl AbilityEffect {
                 kind,
                 amount: *amount,
             },
-            Self::Sabotage(cases) => {
+            Self::First(cases) => {
                 let cases = cases.iter().map(|case| Case {
                     when: &case.when,
-                    then: case.effect.list(),
+                    then: vec![case.effect.listed()],
                 });
-                let spent = Listed {
-                    effect: Effect::Remove {},
-                    to: Some(To::Source),
-                };
-                return vec![at(Effect::First(cases.collect())), spent];
+                Effect::First(cases.collect())
             }
         };
-        vec![at(effect)]
+        Listed { effect, to: None }
     }
 }
 
@@ -193,14 +199,24 @@ impl AbilityCast {
     }
 
     /// Its table under `[actions]`, of `keys`: a cast's section, and its effect at its target as
-    /// it resolves and, while it persists, at each tick.
+    /// it resolves, then the removal of its unit when it is spent, and, while it persists, at each
+    /// tick.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
-        let list = TomlValue::of(&self.effect.list());
         let mut table = keys.table(&CastData {});
+        let effect = self.effect.listed();
         if self.persists.is_some() {
-            table.insert("on_channel_tick".to_owned(), list.clone());
+            let tick = TomlValue::of(&[&effect]);
+            table.insert("on_channel_tick".to_owned(), tick);
         }
-        table.insert("on_resolve".to_owned(), list);
+        let spent = Listed {
+            effect: Effect::Remove {},
+            to: Some(To::Source),
+        };
+        let resolve = match self.spending {
+            Spending::Kept => TomlValue::of(&[effect]),
+            Spending::Spent => TomlValue::of(&[effect, spent]),
+        };
+        table.insert("on_resolve".to_owned(), resolve);
         table
     }
 }

@@ -13,7 +13,7 @@ use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::{CrateGift, IniCrateCollide};
 use crate::zero_hour::format::ini::object_ini::ini_crate_template::IniCrateTemplate;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
-use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
+use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind};
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::loss::crate_drop_cause::CrateDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
@@ -134,11 +134,6 @@ impl CrateImport {
         Ok(plan)
     }
 
-    /// The kinds of the tags of `names`.
-    fn tagged(names: &RulesNames) -> ObjectKinds {
-        ObjectKinds::of(&names.kind_tags().map(|(kind, _)| kind))
-    }
-
     /// The tags of the kinds of `mask`, each `negated` or not, by `names`; `Kinds` for a mask of a
     /// kind the import does not read or of no tag.
     fn kind_tags(
@@ -146,17 +141,7 @@ impl CrateImport {
         negated: bool,
         names: &RulesNames,
     ) -> Result<Vec<FilterTag>, CrateDropCause> {
-        if mask.unread || mask.kinds.intersection(Self::tagged(names)) != mask.kinds {
-            return Err(CrateDropCause::Kinds);
-        }
-        let tags = names.kind_tags().into_iter();
-        let held = tags.filter(|&(kind, _)| mask.kinds.holds(kind));
-        Ok(held
-            .map(|(_, name)| FilterTag {
-                name: name.clone(),
-                negated,
-            })
-            .collect())
+        names.mask_tags(mask, negated).ok_or(CrateDropCause::Kinds)
     }
 }
 
