@@ -1,6 +1,6 @@
-data_version 136
+data_version 137
 actions.player_cooldowns e392c93f37f118db
-actions.progress 0a664ca794e791bc
+actions.progress faf2b4e83eecdf70
 actions.slot_times 64ae3f2de79539cf
 actions.slots 77914db4b6a5cde1
 actions.use_group 0f977a41bb13e2a2

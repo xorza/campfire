@@ -21,8 +21,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R10. Capture, hack and sabotage**, as [its proposal](../docs/design/capture-hack-and-sabotage.md) ends it, in 7 batches, the first five done:
-  - [ ] **Batch 6: laser lock.** Combat's `attack` effect of a lock; the Missile Defender's ability. Last of the abilities, as it alone needs a new attack target.
+- [ ] **R10. Capture, hack and sabotage**, as [its proposal](../docs/design/capture-hack-and-sabotage.md) ends it, in 7 batches, the first six done:
   - [ ] **Batch 7: the end.** The Zero Hour check plays a capture, a steal and a hijack; the slice's decisions fold.
 - [ ] **R11. Demolitions and mines**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R12. Pilots, prone and deploy**, as [the roadmap](ROADMAP.md) ends it.

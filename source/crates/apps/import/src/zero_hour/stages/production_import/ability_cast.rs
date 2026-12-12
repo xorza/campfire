@@ -85,6 +85,9 @@ pub(crate) enum AbilityEffect {
     /// Captures it for its unit's side and purges the modifiers that grant the tag `tag`, as an
     /// infantry crews an unmanned vehicle.
     Crew { tag: DeclaredName },
+    /// Its unit's attack target, which its unit attacks holding the modifier `modifier`, its
+    /// slot's lock (capture-hack-and-sabotage.md, A laser lock is an assist of the unit's own).
+    Attack { modifier: DeclaredName },
 }
 
 /// A case of a `First`: its effect at a unit whose tags pass `when`.
@@ -142,6 +145,9 @@ enum Effect<'a> {
     Damage {
         kind: &'a DeclaredName,
         amount: u32,
+    },
+    Attack {
+        modifier: &'a DeclaredName,
     },
     First(Vec<Case<'a>>),
     #[expect(
@@ -202,6 +208,7 @@ impl AbilityEffect {
                 let captured = Effect::Capture { team: None };
                 return vec![at(captured), at(Effect::Purge { tag })];
             }
+            Self::Attack { modifier } => Effect::Attack { modifier },
         };
         vec![at(effect)]
     }

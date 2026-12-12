@@ -1,13 +1,13 @@
 use bevy_ecs::world::World;
-use campfire_actions::{ActionBook, ActionSlots, SlotTimes};
+use campfire_actions::{ActionBook, ActionSlots, AttackTarget, ProgressDues, SlotTimes};
 use campfire_common::Ticks;
 use campfire_declarations::ById;
 use campfire_math::Num;
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{EntityIndex, SimTick, SimWorld, StableId};
 use campfire_stats::UnitStats;
-use campfire_units::{Owner, UnitsWorld};
-use campfire_values::{ActionId, Allegiance, DamageKind, TagSet, Team, UnitTags};
+use campfire_units::{Dead, Owner, UnitsWorld};
+use campfire_values::{ActionId, Allegiance, DamageKind, ModifierId, TagSet, Team, UnitTags};
 
 use crate::armed::Armed;
 use crate::armor_book::ArmorBook;
@@ -36,6 +36,12 @@ pub(crate) enum CombatEffect {
     AttackHit { unit: StableId },
     /// `unit`'s life taken whole, so it dies as the next Die stage finds it, with no killer.
     Kill { unit: StableId },
+    /// `unit` the acting unit's attack target, held while the acting unit holds `modifier`
+    /// (04-capabilities/combat.md, An ability may give its unit a target).
+    Attack {
+        unit: StableId,
+        modifier: ModifierId,
+    },
     /// `unit`, dead and of a type that stays, back `ticks` after the call's tick starts.
     Respawn { unit: StableId, ticks: Ticks },
 }
@@ -85,6 +91,23 @@ impl Effect for CombatEffect {
                 DamagePass::queue(world, PassEntry::Heal(heal));
             }
             Self::Kill { unit } => world.drain_life(unit),
+            Self::Attack { unit, modifier } => {
+                // A unit that died since its call, or a target that did, takes no target.
+                let index = world.resource::<EntityIndex>();
+                let living = |id| {
+                    index
+                        .get(id)
+                        .filter(|&entity| !world.entity(entity).contains::<Dead>())
+                };
+                let source = source.expect("an ability's attack is its acting unit's");
+                let (Some(attacker), Some(_)) = (living(source), living(unit)) else {
+                    return;
+                };
+                let target = Some(AttackTarget::given(unit, modifier));
+                ProgressDues::change(world, source, attacker, |progress, dues| {
+                    progress.set_attack_target(target, dues);
+                });
+            }
             Self::Respawn { unit, ticks } => {
                 let entity = world.entity_of(unit);
                 let entity = entity.expect("a dead unit that stays is in the world");

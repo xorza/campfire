@@ -40,6 +40,7 @@ use crate::streak_shots::StreakShots;
 use crate::turret::aiming::Aiming;
 use crate::volley::{GoingOff, Volley};
 
+mod ability_target_book;
 mod armed;
 mod armor;
 mod armor_book;
@@ -47,6 +48,7 @@ mod assist_data;
 mod assists;
 mod assists_data;
 mod attack_data;
+mod attack_effect_data;
 mod attacks;
 mod barrel_turns;
 mod barrels;
@@ -114,6 +116,7 @@ mod weapon_names;
 mod weighers;
 mod wielded;
 
+pub use crate::ability_target_book::AbilityTargetBook;
 pub use crate::armor::{Armor, ArmorId, ArmorShare};
 pub use crate::armor_book::ArmorBook;
 pub use crate::assist_data::AssistData;
@@ -123,6 +126,7 @@ pub use crate::attack_data::{
     AttackData, ClipData, ClipRefill, FallData, OuterData, PitchData, PreAttackData, PreAttackEach,
     ScatterData, SplashData, StageData, StreakData, WeaponValue,
 };
+pub use crate::attack_effect_data::AttackEffectData;
 pub use crate::attacks::Attacks;
 pub use crate::barrel_turns::BarrelTurns;
 pub use crate::barrels::Barrels;
@@ -326,6 +330,8 @@ impl Module for Combat {
         d.book::<TargetModifierBook>(TargetModifierBook::build);
         d.book::<ById<UnitType, Assists>>(Assists::book);
         d.extend::<ModifierAppliers>(Assists::applied_ways);
+        d.extend::<ModifierAppliers>(AttackEffectData::applied_ways);
+        d.book::<AbilityTargetBook>(AbilityTargetBook::build);
         d.scratch::<FiredUnits>();
         d.component::<Respawn>();
         d.timed::<Respawn>();
@@ -359,6 +365,7 @@ impl Module for Combat {
         d.book::<ById<UnitType, DeathActions>>(DeathActions::book);
         d.rule(Self::deaths_rule);
         d.listed::<DamageEffectData>();
+        d.listed::<AttackEffectData>();
         d.listed::<HealEffectData>();
         d.require::<Respawn, Dead>();
         d.require::<Decay, Dead>();
@@ -452,6 +459,9 @@ impl Module for Combat {
         let assists = cx
             .book::<ById<UnitType, Assists>>()
             .is_some_and(|assists| !assists.is_empty());
+        let given = cx
+            .book::<AbilityTargetBook>()
+            .is_some_and(|given| !given.is_empty());
         let actions = cx.book::<ActionBook>();
         let toggles = actions.is_some_and(|book| book.iter().any(Action::toggles_per_attack));
         let deaths = cx
@@ -566,6 +576,8 @@ impl Module for Combat {
                     .after(Hits::splash_struck)
                     .before(Striking::record_fire),
             );
+        }
+        if assists || given {
             cx.server(CombatSystems::AssistAtInputs, ActionProgress::want);
             cx.server(CombatSystems::AssistAtResolve, ActionProgress::want);
         }

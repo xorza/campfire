@@ -37,6 +37,7 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
+use crate::zero_hour::types::ability_lock::AbilityLock;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::carried_look::CarriedLook;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
@@ -247,6 +248,7 @@ impl CombatImport {
             // tag (09-zero-hour.md, A portable structure is a part of its carrier).
             let sets = &fight.weapon_sets;
             let switch = WeaponSwitch::of(object, rules);
+            let ability = AbilityLock::of(object, rules);
             let mut sources = Vec::new();
             if !typed.leads() && !sets.is_empty() {
                 let Some(choice) = SetChoice::of(&fight.weapon_conditions()) else {
@@ -328,10 +330,11 @@ impl CombatImport {
             {
                 // A switched type's own weapon fires by its slot's lock, whatever chooses it
                 // (09-zero-hour.md, A lock is a tag of a slot).
-                let lock = carried.is_none().then(|| match (switch, assist) {
-                    (Some(switch), _) => Some(switch.lock(slot)),
-                    (None, Some((assisting, _))) => Some(SlotLock::assisting(assisting, slot)),
-                    (None, None) => None,
+                let lock = carried.is_none().then(|| match (switch, assist, ability) {
+                    (Some(switch), _, _) => Some(switch.lock(slot)),
+                    (None, Some((assisting, _)), _) => Some(SlotLock::assisting(assisting, slot)),
+                    (None, None, Some(ability)) => Some(ability.lock(slot)),
+                    (None, None, None) => None,
                 });
                 let lock = lock.flatten();
                 if locked && lock.is_none() {

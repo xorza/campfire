@@ -32,6 +32,7 @@ use crate::zero_hour::stages::production_import::{
     ImportedAction, MadeSection, NamedButton, ProductionImport, action_message,
 };
 use crate::zero_hour::stages::supply_import::DOCK_RANGE;
+use crate::zero_hour::types::ability_lock::AbilityLock;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::import_names::NamedObject;
 use crate::zero_hour::types::import_team::ImportTeam;
@@ -45,6 +46,8 @@ pub(crate) struct AbilityImport {
     hacks: bool,
     /// Whether a cast it made leaves a vehicle unmanned, which infantry then crews.
     unmans: bool,
+    /// The weapon slots its laser locks lock.
+    locks: BTreeSet<WeaponSlot>,
 }
 
 /// A special power's button whose producer runs its power by a `SpecialAbilityUpdate`: the
@@ -112,9 +115,21 @@ impl AbilityImport {
                 let steal = AbilityEffect::Steal { resource, amount };
                 ("steal_cash", vec![names.robbed.clone()], steal)
             }
+            SpecialPowerKind::LaserLock => {
+                let lock = AbilityLock::of(producer.object, rules);
+                let slot = lock.ok_or(PowerDropCause::LaserLock)?.slot();
+                self.locks.insert(slot);
+                let modifier = names.weapon_lock(slot).clone();
+                let attack = AbilityEffect::Attack { modifier };
+                ("laser_lock", vec![names.laser_locked.clone()], attack)
+            }
             SpecialPowerKind::Other => return Err(PowerDropCause::Ability),
         };
-        let cast = Self::cast(module, power.reload_ms, effect, targets)?;
+        let mut cast = Self::cast(module, power.reload_ms, effect, targets)?;
+        // A lock's target holds until it dies or an order comes, so no persistence repeats it.
+        if matches!(cast.effect, AbilityEffect::Attack { .. }) {
+            cast.persists = None;
+        }
         let id = producer
             .name
             .id(kind)
@@ -572,6 +587,11 @@ impl AbilityImport {
             ..ImportedModifier::tagged(&names.disabled)
         };
         let unmanned = unmans.then(|| (ModifierSource::Pilot, names.unmanned.clone(), unmanned));
-        hacked.into_iter().chain(unmanned)
+        let locks = mem::take(&mut self.locks).into_iter().map(|slot| {
+            let tag = names.weapon_lock(slot).clone();
+            let modifier = ImportedModifier::tagged(&tag);
+            (ModifierSource::WeaponLock, tag, modifier)
+        });
+        hacked.into_iter().chain(unmanned).chain(locks)
     }
 }

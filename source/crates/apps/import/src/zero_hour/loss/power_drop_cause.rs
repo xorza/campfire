@@ -49,4 +49,8 @@ pub enum PowerDropCause {
     /// shot from no least range: the weapon an order fires once, which only a pilot's shot
     /// converts (capture-hack-and-sabotage.md, A pilot's death leaves its vehicle to any infantry).
     FireWeapon,
+    /// Its laser lock's producer has a switch or an assist, or no weapon set of its own fills the
+    /// slot its lock holds (capture-hack-and-sabotage.md, A laser lock is an assist of the unit's
+    /// own).
+    LaserLock,
 }

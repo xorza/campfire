@@ -206,18 +206,25 @@ impl Assists {
     }
 }
 
-/// A unit holds its type's assist modifier while its attack target is one a call gave it, and
-/// none else, as Zero Hour's `AssistedTargetingUpdate::assistAttack` locks its
-/// `AssistingWeaponSlot` until the attack ends (04-capabilities/combat.md, An attack may ask
-/// for help).
+/// A unit holds its type's assist modifier while its attack target is one a call gave it, and the
+/// modifier an ability's target names while its target is that one, and none else, as Zero
+/// Hour's `AssistedTargetingUpdate::assistAttack` locks its `AssistingWeaponSlot` until the
+/// attack ends and its Missile Defender's laser its secondary weapon (04-capabilities/combat.md,
+/// An attack may ask for help; 04-capabilities/combat.md, An ability may give its unit a
+/// target).
 impl PartHold for ActionProgress {
     const HOLD: Hold = Hold::Assist;
     type Book = ById<UnitType, Assists>;
 
     fn wanted(&self, book: &Self::Book, unit_type: UnitType, wanted: &mut Vec<ModifierId>) {
-        if matches!(self.target_source(), Some(TargetSource::Assist { .. })) {
-            let modifier = book.get(unit_type).and_then(|assists| assists.modifier);
-            wanted.extend(modifier);
+        match self.target_source() {
+            Some(TargetSource::Assist { .. }) => {
+                let modifier = book.get(unit_type).and_then(|assists| assists.modifier);
+                wanted.extend(modifier);
+            }
+            Some(TargetSource::Ability { modifier }) => wanted.push(modifier),
+            Some(TargetSource::Order | TargetSource::Scan | TargetSource::Retaliation { .. })
+            | None => {}
         }
     }
 }

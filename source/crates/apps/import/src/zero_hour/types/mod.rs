@@ -1,5 +1,6 @@
 //! The imported unit types and what each stage gives them.
 
+pub(crate) mod ability_lock;
 pub(crate) mod additions;
 pub(super) mod airfield_bones;
 pub(crate) mod area_write;

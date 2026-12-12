@@ -421,6 +421,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `restore` | stats | since 1.0 |
 | `xp` | progression | since 1.0 |
 | `damage` | combat | since 1.0 |
+| `attack` | combat | since 1.0 |
 | `heal` | combat | since 1.0 |
 | `move` | navigation | since 1.0 |
 | `land` | areas | since 1.0 |

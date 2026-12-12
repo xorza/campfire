@@ -106,6 +106,9 @@ pub(crate) struct RulesNames {
     pub(crate) hacked_structures: [FilterData; 2],
     pub(crate) hacked_vehicles: FilterData,
     pub(crate) robbed: FilterData,
+    /// What a laser lock targets, an enemy vehicle (capture-hack-and-sabotage.md, A laser lock is
+    /// an assist of the unit's own).
+    pub(crate) laser_locked: FilterData,
     /// The engine's tag of a building under construction or sold, which a sabotage passes over,
     /// and of a container that holds riders, which a hijack passes over in a transport.
     pub(crate) constructing: DeclaredName,
@@ -440,6 +443,7 @@ impl Default for RulesNames {
                 .expect("a filter the import gives"),
             robbed: FilterData::parse("hostiles:cash_generator:capturable:!constructing")
                 .expect("a filter the import gives"),
+            laser_locked: FilterData::parse("enemies:vehicle").expect("a filter the import gives"),
             projectile: name("projectile"),
             small_missile: name("small_missile"),
             ballistic_missile: name("ballistic_missile"),

@@ -1116,8 +1116,11 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
     // ticks each 333 ms, 10 frames, and winds down 5133, 154 frames, each holding the target
     // `hacked` 2000 ms. A lotus's steal of 1000 of an unpack of 6730 ms, 202 frames, so 6733,
     // and a preparation of 6000, its pack of 5800 lost; a capture of an unpack below 0 and a tank
-    // hunter's charge, an effect the import does not convert, drop their buttons, each loss in
-    // the order the walk meets it.
+    // hunter's charge, an effect the import does not convert, drop their buttons. A defender's
+    // laser lock within 200 m, of a preparation of 1000 ms, attacks an enemy vehicle under the
+    // lock of its `SECONDARY` slot, its persistence of 500 ms dropped as the target holds; a
+    // defender of no `SECONDARY` weapon drops its button. Each loss goes in the order the walk
+    // meets it.
     const OBJECTS: &str = "\
         Object Ranger\n CommandSet = RangerSet\n\
          Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = RangerCapture\n\
@@ -1133,31 +1136,46 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
           PackTime = 5800\n  EffectValue = 1000\n End\n\
          Behavior = SpecialAbilityUpdate M2\n  SpecialPowerTemplate = LotusCapture\n\
           UnpackTime = -1\n End\n\
-         Behavior = SpecialAbilityUpdate M3\n  SpecialPowerTemplate = Charge\n End\nEnd\n";
+         Behavior = SpecialAbilityUpdate M3\n  SpecialPowerTemplate = Charge\n End\nEnd\n\
+        Object Defender\n CommandSet = DefenderSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Rocket\n  Weapon = SECONDARY Laser\n\
+          AutoChooseSources = SECONDARY NONE\n End\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Lock\n\
+          StartAbilityRange = 200.0\n  PreparationTime = 1000\n  PersistentPrepTime = 500\n\
+          End\nEnd\n\
+        Object Unarmed\n CommandSet = UnarmedSet\n\
+         WeaponSet\n  Conditions = None\n  Weapon = PRIMARY Rocket\n End\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Lock\n End\nEnd\n";
     const SETS: &str = "\
         CommandSet RangerSet\n 1 = Command_Capture\nEnd\n\
         CommandSet HackerSet\n 1 = Command_Hack\nEnd\n\
-        CommandSet LotusSet\n 1 = Command_Cash\n 2 = Command_Seize\n 3 = Command_Charge\nEnd\n";
+        CommandSet LotusSet\n 1 = Command_Cash\n 2 = Command_Seize\n 3 = Command_Charge\nEnd\n\
+        CommandSet DefenderSet\n 1 = Command_Lock\nEnd\n\
+        CommandSet UnarmedSet\n 1 = Command_Lock\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Capture\n Command = SPECIAL_POWER\n SpecialPower = RangerCapture\n\
          Options = NEED_TARGET_ENEMY_OBJECT NEED_UPGRADE\n Upgrade = Upgrade_Capture\nEnd\n\
         CommandButton Command_Hack\n Command = SPECIAL_POWER\n SpecialPower = HackerHack\nEnd\n\
         CommandButton Command_Cash\n Command = SPECIAL_POWER\n SpecialPower = LotusCash\nEnd\n\
         CommandButton Command_Seize\n Command = SPECIAL_POWER\n SpecialPower = LotusCapture\nEnd\n\
-        CommandButton Command_Charge\n Command = SPECIAL_POWER\n SpecialPower = Charge\nEnd\n";
+        CommandButton Command_Charge\n Command = SPECIAL_POWER\n SpecialPower = Charge\nEnd\n\
+        CommandButton Command_Lock\n Command = SPECIAL_POWER\n SpecialPower = Lock\nEnd\n";
     const POWERS: &str = "\
         SpecialPower RangerCapture\n Enum = SPECIAL_INFANTRY_CAPTURE_BUILDING\n\
          ReloadTime = 15000\nEnd\n\
         SpecialPower HackerHack\n Enum = SPECIAL_HACKER_DISABLE_BUILDING\n ReloadTime = 500\nEnd\n\
         SpecialPower LotusCash\n Enum = SPECIAL_BLACKLOTUS_STEAL_CASH_HACK\n ReloadTime = 2000\nEnd\n\
         SpecialPower LotusCapture\n Enum = SPECIAL_BLACKLOTUS_CAPTURE_BUILDING\nEnd\n\
-        SpecialPower Charge\n Enum = SPECIAL_TANKHUNTER_TNT_ATTACK\nEnd\n";
+        SpecialPower Charge\n Enum = SPECIAL_TANKHUNTER_TNT_ATTACK\nEnd\n\
+        SpecialPower Lock\n Enum = SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES\nEnd\n";
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
     rules.powers.read(POWERS.as_bytes()).unwrap();
+    let weapons = "Weapon Rocket\n AttackRange = 300\nEnd\nWeapon Laser\n AttackRange = 300\nEnd\n";
+    rules.weapons.read(weapons.as_bytes()).unwrap();
     let mut names = ImportNames::default();
-    for object in ["Ranger", "Hacker", "Lotus"] {
+    for object in ["Ranger", "Hacker", "Lotus", "Defender", "Unarmed"] {
         let object = rules.objects.named(object).unwrap();
         names.unit_type(object, &rules).unwrap();
     }
@@ -1222,6 +1240,23 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
                 kind: AbilityKind::Cast,
             },
         ),
+        (
+            "defender",
+            "laser_lock_defender",
+            None,
+            AbilityCast {
+                targets: vec![FilterData::parse("enemies:vehicle").unwrap()],
+                range: ActionRange::meters(Num::int(200)),
+                windup_ms: 1000,
+                reload_ms: 0,
+                persists: None,
+                effect: AbilityEffect::Attack {
+                    modifier: declared("weapon_lock_secondary"),
+                },
+                spending: Spending::Kept,
+                kind: AbilityKind::Cast,
+            },
+        ),
     ];
     for (unit, id, when, cast) in made {
         let id = declared(id);
@@ -1258,6 +1293,14 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
     let steal = table("steal_cash_lotus");
     let line = "[on_resolve.steal]\namount = 1000\nname = \"money\"";
     assert!(steal.contains(line), "{line} of {steal}");
+    let lock = table("laser_lock_defender");
+    let line = "[on_resolve.attack]\nmodifier = \"weapon_lock_secondary\"";
+    assert!(lock.contains(line), "{line} of {lock}");
+    assert!(!lock.contains("channel"), "{lock}");
+    assert_eq!(
+        produced.stores.modifiers.of("weapon_lock_secondary"),
+        &ImportedModifier::tagged(&declared("weapon_lock_secondary"))
+    );
     assert_eq!(
         produced.stores.modifiers.of("hacked"),
         &ImportedModifier::tagged(&declared("disabled"))
@@ -1273,6 +1316,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
             ("Command_Seize", PowerDropCause::AbilityNumber),
             ("Command_Charge", PowerDropCause::Ability),
             ("Ranger", PowerDropCause::AbilityPack),
+            ("Command_Lock", PowerDropCause::LaserLock),
         ]
     );
 }

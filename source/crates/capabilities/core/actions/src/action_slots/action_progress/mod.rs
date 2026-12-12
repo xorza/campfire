@@ -6,10 +6,11 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use campfire_common::{Tick, Ticks};
 use campfire_math::{Num, Rounding, Vec3};
+use campfire_names::MatchNames;
 use campfire_sim::{SimComponent, StableId};
 use campfire_states::{Replication, SentPredicted};
 use campfire_units::{Dead, UnitEntity};
-use campfire_values::ActionStart;
+use campfire_values::{ActionStart, ModifierId, NameId};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
@@ -699,12 +700,18 @@ impl SimComponent for ActionProgress {
     // holds or passed, or its slot is empty, as its cast spent the last use of what filled it. A
     // place past the world's bound would overflow the distance to another. A death ends what is
     // under way, the attack target and its pre-attack, and no pass of a dead unit's would end
-    // them.
+    // them. An ability's target holds a modifier of the match's.
     fn check(&self, world: &World, entity: Entity) -> bool {
         let book = world.resource::<ActionBook>();
         let dead = world.entity(entity).contains::<Dead>();
         let ended = self.underway.is_none() && self.aim.is_none();
+        let modifiers = world.resource::<MatchNames>().count::<ModifierId>();
+        let held = match self.target_source() {
+            Some(TargetSource::Ability { modifier }) => modifier.index() < modifiers,
+            _ => true,
+        };
         (!dead || ended)
+            && held
             && world
                 .get::<ActionSlots>(entity)
                 .is_some_and(|slots| self.fits(slots, book))
@@ -783,7 +790,10 @@ impl ActionProgress {
             });
         let returns = self.target_source().is_none_or(|source| match source {
             TargetSource::Retaliation { from, .. } => from.within_bound(),
-            TargetSource::Order | TargetSource::Scan | TargetSource::Assist { .. } => true,
+            TargetSource::Order
+            | TargetSource::Scan
+            | TargetSource::Assist { .. }
+            | TargetSource::Ability { .. } => true,
         });
         let aimed = self.aim.is_none_or(|aim| aim.aim().within_bound());
         let places = self.underway.is_none_or(InProgress::check)

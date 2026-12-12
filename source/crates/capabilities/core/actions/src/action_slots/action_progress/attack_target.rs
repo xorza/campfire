@@ -3,6 +3,7 @@ use core::num::NonZeroU8;
 use campfire_common::Tick;
 use campfire_math::Vec3;
 use campfire_sim::StableId;
+use campfire_values::ModifierId;
 use serde::{Deserialize, Serialize};
 
 use crate::attack_aim::AttackAim;
@@ -22,13 +23,16 @@ pub struct AttackTarget {
 /// to its leash from where it stood, `from`, until the tick `until`, and then walks back
 /// (04-capabilities/control.md, A retaliation's target is chased to its leash); or a unit's call
 /// for help, which it chases as an order's and drops once it fired its `shots` left at it
-/// (04-capabilities/combat.md, An attack may ask for help).
+/// (04-capabilities/combat.md, An attack may ask for help); or an ability's effect, which it
+/// chases as an order's while it holds the modifier `modifier` (04-capabilities/combat.md, An
+/// ability may give its unit a target).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TargetSource {
     Order,
     Scan,
     Retaliation { from: Vec3, until: Tick },
     Assist { shots: NonZeroU8 },
+    Ability { modifier: ModifierId },
 }
 
 impl AttackTarget {
@@ -54,6 +58,15 @@ impl AttackTarget {
         Self {
             aim: AttackAim::Enemy(unit),
             source: TargetSource::Assist { shots },
+        }
+    }
+
+    /// The enemy `unit`, as an ability's effect gives it, attacked while its unit holds
+    /// `modifier`.
+    pub const fn given(unit: StableId, modifier: ModifierId) -> Self {
+        Self {
+            aim: AttackAim::Enemy(unit),
+            source: TargetSource::Ability { modifier },
         }
     }
 

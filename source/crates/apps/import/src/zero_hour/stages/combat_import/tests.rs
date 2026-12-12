@@ -1381,6 +1381,57 @@ fn an_assisting_type_fires_its_slot_alone_under_its_lock_and_a_weapon_of_a_range
 }
 
 #[test]
+fn a_laser_lock_s_type_fires_its_locked_slot_alone_under_its_lock() {
+    // A defender's laser lock locks its `SECONDARY` slot, whose weapon no source chooses: it keeps
+    // the weapon, which fires while it holds the slot's lock, and its missile while it does not
+    // (capture-hack-and-sabotage.md, A laser lock is an assist of the unit's own).
+    const DEFENDING: &str = "Object Defender
+  Body = ActiveBody ModuleTag_01
+    MaxHealth = 10
+    InitialHealth = 10
+  End
+  CommandSet = DefenderSet
+  WeaponSet
+    Conditions = None
+    Weapon = PRIMARY Missile
+    Weapon = SECONDARY Laser
+    AutoChooseSources = SECONDARY NONE
+  End
+  Behavior = SpecialAbilityUpdate ModuleTag_02
+    SpecialPowerTemplate = Lock
+  End
+End
+";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[DEFENDING]));
+    let weapons = "Weapon Missile\n  PrimaryDamage = 5\n  AttackRange = 300\n  \
+        DelayBetweenShots = 100\nEnd\n\
+        Weapon Laser\n  PrimaryDamage = 5\n  AttackRange = 300\n  DelayBetweenShots = 100\nEnd\n";
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let sets = "CommandSet DefenderSet\n 1 = Command_Lock\nEnd\n";
+    rules.sets.read(sets.as_bytes()).unwrap();
+    let buttons =
+        "CommandButton Command_Lock\n Command = SPECIAL_POWER\n SpecialPower = Lock\nEnd\n";
+    rules.buttons.read(buttons.as_bytes()).unwrap();
+    let powers = "SpecialPower Lock\n Enum = SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES\nEnd\n";
+    rules.powers.read(powers.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    let object = rules.objects.named("Defender").unwrap();
+    names.unit_type(object, &rules).unwrap();
+    let mut names = names.into_production().into_projectiles();
+    let mut stores = Stores::default();
+    let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+    let added = stores.additions.get(&TypeName::named("defender")).unwrap();
+    let weapons = added.weapons.iter().map(DeclaredName::as_str);
+    assert_eq!(
+        weapons.collect::<Vec<_>>(),
+        ["weapon_missile_if_nls", "weapon_laser_if_ls"]
+    );
+    assert_eq!(added.assists, None);
+    assert!(import.arms(&declared("defender")));
+    assert_eq!(stores.losses.losses(), []);
+}
+
+#[test]
 fn a_living_type_takes_its_armor_by_the_name_of_its_case() {
     let guard = |armor: &str| {
         let text = format!(

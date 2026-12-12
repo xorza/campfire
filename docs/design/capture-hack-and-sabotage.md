@@ -61,12 +61,13 @@ Its plan is `.notes/PLAN.md`'s R10. Its facts are [Zero Hour's capture, hack and
 
 ### The laser lock
 
-- **A laser lock is an assist of the unit's own.** The Missile Defender's ability attacks its target with its secondary weapon, locked by the modifier of the slot's lock, as `triggerAbilityEffect` locks `SECONDARY_WEAPON` and attacks. An effect `attack = { modifier }` gives its acting unit the target as an attack target of the source `Ability`, which it holds as an assist's and drops when its target dies or an order comes, holding the modifier meanwhile (04-capabilities/combat.md, An attack may ask for help). Refused: a weapon the effect names, a choice of weapon beside the tags'.
+- **A laser lock is an assist of the unit's own.** The Missile Defender's ability is a cast at an enemy vehicle whose `attack` effect holds its `SECONDARY` slot's lock, under which the slot's weapon, which no source chooses, fires alone, as `triggerAbilityEffect` locks `SECONDARY_WEAPON` and attacks (04-capabilities/combat.md, An ability may give its unit a target). Its persistence, which repeats the lock each 500 ms, goes, as the target holds until it dies or an order comes. A type whose switch or assist locks its slots, or of no weapon the game defines in the slot, drops the button. Refused: a weapon the effect names, a choice of weapon beside the tags'.
 
 ## Losses
 
 - **A pack after a trigger.** An ability that triggers once packs no time.
 - **Experience by trigger.** `AwardXPForTriggering` and `SkillPointsForTriggering` give nothing.
+- **A laser lock's abort range.** A laser lock holds its target at any distance, where the original ends its ability past `AbilityAbortRange`.
 - **A capture's flash and sounds.** A building being captured does not flash its capturer's color, and no ability plays its sounds or its binary stream.
 - **A hijacker inside.** A hijacker is spent as it takes a vehicle and does not come out as the vehicle dies; the vehicle keeps its own vision, neither unit takes the other's veterancy, and an enemy's hijacker may take the vehicle back, which `OBJECT_STATUS_HIJACKED` refuses while the hijacker rides it.
 - **A bike's rider.** A pilot sniper's shot at a bike makes it unmanned as any vehicle, where the original kills a standing bike's rider and a moving bike.

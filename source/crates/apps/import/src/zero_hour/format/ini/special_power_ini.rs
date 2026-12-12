@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, IniText};
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// The special powers of Zero Hour's `SpecialPower.ini` files, as `SpecialPowerStore` reads them,
 /// by their names, of their case.
@@ -36,6 +37,9 @@ pub(crate) enum SpecialPowerKind {
     /// `SPECIAL_BLACKLOTUS_STEAL_CASH_HACK`: its unit steals money from the supply building it
     /// targets.
     StealCash,
+    /// `SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES`: its unit attacks the vehicle it targets
+    /// with its `SECONDARY_WEAPON` alone.
+    LaserLock,
     /// Any other.
     #[default]
     Other,
@@ -43,7 +47,7 @@ pub(crate) enum SpecialPowerKind {
 
 impl SpecialPowerKind {
     /// Each kind the import converts by its names.
-    const NAMED: [(&'static str, Self); 5] = [
+    const NAMED: [(&'static str, Self); 6] = [
         ("SPECIAL_INFANTRY_CAPTURE_BUILDING", Self::CaptureBuilding),
         ("SPECIAL_BLACKLOTUS_CAPTURE_BUILDING", Self::CaptureBuilding),
         ("SPECIAL_HACKER_DISABLE_BUILDING", Self::DisableBuilding),
@@ -52,7 +56,24 @@ impl SpecialPowerKind {
             Self::DisableVehicle,
         ),
         ("SPECIAL_BLACKLOTUS_STEAL_CASH_HACK", Self::StealCash),
+        (
+            "SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES",
+            Self::LaserLock,
+        ),
     ];
+
+    /// The weapon slot it locks while its unit attacks its target, as `triggerAbilityEffect`
+    /// locks `SECONDARY_WEAPON`; none for a kind that locks none.
+    pub(crate) const fn locked(self) -> Option<WeaponSlot> {
+        match self {
+            Self::LaserLock => Some(WeaponSlot::Secondary),
+            Self::CaptureBuilding
+            | Self::DisableBuilding
+            | Self::DisableVehicle
+            | Self::StealCash
+            | Self::Other => None,
+        }
+    }
 }
 
 impl SpecialPowerIni {
