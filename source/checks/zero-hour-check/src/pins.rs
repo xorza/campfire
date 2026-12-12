@@ -831,6 +831,23 @@ pub(crate) struct PowerSteps {
     pub(crate) disabled: [bool; 4],
 }
 
+/// The shield play's steps (04-capabilities/combat.md, A type may defend with a weapon of
+/// its own): the Tank Hunter's missiles the Avenger faced, and those the Paladin faced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ShieldSteps {
+    pub(crate) avenger: ShotDown,
+    pub(crate) paladin: ShotDown,
+}
+
+/// How many steered missiles a defender faced, and how many of them it shot down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ShotDown {
+    pub(crate) launched: usize,
+    pub(crate) downed: usize,
+}
+
 /// The ticks of the missile play's steps no closed form gives: the barracks' and the Tank
 /// Hunter's, and from the bot dozer's order to the first steered missile, which the hunter fires
 /// ordered nothing, to the dozer's first damage, and to its death.
@@ -870,8 +887,8 @@ pub(crate) struct SkirmishTicks {
 /// pulses fire on while their object attacks, how many flame sets aflame and how many burn by no
 /// number the engine holds, how many answer calls for help and how many lose their answer, and
 /// how many throw decoys and how many countermeasures it drops for each cause, in the order of
-/// `DecoyDropCause::ALL` (projectiles-that-can-be-shot.md, An attack may ask for help;
-/// projectiles-that-can-be-shot.md, A type may throw decoys; 04-capabilities/combat.md, A
+/// `DecoyDropCause::ALL` (04-capabilities/combat.md, An attack may ask for help;
+/// 04-capabilities/actions.md, A type may throw decoys; 04-capabilities/combat.md, A
 /// type may fire at its place;
 /// 04-capabilities/combat.md, A type answers the damage it takes; 09-zero-hour.md, The import
 /// converts what the choice and the answer read; 09-zero-hour.md, Life is the original's;

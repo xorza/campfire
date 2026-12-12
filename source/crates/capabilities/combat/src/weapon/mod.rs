@@ -35,7 +35,7 @@ pub struct Weapon {
     pub(crate) pre_attack: Option<PreAttackRule>,
     pub(crate) aim: Option<Num>,
     /// The meters about its attacker's center within which a shot of it at a unit calls for help
-    /// (projectiles-that-can-be-shot.md, An attack may ask for help).
+    /// (04-capabilities/combat.md, An attack may ask for help).
     pub(crate) assist: Option<Distance>,
 }
 

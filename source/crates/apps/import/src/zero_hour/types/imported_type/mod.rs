@@ -62,7 +62,7 @@ use crate::zero_hour::types::set_choice::SetChoice;
 /// under each type's own (03-game-scripting.md, Defaults under each unit type). A fired
 /// projectile's type is a projectile, with its life alone of a unit's (09-zero-hour.md, The import
 /// converts shells, splash, scatter, pitch, turrets and slow weapons; 09-zero-hour.md, A missile
-/// converts to a steered projectile; projectiles-that-can-be-shot.md, A projectile type may have
+/// converts to a steered projectile; 04-capabilities/actions.md, A projectile type may have
 /// life).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ImportedType {
@@ -73,7 +73,7 @@ pub(crate) enum ImportedType {
     Leader(ImportedLeader),
     /// A fired projectile's type: its flight, and, of an object of a living body, the life, the
     /// armor and the tags of its unit, as `unit`, which an attack that names its tags shoots down
-    /// (projectiles-that-can-be-shot.md, A projectile type may have life).
+    /// (04-capabilities/actions.md, A projectile type may have life).
     Projectile {
         flight: ProjectileData,
         unit: Option<Box<ImportedUnit>>,
@@ -155,7 +155,7 @@ const MAX_WALKER: f32 = 25.0;
 impl ImportedType {
     /// The type of the projectile `object`, of `flight`, with the life, the death, the armor and
     /// the tags of its unit when its body lives, and nothing else of a unit's: its flight moves it
-    /// (projectiles-that-can-be-shot.md, A projectile type may have life).
+    /// (04-capabilities/actions.md, A projectile type may have life).
     pub(crate) fn projectile(
         flight: ProjectileData,
         object: &IniObject,
@@ -186,7 +186,7 @@ impl ImportedType {
 
     /// The type of a decoy `object`, which a thrower's decoys name: its tags of `names` alone, as
     /// a decoy stands where it is thrown, of no life and no body
-    /// (projectiles-that-can-be-shot.md, A type may throw decoys).
+    /// (04-capabilities/actions.md, A type may throw decoys).
     pub(crate) fn decoy(object: &IniObject, names: &RulesNames) -> Self {
         Self::Unit(Box::new(ImportedUnit {
             tags: Self::tags(object, names),

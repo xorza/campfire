@@ -91,15 +91,15 @@ pub(crate) struct TypeAdditions {
     /// A type may fire at its place).
     pub(crate) pulses: Vec<PulseData>,
     /// The attacks its unit fires at what its scans track, its `combat.defenses`
-    /// (projectiles-that-can-be-shot.md, A type may defend with a weapon of its own).
+    /// (04-capabilities/combat.md, A type may defend with a weapon of its own).
     pub(crate) defenses: Vec<DefenseData>,
     /// How its unit answers the damage it takes, its `combat.responses` (04-capabilities/combat.md,
     /// A type answers the damage it takes).
     pub(crate) responses: Vec<ResponseData>,
     /// How its unit answers its allies' calls for help, its `combat.assists`
-    /// (projectiles-that-can-be-shot.md, An attack may ask for help).
+    /// (04-capabilities/combat.md, An attack may ask for help).
     pub(crate) assists: Option<AssistsData>,
-    /// Its `decoys`, of its `CountermeasuresBehavior` (projectiles-that-can-be-shot.md, A type may
+    /// Its `decoys`, of its `CountermeasuresBehavior` (04-capabilities/actions.md, A type may
     /// throw decoys).
     pub(crate) decoys: Option<DecoysData>,
     pub(crate) pickup: Option<PickupData>,

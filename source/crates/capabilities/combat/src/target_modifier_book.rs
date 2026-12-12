@@ -10,7 +10,7 @@ use crate::error::CombatDataError;
 use crate::mode_combat_data::ModeCombatData;
 
 /// The mode's `[combat] target_modifiers`, each resolved, in their order
-/// (projectiles-that-can-be-shot.md, An attacker may gain by its target's tags). Package data, not
+/// (04-capabilities/combat.md, An attacker may gain by its target's tags). Package data, not
 /// state.
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
 #[component(immutable)]

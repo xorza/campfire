@@ -15,7 +15,7 @@ use crate::pulses::Defense;
 
 /// What a unit's defenses choose their targets by: the unit, its team and its body where it
 /// stands, the targets an attack may take, what its team sees and the grid of the units
-/// (projectiles-that-can-be-shot.md, A type may defend with a weapon of its own).
+/// (04-capabilities/combat.md, A type may defend with a weapon of its own).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct DefenseScan<'a, 'w, 's> {
     pub(crate) id: StableId,

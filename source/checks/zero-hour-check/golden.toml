@@ -263,13 +263,21 @@ shot = 1119
 hit = 1138
 death = 1318
 
+[shield.avenger]
+launched = 4
+downed = 4
+
+[shield.paladin]
+launched = 4
+downed = 4
+
 [bot]
 built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517
 
 [base]
 ended = 12604
-standing = [13, 0]
+standing = [15, 0]
 ranks = [5, 4]
 perks = [5, 5]
 think_ops = 19262
@@ -373,7 +381,7 @@ words = 91
 
 [attack]
 ended = 14740
-standing = [4, 0]
+standing = [9, 0]
 ranks = [1, 1]
 perks = [2, 2]
 think_ops = 9671

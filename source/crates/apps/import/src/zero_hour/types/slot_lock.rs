@@ -6,7 +6,7 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 /// The lock a weapon of a type of locks fires under (09-zero-hour.md, A lock is a tag of a slot):
 /// a switched type's starting slot, while its unit holds the tag of no other slot's lock; another
 /// slot, while it holds that slot's; or a slot an assist does not lock, while it does not hold
-/// the tag of the slot the assist locks (projectiles-that-can-be-shot.md, An attack may ask for
+/// the tag of the slot the assist locks (04-capabilities/combat.md, An attack may ask for
 /// help).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SlotLock {

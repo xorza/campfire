@@ -225,14 +225,15 @@ impl WeaponNames<'_> {
 }
 
 impl OnDeath {
-    /// What each unit type that stands with a `combat` section does at its death, an avatar
+    /// What each unit type with a `combat` section does at its death, a projectile type's among
+    /// them (04-capabilities/actions.md, A projectile type may have life), an avatar
     /// staying; an error for a type with `combat` and not the life pool, or the life pool and not
     /// `combat`: a unit that can die is one that combat kills.
     pub fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
         let life = cx.fact_if::<LifePool>()?.and_then(|life| life.0);
         let pools = cx.names_if::<PoolId>()?;
         let mut book = ByIdBuilder::default();
-        for unit in cx.standing() {
+        for unit in cx.types() {
             let lives = (unit.data.section::<TypePoolsData>()).is_some_and(|held| {
                 held.0.iter().any(|name| {
                     let pool = pools.and_then(|pools| pools.named(name.as_str()));

@@ -13,7 +13,7 @@ use crate::error::DecoysError;
 /// by and throws them by, none for any, the decoy type, its life, a volley's count, the count of
 /// them all, the ticks between volleys and before the first, the ticks after its last before
 /// they refill, none for its home's refill alone, a draw's chance, and the ticks a projectile
-/// flies before it turns (projectiles-that-can-be-shot.md, A type may throw decoys).
+/// flies before it turns (04-capabilities/actions.md, A type may throw decoys).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DecoySpec {
     pub(crate) fools: Filter,

@@ -379,7 +379,7 @@ impl Module for Combat {
         d.book::<ById<UnitType, SecondLife>>(SecondLife::book);
         d.component::<InSecondLife>();
         // A unit of a type of life takes it as it spawns, a projectile's too, so an attack
-        // reaches it (projectiles-that-can-be-shot.md, A projectile type may have life).
+        // reaches it (04-capabilities/actions.md, A projectile type may have life).
         d.part::<UnitEntity, Life>(|at| at.of_type::<Life>().copied());
         d.book::<ById<UnitType, Pulses>>(Pulses::book);
         d.component::<PulseTimes>();

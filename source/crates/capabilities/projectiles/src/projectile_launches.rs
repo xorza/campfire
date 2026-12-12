@@ -31,7 +31,7 @@ pub struct Launch {
     pub(crate) flight: Flight,
     pub(crate) payload: LaunchPayload,
     /// The tick it turns to a decoy at, when its target's decoys drew it
-    /// (projectiles-that-can-be-shot.md, A type may throw decoys).
+    /// (04-capabilities/actions.md, A type may throw decoys).
     pub(crate) decoyed: Option<Tick>,
 }
 

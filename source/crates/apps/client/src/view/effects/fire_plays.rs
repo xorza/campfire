@@ -94,7 +94,7 @@ impl EffectsPlugin {
     /// fire effect where the shot fired, the systems it attaches following the drawing, its hit
     /// of a weapon of no projectile at its target's drawing (02-engine-core.md, A shot's effect at
     /// its barrel), and its beam from where it fired to its target's drawing, or to the ground
-    /// its attack aims at (projectiles-that-can-be-shot.md, A beam is a look of its shot). A
+    /// its attack aims at (02-engine-core.md, A beam is a look of its shot). A
     /// slot's shot aims at what its unit's attack aims at, a defense's at the unit it struck; a
     /// target the client does not hold is struck by no hit and drawn no beam.
     pub(super) fn play_fires(

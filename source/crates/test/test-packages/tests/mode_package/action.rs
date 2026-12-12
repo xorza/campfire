@@ -551,7 +551,7 @@ pub(super) static ACTION_FLAWS: &[Flaw] = &[
         |problem| rule_at(problem, &unit_type("tower_bolt"), &ProjectileError::Gravity),
     ),
     // A type's decoys are of a type of its package that delivers nothing, drawn at a chance of 0
-    // to 1, living and thrown a time above none (projectiles-that-can-be-shot.md, A type may throw
+    // to 1, living and thrown a time above none (04-capabilities/actions.md, A type may throw
     // decoys).
     Flaw::of(
         UNITS,

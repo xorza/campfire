@@ -37,7 +37,7 @@ const PULSE_STREAM: RngStream = RngStream::new("combat.pulse");
 
 /// When each pulse of its unit's type fires next, in its type's order, the shots it fired since
 /// its clip was last full, and a defense's scans and target (04-capabilities/combat.md, A type
-/// may fire at its place; projectiles-that-can-be-shot.md, A type may defend with a weapon of its
+/// may fire at its place; 04-capabilities/combat.md, A type may defend with a weapon of its
 /// own). It comes with its unit's spawn, its first shots its delays after, a defense's first scan
 /// at once; its insert hook pushes its unit into the index of the pulses due, a restore's too.
 /// State of the server alone.

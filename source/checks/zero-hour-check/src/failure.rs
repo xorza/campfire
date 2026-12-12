@@ -14,8 +14,8 @@ use crate::pins::{
     GarrisonSteps, HealCounts, HelicopterSteps, JetTicks, LineSteps, LookCounts, MapCounts,
     MissileTicks, OrdersSteps, PanelCounts, PowerSteps, ProducedCounts, ProductionSteps,
     RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps, SetsSteps,
-    SoundCounts, StealthCounts, StealthSteps, SuppliedCounts, SupplySteps, TerrainDrawn,
-    ToxinSteps, TransportSteps, UpgradeSteps, UpgradedCounts,
+    ShieldSteps, SoundCounts, StealthCounts, StealthSteps, SuppliedCounts, SupplySteps,
+    TerrainDrawn, ToxinSteps, TransportSteps, UpgradeSteps, UpgradedCounts,
 };
 
 /// What the import holds other than the original gives it: what Tournament Desert holds, or a
@@ -176,6 +176,9 @@ pub(crate) enum CheckFailure {
     /// The missile play's ticks differ from the pinned.
     #[display("it fired missiles as {_0}")]
     Missile(Box<Differs<MissileTicks>>),
+    /// The shield play's missiles shot down differ from the pinned.
+    #[display("it shot missiles down as {_0}")]
+    Shield(Box<Differs<ShieldSteps>>),
     /// The bot's dozer took damage before a steered missile flew.
     #[display("the dozer took damage before a steered missile flew")]
     Unsteered,

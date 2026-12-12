@@ -7,7 +7,7 @@ use crate::zero_hour::stages::combat_import::imported_weapon::ModifierHit;
 
 /// The mark a designator's hit leaves, a weapon's of `STATUS` of `FAERIE_FIRE`: its modifier,
 /// `designated_<ms>`, of the tag `designated`, held for its `PrimaryDamage` in milliseconds, as
-/// `ActiveBody::attemptDamage` sets the status for its amount (projectiles-that-can-be-shot.md, A
+/// `ActiveBody::attemptDamage` sets the status for its amount (09-zero-hour.md, A
 /// designator marks its target).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct WeaponDesignation {

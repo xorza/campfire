@@ -3,8 +3,9 @@
 
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::world::World;
-use campfire_combat::{Combat, DamageCause};
+use campfire_combat::{ArmorBook, Combat, DamageCause, OnDeath};
 use campfire_common::PlayerSlot;
+use campfire_declarations::ById;
 use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
 use campfire_math::Num;
 use campfire_mode::{Choices, MatchEnd, ModeWorld, Offer, PlayerSlotPick};
@@ -16,7 +17,7 @@ use campfire_sim::StableId;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::{Body, Dead, Life, Owner, StatusTags, Units, UnitsWorld, Variation};
-use campfire_values::UnitType;
+use campfire_values::{DamageKind, TagSet, UnitType};
 
 /// The units of the type `name` that player `player_slot` owns, by stable id.
 fn owned(world: &World, name: &str, player_slot: u32) -> Vec<StableId> {
@@ -424,4 +425,45 @@ fn a_dozer_of_variations_spawns_as_its_draw_by_every_start_and_counts_as_its_typ
     assert_eq!(neutral.get::<Variation>(), Some(&Variation::new(2)));
     let body = neutral.get::<Body>().unwrap();
     assert_eq!(body.shape().bound(), Num::int(3) / 4);
+}
+
+/// A projectile type's life, armor and death come from its data as a standing type's do, so a
+/// projectile of life spawns with it (04-capabilities/actions.md, A projectile type may have
+/// life): a shell of a life of 3, plated against half of explosion, the rules' first damage kind,
+/// that despawns at its death.
+#[test]
+fn a_projectile_type_takes_its_life_armor_and_death_from_its_data() {
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Replace(
+            "[units.dozer]",
+            "[units.shell]\nprojectile = { speed = \"12\", homing = true }\npools = [\"life\"]\n\
+             stats = { life = { base = 3 } }\n\
+             combat = { on_death = \"despawn\", armor = \"plated\" }\n\n[units.dozer]",
+        ),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/data/mode.toml",
+        Edit::Set("combat.armors.plated", "{ explosion = \"0.5\" }"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/manifest.toml",
+        Edit::Replace("\"interaction\"]", "\"interaction\", \"projectiles\"]"),
+    );
+    let fixed = FixedSession::planned(tree.load().unwrap(), [PlayerSlotPlan::Player; 3])
+        .each_picked("faction", "base")
+        .start();
+    let world = fixed.game();
+    let shell = Units::type_named(world, "shell").unwrap();
+    let lives = world.resource::<ById<UnitType, Life>>();
+    assert_eq!(lives.get(shell), Some(&Life::full(Num::int(3))));
+    let deaths = world.resource::<ById<UnitType, OnDeath>>();
+    assert_eq!(deaths.get(shell), Some(&OnDeath::Despawn));
+    let armor = world.resource::<ArmorBook>().of(shell, TagSet::default());
+    let explosion = DamageKind::new(0);
+    assert_eq!(
+        armor.map(|armor| armor.take(explosion, Num::int(10))),
+        Some(Num::int(5))
+    );
 }

@@ -1,4 +1,4 @@
-//! A target's decoys and the missiles they draw (projectiles-that-can-be-shot.md, A type may
+//! A target's decoys and the missiles they draw (04-capabilities/actions.md, A type may
 //! throw decoys).
 
 use campfire_codec::Toml;

@@ -56,7 +56,7 @@ pub struct AttackData {
     /// The degrees from its target's bearing within which its attacker, turning toward it, starts
     /// it, when no turret carries it (04-capabilities/combat.md, An attacker aims its body).
     pub aim_deg: Option<Num>,
-    /// Its call for help as it fires at a unit (projectiles-that-can-be-shot.md, An attack may ask
+    /// Its call for help as it fires at a unit (04-capabilities/combat.md, An attack may ask
     /// for help).
     pub assist: Option<AssistData>,
 }

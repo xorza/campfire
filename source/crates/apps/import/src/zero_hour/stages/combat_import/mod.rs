@@ -227,7 +227,7 @@ impl CombatImport {
                     Err(cause) => losses.drop(Dropped::of(weapon, cause)),
                 }
             }
-            // A type's defenses, in its modules' order (projectiles-that-can-be-shot.md, A type may
+            // A type's defenses, in its modules' order (04-capabilities/combat.md, A type may
             // defend with a weapon of its own). A module of no weapon fires nothing.
             for module in object.point_defenses() {
                 let Some(weapon) = module.weapon.as_deref() else {
@@ -289,7 +289,7 @@ impl CombatImport {
                 sources.push((gated, Some(carried), structure));
             }
             // A type that answers calls for help fires its assisting slot alone while it assists,
-            // as a switch's lock (projectiles-that-can-be-shot.md, An attack may ask for help).
+            // as a switch's lock (04-capabilities/combat.md, An attack may ask for help).
             let assist = object
                 .assist()
                 .filter(|_| typed.life().is_some() && !typed.leads());
@@ -470,7 +470,7 @@ impl CombatImport {
     /// Gives the mode, when a weapon designates, the modifier a shot at a designated target gives
     /// its shooter, of what `GameData.ini`'s bonus of `TARGET_FAERIE_FIRE` adds to its rate of
     /// fire, and its target modifier, which gives it, as `FiringTracker::shotFired` sets the
-    /// condition (projectiles-that-can-be-shot.md, A designator marks its target); none for a bonus
+    /// condition (09-zero-hour.md, A designator marks its target); none for a bonus
     /// of 1, which adds nothing.
     fn target_designated(
         &mut self,
@@ -739,7 +739,7 @@ impl CombatImport {
 
     /// Gives each state of `look`'s draws and its variations' the barrel `bone` of its own model,
     /// the first it holds at no bone, for the weapons of `slot`, a defense's: its shot's effect
-    /// and its beam start there (projectiles-that-can-be-shot.md, A beam is a look of its shot).
+    /// and its beam start there (02-engine-core.md, A beam is a look of its shot).
     /// A state of no model of its own holds none, and a model that lacks the bone draws its
     /// shots from its unit.
     fn defend_from(look: &mut ClientUnit, slot: u8, bone: &str) {

@@ -27,7 +27,7 @@ const DECOY_STREAM: RngStream = RngStream::new("projectiles.decoy");
 
 /// The decoys of a unit of a type of decoys: how many it threw since they were last refilled, the
 /// tick its next volley or its reload is due, if one, and the decoys of its last volley, at most
-/// a volley's count, by the order they spawned (projectiles-that-can-be-shot.md, A type may throw
+/// a volley's count, by the order they spawned (04-capabilities/actions.md, A type may throw
 /// decoys). It comes with its unit's spawn, none thrown; its insert hook pushes its unit into the
 /// index of the volleys due, a restore's too. State of the server alone.
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,7 +58,7 @@ impl DecoysDue {
 impl Decoys {
     /// Gives back every decoy its unit threw, its reload due no more: the contract by which its
     /// home refills them, as Zero Hour's `JetOrHeliTaxiState` reloads a jet's countermeasures as it
-    /// taxis to its place (projectiles-that-can-be-shot.md, A type may throw decoys).
+    /// taxis to its place (04-capabilities/actions.md, A type may throw decoys).
     pub const fn refill(&mut self) {
         self.thrown = 0;
         if let Some(DecoysDue::Reload(_)) = self.next {
@@ -81,7 +81,7 @@ impl Decoys {
     /// one of its last volley lives: below its chance, the launch turns its delay after, and, when
     /// none of its decoys lives and no volley is due, its first volley comes its latency after,
     /// as Zero Hour's `CountermeasuresBehavior::reportMissileForCountermeasures` draws each
-    /// missile fired at its object (projectiles-that-can-be-shot.md, A type may throw decoys).
+    /// missile fired at its object (04-capabilities/actions.md, A type may throw decoys).
     /// The launches go by their source's stable id, so each source draws from one stream.
     pub(crate) fn draw(
         (tick, rng, specs, tags, index): (
@@ -143,7 +143,7 @@ impl Decoys {
     /// after while it has decoys left, else, for a type that reloads, its reload its reload's time
     /// after; a unit whose tags do not pass throws none, and its volleys stop until a launch draws
     /// again, as Zero Hour's `CountermeasuresBehavior::update` launches a volley only while its
-    /// object `isAirborneTarget`. A due reload refills them (projectiles-that-can-be-shot.md, A
+    /// object `isAirborneTarget`. A due reload refills them (04-capabilities/actions.md, A
     /// type may throw decoys).
     pub(crate) fn throw(world: &mut World, mut due: Local<'_, Vec<DueUnit>>) {
         let now = world.resource::<SimTick>().start();

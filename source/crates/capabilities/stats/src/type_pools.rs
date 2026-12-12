@@ -41,8 +41,10 @@ impl TypePools {
         Ok(())
     }
 
-    /// The pools of each unit type that stands; an error for a pool the mode does not declare,
-    /// or for a maximum the type's stats do not give or give no positive value of.
+    /// The pools of each unit type, a projectile type's among them, as a projectile may have life
+    /// (04-capabilities/actions.md, A projectile type may have life); an error for a pool the
+    /// mode does not declare, or for a maximum the type's stats do not give or give no positive
+    /// value of.
     pub fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
         let stats = cx.book::<StatBook>()?;
         let names = cx.names::<PoolId>()?;
@@ -50,7 +52,7 @@ impl TypePools {
         let life = cx.fact_if::<LifePool>()?.and_then(|life| life.0);
         let mut lives = ByIdBuilder::default();
         let mut type_pools = ByIdBuilder::default();
-        for unit in cx.standing() {
+        for unit in cx.types() {
             let Some(pools) = unit.data.section::<TypePoolsData>() else {
                 continue;
             };

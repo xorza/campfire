@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 /// A defense of a unit type's `combat.defenses`: the attack its unit fires whenever the weapon is
 /// ready at the unit it tracks, which a scan chooses every `scan_ms` within `scan_range` by
 /// `targets`, a list of ranks, each the filters any of which selects a unit of that rank
-/// (projectiles-that-can-be-shot.md, A type may defend with a weapon of its own).
+/// (04-capabilities/combat.md, A type may defend with a weapon of its own).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DefenseData {

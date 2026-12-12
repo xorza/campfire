@@ -1,6 +1,6 @@
 //! A type's defenses in the 3v3: a wolf that shoots at heroes, then at any enemy, which loads, and
 //! each flaw of a defense, which fails the load with its own problem
-//! (projectiles-that-can-be-shot.md, A type may defend with a weapon of its own).
+//! (04-capabilities/combat.md, A type may defend with a weapon of its own).
 use campfire_combat::DefenseError;
 use campfire_names::Filter;
 use campfire_package::{LoadProblem, Place};

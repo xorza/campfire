@@ -1,7 +1,7 @@
 use campfire_common::EnumAll;
 use serde::{Deserialize, Serialize};
 
-/// Why the import drops an object's `CountermeasuresBehavior` (projectiles-that-can-be-shot.md, A
+/// Why the import drops an object's `CountermeasuresBehavior` (04-capabilities/actions.md, A
 /// type may throw decoys).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum DecoyDropCause {

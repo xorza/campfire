@@ -146,8 +146,8 @@ impl<'a> ConvertedWeapon<'a> {
             .transpose()?;
         // A weapon's anti flags pick its targets: on the ground, the units that are no air
         // target, in the air, those that are (09-zero-hour.md, A weapon's anti flags are its
-        // targets), and the projectiles it is anti- (projectiles-that-can-be-shot.md, What a
-        // weapon may target is its targeting).
+        // targets), and the projectiles it is anti- (09-zero-hour.md, A projectile's kind is a
+        // tag).
         let names = &rules.names;
         let units = match (weapon.anti_ground, weapon.anti_air) {
             (true, true) => Some(&names.enemies),
@@ -187,7 +187,7 @@ impl<'a> ConvertedWeapon<'a> {
         };
         let damage_kind = weapon.damage_type;
         // A `STATUS` of `FAERIE_FIRE` marks its target for its damage in milliseconds, which no
-        // armor shares (projectiles-that-can-be-shot.md, A designator marks its target).
+        // armor shares (09-zero-hour.md, A designator marks its target).
         let designation = match damage_kind {
             DamageType::Status if weapon.faerie_fire => {
                 Some(WeaponDesignation::of(Self::whole_ms(weapon.damage)?))
@@ -317,7 +317,7 @@ impl<'a> ConvertedWeapon<'a> {
         let meters = number(weapon.range)?;
         let range = RangeField::Range(ActionRange::meters(meters));
         // A shot at an object calls its object's kind about it for help
-        // (projectiles-that-can-be-shot.md, An attack may ask for help).
+        // (04-capabilities/combat.md, An attack may ask for help).
         let assist = if weapon.assist_range > 0.0 {
             let range = number(weapon.assist_range)?;
             let range = Distance::new(range).ok_or(WeaponDropCause::BadNumber)?;

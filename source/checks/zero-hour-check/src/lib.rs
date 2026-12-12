@@ -59,6 +59,7 @@ mod repair_play;
 mod salvage_play;
 mod science_play;
 mod sets_play;
+mod shield_play;
 mod skirmish_play;
 mod start_drive;
 mod stealth_play;

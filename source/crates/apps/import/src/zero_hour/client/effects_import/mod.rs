@@ -329,7 +329,7 @@ impl EffectsImport {
     /// the type of its projectile plays, its hit's list where it ends, its exhaust as it flies,
     /// each of those the file holds, and the stream its `ProjectileStreamName`'s object draws
     /// (02-engine-core.md, A stream is a look of its shots); and of a shot of no projectile, the
-    /// beam its `LaserName`'s object draws (projectiles-that-can-be-shot.md, A beam is a look of
+    /// beam its `LaserName`'s object draws (02-engine-core.md, A beam is a look of
     /// its shot). None for an action that plays nothing.
     pub(crate) fn action_looks<'d, C, T, R, W>(
         &mut self,

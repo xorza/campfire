@@ -798,7 +798,7 @@ fn an_empty_jet_flies_home_and_reloads_its_clip_at_its_place() {
     // at the end, then stands parked, as no order takes it away. Its decoys, spent as it takes
     // off, come back as its reload starts, in tick 100 (04-capabilities/airfields.md, A jet
     // goes home; 04-capabilities/combat.md, A clip may reload at home;
-    // projectiles-that-can-be-shot.md, A type may throw decoys).
+    // 04-capabilities/actions.md, A type may throw decoys).
     let mut game = shop_match_of(&[
         Capability::Stats,
         Capability::Combat,

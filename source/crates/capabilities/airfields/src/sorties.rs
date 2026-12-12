@@ -437,7 +437,7 @@ impl Sorties {
     /// Refills the decoys of each unit that comes back to its place, as it starts its reload or
     /// parks, as Zero Hour's `JetOrHeliTaxiState` reloads a jet's countermeasures as it taxis to
     /// its place: the projectiles' part, which the sortie's rule does not write, and the server's
-    /// alone, as decoys are (projectiles-that-can-be-shot.md, A type may throw decoys).
+    /// alone, as decoys are (04-capabilities/actions.md, A type may throw decoys).
     pub(crate) fn refill_decoys(mut units: SortieDecoys<'_, '_>) {
         for (sortie, mut decoys) in &mut units {
             if matches!(sortie, Sortie::Reload { .. } | Sortie::Parked) && decoys.spent() {

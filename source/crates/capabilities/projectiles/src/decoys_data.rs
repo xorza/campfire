@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 /// that draws while none of its decoys lives and none is due has it throw, `latency_ms` after,
 /// a volley of `volley` units of `unit`, each living `life_ms`, then one each `every_ms`, while
 /// its tags pass `throw_when`, `volleys` in all until its home refills them, or `reload_ms` after
-/// its last, as Zero Hour's `CountermeasuresBehavior` (projectiles-that-can-be-shot.md, A type
+/// its last, as Zero Hour's `CountermeasuresBehavior` (04-capabilities/actions.md, A type
 /// may throw decoys).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -26,6 +26,8 @@ pub(crate) enum Play {
     Power,
     /// A Tank Hunter's missiles kill a dozer.
     Missile,
+    /// America's Avenger, then its Paladin, shoots down China's Tank Hunter's missiles.
+    Shield,
     /// America's Comanche chooses its weapons, its Crusaders answer a rocket buggy, and one fires
     /// from its turret as it drives.
     Combat,

@@ -10,7 +10,7 @@ use crate::panel_icon::PanelIcon;
 /// effect where a shot of no projectile strikes, `hit`, at its target, a projectile's own look
 /// naming what it plays; the sound of its shot, `fire_sound`, by its name in the effects file
 /// (02-engine-core.md, A sound is an effect); the beam its shot draws
-/// (projectiles-that-can-be-shot.md, A beam is a look of its shot); and its button's icon and
+/// (02-engine-core.md, A beam is a look of its shot); and its button's icon and
 /// key on the command panel (02-engine-core.md, A button's look is its action's).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

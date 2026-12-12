@@ -280,7 +280,7 @@ impl UpgradeImport {
             | UpgradeEffect::Other(_) => {
                 return Err(UpgradeDropCause::Effect);
             }
-            // Decoys draw while their tag holds (projectiles-that-can-be-shot.md, A type may
+            // Decoys draw while their tag holds (04-capabilities/actions.md, A type may
             // throw decoys).
             UpgradeEffect::Countermeasures(_) => {
                 ("decoys".to_owned(), ImportedModifier::tagged(&tag()?))

@@ -1,6 +1,6 @@
 //! A weapon's rate bonus, its shot streak and its target's gains (04-capabilities/combat.md, A
 //! weapon's own period may speed up by a stat; 04-capabilities/combat.md, A shot streak gives a
-//! stage's modifier; projectiles-that-can-be-shot.md, An attacker may gain by its target's tags).
+//! stage's modifier; 04-capabilities/combat.md, An attacker may gain by its target's tags).
 
 use campfire_stats::{StatChange, StatOp};
 

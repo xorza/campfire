@@ -1,4 +1,4 @@
-//! A call for help and its answer (projectiles-that-can-be-shot.md, An attack may ask for help).
+//! A call for help and its answer (04-capabilities/combat.md, An attack may ask for help).
 
 use std::num::NonZeroU8;
 

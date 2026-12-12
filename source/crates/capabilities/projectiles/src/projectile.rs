@@ -245,7 +245,7 @@ impl Projectile {
     }
 
     /// It, its flight turned to track `decoy` in place of its target, as a decoy draws it
-    /// (projectiles-that-can-be-shot.md, A type may throw decoys).
+    /// (04-capabilities/actions.md, A type may throw decoys).
     pub(crate) const fn toward(&self, decoy: StableId) -> Self {
         let flight = match self.flight {
             Flight::Homing { .. } => Flight::Homing { target: decoy },

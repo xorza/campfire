@@ -81,7 +81,7 @@ pub enum ImportLoss {
     Unflammable(String),
     /// An object's `AssistedTargetingUpdate` of a clip the engine does not hold, of a type that
     /// switches its weapons too, or whose slot holds no weapon the import converts, by the object's
-    /// name, which answers no call for help (projectiles-that-can-be-shot.md, An attack may ask
+    /// name, which answers no call for help (04-capabilities/combat.md, An attack may ask
     /// for help).
     Unassisting(String),
     /// A weapon whose `PreferredAgainst` names a kind of no tag, by its name, which prefers no
@@ -125,7 +125,7 @@ pub enum ImportLoss {
     /// (09-zero-hour.md, A `StealthUpdate` is a stealth).
     Stealth(Dropped<StealthDropCause>),
     /// An object's decoys, by the object's name, the import does not convert
-    /// (projectiles-that-can-be-shot.md, A type may throw decoys).
+    /// (04-capabilities/actions.md, A type may throw decoys).
     Decoys(Dropped<DecoyDropCause>),
 }
 

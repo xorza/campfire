@@ -29,8 +29,8 @@ pub(crate) struct ObjectKinds(u64);
 /// (09-zero-hour.md, The import tags what the keys select); and a salvager, a weapon salvager
 /// and an armor salvager, which a salvage crate's drop and its cases test (09-zero-hour.md, A
 /// science a crate tests is a tag); shrubbery, which a projectile may collide with; and a small
-/// and a ballistic missile, which a weapon may shoot down (projectiles-that-can-be-shot.md, What a
-/// weapon may target is its targeting).
+/// and a ballistic missile, which a weapon may shoot down (09-zero-hour.md, A projectile's kind
+/// is a tag).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,

@@ -22,7 +22,7 @@ pub struct AttackTarget {
 /// to its leash from where it stood, `from`, until the tick `until`, and then walks back
 /// (04-capabilities/control.md, A retaliation's target is chased to its leash); or a unit's call
 /// for help, which it chases as an order's and drops once it fired its `shots` left at it
-/// (projectiles-that-can-be-shot.md, An attack may ask for help).
+/// (04-capabilities/combat.md, An attack may ask for help).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TargetSource {
     Order,

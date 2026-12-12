@@ -104,7 +104,7 @@ pub enum PulseError {
     Time(#[from] TimeTooLarge),
 }
 
-/// Why a unit type's defenses break a rule of combat (projectiles-that-can-be-shot.md, A type may
+/// Why a unit type's defenses break a rule of combat (04-capabilities/combat.md, A type may
 /// defend with a weapon of its own).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum DefenseError {

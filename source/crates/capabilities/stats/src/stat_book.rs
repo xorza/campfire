@@ -234,8 +234,10 @@ impl StatBook {
 }
 
 impl StatBook {
-    /// The mode's stats, with each unit type that stands and its `stats` section, refreshed in the
-    /// order the load gives; an error for a stat the mode does not declare.
+    /// The mode's stats, with each unit type and its `stats` section, a projectile type's among
+    /// them, whose life its stats give (04-capabilities/actions.md, A projectile type may
+    /// have life), refreshed in the order the load gives; an error for a stat the mode does not
+    /// declare.
     pub fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
         let rules = cx.mode_section::<ModeStatsData>();
         let none = BTreeMap::new();
@@ -244,7 +246,7 @@ impl StatBook {
             .given::<MoveSpeedCap>()
             .expect("the load gives the move speed cap");
         let mut book = Self::new(rules, cap.0);
-        for unit in cx.standing() {
+        for unit in cx.types() {
             let Some(stats) = unit.data.section::<StatsData>() else {
                 continue;
             };

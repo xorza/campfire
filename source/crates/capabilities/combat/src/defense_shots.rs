@@ -14,7 +14,7 @@ use crate::pulses::Pulses;
 
 /// The last shot of each defense of its unit's type, in its type's order, none before its first,
 /// which its clients see a shot in as it changes, as they see a slot's in the rise of its ready
-/// tick, and draw its look from (projectiles-that-can-be-shot.md, A beam is a look of its shot).
+/// tick, and draw its look from (02-engine-core.md, A beam is a look of its shot).
 /// It comes with the spawn of a unit of a type of defenses, and the defenses' fire alone writes
 /// it.
 #[derive(Component, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

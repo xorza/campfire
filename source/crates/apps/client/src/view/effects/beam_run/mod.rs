@@ -8,7 +8,7 @@ use bevy::math::Vec3;
 use crate::view::effects::effect_plays::{BeamLayerPlay, BeamPlay};
 use crate::view::effects::particle_quads::GroupQuads;
 
-/// The beams the match's shots draw (projectiles-that-can-be-shot.md, A beam is a look of its
+/// The beams the match's shots draw (02-engine-core.md, A beam is a look of its
 /// shot), the oldest first, and the quads of each of their textures' groups.
 #[derive(Resource, Debug)]
 pub(crate) struct BeamRun {

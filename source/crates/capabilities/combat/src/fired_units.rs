@@ -6,9 +6,9 @@ use campfire_values::ActionId;
 
 /// The units this tick's strikes fired from, each with its weapon and what it fired at, in their
 /// order, whose record the server then writes on each of a stealth (04-capabilities/vision.md, A
-/// break comes by a contract), whose target gains it sets (projectiles-that-can-be-shot.md, An
+/// break comes by a contract), whose target gains it sets (04-capabilities/combat.md, An
 /// attacker may gain by its target's tags), and whose calls for help and assists' shots it takes
-/// (projectiles-that-can-be-shot.md, An attack may ask for help). Not state: the record takes it
+/// (04-capabilities/combat.md, An attack may ask for help). Not state: the record takes it
 /// in the strikes' set.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct FiredUnits(Vec<FiredUnit>);

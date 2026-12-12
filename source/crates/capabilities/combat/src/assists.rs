@@ -22,7 +22,7 @@ use crate::part_hold::PartHold;
 use crate::weapon::Weapon;
 
 /// How a unit type answers its allies' calls for help: the shots it fires at the unit called, and
-/// the modifier it holds while it does, if one (projectiles-that-can-be-shot.md, An attack may ask
+/// the modifier it holds while it does, if one (04-capabilities/combat.md, An attack may ask
 /// for help).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Assists {
@@ -101,7 +101,7 @@ impl Assists {
     /// motion let it attack, it has no attack in its windup, and its weapon chosen, if one, is
     /// ready. Each called unit takes the enemy as its attack target for its type's shots, as Zero
     /// Hour's `Weapon::processRequestAssistance` calls each `AssistedTargetingUpdate` that is
-    /// `isFreeToAssist` (projectiles-that-can-be-shot.md, An attack may ask for help).
+    /// `isFreeToAssist` (04-capabilities/combat.md, An attack may ask for help).
     pub(crate) fn call(
         (tick, map, weapons, assists, fired): (
             Res<'_, SimTick>,
@@ -208,7 +208,7 @@ impl Assists {
 
 /// A unit holds its type's assist modifier while its attack target is one a call gave it, and
 /// none else, as Zero Hour's `AssistedTargetingUpdate::assistAttack` locks its
-/// `AssistingWeaponSlot` until the attack ends (projectiles-that-can-be-shot.md, An attack may ask
+/// `AssistingWeaponSlot` until the attack ends (04-capabilities/combat.md, An attack may ask
 /// for help).
 impl PartHold for ActionProgress {
     const HOLD: Hold = Hold::Assist;

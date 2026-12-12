@@ -37,7 +37,7 @@ pub struct ModeCombatData {
     /// duration (04-capabilities/combat.md, A struck unit holds a modifier for a time).
     pub struck: Option<DeclaredName>,
     /// The modifiers an attacker holds by the tags of the target it fired at last, in their order
-    /// (projectiles-that-can-be-shot.md, An attacker may gain by its target's tags).
+    /// (04-capabilities/combat.md, An attacker may gain by its target's tags).
     pub target_modifiers: Vec<TargetModifierData>,
     /// Its armors by name, each a share of damage by damage kind, which a unit type names.
     pub armors: BTreeMap<DeclaredName, BTreeMap<DeclaredName, ArmorShare>>,

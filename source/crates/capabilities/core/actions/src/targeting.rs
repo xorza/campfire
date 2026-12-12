@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// What an action targets. In data: `none`, `point`, `direction`, or the filters of the units it
 /// may target, a unit any of them selects: one filter, such as `enemies` or `enemies:avatar`, or a
 /// list of two or more, such as `["enemies:air_target", "enemies:projectile"]`, as OpenRA's
-/// `ValidTargets` lists the target types a weapon hits (projectiles-that-can-be-shot.md, What a
+/// `ValidTargets` lists the target types a weapon hits (04-capabilities/actions.md, What a
 /// weapon may target is its targeting).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Targeting {

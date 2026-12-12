@@ -20,7 +20,7 @@ use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
 use crate::zero_hour::types::stores::Stores;
 use crate::zero_hour::types::upgrade_tag;
 
-/// Zero Hour's countermeasures (projectiles-that-can-be-shot.md, A type may throw decoys). It
+/// Zero Hour's countermeasures (04-capabilities/actions.md, A type may throw decoys). It
 /// gives each type of a `CountermeasuresBehavior` its `decoys`, of its flare's type, which joins
 /// the types, and writes the modules it drops, by their object's name, to the losses.
 #[derive(Debug)]
@@ -69,7 +69,7 @@ impl DecoyImport {
     /// living its `LifetimeUpdate`'s one time; each time of the game's frames; those of a small
     /// missile drawn, while the tag of the module's first trigger holds, which its upgrade's
     /// module gives; thrown while their thrower is in the air, by the tags of `rules`
-    /// (projectiles-that-can-be-shot.md, A type may throw decoys). Why the import drops it.
+    /// (04-capabilities/actions.md, A type may throw decoys). Why the import drops it.
     fn decoys(
         rules: &ZeroHourRules,
         module: &IniUpgradeModule,

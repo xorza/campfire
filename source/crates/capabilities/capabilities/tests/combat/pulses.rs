@@ -1,5 +1,5 @@
 //! A type's pulses (04-capabilities/combat.md, A type may fire at its place) and defenses
-//! (projectiles-that-can-be-shot.md, A type may defend with a weapon of its own).
+//! (04-capabilities/combat.md, A type may defend with a weapon of its own).
 
 use campfire_math::Distance;
 use campfire_names::Filters;

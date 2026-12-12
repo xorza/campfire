@@ -39,7 +39,7 @@ pub(crate) struct RulesNames {
     pub(crate) horde_rate: Stat,
     /// The tag of a unit a designator marked, the stat a shot at such a unit adds to its
     /// shooter's rate of fire, and the modifier the shooter holds for it
-    /// (projectiles-that-can-be-shot.md, A designator marks its target).
+    /// (09-zero-hour.md, A designator marks its target).
     pub(crate) designated: DeclaredName,
     pub(crate) designated_rate: Stat,
     pub(crate) target_designated: DeclaredName,

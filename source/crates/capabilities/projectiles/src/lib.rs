@@ -120,7 +120,7 @@ impl Module for Projectiles {
         d.callback::<Deliverers>(Capability::Projectiles, Self::deliver);
         d.require::<Projectile, FlightState>();
         // A unit of a type of decoys holds them from its spawn, and each projectile holds whether
-        // they drew it (projectiles-that-can-be-shot.md, A type may throw decoys).
+        // they drew it (04-capabilities/actions.md, A type may throw decoys).
         d.section::<DecoysData>();
         d.book::<ById<UnitType, DecoySpec>>(DecoySpec::book);
         d.component::<Decoys>();

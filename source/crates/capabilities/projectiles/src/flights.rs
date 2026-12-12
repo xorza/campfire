@@ -457,10 +457,10 @@ impl TickFlights<'_> {
     /// Flies `aloft` a step of its steer (04-capabilities/actions.md, A projectile may be steered).
     /// It ends with no hit when the unit it tracks lives no more or a teleport lost it. Until its
     /// ignition it coasts along its heading at its launch speed, inert, as Zero Hour's missile in
-    /// its `LAUNCH` state (projectiles-that-can-be-shot.md, A steered flight may coast before it
+    /// its `LAUNCH` state (04-capabilities/actions.md, A steered flight may coast before it
     /// ignites). As its fuel from its ignition runs out it ends where it stands, or, of a steer
     /// that falls, falls from where it stood along its last step's velocity by its gravity, each
-    /// point computed from that start (projectiles-that-can-be-shot.md, A steered flight may
+    /// point computed from that start (04-capabilities/actions.md, A steered flight may
     /// fall). Else its speed gains its acceleration up to its type's speed. Within its lock of its
     /// goal on the ground, its tracked unit's center, or within its point's lock of its point, it
     /// steps straight at it; else it turns toward its goal, raised to its cruise height over the
@@ -667,7 +667,7 @@ impl TickFlights<'_> {
     /// What `fired` delivers as it reaches what `reach` says, as `hit` says: an attack's shot hit
     /// or end, with its damage and its roll, or its action's `on_hit` or `on_end`; nothing for one
     /// a decoy left harmless, as Zero Hour's `MissileAIUpdate::detonate` deals no damage once
-    /// `m_noDamage` holds (projectiles-that-can-be-shot.md, A type may throw decoys).
+    /// `m_noDamage` holds (04-capabilities/actions.md, A type may throw decoys).
     fn reach(&mut self, fired: Fired<'_>, reach: Reached, hit: Hit) {
         let Fired {
             projectile,

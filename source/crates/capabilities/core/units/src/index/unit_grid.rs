@@ -23,7 +23,7 @@ pub struct UnitGrid(BodyGrid<Entity, StableId>);
 
 /// The units the grid holds: every body unit, which holds its body as a part it may lack, and
 /// every unit of life, so a scan, a splash and an attack reach a projectile of life as any unit
-/// (projectiles-that-can-be-shot.md, A scan reaches a projectile of life).
+/// (04-capabilities/actions.md, A scan reaches a projectile of life).
 #[derive(Debug)]
 pub struct GridUnits;
 

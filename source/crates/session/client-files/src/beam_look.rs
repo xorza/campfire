@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// A weapon's beam: the strips the client draws from the barrel its shot left to the unit or the
 /// point it struck, following both, for `ms` milliseconds from the shot, as Zero Hour's
-/// `LaserUpdate` draws its weapon's `LaserName` (projectiles-that-can-be-shot.md, A beam is a
+/// `LaserUpdate` draws its weapon's `LaserName` (02-engine-core.md, A beam is a
 /// look of its shot). Each layer is a strip of its texture facing the camera, of its width in
 /// metres, its texels times its color added over what lies behind, as `W3DLaserDraw` draws each
 /// of its lines with an additive shader; along the beam its texture repeats `tiles` times, and

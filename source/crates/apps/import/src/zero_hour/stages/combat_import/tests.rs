@@ -485,7 +485,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
 /// A weapon that designates gives the mode its mark's modifier, and, of a `TARGET_FAERIE_FIRE` of
 /// 150 %, the modifier that adds 0.5 to the rate of fire of whoever fires at a designated unit,
 /// and the target modifier that gives it; a bonus of 100 % gives neither
-/// (projectiles-that-can-be-shot.md, A designator marks its target).
+/// (09-zero-hour.md, A designator marks its target).
 #[test]
 fn a_designator_marks_its_target_and_a_shot_at_a_marked_one_gains_the_games_bonus() {
     let combat = |rate: f32| {
@@ -1327,7 +1327,7 @@ fn an_assisting_type_fires_its_slot_alone_under_its_lock_and_a_weapon_of_a_range
     let mut stores = Stores::default();
     let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
     // The battery's assisting slot fires while it holds its lock, the others while it does not,
-    // and the missile calls for help within its 200 (projectiles-that-can-be-shot.md, An attack
+    // and the missile calls for help within its 200 (04-capabilities/combat.md, An attack
     // may ask for help).
     let held = |unit: &str| {
         let added = stores.additions.get(&TypeName::named(unit)).unwrap();

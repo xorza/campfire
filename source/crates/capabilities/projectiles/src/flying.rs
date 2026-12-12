@@ -76,7 +76,7 @@ impl Flying {
 
     /// Flies each living projectile a step, in the order of their stable ids, as
     /// `TickFlights::fly` says, each reading its target's place as the pass started, and writes
-    /// their new places after the pass (projectiles-that-can-be-shot.md, A projectile of life
+    /// their new places after the pass (04-capabilities/actions.md, A projectile of life
     /// flies by the places its pass started with). Its hits and its end join the tick's
     /// deliveries, which combat answers for an attack's and whose hooks run for an action's, and
     /// an ended projectile despawns after them. A line's hits are kept while it flies, and a

@@ -63,6 +63,7 @@ use crate::repair_play::RepairPlay;
 use crate::salvage_play::SalvagePlay;
 use crate::science_play::SciencePlay;
 use crate::sets_play::SetsPlay;
+use crate::shield_play::ShieldPlay;
 use crate::skirmish_play::{SkirmishPlay, SkirmishSteps};
 use crate::start_drive::StartDrive;
 use crate::stealth_play::StealthPlay;
@@ -1050,6 +1051,19 @@ impl ImportCheck<'_> {
                 hit = missile.hit,
                 death = missile.death,
                 "player 1's Tank Hunter, ordered nothing, killed the bot's dozer with its missiles"
+            );
+        }
+        if let Some((played, tools)) = self.played(Play::Shield, rate)?
+            && let Some(shield) = ShieldPlay::run(played, rate, tools, &mut self.failures)
+        {
+            let expected = self.pinned(|golden| golden.shield, shield);
+            self.failures
+                .extend(Differs::of(shield, expected).map(CheckFailure::Shield));
+            self.measured.shield = Some(shield);
+            info!(
+                avenger = ?shield.avenger,
+                paladin = ?shield.paladin,
+                "player 1's Avenger, then its Paladin, shot down player 2's Tank Hunter's missiles"
             );
         }
         if let Some((played, tools)) = self.played(Play::Combat, rate)?

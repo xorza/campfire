@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// A unit type's `combat.assists`, how its unit answers a call for help: the shots it fires at the
 /// unit called, and the modifier of its package it holds while it does, if one
-/// (projectiles-that-can-be-shot.md, An attack may ask for help).
+/// (04-capabilities/combat.md, An attack may ask for help).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssistsData {

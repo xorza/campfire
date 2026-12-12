@@ -19,7 +19,7 @@ use crate::target_modifier_book::TargetModifierBook;
 /// The target modifiers a unit holds, a bit each by its place among the mode's, as the tags of the
 /// target it fired at last chose them: each shot sets them again, as Zero Hour's
 /// `FiringTracker::shotFired` sets and clears `TARGET_FAERIE_FIRE`
-/// (projectiles-that-can-be-shot.md, An attacker may gain by its target's tags). Every unit with
+/// (04-capabilities/combat.md, An attacker may gain by its target's tags). Every unit with
 /// slots holds it on a server's match, as Bevy's required component; a client never holds it, as
 /// its modifiers come from the server.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,7 +30,7 @@ impl TargetGains {
     /// Sets the gains of each unit this tick's strikes fired from by what it fired at, on the
     /// server, after the strikes and before their record takes them: each modifier of `book` whose
     /// `when` selects its target's tags; none of a shot at the ground or at a target gone, which
-    /// holds no tags (projectiles-that-can-be-shot.md, An attacker may gain by its target's tags).
+    /// holds no tags (04-capabilities/combat.md, An attacker may gain by its target's tags).
     pub(crate) fn gain(
         (book, index, fired): (
             Res<'_, TargetModifierBook>,

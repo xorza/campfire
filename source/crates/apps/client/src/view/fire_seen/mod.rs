@@ -32,7 +32,7 @@ pub(crate) struct ShotSeen {
 
 /// What fired a shot: a slot of its unit's, by its place among its slots, which aims at what its
 /// unit's attack aims at; or a defense of its type's, at the unit it struck
-/// (projectiles-that-can-be-shot.md, A type may defend with a weapon of its own).
+/// (04-capabilities/combat.md, A type may defend with a weapon of its own).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ShotFrom {
     Slot(usize),
@@ -61,7 +61,7 @@ pub(crate) struct DrawnShot {
 /// each slot's last shot in, the one tick its effect and its look's phase name (02-engine-core.md,
 /// The client derives an attack's phase), a rollback that sets a slot back and fires it again
 /// playing no second shot; the tick each defense of its unit fired its last shot the client saw
-/// in, another tick a shot (projectiles-that-can-be-shot.md, A beam is a look of its shot); the
+/// in, another tick a shot (02-engine-core.md, A beam is a look of its shot); the
 /// barrel of its look each weapon slot of its look fires its next shot from
 /// (02-engine-core.md, A shot's effect at its barrel); and the barrel of its type each of its
 /// unit's slots launches its next projectile from (02-engine-core.md, A predicted shot draws a

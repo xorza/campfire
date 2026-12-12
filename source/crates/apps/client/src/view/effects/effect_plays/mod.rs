@@ -92,7 +92,7 @@ pub(crate) struct StreamPlay {
     pub(crate) shots: Option<NonZeroU8>,
 }
 
-/// A shot's beam (projectiles-that-can-be-shot.md, A beam is a look of its shot): its texture's
+/// A shot's beam (02-engine-core.md, A beam is a look of its shot): its texture's
 /// group, its layers, the times its texture repeats along it, the share of it its texture scrolls
 /// a second, and the time it is drawn for.
 #[derive(Debug, Clone, PartialEq)]

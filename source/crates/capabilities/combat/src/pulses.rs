@@ -18,7 +18,7 @@ use crate::weapon::Weapon;
 /// The attacks a unit type's unit fires by itself whenever each is ready: in the order its
 /// `combat.pulses` names them, each at its own place, then in the order of its `combat.defenses`,
 /// each at the unit it tracks (04-capabilities/combat.md, A type may fire at its place;
-/// projectiles-that-can-be-shot.md, A type may defend with a weapon of its own).
+/// 04-capabilities/combat.md, A type may defend with a weapon of its own).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pulses(Box<[Pulse]>);
 

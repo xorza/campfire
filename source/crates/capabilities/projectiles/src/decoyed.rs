@@ -17,7 +17,7 @@ use crate::decoys::Decoys;
 use crate::projectile::Projectile;
 
 /// Whether a projectile's target's decoys drew it: not, due to turn at a tick, or turned, which
-/// leaves it harmless (projectiles-that-can-be-shot.md, A type may throw decoys). It comes with
+/// leaves it harmless (04-capabilities/actions.md, A type may throw decoys). It comes with
 /// its projectile, from its launch's draw; its insert hook pushes its projectile into the index
 /// of the turns due, a restore's too. State of the server alone.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,7 +39,7 @@ impl Decoyed {
     /// on the ground, the lowest stable id of those as near, when one lives, else on at its target,
     /// harmless either way, as Zero Hour's `MissileAIUpdate` sets `m_noDamage` as its decoy's time
     /// comes and `CountermeasuresBehavior::calculateCountermeasureToDivertTo` finds the flare
-    /// (projectiles-that-can-be-shot.md, A type may throw decoys).
+    /// (04-capabilities/actions.md, A type may throw decoys).
     pub(crate) fn turn(
         (tick, index, mut dues, mut due): (
             Res<'_, SimTick>,
