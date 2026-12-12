@@ -15,7 +15,11 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R4. Crates and salvage**, as [the roadmap](ROADMAP.md) ends it.
+- [ ] **R4. Crates and salvage**, as [its proposal](../docs/design/crates.md) ends it, in four batches:
+  - [ ] **Batch 1: deaths that act.** Combat, the kind `death`, a type's `combat.deaths` and their run after the tick's deaths; actions, `spawn.team` and `spawn.duration_ms_max`. It builds the shared mechanism *Objects a list creates*, which R8, R11, R12, R20 and R27 take, so it goes first.
+  - [ ] **Batch 2: pickups and their effects.** Interaction, the kind `pickup`, a type's `pickup` and its pass after collision; actions, the effect `first`; mode, the effect `resource`, which takes the `add_resource` call; progression, `xp.levels` and its call `add_levels`. It builds the shared mechanism *Units that touch* for R7 and R11, which give their own sections over its test.
+  - [ ] **Batch 3: the import of crates.** The install reads `Crate.ini`, its templates and its objects; the import's crate types and pickups, the death actions of `CreateCrateDie`, the salvager, trainable and science tags, the level modifiers' set tags and the crate level modifiers, with the dropped templates and crates counted.
+  - [ ] **Batch 4: the end.** The Zero Hour check plays a salvage; the slice's decisions fold.
 - [ ] **R5. Stealth and detection**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R6. Line of sight and reveals**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R7. Crush and topple**, as [the roadmap](ROADMAP.md) ends it.
