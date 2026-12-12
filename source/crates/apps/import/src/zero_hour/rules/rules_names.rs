@@ -86,8 +86,10 @@ pub(crate) struct RulesNames {
     pub(crate) armor_salvager: DeclaredName,
     /// The tag of shrubbery, of `KindOf = SHRUBBERY`.
     pub(crate) shrubbery: DeclaredName,
-    /// The tags of a small and of a ballistic missile, of `KindOf = SMALL_MISSILE` and
+    /// The engine's tag of a projectile, which a filter selects only when it names it, and the
+    /// tags of a small and of a ballistic missile, of `KindOf = SMALL_MISSILE` and
     /// `BALLISTIC_MISSILE`, which a weapon that shoots missiles down names.
+    pub(crate) projectile: DeclaredName,
     pub(crate) small_missile: DeclaredName,
     pub(crate) ballistic_missile: DeclaredName,
     /// The tag of a unit a poison hurts, of a `PoisonedBehavior`.
@@ -314,6 +316,7 @@ impl Default for RulesNames {
             weapon_salvager: name("weapon_salvager"),
             armor_salvager: name("armor_salvager"),
             shrubbery: shrubbery.clone(),
+            projectile: name("projectile"),
             small_missile: name("small_missile"),
             ballistic_missile: name("ballistic_missile"),
             poisonable: name("poisonable"),

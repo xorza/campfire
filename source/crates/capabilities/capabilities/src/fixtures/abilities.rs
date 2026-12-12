@@ -144,7 +144,7 @@ impl AbilitiesFixtures for Abilities {
     }
 
     fn strike() -> ActionData {
-        let targeting = || Targeting::Unit(FilterData::parse("enemies").unwrap());
+        let targeting = || Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]);
         let int = |value| Ranked::One(Number::Value(Scalar::Int(value)));
         ActionData {
             keys: ActionKeys {

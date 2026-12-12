@@ -128,7 +128,7 @@ fn a_passive_is_held_while_its_ability_has_a_rank_and_is_ready() {
     claws.keys.cooldown_ms = None;
     claws.keys.cost = BTreeMap::new();
     claws.keys.params = BTreeMap::new();
-    claws.keys.targeting = Targeting::Unit(FilterData::parse("enemies").unwrap());
+    claws.keys.targeting = Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]);
     claws.keys.range = Some(Ranked::One(RangeField::Range(ActionRange::meters(
         Num::int(2),
     ))));
@@ -791,7 +791,7 @@ fn a_modifier_s_interval_casts_its_action_from_its_source_at_its_carrier() {
         ..scripted(Some(500), &[])
     };
     let mut game = abilities_match_with_modifiers("", &[("stung", sting)]);
-    let all = Targeting::Unit(FilterData::parse("all").unwrap());
+    let all = Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
     let damage = DamageEffectData {
         amount: int(2),
         kind: DeclaredName::new("true").unwrap(),

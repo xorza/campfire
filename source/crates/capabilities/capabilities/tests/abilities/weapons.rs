@@ -111,7 +111,7 @@ fn a_weapons_on_hit_list_follows_each_attack_that_reaches_its_target() {
         let for_allies = (row == "extra past a weapon for allies").then(|| {
             let data = ActionData {
                 keys: ActionKeys {
-                    targeting: Targeting::Unit(FilterData::parse("allies").unwrap()),
+                    targeting: Targeting::Unit(vec![FilterData::parse("allies").unwrap()]),
                     ..sapper(false).keys
                 },
                 on_hit: Vec::new(),

@@ -8,7 +8,7 @@ use campfire_common::{PlayerSlot, Tick, Ticks};
 use campfire_declarations::ById;
 use campfire_geometry::Placed;
 use campfire_math::{Num, Vec3};
-use campfire_names::Filter;
+use campfire_names::Filters;
 use campfire_players::{OnMatch, PlayerResources, PlayerRows, ResourceAmount};
 use campfire_sim::{EntityIndex, Position, SimTick, StableId, Unpredicted};
 use campfire_units::{Body, Dead, Facing, MapBook, Owner, WalkReadOnlyItem};
@@ -85,7 +85,7 @@ type NodeRow<'a> = (
 /// read once for each step.
 #[derive(Debug, Clone, Copy)]
 struct Seeker<'a> {
-    gather: Gather,
+    gather: Gather<'a>,
     team: Team,
     relations: &'a Relations,
 }
@@ -95,7 +95,7 @@ struct Seeker<'a> {
 #[derive(Debug, Clone, Copy)]
 struct NodeRule<'a> {
     resource: ResourceId,
-    filter: Filter,
+    filter: &'a Filters,
     team: Team,
     relations: &'a Relations,
 }
@@ -142,11 +142,11 @@ pub(super) struct FoundNode {
 impl GatherView<'_, '_> {
     /// The gather in `slot` of `slots`; `None` for a slot that holds none, or holds one not yet
     /// learned.
-    pub(crate) fn gather(&self, slots: &ActionSlots, slot: u8) -> Option<Gather> {
+    pub(crate) fn gather(&self, slots: &ActionSlots, slot: u8) -> Option<Gather<'_>> {
         let action_slot = slots.slot(slot)?;
         let action = self.book.get(action_slot.action?)?;
         let spec = *self.gathers.get(action_slot.action?)?;
-        let Aim::Unit(filter) = action.aim else {
+        let Aim::Unit(filter) = &action.aim else {
             return None;
         };
         let rank = action_slot.rank?;
@@ -177,7 +177,7 @@ impl GatherView<'_, '_> {
         };
         let (Some(spec), Some(Aim::Unit(filter))) = (
             self.gathers.get(action),
-            self.book.get(action).map(|action| action.aim),
+            self.book.get(action).map(|action| &action.aim),
         ) else {
             return false;
         };
@@ -313,7 +313,7 @@ impl GatherView<'_, '_> {
     }
 
     /// Whether `worker`, with a gather of `gather`, reaches `at`.
-    pub(super) fn reaches(&self, worker: LoopTarget, gather: Gather, at: LoopTarget) -> bool {
+    pub(super) fn reaches(&self, worker: LoopTarget, gather: Gather<'_>, at: LoopTarget) -> bool {
         let shape = Body::shape_of(worker.body.as_ref());
         let to = Body::shape_of(at.body.as_ref());
         self.map.metric().reaches(

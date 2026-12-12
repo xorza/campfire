@@ -18,7 +18,8 @@ pub(crate) struct WeaponIni {
 /// second, `INSTANT` by default; its `MinTargetPitch` and `MaxTargetPitch` in degrees, −180 and 180
 /// by default; whether it names a `LaserName`; whether it may hit the ground, `AntiGround`, yes by
 /// default, and a vehicle in the air, `AntiAirborneVehicle`, no by default, as the template starts
-/// its anti mask (`WEAPON_ANTI_GROUND`); its `RadiusDamageAffects` and its
+/// its anti mask (`WEAPON_ANTI_GROUND`), and the projectiles it may hit; its `RadiusDamageAffects`
+/// and its
 /// `ProjectileCollidesWith`; whether it deals its damage at its own place,
 /// `DamageDealtAtSelfPosition`; its continuous fire; its bonuses of `PLAYER_UPGRADE`, 1 by default,
 /// as `WeaponBonus` starts; its `DamageType`, of the game's types, `EXPLOSION` by default; its
@@ -40,6 +41,7 @@ pub(crate) struct IniWeapon {
     pub(crate) laser: bool,
     pub(crate) anti_ground: bool,
     pub(crate) anti_air: bool,
+    pub(crate) anti_projectiles: AntiProjectiles,
     pub(crate) affects: RadiusAffects,
     pub(crate) collides: CollideMask,
     pub(crate) at_self: bool,
@@ -126,6 +128,26 @@ pub(crate) struct CollideMask {
     pub(crate) controlled_structures: bool,
 }
 
+/// The projectiles a weapon may hit, of its anti mask: a small missile, `AntiSmallMissile`, a
+/// ballistic one, `AntiBallisticMissile`, and any other, `AntiProjectile`, none by default, as a
+/// victim of `SMALL_MISSILE`, then of `BALLISTIC_MISSILE`, then of `PROJECTILE` asks for each
+/// (`getVictimAntiMask`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AntiProjectiles {
+    pub(crate) small_missile: bool,
+    pub(crate) ballistic_missile: bool,
+    pub(crate) other: bool,
+}
+
+impl AntiProjectiles {
+    /// A weapon of no projectile its target, the template's start.
+    pub(crate) const NONE: Self = Self {
+        small_missile: false,
+        ballistic_missile: false,
+        other: false,
+    };
+}
+
 /// What starts a weapon's `PreAttackDelay` again, its `PreAttackType` (`WeaponPrefireType`): each
 /// shot, each target, or each clip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,6 +190,7 @@ impl Default for IniWeapon {
             laser: false,
             anti_ground: true,
             anti_air: false,
+            anti_projectiles: AntiProjectiles::NONE,
             affects: RadiusAffects::DEFAULT,
             collides: CollideMask::DEFAULT,
             at_self: false,
@@ -256,6 +279,9 @@ impl IniWeapon {
             "lasername" => self.laser = at.tokens.len() > 1,
             "antiground" => self.anti_ground = at.yes()?,
             "antiairbornevehicle" => self.anti_air = at.yes()?,
+            "antismallmissile" => self.anti_projectiles.small_missile = at.yes()?,
+            "antiballisticmissile" => self.anti_projectiles.ballistic_missile = at.yes()?,
+            "antiprojectile" => self.anti_projectiles.other = at.yes()?,
             "radiusdamageaffects" => at.set_flags(&mut self.affects)?,
             "projectilecollideswith" => at.set_flags(&mut self.collides)?,
             "damagedealtatselfposition" => self.at_self = at.yes()?,
@@ -596,6 +622,12 @@ Weapon Interceptor\r
   AttackRange = 200\r
   AntiGround = No\r
   AntiProjectile = Yes\r
+  DelayBetweenShots = 1000\r
+End\r
+Weapon Dud\r
+  PrimaryDamage = 10\r
+  AttackRange = 200\r
+  AntiGround = No\r
   DelayBetweenShots = 1000\r
 End\r
 Weapon Blast\r

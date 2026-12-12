@@ -42,8 +42,8 @@ use crate::zero_hour::format::ini::armor_ini::samples::ARMORS;
 use crate::zero_hour::format::ini::locomotor_ini::samples;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, OBJECTS};
-use crate::zero_hour::format::ini::weapon_ini::RadiusAffects;
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
+use crate::zero_hour::format::ini::weapon_ini::{AntiProjectiles, RadiusAffects};
 use crate::zero_hour::looks::object_flight::samples::shell_projectile;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::poison_profile::PoisonProfile;
@@ -197,7 +197,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     let own = ConvertedWeapon::own;
     let decimal = |value: i64| Ranked::One(Number::Value(Scalar::Decimal(Num::int(value))));
     let range = |meters: i64| Ranked::One(RangeField::Range(ActionRange::meters(Num::int(meters))));
-    let enemies = Targeting::Unit(FilterData::parse("enemies:!air_target").unwrap());
+    let enemies = Targeting::Unit(vec![FilterData::parse("enemies:!air_target").unwrap()]);
     let rifle = ImportedWeapon {
         keys: ActionKeys {
             range: Some(range(100)),
@@ -330,18 +330,66 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         Ok((WeaponValue::Own(decimal(30)), None))
     );
     // A weapon's anti flags give its targets: the rifle's ground alone, the enemies no air
-    // target; the Stinger's air alone, the air targets; the interceptor's neither, which drops.
+    // target; the Stinger's air alone, the air targets; the interceptor's projectiles but
+    // missiles; a dud's nothing, which drops.
     let targets = |name| weapon(name).map(|weapon| weapon.keys.targeting);
     let names = RulesNames::default();
     assert_eq!(
         targets("RangerRifle"),
-        Ok(Targeting::Unit(names.enemies_on_ground))
+        Ok(Targeting::Unit(vec![names.enemies_on_ground.clone()]))
     );
     assert_eq!(
         targets("Stinger"),
-        Ok(Targeting::Unit(names.enemies_in_air))
+        Ok(Targeting::Unit(vec![names.enemies_in_air.clone()]))
     );
-    assert_eq!(weapon("Interceptor"), Err(WeaponDropCause::NoTarget));
+    let filter = |text| FilterData::parse(text).unwrap();
+    assert_eq!(
+        targets("Interceptor"),
+        Ok(Targeting::Unit(vec![filter(
+            "enemies:projectile:!small_missile:!ballistic_missile"
+        )]))
+    );
+    assert_eq!(weapon("Dud"), Err(WeaponDropCause::NoTarget));
+    // Each set of the projectiles a weapon is anti- names `projectile` and the missiles' kinds it
+    // takes, or spares those it does not, in as few filters as they say: small and ballistic
+    // missiles alone take a filter each, as no tag says a projectile of neither.
+    let projectiles = |small_missile, ballistic_missile, other| {
+        let anti = AntiProjectiles {
+            small_missile,
+            ballistic_missile,
+            other,
+        };
+        ConvertedWeapon::projectiles(anti, &names)
+    };
+    let small = "enemies:projectile:small_missile";
+    let ballistic = "enemies:projectile:ballistic_missile";
+    for (anti, written) in [
+        ((false, false, false), vec![]),
+        ((true, true, true), vec!["enemies:projectile"]),
+        ((true, false, false), vec![small]),
+        ((false, true, false), vec![ballistic]),
+        (
+            (false, false, true),
+            vec!["enemies:projectile:!small_missile:!ballistic_missile"],
+        ),
+        (
+            (true, false, true),
+            vec!["enemies:projectile:!ballistic_missile"],
+        ),
+        (
+            (false, true, true),
+            vec!["enemies:projectile:!small_missile"],
+        ),
+        ((true, true, false), vec![small, ballistic]),
+    ] {
+        let (small_missile, ballistic_missile, other) = anti;
+        let filters: Vec<FilterData> = written.into_iter().map(filter).collect();
+        assert_eq!(
+            projectiles(small_missile, ballistic_missile, other),
+            filters,
+            "{anti:?}"
+        );
+    }
     // A clip that returns to base refills at home; the rifle's refills by its time.
     let refill = |name| weapon(name).map(|weapon| weapon.attack.clip.map(|clip| clip.refill));
     assert_eq!(refill("JetMissile"), Ok(Some(ClipRefill::Home)));

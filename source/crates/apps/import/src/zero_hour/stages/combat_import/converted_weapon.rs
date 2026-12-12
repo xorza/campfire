@@ -18,7 +18,9 @@ use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::object_ini::fight_data::IniGarrisonKill;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKinds};
-use crate::zero_hour::format::ini::weapon_ini::{IniWeapon, PrefireType, RadiusAffects, ShotDelay};
+use crate::zero_hour::format::ini::weapon_ini::{
+    AntiProjectiles, IniWeapon, PrefireType, RadiusAffects, ShotDelay,
+};
 use crate::zero_hour::looks::object_flight::ObjectFlight;
 use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
@@ -142,13 +144,20 @@ impl<'a> ConvertedWeapon<'a> {
             .transpose()?;
         // A weapon's anti flags pick its targets: on the ground, the units that are no air
         // target, in the air, those that are (09-zero-hour.md, A weapon's anti flags are its
-        // targets).
-        let targets = match (weapon.anti_ground, weapon.anti_air) {
-            (true, true) => &rules.names.enemies,
-            (true, false) => &rules.names.enemies_on_ground,
-            (false, true) => &rules.names.enemies_in_air,
-            (false, false) => return Err(WeaponDropCause::NoTarget),
+        // targets), and the projectiles it is anti- (projectiles-that-can-be-shot.md, What a
+        // weapon may target is its targeting).
+        let names = &rules.names;
+        let units = match (weapon.anti_ground, weapon.anti_air) {
+            (true, true) => Some(&names.enemies),
+            (true, false) => Some(&names.enemies_on_ground),
+            (false, true) => Some(&names.enemies_in_air),
+            (false, false) => None,
         };
+        let mut targets: Vec<FilterData> = units.into_iter().cloned().collect();
+        targets.extend(Self::projectiles(weapon.anti_projectiles, names));
+        if targets.is_empty() {
+            return Err(WeaponDropCause::NoTarget);
+        }
         // `SUICIDE` kills the blast's source: of a projectile, the projectile, which detonates as it
         // goes off, so it changes nothing; of no projectile, its attacker (`dealDamageInternal`).
         if weapon.affects.suicide && object.is_none() {
@@ -308,7 +317,6 @@ impl<'a> ConvertedWeapon<'a> {
         } else {
             None
         };
-        let targets = targets.clone();
         Ok(Self {
             id: key.id()?,
             weapon: ImportedWeapon {
@@ -535,6 +543,41 @@ impl<'a> ConvertedWeapon<'a> {
     /// `value` at every rank.
     pub(super) fn own(value: i64) -> Ranked<Number> {
         Ranked::One(Number::from(value))
+    }
+
+    /// The filters of the enemy projectiles of `anti`, by `names`' tags: each names `projectile`,
+    /// and a missile's kind, or spares the kinds it is not anti-, in as few filters as they say.
+    pub(super) fn projectiles(anti: AntiProjectiles, names: &RulesNames) -> Vec<FilterData> {
+        let AntiProjectiles {
+            small_missile,
+            ballistic_missile,
+            other,
+        } = anti;
+        let tag = |name: &DeclaredName, negated| FilterTag {
+            name: name.clone(),
+            negated,
+        };
+        let projectiles = |tags: &[FilterTag]| FilterData {
+            relations: RelationSet::Enemies,
+            tags: [tag(&names.projectile, false)]
+                .into_iter()
+                .chain(tags.iter().cloned())
+                .collect(),
+        };
+        let (small, ballistic) = (&names.small_missile, &names.ballistic_missile);
+        match (small_missile, ballistic_missile, other) {
+            (false, false, false) => Vec::new(),
+            (true, true, true) => vec![projectiles(&[])],
+            (true, false, false) => vec![projectiles(&[tag(small, false)])],
+            (false, true, false) => vec![projectiles(&[tag(ballistic, false)])],
+            (false, false, true) => vec![projectiles(&[tag(small, true), tag(ballistic, true)])],
+            (true, false, true) => vec![projectiles(&[tag(ballistic, true)])],
+            (false, true, true) => vec![projectiles(&[tag(small, true)])],
+            (true, true, false) => vec![
+                projectiles(&[tag(small, false)]),
+                projectiles(&[tag(ballistic, false)]),
+            ],
+        }
     }
 
     /// The filter of `affects`, a splash's, by the tags of `names`, each player a team of its own:

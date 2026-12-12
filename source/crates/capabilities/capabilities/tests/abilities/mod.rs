@@ -295,7 +295,7 @@ fn sapper(ranged: bool) -> ActionData {
                 (DeclaredName::new("bite").unwrap(), bite),
             ]),
             ..ActionData::of(
-                Targeting::Unit(FilterData::parse("enemies").unwrap()),
+                Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
                 CastData::default(),
             )
             .keys
@@ -319,7 +319,7 @@ fn sapper(ranged: bool) -> ActionData {
             ),
         ],
         ..ActionData::of(
-            Targeting::Unit(FilterData::parse("enemies").unwrap()),
+            Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
             CastData::default(),
         )
     }

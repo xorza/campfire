@@ -509,7 +509,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         let amount = Number::Value(Scalar::Decimal(Num::int(amount)));
         WeaponValue::Own(Ranked::One(amount))
     };
-    let enemies = Targeting::Unit(FilterData::parse("enemies:!air_target").unwrap());
+    let enemies = Targeting::Unit(vec![FilterData::parse("enemies:!air_target").unwrap()]);
     // Each aims within the least of 0.035 radians, 0.035 × 180 ÷ π degrees, but the cannon's 30°.
     let radians: Num = "0.035".parse().unwrap();
     let least = radians.checked_mul_div(Num::int(180), Num::PI, Rounding::NearestEven);

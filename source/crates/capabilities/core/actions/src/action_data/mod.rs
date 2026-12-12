@@ -634,13 +634,13 @@ impl ActionData {
         (&*self.section as &dyn Any).downcast_ref::<S>()
     }
 
-    /// The filter its data names: its targeting's.
+    /// The filters its data names: its targeting's.
     pub fn filters(&self) -> impl Iterator<Item = &FilterData> + '_ {
         match &self.keys.targeting {
-            Targeting::Unit(filter) => Some(filter),
-            Targeting::None | Targeting::Point | Targeting::Direction => None,
+            Targeting::Unit(filters) => filters.as_slice(),
+            Targeting::None | Targeting::Point | Targeting::Direction => &[],
         }
-        .into_iter()
+        .iter()
     }
 }
 

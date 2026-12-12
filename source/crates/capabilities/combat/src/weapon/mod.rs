@@ -465,7 +465,7 @@ pub(crate) mod internals {
     use campfire_declarations::internals::BookLoad;
     use campfire_geometry::MAX_BOUND;
     use campfire_math::{Distance, Num};
-    use campfire_names::Filter;
+    use campfire_names::{Filter, Filters};
     use campfire_players::ResourceAmount;
     use campfire_stats::{StatRule, Stats};
     use campfire_units::{PoolCost, StatId};
@@ -574,7 +574,7 @@ pub(crate) mod internals {
     /// its attacker aims within, at its one rank.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct TestWeapon {
-        pub aim: Filter,
+        pub aim: Filters,
         pub range: ActionRange,
         pub min_range: Option<Distance>,
         pub clear_line: Option<Distance>,
@@ -600,9 +600,9 @@ pub(crate) mod internals {
     impl TestWeapon {
         /// A melee weapon at `aim` within `range` that winds up `windup`, of the first two stats'
         /// rate and damage, of the first damage kind, costing nothing.
-        pub fn new(aim: Filter, range: ActionRange, windup: Ticks) -> Self {
+        pub fn new(aim: impl Into<Filters>, range: ActionRange, windup: Ticks) -> Self {
             Self {
-                aim,
+                aim: aim.into(),
                 range,
                 min_range: None,
                 clear_line: None,

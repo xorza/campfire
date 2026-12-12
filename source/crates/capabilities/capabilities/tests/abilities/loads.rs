@@ -175,7 +175,8 @@ fn a_unit_target_is_one_its_filter_selects_tag_and_all() {
         Abilities::give_combatant(&mut game, unit_type);
     }
     let mut heroes_only = Abilities::strike();
-    heroes_only.keys.targeting = Targeting::Unit(FilterData::parse("enemies:avatar").unwrap());
+    heroes_only.keys.targeting =
+        Targeting::Unit(vec![FilterData::parse("enemies:avatar").unwrap()]);
     let strike = Abilities::load(&mut game, "strike", &heroes_only, STRIKE);
     let caster = Abilities::caster(&mut game, strike, 1);
     let enemy_creep = Spawn::of(creep, (3, 0, 0))

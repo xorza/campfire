@@ -74,7 +74,7 @@ impl WeaponPoison {
     /// its armor takes as it took the hit's, as `PoisonedBehavior` deals again the damage the hit
     /// dealt.
     pub(crate) fn action(self) -> TomlTable {
-        let keys = ActionKeys::new(Targeting::Unit(FilterData::all()));
+        let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
         let mut table = keys.table(&IntervalActionData {});
         let amount = Number::Value(Scalar::Decimal(self.amount));
         let effect = DamageEffect::new(amount, DamageType::Poison);

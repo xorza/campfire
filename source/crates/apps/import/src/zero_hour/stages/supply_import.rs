@@ -204,7 +204,7 @@ impl SupplyImport {
             range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
                 DOCK_RANGE,
             )))),
-            ..ActionKeys::new(Targeting::Unit(filter))
+            ..ActionKeys::new(Targeting::Unit(vec![filter]))
         };
         let gather = GatherData {
             resource: rules.names.money.clone(),

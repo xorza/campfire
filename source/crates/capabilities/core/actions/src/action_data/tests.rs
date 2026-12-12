@@ -4,6 +4,7 @@ use campfire_codec::Toml;
 use campfire_common::NamedEnum;
 use campfire_units::PoolId;
 use campfire_values::ResourceId;
+use serde::Serialize;
 
 use super::*;
 use crate::action_keys::ActionPassiveData;
@@ -16,6 +17,12 @@ fn read(text: &str) -> Result<ActionData, TomlError> {
 
 #[test]
 fn a_table_reads_its_pipeline_keys_and_gives_the_rest_to_its_kind() {
+    /// A table of its targeting alone.
+    #[derive(Serialize)]
+    struct Written {
+        targeting: Targeting,
+    }
+
     assert_eq!(
         read(r#"targeting = "none""#),
         Ok(ActionData::of(Targeting::None, TestKind::default()))
@@ -41,6 +48,32 @@ fn a_table_reads_its_pipeline_keys_and_gives_the_rest_to_its_kind() {
     );
     // The kind's numbers count its ranks.
     assert!(read_most.check_ranks(2) && !read_most.check_ranks(1));
+    // A unit's targeting is one filter alone, or a list of two or more, which writes back as it
+    // reads; a list of one or none is refused, as one filter has one spelling.
+    let filter = |text| FilterData::parse(text).unwrap();
+    let targeting =
+        |text: &str| read(&format!("targeting = {text}")).map(|data| data.keys.targeting);
+    let one = Targeting::Unit(vec![filter("enemies:air_target")]);
+    assert_eq!(targeting(r#""enemies:air_target""#), Ok(one.clone()));
+    let several = Targeting::Unit(vec![
+        filter("enemies:air_target"),
+        filter("enemies:projectile:ballistic_missile"),
+    ]);
+    let listed = r#"["enemies:air_target", "enemies:projectile:ballistic_missile"]"#;
+    assert_eq!(targeting(listed), Ok(several.clone()));
+    for targeting in [one, several] {
+        let text = Toml::write(&Written {
+            targeting: targeting.clone(),
+        });
+        assert_eq!(read(&text).map(|data| data.keys.targeting), Ok(targeting));
+    }
+    for refused in [r#"["enemies"]"#, "[]"] {
+        let error = targeting(refused).unwrap_err();
+        assert!(
+            error.to_string().contains("two filters or more"),
+            "{refused}: {error}"
+        );
+    }
 }
 
 #[test]

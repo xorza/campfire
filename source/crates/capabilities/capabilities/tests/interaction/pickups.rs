@@ -157,7 +157,7 @@ fn take_data() -> ActionData {
         case(None, Some(1), vec![to_taker(gold), to_taker(levels(1))]),
         case(None, None, vec![to_taker(levels(2))]),
     ]));
-    let unit = || Targeting::Unit(FilterData::parse("all").unwrap());
+    let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
     ActionData {
         keys: ActionKeys {
             script: Some(PackagePath::parse("take.rhai").unwrap()),

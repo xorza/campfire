@@ -177,7 +177,7 @@ impl Rides {
 
 /// An entry that reaches 1 m and winds up 100 ms; it aims at any unit.
 fn board_data() -> ActionData {
-    let unit = || Targeting::Unit(FilterData::parse("all").unwrap());
+    let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
     ActionData {
         keys: ActionKeys {
             range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
@@ -1205,7 +1205,7 @@ fn a_clear_kills_up_to_its_count_of_the_riders_it_selects_in_their_order() {
         count: Number::Value(Scalar::Int(1)),
         riders: TagFilterData::new([not_holding]),
     };
-    let unit = || Targeting::Unit(FilterData::parse("all").unwrap());
+    let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
     let purge = ActionData {
         keys: ActionKeys {
             range: Some(Ranked::One(RangeField::Range(ActionRange::meters(

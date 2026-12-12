@@ -546,7 +546,7 @@ fn a_forced_attack_takes_any_unit_but_its_own_and_the_ground() {
     let dummy = armed(&mut game, still_target(100), None);
     let air_gunner = armed(
         &mut game,
-        fighter_stats().targeting("enemies:air_target"),
+        fighter_stats().targeting(&["enemies:air_target"]),
         Some(meter()),
     );
     let fighter = Spawn::of(hero, (0, 0, 0))

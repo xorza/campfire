@@ -458,7 +458,7 @@ pub mod internals {
     /// An action tests add: its kind, its aim, its range, its minimum, its clear line and its
     /// windup at its one rank, its cost
     /// in pools and in a player resource, and its delivery.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct TestAction {
         pub kind: ActionKind,
         pub aim: Aim,
@@ -490,7 +490,7 @@ pub mod internals {
 
         /// The same action, delivering a homing projectile of `unit_type`.
         #[must_use]
-        pub const fn homing(self, unit_type: UnitType) -> Self {
+        pub fn homing(self, unit_type: UnitType) -> Self {
             Self {
                 delivery: Some(Delivery {
                     unit_type,

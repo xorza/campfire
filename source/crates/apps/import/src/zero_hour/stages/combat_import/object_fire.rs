@@ -137,7 +137,7 @@ impl ObjectFire {
     /// the burning unit, which its armor takes, as `FlammableUpdate::doAflameDamage` deals it; or,
     /// of no damage, `burned`, from the burning's source.
     pub(crate) fn interval_action(self, names: &RulesNames) -> Option<(DeclaredName, TomlTable)> {
-        let keys = ActionKeys::new(Targeting::Unit(FilterData::all()));
+        let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
         let mut table = keys.table(&IntervalActionData {});
         let (id, list) = match (self.damage, self.burned_ms) {
             (Some(damage), _) => {

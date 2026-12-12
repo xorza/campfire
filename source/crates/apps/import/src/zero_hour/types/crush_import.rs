@@ -74,7 +74,7 @@ impl CrushImport {
     /// The table of the action `action_id` names: at the unit it drives over, `HUGE_DAMAGE` of
     /// `CRUSH`, as both a crush and a squish deal.
     fn action() -> TomlTable {
-        let keys = ActionKeys::new(Targeting::Unit(FilterData::all()));
+        let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
         let mut table = keys.table(&CrushActionData {});
         let effect = DamageEffect::new(Number::from(Self::HUGE_DAMAGE), DamageType::Crush);
         table.insert("on_resolve".to_owned(), effect.list());

@@ -608,7 +608,7 @@ pub mod internals {
     use campfire_declarations::internals::BookLoad;
     use campfire_declarations::{ById, ByIdBuilder};
     use campfire_math::Num;
-    use campfire_names::{Filter, MatchNames};
+    use campfire_names::{Filter, Filters, MatchNames};
     use campfire_players::{ResourceAmount, ResourceBook};
     use campfire_sim::internals::SimWorldInternals;
     use campfire_sim::{IdAllocator, MatchRate, StableId};
@@ -756,7 +756,7 @@ pub mod internals {
         ) -> ActionId {
             let action = TestAction::new(
                 ActionKind::Gather,
-                Aim::Unit(aim),
+                Aim::Unit(Filters::from([aim])),
                 ActionRange::meters(range),
                 time,
             );

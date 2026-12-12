@@ -148,14 +148,14 @@ fn use_data(channel: Option<bool>) -> ActionData {
                 pays: None,
             }),
             ..ActionData::of(
-                Targeting::Unit(FilterData::parse("all").unwrap()),
+                Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
                 CastData::default(),
             )
             .keys
         },
         section: Arc::new(UseActionData::default()),
         ..ActionData::of(
-            Targeting::Unit(FilterData::parse("all").unwrap()),
+            Targeting::Unit(vec![FilterData::parse("all").unwrap()]),
             CastData::default(),
         )
     }

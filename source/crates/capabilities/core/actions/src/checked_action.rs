@@ -47,7 +47,7 @@ impl CheckedAction<'_> {
     /// farthest point along the line that it reaches.
     pub fn clamp(&mut self, from: Vec3, shape: Shape, targets: &Targets<'_, '_>) {
         let (Aim::Point { clamp: true }, ActionRange::Meters(range), ActionTarget::Point(at)) =
-            (self.action.aim, self.values.range, self.target)
+            (&self.action.aim, self.values.range, self.target)
         else {
             return;
         };
@@ -88,7 +88,7 @@ impl CheckedAction<'_> {
     pub fn reach(&self, from: Vec3, body: Option<&Body>, targets: &Targets<'_, '_>) -> RangeFit {
         let map = targets.map();
         let from = Body::volume(body, from, map);
-        let to = match (self.action.aim, self.target) {
+        let to = match (&self.action.aim, self.target) {
             (Aim::Unit(_), ActionTarget::Unit(target)) => targets.volume_of(target),
             (Aim::Point { .. }, ActionTarget::Point(at)) => Some(Body::volume(None, at, map)),
             _ => return RangeFit::Within,
@@ -107,7 +107,7 @@ impl CheckedAction<'_> {
         reach: RangeFit,
         targets: &Targets<'_, '_>,
     ) -> Option<Vec3> {
-        let to = match (self.action.aim, self.target) {
+        let to = match (&self.action.aim, self.target) {
             (Aim::Unit(_), ActionTarget::Unit(target)) => {
                 let unit = targets.target(target)?;
                 Placed::new(unit.position, unit.shape)

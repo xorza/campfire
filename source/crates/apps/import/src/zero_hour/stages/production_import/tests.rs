@@ -459,7 +459,7 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
         range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
             Num::int(10),
         )))),
-        ..ActionKeys::new(Targeting::Unit(FilterData::parse("all").unwrap()))
+        ..ActionKeys::new(Targeting::Unit(vec![FilterData::parse("all").unwrap()]))
     };
     let gather = GatherData {
         resource: declared("money"),

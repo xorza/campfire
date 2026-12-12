@@ -21,6 +21,7 @@ fn a_weapon_reads_its_numbers_its_type_its_times_and_its_projectile() {
             laser: false,
             anti_ground: true,
             anti_air: false,
+            anti_projectiles: AntiProjectiles::NONE,
             affects: RadiusAffects::DEFAULT,
             collides: CollideMask::DEFAULT,
             at_self: false,
@@ -189,6 +190,15 @@ fn a_weapon_reads_its_numbers_its_type_its_times_and_its_projectile() {
         assert_eq!(read, Err(IniError::NotListed { line: 2 }), "{line}");
     }
     assert!(!ini.get("Stinger").unwrap().anti_ground);
+    // The interceptor hits any projectile but a missile.
+    let interceptor = AntiProjectiles {
+        other: true,
+        ..AntiProjectiles::NONE
+    };
+    assert_eq!(
+        ini.get("Interceptor").unwrap().anti_projectiles,
+        interceptor
+    );
     // A line outside a block, and a block left open, are refused.
     let read = |text: &[u8]| WeaponIni::default().read(text);
     assert_eq!(

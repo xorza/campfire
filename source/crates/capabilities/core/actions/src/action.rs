@@ -1,5 +1,5 @@
 use campfire_math::Num;
-use campfire_names::Filter;
+use campfire_names::{Filter, Filters};
 use campfire_players::ResourceAmount;
 use campfire_script::{Hook, HookSet, ScriptId};
 use campfire_sim::StableId;
@@ -52,9 +52,9 @@ pub struct Passive {
     pub while_ready: bool,
 }
 
-/// What an action aims at, as a match runs it: a unit target's filter resolved against the
+/// What an action aims at, as a match runs it: a unit target's filters resolved against the
 /// match's unit types.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Aim {
     None,
     /// A point, moved in to the action's range when it lies beyond it, with `clamp`.
@@ -62,7 +62,7 @@ pub enum Aim {
         clamp: bool,
     },
     Direction,
-    Unit(Filter),
+    Unit(Filters),
 }
 
 impl Action {
@@ -131,7 +131,7 @@ impl Action {
         target: ActionTarget,
         unit: impl FnOnce(StableId) -> Option<(Relation, TagSet)>,
     ) -> Option<ActionTarget> {
-        match (self.aim, target) {
+        match (&self.aim, target) {
             (Aim::None, _) => Some(ActionTarget::None),
             (Aim::Point { .. } | Aim::Direction, ActionTarget::Point(at)) => {
                 Some(ActionTarget::Point(at))
@@ -151,10 +151,10 @@ impl Action {
         }
     }
 
-    /// The filter of the units it may attack, for a weapon, which the load lets aim only at a
+    /// The filters of the units it may attack, for a weapon, which the load lets aim only at a
     /// unit; `None` for another kind.
-    pub(crate) const fn weapon_filter(&self) -> Option<Filter> {
-        match (self.kind, self.aim) {
+    pub(crate) const fn weapon_filter(&self) -> Option<&Filters> {
+        match (self.kind, &self.aim) {
             (ActionKind::Attack, Aim::Unit(filter)) => Some(filter),
             _ => None,
         }

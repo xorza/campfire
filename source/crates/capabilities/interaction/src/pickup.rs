@@ -87,7 +87,7 @@ impl Pickup {
             let action = actions
                 .get(spec.action)
                 .expect("a pickup's action is loaded");
-            let Aim::Unit(aims) = action.aim else {
+            let Aim::Unit(aims) = &action.aim else {
                 unreachable!("the load lets a pickup's action aim at a unit")
             };
             let layer = body.map_or(Layer::FIRST, |body| body.layer());

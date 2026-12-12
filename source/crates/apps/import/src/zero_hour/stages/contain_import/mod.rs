@@ -350,7 +350,7 @@ impl ContainImport {
         let range = RangeField::Range(ActionRange::meters(DOCK_RANGE));
         ActionKeys {
             range: Some(Ranked::One(range)),
-            ..ActionKeys::new(Targeting::Unit(FilterData::all()))
+            ..ActionKeys::new(Targeting::Unit(vec![FilterData::all()]))
         }
     }
 

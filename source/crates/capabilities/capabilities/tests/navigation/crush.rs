@@ -43,7 +43,7 @@ fn crush_match() -> Match {
     Abilities::load_types(&mut game);
     Abilities::load_stats(&mut game);
     let script = Units::compile_hooked(&mut game, CRUSH_SCRIPT).unwrap();
-    let unit = || Targeting::Unit(FilterData::parse("all").unwrap());
+    let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
     let data = ActionData {
         keys: ActionKeys {
             script: Some(PackagePath::parse("crush.rhai").unwrap()),

@@ -20,8 +20,7 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R9. Projectiles that can be shot**, as [its proposal](../docs/design/projectiles-that-can-be-shot.md) ends it, in eight batches left:
-  - [ ] **Batch 2: missiles as targets.** The unit grid of every unit of life, so a scan, a splash and an attack reach a projectile; the import of each weapon's anti-missile targeting, so a Patriot fires at a Scud's missile.
+- [ ] **R9. Projectiles that can be shot**, as [its proposal](../docs/design/projectiles-that-can-be-shot.md) ends it, in seven batches left:
   - [ ] **Batch 3: point defense.** Combat's `defenses`, timed as the pulses are; the import of `PointDefenseLaserUpdate`.
   - [ ] **Batch 4: beams.** The client files' and the client's beam of a weapon's look; the import of a weapon's `LaserName`, which the defenses, the designator and the assists draw.
   - [ ] **Batch 5: a missile's flight.** The projectiles' ignition and fall of a steer; the import of `IgnitionDelay`, and of the fall of every missile not of `DetonateOnNoFuel`; the losses *A missile's flight* and *A projectile's defense and its sound* rewritten.

@@ -361,7 +361,7 @@ impl CratePlan<'_> {
                 }
             };
             let action = ImportName::object(object).id("pickup")?;
-            let keys = ActionKeys::new(Targeting::Unit(FilterData::all()));
+            let keys = ActionKeys::new(Targeting::Unit(vec![FilterData::all()]));
             let mut table = keys.table(&PickupActionData {});
             table.insert("on_resolve".to_owned(), TomlValue::of(&on_resolve));
             import.actions.insert(action.clone(), table);
@@ -479,10 +479,10 @@ impl CratePlan<'_> {
         };
         // A death of an ally's kill makes no crate, as `CreateCrateDie::onDie` refuses one
         // (04-capabilities/combat.md, A death action tests its unit and its killer).
-        let targeting = Targeting::Unit(FilterData {
+        let targeting = Targeting::Unit(vec![FilterData {
             relations: RelationSet::Enemies,
             tags: killer,
-        });
+        }]);
         let keys = ActionKeys {
             when,
             ..ActionKeys::new(targeting)

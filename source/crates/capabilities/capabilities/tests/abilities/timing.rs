@@ -288,13 +288,13 @@ fn on_interrupt(ctx, caster, target) {
             }),
             hold: Some(DeclaredName::new("ward").unwrap()),
             ..ActionData::of(
-                Targeting::Unit(FilterData::parse("enemies").unwrap()),
+                Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
                 CastData::default(),
             )
             .keys
         },
         ..ActionData::of(
-            Targeting::Unit(FilterData::parse("enemies").unwrap()),
+            Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
             CastData::default(),
         )
     };
@@ -404,7 +404,7 @@ fn a_channel_cut_by_an_order_and_the_one_it_ordered_cut_in_the_same_tick_both_in
     // once, damage cuts it, and it strikes its target for 3 as it is cut; Jab strikes its target
     // for 5 as it resolves.
     let channel = |script: &str, damage_interrupts| {
-        let targeting = || Targeting::Unit(FilterData::parse("enemies").unwrap());
+        let targeting = || Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]);
         ActionData {
             keys: ActionKeys {
                 script: Some(PackagePath::parse(script).unwrap()),
@@ -498,7 +498,7 @@ fn a_cast_keeps_the_rank_it_started_with_through_a_rank_learned_in_its_windup() 
     // 60 mana, its slot learns rank 2 in the windup: it resolves in tick 9 as the rank 1 it
     // started, paying 50, dealing 10 and ready 10 s, 300 ticks, later; where the slot's rank at
     // the resolve would cost 80, past the caster's 60, and stop the cast unpaid.
-    let targeting = || Targeting::Unit(FilterData::parse("enemies").unwrap());
+    let targeting = || Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]);
     let ranked = |values: [i64; 2]| Ranked::PerRank(values.map(int).to_vec());
     let surge = ActionData {
         keys: ActionKeys {
@@ -576,13 +576,13 @@ fn on_resolve(ctx, caster, target) {
             }),
             cost: cost("mana", int(10)),
             ..ActionData::of(
-                Targeting::Unit(FilterData::parse("enemies").unwrap()),
+                Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
                 CastData::default(),
             )
             .keys
         },
         ..ActionData::of(
-            Targeting::Unit(FilterData::parse("enemies").unwrap()),
+            Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
             CastData::default(),
         )
     };

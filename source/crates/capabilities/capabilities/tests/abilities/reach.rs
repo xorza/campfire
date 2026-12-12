@@ -169,7 +169,7 @@ impl Reaching {
         let jab = ActionData {
             keys: ActionKeys {
                 script: Some(PackagePath::parse("jab.rhai").unwrap()),
-                targeting: Targeting::Unit(FilterData::parse("enemies").unwrap()),
+                targeting: Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
                 ..hop.clone().keys
             },
             ..hop.clone()

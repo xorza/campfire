@@ -151,13 +151,13 @@ fn a_knock_back_interrupts_a_windup_and_the_cast_waits_for_its_end() {
                 Num::int(5),
             )))),
             ..ActionData::of(
-                Targeting::Unit(FilterData::parse("enemies").unwrap()),
+                Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
                 CastData::default(),
             )
             .keys
         },
         ..ActionData::of(
-            Targeting::Unit(FilterData::parse("enemies").unwrap()),
+            Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
             CastData::default(),
         )
     };
@@ -273,7 +273,7 @@ fn a_listed_move_knocks_back_and_dashes_as_the_calls_do_and_the_dash_delivers_th
                 Num::int(10),
             )))),
             ..ActionData::of(
-                Targeting::Unit(FilterData::parse("enemies").unwrap()),
+                Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
                 CastData::default(),
             )
             .keys
@@ -284,7 +284,7 @@ fn a_listed_move_knocks_back_and_dashes_as_the_calls_do_and_the_dash_delivers_th
         ],
         on_end: vec![effect(damage, EffectTo::Source)],
         ..ActionData::of(
-            Targeting::Unit(FilterData::parse("enemies").unwrap()),
+            Targeting::Unit(vec![FilterData::parse("enemies").unwrap()]),
             CastData::default(),
         )
     };

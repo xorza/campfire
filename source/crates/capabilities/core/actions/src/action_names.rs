@@ -1,5 +1,5 @@
 use campfire_common::DeclaredName;
-use campfire_names::{Filter, KindNames, TagNames, UnknownName};
+use campfire_names::{Filter, Filters, KindNames, TagNames, UnknownName};
 use campfire_units::PoolId;
 use campfire_values::{
     FilterData, NameId, NameKey, Named, Names, PackageIndex, ResourceId, TypeScope, UnitType,
@@ -53,6 +53,11 @@ impl<'a> ActionNames<'a> {
 
     pub fn filter(&self, filter: &FilterData) -> Result<Filter, UnknownName> {
         Filter::resolve(filter, self.tags)
+    }
+
+    /// The run-time form of `filters`, of the match's tags; an error for a tag it does not have.
+    pub fn filters(&self, filters: &[FilterData]) -> Result<Filters, UnknownName> {
+        Filters::resolve(filters, self.tags)
     }
 
     /// How the delivery type of `unit_type` aims; none when no module delivers it.

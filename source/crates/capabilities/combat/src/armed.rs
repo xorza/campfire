@@ -75,7 +75,7 @@ pub(crate) mod internals {
     use campfire_actions::{ActionRange, ActionSlots, SlotKind};
     use campfire_common::Ticks;
     use campfire_math::{Distance, Num, Rounding};
-    use campfire_names::Filter;
+    use campfire_names::{Filter, Filters};
     use campfire_sim::MatchRate;
     use campfire_stats::{StatBook, Stats};
     use campfire_units::{Life, UnitTypeCore, Units};
@@ -104,7 +104,7 @@ pub(crate) mod internals {
         pitch: Option<[Num; 2]>,
         speed: Option<Speed>,
         aim: Option<Num>,
-        targets: Option<&'static str>,
+        targets: Option<&'static [&'static str]>,
     }
 
     /// A test unit's combat values: the life pool it starts with, whether it stays when it dies,
@@ -161,8 +161,11 @@ pub(crate) mod internals {
                 clear_line: self.clear_line.map(|meters| Distance::new(meters).unwrap()),
                 ..TestWeapon::new(
                     self.targets.map_or_else(
-                        || Filter::of_match_relations(world, RelationSet::Enemies),
-                        |text| Filter::of_match(world, text),
+                        || Filters::from(Filter::of_match_relations(world, RelationSet::Enemies)),
+                        |texts| {
+                            let filter = |text: &&str| Filter::of_match(world, text);
+                            texts.iter().map(filter).collect()
+                        },
                     ),
                     ActionRange::meters(self.range),
                     self.windup,
@@ -327,14 +330,14 @@ pub(crate) mod internals {
             }
         }
 
-        /// The same unit, its weapon selecting the units of the filter `text` in place of every
-        /// enemy.
+        /// The same unit, its weapon selecting the units any of the filters `texts` selects in
+        /// place of every enemy.
         #[must_use]
-        pub fn targeting(self, text: &'static str) -> Self {
+        pub fn targeting(self, texts: &'static [&'static str]) -> Self {
             let arms = self.arms.expect("a targeting unit is armed");
             Self {
                 arms: Some(Arms {
-                    targets: Some(text),
+                    targets: Some(texts),
                     ..arms
                 }),
                 ..self
