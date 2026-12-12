@@ -29,7 +29,6 @@ use campfire_values::PackagePath;
 use campfire_values::Ranked;
 use campfire_values::Scalar;
 use campfire_values::Speed;
-use campfire_values::TagFilterData;
 
 use super::*;
 use crate::zero_hour::format::ini::armor_ini::samples::ARMORS;
@@ -39,12 +38,12 @@ use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, OBJECT
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::format::ini::weapon_ini::{AntiProjectiles, RadiusAffects};
 use crate::zero_hour::looks::object_flight::samples::shell_projectile;
-use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::poison_profile::PoisonProfile;
 use crate::zero_hour::samples::{declared, every_rate};
 use crate::zero_hour::stages::combat_import::imported_weapon::{
-    GarrisonClear, PoisonHit, WeaponSpawn,
+    GarrisonClear, ModifierHit, WeaponSpawn,
 };
+use crate::zero_hour::stages::combat_import::weapon_designation::WeaponDesignation;
 use crate::zero_hour::stages::combat_import::weapon_poison::WeaponPoison;
 use crate::zero_hour::types::carried_look::CarriedParts;
 use crate::zero_hour::types::import_names::ImportNames;
@@ -220,7 +219,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
         },
         delivery: None,
         clear: None,
-        poison: None,
+        mark: None,
         spawns: Vec::new(),
     };
     assert_eq!(weapon("RangerRifle"), Ok(rifle.clone()));
@@ -259,7 +258,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             },
             delivery: None,
             clear: None,
-            poison: None,
+            mark: None,
             spawns: Vec::new(),
         }
     );
@@ -407,6 +406,7 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
             RulesNames::default().veterancy_rate,
             RulesNames::default().propaganda_rate,
             RulesNames::default().horde_rate,
+            RulesNames::default().designated_rate,
             RulesNames::default().rate_of_fire
         ])
     );
@@ -451,6 +451,79 @@ fn a_weapon_converts_with_its_shell_splash_scatter_pitch_and_speed_or_drops_by_i
     assert_eq!(weapon("Spinner"), Err(WeaponDropCause::ContinuousFire));
     assert_eq!(weapon("Disabler"), Err(WeaponDropCause::NoLife));
     assert_eq!(weapon("Mender"), Err(WeaponDropCause::Healing));
+    // The designator, of `STATUS` of `FAERIE_FIRE`, deals none of `status` and marks what it hits
+    // for its damage, 200 ms, by `designated_200`, of the tag `designated`; a status of another
+    // kind takes no life and marks nothing.
+    let designator = of("Designator").unwrap();
+    let zero = Ranked::One(Number::Value(Scalar::Decimal(Num::ZERO)));
+    assert_eq!(designator.weapon.attack.damage, WeaponValue::Own(zero));
+    assert_eq!(designator.weapon.attack.damage_kind, declared("status"));
+    assert_eq!(designator.designation, Some(WeaponDesignation::of(200)));
+    assert_eq!(designator.poison, None);
+    assert_eq!(
+        designator.weapon.mark,
+        Some(ModifierHit {
+            victims: TagFilterData::default(),
+            modifier: declared("designated_200"),
+        })
+    );
+    assert_eq!(
+        WeaponDesignation::of(200).modifier(&RulesNames::default()),
+        ImportedModifier {
+            duration_ms: Some(Number::from(200)),
+            tags: vec![declared("designated")],
+            ..ImportedModifier::default()
+        }
+    );
+    assert_eq!(weapon("Stunner"), Err(WeaponDropCause::NoLife));
+}
+
+/// A weapon that designates gives the mode its mark's modifier, and, of a `TARGET_FAERIE_FIRE` of
+/// 150 %, the modifier that adds 0.5 to the rate of fire of whoever fires at a designated unit,
+/// and the target modifier that gives it; a bonus of 100 % gives neither
+/// (projectiles-that-can-be-shot.md, A designator marks its target).
+#[test]
+fn a_designator_marks_its_target_and_a_shot_at_a_marked_one_gains_the_games_bonus() {
+    let combat = |rate: f32| {
+        let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[SIGHTED]));
+        rules.game_data.faerie_fire_rate = rate;
+        let weapons = "Weapon Rifle\n  PrimaryDamage = 200\n  AttackRange = 100\n  \
+            DamageType = STATUS\n  DamageStatusType = FAERIE_FIRE\n  DelayBetweenShots = 200\nEnd\n";
+        rules.weapons.read(weapons.as_bytes()).unwrap();
+        let mut names = ImportNames::default();
+        let object = rules.objects.named("Lobber").unwrap();
+        names.unit_type(object, &rules).unwrap();
+        let mut names = names.into_production().into_projectiles();
+        let mut stores = Stores::default();
+        let import = CombatImport::of(&rules, &mut names, &mut stores).unwrap();
+        (import, stores.modifiers)
+    };
+    let (import, modifiers) = combat(1.5);
+    let mark = ImportedModifier {
+        duration_ms: Some(Number::from(200)),
+        ..ImportedModifier::tagged(&declared("designated"))
+    };
+    assert_eq!(*modifiers.of("designated_200"), mark);
+    let names = RulesNames::default();
+    let half = Number::Value(Scalar::Decimal(Num::ONE / 2));
+    assert_eq!(
+        *modifiers.of("target_designated"),
+        ImportedModifier::adding([(names.designated_rate, half)])
+    );
+    assert_eq!(
+        import.target_modifiers,
+        [TargetModifierData {
+            when: TagFilterData::new([FilterTag {
+                name: declared("designated"),
+                negated: false,
+            }]),
+            modifier: declared("target_designated"),
+        }]
+    );
+    let (import, modifiers) = combat(1.0);
+    let held: Vec<&str> = modifiers.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(held, ["designated_200"]);
+    assert_eq!(import.target_modifiers, []);
 }
 
 #[test]
@@ -680,13 +753,13 @@ fn a_poison_weapons_hit_poisons_a_poisonable_unit_whose_modifier_casts_its_amoun
             negated: false,
         }])
     };
-    let hit = |amount: &str| PoisonHit {
+    let hit = |amount: &str| ModifierHit {
         victims: tags("poisonable"),
         modifier: declared(&format!("poisoned_{amount}")),
     };
     let gun = of("ToxinGun");
     assert_eq!(gun.poison, Some(twelve));
-    assert_eq!(gun.weapon.poison, Some(hit("12_5")));
+    assert_eq!(gun.weapon.mark, Some(hit("12_5")));
     // Each of a hit's cases is the first of its own, at a unit its filter selects.
     let on_hit = |weapon: &ImportedWeapon| {
         let table = Toml::write(&weapon.table());
@@ -701,7 +774,7 @@ fn a_poison_weapons_hit_poisons_a_poisonable_unit_whose_modifier_casts_its_amoun
     assert_eq!(on_hit(&gun.weapon), poisons("poisoned_12_5"));
     // A poison missile that clears a garrison holds both, the clear first.
     let flasher = of("ToxinFlasher").weapon;
-    assert_eq!(flasher.poison, Some(hit("10")));
+    assert_eq!(flasher.mark, Some(hit("10")));
     let clears = "[[on_hit]]\n\n[[on_hit.first]]\nwhen = \"all:clearable\"\n\n\
                   [[on_hit.first.then]]\n\n[on_hit.first.then.clear]\ncount = 3\n\
                   riders = \"all:infantry:!hero\"\n\n";
@@ -712,13 +785,13 @@ fn a_poison_weapons_hit_poisons_a_poisonable_unit_whose_modifier_casts_its_amoun
     for name in ["Dry", "Rifle"] {
         let converted = of(name);
         assert_eq!(converted.poison, None, "{name}");
-        assert_eq!(converted.weapon.poison, None, "{name}");
+        assert_eq!(converted.weapon.mark, None, "{name}");
     }
     // A game of no poisoned object has no profile, and its poison weapons poison nothing.
     rules.set_objects(ObjectIni::of(&[DEFAULT_OBJECTS, MISSILES]));
     assert_eq!(rules.poison, None);
     let gun = converted(&ini, &rules, "ToxinGun").unwrap();
-    assert_eq!(gun.weapon.poison, None);
+    assert_eq!(gun.weapon.mark, None);
     // Of a tie, the least times: 100 ms before 200 ms; and a poison of no interval never hurts.
     let poisoned = |interval: u32, duration: u32| {
         format!(

@@ -13,9 +13,11 @@ use campfire_values::{Named, Names, PackageIndex, Stat};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::armor::{Armor, ArmorShare};
+use crate::target_modifier_data::TargetModifierData;
 
 /// The mode's `[combat]` section: its damage kinds, its assist window, the pool that is life,
-/// the stats its damage rules read, the modifier a struck unit holds, and its armors.
+/// the stats its damage rules read, the modifier a struck unit holds, the modifiers an attacker
+/// holds by its target's tags, and its armors.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModeCombatData {
     /// The kinds of damage its scripts deal and its `calc_damage` weighs.
@@ -34,6 +36,9 @@ pub struct ModeCombatData {
     /// The modifier of the mode a damage that takes life applies to its target, for its own
     /// duration (04-capabilities/combat.md, A struck unit holds a modifier for a time).
     pub struck: Option<DeclaredName>,
+    /// The modifiers an attacker holds by the tags of the target it fired at last, in their order
+    /// (projectiles-that-can-be-shot.md, An attacker may gain by its target's tags).
+    pub target_modifiers: Vec<TargetModifierData>,
     /// Its armors by name, each a share of damage by damage kind, which a unit type names.
     pub armors: BTreeMap<DeclaredName, BTreeMap<DeclaredName, ArmorShare>>,
 }
@@ -57,6 +62,8 @@ pub struct ModeCombatPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub struck: Option<DeclaredName>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_modifiers: Option<Vec<TargetModifierData>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub armors: Option<BTreeMap<DeclaredName, BTreeMap<DeclaredName, ArmorShare>>>,
 }
 
@@ -72,6 +79,7 @@ impl Patched for ModeCombatData {
             leech: patch.leech,
             heal_scale: patch.heal_scale,
             struck: patch.struck,
+            target_modifiers: patch.target_modifiers.unwrap_or_default(),
             armors: patch.armors.unwrap_or_default(),
         })
     }
@@ -117,8 +125,8 @@ impl ModeCombatData {
         .flatten()
     }
 
-    /// Adds that the modifier it names for a struck unit is applied by no action, as a damage
-    /// applies it.
+    /// Adds that the modifiers it names for a struck unit and for an attacker by its target's tags
+    /// are applied by no action, as a damage and a shot apply them.
     #[expect(
         clippy::unnecessary_wraps,
         reason = "a book's builder and an extension take the build's signature"
@@ -127,11 +135,15 @@ impl ModeCombatData {
         cx: &BookCx<'_>,
         appliers: &mut ModifierAppliers,
     ) -> Result<(), BookError> {
-        let struck = cx
-            .mode_section::<Self>()
-            .and_then(|combat| combat.struck.as_ref());
-        if let Some(struck) = struck {
-            appliers.apply(PackageIndex::MODE, struck.as_str(), Way::NoAction);
+        let Some(combat) = cx.mode_section::<Self>() else {
+            return Ok(());
+        };
+        let targets = combat
+            .target_modifiers
+            .iter()
+            .map(|target| &target.modifier);
+        for modifier in combat.struck.iter().chain(targets) {
+            appliers.apply(PackageIndex::MODE, modifier.as_str(), Way::NoAction);
         }
         Ok(())
     }

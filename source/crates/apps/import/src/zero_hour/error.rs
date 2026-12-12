@@ -131,6 +131,10 @@ pub enum ZeroHourError {
     /// engine holds.
     #[error("the game data's propaganda bonus is no number the engine holds")]
     Propaganda,
+    /// The game data's bonus of the rate of fire a shot at a designated target gives is no number
+    /// the engine holds.
+    #[error("the game data's bonus of a designated target is no number the engine holds")]
+    FaerieFire,
     /// The game data's bonus of a horde, of Nationalism or of Fanaticism is no number the engine
     /// holds.
     #[error("the game data's horde bonus is no number the engine holds")]

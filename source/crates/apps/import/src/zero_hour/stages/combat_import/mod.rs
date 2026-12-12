@@ -3,11 +3,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use campfire_client_files::{ClientUnit, FireBarrel, FireBone, LookDraw};
 use campfire_codec::TomlTable;
-use campfire_combat::{ArmorShare, BarrelData, BarrelsData, ClipRefill, DefenseData, PulseData};
+use campfire_combat::{
+    ArmorShare, BarrelData, BarrelsData, ClipRefill, DefenseData, PulseData, TargetModifierData,
+};
 use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_projectiles::ProjectileDeliveryData;
-use campfire_values::{FilterData, FilterTag, Number, RelationSet, Stat};
+use campfire_values::{FilterData, FilterTag, Number, RelationSet, Stat, TagFilterData};
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::error::{NameClash, NameError, NameSpace};
@@ -24,6 +26,7 @@ use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
+use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierSource};
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
 use crate::zero_hour::rules::game_time;
@@ -45,6 +48,7 @@ pub(crate) mod converted_weapon;
 pub(crate) mod imported_weapon;
 pub(crate) mod object_fire;
 mod set_weapon;
+pub(crate) mod weapon_designation;
 pub(crate) mod weapon_end;
 mod weapon_key;
 pub(crate) mod weapon_poison;
@@ -85,6 +89,11 @@ pub(crate) struct CombatImport {
     laser_bones: BTreeMap<DeclaredName, String>,
     /// The types a weapon of their starting set arms.
     armed: BTreeSet<TypeName>,
+    /// Whether a weapon it converted designates its target.
+    designates: bool,
+    /// The mode's target modifiers: of a designated target, when a weapon designates one and the
+    /// game's bonus of `TARGET_FAERIE_FIRE` changes the rate of fire.
+    pub(crate) target_modifiers: Vec<TargetModifierData>,
     pub(crate) bonuses: BTreeMap<Stat, Number>,
     pub(crate) armors: BTreeMap<DeclaredName, BTreeMap<DeclaredName, ArmorShare>>,
     projectile_looks: Vec<ProjectileLook>,
@@ -200,7 +209,12 @@ impl CombatImport {
                         if module.exclusive_ms > 0.0 {
                             losses.drop(ImportLoss::Exclusive(object.name.clone()));
                         }
-                        let id = import.insert(converted, weapon, &mut fired, modifiers)?;
+                        let id = import.insert(
+                            converted,
+                            weapon,
+                            &mut fired,
+                            (modifiers, &rules.names),
+                        )?;
                         let pulse = PulseData {
                             weapon: id,
                             delay_ms,
@@ -218,7 +232,7 @@ impl CombatImport {
                 };
                 match import.defense(module, weapon, typed.life().is_some(), rules) {
                     Ok((converted, defense)) => {
-                        import.insert(converted, weapon, &mut fired, modifiers)?;
+                        import.insert(converted, weapon, &mut fired, (modifiers, &rules.names))?;
                         additions.type_mut(type_name).defenses.push(defense);
                     }
                     Err(cause) => losses.drop(Dropped::of(weapon, cause)),
@@ -327,7 +341,12 @@ impl CombatImport {
                         if preferred.is_some_and(|kinds| kinds.other) {
                             losses.drop(ImportLoss::Unpreferred(weapon.to_owned()));
                         }
-                        let id = import.insert(converted, weapon, &mut fired, modifiers)?;
+                        let id = import.insert(
+                            converted,
+                            weapon,
+                            &mut fired,
+                            (modifiers, &rules.names),
+                        )?;
                         let added = additions.type_mut(type_name);
                         let slots = &mut added.weapon_slots;
                         let place = offset + slot.index();
@@ -351,11 +370,13 @@ impl CombatImport {
         }
         import.armors = armors;
         import.name_projectiles(fired, names, rules)?;
+        import.target_designated(rules, modifiers)?;
         Ok(import)
     }
 
     /// Keeps the action of `converted`, of the game's `weapon`, its projectile in `fired`, and
-    /// the modifiers of its stages and of its poison in `modifiers`: its id. One key converts to
+    /// the modifiers of its stages, of its poison and of its designation, by `names`, in
+    /// `modifiers`: its id. One key converts to
     /// one action; two keys give one id where their names differ only in what a name drops, as
     /// their case, which the import refuses unless they convert alike.
     fn insert<'r>(
@@ -363,7 +384,7 @@ impl CombatImport {
         converted: ConvertedWeapon<'r>,
         weapon: &str,
         fired: &mut BTreeMap<DeclaredName, FiredProjectile<'r>>,
-        modifiers: &mut ModeModifiers,
+        (modifiers, names): (&mut ModeModifiers, &RulesNames),
     ) -> Result<DeclaredName, ZeroHourError> {
         let id = converted.id;
         match self.actions.entry(id.clone()) {
@@ -395,9 +416,45 @@ impl CombatImport {
                     modifiers.insert(ModifierSource::Poison, name, poison.modifier())?;
                     self.intervals.insert(poison.action_id(), poison.action());
                 }
+                if let Some(designation) = converted.designation {
+                    let name = designation.modifier_id();
+                    let modifier = designation.modifier(names);
+                    modifiers.insert(ModifierSource::Designation, name, modifier)?;
+                    self.designates = true;
+                }
             }
         }
         Ok(id)
+    }
+
+    /// Gives the mode, when a weapon designates, the modifier a shot at a designated target gives
+    /// its shooter, of what `GameData.ini`'s bonus of `TARGET_FAERIE_FIRE` adds to its rate of
+    /// fire, and its target modifier, which gives it, as `FiringTracker::shotFired` sets the
+    /// condition (projectiles-that-can-be-shot.md, A designator marks its target); none for a bonus
+    /// of 1, which adds nothing.
+    fn target_designated(
+        &mut self,
+        rules: &ZeroHourRules,
+        modifiers: &mut ModeModifiers,
+    ) -> Result<(), ZeroHourError> {
+        let rate = rules.game_data.faerie_fire_rate;
+        if !self.designates || rate == 1.0 {
+            return Ok(());
+        }
+        let names = &rules.names;
+        let added = game_float::to_num(rate - 1.0).map_err(|_| ZeroHourError::FaerieFire)?;
+        let modifier = ImportedModifier::adding([(names.designated_rate.clone(), added.into())]);
+        let name = names.target_designated.clone();
+        modifiers.insert(ModifierSource::Designation, name.clone(), modifier)?;
+        let designated = FilterTag {
+            name: names.designated.clone(),
+            negated: false,
+        };
+        self.target_modifiers.push(TargetModifierData {
+            when: TagFilterData::new([designated]),
+            modifier: name,
+        });
+        Ok(())
     }
 
     /// Keeps the burning of `fire` in `modifiers`, its interval's action among its own, and the

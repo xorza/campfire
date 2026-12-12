@@ -3,8 +3,8 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "3c7efe179153fcb3061a043fe29cf44326a2ec5140a39485e9c3c69b38ff7d13"
-rules = "37b0bea1eaba206e8e6e1a01731b6e656624515b4adf7f1f7899626d62a7b29e"
+game = "4a845f552b92d51082a389e5f968728205d379769634b430ef5b6a21fe3e7a58"
+rules = "0c997a9a475f2a9ba3d859077b79773bf0b41a2a3ce7ae409e39f8a5cdbc68f5"
 
 [map]
 heights = [270, 340]
@@ -127,18 +127,18 @@ commands = 8
 dropped = [1, 19, 2, 0, 0, 4, 61, 2, 5, 0]
 
 [sounds]
-sounds = 470
+sounds = 471
 lists = 278
-fires = 166
+fires = 167
 voiced = 489
-files = 1617
+files = 1619
 tracks = 33
 playlists = 13
-dropped = [2, 7, 0, 2, 34, 0, 7, 11, 173, 0]
+dropped = [2, 7, 0, 3, 35, 0, 7, 11, 174, 0]
 
 [fought]
-weapons = 192
-dropped = [0, 0, 0, 0, 2, 2, 0, 1, 2, 3, 0, 2, 1, 4, 0, 0, 0, 0, 1, 5, 0, 3, 1, 34, 0, 2, 0, 0, 0]
+weapons = 193
+dropped = [0, 0, 0, 0, 2, 2, 0, 1, 2, 3, 0, 2, 1, 4, 0, 0, 0, 0, 1, 4, 0, 3, 1, 34, 0, 2, 0, 0, 0]
 armors = 53
 kinds = 38
 unliving = 24
@@ -146,7 +146,7 @@ wounded = 0
 second_lives = 4
 preferring = 17
 unpreferred = 10
-retaliating = 197
+retaliating = 198
 pulsing = 11
 exclusive = 4
 flammable = 715

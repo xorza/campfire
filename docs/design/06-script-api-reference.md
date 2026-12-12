@@ -561,6 +561,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `leech` | combat | since 1.0 |
 | `heal_scale` | combat | since 1.0 |
 | `struck` | combat | since 1.0 |
+| `target_modifiers` | combat | since 1.0 |
 | `armors` | combat | since 1.0 |
 
 ### The mode's `[combat] leech`

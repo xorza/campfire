@@ -115,6 +115,7 @@ book progression ById<UnitType, TypeTracks>
 book combat ById<UnitType, Turret>
 book combat ById<UnitType, TurretMount>
 book combat ById<UnitType, Barrels>
+book combat TargetModifierBook
 book combat DamageKindBook
 book combat CombatBook
 book combat ById<ActionId, Weapon>
@@ -226,6 +227,7 @@ server Experience TrackLevels
 server ActionSlots BarrelTurns
 server ActionSlots ClipShots
 server ActionSlots ShotStreak
+server ActionSlots TargetGains
 server UnitEntity SeenBy
 server Player SeenCells
 server Player PlayerSupply

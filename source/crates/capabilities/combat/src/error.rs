@@ -62,6 +62,9 @@ pub enum CombatDataError {
     /// A streak of no stage, of more than 256, or of stages whose shots do not strictly grow.
     #[error("a streak has 1 to 256 stages, their shots strictly growing")]
     Stages,
+    /// More target modifiers than a unit's gains hold.
+    #[error("the mode lists at most 32 target modifiers")]
+    TargetModifiers,
 }
 
 /// Why a unit type's death actions break a rule of combat (04-capabilities/combat.md, A death

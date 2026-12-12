@@ -14,7 +14,8 @@ marker_params = ["name", "player_slot"]
 # bonus condition, the range and the damage a garrison adds to every weapon of its riders, as
 # `GarrisonContain::onContaining` sets `GARRISONED`, the rate of fire a propaganda tower adds to
 # every weapon, as `PropagandaTowerBehavior::effectLogic` sets `ENTHUSIASTIC` and `SUBLIMINAL`,
-# the share of its most life a unit regains a second, which the tower's heal adds to, the life
+# the rate of fire a shot at a designated unit adds to every weapon, as `FiringTracker::shotFired`
+# sets `TARGET_FAERIE_FIRE`, the share of its most life a unit regains a second, which the tower's heal adds to, the life
 # it regains a second, which a heal of a module adds to, and the power a unit gives above 0 and
 # takes below, its object's `EnergyProduction`.
 [stats]
@@ -29,6 +30,7 @@ garrison_range = {}
 garrison_damage = {}
 propaganda_rate = {}
 horde_rate = {}
+designated_rate = {}
 life_regen_share = {}
 life_regen = {}
 power = {}
@@ -101,6 +103,9 @@ life = "life"
 
 # An aircraft, of `KindOf = AIRCRAFT`, which a weapon may prefer and a Chinook refuses.
 [tags.aircraft]
+
+# A unit a designator marked, of the status `FAERIE_FIRE`, which its attackers gain by.
+[tags.designated]
 
 # A huge vehicle, of `KindOf = HUGE_VEHICLE`, which a Chinook refuses, and one of `NO_GARRISON`,
 # which no garrison takes.

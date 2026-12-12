@@ -29,13 +29,14 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::imported_weapon::{GarrisonClear, ImportedWeapon};
+use crate::zero_hour::stages::combat_import::weapon_designation::WeaponDesignation;
 use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
 use crate::zero_hour::stages::combat_import::weapon_key::WeaponKey;
 use crate::zero_hour::stages::combat_import::weapon_poison::WeaponPoison;
 
 /// A weapon the import converts, as one action: the action's id, which its key gives, the
 /// projectile it fires, if it fires one, the modifiers of its stages of continuous fire, by their
-/// names, its poison, and its upgrade's damage bonus.
+/// names, its poison, its designation, and its upgrade's damage bonus.
 #[derive(Debug, Clone)]
 pub(super) struct ConvertedWeapon<'a> {
     pub(super) id: DeclaredName,
@@ -43,6 +44,7 @@ pub(super) struct ConvertedWeapon<'a> {
     pub(super) fired: Option<FiredProjectile<'a>>,
     pub(super) modifiers: Vec<(DeclaredName, ImportedModifier)>,
     pub(super) poison: Option<WeaponPoison>,
+    pub(super) designation: Option<WeaponDesignation>,
     pub(super) bonus: Option<DamageBonus>,
 }
 
@@ -184,9 +186,15 @@ impl<'a> ConvertedWeapon<'a> {
             ms => ms,
         };
         let damage_kind = weapon.damage_type;
-        if !damage_kind.takes_life() {
-            return Err(WeaponDropCause::NoLife);
-        }
+        // A `STATUS` of `FAERIE_FIRE` marks its target for its damage in milliseconds, which no
+        // armor shares (projectiles-that-can-be-shot.md, A designator marks its target).
+        let designation = match damage_kind {
+            DamageType::Status if weapon.faerie_fire => {
+                Some(WeaponDesignation::of(Self::whole_ms(weapon.damage)?))
+            }
+            _ if !damage_kind.takes_life() => return Err(WeaponDropCause::NoLife),
+            _ => None,
+        };
         if damage_kind == DamageType::Healing {
             return Err(WeaponDropCause::Healing);
         }
@@ -299,7 +307,10 @@ impl<'a> ConvertedWeapon<'a> {
             }),
             None => None,
         };
-        let amount = number(weapon.damage)?;
+        let amount = match designation {
+            Some(_) => Num::ZERO,
+            None => number(weapon.damage)?,
+        };
         let poison =
             (rules.poison).and_then(|profile| WeaponPoison::of(damage_kind, amount, profile));
         let damage = Ranked::One(Number::Value(Scalar::Decimal(amount)));
@@ -354,10 +365,12 @@ impl<'a> ConvertedWeapon<'a> {
                 },
                 delivery: None,
                 clear,
-                poison: poison.map(|poison| poison.hit(&rules.names)),
+                mark: (poison.map(|poison| poison.hit(&rules.names)))
+                    .or_else(|| designation.map(WeaponDesignation::hit)),
                 spawns,
             },
             poison,
+            designation,
             fired,
             modifiers: stages.map_or_else(Vec::new, |stages| stages.modifiers),
             bonus,
@@ -418,17 +431,29 @@ impl<'a> ConvertedWeapon<'a> {
     }
 
     /// The stats a weapon's rate of fire takes: the veterancy's, the propaganda towers', the
-    /// horde's, and the stages' of a weapon of continuous fire, as `Weapon::computeBonus` sums
-    /// each condition's bonus (04-capabilities/combat.md, A weapon's bonus is a sum of stats).
+    /// horde's, a designated target's, and the stages' of a weapon of continuous fire, as
+    /// `Weapon::computeBonus` sums each condition's bonus (04-capabilities/combat.md, A weapon's
+    /// bonus is a sum of stats).
     fn rate_bonus(names: &RulesNames, staged: bool) -> BonusData {
         let stage = staged.then(|| names.rate_of_fire.clone());
         let every = [
             names.veterancy_rate.clone(),
             names.propaganda_rate.clone(),
             names.horde_rate.clone(),
+            names.designated_rate.clone(),
         ];
         let stats = every.into_iter().chain(stage);
         BonusData::of(stats).expect("the veterancy's stat at least")
+    }
+
+    /// The whole milliseconds above 0 of `ms`; a bad number for one of a fraction, not above 0 or
+    /// past a `u32`.
+    fn whole_ms(ms: f32) -> Result<u32, WeaponDropCause> {
+        let ms = game_float::to_num(ms).map_err(|_| WeaponDropCause::BadNumber)?;
+        ms.to_int()
+            .and_then(|ms| u32::try_from(ms).ok())
+            .filter(|&ms| ms > 0)
+            .ok_or(WeaponDropCause::BadNumber)
     }
 
     /// The stats a weapon's range takes: the garrison's.

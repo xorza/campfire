@@ -1,20 +1,34 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
+use campfire_actions::AttackAim;
 use campfire_declarations::{Role, Scratch};
 
-/// The units this tick's strikes fired from, in their order, whose record the server then writes
-/// on each of a stealth (04-capabilities/vision.md, A break comes by a contract). Not state: the record takes it
-/// in the strikes' set.
+/// The units this tick's strikes fired from, each with what it fired at, in their order, whose
+/// record the server then writes on each of a stealth (04-capabilities/vision.md, A break comes by
+/// a contract), and whose target gains it sets (projectiles-that-can-be-shot.md, An attacker may
+/// gain by its target's tags). Not state: the record takes it in the strikes' set.
 #[derive(Resource, Debug, Default)]
-pub(crate) struct FiredUnits(Vec<Entity>);
+pub(crate) struct FiredUnits(Vec<FiredUnit>);
+
+/// A unit that fired, and what it fired at.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FiredUnit {
+    pub(crate) unit: Entity,
+    pub(crate) target: AttackAim,
+}
 
 impl FiredUnits {
-    pub(crate) fn push(&mut self, unit: Entity) {
-        self.0.push(unit);
+    pub(crate) fn push(&mut self, fired: FiredUnit) {
+        self.0.push(fired);
+    }
+
+    /// The units, in their order, as the gains read them before the record takes them.
+    pub(crate) fn iter(&self) -> impl ExactSizeIterator<Item = &FiredUnit> {
+        self.0.iter()
     }
 
     /// Takes the units, as the record visits them.
-    pub(crate) fn drain(&mut self) -> impl Iterator<Item = Entity> + '_ {
+    pub(crate) fn drain(&mut self) -> impl Iterator<Item = FiredUnit> + '_ {
         self.0.drain(..)
     }
 }

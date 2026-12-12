@@ -28,6 +28,25 @@ use crate::mode_package::{
     name, read_fails, shared_passive, slow_fails,
 };
 
+/// Eleven target modifiers of the mode's, each of every unit, as an array's items.
+macro_rules! eleven_targets {
+    () => {
+        concat!(
+            r#"{ when = "all", modifier = "health_potion" }, "#,
+            r#"{ when = "all", modifier = "health_potion" }, "#,
+            r#"{ when = "all", modifier = "health_potion" }, "#,
+            r#"{ when = "all", modifier = "health_potion" }, "#,
+            r#"{ when = "all", modifier = "health_potion" }, "#,
+            r#"{ when = "all", modifier = "health_potion" }, "#,
+            r#"{ when = "all", modifier = "health_potion" }, "#,
+            r#"{ when = "all", modifier = "health_potion" }, "#,
+            r#"{ when = "all", modifier = "health_potion" }, "#,
+            r#"{ when = "all", modifier = "health_potion" }, "#,
+            r#"{ when = "all", modifier = "health_potion" }, "#,
+        )
+    };
+}
+
 /// Flaws of a pool, a match's start, a stat change, a modifier's owner, an aura, a way's params,
 /// a name a script gives, a text and an engine stat.
 pub(super) static STAT_FLAWS: &[Flaw] = &[
@@ -767,6 +786,47 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
                 problem,
                 &Place::Section("combat"),
                 &CombatDataError::AttackersKept,
+            )
+        },
+    ),
+    // A target modifier of a modifier or a tag the mode does not declare fails, and so do more
+    // than 32 of them, past the bits a unit's gains hold.
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "combat.target_modifiers",
+            r#"[{ when = "all:stunned", modifier = "frenzied" }]"#,
+        ),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: ModifierId::NAMES, name, .. } if name == "frenzied"),
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "combat.target_modifiers",
+            r#"[{ when = "all:marked", modifier = "health_potion" }]"#,
+        ),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: Filter::NAMES, name, .. } if name == "all:marked"),
+    ),
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set(
+            "combat.target_modifiers",
+            concat!(
+                "[",
+                eleven_targets!(),
+                eleven_targets!(),
+                eleven_targets!(),
+                "]"
+            ),
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &Place::Section("combat"),
+                &CombatDataError::TargetModifiers,
             )
         },
     ),

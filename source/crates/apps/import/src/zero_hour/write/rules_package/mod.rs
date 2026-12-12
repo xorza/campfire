@@ -366,6 +366,8 @@ impl ModeImport<'_> {
         let combat_patch = ModeCombatPatch {
             armors: (!combat.armors.is_empty()).then(|| combat.armors.clone()),
             struck: heals.struck.clone(),
+            target_modifiers: (!combat.target_modifiers.is_empty())
+                .then(|| combat.target_modifiers.clone()),
             ..ModeCombatPatch::default()
         };
         if combat_patch != ModeCombatPatch::default() {

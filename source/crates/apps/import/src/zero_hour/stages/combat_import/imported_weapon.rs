@@ -20,8 +20,8 @@ pub(crate) struct ImportedWeapon {
     pub(crate) delivery: Option<ProjectileDeliveryData>,
     /// The riders its hit kills in a garrison, when its projectile kills any.
     pub(crate) clear: Option<GarrisonClear>,
-    /// The poison its hit leaves, when it poisons.
-    pub(crate) poison: Option<PoisonHit>,
+    /// The modifier its hit leaves, when it poisons or designates.
+    pub(crate) mark: Option<ModifierHit>,
     /// The units its projectile's end spawns, in their order.
     pub(crate) spawns: Vec<WeaponSpawn>,
 }
@@ -36,10 +36,10 @@ pub(crate) struct WeaponSpawn {
     pub(crate) life_ms: Option<[u64; 2]>,
 }
 
-/// The poison a weapon's hit leaves on a unit of `victims`' tags: the modifier `modifier`, from
-/// its attacker.
+/// The modifier a weapon's hit leaves on a unit of `victims`' tags, from its attacker: a poison's or
+/// a designation's.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PoisonHit {
+pub(crate) struct ModifierHit {
     pub(crate) victims: TagFilterData,
     pub(crate) modifier: DeclaredName,
 }
@@ -55,7 +55,7 @@ pub(crate) struct GarrisonClear {
 }
 
 impl ImportedWeapon {
-    /// Its table under `[actions]`, with its `on_hit` of its clear and its poison, each the first
+    /// Its table under `[actions]`, with its `on_hit` of its clear and its mark, each the first
     /// of one case, which runs at a unit its filter selects, and its `on_end` of its spawns, at the
     /// point its projectile ended.
     pub(crate) fn table(&self) -> TomlTable {
@@ -90,13 +90,11 @@ impl ImportedWeapon {
                 riders: &clear.riders,
             }],
         });
-        let poison = self.poison.as_ref().map(|poison| Case {
-            when: &poison.victims,
-            then: [Then::Modifier {
-                id: &poison.modifier,
-            }],
+        let mark = self.mark.as_ref().map(|mark| Case {
+            when: &mark.victims,
+            then: [Then::Modifier { id: &mark.modifier }],
         });
-        let on_hit: Vec<First<'_>> = [clear, poison]
+        let on_hit: Vec<First<'_>> = [clear, mark]
             .into_iter()
             .flatten()
             .map(|case| First { first: [case] })

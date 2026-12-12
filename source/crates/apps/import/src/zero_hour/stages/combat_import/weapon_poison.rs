@@ -9,7 +9,7 @@ use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::poison_profile::PoisonProfile;
 use crate::zero_hour::rules::rules_names::RulesNames;
-use crate::zero_hour::stages::combat_import::imported_weapon::PoisonHit;
+use crate::zero_hour::stages::combat_import::imported_weapon::ModifierHit;
 use crate::zero_hour::types::damage_effect::DamageEffect;
 
 /// The poison a weapon's hit of `POISON` leaves on a unit a poison hurts, of the amount the
@@ -30,8 +30,8 @@ impl WeaponPoison {
     }
 
     /// Its hit: its modifier, on a unit of the tag `poisonable`.
-    pub(crate) fn hit(self, names: &RulesNames) -> PoisonHit {
-        PoisonHit {
+    pub(crate) fn hit(self, names: &RulesNames) -> ModifierHit {
+        ModifierHit {
             victims: TagFilterData::new([FilterTag {
                 name: names.poisonable.clone(),
                 negated: false,

@@ -14,7 +14,7 @@ use campfire_values::{ActionId, Allegiance, Motion, TagSet, Team, UnitTags};
 use crate::attacks::Attacks;
 use crate::clip_shots::ClipShots;
 use crate::damage::{Damage, DamageCause};
-use crate::fired_units::FiredUnits;
+use crate::fired_units::{FiredUnit, FiredUnits};
 use crate::held_hits::{HeldHits, HeldStrike};
 use crate::pass_queue::PassQueue;
 use crate::splash_shot::SplashShot;
@@ -82,7 +82,7 @@ impl Striking {
         mut units: Query<'_, '_, &mut BreakTicks>,
     ) {
         let now = clock.start();
-        for unit in fired.drain() {
+        for FiredUnit { unit, .. } in fired.drain() {
             if let Ok(mut ticks) = units.get_mut(unit) {
                 ticks.fire(now);
             }
@@ -99,10 +99,10 @@ impl Striking {
     /// player's resources, and it is ready again a period from the attack's start, its own or the
     /// tick rate over its rate stat; a shot that empties its clip makes it ready its reload from
     /// the attack's start instead, its clip full again; the server lists the shot of a streak
-    /// weapon for its unit's streak, and each unit that fired for the record of a stealth's. A windup
-    /// whose attacker's tags keep it from attacking, or
-    /// that no longer affords its cost, stops instead, and spends nothing. A
-    /// client that predicts the attack only makes the weapon ready again and counts its clip, as
+    /// weapon for its unit's streak, and each unit that fired, with its target, for the record of
+    /// a stealth's and its target gains. A windup whose attacker's tags keep it from attacking, or
+    /// that no longer affords its cost, stops instead, and spends nothing. A client that predicts
+    /// the attack only makes the weapon ready again and counts its clip, as
     /// the damage, the launch and the cost come from the server, so it holds no held hits, which
     /// the server alone computes. An attacker that lives no more strikes nothing, as one its tags
     /// keep from attacking. A shot of a weapon of barrels takes its launch after the strike, on
@@ -227,7 +227,10 @@ impl Striking {
                 continue;
             }
             if let Some(fired_units) = fired_units.as_deref_mut() {
-                fired_units.push(entity);
+                fired_units.push(FiredUnit {
+                    unit: entity,
+                    target,
+                });
             }
             if weapon.streak.is_some() {
                 streaks.push(FiredShot {

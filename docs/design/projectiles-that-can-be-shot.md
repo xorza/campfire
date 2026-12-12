@@ -33,8 +33,8 @@ Its plan is `.notes/PLAN.md`'s R9; its facts are [Zero Hour's projectiles that c
 
 ### Designation
 
-- **An attacker may gain by its target's tags.** The mode's `[combat] target_modifiers` lists `{ when, modifier }`: an attacker whose attack's target holds the tags of `when` as it fires holds the modifier until it fires at a target that does not, as Zero Hour's `FiringTracker::shotFired` sets and clears `TARGET_FAERIE_FIRE`. Refused: a bonus each weapon names, as the original's bonus is the game's.
-- **A designator converts to a hit's modifier.** A weapon of `STATUS` damage of `FAERIE_FIRE` converts to an attack of no damage whose `on_hit` applies the modifier `designated` of its `PrimaryDamage` in milliseconds and the tag `designated`, as the poison converts to its hit's modifier.
+- **An attacker may gain by its target's tags.** The mode's `[combat] target_modifiers` lists `{ when, modifier }`, at most 32: an attacker whose attack's target holds the tags of `when` as it fires holds the modifier until it fires at a target that does not, at the ground or at a unit gone, as Zero Hour's `FiringTracker::shotFired` sets and clears `TARGET_FAERIE_FIRE`; a unit's gains are a part of the server's, a bit for each, as its streak is, and a unit that dies holds none until it lives again. A defense's shot sets none, as a defense's targets are projectiles. Refused: a bonus each weapon names, as the original's bonus is the game's; a modifier applied for a time, which the original's condition does not have.
+- **A designator marks its target.** A weapon of `STATUS` damage of `FAERIE_FIRE` converts to an attack of no damage, of the kind `status`, whose `on_hit` applies the modifier `designated_<ms>`, of the tag `designated`, for its `PrimaryDamage` in milliseconds, as the poison converts to its hit's modifier and `ActiveBody::attemptDamage` sets the status for that long; the rules package declares the tag and the stat `designated_rate`, which every weapon's rate bonus sums, and the import gives the mode the modifier `target_designated`, of what `GameData.ini`'s `TARGET_FAERIE_FIRE` adds to the rate of fire, and its target modifier. A status of another kind drops. Refused: the status's time cut by its target's armor, which the original's `adjustDamage` does to every damage, as the engine applies a modifier for its own time.
 
 ### Assists
 
@@ -48,6 +48,7 @@ Its plan is `.notes/PLAN.md`'s R9; its facts are [Zero Hour's projectiles that c
 
 - **Flares stand.** A flare stands where it was thrown and does not fly from its aircraft.
 - **A missile's death.** A missile shot down shows no disintegration.
+- **A designation's time.** A designated unit holds its mark for the designator's whole time, where the original cuts the time by the share of `STATUS` its armor takes, so a unit whose armor takes 80 % goes unmarked one frame in each six.
 - **A beam's ends.** A beam plays no particle system at its start or its end, where the original's `LaserUpdate` plays its `MuzzleParticleSystem` and `TargetParticleSystem`; it does not punch through the place of a target that goes, by its `PunchThroughScalar`; a curved beam, of an `ArcHeight`, and one tiled by its length, of a positive `TilingScalar`, are dropped, each counted.
 
 ## Checks

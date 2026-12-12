@@ -1,6 +1,6 @@
 use campfire_declarations::ByIdBuilder;
 use campfire_math::Num;
-use campfire_sim::IdAllocator;
+use campfire_sim::{IdAllocator, StableId};
 use campfire_values::DamageKind;
 
 use super::*;

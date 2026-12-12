@@ -41,6 +41,9 @@ pub(crate) struct IniWeapon {
     /// of its object's model the beam starts at, each none when it names none.
     pub(crate) laser: Option<String>,
     pub(crate) laser_bone: Option<String>,
+    /// Whether its `DamageStatusType` is `FAERIE_FIRE`, the status a damage of `STATUS` sets on
+    /// its victim for its amount in milliseconds (`ActiveBody::attemptDamage`).
+    pub(crate) faerie_fire: bool,
     pub(crate) anti_ground: bool,
     pub(crate) anti_air: bool,
     pub(crate) anti_projectiles: AntiProjectiles,
@@ -191,6 +194,7 @@ impl Default for IniWeapon {
             aim_delta: 0.0,
             laser: None,
             laser_bone: None,
+            faerie_fire: false,
             anti_ground: true,
             anti_air: false,
             anti_projectiles: AntiProjectiles::NONE,
@@ -281,6 +285,9 @@ impl IniWeapon {
             "acceptableaimdelta" => self.aim_delta = at.real()?,
             "lasername" => self.laser = at.tokens.get(1).map(|&name| name.to_owned()),
             "laserbonename" => self.laser_bone = at.tokens.get(1).map(|&name| name.to_owned()),
+            "damagestatustype" => {
+                self.faerie_fire = at.value()?.eq_ignore_ascii_case("FAERIE_FIRE");
+            }
             "antiground" => self.anti_ground = at.yes()?,
             "antiairbornevehicle" => self.anti_air = at.yes()?,
             "antismallmissile" => self.anti_projectiles.small_missile = at.yes()?,
@@ -674,6 +681,20 @@ Weapon Disabler\r
   AttackRange = 150\r
   DamageType = SUBDUAL_VEHICLE\r
   DelayBetweenShots = 100\r
+End\r
+Weapon Designator\r
+  PrimaryDamage = 200\r
+  AttackRange = 200\r
+  DamageType = STATUS\r
+  DamageStatusType = faerie_fire\r
+  DelayBetweenShots = 200\r
+End\r
+Weapon Stunner\r
+  PrimaryDamage = 200\r
+  AttackRange = 200\r
+  DamageType = STATUS\r
+  DamageStatusType = UNDER_POWERED\r
+  DelayBetweenShots = 200\r
 End\r
 Weapon Mender\r
   PrimaryDamage = 5\r

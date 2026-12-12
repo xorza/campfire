@@ -60,6 +60,9 @@ pub(crate) struct GameDataIni {
     /// lines of `ENTHUSIASTIC` and of `SUBLIMINAL`, each 1 by default.
     pub(crate) enthusiastic_rate: f32,
     pub(crate) subliminal_rate: f32,
+    /// What a shot at a target of the status `FAERIE_FIRE` multiplies its shooter's rate of fire
+    /// by, of the global `WeaponBonus` line of `TARGET_FAERIE_FIRE`, 1 by default.
+    pub(crate) faerie_fire_rate: f32,
     /// What a horde, Nationalism and Fanaticism multiply a member's rate of fire by, of the
     /// global `WeaponBonus` lines of `HORDE`, `NATIONALISM` and `FANATICISM`, each 1 by default.
     pub(crate) morale_rates: MoraleRates,
@@ -172,6 +175,7 @@ impl Default for GameDataIni {
             },
             enthusiastic_rate: 1.0,
             subliminal_rate: 1.0,
+            faerie_fire_rate: 1.0,
             morale_rates: MoraleRates {
                 horde: 1.0,
                 nationalism: 1.0,
@@ -268,6 +272,9 @@ impl GameDataIni {
                             }
                             (_, BonusCondition::Subliminal, BonusField::RateOfFire) => {
                                 self.subliminal_rate = value;
+                            }
+                            (_, BonusCondition::TargetFaerieFire, BonusField::RateOfFire) => {
+                                self.faerie_fire_rate = value;
                             }
                             (_, BonusCondition::Horde, BonusField::RateOfFire) => {
                                 self.morale_rates.horde = value;

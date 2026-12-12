@@ -32,6 +32,7 @@ use crate::damage_kind_book::DamageKindBook;
 use crate::fired_units::FiredUnits;
 use crate::held_hits::HeldHits;
 use crate::next_damage::NextDamage;
+use crate::part_hold::PartHold;
 use crate::splash_shot::SplashShot;
 use crate::streak_shots::StreakShots;
 use crate::turret::aiming::Aiming;
@@ -76,6 +77,7 @@ mod kept;
 mod mode_combat_data;
 mod next_damage;
 mod on_death;
+mod part_hold;
 mod pass_queue;
 mod per_rank;
 mod pulse_data;
@@ -94,6 +96,9 @@ mod shot_streak;
 mod splash_scan;
 mod splash_shot;
 mod streak_shots;
+mod target_gains;
+mod target_modifier_book;
+mod target_modifier_data;
 mod turret;
 mod type_armor;
 mod unanswered_deaths;
@@ -155,6 +160,9 @@ pub use crate::second_life::SecondLife;
 pub use crate::second_life_data::SecondLifeData;
 pub use crate::shot_source::ShotSource;
 pub use crate::shot_streak::ShotStreak;
+pub use crate::target_gains::TargetGains;
+pub use crate::target_modifier_book::{TargetModifier, TargetModifierBook};
+pub use crate::target_modifier_data::TargetModifierData;
 pub use crate::turret::Turret;
 pub use crate::turret::turret_aim::TurretAim;
 pub use crate::turret::turret_data::{TurretData, TurretPatch, TurretPitchData};
@@ -184,9 +192,9 @@ pub enum CombatSystems {
     /// Dead units whose respawn is due come back, before any input of the tick can reach
     /// them.
     Respawn,
-    /// The streaks whose coast ended lose their stage, and the units whose streak changed push
-    /// their grants, before the grant pass of Inputs.
-    StreakAtInputs,
+    /// The streaks whose coast ended lose their stage, and the units whose streak or target gains
+    /// changed, or that lived again, push their grants, before the grant pass of Inputs.
+    HoldAtInputs,
     /// Before the chase: each attacker chooses its weapon against its attack target.
     Choose,
     /// Attacks start, and targets that are gone are dropped.
@@ -200,9 +208,9 @@ pub enum CombatSystems {
     Strike,
     /// The tick's damage is dealt.
     Damage,
-    /// The units whose streak changed as they struck push their grants, before the grant pass of
-    /// Resolve.
-    StreakAtResolve,
+    /// The units whose streak or target gains changed as they struck push their grants, before the
+    /// grant pass of Resolve.
+    HoldAtResolve,
     /// Units at zero life die.
     Die,
     /// Once the dead died, each unit in its second life holds its type's modifier, before stats
@@ -222,7 +230,7 @@ impl ModuleSystems for CombatSystems {
     fn place(self) -> SetPlace {
         match self {
             Self::Respawn => SetPlace::at(UnitsSystems::Begin),
-            Self::StreakAtInputs => SetPlace::stage(SimSystems::Inputs)
+            Self::HoldAtInputs => SetPlace::stage(SimSystems::Inputs)
                 .after(UnitsSystems::Begin)
                 .before(ActionsSystems::HoldAtInputs),
             Self::Choose => SetPlace::stage(SimSystems::Act).before(ActionsSystems::Chase),
@@ -231,7 +239,7 @@ impl ModuleSystems for CombatSystems {
             Self::Pay => SetPlace::at(ActionsSystems::Pay),
             Self::Strike => SetPlace::at(ActionsSystems::Strike),
             Self::Damage => SetPlace::stage(SimSystems::Resolve).before(ActionsSystems::Resolve),
-            Self::StreakAtResolve => SetPlace::at(ActionsSystems::Resolve),
+            Self::HoldAtResolve => SetPlace::at(ActionsSystems::Resolve),
             Self::Die => (SetPlace::stage(SimSystems::Resolve).after(StatsSystems::GrantAtResolve))
                 .before(StatsSystems::ClearDead),
             Self::SecondLives => (SetPlace::stage(SimSystems::Resolve).after(Self::Die))
@@ -283,6 +291,10 @@ impl Module for Combat {
         d.server_part::<ActionSlots, ShotStreak>();
         d.timed::<ShotStreak>();
         d.scratch::<StreakShots>();
+        d.component::<TargetGains>();
+        // And it holds what its last target's tags gave it, which a client never holds.
+        d.server_part::<ActionSlots, TargetGains>();
+        d.book::<TargetModifierBook>(TargetModifierBook::build);
         d.scratch::<FiredUnits>();
         d.component::<Respawn>();
         d.timed::<Respawn>();
@@ -371,17 +383,17 @@ impl Module for Combat {
     /// attacker chooses its weapon, and attacks in range start once ready; in DamageHit, windups
     /// that end strike, or fire when ranged and the match has projectiles; in Resolve, the tick's
     /// damage is dealt, then units at zero life die, each with its killer and assisters, and run
-    /// their types' death actions; in Vision,
-    /// the dead whose type despawns go, after the Mode stage saw them. A streak weapon's shot
-    /// counts in its unit's streak, whose stage's modifier its unit holds, the stage ending in
-    /// Inputs past its coast. A unit's hits, damage, death and despawn, its attackers, its toggles'
-    /// pay and its streak are the server's: a predicting client deals no damage, as its pools and
-    /// its deaths come from the server, despawns no unit, forgets no attacker it never held, pays
-    /// no toggle and counts no streak; it predicts a respawn that is due. The server gives each
-    /// shot of a weapon of barrels its launch once it struck. The turrets' aim, the slow weapons'
-    /// hits, the pay of toggles that cost an attack, the barrels and the streaks install only in a
-    /// match whose books have them, and so do the death actions (02-engine-core.md, Books before
-    /// the install).
+    /// their types' death actions; in Vision, the dead whose type despawns go, after the Mode
+    /// stage saw them. A streak weapon's shot counts in its unit's streak, whose stage's modifier
+    /// its unit holds, the stage ending in Inputs past its coast; each shot sets its unit's target
+    /// gains, whose modifiers its unit holds. A unit's hits, damage, death and despawn, its
+    /// attackers, its toggles' pay, its streak and its target gains are the server's: a predicting
+    /// client deals no damage, as its pools and its deaths come from the server, despawns no unit,
+    /// forgets no attacker it never held, pays no toggle and counts no streak; it predicts a
+    /// respawn that is due. The server gives each shot of a weapon of barrels its launch once it
+    /// struck. The turrets' aim, the slow weapons' hits, the pay of toggles that cost an attack,
+    /// the barrels, the streaks and the target gains install only in a match whose books have
+    /// them, and so do the death actions (02-engine-core.md, Books before the install).
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         let turrets = cx
             .book::<ById<UnitType, Turret>>()
@@ -403,6 +415,9 @@ impl Module for Combat {
         let streaks = cx
             .book::<ById<ActionId, Weapon>>()
             .is_some_and(|weapons| weapons.values().any(|weapon| weapon.streak.is_some()));
+        let target_gains = cx
+            .book::<TargetModifierBook>()
+            .is_some_and(|targets| !targets.is_empty());
         let actions = cx.book::<ActionBook>();
         let toggles = actions.is_some_and(|book| book.iter().any(Action::toggles_per_attack));
         let deaths = cx
@@ -486,15 +501,40 @@ impl Module for Combat {
             );
         }
         if streaks {
-            cx.server(
-                CombatSystems::StreakAtInputs,
-                (ShotStreak::coast, ShotStreak::want).chain(),
-            );
+            cx.server(CombatSystems::Strike, ShotStreak::count.after(strike));
+        }
+        if target_gains {
             cx.server(
                 CombatSystems::Strike,
-                ShotStreak::count.after(Striking::strike::<ServerForm>),
+                TargetGains::gain
+                    .after(strike)
+                    .before(Striking::record_fire),
             );
-            cx.server(CombatSystems::StreakAtResolve, ShotStreak::want);
+        }
+        // Both holds push grants, the streak's first, in one order every run.
+        match (streaks, target_gains) {
+            (true, true) => {
+                cx.server(
+                    CombatSystems::HoldAtInputs,
+                    (ShotStreak::coast, ShotStreak::want, TargetGains::want).chain(),
+                );
+                cx.server(
+                    CombatSystems::HoldAtResolve,
+                    (ShotStreak::want, TargetGains::want).chain(),
+                );
+            }
+            (true, false) => {
+                cx.server(
+                    CombatSystems::HoldAtInputs,
+                    (ShotStreak::coast, ShotStreak::want).chain(),
+                );
+                cx.server(CombatSystems::HoldAtResolve, ShotStreak::want);
+            }
+            (false, true) => {
+                cx.server(CombatSystems::HoldAtInputs, TargetGains::want);
+                cx.server(CombatSystems::HoldAtResolve, TargetGains::want);
+            }
+            (false, false) => {}
         }
     }
 }
