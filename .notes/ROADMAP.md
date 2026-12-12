@@ -78,10 +78,9 @@ The commands and mechanics a player meets within the first minutes of any skirmi
   - *End:*
     - GLA's camouflage hides its units and buildings;
     - the Stealth Fighter and Jarmen Kell stay hidden;
-    - the GPS Scrambler hides its area;
     - a stealthed unit that fires shows itself;
-    - a detector reveals them: the Listening Outpost, the Sentry Drone, the Radar Van's scan and others.
-  - *Takes:* `StealthUpdate` (114 objects), `StealthDetectorUpdate`, `GrantStealthBehavior`, `StealthUpgrade`, the losses *Stealth* and stealth in *Shroud and minimap*, a stealthed garrison's look.
+    - a detector reveals them: the Listening Outpost, the Sentry Drone, the Radar Van and others.
+  - *Takes:* `StealthUpdate` (132 objects), `StealthDetectorUpdate`, `StealthUpgrade`, the losses *Stealth* and stealth in *Shroud and minimap*.
 - **R6. Line of sight and reveals.**
   - *End:*
     - a weapon that needs a clear line holds its fire behind a cliff;
@@ -128,14 +127,14 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - the Terrorist and the Bomb Truck blow themselves up, and the Bomb Truck disguises itself;
     - GLA's demo traps and Rebels' booby traps go off;
     - China's mines and cluster mines lie as minefields that dozers clear.
-  - *Takes:* `StickyBombUpdate`, `ConvertToCarBombCrateCollide`, `DemoTrapUpdate`, `MinefieldBehavior`, `GenerateMinefieldBehavior`, `FireWeaponWhenDeadBehavior`, `FireWeaponWhenDamagedBehavior`; the small structures the import leaves out.
+  - *Takes:* `StickyBombUpdate`, `ConvertToCarBombCrateCollide`, the Bomb Truck's `DisguisesAsTeam`, the detectors of mines alone, `DemoTrapUpdate`, `MinefieldBehavior`, `GenerateMinefieldBehavior`, `FireWeaponWhenDeadBehavior`, `FireWeaponWhenDamagedBehavior`; the small structures the import leaves out.
 - **R12. Pilots, prone and deploy.**
   - *End:*
     - America's pilots eject and crew an empty vehicle;
     - infantry goes prone under fire;
     - the Nuke Cannon, Inferno Cannon and Scud Launcher deploy before they fire;
     - the Strategy Center's battle plans give their bonuses.
-  - *Takes:* `EjectPilotDie`, `PilotFindVehicleUpdate`, `ProneUpdate`, `DeployStyleAIUpdate`, `BattlePlanUpdate`.
+  - *Takes:* `EjectPilotDie`, `PilotFindVehicleUpdate`, `ProneUpdate`, `DeployStyleAIUpdate`, `BattlePlanUpdate` and the Strategy Center's detection it turns on.
 - **R13. Drones and slaves.**
   - *End:* America's vehicles take their Sentry, Battle, Hellfire and Scout drones; slaved units follow, repair and spot for their master.
   - *Takes:* `SlavedUpdate`, the drones of the loss *Helicopters*.
@@ -146,7 +145,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - the Combat Cycle takes its rider;
     - the Internet Center holds its hackers;
     - riders leave by their exit paths and doors.
-  - *Takes:* the 12 tunnels, 6 Overlords, 9 rider changes, 4 internet hacks and 4 station points dropped; `TransportAIUpdate`; the loss *Transports and garrisons*; `TunnelContain`'s defenders.
+  - *Takes:* the 12 tunnels, 6 Overlords, 9 rider changes, 4 internet hacks and 4 station points dropped; `TransportAIUpdate`; `UseRiderStealth`; a stealthed garrison's look; the loss *Transports and garrisons*; `TunnelContain`'s defenders.
 - **R15. The remaining upgrades.**
   - *End:* every upgrade of the install does what the original's does:
     - a locomotor set;
@@ -191,7 +190,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - Cleanup Area;
     - Defector;
     - the Rebel ambush.
-  - *Takes:* `SpyVisionSpecialPower`, `WeaponBonusUpdate`, `CashHackSpecialPower`, `CashBountyPower`, `LeafletDropBehavior`, `EMPUpdate`, `SpectreGunshipUpdate`, `SpectreGunshipDeploymentUpdate`, `CleanupAreaPower`, `DefectorSpecialPower`, `DemoralizeSpecialPower`, `FireWeaponPower`, `SpecialPowerCreate`, `SmartBombTargetHomingUpdate`; the 40 powers no `OCLSpecialPower` holds and the 9 of another list; the loss *Veterancy and generals*.
+  - *Takes:* `SpyVisionSpecialPower`, `GrantStealthBehavior`, `WeaponBonusUpdate`, `CashHackSpecialPower`, `CashBountyPower`, `LeafletDropBehavior`, `EMPUpdate`, `SpectreGunshipUpdate`, `SpectreGunshipDeploymentUpdate`, `CleanupAreaPower`, `DefectorSpecialPower`, `DemoralizeSpecialPower`, `FireWeaponPower`, `SpecialPowerCreate`, `SmartBombTargetHomingUpdate`; the 40 powers no `OCLSpecialPower` holds and the 9 of another list; the loss *Veterancy and generals*.
 
 ## Phase 4: the map
 

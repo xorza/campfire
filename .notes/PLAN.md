@@ -16,7 +16,11 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R5. Stealth and detection**, as [the roadmap](ROADMAP.md) ends it.
+- [ ] **R5. Stealth and detection**, as [its proposal](../docs/design/stealth.md) ends it, in four batches:
+  - [ ] **Batch 1: stealth and detection in the engine.** Units' `Exposure`, written by actions, combat and interaction; vision's `stealth` section, its pass and the engine tag `stealthed`; a type's `detect_range` in the fog's detection. It comes first, as the import and the client read what it gives.
+  - [ ] **Batch 2: a hidden unit drawn translucent.** The client's looks of a unit whose tags hide.
+  - [ ] **Batch 3: the import of stealth.** `StealthUpdate`, `StealthUpgrade` and `StealthDetectorUpdate` to stealths, the tags `can_stealth` and `detector` and detection ranges, with the dropped modules counted by the Zero Hour check.
+  - [ ] **Batch 4: the end.** The Zero Hour check plays a hidden hero and a detector; the slice's decisions fold.
 - [ ] **R6. Line of sight and reveals**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R7. Crush and topple**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R8. Streams, fire and poison**, as [the roadmap](ROADMAP.md) ends it.
