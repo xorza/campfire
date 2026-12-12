@@ -746,3 +746,38 @@ fn a_detector_shows_a_hidden_enemy_where_its_group_sees_and_it_detects() {
     game.step();
     assert_eq!(Vision::seen_by(&game, sneak), team(1));
 }
+
+#[test]
+fn a_shown_type_is_seen_by_every_other_team_while_its_tags_pass() {
+    // Team 1's beacon at (5, 0), of 1 m of sight, is shown within 2 m: teams 0 and 2, which see
+    // nothing of their own, see it. One that requires the test tag that detects is not shown
+    // until it holds it.
+    let mut game = vision_match_of_teams(3);
+    Stats::load_test_modifiers(&mut game);
+    let core = UnitTypeCore::default();
+    let beacon = |game: &mut Match, name: &str, requires: &str| {
+        let unit_type = Units::load_type(game, TypeScope::Mode, name, &core);
+        Units::give_type(game, unit_type, Life::full(Num::int(100)));
+        Units::give_type(game, unit_type, Sight::new(Num::ONE).unwrap());
+        let requires = Filter::of_match(game, requires);
+        let range = Num::int(2);
+        Units::give_type(game, unit_type, ShownRange { range, requires });
+    };
+    beacon(&mut game, "open", "all");
+    beacon(&mut game, "tagged", "all:test_detects");
+    let at = Vec3::new(Num::int(5), Num::ZERO, Num::ZERO);
+    let place =
+        |game: &mut Match, name: &str| Spawn::named(game, name, at).team(Team::new(1)).place(game);
+    let team = |index| TeamSet::of(Team::new(index));
+    let all = team(0).with(Team::new(1)).with(Team::new(2));
+    let open = place(&mut game, "open");
+    game.step();
+    assert_eq!(Vision::seen_by(&game, open), all);
+    game.insert_parts(open, Dead);
+    let tagged = place(&mut game, "tagged");
+    game.step();
+    assert_eq!(Vision::seen_by(&game, tagged), team(1));
+    Units::hold_properties(&mut game, tagged, TagProperties::default().with_detects());
+    game.step();
+    assert_eq!(Vision::seen_by(&game, tagged), all);
+}

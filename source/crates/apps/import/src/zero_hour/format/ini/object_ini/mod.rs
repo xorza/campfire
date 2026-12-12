@@ -196,6 +196,7 @@ impl ObjectFiles {
                 voices: IniVoices::default(),
                 vision_range: 0.0,
                 shroud_clearing_range: -1.0,
+                reveal_to_all_range: -1.0,
                 granted: Vec::new(),
                 locked_slot: None,
                 radar_priority: RadarPriority::Unset,

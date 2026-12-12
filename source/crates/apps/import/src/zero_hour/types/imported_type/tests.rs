@@ -797,28 +797,33 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
 
 #[test]
 fn an_object_sees_by_its_shroud_clearing_range_or_else_its_vision_range() {
-    // A scout of both ranges clears the shroud by its `ShroudClearingRange`; a tank of a
-    // `VisionRange` alone, by it; a wall of a range of 0, or of none, sees nothing.
+    // A scout of both ranges clears the shroud by its `ShroudClearingRange`, and shows itself
+    // within its `ShroudRevealToAllRange` of 60.5 unless hiding or constructing; a tank of a
+    // `VisionRange` alone, by it, shown to none, as a range of 0 shows nothing; a wall of a range
+    // of 0, or of none, sees nothing, nor is shown, of any `ShroudRevealToAllRange`.
     let ini = ObjectIni::of(&["Object Scout
   VisionRange = 125
   ShroudClearingRange = 300
+  ShroudRevealToAllRange = 60.5
 End
 Object Tank
   VisionRange = 150.5
+  ShroudRevealToAllRange = 0
 End
 Object Wall
   VisionRange = 100
   ShroudClearingRange = 0
+  ShroudRevealToAllRange = 60
 End
 Object Rock
 End
 "]);
-    let sight = |name: &str| {
+    let vision = |name: &str| {
         let object = ini.named(name).unwrap();
         let typed = ImportedType::of(object, &ZeroHourRules::default()).unwrap();
-        let vision = typed.into_unit().vision;
-        vision.map(|vision| vision.sight.range())
+        typed.into_unit().vision
     };
+    let sight = |name: &str| vision(name).map(|vision| vision.sight.range());
     assert_eq!(
         ["Scout", "Tank", "Wall", "Rock"].map(sight),
         [
@@ -828,6 +833,11 @@ End
             None
         ]
     );
+    let exposed = FilterData::parse("all:!hiding:!constructing").unwrap();
+    let scout = vision("Scout").unwrap().shown.unwrap();
+    assert_eq!(scout.range.get(), Num::int(60) + Num::HALF);
+    assert_eq!(*scout.requires.filter(), exposed);
+    assert_eq!(vision("Tank").unwrap().shown, None);
 }
 
 #[test]

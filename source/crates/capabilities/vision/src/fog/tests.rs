@@ -5,6 +5,7 @@ use campfire_common::Ticks;
 
 use super::*;
 use crate::brush_map::BrushMap;
+use crate::grid_looks::GridLooks;
 use crate::reveals::Reveal;
 
 /// A grid of 1 m cells over ±50 m, three teams with no allies, so three groups, and two brushes:
@@ -18,6 +19,7 @@ fn vision() -> VisionGrid {
         Polygon::new([corner(8, 8), corner(16, 8), corner(16, 12)]).unwrap(),
     ];
     VisionGrid {
+        looks: GridLooks::Exact,
         brush: BrushMap::new(&grid, &brushes),
         grid,
         teams: 3,
@@ -27,9 +29,10 @@ fn vision() -> VisionGrid {
 }
 
 /// Whether each group sees each cell, and sees a hidden unit there, as a fog built afresh from
-/// `seers` and `reveals` sees them: a seer reveals the cells within its range, and detects those
-/// within its detection range, but those of every brush other than its own, a reveal every cell
-/// within its radius; a group sees a hidden unit where it both sees and detects.
+/// `seers` and `reveals` sees them: a seer reveals the cells its range does as the grid looks,
+/// and detects those within its detection range, and when shown, reveals to every other group the
+/// cells its shown range does, but those of every brush other than its own, a reveal every cell
+/// its radius reveals; a group sees a hidden unit where it both sees and detects.
 fn afresh(
     fog: &Fog,
     vision: &VisionGrid,
@@ -46,11 +49,21 @@ fn afresh(
         let open = |cell: usize| {
             hidden.is_none_or(|hidden| (hidden.word(cell / 64) >> (cell % 64)) & 1 == 0)
         };
-        vision.grid.spans_within(seer.position, seer.range, |run| {
+        let from = vision.look_from(seer.position);
+        vision.sight_runs(from, seer.range, &mut Vec::new(), |run| {
             for cell in run.filter(|&cell| open(cell)) {
                 seen[group * cells + cell][0] = true;
             }
         });
+        if let Some(range) = seer.shown {
+            vision.sight_runs(from, range, &mut Vec::new(), |run| {
+                for cell in run.filter(|&cell| open(cell)) {
+                    for other in (0..fog.groups.count()).filter(|&other| other != group) {
+                        seen[other * cells + cell][0] = true;
+                    }
+                }
+            });
+        }
         if let Some(range) = seer.detect {
             vision.grid.spans_within(seer.position, range, |run| {
                 for cell in run.filter(|&cell| open(cell)) {
@@ -61,7 +74,8 @@ fn afresh(
     }
     for &(position, team, radius) in reveals {
         let group = fog.groups.of(team);
-        vision.grid.spans_within(position, radius, |run| {
+        let from = vision.look_from(position);
+        vision.sight_runs(from, radius, &mut Vec::new(), |run| {
             for cell in run {
                 seen[group * cells + cell][0] = true;
             }
@@ -86,14 +100,24 @@ fn held(fog: &Fog, vision: &VisionGrid) -> Vec<[bool; 2]> {
 
 #[test]
 fn a_counted_fog_sees_what_a_fog_built_afresh_each_tick_sees() {
-    // 40 slots over 200 ticks: each tick a slot's seer may leave, come, change team, change or
-    // lose its detection, or move up to half a meter either way, and every seventh tick reveals
-    // 3 m to team 1 for 10 ticks, so two reveals overlap at times and each ends by itself. A
-    // detector's range lies from 1 m to 10 m, below and past its sight's 2 m to 9 m.
-    let vision = vision();
+    for looks in [GridLooks::Exact, GridLooks::Cells] {
+        counts_as_built_afresh(&VisionGrid { looks, ..vision() });
+    }
+}
+
+/// 40 slots over 200 ticks on `vision`: each tick a slot's seer may leave, come, change team,
+/// change or lose its detection or its show, or move up to half a meter either way, and every
+/// seventh tick reveals 3 m to team 1 for 10 ticks, so two reveals overlap at times and each ends
+/// by itself. A detector's range lies from 1 m to 10 m, below and past its sight's 2 m to 9 m,
+/// and a shown seer's from 1 m to 4 m.
+fn counts_as_built_afresh(vision: &VisionGrid) {
     let mut scene = KernelScene::new(5);
     let detect = |scene: &mut KernelScene| {
         let range = Num::int(1 + i64::try_from(scene.below(10)).unwrap());
+        (scene.below(3) == 0).then_some(range)
+    };
+    let shown = |scene: &mut KernelScene| {
+        let range = Num::int(1 + i64::try_from(scene.below(4)).unwrap());
         (scene.below(3) == 0).then_some(range)
     };
     let seer = |scene: &mut KernelScene, slot: usize| Seer {
@@ -102,10 +126,11 @@ fn a_counted_fog_sees_what_a_fog_built_afresh_each_tick_sees() {
         team: Team::new(u8::try_from(scene.below(3)).unwrap()),
         range: Num::int(2 + i64::try_from(scene.below(8)).unwrap()),
         detect: detect(scene),
+        shown: shown(scene),
     };
     let mut slots: Vec<Option<Seer>> = (0..40).map(|slot| Some(seer(&mut scene, slot))).collect();
     let mut fog = Fog::default();
-    fog.rebuild(&vision, &Relations::default());
+    fog.rebuild(vision, &Relations::default());
     let mut held_reveals = Reveals::default();
     for tick in 0..200 {
         for (slot, unit) in slots.iter_mut().enumerate() {
@@ -120,6 +145,11 @@ fn a_counted_fog_sees_what_a_fog_built_afresh_each_tick_sees() {
                 8 => {
                     if let Some(unit) = unit {
                         unit.detect = detect(&mut scene);
+                    }
+                }
+                9 => {
+                    if let Some(unit) = unit {
+                        unit.shown = shown(&mut scene);
                     }
                 }
                 3..=7 => {
@@ -149,16 +179,16 @@ fn a_counted_fog_sees_what_a_fog_built_afresh_each_tick_sees() {
             };
             held_reveals.push(reveal).unwrap();
         }
-        fog.see(&vision, seers.iter().copied());
+        fog.see(vision, seers.iter().copied());
         fog.expire(&mut held_reveals, now);
-        fog.count_new(&vision, &held_reveals);
+        fog.count_new(vision, &held_reveals);
         let reveals: Vec<_> = held_reveals
             .since(0)
             .iter()
             .map(|reveal| (reveal.position, reveal.team, reveal.radius))
             .collect();
         assert!(
-            held(&fog, &vision) == afresh(&fog, &vision, &seers, &reveals),
+            held(&fog, vision) == afresh(&fog, vision, &seers, &reveals),
             "tick {tick}"
         );
     }
@@ -179,6 +209,7 @@ fn a_cell_stays_seen_while_a_sight_of_its_group_counts_on_it() {
         team: Team::new(0),
         range: Num::ONE,
         detect: None,
+        shown: None,
     };
     let seen = |fog: &Fog| [20, 21, 22].map(|x| fog.sees_point(&vision, at(x), Team::new(0)));
     fog.see(&vision, [seer(0, 20), seer(1, 22)]);
@@ -189,6 +220,35 @@ fn a_cell_stays_seen_while_a_sight_of_its_group_counts_on_it() {
     // The second leaves too: none is seen, and team 1 never saw any.
     fog.see(&vision, []);
     assert_eq!(seen(&fog), [false, false, false]);
+    assert!(fog.maps.is_clear());
+}
+
+#[test]
+fn a_shown_seer_reveals_the_cells_of_its_shown_range_to_every_other_group() {
+    // A seer of team 0 at (20.5, 20.5) with 1 m of sight, shown within 2 m: the cell 2 m off,
+    // (22, 20), is seen by teams 1 and 2, each a group of its own, and not by team 0, whose sight
+    // stops at 1 m; once no longer shown, none sees it.
+    let vision = vision();
+    let mut fog = Fog::default();
+    fog.rebuild(&vision, &Relations::default());
+    let at = |x: i64| Vec3::new(Num::int(x) + Num::HALF, Num::ZERO, Num::int(20) + Num::HALF);
+    let seer = |shown| Seer {
+        slot: 0,
+        position: at(20),
+        team: Team::new(0),
+        range: Num::ONE,
+        detect: None,
+        shown,
+    };
+    let seen = |fog: &Fog, x| [0, 1, 2].map(|team| fog.sees_point(&vision, at(x), Team::new(team)));
+    fog.see(&vision, [seer(Some(Num::int(2)))]);
+    assert_eq!(seen(&fog, 21), [true, true, true]);
+    assert_eq!(seen(&fog, 22), [false, true, true]);
+    assert_eq!(seen(&fog, 23), [false, false, false]);
+    fog.see(&vision, [seer(None)]);
+    assert_eq!(seen(&fog, 21), [true, false, false]);
+    assert_eq!(seen(&fog, 22), [false, false, false]);
+    fog.see(&vision, []);
     assert!(fog.maps.is_clear());
 }
 
@@ -208,6 +268,7 @@ fn a_seer_that_steps_into_a_brush_stops_revealing_the_others() {
         team: Team::new(0),
         range: Num::int(20),
         detect: None,
+        shown: None,
     };
     let seen = |fog: &Fog| {
         [at(0, 0), at(12, 9), at(20, 20)].map(|point| fog.sees_point(&vision, point, Team::new(0)))

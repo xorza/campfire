@@ -14,7 +14,7 @@ use campfire_mode::{MapData, MapPatch, MarkerData, ModeParam, PlacedUnitData};
 use campfire_navigation::MapNavigationData;
 use campfire_units::{BoundsData, CellSplit, CoarseSpan, Ground, GroundData, HeightGrid, MapPoint};
 use campfire_values::Scalar;
-use campfire_vision::GridData;
+use campfire_vision::{GridData, GridLooks};
 
 use crate::zero_hour::error::MapError;
 use crate::zero_hour::format::ini::game_data_ini::TerrainDraw;
@@ -346,14 +346,17 @@ impl MapImport {
         let frame = Self::frame(&file.heights);
         let walls = CliffWalls::of(&cliffs, file.heights.width).walls(frame, bounds);
         // A planar map of its bounds, its ground, its navigation and its grid of the partition's
-        // cells, which the shroud is drawn at, shrouded as `UseShroud` says a skirmish starts
-        // (09-zero-hour.md, Zero Hour sees by the vision capability), the sections it gives, then
-        // the units and markers of the mode's own.
+        // cells from the world's origin, which the shroud is drawn at and sight looks by,
+        // shrouded as `UseShroud` says a skirmish starts (09-zero-hour.md, Zero Hour sees by the
+        // vision capability; sight-lines.md, The grid looks by cells), the sections it gives,
+        // then the units and markers of the mode's own.
         let mut map = SectionWriter::default();
         map.section(&BoundsData(bounds))
             .section(&ground)
             .section(&GridData {
                 cell: Num::int(PARTITION_CELL),
+                corner: Some([Num::ZERO; 2]),
+                looks: GridLooks::Cells,
                 brush: Vec::new(),
                 shroud: rules.multiplayer.uses_shroud(),
                 neutral_in_fog: true,

@@ -9,6 +9,7 @@ use criterion::Criterion;
 
 use crate::brush_map::BrushMap;
 use crate::fog::{Fog, Seer};
+use crate::grid_looks::GridLooks;
 use crate::vision_grid::VisionGrid;
 
 /// Runs each bench of the crate whose id criterion's filter takes.
@@ -40,6 +41,7 @@ fn fog(c: &mut Criterion) {
     let bounds = Bounds::new([-edge; 2], [edge; 2]).unwrap();
     let grid = Grid::new(Num::ONE, bounds).unwrap();
     let vision = VisionGrid {
+        looks: GridLooks::Exact,
         brush: BrushMap::new(&grid, &[]),
         grid,
         teams: 2,
@@ -68,6 +70,7 @@ fn fog(c: &mut Criterion) {
                 team,
                 range,
                 detect: None,
+                shown: None,
             });
         fog.see(&vision, seers);
         seen.clear();

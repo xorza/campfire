@@ -132,6 +132,7 @@ book navigation WallBook
 book vision ById<UnitType, Sight>
 book vision VisionBook
 book vision ById<UnitType, DetectRange>
+book vision ById<UnitType, ShownRange>
 book vision ById<UnitType, Stealth>
 book projectiles ById<UnitType, ProjectileSpec>
 book areas ById<UnitType, AreaSpec>

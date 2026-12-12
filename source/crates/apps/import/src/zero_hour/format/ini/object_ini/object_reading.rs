@@ -832,6 +832,7 @@ impl Reading {
                     | "locomotor"
                     | "visionrange"
                     | "shroudclearingrange"
+                    | "shroudrevealtoallrange"
                     | "radarpriority"
                     | "experiencevalue"
                     | "experiencerequired"
@@ -867,6 +868,7 @@ impl Reading {
                         object.experience.field(word, at)?;
                     }
                     "shroudclearingrange" => object.shroud_clearing_range = at.real()?,
+                    "shroudrevealtoallrange" => object.reveal_to_all_range = at.real()?,
                     "radarpriority" => {
                         object.radar_priority = match at.value()?.to_ascii_uppercase().as_str() {
                             "INVALID" => RadarPriority::Unset,

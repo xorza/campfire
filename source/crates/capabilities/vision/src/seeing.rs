@@ -3,11 +3,12 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Has, With, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_common::Tick;
+use campfire_declarations::ById;
 use campfire_geometry::Shape;
 use campfire_players::{OnMatch, Player};
 use campfire_sim::{Position, SimTick};
 use campfire_units::{Body, Dead, MoveStep, SeenBy, Sighted};
-use campfire_values::{Relation, Relations, Team, TeamSet, UnitTags};
+use campfire_values::{Relation, Relations, TagSet, Team, TeamSet, UnitTags, UnitType};
 
 use crate::detect_range::DetectRange;
 use crate::explored_cells::ExploredCells;
@@ -15,6 +16,7 @@ use crate::fog::{Fog, SeenAt, Seer};
 use crate::refused_reveals::RefusedReveals;
 use crate::reveals::Reveals;
 use crate::seen_cells::SeenCells;
+use crate::shown_range::ShownRange;
 use crate::sight::Sight;
 use crate::vision_book::VisionBook;
 use crate::vision_grid::VisionGrid;
@@ -35,6 +37,7 @@ type Seers<'w, 's> = Query<
         &'static Sight,
         Option<&'static UnitTags>,
         Option<&'static DetectRange>,
+        Option<&'static UnitType>,
     ),
     (Without<Dead>, Sighted),
 >;
@@ -57,7 +60,7 @@ impl Seeing {
             Res<'_, SimTick>,
         ),
         (mut reveals, mut refused): (ResMut<'_, Reveals>, ResMut<'_, RefusedReveals>),
-        seers: Seers<'_, '_>,
+        (seers, shown): (Seers<'_, '_>, Res<'_, ById<UnitType, ShownRange>>),
         mut units: Query<
             '_,
             '_,
@@ -83,13 +86,20 @@ impl Seeing {
         }
         let changed = relations.is_changed() || vision.is_changed();
         let now = tick.start();
-        Self::fill(&mut fog, grid, &relations, changed, &seers, |fog| {
-            // A write marks the reveals changed, so a tick in which none ends writes nothing.
-            if reveals.any_ended(now) {
-                fog.expire(&mut reveals, now);
-            }
-            fog.count_new(grid, &reveals);
-        });
+        Self::fill(
+            &mut fog,
+            grid,
+            &relations,
+            changed,
+            (&seers, &shown),
+            |fog| {
+                // A write marks the reveals changed, so a tick in which none ends writes nothing.
+                if reveals.any_ended(now) {
+                    fog.expire(&mut reveals, now);
+                }
+                fog.count_new(grid, &reveals);
+            },
+        );
         let teams_of = |at: usize| Team::new(u8::try_from(at).expect("a grid's teams fit u8"));
         neutral.clear();
         neutral.extend((0..grid.teams).map(|of| {
@@ -158,7 +168,7 @@ impl Seeing {
             Res<'_, SimTick>,
         ),
         reveals: Res<'_, Reveals>,
-        seers: Seers<'_, '_>,
+        (seers, shown): (Seers<'_, '_>, Res<'_, ById<UnitType, ShownRange>>),
         mut fog: ResMut<'_, Fog>,
     ) {
         let grid = vision.grid().expect("a map with a grid is seen");
@@ -168,7 +178,7 @@ impl Seeing {
             tick.start().get() == 0 || !reveals.any_ended(Tick::new(tick.start().get() - 1)),
             "the reveals the last Vision stage kept"
         );
-        Self::fill(&mut fog, grid, &relations, true, &seers, |fog| {
+        Self::fill(&mut fog, grid, &relations, true, (&seers, &shown), |fog| {
             fog.count_new(grid, &reveals);
         });
     }
@@ -178,22 +188,22 @@ impl Seeing {
         !fog.is_filled()
     }
 
-    /// Fills `fog` with what `seers` see on `grid`, its groups built again from `relations`
-    /// first when they `changed`, then with what `reveals` adds.
+    /// Fills `fog` with what `seers` see on `grid`, each shown as its type's look in `shown`
+    /// says, its groups built again from `relations` first when they `changed`, then with what
+    /// `reveals` adds.
     fn fill(
         fog: &mut Fog,
         grid: &VisionGrid,
         relations: &Relations,
         changed: bool,
-        seers: &Seers<'_, '_>,
+        (seers, shown): (&Seers<'_, '_>, &ById<UnitType, ShownRange>),
         reveals: impl FnOnce(&mut Fog),
     ) {
         if changed || !fog.is_filled() {
             fog.rebuild(grid, relations);
         }
-        let seers = seers
-            .iter()
-            .map(|(entity, position, &team, sight, tags, detect)| {
+        let seers = seers.iter().map(
+            |(entity, position, &team, sight, tags, detect, unit_type)| {
                 let detects = tags.is_some_and(|tags| tags.properties.detects());
                 let range = sight.range();
                 Seer {
@@ -202,8 +212,13 @@ impl Seeing {
                     team,
                     range,
                     detect: detects.then(|| detect.map_or(range, |detect| detect.get().get())),
+                    shown: unit_type.and_then(|&unit_type| {
+                        let holds = tags.map_or(TagSet::NONE, |tags| tags.tags);
+                        shown.get(unit_type)?.range_for(holds)
+                    }),
                 }
-            });
+            },
+        );
         fog.see(grid, seers);
         reveals(fog);
     }

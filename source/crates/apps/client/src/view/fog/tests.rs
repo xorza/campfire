@@ -2,6 +2,7 @@ use campfire_client_files::FogLevel;
 use campfire_geometry::{Bounds, Grid};
 use campfire_math::Num;
 use campfire_vision::BrushMap;
+use campfire_vision::GridLooks;
 
 use super::*;
 
@@ -49,6 +50,7 @@ fn the_frame_places_the_texture_on_the_grid_s_whole_cells() {
     );
     let grid = Grid::new(Num::int(40), bounds.unwrap()).unwrap();
     let vision = VisionGrid {
+        looks: GridLooks::Exact,
         brush: BrushMap::new(&grid, &[]),
         grid,
         teams: 2,

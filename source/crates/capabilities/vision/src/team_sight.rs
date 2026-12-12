@@ -124,6 +124,7 @@ mod tests {
     use super::*;
     use crate::brush_map::BrushMap;
     use crate::cell_bits::CellBits;
+    use crate::grid_looks::GridLooks;
 
     #[test]
     fn a_client_tells_a_point_by_its_players_cells_and_the_server_by_its_fog() {
@@ -131,6 +132,7 @@ mod tests {
         let bounds = Bounds::new([Num::int(-2); 2], [Num::int(2); 2]).unwrap();
         let grid = Grid::new(Num::ONE, bounds).unwrap();
         let vision = VisionGrid {
+            looks: GridLooks::Exact,
             brush: BrushMap::new(&grid, &[]),
             grid,
             teams: 2,

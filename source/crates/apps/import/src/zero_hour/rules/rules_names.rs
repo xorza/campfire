@@ -95,6 +95,10 @@ pub(crate) struct RulesNames {
     /// (04-capabilities/control.md, A hiding unit scans as its type allows).
     pub(crate) camouflaged: TagFilterData,
     pub(crate) shown: TagFilterData,
+    /// The test of a unit shown to its enemies and the neutrals, of neither engine tag `hiding`
+    /// nor `constructing`, as `ShroudRevealToAllRange` looks (sight-lines.md, `ShroudRevealToAllRange`
+    /// shows its object).
+    pub(crate) exposed: TagFilterData,
     /// The tags an upgrade module gives its unit as it sets the armor set's or the weapon set's
     /// `PLAYER_UPGRADE` (09-zero-hour.md, Zero Hour's upgrade flags are tags and stats).
     pub(crate) armor_upgrade: DeclaredName,
@@ -263,6 +267,12 @@ impl Default for RulesNames {
             radar: name("radar"),
             camouflaged: tagged(&name("can_stealth"), false),
             shown: tagged(&name("hiding"), true),
+            exposed: TagFilterData::new([&name("hiding"), &name("constructing")].map(|name| {
+                FilterTag {
+                    name: name.clone(),
+                    negated: true,
+                }
+            })),
             can_stealth: name("can_stealth"),
             detector: name("detector"),
             dozer: name("dozer"),
@@ -377,6 +387,7 @@ mod tests {
             (&names.built, "all:!constructing"),
             (&names.camouflaged, "all:can_stealth"),
             (&names.shown, "all:!hiding"),
+            (&names.exposed, "all:!hiding:!constructing"),
         ] {
             assert_eq!(*filter.filter(), FilterData::parse(text).unwrap(), "{text}");
         }

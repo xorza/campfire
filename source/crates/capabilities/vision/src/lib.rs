@@ -26,12 +26,15 @@ mod error;
 mod explored_cells;
 mod fog;
 mod grid_data;
+mod grid_looks;
 mod refused_reveals;
 mod reveals;
 mod run_cache;
 mod seeing;
 mod seen_cells;
 mod seen_targets;
+mod shown_range;
+mod shown_range_data;
 mod sight;
 mod sight_maps;
 mod stealth;
@@ -56,11 +59,14 @@ pub use crate::error::{StealthDataError, TooManyReveals, VisionDataError};
 pub use crate::explored_cells::ExploredCells;
 pub use crate::fog::Fog;
 pub use crate::grid_data::{BrushData, GridData};
+pub use crate::grid_looks::GridLooks;
 pub use crate::refused_reveals::RefusedReveals;
 pub use crate::reveals::{Reveal, Reveals};
 pub use crate::seeing::Seeing;
 pub use crate::seen_cells::SeenCells;
 pub use crate::seen_targets::SeenTargets;
+pub use crate::shown_range::ShownRange;
+pub use crate::shown_range_data::ShownRangeData;
 pub use crate::sight::Sight;
 pub use crate::stealth::Stealth;
 pub use crate::stealth_clock::StealthClock;
@@ -128,6 +134,7 @@ impl Module for Vision {
         d.component::<DetectRange>();
         d.book::<ById<UnitType, DetectRange>>(DetectRange::book);
         d.part::<UnitEntity, DetectRange>(|at| at.of_type::<DetectRange>().copied());
+        d.book::<ById<UnitType, ShownRange>>(ShownRange::book);
         d.book::<ById<UnitType, Stealth>>(Stealth::book);
         d.component::<StealthClock>();
         d.part::<UnitEntity, StealthClock>(|at| {
@@ -198,6 +205,7 @@ pub mod internals {
 
     use crate::Vision;
     use crate::brush_map::BrushMap;
+    use crate::grid_looks::GridLooks;
     use crate::vision_book::VisionBook;
     use crate::vision_column::VisionColumn;
     use crate::vision_grid::VisionGrid;
@@ -213,6 +221,7 @@ pub mod internals {
             let brush = BrushMap::new(&grid, brush);
             let shroud = false;
             let vision = VisionGrid {
+                looks: GridLooks::Exact,
                 grid,
                 brush,
                 teams,
@@ -265,6 +274,7 @@ pub mod internals {
             // the sight a test sets, as a match with vision does.
             let shroud = false;
             let vision = VisionGrid {
+                looks: GridLooks::Exact,
                 grid,
                 brush,
                 teams,

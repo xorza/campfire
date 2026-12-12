@@ -15,7 +15,7 @@ use campfire_projectiles::ProjectileData;
 use campfire_stats::{StatValue, StatsData, TypePoolsData};
 use campfire_units::{BodyShape, CollisionData, TypeTagsData, VariationData, VariationsData};
 use campfire_values::{EngineStat, Stat};
-use campfire_vision::{Sight, VisionData};
+use campfire_vision::{ShownRangeData, Sight, VisionData};
 
 use crate::zero_hour::error::TypeError;
 use crate::zero_hour::format::game_float;
@@ -394,7 +394,7 @@ impl ImportedType {
             sortie,
             acquire,
             retaliate: Self::retaliating(object, rules.ai.human, navigation.is_some())?,
-            vision: Self::vision(object)?,
+            vision: Self::vision(object, names)?,
         })))
     }
 
@@ -491,17 +491,30 @@ impl ImportedType {
         })
     }
 
-    /// The sight of `object`, of its range that clears the shroud; none for one of no range above
-    /// 0, which reveals nothing, as `Object::look` skips it.
-    fn vision(object: &IniObject) -> Result<Option<VisionData>, TypeError> {
+    /// The sight of `object`, of its range that clears the shroud, shown to the others within its
+    /// `ShroudRevealToAllRange` above 0 while neither hiding nor constructing (sight-lines.md,
+    /// `ShroudRevealToAllRange` shows its object); none for one of no range above 0, which
+    /// reveals nothing, nor shows it, as `Object::look` skips both.
+    fn vision(object: &IniObject, names: &RulesNames) -> Result<Option<VisionData>, TypeError> {
         let range = object.sight_range();
         if range <= 0.0 {
             return Ok(None);
         }
         let sight = Sight::new(num(range)?).expect("a range above 0 is no negative sight");
+        let shown = object.reveal_to_all_range();
+        let shown = if shown > 0.0 {
+            let range = Distance::new(num(shown)?).expect("a range above 0 is a distance");
+            Some(ShownRangeData {
+                range,
+                requires: names.exposed.clone(),
+            })
+        } else {
+            None
+        };
         Ok(Some(VisionData {
             sight,
             detect: None,
+            shown,
         }))
     }
 
@@ -698,7 +711,7 @@ impl ImportedType {
         if let Some(vision) = &unit.vision {
             writer.section(&VisionData {
                 detect: added.detect_range,
-                ..*vision
+                ..vision.clone()
             });
         }
     }

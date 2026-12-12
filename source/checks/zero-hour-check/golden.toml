@@ -3,7 +3,7 @@
 drive_ticks = 1711
 
 [fingerprints]
-game = "febd1bb95c0c0be9b12fb0e67fca9a58234d322edff69ce95c19c651b0b3652d"
+game = "175a2b690cb09a60b37681fb1a9a29ed571a75e92e50653c6156ddd87a3ef244"
 rules = "7f21c0ef4768b1a4ea5fc69085dfd7d788d4858d0b595e618cf8d11749ae37a9"
 
 [map]
@@ -190,9 +190,9 @@ paladin = 818
 [combat]
 cannon = 33
 missiles = 4
-rockets = 38
-back = [134, 139]
-turret = 209
+rockets = 5
+back = [108, 113]
+turret = 208
 arrived = 576
 
 [orders]
@@ -200,7 +200,7 @@ scatter = 97
 waypoints = 440
 shots = [15, 75]
 formation = [138, 113]
-guard = [270, 2695, 2782]
+guard = [210, 2540, 2638]
 
 [transport]
 loaded = 972
@@ -260,12 +260,12 @@ built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 517
 
 [base]
-ended = 18971
+ended = 17893
 standing = [13, 0]
 ranks = [5, 4]
 perks = [8, 5]
-think_ops = 21641
-stalls = 208
+think_ops = 19079
+stalls = 522
 
 [base.result]
 Won = 0
@@ -322,7 +322,7 @@ untaken = 31
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 13
+no_target = 19
 no_place = 0
 no_stack = 0
 
@@ -359,17 +359,17 @@ no_perk = 0
 perk_refused = 31
 
 [base.sight]
-seen = [6874, 5384]
+seen = [1348, 881]
 explored = [0, 0]
 words = 91
 
 [attack]
-ended = 14402
+ended = 14702
 standing = [4, 0]
 ranks = [1, 1]
 perks = [2, 2]
 think_ops = 9472
-stalls = 54
+stalls = 61
 
 [attack.result]
 Won = 0
@@ -463,6 +463,6 @@ no_perk = 0
 perk_refused = 6
 
 [attack.sight]
-seen = [6034, 317]
+seen = [1532, 72]
 explored = [0, 0]
 words = 91

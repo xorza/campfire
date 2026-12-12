@@ -21,7 +21,7 @@ What the roadmap's R6 named and this slice leaves: `SpyVisionUpdate`, the CIA's 
 
 ### Sight
 
-- **A grid may look by cells.** A grid's `looks = "cells"` takes each seer's sight from the center of the cell it stands in, its range rounded up to whole cells, over Bresenham's disc of that radius, as Zero Hour's `doShroudReveal` and `DiscreteCircle` do; `"exact"`, the default, keeps the sight of the seer's place (04-capabilities/vision.md, A stage that costs what changed). Refused: the exact sight for Zero Hour, which lifts up to half a 40 m cell more or less than the original round each unit.
+- **A grid may look by cells.** A grid's `looks = "cells"` takes each seer's sight from the center of the cell it stands in, its range rounded up to whole cells, over Bresenham's disc of that radius, as Zero Hour's `doShroudReveal` and `DiscreteCircle` do; `"exact"`, the default, keeps the sight of the seer's place (04-capabilities/vision.md, A stage that costs what changed); a grid's `corner` anchors its cells' edges. Refused: the exact sight for Zero Hour, which lifts up to half a 40 m cell more or less than the original round each unit.
 - **A type may show itself.** A type's `vision.shown = { range, requires }` lets every other group see the cells within `range` of its unit while its tags pass `requires`, as Zero Hour's `ShroudRevealToAllRange` looks for the enemies and the neutrals of a built superweapon. Refused: the unit alone shown, where the original lifts the shroud round it.
 
 ### Scans
@@ -31,7 +31,7 @@ What the roadmap's R6 named and this slice leaves: `SpyVisionUpdate`, the CIA's 
 ### Zero Hour
 
 - **`ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line.** Each action of a weapon of an object of the kind, the carrier or the structure that fires it, needs a clear line of 0.5, the original's `LOS_FUDGE`, but a contact weapon's and one's that strikes no ground, and every action of an `IMMOBILE` object's, as `isAttackViewBlockedByObstacle` and the attack states skip them; its id holds the need (09-zero-hour.md, A weapon action's id holds all that decides it). Refused: the need on weapons that strike no ground, whose longer ids dropped the Overlord's anti-air gattling past a name's 64 bytes, for a line the original never tests.
-- **The grid looks by cells.** The imported mode's grid looks by its 40 m cells.
+- **The grid looks by cells.** The imported mode's grid looks by its 40 m cells, a reveal's as a sight's, their edges through the world's origin by its `corner`, as `W3DTerrainLogic` starts the partition's extent at 0; refused: the cells from the bounds' min, which sit off the original's by the map's border.
 - **`ShroudRevealToAllRange` shows its object.** A type of a range above 0 is shown within it while not hiding and not under construction.
 - **A ping is a scan.** An `OCLSpecialPower` of `CREATE_AT_LOCATION` whose list creates one object of a `DynamicShroudClearingRangeUpdate` converts to a cast of an area of its `FinalVision`, lasting its `GrowTime`, `ShrinkDelay` and `ShrinkTime`, that sees.
 
@@ -39,6 +39,7 @@ What the roadmap's R6 named and this slice leaves: `SpyVisionUpdate`, the CIA's 
 
 - **The structures' line.** A structure between an attacker and its target does not hold the attack, where the original's pathfinder cells do.
 - **A flier's line.** A line to or from a unit in the air is tested as any other, where the original tests none for a victim above the ground or an attacker that does not move on it.
+- **A detected superweapon.** A shown type that hides is not shown while it hides, though a detector sees it, where the original shows a stealthed object once detected.
 - **A growing scan.** A scan's area sees its whole radius for its time, where the original's grows to it over `GrowTime` and shrinks over `ShrinkTime`.
 
 ## Checks

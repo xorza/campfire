@@ -86,6 +86,8 @@ pub(crate) struct IniObject {
     /// `ThingTemplate` starts them.
     pub(super) vision_range: f32,
     pub(super) shroud_clearing_range: f32,
+    /// Its `ShroudRevealToAllRange`, -1 when absent, as `ThingTemplate` starts it.
+    pub(super) reveal_to_all_range: f32,
     /// The slot its `LockWeaponCreate` locks it to as it is made, `PRIMARY` by default; none
     /// for an object of none.
     pub(super) locked_slot: Option<WeaponSlot>,
@@ -381,6 +383,12 @@ impl IniObject {
         } else {
             self.shroud_clearing_range
         }
+    }
+
+    /// How far it clears the shroud for its enemies and the neutrals besides: its
+    /// `ShroudRevealToAllRange`, -1 when absent.
+    pub(crate) const fn reveal_to_all_range(&self) -> f32 {
+        self.reveal_to_all_range
     }
 
     /// Its special powers.

@@ -326,6 +326,47 @@ fn from_runs(grid: &Grid, spans: impl FnOnce(&mut dyn FnMut(Range<usize>))) -> V
 }
 
 #[test]
+fn a_cell_disc_takes_the_rows_of_bresenhams_circle_round_its_cell_clipped_to_the_grid() {
+    // 9 × 9 cells of 1 m. Radius 2: from x = 0, y = 2, d = −2, the steps take x 0 and 1 at y = 2,
+    // 2 at y = 1 and 2 at y = 0, so rows of half widths 1, 2, 2, 2 and 1, 21 cells round the
+    // center (4, 4).
+    let grid = Grid::new(
+        Num::ONE,
+        Bounds::new([Num::ZERO; 2], [Num::int(9); 2]).unwrap(),
+    )
+    .unwrap();
+    let mut widths = Vec::new();
+    let disc = |center: [usize; 2], radius: u32, widths: &mut Vec<u32>| {
+        from_runs(&grid, |reveal| {
+            grid.cell_disc(center[1] * 9 + center[0], radius, widths, reveal);
+        })
+        .into_iter()
+        .map(|cell| [cell % 9, cell / 9])
+        .collect::<Vec<_>>()
+    };
+    let rows = |runs: &[(usize, Range<usize>)]| {
+        runs.iter()
+            .flat_map(|(z, xs)| xs.clone().map(move |x| [x, *z]))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        disc([4, 4], 2, &mut widths),
+        rows(&[(2, 3..6), (3, 2..7), (4, 2..7), (5, 2..7), (6, 3..6)])
+    );
+    // Radius 1: from d = 0, x never rises, a column of 3; radius 0, the cell alone.
+    assert_eq!(
+        disc([4, 4], 1, &mut widths),
+        rows(&[(3, 4..5), (4, 4..5), (5, 4..5)])
+    );
+    assert_eq!(disc([4, 4], 0, &mut widths), [[4, 4]]);
+    // At the grid's corner the rows and columns off it are cut.
+    assert_eq!(
+        disc([0, 0], 2, &mut widths),
+        rows(&[(0, 0..3), (1, 0..3), (2, 0..2)])
+    );
+}
+
+#[test]
 fn a_box_marks_exactly_the_cells_it_comes_closer_to_and_those_it_covers() {
     // Cells of 0.3 m over ±6 m, which puts centers at odd halves of a bit's grid; boxes at any
     // angle and place, some by the bounds' edge, every other one thin, down to the least size,
